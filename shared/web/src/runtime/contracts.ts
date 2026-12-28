@@ -63,6 +63,8 @@ export interface WriteEffects {
 
 export interface Mutation<Input, Outcome> {
   readonly owner: DataOwner;
+  /** Do not retain sensitive inputs and results in the mutation cache after settlement. */
+  readonly transient?: boolean;
   /** All writes to one record must use the same key, even across different mutation definitions. */
   readonly record: (input: Input) => ResourceKey;
   readonly write: (input: Input, context: RequestContext) => Promise<Outcome>;

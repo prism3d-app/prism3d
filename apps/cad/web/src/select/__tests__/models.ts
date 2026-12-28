@@ -27,7 +27,7 @@ export const partsOf = (model: Model | undefined): Parts => {
 const lists = { face: "faces", edge: "edges", corner: "corners" } as const;
 
 /** The part whose middle is here. */
-export function partAt(models: readonly Model[], kind: Picked["kind"], [x, y, z]: Point): Picked {
+export function partAt(models: readonly Model[], kind: keyof typeof lists, [x, y, z]: Point): Picked {
   for (const model of models) {
     const { topology } = partsOf(model);
     const index = topology[lists[kind]].findIndex(({ centre: [a, b, c] }) => Math.hypot(a - x, b - y, c - z) < 0.01);

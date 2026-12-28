@@ -23,6 +23,7 @@ export function write<Input, Outcome>(
   const result = client
     .getMutationCache()
     .build(client, {
+      ...(definition.transient ? { gcTime: 0 } : {}),
       scope: { id: hashKey(ownerKey(owner, definition.record(input))) },
       networkMode: "always",
       mutationFn: async (value: Input) => {

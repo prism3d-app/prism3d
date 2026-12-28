@@ -39,11 +39,23 @@ Move the pointer over the model. A dashed white outline shows the face or edge t
 - Double-click an edge to select every edge that carries on from it without a bend, such as the whole rim of a lid with round corners.
 - Press Esc or click beside the model to clear the selection.
 
-A drag still turns the model and never selects anything. You can only select what you can see, so turn the model or hide a body to reach what's behind it. Zoom in when edges are close together. A pen or a finger works too, and doesn't have to be as exact.
+A plain drag turns the model and doesn't select anything. A click in the view picks visible parts. Zoom in when edges are close together. A pen or a finger works too, and doesn't have to be as exact.
 
 Names come from the standard views: **Front face** is the one you see in the Front view. When several faces look the same way, the outermost has the plain name and the others get a number.
 
 Selecting never changes the design. If the design changes, the same parts stay selected, and a part that's gone is no longer selected. You can't select anything while CAD shows only the saved model, such as before the first build finishes or when a design is **View only**.
+
+### Pick from Bodies or the menu
+
+Open **Bodies** in the steps panel. Choose a body's name to select the whole body, or use the arrow beside its name to find its faces. Open a face the same way to find its edges. Tab reaches the arrows, names and eyes. Press Enter or Space to use them.
+
+Right-click the model for **Select body**, **Hide** and **Show only this**. **Under the pointer** lists parts from front to back, including ones covered by another surface. Choose one to select it without turning the model. From the keyboard, press Shift+F10 on a part in the list or on the model view. Use the arrow keys to move through the menu, Enter to choose and Esc to close it. Use the eyes in **Bodies** to show hidden bodies again.
+
+### Draw a selection box
+
+Hold Shift and drag in the view to add visible faces to the selection. Drag **left to right** to pick only faces fully inside the box. Drag **right to left** to pick faces the box touches, too. Release to select, or press Esc while dragging to cancel.
+
+When a tool asks for one kind of part, only that kind can be picked, including from the box and the list. Click a part to add or remove it without holding Shift.
 
 ## Save a new design
 

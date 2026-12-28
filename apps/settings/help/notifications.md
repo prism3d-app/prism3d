@@ -22,6 +22,12 @@ To replace a target, token or service, **add a new destination**. No saved token
 
 [Storage warnings](help:settings.storage#which-warnings-are-sent) are text only. They never include file names, paths, photos or credentials. Where delivery is available, each enabled destination can receive low-space or unavailable-storage alerts. Check Storage directly if a message doesn’t arrive.
 
+## Before opting in to printer photos
+
+If your Printers app offers photos, opt in only for destinations where you are comfortable sharing the still. Only `https://ntfy.sh` supports printer photos through Prism3D. Self-hosted ntfy and all Home Assistant services stay text-only.
+
+**Anyone with the ntfy file link can open the photo while ntfy keeps it.** A private topic does not protect that link. ntfy controls when the file expires, and Prism3D cannot revoke a forwarded link or remove a copy someone downloaded. If a photo is missing or too large, Prism3D can still send text. It does not send a second notification if an upload might already have gone through.
+
 ## If something changes
 
 - **Relink required:** the Home Assistant connection changed or was removed. Check the shared connection and add a new destination for the current connection.

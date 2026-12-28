@@ -1,7 +1,5 @@
 import { html, nothing, svg, type TemplateResult } from "lit";
-import type { DrawStore } from "../../open/drawing";
 import type { Shown } from "../../open/worker-side";
-import { bodyRows } from "./bodies";
 import "./panel.css";
 
 interface Row {
@@ -49,7 +47,7 @@ function section(title: string, rows: readonly TemplateResult[], empty: string, 
 }
 
 /** The sizes, steps and bodies of the design, each in a section that folds. */
-export function panel(shown: Shown, drawing: DrawStore, changed: () => void) {
+export function panel(shown: Shown, bodies: readonly TemplateResult[]) {
   const { design } = shown.state;
   const { unavailable, failures } = shown;
   // Nothing is known of a newer format but its last result, which is not the same as having no steps.
@@ -74,6 +72,6 @@ export function panel(shown: Shown, drawing: DrawStore, changed: () => void) {
             ]
           : nothing
       }
-      ${section("Bodies", bodyRows(shown, drawing, changed), "No bodies yet", true)}
+      ${section("Bodies", bodies, "No bodies yet", true)}
     </aside>`;
 }

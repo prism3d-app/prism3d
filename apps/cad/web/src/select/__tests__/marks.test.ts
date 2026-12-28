@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { marksOf } from "../marks";
+import { wholeBody } from "../parts";
 import { Selection } from "../selection";
 import { drawn, partAt, partsOf, plate } from "./models";
 
@@ -62,6 +63,20 @@ test("a model with too many edges to tell apart is shown without them", () => {
   const parts = partsOf(model);
   const lines = { ...parts.lines, points: new Float32Array(200_001 * 6) };
   expect(marked(() => undefined, [{ ...model, parts: { ...parts, lines } }]).strokes).toEqual([]);
+});
+
+test("a whole body is outlined without tint; a box preview stays dashed until it is picked", () => {
+  const { selection } = marked(() => undefined);
+  const whole = wholeBody("s_plate/1");
+  const preview = marksOf(selection, [whole]);
+  expect(preview.strokes[1]?.points).toBe(partsOf(models[0]).lines.points);
+  expect(preview.strokes[1]?.dash).toBeGreaterThan(0);
+  expect(selection.picked).toEqual([]);
+  selection.add([whole]);
+  const chosen = marksOf(selection);
+  expect(chosen.strokes[1]?.points).toBe(partsOf(models[0]).lines.points);
+  expect(chosen.strokes[1]?.dash).toBeUndefined();
+  expect(chosen.tints).toEqual([]);
 });
 
 function never(): never {

@@ -13,6 +13,7 @@ import { destinations, expandGroup, workspaceButton } from "./shell-navigation";
 import { signIn } from "./sign-in";
 import { checkSliceTarget } from "./slice-target";
 import { openEarlierFromLibrary } from "./slicer-library";
+import { previewEarlierToolpath } from "./slicer-toolpath";
 import { remainingWeight } from "./spool-reading";
 import { expectLiveSlotSpool, openSlotDetails, slotPrinter } from "./workshop-spool";
 
@@ -132,6 +133,10 @@ admitted(
     await openEarlierFromLibrary(page, browserName, info, "small");
   },
 );
+
+admitted("the installed Slicer draws the chosen saved G-code, never the newer revision", async ({ page }, info) => {
+  await previewEarlierToolpath(page, info, true);
+});
 
 admitted(
   "Printers receives a live Filament weight update and reopens the same spool after restart",

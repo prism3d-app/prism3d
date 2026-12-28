@@ -9,6 +9,7 @@ import { detailCover } from "./cover";
 import { initialCredit } from "./credit";
 import { type DetailContext, DetailDialogs } from "./dialogs";
 import { DetailFiles } from "./files";
+import { ProjectNotes } from "./notes/notes";
 import { OrganizationEditor } from "./organization";
 import { Placement } from "./placement/placement";
 import { Publication } from "./publication";
@@ -31,6 +32,7 @@ class ProjectDetail extends LitElement {
   private readonly visit: DetailVisit = new DetailVisit(this);
   private readonly dialogs: DetailDialogs = new DetailDialogs(this);
   private readonly details: DetailFiles = new DetailFiles(this, this.visit, this.dialogs);
+  private readonly notes = new ProjectNotes(this, this.visit);
   private readonly organization = new OrganizationEditor(this, this.visit);
   private readonly publication: Publication = new Publication(this);
   private readonly placement = new Placement(this, this.visit);
@@ -62,6 +64,7 @@ class ProjectDetail extends LitElement {
     this.access = "hidden";
     this.dialogs.reset();
     this.details.reset(this.arrived);
+    this.notes.reset();
     this.organization.reset();
     this.publication.reset();
     this.placement.reset();
@@ -88,6 +91,7 @@ class ProjectDetail extends LitElement {
       this.details.restrictWrites();
     }
     this.access = project.can_move ? "write" : "read";
+    this.notes.sync();
     this.publication.sync(project, runtime);
     this.details.sync(project);
   }
@@ -106,6 +110,7 @@ class ProjectDetail extends LitElement {
     const value = project.value;
     if (signedOut(value)) return this.signIn();
     if (denied(value)) return this.notFound();
+    if (this.notes.active) return this.notes.render(record?.title);
     if (this.placement.active) return this.placement.render();
     return html`
       ${this.jumps(record)}
@@ -142,6 +147,7 @@ class ProjectDetail extends LitElement {
       ${this.backLink()}
       ${project ? html`<a href="#files" class="link-chip">Browse files</a>` : nothing}
       ${project && projectDescription(project) ? html`<a href="#about" class="link-chip">About</a>` : nothing}
+      ${project ? this.notes.trigger() : nothing}
       ${project?.can_move ? this.placement.trigger() : nothing}
     </nav>`;
   }

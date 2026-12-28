@@ -19,6 +19,8 @@ function input() {
     moving: mock(),
     point: mock(),
     click: mock(),
+    box: mock(),
+    context: mock(() => false),
   };
   const navigation = new ViewportInput(canvas, actions);
   const press = (key: string, modifiers: KeyboardEventInit = {}) => {

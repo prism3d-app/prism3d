@@ -15,13 +15,17 @@ export interface Model {
   readonly isHidden: boolean;
 }
 
-/** One face, edge or corner of a body in view. */
+export type PartKind = PartReference["kind"] | "body";
+
+/** One body in view or a part of its topology. */
 export interface Picked {
   readonly body: string;
-  readonly kind: PartReference["kind"];
-  /** Its place in the topology. It is only right until the body is built again. */
+  readonly kind: PartKind;
+  /** Its place in the topology until the next build, or zero for the whole body. */
   readonly index: number;
 }
+
+export const wholeBody = (body: string): Picked => ({ body, kind: "body", index: 0 });
 
 export const samePart = (a: Picked | undefined, b: Picked | undefined) =>
   a === b || (a !== undefined && a.body === b?.body && a.kind === b.kind && a.index === b.index);

@@ -24,6 +24,12 @@ CAD and Slicer use the same rendering and camera contract. Neither app imports t
   drags. `viewport-click` comes when the primary button is pressed and let go without a drag. It adds
   Shift and the browser's click count. A press becomes a drag after 3 pixels, or 8 for a pen or finger.
   The owner uses `sight` to turn a place into a line through its own model, and a point into a place.
+- An owner can opt into `boxSelection` for Shift+primary drag. `viewport-box` gives both endpoints
+  in canvas coordinates; `done` means the button was released, and no detail means it was canceled.
+  It neither moves the camera nor clicks. The owner draws the box and decides what it means.
+- With `partContext` the canvas sends `viewport-context` at a native context click or from the center
+  with Shift+F10 or the Context Menu key. A handler may prevent default; otherwise the browser keeps
+  its own menu. Both opt-ins are off for Slicer.
 - Set `marks` to draw over the bodies: `strokes` are lines and dots with a width in CSS pixels and
   optional dashes, and `tints` color some triangles of a visible body. Neither counts for Fit. Reuse a
   stroke's `points` array while its shape is the same, because the view uploads each array once.
@@ -45,10 +51,17 @@ lines of each edge. `apps/cad/web/src/select` uses these on the page, so that po
 for a step that is being built:
 
 - `pick.ts` finds what is at the pointer. A corner within reach wins over an edge, and an edge over a
-  face. A part that something else hides is never picked. Groups of triangles and edges far from the
-  pointer are skipped by their bounds.
+  face by default. Clicks reject hidden geometry. The explicit context menu uses the same projected
+  geometry to list parts along the sight line, front to back, without stopping at the first surface.
+  Groups of triangles and edges far from the pointer are skipped by their bounds.
 - `selection.ts` keeps what is selected, with the same references that steps save. After a rebuild it
-  finds each part again by its reference, and lets go of one that is missing or ambiguous.
+  finds each part again by its reference (or a body's ID), and lets go of one that is hidden, missing
+  or ambiguous. The Bodies list selects from the same topology and state as the view.
+  `CadEditor.requestParts(kind)` limits clicks, menu choices and boxes to that kind until the tool
+  releases its request. Regular clicks then toggle instead of replacing the selection.
+- `box.ts` tests the projected triangles or segments against the rectangle. Left to right requires
+  the whole part inside; right to left requires contact. Both require a place inside the box where
+  the part is not covered. The box adds faces unless a tool requests a different kind.
 - `names.ts` names parts after the standard views. The names are only for people and can change with
   the shape, so nothing saves or compares them.
 
@@ -66,14 +79,57 @@ to draw; its part list and imported settings remain usable.
 Projects owns `projects-choose-file`, which takes an extension set and a branch-tip or full-history
 choice. The same authenticated Library listing filters projects server-side with `?extension=3mf,step`
 (up to 16 plain extensions). CAD offers branch tips; Slicer offers saved revisions for 3MF, STL,
-STEP/STP and CAD. The chooser publishes a `SavedRevision` with the exact project and revision IDs,
-not a mutable “latest” reference. Toolpaths are not editable inputs, and 3MF is examined for editable
-geometry only after receiving the selected archive.
+STEP/STP, CAD and text G-code. The chooser publishes a `SavedRevision` with the exact project and
+revision IDs, not a mutable “latest” reference. Text G-code has a **Preview only** row inside the
+same chooser. It never opens a plate editor. 3MF is examined for editable geometry only after
+receiving the selected archive.
 
 Slicer reads the authorized `/original` for that revision as a one-visit resource, aborts if the open
 is cancelled, and gives the exact bytes to the existing model worker. Neither denial nor a missing
 original falls back to a different revision or to a rebuilt archive. This path doesn't upload,
 acquire an edit lock or change the project.
+
+### Saved toolpath preview
+
+The first increment of [#1163](https://github.com/prism3d-app/prism3d/issues/1163) opens one loose
+`.gcode` Library revision in bundled Slicer and standalone Projects. Its
+[opening](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1392-20514)
+and [preview](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1507-1389016)
+are read-only. The page retains the exact filename, project and sliced revision. The authorized
+original GET is the only file read; no settings, printer, queue, engine, or job is consulted.
+Projects' upload scanner identifies plausible sliced files for storage. It is not a modal parser
+and a file passing that check does not imply it can be previewed.
+
+The original response is capped while receiving it, even without a trustworthy length header.
+A dedicated one-shot module worker reads UTF-8 input with ceilings of 16 MiB, 64 KiB per line,
+750,000 lines, 250,000 deposited segments and 2,500 deposited layers. A session change, Cancel,
+or replacement aborts the fetch or terminates the worker. Only one bounded draw packet is
+transferred; the worker keeps neither a second geometry copy nor the file after finishing.
+A delayed viewport publication is shared by successive opens; it never keeps a render packet
+for a preview that was closed or replaced.
+
+Preview interprets a Cartesian, metric, single-extruder subset with one explicit command and
+space-separated decimal words per line: G0/G1, G21, explicit G90/G91
+and M82/M83 modes, G92 E, and homing as loss of position (not a move to assumed coordinates).
+Absolute travel establishes the starting axes; extrusion with unknown coordinates or ambiguous
+extrusion mode cannot produce a line. Only explicit non-geometric commands are ignored. Unknown
+commands, arcs, coordinate systems, unsupported extrusion and non-planar or decreasing deposition
+heights refuse the whole preview instead of leaving a credible-looking partial path. Travel,
+retraction and Z hops update modal state but are not drawn. Planar deposition at a new higher Z
+creates a layer. Recognized slicer purpose comments supply colors; unrecognized purposes are
+shown as unclassified, not guessed from motion. This is a drawing of commanded deposition, not
+a printer profile, bed boundary, simulation, or safety check.
+
+Slicer owns one upper-layer selection (initially all layers) and derives the visible prefix of
+each immutable line buffer. Changing it does not reread, parse, upload geometry or move the
+camera. The shared view knows only independent segments, their colors and an optional prefix
+length. Fit frames the whole toolpath, not the selected layer. Without WebGL the source,
+layer readout and authorized download remain usable. Malformed, unsupported, oversized and
+inaccessible originals show distinct states; there is no fallback to another revision.
+
+BGCODE, toolpaths inside 3MF, ranges with a lower handle, move stepping, printing, time and
+filament estimates, alternate color modes, travel and seam visibility, filters, stale-slice
+tracking, device open, and browser-engine or server-job sources are follow-ups.
 
 ## Browser evidence
 
@@ -84,3 +140,28 @@ another CAD checkout. The mesh timing attachment is frame-callback timing, not G
 time or a hardware frame-rate promise. It uses a separate, non-yielding producer to make the
 scheduling boundary observable. It does not replace the [worker viewport proof](../../e2e/fixtures/viewport/README.md)
 or the actual app integration tests.
+
+For saved toolpaths, run the Slicer app browser suite (`PRISM3D_BROWSER_APP=slicer`), the
+`draws the chosen saved G-code` case with `python3 -m tools.e2e.sandbox composed`, and the
+installed-editor case in `sh e2e/run-projects-standalone.sh`. The packaged cases save a wider
+revision while opening an earlier one and check both decoded positions and pixels. The
+isolated toolpath cases include refusal, cancellation, no WebGL, and 30,000 and 210,000
+segments. Their timing attachments measure browser frame callbacks, not presentation time.
+
+If the host sandbox cannot launch Chromium, use the digest-pinned Chromium from
+[`e2e/screenshots.yaml`](../../e2e/screenshots.yaml) as a separate Playwright server. Use a
+unique container name and bind only to loopback. After installing `e2e/` with its frozen
+lockfile, start the server from the repository root and leave it running for the tests:
+
+```sh
+docker run --rm --init --platform linux/amd64 --name prism3d-toolpath-browser \
+  --shm-size=1gb -p 127.0.0.1::3000 \
+  -v "$PWD/e2e/node_modules:/suite/node_modules:ro" -w /suite \
+  mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5 \
+  node node_modules/playwright/cli.js run-server --host 0.0.0.0 --port 3000
+```
+
+For those same test commands, set `PW_TEST_CONNECT_WS_ENDPOINT` to `ws://` plus the
+address from `docker port prism3d-toolpath-browser 3000/tcp` and a trailing `/`, and set
+`PW_TEST_CONNECT_EXPOSE_NETWORK='<loopback>'`. The wrappers still own the disposable
+Workshop and Projects servers. Stop only the browser container you started after testing.
