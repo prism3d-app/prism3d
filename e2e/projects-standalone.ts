@@ -106,8 +106,6 @@ test("standalone Projects uses verified identity, the release frame and its own 
   await expect(page).toHaveURL("/workspace/slicer");
   await openStep(page);
   await page.getByRole("button", { name: "Open…" }).click();
-  await openEarlierFromLibrary(page, browserName, info);
-  await page.getByRole("button", { name: "Open…" }).click();
   await openUploadHelp(page);
   await (await workspaceLink(nav, "Library")).click();
   await page.getByRole("main").getByRole("link", { name: "Add to Library", exact: true }).click();
@@ -166,6 +164,9 @@ test("standalone Projects uses verified identity, the release frame and its own 
   await policy.click();
   await expect(capture).toHaveValue("every");
   expect((await page.request.get("/projects/assets/absent.js")).status()).toBe(404);
+
+  // Seeding this fixture deliberately visits two documents, outside the shell's same-page check.
+  await openEarlierFromLibrary(page, browserName, info);
 });
 
 test("standalone Library navigation and access checks stay beneath a Supervisor prefix", async ({ page }) => {
