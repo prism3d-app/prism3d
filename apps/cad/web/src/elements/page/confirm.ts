@@ -17,7 +17,8 @@ export class Confirm {
     this.#dialog.setAttribute("role", "alertdialog");
     this.#dialog.setAttribute("aria-labelledby", "cad-page-confirm-title");
     this.#dialog.setAttribute("aria-describedby", "cad-page-confirm-detail");
-    this.#dialog.addEventListener("close", () => this.#dialog.remove());
+    // The browser reports a close on its next frame. By then the question can be open again.
+    this.#dialog.addEventListener("close", () => this.#dialog.open || this.#dialog.remove());
   }
 
   ask({ title, detail, action }: Question, goAhead: () => void) {
