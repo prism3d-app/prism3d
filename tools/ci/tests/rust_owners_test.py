@@ -156,6 +156,7 @@ class OwnerPlan(unittest.TestCase):
         binaries: dict[str, Target | None] = {
             "/target/slicer-launch": None,
             "/target/orca_sandbox": ("slicer-service", ("test",), "orca_sandbox"),
+            "/target/build/out/slicer_launch": ("slicer-service", ("bin",), "slicer-launch"),
         }
         project = ("/target/project-service", ("project-service", ("bin",), "project-service"))
         with (

@@ -258,19 +258,32 @@ def run_orca_proof(
     coverage: Path,
 ) -> None:
     """Exercise the real tool and include supplied and peer coverage maps."""
+    launcher, direct = orca_binaries(binaries)
     package = next(package for package in packages if package["name"] == "project-service")
     projects = build_tests(
         ["cargo", "test", "--locked", "-p", "project-service", "--bin", "project-service"],
         [(package["id"], ("bin",), "project-service")],
         env,
     )
-    named = {target[2] if target else Path(path).name: Path(path) for path, target in binaries.items()}
-    launcher, direct = named.get("slicer-launch"), named.get("orca_sandbox")
-    if launcher is None or direct is None:
-        raise PlanError("the native Orca proof needs slicer-launch and orca_sandbox test artifacts")
     project = next(Path(path) for path, target in projects.items() if target is not None)
     orca_proof.prove(launcher, direct, project, coverage)
     binaries.update(projects)
+
+
+def orca_binaries(binaries: dict[str, Target | None]) -> tuple[Path, Path]:
+    # `--tests` also emits the slicer-launch binary's test harness; only
+    # the normal binary implements the private launcher protocol.
+    launcher = next(
+        (Path(path) for path, target in binaries.items() if target is None and Path(path).name == "slicer-launch"),
+        None,
+    )
+    direct = next(
+        (Path(path) for path, target in binaries.items() if target and target[1:] == (("test",), "orca_sandbox")),
+        None,
+    )
+    if launcher is None or direct is None:
+        raise PlanError("the native Orca proof needs slicer-launch and orca_sandbox test artifacts")
+    return launcher, direct
 
 
 @contextmanager
