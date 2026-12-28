@@ -67,10 +67,12 @@ for a step that is being built:
   or ambiguous. The Bodies list selects from the same topology and state as the view.
   `CadEditor.requestParts(kind)` limits clicks, menu choices and boxes to that kind until the tool
   releases its request. Regular clicks then toggle instead of replacing the selection.
-- In **Measure**, a click adds a second pick without Shift; choosing a third starts a new pair.
-  Edge length and shortest distance between two trimmed parts come from the CAD worker, not
-  the viewport's triangles or the parts' centers. Requests identify the shown design state and
-  are read-only. The editor ignores results from a superseded selection or view.
+- In **Measure**, a click adds a second part without Shift; choosing a third starts a new pair.
+  A whole body is picked alone. Body size and volume, area, radius, edge length, angle and shortest
+  distance between two trimmed parts come from the CAD worker, not the viewport's triangles or the
+  parts' centers. The worker answers only angles defined by two straight edges or two flat faces.
+  Requests identify the shown view and are read-only. The editor ignores results from a superseded
+  selection or view.
 - `box.ts` tests the projected triangles or segments against the rectangle. Left to right requires
   the whole part inside; right to left requires contact. Both require a place inside the box where
   the part is not covered. The box adds faces unless a tool requests a different kind.

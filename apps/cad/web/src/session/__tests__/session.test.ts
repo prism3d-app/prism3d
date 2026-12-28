@@ -177,15 +177,16 @@ test("undo after a failed rebuild can still measure the last solid without build
   expect(session.measure(1, [edge])).toBeUndefined();
 });
 
-test("measurement refuses picks that cannot describe an edge length or a distance between parts in the view", async () => {
+test("measurement refuses malformed, mixed-body and nonexistent picks", async () => {
   const { session } = open();
   const edge = leftFront(await settled(session), 15);
   const invalid: readonly unknown[] = [
     null,
     [],
     [null, edge],
-    [{ ...edge, kind: "body" }],
-    [{ ...edge, kind: "face" }],
+    [{ ...edge, kind: "body", index: 1 }],
+    [{ ...edge, kind: "body", index: 0 }, edge],
+    [{ ...edge, kind: "face", index: 100 }],
     [{ ...edge, body: "s_other/1" }],
     [{ ...edge, index: -1 }],
     [{ ...edge, index: 1.5 }],

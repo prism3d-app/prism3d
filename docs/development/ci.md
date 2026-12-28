@@ -113,6 +113,12 @@ bytes behind the same tag, version or URL.
   exact executable it runs as well. Refuse missing or mismatched artifacts; do
   not fall back to another version, an unverified binary, or a different engine.
 
+[Dependabot](../../.github/dependabot.yml) checks the root Bun workspace, `e2e/` and
+`e2e/server/` daily. Each has its own lockfile. Routine minor and patch updates are
+grouped with a seven-day cooldown. Don't rely on version updates to catch every
+transitive dependency: run `bun audit` from the directory containing the affected
+lockfile and verify the fix there with `bun install --frozen-lockfile`.
+
 ## Writing workflows
 
 - **No logic in YAML.** A `run:` step calls a script that has tests. Keep an inline step to a few commands. Test both success and failure, including any inline logic.
@@ -399,6 +405,21 @@ under [ADR 0032](../adr/0032-product-releases.md).
   annotation. Each [publishing job](../../.github/workflows/publish.yml) reconstructs
   it from the tagged source, all other tags and fresh release history. A changed
   SHA, version, baseline or selection stops the run. A lightweight tag is not approval.
+
+**Before tagging**, run `python3 -m tools.release.preflight --github ../prism3d-plan.json`
+from that same clean checkout with the reviewed plan including notes. The
+[preflight](../../tools/release/preflight.py) compares local and remote version tags,
+recomputes the plan without reserving a tag, checks immutable releases and the
+publishing switches, stages the selected Helm and Compose downloads in a temporary
+directory, verifies checksums, and runs Buildx Bake checks for both architectures.
+It checks build definitions, not native image execution, registry permissions or signatures.
+
+When `SITE_PUBLISH` is enabled, the command also checks the reusable workflow's
+named secret mapping, the tag-only environment and reviewers, the Pages project
+and account configuration, and the **name** of the environment secret. This is a
+maintainer command, not a PR job: `gh` needs access to repository and environment
+settings. It cannot read the token value or prove that Cloudflare accepts it.
+It never deploys or changes settings. A passing preflight is not release approval.
 
 `release.json` schema 1 records the UTC verification date (`verified_on`), tag, channel,
 source SHA and all four products. Use GitHub's `published_at` for the actual publication
@@ -1262,6 +1283,11 @@ deduplicates identical targets, without collapsing the regular and USB Workshop 
 Each sandbox fetches its producer's immutable artifact IDs within the same run and verifies
 the expected build tags before testing. Sandboxes use `--no-build`, fresh databases and fresh
 Playwright runs. No Docker daemon, workshop volume, credential or test result is restored.
+
+Sandbox payloads, assembled images and intermediate Rust coverage inputs expire
+after two days. If a failed-job retry needs expired inputs, **re-run all jobs**
+on that commit; never substitute artifacts from another run. E2E failure diagnostics
+and visual reports last seven days. Final owner coverage reports last 30 days.
 
 ## Rust owner checks
 
