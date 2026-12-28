@@ -67,7 +67,9 @@ test("phones can still download a revision without being offered its editor", as
     const { ui } = fixture({ files, installed: owners(["projects", "cad", "slicer"]) });
     const row = within(await ui.findByRole("group", { name: "bracket.cad, revision 2" }));
     expect(row.queryByRole("link", { name: /^Open in/ })).toBeNull();
-    expect(row.getByRole("link", { name: "Download bracket.cad, revision 2" })).toBeTruthy();
+    expect(row.getByRole("link", { name: "Download bracket.cad, revision 2" }).getAttribute("href")).toBe(
+      "/api/projects/library/bracket/revisions/wide/original",
+    );
   } finally {
     dom.setViewport({ width: innerWidth });
   }

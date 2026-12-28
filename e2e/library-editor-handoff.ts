@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
 import { strToU8, zipSync } from "fflate";
+import { startBlankDesign } from "./cad-page";
 import { clipFile, importClip, originalLink } from "./projects-owner-files";
+import { workspaceLink } from "./shell-navigation";
 import { expectClipWidth } from "./slicer-library";
 
 const editorNames = ["CAD", "Slicer"] as const;
@@ -83,10 +85,16 @@ async function prepare(page: Page, editor: Editor) {
   return { link, destination, detail, anchor, original };
 }
 
-// CAD may manage an editing lease; it is not a save. Reads like Slicer availability are also not writes.
 const editingLease = /^\/api\/projects\/library\/[^/]+\/files\/[^/]+\/lock(?:\/[^/]+)?$/;
+const scan = /^\/api\/projects\/library\/[^/]+\/external-changes\/scan$/;
 const writeOwner = /^\/api\/(?:projects\/library|slicer\/jobs|production|printers)(?:\/|$)/;
 const revisionBytes = /^\/api\/projects\/library\/[^/]+\/revisions\/[^/]+\/(?:original|download|mesh)$/;
+
+function observesWrite(method: string, path: string) {
+  // A Library visit can check its working directory on return; scanning does not accept changes.
+  if (method === "POST" && scan.test(path)) return false;
+  return method !== "GET" && method !== "HEAD" && writeOwner.test(path) && !editingLease.test(path);
+}
 
 function watchHandoff(page: Page) {
   const reads = new Set<string>();
@@ -95,9 +103,7 @@ function watchHandoff(page: Page) {
     const { pathname } = new URL(request.url());
     const method = request.method();
     if (method === "GET" && revisionBytes.test(pathname)) reads.add(pathname);
-    if (method !== "GET" && method !== "HEAD" && writeOwner.test(pathname) && !editingLease.test(pathname)) {
-      writes.push(`${method} ${pathname}`);
-    }
+    if (observesWrite(method, pathname)) writes.push(`${method} ${pathname}`);
   });
   return (original: string) => {
     // Neither the newer original nor a rebuilt download may stand in for the selected one.
@@ -106,7 +112,12 @@ function watchHandoff(page: Page) {
   };
 }
 
-async function openRevision(page: Page, handoff: Awaited<ReturnType<typeof prepare>>, status: 200 | Unavailable) {
+async function openRevision(
+  page: Page,
+  handoff: Awaited<ReturnType<typeof prepare>>,
+  status: 200 | Unavailable,
+  confirm?: () => Promise<void>,
+) {
   const { link, destination, original } = handoff;
   const expected = address(new URL(destination, page.url()));
   const href = await link.getAttribute("href");
@@ -117,7 +128,10 @@ async function openRevision(page: Page, handoff: Awaited<ReturnType<typeof prepa
     page.waitForResponse(
       (response) => response.request().method() === "GET" && new URL(response.url()).pathname === original,
     ),
-    link.press("Enter"),
+    (async () => {
+      await link.press("Enter");
+      await confirm?.();
+    })(),
   ]);
   expect(response.status()).toBe(status);
   await expect.poll(() => address(new URL(page.url()))).toEqual(expected);
@@ -125,8 +139,9 @@ async function openRevision(page: Page, handoff: Awaited<ReturnType<typeof prepa
 
 async function opensEarlierAndReturns(page: Page, editor: Editor) {
   const handoff = await prepare(page, editor);
+  const confirm = editor === "CAD" ? await keepDesignOpen(page, handoff.detail) : undefined;
   const checkTraffic = watchHandoff(page);
-  await openRevision(page, handoff, 200);
+  await openRevision(page, handoff, 200, confirm);
   if (editor === "CAD") {
     await expect(page.getByRole("region", { name: "Design", exact: true })).toHaveAttribute("aria-busy", "false");
     const wall = page.getByRole("listitem").filter({ has: page.getByText("wall", { exact: true }) });
@@ -139,6 +154,22 @@ async function opensEarlierAndReturns(page: Page, editor: Editor) {
   await expect(page).toHaveURL(handoff.detail + handoff.anchor);
   await expect(handoff.link).toBeFocused();
   checkTraffic(handoff.original);
+}
+
+async function keepDesignOpen(page: Page, detail: string) {
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await (await workspaceLink(nav, "CAD")).click();
+  await startBlankDesign(page);
+  const workers = page.workers();
+  expect(workers).toHaveLength(1);
+  await page.goBack();
+  await expect(page).toHaveURL(detail);
+  return async () => {
+    const close = page.getByRole("button", { name: "Close and open revision", exact: true });
+    await expect(close).toBeVisible();
+    expect(page.workers()).toEqual(workers);
+    await close.click();
+  };
 }
 
 async function leavesUnavailable(page: Page, editor: Editor, status: Unavailable) {
@@ -154,9 +185,15 @@ async function leavesUnavailable(page: Page, editor: Editor, status: Unavailable
   );
   await openRevision(page, handoff, status);
   const workspace = page.locator(editor === "CAD" ? "cad-page" : "slicer-page");
-  const alert = (editor === "CAD" ? workspace.locator("cad-start") : workspace).getByRole("alert");
+  const alert = workspace.getByRole("alert");
   await expect(alert).toBeVisible();
   await expect(alert).toHaveAttribute("data-error", editor === "CAD" ? "missing" : "library-access");
+  if (editor === "Slicer") {
+    await expect(workspace.getByRole("link", { name: "Back to Library" })).toHaveAttribute(
+      "href",
+      handoff.detail + handoff.anchor,
+    );
+  }
   await expect(workspace.getByRole("region", { name: /^(Design|Plates and parts)$/ })).toHaveCount(0);
   await expect(workspace.getByRole("link", { name: /^Download\b/ })).toHaveCount(0);
   await expect(workspace.getByRole("button", { name: /^(Save|Queue|Add to queue|Print|Start print)\b/ })).toHaveCount(

@@ -46,9 +46,9 @@ export const currentProfile: Resource<string> = {
 };
 
 /** Only the same verified session may publish the result of opening a design. */
-export function whileSameAccess(runtime: BrowserRuntime) {
+export function whileSameAccess(runtime: BrowserRuntime, signal?: AbortSignal) {
   const before = JSON.stringify(runtime.session);
-  return () => runtime.session !== null && JSON.stringify(runtime.session) === before;
+  return () => !signal?.aborted && runtime.session !== null && JSON.stringify(runtime.session) === before;
 }
 
 class NotGiven extends Error {
@@ -72,16 +72,22 @@ function original(saved: SavedDesign, isAllowed: () => boolean): Resource<Blob> 
 }
 
 /** The bytes of that revision, or why there are none. A read that loses access for a moment starts again after it. */
-export function readSaved(runtime: BrowserRuntime, saved: SavedDesign) {
+export function readSaved(runtime: BrowserRuntime, saved: SavedDesign, signal?: AbortSignal) {
   return new Promise<Blob | NotRead>((resolve) => {
-    if (!runtime.session) return resolve("unavailable");
-    const reading = runtime.watch(original(saved, whileSameAccess(runtime)), (value) => {
-      if (value.status === "loading" || value.status === "signed-out") return;
+    if (!runtime.session || signal?.aborted) return resolve("unavailable");
+    function complete(result: Blob | NotRead) {
+      signal?.removeEventListener("abort", abort);
       // It can answer before `watch` returns.
       queueMicrotask(() => reading.unsubscribe());
-      if (value.status === "ready") return resolve(value.data);
+      resolve(result);
+    }
+    const abort = () => complete("unavailable");
+    signal?.addEventListener("abort", abort, { once: true });
+    const reading = runtime.watch(original(saved, whileSameAccess(runtime, signal)), (value) => {
+      if (value.status === "loading" || value.status === "signed-out") return;
+      if (value.status === "ready") return complete(value.data);
       const error = value.status === "failed" ? value.error : undefined;
-      resolve(error instanceof NotGiven ? error.reason : "unavailable");
+      complete(error instanceof NotGiven ? error.reason : "unavailable");
     });
   });
 }

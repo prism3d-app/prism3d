@@ -29,7 +29,9 @@ function setup(place: () => Promise<HTMLElement>, href = address) {
   runtime.setSession(session);
   const flow = new RevisionHandoff(host, "cad");
   const opened: SavedRevision[] = [];
-  const receive = (revision: SavedRevision) => opened.push(revision);
+  const receive = (revision: SavedRevision): undefined => {
+    opened.push(revision);
+  };
   let pending: Promise<void> | undefined;
   const show = () =>
     render(
@@ -108,9 +110,7 @@ test("retries a failed placement, without dropping the exact selection", async (
   show();
   expect(host.querySelector('[role="alert"]')).not.toBeNull();
   expect(host.querySelector("a")?.getAttribute("href")).toBe("/workspace/library/projects/p1#revision-r1");
-  const retry = host.querySelector("button");
-  expect(retry?.textContent).toBe("Try again");
-  retry?.click();
+  host.querySelector<HTMLButtonElement>('button[data-action="secondary"]')?.click();
   await retried();
   show();
   chosen(element, saved);

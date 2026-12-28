@@ -62,10 +62,10 @@ export class SlicerPage extends LitElement {
 
   override disconnectedCallback() {
     this.#unsubscribe?.();
+    this.#handoff.stop();
     this.#reader?.leave();
     this.#reader = undefined;
     this.#library.clear();
-    this.#handoff.stop();
     if (this.#plates) this.#plates.update = undefined;
     this.#plates = undefined;
     this.#preview = undefined;
@@ -159,7 +159,7 @@ export class SlicerPage extends LitElement {
       this.#runtime,
       (saved) => {
         this.#focusNext = true;
-        this.#reader?.openLibrary(this.#runtime, saved);
+        return this.#reader?.openLibrary(this.#runtime, saved).opened;
       },
       model && { saved: model.library?.saved },
     );

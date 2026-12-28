@@ -211,6 +211,30 @@ test("a linked revision waits for permission to close another open design", asyn
   expect(workers.map(({ isEnded }) => isEnded)).toEqual([true, false]);
 });
 
+test.each(["original", "worker"])("leaving during a linked CAD %s does not publish that design", async (stage) => {
+  history.replaceState(null, "", "/workspace/cad?project=p1&file=f1&revision=r3");
+  const resolver = document.createElement("div");
+  place = async (tag) => (tag === "projects-open-revision" ? resolver : standIn(tag));
+  const reading = Promise.withResolvers<void>();
+  const late = Promise.withResolvers<Response>();
+  const file = await saved();
+  library = () => {
+    reading.resolve();
+    return late.promise;
+  };
+  const page = visit();
+  await waitFor(() => expect(resolver.isConnected).toBe(true));
+  if (stage === "worker") onStart = () => queueMicrotask(() => page.remove());
+  resolver.dispatchEvent(new CustomEvent("projects-file-chosen", { detail: revision }));
+  await reading.promise;
+  if (stage === "original") page.remove();
+  late.resolve(new Response(file));
+  if (stage === "worker") await waitFor(() => expect(workers.map(({ isEnded }) => isEnded)).toEqual([true]));
+  else await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(runtime.openWork.sessions).toEqual([]);
+  if (stage === "original") expect(workers).toEqual([]);
+});
+
 test("a damaged design from Library stays on the start screen as one that can be downloaded", async () => {
   const status = await chooseSaved(async () => new Response("PK but not really"));
   await waitFor(() => expect(status()).toMatchObject({ saved: revision, reason: expect.any(String) }));

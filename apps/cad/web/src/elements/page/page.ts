@@ -120,7 +120,7 @@ export class CadPage extends LitElement {
     if (!this.#screen || this.#size.isPhone) return;
     void this.#handoff.start(
       this.#runtime,
-      (saved) => void this.#open(fromLibrary(this.#runtime, saved, this.#runtime.session?.access.profile)),
+      (saved, signal) => this.#open(fromLibrary(this.#runtime, saved, this.#runtime.session?.access.profile), signal),
       this.#design,
     );
   };
@@ -138,9 +138,9 @@ export class CadPage extends LitElement {
   #discard = ({ detail: draft }: CustomEvent<Draft>) =>
     this.#confirm.ask(discarding(draft), () => void discardDraft(draft.id).catch((error) => console.error(error)));
 
-  #open(opening: Opening) {
+  #open(opening: Opening, signal?: AbortSignal) {
     const screen = this.#screen;
-    return openDesign(this.#runtime, opening, (status) => screen && Object.assign(screen, { status }));
+    return openDesign(this.#runtime, opening, (status) => screen && Object.assign(screen, { status }), signal);
   }
 
   #save = () => {
