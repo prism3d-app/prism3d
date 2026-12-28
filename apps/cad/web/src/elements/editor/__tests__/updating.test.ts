@@ -62,7 +62,7 @@ test("a quick rebuild says nothing, and one that takes long says how far it is",
   await view.findByRole("heading", { name: "Updating, step 1 of 4" });
   expect(view.getByRole("progressbar", { name: "Updating" }).getAttribute("max")).toBe("4");
   expect(view.getByRole("link", { name: "Help" }).getAttribute("href")).toBe("/help/cad/updating");
-  expect(view.getByText("Last built model")).toBeTruthy();
+  expect(view.getByText("0 bodies")).toBeTruthy();
   // There is nothing to put back.
   expect(within(card() ?? document.body).queryAllByRole("button")).toHaveLength(1);
   engine()?.resolve(new OtherEngine());
@@ -93,11 +93,14 @@ test("Stop keeps the change and marks the model out of date until Update", async
   expect(view.getByText("20 mm")).toBeTruthy();
   engine()?.resolve(new OtherEngine());
   await design.pack();
-  expect(view.getByText("Last built model")).toBeTruthy();
   fireEvent.click(update);
   await waitFor(() => expect(view.queryAllByText("1 body")).toHaveLength(1));
   expect(card()).toBeNull();
   await waitFor(() => expect(document.activeElement?.textContent).toBe("CAD"));
+  void design.run(slot("22 mm"));
+  await waitFor(() => expect(design.shown.isBuilding).toBe(true));
+  design.pause();
+  await view.findByText("Last built model");
   design.close();
 });
 
