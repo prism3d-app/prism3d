@@ -14,7 +14,7 @@ export class LastPages {
     signal: AbortSignal,
     private readonly admitted: () => boolean,
   ) {
-    // Browsers without the Navigation API remember the page when a link leaves it, not when Back does.
+    // Catch in-app history updates, including visits that lead into a form before leaving the destination.
     const history = (window as { navigation?: EventTarget }).navigation;
     history?.addEventListener("currententrychange", this.#moved, { signal });
   }
