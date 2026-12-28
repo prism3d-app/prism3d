@@ -18,8 +18,8 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use uuid::Uuid;
 
 use crate::{
-    Error, Jobs,
-    model::{self, Attempt, Change, Encoding, Job, JobId, Phase, Printer, Server, Source, Upload},
+    Error, Jobs, Lookup,
+    model::{self, Attempt, Change, Encoding, Job, JobId, Phase, Printer, Server, Upload},
     ports::Save,
 };
 
@@ -91,6 +91,7 @@ impl IntoResponse for ApiError {
             Self::Domain(Error::Dependency) => (S::SERVICE_UNAVAILABLE, "dependency"),
             Self::Domain(Error::Limit) => (S::PAYLOAD_TOO_LARGE, "limit"),
             Self::Domain(Error::Busy) => (S::TOO_MANY_REQUESTS, "busy"),
+            Self::Domain(Error::Space) => (S::INSUFFICIENT_STORAGE, "no_space"),
             Self::Domain(Error::Store(_) | Error::Document(_) | Error::Integrity) => {
                 tracing::error!(%self, "slice operation failed");
                 (S::INTERNAL_SERVER_ERROR, "store")
@@ -158,13 +159,28 @@ async fn availability(
     ))
 }
 
+#[derive(Serialize)]
+struct Match {
+    #[serde(flatten)]
+    status: Status,
+    current: Vec<PlateId>,
+}
+
 async fn file(
     State(jobs): State<Arc<Jobs>>,
     Extension(user): User,
-    body: Body<Source>,
-) -> Result<Json<Vec<Status>>, ApiError> {
-    let jobs = jobs.for_file(&user, body?.0).await?;
-    Ok(Json(jobs.into_iter().map(Status::from).collect()))
+    body: Body<Lookup>,
+) -> Result<Json<Vec<Match>>, ApiError> {
+    let lookup = body?.0;
+    let jobs = jobs.for_file(&user, lookup.source).await?;
+    Ok(Json(
+        jobs.into_iter()
+            .map(|job| Match {
+                current: lookup.current(&job),
+                status: job.into(),
+            })
+            .collect(),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -227,6 +243,7 @@ struct Plan {
 struct Selection {
     id: PlateId,
     encoding: Encoding,
+    settings: Option<prism3d_contracts::slicer_v1::Settings>,
 }
 
 async fn submit(
@@ -240,10 +257,10 @@ async fn submit(
     if markers.next().map(HeaderValue::as_bytes) != Some(b"1") || markers.next().is_some() {
         return Err(Error::Forbidden.into());
     }
-    let _permit = jobs.upload.try_acquire().map_err(|_| Error::Busy)?;
+    let _permit = jobs.upload.try_acquire().or(Err(Error::Busy))?;
     let (request, plates) = tokio::time::timeout(UPLOAD_TIME, read(upload))
         .await
-        .map_err(|_| Error::Limit)??;
+        .or(Err(Error::Limit))??;
     Ok(Json(jobs.submit(&user, request, plates).await?.into()))
 }
 
@@ -269,6 +286,7 @@ async fn read(mut upload: Multipart) -> Result<(model::Request, Vec<Upload>), Ap
         plates.push(Upload {
             plate: selection.id,
             encoding: selection.encoding,
+            settings: selection.settings,
             bytes: field.bytes().await?.to_vec(),
         });
     }

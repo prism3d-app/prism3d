@@ -1,28 +1,10 @@
 use super::*;
 
 #[tokio::test]
-async fn revoked_access_stops_execution_and_rechecking_after_a_slice_blocks_publication() {
+async fn an_accepted_slice_finishes_privately_after_sign_out_but_cannot_be_read_or_retried() {
     for pg in [false, true] {
         let mut f = Fixture::new(pg).await;
         let job = f.submit(&[FIRST]).await;
-        f.host.version.store(2, SeqCst);
-        f.worker.step().await.unwrap();
-        assert_eq!(
-            f.job().await.plates[0].state,
-            State::Failed(Failure::Access)
-        );
-        f.host.version.store(0, SeqCst);
-        assert!(matches!(
-            f.jobs
-                .change(&f.user, JOB, job.attempt, Change::Retry)
-                .await,
-            Err(Error::Forbidden)
-        ));
-        f.host.version.store(3, SeqCst);
-        f.jobs
-            .change(&f.user, JOB, job.attempt, Change::Retry)
-            .await
-            .unwrap();
         f.tool.mode.store(1, SeqCst);
         let revoke = async {
             f.tool.started.notified().await;
@@ -35,15 +17,22 @@ async fn revoked_access_stops_execution_and_rechecking_after_a_slice_blocks_publ
             f.jobs.for_file(&f.user, FILE).await,
             Err(Error::Forbidden)
         ));
-        f.host.version.store(4, SeqCst);
-        assert_eq!(
-            f.job().await.plates[0].state,
-            State::Failed(Failure::Access)
-        );
         assert!(matches!(
             f.jobs.download(&f.user, JOB, FIRST).await,
-            Err(Error::Missing)
+            Err(Error::Forbidden)
         ));
+        assert!(matches!(
+            f.jobs
+                .change(&f.user, JOB, job.attempt, Change::Retry)
+                .await,
+            Err(Error::Forbidden)
+        ));
+        f.host.version.store(4, SeqCst);
+        assert_eq!(f.job().await.phase(), Phase::Sliced);
+        assert_eq!(
+            f.jobs.download(&f.user, JOB, FIRST).await.unwrap().bytes,
+            vec![4, 42]
+        );
     }
 }
 
@@ -194,7 +183,7 @@ async fn a_full_queue_refuses_more_bytes_and_partial_results_never_publish() {
     };
     assert!(matches!(
         f.jobs.submit(&f.user, overflow, uploads(&[FIRST])).await,
-        Err(Error::Limit)
+        Err(Error::Busy)
     ));
     f.tool.mode.store(3, SeqCst);
     f.worker.step().await.unwrap();

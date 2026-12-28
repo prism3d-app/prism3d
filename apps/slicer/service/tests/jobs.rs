@@ -22,7 +22,7 @@ use slicer_service::{
         Change, DraftId, Encoding, Job, JobId, Phase, Printer, PrinterId, ProjectId, Request,
         RevisionId, Server, Source, State, Upload,
     },
-    ports::{Access, Actor, Authority, Hold, Operation, Owner, Save, Scope},
+    ports::{Access, Hold, Operation, Owner, Save, Scope},
 };
 use tokio::sync::Notify;
 use uuid::Uuid;
@@ -31,6 +31,8 @@ use uuid::Uuid;
 mod access;
 #[path = "jobs/api.rs"]
 mod api;
+#[path = "jobs/edits.rs"]
+mod edits;
 
 const fn id(value: u128) -> Uuid {
     Uuid::from_u128(value)
@@ -43,6 +45,7 @@ const SECOND: PlateId = PlateId(id(5));
 const THIRD: PlateId = PlateId(id(6));
 const FILE: Source = Source::Library {
     project: ProjectId(id(7)),
+    file: slicer_service::model::FileId(id(10)),
     revision: RevisionId(id(8)),
 };
 const SAVE: Save = Save {
@@ -56,44 +59,42 @@ struct Host {
     version: AtomicUsize,
 }
 
+fn scope_access(scope: Scope<'_>, owner: Owner) -> Result<(), Error> {
+    if matches!(scope, Scope::Configure(_)) && owner != ADMIN {
+        return Err(Error::Forbidden);
+    }
+    if let Scope::File(Source::Library { project, .. })
+    | Scope::Slice(Source::Library { project, .. }, _) = scope
+        && project != ProjectId(id(7))
+    {
+        return Err(Error::Missing);
+    }
+    if let Scope::Slice(_, printer) = scope
+        && printer.connected.is_some()
+    {
+        return Err(Error::Dependency);
+    }
+    Ok(())
+}
+
 impl Access for Host {
     fn now(&self) -> DateTime<Utc> {
         DateTime::from_timestamp(self.clock.load(SeqCst), 0).unwrap()
     }
 
-    fn hold<'a>(&'a self, actor: Actor<'a>, scope: Scope<'a>) -> Operation<'a, Hold> {
+    fn hold<'a>(&'a self, caller: &'a Caller, scope: Scope<'a>) -> Operation<'a, Hold> {
         Box::pin(async move {
-            let owner = match actor {
-                Actor::User(caller) => *self
-                    .audience
-                    .evidence::<Owner>(caller)
-                    .map_err(|_| Error::Unauthorized)?,
-                Actor::Worker(saved) => saved.owner,
-            };
+            let owner = *self
+                .audience
+                .evidence::<Owner>(caller)
+                .or(Err(Error::Unauthorized))?;
             let version = self.version.load(SeqCst);
             if version == 0 {
                 return Err(Error::Forbidden);
             }
-            if matches!(scope, Scope::Configure(_)) && owner != ADMIN {
-                return Err(Error::Forbidden);
-            }
-            if let Scope::File(source) | Scope::Slice(source, _) = scope
-                && source != FILE
-                && !matches!(source, Source::Device(_))
-            {
-                return Err(Error::Missing);
-            }
-            if let Scope::Slice(_, printer) = scope
-                && printer.connected.is_some()
-            {
-                return Err(Error::Dependency);
-            }
-            let authority = Authority {
-                owner,
-                revision: Uuid::from_u128(version.try_into().unwrap()),
-            };
+            scope_access(scope, owner)?;
             Ok(Hold {
-                authority,
+                owner,
                 guard: Box::new(()),
             })
         })
@@ -112,7 +113,7 @@ impl Access for Host {
                 return Err(Error::Forbidden);
             }
             assert_eq!(
-                (hold.authority.owner, job.request.source, plate, bytes),
+                (hold.owner, job.request.source, plate, bytes),
                 (USER, FILE, FIRST, vec![4, 42])
             );
             Ok(RevisionId(intent.save_id))
@@ -131,7 +132,12 @@ struct Tool {
 }
 
 impl Engine for Tool {
-    fn availability(&self, _: &Target, _: &Settings) -> Availability {
+    fn availability(&self, _: &Target, settings: &Settings) -> Availability {
+        if let Settings::PrusaSlicer(native) = settings
+            && native.overrides.keys().any(|key| key != "layer_height")
+        {
+            return Availability::Unavailable(Unavailable::UnsupportedSettings);
+        }
         match self.version.load(SeqCst) {
             2 => Availability::Unavailable(Unavailable::Isolation),
             n => Availability::Available {
@@ -159,6 +165,11 @@ impl Engine for Tool {
                 Input::Stl(bytes) | Input::ThreeMf(bytes) => bytes,
             };
             bytes.push(42);
+            if let Settings::PrusaSlicer(native) = &plate.settings
+                && let Some(height) = native.overrides.get("layer_height")
+            {
+                bytes.extend(height.as_bytes());
+            }
             Ok(file(bytes))
         })
     }
@@ -170,7 +181,11 @@ fn file(bytes: Vec<u8>) -> Output {
         summary: Summary {
             estimates: Estimates {
                 print_seconds: Some(600),
-                material_milligrams: None,
+                filaments: vec![prism3d_contracts::slicer_v1::Material {
+                    total_milligrams: Some(1500),
+                    support_milligrams: Some(260),
+                    purge_milligrams: None,
+                }],
             },
             format: Format::SlicedThreeMf,
             messages: vec![Message {
@@ -191,6 +206,26 @@ enum Db {
 }
 
 impl Db {
+    async fn plate_count(&self) -> i64 {
+        let sql = "SELECT count(*) FROM slice_plates";
+        match self {
+            Self::Postgres(db) => sqlx::query_scalar(sql).fetch_one(&db.pool).await.unwrap(),
+            Self::Sqlite(root) => {
+                use sqlx::ConnectOptions;
+                let mut connection = sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(root.path().join("slicer.sqlite3"))
+                    .read_only(true)
+                    .connect()
+                    .await
+                    .unwrap();
+                sqlx::query_scalar(sql)
+                    .fetch_one(&mut connection)
+                    .await
+                    .unwrap()
+            }
+        }
+    }
+
     async fn new(pg: bool) -> Self {
         if pg {
             Self::Postgres(test_support::postgres().await)
@@ -315,6 +350,7 @@ fn profiles() -> Profiles {
         printer: "Core".into(),
         process: "Fine".into(),
         filaments: vec!["PLA".into()],
+        overrides: Default::default(),
     }
 }
 
@@ -340,6 +376,7 @@ fn uploads(plates: &[PlateId]) -> Vec<Upload> {
         .iter()
         .map(|&plate| Upload {
             plate,
+            settings: None,
             encoding: if plate == FIRST {
                 Encoding::ThreeMf
             } else {
@@ -499,12 +536,6 @@ async fn expiry_starts_at_completion_and_never_deletes_live_jobs() {
             Err(Error::Missing)
         ));
         assert!(!f.worker.step().await.unwrap());
-        if let Db::Postgres(db) = &f.db {
-            let count: i64 = sqlx::query_scalar("SELECT count(*) FROM slice_plates")
-                .fetch_one(&db.pool)
-                .await
-                .unwrap();
-            assert_eq!(count, 0);
-        }
+        assert_eq!(f.db.plate_count().await, 0);
     }
 }

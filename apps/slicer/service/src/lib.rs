@@ -1,6 +1,7 @@
 //! Private server slicing. The release supplies Host, Projects and the installed tools.
 
 mod http;
+mod lookup;
 pub mod model;
 pub mod ports;
 mod store;
@@ -10,17 +11,18 @@ use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use prism3d_contracts::{
     host::identity_v1::Caller,
-    slicer_v1::{Availability, Engine, Output, PlateId, Unavailable},
+    slicer_v1::{Availability, Engine, Output, PlateId, Settings, Unavailable},
 };
 use tokio::sync::{Mutex, Notify};
 use uuid::Uuid;
 
 pub use http::routes;
+pub use lookup::{Lookup, OpenPlate};
 use model::{
-    Attempt, Change, Checksum, Job, JobId, Printer, Record, Request, RevisionId, Server, Source,
-    State, Upload,
+    Attempt, Change, Checksum, Job, JobId, PlateStatus, Printer, Record, Request, RevisionId,
+    Server, Source, State, Upload,
 };
-use ports::{Access, Actor, Hold, Save, Scope};
+use ports::{Access, Hold, Save, Scope};
 pub use store::StartError;
 use store::Store;
 pub use worker::Worker;
@@ -40,8 +42,10 @@ pub enum Error {
     Conflict,
     #[error("slice limit exceeded")]
     Limit,
-    #[error("a plate is already being uploaded")]
+    #[error("the server is busy")]
     Busy,
+    #[error("no space left for this slice")]
+    Space,
     #[error("the selected slicer is unavailable")]
     Unavailable(Unavailable),
     #[error("a required owner is unavailable")]
@@ -99,11 +103,11 @@ impl Jobs {
         Ok((jobs.clone(), Worker::new(jobs)))
     }
 
-    async fn hold(&self, actor: Actor<'_>, scope: Scope<'_>) -> Result<Hold, Error> {
-        // A verification outage must not stall the only worker.
-        tokio::time::timeout(Duration::from_secs(5), self.access.hold(actor, scope))
+    async fn hold(&self, caller: &Caller, scope: Scope<'_>) -> Result<Hold, Error> {
+        // Bound verification separately from submission and the execution deadline.
+        tokio::time::timeout(Duration::from_secs(5), self.access.hold(caller, scope))
             .await
-            .map_err(|_| Error::Dependency)?
+            .or(Err(Error::Dependency))?
     }
 
     /// Resolve the current per-printer preference without selecting a fallback.
@@ -111,9 +115,7 @@ impl Jobs {
     /// Refuses inaccessible printers and missing admission.
     pub async fn preferred(&self, caller: &Caller, printer: &Printer) -> Result<Server, Error> {
         printer.validate()?;
-        let _hold = self
-            .hold(Actor::User(caller), Scope::Preferences(printer))
-            .await?;
+        let _hold = self.hold(caller, Scope::Preferences(printer)).await?;
         self.store.preferred(printer).await
     }
 
@@ -127,15 +129,13 @@ impl Jobs {
         server: Server,
     ) -> Result<(), Error> {
         printer.validate()?;
-        let _hold = self
-            .hold(Actor::User(caller), Scope::Configure(printer))
-            .await?;
+        let _hold = self.hold(caller, Scope::Configure(printer)).await?;
         self.store.prefer(printer, server).await
     }
 
-    fn installed(&self, request: &Request, server: Server) -> Availability {
+    fn installed(&self, request: &Request, server: Server, settings: &Settings) -> Availability {
         match self.engines.get(&server) {
-            Some(engine) => engine.availability(&request.printer.target, &request.settings),
+            Some(engine) => engine.availability(&request.printer.target, settings),
             None => Availability::Unavailable(Unavailable::NotInstalled),
         }
     }
@@ -150,7 +150,7 @@ impl Jobs {
     ) -> Result<Availability, Error> {
         let _hold = self.admit(caller, request).await?;
         let server = self.select(request).await?;
-        Ok(self.installed(request, server))
+        Ok(self.installed(request, server, &request.settings))
     }
 
     async fn select(&self, request: &Request) -> Result<Server, Error> {
@@ -163,11 +163,35 @@ impl Jobs {
     }
 
     async fn admit(&self, caller: &Caller, request: &Request) -> Result<Hold, Error> {
-        self.hold(
-            Actor::User(caller),
-            Scope::Slice(request.source, &request.printer),
-        )
-        .await
+        request.printer.validate()?;
+        self.hold(caller, Scope::Slice(request.source, &request.printer))
+            .await
+    }
+
+    fn build(
+        &self,
+        request: &Request,
+        server: Server,
+        plates: &[PlateStatus],
+    ) -> Result<String, Error> {
+        let version = match self.installed(request, server, &request.settings) {
+            Availability::Available { version } => version,
+            Availability::Unavailable(reason) => return Err(Error::Unavailable(reason)),
+        };
+        for plate in plates
+            .iter()
+            .filter(|plate| plate.settings != request.settings)
+        {
+            server.validate(&plate.settings)?;
+            match self.installed(request, server, &plate.settings) {
+                Availability::Available { version: build } if version == build => {}
+                Availability::Available { .. } => {
+                    return Err(Error::Unavailable(Unavailable::VersionChanged));
+                }
+                Availability::Unavailable(reason) => return Err(Error::Unavailable(reason)),
+            }
+        }
+        Ok(version)
     }
 
     /// Accept the entire snapshot atomically. An identical submission after a
@@ -186,19 +210,19 @@ impl Jobs {
         let now = self.access.now();
         self.store.expire(now).await?;
         if let Some(old) = self.store.find(request.id).await? {
-            let same = old.authority.owner == hold.authority.owner
+            let same = old.owner == hold.owner
                 && old.job.request == request
                 && old.job.plates.len() == plates.len()
                 && old.job.plates.iter().zip(&plates).all(|(a, b)| {
-                    a.id == b.id && a.checksum == b.checksum && a.encoding == b.encoding
+                    a.id == b.id
+                        && a.checksum == b.checksum
+                        && a.encoding == b.encoding
+                        && a.settings == b.settings
                 });
             return same.then_some(old.job).ok_or(Error::Conflict);
         }
         let server = self.select(&request).await?;
-        let version = match self.installed(&request, server) {
-            Availability::Available { version } => version,
-            Availability::Unavailable(reason) => return Err(Error::Unavailable(reason)),
-        };
+        let version = self.build(&request, server, &plates)?;
         let job = Job {
             request,
             server,
@@ -209,7 +233,7 @@ impl Jobs {
             attempt: Attempt(Uuid::new_v4()),
         };
         let record = Record {
-            authority: hold.authority,
+            owner: hold.owner,
             job,
         };
         self.store.insert(&record, uploads).await?;
@@ -217,18 +241,24 @@ impl Jobs {
         Ok(record.job)
     }
 
-    /// Resume private work on the same device draft or exact Library revision.
+    /// Resume private work on the same draft or logical Library file.
     /// # Errors
     /// Requires current access to that exact file.
     pub async fn for_file(&self, caller: &Caller, source: Source) -> Result<Vec<Job>, Error> {
-        let hold = self.hold(Actor::User(caller), Scope::File(source)).await?;
-        let records = self.store.list(Some(hold.authority.owner)).await?;
+        let hold = self.hold(caller, Scope::File(source)).await?;
+        let owner = hold.owner;
+        drop(hold);
+        let records = self.store.list(Some((owner, source))).await?;
         let now = self.access.now();
-        Ok(records
+        let jobs: Vec<_> = records
             .into_iter()
             .map(|row| row.job)
-            .filter(|job| job.request.source == source && job.expires.is_none_or(|t| t > now))
-            .collect())
+            .filter(|job| job.expires.is_none_or(|t| t > now))
+            .collect();
+        let sources: Vec<_> = jobs.iter().map(|job| job.request.source).collect();
+        let access = self.hold(caller, Scope::History(&sources)).await?;
+        access.verify(owner)?;
+        Ok(jobs)
     }
 
     async fn current(&self, id: JobId) -> Result<Record, Error> {
@@ -250,12 +280,9 @@ impl Jobs {
         let hold = if retry {
             self.admit(caller, request).await?
         } else {
-            self.hold(Actor::User(caller), Scope::File(request.source))
-                .await?
+            self.hold(caller, Scope::File(request.source)).await?
         };
-        if hold.authority.owner != record.authority.owner {
-            return Err(Error::Missing);
-        }
+        hold.verify(record.owner)?;
         Ok((hold, record.job.request))
     }
 
@@ -274,15 +301,16 @@ impl Jobs {
         let mut record = self.current(id).await?;
         if record.job.attempt != attempt
             || record.job.request != request
-            || record.authority.owner != hold.authority.owner
+            || record.owner != hold.owner
         {
             return Err(Error::Conflict);
         }
         record.job.change(change, self.access.now())?;
         if change == Change::Retry {
-            record.authority = hold.authority;
+            self.store.retry(&record).await?;
+        } else {
+            self.store.update(&record, None).await?;
         }
-        self.store.update(&record, None).await?;
         self.wake.notify_one();
         Ok(record.job)
     }
@@ -296,7 +324,7 @@ impl Jobs {
         let (hold, request) = self.owner(caller, id, false).await?;
         let _gate = self.gate.lock().await;
         let mut record = self.current(id).await?;
-        if record.authority.owner != hold.authority.owner || record.job.request != request {
+        if record.owner != hold.owner || record.job.request != request {
             return Err(Error::Missing);
         }
         let State::Sliced(file) = &record.job.plate(plate)?.state else {

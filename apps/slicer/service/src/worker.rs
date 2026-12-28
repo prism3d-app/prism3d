@@ -12,7 +12,6 @@ use tokio::{
 use crate::{
     Error, Jobs,
     model::{Attempt, Checksum, JobId, OUTPUT_BYTES, Record, ResultFile, State},
-    ports::{Actor, Hold, Scope},
 };
 
 // An abandoned request can miss its wake after committing. Bound that delay.
@@ -63,7 +62,7 @@ impl Worker {
         };
         let result = self.execute(&record, work).await?;
         if let Some(result) = result {
-            self.publish(&record, work, result).await?;
+            self.publish(work, result).await?;
         }
         Ok(true)
     }
@@ -91,21 +90,6 @@ impl Worker {
         Ok(Some((record, work)))
     }
 
-    async fn admission(&self, record: &Record) -> Result<Hold, Failure> {
-        let request = &record.job.request;
-        self.jobs
-            .hold(
-                Actor::Worker(record.authority),
-                Scope::Slice(request.source, &request.printer),
-            )
-            .await
-            .and_then(|hold| hold.verify(record.authority))
-            .map_err(|error| {
-                tracing::warn!(%error,"cannot verify slice access");
-                Failure::Access
-            })
-    }
-
     async fn execute(
         &self,
         record: &Record,
@@ -113,19 +97,16 @@ impl Worker {
     ) -> Result<Option<Result<Output, Failure>>, Error> {
         let job = &record.job;
         let request = &job.request;
-        let Ok(hold) = self.admission(record).await else {
-            return Ok(Some(Err(Failure::Access)));
-        };
-        let installed = self.jobs.installed(request, job.server);
-        if let Err(failure) = installed.require_version(&job.version) {
-            return Ok(Some(Err(failure)));
-        }
-        let engine = self.jobs.engines.get(&job.server).ok_or(Error::Integrity)?;
         let input = job
             .plates
             .iter()
             .find(|p| p.id == work.plate)
             .ok_or(Error::Integrity)?;
+        let installed = self.jobs.installed(request, job.server, &input.settings);
+        if let Err(failure) = installed.require_version(&job.version) {
+            return Ok(Some(Err(failure)));
+        }
+        let engine = self.jobs.engines.get(&job.server).ok_or(Error::Integrity)?;
         let bytes = self.jobs.store.bytes(work.id, work.plate, "input").await?;
         if Checksum::of(&bytes) != input.checksum {
             return Ok(Some(Err(Failure::InvalidInput)));
@@ -133,10 +114,10 @@ impl Worker {
         let plate = Plate {
             id: work.plate,
             target: request.printer.target.clone(),
-            settings: request.settings.clone(),
+            settings: input.settings.clone(),
             input: input.encoding.input(bytes),
         };
-        self.invoke(work, engine.as_ref(), plate, hold).await
+        self.invoke(work, engine.as_ref(), plate).await
     }
 
     async fn invoke(
@@ -144,7 +125,6 @@ impl Worker {
         work: Work,
         engine: &dyn Engine,
         plate: Plate,
-        hold: Hold,
     ) -> Result<Option<Result<Output, Failure>>, Error> {
         let (sender, mut receiver) = watch::channel(Progress::default());
         let report = |value| {
@@ -156,10 +136,9 @@ impl Worker {
             return Ok(None);
         }
         let mut invocation = engine.slice(plate, &report);
-        // Check admission through launch, not for an entire half-hour slice.
+        // Serialize launch against cancellation, not the entire slice.
         let first =
             std::future::poll_fn(|cx| std::task::Poll::Ready(invocation.as_mut().poll(cx))).await;
-        drop(hold);
         drop(_gate);
         if let std::task::Poll::Ready(result) = first {
             return Ok(Some(result));
@@ -196,30 +175,21 @@ impl Worker {
         .then_some(current))
     }
 
-    async fn publish(
-        &self,
-        original: &Record,
-        work: Work,
-        result: Result<Output, Failure>,
-    ) -> Result<(), Error> {
-        let admission = self.admission(original).await;
+    async fn publish(&self, work: Work, result: Result<Output, Failure>) -> Result<(), Error> {
         let _gate = self.jobs.gate.lock().await;
         let Some(mut current) = self.running(work).await? else {
             return Ok(());
         };
         let plate = current.job.plate(work.plate)?;
         let result = result.and_then(check);
-        let bytes = match (&admission, result) {
-            (Err(_), _) => {
-                plate.state = State::Failed(Failure::Access);
-                None
-            }
-            (Ok(_), Err(reason)) => {
+        let bytes = match result {
+            Err(reason) => {
                 plate.state = State::Failed(reason);
                 None
             }
-            (Ok(_), Ok(output)) => {
+            Ok(output) => {
                 plate.state = State::Sliced(ResultFile {
+                    size: u64::try_from(output.bytes.len()).or(Err(Error::Space))?,
                     summary: output.summary,
                     checksum: Checksum::of(&output.bytes),
                 });
@@ -232,7 +202,7 @@ impl Worker {
 }
 
 fn check(output: Output) -> Result<Output, Failure> {
-    let summary = serde_json::to_vec(&output.summary).map_err(|_| Failure::InvalidOutput)?;
+    let summary = serde_json::to_vec(&output.summary).or(Err(Failure::InvalidOutput))?;
     if output.bytes.is_empty() {
         Err(Failure::InvalidOutput)
     } else if output.bytes.len() > OUTPUT_BYTES || summary.len() > MESSAGE_BYTES {

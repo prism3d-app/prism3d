@@ -1,6 +1,6 @@
 //! One plate per invocation. These values travel to a worker, not a printer.
 
-use std::num::NonZeroU32;
+use std::{collections::BTreeMap, num::NonZeroU32};
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -41,6 +41,9 @@ pub struct Profiles {
     pub printer: String,
     pub process: String,
     pub filaments: Vec<String>,
+    /// Explicit values in this slicer's native syntax. Resolve against the
+    /// installed build's allowlist, never as CLI arguments or profile scripts.
+    pub overrides: BTreeMap<String, String>,
 }
 
 /// Native profile selection. Never reinterpret one engine's settings as another's.
@@ -141,11 +144,20 @@ pub struct Message {
     pub position_microns: Option<[i64; 3]>,
 }
 
-/// Missing estimates are unknown, not zero.
+/// One entry per filament in native profile order. Total includes support
+/// and purge; neither component should be added to it a second time.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Material {
+    pub total_milligrams: Option<u64>,
+    pub support_milligrams: Option<u64>,
+    pub purge_milligrams: Option<u64>,
+}
+
+/// Missing estimates are unknown, not zero. No inventory is consumed.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Estimates {
     pub print_seconds: Option<u64>,
-    pub material_milligrams: Option<u64>,
+    pub filaments: Vec<Material>,
 }
 
 /// Opaque file format, never an instruction to run the toolpath.

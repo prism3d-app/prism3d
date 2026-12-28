@@ -7,13 +7,10 @@ use sea_query::{Expr, ExprTrait, OnConflict, Order, Query};
 
 use crate::{
     Error,
-    model::{JobId, Printer, Record, Server, Upload},
+    model::{JobId, Printer, Record, Server, Source, Upload},
     ports::Owner,
 };
 
-// Bound the metadata sweep as well as the queue. Count retained inputs too,
-// otherwise a burst of short jobs bypasses the disk budget.
-const MAX_PLATES: i64 = 32;
 const JOBS: &str = "slice_jobs";
 const PLATES: &str = "slice_plates";
 const PREFERENCES: &str = "slice_preferences";
@@ -59,6 +56,7 @@ macro_rules! execute {
     }};
 }
 
+mod capacity;
 mod start;
 pub use start::StartError;
 
@@ -76,15 +74,16 @@ impl Store {
             .transpose()
     }
 
-    pub async fn list(&self, owner: Option<Owner>) -> Result<Vec<Record>, Error> {
+    pub async fn list(&self, file: Option<(Owner, Source)>) -> Result<Vec<Record>, Error> {
         let mut query = Query::select();
         query
             .column("document")
             .from(JOBS)
-            .order_by("submitted", Order::Asc)
-            .order_by("id", Order::Asc);
-        match owner {
-            Some(owner) => query.and_where(Expr::col("owner").eq(owner.0)),
+            .order_by("position", Order::Asc);
+        match file {
+            Some((owner, source)) => query
+                .and_where(Expr::col("owner").eq(owner.0))
+                .and_where(Expr::col("file_key").eq(source.file_key())),
             None => query.and_where(Expr::col("expires").is_null()).limit(1),
         };
         let rows: Vec<(String,)> = backend!(self, |db, builder| {
@@ -109,14 +108,22 @@ impl Store {
     pub async fn insert(&self, record: &Record, uploads: Vec<Upload>) -> Result<(), Error> {
         let job = &record.job;
         let id = job.request.id.0;
+        let document = serde_json::to_string(record)?;
+        let (pending, retained) = capacity::charge(job, document.len())?;
+        let position = self.admit(None, pending, retained).await?;
         let insert = Query::insert()
             .into_table(JOBS)
-            .columns(["id", "owner", "submitted", "document"])
+            .columns([
+                "id", "owner", "file_key", "position", "pending", "retained", "document",
+            ])
             .values_panic([
                 id.into(),
-                record.authority.owner.0.into(),
-                job.submitted.timestamp_micros().into(),
-                serde_json::to_string(record)?.into(),
+                record.owner.0.into(),
+                job.request.source.file_key().into(),
+                position.into(),
+                pending.into(),
+                retained.into(),
+                document.into(),
             ])
             .take();
         let mut inputs = Query::insert();
@@ -124,16 +131,8 @@ impl Store {
         for upload in uploads {
             inputs.values_panic([id.into(), upload.plate.0.into(), upload.bytes.into()]);
         }
-        let plates = Query::select()
-            .expr(Expr::col("plate").count())
-            .from(PLATES)
-            .take();
         backend!(self, |db, builder| {
             let mut tx = db.begin().await?;
-            let (used,): (i64,) = fetch!(&mut *tx, builder, plates, fetch_one);
-            if used + i64::try_from(job.plates.len()).map_err(|_| Error::Limit)? > MAX_PLATES {
-                return Err(Error::Limit);
-            }
             execute!(&mut *tx, builder, insert);
             execute!(&mut *tx, builder, inputs);
             tx.commit().await?;
@@ -148,12 +147,12 @@ impl Store {
     ) -> Result<(), Error> {
         let job = &record.job;
         let id = job.request.id.0;
-        let update = Query::update()
-            .table(JOBS)
-            .value("document", serde_json::to_string(record)?)
-            .value("expires", job.expires.map(|t| t.timestamp_micros()))
-            .and_where(Expr::col("id").eq(id))
-            .take();
+        let update = capacity::update(record)?;
+        let older = if let Some((plate, _)) = &output {
+            self.superseded(record, *plate).await?
+        } else {
+            Vec::new()
+        };
         backend!(self, |db, builder| {
             let mut tx = db.begin().await?;
             if execute!(&mut *tx, builder, update) != 1 {
@@ -169,6 +168,15 @@ impl Store {
                     .take();
                 if execute!(&mut *tx, builder, write) != 1 {
                     return Err(Error::Conflict);
+                }
+                for (previous, revision) in older {
+                    let release = Query::delete()
+                        .from_table(PLATES)
+                        .and_where(Expr::col("job").eq(previous.0))
+                        .and_where(Expr::col("plate").eq(plate.0))
+                        .take();
+                    execute!(&mut *tx, builder, release);
+                    execute!(&mut *tx, builder, revision);
                 }
             }
             tx.commit().await?;

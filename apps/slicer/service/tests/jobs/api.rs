@@ -50,6 +50,29 @@ async fn submit(router: Router, request: HttpRequest<Body>, expected: StatusCode
 }
 
 #[tokio::test]
+async fn exhausted_storage_is_not_reported_as_an_oversized_upload() {
+    let f = Fixture::new(true).await;
+    f.submit(&[FIRST]).await;
+    let Db::Postgres(pg) = &f.db else {
+        unreachable!()
+    };
+    // Simulate an existing full reservation without allocating GiB in a test.
+    sqlx::query("UPDATE slice_jobs SET retained = 4294967296")
+        .execute(&pg.pool)
+        .await
+        .unwrap();
+    let next = Request {
+        id: JobId(id(31)),
+        ..request()
+    };
+    let plan = json!({"request":next,"plates":[{"id":SECOND,"encoding":"stl"}]});
+    let data = multipart(&plan.to_string(), &[&SECOND.0.to_string()]);
+    let result = submit(api(&f), data, StatusCode::INSUFFICIENT_STORAGE).await;
+    assert_eq!(result["code"], "no_space");
+    assert_eq!(f.db.plate_count().await, 1);
+}
+
+#[tokio::test]
 async fn preview_before_upload_and_reopen_to_download_the_exact_result() {
     let mut f = Fixture::new(false).await;
     let preview = call(api(&f), "availability", json!(request()), StatusCode::OK).await;
@@ -61,7 +84,14 @@ async fn preview_before_upload_and_reopen_to_download_the_exact_result() {
     assert_eq!(queued["phase"], "waiting");
     assert_eq!(queued["request"]["id"], json!(JOB));
     assert!(f.worker.step().await.unwrap());
-    let list = call(api(&f), "jobs/file", json!(FILE), StatusCode::OK).await;
+    let lookup = json!({"source":FILE,"printer":request().printer,"server":"prusa_slicer",
+        "plates":[{"id":FIRST,"checksum":queued["plates"][0]["checksum"],"settings":request().settings}]});
+    let list = call(api(&f), "jobs/file", lookup, StatusCode::OK).await;
+    assert_eq!(list[0]["current"], json!([FIRST]));
+    assert_eq!(
+        list[0]["plates"][0]["state"]["sliced"]["summary"]["estimates"]["filaments"][0]["support_milligrams"],
+        260
+    );
     assert_eq!(list[0]["phase"], "sliced");
     assert_eq!(list[0]["plates"][0]["restarted"], false);
     assert_eq!(

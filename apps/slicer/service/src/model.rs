@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::{Error, ports::Authority};
+use crate::{Error, ports::Owner};
 
 /// Temporary copies expire from the end of a job, not from the upload.
 pub const RETENTION: TimeDelta = TimeDelta::hours(24);
@@ -34,6 +34,7 @@ id!(
     "One submission, reused only for an identical lost-reply retry."
 );
 id!(ProjectId, "An exact Library project.");
+id!(FileId, "The logical file across saves.");
 id!(
     RevisionId,
     "An exact Library revision, never the head of a file."
@@ -55,8 +56,18 @@ pub enum Source {
     Device(DraftId),
     Library {
         project: ProjectId,
+        file: FileId,
         revision: RevisionId,
     },
+}
+
+impl Source {
+    pub(crate) fn file_key(self) -> String {
+        match self {
+            Self::Device(draft) => format!("draft:{}", draft.0),
+            Self::Library { project, file, .. } => format!("{}:{}", project.0, file.0),
+        }
+    }
 }
 
 /// The browser cannot ask the server to run the browser engine.
@@ -86,6 +97,11 @@ impl Server {
         };
         if profiles.filaments.is_empty()
             || profiles.filaments.len() > 16
+            || profiles.overrides.len() > 256
+            || profiles
+                .overrides
+                .iter()
+                .any(|(name, value)| !setting(name, value))
             || [&profiles.printer, &profiles.process]
                 .into_iter()
                 .chain(&profiles.filaments)
@@ -97,12 +113,24 @@ impl Server {
     }
 }
 
+// The adapter must additionally allowlist each name and value against
+// its pinned schema. Block executable hooks even before dispatch.
+fn setting(name: &str, value: &str) -> bool {
+    let key = name.to_ascii_lowercase().replace('_', "");
+    valid_name(name)
+        && valid_name(value)
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        && !["script", "gcode", "postprocess", "command", "hook"]
+            .iter()
+            .any(|blocked| key.contains(blocked))
+}
+
 // Names are catalog selectors, never paths or command lines.
 fn valid_name(name: &str) -> bool {
     !name.trim().is_empty() && name.len() <= 256 && !name.contains(char::is_control)
 }
 
-/// A connected target must match the authoritative Machines description.
+/// A connected ID selects preferences. It is not evidence of live state or authority.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Printer {
@@ -112,7 +140,7 @@ pub struct Printer {
 
 impl Printer {
     pub(crate) fn validate(&self) -> Result<(), Error> {
-        valid_name(&self.target.model)
+        (valid_name(&self.target.model) && self.connected.is_none_or(|id| !id.0.is_nil()))
             .then_some(())
             .ok_or(Error::Invalid)
     }
@@ -160,6 +188,7 @@ impl Encoding {
 pub struct Upload {
     pub plate: PlateId,
     pub encoding: Encoding,
+    pub settings: Option<Settings>,
     pub bytes: Vec<u8>,
 }
 
@@ -168,6 +197,7 @@ pub struct Upload {
 pub struct ResultFile {
     pub summary: Summary,
     pub checksum: Checksum,
+    pub size: u64,
 }
 
 /// An edit invalidates the old input. A manual cancellation is retryable.
@@ -180,6 +210,7 @@ pub enum State {
     Failed(Failure),
     Cancelled,
     Edited,
+    Superseded,
 }
 
 impl State {
@@ -194,6 +225,8 @@ pub struct PlateStatus {
     pub id: PlateId,
     pub encoding: Encoding,
     pub checksum: Checksum,
+    pub input_bytes: u64,
+    pub settings: Settings,
     pub restarted: bool,
     pub state: State,
 }
@@ -235,7 +268,7 @@ impl Job {
                 State::Running(_) => return Phase::Running,
                 State::Sliced(_) => sliced += 1,
                 State::Failed(_) => failed += 1,
-                State::Cancelled | State::Edited => {}
+                State::Cancelled | State::Edited | State::Superseded => {}
             }
         }
         if waiting {
@@ -266,7 +299,7 @@ impl Job {
             }
             Change::Edit(id) => {
                 let plate = self.plate(id)?;
-                if !matches!(plate.state, State::Sliced(_)) {
+                if !matches!(plate.state, State::Sliced(_) | State::Superseded) {
                     plate.state = State::Edited;
                 }
             }
@@ -321,12 +354,11 @@ pub enum Change {
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Record {
-    pub authority: Authority,
+    pub owner: Owner,
     pub job: Job,
 }
 
 pub(crate) fn describe(request: &Request, uploads: &[Upload]) -> Result<Vec<PlateStatus>, Error> {
-    request.printer.validate()?;
     if !(1..=PLATES).contains(&uploads.len()) {
         return Err(Error::Invalid);
     }
@@ -343,6 +375,11 @@ pub(crate) fn describe(request: &Request, uploads: &[Upload]) -> Result<Vec<Plat
                 id: upload.plate,
                 encoding: upload.encoding,
                 checksum: Checksum::of(&upload.bytes),
+                input_bytes: u64::try_from(upload.bytes.len()).or(Err(Error::Limit))?,
+                settings: upload
+                    .settings
+                    .clone()
+                    .unwrap_or_else(|| request.settings.clone()),
                 restarted: false,
                 state: State::Waiting,
             })
