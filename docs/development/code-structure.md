@@ -138,6 +138,8 @@ Give each Lit element a folder named for its job. Keep together:
 
 For example, Filament publishes its spool element in its manifest. A printer card asks the runtime to load that tag and passes a spool code. The card neither reads the spool nor imports Filament. The element and its CSS, data access and tests stay in Filament, not `shared/`.
 
+Projects publishes `projects-choose-file` for an app that opens saved files. Give it `extension` (no dot) and `noun`, what that app calls such a file. The person chooses a project and then a file. The element dispatches `projects-file-chosen` with the exact revision, or `projects-choose-cancel`. It never reads the file itself.
+
 ### Publishing elements
 
 An app declares its folder ID, routes, sidebar entries, Settings section IDs, published tags and optional app dependencies in `manifest.json`. A route names a tag published by that app. The manifest does not register or authorize an HTTP route. A sidebar entry uses one of the app's routes. Set `"returns": false` on a route that [choosing its section again](../adr/0008-frontend-composition.md#one-worker-per-open-model-session) must not open, such as a form. List query names that open a form or finish a one-time action in `returnsWithout`; the page is returned to without them. Dependencies name apps, not modules; they need not be installed in the bare host.

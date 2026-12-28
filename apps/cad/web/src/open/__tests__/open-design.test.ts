@@ -15,7 +15,7 @@ const slot = (value: string) => ({ type: "parameter.change", parameter: "p_slot"
 
 function open({ design = slotted, given = withEngine }: { design?: Design | Blob; given?: Given } = {}) {
   const workers: LocalWorker[] = [];
-  const opened = new OpenDesign("Bracket", design, () => {
+  const opened = new OpenDesign("Bracket", design, undefined, () => {
     const worker = new LocalWorker(given);
     workers.push(worker);
     return worker;

@@ -63,14 +63,16 @@ export function projectDownload(
   return `${projectApi(id)}/revisions/${encodeURIComponent(revision_id)}/${endpoint}`;
 }
 
-export function libraryResource(): Resource<Library> {
+/** With an extension, such as `cad`, only the projects that have a file of that type. */
+export function libraryResource(extension?: string): Resource<Library> {
+  const path = extension === undefined ? "library" : `library?extension=${encodeURIComponent(extension)}`;
   return {
     owner: projectsOwner,
-    key: ["library"],
+    key: extension === undefined ? ["library"] : ["library", { extension }],
     staleTime: 0,
     async read({ request, session }) {
       if (session.access.role === "guest") throw new LibraryReadError(401);
-      const response = await request("library");
+      const response = await request(path);
       if (!response.ok) throw new LibraryReadError(response.status);
       const library: Library = await response.json();
       const importScope = response.headers.get(importScopeHeader) ?? undefined;

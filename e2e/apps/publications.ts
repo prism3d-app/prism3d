@@ -4,9 +4,15 @@ import type { Plugin } from "vite";
 import { publicationType, readAppBuild } from "../../host/web/app-build";
 import { releaseDocument } from "../../host/web/release-document";
 import { releaseManifestId } from "../../host/web/src/release-manifest";
-import { publishStandIn } from "../contracts/publications";
+import { type AppOwner, publishStandIn } from "../contracts/publications";
 import { matchedRoute } from "./routes";
 import type { browserApp } from "./selection";
+
+/** The app whose published elements another one places. A test asks for its stand-in in the address. */
+const peers: ReadonlyMap<string, AppOwner> = new Map([
+  ["printers", "filament"],
+  ["cad", "projects"],
+]);
 
 export function isolatedPublications(owner: ReturnType<typeof browserApp>, scratch: string): Plugin {
   const latest = readAppBuild(owner);
@@ -35,8 +41,9 @@ export function isolatedPublications(owner: ReturnType<typeof browserApp>, scrat
   return {
     name: "prism3d-test-installed-publications",
     async configureServer(server) {
-      if (owner === "printers") {
-        standIn = await publishStandIn("filament", join(scratch, "filament"));
+      const peer = peers.get(owner);
+      if (peer) {
+        standIn = await publishStandIn(peer, join(scratch, peer));
         await index(standIn);
       }
       await index(owned);
@@ -56,7 +63,7 @@ export function isolatedPublications(owner: ReturnType<typeof browserApp>, scrat
       order: "post",
       handler(_, { originalUrl }) {
         const url = new URL(originalUrl ?? "/", "http://localhost");
-        const apps = standIn && url.searchParams.get("filament") === "stand-in" ? [owned, standIn] : [owned];
+        const apps = standIn && url.searchParams.get(standIn.manifest.id) === "stand-in" ? [owned, standIn] : [owned];
         const { importMap, manifest } = releaseDocument(apps, shared);
         const route = matchedRoute(owned.manifest.routes, url.pathname);
         return [
