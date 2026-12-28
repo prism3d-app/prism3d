@@ -64,12 +64,14 @@ test("expanded Workspace opens on hover or Space and dismisses without leaving t
 test.describe("phone Workspace", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 620 } });
 
-  test("tapping Workspace expands only its Library and Discover links before a destination is chosen", async ({
-    page,
-  }) => {
+  test("phone Workspace opens Library and returns to the Discover bookmark", async ({ page }) => {
     await signIn(page);
-    await page.goto("/workspace/discover");
+    const bookmark = "/workspace/discover?from=bookmark";
+    await page.goto(bookmark);
     const same = samePage(page);
+    const main = page.getByRole("main");
+    const discoverHeading = main.getByRole("heading", { level: 1, name: "Discover", exact: true });
+    await expect(discoverHeading).toBeVisible();
     const nav = page.getByRole("navigation", { name: "Main" });
     const trigger = workspaceButton(nav);
     const discover = nav.getByRole("link", { name: "Discover", exact: true });
@@ -84,9 +86,10 @@ test.describe("phone Workspace", () => {
       .poll(() => destinations(nav))
       .toEqual(["/workspace/library", "/workspace/discover", "/automations", "/settings", "/help"]);
     await expect(discover).toHaveAttribute("aria-current", "page");
+    await expect(library).not.toHaveAttribute("aria-current");
     await expect(trigger).not.toHaveAttribute("aria-current");
     await expect(library).toHaveAttribute("href", "/workspace/library");
-    await expect(page).toHaveURL("/workspace/discover");
+    await expect(page).toHaveURL(bookmark);
     await discover.focus();
     await page.keyboard.press("Escape");
     await expect(trigger).toBeFocused();
@@ -98,8 +101,18 @@ test.describe("phone Workspace", () => {
     await expect(nav).toBeHidden();
     await expect(menu).toHaveAttribute("aria-expanded", "false");
     await expect(page).toHaveURL("/workspace/library");
+    await expect(main.getByRole("heading", { level: 1, name: "Library", exact: true })).toBeVisible();
+    await menu.tap();
+    await trigger.tap();
+    await expect(library).toHaveAttribute("aria-current", "page");
+    await expect(discover).not.toHaveAttribute("aria-current");
+    await expect(discover).toHaveAttribute("href", "/workspace/discover");
+    await discover.tap();
+    await expect(nav).toBeHidden();
+    await expect(page).toHaveURL(bookmark);
+    await expect(discoverHeading).toBeVisible();
     await page.goBack();
-    await expect(page).toHaveURL("/workspace/discover");
+    await expect(page).toHaveURL("/workspace/library");
     same();
   });
 });
