@@ -51,6 +51,8 @@ function overlaps(item: BuildItem, bed: Bounds, [x, y]: Point) {
 }
 
 function locate(plate: Assignment, index: number, columns: number, bed: Bounds | null): Plate {
+  // Sorted, unique, positive plate numbers can never catch up again after a gap.
+  if (plate.number !== index + 1) return { ...plate, origin: null, outside: [] };
   if (!bed) return { ...plate, origin: index === 0 ? FIRST : null, outside: [] };
   const row = Math.floor(index / columns);
   const offset: Point = [(index % columns) * bed.width * CELL_SIZE, row ? -row * bed.height * CELL_SIZE : 0];
@@ -93,19 +95,23 @@ function prusaOrigins(bed: Bounds, row: boolean): Point[] {
   );
 }
 
-function group(items: readonly BuildItem[], bed: Bounds, row: boolean): Plate[] | null {
+function group(items: readonly BuildItem[], bed: Bounds, row: boolean): Plate[] | "ambiguous" | null {
   const plates = prusaOrigins(bed, row).map((origin, i) => {
     const members: BuildItem[] = [];
     return { number: i + 1, name: null, items: members, settings: new Map<string, string>(), origin, outside: [] };
   });
   let count = 0;
+  let ambiguous = false;
   for (const item of items) {
     const matches = plates.filter(({ origin }) => overlaps(item, bed, origin));
     const [match] = matches;
-    if (!match || matches.length !== 1) return null;
+    if (!match) return null;
+    // A later item can still rule out this entire grid, so finish checking all items.
+    if (matches.length > 1) ambiguous = true;
     match.items.push(item);
     count = Math.max(count, match.number);
   }
+  if (ambiguous) return "ambiguous";
   return plates.slice(0, count).map((plate) => ({
     ...plate,
     outside: outside(plate.items, bed, plate.origin),
@@ -120,13 +126,13 @@ function usesRow(application: string | null) {
   return major < 2 || (major === 2 && minor < 9);
 }
 
-export function prusaPlates(items: readonly BuildItem[], shape: Bed, application: string | null) {
+export function prusaPlates(items: readonly BuildItem[], shape: Bed, application: string | null): Plate[] | null {
   const bed = bounds(shape);
   const knownRow = usesRow(application);
-  if (knownRow !== null) return group(items, bed, knownRow);
+  const square = knownRow === true ? null : group(items, bed, false);
+  const row = knownRow === false ? null : group(items, bed, true);
+  if (square === "ambiguous" || row === "ambiguous") return null;
   // Both grids agree on the first bed, including objects that cross its outer edges.
-  const square = group(items, bed, false);
-  const row = group(items, bed, true);
   if (square && row && square.length > 1) return null;
   return square ?? row;
 }
