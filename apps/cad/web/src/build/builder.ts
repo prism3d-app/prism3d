@@ -1,11 +1,10 @@
-import type { Drawing } from "@prism3d/shared/cad/kernel";
 import type { Design, Step } from "../design/design";
 import { type Input, type Leaf, rewriteFormulas } from "../design/fields";
 import { evaluate, type Values } from "../design/formula/evaluate";
 import { parameterValues } from "../design/formula/parameters";
 import { sourcesOf } from "../design/references";
 import type { StepTypes } from "../design/step-types";
-import { type Body, type Engine, EngineFailure, type Topology } from "../engine/engine";
+import { type Body, type BodyDrawing, type Engine, EngineFailure, type Topology } from "../engine/engine";
 import type { BuildStep } from "./build-step";
 import { type Failure, StepFailure } from "./failure";
 import { NOTHING, type Shapes, StepSite } from "./site";
@@ -14,7 +13,7 @@ import { NOTHING, type Shapes, StepSite } from "./site";
 export interface BuiltBody {
   readonly id: string;
   readonly topology: Topology;
-  readonly drawing: Drawing;
+  readonly drawing: BodyDrawing;
 }
 
 export type Built =
@@ -66,7 +65,7 @@ export class Builder {
   #layers: readonly Layer[] = [];
   #runs = 0;
   readonly #topologies = new WeakMap<Body, Topology>();
-  readonly #drawings = new WeakMap<Body, Drawing>();
+  readonly #drawings = new WeakMap<Body, BodyDrawing>();
 
   constructor(
     private readonly engine: Engine,

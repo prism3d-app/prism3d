@@ -30,6 +30,21 @@ Open **Bodies** in the panel and choose the eye beside a body to hide it. Choose
 
 If **3D preview is unavailable** appears, the browser could not start its 3D renderer. You can still read the design's steps and use the available file actions. Try reloading the page with WebGL enabled.
 
+## Select faces, edges and corners
+
+Move the pointer over the model. A dashed white outline shows the face or edge that a click selects, and a white dot shows a corner. The bar at the bottom says its name, such as **Pointing at Front face, Case**.
+
+- Click to select it. A selected part gets a thick blue outline, a face is tinted too, and the bar at the bottom names it.
+- Hold Shift and click to add another part, or to take one out.
+- Double-click an edge to select every edge that carries on from it without a bend, such as the whole rim of a lid with round corners.
+- Press Esc or click beside the model to clear the selection.
+
+A drag still turns the model and never selects anything. You can only select what you can see, so turn the model or hide a body to reach what's behind it. Zoom in when edges are close together. A pen or a finger works too, and doesn't have to be as exact.
+
+Names come from the standard views: **Front face** is the one you see in the Front view. When several faces look the same way, the outermost has the plain name and the others get a number.
+
+Selecting never changes the design. If the design changes, the same parts stay selected, and a part that's gone is no longer selected. You can't select anything while CAD shows only the saved model, such as before the first build finishes or when a design is **View only**.
+
 ## Save a new design
 
 1. Choose **Save**. You need a member or admin profile.

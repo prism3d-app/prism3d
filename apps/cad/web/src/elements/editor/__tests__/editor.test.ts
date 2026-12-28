@@ -27,6 +27,9 @@ async function edit(design: Design | Blob, given = withEngine, saved?: SavedDesi
 
 const panelIn = (view: ReturnType<typeof within>) => view.queryByRole("complementary", { name: "Steps" });
 
+const saveStatus = (view: ReturnType<typeof within>) =>
+  within(view.getByRole("banner")).getByRole("status").textContent;
+
 test("an empty design has nothing to undo, no sizes, no steps and no bodies", async () => {
   const { view } = await edit(EMPTY_DESIGN);
   expect(view.getByText("Bracket")).toBeTruthy();
@@ -149,9 +152,9 @@ test("a design from Library shows its project and revision, and is not saved onc
   };
   const { opened, view } = await edit(slotted, withEngine, saved);
   expect(view.getByText("Weather station / Revision 3")).toBeTruthy();
-  expect(view.getByRole("status").textContent).toBe("Saved to Library");
+  expect(saveStatus(view)).toBe("Saved to Library");
   await opened.run({ type: "parameter.change", parameter: "p_slot", value: "20 mm" });
-  await waitFor(() => expect(view.getByRole("status").textContent).toBe("Unsaved changes"));
+  await waitFor(() => expect(saveStatus(view)).toBe("Unsaved changes"));
 });
 
 test("Save revision waits for a change, and a branch says where it is from", async () => {
@@ -171,7 +174,7 @@ test("Save revision waits for a change, and a branch says where it is from", asy
   await opened.run({ type: "parameter.change", parameter: "p_slot", value: "20 mm" });
   await waitFor(() => expect(save().hasAttribute("disabled")).toBe(false));
   opened.setSaved({ ...saved, revision: 5, branchedFrom: 3 }, (await opened.pack()) ?? new Blob());
-  await waitFor(() => expect(view.getByRole("status").textContent).toBe("Branch saved"));
+  await waitFor(() => expect(saveStatus(view)).toBe("Branch saved"));
   expect(view.getByText("Weather station / Revision 5 · Branched from revision 3")).toBeTruthy();
   expect(save().hasAttribute("disabled")).toBe(true);
 });
@@ -192,7 +195,7 @@ test("Save is there for a design that is not in Library, when there is a Library
   const saved = { projectId: "p1", projectTitle: "Weather station", fileId: "f1", revisionId: "r1", revision: 1 };
   opened.setSaved({ ...saved, fileName: "Case.cad" }, (await opened.pack()) ?? new Blob());
   await waitFor(() => expect(view.getByText("Weather station / Revision 1")).toBeTruthy());
-  expect([save(), view.getByRole("status").textContent]).toEqual([null, "Saved to Library"]);
+  expect([save(), saveStatus(view)]).toEqual([null, "Saved to Library"]);
   expect(view.getByText("Case")).toBeTruthy();
 });
 

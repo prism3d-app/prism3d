@@ -6,6 +6,8 @@ import type { Shown } from "../../open/worker-side";
 import { hiddenNote } from "./bodies";
 import { messages } from "./messages";
 import { panel } from "./panel";
+import { Picking } from "./picking";
+import { selectionText } from "./selected";
 import { SlowBuild } from "./slow-build";
 import { CadViewport } from "./viewport";
 import "./editor.css";
@@ -63,6 +65,7 @@ export class CadEditor extends LitElement {
     super();
     this.canSave = false;
     this.hasPanel = true;
+    this.addController(new Picking(this));
     for (const event of ["pointerdown", "keydown", "wheel"])
       this.addEventListener(event, this.#touch, { passive: true });
   }
@@ -174,6 +177,17 @@ export class CadEditor extends LitElement {
       </header>`;
   }
 
+  /** What is selected or pointed at takes the place of how many bodies there are, but not of a warning. */
+  #status(design: OpenDesign, isSlow: boolean) {
+    const { shown, drawing } = design;
+    const { title, details } = selectionText(shown, drawing);
+    const note = modelNote(design, isSlow);
+    const about = details.length && note === bodyCount(shown) ? details : [...details, note];
+    return html`
+      <p class="cad-editor-selection" role="status" aria-label="Selection">${title}</p>
+      <p class="cad-editor-note cad-editor-about">${[...about, hiddenNote(shown, drawing)].filter(Boolean).join(" · ")}</p>`;
+  }
+
   protected override render() {
     const { design, hasPanel } = this;
     if (!design) return nothing;
@@ -189,8 +203,7 @@ export class CadEditor extends LitElement {
         ${hasPanel ? panel(shown, design.drawing, this.#look) : nothing} ${messages(design, isSlow, this.#edit)}
       </section>
       <footer class="cad-editor-status">
-        <p class="cad-editor-selection">Nothing selected</p>
-        <p class="cad-editor-note">${[modelNote(design, isSlow), hiddenNote(shown, design.drawing)].filter(Boolean).join(" · ")}</p>
+        ${this.#status(design, isSlow)}
         <p class="cad-editor-note cad-editor-shortcut">
           <kbd class="cad-editor-key">Shift+H</kbd> ${hasPanel ? "Hide panels" : "Show panels"}
         </p>

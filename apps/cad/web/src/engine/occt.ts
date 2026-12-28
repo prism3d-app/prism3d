@@ -1,4 +1,4 @@
-import { type Drawing, drawShape, startKernel } from "@prism3d/shared/cad/kernel";
+import { drawShape, startKernel } from "@prism3d/shared/cad/kernel";
 import {
   BooleanOp,
   type EvolutionData,
@@ -9,8 +9,18 @@ import {
   type Vec3,
 } from "occt-wasm";
 import { type FaceName, faceNameOf } from "../design/names";
-import { type Body, type Curve, type Engine, EngineFailure, type Point, type Profile, type Topology } from "./engine";
+import {
+  type Body,
+  type BodyDrawing,
+  type Curve,
+  type Engine,
+  EngineFailure,
+  type Point,
+  type Profile,
+  type Topology,
+} from "./engine";
 import { followed, groups, type Named } from "./history";
+import { formOf, linesOf, smoothEdges } from "./look";
 import { directionOf, isClosed, middleOf, onPlane, SAME } from "./outline";
 
 /** History is asked for by hash. The answers used here are by place, so two equal hashes do no harm. */
@@ -120,8 +130,23 @@ export class OcctEngine implements Engine {
     });
   }
 
-  draw(body: Body, tolerance: number): Drawing {
-    return this.#run(() => drawShape(this.#kernel, this.#named(body).shape, tolerance));
+  draw(body: Body, tolerance: number): BodyDrawing {
+    return this.#run((keep) => {
+      const kernel = this.#kernel;
+      const { shape } = this.#named(body);
+      const places = this.#edgePlaces(shape);
+      const edges = kernel.getSubShapes(shape, "edge").map(keep);
+      // The lines are read from the triangles, so those come first.
+      const drawing = drawShape(kernel, shape, tolerance);
+      return {
+        ...drawing,
+        lines: {
+          ...linesOf(kernel, shape, places),
+          smooth: smoothEdges(kernel, this.#holders(shape, "vertex", "edge"), edges, places),
+        },
+        forms: kernel.getSubShapes(shape, "face").map((face) => formOf(kernel, keep(face))),
+      };
+    });
   }
 
   volume(body: Body) {

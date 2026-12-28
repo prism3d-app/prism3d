@@ -147,8 +147,14 @@ export class OtherEngine implements Engine {
     return renumbered(real.topology(this.#real(body)));
   }
   draw(body: Body, tolerance: number) {
-    const { mesh, faces } = real.draw(this.#real(body), tolerance);
-    return { mesh, faces: swapped(faces.map((range) => ({ ...range, face: faces.length - 1 - range.face }))) };
+    const { mesh, faces, forms, lines } = real.draw(this.#real(body), tolerance);
+    const smooth = lines.smooth.map((edges) => edges.map((edge) => lines.edges.length - 1 - edge));
+    return {
+      mesh,
+      faces: swapped(faces.map((range) => ({ ...range, face: faces.length - 1 - range.face }))),
+      forms: swapped(forms),
+      lines: { points: lines.points, edges: swapped(lines.edges), smooth: swapped(smooth) },
+    };
   }
   volume = (body: Body) => real.volume(this.#real(body));
   centre = (body: Body) => real.centre(this.#real(body));

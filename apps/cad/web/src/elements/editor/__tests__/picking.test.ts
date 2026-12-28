@@ -1,0 +1,145 @@
+import { afterEach, expect, test } from "bun:test";
+import { BrowserRuntime } from "@prism3d/shared/runtime";
+import { ViewportView } from "@prism3d/shared/viewport-view";
+import { fireEvent, waitFor, within } from "@testing-library/dom";
+import { OtherEngine, raised, sketched, types } from "../../../build/__tests__/steps";
+import { EMPTY_DESIGN } from "../../../design/design";
+import type { Point } from "../../../engine/engine";
+import { LocalWorker } from "../../../open/__tests__/workers";
+import { OpenDesign } from "../../../open/open-design";
+import { element } from "../editor";
+
+customElements.get("viewport-view") ?? customElements.define("viewport-view", ViewportView);
+customElements.get("cad-editor") ?? customElements.define("cad-editor", element);
+
+const plate = {
+  ...EMPTY_DESIGN,
+  parameters: [{ id: "p_width", name: "width", kind: "length" as const, value: "40 mm", note: "" }],
+  steps: [sketched("s_base", "0 mm", "width"), raised("s_plate", "s_base", "10 mm")],
+  bodies: [{ id: "s_plate/1", name: "Plate" }],
+};
+
+afterEach(() => document.body.replaceChildren());
+
+async function edit() {
+  const view = new ViewportView();
+  const runtime = new BrowserRuntime({ installed: [{ id: "host", apiBase: "/api/" }], placeElement: async () => view });
+  const start = async () => new OtherEngine();
+  const design = new OpenDesign("Bracket", plate, {}, () => new LocalWorker({ types, start }));
+  const editor = Object.assign(new element(), { runtime, design });
+  document.body.append(editor);
+  await waitFor(() => expect(view.marks.strokes).toHaveLength(1));
+  const canvas = view.querySelector("canvas");
+  if (!canvas) throw new Error("The view has no canvas");
+  Object.defineProperties(canvas, { clientWidth: { value: 900 }, clientHeight: { value: 600 } });
+  view.fit();
+  const place = (point: Point) => {
+    const [clientX = 0, clientY = 0] = view.sight?.place(point) ?? [];
+    return { clientX, clientY };
+  };
+  const settle = async () => {
+    await new Promise((done) => requestAnimationFrame(done));
+    await editor.updateComplete;
+    await view.updateComplete;
+  };
+  const point = async (at: Point) => {
+    canvas.dispatchEvent(new PointerEvent("pointermove", { ...place(at), pointerId: 1 }));
+    await settle();
+  };
+  const click = async (at: Point, more: MouseEventInit = {}) => {
+    canvas.setPointerCapture = () => undefined;
+    canvas.dispatchEvent(new PointerEvent("pointerdown", { ...place(at), pointerId: 1, cancelable: true }));
+    canvas.dispatchEvent(new PointerEvent("pointerup", { ...place(at), pointerId: 1 }));
+    canvas.dispatchEvent(new MouseEvent("click", { ...place(at), detail: 1, ...more }));
+    await settle();
+  };
+  const page = within(editor);
+  const status = () => {
+    const title = page.getByRole("status", { name: "Selection" });
+    return [title.textContent, title.nextElementSibling?.textContent];
+  };
+  return { editor, view, canvas, design, status, point, click, settle };
+}
+
+const [front, top, frontEdge, beside]: readonly Point[] = [
+  [20, 0, 5],
+  [20, 10, 10],
+  [20, 0, 10],
+  [-30, 0, 10],
+];
+const at = (point: Point | undefined) => point ?? ([0, 0, 0] as const);
+
+test("the status bar names what a click would select, and then what is selected", async () => {
+  const { design, status, point, click } = await edit();
+  expect(status()).toEqual(["Nothing selected", "1 body"]);
+  await point(at(front));
+  expect(status()).toEqual(["Nothing selected", "Pointing at Front face, Plate"]);
+  await click(at(front));
+  expect(status()).toEqual(["Front face, Plate", "1 face · Pointing at Front face, Plate"]);
+  await point(at(beside));
+  expect(status()).toEqual(["Front face, Plate", "1 face"]);
+  await click(at(frontEdge), { shiftKey: true });
+  expect(status()).toEqual(["1 face, 1 edge", "Front face, Front top edge · Plate"]);
+  await click(at(beside));
+  expect(status()).toEqual(["Nothing selected", "1 body"]);
+  expect(design.shown.canUndo).toBe(false);
+  design.close();
+});
+
+test("the view draws what is selected and pointed at, and nothing is pointed at while the model moves", async () => {
+  const { editor, view, design, point, click, settle } = await edit();
+  await point(at(top));
+  expect(view.marks.strokes).toHaveLength(2);
+  await click(at(top));
+  expect([view.marks.strokes.length, view.marks.tints.length]).toEqual([3, 1]);
+  view.dispatchEvent(new CustomEvent("viewport-motion", { bubbles: true, detail: true }));
+  await editor.updateComplete;
+  expect(view.marks.strokes).toHaveLength(2);
+  await point(at(front));
+  expect(view.marks.strokes).toHaveLength(2);
+  view.dispatchEvent(new CustomEvent("viewport-motion", { bubbles: true, detail: false }));
+  await settle();
+  expect(view.marks.strokes).toHaveLength(3);
+  design.close();
+});
+
+test("Escape clears the selection, unless something else needs it", async () => {
+  const { editor, design, status, click } = await edit();
+  await click(at(front));
+  const field = document.body.appendChild(document.createElement("input"));
+  fireEvent.keyDown(field, { key: "Escape" });
+  await editor.updateComplete;
+  expect(status()[0]).toBe("Front face, Plate");
+  expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(false);
+  await editor.updateComplete;
+  expect(status()[0]).toBe("Nothing selected");
+  expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(true);
+  design.close();
+});
+
+test("the selection follows a rebuild and is still there when the editor is opened again", async () => {
+  const { editor, view, design, status, click } = await edit();
+  await click(at(front));
+  await click(at(frontEdge), { shiftKey: true });
+  await design.run({ type: "parameter.change", parameter: "p_width", value: "60 mm" });
+  await waitFor(() => expect(Math.max(...(view.bodies[0]?.geometry.points ?? []))).toBe(60));
+  await editor.updateComplete;
+  expect(status()[0]).toBe("1 face, 1 edge");
+  editor.remove();
+  document.body.append(editor);
+  await editor.updateComplete;
+  expect(status()[0]).toBe("1 face, 1 edge");
+  design.close();
+});
+
+test("a long selection says how many more there are", async () => {
+  const { design, editor, status } = await edit();
+  const { selection } = design.drawing;
+  for (const index of [0, 1, 2, 3, 4]) selection.click({ body: "s_plate/1", kind: "corner", index }, true);
+  editor.requestUpdate();
+  await editor.updateComplete;
+  expect(status()[0]).toBe("5 corners");
+  expect(status()[1]?.split(", ")).toHaveLength(4);
+  expect(status()[1]?.endsWith(", 2 more · Plate")).toBe(true);
+  design.close();
+});

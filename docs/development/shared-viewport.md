@@ -19,6 +19,14 @@ CAD and Slicer use the same rendering and camera contract. Neither app imports t
   provide `fitBounds` for a named area such as a plate, even when it is empty. Fit retains angle;
   Reset restores the default angle before fitting. A `viewport-motion` event reports a boolean
   during navigation. Owners decide whether and when to fade their panels; the view never edits a part.
+- The view says where the pointer is and never what is there. `viewport-point` has the place on the
+  canvas in CSS pixels and whether it is a mouse, pen or touch, or nothing when the pointer leaves or
+  drags. `viewport-click` comes when the primary button is pressed and let go without a drag. It adds
+  Shift and the browser's click count. A press becomes a drag after 3 pixels, or 8 for a pen or finger.
+  The owner uses `sight` to turn a place into a line through its own model, and a point into a place.
+- Set `marks` to draw over the bodies: `strokes` are lines and dots with a width in CSS pixels and
+  optional dashes, and `tints` color some triangles of a visible body. Neither counts for Fit. Reuse a
+  stroke's `points` array while its shape is the same, because the view uploads each array once.
 - On a disconnected view, event handlers, pending canvas work and GPU resources are released.
   WebGL restoration reuploads the current draw data without changing the camera. Load failure or
   too-large geometry does not prevent file actions. The app can check the same byte, body and
@@ -31,6 +39,20 @@ stable IDs only after a result changes, separately from progress and document me
 it keeps the last drawing. The page combines a fresh packet with unchanged geometry in its draw
 store. That store also remembers which bodies the person hid, by ID, and marks them `visible: false`.
 Hiding never reaches the worker, the design or the saved file. Selection, measuring, topology and file I/O are outside the viewport.
+
+With each changed body the worker sends its topology, which triangles belong to each face, and the
+lines of each edge. `apps/cad/web/src/select` uses these on the page, so that pointing does not wait
+for a step that is being built:
+
+- `pick.ts` finds what is at the pointer. A corner within reach wins over an edge, and an edge over a
+  face. A part that something else hides is never picked. Groups of triangles and edges far from the
+  pointer are skipped by their bounds.
+- `selection.ts` keeps what is selected, with the same references that steps save. After a rebuild it
+  finds each part again by its reference, and lets go of one that is missing or ambiguous.
+- `names.ts` names parts after the standard views. The names are only for people and can change with
+  the shape, so nothing saves or compares them.
+
+A result saved in a file has no topology. Nothing on it can be picked until the design is built.
 
 Slicer's worker projects and sends only the active plate. It keeps 3MF placements, printable
 state, materials and warnings with the file session, reuses geometry for repeated occurrences,
