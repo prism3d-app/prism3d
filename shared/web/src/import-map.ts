@@ -6,7 +6,15 @@ interface InstalledApp {
   readonly base: string;
 }
 
-export function importsFor(apps: readonly InstalledApp[], shared: { readonly lit: string; readonly runtime: string }) {
+export interface SharedModules {
+  readonly lit: string;
+  readonly runtime: string;
+  readonly viewport?: { readonly script: string; readonly stylesheet: string };
+}
+
+export const viewportModule = "@prism3d/shared/viewport-view";
+
+export function importsFor(apps: readonly InstalledApp[], shared: SharedModules) {
   const manifests = apps.map(({ manifest }) => manifest);
   const publications = manifests.flatMap(({ elements }) => elements);
   unique(
@@ -24,7 +32,8 @@ export function importsFor(apps: readonly InstalledApp[], shared: { readonly lit
   const entries = apps.flatMap(({ manifest, base }) =>
     manifest.elements.map(({ module, script }) => [module, `${base}${script}`] as const),
   );
-  const modules = [["lit", shared.lit], ["@prism3d/shared/runtime", shared.runtime], ...entries] as const;
+  const viewport = shared.viewport ? [[viewportModule, shared.viewport.script] as const] : [];
+  const modules = [["lit", shared.lit], ["@prism3d/shared/runtime", shared.runtime], ...viewport, ...entries] as const;
   unique(
     modules.map(([name]) => name),
     "module",

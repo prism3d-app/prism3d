@@ -5,6 +5,7 @@ import { publicationType } from "./app-build.ts";
 import { releaseDocument } from "./release-document.ts";
 import { type AssetSurface, releaseApps, releases } from "./releases.ts";
 import { releaseManifestId } from "./src/release-manifest.ts";
+import { serveViewportStyles, viewportCss, viewportSource, viewportStylesheet } from "./viewport-publication.ts";
 
 const sharedEntries = {
   lit: resolve(import.meta.dirname, "lit.ts"),
@@ -90,14 +91,49 @@ function shareCadKernel(files: readonly { fileName: string; path: string }[]) {
   return files.filter((file) => file !== slicer);
 }
 
+function extraDocuments(
+  selection: keyof typeof releases,
+  surface: AssetSurface,
+  primary: Bootstrap,
+  select: (installed: readonly string[]) => Bootstrap,
+  variants: Map<string, Bootstrap>,
+) {
+  if (selection === "printersOnly") variants.set("without-projects.html", primary);
+  if (selection !== "workshop") return;
+  variants.set("with-workflow.html", select(releases.withWorkflow));
+  if (surface !== "/projects/assets/") variants.set("without-projects.html", select(releases.withoutProjects));
+}
+
+function variantDocuments(
+  getDocuments: () => { primary: Bootstrap | undefined; variants: Map<string, Bootstrap> },
+): Plugin {
+  return {
+    name: "prism3d-release-documents",
+    generateBundle: {
+      order: "post",
+      handler(_options, bundle) {
+        const { primary, variants } = getDocuments();
+        if (!variants.size || !primary) return;
+        const index = bundle["index.html"];
+        if (index?.type !== "asset" || typeof index.source !== "string") throw new Error("Missing release document");
+        for (const [fileName, scripts] of variants) {
+          this.emitFile({ type: "asset", fileName, source: substituteBootstrap(index.source, primary, scripts) });
+        }
+      },
+    },
+  };
+}
+
 /** Assemble the selected release document and publish the assets served at its mount. */
 export function releaseElements(surface: AssetSurface, selection: keyof typeof releases): Plugin[] {
   let apps: ReturnType<typeof releaseApps> = [];
   let standaloneFilament: ReturnType<typeof releaseApps> | undefined;
-  let entries: { lit: string; runtime: string } | undefined;
+  let entries: { lit: string; runtime: string; viewport?: string } | undefined;
   let primary: Bootstrap | undefined;
   const variants = new Map<string, Bootstrap>();
   const hostSurface = selection === "projects" ? "/projects/assets/" : "/assets/";
+  const hasViewport = selection === "workshop" || selection === "projects";
+  const stylesheet = posix.join(surface, "..", viewportStylesheet);
   const composition: Plugin = {
     name: "prism3d-release-elements",
     config: (_, { command }) =>
@@ -115,8 +151,13 @@ export function releaseElements(surface: AssetSurface, selection: keyof typeof r
       const apps = releaseApps(releases[selection], hostSurface);
       serveAppBuilds(server, apps);
       const fsUrl = (path: string) => encodeURI(posix.join(server.config.base, "/@fs/", path.split(sep).join("/")));
+      if (hasViewport) serveViewportStyles(server, stylesheet);
       primary = bootstrap(
-        releaseDocument(apps, { lit: fsUrl(sharedEntries.lit), runtime: fsUrl(sharedEntries.runtime) }),
+        releaseDocument(apps, {
+          lit: fsUrl(sharedEntries.lit),
+          runtime: fsUrl(sharedEntries.runtime),
+          ...(hasViewport && { viewport: { script: fsUrl(viewportSource), stylesheet } }),
+        }),
       );
     },
     buildStart() {
@@ -131,6 +172,14 @@ export function releaseElements(surface: AssetSurface, selection: keyof typeof r
           name: "prism3d-runtime",
           preserveSignature: "strict",
         }),
+        ...(hasViewport && {
+          viewport: this.emitFile({
+            type: "chunk",
+            id: viewportSource,
+            name: "viewport-view",
+            preserveSignature: "strict",
+          }),
+        }),
       };
     },
     generateBundle: {
@@ -141,9 +190,13 @@ export function releaseElements(surface: AssetSurface, selection: keyof typeof r
         for (const { fileName, path } of localPublications(surface, standaloneFilament ?? apps)) {
           this.emitFile({ type: "asset", fileName, source: readFileSync(path) });
         }
+        if (entries.viewport) this.emitFile({ type: "asset", fileName: viewportStylesheet, source: viewportCss() });
         const shared = {
           lit: posix.join(surface, "..", this.getFileName(entries.lit)),
           runtime: posix.join(surface, "..", this.getFileName(entries.runtime)),
+          ...(entries.viewport && {
+            viewport: { script: posix.join(surface, "..", this.getFileName(entries.viewport)), stylesheet },
+          }),
         };
         const select = (installed: readonly string[]) =>
           bootstrap(
@@ -153,14 +206,7 @@ export function releaseElements(surface: AssetSurface, selection: keyof typeof r
             ),
           );
         primary = select(releases[selection]);
-        if (selection === "printersOnly") {
-          variants.set("without-projects.html", primary);
-        } else if (selection === "workshop") {
-          variants.set("with-workflow.html", select(releases.withWorkflow));
-          if (surface !== "/projects/assets/") {
-            variants.set("without-projects.html", select(releases.withoutProjects));
-          }
-        }
+        extraDocuments(selection, surface, primary, select, variants);
         if (standaloneFilament) {
           variants.set("standalone.html", bootstrap(releaseDocument(standaloneFilament, shared)));
         }
@@ -175,19 +221,5 @@ export function releaseElements(surface: AssetSurface, selection: keyof typeof r
       },
     },
   };
-  const releaseVariants: Plugin = {
-    name: "prism3d-release-documents",
-    generateBundle: {
-      order: "post",
-      handler(_options, bundle) {
-        if (!variants.size || !primary) return;
-        const index = bundle["index.html"];
-        if (index?.type !== "asset" || typeof index.source !== "string") throw new Error("Missing release document");
-        for (const [fileName, scripts] of variants) {
-          this.emitFile({ type: "asset", fileName, source: substituteBootstrap(index.source, primary, scripts) });
-        }
-      },
-    },
-  };
-  return [composition, releaseVariants];
+  return [composition, variantDocuments(() => ({ primary, variants }))];
 }

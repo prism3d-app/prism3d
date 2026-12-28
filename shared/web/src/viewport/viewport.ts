@@ -1,0 +1,161 @@
+import { type Camera, fit, HOME, type Insets, orbit, pan, type StandardView, standardView, zoom } from "./camera";
+import type { Bounds, ViewBody } from "./geometry";
+import { type DragMode, ViewportInput } from "./input";
+import { type Renderer, startRenderer } from "./render";
+import { Scene } from "./scene";
+
+export type RenderStatus = "ready" | "unavailable";
+
+interface ViewportEvents {
+  readonly status?: (status: RenderStatus) => void;
+  readonly moving?: (active: boolean) => void;
+  readonly camera?: (camera: Camera) => void;
+  readonly openViews?: () => void;
+  readonly fitBounds?: () => Bounds | undefined;
+}
+
+const MAX_CANVAS_PIXELS = 4 * 1024 * 1024;
+
+/** One focusable canvas, owned and sized by the placing element. Use a fresh canvas on remount. */
+export class Viewport {
+  readonly #scene = new Scene();
+  readonly #observer;
+  readonly #listeners = new AbortController();
+  readonly #input: ViewportInput;
+  #renderer: Renderer | null = null;
+  #camera = HOME;
+  #insets: Insets = {};
+  #frame: number | undefined;
+  #needsUpload = true;
+  #pendingFit: (() => void) | undefined;
+
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    private readonly events: ViewportEvents = {},
+  ) {
+    const { signal } = this.#listeners;
+    canvas.addEventListener("webglcontextlost", this.#lost, { signal });
+    canvas.addEventListener("webglcontextrestored", this.#restore, { signal });
+    this.#input = new ViewportInput(canvas, {
+      orbit: (x, y) => this.#move(orbit(this.#camera, x, y)),
+      pan: (x, y) => this.#move(pan(this.#camera, x, y)),
+      zoom: (factor) => this.zoom(factor),
+      view: (view) => this.setView(view),
+      fit: () => this.fit(),
+      reset: () => this.reset(),
+      openViews: () => {
+        this.events.openViews?.();
+        return this.events.openViews !== undefined;
+      },
+      moving: (value) => this.events.moving?.(value),
+    });
+    this.#observer = new ResizeObserver(() => this.#schedule());
+    this.#observer.observe(canvas);
+    this.#restore();
+  }
+
+  get camera() {
+    return this.#camera;
+  }
+
+  setInsets(insets: Insets) {
+    this.#insets = insets;
+  }
+
+  setDragMode(mode: DragMode) {
+    this.#input.mode = mode;
+  }
+
+  /** One atomic draw snapshot. Even adding or removing every body never implicitly fits or resets. */
+  setBodies(bodies: readonly ViewBody[]) {
+    const result = this.#scene.replace(bodies);
+    if (result === "ready") {
+      this.#needsUpload = true;
+      this.#schedule();
+    }
+    return result;
+  }
+
+  setView(view: StandardView) {
+    this.#move(standardView(this.#camera, view));
+  }
+
+  zoom(factor: number) {
+    if (Number.isFinite(factor) && factor > 0) this.#move(zoom(this.#camera, factor));
+  }
+
+  /** An owner can fit an explicit world-space area as well as the visible geometry. */
+  fit(bounds = this.events.fitBounds?.()) {
+    const { clientWidth, clientHeight } = this.canvas;
+    if (!clientWidth || !clientHeight) {
+      this.#pendingFit = () => this.fit(bounds);
+      return;
+    }
+    this.#pendingFit = undefined;
+    const box = bounds ?? this.#scene.bounds;
+    if (box) this.#move(fit(this.#camera, box, [clientWidth, clientHeight], this.#insets));
+  }
+
+  reset(bounds?: Bounds) {
+    this.#move(HOME);
+    this.fit(bounds);
+  }
+
+  #move(camera: Camera) {
+    this.#camera = camera;
+    this.events.camera?.(camera);
+    this.#schedule();
+  }
+
+  #lost = (event: Event) => {
+    event.preventDefault(); // Let the browser restore the context later.
+    this.#renderer = null;
+    this.events.status?.("unavailable");
+  };
+
+  #restore = () => {
+    this.#renderer = startRenderer(this.canvas);
+    this.#needsUpload = true;
+    this.events.status?.(this.#renderer ? "ready" : "unavailable");
+    this.#schedule();
+  };
+
+  #schedule() {
+    if (this.#frame === undefined && !this.#listeners.signal.aborted) {
+      this.#frame = requestAnimationFrame(this.#draw);
+    }
+  }
+
+  #draw = () => {
+    this.#frame = undefined;
+    const { canvas } = this;
+    const { clientWidth: width, clientHeight: height } = canvas;
+    if (!width || !height) return;
+    this.#pendingFit?.();
+    if (!this.#renderer) return;
+    const ratio = Math.min(window.devicePixelRatio || 1, Math.sqrt(MAX_CANVAS_PIXELS / (width * height)));
+    const pixelsWide = Math.max(1, Math.round(width * ratio));
+    const pixelsHigh = Math.max(1, Math.round(height * ratio));
+    if (canvas.width !== pixelsWide) canvas.width = pixelsWide;
+    if (canvas.height !== pixelsHigh) canvas.height = pixelsHigh;
+    if (this.#needsUpload && !this.#renderer.update(this.#scene)) {
+      this.#renderer.dispose();
+      this.#renderer = null;
+      this.events.status?.("unavailable");
+      return;
+    }
+    this.#needsUpload = false;
+    this.#renderer.draw(this.#scene, this.#camera, width, height, canvas);
+  };
+
+  dispose() {
+    this.#listeners.abort();
+    this.#observer.disconnect();
+    this.#input.dispose();
+    if (this.#frame !== undefined) cancelAnimationFrame(this.#frame);
+    this.#renderer?.dispose();
+    this.#renderer = null;
+    this.#scene.replace([]);
+    this.#pendingFit = undefined;
+  }
+}
