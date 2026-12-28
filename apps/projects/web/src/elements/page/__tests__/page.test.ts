@@ -25,9 +25,8 @@ test.each([
   ["/workspace/library/import/", "projects-import-project", "Library"],
   ["/workspace/library/projects/part%2F1", "projects-project-detail", "Library"],
   ["/workspace/discover", "projects-discover", "Discover"],
-  ["/workspace/designs", "projects-my-designs", "Workspace"],
-  ["/workspace/uploads", "projects-print-uploads", "Workspace"],
-  ["/workspace/uploads/abc", "projects-print-uploads", "Workspace"],
+  ["/workspace/uploads", "projects-print-uploads", "Print uploads"],
+  ["/workspace/uploads/abc", "projects-print-uploads", "Print uploads"],
 ])("places exactly one own element for %s without loading its data", async (path, tag, destination) => {
   const placements: string[][] = [];
   const api = projectsFixture(
@@ -48,14 +47,25 @@ test.each([
   expect(api.requests).toEqual([]);
 });
 
-test("the Library page keeps My Designs reachable without a separate sidebar destination", async () => {
+test("Library no longer offers a separate personal list or Print uploads entry point", async () => {
   const api = projectsFixture({}, { placeElement: async (_, tag) => fakeModule(tag) });
   api.mount("projects-page", element);
-  const designs = await screen.findByRole("link", { name: "My Designs" });
-  expect(designs.getAttribute("href")).toBe("/workspace/designs");
-  fireEvent.click(designs);
-  await screen.findByRole("heading", { name: "projects-my-designs" });
-  expect(location.pathname).toBe("/workspace/designs");
+  await screen.findByRole("heading", { name: "projects-library" });
+  expect(screen.queryByRole("link", { name: "My Designs" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Print uploads" })).toBeNull();
+});
+
+test("a project round trip places Library with the selected layout and search", async () => {
+  const api = projectsFixture({}, { placeElement: async (_, tag) => fakeModule(tag) });
+  api.mount("projects-page", element);
+  const link = await screen.findByRole("link", { name: "Open saved project" });
+  link.dispatchEvent(new CustomEvent("projects-layout", { detail: "list", bubbles: true }));
+  link.dispatchEvent(new CustomEvent("projects-filter", { detail: "bench", bubbles: true }));
+  fireEvent.click(link);
+  await screen.findByRole("heading", { name: "projects-project-detail" });
+  fireEvent.click(screen.getByRole("link", { name: "Back to Library" }));
+  const returned = await screen.findByRole("heading", { name: "projects-library" });
+  expect(returned.parentElement).toMatchObject({ layout: "list", filter: "bench" });
 });
 
 test("a canonical Library link stays beneath Supervisor, and unknown Library paths show a missing project", async () => {
@@ -108,19 +118,19 @@ test("a publication failure leaves navigation available without probing its API"
 });
 
 test.each([
-  ["/filament/spools", false, "projects-my-designs"],
-  ["/workspace/cad", false, "projects-my-designs"],
-  ["/workspace/slicer", false, "projects-my-designs"],
-  ["/workspace/designs/unrecognized", false, "projects-my-designs"],
-  ["/workspace/uploads/abc/unrecognized", false, "projects-my-designs"],
-  ["/", false, "projects-my-designs"],
-  ["/", true, "projects-library"],
-])("a move to %s with standalone %s shows %s", async (path, standalone, shown) => {
+  ["/filament/spools", false, false],
+  ["/workspace/cad", false, false],
+  ["/workspace/slicer", false, false],
+  ["/workspace/designs", false, false],
+  ["/workspace/uploads/abc/unrecognized", false, false],
+  ["/", false, false],
+  ["/", true, true],
+])("a move to %s with standalone=%s mounts Library=%s", async (path, standalone, library) => {
   const placed: string[] = [];
   const api = projectsFixture(
     {},
     {
-      path: "/workspace/designs",
+      path: "/workspace/uploads",
       placeElement: async (_, tag) => {
         placed.push(tag);
         return fakeModule(tag);
@@ -128,15 +138,15 @@ test.each([
     },
   );
   api.mount("projects-page", element, { standalone });
-  await screen.findByRole("heading", { name: "projects-my-designs" });
+  await screen.findByRole("heading", { name: "projects-print-uploads" });
   const title = document.title;
   window.history.pushState(null, "", path);
   window.dispatchEvent(new PopStateEvent("popstate"));
-  if (shown === "projects-library") {
-    await screen.findByRole("heading", { name: shown });
+  if (library) {
+    await screen.findByRole("heading", { name: "projects-library" });
     return;
   }
-  expect(placed).toEqual(["projects-my-designs"]);
+  expect(placed).toEqual(["projects-print-uploads"]);
   expect(document.title).toBe(title);
 });
 
@@ -160,8 +170,8 @@ test("a detached page resumes its screen at the same address and follows an addr
   expect(heading.isConnected).toBe(true);
   expect(placements).toEqual(["projects-library"]);
   page.remove();
-  window.history.replaceState(null, "", "/workspace/designs");
+  window.history.replaceState(null, "", "/workspace/discover");
   parent?.append(page);
-  await screen.findByRole("heading", { name: "projects-my-designs" });
-  expect(placements).toEqual(["projects-library", "projects-my-designs"]);
+  await screen.findByRole("heading", { name: "projects-discover" });
+  expect(placements).toEqual(["projects-library", "projects-discover"]);
 });

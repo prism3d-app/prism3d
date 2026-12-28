@@ -107,7 +107,7 @@ test("the workflow-enabled Workshop mounts Print queue from its release document
 
   await (await workspaceLink(nav, "Library")).click();
   await expect(page).toHaveURL("/workspace/library");
-  await expect(page.getByRole("main").getByRole("link", { name: "My Designs", exact: true })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("heading", { name: "Library", exact: true })).toBeVisible();
 
   await page.route(url, (route) => route.fulfill({ status: 503 }));
   expect((await page.goto(bookmark))?.status()).toBe(200);

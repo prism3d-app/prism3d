@@ -1,10 +1,10 @@
 # Background server slices
 
-[`slicer-service`](../../apps/slicer/service/src/lib.rs) is an in-process
-library. **No release mounts it yet.** There is no packaged production slicer,
-browser upload or printer connection in this change. The controlled engine
-and permission stand-ins live only in the
-[integration tests](../../apps/slicer/service/tests/jobs.rs).
+[`slicer-service`](../../apps/slicer/service/src/lib.rs) runs inside the
+[Projects program](../../apps/projects/service/src/slicing.rs) in both
+Workspace and the bundle. No production slicer ships yet. The controlled
+engines live only in tests. Until the Machines check is wired, a connected
+printer ID is refused rather than treated as a model-only target.
 Run `cargo test --locked -p slicer-service` with Docker available for
 disposable PostgreSQL. The same suite runs against local SQLite files. On Linux
 install `libseccomp-dev` and `pkg-config` before building. The isolation tests
@@ -12,11 +12,17 @@ need Linux 6.2 or later with Landlock ABI 3, syscall filtering and cgroup v2.
 
 ## One plate at a time
 
-The [serializable values](../../crates/contracts/src/slicer_v1.rs) build
+The [serializable values](../../crates/contracts/src/slicer_v2.rs) build
 for `wasm32-unknown-unknown` without the service. An
-[engine](../../crates/contracts/src/slicer_v1/engine.rs) takes a complete
+[engine](../../crates/contracts/src/slicer_v2/engine.rs) takes a complete
 prepared plate, not the printer connection, an object key or a request to
 split a project. Check target and native profile support before launch.
+`Engine<I>` accepts a forward-only verified input. The server verifies
+the length and SHA-256 before handing it over. The browser can supply its
+own stream without a filesystem or async runtime dependency. Output declares
+its exact length, but is not a result until a bounded reader reaches clean EOF,
+checks the length and records the digest. Cancellation covers verification,
+the tool invocation and every read of its output.
 Resolve profile names and `overrides` against the trusted catalog of the
 pinned build, never as commands or paths. The override map holds native
 setting names and values as strings, such as `{"layer_height":"0.16"}`.
@@ -39,6 +45,17 @@ of text. Mark a thickened detail as a note, a skipped detail as a warning.
 Part, layer and position in microns are optional. No engine has a print port.
 
 ## Release responsibilities
+
+Set `PRISM3D_SLICER=enabled` in the Workspace package. `disabled` or an
+absent setting omits the routes and database. A Home Assistant package must
+select `home_assistant`, which reports `home_assistant_isolation` and does not
+start a worker. No Home Assistant package is published today.
+
+The worker starts independently of Library. If Slicer cannot start or the
+worker returns a storage error, replace its private route handler with an
+unavailable response and reopen after 1, 2, 4, 8, 16, then at most 30 seconds.
+Reopen verifies the same history and file inventory. Shutdown stops the worker
+before releasing the Projects lock. See the [deployment settings](../../deploy/alpha/deployment.md#server-slicing-requirements).
 
 Only a release that selects Slicer opens `Jobs`, installs the private
 [routes](../../apps/slicer/service/src/http.rs) and owns one `Worker::run`
@@ -166,6 +183,29 @@ resource behavior, not release routing or authorization.
 
 ## Private HTTP contract
 
+`GET /api/slicer` reports `{"state":"empty","installed":[]}` when no adapters
+are installed, `installed` with the registered server IDs otherwise, or HTTP 503
+`{"state":"unavailable","reason":"..."}` during startup or an outage.
+Hide an empty option; show an unavailable reason. A registered adapter still
+needs the per-target availability check.
+
+Explicit Save binds the submitter's `save_id` to the job, plate, destination,
+name and exact result bytes. The editor should remove a suggested `.3mf`,
+`.gcode` or `.bgcode` suffix before submitting the stem. Replaying a changed
+intent returns 409, even if two plates happen to produce identical G-code.
+An ordinary upload and a server save cannot replay one another. A Library rejection of an
+oversized or over-expanded 3MF returns `413 limit`, not a temporary outage.
+Each new save intent creates a new sliced file. Saving a later slice as a
+revision of that same file needs an explicit target file, planned in
+[#1165](https://github.com/prism3d-app/prism3d/issues/1165). Equal names do
+not select an existing file for revision.
+
+For a local 257 MiB transfer in each direction with both actual Caddyfiles,
+put Caddy 2 on `PATH` and run `cargo test --locked -p project-service --bin
+project-service -- both_release_proxies --ignored`. This opt-in trial uses
+loopback listeners and a controlled engine and profile endpoint. The standalone
+and composed browser suites separately exercise the real Host sign-in.
+
 Paths below are relative to `/api/slicer`. Responses are private and not
 cacheable. Send JSON except for the multipart submission. Types and enum tags
 are defined in the [job model](../../apps/slicer/service/src/model.rs).
@@ -175,11 +215,11 @@ are defined in the [job model](../../apps/slicer/service/src/model.rs).
 | `POST /preferred` | Send a `Printer` to read its preferred server. A connected printer is keyed by ID; a standalone model by maker and model, not nozzle. |
 | `PUT /preferred` | Send `{printer, server}` as an Admin. |
 | `POST /availability` | Send a `Request` without bytes. Show the selected build or reason and explain `retention_seconds` **before** uploading. |
-| `POST /jobs` | Send `X-Prism3D-Upload: 1`. First field `plan` is JSON `{request, plates: [{id, encoding, settings}]}`. Follow with one binary field per plate, named by its UUID, in that order. `settings: null` uses the run settings; a plate can supply a complete selection for the same slicer instead, including for STL. |
+| `POST /jobs` | Send `X-Prism3D-Upload: 1`. First field `plan` is JSON `{request, plates: [{id, encoding, settings, input_bytes, checksum}]}`. Declare each exact length and SHA-256 before streaming one binary field per plate, named by its UUID, in that order. `settings: null` uses the run settings; a plate can supply a complete selection for the same slicer instead, including for STL. |
 | `POST /jobs/file` | Send the [current file and plate descriptions](../../apps/slicer/service/src/lookup.rs). A source is `{"device":"<draft UUID>"}` or `{"library":{"project":"<UUID>","file":"<UUID>","revision":"<UUID>"}}`. The response lists jobs for this file and identifies `current` sliced plates in each. |
 | `POST /jobs/{job}` | Send `{attempt, change}`. Change is `"cancel"`, `{"edit":"<plate UUID>"}` or `"retry"`. A later attempt rejects a stale command. |
 | `GET /jobs/{job}/{plate}/download` | Retrieve verified bytes as an attachment. |
-| `POST /jobs/{job}/{plate}/save` | Send `{destination, save_id}` to explicitly save via Projects. Return the new revision ID. |
+| `POST /jobs/{job}/{plate}/save` | Send `{destination, save_id, name}` to explicitly save via Projects. Use a filename stem such as `Spool holder · Plate 02`, without `.gcode`, `.bgcode` or `.3mf`. The server adds the actual extension and applies Library filename rules. Return the new revision ID. |
 
 Use a fresh job UUID per intent and retain it for an identical retry of a lost
 upload response. Changing bytes, target, plate order or settings under that ID
@@ -207,7 +247,7 @@ Earlier jobs report `superseded` for only the replaced plates.
 
 ## Recovery and limits
 
-The job document and private plate bytes commit together. A single owner gate
+The job document and private file references commit together. A single owner gate
 orders local mutations without holding it for a slice. The worker re-reads
 the attempt and plate before launch, progress writes and publication.
 On restart it runs unfinished plates from the immutable inputs, marking
@@ -217,13 +257,21 @@ A plate edit makes the old input ineligible for retry. Manual cancellation
 and failures keep successful siblings; retry replaces only the unfinished
 attempt. A saved Library revision or draft never depends on this temporary job.
 
-The initial controlled runner permits one simultaneous upload, 16 plates and
-32 MiB input per job, 32 waiting or running plates, 64 MiB output and
-64 KiB result metadata per plate. The separate 4 GiB logical byte budget
-counts retained payloads and job documents and reserves pending outputs.
+The runner permits one simultaneous upload, 16 plates and 1 GiB input per job,
+32 waiting or running plates, 512 MiB output and 64 KiB result metadata per
+plate. The 4 GiB admission budget counts known payloads, job documents and
+pending status growth. Storage enforces a separate hard file budget, including
+staging and open downloads. It preallocates the declared length, respecting
+other reservations, database headroom and an additional 512 MiB for Library.
+Storage resamples after a competing reservation, up to four attempts before
+reporting a transient failure. A race is not a full disk. The startup probe
+requires block preallocation; without it, report that this filesystem cannot
+reserve space for server slices. Do not fall back to sparse files.
+If the completed result cannot fit, only that plate fails (`disk_full`).
 Admission distinguishes a busy server (`429 busy`), exhausted storage
 (`507 no_space`) and an oversized upload (`413 limit`).
-Uploads time out after 120 seconds. The
+Uploads time out after 60 seconds without incoming bytes or an hour in total
+(`408 upload_timeout`), independent of the size limit. The
 outer deadline is 30 minutes per plate. These are not measurements for
 shipping a real slicer. No runtime check may fall back to an unprotected
 process.
@@ -231,5 +279,34 @@ process.
 Expiration is measured from the last completed attempt, **not** submission.
 At 24 hours, reads stop serving the temporary record. An idle worker checks
 every five seconds; cleanup also runs before submission and between plates.
-Deleting a terminal row cascades only to its temporary inputs and results.
+Deleting a terminal row cascades only to its temporary references.
 This is not cache eviction of a saved revision ([ADR 0023](../adr/0023-project-app.md)).
+
+## Private local files
+
+The release binds [`temporary_v1`](../../crates/contracts/src/storage/temporary_v1.rs)
+to one Slicer owner grant and a private `0700` directory alongside the local
+Library, outside all managed roots. There is no S3 or tier fallback. A mount
+failure disables Slicer, not Library. The SQL database holds only IDs, lengths,
+checksums and job metadata. Storage checks the exact input before publication
+and rechecks under a read lease before launch. Move `VerifiedInput` into
+`Sandbox::run`; Landlock allows the selected file, not the parent folder.
+This uses no extra input space in `/run/slicer`. The lease covers child exit,
+even on cancellation. Save and download each get a fresh verified stream.
+
+Storage syncs files before Slicer commits their references. An interrupted
+stage, a publication without an owner commit, and an interrupted physical
+unlink are reconciled against the committed inventory. Active stages and
+readers retain shared locks; only an unreferenced file with an exclusive
+lock is reclaimed. Refuse a wrong marker, unknown entry, nonempty unmarked
+directory or unverifiable owner history. Backups omit temporary files. After
+verifying the owner and Library, Storage recreates a missing or completely
+empty private area automatically on the same device. No manual restore step.
+
+At startup and on each sweep, missing files in a verified area trigger a
+metadata repair, not deletion. Only a plate missing its output or its needed
+input becomes `slice_again`; its references are removed in the same transaction.
+A completed result with only its input missing remains downloadable and
+cannot be retried. A later sweep may reclaim orphaned files. A vanished
+download returns `404 not_found`; a temporary I/O or lock failure during
+input verification is retryable. See [ADR 0029](../adr/0029-managed-storage.md#disposable-files).

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { OtherEngine, slotted, types } from "../../../build/__tests__/steps";
 import { type Design, EMPTY_DESIGN } from "../../../design/design";
+import { freshStorage } from "../../../drafts/__tests__/fresh";
 import { EngineFailure } from "../../../engine/engine";
 import { type Given, LocalWorker } from "../../../open/__tests__/workers";
 import { OpenDesign } from "../../../open/open-design";
@@ -14,8 +15,8 @@ customElements.define("cad-editor", element);
 
 const withEngine: Given = { types, start: async () => new OtherEngine() };
 
-async function edit(design: Design | Blob, given = withEngine, saved?: SavedDesign) {
-  const opened = new OpenDesign("Bracket", design, { saved }, () => new LocalWorker(given));
+async function edit(design: Design | Blob, given = withEngine, saved?: SavedDesign, profile?: string) {
+  const opened = new OpenDesign("Bracket", design, { saved, profile }, () => new LocalWorker(given));
   const editor = new element();
   editor.design = opened;
   document.body.append(editor);
@@ -147,9 +148,52 @@ test("a design from Library shows its project and revision, and is not saved onc
   };
   const { opened, view } = await edit(slotted, withEngine, saved);
   expect(view.getByText("Weather station / Revision 3")).toBeTruthy();
-  expect(view.queryByText("Not saved yet")).toBeNull();
+  expect(view.getByRole("status").textContent).toBe("Saved to Library");
   await opened.run({ type: "parameter.change", parameter: "p_slot", value: "20 mm" });
-  expect(await view.findByText("Not saved yet")).toBeTruthy();
+  await waitFor(() => expect(view.getByRole("status").textContent).toBe("Unsaved changes"));
+});
+
+test("Save revision waits for a change, and a branch says where it is from", async () => {
+  freshStorage();
+  const saved = { projectId: "p1", projectTitle: "Weather station", revisionId: "r3", fileName: "Bracket.cad" };
+  const { opened, editor, view } = await edit(slotted, withEngine, { ...saved, revision: 3 }, "maker");
+  editor.canSave = true;
+  await editor.updateComplete;
+  const save = () => view.getByRole("button", { name: "Save revision" });
+  expect(save().hasAttribute("disabled")).toBe(true);
+  await opened.run({ type: "parameter.change", parameter: "p_slot", value: "20 mm" });
+  await waitFor(() => expect(save().hasAttribute("disabled")).toBe(false));
+  opened.setSaved({ ...saved, revision: 5, branchedFrom: 3 }, (await opened.pack()) ?? new Blob());
+  await waitFor(() => expect(view.getByRole("status").textContent).toBe("Branch saved"));
+  expect(view.getByText("Weather station / Revision 5 · Branched from revision 3")).toBeTruthy();
+  expect(save().hasAttribute("disabled")).toBe(true);
+});
+
+test("Save is there for a design that is not in Library, when there is a Library to save to", async () => {
+  freshStorage();
+  const { opened, editor, view } = await edit(slotted, withEngine, undefined, "maker");
+  const save = () => view.queryByRole("button", { name: "Save" });
+  expect(save()).toBeNull();
+  editor.canSave = true;
+  await editor.updateComplete;
+  let asked = 0;
+  document.body.addEventListener("cad-save", () => {
+    asked += 1;
+  });
+  fireEvent.click(view.getByRole("button", { name: "Save" }));
+  expect(asked).toBe(1);
+  const saved = { projectId: "p1", projectTitle: "Weather station", revisionId: "r1", revision: 1 };
+  opened.setSaved({ ...saved, fileName: "Case.cad" }, (await opened.pack()) ?? new Blob());
+  await waitFor(() => expect(view.getByText("Weather station / Revision 1")).toBeTruthy());
+  expect([save(), view.getByRole("status").textContent]).toEqual([null, "Saved to Library"]);
+  expect(view.getByText("Case")).toBeTruthy();
+});
+
+test("a design that can only be viewed has no Save", async () => {
+  const { editor, view } = await edit((await needing("s_slot")) ?? new Blob());
+  editor.canSave = true;
+  await editor.updateComplete;
+  expect(view.queryByRole("button", { name: "Save" })).toBeNull();
 });
 
 test("a design whose changes the browser cannot keep says so", async () => {

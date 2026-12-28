@@ -159,7 +159,7 @@ Append only. Do not edit the sections above. An amendment quotes the sentence it
 
 The bundled shell shows **Library** and **Workspace** in place of a single Projects link, as two destinations in one Projects build. Workspace is not an app in the app map ([ADR 0010](0010-running-services.md)). Projects is one app, named Projects. CAD and Slicer are separate apps, opened from the work they act on. The Production Queue belongs to Production.
 
-Where **My Designs** belongs, the private list Workspace opens, is not decided. Until it is, the list stays where it is: served by the `project-service`, under the same access rules, in bundled and standalone Projects.
+~~Where **My Designs** belongs, the private list Workspace opens, is not decided. Until it is, the list stays where it is: served by the `project-service`, under the same access rules, in bundled and standalone Projects.~~
 
 Keep the canonical short routes (`/library`, `/library/discover`, `/library/import`, `/library/{id}` and `/workspace`), the legacy `/projects` aliases, and their labels until an approved design changes them. Today the proxy sends all of them, and `/api/projects/`, to the `project-service`. Keep the same [profile check and sign-in return](0015-filament-service-process.md) when the host serves the HTML. Do not add another top-level path for these pages. Do not redirect the old Discover entry point to the Library default.
 
@@ -195,7 +195,7 @@ Existing slicers run as server jobs managed by Slicer's own backend module ([#11
 
 ~~`/workspace` opens My Designs and stays a Projects page.~~
 
-[#1292](https://github.com/prism3d-app/prism3d/issues/1292) adopts the approved [Workspace addresses](../design/projects.md#saved-links-and-return-paths) in bundled and standalone Projects. `/workspace` shows Library; new project links include the exact project ID under `/workspace/library/projects/`. No old paths are published as aliases, and `/api/projects/` and `/projects/assets/` are unchanged. My Designs opens at `/workspace/designs` until [#1295](https://github.com/prism3d-app/prism3d/issues/1295) replaces its separate workflows. CAD and Slicer will publish their own pages only in releases that install them.
+[#1292](https://github.com/prism3d-app/prism3d/issues/1292) adopts the approved [Workspace addresses](../design/projects.md#saved-links-and-return-paths) in bundled and standalone Projects. `/workspace` shows Library; project links include the exact project ID under `/workspace/library/projects/`. No old paths are published as aliases. [#1295](https://github.com/prism3d-app/prism3d/issues/1295) removes the separate My Designs route and API without changing the `/api/projects/` or `/projects/assets/` prefixes. CAD and Slicer publish their own pages only in releases that install them.
 
 ### Workspace is a group, not a destination
 
@@ -203,6 +203,6 @@ Existing slicers run as server jobs managed by Slicer's own backend module ([#11
 
 ~~The bundled shell shows **Library** and **Workspace** in place of a single Projects link, as two destinations in one Projects build.~~
 
-[#1290](https://github.com/prism3d-app/prism3d/issues/1290) groups **Library**, **Discover**, and installed editors under **Workspace**. The Host uses sidebar entries from the installed app manifests after applying its access rules. An entry can name a group and opt out of phone navigation. The group button has no address and cannot leave a page. Each child has its own URL, active state and return address; the open session link stays outside the group. The temporary **My Designs** entry remains inside Library, and its pages and Print uploads do not replace the last Library visit.
+[#1290](https://github.com/prism3d-app/prism3d/issues/1290) groups **Library**, **Discover**, and installed editors under **Workspace**. The Host uses sidebar entries from the installed app manifests after applying its access rules. An entry can name a group and opt out of phone navigation. The group button has no address and cannot leave a page. Each child has its own URL, active state and return address; the open session link stays outside the group. Draft intake and private Print upload addresses do not replace the last Library visit.
 
 [#1316](https://github.com/prism3d-app/prism3d/issues/1316) does the same for **Printers** and **Filament**. A group can take entries from more than one app, such as **Print queue** from Production under **Printers**. An entry can also set its position and the role that may open it. The links at the top of the Filament pages and the fleet's Timelapses link are gone. **Automations** is not in a group: it has its own place above Settings, for Admins of a release that includes it.

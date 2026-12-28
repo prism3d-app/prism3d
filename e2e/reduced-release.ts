@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { reducedSandbox } from "./composed-sandbox";
 import { verifyWorkshopDatabases } from "./owner-database";
+import { expectEmptySlicer } from "./projects-release-storage";
 import { releaseManifest } from "./release-document";
 import { groupLink, workspaceButton, workspaceLink } from "./shell-navigation";
 import { setUpWorkshop, setupCode } from "./sign-in";
@@ -26,6 +27,7 @@ test("the reduced Workshop omits Print queue and keeps the destinations it insta
     }
   });
   await setUpWorkshop(page, setupCode(sandbox.project));
+  if (sandbox.profile !== "without-projects") await expectEmptySlicer(page);
   verifyWorkshopDatabases(sandbox.profile);
   const nav = page.getByRole("navigation", { name: "Main" });
   async function expectSelection() {
@@ -47,9 +49,8 @@ test("the reduced Workshop omits Print queue and keeps the destinations it insta
   await expectSelection();
   if (projects) {
     await (await workspaceLink(nav, "Library")).click();
-    await page.getByRole("main").getByRole("link", { name: "My Designs", exact: true }).click();
-    await expect(page).toHaveURL("/workspace/designs");
-    await expect(page.getByRole("link", { name: "My Designs" })).toBeVisible();
+    await expect(page).toHaveURL("/workspace/library");
+    await expect(page.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
     await expectSelection();
   } else {
     await expect(workspaceButton(nav)).toHaveCount(0);

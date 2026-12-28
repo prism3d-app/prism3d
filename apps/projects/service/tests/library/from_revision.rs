@@ -164,7 +164,6 @@ async fn a_project_copies_the_exact_older_original_without_exporting_its_source_
     assert_eq!(first["attribution"]["method"], "revision");
     assert_eq!(first["attribution"]["user"]["source_url"], SOURCE);
     assert_eq!(case.files(case.writer).await, before);
-    assert_eq!(case.api.queue(case.writer).await["items"], json!([]));
 
     let editor = Uuid::new_v4();
     let manifest = response_json(

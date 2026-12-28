@@ -3,7 +3,7 @@
 use std::{future::Future, pin::Pin};
 
 use chrono::{DateTime, Utc};
-use prism3d_contracts::{host::identity_v1::Caller, slicer_v1::PlateId};
+use prism3d_contracts::{host::identity_v1::Caller, slicer_v2::PlateId};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -45,11 +45,13 @@ pub enum Scope<'a> {
 }
 
 /// Explicit save intent. Projects binds the key to this exact result and destination.
-#[derive(Clone, Copy, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Save {
     pub destination: ProjectId,
     pub save_id: Uuid,
+    /// Display stem. The owner derives the extension from the actual result.
+    pub name: String,
 }
 
 /// Workspace supplies trusted request admission and Library operations.
@@ -73,7 +75,7 @@ pub trait Access: Send + Sync {
         hold: &'a Hold,
         job: &'a Job,
         plate: PlateId,
-        bytes: Vec<u8>,
+        bytes: crate::Download,
         intent: Save,
     ) -> Operation<'a, RevisionId>;
 }

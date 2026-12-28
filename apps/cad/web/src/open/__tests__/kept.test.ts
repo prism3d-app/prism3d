@@ -7,7 +7,9 @@ import { freshStorage } from "../../drafts/__tests__/fresh";
 import { keepDraft, listDrafts, readDraft } from "../../drafts/drafts";
 import { digestOfDesign, font, pyramid, saved } from "../../package/__tests__/fixtures";
 import { readPackage } from "../../package/package";
-import { OpenDesign, type Origin } from "../open-design";
+import { OpenDesign } from "../open-design";
+import type { Origin } from "../origin";
+import { settled } from "../settled";
 import { type Given, LocalWorker } from "./workers";
 
 beforeEach(freshStorage);
@@ -138,10 +140,10 @@ test("the tab asks before it closes only while the browser does not have the cha
   keep = (...given) => slowly.promise.then(() => keepDraft(...given));
   await opened.run(slot("25 mm"));
   // While it is tried again, the changes are still only in this tab.
-  expect([opened.isAtRisk, asksBeforeLeaving(), await opened.settled()]).toEqual([true, true, false]);
+  expect([opened.isAtRisk, asksBeforeLeaving(), await settled(opened)]).toEqual([true, true, false]);
   slowly.resolve(undefined);
   await kept();
-  expect([asksBeforeLeaving(), await opened.settled()]).toEqual([false, true]);
+  expect([asksBeforeLeaving(), await settled(opened)]).toEqual([false, true]);
   keep = refuses;
   await opened.run(slot("20 mm"));
   await waitFor(() => expect(opened.isAtRisk).toBe(true));
@@ -159,11 +161,11 @@ test("the tab asks from the moment something changes until it is kept", async ()
     // What the worker had already sent says nothing of this change.
     workers[0]?.dispatchEvent(new MessageEvent("message", { data: earlier }));
     expect([asksBeforeLeaving(), opened.isAtRisk]).toEqual([true, false]);
-    expect(await opened.settled()).toBe(true);
+    expect(await settled(opened)).toBe(true);
     expect(asksBeforeLeaving()).toBe(false);
   }
   const refused = opened.run(slot("nonsense"));
-  expect([await opened.settled(), asksBeforeLeaving(), (await refused)?.ok]).toEqual([true, false, false]);
+  expect([await settled(opened), asksBeforeLeaving(), (await refused)?.ok]).toEqual([true, false, false]);
 });
 
 test("the last good shapes are written with a change before its own are built", async () => {

@@ -929,7 +929,7 @@ async fn a_web_build_serves_its_app_for_login_and_settings() {
             "/workspace/library/import?source=listing",
             "Library requires sign-in",
         ),
-        ("/workspace/designs?add=clip", "Workspace requires sign-in"),
+        ("/workspace/designs?add=clip", "Sign in to the workshop."),
         ("/workspace/uploads", "Workspace requires sign-in"),
         ("/workspace/cad", "CAD requires sign-in"),
         ("/projects/", "Sign in to the workshop."),

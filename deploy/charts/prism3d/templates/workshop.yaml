@@ -52,7 +52,7 @@ spec:
         {{- if .Values.projects.enabled }}
         - name: project-storage-directory
           image: {{ .Values.projects.image | quote }}
-          command: ["install", "-d", "-m", "0700", "/storage/private", "/storage/private/library"]
+          command: ["install", "-d", "-m", "0700", "/storage/private", "/storage/private/library", "/storage/private/slices"]
           securityContext:
             runAsUser: 10001
             runAsGroup: 10001

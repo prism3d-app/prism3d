@@ -39,7 +39,7 @@ export interface ManualFields {
 const uncertain = "Could not confirm the save. Check the receipt before starting another import.";
 const fallback = "Check your selection and destination before saving.";
 // Receive and review each allow 120 seconds; storage allows up to four 180-second windows.
-const groupTimeout = (120 + 120 + 4 * 180 + 30) * 1000;
+export const groupTimeout = (120 + 120 + 4 * 180 + 30) * 1000;
 
 function encodePlan(plan: object) {
   const json = JSON.stringify(plan);

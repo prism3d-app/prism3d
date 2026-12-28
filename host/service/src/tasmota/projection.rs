@@ -6,18 +6,20 @@ use prism3d_contracts::{
     filament::sensor_bindings_v1::SensorBindingHold,
     host::devices_v1::{Capability, Current, DeviceError, Evidence, Sample, SourceHold},
     observations::{
-        dryer_inputs_v1::{DryerInput, DryerInputScope, EnergyKwh, PowerReading, Watts},
+        dryer_inputs_v1::{DryerInput, DryerInputScope},
         measurements_v1::{Finite, Quality, Reading, Unit},
     },
 };
 use uuid::Uuid;
 
 use super::{Access, State, http::Report};
+use crate::power::projection::Projection;
 
 /// A snapshot for the trusted publisher. The diagnostics never contain the
 /// device response, address or credentials.
 #[derive(Debug)]
 pub struct Poll {
+    pub(crate) captured_at: DateTime<Utc>,
     status: Result<(), DeviceError>,
     samples: Vec<Sample>,
 }
@@ -48,56 +50,13 @@ impl Poll {
         hold: &SensorBindingHold,
         scope: DryerInputScope,
     ) -> Result<DryerInput, DeviceError> {
-        let binding = scope.binding();
         if !hold.unchanged().dryers().contains(&scope) {
             return Err(DeviceError::BindingChanged);
         }
-        let power = self
-            .samples
-            .iter()
-            .find(|s| s.target().endpoint.series() == Some(binding.power().series))
-            .ok_or(DeviceError::SourceChanged)?;
-        if !source.catalog().targets().any(|t| t == power.target()) {
-            return Err(DeviceError::SourceChanged);
-        }
-        if !scope.contains(power.observed_at()) {
-            return Err(DeviceError::BindingChanged);
-        }
-        let watts = match measured(power) {
-            Some(value) => {
-                PowerReading::Available(Watts::try_new(value).or(Err(DeviceError::InvalidReading))?)
-            }
-            None => PowerReading::Unavailable,
-        };
-        let counter = binding.energy().and_then(|energy| {
-            self.samples
-                .iter()
-                .find(|s| s.target().endpoint.series() == Some(energy.series))
-                .and_then(measured)
-                .and_then(|value| EnergyKwh::try_new(value).ok())
-        });
-        DryerInput::try_new(
-            binding,
-            Uuid::from(power.id()).into(),
-            power.observed_at(),
-            watts,
-            counter,
-        )
-        .or(Err(DeviceError::InvalidReading))
-    }
-}
-
-fn measured(sample: &Sample) -> Option<f64> {
-    match sample.evidence() {
-        Evidence::Measurement {
-            reading: Reading::Available { value, .. },
-            ..
-        } => Some(value.get()),
-        Evidence::Measurement {
-            reading: Reading::Unavailable,
-            ..
-        }
-        | Evidence::Switch(_) => None,
+        let projection = Projection::capture(&self.samples, self.captured_at, scope)?
+            .ok_or(DeviceError::BindingChanged)?;
+        projection.verify(source)?;
+        Ok(projection.input)
     }
 }
 
@@ -138,6 +97,7 @@ impl State {
         let energy = report.and_then(|s| s.kwh);
         let relay = report.and_then(|s| s.relay);
         let mut poll = Poll {
+            captured_at: at,
             status: result.map(|_| ()),
             samples: Vec::new(),
         };

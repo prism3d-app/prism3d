@@ -133,6 +133,28 @@ async fn outlet() -> Installation {
 }
 
 #[tokio::test]
+async fn overflowing_unpublished_outages_keeps_the_prefix_and_reports_loss_once() {
+    let meter = meter().await;
+    let adapter = meter.adapter.read().await;
+    let mut live = adapter.live.lock().await;
+    for second in 21..=1045 {
+        let outages = live.failed(DeviceError::Unavailable, at(second));
+        live.defer(outages);
+    }
+    drop(live);
+    meter.time(1050);
+    let poll = adapter.poll().await.unwrap().unwrap();
+    assert!(poll.outages_lost);
+    assert_eq!(poll.prior_outages.len(), 1024);
+    assert_eq!(poll.prior_outages[0].observed_at(), at(21));
+    assert_eq!(poll.prior_outages[1023].observed_at(), at(1044));
+    let next = adapter.poll().await.unwrap().unwrap();
+    assert!(!next.outages_lost);
+    assert!(next.prior_outages.is_empty());
+    assert_eq!(meter.sent(), []);
+}
+
+#[tokio::test]
 async fn only_visible_channels_disclose_normalized_measurements() {
     conformance::access(meter().await, Capability::Power, conformance::watts(42.0)).await;
     for (kind, unit, value) in [

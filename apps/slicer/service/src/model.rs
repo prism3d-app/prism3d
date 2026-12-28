@@ -4,8 +4,8 @@
 use std::collections::HashSet;
 
 use chrono::{DateTime, TimeDelta, Utc};
-use prism3d_contracts::slicer_v1::{
-    Failure, Input, Maker, PlateId, Progress, Settings, Summary, Target,
+use prism3d_contracts::slicer_v2::{
+    Encoding, Failure, Maker, PlateId, Progress, Settings, Summary, Target,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -15,9 +15,10 @@ use crate::{Error, ports::Owner};
 
 /// Temporary copies expire from the end of a job, not from the upload.
 pub const RETENTION: TimeDelta = TimeDelta::hours(24);
-// Keep one submission and each result within a bounded in-memory transfer.
-pub(crate) const INPUT_BYTES: usize = 32 * 1024 * 1024;
-pub(crate) const OUTPUT_BYTES: usize = 64 * 1024 * 1024;
+// Whole-plate transfers are streamed. Bound the submission across all
+// plates, and each result independently of the native scratch quota.
+pub(crate) const INPUT_BYTES: usize = 1024 * 1024 * 1024;
+pub(crate) const OUTPUT_BYTES: u64 = 512 * 1024 * 1024;
 // Bound the worker's uninterrupted run of plates and the size of the status document.
 pub(crate) const PLATES: usize = 16;
 // The OrcaSlicer calibration project has 446 settings in about 45 KiB.
@@ -170,29 +171,14 @@ impl Checksum {
     }
 }
 
-/// Encoding of the submitted whole plate.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Encoding {
-    ThreeMf,
-    Stl,
-}
-
-impl Encoding {
-    pub(crate) fn input(self, bytes: Vec<u8>) -> Input {
-        match self {
-            Self::ThreeMf => Input::ThreeMf(bytes),
-            Self::Stl => Input::Stl(bytes),
-        }
-    }
-}
-
 /// One selected plate, not an entire multi-printer plan.
 pub struct Upload {
     pub plate: PlateId,
     pub encoding: Encoding,
     pub settings: Option<Settings>,
-    pub bytes: Vec<u8>,
+    pub input_bytes: u64,
+    pub checksum: Checksum,
+    pub stream: Box<dyn prism3d_contracts::storage::objects_v1::ByteStream>,
 }
 
 /// Summary and exact digest of one published file.
@@ -214,6 +200,8 @@ pub enum State {
     Cancelled,
     Edited,
     Superseded,
+    /// Restored metadata has no temporary payload. A fresh slice is required.
+    SliceAgain,
 }
 
 impl State {
@@ -272,7 +260,7 @@ impl Job {
                 State::Running(_) => return Phase::Running,
                 State::Sliced(_) => sliced += 1,
                 State::Failed(_) => failed += 1,
-                State::Cancelled | State::Edited | State::Superseded => {}
+                State::Cancelled | State::Edited | State::Superseded | State::SliceAgain => {}
             }
         }
         if waiting {
@@ -303,7 +291,10 @@ impl Job {
             }
             Change::Edit(id) => {
                 let plate = self.plate(id)?;
-                if !matches!(plate.state, State::Sliced(_) | State::Superseded) {
+                if !matches!(
+                    plate.state,
+                    State::Sliced(_) | State::Superseded | State::SliceAgain
+                ) {
                     plate.state = State::Edited;
                 }
             }
@@ -313,7 +304,7 @@ impl Job {
                         matches!(
                             plate.state,
                             State::Failed(Failure::Unavailable(
-                                prism3d_contracts::slicer_v1::Unavailable::VersionChanged
+                                prism3d_contracts::slicer_v2::Unavailable::VersionChanged
                             ))
                         )
                     })
@@ -362,30 +353,38 @@ pub(crate) struct Record {
     pub job: Job,
 }
 
-pub(crate) fn describe(request: &Request, uploads: &[Upload]) -> Result<Vec<PlateStatus>, Error> {
-    if !(1..=PLATES).contains(&uploads.len()) {
+pub(crate) fn validate(plates: &[PlateStatus]) -> Result<(), Error> {
+    if !(1..=PLATES).contains(&plates.len()) {
         return Err(Error::Invalid);
     }
     let mut ids = HashSet::new();
-    let mut budget = INPUT_BYTES;
-    uploads
-        .iter()
-        .map(|upload| {
-            if !ids.insert(upload.plate) || upload.bytes.is_empty() {
-                return Err(Error::Invalid);
-            }
-            budget = budget.checked_sub(upload.bytes.len()).ok_or(Error::Limit)?;
-            let settings = upload.settings.as_ref().unwrap_or(&request.settings);
-            Ok(PlateStatus {
-                id: upload.plate,
-                encoding: upload.encoding,
-                checksum: Checksum::of(&upload.bytes),
-                input_bytes: u64::try_from(upload.bytes.len()).or(Err(Error::Limit))?,
-                settings: settings.clone(),
-                settings_digest: Checksum::of(&serde_json::to_vec(settings)?),
-                restarted: false,
-                state: State::Waiting,
-            })
+    let mut budget = INPUT_BYTES as u64;
+    for plate in plates {
+        if !ids.insert(plate.id) || plate.input_bytes == 0 {
+            return Err(Error::Invalid);
+        }
+        budget = budget.checked_sub(plate.input_bytes).ok_or(Error::Limit)?;
+    }
+    Ok(())
+}
+
+impl PlateStatus {
+    pub(crate) fn describe(
+        id: PlateId,
+        encoding: Encoding,
+        settings: Settings,
+        input_bytes: u64,
+        checksum: Checksum,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            id,
+            encoding,
+            input_bytes,
+            checksum,
+            settings_digest: Checksum::of(&serde_json::to_vec(&settings)?),
+            settings,
+            restarted: false,
+            state: State::Waiting,
         })
-        .collect()
+    }
 }

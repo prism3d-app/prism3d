@@ -39,7 +39,7 @@
 (projects_app_paths) {
         # Keep the installed page shapes in sync with project-service. Assets
         # remain under /projects even though there are no pages there.
-        path_regexp ^(/workspace(/(library|discover|library/import|library/projects/[^/]+|designs|cad|uploads(/[^/]+)?))?|/projects/assets(/.*)?)$
+        path_regexp ^(/workspace(/(library|discover|library/import|library/projects/[^/]+|cad|uploads(/[^/]+)?))?|/projects/assets(/.*)?)$
 }
 
 (without_projects_document) {
@@ -90,7 +90,8 @@
                 import {$PROJECTS_PROFILE:with_projects}_document
         }
 
-        @projectsApi path /api/projects /api/projects/*
+        # Both owners stream bodies through the same private admission boundary.
+        @projectsApi path /api/projects /api/projects/* /api/slicer /api/slicer/*
         handle @projectsApi {
                 route {
                         request_header -X-Prism3D-Profile

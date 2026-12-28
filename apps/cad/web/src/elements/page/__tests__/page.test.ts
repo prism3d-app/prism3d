@@ -5,10 +5,11 @@ import { freshStorage } from "../../../drafts/__tests__/fresh";
 import { type Draft, keepDraft, listDrafts } from "../../../drafts/drafts";
 import { LocalWorker } from "../../../open/__tests__/workers";
 import { OpenDesign } from "../../../open/open-design";
+import { settled } from "../../../open/settled";
 import { forged, saved } from "../../../package/__tests__/fixtures";
 import { element } from "../page";
 
-customElements.define("cad-page", element);
+customElements.get("cad-page") ?? customElements.define("cad-page", element);
 
 const { Worker } = globalThis;
 let workers: LocalWorker[] = [];
@@ -165,10 +166,15 @@ const revision = {
 const maker = { role: "member", profile: "maker", version: 1, printer_ids: null } as const;
 
 async function chooseSaved(answer: () => Promise<Response>) {
-  library = answer;
+  const asked = Promise.withResolvers<void>();
+  library = () => {
+    asked.resolve();
+    return answer();
+  };
   visit();
   const heading = await screen.findByRole("heading", { name: "cad-start" });
   heading.dispatchEvent(new CustomEvent("cad-saved", { bubbles: true, detail: revision }));
+  await asked.promise;
   return () => Reflect.get(heading.parentElement ?? {}, "status");
 }
 
@@ -300,6 +306,93 @@ test("Discard asks first, Cancel keeps the design, and going ahead deletes it", 
   await waitFor(async () => expect(await listDrafts("maker")).toEqual([]));
 });
 
+const changed: Draft = { ...guide, name: "Case", editedAt: Date.now(), saved: revision };
+
+async function keepChanges(draft = changed) {
+  await keepDraft(draft, await saved(), "x");
+  runtime.setSession({ epoch: 1, access: maker });
+}
+
+const question = () => screen.findByRole("alertdialog", { name: "Resume your changes?" });
+
+test("CAD offers to go on with changes to a design in Library, and they are still changes to it", async () => {
+  await keepChanges({ ...guide, id: "older", saved: { ...revision, revision: 1 } });
+  await keepChanges();
+  visit();
+  const asked = await question();
+  expect([...asked.querySelectorAll("p")].map(({ textContent }) => textContent)).toEqual([
+    "Case.cad · Revision 3",
+    expect.stringMatching(/^Weather station · Edited at \d/),
+    "Your changes were kept in this browser.",
+  ]);
+  expect(asked.querySelector("[autofocus]")?.textContent).toBe("Resume editing");
+  fireEvent.click(screen.getByRole("button", { name: "Resume editing" }));
+  await screen.findByRole("heading", { name: "cad-editor" });
+  expect(document.title).toBe("Case · CAD");
+  expect([openDesign().saved, openDesign().isSaved]).toEqual([revision, false]);
+});
+
+test("Not now keeps the changes, and CAD does not ask again until it is loaded again", async () => {
+  await keepChanges();
+  const page = visit();
+  await question();
+  fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+  page.remove();
+  visit();
+  await startBlank();
+  fireEvent.click(screen.getByRole("button", { name: "Open…" }));
+  await screen.findByRole("heading", { name: "cad-start" });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(screen.queryAllByRole("alertdialog").length).toBe(0);
+  expect(await listDrafts("maker")).toHaveLength(1);
+});
+
+test("a new design is not offered, because it is in the list", async () => {
+  await keepChanges(guide);
+  visit();
+  await screen.findByRole("heading", { name: "cad-start" });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(screen.queryAllByRole("alertdialog").length).toBe(0);
+});
+
+test("the revision that was changed asks about the changes, and Not now opens it as it is in Library", async () => {
+  visit();
+  await keepChanges();
+  const file = await saved();
+  library = async () => new Response(file);
+  const choose = async (saved: object) =>
+    (await screen.findByRole("heading", { name: "cad-start" })).dispatchEvent(
+      new CustomEvent("cad-saved", { bubbles: true, detail: saved }),
+    );
+  await choose(revision);
+  await question();
+  expect(runtime.openWork.sessions).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+  await screen.findByRole("heading", { name: "cad-editor" });
+  expect(openDesign().isSaved).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Open…" }));
+  await choose({ ...revision, revisionId: "r4", revision: 4 });
+  await screen.findByRole("heading", { name: "cad-editor" });
+  expect(openDesign().saved?.revision).toBe(4);
+});
+
+test("discarding changes says that the revision stays", async () => {
+  await askFor("cad-discard", changed);
+  await screen.findByRole("alertdialog", { name: "Discard your changes to Case?" });
+  expect(screen.getByText(/Revision 3 stays in Library/)).toBeTruthy();
+});
+
+test("changes that the browser cannot list do not stop CAD", async () => {
+  const log = spyOn(console, "error").mockImplementation(() => undefined);
+  runtime.setSession({ epoch: 1, access: maker });
+  Object.assign(globalThis, { indexedDB: undefined });
+  const file = await saved();
+  await chooseSaved(async () => new Response(file));
+  await screen.findByRole("heading", { name: "cad-editor" });
+  expect(log).toHaveBeenCalled();
+  log.mockRestore();
+});
+
 test("the question goes away with the page", async () => {
   await askFor("cad-discard");
   await screen.findByRole("alertdialog");
@@ -353,7 +446,7 @@ test("a design that closes while its last change is awaited asks nothing", async
   void design.run(addSize);
   fireEvent.click(screen.getByRole("button", { name: "Open…" }));
   document.querySelector("cad-page")?.remove();
-  expect(await design.settled()).toBe(true);
+  expect(await settled(design)).toBe(true);
   expect(runtime.openWork.sessions).toEqual([design]);
 });
 

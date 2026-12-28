@@ -94,10 +94,13 @@ STAGES = {
     "project-rust": [
         *MANIFESTS,
         "apps/projects/service",
+        "apps/slicer/service",
         "crates/contracts",
         "shared/snapshots",
         "storage/service",
         "!apps/projects/service/tests",
+        "!apps/slicer/service/tests",
+        "!apps/slicer/service/examples",
         "!crates/contracts/tests",
         "!storage/service/tests",
         "!shared/snapshots/tests",

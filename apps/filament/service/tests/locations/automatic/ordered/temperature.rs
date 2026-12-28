@@ -177,14 +177,15 @@ async fn a_late_in_window_reading_beats_a_hotter_one_after_the_manual_finish() {
     rig.measure(6, earlier, reading(51.25)).await;
     rig.measure(8, end, reading(47.)).await;
     assert_eq!(rig.witnesses().await.len(), 5);
+    rig.bindings.retire_assisted_temperature().await.unwrap();
     rig.db.reopen().await;
     rig.server = Server::start(&rig.db, &rig.observations).await;
     let (grant, access) = bind_sensor_source(SensorSource {
         id: id(1),
         generation: id(3),
     });
-    rig.bindings = PublisherBindings::new(rig.db.pool.clone(), access);
-    rig.source = grant;
+    rig.bindings = Arc::new(PublisherBindings::new(rig.db.pool.clone(), access));
+    rig.source = Arc::new(grant);
     let active = rig.only_plan(session, "active", Some(85.)).await;
     assert_eq!(active["ended_at"], Value::Null);
     assert_eq!(active["peak_watts"], Value::Null);
@@ -258,28 +259,13 @@ async fn attaching_to_a_detected_run_uses_its_exact_opening_not_the_truncated_in
     let rig = Rig::new(false).await;
     rig.sensor(-500).await;
     rig.enable().await;
-    let snapshot = rig.bindings.current(&rig.source).await.unwrap();
-    let scope = snapshot.dryers()[0];
-    let (producer, access) = bind_dryer_writer(&rig.source);
-    let writer = rig.observations.dryer_writer(access);
     let start = rig.at(-65) + TimeDelta::nanoseconds(501);
-    for (n, at) in [(1, start), (2, rig.at(-54))] {
-        let input = DryerInput::try_new(
-            scope.binding(),
-            id(n),
-            at,
-            PowerReading::Available(Watts::try_new(50.).unwrap()),
-            None,
-        )
-        .unwrap();
-        let held = rig
-            .bindings
-            .hold_unchanged(&rig.source, &snapshot)
-            .await
-            .unwrap();
-        let grant = producer.issue(&held, scope).unwrap();
-        writer.submit(&grant, &held, input).await.unwrap();
-    }
+    rig.submit_points([start, rig.at(-54)].into_iter().map(|at| Point {
+        at,
+        watts: Some(50.),
+        kwh: 1.,
+    }))
+    .await;
     *rig.server.fault.lock().unwrap() = None;
     rig.wait(2, false).await;
     let active = rig.sessions().await;

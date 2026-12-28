@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { cadPath, expectNoCadOnPhone, startBlankDesign } from "./cad-page";
 import { leavePrompt } from "./leave-prompt";
 import { enroll } from "./owner-passkey";
-import { expectDefaultLocalLibrary } from "./projects-release-storage";
+import { expectDefaultLocalLibrary, expectPrivateSlicer } from "./projects-release-storage";
 import { releaseManifest } from "./release-document";
 import { keepsRunning } from "./running-session";
 import { samePage } from "./same-page";
@@ -11,7 +11,7 @@ import { installStandIn, standInCad } from "./stand-in-app";
 
 const library = "/workspace/library";
 const discover = "/workspace/discover";
-const workspace = "/workspace/designs";
+const intake = "/workspace/library/import";
 const settings = "/settings?category=projects";
 
 async function openUploadHelp(page: Page) {
@@ -31,12 +31,14 @@ async function openUploadHelp(page: Page) {
 /** A design opened in this release goes on while the person is in its other sections. */
 async function leaveDesignRunning(page: Page) {
   await installStandIn(page, "", "cad");
-  await page.goto(workspace);
+  await page.goto(library);
   const same = samePage(page);
   const { sections } = await keepsRunning(page, "CAD");
   expect(sections).toEqual(["Library", "Discover", "Help", "Settings"]);
   await expect(page).toHaveURL(standInCad);
   same();
+  // The next document has the installed CAD again.
+  await page.unrouteAll();
 }
 
 async function checkStorageHelp(page: Page) {
@@ -61,8 +63,9 @@ test("standalone Projects uses verified identity, the release frame and its own 
   const forged = { "X-Prism3D-Role": "admin", "X-Prism3D-Profile": "72224391-68ec-417c-9dd4-c94f3e47e646" };
   const forbidden = await page.request.get("/api/projects/library", { headers: forged });
   expect(forbidden.status()).toBe(401);
+  await expectPrivateSlicer(page);
 
-  for (const path of ["/library", "/workspace/slicer"]) {
+  for (const path of ["/library", "/workspace/slicer", "/workspace/designs"]) {
     expect((await page.request.get(path, { maxRedirects: 0 })).status(), path).toBe(404);
   }
 
@@ -85,19 +88,17 @@ test("standalone Projects uses verified identity, the release frame and its own 
   const same = samePage(page);
   await openUploadHelp(page);
   await (await workspaceLink(nav, "Library")).click();
-  await page.getByRole("main").getByRole("link", { name: "My Designs", exact: true }).click();
-  await expect(page).toHaveURL(workspace);
-  await page.getByRole("button", { name: "Add a design" }).click();
+  await page.getByRole("main").getByRole("link", { name: "Add to Library", exact: true }).click();
+  await expect(page).toHaveURL(intake);
   await page.getByRole("button", { name: "Write an idea" }).click();
-  const title = page.getByRole("textbox", { name: "Title" });
+  const title = page.getByRole("textbox", { name: "Project title" });
   await title.fill("Hinge");
   await (await workspaceLink(nav, "Library")).click();
   await leavePrompt(page).answer("Stay");
   await expect(title).toHaveValue("Hinge");
-  await page.goBack();
+  await (await workspaceLink(nav, "Discover")).click();
   await leavePrompt(page).answer("Leave without saving");
-  await expect(page.getByRole("button", { name: "Add a design" })).toBeVisible();
-  await expect(page).toHaveURL(workspace);
+  await expect(page).toHaveURL(discover);
   await page.getByRole("link", { name: "Help", exact: true }).click();
   await expect(page).toHaveURL("/help/projects/print-uploads");
   same();

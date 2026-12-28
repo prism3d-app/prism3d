@@ -20,9 +20,15 @@ installation migration.
 
 ## Server slicing requirements
 
-These alpha packages prepare scratch space but do **not** ship a server
-slicer yet. The following requirements apply only to server slicing, not
-Library, the rest of Workspace or browser slicing.
+The Projects service runs the optional Slicer job queue. These packages do
+**not** ship a command-line slicer yet. After sign-in `GET /api/slicer`
+reports `empty` when there are no tools. An unavailable database, worker or
+temporary area reports `unavailable` with a reason. Neither case prevents
+Library startup. Disable the module with `PRISM3D_SLICER=disabled` in Compose
+or `projects.slicer=false` in Helm.
+
+The following requirements apply only to server slicing, not Library,
+the rest of Workspace or browser slicing.
 
 - Linux 6.2 or newer with Landlock ABI 3 or later enabled, seccomp filtering
   and readable cgroup v2 memory accounting in a private cgroup namespace.
@@ -33,6 +39,14 @@ Library, the rest of Workspace or browser slicing.
   mount size and job budget, in MiB (256–4096, default 1024). On Kubernetes,
   the node must actually enforce the Memory `emptyDir` size limit. A disk
   directory with no hard quota is not a substitute.
+- A local volume with block preallocation for private temporary files in
+  `/var/lib/project-storage/slices` (mode `0700`, same device as Library).
+  Omit this directory from backups. Keep the Slicer database and its
+  preferences; restored plates with missing temporary files need a new slice.
+- If you add a reverse proxy or Ingress, stream requests and responses
+  without buffering. Allow at least 1 GiB plus multipart framing and
+  metadata (for example, 1100 MiB), over 60 seconds of inactivity and an
+  hour of transfer time. The supplied Caddy routes impose no smaller limit.
 - The Projects memory **limit**, including scratch, defaults to 6 GiB
   (`PROJECT_MEMORY_LIMIT` in Compose or `projects.memoryLimit` in Helm).
   It is not a reservation. With the default scratch size, starting a plate
@@ -73,8 +87,8 @@ Fresh Compose and Helm installations use SQLite. Each installed owner has a
 separate file. The four databases in the Workshop process are under
 `/var/lib/prism3d/database` (`prism3d_database` in Compose). Standalone Filament
 keeps its two under `/var/lib/filament/database` (`filament_database`).
-The Projects process keeps `projects.sqlite3` and the separate Storage registry
-`catalog.sqlite3` in its existing private `/var/lib/project-storage` volume,
+The Projects process keeps `projects.sqlite3`, the Storage registry
+`catalog.sqlite3` and optional `slicer.sqlite3` in `/var/lib/project-storage`,
 alongside the local Library directory. Settings keys, media and enrolled
 destinations keep their existing paths.
 
@@ -92,9 +106,15 @@ engine does not copy records or adopt an existing Library.
 | Workshop Filament | `filament.sqlite3` | `PRISM3D_FILAMENT_DATABASE_URL` | `filament-postgres` / `filament_data` / `filament` |
 | Projects | `projects.sqlite3` | `DATABASE_URL` on `projects` only | `projects-postgres` / `projects_data` / `projects` |
 | Managed Storage | `catalog.sqlite3` | `PRISM3D_STORAGE_DATABASE_URL` on `projects` only | `storage-postgres` / `storage_data` / `storage` |
+| Server Slicer (optional) | `slicer.sqlite3` | `PRISM3D_SLICER_DATABASE_URL` on `projects` only | `slicer-postgres` / `slicer_data` / `slicer` |
 | Production (workflow only) | `production.sqlite3` | `PRISM3D_PRODUCTION_DATABASE_URL` | `production-postgres` / `production_data` / `production` |
 | Standalone Host | `host.sqlite3` | `DATABASE_URL` on `filament` only | `host-postgres` / `host_data` / `prism3d` |
 | Standalone Filament | `filament.sqlite3` | `PRISM3D_FILAMENT_DATABASE_URL` | `postgres` / `postgres_data` / `filament` |
+
+Slicer follows Storage's opt-in pattern: supply `PRISM3D_SLICER_DATABASE_URL`
+in the external Compose environment or set `database.slicer=postgres` and
+add that key to Helm's existing Secret. Use a distinct database. The local
+PostgreSQL overlay creates it automatically. Projects does not wait for it.
 
 ### PostgreSQL opt-in with Compose
 

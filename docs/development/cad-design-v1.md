@@ -45,12 +45,32 @@ A result that cannot be read is left out and the design still opens, because the
 
 ### A design that is not saved yet
 
-A design that is not in Library is kept in IndexedDB as the same `.cad` file, with the profile that made it. [`drafts/`](../../apps/cad/web/src/drafts/drafts.ts) stores and lists them.
+A design that is not in Library, or that has changed since, is kept in IndexedDB as the same `.cad` file, with the profile that made it and the revision it changes. [`drafts/`](../../apps/cad/web/src/drafts/drafts.ts) stores and lists them.
 
 - The worker writes it, not the page: first the design as soon as it changes, with the last good shapes, then again with its own once they are built. A design that was never changed is not written.
 - **Open…** waits for the last write, for at most 10 seconds, and asks before it closes a design that could not be kept. When something else closes the design, such as signing out, its worker still gets that time.
 - A write replaces only what the same open design wrote, or what it was opened from. Otherwise another tab has changed it, and both are kept.
 - The tab asks before it closes from the moment something changes until that change is kept. When a write fails, the editor says so until a later write works.
+
+### The first save
+
+**Save** shows [`projects-save-file`](../../apps/projects/web/src/elements/save-file/save-file.ts), which Projects publishes, in a dialog of the page. Projects asks for the name and the project and does the transfer. CAD only gives the file.
+
+- The worker packs the design once nothing is building, so the file has the last good shapes. The answer says which state of the design it holds.
+- Once that state is in Library, the copy in this browser is discarded. If the design has changed since, or another tab has changed the same unsaved design, that copy stays.
+- The form belongs to the open design and not to the page. A save goes on while the person is in another section.
+- Every try uses the same import ID. Before it sends the design again, the form asks Library whether an earlier try arrived. If Library has it, that version is the one that was saved, even when the design has changed since.
+- A new project goes to the default storage location, or to the only one that is available.
+- The revision records `own_design` unless the design began as a file from the device.
+
+### Saving a revision
+
+**Save revision** shows [`projects-save-revision`](../../apps/projects/web/src/elements/save-revision/save-revision.ts) in the same dialog and starts it at once. It sends the design with the revision it was made from as the parent, so the service keeps its origin and credit.
+
+- It reads the file's history first. When the parent already has a newer revision, it asks before it starts a branch. Someone can still save between that read and the upload. That also makes a branch, and CAD says so afterwards.
+- A try whose answer never came may have been saved. The next one looks for a revision of that size with the same parent, and sends the same bytes under the same save ID to confirm it. The service answers with the revision it has and stores nothing.
+- After a save, later changes are kept as changes to the new revision.
+- CAD offers interrupted changes once each time the document loads, and again when the person opens the revision that they change. The list on the start screen always has them.
 
 ### Reading a shape without rebuilding
 

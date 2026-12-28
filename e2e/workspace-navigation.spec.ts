@@ -32,12 +32,14 @@ test("expanded Workspace opens on hover or Space and dismisses without leaving t
   await expect(library).toHaveAttribute("href", "/workspace/library");
   await expect(discover).toHaveJSProperty("tagName", "A");
   await expect(discover).toHaveAttribute("href", "/workspace/discover");
-  await heading.hover();
+  await library.hover();
   await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await heading.hover();
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
   await expect(printers).toBeFocused();
 
   await trigger.focus();
-  await page.keyboard.press("Tab");
+  await page.keyboard.press("ArrowRight");
   await expect(library).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(discover).toBeFocused();

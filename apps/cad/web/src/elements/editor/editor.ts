@@ -1,5 +1,6 @@
 import { html, LitElement, nothing, type PropertyValues } from "lit";
 import type { OpenDesign } from "../../open/open-design";
+import { bodyCount } from "../../open/saved-design";
 import type { Shown } from "../../open/worker-side";
 import { panel } from "./panel";
 import "./editor.css";
@@ -25,23 +26,38 @@ function limit({ state, unavailable }: Shown) {
 }
 
 function origin({ saved, isFromDevice, isAtRisk }: OpenDesign) {
-  if (saved) return `${saved.projectTitle} / Revision ${saved.revision}`;
+  if (saved) {
+    const { projectTitle, revision, branchedFrom } = saved;
+    const place = `${projectTitle} / Revision ${revision}`;
+    return branchedFrom ? `${place} · Branched from revision ${branchedFrom}` : place;
+  }
   if (isAtRisk) return "Only in this tab";
   return isFromDevice ? "From this device" : "Only in this browser";
 }
 
-const bodyCount = (count: number) => `${count} ${count === 1 ? "body" : "bodies"}`;
+function status({ saved, isSaved }: OpenDesign) {
+  if (!saved) return "Not saved yet";
+  if (!isSaved) return "Unsaved changes";
+  return saved.branchedFrom ? "Branch saved" : "Saved to Library";
+}
 
 /** The open design, with its panel beside it. */
 export class CadEditor extends LitElement {
-  static override properties = { design: { attribute: false }, hasPanel: { state: true } };
+  static override properties = {
+    design: { attribute: false },
+    canSave: { attribute: false },
+    hasPanel: { state: true },
+  };
 
   declare design: OpenDesign | undefined;
+  /** There is a Library that this person can save to. */
+  declare canSave: boolean;
   declare hasPanel: boolean;
   #unwatch: (() => void) | undefined;
 
   constructor() {
     super();
+    this.canSave = false;
     this.hasPanel = true;
   }
 
@@ -81,6 +97,8 @@ export class CadEditor extends LitElement {
     this.hasPanel = !this.hasPanel;
   };
 
+  #save = () => this.dispatchEvent(new CustomEvent("cad-save", { bubbles: true }));
+
   #close = () => this.dispatchEvent(new CustomEvent("cad-close", { bubbles: true }));
 
   #changes(design: OpenDesign, { canUndo, canRedo, unavailable }: Shown) {
@@ -88,7 +106,14 @@ export class CadEditor extends LitElement {
     return html`
       <button type="button" data-action="secondary" ?disabled=${!canUndo} @click=${() => design.undo()}>Undo</button>
       <button type="button" data-action="secondary" ?disabled=${!canRedo} @click=${() => design.redo()}>Redo</button>
-      ${design.saved && !canUndo ? nothing : html`<p class="cad-editor-note">Not saved yet</p>`}`;
+      <p class="cad-editor-note" role="status">${status(design)}</p>`;
+  }
+
+  #saveButton({ saved, isSaved }: OpenDesign) {
+    return html`
+      <button type="button" data-action="primary" ?disabled=${isSaved} @click=${this.#save}>
+        ${saved ? "Save revision" : "Save"}
+      </button>`;
   }
 
   #header(design: OpenDesign, shown: Shown) {
@@ -101,6 +126,7 @@ export class CadEditor extends LitElement {
         </div>
         ${this.#changes(design, shown)}
         <button type="button" data-action="secondary" @click=${this.#close}>Open…</button>
+        ${this.canSave && !shown.unavailable ? this.#saveButton(design) : nothing}
       </header>`;
   }
 
@@ -147,7 +173,7 @@ export class CadEditor extends LitElement {
       </section>
       <footer class="cad-editor-status">
         <p class="cad-editor-selection">No selection</p>
-        <p class="cad-editor-note">${bodyCount(shown.view?.bodies.length ?? 0)}</p>
+        <p class="cad-editor-note">${bodyCount(shown)}</p>
         <p class="cad-editor-note cad-editor-shortcut">
           <kbd class="cad-editor-key">Shift+H</kbd> ${hasPanel ? "Hide panels" : "Show panels"}
         </p>

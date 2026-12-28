@@ -73,7 +73,7 @@ pub mod production {
 pub mod recovery_v1;
 
 /// One whole-plate interface for browser and server slicers.
-pub mod slicer_v1;
+pub mod slicer_v2;
 
 /// Host-coordinated owner images and exact managed object versions.
 pub mod snapshots_v1;
@@ -84,5 +84,6 @@ pub mod snapshot_owner_v2;
 /// Owner-scoped access to managed bytes.
 pub mod storage {
     pub mod objects_v1;
+    pub mod temporary_v1;
     pub mod warnings_v1;
 }

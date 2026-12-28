@@ -5,15 +5,16 @@ title: Find a saved project
 
 Open **Workspace → Library**. On a phone, open **Menu** first. Each project has one entry, even if it contains several files or many revisions.
 
+Library opens in **Gallery**. Choose **List** for compact rows of the same projects. Either view includes ideas and saved links, even when they have no files. Switching views keeps your search.
+
 1. Enter part of the title, creator, source address or initial file license in **Search projects**. If the license is shown as an address, you can search for part of it.
-2. Select the project title. To search by filename instead, use **Find files** inside the project.
+2. Open the project from its card or row. When you go back to Library, focus returns to the item you opened. To search by filename instead, use **Find files** inside the project.
 3. Under **Files**, select a file to [open a preview or download an earlier revision](help:projects.revisions).
 
 ## Where did I save it?
 
-- **Library** keeps the files you [import into Library](help:projects.import) and their history. **Workspace → Discover** searches model sites, not your saved files.
-- Open **My Designs** from Library for your [private notes and links](help:projects.my-designs). Saving a project does not add it here.
-- Open **Print uploads** from My Designs for [print files you uploaded without a project](help:projects.print-uploads). Look here even if the file has the same name as one in Library.
+- **Library** keeps the projects you [start from an idea, link or file](help:projects.import), along with their saved files and history. **Workspace → Discover** searches model sites, not your saved projects.
+- [Print uploads](help:projects.print-uploads) are private and separate from Library, even if an uploaded file has the same name as a Library file.
 
 ## If a project is missing
 
@@ -28,8 +29,8 @@ If you see **Project not found**, check that the link points to the installation
 This alpha change needs a fresh installation. Don't attach a previous Library or
 its file destinations, and don't expect My Designs items to carry over. If you want
 to retain data from an older evaluation, keep a [protected backup](help:help.backups).
-Import only files you intend to share. My Designs, private print uploads and
-connected accounts are not shared with the Library.
+Import only files you intend to share. Private print uploads and connected
+accounts are not shared with the Library.
 
 ## Using Projects on its own
 

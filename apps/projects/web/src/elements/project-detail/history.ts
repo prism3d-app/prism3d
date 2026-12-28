@@ -144,6 +144,7 @@ function revisionRow(view: HistoryView, file: ProjectFile, target: RevisionTarge
       ${retentionPreview(revision)}
       ${!imported ? revisionDetails(file, revision, label) : nothing}
     </div><div class="projects-project-detail-chips">
+      <a class="link-chip" href=${fragmentHref("revision", revision.id)} aria-label=${`Link to ${label}`}>Link to revision</a>
       ${!imported ? html`<a class="projects-project-detail-chip" href=${download(view, revision.id, "original")} aria-label=${`Download ${label}`} download>Download</a>` : nothing}
       ${view.actions({ revision, number })}
     </div></div>
@@ -164,7 +165,7 @@ function revisionDetails(file: ProjectFile, revision: FileRevision, label: strin
 const origins: Partial<Record<FileRevision["origin"], string>> = {
   revision: "From a saved revision",
   attributed_import: "Imported file",
-  own_design: "Imported file",
+  own_design: "Created here",
   local_upload: "Local upload",
 };
 
@@ -236,6 +237,8 @@ function originalDownload(view: HistoryView, revision: string) {
 }
 
 export function importedFile(view: HistoryView) {
-  if (view.project.revision_id === null) return nothing;
-  return html`<div class="card projects-project-detail-file">${initialHeading(view)}${initialDownloads(view)}</div>`;
+  const revision = view.project.revision_id;
+  if (revision === null) return nothing;
+  return html`<div class="card projects-project-detail-file" id=${`revision-${revision}`} tabindex="-1">
+    ${initialHeading(view)}<a class="link-chip" href=${fragmentHref("revision", revision)}>Link to revision</a>${initialDownloads(view)}</div>`;
 }

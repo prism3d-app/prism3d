@@ -31,7 +31,7 @@ pub(super) async fn initialize(path: PathBuf, id: RootMarkerId) -> Result<(), Re
     .await?
 }
 
-fn install_marker(dir: &File, id: RootMarkerId) -> io::Result<()> {
+pub(super) fn install_marker(dir: &File, id: RootMarkerId) -> io::Result<()> {
     require_empty(dir)?;
     publish_marker(dir, id)
 }

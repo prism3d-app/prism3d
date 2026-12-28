@@ -1,15 +1,16 @@
 import type { BuildStep } from "../../build/build-step";
 import type { StepTypes } from "../../design/step-types";
-import { keepDraft } from "../../drafts/drafts";
+import { discardSaved, keepDraft } from "../../drafts/drafts";
 import type { Engine } from "../../engine/engine";
 import { STEP_TYPES } from "../../step-types";
-import type { DesignWorker } from "../open-design";
-import { type ToWorker, WorkerSide } from "../worker-side";
+import type { DesignWorker } from "../start-worker";
+import { type FromWorker, type ToWorker, WorkerSide } from "../worker-side";
 
 export interface Given {
   readonly types?: StepTypes<BuildStep>;
   readonly start?: () => Promise<Engine>;
   readonly keep?: typeof keepDraft;
+  readonly discard?: typeof discardSaved;
 }
 
 /** A worker without a thread. Messages are copied and arrive later, as real ones do. */
@@ -21,12 +22,14 @@ export class LocalWorker extends EventTarget implements DesignWorker {
     types = STEP_TYPES,
     start = () => Promise.reject(new Error("No engine")),
     keep = keepDraft,
+    discard = discardSaved,
   }: Given = {}) {
     super();
     this.#side = new WorkerSide({
       types,
       start,
       keep,
+      discard,
       send: (message) => this.#tell(message),
       onFault: () => undefined,
     });
@@ -47,8 +50,8 @@ export class LocalWorker extends EventTarget implements DesignWorker {
     this.dispatchEvent(new Event("error"));
   }
 
-  #tell(message: unknown) {
-    const data = structuredClone(message);
+  #tell(message: FromWorker) {
+    const data = message.type === "packed" ? message : structuredClone(message);
     queueMicrotask(() => this.isEnded || this.dispatchEvent(new MessageEvent("message", { data })));
   }
 }

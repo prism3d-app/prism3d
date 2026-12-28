@@ -204,18 +204,32 @@ class Changes(unittest.TestCase):
             ("migrations/postgres/0001_history.sql", {"migrations"}),
             ("migrations/sqlite/0001_history.sql", {"migrations"}),
         ):
-            for owner in ("observations", "apps/automations", "apps/slicer"):
+            for owner in ("observations", "apps/automations"):
                 with self.subTest(owner=owner, path=path):
                     result = self.plan(f"{owner}/service/{path}")
-                    # Only Observations and Automations are linked by the
-                    # workshop program. Slicer is not yet in a release.
-                    linked = owner in {"observations", "apps/automations"} and path != "tests/history.rs"
+                    linked = path != "tests/history.rs"
                     self.assertEqual(result.checks, checks)
                     self.assertEqual(result.rust_lanes, {"shared", "prism3d"} if linked else {"shared"})
                     self.assertEqual(result.composed, ENGINES if linked else ())
                     self.assertEqual(result.browser, set())
                     self.assertEqual(result.standalone, set())
                     self.assertEqual(result.coverage, ["shared-service"])
+
+    def test_server_slicing_is_composed_by_projects_in_both_releases(self) -> None:
+        for path, checks in (
+            ("src/store/mod.rs", {"source", "queries"}),
+            ("migrations/postgres/0001_slicer.sql", {"migrations"}),
+            ("migrations/sqlite/0001_slicer.sql", {"migrations"}),
+        ):
+            result = self.plan(f"apps/slicer/service/{path}")
+            self.assertEqual(result.checks, checks)
+            self.assertEqual(result.rust_lanes, {"shared", "projects"})
+            self.assertEqual(result.standalone, {"projects"})
+            self.assertEqual(result.composed, ENGINES)
+            self.assertEqual(result.coverage, ["projects-service", "shared-service"])
+        tests = self.plan("apps/slicer/service/tests/jobs.rs")
+        self.assertEqual(tests.rust_lanes, {"shared"})
+        self.assertEqual(tests.sandboxes, [])
 
     def test_published_manifest_follows_actual_uses_and_does_not_select_rust(self) -> None:
         result = self.plan("apps/filament/web/manifest.json")

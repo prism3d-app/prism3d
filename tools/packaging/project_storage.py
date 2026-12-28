@@ -170,7 +170,7 @@ def _helm_local(spec: object, containers: dict[str, object], env: dict[str, obje
     return (
         _helm_disk(claim, setups)
         and at(containers, SETUP, "command")
-        == ["install", "-d", "-m", "0700", "/storage/private", "/storage/private/library"]
+        == ["install", "-d", "-m", "0700", "/storage/private", "/storage/private/library", "/storage/private/slices"]
         and at(spec, "template", "spec", "securityContext", "fsGroup") == POD_GID
         and at(env, "PROJECT_STORAGE_DATA_DIR", "value") == DATA_DIR
     )

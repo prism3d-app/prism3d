@@ -3,12 +3,13 @@ import type { BuildStep } from "../build/build-step";
 import { type Design, EMPTY_DESIGN, randomId } from "../design/design";
 import type { Outcome } from "../design/refusal";
 import type { StepTypes } from "../design/step-types";
-import type { keepDraft } from "../drafts/drafts";
+import type { discardSaved, keepDraft } from "../drafts/drafts";
 import type { Engine } from "../engine/engine";
-import { type Files, type ReadPackage, readPackage } from "../package/package";
+import { type Files, type PackageContent, type ReadPackage, readPackage, writePackage } from "../package/package";
 import { DesignSession, type Snapshot } from "../session/session";
 import { followChanges } from "./changes";
 import { Keeper, type Kept, type Place } from "./keeper";
+import type { SavedDesign } from "./saved-design";
 
 /** A step or a change of size, made from the state numbered `seen`. `id` pairs it with its answer. */
 export interface Change {
@@ -31,6 +32,10 @@ export type ToWorker =
   | Change
   | { readonly type: "undo" | "redo"; readonly id: number }
   | { readonly type: "retry" }
+  /** Answered with `packed`, once what is building is built. */
+  | { readonly type: "pack"; readonly id: number }
+  /** The state with this number is that revision. Answered with `released` unless the design has changed since. */
+  | { readonly type: "saved"; readonly number: number; readonly name: string; readonly revision: SavedDesign }
   /** Answered with `closed` once every change is kept. */
   | { readonly type: "close" };
 
@@ -59,6 +64,10 @@ export type FromWorker =
   | { readonly type: "shown"; readonly shown: Shown }
   | { readonly type: "refused"; readonly reason: Refused }
   | { readonly type: "closed" }
+  /** The design is no longer kept in this browser. */
+  | { readonly type: "released" }
+  /** The `.cad` file of the state with that number. Without a file it is too large, or it could not be written. */
+  | { readonly type: "packed"; readonly id: number; readonly number: number; readonly file?: Blob | undefined }
   /** An undo or redo has no outcome. */
   | { readonly type: "answer"; readonly id: number; readonly outcome?: Outcome<readonly string[]> | undefined };
 
@@ -66,6 +75,7 @@ export interface WorkerSideOptions {
   readonly types: StepTypes<BuildStep>;
   readonly start: () => Promise<Engine>;
   readonly keep: typeof keepDraft;
+  readonly discard: typeof discardSaved;
   readonly send: (message: FromWorker) => void;
   readonly onFault: (error: unknown) => void;
 }
@@ -88,10 +98,25 @@ function shown({ view, ...rest }: Snapshot, saved: Saved): Shown {
   return { ...rest, ...saved, ...(view && { view: { number: view.number, bodies: view.bodies.map(({ id }) => id) } }) };
 }
 
+/** Settles when nothing is building. A design that is closed first is never built. */
+function built(session: DesignSession) {
+  return new Promise<void>((resolve) => {
+    const look = () => {
+      if (session.snapshot.isBuilding) return;
+      unsubscribe();
+      resolve();
+    };
+    const unsubscribe = session.subscribe(look);
+    look();
+  });
+}
+
 /** Holds the open design in its worker, does what the page asks and tells it what to show. */
 export class WorkerSide {
   #session: DesignSession | undefined;
   #keeper: Keeper | undefined;
+  #content: (() => PackageContent) | undefined;
+  #keeping: Pick<Shown, "kept" | "draft"> = {};
 
   constructor(private readonly options: WorkerSideOptions) {}
 
@@ -102,6 +127,8 @@ export class WorkerSide {
     const session = this.#session;
     if (!session) throw new Error(`${message.type} came before a design was opened`);
     if (message.type === "retry") return session.retry();
+    if (message.type === "pack") return void this.#pack(session, message.id);
+    if (message.type === "saved") return void this.#release(session, message);
     const answer = { type: "answer", id: message.id } as const;
     if (message.type === "run") {
       return this.options.send({ ...answer, outcome: session.run(message.command, message.seen, "person") });
@@ -114,6 +141,30 @@ export class WorkerSide {
     this.#session?.close();
     await this.#keeper?.finished;
     this.options.send({ type: "closed" });
+  }
+
+  async #pack(session: DesignSession, id: number) {
+    await built(session);
+    const { number } = session.snapshot.state;
+    let file: Blob | undefined;
+    try {
+      file = this.#content && (await writePackage(this.#content()));
+    } catch (error) {
+      this.options.onFault(error);
+    }
+    this.options.send({ type: "packed", id, number, file });
+  }
+
+  async #release(session: DesignSession, { number, name, revision }: Extract<ToWorker, { type: "saved" }>) {
+    this.#keeper?.follow(name, revision);
+    const isChanged = () => session.snapshot.state.number !== number;
+    // What is in the browser still belongs to the revision before it.
+    if (isChanged()) return this.#content && this.#keeper?.keep(this.#content());
+    await this.#keeper?.discard();
+    // A change in the meantime has been kept again, or is about to be.
+    if (isChanged()) return;
+    this.#keeping = {};
+    this.options.send({ type: "released" });
   }
 
   async #read(message: Extract<ToWorker, { type: "read" }>) {
@@ -145,19 +196,18 @@ export class WorkerSide {
   }
 
   #open(design: Design, { saved = {}, ...given }: Given) {
-    const { send, keep, onFault, ...options } = this.options;
+    const { send, keep, discard, onFault, ...options } = this.options;
     const session = new DesignSession({ ...options, onFault, design, newId: randomId });
     this.#session = session;
-    let keeping: Pick<Shown, "kept" | "draft"> = {};
-    const tell = () => send({ type: "shown", shown: { ...shown(session.snapshot, saved), ...keeping } });
+    const tell = () => send({ type: "shown", shown: { ...shown(session.snapshot, saved), ...this.#keeping } });
     const { place } = given;
     if (place) {
       const update = (kept: Kept, draft: string) => {
-        keeping = { kept, draft };
+        this.#keeping = { kept, draft };
         tell();
       };
-      this.#keeper = new Keeper({ place, keep, onFault, tell: update });
-      followChanges(session, this.#keeper, given);
+      this.#keeper = new Keeper({ place, keep, discard, onFault, tell: update });
+      this.#content = followChanges(session, this.#keeper, given);
     }
     session.subscribe(tell);
     tell();

@@ -74,6 +74,6 @@ async fn launch_runs_on_the_runtime_not_the_callers_retiring_thread() {
         .split_whitespace()
         .map(|s| s.parse().unwrap())
         .collect();
-    assert!(pids.contains(&child.id().unwrap()));
-    child.kill().await.unwrap();
+    assert!(pids.contains(&child.child.id().unwrap()));
+    child.child.kill().await.unwrap();
 }

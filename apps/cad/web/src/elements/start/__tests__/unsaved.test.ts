@@ -2,9 +2,9 @@ import { beforeEach, expect, spyOn, test } from "bun:test";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { freshStorage } from "../../../drafts/__tests__/fresh";
+import { ago, edited } from "../../../drafts/ago";
 import { type Draft, discardDraft, keepDraft } from "../../../drafts/drafts";
 import { element } from "../start";
-import { ago } from "../unsaved";
 
 if (!customElements.get("cad-start")) customElements.define("cad-start", element);
 
@@ -43,6 +43,13 @@ test("the list shows each unsaved design, and asks the page to open or discard i
     ["open", "b"],
     ["discard", "a"],
   ]);
+});
+
+test("changes to a design in Library say which revision they are of", async () => {
+  const saved = { projectId: "p1", projectTitle: "Weather station", revisionId: "r3", revision: 3 };
+  await keep({ ...guide, editedAt: Date.now(), saved: { ...saved, fileName: "Cable guide.cad" } });
+  const { view } = await open();
+  await view.findByText("Weather station / Revision 3 · Edited just now");
 });
 
 test("the list follows other tabs, and the focus does not get lost with a discarded design", async () => {
@@ -94,6 +101,13 @@ test("Back leaves an unsaved design that could not be opened", async () => {
   expect(view.queryByRole("button", { name: "Choose another file" })).toBeNull();
   fireEvent.click(view.getByRole("button", { name: "Back" }));
   await view.findByRole("button", { name: "Blank design" });
+});
+
+test("the time is there for what was edited today", () => {
+  const time = new Date(2026, 5, 15, 8, 48);
+  const said = time.toLocaleTimeString([], { timeStyle: "short" });
+  expect(edited(time.getTime(), now)).toBe(`Edited at ${said}`);
+  expect(edited(time.getTime() - 86_400_000, now)).toBe("Edited yesterday");
 });
 
 const now = new Date(2026, 5, 15, 9, 0).getTime();

@@ -1,38 +1,5 @@
-import { resolve } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
-import type * as Open from "../../../apps/cad/web/src/open/open-design";
-
-const served = (file: string) => encodeURI(`/@fs${resolve(import.meta.dirname, file)}`);
-const files = { handle: served("../../../apps/cad/web/src/open/open-design.ts"), worker: served("part.worker.ts") };
-
-async function signIn(page: Page, profile: string) {
-  await page.route("**/api/session/permissions", (route) =>
-    route.fulfill({ json: { role: "member", profile, version: 1, printer_ids: null } }),
-  );
-  await page.goto("/workspace/cad");
-  await expect(page.getByRole("button", { name: "Blank design" })).toBeVisible();
-}
-
-/** No tool can change a design yet, so this does what one will: it adds a size and closes the design at once. */
-async function changeAndClose(page: Page, name: string) {
-  await page.evaluate(
-    async ({ handle, worker, name }) => {
-      const { OpenDesign }: typeof Open = await import(handle);
-      const design = new OpenDesign(
-        name,
-        { units: "mm", parameters: [], steps: [], bodies: [] },
-        { profile: "maker" },
-        () => new Worker(worker, { type: "module" }),
-      );
-      await design.opened;
-      void design.run({ type: "parameter.add", name: "wall", kind: "length", value: "2 mm" });
-      design.close();
-    },
-    { ...files, name },
-  );
-}
-
-const unsaved = (page: Page) => page.getByRole("list", { name: "Not saved yet" });
+import { expect, test } from "@playwright/test";
+import { changeAndClose, signIn, unsaved } from "./unsaved";
 
 test("a changed design is offered after a reload, opens as it was, and is only the maker's", async ({ page }) => {
   const sent: string[] = [];

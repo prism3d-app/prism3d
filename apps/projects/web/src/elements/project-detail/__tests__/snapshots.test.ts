@@ -19,6 +19,7 @@ test("a snapshot fragment focuses exactly that snapshot and distinguishes select
   const view = within(await ui.findByRole("region", { name: "Snapshots" }));
   const title = await view.findByRole("heading", { name: "Baseline" });
   expect(document.activeElement === title).toBe(true);
+  expect(view.getByRole("link", { name: "Link to snapshot" }).getAttribute("href")).toBe("#snapshot-baseline");
   const saved = within(view.getByRole("region", { name: "Clamp" }));
   const dependencies = within(view.getByRole("region", { name: "Dependencies" }));
   expect(saved.getByRole("link", { name: "Download wide.obj, revision 2" }).getAttribute("href")).toBe(

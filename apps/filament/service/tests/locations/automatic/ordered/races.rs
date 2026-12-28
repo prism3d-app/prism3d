@@ -3,15 +3,21 @@ use tokio::sync::Notify;
 
 /// Hold a checked Observations snapshot after the read, before the reply.
 #[derive(Default)]
-struct Barrier {
-    ready: Notify,
-    resume: Notify,
+pub(super) struct Barrier {
+    pub ready: Notify,
+    pub resume: Notify,
 }
 
 #[derive(Clone, Default)]
 pub(super) struct Pause(Arc<Mutex<Option<Arc<Barrier>>>>);
 
 impl Pause {
+    pub fn arm(&self) -> Arc<Barrier> {
+        let barrier = Arc::new(Barrier::default());
+        *self.0.lock().unwrap() = Some(barrier.clone());
+        barrier
+    }
+
     pub async fn after_snapshot(&self) {
         let pause = self.0.lock().unwrap().take();
         if let Some(barrier) = pause {
@@ -22,8 +28,7 @@ impl Pause {
 }
 
 async fn pause(rig: &Rig) -> Arc<Barrier> {
-    let barrier = Arc::new(Barrier::default());
-    *rig.server.pause.0.lock().unwrap() = Some(barrier.clone());
+    let barrier = rig.server.pause.arm();
     *rig.server.fault.lock().unwrap() = None;
     support::advance(Duration::from_secs(1)).await;
     tokio::time::timeout(Duration::from_secs(10), barrier.ready.notified())

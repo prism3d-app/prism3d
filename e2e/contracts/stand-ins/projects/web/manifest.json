@@ -6,7 +6,9 @@
   "elements": [
     { "tag": "projects-settings" },
     { "tag": "projects-connected-account" },
-    { "tag": "projects-choose-file" }
+    { "tag": "projects-choose-file" },
+    { "tag": "projects-save-file" },
+    { "tag": "projects-save-revision" }
   ],
   "uses": []
 }
