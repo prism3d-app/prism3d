@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import { elementApp } from "../../../shared/web/app.config.ts";
 import manifest from "./manifest.json" with { type: "json" };
@@ -16,7 +16,8 @@ const NOTICES = [
 ];
 
 function engineNotices(): Plugin {
-  const folder = resolve(dirname(fileURLToPath(import.meta.resolve("occt-wasm"))), "..");
+  const { resolve: find } = createRequire(resolve(import.meta.dirname, "package.json"));
+  const folder = resolve(dirname(find("occt-wasm/dist/occt-wasm.wasm")), "..");
   return {
     name: "prism3d-cad-engine-notices",
     generateBundle() {
