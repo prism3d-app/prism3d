@@ -25,5 +25,5 @@ export async function groupLink(nav: Locator, group: Group, name: string) {
   return nav.getByRole("link", { name, exact: true });
 }
 
-export const workspaceLink = (nav: Locator, name: "Library" | "Discover" | "Slicer") =>
+export const workspaceLink = (nav: Locator, name: "Library" | "Discover" | "CAD" | "Slicer") =>
   groupLink(nav, "Workspace", name);

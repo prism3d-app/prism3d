@@ -42,6 +42,7 @@ test("a session keeps running through every installed section", async ({ page })
     "Places",
     "Library",
     "Discover",
+    "CAD",
     "Slicer",
     "Help",
     "Automations",

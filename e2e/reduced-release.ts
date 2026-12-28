@@ -65,6 +65,9 @@ test("the reduced Workshop omits Print queue and keeps the destinations it insta
   } else {
     await expect(workspaceButton(nav)).toHaveCount(0);
     await expect(nav.getByRole("link")).toHaveCount(3);
+    for (const name of ["CAD", "Slicer"]) {
+      await expect(nav.getByRole("link", { name, exact: true, includeHidden: true })).toHaveCount(0);
+    }
     await page.goto("/settings?category=projects");
     const categories = page.getByRole("navigation", { name: "Settings categories" });
     await expect(categories.getByRole("link", { name: "General" })).toHaveAttribute("aria-current", "page");

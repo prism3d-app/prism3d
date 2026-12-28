@@ -3,9 +3,9 @@ id: cad.start-design
 title: Start or open a CAD design
 ---
 
-CAD works on designs in your browser. It comes with every installation that has Library, and needs no printer, filament or AI provider.
+CAD works on designs in your browser. It comes with every installation that has Library, and needs no saved project, printer, filament or AI provider to start.
 
-Add `/workspace/cad` to the address you use for this installation. For example, open `https://workshop.example/workspace/cad`. Sign in first if you're asked to; guests can't use CAD.
+On a computer, sign in and choose **Workspace → CAD**. You can also bookmark `/workspace/cad` on your installation. The phone menu doesn't offer a CAD link.
 
 1. Choose **Blank design** to start with nothing in it.
 2. Choose **From Library** to continue a design you've saved. Choose its project, then the design. CAD opens the latest revision of that file.

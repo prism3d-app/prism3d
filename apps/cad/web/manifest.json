@@ -3,7 +3,7 @@
   "label": "CAD",
   "help": ["cad.start-design", "cad.updating"],
   "routes": [{ "path": "/workspace/cad", "element": "cad-page" }],
-  "sidebar": [],
+  "sidebar": [{ "path": "/workspace/cad", "label": "CAD", "group": "workspace", "desktopOnly": true }],
   "settingsSections": [],
   "elements": [{ "tag": "cad-page" }, { "tag": "cad-start" }, { "tag": "cad-editor" }],
   "uses": ["projects"]
