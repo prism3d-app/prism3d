@@ -220,10 +220,10 @@ fn display(
                 let share = (extra * spare).checked_div(possible).unwrap_or(0);
                 possible -= spare;
                 extra -= share;
-                for bucket in buckets(group, units, share + 1, natural > slots) {
+                for (bucket, width) in buckets(group, units, share + 1, natural > slots) {
                     offset += bucket.len();
                     let next = rows.get(offset).map_or(end, |row| row.observed_at.min(end));
-                    points.push(point(bucket, next));
+                    points.push(point(bucket, next, width));
                 }
             }
         }
@@ -231,7 +231,11 @@ fn display(
     Ok((points, resolution))
 }
 
-fn point(bucket: &[Observation], next: DateTime<Utc>) -> HistoryPoint {
+fn point(
+    bucket: &[Observation],
+    next: DateTime<Utc>,
+    resolution: Option<TimeDelta>,
+) -> HistoryPoint {
     let first = bucket.first().expect("display buckets are nonempty");
     if bucket.len() == 1 {
         return HistoryPoint::Sample(*first);
@@ -246,10 +250,10 @@ fn point(bucket: &[Observation], next: DateTime<Utc>) -> HistoryPoint {
         .min(next);
     HistoryPoint::Mean {
         over: TimeRange::new(first.observed_at, end).expect("the next timestamp is distinct"),
-        value: summary(bucket)
+        summary: summary(bucket)
             .expect("only measured samples are reduced")
-            .summary
-            .mean,
+            .summary,
+        resolution,
         last_target: bucket.iter().rev().find_map(|row| match row.reading {
             Reading::Available { target, .. } => target,
             Reading::Unavailable => None,

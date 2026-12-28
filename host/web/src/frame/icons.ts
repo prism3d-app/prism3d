@@ -2,13 +2,18 @@ import { svg } from "lit";
 import { githubMark, nozzle, spectrum } from "../../../../shared/web/src/brand-mark";
 import { helpBook } from "../../../../shared/web/src/help-icon";
 
+const layers = "m2 6 8-4 8 4-8 4-8-4Zm0 4 8 4 8-4M2 14l8 4 8-4";
+
 export const destinationIcons: Readonly<Record<string, string>> = {
   "/": "M3.5 2.5h13v15h-13zM3.5 5.5h13M6 5.5v2l4 3 4-3v-2M6 15.5v-2h8v2H6Zm-2.5 0h13",
   "/filament":
     "M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-5.5 0a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM10 4.5v3m0 5v3M4.5 10h3m5 0h3M10 18h8",
   "/workspace/library":
     "M2 6V4.5A1.5 1.5 0 0 1 3.5 3H8l2 2h6.5A1.5 1.5 0 0 1 18 6.5v8A1.5 1.5 0 0 1 16.5 16h-13A1.5 1.5 0 0 1 2 14.5V6ZM2 8h16",
-  "/workspace/designs": "m2 6 8-4 8 4-8 4-8-4Zm0 4 8 4 8-4M2 14l8 4 8-4",
+  "/workspace/designs": layers,
+  "/workspace/discover": "M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-5-3-1.5 4.5L7 13l1.5-4.5L13 7Z",
+  "/workspace/cad": "m10 2 7 4v8l-7 4-7-4V6l7-4ZM3 6l7 4 7-4m-7 4v8",
+  "/workspace/slicer": layers,
   "/production": "M4 5h12M4 10h12M4 15h8",
   "/help": helpBook,
   "/settings":
@@ -17,6 +22,12 @@ export const destinationIcons: Readonly<Record<string, string>> = {
 
 export function sidebarIcon(path: string) {
   return svg`<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d=${path} /></svg>`;
+}
+
+const groupIcons: Readonly<Partial<Record<string, string>>> = { workspace: layers };
+
+export function navigationGroupIcon(id: string) {
+  return sidebarIcon(groupIcons[id] ?? "M2 5h6l2 2h8v9H2V5Z");
 }
 
 export const mark = svg`

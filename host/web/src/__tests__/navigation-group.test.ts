@@ -1,0 +1,235 @@
+import { afterEach, expect, test } from "bun:test";
+import { fireEvent, getByRole, queryByRole } from "@testing-library/dom";
+import { html, LitElement } from "lit";
+import { NavigationGroups } from "../frame/navigation-group";
+import { sidebarLink } from "../frame/sidebar-link";
+import { SidebarTooltips } from "../frame/tooltips";
+
+const equipment = {
+  id: "equipment",
+  label: "Equipment",
+  items: [
+    { path: "/equipment/editor", label: "Tool editor", desktopOnly: true },
+    { path: "/equipment/list", label: "Tool list" },
+  ],
+};
+const materials = {
+  id: "materials",
+  label: "Materials",
+  items: [{ path: "/materials/all", label: "Material list" }],
+};
+
+class NavigationFixture extends LitElement {
+  static override properties = {
+    current: { attribute: false },
+    navigationPath: { attribute: false },
+    collapsed: { attribute: false },
+  };
+
+  declare current: string | null;
+  declare navigationPath: string;
+  declare collapsed: boolean;
+  readonly #tips = new SidebarTooltips(this);
+  readonly #groups = new NavigationGroups(this, this.#tips);
+
+  constructor() {
+    super();
+    this.current = null;
+    this.navigationPath = "/";
+    this.collapsed = false;
+  }
+
+  protected override createRenderRoot() {
+    return this;
+  }
+
+  protected override render() {
+    return html`<aside class="sidebar"><nav aria-label="Main">
+      ${this.#groups.primary("fixture-nav", [equipment, materials], this.collapsed, (item, options) =>
+        sidebarLink(item, this, this.#tips, () => {}, options),
+      )}
+    </nav></aside>`;
+  }
+}
+
+customElements.define("test-navigation-group", NavigationFixture);
+
+async function mount(current: string | null = null, collapsed = false) {
+  const frame = new NavigationFixture();
+  frame.current = current;
+  frame.collapsed = collapsed;
+  document.body.append(frame);
+  await frame.updateComplete;
+  return frame;
+}
+
+const button = (scope: HTMLElement, name: string) => getByRole(scope, "button", { name });
+const expanded = (trigger: HTMLElement) => trigger.getAttribute("aria-expanded");
+
+function hover(trigger: HTMLElement, pointerType: "mouse" | "pen" | "touch" = "mouse") {
+  trigger.dispatchEvent(new PointerEvent("pointerenter", { pointerType }));
+}
+
+afterEach(() => {
+  document.body.replaceChildren();
+  delete document.documentElement.dataset["filamentHost"];
+  delete document.documentElement.dataset["ingressPath"];
+});
+
+test("the current destination's group opens on arrival and preserves its manual close until a new path", async () => {
+  const frame = await mount("Tool list");
+  const trigger = button(frame, "Equipment");
+  expect(expanded(trigger)).toBe("true");
+  expect(trigger.getAttribute("aria-current")).toBeNull();
+  expect(getByRole(frame, "link", { name: "Tool list" }).getAttribute("aria-current")).toBe("page");
+  trigger.click();
+  await frame.updateComplete;
+  expect(queryByRole(frame, "link", { name: "Tool list" })).toBeNull();
+  frame.requestUpdate();
+  await frame.updateComplete;
+  expect(expanded(trigger)).toBe("false");
+  frame.navigationPath = "/equipment/list";
+  await frame.updateComplete;
+  expect(expanded(trigger)).toBe("true");
+});
+
+test("the expanded sidebar can show separate groups until a page change closes the unrelated group", async () => {
+  const frame = await mount();
+  const equipment = button(frame, "Equipment");
+  const materials = button(frame, "Materials");
+  hover(equipment);
+  await frame.updateComplete;
+  expect(expanded(equipment)).toBe("true");
+  materials.click();
+  await frame.updateComplete;
+  expect(expanded(equipment)).toBe("true");
+  expect(expanded(materials)).toBe("true");
+  frame.current = "Tool list";
+  await frame.updateComplete;
+  expect(expanded(equipment)).toBe("true");
+  expect(expanded(materials)).toBe("false");
+});
+
+test("expanding the rail reveals the group for the current destination", async () => {
+  const frame = await mount("Tool list", true);
+  const trigger = button(frame, "Equipment");
+  expect(expanded(trigger)).toBe("false");
+  frame.collapsed = false;
+  await frame.updateComplete;
+  expect(expanded(trigger)).toBe("true");
+});
+
+test("mouse preview followed by activation keeps the group open until the next activation", async () => {
+  const frame = await mount(null, true);
+  const trigger = button(frame, "Equipment");
+  hover(trigger);
+  await frame.updateComplete;
+  expect(expanded(trigger)).toBe("true");
+  trigger.click();
+  await frame.updateComplete;
+  expect(expanded(trigger)).toBe("true");
+  trigger.click();
+  await frame.updateComplete;
+  expect(expanded(trigger)).toBe("false");
+});
+
+test.each([
+  [false, "true"],
+  [true, "false"],
+] as const)("a mouse leaving the group in collapsed=%s leaves aria-expanded at %s", async (rail, state) => {
+  const frame = await mount(null, rail);
+  const trigger = button(frame, "Equipment");
+  hover(trigger);
+  await frame.updateComplete;
+  expect(expanded(trigger)).toBe("true");
+  trigger.parentElement?.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse" }));
+  await frame.updateComplete;
+  expect(expanded(trigger)).toBe(state);
+});
+
+test("touch and pen hovering do not open a group", async () => {
+  const frame = await mount(null, true);
+  const trigger = button(frame, "Equipment");
+  for (const pointer of ["touch", "pen"] satisfies readonly ("touch" | "pen")[]) {
+    hover(trigger, pointer);
+    await frame.updateComplete;
+    expect(expanded(trigger)).toBe("false");
+  }
+});
+
+test("the phone group opens by activation and Right focuses the first phone destination", async () => {
+  const dom: unknown = Reflect.get(window, "happyDOM");
+  if (!dom || typeof dom !== "object" || !("setViewport" in dom) || typeof dom.setViewport !== "function")
+    throw new Error("Expected Happy DOM viewport controls");
+  const width = window.innerWidth;
+  try {
+    dom.setViewport({ width: 390 });
+    const frame = await mount();
+    const trigger = button(frame, "Equipment");
+    hover(trigger);
+    await frame.updateComplete;
+    expect(expanded(trigger)).toBe("false");
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: "ArrowRight" });
+    await frame.updateComplete;
+    expect(document.activeElement).toBe(getByRole(frame, "link", { name: "Tool list" }));
+  } finally {
+    dom.setViewport({ width });
+  }
+});
+
+test("Left closes the rail flyout and returns focus to its trigger", async () => {
+  const frame = await mount(null, true);
+  const trigger = button(frame, "Equipment");
+  trigger.focus();
+  fireEvent.keyDown(trigger, { key: "ArrowRight" });
+  await frame.updateComplete;
+  const first = getByRole(frame, "link", { name: "Tool editor" });
+  expect(document.activeElement).toBe(first);
+  fireEvent.keyDown(first, { key: "ArrowLeft" });
+  await frame.updateComplete;
+  expect(expanded(trigger)).toBe("false");
+  expect(document.activeElement).toBe(trigger);
+});
+
+test("focus leaving a rail preview closes it without pulling focus back from the page", async () => {
+  const frame = await mount(null, true);
+  const outside = document.createElement("input");
+  document.body.append(outside);
+  const trigger = button(frame, "Equipment");
+  hover(trigger);
+  await frame.updateComplete;
+  getByRole(frame, "link", { name: "Tool editor" }).focus();
+  outside.focus();
+  await frame.updateComplete;
+  expect(expanded(trigger)).toBe("false");
+  expect(document.activeElement).toBe(outside);
+});
+
+test("clicking the page, not moving focus there, dismisses a pinned rail group", async () => {
+  const frame = await mount(null, true);
+  const outside = document.createElement("input");
+  document.body.append(outside);
+  const trigger = button(frame, "Equipment");
+  trigger.click();
+  await frame.updateComplete;
+  getByRole(frame, "link", { name: "Tool editor" }).focus();
+  outside.focus();
+  await frame.updateComplete;
+  expect(expanded(trigger)).toBe("true");
+  outside.click();
+  await frame.updateComplete;
+  expect(expanded(trigger)).toBe("false");
+  expect(document.activeElement).toBe(outside);
+});
+
+test("a group destination keeps its release navigation label and ingress URL", async () => {
+  document.documentElement.dataset["filamentHost"] = "home-assistant";
+  document.documentElement.dataset["ingressPath"] = "/api/hassio_ingress/test";
+  const frame = await mount();
+  button(frame, "Equipment").click();
+  await frame.updateComplete;
+  const link = getByRole(frame, "link", { name: "Tool list" });
+  expect(link.getAttribute("href")).toBe("/api/hassio_ingress/test/equipment/list");
+  expect(link.getAttribute("data-destination")).toBe("Tool list");
+});

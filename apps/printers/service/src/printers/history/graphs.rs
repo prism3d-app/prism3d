@@ -14,7 +14,9 @@ use prism3d_contracts::observations::{
 use serde::Serialize;
 use uuid::Uuid;
 
-use super::{GAP, History, MOST_POINTS, Point, Pool, Range, Stats, View, bindings, shape, window};
+use super::{
+    GAP, History, MOST_POINTS, Observed, Point, Pool, Range, Stats, View, bindings, shape, window,
+};
 use crate::error::{ApiError, ApiResult, internal};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -29,17 +31,49 @@ impl From<CoverageGap> for Gap {
         Self {
             from: gap.over.start().timestamp(),
             to: gap.over.end().timestamp(),
-            reason: match gap.reason {
-                GapReason::Outage => "outage",
-                GapReason::NotCaptured => "not_captured",
-                GapReason::Expired => "expired",
-                GapReason::Unknown => "unknown",
-            },
+            reason: gap_reason(gap.reason),
         }
     }
 }
 
+pub(in crate::printers) fn gap_reason(reason: GapReason) -> &'static str {
+    match reason {
+        GapReason::Outage => "outage",
+        GapReason::NotCaptured => "not_captured",
+        GapReason::Expired => "expired",
+        GapReason::Unknown => "unknown",
+    }
+}
+
+impl Observed {
+    async fn graph(&self, binding: BindingScope, interval: TimeRange) -> Result<Graph, ReadError> {
+        let grant = self.issuer.issue(binding, ReadPurpose::History)?;
+        let budget = NonZeroU32::try_from(u32::try_from(MOST_POINTS).expect("panel budget"))
+            .expect("positive panel budget");
+        self.port.graph(&grant, interval, budget).await
+    }
+}
+
 impl History {
+    pub(in crate::printers) async fn print_graph(
+        &self,
+        binding: BindingScope,
+        interval: TimeRange,
+    ) -> ApiResult<Graph> {
+        // A job never falls back to the unscoped legacy panel.
+        self.observed()
+            .ok_or_else(|| read_error(ReadError::Absent))?
+            .graph(binding, interval)
+            .await
+            .map_err(|error| match error {
+                ReadError::PointBudget => ApiError::CodedRefusal {
+                    code: "point_budget",
+                    reason: "Select a shorter history range.",
+                },
+                other => read_error(other),
+            })
+    }
+
     pub(in crate::printers) async fn panel(
         &self,
         pool: &Pool,
@@ -73,17 +107,7 @@ impl History {
         // Narrow the request to the binding; never grant the user-selected
         // window itself or authorize a predecessor's time.
         if let Some(interval) = TimeRange::new(start.max(binding.from), end) {
-            let grant = owner
-                .issuer
-                .issue(binding, ReadPurpose::History)
-                .map_err(read_error)?;
-            let budget = NonZeroU32::try_from(u32::try_from(MOST_POINTS).expect("panel budget"))
-                .expect("positive panel budget");
-            let graph = owner
-                .port
-                .graph(&grant, interval, budget)
-                .await
-                .map_err(read_error)?;
+            let graph = owner.graph(binding, interval).await.map_err(read_error)?;
             view.populate(graph);
         }
         Ok((view, scope))
@@ -193,9 +217,10 @@ fn panel_point(item: HistoryPoint) -> (DateTime<Utc>, DateTime<Utc>, Point) {
         }
         HistoryPoint::Mean {
             over,
-            value,
+            summary,
             last_target,
-        } => (over.start(), over.end(), value, last_target),
+            ..
+        } => (over.start(), over.end(), summary.mean, last_target),
     };
     let point = Point {
         at: start.timestamp(),

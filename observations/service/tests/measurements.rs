@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use prism3d_contracts::observations::measurements_v1::{
     BindingScope, Capability, CoverageGap, Finite, GapReason, HistoryPoint, HistoryReader,
     MeasurementWriter, Observation, Quality, ReadError, ReadPurpose, Reading, ReplayError,
-    ReplayReader, Resource, ResourceOwner, Series, TimeRange, WriteError, WriteOutcome,
+    ReplayReader, Resource, ResourceOwner, Series, Summary, TimeRange, WriteError, WriteOutcome,
     bind_producer, bind_reader,
 };
 use prism3d_contracts::snapshots_v1::History;
@@ -35,6 +35,15 @@ fn series() -> Series {
 
 fn at(nanos: u32) -> DateTime<Utc> {
     DateTime::from_timestamp(100, nanos).unwrap()
+}
+
+fn stats(count: u64, min: f64, max: f64, mean: f64) -> Summary {
+    Summary {
+        count: count.try_into().unwrap(),
+        min: Finite::new(min).unwrap(),
+        max: Finite::new(max).unwrap(),
+        mean: Finite::new(mean).unwrap(),
+    }
 }
 
 fn reading(n: u128, nanos: u32, watts: f64) -> Observation {
@@ -321,16 +330,7 @@ async fn scoped_history(db: &Fixture) {
         slice.points,
         [zero, late, unavailable, estimated].map(HistoryPoint::Sample)
     );
-    let summary = slice.summary.unwrap();
-    assert_eq!(
-        (
-            summary.count.get(),
-            summary.min.get(),
-            summary.max.get(),
-            summary.mean.get()
-        ),
-        (2, 0.0, 90.0, 45.0)
-    );
+    assert_eq!(slice.summary, Some(stats(2, 0.0, 90.0, 45.0)));
     assert_eq!(
         slice.gaps,
         [CoverageGap {
@@ -349,7 +349,8 @@ async fn scoped_history(db: &Fixture) {
         [
             HistoryPoint::Mean {
                 over: TimeRange::new(at(10), at(16)).unwrap(),
-                value: Finite::new(45.0).unwrap(),
+                summary: stats(2, 0.0, 90.0, 45.0),
+                resolution: None,
                 last_target: Finite::new(125.25),
             },
             HistoryPoint::Sample(unavailable),

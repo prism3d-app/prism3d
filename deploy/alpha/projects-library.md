@@ -35,7 +35,7 @@ unavailable, not a replacement for the original.
 
 ## Find your projects
 
-Choose **Library → Projects** (`/workspace/library`) to browse saved projects or **Library → Discover** (`/workspace/discover`) to search model sites. Opening `/workspace` also shows Library. To make a new bookmark for a project, open it from Library and save the address.
+Open **Workspace**, then choose **Library** (`/workspace/library`) to browse saved projects or **Discover** (`/workspace/discover`) to search model sites. Opening `/workspace` directly also shows Library. To make a new bookmark for a project, open it from Library and save the address.
 
 Anyone signed into the workspace can open and edit Library projects, including
 their files, earlier revisions and snapshots. This does not give guests access
@@ -43,15 +43,15 @@ or change who can operate a printer or open a private print upload.
 
 **Search projects** matches the title, creator, source and initial file license. If the initial save has no license text, Library shows its supplied license URL instead. You can search for part of that address without opening it. Other files can have different terms; expand [Attribution](#check-attribution) on the relevant save to see them.
 
-**Workspace → My Designs** (`/workspace/designs`) is your personal work list. Even with many saved projects, the list starts empty. **Browse Library** opens your saved projects without adding anything to the list.
+**My Designs** (`/workspace/designs`), linked from Library, is your personal work list. Even with many saved projects, the list starts empty. **Browse Library** opens your saved projects without adding anything to the list.
 
-**Workspace → Print uploads** (`/workspace/uploads`) lists the sliced files you uploaded without a project: `.gcode`, `.bgcode` and sliced `.3mf`. Only you can see them. An upload you never use is removed after 30 days. **Pin** it to keep it, or **Discard** it yourself and **Recover** it within 7 days. A file that a print needs is always kept.
+From My Designs, **Print uploads** (`/workspace/uploads`) lists the sliced files you uploaded without a project: `.gcode`, `.bgcode` and sliced `.3mf`. Only you can see them. An upload you never use is removed after 30 days. **Pin** it to keep it, or **Discard** it yourself and **Recover** it within 7 days. A file that a print needs is always kept.
 
 Library (including Discover) and Workspace require your Prism3D profile even when **Require sign-in** is off. Sign in to continue to the requested page, or choose **Back to workshop**. You don't have to turn on sign-in for everyone. On a phone, open **Menu** to switch destinations.
 
 ## Add files to Library
 
-1. Open **Library → Projects → Add to Library**. Drop files or use **Choose files**. A CAD original, its STEP and mesh exports, and two 3MF print profiles can share a project without sharing a revision history. No listing or community account is required. For a bookmark without files, choose **Save a link only** instead.
+1. Open **Workspace → Library**, then choose **Add to Library**. Drop files or use **Choose files**. A CAD original, its STEP and mesh exports, and two 3MF print profiles can share a project without sharing a revision history. No listing or community account is required. For a bookmark without files, choose **Save a link only** instead.
 2. Review the selection on your device. To start a project, choose the **Initial file** that represents it in Library. Files with matching names but different extensions can start in the same model. Check **Placement** on each other file: keep it in the first model or under **Project files**. Duplicate names stay separate.
 3. To add to an existing workspace project, choose it under **Project**. Pick a model, leave a file at project level or choose **Update** with the exact earlier revision. Only a matching extension is eligible. Two selected files cannot update the same history. To keep an alternate print profile, add it as a new file instead.
 4. Use **Edit details** on any file to add its creator, profile author, listing or license. All are optional. Check the storage location, then choose **Save to Library**. Only this step transfers files. An existing project keeps its storage location.
@@ -145,7 +145,7 @@ Projects created without a listing have no external listing link. A STEP file, f
 
 ## Browse a project's files
 
-Open **Library → Projects** and select a project. **Files** counts logical files separately from revisions. **Latest files** adds up the latest saved size of each file when all sizes are known. It is not disk or bucket usage: older saves, compression, shared content and working copies are not counted.
+Open **Workspace → Library** and select a project. **Files** counts logical files separately from revisions. **Latest files** adds up the latest saved size of each file when all sizes are known. It is not disk or bucket usage: older saves, compression, shared content and working copies are not counted.
 
 Use **Find files** to search by name (including an earlier saved name), model, kind or published path. Narrow the list with **Type**, **Pinned** or **Branched**. Pinned matches a file with *any* pinned revision. A branched file has more than one tip, meaning a revision with no child. **All files** clears the selection and filters.
 
@@ -408,7 +408,7 @@ services:
 `PROJECT_INBOXES` accepts multiple named entries. Each needs its own absolute path inside the service and an access setting. Recreate Projects with `docker compose up -d --no-deps projects` after configuration changes. Leave the setting unset to disable the feature.
 
 1. In a Discover import, use **Choose from Inbox**. Choose the folder if there are several. Use **Select** on the file you want. Check the original listing and destination, then choose **Save to Library**.
-2. Alternatively, in **Library → Projects → Add to Library**, use **Choose from Inbox** and select a file. Review the destination and optional credit, then choose **Save to Library**. The server copies the selected version; your browser doesn't upload a copy.
+2. Alternatively, in Library, open **Add to Library → Choose from Inbox** and select a file. Review the destination and optional credit, then choose **Save to Library**. The server copies the selected version; your browser doesn't upload a copy.
 
 Use **Refresh Inbox** after a transfer completes. Only files directly in the folder are eligible. Hidden files, links, empty files and files modified in the last two seconds are excluded. If the folder's clock is ahead of the server, Projects waits two seconds and lists only future-dated files that stayed unchanged. For reliable handoff, transfer under a temporary name, then rename to `.3mf` when complete. The server checks that the selection hasn't changed and validates the 3MF before saving.
 

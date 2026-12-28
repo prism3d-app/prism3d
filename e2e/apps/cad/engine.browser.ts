@@ -13,6 +13,7 @@ test("the real engine builds a part in a worker, and changes it", async ({ page 
       const design = new OpenDesign(
         "Block",
         { units: "mm", parameters: [], steps: [], bodies: [] },
+        undefined,
         () => new Worker(worker, { type: "module" }),
       );
       const settled = () =>

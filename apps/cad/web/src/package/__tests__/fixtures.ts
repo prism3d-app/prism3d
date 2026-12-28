@@ -1,5 +1,5 @@
+import { writeArchive } from "@prism3d/shared/archive";
 import { plate } from "../../design/__tests__/fixtures";
-import { writeArchive } from "../archive";
 import { digestOf, digestOfDesign } from "../digest";
 import { type PackageContent, writePackage } from "../package";
 import type { Mesh, Result } from "../result";

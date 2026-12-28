@@ -24,7 +24,7 @@ test.each([
   ["/workspace/library", "projects-library", "Library"],
   ["/workspace/library/import/", "projects-import-project", "Library"],
   ["/workspace/library/projects/part%2F1", "projects-project-detail", "Library"],
-  ["/workspace/discover", "projects-discover", "Library"],
+  ["/workspace/discover", "projects-discover", "Discover"],
   ["/workspace/designs", "projects-my-designs", "Workspace"],
   ["/workspace/uploads", "projects-print-uploads", "Workspace"],
   ["/workspace/uploads/abc", "projects-print-uploads", "Workspace"],
@@ -46,6 +46,16 @@ test.each([
   expect(document.title).toBe(`${destination} · Projects`);
   expect(window.location.pathname + window.location.search + window.location.hash).toBe(path);
   expect(api.requests).toEqual([]);
+});
+
+test("the Library page keeps My Designs reachable without a separate sidebar destination", async () => {
+  const api = projectsFixture({}, { placeElement: async (_, tag) => fakeModule(tag) });
+  api.mount("projects-page", element);
+  const designs = await screen.findByRole("link", { name: "My Designs" });
+  expect(designs.getAttribute("href")).toBe("/workspace/designs");
+  fireEvent.click(designs);
+  await screen.findByRole("heading", { name: "projects-my-designs" });
+  expect(location.pathname).toBe("/workspace/designs");
 });
 
 test("a canonical Library link stays beneath Supervisor, and unknown Library paths show a missing project", async () => {

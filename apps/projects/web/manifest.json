@@ -30,16 +30,21 @@
   "routes": [
     { "path": "/workspace", "element": "projects-page", "sidebarPath": "/workspace/library" },
     { "path": "/workspace/library", "element": "projects-page" },
-    { "path": "/workspace/discover", "element": "projects-page", "sidebarPath": "/workspace/library" },
+    { "path": "/workspace/discover", "element": "projects-page" },
     { "path": "/workspace/library/import", "element": "projects-page", "returns": false },
     { "path": "/workspace/library/projects/{id}", "element": "projects-page" },
-    { "path": "/workspace/designs", "element": "projects-page", "returnsWithout": ["new", "add"] },
-    { "path": "/workspace/uploads", "element": "projects-page", "sidebarPath": "/workspace/designs" },
-    { "path": "/workspace/uploads/{id}", "element": "projects-page", "sidebarPath": "/workspace/designs" }
+    { "path": "/workspace/designs", "element": "projects-page", "sidebarPath": "/workspace/library", "returns": false },
+    { "path": "/workspace/uploads", "element": "projects-page", "sidebarPath": "/workspace/library", "returns": false },
+    {
+      "path": "/workspace/uploads/{id}",
+      "element": "projects-page",
+      "sidebarPath": "/workspace/library",
+      "returns": false
+    }
   ],
   "sidebar": [
-    { "path": "/workspace/library", "label": "Library" },
-    { "path": "/workspace/designs", "label": "Workspace" }
+    { "path": "/workspace/library", "label": "Library", "group": "workspace" },
+    { "path": "/workspace/discover", "label": "Discover", "group": "workspace" }
   ],
   "settingsSections": ["projects-settings", "projects-connected-account"],
   "elements": [
@@ -50,6 +55,7 @@
     { "tag": "projects-project-detail" },
     { "tag": "projects-my-designs" },
     { "tag": "projects-print-uploads" },
+    { "tag": "projects-choose-file" },
     { "tag": "projects-settings" },
     { "tag": "projects-connected-account" }
   ],

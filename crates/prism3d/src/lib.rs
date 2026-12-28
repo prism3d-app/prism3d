@@ -8,6 +8,7 @@ pub mod custody;
 mod machines_key_check;
 #[cfg(test)]
 mod permission_tests;
+mod print_archives;
 mod printer_ports;
 mod production_queue;
 pub mod prusa;
@@ -18,6 +19,7 @@ pub use ai::SettingsKey;
 pub use app::AppState;
 pub use app::router;
 pub use machines_key_check::checked_settings_key;
+pub use print_archives::print_archives;
 pub use printer_ports::{printer_authority, printer_ports};
 use printer_service as printers;
 use printer_service::jpeg;

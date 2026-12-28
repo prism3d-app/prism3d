@@ -32,13 +32,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::database::Pool;
-use axum::extract::rejection::PathRejection;
-use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::extract::rejection::{PathRejection, QueryRejection};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use url::Url;
 use uuid::Uuid;
@@ -261,13 +261,40 @@ struct List {
     inboxes: Vec<String>,
 }
 
+#[derive(Deserialize)]
+struct Holding {
+    /// Only projects with a file of this type, such as `cad`.
+    extension: Option<String>,
+}
+
+impl Holding {
+    fn extension(self) -> Result<Option<String>, ApiError> {
+        self.extension.map(plain_extension).transpose()
+    }
+}
+
+/// Letters and digits only, so nothing in it can widen the search.
+fn plain_extension(value: String) -> Result<String, ApiError> {
+    let fits = (1..=16).contains(&value.len());
+    if fits && value.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+        return Ok(value.to_ascii_lowercase());
+    }
+    Err(ApiError::invalid(
+        "Give a file extension without the dot, such as cad.",
+    ))
+}
+
 async fn list(
     State(state): State<Library>,
     profile: Profile,
+    holding: Result<Query<Holding>, QueryRejection>,
 ) -> Result<impl IntoResponse, ApiError> {
+    let Query(holding) =
+        holding.map_err(|_rejection| ApiError::invalid("Give one file extension."))?;
+    let extension = holding.extension()?;
     let list = List {
         storage_configured: settings::configured(&state).await?,
-        projects: store::list(&state.pool).await?,
+        projects: store::list(&state.pool, extension.as_deref()).await?,
         inboxes: state.inboxes.names(profile),
     };
     Ok(([(intake::SCOPE, profile.0.to_string())], Json(list)))

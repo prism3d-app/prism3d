@@ -1,0 +1,76 @@
+import type { BrowserRuntime, Resource } from "@prism3d/shared/runtime";
+import type { Refused } from "./worker-side";
+
+/** One exact revision in Library, as the chooser from Projects gives it. */
+export interface SavedDesign {
+  readonly projectId: string;
+  readonly projectTitle: string;
+  readonly revisionId: string;
+  readonly revision: number;
+  readonly fileName: string;
+}
+
+/** Why Library did not give the file. */
+type NotRead = "missing" | "unavailable";
+
+/** The file that is opening, or that could not be opened when there is a reason. */
+export interface FileStatus {
+  readonly name: string;
+  /** Set for a file from Library. */
+  readonly saved?: SavedDesign;
+  readonly reason?: Refused | NotRead;
+}
+
+const projects = { id: "projects" };
+
+const originalPath = ({ projectId, revisionId }: SavedDesign) =>
+  `library/${encodeURIComponent(projectId)}/revisions/${encodeURIComponent(revisionId)}/original`;
+
+/** Where the browser can download the same bytes. Undefined when Projects is not installed. */
+export function downloadHref(runtime: BrowserRuntime, saved: SavedDesign) {
+  const base = runtime.apiBase(projects.id);
+  return base && base + originalPath(saved);
+}
+
+/**
+ * Whether what was asked for now may still be shown later. A check of access that fails for a moment changes nothing,
+ * and without access there is no screen to show it on. Another person, or other permissions, means no.
+ */
+export function whileSameAccess(runtime: BrowserRuntime) {
+  const before = JSON.stringify(runtime.session);
+  return () => !runtime.session || JSON.stringify(runtime.session) === before;
+}
+
+class NotGiven extends Error {
+  constructor(readonly reason: NotRead) {
+    super(`Library did not give the design: ${reason}`);
+  }
+}
+
+function original(saved: SavedDesign, isAllowed: () => boolean): Resource<Blob> {
+  return {
+    owner: projects,
+    key: ["cad-original", saved.projectId, saved.revisionId],
+    oneVisit: true,
+    async read({ request }) {
+      if (!isAllowed()) throw new NotGiven("missing");
+      const response = await request(originalPath(saved));
+      if (response.ok) return response.blob();
+      throw new NotGiven(response.status === 403 || response.status === 404 ? "missing" : "unavailable");
+    },
+  };
+}
+
+/** The bytes of that revision, or why there are none. A read that loses access for a moment starts again after it. */
+export function readSaved(runtime: BrowserRuntime, saved: SavedDesign) {
+  return new Promise<Blob | NotRead>((resolve) => {
+    const reading = runtime.watch(original(saved, whileSameAccess(runtime)), (value) => {
+      if (value.status === "loading" || value.status === "signed-out") return;
+      // It can answer before `watch` returns.
+      queueMicrotask(() => reading.unsubscribe());
+      if (value.status === "ready") return resolve(value.data);
+      const error = value.status === "failed" ? value.error : undefined;
+      resolve(error instanceof NotGiven ? error.reason : "unavailable");
+    });
+  });
+}

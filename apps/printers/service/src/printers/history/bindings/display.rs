@@ -76,7 +76,7 @@ async fn current(pool: &Pool) -> sqlx::Result<Vec<Labels>> {
 
 // Keep the card's normalized sensor vocabulary. Unknown graph keys,
 // including arbitrary provider-defined fan names, are not display text.
-fn caption(key: &str) -> Option<String> {
+pub(super) fn caption(key: &str) -> Option<String> {
     Some(match key {
         "bed" => "Bed".into(),
         "chamber" => "Chamber".into(),

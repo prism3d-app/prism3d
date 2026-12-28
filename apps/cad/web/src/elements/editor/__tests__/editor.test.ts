@@ -5,6 +5,7 @@ import { type Design, EMPTY_DESIGN } from "../../../design/design";
 import { EngineFailure } from "../../../engine/engine";
 import { type Given, LocalWorker } from "../../../open/__tests__/workers";
 import { OpenDesign } from "../../../open/open-design";
+import type { SavedDesign } from "../../../open/saved-design";
 import { forged } from "../../../package/__tests__/fixtures";
 import { writePackage } from "../../../package/package";
 import { element } from "../editor";
@@ -13,8 +14,8 @@ customElements.define("cad-editor", element);
 
 const withEngine: Given = { types, start: async () => new OtherEngine() };
 
-async function edit(design: Design | Blob, given = withEngine) {
-  const opened = new OpenDesign("Bracket", design, () => new LocalWorker(given));
+async function edit(design: Design | Blob, given = withEngine, saved?: SavedDesign) {
+  const opened = new OpenDesign("Bracket", design, saved, () => new LocalWorker(given));
   const editor = new element();
   editor.design = opened;
   document.body.append(editor);
@@ -134,4 +135,19 @@ test("a newer format does not claim that the design has no steps", async () => {
   await waitFor(() => expect(view.getByRole("note")).toBeTruthy());
   expect(view.queryByText("No steps yet")).toBeNull();
   expect(view.getByText("0 bodies")).toBeTruthy();
+});
+
+test("a design from Library shows its project and revision, and is not saved once it is changed", async () => {
+  const saved = {
+    projectId: "p1",
+    projectTitle: "Weather station",
+    revisionId: "r3",
+    revision: 3,
+    fileName: "Bracket.cad",
+  };
+  const { opened, view } = await edit(slotted, withEngine, saved);
+  expect(view.getByText("Weather station / Revision 3")).toBeTruthy();
+  expect(view.queryByText("Not saved yet")).toBeNull();
+  await opened.run({ type: "parameter.change", parameter: "p_slot", value: "20 mm" });
+  expect(await view.findByText("Not saved yet")).toBeTruthy();
 });

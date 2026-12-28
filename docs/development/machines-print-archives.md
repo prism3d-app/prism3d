@@ -5,6 +5,42 @@ to the Machines pool. It reads the job journal, not a Projects association,
 the latest printer card or a filename. A print started elsewhere follows the
 same path. There is no second copy of observations or archive IDs in Machines.
 
+## Select a print for Readings
+
+When Machines is bound to Observations, the [Printers routes](../../apps/printers/service/src/printers/http/prints.rs)
+offer three read-only selections. They require Host `ViewWorkshop` before
+the read and again for the same caller before returning private, non-cacheable
+results. An open workshop admits an anonymous Guest, not an invalid cookie.
+
+| GET under `/api/printers` | Selection |
+| --- | --- |
+| `/{id}/prints/current` | The one committed open attempt, even during warm-up before qualification. |
+| `/{id}/prints/{job}` | The qualified job on that printer, open or ended. Never follows a replacement. |
+| `/prints?limit=25&before=…` | Fleet page of qualified jobs, newest qualification first. Start without `before`; pass the `next` string unchanged until it is null. `limit` is 1–50. |
+
+Each summary has `printer_id`, `job_id`, optional display captions `printer_name`
+and `name` (basename only), the opening `threshold`, `recorded`, `recorded_at`,
+`started_at`, `ended_at` and `outcome`. Times are UTC RFC 3339. The opening is
+inclusive, the end exclusive. Open attempts have no end or outcome. A close
+is `succeeded`, `failed` or `interrupted`. A provisional job has
+`recorded: false` and no recording time; it is never a history item. The list returns
+`{prints, next}`. Missing or conflicting evidence can shorten a page, even
+to zero items, without preventing access to older pages.
+
+The two single-job responses also include `channels`: use the pair
+`(capability, id)` within that job, not the optional display `label`.
+`temperature` and `fan_speed` channels must have a unique key on the original,
+still-current connection and cover the opening. An empty directory says
+nothing about qualification. Machines refuses a directory larger than 256
+keyed bindings rather than silently truncating the ambiguity check.
+Missing or ineligible jobs return 404. Changing a printer's connection
+does not transfer its history to the new source.
+
+These are selections, not authorizations to read samples. Keep both IDs
+when changing channels or ranges, and recheck the original binding, interval
+and access for each graph or archive read. No request selects by filename,
+native job number, Storage object or current panel label.
+
 ## Capture
 
 1. For each configured printer key, call `active(machine, key)`. Keep the
@@ -31,29 +67,68 @@ same path. There is no second copy of observations or archive IDs in Machines.
 
 ## Read
 
-Reopen a closed job with `terminal(job, key)`. Require a qualified record.
-Recover the existing ID from `Archives::selection(Session::print(record))`
-at trusted composition. Never let a request choose a job-to-archive mapping.
-Bind `PrintArchives::access` with the Host audience, that ID, the terminal
-evidence and the same key. Give the consumer only the
+After `with_history`, the release can bind `Sessions::with_print_archives`
+to [`prism3d::print_archives`](../../crates/prism3d/src/print_archives.rs).
+Use the same Observations owner and its own Storage port and grant. This
+does not activate capture or archive reads in installed packages.
+
+`GET /api/printers/{id}/prints/{job}/archive?capability=temperature&channel={uuid}`
+selects a **closed, qualified** print and one of its `(capability, id)` pairs.
+Omit `from` and `to` for the whole job, or supply either UTC RFC 3339
+boundary for a smaller half-open interval. An empty, reversed or out-of-job
+interval returns 422, not a clipped request. Unknown parameters return 400.
+An absent or ineligible selection returns 404. A changed connection cannot
+inherit access even if its new channel has the same name.
+
+The [handler](../../apps/printers/service/src/printers/http/prints/archive.rs)
+reopens `terminal(job, key)` using the selected key, binding and bounds.
+At trusted composition, `Archives::reader_id(Session::print(record))` finds
+only a candidate ID, including for a tombstone. Never expose the result of
+the publication worker's `selection` lookup as an expiry decision: that lookup
+does not check the requested channel. Bind `PrintArchives::access` with the
+Host audience, the ID, terminal evidence and the same key. Use the
 [v1 reader](observations-archive-chunks.md#authorized-session-reads) for
-`ResourceOwner::Machines`. Observations checks the association against its
-own immutable journal, including the exact recorded print and channel.
+`ResourceOwner::Machines`. Observations checks the exact recorded print
+and channel in its own journal before reporting publication state.
 
 Each decision requires current Host `ViewWorkshop` and a fresh Machines
-snapshot matching the complete terminal evidence. The binding must still be
-unique and current. A request must fit the half-open job interval, including
-any warm-up after opening. This adapter grants no earlier pre-event interval.
-An outage is not permission. A graph grant, Storage reference or archive ID
-alone gives no read, sliced-file retrieval or equipment control.
+snapshot matching the complete terminal evidence. After preparing the
+response, Machines rechecks the selection and the same caller under the
+printer's history fence. Losing access suppresses even the archive state.
+No pre-event sample before the opening, Storage reference, sliced file or
+equipment permission is returned. There is no graph fallback.
+
+Authorized 200 responses carry `printer_id`, `job_id`, `capability`, `channel`,
+`unit` (`celsius` for `temperature`, `percent` for `fan_speed`), `from`, `to`
+and `state`. Responses are private and not cacheable.
+
+| `state` | Meaning for this selection |
+| --- | --- |
+| `not_saved` | No matching archive for this record and channel. |
+| `pending` | Publication is not finished, even if staged bytes exist. |
+| `expired` | Observations has unlinked the matching archive. |
+| `unavailable` | The journal or archived evidence could not be verified. |
+| `over_budget` | The release's deadline or decoded-byte allowance was exhausted. No prefix is returned. |
+| `verified` | The requested slice was verified and has no recorded session gaps in that interval. |
+| `verified_partial` | The slice was verified but includes one or more session gaps. |
+
+Only the two verified states have `observations` and `session_gaps`. Exact
+observations stay in delivery order. Each has `at` and `quality`. A `measured`
+or `estimated` reading has `value` and a nullable `target`. An `unavailable`
+reading marks a channel outage, without numeric fields. Each session gap
+has `from`, `to` and `reason` (`disabled`, `capacity`, `interrupted` or
+`sampled`). These are **session-wide** limitations clipped to the requested
+interval, not channel outages. Neither an empty slice nor the last sample
+establishes a precise cutoff.
 
 ## Software proof
 
-Run both loopback tests
+Run the [selection tests](../../crates/prism3d/tests/history/observations/selections.rs)
+and the archive loopback tests
 with `MACHINES_TEST_ENGINE=sqlite` and again with `MACHINES_TEST_ENGINE=postgres`:
 
 ```sh
-python3 -B -m tools.ci.rust_postgres cargo test --locked -p prism3d --test history observations::archives
+python3 -B -m tools.ci.rust_postgres cargo test --locked -p prism3d --test history -- observations::selections observations::archives
 ```
 
 Machines, Observations and Storage use separate disposable databases on the
@@ -71,5 +146,10 @@ selected engine. Host uses its disposable PostgreSQL fixture.
   graph pruning and reopening Storage, Host revocation and loss of the
   original binding. Expiry must refuse the archive read without changing
   the recorded job.
+- The [HTTP tests](../../crates/prism3d/tests/history/observations/archives/http.rs)
+  use the same recorder and publication path. They move a finalized
+  frame to a second disposable tier, reopen both owners, interrupt the
+  destination and damage the copy. They also change Host access and the
+  selected binding between verification and delivery.
 
-Neither test activates an installed release or a UI.
+These tests do not activate an installed release or a UI.

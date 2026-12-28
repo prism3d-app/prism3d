@@ -188,13 +188,13 @@ test("the reduced Workshop and its Filament pages list only apps in the deployme
   expect(filament.manifest).toEqual(workshop.manifest);
 });
 
-test("standalone Projects retains its Library and Workspace destinations without other workshop apps", async () => {
+test("standalone Projects publishes Workspace destinations without other workshop apps", async () => {
   const standalone = await readDocument("projects-standalone", "/projects/");
   const { manifest, importMap } = standalone;
   expect(manifest.apps.map(({ id }) => id)).toEqual(["projects", "help", "settings"]);
   expect(manifest.apps.flatMap(({ sidebar }) => sidebar.map(({ path }) => path))).toEqual([
     "/workspace/library",
-    "/workspace/designs",
+    "/workspace/discover",
     "/help",
     "/settings",
   ]);
@@ -208,6 +208,7 @@ test("standalone Projects retains its Library and Workspace destinations without
     "@prism3d/projects/project-detail",
     "@prism3d/projects/my-designs",
     "@prism3d/projects/print-uploads",
+    "@prism3d/projects/choose-file",
     "@prism3d/projects/settings",
     "@prism3d/projects/connected-account",
     "@prism3d/help/page",
