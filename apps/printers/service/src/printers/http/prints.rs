@@ -1,5 +1,7 @@
 //! Select a committed job before asking Observations for any reading.
 
+pub(super) mod reading;
+
 use axum::{
     Json, Router,
     extract::{FromRequestParts, Path, Query, State},
