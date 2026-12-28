@@ -2,7 +2,6 @@ import { type ReadValue, ResourceController, runtimeFor, type Session } from "@p
 import { html, LitElement } from "lit";
 import { type FleetView, fleetResults } from "../../fleet-data/fleet";
 import type { FleetPrinter } from "../../fleet-data/fleet-printer";
-import { printerHref } from "../../fleet-data/links";
 import type { Printer, PrinterModel } from "../../fleet-data/printers";
 import type { PrusaPrinter } from "../../fleet-data/prusa-fleet";
 import { combineFleet } from "../../fleet-data/prusa-links";
@@ -108,8 +107,10 @@ class PrintersFleet extends LitElement {
   }
 
   returned = (event: Event) => {
-    if (event instanceof CustomEvent) this.notice = event.detail?.notice;
+    const detail = event instanceof CustomEvent ? event.detail : undefined;
+    this.notice = detail?.notice;
     this.recheck();
+    if (detail?.focusHistory) this.querySelector<HTMLButtonElement>(".printers-fleet-history")?.focus();
   };
 
   recheck = () => {
@@ -225,7 +226,7 @@ class PrintersFleet extends LitElement {
     const access = this.session.access;
     const cloudAvailable = this.personal.value?.status === "ready" && this.personal.value.data !== null;
     const loading = !fleet.length && (!answer(this.fleet.value) || this.personal.value?.status === "loading");
-    return html`${fleetHeading(access.role === "admin", printerHref(this.ownerDocument, "/timelapses"), this.add)}
+    return html`${fleetHeading(this, access.role === "admin", this.fleet.value, this.add)}
       ${fleetNotices({
         fleet: this.fleet.value,
         note: this.notice,

@@ -1,5 +1,6 @@
 import type { ReadValue } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
+import { printerHref } from "../../fleet-data/links";
 import type { Printer } from "../../fleet-data/printers";
 import { FleetReadError } from "../../fleet-data/resources";
 import type { CameraPreferences } from "../../settings/preferences";
@@ -48,18 +49,25 @@ export function fleetNotices({
     }`;
 }
 
-export function fleetHeading(admin: boolean, timelapses: string, add: () => void) {
+export function fleetHeading(host: HTMLElement, admin: boolean, fleet: Options["fleet"], add: () => void) {
+  const history = fleet?.status === "ready" && fleet.data.some((printer) => printer.print_readings === true);
+  const openHistory = () => host.dispatchEvent(new Event("printers-history-open", { bubbles: true, composed: true }));
   return html`<header class="heading printers-fleet-heading">
     <div><h1>Printers</h1><p class="printers-fleet-description">A live view of the machines in your workshop.</p></div>
     ${
-      admin
+      history || admin
         ? html`<div class="printer-actions printers-fleet-actions">
-      <a class="link-chip" href=${timelapses}>Timelapses</a>
-      <button type="button" class="printers-fleet-add" aria-label="Add printer" @click=${add}>
-        <span class="printers-fleet-long">Add printer</span><span class="printers-fleet-short">+ Add</span>
-      </button>
+      ${history ? html`<button type="button" class="chip printers-fleet-history" @click=${openHistory}>Print history</button>` : nothing}
+      ${admin ? adminActions(printerHref(host.ownerDocument, "/timelapses"), add) : nothing}
     </div>`
         : nothing
     }
   </header>`;
+}
+
+function adminActions(timelapses: string, add: () => void) {
+  return html`<a class="link-chip" href=${timelapses}>Timelapses</a>
+    <button type="button" class="printers-fleet-add" aria-label="Add printer" @click=${add}>
+      <span class="printers-fleet-long">Add printer</span><span class="printers-fleet-short">+ Add</span>
+    </button>`;
 }

@@ -71,6 +71,38 @@ test("independent Cards and Compact disclosures survive switching layout and the
   expect(api.sent("PUT", "/api/printers/display-preference")).toEqual([]);
 });
 
+test("a guest returns from recorded history to the filtered fleet, but a replacement session starts fresh", async () => {
+  setReleaseSession({ epoch: 1, access: { role: "guest" } });
+  const { api, page, stream } = await mount(
+    {
+      "GET /api/printers/prints": { body: { prints: [], next: null } },
+    },
+    "printers-workshop",
+  );
+  await page.findByRole("article", { name: "Atlas" });
+  const entry = { name: "Print history" };
+  expect(page.queryByRole("button", entry)).toBeNull();
+  fireEvent.click(page.getByRole("button", { name: "Idle: 1" }));
+  api.route(fleetRoute, { body: [a, b, { ...c, print_readings: true }] });
+  stream.send("reset", {});
+  const button = await page.findByRole("button", entry);
+  expect(names(page)).toEqual(["Atlas"]);
+  fireEvent.click(button);
+  const history = await page.findByRole("region", { name: "History" });
+  expect(page.queryByRole("region", { name: "Fleet" })).toBeNull();
+  await waitFor(() => expect(history.getAttribute("data-history-state")).toBe("empty"));
+  fireEvent.click(within(history).getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(document.activeElement === button).toBe(true));
+  expect(names(page)).toEqual(["Atlas"]);
+  fireEvent.click(button);
+  expect((await page.findByRole("region", { name: "History" })) === history).toBe(false);
+  api.route(fleetRoute, { body: [a, b, c] });
+  setReleaseSession({ epoch: 2, access: { role: "guest" } });
+  await page.findByRole("article", { name: "Core" });
+  expect(page.queryByRole("region", { name: "History" })).toBeNull();
+  expect(page.queryByRole("button", entry)).toBeNull();
+});
+
 test("a fleet outage keeps the last card until a real SSE reset recovers it", async () => {
   const { api, page, stream } = await mount();
   await page.findByRole("article", { name: "Atlas" });

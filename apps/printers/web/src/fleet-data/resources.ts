@@ -7,6 +7,16 @@ export const printersOwner: DataOwner = {
   changes: {
     path: "events",
     events: {
+      printer: (event) => {
+        // A card change can replace a binding even when no samples are
+        // captured. Recheck the selected run, not the archived bytes.
+        const printer = eventValue(event);
+        return isPrinter(printer) ? [["history", printer.id, "recorded", "selection"]] : [];
+      },
+      removed: (event) => {
+        const printer = removed(event);
+        return printer ? [["prints"], ["history", printer.key], ["archive", printer.key]] : [];
+      },
       sampled: (event) => {
         const value = eventValue(event);
         const ids = record(value) ? value["ids"] : undefined;

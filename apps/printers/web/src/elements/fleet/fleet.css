@@ -13,6 +13,11 @@ printers-fleet .printers-fleet-heading {
   gap: var(--space-16);
 }
 
+printers-fleet .printers-fleet-heading:has(.printers-fleet-history) {
+  flex-wrap: wrap;
+  row-gap: var(--space-8);
+}
+
 printers-fleet .printers-fleet-actions,
 printers-fleet .printers-fleet-result-line,
 printers-fleet .printers-fleet-controls {

@@ -1,7 +1,6 @@
 import { ResourceController, runtimeFor, type Session } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type PropertyValues } from "lit";
 import { createRef, ref } from "lit/directives/ref.js";
-import { pointerOffset } from "./chart";
 import { deviceContent, deviceState } from "./device-view";
 import {
   type History,
@@ -11,8 +10,11 @@ import {
   historyResource,
   historyView,
 } from "./history-data";
+import { HistoryLayout } from "./history-layout";
 import { LivePrint, type PrintView } from "./live-print";
 import { printContent } from "./print-view";
+import { RecordedHistory } from "./recorded-history";
+import { recordedView } from "./recorded-view";
 import "./history.css";
 
 const RANGES: readonly { range: HistoryRange; label: string }[] = [
@@ -31,6 +33,7 @@ class PrintersHistory extends LitElement {
     printReadings: { attribute: "print-readings", type: Boolean },
     printStart: { attribute: "print-start" },
     paused: { type: Boolean },
+    recorded: { type: Boolean },
   };
 
   declare printerId: string | null;
@@ -40,7 +43,10 @@ class PrintersHistory extends LitElement {
   declare printReadings: boolean;
   declare printStart: string | null;
   declare paused: boolean;
+  declare recorded: boolean;
 
+  private readonly layout = new HistoryLayout(this);
+  private readonly records = new RecordedHistory(this, this.layout);
   private readonly resource = new ResourceController<History>(this);
   private readonly live = new LivePrint(this);
   private print: PrintView | undefined;
@@ -53,33 +59,14 @@ class PrintersHistory extends LitElement {
   private session: Session | null = null;
   private view: HistoryView = { status: "loading" };
   private focusDay = false;
-  private width = 300;
-  private pointer: number | undefined;
-  private size: ResizeObserver | undefined;
 
   protected override createRenderRoot() {
     return this;
   }
 
-  override connectedCallback() {
-    super.connectedCallback();
-    const measure = () => {
-      const width = this.clientWidth;
-      if (width <= 0 || width === this.width) return;
-      this.width = width;
-      this.requestUpdate();
-    };
-    measure();
-    if (typeof ResizeObserver !== "undefined") {
-      this.size = new ResizeObserver(measure);
-      this.size.observe(this);
-    }
-  }
-
   override disconnectedCallback() {
     super.disconnectedCallback();
-    this.size?.disconnect();
-    this.size = undefined;
+    this.records.clear();
     this.resource.use(undefined, undefined);
     this.live.stop(true);
     this.print = undefined;
@@ -87,13 +74,16 @@ class PrintersHistory extends LitElement {
     this.range = "print";
     this.view = { status: "loading" };
     this.session = null;
-    this.pointer = undefined;
   }
 
   protected override willUpdate(changed: PropertyValues<this>) {
     if (!this.isConnected) return;
     const runtime = runtimeFor(this.ownerDocument);
     this.resetScope(changed, runtime.session);
+    if (this.recorded) {
+      this.records.update(runtime);
+      return;
+    }
     if (this.printReadings && this.range === "print" && this.printerId && this.series) {
       this.showPrint(this.live.read(runtime, this.printerId, this.series, this.printStart));
       return;
@@ -102,13 +92,20 @@ class PrintersHistory extends LitElement {
   }
 
   private resetScope(changed: PropertyValues<this>, session: Session | null) {
-    const scopeChanged = changed.has("printerId") || changed.has("series") || changed.has("printReadings");
+    if (changed.has("recorded")) {
+      this.resource.use(undefined, undefined);
+      this.records.clear();
+      this.print = undefined;
+    }
+    const scopeChanged = (["recorded", "printerId", "series", "printReadings"] as const).some((key) =>
+      changed.has(key),
+    );
     if (scopeChanged) this.watchedRange = undefined;
     if (scopeChanged || session !== this.session) {
       this.session = session;
       this.live.stop(true);
       this.view = { status: "loading" };
-      this.pointer = undefined;
+      this.layout.pointer = undefined;
     }
     if (changed.has("printStart")) this.live.stop(true);
   }
@@ -121,25 +118,31 @@ class PrintersHistory extends LitElement {
     // so that a job starting later is offered without replacing the graph unasked.
     if (this.range === "print" && this.view.data?.job_started === null) {
       this.range = "24h";
-      this.pointer = undefined;
+      this.layout.pointer = undefined;
       this.readRange(runtime);
     }
     this.focusDay = !this.hasJob && this.printButton.value === this.ownerDocument.activeElement;
   }
 
   protected override updated() {
+    if (!this.isConnected) return;
+    if (this.recorded) return this.layout.updated(this.records.view.status);
+    this.layout.observe(this);
+    this.reportAccess();
+    if (this.focusDay) this.dayButton.value?.focus();
+    if (this.focusAlert) this.querySelector<HTMLElement>('[role="alert"]')?.focus();
+    this.focusDay = this.focusAlert = false;
+  }
+
+  private reportAccess() {
     const status = this.print?.status ?? this.view.status;
     // A missing legacy device graph is not a denial of the surrounding
     // reading or controls. Only print-aware panels follow this access signal.
-    const restricted =
-      this.printReadings === true && ["denied", "signed-out", "changed", "unavailable"].includes(status);
+    const restricted = this.printReadings === true && !this.canBrowse;
     if (restricted !== this.restricted && (restricted || ["ready", "idle", "choose"].includes(status))) {
       this.restricted = restricted;
       this.dispatchEvent(new CustomEvent("printers-history-restricted", { bubbles: true, detail: restricted }));
     }
-    if (this.focusDay) this.dayButton.value?.focus();
-    if (this.focusAlert) this.querySelector<HTMLElement>('[role="alert"]')?.focus();
-    this.focusDay = this.focusAlert = false;
   }
 
   private showPrint(next: PrintView) {
@@ -150,7 +153,7 @@ class PrintersHistory extends LitElement {
       (next.status === "denied" || next.status === "signed-out" || next.status === "changed") &&
       next.status !== this.print?.status;
     if (next.status !== "ready" || this.print?.status !== "ready" || next.channel !== this.print.channel)
-      this.pointer = undefined;
+      this.layout.pointer = undefined;
     this.print = next;
   }
 
@@ -171,7 +174,7 @@ class PrintersHistory extends LitElement {
   private select(range: HistoryRange) {
     if (range === this.range) return;
     this.range = range;
-    this.pointer = undefined;
+    this.layout.pointer = undefined;
     this.requestUpdate();
   }
 
@@ -182,25 +185,22 @@ class PrintersHistory extends LitElement {
       aria-pressed=${selection === range ? "true" : "false"} @click=${() => this.select(range)}>${label}</button>`;
   }
 
-  private showPointer = (event: PointerEvent) => {
-    this.pointer = pointerOffset(event);
-    this.requestUpdate();
-  };
-
-  private clearPointer = () => {
-    this.pointer = undefined;
-    this.requestUpdate();
-  };
-
   protected override render() {
+    if (this.recorded) return recordedView(this.records);
+    return this.panel();
+  }
+
+  private get canBrowse() {
+    return (
+      this.printReadings &&
+      !["denied", "signed-out", "changed", "unavailable"].includes(this.print?.status ?? this.view.status)
+    );
+  }
+
+  private panel() {
     const unit = this.unit === "%" ? "%" : "°";
     const name = this.name ?? this.series ?? "Readings";
-    const plot = {
-      width: this.width,
-      pointer: this.pointer,
-      pointAt: this.showPointer,
-      clearPointer: this.clearPointer,
-    };
+    const plot = this.layout.plot(name);
     return html`<section class="printers-history-section" aria-label="History" data-history-state=${this.print?.status ?? deviceState(this.view)}>
       <div class="printers-history-head">
         <h5 class="printers-history-heading">${this.printReadings && !this.print ? `${name} · Device history` : "History"}</h5>
@@ -211,7 +211,12 @@ class PrintersHistory extends LitElement {
         </fieldset>
       </div>
       ${this.print ? printContent(this.print, this.live, this.paused, plot) : deviceContent(this.view, name, unit, plot)}
+      ${this.canBrowse ? html`<button type="button" class="chip" @click=${this.openHistory}>Print history</button>` : nothing}
     </section>`;
+  }
+
+  private openHistory() {
+    this.dispatchEvent(new Event("printers-history-open", { bubbles: true, composed: true }));
   }
 }
 

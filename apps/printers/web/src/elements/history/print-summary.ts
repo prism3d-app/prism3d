@@ -1,7 +1,11 @@
 import { html, nothing } from "lit";
 import { clockAt, duration } from "../../fleet-data/card-text";
-import { gapLabel, hasTargets } from "./print-chart";
-import type { Channel, Gap, PrintGraph, PrintSelection } from "./print-data";
+import type { ArchivePage } from "./archive-series";
+import type { DisplayGap } from "./chart-data";
+import { gapLabel, hasTargets, printTime, spansDays } from "./print-chart";
+import type { Channel, PrintGraph, PrintSelection } from "./print-data";
+
+type Readings = PrintGraph | ArchivePage;
 
 export function channelName(channel: Channel, all: readonly Channel[]) {
   const name = channel.label || (channel.capability === "temperature" ? "Temperature" : "Fan");
@@ -32,23 +36,24 @@ function span(seconds: number) {
   return seconds < 60 ? `${Math.floor(seconds)} s` : duration(seconds);
 }
 
-function resolution(graph: PrintGraph) {
+function resolution(graph: Readings) {
   if (!graph.points.length) return nothing;
-  if (graph.resolution_seconds !== null) return `Summaries up to ${span(graph.resolution_seconds)}`;
+  if ("resolution_seconds" in graph && graph.resolution_seconds !== null)
+    return `Summaries up to ${span(graph.resolution_seconds)}`;
   return graph.points.some((p) => "stats" in p) ? "Downsampled for display" : "Captured detail";
 }
 
-function value(n: number, graph: PrintGraph) {
+function value(n: number, graph: Readings) {
   return `${Number(n.toFixed(1))}${graph.unit === "percent" ? "%" : " °C"}`;
 }
 
-function metric(label: string, n: number, graph: PrintGraph) {
+function metric(label: string, n: number, graph: Readings) {
   return html`<div class="printers-history-metric">
     <dt>${label}</dt><dd class="printers-history-amount">${value(n, graph)}</dd>
   </div>`;
 }
 
-function latestReading(graph: PrintGraph) {
+function latestReading(graph: Readings) {
   const { latest } = graph;
   if (!latest) return nothing;
   if (latest.quality === "unavailable")
@@ -57,28 +62,60 @@ function latestReading(graph: PrintGraph) {
     ${latest.target === null ? nothing : metric("Target", latest.target, graph)}`;
 }
 
-function gapNote(gap: Gap) {
-  return html`<li data-gap=${gap.reason}>${gapLabel[gap.reason]} · ${time(gap.from)}–${time(gap.to)}</li>`;
+function interruptions(graph: Readings) {
+  const { gaps } = graph;
+  // Archives have outage observations, not the channel outage intervals of a graph.
+  const unavailable =
+    "as_of" in graph ? [] : graph.points.filter((point) => "quality" in point && point.quality === "unavailable");
+  if (!gaps.length && !unavailable.length) return nothing;
+  const includeDate = spansDays(graph);
+  return html`<ul class="printers-history-gaps" aria-label="Coverage gaps">
+    ${gaps.map((gap) => gapNote(gap, includeDate))}
+    ${unavailable.map(
+      (sample) => html`<li data-quality="unavailable">
+      ${gapLabel.outage} at ${printTime(sample.at, includeDate)}
+    </li>`,
+    )}
+  </ul>`;
 }
 
-function coverage(graph: PrintGraph) {
-  const { gaps, stats, points } = graph;
+function gapNote(gap: DisplayGap, includeDate: boolean) {
+  return html`<li data-gap=${gap.reason}>${gapLabel[gap.reason]} · ${printTime(gap.from, includeDate)}–${printTime(gap.to, includeDate)}</li>`;
+}
+
+function countNote(graph: Readings) {
+  const { stats } = graph;
+  const count = stats ? `${stats.count} measured ${stats.count === 1 ? "value" : "values"}` : "";
+  const target = hasTargets(graph) ? "Dashed: target" : "";
+  const note = [count, target].filter(Boolean).join(" · ");
+  return note ? html`<p class="printers-history-note">${note}</p>` : nothing;
+}
+
+function coverage(graph: Readings) {
+  const { gaps, points } = graph;
   const reduced = points.some((p) => "stats" in p);
-  const targets = hasTargets(graph);
   return html`<div class="printers-history-coverage" data-resolution=${reduced ? "reduced" : "raw"}>
-    ${stats ? html`<p class="printers-history-note">${stats.count} measured ${stats.count === 1 ? "value" : "values"}${targets ? " · Dashed: target" : ""}</p>` : nothing}
+    ${countNote(graph)}
     <div role="status" aria-atomic="true">
       ${resolution(graph)}
-      ${gaps.length ? html`<ul class="printers-history-gaps" aria-label="Coverage gaps">${gaps.map(gapNote)}</ul>` : nothing}
+      ${interruptions(graph)}
       ${!points.length && !gaps.length ? "No readings yet." : nothing}
     </div>
   </div>`;
 }
 
-export function printSummary(graph: PrintGraph, name: string, age: number | null) {
+function timestamp(graph: Readings, age: number | null | undefined) {
+  if (age === undefined || !("as_of" in graph)) {
+    const paged = "total" in graph && graph.total > graph.points.length + graph.gaps.length;
+    return graph.latest ? html` · Last ${printTime(graph.latest.at, paged || spansDays(graph))}` : nothing;
+  }
+  return html` · Updated ${time(graph.as_of)}${age === null ? nothing : ` · Last sample ${span(age)} ago`}`;
+}
+
+export function printSummary(graph: Readings, name: string, age?: number | null) {
   const { stats } = graph;
   return html`<div class="printers-history-summary">
-    <p class="printers-history-note">${name} · Updated ${time(graph.as_of)}${age === null ? nothing : ` · Last sample ${span(age)} ago`}</p>
+    <p class="printers-history-note">${name}${timestamp(graph, age)}</p>
     <dl class="printers-history-metrics" aria-label=${`${name} readings`}>
       ${latestReading(graph)}
       ${stats ? html`${metric("Min", stats.min, graph)}${metric("Max", stats.max, graph)}${metric("Avg", stats.mean, graph)}` : nothing}

@@ -1,5 +1,7 @@
 import type { HistoryUnit, Point } from "./history-data";
 import type { Gap, PrintGraph, PrintPoint } from "./print-data";
+import { instant } from "./print-wire";
+import type { SessionGap } from "./recorded-data";
 
 /** Three or four round ticks that cover every reading and target. A flat line still gets a span. */
 export function ticks(values: readonly number[], percent: boolean): number[] {
@@ -120,28 +122,50 @@ export function fractionalSeconds(utc: string) {
   return utc.match(/\.\d+/)?.[0] ?? "";
 }
 
-// Subtract the whole-second origin first so even a sub-millisecond range
-// can use the full plot width. Date.parse handles the wire's zone offset.
-function secondsSince(utc: string, origin: number) {
-  const whole = Math.floor(Date.parse(utc) / 1000);
-  return whole - origin + Number(`0${fractionalSeconds(utc)}`);
+export type DisplayGap = Gap | SessionGap;
+type DisplayPoint = PrintPoint & { readonly isolated?: boolean };
+
+export interface PrintDisplay extends Pick<PrintGraph, "from" | "to" | "unit"> {
+  readonly points: readonly DisplayPoint[];
+  readonly gaps: readonly DisplayGap[];
 }
 
-/** One chronological order for the plot and the table. Keep tied samples in wire order. */
-export function timeline(graph: PrintGraph) {
+/** Sort a copy before paging or converting to plot coordinates. Tied samples
+ * retain delivery order, with any gap starting there first. */
+export function chronological<T extends DisplayPoint | DisplayGap>(items: readonly T[]) {
+  return items
+    .map((item) => ({ item, at: instant("at" in item ? item.at : item.from) }))
+    .sort((a, b) => Number(a.at - b.at));
+}
+
+export function timeline(graph: PrintDisplay) {
+  // Subtract the whole-second origin before converting to floating point, so
+  // even a sub-millisecond range can use the full plot width.
   const origin = Math.floor(Date.parse(graph.from) / 1000);
-  const offset = (utc: string) => secondsSince(utc, origin);
-  const items: (PrintPoint | Gap)[] = [...graph.gaps, ...graph.points];
-  const rows = items.map((item) => {
-    const from = offset("at" in item ? item.at : item.from);
-    return { item, from, to: "at" in item ? from : offset(item.to) };
+  const zero = BigInt(origin) * 1_000_000_000n;
+  const offset = (at: bigint) => Number(at - zero) / 1e9;
+  const rows = chronological([...graph.gaps, ...graph.points]).map(({ item, at }) => {
+    const from = offset(at);
+    return { item, from, to: "at" in item ? from : offset(instant(item.to)) };
   });
-  rows.sort((a, b) => a.from - b.from);
-  return { origin, from: offset(graph.from), to: offset(graph.to), rows };
+  return { origin, from: offset(instant(graph.from)), to: offset(instant(graph.to)), rows };
 }
 
 interface SampleMarker extends ReadingPoint {
   readonly item: Extract<PrintPoint, { value: number }>;
+}
+
+// These session-wide limits do not locate the missing readings inside the interval.
+export function uncertainLimit({ reason }: DisplayGap) {
+  return reason === "capacity" || reason === "interrupted" || reason === "sampled";
+}
+
+function isSampleReading(item: DisplayPoint | DisplayGap) {
+  return "quality" in item && item.quality !== "unavailable";
+}
+
+function startsRun(run: readonly SampleMarker[], item: DisplayPoint) {
+  return !run.length || item.break_before || item.isolated;
 }
 
 /** Means describe intervals, not samples at either boundary. Neither the mean
@@ -153,16 +177,17 @@ export function printSeries({ rows, from, to, origin }: ReturnType<typeof timeli
   let run: SampleMarker[] = [];
   for (const row of rows) {
     const { item } = row;
-    if ("quality" in item && item.quality !== "unavailable") {
-      if (!run.length || item.break_before) {
+    if (isSampleReading(item)) {
+      if (startsRun(run, item)) {
         run = [];
         readings.push(run);
       }
       run.push({ at: row.from, value: item.value, target: item.target, item });
+      if (item.isolated) run = [];
       continue;
     }
     run = [];
-    if ("reason" in item) bands.push([row.from, row.to]);
+    if ("reason" in item && !uncertainLimit(item)) bands.push([row.from, Math.min(row.to, to)]);
     if ("stats" in item) means.push({ from: row.from, to: row.to, value: item.stats.mean, item });
   }
   return { origin, from, to, bands, means, readings };
