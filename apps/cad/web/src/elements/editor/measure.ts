@@ -54,7 +54,7 @@ export class CadMeasure implements ReactiveController {
 
   #toggle = () => {
     if (!this.#canStart()) return;
-    this.host.design?.drawing.selection.request(this.active ? undefined : "measure");
+    this.host.design?.drawing.selection.measure(!this.active);
     this.host.requestUpdate();
   };
 
@@ -64,7 +64,7 @@ export class CadMeasure implements ReactiveController {
   }
 
   hostUpdate() {
-    if (this.active && !this.#canStart()) this.host.design?.drawing.selection.request(undefined);
+    if (this.active && !this.#canStart()) this.host.design?.drawing.selection.measure(false);
     const query = this.#query();
     if (!query) {
       this.#clearReading();

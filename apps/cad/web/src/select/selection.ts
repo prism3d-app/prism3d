@@ -54,8 +54,17 @@ export class Selection {
     return this.#mode === "measure";
   }
 
-  /** A tool owns the kinds it needs. Changing tools keeps only usable picks. */
-  request(mode: PickMode | undefined) {
+  /** A modeling tool owns the kind it needs. */
+  request(kind: PartKind | undefined) {
+    this.#setMode(kind);
+  }
+
+  /** Measure accepts mixed kinds, but at most two parts. */
+  measure(active: boolean) {
+    if (active || this.measuring) this.#setMode(active ? "measure" : undefined);
+  }
+
+  #setMode(mode: PickMode | undefined) {
     if (this.#mode === mode) return;
     this.#mode = mode;
     this.#pointed = undefined;
@@ -93,12 +102,12 @@ export class Selection {
   /** A click selects only this part, or nothing beside the model. With `adds` it adds this part, or takes it out. */
   click(part: Picked | undefined, adds: boolean) {
     if (part && !this.#canPick(part)) return;
-    if (this.measuring) this.#measure(part);
+    if (this.measuring) this.#pickForMeasure(part);
     else if (!adds && !this.#mode) this.#chosen = part ? [this.#choose(part)] : [];
     else if (part) this.#toggle(part);
   }
 
-  #measure(part: Picked | undefined) {
+  #pickForMeasure(part: Picked | undefined) {
     if (!part || (this.#chosen.length === 2 && !this.has(part))) this.clear();
     if (part) this.#toggle(part);
   }

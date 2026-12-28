@@ -212,7 +212,7 @@ export class Picking implements ReactiveController {
     if (!selection) return;
     if (selection.picked.length) selection.clear();
     else if (selection.measuring) {
-      selection.request(undefined);
+      selection.measure(false);
       this.host.querySelector<HTMLElement>(".cad-editor-measure-tool")?.focus();
     } else return;
     event.preventDefault();
