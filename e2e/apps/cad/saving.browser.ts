@@ -1,11 +1,13 @@
 import { expect, type Page, test } from "@playwright/test";
 import { changeAndClose, signIn, unsaved } from "./unsaved";
 
+const saveStatus = (page: Page) => page.getByRole("banner").getByRole("status");
+
 async function openUnsaved(page: Page) {
   await signIn(page, "maker", "/workspace/cad?projects=stand-in");
   await changeAndClose(page, "Cable guide");
   await page.getByRole("button", { name: "Open Cable guide" }).click();
-  await expect(page.getByRole("status")).toHaveText("Not saved yet");
+  await expect(saveStatus(page)).toHaveText("Not saved yet");
 }
 
 for (const width of [1140, 956]) {
@@ -26,7 +28,7 @@ for (const width of [1140, 956]) {
     await name.fill("Cable clip");
     await dialog.getByRole("button", { name: "Save to project" }).press("Enter");
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByRole("status")).toHaveText("Saved to Library");
+    await expect(saveStatus(page)).toHaveText("Saved to Library");
     await expect(page.getByText("Weather station / Revision 1", { exact: true })).toBeVisible();
     await expect(page).toHaveTitle(/^Cable clip · CAD/);
     await expect(page.getByRole("heading", { level: 1, name: "CAD" })).toBeFocused();
@@ -65,7 +67,7 @@ for (const width of [1140, 956]) {
     await expect(unsaved(page)).toContainText("Sensor case");
     await page.reload();
     await question.getByRole("button", { name: "Resume editing" }).press("Enter");
-    await expect(page.getByRole("status")).toHaveText("Unsaved changes");
+    await expect(saveStatus(page)).toHaveText("Unsaved changes");
     const save = page.getByRole("button", { name: "Save revision" });
     await save.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Save design" });
@@ -76,7 +78,7 @@ for (const width of [1140, 956]) {
     await save.press("Enter");
     await dialog.getByRole("button", { name: "Save it" }).press("Enter");
     await expect(page.getByText("Weather station / Revision 4", { exact: true })).toBeVisible();
-    await expect(page.getByRole("status")).toHaveText("Saved to Library");
+    await expect(saveStatus(page)).toHaveText("Saved to Library");
     await expect(save).toBeDisabled();
     await expect(page.getByRole("heading", { level: 1, name: "CAD" })).toBeFocused();
     await page.reload();
