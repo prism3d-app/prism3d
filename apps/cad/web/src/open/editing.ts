@@ -132,9 +132,11 @@ export class Editing {
     if (!saved || !shown || this.#isAsking) return;
     const answer = await readLock(this.runtime, saved);
     if (!answer || this.#readOnly !== shown) return;
-    if (answer !== "free") {
-      return shown.finished || shown.holder.by !== answer.by ? this.#watch(answer.by) : undefined;
-    }
+    if (answer === "free") return this.#finish(saved, shown);
+    if (shown.finished || shown.holder.by !== answer.by) await this.#watch(answer.by);
+  }
+
+  async #finish(saved: SavedDesign, shown: ReadOnly) {
     if (shown.finished) return;
     const newer = await readNewer(this.runtime, saved);
     if (this.#readOnly === shown) this.#show({ holder: shown.holder, finished: { newer } });
