@@ -8,6 +8,7 @@ import { startRelease } from "../../src/release/start";
 import { fakeApi } from "./fake-api";
 import { inComposition } from "./release-document";
 import { releaseFixture } from "./release-fixture";
+import { groupLink } from "./workspace-links";
 
 const path = "/api/session/permissions";
 const permissions = `GET ${path}`;
@@ -49,13 +50,21 @@ async function accessRetry() {
 }
 
 test.each([
-  ["/filament/spools/K7Q2M", "filament-inventory", "Filament"],
-  ["/filament/no-such-page", "filament-inventory", "Filament"],
+  ["/filament/spools/K7Q2M", "filament-inventory", "My spools"],
+  ["/filament/s/K7Q2M", "filament-inventory", "My spools"],
+  ["/filament/no-such-page", "filament-inventory", "My spools"],
+  ["/filament/import", "filament-inventory", "My spools"],
+  ["/filament/invoice", "filament-inventory", "My spools"],
+  ["/filament/receive", "filament-inventory", "My spools"],
+  ["/filament/catalog", "filament-inventory", "Catalog"],
+  ["/filament/places", "filament-inventory", "Places"],
   ["/workspace", "projects-page", "Library"],
   ["/workspace/discover", "projects-page", "Discover"],
   ["/workspace/library/import", "projects-page", "Library"],
   ["/workspace/uploads", "projects-page", "Library"],
-  ["/production", "production-page", "Production"],
+  ["/printers/queue", "production-page", "Print queue"],
+  ["/printers/maintenance", "printers-maintenance", "Maintenance"],
+  ["/printers/parts", "printers-parts", "Parts & supplies"],
   ["/help/filament/places", "help-page", "Help"],
 ])("one release document opens %s", async (address, tag, label) => {
   fakeApi({ [permissions]: { body: member } });
@@ -111,7 +120,7 @@ test("an address no installed app owns shows an error beside working navigation"
   await inComposition(releaseFixture(["filament", "help", "settings"]), async () => {
     await open("/workspace/library", "filament");
     expect((await screen.findByRole("alert")).dataset["error"]).toBe("publication_unavailable");
-    expect(screen.getByRole("link", { name: "Filament" }).getAttribute("aria-current")).toBeNull();
+    expect((await groupLink("Filament", "My spools")).getAttribute("aria-current")).toBeNull();
   });
 });
 
@@ -198,7 +207,7 @@ test("a page that cannot load says so in its own place and leaves navigation wor
   const alert = await screen.findByRole("alert");
   expect(alert.dataset["error"]).toBe("publication_unavailable");
   expect(screen.getByRole("link", { name: "Help" }).getAttribute("aria-current")).toBe("page");
-  expect(screen.getByRole("link", { name: "Printers" }).getAttribute("href")).toBe("/");
+  expect((await groupLink("Printers", "All printers")).getAttribute("href")).toBe("/");
 });
 
 test("a release document opens its shell at any address other than sign-in", async () => {

@@ -1,7 +1,7 @@
 # Slicer engine
 
 [`slicer-engine`](../../apps/slicer/engine/src/lib.rs) is the Rust library for Prism3D's
-browser slicer. Its first step turns one placed mesh into layer outlines. There is no
+browser slicer. It turns one placed mesh into layer outlines, then plans wall paths. There is no
 file reader, worker, server job or printer output in the library. See
 [ADR 0034](../adr/0034-slicing.md) and [#1167](https://github.com/prism3d-app/prism3d/issues/1167).
 
@@ -36,6 +36,166 @@ bottom and top, islands of material with any holes, and the endpoints of any gap
   at the least XY point without repeating it at the end. Holes and islands are sorted
   by their vertices, not input face order.
 
+## Sections to walls
+
+Pass the sections, `WallSettings` and a checkpoint to `walls`. The returned `WallPlan`
+has one `WallLayer` for each input layer and a list of changes to details across layers.
+Each extrusion is one continuous open stroke or closed circuit with an outer or inner
+wall role. `Extrusion::segments()` gives the start, end and bead width of each move in
+order. `widths` includes the closing move of a circuit; the points do not repeat its
+start. The step does not choose a seam, travel move, material, speed or printer.
+`interior` is the remaining area for solid and sparse fill, not the original cross section.
+
+- Set nozzle diameter (0.1–2 mm), nominal width (at most 4 mm) and wall count (1–32).
+  `WallSettings::try_new` sets the minimum feature size to 25% of the nozzle diameter
+  and minimum line width to 85%, rounding up to the grid. `with_thresholds` replaces both
+  values. Require 0 < minimum feature ≤ minimum line ≤ nominal width.
+- Offset into material from every outside and hole, first by half a line, then by whole
+  widths until the requested count or the end of the available area. A hole's wall centre
+  is **outside** the opening. Compare spans including half a bead on each side against
+  the section, within 0.05 mm, excluding deliberately altered details.
+- To locate material that can hold two complete shells and printable fill,
+  shrink and re-expand by the requested wall depth plus half the minimum line,
+  rounding down just inside the threshold. Check the remaining width on a
+  doubled grid so a 0.339 mm strip does not pass a 0.34 mm minimum.
+  Ignore rounding slivers up to 4 µm thick only below the configured
+  minimum feature size, never detached islands.
+- Elsewhere choose the nearest whole number of nominal lines across the local
+  thickness (ties up), at most twice the requested wall count. Use two if two
+  minimum lines fit, even below two nominal widths. Never add a line that
+  would take another below its minimum. Divide two lines equally. With three
+  or more, keep the outside pair nominal when possible and share the rest
+  among the inner lines, adjusting the outside pair when necessary. Round
+  cumulative widths so no micron is counted twice or lost.
+- For example, with a 0.4 mm nozzle, 0.42 mm nominal and 0.34 mm minimum, a
+  0.8 mm band takes two 0.4 mm lines. With two requested walls per side,
+  1.3 mm takes 0.42 + 0.46 + 0.42 mm, and 2 mm takes 0.42 + 0.58 + 0.58 +
+  0.42 mm. With 1, 2, 3 and 4 walls per side, fill starts at 1.18, 2.02,
+  2.86 and 3.70 mm respectively. At **each** count the widest permitted
+  line is 0.679 mm, just short of two minimum lines. In general the cap is
+  the larger of that single-line limit and 1.5 nominal lines rounded up,
+  never above 4 mm. If a custom minimum leaves no valid split at the cap,
+  report `Incomplete` rather than exceeding the cap.
+- A changing branch can hold its previous count up to one sixth of a nominal
+  width beyond the nearest-count transition. Recompute widths from the real
+  thickness on every move and switch immediately if a bound would break.
+  Disconnected strips of fill use the same margin when replacing them by
+  walls is possible. An unbroken printable strip goes to `interior` even if
+  only 0.34–0.8 mm wide. The fill stage must lay one or two lines **along**
+  such a strip, not short zigzags across it.
+- For a uniform tube, derive thickness from area divided by mean perimeter.
+  Growing the opening must reconstruct the shell **and** shrinking the shell
+  must reconstruct the opening. Either direction by itself can hide a fin
+  on the other face. Reject a local difference that can contain a minimum
+  feature, even when the total error is small. If either check fails, trace
+  local widths instead of using the mean again.
+  For uniform ribbons, find the last nonempty inset on a doubled grid and check
+  that expanding it restores the area and holes without losing a local
+  feature. Simple straight and bent ribs can
+  follow that ribbon. A narrow annulus follows the opening, offset outwards by
+  half a line plus two micrometres for rounding.
+  For a compact convex shape, the last grid cell can lose the orientation
+  of the sides. Check the diameter against four times area divided by
+  perimeter (the inscribed circle touches every side), within 2 µm.
+  Use this check only with room for a nominal line plus a minimum feature
+  and with angles that fit the regular 45° mitre limit.
+- For networks and changing widths, build a local segment Voronoi diagram.
+  Use original boundary segments, including holes, not points sampled along them.
+  A contour shortcut must follow the original run to within 5 µm, keep sharp
+  bends and winding and stay clear of nonincident edges and other rings.
+  A bounding-box tree finds sites within reach of the largest narrow-wall disc.
+  For each pair, keep the part of the bisector where neither a segment nor
+  an endpoint is closer. Test line/line, line/reflex vertex and vertex/vertex
+  pairs. Trace the adjacent sides of acute points on both narrow and wide
+  islands. Before clipping, distinguish a point from a short turn at an
+  end cap: require the printable bisector to extend at least 1.5 times
+  the radius of the disc where the branch joins the rest of the part.
+  Start at the first disc that fits a minimum line. On a faceted curve
+  this can be several edges from the apex. Discount the sub-minimum
+  wedge from the `Incomplete` check. If the cut leaves no printable
+  branch, follow the original outline with the wall loops.
+- Approximate the resulting curves by chords with up to 5 µm centre deviation
+  and 10 µm width interpolation error. Clip **after** finding the diagram,
+  against material already covered by regular loops. Otherwise cutting a rib
+  off its body invents a taper to zero and a false warning. Snap centres to the
+  micron grid and coalesce nodes within 4 µm to keep a nearly tied junction
+  together. Trace from ends and junctions, then trace closed circuits. Split
+  a taper at width thresholds and give each move its mean bead width.
+  Apply count hysteresis outwards from the narrowest part of each
+  branch, not from whichever end happens to sort first in XY. Keep
+  branches continuous through bends and width changes; a gap or a change of
+  line count starts new paths.
+- At a branch end, check the outer reach of the terminal disc, not just
+  its centre, before pruning a short spur. Around a reflex site the medial
+  line bends even when the opposite corner is square. At convex source
+  corners between 45° and 135°, recover the intersection of the two inset
+  faces and carry the cumulative inset through the parallel lanes. Stop at
+  a straight or another bend. Leave sharper points to the tip rule above.
+- At a junction, measure each entering strip away from its shared disc.
+  For four or more arms, assign the intersecting area by angle bisectors
+  and shorten each stroke by its share. A six-way junction with equal
+  angles trims about 0.26 mm from each 0.6 mm arm. A broad junction can
+  have its own perimeter loops. Derive them from the shrunken core to
+  avoid amplifying rounding at the bevels. At a pointed taper, inset
+  from the same end face where the variable tracks stop, merging
+  rounding bevels of up to 2 µm per axis on the constructed mask. A remaining
+  island must fit a minimum line to pass to fill. If a narrow isolated feature
+  has no usable branch, try a minimum bead on the longest safe inset edge
+  and report `Incomplete` even if that partial stroke fits.
+- With a 0.4 mm nozzle a 0.09 mm rib is skipped with a warning, a 0.15 mm rib gets a
+  0.34 mm line with a note, and a 0.34 mm rib keeps its width. Before widening, check
+  the footprint against the far side of an opening, other islands and earlier
+  strokes. The near face of a rib may move into the available space, but
+  touching the far side would close the gap. Winding puts material to the
+  left of each directed edge, so the same test handles holes and exterior
+  slots. Keep original-width strokes first, then widen longer runs first
+  with lengths rounded to 4 µm and XY as the tie-breaker. Identify
+  connected runs by their branch, not by the note's location. Restore branch order
+  and join accepted widenings to their neighbours. Skip an unsafe widening with
+  a distinct warning. If no wall survives, fail rather than return an empty plan.
+- A change names its first position and inclusive one-based layer range. Match it once
+  to the nearest location with the same change on the preceding layer, within one minimum
+  feature size. Ties break by XY. A break in the run starts a new group.
+
+The [wall material checks](../../apps/slicer/engine/tests/walls/coverage.rs) compare
+line length times width plus remaining interior and any independently known, reported
+omissions with the polygon area. Allow 10% for open ends and overlap at junctions.
+This estimates material, not spatial coverage; the tests also check arm tips, junctions,
+hole sizes, and local widths. A network whose lines account for less than 90% without
+an identified omission gets an `Incomplete` warning. Deliberate widening has its own
+width and location tests instead of an area target.
+
+The [thickness sweep](../../apps/slicer/engine/tests/walls/thickness.rs)
+checks 0.35–3 mm in 0.05 mm steps on an 80 mm rib, square tube and 360-edge
+round tube, each at 0° and 17° and counts 1–4. Require 97–103% material
+including fill. Independently sweep the paths at double resolution and
+compare the union with the input: measure uncovered material, overlap
+and spill separately. Each move uses its own width up to the shared
+mitre. Check the taper every 0.05 mm for gaps and overlaps; sample all
+six sectors at each of 49 junctions. Check the 1.3 mm
+rib/block join every micron for 1 mm on either side of the cut, requiring
+no gap or overlap. These are geometric estimates, not a
+simulation of deposited plastic.
+
+The [point tests](../../apps/slicer/engine/tests/walls/thickness/tips.rs)
+subtract the union of round-ended moves and fill from the model and
+measure the distance to plastic at every tip. They check 5-, 6-, 8- and
+12-point stars and spikes from 8° to 90°, each at 0°, 7° and 17°.
+At 0°, 17° and 63°, sweep 10 mm fins (isolated and on a block) with
+0.6–4 mm bases and five-point stars of radius 2–10 mm, in 0.1 mm steps.
+Check that missing area changes by less than 0.25 mm² per step and that
+plastic starts within 20 µm of the first printable disc's leading edge.
+
+The [independent geometry checks](../../apps/slicer/engine/src/walls/narrow/axis/tests.rs)
+compare chord endpoints and midpoints to the two nearest distinct contacts on
+**all** source edges. A 5 µm centre error can change their distance difference
+by 10 µm. Check connectivity and sweep coverage on a 100 µm lattice, allowing
+the half-diagonal of a sample cell. For each uncovered sample, search for an
+inscribed disc of the wall's local bead width containing it. Such a disc can
+grow into a maximal disc, so this tests the ideal without reusing the diagram.
+Only excuse a sample if no such disc fits and it is within one bead width of
+a convex source corner. The tests report raw and ideal misses separately.
+
 ## Progress and limits
 
 The async checkpoint reports completed faces or layers and the total for that stage.
@@ -68,6 +228,19 @@ At the limits the input mesh occupies 162 MB, face records 36 MB before spare
 capacity, one plane of segments about 1 MB and output coordinates 96 MB, plus
 ring, warning and temporary working storage.
 
+Wall planning checks for cancellation before each layer, between islands or details
+and during clearance after 1,024 units of geometry work, and once before
+returning. Matching reports charges each prior location inspected and
+tracks different change kinds at the same point separately. It limits one polygon input
+to 65,536 points and each temporary diagram to 262,144 chords. The 20 million
+point and geometry comparison budget resets on each layer. `ComplexLayer`
+identifies the layer that exhausted it. The entire plan retains at most
+16 million points (up to 192 MB for XY and widths),
+one million paths and interior rings, and 300,000 grouped detail changes. Consecutive
+layers with exactly equal regions share the same wall and interior slices. Charge
+their storage once, but check the input and cancellation, advance Z and extend
+detail runs on every layer. A failure returns no partial plan.
+
 ## Checks
 
 ```sh
@@ -94,6 +267,44 @@ platform's `time` utility. The same Rust suite runs under Wasmtime with
 and `wasmtime run target/wasm32-wasip1/release/deps/sections-*.wasm textured_barrel`
 in a clean build. WASI lets the test harness accept a filter and print results;
 it's not the browser target.
+
+### Wall planning at print sizes
+
+The [organiser tests](../../apps/slicer/engine/tests/walls/sizes.rs) start with
+sections, not meshes. Each repeats the same outline at 0.2 mm layer height with
+a 0.4 mm nozzle, 0.42 mm nominal width and two requested walls. The size is cell
+pitch times cell count; the last outside wall adds its thickness. The tests check
+each grid span once, with no stop at a bend. A 0.8 mm divider gets a pair of
+0.4 mm lines from neighbouring loops.
+
+The six size tests include a 40×40 grid at 500 layers (3,276 paths per
+layer), an 80 mm box (eight paths) and a paired 200 mm organiser (17 loops).
+
+The [rotation tests](../../apps/slicer/engine/tests/walls/varied.rs) start at
+10° and 37°. At each angle, plan 250 identical sections, then another 250
+turning by 0.1° each layer. Debug builds use only three layers for the turning
+case. All walls are 0.6 mm. The tests compare path counts, detail reports and
+material balance to the unrotated part, not to a time limit. Transform the
+wall centres back to model coordinates and require each to be within
+50 µm of a reference segment, independent of its subdivision.
+
+Run the release binaries under `/usr/bin/time -l` with the filters below,
+one test thread and `--nocapture`. Measurements on macOS arm64 (18 cores,
+load average 7–8), Rust 1.99.1, Wasmtime 52.0.1. Times include startup,
+fixture creation and checks. CPU is user plus system time. Peak RSS includes
+the runtime, not just WASI linear memory, which was capped at 128 MiB with
+`-W max-memory-size=134217728 -W trap-on-grow-failure=y`.
+
+| Filter | Native elapsed s / CPU s / MiB | WASI elapsed s / CPU s / MiB |
+| --- | ---: | ---: |
+| `walls::sizes::` | 0.09 / 0.09 / 63.1 | 0.39 / 1.05 / 163.2 |
+| `walls::varied::` | 27.67 / 24.42 / 138.2 | 24.98 / 24.84 / 94.5 |
+
+Across 6,000 layers in the rotation tests, the largest change in material
+balance was 0.069%. Path counts stayed constant for each model: 36 for
+straight organisers, 450 and 222 for the 60 and 200 mm rounded organisers,
+and 353 and 1,601 for the 8×8 and 20×20 honeycombs. Rounded junctions require
+additional starts where the number of printable lines changes.
 
 These tests compare section geometry with known model dimensions. They do not
 compare printer files or establish printer support; server slicer comparisons belong

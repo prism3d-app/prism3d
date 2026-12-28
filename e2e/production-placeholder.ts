@@ -1,9 +1,9 @@
 import { expect, type Page } from "@playwright/test";
 
-export async function expectProductionPlaceholder(page: Page) {
-  const production = page.locator("production-page");
-  await expect(production.getByRole("heading", { name: "Production", exact: true })).toBeVisible();
-  await expect(production.getByRole("heading", { name: "Production is on its way" })).toBeVisible();
-  await expect(production.locator("button, a, input")).toHaveCount(0);
-  return production;
+export async function expectPrintQueue(page: Page) {
+  const queue = page.locator("production-page");
+  await expect(queue.getByRole("heading", { name: "Print queue", exact: true, level: 1 })).toBeVisible();
+  await expect(queue.getByRole("heading", { level: 2 })).toBeVisible();
+  await expect(queue.locator("button, a, input")).toHaveCount(0);
+  return queue;
 }

@@ -10,8 +10,11 @@ use tokio::{net::TcpListener, process::Command};
 
 const MIB: usize = 1024 * 1024;
 const BLOCKS: usize = 257;
-const WORKSHOP: &str = include_str!("../../../../../../deploy/charts/prism3d/Caddyfile");
-const STANDALONE: &str = include_str!("../../../../../../e2e/projects-standalone.Caddyfile");
+const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
+const PROXIES: [&str; 2] = [
+    "deploy/charts/prism3d/Caddyfile",
+    "e2e/projects-standalone.Caddyfile",
+];
 
 async fn serve(router: Router) -> (String, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -45,8 +48,12 @@ async fn admission(headers: axum::http::HeaderMap) -> Response {
 #[tokio::test]
 #[ignore = "opt-in 257 MiB upload and download through each release Caddyfile; requires Caddy 2"]
 async fn both_release_proxies_stream_large_plates_and_private_results() {
-    for config in [WORKSHOP, STANDALONE] {
-        tokio::time::timeout(Duration::from_secs(300), trial(config))
+    for proxy in PROXIES {
+        // Hosted Rust jobs omit deployment files, so read them only in this opt-in trial.
+        let config = tokio::fs::read_to_string(format!("{REPOSITORY}/{proxy}"))
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(300), trial(&config))
             .await
             .unwrap();
     }

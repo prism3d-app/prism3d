@@ -29,6 +29,10 @@ async function stl(file: Blob) {
 export async function readModel(name: string, file: Blob) {
   const extension = name.slice(name.lastIndexOf(".")).toLowerCase();
   if (extension === ".stl") return stl(file);
+  if (extension === ".step" || extension === ".stp") {
+    const { readStep } = await import("./step");
+    return readStep(file);
+  }
   if (extension === ".cad") {
     const result = await readSavedBodies(file);
     if (result.status !== "ready") return result;

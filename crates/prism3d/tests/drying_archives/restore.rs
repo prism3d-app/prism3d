@@ -28,6 +28,7 @@ async fn the_filament_image_preserves_exact_detector_edges_without_replay() {
     let journal = completions(&owners.inventory).await;
     assert_eq!(journal.len(), 1);
     assert_eq!(journal[0].session_id, uuid::Uuid::from(sessions[0]));
+    open_timer(&owners.inventory).await;
     let bytes = image(&owners.inventory).await;
     owners.close_inventory().await;
     let directory = tempfile::tempdir().unwrap();
@@ -46,12 +47,48 @@ async fn the_filament_image_preserves_exact_detector_edges_without_replay() {
     };
     copy.migrate().await.unwrap();
     assert_eq!(completions(&copy).await, journal);
+    let pending: (uuid::Uuid, uuid::Uuid, i32, i32, f64) = inventory!(
+        &copy,
+        sqlx::query_as(
+            "select t.revision,observation_id,ordered_start_submicro,observed_nanos,celsius
+             from assisted_channel_temperatures t join dryer_sessions d on d.id=t.session_id
+             where d.active"
+        ),
+        fetch_one
+    );
+    assert_eq!(pending, (id(27), id(29), 210, 987654321, 47.25));
     for run in expected {
         assert_eq!(
             DryingCapture::resolve(&copy, run.session()).await.unwrap(),
             Some(run)
         );
     }
+}
+
+async fn open_timer(db: &Database) {
+    use uuid::Uuid;
+    inventory!(db, sqlx::query(
+        "insert into place_channels (place_id,revision,role,source_id,generation,device_id,channel_id,assigned_at)
+         values ($1,$2,'temperature',$3,$4,$5,$6,'2025-01-01T00:01:40.000000Z')"
+    ).bind(id::<Uuid>(4)).bind(id::<Uuid>(27)).bind(id::<Uuid>(6)).bind(id::<Uuid>(7))
+        .bind(id::<Uuid>(30)).bind(id::<Uuid>(31)), execute);
+    inventory!(db, sqlx::query(
+        "insert into dryer_sessions
+         (place_id,id,started_at,active,target_seconds,target_temperature_celsius,ordered_start_submicro)
+         values ($1,$2,'2025-01-01T00:02:00.000000Z',true,3600,55,210)"
+    ).bind(id::<Uuid>(4)).bind(id::<Uuid>(28)), execute);
+    inventory!(
+        db,
+        sqlx::query(
+            "insert into assisted_channel_temperatures
+         (session_id,revision,observation_id,observed_seconds,observed_nanos,celsius)
+         values ($1,$2,$3,1735689721,987654321,47.25)"
+        )
+        .bind(id::<Uuid>(28))
+        .bind(id::<Uuid>(27))
+        .bind(id::<Uuid>(29)),
+        execute
+    );
 }
 
 #[derive(Debug, PartialEq, sqlx::FromRow)]
@@ -97,7 +134,7 @@ async fn image(db: &Database) -> Vec<u8> {
     };
     let capture = owner.grant(key, OwnerAction::Capture);
     let image = owner.port.capture(&capture, key).await.unwrap().image;
-    assert_eq!(image.image.schema_version, SchemaVersion(5));
+    assert_eq!(image.image.schema_version, SchemaVersion(6));
     let open = owner.grant(key, OwnerAction::Open(image));
     let mut reader = owner.port.open_image(&open, key, image).await.unwrap();
     let mut data = Vec::new();
@@ -157,6 +194,7 @@ async fn restore(pool: &sqlx::PgPool, bytes: &[u8]) {
     restore!("places");
     restore!("place_channels");
     restore!("dryer_sessions");
+    restore!("assisted_channel_temperatures");
     restore!("filament_inventory_history");
     restore!("dryer_completion_streams");
     restore!("dryer_completion_versions");

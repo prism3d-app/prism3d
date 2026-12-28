@@ -7,9 +7,10 @@ import { fakeApi } from "./fake-api";
 import { inComposition } from "./release-document";
 import { helpArticles, helpIndex, releaseFixture } from "./release-fixture";
 import { TestHistory } from "./test-history";
-import { workspaceLink } from "./workspace-links";
+import { groupLink, workspaceLink } from "./workspace-links";
 
 const path = "/api/session/permissions";
+const queue = "/printers/queue";
 const permissions = `GET ${path}`;
 const admin = { role: "admin", profile: "ada", version: 0, printer_ids: null };
 const html = document.documentElement;
@@ -40,8 +41,10 @@ async function open(address: string, product: Product = "prism3d") {
 }
 
 const tags = {
-  Printers: "printers-workshop",
-  Filament: "filament-inventory",
+  "All printers": "printers-workshop",
+  Timelapses: "printers-timelapses",
+  "My spools": "filament-inventory",
+  Places: "filament-inventory",
   Library: "projects-page",
   Discover: "projects-page",
   Production: "production-page",
@@ -59,14 +62,27 @@ function placed(tag: string) {
 }
 
 const sidebar = () => document.querySelector<HTMLElement>("prism3d-frame > .sidebar") ?? document.body;
-const destination = (name: Section) => within(sidebar()).getByRole("link", { name });
+const labelOf = (name: Section) => (name === "Production" ? "Print queue" : name);
+const destination = (name: Section) => within(sidebar()).getByRole("link", { name: labelOf(name) });
 const address = () => location.pathname + location.search + location.hash;
+const groups = {
+  "All printers": "Printers",
+  Timelapses: "Printers",
+  Production: "Printers",
+  "My spools": "Filament",
+  Places: "Filament",
+  Library: "Workspace",
+  Discover: "Workspace",
+  Help: undefined,
+  Settings: undefined,
+} as const;
 
 /** Choose a destination in the sidebar. Returns the address it opened. */
-async function choose(name: Section, tag = tags[name]) {
-  const link = name === "Library" || name === "Discover" ? await workspaceLink(name) : destination(name);
+async function choose(name: Section) {
+  const group = groups[name];
+  const link = group ? await groupLink(group, labelOf(name)) : destination(name);
   fireEvent.click(link);
-  await placed(tag);
+  await placed(tags[name]);
   await waitFor(() => expect(destination(name).getAttribute("aria-current")).toBe("page"));
   return address();
 }
@@ -96,15 +112,36 @@ function missing(page: HTMLElement) {
   page.append(notice);
 }
 
-test("a section opens again where the person left it, and its link keeps the start page", async () => {
+test("Filament sections return separately while their links keep the start pages", async () => {
   helpApi({ [permissions]: { body: admin } });
-  await open("/filament/places");
+  const spool = "/filament/spools/K7Q2M";
+  await open(spool);
   await placed("filament-inventory");
+  expect(await choose("Places")).toBe("/filament/places");
   moveTo("/filament/places/K7Q?show=filaments");
-  expect(await choose("Production")).toBe("/production");
-  expect(destination("Filament").getAttribute("href")).toBe("/filament");
-  expect(await choose("Filament")).toBe("/filament/places/K7Q?show=filaments");
-  expect(visits.paths).toEqual(["/filament/places", "/filament/places/K7Q", "/production", "/filament/places/K7Q"]);
+  expect(destination("My spools").getAttribute("href")).toBe("/filament/spools");
+  expect(await choose("My spools")).toBe(spool);
+  expect(destination("Places").getAttribute("href")).toBe("/filament/places");
+  expect(await choose("Places")).toBe("/filament/places/K7Q?show=filaments");
+  expect(visits.paths).toEqual([spool, "/filament/places", "/filament/places/K7Q", spool, "/filament/places/K7Q"]);
+});
+
+test("Back and Forward switch sections even when Filament uses the same publication for both", async () => {
+  helpApi({ [permissions]: { body: admin } });
+  const spool = "/filament/spools/K7Q2M";
+  await open(spool);
+  await placed("filament-inventory");
+  await choose("Places");
+  const places = await placed("filament-inventory");
+  visits.go(-1);
+  const resumed = await placed("filament-inventory");
+  expect(resumed === places).toBe(false);
+  expect(address()).toBe(spool);
+  await waitFor(() => expect(destination("My spools").getAttribute("aria-current")).toBe("page"));
+  visits.go(1);
+  expect((await placed("filament-inventory")) === resumed).toBe(false);
+  expect(address()).toBe("/filament/places");
+  await waitFor(() => expect(destination("Places").getAttribute("aria-current")).toBe("page"));
 });
 
 test("the open section's own link leads to its start page", async () => {
@@ -158,14 +195,14 @@ test("Back within a section counts as the last page", async () => {
   moveTo("/filament/places/K7Q");
   visits.go(-1);
   await choose("Production");
-  expect(await choose("Filament")).toBe("/filament/places");
+  expect(await choose("Places")).toBe("/filament/places");
 });
 
 test.each([
-  ["Filament", "/filament/places", "/filament/spools/new?custom", "/filament/places"],
-  ["Filament", "/filament/places", "/filament/import", "/filament/places"],
+  ["My spools", "/filament/spools?q=blue", "/filament/spools/new?custom", "/filament/spools?q=blue"],
+  ["My spools", "/filament/spools?q=blue", "/filament/import", "/filament/spools?q=blue"],
   [
-    "Filament",
+    "My spools",
     "/filament/spools",
     "/filament/spools/K7Q2M?choose&from=printers",
     "/filament/spools/K7Q2M?from=printers",
@@ -173,15 +210,16 @@ test.each([
   ["Library", "/workspace/library/projects/P1", "/workspace/library/import", "/workspace/library/projects/P1"],
   ["Library", "/workspace/library/projects/P1", "/workspace/discover", "/workspace/library/projects/P1"],
   ["Library", "/workspace/library/projects/P1", "/workspace/designs?new=link", "/workspace/library/projects/P1"],
-  ["Printers", "/timelapses", "/plate-check/7", "/timelapses"],
-  ["Printers", "/timelapses", "/?prusa=connected&prusa_id=1", "/"],
+  ["All printers", "/?view=cameras", "/plate-check/7", "/?view=cameras"],
+  ["All printers", "/", "/?prusa=connected&prusa_id=1", "/"],
+  ["Timelapses", "/printers/timelapses?view=settings", "/", "/printers/timelapses?view=settings"],
 ] as const)("%s at %s, then %s, returns to %s without a form or a one-time action", async (name, first, last, back) => {
   helpApi({ [permissions]: { body: admin } });
   await open(first);
   await screen.findByRole("navigation", { name: "Main" });
   moveTo(last);
   await choose("Production");
-  expect(await choose(name, back === "/timelapses" ? "printers-timelapses" : undefined)).toBe(back);
+  expect(await choose(name)).toBe(back);
 });
 
 test("a section returns to its scroll position, and starts at the top when it is chosen again", async () => {
@@ -200,12 +238,12 @@ test("a section returns to its scroll position, and starts at the top when it is
     await open("/filament/spools");
     await placed("filament-inventory");
     scrollTo(700);
-    await choose("Production");
+    await choose("Places");
     expect(window.scrollY).toBe(0);
-    await choose("Filament");
+    await choose("My spools");
     expect(address()).toBe("/filament/spools");
     expect(window.scrollY).toBe(700);
-    await choose("Filament");
+    await choose("My spools");
     expect(window.scrollY).toBe(0);
   } finally {
     Reflect.deleteProperty(html, "scrollHeight");
@@ -218,16 +256,16 @@ test("the start page takes the place of a page that is gone", async () => {
   await open("/filament/places/K7Q");
   await placed("filament-inventory");
   await choose("Production");
-  await choose("Filament");
+  await choose("Places");
   const returned = await placed("filament-inventory");
   missing(returned);
   await waitFor(() => expect(returned.isConnected).toBe(false));
   await placed("filament-inventory");
-  expect(address()).toBe("/filament/spools");
-  expect(visits.paths.slice(0, 2)).toEqual(["/filament/places/K7Q", "/production"]);
+  expect(address()).toBe("/filament/places");
+  expect(visits.paths.slice(0, 2)).toEqual(["/filament/places/K7Q", queue]);
   expect(visits.paths).toHaveLength(3);
   await choose("Production");
-  expect(await choose("Filament")).toBe("/filament/spools");
+  expect(await choose("Places")).toBe("/filament/places");
 });
 
 test("a page that says it is gone stays when a link opened it, the person used it, or it has moved on", async () => {
@@ -259,10 +297,10 @@ test("a page that says it is gone stays when a link opened it, the person used i
 test("a page found gone during an outage waits for access before its section starts over", async () => {
   const api = helpApi({ [permissions]: { body: admin } });
   await open("/filament/places/K7Q");
-  await placed(tags.Filament);
+  await placed(tags.Places);
   await choose("Production");
-  await choose("Filament");
-  const returned = await placed(tags.Filament);
+  await choose("Places");
+  const returned = await placed(tags.Places);
   api.route(permissions, { status: 503 });
   fireEvent(window, new Event("focus"));
   const retry = await screen.findByRole("button", { name: "Retry" });
@@ -272,7 +310,7 @@ test("a page found gone during an outage waits for access before its section sta
   expect(address()).toBe("/filament/places/K7Q");
   api.route(permissions, { body: admin });
   fireEvent.click(retry);
-  await waitFor(() => expect(address()).toBe("/filament/spools"));
+  await waitFor(() => expect(address()).toBe("/filament/places"));
   expect(returned.isConnected).toBe(false);
 });
 
@@ -304,7 +342,7 @@ test("signing out clears both nested destinations before the document is left", 
   await choose("Production");
   fireEvent.submit(screen.getByRole("button", { name: "Sign out" }));
   moveTo("/workspace/library/projects/old-profile");
-  moveTo("/production");
+  moveTo(queue);
   fireEvent(window, new Event("pageshow"));
   await settled();
   expect(await choose("Library")).toBe("/workspace/library");
@@ -327,7 +365,7 @@ test("the prompt about unsaved changes comes first, and Leave returns to the las
   });
   fireEvent.click(link);
   const leave = await screen.findByRole("button", { name: "Leave without saving" });
-  expect(address()).toBe("/production");
+  expect(address()).toBe(queue);
   link.remove();
   fireEvent.click(leave);
   await placed(tags.Help);
@@ -366,7 +404,7 @@ test("without the Navigation API, a link still remembers the page it leaves", as
   await placed("filament-inventory");
   moveTo("/filament/places/K7Q");
   await choose("Production");
-  expect(await choose("Filament")).toBe("/filament/places/K7Q");
+  expect(await choose("Places")).toBe("/filament/places/K7Q");
 });
 
 test("under Home Assistant, a section returns beneath the add-on's own prefix", async () => {

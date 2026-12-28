@@ -1,9 +1,21 @@
 import { expect, type Page, type Worker } from "@playwright/test";
 import type { DesignSession } from "./fixtures/stand-in/web/src/elements/design/session";
-import { expandWorkspace, workspaceLink } from "./shell-navigation";
+import { expandWorkspace, groupLink } from "./shell-navigation";
 import { standInCad } from "./stand-in-app";
 
 const permissions = "**/api/session/permissions";
+const groups = new Map<string, "Printers" | "Filament" | "Workspace">([
+  ["All printers", "Printers"],
+  ["Print queue", "Printers"],
+  ["Maintenance", "Printers"],
+  ["Parts & supplies", "Printers"],
+  ["Timelapses", "Printers"],
+  ["My spools", "Filament"],
+  ["Catalog", "Filament"],
+  ["Places", "Filament"],
+  ["Library", "Workspace"],
+  ["Discover", "Workspace"],
+]);
 
 /** The stand-in app's page, and the worker behind the design it holds open. */
 export function standIn(page: Page, label: "Stand-in" | "CAD" = "Stand-in") {
@@ -39,17 +51,16 @@ export function standIn(page: Page, label: "Stand-in" | "CAD" = "Stand-in") {
     },
     /** Every other section this release installs, by its sidebar name. */
     async sections() {
-      await expandWorkspace(nav);
       const names = await sidebar
         .locator("a[data-destination]")
         .evaluateAll((links: HTMLElement[]) => links.map(({ dataset }) => dataset["destination"] ?? ""));
       return names.filter((name) => name !== label);
     },
     async visit(section: string) {
-      const opened =
-        section === "Library" || section === "Discover"
-          ? await workspaceLink(nav, section)
-          : sidebar.getByRole("link", { name: section, exact: true });
+      const group = groups.get(section);
+      const opened = group
+        ? await groupLink(nav, group, section)
+        : sidebar.getByRole("link", { name: section, exact: true });
       await opened.click();
       await expect(opened).toHaveAttribute("aria-current", "page");
       await expect(page.getByRole("main").locator(":scope > [role=status]")).toHaveCount(0);

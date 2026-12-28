@@ -1,6 +1,6 @@
 import type { ElementPublication } from "../../../shared/web/src/element-loader.ts";
 import type { Destination, PageRoute } from "../../../shared/web/src/manifest.ts";
-import type { InstalledApp } from "../../../shared/web/src/runtime";
+import type { Access, InstalledApp } from "../../../shared/web/src/runtime";
 
 export interface ReleaseApp extends InstalledApp {
   readonly label?: string;
@@ -56,13 +56,21 @@ function groupDestinations(destinations: readonly Destination[]) {
       primary.push(group);
     }
   }
+  for (const { items } of groups.values()) items.sort((left, right) => (left.order ?? 0) - (right.order ?? 0));
   return primary;
 }
 
-export function releaseNavigation({ apps }: ReleaseManifest, guest: boolean) {
+/** Whether a role sees a destination. The server still decides what each address returns. */
+export function sees({ access }: Destination, role: Access["role"]) {
+  if (access === undefined) return true;
+  return role === "admin" || role === access;
+}
+
+export function releaseNavigation({ apps }: ReleaseManifest, role: Access["role"]) {
+  const guest = role === "guest";
   const primary = apps.filter(({ id }) => id !== "help" && id !== "settings" && !(guest && ownerNeedsProfile(id)));
   return {
-    primary: groupDestinations(primary.flatMap(({ sidebar }) => sidebar)),
+    primary: groupDestinations(primary.flatMap(({ sidebar }) => sidebar).filter((item) => sees(item, role))),
     help: apps.find(({ id }) => id === "help")?.sidebar[0],
     settings: guest ? undefined : apps.find(({ id }) => id === "settings")?.sidebar[0],
   };

@@ -3,14 +3,15 @@ id: help.workshop
 title: Find your way around Prism3D
 ---
 
-Use the sidebar to switch apps. On a phone, open **Menu** at the top of the screen.
+Use the sidebar to switch sections. On a phone, open **Menu** at the top of the screen.
 
-Open **Workspace** to find **Library** and **Discover**. Opening the group does not leave
-the current page. With a keyboard, use Enter or Space to open it, Tab to reach a link,
-and Escape to close the group. At phone width, editor links are hidden.
+Open **Printers** to find **All printers**, **Filament** to find **My spools**, **Catalog** and
+**Places**, or **Workspace** to find **Library** and **Discover**. Opening a group does not
+leave the current page. With a keyboard, use Enter or Space to open it, Tab to reach a link,
+and Escape to close it. At phone width, editor links are hidden.
 
-Library and Discover each remember where you left off in this tab. For example, you can
-open a project, visit Discover and Printers, then choose **Library** to return to the
+Each section remembers where you left off in this tab. For example, you can
+open a project, visit Discover and All printers, then choose **Library** to return to the
 same project and scroll position. Choose the link for the destination you're already in
 to open its start page. Back and Forward still follow browser history. Forms aren't
 reopened by the sidebar, and signing out or changing profiles clears these return points.

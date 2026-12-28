@@ -84,7 +84,7 @@ test("standalone Projects uses verified identity, the release frame and its own 
   await expect(workspaceButton(nav)).toHaveAttribute("aria-expanded", "true");
   await expect.poll(() => destinations(nav)).toEqual([library, discover]);
   expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual(["projects", "cad", "help", "settings"]);
-  expect((await page.request.get("/production", { maxRedirects: 0 })).status()).toBe(404);
+  expect((await page.request.get("/printers/queue", { maxRedirects: 0 })).status()).toBe(404);
   const same = samePage(page);
   await openUploadHelp(page);
   await (await workspaceLink(nav, "Library")).click();

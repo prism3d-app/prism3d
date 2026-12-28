@@ -46,6 +46,7 @@ prism3d-storage = { path = "../../../storage/service", default-features = false 
 html5ever = "0.40"
 printer-service = { path = "../../printers/service" }
 prism3d-ai = { path = "../../../crates/ai" }
+prism3d-host = { path = "../../../host/service", features = ["power-fixture"] }
 prism3d-identity = { path = "../../../crates/identity", features = ["ingress-fixture"] }
 prism3d-observations = { path = "../../../observations/service" }
 jsonschema = { version = "0.67.0", default-features = false }

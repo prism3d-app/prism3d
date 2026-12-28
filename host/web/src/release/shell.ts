@@ -44,13 +44,11 @@ class ReleaseShell {
   readonly #unsaved: UnsavedChanges;
   /** The selected destination, kept while access is unverified. */
   #current = "";
-  /** What the current page was placed for. */
   #opened: { readonly route: ReleaseRoute | undefined; readonly address: string } | undefined;
   #session: { readonly access: Access; readonly runtime: BrowserRuntime } | undefined;
   #verified = false;
   #page: HTMLElement | undefined;
   #placing: symbol | undefined;
-  /** Ends the watch on a page the person returned to. */
   #settle: (() => void) | undefined;
 
   constructor(
@@ -72,6 +70,7 @@ class ReleaseShell {
     this.#unsaved = new UnsavedChanges(this.#main, root, signal);
     document.addEventListener("click", this.#follow, { signal });
     window.addEventListener("popstate", this.#return, { signal });
+    window.addEventListener("filament:navigate", this.#select, { signal });
     window.addEventListener(accessEnding, this.#forget, { signal });
   }
 
@@ -119,7 +118,6 @@ class ReleaseShell {
     void this.#place(route, runtime);
   }
 
-  /** Open the address in this page. Keyboard focus and the scroll position move with it. */
   #move(top: number) {
     const session = this.#session;
     if (!session) return;
@@ -147,7 +145,6 @@ class ReleaseShell {
     this.#settle = whenMissing(this.#main, verified, () => this.#startOver(link.href));
   };
 
-  /** The page the person left is gone, so its section's start page takes its place. */
   #startOver(start: string) {
     history.replaceState(null, "", start);
     this.#move(0);
@@ -237,7 +234,10 @@ class ReleaseShell {
     if (!this.#verified || !this.#session) return;
     this.#last.remember();
     const path = appPath();
-    this.#current = releaseRoute(this.#manifest, path, this.#session.access)?.label ?? "";
+    const route = releaseRoute(this.#manifest, path, this.#session.access);
+    this.#opened = { route, address: pageAddress() };
+    if (route) document.title = pageTitle(route, this.product);
+    this.#current = route?.label ?? "";
     this.#frame.current = this.#current;
     this.#frame.navigationPath = path;
   };

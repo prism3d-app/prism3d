@@ -26,7 +26,7 @@ const workspace = { id: "workspace" as const, label: "Workspace", items: [...pro
 
 test("the workshop keeps its primary order and includes an installed CAD destination, not a Slicer placeholder", () => {
   const apps = [printers, filament, projects, production, cad, help, settings];
-  expect(releaseNavigation({ apps }, false)).toEqual({
+  expect(releaseNavigation({ apps }, "admin")).toEqual({
     primary: [
       ...printers.sidebar,
       ...filament.sidebar,
@@ -39,14 +39,28 @@ test("the workshop keeps its primary order and includes an installed CAD destina
 });
 
 test("standalone Projects has just its installed destinations, and guests of a workshop do not see Workspace", () => {
-  expect(releaseNavigation({ apps: [projects, help, settings] }, false).primary).toEqual([workspace]);
-  expect(releaseNavigation({ apps: [printers, projects, cad, help, settings] }, true)).toEqual({
+  expect(releaseNavigation({ apps: [projects, help, settings] }, "admin").primary).toEqual([workspace]);
+  expect(releaseNavigation({ apps: [printers, projects, cad, help, settings] }, "guest")).toEqual({
     primary: [...printers.sidebar],
     help: help.sidebar[0],
     settings: undefined,
   });
-  expect(releaseNavigation({ apps: [printers, filament, help, settings] }, false).primary).toEqual([
+  expect(releaseNavigation({ apps: [printers, filament, help, settings] }, "admin").primary).toEqual([
     ...printers.sidebar,
     ...filament.sidebar,
   ]);
+});
+
+test("a group filled by several apps follows the declared order and hides what the role may not see", () => {
+  const group = "printers" as const;
+  const fleet = { group, path: "/", label: "All printers" };
+  const upkeep = { group, path: "/upkeep", label: "Upkeep", access: "member", order: 2 } as const;
+  const clips = { group, path: "/clips", label: "Clips", access: "admin", order: 3 } as const;
+  const queue = { group, path: "/queue", label: "Queue", order: 1 } as const;
+  const apps = [app("printers", [fleet, upkeep, clips]), filament, app("production", [queue])];
+  const shown = (role: "admin" | "member" | "guest") => releaseNavigation({ apps }, role).primary[0];
+  const printing = { id: group, label: "Printers" };
+  expect(shown("admin")).toEqual({ ...printing, items: [fleet, queue, upkeep, clips] });
+  expect(shown("member")).toEqual({ ...printing, items: [fleet, queue, upkeep] });
+  expect(shown("guest")).toEqual({ ...printing, items: [fleet] });
 });

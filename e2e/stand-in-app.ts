@@ -64,8 +64,8 @@ export async function installStandIn(page: Page, prefix = "", destination: "stan
       imports: { ...added.importMap.imports, ...imports },
     }));
     const body = rewrite<ReleaseManifest>(mapped, "manifest", (release) => ({
-      // The stand-in takes the address of the installed CAD, so only one of them can be there.
-      apps: [...release.apps.filter(({ id }) => id !== destination), ...apps],
+      // The real CAD route would otherwise win before the stand-in is reached.
+      apps: [...release.apps.filter(({ id }) => destination !== "cad" || id !== "cad"), ...apps],
     }));
     return route.fulfill({ response, body });
   });

@@ -98,8 +98,9 @@ Run `cargo test --locked -p filament-service --test locations automatic::ordered
 on both Filament engines. The test publisher exercises an authenticated
 loopback Core and a direct stand-in, real Observations pair storage without
 graph capture, and simulated capture-gap and expiry responses. It does not
-establish a release recovery budget, restore witness, live publisher,
-device picker or assisted temperature capture. Do not switch packaged
+establish a release recovery budget, restore witness, live publisher or
+device picker. [Assisted temperature](assisted-temperature.md) has a
+separate single-role publication step before power. Do not switch packaged
 deployments until those paths and the Host permission fences are wired.
 
 ## Packaged local inbox

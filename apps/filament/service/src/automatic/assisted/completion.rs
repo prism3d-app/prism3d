@@ -1,5 +1,5 @@
 use crate::database::{Engine, Transaction, query_tx};
-use sea_query::{CommonTableExpression, Expr, ExprTrait, Func, Query};
+use sea_query::{CaseStatement, CommonTableExpression, Expr, ExprTrait, Func, Order, Query};
 use uuid::Uuid;
 
 use super::super::{Span, Time, history};
@@ -51,13 +51,16 @@ async fn save_finish(
     }
     peak.expr(Func::max(Expr::col("celsius")))
         .and_where(Expr::col("observed_at").lte(end));
+    let temperature = CaseStatement::new()
+        .case(Expr::col("ordered_start_submicro").is_null(), peak)
+        .finally(channel_peak(db, id, end).await?);
     update
         .table("dryer_sessions")
         .value("active", false)
         .value("revision", Uuid::new_v4())
         .value("ended_at", end)
         .value("detected_end", detected.then_some(end))
-        .value("peak_temperature_celsius", peak)
+        .value("peak_temperature_celsius", temperature)
         .value("reason", unassigned.then_some("unassigned"))
         .and_where(Expr::col("id").eq(id));
     query_tx!(db, update, query_with, execute)?;
@@ -65,6 +68,47 @@ async fn save_finish(
         query_tx!(db, samples, query_with, execute)?;
     }
     Ok(())
+}
+
+/// Keep only the witness to the measured peak, including through later
+/// participation corrections. Standby confirmation or a backdated finish
+/// can put the actual end before the last (or hottest) observation.
+async fn channel_peak(db: &mut Transaction<'_>, id: Uuid, end: Time) -> sqlx::Result<Option<f64>> {
+    let session = Expr::col("session_id").eq(id);
+    let seconds = Expr::col("observed_seconds");
+    let nanos = Expr::col("observed_nanos");
+    let before_end = seconds.clone().lt(end.timestamp()).or(seconds
+        .eq(end.timestamp())
+        .and(nanos.lt(i64::from(end.timestamp_subsec_nanos()))));
+    let winner: Option<(Uuid, Uuid, f64)> = query_tx!(
+        db,
+        Query::select()
+            .columns(["revision", "observation_id", "celsius"])
+            .from("assisted_channel_temperatures")
+            .and_where(session.clone())
+            .and_where(before_end)
+            .order_by("celsius", Order::Desc)
+            .order_by("observed_seconds", Order::Asc)
+            .order_by("observed_nanos", Order::Asc)
+            .order_by("observation_id", Order::Asc)
+            .limit(1),
+        query_as_with,
+        fetch_optional
+    )?;
+    let mut prune = Query::delete();
+    prune
+        .from_table("assisted_channel_temperatures")
+        .and_where(session);
+    let peak = winner.map(|(revision, observation, celsius)| {
+        prune.and_where(
+            Expr::col("revision")
+                .ne(revision)
+                .or(Expr::col("observation_id").ne(observation)),
+        );
+        celsius
+    });
+    query_tx!(db, prune, query_with, execute)?;
+    Ok(peak)
 }
 
 async fn take_spans(db: &mut Transaction<'_>, id: Uuid, end: Time) -> sqlx::Result<Vec<Span>> {

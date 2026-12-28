@@ -3,13 +3,13 @@ import { composedState } from "./composed-setup.config";
 import { restartWorkshopOwner } from "./owner-database";
 import { joinWorkshop } from "./owner-passkey";
 import { replaceSource, withDryer } from "./place-sensors";
-import { expectProductionPlaceholder } from "./production-placeholder";
+import { expectPrintQueue } from "./production-placeholder";
 import { clipFile, importClip, originalLink } from "./projects-owner-files";
 import { expectDefaultLocalLibrary, expectPrivateSlicer } from "./projects-release-storage";
 import { addDiscoverCommunity, openDiscoverSettings } from "./projects-settings";
 import { releaseManifest } from "./release-document";
 import { required } from "./required";
-import { destinations, expandWorkspace, workspaceButton } from "./shell-navigation";
+import { destinations, expandGroup, workspaceButton } from "./shell-navigation";
 import { signIn } from "./sign-in";
 import { remainingWeight } from "./spool-reading";
 import { expectLiveSlotSpool, openSlotDetails, slotPrinter } from "./workshop-spool";
@@ -57,20 +57,18 @@ test("one Host sign-in returns to a Library import bookmark and opens the instal
   const sidebar = page.getByRole("complementary");
   const nav = sidebar.getByRole("navigation", { name: "Main" });
   await expect(workspaceButton(nav)).toHaveAttribute("aria-expanded", "true");
-  await expect
-    .poll(() => destinations(nav))
-    .toEqual(["/", "/filament", "/workspace/library", "/workspace/discover", "/production"]);
+  await expect.poll(() => destinations(nav)).toEqual(["/workspace/library", "/workspace/discover"]);
 
-  for (const [label, path, heading] of [
-    ["Printers", "/", "Printers"],
-    ["Filament", "/filament/spools", "Filament"],
-    ["Library", "/workspace/library", "Library"],
-    ["Discover", "/workspace/discover", "Library"],
-    ["Production", "/production", "Production"],
-    ["Help", "/help", "Help"],
-    ["Settings", "/settings", "Settings"],
+  for (const [label, path, heading, group] of [
+    ["All printers", "/", "Printers", "Printers"],
+    ["My spools", "/filament/spools", "Filament", "Filament"],
+    ["Library", "/workspace/library", "Library", "Workspace"],
+    ["Discover", "/workspace/discover", "Library", "Workspace"],
+    ["Print queue", "/printers/queue", "Print queue", "Printers"],
+    ["Help", "/help", "Help", null],
+    ["Settings", "/settings", "Settings", null],
   ] as const) {
-    if (label === "Library" || label === "Discover") await expandWorkspace(nav);
+    if (group) await expandGroup(nav, group);
     const link = sidebar.getByRole("link", { name: label, exact: true });
     await link.click();
     await expect(page).toHaveURL(path);
@@ -106,7 +104,7 @@ admitted("one failed Help publication leaves the other installed groups readable
   const main = page.getByRole("main");
   const filament = main.getByRole("region", { name: "Filament" });
   await expect(filament.getByRole("alert")).toBeVisible();
-  for (const name of ["General", "Printers", "Library", "Production", "Settings"]) {
+  for (const name of ["General", "Printers", "Library", "Print queue", "Settings"]) {
     await expect(main.getByRole("region", { name }).getByRole("listitem").first()).toBeVisible();
   }
   await filament.getByRole("button", { name: "Try again" }).click();
@@ -271,15 +269,15 @@ async function expectEmptyQueue(page: Page) {
 }
 
 admitted(
-  "the Production placeholder ships with a read-only queue that follows current Workshop access",
+  "the Print queue placeholder ships with a read-only API that follows current Workshop access",
   async ({ page: admin, visitor }) => {
     const headers = { "X-Prism3D-Role": "admin" };
     expect((await visitor.request.get(queue, { headers, maxRedirects: 0 })).status()).toBe(401);
     await expectEmptyQueue(admin);
     expect((await admin.request.post(queue)).status()).toBe(405);
 
-    const { profile, version } = await joinWorkshop(admin, visitor, "Robin", "/production");
-    await expectProductionPlaceholder(visitor);
+    const { profile, version } = await joinWorkshop(admin, visitor, "Robin", "/printers/queue");
+    await expectPrintQueue(visitor);
     await expectEmptyQueue(visitor);
     const revoke = await admin.request.put(`/api/people/${profile}/access`, { data: { role: "suspended", version } });
     expect(revoke.status()).toBe(204);
