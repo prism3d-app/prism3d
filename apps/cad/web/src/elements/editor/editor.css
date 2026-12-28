@@ -226,3 +226,32 @@ cad-editor .cad-editor-reason {
     width: 13.25rem;
   }
 }
+
+cad-editor .cad-editor-edit {
+  margin-block-start: var(--space-12);
+}
+
+cad-editor .cad-editor-download {
+  padding: var(--space-10) var(--space-16);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body-strong);
+  text-decoration: none;
+}
+
+cad-editor .cad-editor-download:hover {
+  border-color: var(--field);
+  background: var(--bg);
+}
+
+cad-editor .cad-editor-download:active {
+  border-color: var(--ink);
+  background: var(--sunken);
+}
+
+cad-editor .cad-editor-download:focus-visible {
+  outline: var(--space-2) solid var(--accent);
+  outline-offset: var(--space-2);
+}

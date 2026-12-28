@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
 import { fireEvent, screen, waitFor } from "@testing-library/dom";
+import { EMPTY_DESIGN } from "../../../design/design";
 import { freshStorage } from "../../../drafts/__tests__/fresh";
 import { type Draft, keepDraft, listDrafts } from "../../../drafts/drafts";
+import { FakeLibrary } from "../../../open/__tests__/library";
 import { LocalWorker } from "../../../open/__tests__/workers";
 import { OpenDesign } from "../../../open/open-design";
 import { settled } from "../../../open/settled";
@@ -159,6 +161,7 @@ test("a file that opens after another design did is closed again", async () => {
 const revision = {
   projectId: "p1",
   projectTitle: "Weather station",
+  fileId: "f1",
   revisionId: "r3",
   revision: 3,
   fileName: "Case.cad",
@@ -504,4 +507,41 @@ describe("in a window as narrow as a phone", () => {
     resize(innerWidth);
     await screen.findByRole("heading", { name: "cad-start" });
   });
+});
+
+test("Start editing opens what is newest, and goes on from the person's own changes when there are any", async () => {
+  const { fetch: network } = globalThis;
+  localStorage.clear();
+  const locks = new FakeLibrary();
+  const file = await saved({ design: EMPTY_DESIGN });
+  Object.assign(globalThis, { fetch: (url: string, init: RequestInit) => locks.answer(url, init, "maker") });
+  const page = new element();
+  page.runtime = runtime = locks.runtime("maker", {
+    fetch: (url, init) =>
+      url.endsWith("/original") ? Promise.resolve(new Response(file)) : locks.answer(url, init, "maker"),
+    placeElement: (_, tag) => place(tag),
+  });
+  locks.jordanEdits();
+  document.body.append(page);
+  const start = await screen.findByRole("heading", { name: "cad-start" });
+  start.dispatchEvent(new CustomEvent("cad-saved", { bubbles: true, detail: revision }));
+  const ask = async (detail?: object) =>
+    (await screen.findByRole("heading", { name: "cad-editor" })).dispatchEvent(
+      new CustomEvent("cad-edit", { bubbles: true, detail }),
+    );
+  await screen.findByRole("heading", { name: "cad-editor" });
+  await waitFor(() => expect(openDesign().editing?.readOnly).toBeDefined());
+  locks.holder = undefined;
+  await ask({ ...revision, revisionId: "r4", revision: 4 });
+  await waitFor(() => expect(openDesign().saved?.revision).toBe(4));
+  await waitFor(() => expect(locks.holder).toMatchObject({ by: "maker" }));
+  await openDesign().run(addSize);
+  const changed = openDesign();
+  await waitFor(() => expect(changed.isSaved).toBe(false));
+  await ask({ ...revision, revisionId: "r5", revision: 5 });
+  expect(openDesign()).toBe(changed);
+  await settled(changed);
+  runtime.openWork.end();
+  expect(locks.holder).toBeUndefined();
+  Object.assign(globalThis, { fetch: network });
 });

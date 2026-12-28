@@ -72,6 +72,16 @@ A design that is not in Library, or that has changed since, is kept in IndexedDB
 - After a save, later changes are kept as changes to the new revision.
 - CAD offers interrupted changes once each time the document loads, and again when the person opens the revision that they change. The list on the start screen always has them.
 
+### One editor at a time
+
+A design that is in Library is [locked](README.md#files-in-a-saved-project) for the session that has it open, from the moment it opens or is first saved until it closes. [`editing.ts`](../../apps/cad/web/src/open/editing.ts) belongs to the open design and not to the page, so the lock stays while the person is in another section. A design that can only be viewed takes no lock.
+
+- Each open design is its own session, also for the same person. The browser remembers the session's ID, so a tab that crashed gets its own lock back. Before a tab uses a remembered ID, it asks the other tabs whether one of them still does.
+- Commands, pointer, wheel and key events count as activity and renew the lock, at most every five minutes. A session whose lock ran out takes it again with the next change. If someone else has it by then, the design becomes read-only and the unsaved changes stay in the browser.
+- While someone else has the lock, no command, undo or redo runs. The page looks every 15 seconds whether they have finished. It then says so and which revision is newest, and waits. **Start editing** opens the newest revision and takes the lock. When the person has unsaved changes it keeps those instead, and saving them starts a branch if there is a newer revision.
+- When Library does not answer, the person can edit. Library checks the lock again when they save.
+- Leaving the page releases the lock. A page that the browser brings back takes it again.
+
 ### Reading a shape without rebuilding
 
 The [shared package reader](../../shared/web/src/cad/package.ts) exposes

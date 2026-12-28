@@ -23,7 +23,7 @@ const FIRST: Uuid = Uuid::from_u128(11);
 const SECOND: Uuid = Uuid::from_u128(12);
 const VERSION: GrantRevision = GrantRevision(Uuid::from_u128(13));
 
-fn status(place: Uuid) -> Status {
+pub(super) fn status(place: Uuid) -> Status {
     Status {
         id: RuleId(Uuid::from_u128(101)),
         revision: Revision(Uuid::from_u128(102)),
@@ -46,12 +46,12 @@ fn admin() -> AdminHold {
     AdminHold::from_guard(Profile(Uuid::from_u128(14)), VERSION, ())
 }
 
-fn run(status: Status) -> RunHold {
+pub(super) fn run(status: Status) -> RunHold {
     let saved = admin().record(status.id, status.revision);
     RunHold::verify(status, saved, VERSION, ()).unwrap()
 }
 
-fn bind(db: &Database) -> (Feed, Grant) {
+pub(super) fn bind(db: &Database) -> (Feed, Grant) {
     let (grant, verifier) = completions_v1::bind();
     (Feed::new(db.clone(), verifier), grant)
 }
@@ -114,7 +114,7 @@ fn event(session: Uuid, position: u64, revision: u64, time: &str) -> Option<Comp
     })
 }
 
-async fn open(feed: &Feed, grant: &Grant, hold: &RunHold) -> Box<dyn Replay> {
+pub(super) async fn open(feed: &Feed, grant: &Grant, hold: &RunHold) -> Box<dyn Replay> {
     feed.execution(grant, hold).await.unwrap()
 }
 

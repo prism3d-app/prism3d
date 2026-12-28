@@ -98,6 +98,7 @@ test("the newest revision of each branch can be chosen, newest first, and only o
     {
       projectId: "p1",
       projectTitle: "Weather station",
+      fileId: "f1",
       revisionId: "r2",
       revision: 2,
       fileName: "Sensor case.cad",

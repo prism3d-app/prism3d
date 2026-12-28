@@ -96,7 +96,7 @@ async fn disable_or_rebind_during_provider_io_cannot_adopt_the_response() {
     }
 }
 
-async fn rotate(pool: &HostPool) {
+pub(super) async fn rotate(pool: &HostPool) {
     const ROTATE: &str = "update home_assistant_connection set revision=$1";
     let next = Uuid::from_u128(99);
     match pool {

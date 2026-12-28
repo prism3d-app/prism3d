@@ -1,7 +1,8 @@
 # Slicer engine
 
 [`slicer-engine`](../../apps/slicer/engine/src/lib.rs) is the Rust library for Prism3D's
-browser slicer. It turns one placed mesh into layer outlines, then plans wall paths. There is no
+browser slicer. It turns one placed mesh into layer outlines, then plans walls and solid
+tops and bottoms. There is no
 file reader, worker, server job or printer output in the library. See
 [ADR 0034](../adr/0034-slicing.md) and [#1167](https://github.com/prism3d-app/prism3d/issues/1167).
 
@@ -196,6 +197,53 @@ grow into a maximal disc, so this tests the ideal without reusing the diagram.
 Only excuse a sample if no such disc fits and it is within one bead width of
 a convex source corner. The tests report raw and ideal misses separately.
 
+## Walls to solid tops and bottoms
+
+Call `solids` with the original sections, `WallPlan::layers` from the same stack,
+`SolidSettings` and a checkpoint. Use the same `WallSettings` for bead widths.
+The wall count has already been applied. A `SolidLayer` keeps its Z bounds, the
+solid footprint and paths, and the remaining `interior`. It does not fill that
+remaining space or add any finishing pass.
+
+- Set `ShellDepth` separately for `top` and `bottom`. Count the surface itself.
+  A zero count disables that side. Otherwise use at least the requested number
+  of layers and extend inward until their actual heights reach `minimum` (0 to
+  10,000 mm), or material ends. For example, with a 0.3 mm first layer, 0.2 mm
+  thereafter, one layer and a 0.5 mm minimum on each side, the bottom needs two
+  layers and the top of a tall part needs three.
+- Start with the current wall interior. An XY column can remain unfilled only
+  where every intervening wall interior above and below covers it to the
+  respective depth. A missing neighbour ends coverage. This backs ledges and
+  the walls of sloped faces, including steps narrower than a wall. A vertical
+  wall needs no extra backing. Subtract that remaining interior **once**, even
+  where top and bottom depths overlap.
+- Compare with the original neighbouring **sections**, not the wall insets,
+  for `exposed_top` and `exposed_bottom`. On a one-layer plate, the top owns
+  any shared area. Plan paths in `Top`, `Bottom`, `InternalSolid` order. A
+  strip narrower than one printable bead borrows room from the unassigned area.
+  Keep the exact exposure masks separate from this adjustment. Never extend
+  fill outside the current wall interior.
+- Alternate X and Y lines, starting with X. Divide the span into adjacent
+  bands, rounding cumulative edges to the grid. Pair sorted intersections
+  including hole edges. A crossing at a vertex belongs to the edge for which
+  it is the lower endpoint. Each span is a separate stroke: no extrusion
+  connects it across a hole. Run lengthwise on narrow rectangles and reuse
+  the wall fitter for narrow ribs and concentric bands. For the latter,
+  coalesce bevels of at most 2 µm per axis on the generated opening before
+  checking both offset directions. Do not change the source opening.
+- `SolidLayer::moves()` yields each extrusion segment, including closing moves,
+  with its role, endpoints, width and `Flow`. Flow is volume per path length
+  (µm³/µm), using the rectangular material estimate from the wall checks:
+  multiply the local width by this layer's height. A 420 µm bead uses 126,000
+  µm³/µm on a 300 µm first layer and 84,000 µm³/µm on a 200 µm layer.
+
+The [solid tests](../../apps/slicer/engine/tests/solids/surfaces.rs) check exact
+terrace areas and paths, oblique ribs, inclines in both directions and openings.
+The [coverage tests](../../apps/slicer/engine/tests/solids/coverage.rs) sweep
+the paths on a 50-layer dome, a stepped block and a straight control. Require
+less than 3% uncovered and less than 3% duplicate area per solid layer. Check
+both solid and whole-section material against area within 3%.
+
 ## Progress and limits
 
 The async checkpoint reports completed faces or layers and the total for that stage.
@@ -240,6 +288,16 @@ one million paths and interior rings, and 300,000 grouped detail changes. Consec
 layers with exactly equal regions share the same wall and interior slices. Charge
 their storage once, but check the input and cancellation, advance Z and extend
 detail runs on every layer. A failure returns no partial plan.
+
+Solid planning checks for cancellation during input validation, at each layer
+and neighbour, before fitting each region, every 128 hatch rows and at completion.
+It accepts up to 10,000 contiguous layers starting at the bed. Limit each polygon
+set to 65,536 vertices. Use the section sweep's 262,144 pair budget before
+intersecting different neighbours. Limit a hatch to 65,536 rows and 262,144
+crossings. The stack budget is 256 million geometry work units, 16 million
+retained polygon and path points, and two million paths. `SolidError` distinguishes
+bad input, a band that cannot fit legal widths, resource limits and cancellation.
+Discard the entire result on failure.
 
 ## Checks
 

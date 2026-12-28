@@ -1,8 +1,8 @@
 import { type BrowserRuntime, type OpenSession, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
-import { appHref } from "../../../../../../shared/web/src/app-path";
 import { EMPTY_DESIGN } from "../../design/design";
 import { type Draft, discardDraft } from "../../drafts/drafts";
+import { Editing } from "../../open/editing";
 import { OpenDesign } from "../../open/open-design";
 import { fromBrowser, fromDevice, fromLibrary, type Opening } from "../../open/opening";
 import { type FileStatus, nameOf, profileOf, type SavedDesign, whileSameAccess } from "../../open/saved-design";
@@ -11,6 +11,7 @@ import { Confirm, closing, discarding, resuming } from "./confirm";
 import { type Changes, changesTo, interrupted } from "./resume";
 import { SaveDialog } from "./save-dialog";
 import { ScreenSize } from "./screen-size";
+import { tooNarrow } from "./too-narrow";
 import "./page.css";
 
 /** An unsaved design already has the name of a design, and any other file ends in `.cad`. */
@@ -49,6 +50,7 @@ export class CadPage extends LitElement {
     this.addEventListener("cad-discard", this.#discard);
     this.addEventListener("cad-save", this.#save);
     this.addEventListener("cad-close", this.#close);
+    this.addEventListener("cad-edit", this.#edit);
   }
 
   protected override createRenderRoot() {
@@ -90,11 +92,14 @@ export class CadPage extends LitElement {
     return profileOf(this.#runtime);
   }
 
-  #startBlank = () => this.#work.hold(new OpenDesign("Untitled design", EMPTY_DESIGN, { profile: this.#profile }));
+  #startBlank = () => {
+    const origin = { profile: this.#profile, editing: new Editing(this.#runtime) };
+    this.#work.hold(new OpenDesign("Untitled design", EMPTY_DESIGN, origin));
+  };
 
-  #openFile = ({ detail: file }: CustomEvent<File>) => this.#open(fromDevice(file, this.#profile));
+  #openFile = ({ detail: file }: CustomEvent<File>) => this.#open(fromDevice(this.#runtime, file, this.#profile));
 
-  #openDraft = ({ detail: draft }: CustomEvent<Draft>) => this.#open(fromBrowser(draft));
+  #openDraft = ({ detail: draft }: CustomEvent<Draft>) => this.#open(fromBrowser(this.#runtime, draft));
 
   #openSaved = async ({ detail: saved }: CustomEvent<SavedDesign>) => {
     const open = () => void this.#open(fromLibrary(this.#runtime, saved, this.#profile));
@@ -108,7 +113,11 @@ export class CadPage extends LitElement {
   /** Goes on with changes that this browser kept, unless the person would rather not. */
   #offer(changes: Changes, decline?: () => void) {
     if (!this.isConnected || this.#design) return;
-    this.#confirm.ask(resuming(changes, changes.saved), () => void this.#open(fromBrowser(changes)), decline);
+    this.#confirm.ask(
+      resuming(changes, changes.saved),
+      () => void this.#open(fromBrowser(this.#runtime, changes)),
+      decline,
+    );
   }
 
   #discard = ({ detail: draft }: CustomEvent<Draft>) =>
@@ -135,6 +144,16 @@ export class CadPage extends LitElement {
   #save = () => {
     const design = this.#design;
     if (design) void this.#saving.open(this.#runtime, design, () => this.isConnected && this.#design === design);
+  };
+
+  /** The person who had the design has finished. Own changes go on from where they were. */
+  #edit = async ({ detail: newer }: CustomEvent<SavedDesign | undefined>) => {
+    const design = this.#design;
+    if (!design) return;
+    if (!newer || !design.isSaved) return design.editing?.start();
+    this.#work.close(design);
+    await this.updateComplete;
+    void this.#open(fromLibrary(this.#runtime, newer, this.#profile));
   };
 
   #resumeSaving() {
@@ -194,7 +213,7 @@ export class CadPage extends LitElement {
   #given() {
     const runtime = this.#runtime;
     if (!this.#design) return { runtime };
-    return { design: this.#design, canSave: Boolean(this.#profile && runtime.apiBase("projects")) };
+    return { runtime, design: this.#design, canSave: Boolean(this.#profile && runtime.apiBase("projects")) };
   }
 
   /** What had the focus is gone, so a screen reader would otherwise start again from the top of the document. */
@@ -203,21 +222,8 @@ export class CadPage extends LitElement {
     this.querySelector<HTMLElement>("h1")?.focus();
   }
 
-  #tooNarrow() {
-    return html`
-      <h1 class="cad-page-title">CAD</h1>
-      <section class="card cad-page-narrow">
-        <h2 class="cad-page-narrow-title">Use a wider screen</h2>
-        <p class="cad-page-note">
-          CAD isn’t available at this window size. Widen the window or open this link on a larger screen. You can still
-          browse your projects in Library.
-        </p>
-        <a class="cad-page-link" href=${appHref("/workspace/library", this.ownerDocument)}>Go to Library</a>
-      </section>`;
-  }
-
   protected override render() {
-    if (this.#size.isPhone) return this.#tooNarrow();
+    if (this.#size.isPhone) return tooNarrow(this.ownerDocument);
     if (this.#screen) return this.#screen;
     if (!this.#hasFailed) return nothing;
     return html`
@@ -232,6 +238,7 @@ declare global {
   interface HTMLElementEventMap {
     "cad-file": CustomEvent<File>;
     "cad-saved": CustomEvent<SavedDesign>;
+    "cad-edit": CustomEvent<SavedDesign | undefined>;
     "cad-draft": CustomEvent<Draft>;
     "cad-discard": CustomEvent<Draft>;
   }

@@ -35,7 +35,19 @@ If someone else already saved a newer revision, CAD asks **Start a new branch?**
 - **Save branch** keeps both. Yours becomes a new revision, and CAD shows which one it branched from. The other person's revision isn't changed.
 - **Cancel** saves nothing. Your changes stay in this browser.
 
-If CAD says **Could not save**, the revision in Library hasn't changed and your design still has all your changes. This also happens when someone else is editing the file, or when you can no longer change the project.
+If CAD says **Could not save**, the revision in Library hasn't changed and your design still has all your changes. This also happens when someone else has started editing the file, or when you can no longer change the project.
+
+## When someone else is editing
+
+One person can edit a saved design at a time, in one tab. While you have it open, others can only view it.
+
+If someone else has it open, CAD shows **Read only** and who is editing. You see the last saved revision, not their unsaved changes. You can look around and choose **Download**.
+
+When they've finished, CAD tells you and says which revision is the newest. Choose **Start editing** to open that revision and make changes. Nothing changes on your screen until you do.
+
+- Closing a design, or not touching it for 30 minutes, lets others edit it. There's no way to take it over sooner.
+- If you've been away for longer, you can go on unless someone else has started. Then your unsaved changes stay in this browser, and you can save them once they've finished.
+- If you see your own design as **Read only**, it's still open in another tab or on another device. Close it there first.
 
 ## Keep a design open
 
@@ -56,7 +68,7 @@ If a reload or a closed tab interrupted changes to a design from Library, CAD as
 - Discarding changes to a design from Library leaves its revisions there.
 - A design leaves this list once it's saved. If another tab has changed it too, that version stays.
 - Prism3D never deletes them. Clearing the browser's data does, and so does closing a private window. Safari can also delete them after seven days of use without a visit to this site.
-- If you change the same design in two tabs, CAD keeps both versions.
+- If two tabs change the same unsaved design, CAD keeps both versions.
 - **This browser can’t keep your changes** means its storage is full or turned off. Keep the tab open until you've made room, then make another change.
 
 ## If CAD doesn't open

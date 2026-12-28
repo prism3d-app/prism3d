@@ -42,6 +42,7 @@ for (const width of [1140, 956]) {
 const inLibrary = {
   projectId: "station",
   projectTitle: "Weather station",
+  fileId: "f1",
   revisionId: "r3",
   revision: 3,
   fileName: "Sensor case.cad",
