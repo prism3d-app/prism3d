@@ -73,8 +73,8 @@ class ImpactTest(unittest.TestCase):
             "observations/service/migrations/sqlite/0001_history.sql",
         )
 
-    def test_no_product_bundles_cad_yet(self) -> None:
-        self.assert_impact(set(), "apps/cad/web/src/design/apply.ts")
+    def test_cad_and_its_help_ship_with_the_workshop_only(self) -> None:
+        self.assert_impact({"workshop"}, "apps/cad/web/src/design/apply.ts", "apps/cad/help/start-design.md")
 
     def test_bundled_help_and_its_images_follow_the_owning_app(self) -> None:
         self.assert_impact(

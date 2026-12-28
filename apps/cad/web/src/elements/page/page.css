@@ -1,6 +1,10 @@
 cad-page {
   display: grid;
   min-width: 0;
+  gap: var(--space-16);
+}
+
+cad-page[data-fill] {
   height: calc(100dvh - var(--shell-header-height, 0rem));
 }
 
@@ -12,5 +16,38 @@ cad-page .cad-page-failed {
 }
 
 cad-page .cad-page-title {
+  font: var(--type-page-title);
+}
+
+cad-page .cad-page-narrow {
+  display: grid;
+  gap: var(--space-12);
+  justify-items: start;
+}
+
+cad-page .cad-page-narrow-title {
   font: var(--type-headline);
+}
+
+cad-page .cad-page-note {
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+cad-page .cad-page-link {
+  padding: var(--space-10) var(--space-16);
+  border-radius: var(--radius-lg);
+  background: var(--accent);
+  color: var(--on-accent);
+  font: var(--type-body-strong);
+  text-decoration: none;
+}
+
+cad-page .cad-page-link:hover {
+  background: var(--accent-hover);
+}
+
+cad-page .cad-page-link:focus-visible {
+  outline: var(--space-2) solid var(--accent);
+  outline-offset: var(--space-2);
 }

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { importsFor } from "../src/import-map";
-import { ManifestError, readAppManifest, readPublishedApp } from "../src/manifest";
+import { appLabel, ManifestError, readAppManifest, readPublishedApp } from "../src/manifest";
 
 const shared = { lit: "/ingress/lit.js", runtime: "/ingress/runtime.js" };
 
@@ -127,6 +127,14 @@ test("a legacy destination belongs to its app without claiming an element public
 test("a destination cannot claim both a legacy screen and a published tag", () => {
   const manifest = { ...declaration(), routes: [{ path: "/fixture", element: "fixture-record", legacy: true }] };
   expect(manifestProblem(() => readAppManifest(manifest))).toEqual({ code: "invalid-shape" });
+});
+
+test("an app is called by its first sidebar entry, then by its label, then by its ID", () => {
+  const named = readAppManifest({ ...declaration(), label: "Fixture app" });
+  expect(appLabel({ ...named, sidebar: [{ path: "/fixture", label: "Shelf" }] })).toBe("Shelf");
+  expect(appLabel({ ...named, sidebar: [] })).toBe("Fixture app");
+  expect(appLabel({ id: "fixture", sidebar: [] })).toBe("fixture");
+  expect(manifestProblem(() => readAppManifest({ ...declaration(), label: " " }))).toEqual({ code: "invalid-shape" });
 });
 
 test("an app without pages or elements has no manifest to install", () => {

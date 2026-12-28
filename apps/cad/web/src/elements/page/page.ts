@@ -1,13 +1,18 @@
 import { type BrowserRuntime, type OpenSession, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
+import { appHref } from "../../../../../../shared/web/src/app-path";
 import { EMPTY_DESIGN } from "../../design/design";
 import { OpenDesign } from "../../open/open-design";
 import { type FileStatus, readSaved, type SavedDesign, whileSameAccess } from "../../open/saved-design";
+import { ScreenSize } from "./screen-size";
 import "./page.css";
 
 const isDesign = (session: OpenSession): session is OpenDesign => session instanceof OpenDesign;
 
-/** Shows the design that is open, or where to start one. The design keeps running when this page is left. */
+/**
+ * Shows the design that is open, or where to start one. The design keeps running when this page is left. The release
+ * names itself for the window title in the `product` attribute.
+ */
 export class CadPage extends LitElement {
   /** Defaults to the runtime installed by the release host. */
   runtime?: BrowserRuntime;
@@ -16,6 +21,7 @@ export class CadPage extends LitElement {
   #loading: symbol | undefined;
   #hasFailed = false;
   #unwatch: (() => void) | undefined;
+  readonly #size = new ScreenSize(this, () => this.#fit());
 
   constructor() {
     super();
@@ -32,15 +38,21 @@ export class CadPage extends LitElement {
   override connectedCallback() {
     super.connectedCallback();
     this.#unwatch = this.#work.subscribe(this.#follow);
-    // The host takes the page away while it checks access, and then puts the same one back.
-    if (this.#screen && this.#design === this.#work.find(isDesign)) return;
-    void this.#show();
   }
 
   override disconnectedCallback() {
     this.#unwatch?.();
     this.#loading = undefined;
     super.disconnectedCallback();
+  }
+
+  /** A design that is open keeps running while the window is too narrow to show it. */
+  #fit() {
+    // The host leaves out its padding around a page with this attribute.
+    this.toggleAttribute("data-fill", !this.#size.isPhone);
+    // The host takes the page away while it checks access, and then puts the same one back.
+    if (this.#screen && this.#design === this.#work.find(isDesign)) return;
+    if (!this.#size.isPhone) void this.#show();
   }
 
   get #runtime() {
@@ -80,14 +92,14 @@ export class CadPage extends LitElement {
   };
 
   #follow = () => {
-    if (this.#design !== this.#work.find(isDesign)) void this.#show();
+    if (!this.#size.isPhone && this.#design !== this.#work.find(isDesign)) void this.#show();
   };
 
   #show = async () => {
     const loading = Symbol("screen");
     this.#loading = loading;
     this.#design = this.#work.find(isDesign);
-    this.ownerDocument.title = this.#design ? `${this.#design.name} · CAD` : "CAD";
+    this.ownerDocument.title = [this.#design?.name, "CAD", this.getAttribute("product")].filter(Boolean).join(" · ");
     let screen: HTMLElement | undefined;
     try {
       screen = await this.#runtime.place("cad", this.#design ? "cad-editor" : "cad-start");
@@ -110,7 +122,21 @@ export class CadPage extends LitElement {
     this.querySelector<HTMLElement>("h1")?.focus();
   }
 
+  #tooNarrow() {
+    return html`
+      <h1 class="cad-page-title">CAD</h1>
+      <section class="card cad-page-narrow">
+        <h2 class="cad-page-narrow-title">Use a wider screen</h2>
+        <p class="cad-page-note">
+          CAD isn’t available at this window size. Widen the window or open this link on a larger screen. You can still
+          browse your projects in Library.
+        </p>
+        <a class="cad-page-link" href=${appHref("/workspace/library", this.ownerDocument)}>Go to Library</a>
+      </section>`;
+  }
+
   protected override render() {
+    if (this.#size.isPhone) return this.#tooNarrow();
     if (this.#screen) return this.#screen;
     if (!this.#hasFailed) return nothing;
     return html`

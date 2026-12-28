@@ -3,6 +3,7 @@ import type { Destination, PageRoute } from "../../../shared/web/src/manifest.ts
 import type { InstalledApp } from "../../../shared/web/src/runtime";
 
 export interface ReleaseApp extends InstalledApp {
+  readonly label?: string;
   readonly routes: readonly PageRoute[];
   readonly sidebar: readonly Destination[];
   readonly elements: readonly ElementPublication[];

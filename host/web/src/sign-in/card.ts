@@ -35,6 +35,7 @@ function profileDestination(next: string) {
   const path = next.split(/[?#]/, 1)[0] ?? "";
   if (/^\/workspace(?:\/discover|\/library(?:\/import|\/projects\/[^/]+)?)?$/.test(path)) return "Library";
   if (/^\/workspace\/(?:designs|uploads(?:\/[^/]+)?)$/.test(path)) return "Workspace";
+  if (path === "/workspace/cad") return "CAD";
   return null;
 }
 
