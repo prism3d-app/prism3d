@@ -2,22 +2,38 @@
 
 ## Browser readers
 
-The [3MF package reader](../../shared/web/src/model/three-mf.ts) is for local model
-workers, not a replacement for Library's lossless store. It reads a `Blob` without
-fetching anything. `ready` means the package is readable, **not** that the
-geometry, settings or toolpaths inside it are valid. Use the returned root
-model, not the first `.model` file. Parts are indexed by ASCII-lowercase path
-and retain their original names and bytes.
+The [3MF reader](../../shared/web/src/model/three-mf.ts) is for local model
+workers, not a replacement for Library's lossless store. It reads a `Blob`
+without fetching anything. `ready` means the build can be displayed, **not**
+that the mesh is a solid or that settings and toolpaths are valid. A package
+with G-code and no build items has no editable geometry.
 
 - The [ZIP reader](../../shared/web/src/archive.ts) also serves CAD. Each caller
-  has its own limits. For 3MF, allow 256 MiB each for the file and expanded
+  has its own limits. For 3MF, allow 512 MiB each for the file and expanded
   contents, 2,048 entries including folders, 1,024 UTF-8 bytes per path and
-  1 MiB per relationship or content type table. Check every part's CRC,
-  including parts the editor won't use.
+  1 MiB per relationship or content type table (8 MiB of relationships in
+  total). Check every part's CRC, including parts the editor won't use.
+  Stream model XML to the decoder and discard attachments, including G-code
+  and images, as they're checked. Keep the original spelling of each path
+  and up to 16 MiB total of XML, JSON, text and config sidecars.
 - Refuse external relationships anywhere in the package, path traversal,
   ambiguous names, symlinks, encryption, and DTDs in package tables. This
   subset accepts literal internal paths, not percent escapes or fragments.
   Return `unsafe`, `damaged` or `too-large` and the affected path when known.
+- Follow the root model relationship and the Production extension's `path`
+  references, never the order of the files. Each build item retains its
+  object ID, document, index and printable flag. Its parts share indexed
+  meshes. Multiply row vectors by the returned 4 by 3 matrices, in millimetres.
+  When `mirrored` is set the winding is reversed. Sparse triangle attributes
+  refer to the retained faces after skipping any collapsed triangles.
+- The [geometry limits](../../shared/web/src/model/geometry.ts) apply across
+  documents and again to the expanded build. Allow three million points,
+  two million triangles, 10,000 object definitions, 20,000 references and
+  32 levels of components. Budget source names, metadata and face attributes
+  separately, up to 250,000 annotations and four million UTF-16 code units.
+  These bounds cover cost that ZIP sizes don't predict, including repeated
+  instances and references that double at each level. Settings and paint
+  codes are still source data, not interpreted profiles or decoded maps.
 - The [STL reader](../../shared/web/src/model/stl.ts) is shared with Library's
   preview. Bound the file before reading its bytes, and pass the maximum
   triangle count. Both ASCII and binary return XYZ triples in facet order;
@@ -29,8 +45,10 @@ and retain their original names and bytes.
   input limit. A file with no usable triangles is damaged.
 
 Run `bun test --preload ./shared/web/__tests__/setup.ts ./shared/web/src/model`
-for invented packages and meshes, including refusal cases. These readers do
-not yet ship a Slicer screen.
+for invented packages and meshes, including refusal cases. The large case
+generates four model parts with 200,000 total triangles and 288 MiB of
+embedded toolpaths. It checks the returned placements and the retained
+sidecars, not a time threshold. These readers do not yet ship a Slicer screen.
 
 ## Check Library storage
 
