@@ -1,17 +1,16 @@
 import type { Mesh } from "@prism3d/shared/cad/result";
-import type { Sight, Vector } from "@prism3d/shared/viewport";
+import type { Sight } from "@prism3d/shared/viewport";
 import {
   type Bounds,
   boundsOf,
-  DEPTH_SLACK,
   outsideShadow,
   overlaps,
-  type Piece,
   type Rect,
   SCREEN_SLACK,
   shadowOf,
   type Triangle,
 } from "./box-shapes";
+import { clipPiece, DEPTH_SLACK, type Piece, pointAt, type Side } from "./geometry";
 
 /** Consecutive triangles from the tessellator are generally near one another. */
 const TRIANGLES_PER_LEAF = 32;
@@ -30,7 +29,7 @@ interface Group extends TriangleRange {
   readonly children?: readonly [Group, Group];
 }
 
-export function project(points: Float32Array, sight: Sight) {
+function project(points: Float32Array, sight: Sight) {
   const projected = new Float64Array(points.length);
   for (let at = 0; at < points.length; at += 3) {
     const [x, y, depth] = sight.place(pointAt(points, at));
@@ -40,12 +39,6 @@ export function project(points: Float32Array, sight: Sight) {
   }
   return projected;
 }
-
-export const pointAt = (points: Float32Array | Float64Array, at: number): Vector => [
-  points[at] ?? 0,
-  points[at + 1] ?? 0,
-  points[at + 2] ?? 0,
-];
 
 function enclosing(a: Bounds, b: Bounds): Bounds {
   return {
@@ -63,7 +56,11 @@ export class ProjectedMesh {
   readonly #corners;
   #root: Group | undefined;
 
-  constructor(mesh: Mesh, sight: Sight) {
+  constructor(
+    private readonly mesh: Mesh,
+    private readonly sight: Sight,
+    private readonly section?: Side,
+  ) {
     this.#points = project(mesh.points, sight);
     this.#corners = mesh.triangles;
   }
@@ -72,12 +69,25 @@ export class ProjectedMesh {
     return this.#corners.length / 3;
   }
 
-  #corner(at: number) {
-    return pointAt(this.#points, (this.#corners[at] ?? 0) * 3);
+  #index(at: number) {
+    return (this.#corners[at] ?? 0) * 3;
   }
 
-  triangle(at: number): Triangle {
-    return [this.#corner(at * 3), this.#corner(at * 3 + 1), this.#corner(at * 3 + 2)];
+  pieceAt(at: number): Piece {
+    const [a, b, c] = [this.#index(at * 3), this.#index(at * 3 + 1), this.#index(at * 3 + 2)];
+    const section = this.section;
+    if (section) {
+      const world = [pointAt(this.mesh.points, a), pointAt(this.mesh.points, b), pointAt(this.mesh.points, c)];
+      if (world.some((point) => section(point) < 0)) return clipPiece(world, section).map(this.sight.place);
+    }
+    return [pointAt(this.#points, a), pointAt(this.#points, b), pointAt(this.#points, c)];
+  }
+
+  /** A cut triangle can become a quad. Both pieces still belong to the original triangle's face. */
+  *trianglesAt(at: number): Generator<Triangle> {
+    const [a, b, c, d] = this.pieceAt(at);
+    if (a && b && c) yield [a, b, c];
+    if (a && c && d) yield [a, c, d];
   }
 
   get groups(): Group {
@@ -94,8 +104,7 @@ export class ProjectedMesh {
       return;
     }
     for (let at = first; at < end; at += 1) {
-      const triangle = this.triangle(at);
-      if (overlaps(boundsOf(triangle), box)) yield triangle;
+      for (const triangle of this.trianglesAt(at)) if (overlaps(boundsOf(triangle), box)) yield triangle;
     }
   }
 
@@ -209,11 +218,12 @@ export class BoxSurfaces {
   *#leafShadows(mesh: ProjectedMesh, group: Group, query: Shadows): Generator<ReturnType<typeof shadowOf>> {
     for (let at = group.first; at < group.end && this.#spend(1); at += 1) {
       if (skips(query, at, at + 1)) continue;
-      const triangle = mesh.triangle(at);
       const winsTie = winsTieAt(query, at + 1);
-      if (!mayHide(boundsOf(triangle), query.region, winsTie)) continue;
-      const mask = shadowOf(triangle, winsTie);
-      if (mask.length) yield mask;
+      for (const triangle of mesh.trianglesAt(at)) {
+        if (!mayHide(boundsOf(triangle), query.region, winsTie)) continue;
+        const mask = shadowOf(triangle, winsTie);
+        if (mask.length) yield mask;
+      }
     }
   }
 }

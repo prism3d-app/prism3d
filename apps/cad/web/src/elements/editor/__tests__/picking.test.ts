@@ -264,7 +264,10 @@ test("the menu reaches a covered face and Escape returns focus without clearing 
       within(limited)
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
-    ).toEqual(["Hide", "Show only this"]);
+    ).toEqual(["Hide", "Show only this", "Section here"]);
+    fireEvent.click(within(limited).getByRole("menuitem", { name: "Section here" }));
+    await settle();
+    expect(view.appearance.clip).toEqual({ normal: [0, 0, 1], offset: 10 });
     design.close();
   });
 });

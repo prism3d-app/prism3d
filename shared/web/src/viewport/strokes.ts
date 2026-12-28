@@ -1,3 +1,4 @@
+import { SECTION_GLSL, type Section } from "./appearance";
 import type { Stroke } from "./geometry";
 import { type Attribute, pipeline } from "./gpu";
 
@@ -13,18 +14,31 @@ uniform float width;
 uniform float scale;
 uniform float dash;
 out float at;
+${SECTION_GLSL}
 void main() {
-  vec4 a = clip * vec4(from + origin, 1.0);
-  vec4 b = clip * vec4(to + origin, 1.0);
+  vec3 start = from + origin;
+  vec3 stop = to + origin;
+  float fromCut = sectionDistance(start);
+  float toCut = sectionDistance(stop);
+  if (fromCut > 0.0 && toCut > 0.0) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+  // Trim the centerline before widening it. Do not extend square ends across the cut,
+  // and use the original length and phase so moving the plane does not move the dashes.
+  float first = fromCut > 0.0 ? fromCut / (fromCut - toCut) : 0.0;
+  float last = toCut > 0.0 ? fromCut / (fromCut - toCut) : 1.0;
+  vec4 a = clip * vec4(mix(start, stop, first), 1.0);
+  vec4 b = clip * vec4(mix(start, stop, last), 1.0);
   vec2 way = (b.xy - a.xy) * size;
   way = dot(way, way) > 1e-6 ? normalize(way) : vec2(1.0, 0.0);
-  float end = gl_VertexID > 1 ? 1.0 : -1.0;
+  bool end = gl_VertexID > 1;
   float side = (gl_VertexID & 1) == 0 ? -1.0 : 1.0;
   // The square ends fill the gap where two lines meet, and make a dot of a line without a length.
-  float past = dash > 0.0 ? 0.0 : end;
-  vec4 place = end > 0.0 ? b : a;
+  float past = dash > 0.0 || (end ? toCut : fromCut) > 0.0 ? 0.0 : (end ? 1.0 : -1.0);
+  vec4 place = end ? b : a;
   vec2 edge = (way * past + vec2(-way.y, way.x) * side) * width;
-  at = (along + (end > 0.0 ? distance(from, to) : 0.0)) * scale;
+  at = (along + (end ? last : first) * distance(from, to)) * scale;
   // Nearer to the viewer by as much as the strip covers, or the faces it runs along would hide half of it.
   float lift = (width + 1.0) / scale * length(vec3(clip[0].z, clip[1].z, clip[2].z));
   gl_Position = vec4(place.xy + edge / size, max(place.z - lift, -0.999), 1.0);
@@ -89,6 +103,7 @@ function upload(gl: WebGL2RenderingContext, points: Float32Array): Buffer | null
 
 export interface Frame {
   readonly clip: Float32Array;
+  readonly section: Section;
   readonly target: readonly [number, number, number];
   /** CSS pixels. */
   readonly width: number;
@@ -113,6 +128,7 @@ export class Strokes {
     const at = (name: string) => gl.getUniformLocation(program, name);
     this.#at = {
       clip: at("clip"),
+      section: at("section"),
       origin: at("origin"),
       size: at("size"),
       scale: at("scale"),
@@ -137,12 +153,13 @@ export class Strokes {
     return isNew;
   }
 
-  draw(strokes: readonly Stroke[], { clip, target: [x, y, z], width, height, scale }: Frame) {
+  draw(strokes: readonly Stroke[], { clip, section, target: [x, y, z], width, height, scale }: Frame) {
     if (!strokes.length) return;
     const { gl } = this;
     const at = this.#at;
     gl.useProgram(this.program);
     gl.uniformMatrix4fv(at.clip, false, clip);
+    gl.uniform4f(at.section, ...section);
     gl.uniform3f(at.origin, -x, -y, -z);
     gl.uniform2f(at.size, width, height);
     gl.uniform1f(at.scale, scale);

@@ -83,11 +83,15 @@ function validBodies(bodies: readonly ViewBody[]) {
   return ids.size === bodies.length && bodies.every((body) => body.id.length > 0 && validPrefix(body));
 }
 
+const tintable = (bodies: readonly ViewBody[]) =>
+  new Set(bodies.flatMap(({ geometry, transform }) => (transform ? [] : [geometry])));
+
 /** Keeps only render snapshots, not model state. A refused snapshot leaves the last good view intact. */
 export class Scene {
   readonly #boxes = new WeakMap<Geometry, Bounds>();
   #visible: readonly DrawBody[] = [];
   #retained: ReadonlySet<Geometry> = new Set();
+  #tintable: ReadonlySet<Geometry> = new Set();
   #bounds: Bounds | null = null;
 
   get visible() {
@@ -100,6 +104,10 @@ export class Scene {
 
   get retained() {
     return this.#retained;
+  }
+
+  get tintable() {
+    return this.#tintable;
   }
 
   replace(bodies: readonly ViewBody[]): SceneResult {
@@ -122,6 +130,7 @@ export class Scene {
     }
     this.#visible = visible;
     this.#retained = new Set(bodies.map(({ geometry }) => geometry));
+    this.#tintable = tintable(visible);
     this.#bounds = bounds;
     return "ready";
   }

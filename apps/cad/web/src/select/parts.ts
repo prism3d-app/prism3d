@@ -1,4 +1,5 @@
 import type { Mesh } from "@prism3d/shared/cad/result";
+import type { Vector } from "@prism3d/shared/viewport";
 import type { PartReference } from "../design/references";
 import type { BodyDrawing, Topology } from "../engine/engine";
 
@@ -13,6 +14,12 @@ export interface Model {
   readonly mesh: Mesh;
   readonly parts?: Parts | undefined;
   readonly isHidden: boolean;
+}
+
+/** Section keeps dot(normal, world) <= offset. Its visible caps occlude but have no selectable parts. */
+export interface PickView {
+  readonly clip?: { readonly normal: Vector; readonly offset: number };
+  readonly caps?: readonly Mesh[];
 }
 
 export type PartKind = PartReference["kind"] | "body";

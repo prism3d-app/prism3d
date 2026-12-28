@@ -1,9 +1,8 @@
 import type { Vector } from "@prism3d/shared/viewport";
+import { clipPiece, DEPTH_SLACK, type Piece, type Side } from "./geometry";
 
 /** Roundoff at a projected boundary, in CSS pixels. This is not pointer reach. */
 export const SCREEN_SLACK = 1e-8;
-/** Roundoff when comparing depths of tessellated parts, in millimetres. */
-export const DEPTH_SLACK = 1e-7;
 
 export interface Rect {
   readonly left: number;
@@ -17,7 +16,6 @@ export interface Bounds extends Rect {
   readonly near: number;
 }
 
-export type Piece = readonly Vector[];
 export type Triangle = readonly [Vector, Vector, Vector];
 
 export const inRect = ([x, y]: Vector, box: Rect) => box.left <= x && x <= box.right && box.top <= y && y <= box.bottom;
@@ -38,28 +36,6 @@ export function boundsOf(piece: Piece): Bounds {
   return { left, right, top, bottom, far, near };
 }
 
-type Side = (point: Vector) => number;
-
-function between(a: Vector, b: Vector, along: number): Vector {
-  return [a[0] + (b[0] - a[0]) * along, a[1] + (b[1] - a[1]) * along, a[2] + (b[2] - a[2]) * along];
-}
-
-/** Clip a convex polygon (or a segment or point) to one closed half-plane. */
-function clip(piece: Piece, side: Side): Piece {
-  let previous = piece.at(piece.length > 2 ? -1 : 0);
-  if (!previous) return [];
-  let before = side(previous);
-  const kept: Vector[] = [];
-  for (const point of piece) {
-    const after = side(point);
-    if (before * after < 0) kept.push(between(previous, point, before / (before - after)));
-    if (after >= 0) kept.push(point);
-    before = after;
-    previous = point;
-  }
-  return kept;
-}
-
 /** The piece actually reached by a crossing box, with depth interpolated at every cut. */
 export function inBox(piece: Piece, box: Rect): Piece {
   if (piece.every((point) => inRect(point, box))) return piece;
@@ -69,7 +45,7 @@ export function inBox(piece: Piece, box: Rect): Piece {
     ([, y]) => y - box.top,
     ([, y]) => box.bottom - y,
   ];
-  return sides.reduce(clip, piece);
+  return sides.reduce(clipPiece, piece);
 }
 
 const cross = (a: Vector, b: Vector, [x, y]: Vector) => (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
@@ -108,8 +84,8 @@ export function outsideShadow(piece: Piece, shadow: readonly Side[]): readonly P
     // No interior was cut away. Keeping the original also avoids needless fragmentation
     // when a shadow's box overlaps a piece but its triangle doesn't.
     if (!inside.some((point) => side(point) > 0)) return [piece];
-    outside.push(clip(inside, (point) => -side(point)));
-    inside = clip(inside, side);
+    outside.push(clipPiece(inside, (point) => -side(point)));
+    inside = clipPiece(inside, side);
   }
   return outside;
 }
