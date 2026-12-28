@@ -40,6 +40,14 @@ test("even a valid result for a different version of the design is never returne
   expect(await readSavedBodies(file)).toEqual({ status: "out-of-date" });
 });
 
+test("a stale result is refused before expanding any of its meshes", async () => {
+  const file = await forged({
+    "design.json": writeDesign({ ...plate, units: "in" }),
+    "result.json": writeResult(result).text,
+  });
+  expect(await readSavedBodies(file)).toEqual({ status: "out-of-date" });
+});
+
 function parts(design: string) {
   const { text, meshes } = writeResult({ ...result, design: digestOf(encode(design)) });
   return { "design.json": design, "result.json": text, ...Object.fromEntries(meshes) };
