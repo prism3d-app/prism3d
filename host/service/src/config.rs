@@ -18,6 +18,17 @@ use prism3d_identity::{
 
 pub use database::HostDatabaseConfig;
 
+// This is deployment configuration, not a TLS or DNS readiness claim.
+fn announce_local_address(origin: &str) {
+    let on_host_only = origin.starts_with("http://");
+    let guidance = if on_host_only {
+        "Use this workshop address only in a browser on this server."
+    } else {
+        "Use this workshop address only after your browser trusts its HTTPS certificate and shows this exact address."
+    };
+    tracing::info!(workshop_origin = %origin, on_host_only, "{guidance}");
+}
+
 /// Why a deployment could not configure or prepare its local Host.
 #[derive(Debug, thiserror::Error)]
 pub enum StartupError {
@@ -106,7 +117,7 @@ impl BundleIdentity {
     /// # Errors
     /// Returns the database error if sign-in cannot be prepared.
     pub async fn prepare(&self, pool: &Pool) -> Result<Option<String>, StartupError> {
-        self.sign_in.prepare(pool).await
+        self.sign_in.prepare(pool, &self.public_url).await
     }
 
     /// Build the shared sign-in Host on the pool the release already migrated.
@@ -216,7 +227,7 @@ pub async fn prepare_local(
         session_key: config.session_key,
         providers: config.providers,
     };
-    let setup_code = sign_in.prepare(&pool).await?;
+    let setup_code = sign_in.prepare(&pool, &public_url).await?;
     Ok(PreparedLocal {
         identity: sign_in.into_host(pool, product, public_url, web_index, http),
         settings_key: settings_key.map(Arc::new),
@@ -230,8 +241,10 @@ struct LocalSignIn {
 }
 
 impl LocalSignIn {
-    async fn prepare(&self, pool: &Pool) -> Result<Option<String>, StartupError> {
-        Ok(sign_in::prepare(pool, &self.providers).await?)
+    async fn prepare(&self, pool: &Pool, public_url: &str) -> Result<Option<String>, StartupError> {
+        let code = sign_in::prepare(pool, &self.providers).await?;
+        announce_local_address(public_url);
+        Ok(code)
     }
 
     fn into_host(

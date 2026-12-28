@@ -73,6 +73,12 @@ COMPOSED_IMAGE_PROJECT = "PRISM3D_E2E_COMPOSED_IMAGE_PROJECT"
 REDUCED = replace(COMPOSED, config="reduced-release.config.ts", setup_code=None)
 SUITES = {
     "bundled": BUNDLED,
+    "discovery": Suite(
+        files=("deploy/compose/discovery.yaml",),
+        ports=("PRISM3D_DISCOVERY_PORT",),
+        environment={"PRISM3D_DISCOVERY_BIND": "127.0.0.1"},
+        config="discovery.config.ts",
+    ),
     "screenshots": replace(
         BUNDLED,
         files=(*BUNDLED.files, "e2e/screenshots.yaml"),

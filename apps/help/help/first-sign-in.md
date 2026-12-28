@@ -7,23 +7,23 @@ The workshop is private from the first visit. Setting up a new installation make
 
 ## Find the setup code
 
-Keep access private during setup. Open `/login` at your [final address](help:help.https-address). Look for **Set up this workshop** or **Set up Filament**.
-
-The person running the installation can read the code in the sign-in service's log. Use a private terminal. Run only the line for your product, substituting your Compose project name and complete list of `-f` files, or your Kubernetes namespace and workload name.
+Keep access private during setup. The person running the installation can find the configured [workshop address](help:help.https-address) and the separate setup code in the sign-in service's log. Use a private terminal. Run only the line for your product, substituting your Compose project name and complete list of `-f` files, or your Kubernetes namespace and workload name.
 
 ```sh
 # Compose: workshop, then standalone Filament
-docker compose -p workshop -f compose.yaml logs prism3d | grep "Setup code"
-docker compose -p inventory -f compose.filament.yaml logs filament | grep "Setup code"
+docker compose -p workshop -f compose.yaml logs prism3d | grep -E "workshop_origin=|Setup code:"
+docker compose -p inventory -f compose.filament.yaml logs filament | grep -E "workshop_origin=|Setup code:"
 ```
 
 ```sh
 # Helm: release workshop in workshop, or inventory in inventory
-kubectl -n workshop logs statefulset/prism3d-workshop -c prism3d | grep "Setup code"
-kubectl -n inventory logs deployment/filament-inventory -c filament | grep "Setup code"
+kubectl -n workshop logs statefulset/prism3d-workshop -c prism3d | grep -E "workshop_origin=|Setup code:"
+kubectl -n inventory logs deployment/filament-inventory -c filament | grep -E "workshop_origin=|Setup code:"
 ```
 
-Use the newest line. Until a profile exists, each start replaces the code. If you lost it, restart the sign-in service when it's safe. Don't share logs, codes or screenshots.
+Use the newest address and setup code. Open `/login` at the exact address in `workshop_origin`. If it says `on_host_only=true`, open it in a browser on the server itself. For HTTPS, check that the browser shows that exact origin without a certificate warning. Only then look for **Set up this workshop** or **Set up Filament**.
+
+Until a profile exists, each start replaces the code. If you lost it, restart the sign-in service when it's safe. Don't share logs, codes or screenshots.
 
 ## Create the first profile
 

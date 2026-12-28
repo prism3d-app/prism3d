@@ -18,6 +18,32 @@ databases. It does not need Machines, Projects, a bucket or search. Filament use
 the same schema in each package; that does not make switching product modes an
 installation migration.
 
+## Optional LAN address directions
+
+The workshop stays on its normal loopback port or its separately configured,
+browser-trusted HTTPS origin. To show plain directions when someone opens the
+server's bare IP, run the discovery listener **as its own Compose project**, not as
+an override or a reverse proxy for the workshop. Set `PRISM3D_DISCOVERY_BIND` to
+the server's private LAN IP, never to a wildcard or public address:
+
+```sh
+PRISM3D_DISCOVERY_BIND=192.168.1.50 docker compose -f deploy/compose/discovery.yaml up -d --wait
+```
+
+Replace `192.168.1.50` with the address on your LAN. The listener uses port 80
+by default; set `PRISM3D_DISCOVERY_PORT` if another service already uses it.
+Do not forward that port from the internet. The page does not redirect, take a
+setup code, or serve anything from the workshop. Tell people the exact HTTPS
+address separately and enter the setup code only there or in the on-host
+localhost browser. Discovery does not provision a hostname or certificate.
+
+The workshop and standalone Filament report `workshop_origin` in their
+startup logs, separately from the setup code. Use an address marked
+`on_host_only=true` only in a browser on that server. For an HTTPS address,
+compare the browser's origin with the log and require normal browser
+certificate validation before entering a code. The log reports configuration,
+not whether the HTTPS proxy or its certificate is ready.
+
 ## Server slicing requirements
 
 The Projects service runs the optional Slicer job queue. These packages do

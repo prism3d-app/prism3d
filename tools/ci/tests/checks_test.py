@@ -34,6 +34,14 @@ class CheckTasks(unittest.TestCase):
                 for step in selected_steps(job, {check}, web=False):
                     run(["bash", "-n", "-c", step.command], cwd=ROOT / step.directory)
 
+    def test_discovery_selects_packaging_without_building_a_workshop(self) -> None:
+        for path in ("deploy/compose/discovery.Caddyfile", "deploy/compose/discovery.yaml", "e2e/discovery.browser.ts"):
+            with self.subTest(path=path):
+                plan = select([path], {})
+                self.assertEqual(plan.sandboxes, [])
+                self.assertFalse(plan.service or plan.web or plan.browser or plan.visual)
+                self.assertIn("package", plan.tool_jobs)
+
     def test_missing_unrecognized_or_mismatched_selection_cannot_pass(self) -> None:
         for env in ({}, {"CHECKS": '["python", "unknown"]'}, {"CHECKS": '["workflows"]'}):
             with self.subTest(env=env), patch.dict(os.environ, env, clear=True), self.assertRaises(ToolError):
@@ -80,6 +88,12 @@ class CheckExecution(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 1 if fail else 0, result.stderr)
             return [tuple(line.split("\t")) for line in log.read_text().splitlines()]
+
+    def test_discovery_packaging_runs_the_isolated_sandbox(self) -> None:
+        self.assertEqual(
+            self.execute("package", "deploy/compose/discovery.yaml"),
+            [(str(ROOT), "python3", "-B", "-m", "tools.e2e.sandbox", "discovery")],
+        )
 
     def test_a_change_to_the_generated_token_document_runs_only_the_token_check(self) -> None:
         path = "docs/design/tokens.md"

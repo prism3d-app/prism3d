@@ -153,7 +153,12 @@ pub fn public_origin(value: &str) -> Option<String> {
     let rest = trimmed
         .strip_prefix("https://")
         .or_else(|| trimmed.strip_prefix("http://"))?;
-    if rest.is_empty() || rest.contains(['/', '?', '#', '\\', '@']) {
+    // URL parsers can ignore control characters that are still present in the
+    // configured string displayed to an operator or used in an origin check.
+    if rest.is_empty()
+        || rest.contains(['/', '?', '#', '\\', '@'])
+        || rest.bytes().any(|byte| byte.is_ascii_control())
+    {
         return None;
     }
     // A port that is not a number, such as `https://workshop.example:bad`, is not an origin.

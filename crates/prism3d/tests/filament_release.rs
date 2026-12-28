@@ -316,15 +316,20 @@ async fn a_release_without_filament_keeps_the_workshop_but_refuses_a_filament_pr
     drop(reserve);
     let mut child = command
         .env("PRISM3D_BIND", addr.to_string())
+        .env("PRISM3D_PUBLIC_URL", "https://workshop.example:2443")
+        .env("RUST_LOG", "warn,prism3d_host::config=info")
+        .env("NO_COLOR", "1")
         .env("PRISM3D_PRODUCTION_DATABASE_URL", &production.url)
         .env(
             "PRISM3D_HOST_GRANT_HISTORY",
             uuid::Uuid::new_v4().to_string(),
         )
+        .stdout(Stdio::piped())
         .spawn()
         .unwrap();
     let client = Client::builder().no_proxy().build().unwrap();
     wait_ready(&client, &mut child, &format!("http://{addr}/health")).await;
+    assert_configured_https_address(child.stdout.as_mut().unwrap()).await;
     let status = client
         .get(format!("http://{addr}/api/filament/health"))
         .send()
@@ -332,24 +337,7 @@ async fn a_release_without_filament_keeps_the_workshop_but_refuses_a_filament_pr
         .unwrap()
         .status();
     assert_eq!(status, StatusCode::NOT_FOUND);
-    for denied in [
-        client
-            .post(format!("http://{addr}/api/filament/v1/token"))
-            .send()
-            .await
-            .unwrap(),
-        client
-            .get(format!("http://{addr}/api/filament/v1/spools"))
-            .send()
-            .await
-            .unwrap(),
-    ] {
-        assert_eq!(denied.status(), StatusCode::NOT_FOUND);
-        assert_eq!(denied.headers()["content-type"], "application/problem+json");
-        let problem: serde_json::Value = denied.json().await.unwrap();
-        assert_eq!(problem["type"], "urn:prism3d:problem:not-found");
-        assert_eq!(problem["status"], 404);
-    }
+    assert_filament_api_uninstalled(&client, addr).await;
     let queue = client
         .get(format!("http://{addr}/api/production/queue"))
         .send()
@@ -363,6 +351,56 @@ async fn a_release_without_filament_keeps_the_workshop_but_refuses_a_filament_pr
         .unwrap();
     assert_eq!(stored, 0);
     stop(&mut child).await;
+}
+
+async fn assert_filament_api_uninstalled(client: &Client, addr: std::net::SocketAddr) {
+    for (method, path) in [
+        (reqwest::Method::POST, "token"),
+        (reqwest::Method::GET, "spools"),
+    ] {
+        let denied = client
+            .request(method, format!("http://{addr}/api/filament/v1/{path}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(denied.status(), StatusCode::NOT_FOUND);
+        assert_eq!(denied.headers()["content-type"], "application/problem+json");
+        let problem: serde_json::Value = denied.json().await.unwrap();
+        assert_eq!(problem["type"], "urn:prism3d:problem:not-found");
+        assert_eq!(problem["status"], 404);
+    }
+}
+
+async fn assert_configured_https_address(stdout: &mut ChildStdout) {
+    let fields = tokio::time::timeout(Duration::from_secs(5), workshop_address(stdout))
+        .await
+        .expect("the workshop announces its configured HTTPS origin");
+    assert_eq!(
+        fields,
+        [
+            (
+                "workshop_origin".into(),
+                "https://workshop.example:2443".into()
+            ),
+            ("on_host_only".into(), "false".into())
+        ]
+    );
+}
+
+async fn workshop_address(stdout: &mut ChildStdout) -> Vec<(String, String)> {
+    let mut log = BufReader::new(stdout).lines();
+    while let Some(line) = log.next_line().await.unwrap() {
+        let fields: Vec<_> = line
+            .split_ascii_whitespace()
+            .filter_map(|field| field.split_once('='))
+            .filter(|(key, _)| matches!(*key, "workshop_origin" | "on_host_only"))
+            .map(|(key, value)| (key.into(), value.into()))
+            .collect();
+        if !fields.is_empty() {
+            return fields;
+        }
+    }
+    panic!("Prism3D stopped before announcing its sign-in address");
 }
 
 #[tokio::test]

@@ -13,6 +13,7 @@ from tools.ci.check_inputs import (
     CAPTURE_ONLY,
     CHECKS,
     COMPONENT_SPEC,
+    DISCOVERY_FILES,
     HELP_PAGES,
     VISUAL_INPUTS,
     WEB_TESTS,
@@ -366,6 +367,8 @@ def sandbox_change(path: str) -> Selection | None:
         return Selection(composed=COMPOSED_BACKENDS, standalone=frozenset({"printers", "filament"}))
     if matches(path, ("deploy/compose/filament.*.yaml", "deploy/charts/*")):
         return Selection() if checks_for(path) & PACKAGE.keys() else None
+    if matches(path, DISCOVERY_FILES):
+        return Selection()
     if path.startswith("deploy/compose/"):
         return Selection(composed=COMPOSED_BACKENDS) if checks_for(path) & PACKAGE.keys() else None
     if not path.startswith("e2e/"):

@@ -308,7 +308,7 @@ class Changes(unittest.TestCase):
             self.plan("tools/e2e/sandbox.py"),
             Selection(
                 composed=ENGINES,
-                checks=frozenset({"python"}),
+                checks=frozenset({"python", "workshop-discovery"}),
                 standalone=frozenset({"printers", "filament", "projects"}),
             ),
         )

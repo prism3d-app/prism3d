@@ -1,0 +1,26 @@
+# Optional HTTP directions only. Run as a separate Compose project from the workshop.
+name: prism3d-discovery
+
+services:
+  discovery:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ports:
+      - target: 8080
+        published: ${PRISM3D_DISCOVERY_PORT:-80}
+        host_ip: ${PRISM3D_DISCOVERY_BIND:?Set PRISM3D_DISCOVERY_BIND to the intended private LAN IP}
+    configs:
+      - source: discovery
+        target: /etc/caddy/Caddyfile
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 2s
+      timeout: 5s
+      retries: 10
+
+configs:
+  discovery:
+    file: ./discovery.Caddyfile
