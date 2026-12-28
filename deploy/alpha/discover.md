@@ -138,7 +138,7 @@ As a workshop Admin, choose **Printers → … → Plate check** on a shared pri
 Automatic checks are off by default. On a supported printer, save an empty reference and outline, then select **Check plate automatically before printing** under **Calibration**. Save or discard pending edits first. The choice applies to that printer, not just your profile. Removing its last reference or resetting calibration turns it off again.
 
 - **Bambu:** When Prism3D sees a new print preparing at layer zero, it checks once. The printer has **already accepted the job**. Look for the advisory on the printer card during preparation. If the printer skips the preparation report or is already laying down filament, there may be no check. No warning is not proof of a clear bed. Stay clear of moving parts.
-- **Snapmaker U1:** A fresh check accompanies the internal Production bed review of a verified transfer, before human confirmation. It does not intercept a print sent directly from a desktop slicer. There is no Production start screen yet.
+- **Snapmaker U1:** A fresh check accompanies the internal bed review of a verified transfer, before human confirmation. It does not intercept a print sent directly from a desktop slicer. Print queue cannot start prints yet.
 
 Manual comparisons remain available. Neither kind of check clears a plate, authorizes a start, releases a queue, pauses a job or sends notifications.
 

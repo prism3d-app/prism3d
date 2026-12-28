@@ -1,5 +1,6 @@
 {
   "id": "filament",
+  "label": "Filament",
   "help": [
     "filament.find-spool",
     "filament.add-spool",
@@ -19,21 +20,40 @@
     "invoice-reading": "filament.invoice-reading"
   },
   "routes": [
-    { "path": "/filament", "element": "filament-inventory" },
+    { "path": "/filament", "element": "filament-inventory", "sidebarPath": "/filament/spools" },
     { "path": "/filament/spools", "element": "filament-inventory" },
     { "path": "/filament/spools/new", "element": "filament-inventory", "returns": false },
     { "path": "/filament/spools/{code}", "element": "filament-inventory", "returnsWithout": ["choose"] },
-    { "path": "/filament/s/{code}", "element": "filament-inventory" },
+    { "path": "/filament/s/{code}", "element": "filament-inventory", "sidebarPath": "/filament/spools" },
     { "path": "/filament/catalog", "element": "filament-inventory" },
     { "path": "/filament/catalog/{id}", "element": "filament-inventory" },
     { "path": "/filament/catalog/colors/{id}", "element": "filament-inventory" },
     { "path": "/filament/places", "element": "filament-inventory" },
     { "path": "/filament/places/{code}", "element": "filament-inventory" },
-    { "path": "/filament/import", "element": "filament-inventory", "returns": false },
-    { "path": "/filament/invoice", "element": "filament-inventory", "returns": false },
-    { "path": "/filament/receive", "element": "filament-inventory", "returns": false }
+    {
+      "path": "/filament/import",
+      "element": "filament-inventory",
+      "sidebarPath": "/filament/spools",
+      "returns": false
+    },
+    {
+      "path": "/filament/invoice",
+      "element": "filament-inventory",
+      "sidebarPath": "/filament/spools",
+      "returns": false
+    },
+    {
+      "path": "/filament/receive",
+      "element": "filament-inventory",
+      "sidebarPath": "/filament/spools",
+      "returns": false
+    }
   ],
-  "sidebar": [{ "path": "/filament", "label": "Filament" }],
+  "sidebar": [
+    { "path": "/filament/spools", "label": "My spools", "group": "filament", "order": 0 },
+    { "path": "/filament/catalog", "label": "Catalog", "group": "filament", "order": 1 },
+    { "path": "/filament/places", "label": "Places", "group": "filament", "order": 2 }
+  ],
   "settingsSections": ["filament-settings"],
   "elements": [
     { "tag": "filament-spool" },

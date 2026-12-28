@@ -129,9 +129,10 @@ test("a destination cannot claim both a legacy screen and a published tag", () =
   expect(manifestProblem(() => readAppManifest(manifest))).toEqual({ code: "invalid-shape" });
 });
 
-test("an app is called by its first sidebar entry, then by its label, then by its ID", () => {
+test("an app is called by its label, then by its first sidebar entry, then by its ID", () => {
   const named = readAppManifest({ ...declaration(), label: "Fixture app" });
-  expect(appLabel({ ...named, sidebar: [{ path: "/fixture", label: "Shelf" }] })).toBe("Shelf");
+  expect(appLabel({ ...named, sidebar: [{ path: "/fixture", label: "Shelf" }] })).toBe("Fixture app");
+  expect(appLabel({ id: "fixture", sidebar: [{ path: "/fixture", label: "Shelf" }] })).toBe("Shelf");
   expect(appLabel({ ...named, sidebar: [] })).toBe("Fixture app");
   expect(appLabel({ id: "fixture", sidebar: [] })).toBe("fixture");
   expect(manifestProblem(() => readAppManifest({ ...declaration(), label: " " }))).toEqual({ code: "invalid-shape" });
@@ -203,11 +204,13 @@ test("a page outside the sidebar subtree can point to an existing destination, n
 
 test("an installed destination can join a navigation group and be desktop-only", () => {
   const manifest = declaration();
-  const sidebar = [{ path: "/fixture", label: "Fixture", group: "workspace", desktopOnly: true }] as const;
+  const sidebar = [
+    { path: "/fixture", label: "Fixture", group: "workspace", desktopOnly: true, access: "admin", order: 2 },
+  ] as const;
   expect(readAppManifest({ ...manifest, sidebar }).sidebar).toEqual(sidebar);
 });
 
-test.each([{ group: "unknown" }, { desktopOnly: "yes" }, { group: null }])(
+test.each([{ group: "unknown" }, { desktopOnly: "yes" }, { group: null }, { access: "guest" }, { order: 1.5 }])(
   "a sidebar destination refuses malformed metadata: %j",
   (fault) => {
     const manifest = declaration();

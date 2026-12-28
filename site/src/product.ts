@@ -61,7 +61,7 @@ export const apps = [
     available: beta,
     feature: {
       id: "production",
-      title: "Production",
+      title: "Print queue",
       description: "A shared queue for prepared plates.",
       available: false,
     },

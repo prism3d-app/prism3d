@@ -1,4 +1,4 @@
-import { list, object, path, text } from "./manifest-values.ts";
+import { type destinationAccess, list, object, path, placement, text } from "./manifest-values.ts";
 
 export interface PageRoute {
   readonly path: string;
@@ -18,6 +18,10 @@ export interface Destination {
   readonly label: string;
   readonly group?: (typeof sidebarGroups)[number];
   readonly desktopOnly?: boolean;
+  /** Who sees the destination. Without it, anyone who can open the app does. */
+  readonly access?: (typeof destinationAccess)[number];
+  /** Position in a group that several apps fill. Equal positions keep the installed order. */
+  readonly order?: number;
 }
 
 export interface PublishedElement {
@@ -29,7 +33,7 @@ export interface PublishedElement {
 
 export interface AppManifest {
   readonly id: string;
-  /** What people call an app that has no sidebar entry to name it. */
+  /** What people call the app, taking precedence over its first sidebar entry. */
   readonly label?: string;
   readonly routes: readonly Route[];
   readonly sidebar: readonly Destination[];
@@ -92,7 +96,8 @@ function destination(value: unknown): value is Destination {
     path(routePath) &&
     text(label) &&
     (group === undefined || sidebarGroups.some((name) => name === group)) &&
-    (desktopOnly === undefined || typeof desktopOnly === "boolean")
+    (desktopOnly === undefined || typeof desktopOnly === "boolean") &&
+    placement(value)
   );
 }
 
@@ -124,9 +129,9 @@ function manifestShape(value: unknown): value is AppManifest {
   );
 }
 
-/** The name people know an app by: its first sidebar entry, or the label of an app without one. */
-export const appLabel = ({ id, label = id, sidebar }: Pick<AppManifest, "id" | "label" | "sidebar">) =>
-  sidebar[0]?.label ?? label;
+/** The name people know an app by: its own label, or its first sidebar entry. */
+export const appLabel = ({ id, label, sidebar }: Pick<AppManifest, "id" | "label" | "sidebar">) =>
+  label ?? sidebar[0]?.label ?? id;
 
 export function elementJob(id: string, tag: string) {
   const job = tag.slice(id.length + 1);

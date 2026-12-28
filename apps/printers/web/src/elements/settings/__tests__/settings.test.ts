@@ -490,7 +490,7 @@ test("settings links use the ingress path and preserve modified navigation", asy
   fireEvent.click(link);
   expect(view.navigations).toEqual([href]);
   expect(view.screen.getByRole("link", { name: "Timelapse capture settings" }).getAttribute("href")).toBe(
-    `${ingressPath}/timelapses?view=settings`,
+    `${ingressPath}/printers/timelapses?view=settings`,
   );
 });
 

@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { printerFixture, snapmakerU1 } from "./printer-fixture";
 import { samePage } from "./same-page";
-import { destinations, expandWorkspace, workspaceButton } from "./shell-navigation";
+import { destinations, expandGroup, groupButton, groupLink, workspaceButton } from "./shell-navigation";
 import { signIn } from "./sign-in";
 
 async function longFleet(page: Page) {
@@ -89,13 +89,26 @@ test("sections and links open in the same page, and Back returns to where each o
   await page.setViewportSize({ width: 1280, height: 720 });
   await longFleet(page);
   const same = samePage(page);
-  await page.mouse.wheel(0, 900);
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(900);
   const sidebar = page.getByRole("complementary");
-  for (const name of ["Filament", "Library", "Discover", "Production", "Settings", "Help"]) {
-    if (name === "Library" || name === "Discover") await expandWorkspace(sidebar);
+  const spools = await groupLink(sidebar, "Filament", "My spools");
+  await spools.evaluate((link) => link.focus({ preventScroll: true }));
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    window.scrollTo(0, 900);
+  });
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(900);
+  for (const [name, group] of [
+    ["My spools", "Filament"],
+    ["Library", "Workspace"],
+    ["Discover", "Workspace"],
+    ["Print queue", "Printers"],
+    ["Settings", null],
+    ["Help", null],
+  ] as const) {
+    if (group) await expandGroup(sidebar, group);
     const link = sidebar.getByRole("link", { name, exact: true });
-    await link.press("Enter");
+    await link.evaluate((target) => target.focus({ preventScroll: true }));
+    await page.keyboard.press("Enter");
     await expect(link).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("main")).toBeFocused();
     await expect(page).toHaveTitle(`${name} · Prism3D`);
@@ -106,7 +119,7 @@ test("sections and links open in the same page, and Back returns to where each o
   await expect(page).toHaveURL("/help/help/workshop");
   await expect(page.getByRole("heading", { level: 1, name: "Find your way around Prism3D" })).toBeVisible();
 
-  for (const path of ["/help", "/settings", "/production", "/workspace/discover", "/workspace/library"]) {
+  for (const path of ["/help", "/settings", "/printers/queue", "/workspace/discover", "/workspace/library"]) {
     await page.goBack();
     await expect(page).toHaveURL(path);
   }
@@ -117,12 +130,12 @@ test("sections and links open in the same page, and Back returns to where each o
   await expect(page.getByRole("article")).toHaveCount(24);
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(900);
   await page.goForward();
-  await expect(sidebar.getByRole("link", { name: "Filament" })).toHaveAttribute("aria-current", "page");
+  await expect(sidebar.getByRole("link", { name: "My spools", exact: true })).toHaveAttribute("aria-current", "page");
   same();
 
   await page.reload();
   await expect(page).toHaveURL(/\/filament\/spools/);
-  await expect(sidebar.getByRole("link", { name: "Filament" })).toHaveAttribute("aria-current", "page");
+  await expect(sidebar.getByRole("link", { name: "My spools", exact: true })).toHaveAttribute("aria-current", "page");
 });
 
 test("the sidebar stays put and can reclaim width without changing the fleet", async ({ page }) => {
@@ -136,7 +149,7 @@ test("the sidebar stays put and can reclaim width without changing the fleet", a
   });
   await page.getByRole("button", { name: "Printing: 12" }).click();
   const nav = page.getByRole("navigation", { name: "Main" });
-  const printers = nav.getByRole("link", { name: "Printers" });
+  const printers = groupButton(nav, "Printers");
   const sidebar = page.getByRole("complementary");
   const logo = sidebar.locator(".sidebar-mark");
   const logoTop = (await bounds(logo)).y;
@@ -173,7 +186,7 @@ test("the sidebar stays put and can reclaim width without changing the fleet", a
   expect((await bounds(page.getByRole("main"))).x).toBeLessThan(expandedX);
   await expect(page.getByRole("button", { name: "Printing: 12" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("article")).toHaveCount(12);
-  await expect(printers).toHaveAttribute("aria-current", "page");
+  await expect(printers).toHaveAttribute("data-current-group", "");
 
   await printers.focus();
   await expect(printers).toBeFocused();
@@ -189,8 +202,8 @@ test("the sidebar stays put and can reclaim width without changing the fleet", a
   ).toBe(true);
   await page.keyboard.press("Escape");
   await expect(label).toBeHidden();
-  const filament = nav.getByRole("link", { name: "Filament" });
-  await filament.hover();
+  const filament = groupButton(nav, "Filament");
+  await filament.focus();
   await expect(nav.getByRole("tooltip", { name: "Filament" })).toBeVisible();
   expect(writes).toEqual([]);
 });
@@ -217,10 +230,10 @@ test("a short window can reach every rail link, and the rail survives reload and
   await expect(discover).toBeInViewport({ ratio: 1 });
   await page.getByRole("main").getByRole("heading", { name: "Printers", exact: true }).hover();
   await expect(workspace).toHaveAttribute("aria-expanded", "false");
-  await nav.getByRole("link", { name: "Printers" }).focus();
-  for (const name of ["Filament", "Workspace", "Production"]) {
+  await groupButton(nav, "Printers").focus();
+  for (const name of ["Filament", "Workspace"] as const) {
     await page.keyboard.press("Tab");
-    const link = name === "Workspace" ? workspace : nav.getByRole("link", { name });
+    const link = groupButton(nav, name);
     await expect(link).toBeFocused();
     await expect(link).toBeInViewport({ ratio: 1 });
     if (name === "Workspace") {
@@ -247,7 +260,7 @@ test("a short window can reach every rail link, and the rail survives reload and
   expect((await bounds(expand)).y).toBe(toggleTop);
   expect((await bounds(logo)).y).toBe(logoTop);
   await page.keyboard.press("Shift+Tab");
-  await expect(nav.getByRole("link", { name: "Production" })).toBeFocused();
+  await expect(workspace).toBeFocused();
   await expect(page.getByRole("link", { name: "Settings" })).toHaveCount(0);
   await workspace.press("Enter");
   await expect(workspace).toHaveAttribute("aria-expanded", "true");
@@ -274,7 +287,7 @@ test("desktop Help and About use the inactive sidebar color until selected or op
   const about = sidebar.getByRole("button", { name: "About Prism3D" });
   const help = sidebar.getByRole("link", { name: "Help", exact: true });
   const settings = sidebar.getByRole("link", { name: "Settings" });
-  const printers = sidebar.getByRole("link", { name: "Printers", exact: true });
+  const printers = sidebar.getByRole("link", { name: "All printers", exact: true, includeHidden: true });
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     await expect(sidebar).toHaveCSS("color-scheme", colorScheme);
@@ -295,7 +308,7 @@ test("desktop Help and About use the inactive sidebar color until selected or op
     await expect(help).toHaveCSS("color", active);
     await expect(help.locator("svg")).toHaveCSS("color", active);
     await expect(printers).toHaveCSS("color", idle);
-    await printers.press("Enter");
+    await (await groupLink(sidebar, "Printers", "All printers")).press("Enter");
   }
 });
 
@@ -308,7 +321,9 @@ test("desktop Help sits between About and Settings and expanding the rail restor
   const settings = sidebar.getByRole("link", { name: "Settings" });
   const collapse = sidebar.getByRole("button", { name: "Collapse sidebar" });
   const expand = sidebar.getByRole("button", { name: "Expand sidebar" });
-  await expect.poll(() => destinations(nav)).toEqual(["/", "/filament", "/production"]);
+  await expect
+    .poll(() => destinations(nav))
+    .toEqual(["/", "/printers/queue", "/printers/maintenance", "/printers/parts", "/printers/timelapses"]);
   const help = sidebar.getByRole("link", { name: "Help", exact: true });
   await expect(help).toHaveAttribute("href", "/help");
   const aboutRow = await bounds(about);
@@ -413,22 +428,25 @@ test("the phone menu remains reachable while scrolling and dismisses without shi
   await expect(nav).toBeHidden();
   await menu.press("Enter");
   await expect(close).toBeFocused();
-  await expect.poll(() => destinations(nav)).toEqual(["/", "/filament", "/production", "/settings", "/help"]);
-  // The open menu spells each destination out, not only its icon.
-  for (const name of ["Printers", "Filament", "Production", "Settings", "Help"]) {
+  await expect.poll(() => destinations(nav)).toEqual(["/settings", "/help"]);
+  // The open menu spells each destination and group out, not only its icon.
+  for (const name of ["Settings", "Help"]) {
     await expect(nav.getByRole("link", { name, exact: true }).getByText(name, { exact: true })).toBeVisible();
   }
+  for (const name of ["Printers", "Filament"] as const) {
+    await expect(groupButton(nav, name).getByText(name, { exact: true })).toBeVisible();
+  }
   await expect(workspaceButton(nav)).toHaveAttribute("aria-expanded", "false");
-  await expect(nav.getByRole("link", { name: "Printers" })).toHaveAttribute("aria-current", "page");
+  await expect(groupButton(nav, "Printers")).toHaveAttribute("data-current-group", "");
   await page.keyboard.press("Tab");
-  await expect(nav.getByRole("link", { name: "Printers" })).toBeFocused();
+  await expect(groupButton(nav, "Printers")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(nav).toBeHidden();
   await expect(menu).toBeFocused();
 
   await menu.click();
   await page.keyboard.press("Tab");
-  await expect(nav.getByRole("link", { name: "Printers" })).toBeFocused();
+  await expect(groupButton(nav, "Printers")).toBeFocused();
   await page.mouse.click(2, 600);
   await expect(nav).toBeHidden();
   await expect(menu).toBeFocused();
@@ -452,7 +470,7 @@ test("the phone menu remains reachable while scrolling and dismisses without shi
   await expect(main.getByRole("button", { name: "Add printer" })).toBeFocused();
 
   await menu.click();
-  await nav.getByRole("link", { name: "Filament" }).click();
+  await (await groupLink(nav, "Filament", "My spools")).click();
   await expect(page.getByRole("heading", { name: "Filament", exact: true })).toBeVisible();
   await expect(menu).toHaveAttribute("aria-expanded", "false");
 });

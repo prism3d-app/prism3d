@@ -117,8 +117,9 @@ export class Prism3dFrame extends LitElement {
     const navId = `prism3d-navigation-${this.#id}`;
     const verified = this.#verified;
     // Standalone Projects has always treated its local host as a profile for navigation.
-    const guest = this.accessRole === "guest" && product !== "projects";
-    const navigation = verified ? releaseNavigation(this.#manifest, guest) : undefined;
+    const role = product === "projects" && this.accessRole === "guest" ? "member" : (this.accessRole ?? "guest");
+    const guest = role === "guest";
+    const navigation = verified ? releaseNavigation(this.#manifest, role) : undefined;
     return html`
       <aside class="sidebar" ?data-menu-open=${verified && this.#menu.open} @focusout=${this.#menu.leave}>
         <div class="sidebar-top">

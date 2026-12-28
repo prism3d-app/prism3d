@@ -13,7 +13,7 @@ async fn printer_photo_pages_need_an_admin_even_in_an_open_workshop() {
     };
     let app = common::serve_with(&db, options).await;
     for page in [
-        "/timelapses".to_owned(),
+        "/printers/timelapses".to_owned(),
         format!("/plate-check/{}", Uuid::new_v4()),
     ] {
         let path = format!("{}{page}", app.url);
@@ -27,7 +27,7 @@ async fn printer_photo_pages_need_an_admin_even_in_an_open_workshop() {
     }
     db.host_pool.close().await;
     assert_eq!(
-        fetch(format!("{}/timelapses", app.url), Some(&admin))
+        fetch(format!("{}/printers/timelapses", app.url), Some(&admin))
             .await
             .status(),
         500

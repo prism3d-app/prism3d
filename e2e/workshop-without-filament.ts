@@ -16,8 +16,10 @@ test("a Workshop without Filament keeps printer slot details without calling Fil
   const { apps } = await releaseManifest(page);
   expect(apps.map(({ id }) => id)).toEqual(["printers", "help", "settings"]);
   const nav = page.getByRole("navigation", { name: "Main" });
-  await expect(nav.getByRole("link", { name: "Printers", exact: true })).toHaveAttribute("href", "/");
-  await expect(nav.getByRole("link")).toHaveCount(1);
+  await expect(nav.getByRole("link", { name: "All printers", exact: true })).toHaveAttribute("href", "/");
+  await expect(nav.getByRole("link")).toHaveCount(4);
+  await expect(nav.getByRole("link", { name: "Print queue", exact: true, includeHidden: true })).toHaveCount(0);
+  expect((await page.request.get("/printers/queue", { maxRedirects: 0 })).status()).toBe(404);
   await addSlotPrinter(page);
   await page.reload();
 

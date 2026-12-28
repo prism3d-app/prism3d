@@ -13,8 +13,7 @@ test("expanded Workspace opens on hover or Space and dismisses without leaving t
   const trigger = workspaceButton(nav);
   const library = nav.getByRole("link", { name: "Library", exact: true });
   const discover = nav.getByRole("link", { name: "Discover", exact: true });
-  const production = nav.getByRole("link", { name: "Production", exact: true });
-  const printers = nav.getByRole("link", { name: "Printers", exact: true });
+  const printers = nav.getByRole("link", { name: "All printers", exact: true });
   const heading = page.getByRole("heading", { name: "Printers", exact: true });
 
   await expect(trigger).toHaveJSProperty("tagName", "BUTTON");
@@ -53,8 +52,6 @@ test("expanded Workspace opens on hover or Space and dismisses without leaving t
   await page.keyboard.press("ArrowLeft");
   await expect(trigger).toBeFocused();
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
-  await page.keyboard.press("Tab");
-  await expect(production).toBeFocused();
   await expect(printers).toHaveAttribute("aria-current", "page");
   await expect(trigger).not.toHaveAttribute("aria-current");
   await expect(page).toHaveURL("/");
@@ -83,7 +80,7 @@ test.describe("phone Workspace", () => {
     await expect(trigger).toHaveAttribute("aria-expanded", "true");
     await expect
       .poll(() => destinations(nav))
-      .toEqual(["/", "/filament", "/workspace/library", "/workspace/discover", "/production", "/settings", "/help"]);
+      .toEqual(["/workspace/library", "/workspace/discover", "/settings", "/help"]);
     await expect(discover).toHaveAttribute("aria-current", "page");
     await expect(trigger).not.toHaveAttribute("aria-current");
     await expect(library).toHaveAttribute("href", "/workspace/library");

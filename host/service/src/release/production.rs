@@ -1,4 +1,4 @@
-use axum::extract::{RawQuery, State};
+use axum::extract::{OriginalUri, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
 use prism3d_contracts::host::identity_v1::{Action, Identity, IdentityError};
@@ -22,7 +22,7 @@ async fn authorize(host: &Host, headers: &HeaderMap) -> Result<(), IdentityError
 
 pub(super) async fn page(
     State(host): State<Host>,
-    RawQuery(query): RawQuery,
+    OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
 ) -> Response {
     let Some(index) = &host.web_index else {
@@ -31,12 +31,11 @@ pub(super) async fn page(
     match authorize(&host, &headers).await {
         Ok(()) => Html(index.to_string()).into_response(),
         Err(IdentityError::NotAdmitted) => {
-            let target = match query.filter(|query| !query.is_empty()) {
-                Some(query) => format!("/production?{query}"),
-                None => "/production".into(),
-            };
+            let target = uri
+                .path_and_query()
+                .map_or(uri.path(), axum::http::uri::PathAndQuery::as_str);
             see_other(
-                &format!("/login?next={}", urlencoding::encode(&target)),
+                &format!("/login?next={}", urlencoding::encode(target)),
                 None,
             )
         }

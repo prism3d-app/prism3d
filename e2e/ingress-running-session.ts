@@ -12,7 +12,7 @@ test("a session keeps running under the Supervisor prefix until access ends", as
   await page.goto(`${member.prefix}/filament`);
   const same = samePage(page);
   const { app, before, sections } = await keepsRunning(page);
-  expect(sections).toEqual(["Filament", "Help", "Settings"]);
+  expect(sections).toEqual(["My spools", "Catalog", "Places", "Help", "Settings"]);
   await expect(page).toHaveURL(`${member.prefix}/stand-in`);
 
   await answerAccess(page, 503);

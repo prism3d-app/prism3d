@@ -1,8 +1,11 @@
 {
   "id": "production",
+  "label": "Print queue",
   "help": ["production.availability"],
-  "routes": [{ "path": "/production", "element": "production-page" }],
-  "sidebar": [{ "path": "/production", "label": "Production" }],
+  "routes": [{ "path": "/printers/queue", "element": "production-page" }],
+  "sidebar": [
+    { "path": "/printers/queue", "label": "Print queue", "group": "printers", "order": 1, "access": "member" }
+  ],
   "settingsSections": [],
   "elements": [{ "tag": "production-page" }],
   "uses": []
