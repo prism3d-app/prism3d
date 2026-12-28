@@ -1,4 +1,4 @@
-name: Semgrep fork review
+name: Semgrep fork and Dependabot review
 
 on:
   workflow_run:
@@ -12,7 +12,8 @@ jobs:
     if: >-
       github.repository == 'prism3d-app/prism3d' &&
       github.ref == 'refs/heads/main' &&
-      github.event.workflow_run.head_repository.full_name != github.repository
+      (github.event.workflow_run.head_repository.full_name != github.repository ||
+      github.event.workflow_run.actor.login == 'dependabot[bot]')
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     permissions:
