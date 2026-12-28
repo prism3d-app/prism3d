@@ -64,6 +64,7 @@ export class CadEditor extends LitElement {
   readonly #picking = new Picking(this, this.#menu, this.#inspection, this.#repair);
   readonly #bodies = new BodyTree({
     changed: () => this.requestUpdate(),
+    focus: this.#picking.focus,
     menu: (event, part) => {
       if (!this.#repair.phase) this.#menu.fromList(event, part);
     },
@@ -223,7 +224,7 @@ export class CadEditor extends LitElement {
         ${this.#menu.render()}
       </section>
       <footer class="cad-editor-status">
-        ${selectionStatus(design, isSlow, this.#picking.box, this.#inspection, this.#repair)}
+        ${selectionStatus(design, isSlow, this.#picking, this.#inspection, this.#repair)}
         <p class="cad-editor-note cad-editor-shortcut">
           <kbd class="cad-editor-key">Shift+H</kbd> ${hasPanel ? "Hide panels" : "Show panels"}
         </p>

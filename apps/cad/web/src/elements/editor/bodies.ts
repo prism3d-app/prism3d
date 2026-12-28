@@ -4,6 +4,7 @@ import type { Shown } from "../../open/worker-side";
 import { namesOf } from "../../select/names";
 import { type Model, type Parts, type Picked, wholeBody } from "../../select/parts";
 import type { Selection } from "../../select/selection";
+import { shiftActivate } from "./activation";
 import "./bodies.css";
 
 const cube = svg`<path d="M2.5 5.25 9 9m0 0 6.5-3.75M9 9v7.5M15.75 6A1.5 1.5 0 0 0 15 4.7l-5.25-3a1.5 1.5 0 0 0-1.5 0L3 4.7A1.5 1.5 0 0 0 2.25 6v6A1.5 1.5 0 0 0 3 13.3l5.25 3a1.5 1.5 0 0 0 1.5 0l5.25-3A1.5 1.5 0 0 0 15.75 12Z" />`;
@@ -29,6 +30,7 @@ export function hiddenNote(shown: Shown, drawing: DrawStore, ids?: readonly stri
 
 interface TreeOptions {
   readonly changed: () => void;
+  readonly focus: (part: Picked | undefined) => void;
   readonly menu: (event: MouseEvent | KeyboardEvent, part: Picked) => void;
   readonly allows: (part: Picked) => boolean;
   /** True when a tool handled the click instead of selecting the part. */
@@ -74,20 +76,29 @@ export class BodyTree {
 
   #choose(selection: Selection, part: Picked, name: string, hidden: boolean) {
     const picked = selection.has(part);
-    const choose = (event: MouseEvent) => {
+    const choose = (adds: boolean) => {
       if (this.options.pick(part)) return;
-      selection.click(part, event.shiftKey);
+      selection.click(part, adds);
       this.options.changed();
     };
     const menu = (event: MouseEvent | KeyboardEvent) => this.options.menu(event, part);
+    const key = (event: KeyboardEvent) => {
+      if (!shiftActivate(event, () => choose(true))) menu(event);
+    };
+    const focus = ({ currentTarget }: FocusEvent) => {
+      if (currentTarget instanceof Element && currentTarget.matches(":focus-visible")) this.options.focus(part);
+    };
     return html`
-      <button class="cad-editor-part" type="button" aria-pressed=${picked}
+      <button class="cad-editor-part" type="button" aria-pressed=${picked} ?data-row-focus=${part.kind !== "edge"}
         ?disabled=${hidden || !selection.allows(part.kind) || !this.options.allows(part)}
-        @click=${choose} @contextmenu=${menu} @keydown=${menu}>
+        @click=${(event: MouseEvent) => choose(event.shiftKey)} @contextmenu=${menu} @keydown=${key}
+        @focus=${focus} @blur=${this.#blur}>
         ${part.kind === "body" ? html`<svg class="cad-editor-glyph" viewBox="0 0 18 18" aria-hidden="true">${cube}</svg>` : nothing}
         <span class="cad-editor-row-name">${name}</span>
       </button>`;
   }
+
+  #blur = () => this.options.focus(undefined);
 
   #faces({ id, parts, isHidden }: Model, selection: Selection) {
     if (!parts) return nothing;
