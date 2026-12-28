@@ -21,6 +21,65 @@ pub(super) enum Visibility {
     Release(SourceId),
 }
 
+pub(super) async fn legacy_inputs(pool: &Pool) -> sqlx::Result<bool> {
+    let rows =
+        |table: &'static str| Expr::exists(Query::select().expr(Expr::val(1)).from(table).take());
+    let pending = rows(BINDINGS)
+        .or(rows("place_sensor_observations"))
+        .or(rows("dryer_samples"))
+        .or(rows("assisted_temperatures"));
+    has_inputs(
+        pool,
+        pending,
+        Expr::col("ordered_inputs").not(),
+        Expr::col("ordered_start_submicro").is_null(),
+    )
+    .await
+}
+
+pub(super) async fn ordered_inputs(pool: &Pool) -> sqlx::Result<bool> {
+    // Retired intervals and a finished plan's peak witness are history.
+    let open = super::channels::open().expr(Expr::val(1)).take();
+    let candidates = Query::select()
+        .expr(Expr::val(1))
+        .from("assisted_channel_temperatures")
+        .and_where(Expr::col("session_id").equals(("dryer_sessions", "id")))
+        .take();
+    has_inputs(
+        pool,
+        Expr::exists(open),
+        Expr::col("ordered_inputs")
+            .or(Expr::col("input_cursor").is_not_null())
+            .or(Expr::col("input_review")),
+        Expr::col("ordered_start_submicro")
+            .is_not_null()
+            .or(Expr::exists(candidates)),
+    )
+    .await
+}
+
+// One snapshot. Every automatic run lives in its detector's settings;
+// an assisted timer can exist without any meter, setting or binding.
+async fn has_inputs(pool: &Pool, pending: Expr, detector: Expr, timer: Expr) -> sqlx::Result<bool> {
+    let settings = Query::select()
+        .expr(Expr::val(1))
+        .from("dryer_settings")
+        .and_where(detector)
+        .take();
+    let timers = Query::select()
+        .expr(Expr::val(1))
+        .from("dryer_sessions")
+        .and_where(Expr::col("active"))
+        .and_where(timer)
+        .take();
+    query_pool!(
+        pool,
+        Query::select().expr(pending.or(Expr::exists(settings)).or(Expr::exists(timers))),
+        query_scalar_with,
+        fetch_one
+    )
+}
+
 pub(super) async fn list(pool: &Pool, visibility: Visibility) -> sqlx::Result<Vec<Binding>> {
     // Only admins need to see dormant bindings so they can unlink them.
     let source = match visibility {

@@ -23,7 +23,7 @@ use prism3d_contracts::{
 };
 use tokio::{sync::watch, task::JoinHandle};
 
-pub use self::dryer::{DryerError, DryerStatus};
+pub use self::dryer::{AssistedTemperature, DryerError, DryerStatus};
 use self::{dryer::Dryers, publication::Destination};
 use crate::{LocalHomeAssistant, tasmota::Tasmota};
 use prism3d_home_assistant::HomeAssistantDevices;
@@ -117,7 +117,7 @@ impl Source {
 pub struct PowerRefresh {
     source: Source,
     selected: HashMap<Endpoint, Destination>,
-    dryers: Option<Dryers>,
+    dryers: Option<Box<Dryers>>,
     outages_lost: bool,
 }
 
@@ -160,16 +160,26 @@ impl PowerRefresh {
     /// Registration callback for Machines. Does not start a worker.
     #[must_use]
     pub fn machines(&self, bindings: Arc<dyn BindingOwner>) -> (DeviceGrant, Devices) {
+        self.devices(ResourceOwner::Machines, bindings)
+    }
+
+    /// Bind place monitoring to the same provider, live slots and authority
+    /// as the publisher, without registering Machines or a second poller.
+    #[must_use]
+    pub fn filament(&self, bindings: Arc<dyn BindingOwner>) -> (DeviceGrant, Devices) {
+        self.devices(ResourceOwner::Filament, bindings)
+    }
+
+    fn devices(
+        &self,
+        owner: ResourceOwner,
+        bindings: Arc<dyn BindingOwner>,
+    ) -> (DeviceGrant, Devices) {
         match &self.source {
-            Source::HomeAssistant(host) => {
-                bind_device_host(ResourceOwner::Machines, host.clone(), bindings)
+            Source::HomeAssistant(host) => bind_device_host(owner, host.clone(), bindings),
+            Source::Independent(plug, authority) => {
+                bind_devices(owner, authority.clone(), plug.clone(), bindings)
             }
-            Source::Independent(plug, authority) => bind_devices(
-                ResourceOwner::Machines,
-                authority.clone(),
-                plug.clone(),
-                bindings,
-            ),
         }
     }
 
@@ -232,7 +242,7 @@ pub struct Refresh {
     pub status: Result<Connection, DeviceError>,
     /// Latched if the provider overflowed its unpublished outage buffer.
     pub outages_lost: bool,
-    /// Separate from graph history. `None` means no paired registration.
+    /// Separate from graph history. Covers both temperature and paired writes.
     pub dryers: Option<DryerStatus>,
     /// Channels with an in-flight write. Health is visible before they finish.
     pub pending: HashSet<Endpoint>,
@@ -280,8 +290,10 @@ impl PowerMonitor {
     }
 
     /// Drain any in-flight publish without releasing its source fence early.
-    /// Inspect `PowerRefresh::unresolved` on the returned owner: a completed
-    /// submission may have been refused rather than committed.
+    /// Inspect `dryer_status`, `unresolved_temperatures`, `unresolved_dryers`
+    /// and `unresolved` on the returned owner. A completed submission may
+    /// have been refused. Retire the temperature registration separately
+    /// only after reconciling the queue.
     ///
     /// # Errors
     /// Reports an interrupted worker rather than claiming a clean shutdown.

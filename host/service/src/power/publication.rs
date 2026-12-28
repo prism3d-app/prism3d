@@ -241,9 +241,9 @@ impl PowerRefresh {
     ) -> Result<(), JoinError> {
         let (endpoint, receipt) = match self.settle(result?) {
             Completion::Measurement(endpoint, receipt) => (endpoint, receipt),
-            Completion::Dryer(receipt) => {
-                if receipt.is_ok()
-                    && let Some(dryers) = &mut self.dryers
+            Completion::Dryer(_) => {
+                if let Some(dryers) = &mut self.dryers
+                    && dryers.ready()
                 {
                     dryers.dispatch(&self.source, tasks);
                 }
