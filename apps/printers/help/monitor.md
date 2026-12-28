@@ -17,6 +17,16 @@ The large number on each tile is the measured temperature. If the bed shows **54
 
 On a local printer, select a temperature tile to see its **History**. On a phone the graph opens at the bottom of the screen. Not every printer reports every temperature or target.
 
+## Read a print graph
+
+Where **This print** is available with a reading selector, open a temperature or fan tile and select the reading you want. Check the printer, print name and run before comparing values. A job can show readings during warm-up before it [counts in history](help:printers.print-history).
+
+The solid line shows readings. A dashed line shows a reported target. Choose **Table** for times, values and gaps in text. Min, max and average use measured values, not estimates or the number of points drawn. A summary covers several measurements.
+
+A gap is not a zero. The channel may have been unavailable, capture may have been off, or older readings may no longer be kept. **Coverage unknown** means Prism3D cannot confirm what happened during that interval. Live readings do not fill gaps.
+
+The hour and day ranges show device history for the tile you opened, including other prints. Choose **This print** to return. **Close** or Escape returns to the tile.
+
 ## Why can I see progress but not pause?
 
 - Guests and Members can follow a shared print. Only an Admin can pause, resume or stop it, and only if the connection supports the action.

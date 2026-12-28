@@ -3,6 +3,7 @@
 
 mod commands;
 mod handoff;
+mod job_observer;
 mod materials;
 mod observation;
 mod pictures;

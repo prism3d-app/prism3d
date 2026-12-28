@@ -10,6 +10,13 @@
 - Resolve `absent` from release composition. Do not initialize, subscribe to or attempt to backfill an omitted optional owner; fail registration for a missing required one. A configured owner that fails, times out or cannot verify a precondition is `unavailable`, not `absent` or an empty result. Do not use that failure to drop holds, ignore a safety check or grant broader access.
 - The four [release compositions](../adr/0006-helm-and-compose.md#product-and-distribution-are-separate-choices) include Host, Storage and Observations once each. Printers registers Machines; Filament and Projects register their respective owner in each standalone release. The Slicer owner joins both releases that include Projects when [#1128](https://github.com/prism3d-app/prism3d/issues/1128) builds it; CAD has no owner. Production is bundle-only, requires Machines and Projects, and can work without Filament matching. Settings owns no database. The target includes the [Automations owner](../adr/0010-running-services.md#user-defined-automations) in the bundle, standalone Printers and standalone Filament, not standalone Projects.
 
+## Slicer v1
+
+[`slicer_v1`](../../crates/contracts/src/slicer_v1.rs) carries one edited
+plate and the selected engine's own settings, progress, messages, estimates
+and complete output. See [background server slices](slicer-jobs.md) for
+execution, cancellation, authority and the private job API.
+
 ## Host identity v1
 
 [`identity_v1`](../../crates/contracts/src/host/identity_v1.rs) separates admission from an action check. The inputs come from the existing [session admission](../../crates/identity/src/sign_in/session.rs), [workshop action checks](../../crates/identity/src/sign_in/permissions.rs), [Filament access](../../apps/filament/service/src/access.rs), [Projects profile extraction](../../apps/projects/service/src/lib.rs) and [Production queue authorization](production-queue.md). Host remains the only writer of profiles, grants and sign-in policy.
@@ -256,11 +263,20 @@ the grant before opening rules. Keep that coalescing, payload-free signal in
 the trusted release; it authorizes no read. Transfer the grant and owner to
 [`jobs::Jobs`](../../apps/automations/service/src/jobs.rs). Do not pass
 job capabilities to a browser or reuse them outside a single Host hold.
+If Machines is included but the journal cannot be mounted, give the
+verifier to `AutomationJobs::references_only` instead. It applies the same
+grant, profile and shared-reference checks without a subscription or a
+live input. An omitted Machines domain has no such registration.
 
 - Use `admin` with the current [Host Admin hold](#host-automation-access-v1).
   `visible` permits review of shared references, even after removal. `input`
   requires an enabled job rule and an actual configured workshop connection.
   A personal cloud snapshot is not one. Missing equipment has no input.
+  Register or resume the Machines sessions before enabling rules. A saved
+  connection without a running observer for its exact revision (for example,
+  an interrupted edit) is `Unavailable`, not an empty feed. Recover the
+  observer before retrying. This verifies registration, not reachability:
+  an offline printer can still have committed facts to read.
 - Use `execution` with the original enabler's fresh `RunHold`; there is no
   separate machine or rule argument. Check destination access separately
   on both paths. Keep the returned `Input` and Host permission through

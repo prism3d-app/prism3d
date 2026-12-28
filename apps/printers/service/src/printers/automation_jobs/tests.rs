@@ -89,6 +89,7 @@ impl Fixture {
             generation: generation.into(),
         };
         let sessions = Sessions::default();
+        sessions.synthetic_observer(MACHINE, BINDING);
         let (grant, verifier) = bind();
         let window = RecoveryWindow::new(TimeDelta::days(1), NonZeroU64::new(32).unwrap()).unwrap();
         let jobs = AutomationJobs::new(db.pool.clone(), &sessions, verifier, verified, window);
@@ -175,6 +176,29 @@ async fn real_job_commits_wake_once_and_report_outcomes_even_below_the_print_thr
 }
 
 #[tokio::test]
+async fn reference_only_registration_checks_the_grant_and_cannot_open_a_feed() {
+    let (grant, verifier) = bind();
+    let jobs = AutomationJobs::references_only(verifier);
+    let (foreign, _) = bind();
+    let hold = admin();
+    assert_eq!(
+        jobs.administer(&foreign, &hold).err(),
+        Some(ReadError::Forbidden)
+    );
+    let admitted = jobs.administer(&grant, &hold).unwrap();
+    assert_eq!(admitted.visible(status().rule), Ok(()));
+    assert_eq!(jobs.subscribe(&grant).err(), Some(ReadError::Unavailable));
+    assert_eq!(
+        admitted.input(status()).await.err(),
+        Some(ReadError::Unavailable)
+    );
+    assert_eq!(
+        jobs.execution(&grant, &run(status())).await.err(),
+        Some(ReadError::Unavailable)
+    );
+}
+
+#[tokio::test]
 async fn only_the_registered_hold_and_exact_enablement_can_read_the_binding() {
     let f = Fixture::new().await;
     let (foreign, _) = bind();
@@ -255,6 +279,9 @@ async fn a_live_page_cannot_follow_an_out_of_band_replacement_or_outgrow_its_tai
     let origin = feed.tail();
     f.record(JOB).await;
     assert_eq!(feed.next(origin).await, Ok(None));
+    f.sessions.stop(MACHINE);
+    assert_eq!(feed.next(origin).await, Err(ReadError::Unavailable));
+    f.sessions.synthetic_observer(MACHINE, BINDING);
     assert_eq!(
         feed.next(Cursor {
             position: 1,
@@ -263,12 +290,14 @@ async fn a_live_page_cannot_follow_an_out_of_band_replacement_or_outgrow_its_tai
         .await,
         Err(ReadError::InvalidHistory)
     );
+    let next_binding = Uuid::new_v4();
     let replace = Query::update()
         .table("printers")
-        .value("connection_revision", Uuid::new_v4())
+        .value("connection_revision", next_binding)
         .take();
     query_pool!(&f.db.pool, replace, query_with, execute).unwrap();
     assert_eq!(feed.next(origin).await, Err(ReadError::DifferentHistory));
+    f.sessions.synthetic_observer(MACHINE, next_binding);
     assert_ne!(f.feed().await.tail().history, origin.history);
 }
 

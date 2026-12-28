@@ -48,7 +48,11 @@ export interface PanelView {
   readonly value: number;
   readonly unit: Unit;
   readonly reading: PanelReading;
-  readonly history: { readonly series: string; readonly name: string };
+  readonly history: {
+    readonly series: string;
+    readonly name: string;
+    readonly print?: { readonly started: string; readonly paused: boolean } | undefined;
+  };
   readonly savedTarget?: boolean;
   readonly message?: PrinterError;
   readonly monitoring?: string;
@@ -130,6 +134,13 @@ function heaterTile(printer: Printer, reading: Reading, link: PrusaLink | undefi
   };
 }
 
+function printContext(printer: Printer) {
+  if (!printer.print_readings) return undefined;
+  // A change on the card invalidates the selection. Only Machines' current
+  // endpoint can supply the durable job ID and eligible channel IDs.
+  return { started: String(printer.job_started_at ?? ""), paused: printer.job_state === "paused" };
+}
+
 interface HeaterSupport {
   readonly settable: string | undefined;
   readonly message: PrinterError | undefined;
@@ -151,6 +162,7 @@ function heaterPanel(printer: Printer, reading: Reading, access: ControlAccess, 
     history: {
       series: reading.heater ?? reading.label.toLowerCase(),
       name: chamber ? "Chamber" : reading.heater === "bed" ? "Bed" : "Nozzle",
+      print: printContext(printer),
     },
     savedTarget: savedTarget != null,
     ...(message ? { message } : {}),
@@ -193,7 +205,7 @@ export function fanTile(printer: Printer, fan: Fan, access: ControlAccess): Tile
       value: fan.percent,
       unit: "%",
       reading: { target: null, caption: fan.id ? (idle(printer) ? null : "Auto · set by the print") : "Auto" },
-      history: { series: `fan:${fan.label}`, name: title },
+      history: { series: `fan:${fan.label}`, name: title, print: printContext(printer) },
       ...(monitoring
         ? { monitoring: "Fan speed can’t be set from Prism3D while this printer is monitoring only." }
         : {}),

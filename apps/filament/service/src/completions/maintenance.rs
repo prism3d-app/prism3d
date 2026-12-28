@@ -26,7 +26,11 @@ impl Feed {
         place: PlaceId,
         policy: RecoveryWindow,
     ) -> sqlx::Result<()> {
-        let mut db = self.pool.begin().await?;
+        let pool = self
+            .pool
+            .as_ref()
+            .ok_or_else(|| protocol("no completion journal mounted"))?;
+        let mut db = pool.begin().await?;
         let scope = Expr::col("place_id").eq(Uuid::from(place));
         let (floor, tail): (i64, i64) = query_tx!(
             &mut db,

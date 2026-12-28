@@ -1,4 +1,5 @@
 import type { HistoryUnit, Point } from "./history-data";
+import type { Gap, PrintGraph, PrintPoint } from "./print-data";
 
 /** Three or four round ticks that cover every reading and target. A flat line still gets a span. */
 export function ticks(values: readonly number[], percent: boolean): number[] {
@@ -30,7 +31,7 @@ function clock(seconds: number) {
 }
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const DAY = 24 * 60 * 60;
+export const DAY = 24 * 60 * 60;
 
 /** A time on the axis: time for a day or less, day and time for two days, just the day for longer. */
 export function tick(seconds: number, span: number) {
@@ -58,6 +59,20 @@ export function gaps(points: readonly Point[], to: number): [number, number][] {
 
 export type ReadingPoint = Point & { readonly value: number };
 
+export interface Series {
+  readonly kind: "device" | "print";
+  readonly from: number;
+  readonly to: number;
+  readonly origin: number;
+  readonly unit: HistoryUnit;
+  readonly bands: readonly [number, number][];
+  readonly readings: readonly ReadingPoint[][];
+  readonly means: readonly { readonly from: number; readonly to: number; readonly value: number }[];
+  readonly hover:
+    | { readonly at: number; readonly value: number; readonly time: string; readonly reading: string }
+    | undefined;
+}
+
 export function hasReading(point: Point): point is ReadingPoint {
   return point.value !== null;
 }
@@ -77,8 +92,8 @@ export function runs(points: readonly Point[]): ReadingPoint[][] {
   return out;
 }
 
-export function nearestReading(points: readonly ReadingPoint[], at: number): ReadingPoint | undefined {
-  let best: ReadingPoint | undefined;
+export function nearestReading<T extends ReadingPoint>(points: readonly T[], at: number): T | undefined {
+  let best: T | undefined;
   for (const point of points) {
     if (!best || Math.abs(point.at - at) < Math.abs(best.at - at)) best = point;
   }
@@ -99,4 +114,73 @@ export function trace(run: readonly ReadingPoint[], x: Scale, y: Scale, step: bo
       return step ? `H${x(at)}V${y(value)}` : `L${x(at)},${y(value)}`;
     })
     .join("");
+}
+
+export function fractionalSeconds(utc: string) {
+  return utc.match(/\.\d+/)?.[0] ?? "";
+}
+
+// Subtract the whole-second origin first so even a sub-millisecond range
+// can use the full plot width. Date.parse handles the wire's zone offset.
+function secondsSince(utc: string, origin: number) {
+  const whole = Math.floor(Date.parse(utc) / 1000);
+  return whole - origin + Number(`0${fractionalSeconds(utc)}`);
+}
+
+/** One chronological order for the plot and the table. Keep tied samples in wire order. */
+export function timeline(graph: PrintGraph) {
+  const origin = Math.floor(Date.parse(graph.from) / 1000);
+  const offset = (utc: string) => secondsSince(utc, origin);
+  const items: (PrintPoint | Gap)[] = [...graph.gaps, ...graph.points];
+  const rows = items.map((item) => {
+    const from = offset("at" in item ? item.at : item.from);
+    return { item, from, to: "at" in item ? from : offset(item.to) };
+  });
+  rows.sort((a, b) => a.from - b.from);
+  return { origin, from: offset(graph.from), to: offset(graph.to), rows };
+}
+
+interface SampleMarker extends ReadingPoint {
+  readonly item: Extract<PrintPoint, { value: number }>;
+}
+
+/** Means describe intervals, not samples at either boundary. Neither the mean
+ * nor its last target extends an exact reading or setting into the interval. */
+export function printSeries({ rows, from, to, origin }: ReturnType<typeof timeline>) {
+  const bands: [number, number][] = [];
+  const means: { from: number; to: number; value: number; item: Extract<PrintPoint, { from: string }> }[] = [];
+  const readings: SampleMarker[][] = [];
+  let run: SampleMarker[] = [];
+  for (const row of rows) {
+    const { item } = row;
+    if ("quality" in item && item.quality !== "unavailable") {
+      if (!run.length || item.break_before) {
+        run = [];
+        readings.push(run);
+      }
+      run.push({ at: row.from, value: item.value, target: item.target, item });
+      continue;
+    }
+    run = [];
+    if ("reason" in item) bands.push([row.from, row.to]);
+    if ("stats" in item) means.push({ from: row.from, to: row.to, value: item.stats.mean, item });
+  }
+  return { origin, from, to, bands, means, readings };
+}
+
+function covers(run: readonly ReadingPoint[], at: number) {
+  const first = run[0];
+  const last = run.at(-1);
+  return first && last && at >= first.at && at <= last.at;
+}
+
+/** Never snap across an interruption, or beyond either end of the recorded series. */
+export function printHover(series: ReturnType<typeof printSeries>, pointer: number | undefined) {
+  if (pointer === undefined) return undefined;
+  const at = series.from + pointer * (series.to - series.from);
+  if (series.bands.some(([from, to]) => at >= from && at < to)) return undefined;
+  const mean = series.means.find(({ from, to }) => at >= from && at < to);
+  if (mean) return { at, value: mean.value, item: mean.item };
+  const covering = series.readings.find((run) => covers(run, at));
+  return covering && nearestReading(covering, at);
 }

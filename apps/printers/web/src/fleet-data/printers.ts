@@ -125,6 +125,8 @@ export type Printer = {
   paused_at?: number | null;
   /** While there is a job: when Prism3D first saw it, in Unix seconds. */
   job_started_at?: number | null;
+  /** Machines has mounted the authorized print selection and graph routes. */
+  print_readings?: boolean;
   /** While the door is open during a job: when it opened, in Unix seconds. */
   door_opened_at?: number | null;
 };

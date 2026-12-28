@@ -236,8 +236,13 @@ impl Rules for Automations {
             let mut statuses = Vec::new();
             for row in self.store.list().await? {
                 let status = row.state.status;
-                admin.visible(status.rule).await?;
-                statuses.push(status);
+                match admin.visible(status.rule).await {
+                    Ok(()) => statuses.push(status),
+                    // A reduced release must neither expose an omitted
+                    // domain nor lose the rules it does administer.
+                    Err(Error::Dependency(Problem::Missing)) => continue,
+                    Err(error) => return Err(error),
+                }
             }
             Ok(statuses)
         }))

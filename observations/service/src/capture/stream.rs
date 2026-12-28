@@ -21,7 +21,7 @@ pub type Selection = BTreeSet<Purpose>;
 #[derive(Clone)]
 pub(super) struct Stream {
     pub access: Arc<ProducerAccess>,
-    pub window: Window,
+    pub window: Arc<Window>,
     pub consumers: Arc<[Consumer]>,
     pub phase: Phase,
     pub registered_at: DateTime<Utc>,
@@ -60,7 +60,7 @@ impl Stream {
         }
         Self {
             access: Arc::new(access),
-            window: Window(uuid::Uuid::new_v4()),
+            window: Arc::new(Window(uuid::Uuid::new_v4())),
             consumers: consumers.into(),
             phase,
             registered_at: at,
@@ -75,20 +75,25 @@ impl Stream {
         }
     }
 
-    pub fn transition(
+    // Only a recovery reader can retain a window outside the recorder.
+    // Check before staging a clone: exclusive recorder access prevents
+    // another reader from acquiring it until the mutation has settled.
+    pub fn check_write(&mut self) -> Result<(), WriteError> {
+        Arc::get_mut(&mut self.window).ok_or(WriteError::Unavailable)?;
+        Ok(())
+    }
+
+    pub fn check_transition(
         &mut self,
         grant: &ProducerGrant,
         series: Series,
-        config: &Configuration,
-        phase: Phase,
         at: DateTime<Utc>,
     ) -> Result<(), WriteError> {
         self.access.authorize(grant, series)?;
         if at < self.watermark {
             return Err(WriteError::Conflict);
         }
-        self.configure(series, config, phase, at);
-        Ok(())
+        self.check_write()
     }
 
     pub fn configure(
