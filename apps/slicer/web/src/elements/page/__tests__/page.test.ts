@@ -1,0 +1,331 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { BrowserRuntime } from "@prism3d/shared/runtime";
+import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
+import type { FromWorker, Opened, ToWorker } from "../../../open/worker-side";
+import { element } from "../page";
+
+customElements.define("slicer-page", element);
+
+const { Worker } = globalThis;
+let runtime: BrowserRuntime;
+let worker: Reader;
+
+class Reader extends EventTarget {
+  ended = false;
+  message?: ToWorker;
+  readonly requests: ToWorker[] = [];
+
+  constructor() {
+    super();
+    worker = this;
+  }
+
+  postMessage(message: ToWorker) {
+    this.message = message;
+    this.requests.push(message);
+  }
+
+  terminate() {
+    this.ended = true;
+  }
+
+  finish(result: Opened) {
+    this.reply({ type: "opened", result });
+  }
+
+  reply(data: FromWorker) {
+    this.dispatchEvent(new MessageEvent("message", { data }));
+  }
+}
+
+beforeEach(() => {
+  Object.assign(globalThis, { Worker: Reader });
+  runtime = new BrowserRuntime({ installed: [] });
+});
+
+afterEach(() => {
+  runtime.openWork.end();
+  Object.assign(globalThis, { Worker });
+});
+
+async function visit() {
+  const page = new element();
+  page.runtime = runtime;
+  document.body.append(page);
+  await page.updateComplete;
+  return page;
+}
+
+const button = (name: string) => screen.getByRole("button", { name });
+
+function select(file?: File) {
+  const input = screen.getByLabelText("Device file");
+  fireEvent.change(input, { target: { files: file ? [file] : [] } });
+}
+
+test("choosing a device file immediately offers Cancel, even before the first worker message", async () => {
+  const page = await visit();
+  expect(button("From this device").hasAttribute("disabled")).toBe(false);
+  expect(screen.queryByRole("button", { name: "From Library" })).toBeNull();
+  select();
+  expect(runtime.openWork.sessions).toHaveLength(0);
+  const file = new File(["model"], "Bracket.step");
+  button("From this device").focus();
+  select(file);
+  await page.updateComplete;
+  expect(worker.message).toEqual({ type: "open", name: file.name, file });
+  expect(screen.getByRole("progressbar", { name: "Opening Bracket.step" }).hasAttribute("value")).toBe(false);
+  expect(document.activeElement).toBe(button("Cancel"));
+  fireEvent.click(button("Cancel"));
+  expect(worker.ended).toBe(true);
+  worker.finish({ status: "damaged" });
+  await page.updateComplete;
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(document.activeElement).toBe(button("From this device"));
+  expect(runtime.openWork.sessions).toHaveLength(0);
+});
+
+test.each([
+  { status: "damaged", at: "" },
+  { status: "unsafe", at: "" },
+  { status: "too-large" },
+  { status: "capacity" },
+  { status: "unreadable" },
+  { status: "sliced" },
+  { status: "unsupported" },
+  { status: "no-solids" },
+  { status: "invalid-solid", name: "Cover", number: 2 },
+  { status: "invalid-solid", name: null, number: 3 },
+  { status: "out-of-date" },
+  { status: "no-result" },
+] as const)("a %p refusal names the file and offers another choice", async (reason) => {
+  const page = await visit();
+  const file = new File([], "Spool holder.3mf");
+  select(file);
+  await page.updateComplete;
+  worker.finish(reason);
+  await page.updateComplete;
+  const alert = screen.getByRole("alert");
+  expect(alert.dataset["error"]).toBe(reason.status);
+  expect(within(alert).getByText(file.name).hidden).toBe(false);
+  expect(within(alert).queryByRole("link")).toBeNull();
+  if (reason.status === "invalid-solid") {
+    expect(within(alert).getByText(reason.name ?? "Part 3").hidden).toBe(false);
+  }
+  expect(document.activeElement).toBe(button("Choose another file"));
+  expect(worker.ended).toBe(true);
+  select(file);
+  await page.updateComplete;
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("progressbar")).toBeDefined();
+  page.remove();
+  expect(worker.ended).toBe(true);
+});
+
+test("a worker failure retries the original device file in a fresh session", async () => {
+  const page = await visit();
+  const file = new File([], "Flange.stl");
+  select(file);
+  const failed = worker;
+  failed.dispatchEvent(new Event("error"));
+  await page.updateComplete;
+  expect(screen.getByRole("alert").dataset["error"]).toBe("failed");
+  fireEvent.click(button("Try again"));
+  await page.updateComplete;
+  expect(worker).not.toBe(failed);
+  expect(worker.message).toEqual({ type: "open", name: file.name, file });
+  expect(screen.getByRole("progressbar").hidden).toBe(false);
+});
+
+test("only an installed CAD can help with a stale design, without passing the file", async () => {
+  runtime = new BrowserRuntime({ installed: [{ id: "cad", apiBase: "/api/cad/" }] });
+  const page = await visit();
+  select(new File([], "Old.cad"));
+  worker.finish({ status: "out-of-date" });
+  await page.updateComplete;
+  expect(screen.getByRole("link", { name: "Open in CAD" }).getAttribute("href")).toBe("/workspace/cad");
+  expect(worker.ended).toBe(true);
+  page.remove();
+  expect(runtime.openWork.sessions).toHaveLength(0);
+});
+
+test("a phone bookmark links to installed Library and Help instead of offering a file picker", async () => {
+  const dom: unknown = Reflect.get(window, "happyDOM");
+  if (!dom || typeof dom !== "object" || !("setViewport" in dom) || typeof dom.setViewport !== "function") {
+    throw new Error("Expected Happy DOM viewport controls");
+  }
+  const { innerWidth } = window;
+  runtime = new BrowserRuntime({
+    installed: [
+      { id: "projects", apiBase: "/api/projects/" },
+      { id: "help", apiBase: "/api/help/" },
+    ],
+  });
+  try {
+    dom.setViewport({ width: 390 });
+    const page = await visit();
+    expect(page.hasAttribute("data-fill")).toBe(false);
+    expect(screen.queryByLabelText("Device file")).toBeNull();
+    expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      "/workspace/library",
+      "/help/slicer/open-model",
+    ]);
+  } finally {
+    dom.setViewport({ width: innerWidth });
+  }
+});
+
+test("the selected plate and its next page win over a late reply from the first plate", async () => {
+  const page = await visit();
+  select(new File([], "Kit.3mf"));
+  worker.finish({
+    status: "ready",
+    format: "3mf",
+    warnings: 0,
+    plates: [
+      { number: 1, name: "Holder", items: 1, outside: 0 },
+      { number: 2, name: "Clips", items: 2, outside: 0 },
+    ],
+  });
+  await page.updateComplete;
+  const initial = worker.message;
+  fireEvent.click(button("Plate 02 Clips"));
+  const second = worker.message;
+  if (initial?.type !== "items" || second?.type !== "items") throw new Error("Missing plate request");
+  worker.reply({ type: "items", id: second.id, rows: [{ index: 1, name: "Clip", printable: true }] });
+  worker.reply({ type: "items", id: initial.id, rows: [{ index: 0, name: "Old", printable: true }] });
+  fireEvent.click(await screen.findByRole("button", { name: "Show more parts" }));
+  const next = worker.message;
+  if (next?.type !== "items") throw new Error("Missing next page");
+  expect([next.plate, next.offset]).toEqual([2, 1]);
+  worker.reply({ type: "items", id: next.id, rows: [{ index: 2, name: null, printable: false }] });
+  const parts = within(await screen.findByRole("list", { name: "Parts on plate 02" }));
+  await parts.findByText("Part 3");
+  expect(parts.getByText("Clip").hidden).toBe(false);
+  expect(parts.queryByText("Old")).toBeNull();
+  expect(parts.getAllByRole("listitem")).toHaveLength(2);
+});
+
+test("unsupported items stay identifiable as the next page of notices arrives", async () => {
+  const page = await visit();
+  select(new File([], "Kit.3mf"));
+  worker.finish({
+    status: "ready",
+    format: "3mf",
+    warnings: 5,
+    plates: [{ number: 1, name: "Base", items: 0, outside: 0 }],
+  });
+  await page.updateComplete;
+  const start = worker.message;
+  if (start?.type !== "warnings") throw new Error("Missing notices");
+  worker.reply({
+    type: "warnings",
+    id: start.id,
+    rows: [
+      { kind: "settings", path: "profile", key: "material" },
+      { kind: "modifier", object: 42 },
+      { kind: "layout", plates: [1] },
+      { kind: "paint", path: "model", object: 42, attribute: "paint_seam", count: 3 },
+    ],
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Show more items" }));
+  const next = worker.message;
+  if (next?.type !== "warnings") throw new Error("Missing next page");
+  expect(next.offset).toBe(4);
+  worker.reply({ type: "warnings", id: next.id, rows: [{ kind: "feature", path: "model", feature: "texture" }] });
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Show more items" })).toBeNull());
+  await waitFor(() => expect(noticeKinds("alert")).toEqual(["settings", "modifier", "layout", "paint", "feature"]));
+});
+
+function noticeKinds(role: string) {
+  const rows = screen.getByRole(role).querySelectorAll<HTMLElement>("[data-notice]");
+  return [...rows].filter((row) => row.textContent?.trim()).map((row) => row.dataset["notice"]);
+}
+
+test("the STL notices distinguish missing triangles from attributes", async () => {
+  const page = await visit();
+  select(new File([], "Part.stl"));
+  worker.finish({
+    status: "ready",
+    format: "stl",
+    warnings: 2,
+    plates: [{ number: 1, name: null, items: 1, outside: 0 }],
+  });
+  await page.updateComplete;
+  const next = worker.requests.find((request) => request.type === "warnings");
+  if (!next) throw new Error("Missing notices");
+  worker.reply({ type: "warnings", id: next.id, rows: [{ kind: "collapsed", count: 2 }, { kind: "stl-attributes" }] });
+  await waitFor(() => expect(noticeKinds("alert")).toEqual(["collapsed", "stl-attributes"]));
+});
+
+test("dismissing STEP warnings leaves only the affected occurrence marked, even after returning", async () => {
+  const page = await visit();
+  select(new File([], "Tray.step"));
+  worker.finish({
+    status: "ready",
+    format: "step",
+    plates: [{ number: 1, name: null, items: 2, outside: 0 }],
+    warnings: 4,
+  });
+  await page.updateComplete;
+  const items = worker.requests.find((message) => message.type === "items");
+  const notes = worker.requests.find((message) => message.type === "warnings");
+  if (!items || !notes) throw new Error("Missing plate or notices");
+  worker.reply({
+    type: "items",
+    id: items.id,
+    rows: [
+      { index: 0, name: "Screw", printable: true },
+      { index: 1, name: "Screw", printable: true, warning: true },
+    ],
+  });
+  worker.reply({
+    type: "warnings",
+    id: notes.id,
+    rows: [
+      { kind: "step-shape", name: "Screw", count: 1 },
+      { kind: "step-gaps", name: null, number: 1, count: 1 },
+      { kind: "step", name: "Guide", geometry: "surface", count: 3 },
+      { kind: "step-lines" },
+    ],
+  });
+  const dismiss = await screen.findByRole("button", { name: "Dismiss warnings" });
+  expect(noticeKinds("alert")).toEqual(["step-shape"]);
+  expect(noticeKinds("status")).toEqual(["step-gaps", "step", "step-lines"]);
+  fireEvent.click(dismiss);
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(screen.getAllByRole("img", { name: "Warning" })).toHaveLength(1);
+  fireEvent.click(button("Dismiss notes"));
+  await page.updateComplete;
+  expect(screen.queryByRole("button", { name: "Dismiss notes" })).toBeNull();
+  page.remove();
+  await visit();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getAllByRole("img", { name: "Warning" })).toHaveLength(1);
+});
+
+test("leaving keeps a ready browser copy, but Open… releases it before starting the next", async () => {
+  const page = await visit();
+  select(new File([], "First.stl"));
+  const first = worker;
+  first.finish({
+    status: "ready",
+    format: "stl",
+    plates: [{ number: 1, name: null, items: 1, outside: 0 }],
+    warnings: 0,
+  });
+  page.remove();
+  const returned = await visit();
+  expect(screen.getByText("First.stl")).toBeDefined();
+  expect(first.ended).toBe(false);
+  fireEvent.click(button("Open…"));
+  await returned.updateComplete;
+  expect(first.ended).toBe(true);
+  select(new File([], "Second.stl"));
+  await returned.updateComplete;
+  expect(screen.getByRole("progressbar", { name: "Opening Second.stl" })).toBeDefined();
+  runtime.openWork.end();
+  await returned.updateComplete;
+  expect(worker.ended).toBe(true);
+  expect(button("From this device")).toBeDefined();
+});

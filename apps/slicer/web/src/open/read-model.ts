@@ -2,6 +2,7 @@ import { unreadable } from "@prism3d/shared/archive";
 import { readSavedBodies } from "@prism3d/shared/cad";
 import { readStl } from "@prism3d/shared/stl";
 import { readPlates } from "../import/plates";
+import { stepNotices } from "./step-notices";
 
 // Two million binary facets fit. ASCII often hits the byte limit sooner: the worker needs room
 // for the decoded text and output array alongside the original bytes.
@@ -25,14 +26,27 @@ async function stl(file: Blob) {
   return { status: "ready", model: { format: "stl", mesh, warnings } } as const;
 }
 
-/** Read once inside the worker. Geometry and raw settings never leave it during opening. */
-export async function readModel(name: string, file: Blob) {
-  const extension = name.slice(name.lastIndexOf(".")).toLowerCase();
-  if (extension === ".stl") return stl(file);
-  if (extension === ".step" || extension === ".stp") {
-    const { readStep } = await import("./step");
-    return readStep(file);
+async function step(file: Blob, kernelBase?: string) {
+  const { readStep, start } = await import("./step");
+  const result = await readStep(file, () => start(kernelBase));
+  if (result.status !== "ready") return result;
+  // Group the text by name, but mark each affected occurrence, not every namesake.
+  const marked = new Set<number>();
+  for (const notice of result.model.warnings) {
+    if (notice.kind === "step-shape") marked.add(notice.number - 1);
   }
+  return {
+    status: "ready",
+    model: { ...result.model, marked, warnings: stepNotices(result.model.warnings) },
+  } as const;
+}
+
+/** Read once inside the worker. Geometry and raw settings never leave it during opening. */
+export async function readModel(name: string, file: Blob, kernelBase?: string) {
+  const extension = name.slice(name.lastIndexOf(".")).toLowerCase();
+  if (extension === ".gcode" || extension === ".bgcode") return { status: "sliced" } as const;
+  if (extension === ".stl") return stl(file);
+  if (extension === ".step" || extension === ".stp") return step(file, kernelBase);
   if (extension === ".cad") {
     const result = await readSavedBodies(file);
     if (result.status !== "ready") return result;

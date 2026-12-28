@@ -98,6 +98,10 @@ test("a damaged file and an unrecognised format are distinct from a worker fault
   expect(await readModel("case.3mf", stl)).toMatchObject({ status: "damaged" });
 });
 
+test.each(["gcode", "BGCODE"])("a loose %s toolpath is not a model to edit", async (extension) => {
+  expect(await readModel(`part.${extension}`, new Blob())).toEqual({ status: "sliced" });
+});
+
 test.each(["stl", "3mf", "cad"])("a removed %s file is unreadable rather than damaged", async (extension) => {
   class Removed extends Blob {
     override slice() {
@@ -325,7 +329,11 @@ test("a valid STL keeps usable geometry and lists the skipped facets and unsuppo
   await side.receive({ type: "items", plate: 1, id: 5, offset: 0 });
   await side.receive({ type: "warnings", id: 6, offset: 0 });
   expect(messages[0]).toMatchObject({ result: { status: "ready", format: "stl", warnings: 2 } });
-  expect(messages[1]).toEqual({ type: "items", id: 5, rows: [{ index: 0, name: "mesh.stl", printable: true }] });
+  expect(messages[1]).toEqual({
+    type: "items",
+    id: 5,
+    rows: [{ index: 0, name: "mesh.stl", printable: true, warning: true }],
+  });
   expect(messages[2]).toEqual({
     type: "warnings",
     id: 6,

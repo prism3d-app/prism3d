@@ -60,6 +60,7 @@ test.each([
   ["/filament/places", "filament-inventory", "Places"],
   ["/workspace", "projects-page", "Library"],
   ["/workspace/discover", "projects-page", "Discover"],
+  ["/workspace/slicer", "slicer-page", "Slicer"],
   ["/workspace/library/import", "projects-page", "Library"],
   ["/workspace/uploads", "projects-page", "Library"],
   ["/printers/queue", "production-page", "Print queue"],

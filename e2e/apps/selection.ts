@@ -5,6 +5,7 @@ export const appPorts = {
   settings: 4184,
   help: 4185,
   cad: 4186,
+  slicer: 4187,
 } as const;
 
 export function browserApp(value: string | undefined): keyof typeof appPorts {
@@ -15,6 +16,7 @@ export function browserApp(value: string | undefined): keyof typeof appPorts {
     case "printers":
     case "projects":
     case "settings":
+    case "slicer":
       return value;
     default:
       throw new Error(`Set PRISM3D_BROWSER_APP to one of: ${Object.keys(appPorts).join(", ")}`);

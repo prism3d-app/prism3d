@@ -8,7 +8,10 @@ type Page = Exclude<FromWorker, { type: "opened" }>;
 
 /** The runtime owns the session, including while it is reading. The page can leave a ready session running. */
 export class ModelReader {
-  constructor(private readonly work: OpenWork) {}
+  constructor(
+    private readonly work: OpenWork,
+    private readonly kernelBase?: string,
+  ) {}
 
   get current() {
     return this.work.find((session): session is OpenModel => session instanceof OpenModel);
@@ -16,7 +19,7 @@ export class ModelReader {
 
   open(name: string, file: Blob, start = startWorker) {
     this.cancel();
-    const session = new OpenModel(name, file, start);
+    const session = new OpenModel(name, file, start, this.kernelBase);
     this.work.hold(session);
     return session;
   }
@@ -28,7 +31,7 @@ export class ModelReader {
 
   leave() {
     const session = this.current;
-    if (session?.shown.status === "opening") this.work.close(session);
+    if (session && session.shown.status !== "ready") this.work.close(session);
   }
 }
 
@@ -38,7 +41,7 @@ export class OpenModel implements OpenSession {
   readonly #waiting = new Map<number, (answer?: Page) => void>();
   #worker: ModelWorker | undefined;
   #next = 0;
-  #shown: Opened | { readonly status: "opening" | "closed" } = { status: "opening" };
+  #shown: Opened | { readonly status: "opening" } | { readonly status: "closed" } = { status: "opening" };
   #settle: (result: Opened | undefined) => void = () => {};
   readonly opened = new Promise<Opened | undefined>((resolve) => {
     this.#settle = resolve;
@@ -46,8 +49,9 @@ export class OpenModel implements OpenSession {
 
   constructor(
     readonly name: string,
-    file: Blob,
+    readonly file: Blob,
     start = startWorker,
+    kernelBase?: string,
   ) {
     try {
       const worker = start();
@@ -63,7 +67,7 @@ export class OpenModel implements OpenSession {
       };
       worker.addEventListener("error", failed);
       worker.addEventListener("messageerror", failed);
-      worker.postMessage({ type: "open", name, file } satisfies ToWorker);
+      worker.postMessage({ type: "open", name, file, ...(kernelBase && { kernelBase }) } satisfies ToWorker);
     } catch (error) {
       this.#show({ status: error instanceof RangeError ? "capacity" : "failed" });
     }

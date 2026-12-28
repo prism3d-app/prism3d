@@ -36,6 +36,7 @@ function profileDestination(next: string) {
   if (/^\/workspace(?:\/discover|\/library(?:\/import|\/projects\/[^/]+)?)?$/.test(path)) return "Library";
   if (/^\/workspace\/uploads(?:\/[^/]+)?$/.test(path)) return "Workspace";
   if (path === "/workspace/cad") return "CAD";
+  if (path === "/workspace/slicer") return "Slicer";
   return null;
 }
 

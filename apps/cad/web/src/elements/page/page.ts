@@ -1,5 +1,6 @@
 import { type BrowserRuntime, type OpenSession, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
+import { ScreenSize } from "../../../../../../shared/web/src/screen-size";
 import { EMPTY_DESIGN } from "../../design/design";
 import { type Draft, discardDraft } from "../../drafts/drafts";
 import { Editing } from "../../open/editing";
@@ -10,7 +11,6 @@ import { settled } from "../../open/settled";
 import { Confirm, closing, discarding, resuming } from "./confirm";
 import { type Changes, changesTo, interrupted } from "./resume";
 import { SaveDialog } from "./save-dialog";
-import { ScreenSize } from "./screen-size";
 import { tooNarrow } from "./too-narrow";
 import "./page.css";
 

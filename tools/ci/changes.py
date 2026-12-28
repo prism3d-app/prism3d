@@ -42,9 +42,7 @@ DOCUMENTATION = (
 GENERATED_DOCUMENTS = ("docs/design/tokens.md",)
 APPS = frozenset(APP_PATHS)
 SERVICES = frozenset(OWNER_PACKAGES)
-# The Slicer readers have no page to open or render until #1353.
-SLICER_WEB = "apps/slicer/web/"
-WEB = APPS | {"host", "shared", "slicer"}
+WEB = APPS | {"host", "shared"}
 INTEGRATIONS = frozenset({COMPOSITION, *PEER_TESTS})
 
 # Exercise all checks when the selector or the commands it dispatches change.
@@ -181,8 +179,6 @@ def app_change(path: str, owner: str) -> Selection | None:
 
 def slicer_change(path: str) -> Selection | None:
     """The Workspace release links the server module, not the browser engine."""
-    if path.startswith(SLICER_WEB):
-        return Selection(web=frozenset({"slicer"}))
     if path.startswith("apps/slicer/service/") and not tests_only(path):
         return Selection(
             service=frozenset({"shared", "projects"}), composed=COMPOSED_BACKENDS, standalone=frozenset({"projects"})
@@ -388,8 +384,8 @@ def path_selection(path: str, consumers: Mapping[str, set[str]]) -> Selection:
     standalone = plan.standalone
     if plan.composed and not path.startswith("crates/test-support/"):
         standalone |= (plan.service | plan.web) & STANDALONE
-        if "cad" in plan.web:
-            # CAD has no release of its own. Standalone Projects ships it.
+        if plan.web & {"cad", "slicer"}:
+            # Both editors ship in standalone Projects.
             standalone |= {"projects"}
         if path.startswith("crates/prism3d/"):
             standalone |= {"printers"}
@@ -403,7 +399,7 @@ def path_selection(path: str, consumers: Mapping[str, set[str]]) -> Selection:
 
 def visual_change(path: str) -> bool:
     """A full-plan fallback or a contract consumer isn't evidence of a web edit."""
-    if path.startswith(SLICER_WEB) or matches(path, (COMPONENT_SPEC, *WEB_TESTS, *DOCUMENTATION)):
+    if matches(path, (COMPONENT_SPEC, *WEB_TESTS, *DOCUMENTATION)):
         return False
     # fnmatch's * spans slashes; don't mistake a service's nested web/ directory for an app.
     match path.split("/", 3):

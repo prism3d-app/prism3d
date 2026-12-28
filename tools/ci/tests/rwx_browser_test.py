@@ -173,6 +173,7 @@ class BrowserTasksTest(unittest.TestCase):
             "production": [["repo", "production", *host], standalone],
             "projects": [standalone, [*contracts, "--project=projects-*"]],
             "settings": [standalone, [*contracts, "--project=*-settings-stand-in"]],
+            "slicer": [standalone],
         }
         tasks = [task for task in browser_tasks(FULL) if str(task["key"]).startswith("browser-")]
         self.assertEqual(

@@ -82,7 +82,7 @@ Each restructuring issue under [#564](https://github.com/prism3d-app/prism3d/iss
 | Projects pages, elements and Settings contributions | `apps/projects/web` | `@prism3d/projects` |
 | Production's published route | `apps/production/web` | `@prism3d/production` |
 | CAD start screen, editor and session worker | `apps/cad/web` | `@prism3d/cad` |
-| Slicer [plate reader](3mf-round-trip.md#reading-plates), not yet a published page | `apps/slicer/web` | `@prism3d/slicer` |
+| Slicer [device opening page and plate reader](3mf-round-trip.md#opening-a-model-in-slicer) | `apps/slicer/web` | `@prism3d/slicer` |
 | Bundled Help and its home screen | `apps/help/web` | `@prism3d/help` |
 | Settings layout, categories and common sections | `apps/settings/web` | `@prism3d/settings` |
 | Release frame, sign-in, access tracking and manifest assembly | `host/web` | `@prism3d/host` |

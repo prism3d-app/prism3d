@@ -57,6 +57,7 @@ const publications: Readonly<Record<string, () => Promise<unknown>>> = {
   "@prism3d/filament/settings": () => import("../../../../apps/filament/web/src/elements/settings/settings"),
   "@prism3d/cad/page": () => import("../../../../apps/cad/web/src/elements/page/page"),
   "@prism3d/cad/start": () => import("../../../../apps/cad/web/src/elements/start/start"),
+  "@prism3d/slicer/page": () => import("../../../../apps/slicer/web/src/elements/page/page"),
   "@prism3d/projects/page": () => import("../../../../apps/projects/web/src/elements/page/page"),
   "@prism3d/projects/library": () => import("../../../../apps/projects/web/src/elements/library/library"),
   "@prism3d/projects/settings": () => import("../../../../apps/projects/web/src/elements/settings/settings"),

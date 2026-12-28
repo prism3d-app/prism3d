@@ -39,7 +39,7 @@
 (projects_app_paths) {
         # Keep the installed page shapes in sync with project-service. Assets
         # remain under /projects even though there are no pages there.
-        path_regexp ^(/workspace(/(library|discover|library/import|library/projects/[^/]+|cad|uploads(/[^/]+)?))?|/projects/assets(/.*)?)$
+        path_regexp ^(/workspace(/(library|discover|library/import|library/projects/[^/]+|cad|slicer|uploads(/[^/]+)?))?|/projects/assets(/.*)?)$
 }
 
 (without_projects_document) {

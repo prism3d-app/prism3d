@@ -15,6 +15,7 @@ const groups = new Map<string, "Printers" | "Filament" | "Workspace">([
   ["Places", "Filament"],
   ["Library", "Workspace"],
   ["Discover", "Workspace"],
+  ["Slicer", "Workspace"],
 ]);
 
 /** The stand-in app's page, and the worker behind the design it holds open. */

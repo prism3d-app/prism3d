@@ -12,7 +12,6 @@ PATHS = {
     **{app: f"apps/{app}/web" for app in APP_PATHS},
     "host": "host/web",
     "shared": "shared/web",
-    "slicer": "apps/slicer/web",
 }
 
 

@@ -383,6 +383,9 @@ test.each([".STP", ".step"])(
       doc.addShape(kernel.makeBox(20, 12, 6), { name: "Tray" });
       doc.addShape(kernel.makeBox(20, 12, 1), { name: "Lid" });
       surface(kernel, doc);
+      for (const x of [30, 40]) {
+        doc.addShape(kernel.makeLineEdge({ x, y: 0, z: 0 }, { x, y: 1, z: 0 }), { name: `Axis ${x}` });
+      }
     });
     const session = new OpenModel(`kit${ext}`, new NativeBlob([await file.arrayBuffer()]));
     try {
@@ -390,13 +393,16 @@ test.each([".STP", ".step"])(
         status: "ready",
         format: "step",
         plates: [{ number: 1, name: null, items: 2, outside: 0 }],
-        warnings: 1,
+        warnings: 2,
       });
       expect(await session.items(1, 0)).toEqual([
         { index: 0, name: "Tray", printable: true },
         { index: 1, name: "Lid", printable: true },
       ]);
-      expect(await session.warnings(0)).toEqual([{ kind: "step", geometry: "surface", count: 1, name: "Guide" }]);
+      expect(await session.warnings(0)).toEqual([
+        { kind: "step", geometry: "surface", count: 1, name: "Guide" },
+        { kind: "step-lines" },
+      ]);
     } finally {
       session.close();
     }
