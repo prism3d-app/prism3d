@@ -40,9 +40,9 @@ use super::{WAIT, Workshop, add, common};
 mod live;
 
 // One heater so its committed idle reading also witnesses the final transition.
-type Report = (&'static str, f64, f64);
+pub(super) type Report = (&'static str, f64, f64);
 
-fn printer(report: watch::Receiver<Report>) -> Router {
+pub(super) fn printer(report: watch::Receiver<Report>) -> Router {
     printer_with(move || std::future::ready(*report.borrow()))
 }
 
@@ -81,7 +81,7 @@ where
         )
 }
 
-async fn wait<T>(mut lookup: impl AsyncFnMut() -> Option<T>) -> T {
+pub(super) async fn wait<T>(mut lookup: impl AsyncFnMut() -> Option<T>) -> T {
     tokio::time::timeout(WAIT, async {
         let mut poll = tokio::time::interval(Duration::from_millis(25));
         loop {
