@@ -60,7 +60,7 @@ function placed(tag: string) {
 
 const sidebar = () => document.querySelector<HTMLElement>("prism3d-frame > .sidebar") ?? document.body;
 const destination = (name: Section) => within(sidebar()).getByRole("link", { name });
-const address = () => location.pathname + location.search;
+const address = () => location.pathname + location.search + location.hash;
 
 /** Choose a destination in the sidebar. Returns the address it opened. */
 async function choose(name: Section, tag = tags[name]) {
@@ -125,12 +125,13 @@ test("Library and Discover have separate returns, even though they share one dis
   expect(await choose("Help")).toBe("/help/filament/places");
   expect(await choose("Settings")).toBe("/settings");
   expect(await choose("Library")).toBe("/workspace/library");
-  moveTo("/workspace/library/projects/P1");
+  const project = "/workspace/library/projects/P1?view=files#revision-first";
+  moveTo(project);
   expect(await choose("Discover")).toBe("/workspace/discover");
   moveTo("/workspace/discover?view=web");
   moveTo("/workspace/uploads");
   await choose("Production");
-  expect(await choose("Library")).toBe("/workspace/library/projects/P1");
+  expect(await choose("Library")).toBe(project);
   expect(await choose("Discover")).toBe("/workspace/discover?view=web");
 });
 
@@ -295,6 +296,21 @@ test("losing access forgets every page, and an outage does not", async () => {
   expect(await choose("Help")).toBe("/help");
 });
 
+test("signing out clears both nested destinations before the document is left", async () => {
+  helpApi({ [permissions]: { body: admin } });
+  await open("/workspace/library/projects/P1#revision-first");
+  await choose("Discover");
+  moveTo("/workspace/discover?view=web");
+  await choose("Production");
+  fireEvent.submit(screen.getByRole("button", { name: "Sign out" }));
+  moveTo("/workspace/library/projects/old-profile");
+  moveTo("/production");
+  fireEvent(window, new Event("pageshow"));
+  await settled();
+  expect(await choose("Library")).toBe("/workspace/library");
+  expect(await choose("Discover")).toBe("/workspace/discover");
+});
+
 test("the prompt about unsaved changes comes first, and Leave returns to the last page from the phone menu too", async () => {
   helpApi({ [permissions]: { body: admin } });
   await open("/help/filament/places");
@@ -318,6 +334,31 @@ test("the prompt about unsaved changes comes first, and Leave returns to the las
   expect(address()).toBe("/help/filament/places");
 });
 
+test("an unsaved import asks before returning to the saved Discover address and is never resumed by Library", async () => {
+  helpApi({ [permissions]: { body: admin } });
+  const discover = "/workspace/discover?from=bookmark";
+  const project = "/workspace/library/projects/P1#revision-first";
+  await open(discover);
+  await placed(tags.Discover);
+  follow(project);
+  await placed(tags.Library);
+  const form = "/workspace/library/import?source=listing";
+  follow(form);
+  const editor = await placed(tags.Library);
+  editor.setAttribute("data-unsaved", "");
+  fireEvent.click(await workspaceLink("Discover"));
+  await screen.findByRole("alertdialog", { name: "Leave without saving?" });
+  expect(address()).toBe(form);
+  fireEvent.click(screen.getByRole("button", { name: "Stay" }));
+  expect(editor.isConnected).toBe(true);
+
+  fireEvent.click(await workspaceLink("Discover"));
+  fireEvent.click(screen.getByRole("button", { name: "Leave without saving" }));
+  await placed(tags.Discover);
+  expect(address()).toBe(discover);
+  expect(await choose("Library")).toBe(project);
+});
+
 test("without the Navigation API, a link still remembers the page it leaves", async () => {
   visits.remove();
   helpApi({ [permissions]: { body: admin } });
@@ -337,6 +378,20 @@ test("under Home Assistant, a section returns beneath the add-on's own prefix", 
     await placed(tags.Help);
     await choose("Settings");
     expect(await choose("Help")).toBe(`${prefix}/help/filament/places`);
+  });
+});
+
+test("standalone Projects keeps the exact nested return below its ingress prefix", async () => {
+  html.dataset["filamentHost"] = "home-assistant";
+  html.dataset["ingressPath"] = prefix;
+  helpApi({ [`GET ${prefix}${path}`]: { body: admin } });
+  await inComposition(releaseFixture(["projects", "help", "settings"]), async () => {
+    const project = "/workspace/library/projects/P1#revision-first";
+    await open(project, "projects");
+    await placed(tags.Library);
+    expect(await choose("Discover")).toBe(`${prefix}/workspace/discover`);
+    await choose("Help");
+    expect(await choose("Library")).toBe(`${prefix}${project}`);
   });
 });
 

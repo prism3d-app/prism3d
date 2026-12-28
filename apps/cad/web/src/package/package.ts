@@ -36,9 +36,8 @@ export type ReadPackage =
 async function result(archive: Archive, limits: PackageLimits) {
   try {
     return await savedResult(archive, limits);
-  } catch (error) {
+  } catch {
     // It can be built again. Refusing the design over it could lose the only copy.
-    if (!(error instanceof ArchiveError)) throw error;
     return undefined;
   }
 }

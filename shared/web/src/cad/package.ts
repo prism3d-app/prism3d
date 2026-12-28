@@ -40,15 +40,23 @@ function json(bytes: Uint8Array, path: string): unknown {
   }
 }
 
-export async function savedResult(archive: Archive, limits: PackageLimits, checked = new Set<string>()) {
+async function resultIndex(archive: Archive, limits: PackageLimits) {
   if (!archive.has(RESULT)) return undefined;
-  const file = json(await archive.read(RESULT, limits.result), RESULT);
+  return json(await archive.read(RESULT, limits.result), RESULT);
+}
+
+async function loadMeshes(archive: Archive, file: unknown, checked?: Set<string>) {
   const result = await readResult(file, (path) => {
-    checked.add(path);
+    checked?.add(path);
     return archive.read(path);
   });
   if (!result) throw new ArchiveError("damaged", RESULT);
   return result;
+}
+
+export async function savedResult(archive: Archive, limits: PackageLimits) {
+  const file = await resultIndex(archive, limits);
+  return file === undefined ? undefined : loadMeshes(archive, file);
 }
 
 /** Both package directories name files by their content digest. */
@@ -97,10 +105,13 @@ async function checkRemaining(archive: Archive, checked: ReadonlySet<string>, ne
 async function current(archive: Archive, limits: PackageLimits): Promise<SavedBodies> {
   const bytes = await archive.read(DESIGN, limits.design);
   const { names, newer } = labels(bytes);
+  const index = await resultIndex(archive, limits);
+  if (index === undefined) return { status: "no-result" };
+  if (!isRecord(index) || !isDigest(index["design"])) throw new ArchiveError("damaged", RESULT);
+  if (index["design"] !== digestOf(bytes)) return { status: "out-of-date" };
   const checked = new Set([DESIGN, RESULT]);
-  const result = await savedResult(archive, limits, checked);
-  if (!result?.bodies.length) return { status: "no-result" };
-  if (result.design !== digestOf(bytes)) return { status: "out-of-date" };
+  const result = await loadMeshes(archive, index, checked);
+  if (!result.bodies.length) return { status: "no-result" };
   await checkRemaining(archive, checked, newer);
   return {
     status: "ready",
