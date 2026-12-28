@@ -40,7 +40,7 @@ offers Library and Help, not the editor or a download for an unsaved device file
 
 Check [saved links](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7554) with direct loads, reload, Back and Forward. Mark the containing destination active, including on detail pages. Return a signed-out visitor to the requested destination after sign-in, even when the rest of the workshop is open. Do not turn an unavailable project into an unrelated Discover page. Restore selection, scroll position and focus to the invoking control when returning from a detail or cancelling an action. Test keyboard and phone navigation as well as pointer input.
 
-The sidebar and phone menu remember Library and Discover independently by their published destination paths. Returning to Library restores the exact project address and scroll position, including a revision anchor when one was selected. Choosing the current destination opens its start page. Context links and Back/Forward are not sidebar returns. Do not remember import or personal-work forms, and clear addresses and scroll positions when the profile loses access or changes.
+The sidebar and phone menu remember Library and Discover independently by their published destination paths. Returning to Library restores the exact project address and scroll position, including a revision anchor when one was selected. The linked revision or snapshot takes focus without moving the restored position, even when its files load late. Choosing the current destination opens its start page. Context links and Back/Forward are not sidebar returns. Do not remember import or personal-work forms, and clear addresses and scroll positions when the profile loses access or changes.
 
 ### One Library
 
