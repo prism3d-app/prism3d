@@ -159,28 +159,6 @@ impl Running {
             .expect("initial setup code")
     }
 
-    async fn workshop_address(&mut self, expected: &str) {
-        timeout(REQUEST, async {
-            while let Some(line) = self.log.next_line().await.unwrap() {
-                let fields: Vec<_> = line
-                    .split_ascii_whitespace()
-                    .filter_map(|field| field.split_once('='))
-                    .filter(|(key, _)| matches!(*key, "workshop_origin" | "on_host_only"))
-                    .collect();
-                if !fields.is_empty() {
-                    assert_eq!(
-                        fields,
-                        [("workshop_origin", expected), ("on_host_only", "true")]
-                    );
-                    return;
-                }
-            }
-            panic!("Filament stopped before announcing its sign-in address");
-        })
-        .await
-        .expect("standalone Filament announces its local workshop address");
-    }
-
     async fn read_setup_code(&mut self) -> String {
         // The operator gets the one-time enrollment code from the release's log.
         while let Some(line) = self.log.next_line().await.unwrap() {
@@ -254,7 +232,10 @@ async fn sqlite_release_announces_its_on_host_address_and_preserves_sign_in_and_
     let (_issuer, bind, base) = installation(directory).await;
     let client = browser();
     let mut first = Running::start(directory, &bind, &base, &client).await;
-    first.workshop_address(&base).await;
+    assert_eq!(
+        test_support::read_workshop_address(&mut first.log).await,
+        (base.clone(), true)
+    );
     for path in [
         "catalog",
         "spools",

@@ -330,28 +330,10 @@ async fn a_release_without_filament_keeps_the_workshop_but_refuses_a_filament_pr
     let client = Client::builder().no_proxy().build().unwrap();
     wait_ready(&client, &mut child, &format!("http://{addr}/health")).await;
     let mut log = BufReader::new(child.stdout.take().unwrap()).lines();
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while let Some(line) = log.next_line().await.unwrap() {
-            let fields: Vec<_> = line
-                .split_ascii_whitespace()
-                .filter_map(|field| field.split_once('='))
-                .filter(|(key, _)| matches!(*key, "workshop_origin" | "on_host_only"))
-                .collect();
-            if !fields.is_empty() {
-                assert_eq!(
-                    fields,
-                    [
-                        ("workshop_origin", "https://workshop.example:2443"),
-                        ("on_host_only", "false")
-                    ]
-                );
-                return;
-            }
-        }
-        panic!("Prism3D stopped before announcing its sign-in address");
-    })
-    .await
-    .expect("the workshop announces its configured HTTPS origin");
+    assert_eq!(
+        test_support::read_workshop_address(&mut log).await,
+        ("https://workshop.example:2443".into(), false)
+    );
     let status = client
         .get(format!("http://{addr}/api/filament/health"))
         .send()
@@ -359,24 +341,7 @@ async fn a_release_without_filament_keeps_the_workshop_but_refuses_a_filament_pr
         .unwrap()
         .status();
     assert_eq!(status, StatusCode::NOT_FOUND);
-    for denied in [
-        client
-            .post(format!("http://{addr}/api/filament/v1/token"))
-            .send()
-            .await
-            .unwrap(),
-        client
-            .get(format!("http://{addr}/api/filament/v1/spools"))
-            .send()
-            .await
-            .unwrap(),
-    ] {
-        assert_eq!(denied.status(), StatusCode::NOT_FOUND);
-        assert_eq!(denied.headers()["content-type"], "application/problem+json");
-        let problem: serde_json::Value = denied.json().await.unwrap();
-        assert_eq!(problem["type"], "urn:prism3d:problem:not-found");
-        assert_eq!(problem["status"], 404);
-    }
+    assert_filament_api_uninstalled(&client, addr).await;
     let queue = client
         .get(format!("http://{addr}/api/production/queue"))
         .send()
@@ -390,6 +355,24 @@ async fn a_release_without_filament_keeps_the_workshop_but_refuses_a_filament_pr
         .unwrap();
     assert_eq!(stored, 0);
     stop(&mut child).await;
+}
+
+async fn assert_filament_api_uninstalled(client: &Client, addr: std::net::SocketAddr) {
+    for (method, path) in [
+        (reqwest::Method::POST, "token"),
+        (reqwest::Method::GET, "spools"),
+    ] {
+        let denied = client
+            .request(method, format!("http://{addr}/api/filament/v1/{path}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(denied.status(), StatusCode::NOT_FOUND);
+        assert_eq!(denied.headers()["content-type"], "application/problem+json");
+        let problem: serde_json::Value = denied.json().await.unwrap();
+        assert_eq!(problem["type"], "urn:prism3d:problem:not-found");
+        assert_eq!(problem["status"], 404);
+    }
 }
 
 #[tokio::test]

@@ -30,7 +30,7 @@ pub use catalog::SCHEMA as CATALOG_SCHEMA;
 pub use catalog::catalog;
 pub use catalog::pack as pack_catalog;
 pub use catalog::write as write_catalog;
-pub use host::{HostDatabase, host_database};
+pub use host::{HostDatabase, host_database, read_workshop_address};
 pub use rustfs::RustfsServer;
 
 /// Keep a paused Tokio clock from advancing automatically while waiting for

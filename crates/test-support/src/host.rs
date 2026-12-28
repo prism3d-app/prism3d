@@ -1,9 +1,39 @@
-use std::{io::Read, path::PathBuf};
+use std::{io::Read, path::PathBuf, time::Duration};
 
 use prism3d_host_db::Pool;
 use tempfile::TempDir;
+use tokio::io::{AsyncBufRead, Lines};
 
 use crate::{Postgres, postgres};
+
+/// Read the configured origin and whether it is on-host only from a running release's log.
+///
+/// # Panics
+/// Panics if the release does not announce its address or the announcement is malformed.
+pub async fn read_workshop_address(log: &mut Lines<impl AsyncBufRead + Unpin>) -> (String, bool) {
+    const ANNOUNCEMENT_TIMEOUT: Duration = Duration::from_secs(5);
+    tokio::time::timeout(ANNOUNCEMENT_TIMEOUT, find_workshop_address(log))
+        .await
+        .expect("the release announces its configured workshop address")
+}
+
+async fn find_workshop_address(log: &mut Lines<impl AsyncBufRead + Unpin>) -> (String, bool) {
+    while let Some(line) = log.next_line().await.expect("read the release log") {
+        let mut fields = line
+            .split_ascii_whitespace()
+            .filter_map(|field| field.split_once('='));
+        let Some((_, origin)) = fields.clone().find(|(key, _)| *key == "workshop_origin") else {
+            continue;
+        };
+        let on_host_only = fields
+            .find_map(|(key, value)| (key == "on_host_only").then_some(value))
+            .expect("the workshop announcement identifies whether the address is on-host only")
+            .parse()
+            .expect("on_host_only is a boolean");
+        return (origin.to_owned(), on_host_only);
+    }
+    panic!("the release stopped before announcing its workshop address");
+}
 
 /// A disposable native PostgreSQL Host for peer fixtures not selecting a Host engine.
 pub async fn host_database() -> Postgres {
