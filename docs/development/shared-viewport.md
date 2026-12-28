@@ -187,7 +187,7 @@ lockfile, start the server from the repository root and leave it running for the
 docker run --rm --init --platform linux/amd64 --name prism3d-toolpath-browser \
   --shm-size=1gb -p 127.0.0.1::3000 \
   -v "$PWD/e2e/node_modules:/suite/node_modules:ro" -w /suite \
-  mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5 \
+  "$(yq -r '.services.chromium.image' e2e/screenshots.yaml)" \
   node node_modules/playwright/cli.js run-server --host 0.0.0.0 --port 3000
 ```
 
