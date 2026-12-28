@@ -25,15 +25,15 @@ function withLibraryChoice(state: LibraryFilters, field: string, value: string):
   return { ...state, [field]: value };
 }
 
-function syncLibraryChoices(form: HTMLElement, state: LibraryFilters) {
-  for (const select of form.querySelectorAll<HTMLSelectElement>(".projects-library-filter-select")) {
+function syncLibraryChoices(panel: HTMLElement, state: LibraryFilters) {
+  for (const select of panel.querySelectorAll<HTMLSelectElement>(".projects-library-filter-select")) {
     if (listedChoice(fields, select.name) && select.value !== state[select.name]) select.value = state[select.name];
   }
 }
 
 type FilterActions = {
   change: (event: Event) => void;
-  show: (event: SubmitEvent) => void;
+  show: () => void;
   clear: () => void;
   cancel: () => void;
 };
@@ -46,18 +46,16 @@ function libraryFilterPanel(id: string, count: number, actions: FilterActions) {
         actions.cancel();
       }
     }}>
-    <form class="projects-library-filter-form" @submit=${actions.show}>
-      <h3 class="projects-library-subtitle">Sort &amp; filter</h3>
-      <div class="projects-library-filter-controls">
-        ${Object.entries(fields).map(([field, label]) => filterField(field, label, actions.change))}
-      </div>
-      <div class="projects-library-filter-controls">
-        <button class="projects-library-filter-button projects-library-filter-primary" type="submit">
-          Show ${count} ${count === 1 ? "project" : "projects"}</button>
-        <button class="projects-library-filter-button" type="button" @click=${actions.clear}>Clear filters</button>
-        <button class="projects-library-filter-button" type="button" @click=${actions.cancel}>Cancel</button>
-      </div>
-    </form>
+    <h3 class="projects-library-subtitle">Sort &amp; filter</h3>
+    <div class="projects-library-filter-controls">
+      ${Object.entries(fields).map(([field, label]) => filterField(field, label, actions.change))}
+    </div>
+    <div class="projects-library-filter-controls">
+      <button class="projects-library-filter-button projects-library-filter-primary" type="button" @click=${actions.show}>
+        Show ${count} ${count === 1 ? "project" : "projects"}</button>
+      <button class="projects-library-filter-button" type="button" @click=${actions.clear}>Clear filters</button>
+      <button class="projects-library-filter-button" type="button" @click=${actions.cancel}>Cancel</button>
+    </div>
   </section>`;
 }
 
@@ -125,8 +123,7 @@ export class LibraryFilterEditor {
     this.host.requestUpdate();
   };
 
-  #commit = (event: SubmitEvent) => {
-    event.preventDefault();
+  #commit = () => {
     if (this.#draft) this.apply(this.#draft);
     this.#close();
   };

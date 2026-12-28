@@ -1,13 +1,10 @@
 projects-library .projects-library-filter-panel {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-xl);
-}
-
-projects-library .projects-library-filter-form {
   display: grid;
   gap: var(--space-12);
   min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
 }
 
 projects-library .projects-library-filter-controls {
