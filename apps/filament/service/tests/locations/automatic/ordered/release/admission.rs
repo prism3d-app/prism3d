@@ -63,15 +63,30 @@ async fn record(mode: Mode, admission: MonitorAdmission, client: &Client) -> Rig
     rig.bind(Capability::Energy).await;
     rig.configure_as(client).await;
     visits(&rig).await;
+    // Keep the worker clock in the trace. If it catches up after just the
+    // first reading, the real 90-second silence limit must not expire it.
+    *rig.server.clock.lock().unwrap() = rig.at(-300);
     *rig.server.fault.lock().unwrap() = None;
     // No request, graph selection or wake is needed to project the visits.
-    rig.submit(&[
-        (-380, Some(50.), 1.),
-        (-370, Some(55.), 1.),
-        (-320, Some(0.), 1.125),
-        (-300, Some(0.), 1.25),
-    ])
-    .await;
+    rig.peer.report(Point {
+        at: rig.at(-380),
+        watts: Some(50.),
+        kwh: 1.,
+    });
+    let mut monitor = rig.monitor();
+    let running = monitor.running().unwrap();
+    let mut reports = running.reports();
+    publication::accepted(&mut reports).await;
+    rig.wait(1, false).await;
+    for (second, watts, kwh) in [(-370, 55., 1.), (-320, 0., 1.125), (-300, 0., 1.25)] {
+        rig.peer.report(Point {
+            at: rig.at(second),
+            watts: Some(watts),
+            kwh,
+        });
+        running.changed();
+        publication::accepted(&mut reports).await;
+    }
     rig.wait(4, false).await;
     let result = expect(client.get(&rig.server.url), 200).await;
     let session = &result["sessions"][0];
@@ -85,6 +100,8 @@ async fn record(mode: Mode, admission: MonitorAdmission, client: &Client) -> Rig
         expect(client.get(&rig.server.url), 200).await["input_review"],
         true
     );
+    monitor.retire().await.unwrap();
+    assert!(monitor.running().is_none());
     rig.peer.assert_no_commands();
     rig
 }
