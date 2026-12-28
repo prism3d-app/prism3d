@@ -1,6 +1,8 @@
 //! The release adapter, not a fabricated tail or capture verdict.
 
 mod common;
+#[path = "automation_readings/contention.rs"]
+mod contention;
 #[path = "automation_readings/fixture.rs"]
 mod fixture;
 
@@ -69,16 +71,17 @@ async fn missed_notices_recover_at_startup_and_periodically_without_a_browser() 
         }
     };
     wait(&mut run).await;
-    // Finish settlement before acquiring the recorder for the next poll.
+    // Wait for settlement on the binding, not the now independent recorder.
     tokio::select! {
         result = &mut run => panic!("worker ended: {result:?}"),
-        guard = w.recorder.lock() => drop(guard),
+        guard = w.edits.write() => drop(guard),
     }
     w.sample(2, None).await;
     w.sample(3, Some(71.)).await;
     tokio::time::pause();
     test_support::without_auto_advance(async {
-        tokio::time::advance(Duration::from_secs(2)).await;
+        // Include the tick to which Tokio rounds the periodic deadline.
+        tokio::time::advance(Duration::from_millis(2_001)).await;
         wait(&mut run).await;
     })
     .await
@@ -114,6 +117,9 @@ async fn an_edit_in_progress_is_an_outage_not_an_empty_page_or_permission_to_sen
         owner.preview(&w.admin, RULE).await,
         Err(Problem::Unavailable.into())
     );
+    owner.reconcile().await.unwrap();
+    assert_eq!(owner.list(&w.admin).await.unwrap()[0].deadline, Some(at(6)));
+    assert_eq!(w.sent(), []);
     drop(recorder);
     assert_eq!(owner.reconcile().await, Ok(None));
     assert_eq!(owner.list(&w.admin).await.unwrap()[0].problem, None);
@@ -121,7 +127,7 @@ async fn an_edit_in_progress_is_an_outage_not_an_empty_page_or_permission_to_sen
 }
 
 #[tokio::test]
-async fn capture_policy_and_rebinding_wait_through_delivery_and_receipt_commit() {
+async fn a_stalled_send_fences_its_binding_and_policy_but_not_unrelated_publication() {
     let w = Workshop::new().await;
     let owner = w.open().await;
     owner.save(&w.admin, RULE, None, rule(0)).await.unwrap();
@@ -136,28 +142,23 @@ async fn capture_policy_and_rebinding_wait_through_delivery_and_receipt_commit()
     // A live SQL guard here would block even an unrelated SQLite writer.
     w.inventory.begin().await.unwrap().rollback().await.unwrap();
     assert!(w.edits.try_write().is_err());
-    assert!(w.recorder.try_lock().is_err());
-    let change = w.policy(Sampling::Off, at(2));
     let detach = w.detach();
-    tokio::pin!(change, detach);
-    assert!(futures::poll!(&mut change).is_pending());
-    assert!(futures::poll!(&mut detach).is_pending());
+    tokio::pin!(detach);
+    contention::during_send(&w, detach.as_mut()).await;
     w.mail.resume.notify_one();
     tokio::select! {
         result = &mut send => panic!("skipped settlement: {result:?}"),
         () = w.mail.returned.notified() => (),
     }
     let result = std::future::poll_fn(|cx| {
-        let result = send.as_mut().poll(cx);
-        if result.is_pending() {
-            assert!(change.as_mut().poll(cx).is_pending());
-            assert!(detach.as_mut().poll(cx).is_pending());
-        }
-        result
+        contention::during_settlement(&w, cx);
+        assert!(detach.as_mut().poll(cx).is_pending());
+        send.as_mut().poll(cx)
     })
     .await;
     assert_eq!(result, Ok(None));
-    change.await;
+    w.sample(2, None).await;
+    contention::disable_capture(&w).await;
     detach.await;
     let runs = owner.history(&w.admin, RULE).await.unwrap();
     assert_eq!(

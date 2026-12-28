@@ -88,7 +88,7 @@ test("the keyboard follows the link to the same session, and closing it removes 
   const { app, before, link } = await openDesign(page);
   const same = samePage(page);
   await app.visit("Library");
-  await app.sidebar.getByRole("link", { name: "Discover", exact: true }).focus();
+  await app.link.focus();
   await page.keyboard.press("Tab");
   await expect(link).toBeFocused();
   await expect(link).toHaveCSS("outline-width", "2px");

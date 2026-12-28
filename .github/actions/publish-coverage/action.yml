@@ -135,6 +135,12 @@ runs:
         flag: shared-web
         reports-dir: ${{ inputs.reports-dir }}
         target: ${{ inputs.target }}
+    - if: contains(fromJSON(steps.reports.outputs.owners), 'slicer-web')
+      uses: ./.github/actions/upload-coverage-owner
+      with:
+        flag: slicer-web
+        reports-dir: ${{ inputs.reports-dir }}
+        target: ${{ inputs.target }}
 
     - name: Wait for Codecov to merge the reports
       shell: bash

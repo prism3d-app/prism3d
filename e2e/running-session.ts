@@ -51,7 +51,6 @@ export function standIn(page: Page, label: "Stand-in" | "CAD" = "Stand-in") {
     },
     /** Every other section this release installs, by its sidebar name. */
     async sections() {
-      await expandWorkspace(nav);
       const names = await sidebar
         .locator("a[data-destination]")
         .evaluateAll((links: HTMLElement[]) => links.map(({ dataset }) => dataset["destination"] ?? ""));

@@ -175,7 +175,9 @@ pub trait Receipts: Send + Sync {
 pub trait Admin: Send + Sync {
     /// Verify access to this exact historical resource and destination.
     /// # Errors
-    /// Reject any unavailable permission check.
+    /// Use `Problem::Missing` only for a domain omitted by the product.
+    /// A selected domain must check saved references even without a live
+    /// feed. Denied or unverifiable permission is never an omitted domain.
     fn visible(&self, rule: Rule) -> Operation<'_, ()>;
 
     /// Obtain a recovery read only; validate the destination when enabling.

@@ -113,6 +113,10 @@ flags:
     paths:
       - shared/web/src/
     carryforward: true
+  slicer-web:
+    paths:
+      - apps/slicer/web/src/
+    carryforward: true
 
 ignore:
   - "crates/*/tests/**"

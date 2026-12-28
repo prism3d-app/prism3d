@@ -147,6 +147,11 @@ class Changes(unittest.TestCase):
                 self.assertEqual(result.composed, ENGINES)
                 self.assertEqual(result.coverage, [f"{app}-web"])
 
+    def test_slicer_readers_have_their_own_web_tests_before_the_page_is_published(self) -> None:
+        plan = self.plan("apps/slicer/web/src/import/plates.ts")
+        self.assertEqual(plan, Selection(web=frozenset({"slicer"}), checks=frozenset({"source"})))
+        self.assertEqual(plan.coverage, ["slicer-web"])
+
     def test_browser_cases_do_not_request_application_coverage(self) -> None:
         result = self.plan("e2e/apps/projects/library.browser.ts")
         self.assertEqual(result.browser, {"projects"})
@@ -202,7 +207,9 @@ class Changes(unittest.TestCase):
             for owner in ("observations", "apps/automations", "apps/slicer"):
                 with self.subTest(owner=owner, path=path):
                     result = self.plan(f"{owner}/service/{path}")
-                    linked = owner == "observations" and path != "tests/history.rs"
+                    # Only Observations and Automations are linked by the
+                    # workshop program. Slicer is not yet in a release.
+                    linked = owner in {"observations", "apps/automations"} and path != "tests/history.rs"
                     self.assertEqual(result.checks, checks)
                     self.assertEqual(result.rust_lanes, {"shared", "prism3d"} if linked else {"shared"})
                     self.assertEqual(result.composed, ENGINES if linked else ())

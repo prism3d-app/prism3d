@@ -37,14 +37,23 @@ function key(path: string) {
 
 function checkPath(path: string, at: string) {
   if (new TextEncoder().encode(path).length > MAX_PATH_BYTES) throw new ArchiveError("too-large", at);
-  if (/[\\:?#%\p{Cc}]/u.test(path) || path.split("/").some((s) => !s || s === "." || s === "..")) {
+  if (/[\\:\p{Cc}]|%[\da-f]{2}/iu.test(path) || path.split("/").some((s) => !s || s === "." || s === "..")) {
     throw new ArchiveError("unsafe", at);
   }
 }
 
 /** Resolve against the source part, never against the document URL. */
 export function target(value: string, folder: string, at: string) {
-  const path = value.startsWith("/") ? value.slice(1) : folder + value;
+  // A ZIP name is literal; a relationship is a URI. Decode escapes exactly once. Never turn an encoded
+  // slash into another segment or allow a second spelling of an already escaped name in the ZIP.
+  if (/[?#]|%2f/i.test(value)) throw new ArchiveError("unsafe", at);
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(value.replace(/%(?![\da-f]{2})/gi, "%25"));
+  } catch {
+    throw new ArchiveError("unsafe", at);
+  }
+  const path = decoded.startsWith("/") ? decoded.slice(1) : folder + decoded;
   checkPath(path, at);
   return key(path);
 }

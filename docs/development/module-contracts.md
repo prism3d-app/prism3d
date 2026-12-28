@@ -263,11 +263,20 @@ the grant before opening rules. Keep that coalescing, payload-free signal in
 the trusted release; it authorizes no read. Transfer the grant and owner to
 [`jobs::Jobs`](../../apps/automations/service/src/jobs.rs). Do not pass
 job capabilities to a browser or reuse them outside a single Host hold.
+If Machines is included but the journal cannot be mounted, give the
+verifier to `AutomationJobs::references_only` instead. It applies the same
+grant, profile and shared-reference checks without a subscription or a
+live input. An omitted Machines domain has no such registration.
 
 - Use `admin` with the current [Host Admin hold](#host-automation-access-v1).
   `visible` permits review of shared references, even after removal. `input`
   requires an enabled job rule and an actual configured workshop connection.
   A personal cloud snapshot is not one. Missing equipment has no input.
+  Register or resume the Machines sessions before enabling rules. A saved
+  connection without a running observer for its exact revision (for example,
+  an interrupted edit) is `Unavailable`, not an empty feed. Recover the
+  observer before retrying. This verifies registration, not reachability:
+  an offline printer can still have committed facts to read.
 - Use `execution` with the original enabler's fresh `RunHold`; there is no
   separate machine or rule argument. Check destination access separately
   on both paths. Keep the returned `Input` and Host permission through

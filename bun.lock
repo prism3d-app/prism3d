@@ -106,6 +106,12 @@
         "vite": "8.4.5",
       },
     },
+    "apps/slicer/web": {
+      "name": "@prism3d/slicer",
+      "dependencies": {
+        "@prism3d/shared": "workspace:*",
+      },
+    },
     "host/web": {
       "name": "@prism3d/host",
       "dependencies": {
@@ -429,6 +435,8 @@
     "@prism3d/shared": ["@prism3d/shared@workspace:shared/web"],
 
     "@prism3d/site": ["@prism3d/site@workspace:site"],
+
+    "@prism3d/slicer": ["@prism3d/slicer@workspace:apps/slicer/web"],
 
     "@rolldown/binding-android-arm-eabi": ["@rolldown/binding-android-arm-eabi@1.5.1", "", { "os": "android", "cpu": "arm" }, "sha512-ZGJ1GJMeVhFHiNbnHbct7YzanG2lBXfP1hiKVck278QOe2jQhPttXQ+euA1UbwrR9QgL057bMzJZVICpFnbXAQ=="],
 

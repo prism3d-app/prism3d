@@ -180,8 +180,11 @@ def classify(path: str, consumers: Mapping[str, set[str]]) -> frozenset[str] | N
     """Return affected units, an empty set for a known non-input, or None for owner review."""
     if package := _package(path):
         return package
-    if path.startswith(("apps/automations/service/", "apps/slicer/engine/", "apps/slicer/service/")):
+    if path.startswith(
+        ("apps/automations/service/", "apps/slicer/engine/", "apps/slicer/service/", "apps/slicer/web/")
+    ):
         # The workspace needs the manifests, but no shipped binary links these libraries yet.
+        # No release includes Slicer until #1353.
         return frozenset()
     owner = browser_apps.app_owner(path)
     if path.startswith("apps/") and owner is None:
