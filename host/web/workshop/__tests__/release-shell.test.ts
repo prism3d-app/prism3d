@@ -79,9 +79,17 @@ test.each([
 });
 
 test.each([
-  ["filament", ["filament", "help", "settings"], { standaloneFilament: true, climate: true, invoiceAi: true }],
-  ["projects", ["projects", "help", "settings"], { standaloneFilament: false, climate: false, invoiceAi: false }],
-  ["prism3d", undefined, { standaloneFilament: false, climate: true, invoiceAi: true }],
+  [
+    "filament",
+    ["filament", "help", "settings"],
+    { standaloneFilament: true, climate: true, invoiceAi: true, notifications: true },
+  ],
+  [
+    "projects",
+    ["projects", "help", "settings"],
+    { standaloneFilament: false, climate: false, invoiceAi: false, notifications: false },
+  ],
+  ["prism3d", undefined, { standaloneFilament: false, climate: true, invoiceAi: true, notifications: true }],
 ] as const)("%s gives Settings its own release facts", async (product, installed, facts) => {
   fakeApi({ [permissions]: { body: member } });
   await inComposition(releaseFixture(installed), async () => {

@@ -102,7 +102,7 @@ export async function vendorInvoice(page: Page, prefix = "") {
   await page.getByRole("link", { name: "Cancel" }).click();
 }
 
-async function personalSettings(page: Page) {
+async function personalSettings(page: Page, role: "admin" | "member") {
   const providers = page.getByRole("region", { name: "AI providers" });
   await expect(providers).toContainText("Your profile");
   await expect(providers).toContainText(/no settings key/i);
@@ -114,7 +114,9 @@ async function personalSettings(page: Page) {
       .evaluateAll((links: HTMLAnchorElement[]) =>
         links.map((link) => new URL(link.href).searchParams.get("category")),
       );
-  await expect.poll(listed).toEqual([null, "filament", "storage"]);
+  await expect
+    .poll(listed)
+    .toEqual(role === "admin" ? [null, "filament", "notifications", "storage"] : [null, "filament", "storage"]);
   await categories.getByRole("link", { name: "General" }).press("Tab");
   const filament = categories.getByRole("link", { name: "Filament" });
   await expect(filament).toBeFocused();
@@ -153,7 +155,7 @@ export async function adminSettings(page: Page) {
   await expect(page.getByRole("button", { name: "Create invite code" })).toBeVisible();
   await expect(page.getByRole("link", { name: /^(Printers|Workspace|Library|Discover)$/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Workspace", exact: true })).toHaveCount(0);
-  const categories = await personalSettings(page);
+  const categories = await personalSettings(page, "admin");
   const filament = categories.getByRole("link", { name: "Filament" });
   await expect(page.getByRole("heading", { name: "Filament API clients" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Spoolman-compatible API" })).toBeVisible();
@@ -212,7 +214,7 @@ export async function memberSettings(page: Page) {
   await expect(assistant(page)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add sensor" })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await personalSettings(page);
+  await personalSettings(page, "member");
   const invoiceHelp = page.getByRole("region", { name: "Invoice reading" }).getByRole("button", { name: "Learn more" });
   await invoiceHelp.press("Enter");
   await expect(sheet.getByRole("link", { name: "Open in Help" })).toHaveAttribute(

@@ -1,4 +1,5 @@
-import { html, nothing, type TemplateResult } from "lit";
+import { html, type TemplateResult } from "lit";
+import { card, clearKeys } from "../destination-controls";
 import type { Capacity, Change, Destination, Policy, Rule, StorageSettings, Transition, Warning } from "./api";
 
 export type Screen =
@@ -38,27 +39,6 @@ export interface View {
   readonly fail: (problem: Problem) => void;
 }
 
-/** `more` is the card's Learn more chip, which ends the title row. */
-export function card(title: string, content: TemplateResult, admin = true, more?: TemplateResult) {
-  return html`<section class="settings-page-card" aria-label=${title} tabindex="-1">
-    <header class="settings-page-heading-row">
-      <h2 class="settings-page-card-title">${title}</h2>
-      ${admin ? html`<span class="settings-page-scope">Admin</span>` : nothing}
-      ${more ?? nothing}
-    </header>
-    ${content}
-  </section>`;
-}
-
-export function row(view: View, key: string, title: string, detail: string, next: Screen) {
-  const description = `${view.prefix}-${encodeURIComponent(key)}`;
-  return html`<button type="button" class="settings-page-storage-row" data-key=${key}
-    aria-label=${title} aria-describedby=${description} ?disabled=${view.busy} @click=${() => view.open(next, key)}>
-    <span>${title}</span><span id=${description} class="settings-page-storage-detail">${detail}</span>
-    <span aria-hidden="true" class="settings-page-storage-arrow">›</span>
-  </button>`;
-}
-
 export function action(view: View, title: string, next: Screen, primary = false) {
   return html`<button type="button" data-action=${primary ? "primary" : "secondary"} data-key=${next.kind}
     ?disabled=${view.busy} @click=${() => view.open(next, next.kind)}>${title}</button>`;
@@ -72,19 +52,6 @@ export function check(view: View, title = "Check again") {
   return html`<button type="button" data-action="secondary" ?disabled=${view.busy} @click=${view.check}>${title}</button>`;
 }
 
-export function field(
-  label: string,
-  name: string,
-  value = "",
-  type: "password" | "url" | "text" = "text",
-  optional = false,
-) {
-  return html`<label class="text-field">${label}
-    <input name=${name} type=${type} .value=${value} spellcheck="false"
-      autocomplete=${type === "password" ? "new-password" : "off"} ?required=${!optional} />
-  </label>`;
-}
-
 export function radio(name: string, label: string, checked: boolean, select: () => void, disabled = false) {
   return html`<label class="chip settings-page-storage-option ${checked ? "on" : ""}">
     <input class="settings-page-storage-radio" type="radio" name=${name}
@@ -94,10 +61,6 @@ export function radio(name: string, label: string, checked: boolean, select: () 
 
 export function value(data: FormData, key: string) {
   return String(data.get(key) ?? "").trim();
-}
-
-export function clearKeys(root: HTMLElement) {
-  for (const input of root.querySelectorAll<HTMLInputElement>("input[type=password]")) input.value = "";
 }
 
 type Submit = (data: FormData) => Change | Problem | undefined;

@@ -1,7 +1,8 @@
 import { html, nothing } from "lit";
+import { card, field, row } from "../destination-controls";
 import type { Destination } from "./api";
 import { blocked, editWarning, readings, summary, verified } from "./capacity";
-import { action, back, card, check, editor, field, row, type View, value } from "./controls";
+import { action, back, check, editor, type View, value } from "./controls";
 
 const kinds = { local: "Local disk", mount: "Approved mount", s3: "S3-compatible bucket" };
 

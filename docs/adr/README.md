@@ -52,3 +52,4 @@ Copy [the template](template.md). Status is `proposed` until Milestone 1, then `
 - [0032 Use one calendar version sequence and publish only affected products](0032-product-releases.md)
 - [0033 Model parts in the browser as a feature tree that people and an agent edit together](0033-browser-cad.md)
 - [0034 Slice on the server with existing slicers or in the browser with our own engine](0034-slicing.md)
+- [0035 Keep workshop membership separate from public creator identity](0035-workshop-and-creator-identities.md)

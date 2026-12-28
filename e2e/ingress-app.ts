@@ -358,7 +358,7 @@ test("App sensor loss and recovery never interrupt ingress identity or stock", a
   }
 });
 
-async function appSettings(page: Page, user: Session) {
+async function appSettings(page: Page, user: Session, role: "admin" | "member") {
   await page.getByRole("link", { name: "Settings", exact: true }).press("Enter");
   await expect(page).toHaveURL(`${user.prefix}/settings`);
   await expect(page.getByText(/Home Assistant manages sign-in/)).toBeVisible();
@@ -370,7 +370,9 @@ async function appSettings(page: Page, user: Session) {
   await expect(page.getByRole("link", { name: /^(Sign in|Printers|Workspace|Library|Discover)$/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Workspace", exact: true })).toHaveCount(0);
   const categories = page.getByRole("navigation", { name: "Settings categories" });
-  await expect(categories.getByRole("link")).toHaveText(["General", "Filament", "Storage"]);
+  await expect(categories.getByRole("link")).toHaveText(
+    role === "admin" ? ["General", "Filament", "Notifications", "Storage"] : ["General", "Filament", "Storage"],
+  );
   await categories.getByRole("link", { name: "General" }).press("Tab");
   const filament = categories.getByRole("link", { name: "Filament" });
   await expect(filament).toBeFocused();
@@ -380,6 +382,29 @@ async function appSettings(page: Page, user: Session) {
   await expect(filament).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("region", { name: "Invoice reading" })).toBeVisible();
 }
+
+test("an Admin can save a disabled destination through Supervisor without Printers or a Core token", async ({
+  page,
+}) => {
+  const admin = await session(page.request, "admin");
+  const check = await guardIngress(page, admin);
+  await page.goto(`${admin.prefix}/settings#notifications`);
+  await page.getByRole("button", { name: "Add destination" }).press("Enter");
+  await page.getByRole("button", { name: "Home Assistant", exact: true }).press("Enter");
+  await page.getByLabel("Display name").fill("Workshop notices");
+  await expect(page.locator('input[type="password"]')).toHaveCount(0);
+  await page.getByRole("button", { name: "Check and save" }).press("Enter");
+  const destination = page.getByRole("button", { name: "Workshop notices" });
+  await expect(destination).toBeEnabled();
+  await page.reload();
+  await destination.press("Enter");
+  await expect(page.getByRole("switch", { name: "Enable Workshop notices" })).not.toBeChecked();
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await page.getByRole("button", { name: "Remove destination" }).click();
+  await expect(page.getByRole("button", { name: "Add destination" })).toBeEnabled();
+  await expect(destination).toHaveCount(0);
+  await check();
+});
 
 test("the App opens inventory, catalog and Admin settings without a local account", async ({ page }) => {
   const admin = await session(page.request, "admin");
@@ -403,7 +428,7 @@ test("the App opens inventory, catalog and Admin settings without a local accoun
   await expect(search).toHaveValue("bambu basic");
   await page.getByRole("listitem").first().getByRole("heading", { level: 2 }).getByRole("link").press("Enter");
   await expect(page.getByRole("region", { name: "Colors" })).toBeVisible();
-  await appSettings(page, admin);
+  await appSettings(page, admin, "admin");
   await expect(page.getByRole("button", { name: "Register a client" })).toBeEnabled();
   await expect(page.getByRole("button", { name: "Add an address" })).toBeEnabled();
   await page.getByRole("link", { name: "Storage", exact: true }).click();
@@ -450,7 +475,7 @@ test("a Member can maintain inventory from a phone, not administer integrations"
   await page.keyboard.press("Escape");
   await expect(menu).toBeFocused();
   await menu.press("Enter");
-  await appSettings(page, member);
+  await appSettings(page, member, "member");
   await expect(page.getByRole("heading", { name: /^(Filament API clients|Spoolman-compatible API)$/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^(Register a client|Add an address)$/ })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

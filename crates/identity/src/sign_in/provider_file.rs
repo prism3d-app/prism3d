@@ -120,7 +120,7 @@ enum Problem {
     NoSecret,
     #[error("name is required without a preset")]
     Nameless,
-    #[error("preset {0} is not google, apple or github")]
+    #[error("preset {0} is not google or github")]
     UnknownPreset(String),
     #[error("the {preset} preset sets {field}; leave it out")]
     PresetSets { preset: String, field: &'static str },
