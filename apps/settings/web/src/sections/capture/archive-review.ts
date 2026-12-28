@@ -2,8 +2,7 @@ import { html, nothing } from "lit";
 import type { Edit } from "./api";
 import { type ArchiveEditor, permitted, ruleFor } from "./archive-draft";
 import { type ArchiveRule, outcomes } from "./archives";
-import { profileLabel } from "./assignment";
-import type { CaptureLabels } from "./display";
+import { type CaptureLabels, profileLabel } from "./display";
 import { type Preview, targetKey } from "./preview";
 
 function summary(labels: CaptureLabels, page: ArchiveEditor, rule: ArchiveRule, title: string) {

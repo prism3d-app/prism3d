@@ -13,8 +13,8 @@ import {
   unchangedArchive,
 } from "./archive-draft";
 import { outcomes, type Policy, readingKey } from "./archives";
-import { profileLabel } from "./assignment";
 import { action, card, numericField, problem, row, type View } from "./controls";
+import { profileLabel } from "./display";
 import { type Draft, validName } from "./draft";
 import { targetKey } from "./preview";
 

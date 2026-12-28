@@ -1,5 +1,6 @@
 import type { Capture, Edit, Phase, Purpose } from "./api";
 import { type Channel, type Device, deviceKey, type Effective, type Series, seriesKey } from "./channels";
+import { profileLabel } from "./display";
 import { type Choice, changeCell, choice, describe } from "./draft";
 
 export interface DeviceDraft {
@@ -77,9 +78,6 @@ export function overrideEdit({ base, channel: { series }, scope, choice }: Overr
 
 export function effectiveLabel(edit: Edit, { origin, sampling }: Effective) {
   const labels = { device: "This device", series: "This reading", workshop: "Workshop default" };
-  const source =
-    typeof origin === "string"
-      ? labels[origin]
-      : `Profile: ${edit.profiles.find(({ id }) => id === origin.profile)?.name ?? origin.profile}`;
+  const source = typeof origin === "string" ? labels[origin] : `Profile: ${profileLabel(edit, origin.profile)}`;
   return `${describe(sampling, false)} · ${source}`;
 }

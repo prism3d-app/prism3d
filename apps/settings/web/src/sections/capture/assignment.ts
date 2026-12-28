@@ -2,7 +2,7 @@ import { html, nothing } from "lit";
 import type { Capture, Edit, Profile, ProfileId } from "./api";
 import { type Channel, type Device, deviceKey } from "./channels";
 import { action, card, problem, type View } from "./controls";
-import type { CaptureLabels } from "./display";
+import { type CaptureLabels, profileLabel } from "./display";
 import { devices } from "./overrides";
 import "./assignment.css";
 
@@ -39,17 +39,10 @@ function candidates(data: Capture, profile: Profile, remove: boolean): Candidate
   });
 }
 
-export function profileLabel(edit: Edit, id: ProfileId | null) {
-  if (id === null) return "Unassigned";
-  const name = edit.profiles.find((profile) => profile.id === id)?.name;
-  return name ? `${name} (${id})` : id;
-}
-
 export function assignmentActions(view: View, profile: Profile, count: number) {
-  const duplicate = view.data.edit.profiles.some((row) => row.name === profile.name && row.id !== profile.id);
   const launch = (remove: boolean) => {
     const trigger = `${remove ? "remove" : "assign"}-${profile.id}`;
-    const name = duplicate ? profileLabel(view.data.edit, profile.id) : profile.name;
+    const name = profileLabel(view.data.edit, profile.id);
     const title = `${remove ? "Unassign" : "Assign"} ${name}`;
     const open = () => {
       const draft: AssignmentDraft = {
@@ -138,7 +131,7 @@ export function assignment(view: View, draft: AssignmentDraft) {
   };
   const review = () => view.review({ kind: "assign", draft }, proposal(draft));
   return html`${card(
-    `${remove ? "Unassign" : "Assign"} ${profile.name}`,
+    `${remove ? "Unassign" : "Assign"} ${profileLabel(draft.base, profile.id)}`,
     html`
       <p class="settings-page-capture-identity">Profile ${profile.id}</p>
       <p class="quiet">Select devices for one change. Device and reading overrides stay in place.</p>
@@ -168,7 +161,7 @@ export function assignmentSummary(labels: CaptureLabels, draft: AssignmentDraft)
   ${chosen(draft).map(
     ({ device, current, channels }) => html`
     <div class="settings-page-capture-change">
-      <strong>${profileLabel(draft.base, current)} → ${draft.remove ? "Unassigned" : draft.profile.name}</strong>
+      <strong>${profileLabel(draft.base, current)} → ${profileLabel(draft.base, draft.remove ? null : draft.profile.id)}</strong>
       <p class="settings-page-capture-identity">${labels.device(device)}</p>
       ${channels.length ? nothing : html`<p>Readings unavailable</p>`}
     </div>`,
@@ -177,7 +170,7 @@ export function assignmentSummary(labels: CaptureLabels, draft: AssignmentDraft)
 
 export function receipt(draft: AssignmentDraft): Receipt {
   return {
-    title: `${draft.profile.name} ${draft.remove ? "unassigned" : "assigned"}`,
+    title: `${profileLabel(draft.base, draft.profile.id)} ${draft.remove ? "unassigned" : "assigned"}`,
     trigger: draft.trigger,
     devices: chosen(draft).map(({ device }) => device),
   };

@@ -1,4 +1,4 @@
-import type { Capture } from "./api";
+import type { Capture, Edit, ProfileId } from "./api";
 import type { Reading } from "./archives";
 import {
   type Binding,
@@ -16,17 +16,34 @@ import {
 } from "./channels";
 import { bindingMatches, targetKey } from "./preview";
 
-// A name shared by distinct identities needs a visible qualifier. Repeating
-// the same identity (e.g. a printer with two heaters) is not a collision.
+export function profileLabel(edit: Edit, id: ProfileId | null) {
+  if (id === null) return "Unassigned";
+  const name = edit.profiles.find((profile) => profile.id === id)?.name;
+  if (!name) return id;
+  const duplicate = edit.profiles.some((profile) => profile.name === name && profile.id !== id);
+  return duplicate ? `${name} (${id})` : name;
+}
+
+// A name shared by distinct identities needs a qualifier. An identity
+// with conflicting captions must fall back to its ID, in either order.
+function remember(index: Map<string, string | null>, key: string, value: string) {
+  const previous = index.get(key);
+  index.set(key, previous === undefined || previous === value ? value : null);
+}
+
 class Names {
   private readonly owners = new Map<string, string | null>();
+  private readonly captions = new Map<string, string | null>();
 
   add(name: string, key: string) {
-    const owner = this.owners.get(name);
-    this.owners.set(name, owner === undefined || owner === key ? key : null);
+    const caption = name.trim().replaceAll(/\s+/gu, " ");
+    remember(this.owners, caption, key);
+    remember(this.captions, key, caption);
   }
 
-  qualify(name: string, identity: string) {
+  qualify(key: string, identity: string) {
+    const name = this.captions.get(key);
+    if (!name) return undefined;
     return this.owners.get(name) === null ? `${name} · ${identity}` : name;
   }
 }
@@ -36,9 +53,8 @@ function archiveSeries(channel: Reading): Series {
 }
 
 export class CaptureLabels {
-  private readonly devices = new Map<string, string>();
   private readonly rows = new Map<string, Display>();
-  private readonly archiveTargets = new Map<string, string>();
+  private readonly archiveTargets = new Set<string>();
   private readonly deviceNames = new Names();
   private readonly readingNames = new Map<string, Names>();
   private readonly targetNames = new Names();
@@ -52,18 +68,14 @@ export class CaptureLabels {
       if (row) this.register(channel, row);
     }
     for (const { target, channel } of data.archive_options?.channels ?? []) {
-      const name = this.archiveBinding(target, channel)?.name;
-      if (name) this.archiveTargets.set(targetKey(target), name);
+      if (this.archiveBinding(target, channel)?.name) this.archiveTargets.add(targetKey(target));
     }
   }
 
   private register(channel: Channel, row: Display) {
     const device = deviceKey(row.series.device);
     const key = seriesKey(row.series);
-    if (row.device) {
-      this.devices.set(device, row.device);
-      this.deviceNames.add(row.device, device);
-    }
+    if (row.device) this.deviceNames.add(row.device, device);
     if (row.reading) {
       const names = this.readingNames.get(device) ?? new Names();
       names.add(row.reading, key);
@@ -82,8 +94,7 @@ export class CaptureLabels {
   }
 
   deviceName(device: Device) {
-    const name = this.devices.get(deviceKey(device));
-    return name && this.deviceNames.qualify(name, deviceLabel(device));
+    return this.deviceNames.qualify(deviceKey(device), deviceLabel(device));
   }
 
   device(device: Device) {
@@ -91,8 +102,7 @@ export class CaptureLabels {
   }
 
   readingName(series: Series) {
-    const name = this.rows.get(seriesKey(series))?.reading;
-    return name && this.readingNames.get(deviceKey(series.device))?.qualify(name, readingLabel(series));
+    return this.readingNames.get(deviceKey(series.device))?.qualify(seriesKey(series), readingLabel(series));
   }
 
   reading(series: Series) {
@@ -104,8 +114,8 @@ export class CaptureLabels {
   }
 
   targetName(series: Series, binding: Binding) {
-    const name = this.bound(series, binding)?.name;
-    return name && this.targetNames.qualify(name, targetLabel(binding.resource));
+    if (!this.bound(series, binding)?.name) return undefined;
+    return this.targetNames.qualify(targetKey(binding.resource), targetLabel(binding.resource));
   }
 
   target(series: Series, binding: Binding) {
@@ -119,12 +129,13 @@ export class CaptureLabels {
 
   rule(series: Series, input: RuleInput) {
     const row = this.bound(series, input.binding)?.rules.find(({ rule }) => rule === input.rule);
-    return row && this.ruleNames.qualify(row.name, `Rule ${input.rule}`);
+    return row && this.ruleNames.qualify(row.rule, `Rule ${input.rule}`);
   }
 
   archiveTarget(target: Target) {
-    const name = this.archiveTargets.get(targetKey(target));
-    return name ? this.targetNames.qualify(name, targetLabel(target)) : targetLabel(target);
+    const key = targetKey(target);
+    const name = this.archiveTargets.has(key) ? this.targetNames.qualify(key, targetLabel(target)) : undefined;
+    return name ?? targetLabel(target);
   }
 
   // Archive references carry the revision, not the interval. Resolve them

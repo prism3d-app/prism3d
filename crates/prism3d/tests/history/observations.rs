@@ -186,10 +186,8 @@ async fn settings(request: reqwest::RequestBuilder) -> Value {
 #[tokio::test]
 async fn capture_distinguishes_saved_printer_sensors_without_disclosing_connection_or_poll_data() {
     let db = common::database().await;
-    let app = workshop::Storage::new(&db)
-        .await
-        .serve_with_capture(&db)
-        .await;
+    let storage = workshop::Storage::new(&db).await;
+    let app = storage.serve_with_capture(&db).await;
     let client = common::client();
     let capture = format!("{}/api/settings/capture", app.url);
     let (id, _printer) = printing(&app).await;

@@ -52,6 +52,57 @@ const fleet = {
 const cedar = "Cedar · Device d · Source s · Generation g";
 const other = "Cedar · Device d · Source other · Generation g";
 
+test("profiles with the same name stay distinct when reassigning and reviewing a device", async () => {
+  const profiles = ["existing", "next"].map((id) => ({ name: "Lab", id, schedule: [] }));
+  const base = { ...edit, profiles, assignments: [{ device, profile: "existing" }] };
+  const { api, previews } = open({ ...fleet, edit: base });
+  api.route(post, { body: { ...preview, display: fleet.display } });
+  await select("Lab (existing)", "Cancel", "Assign Lab (next)");
+  fireEvent.click(screen.getByRole("checkbox", { name: cedar }));
+  await click("Review 1 device");
+  expect((await screen.findByText("Lab (existing) → Lab (next)")).hidden).toBe(false);
+  expect(previews()).toEqual([{ ...base, assignments: [{ device, profile: "next" }] }]);
+});
+
+test.each([false, true])(
+  "conflicting device and target names fall back to identity in either order",
+  async (reverse) => {
+    const renamed = {
+      ...names,
+      series: bed,
+      device: "Birch",
+      reading: "Bed",
+      bindings: [{ binding: machine, name: "Core Two", rules: [] }],
+    };
+    const available = [nozzle, bed].map(({ capability, channel }) => ({
+      target,
+      channel: { ...device, capability, channel, revision: machine.revision },
+    }));
+    const archive_options = {
+      max_channels: 2,
+      max_records: 20,
+      max_retention_days: 7,
+      policies: [],
+      channels: [
+        ...(reverse ? available.reverse() : available),
+        { target: binding.resource, channel: { ...device, capability: "power", channel: "other", revision: "a" } },
+      ],
+    };
+    open({
+      ...fleet,
+      channels: reverse ? [...fleet.channels].reverse() : fleet.channels,
+      display: [names, renamed],
+      archive_options,
+    });
+    await select("Device d · Source s · Generation g", "Back", "Assign Standard");
+    const before = within(screen.getByRole("region", { name: "Before assignment" }));
+    expect(before.getAllByText("Machine printer")).toHaveLength(2);
+    await select("Cancel", "Standard", "Session archives", "Machine printer", "Selected readings");
+    const name = "Bed · Device d · Source s · Generation g · Binding a";
+    expect(screen.getByRole<HTMLInputElement>("checkbox", { name }).disabled).toBe(false);
+  },
+);
+
 test("duplicate names retain the selected source through assignment review, save and receipt", async () => {
   const { api, previews, saves } = open(fleet);
   const assigned = { ...edit, assignments: [{ device, profile: "standard" }] };
@@ -131,6 +182,15 @@ const drying = { ...empty, channels: [meter], display: [power] };
 const rules = [{ rule: "one", binding, before: "sufficient", after: "disabled" }];
 const changes = [{ ...detector, before: full, after: { origin: "series", sampling: "off" }, rules }];
 const warning = { ...preview, impacts: [{ series, bindings: [binding], changes }] };
+
+test("an unnamed meter keeps its own identity with the named reading and place as context", async () => {
+  open({ ...drying, display: [{ ...power, device: null }] });
+  const meter = await screen.findByRole("button", { name: "Device d · Source s · Generation g" });
+  const description = document.getElementById(meter.getAttribute("aria-describedby") ?? "");
+  expect(description?.textContent?.split(" · ")).toEqual(expect.arrayContaining(["Power in watts", "Sunlu dryer"]));
+  fireEvent.click(meter);
+  expect((await screen.findByRole("group", { name: "Power in watts" })).hidden).toBe(false);
+});
 
 test("duplicate rule names qualify the affected rule, but an unrelated rule cannot label a missing input", async () => {
   const also = { ...channel.rules[0], rule: "two", eligibility: "disabled" };

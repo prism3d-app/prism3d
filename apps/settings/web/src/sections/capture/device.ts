@@ -3,6 +3,7 @@ import { type SectionContext, settingsHref } from "../../../../../../shared/web/
 import { type Phase, phases, purposes } from "./api";
 import { type Channel, readingLabel, seriesKey } from "./channels";
 import { action, card, row, type View } from "./controls";
+import { profileLabel } from "./display";
 import {
   assigned,
   type DeviceDraft,
@@ -23,6 +24,19 @@ export function captureLinks(settings: SectionContext | undefined) {
   };
 }
 
+function context(view: View, channels: readonly Channel[]) {
+  const names = new Set<string>();
+  for (const { series, bindings } of channels) {
+    const reading = view.labels.readingName(series);
+    if (reading) names.add(reading);
+    for (const binding of bindings) {
+      const target = view.labels.targetName(series, binding);
+      if (target) names.add(target);
+    }
+  }
+  return names.size ? ` · ${[...names].join(" · ")}` : "";
+}
+
 export function deviceList(view: View) {
   const { edit, phases, purposes } = view.data;
   const first = phases[0];
@@ -30,10 +44,11 @@ export function deviceList(view: View) {
   const rows = Array.from(devices(view.data), ([key, device]) => {
     const { active, missing } = readings(view.data, device);
     const phase = active[0]?.phase ?? first;
-    const profile = assigned(edit, device)?.name ?? "No assigned profile";
+    const profile = profileLabel(edit, assigned(edit, device)?.id ?? null);
     const detail = active.length ? `${active.length} registered` : "No active readings";
     const unavailable = missing.length ? ` · ${missing.length} unavailable` : "";
-    return row(view, key, view.labels.device(device), `${profile} · ${detail}${unavailable}`, () =>
+    const names = view.labels.deviceName(device) ? "" : context(view, active);
+    return row(view, key, view.labels.device(device), `${profile} · ${detail}${unavailable}${names}`, () =>
       view.show({ kind: "device", draft: { base: edit, device, phase } }, "heading"),
     );
   });
@@ -117,7 +132,7 @@ export function deviceView(view: View, draft: DeviceDraft) {
     <p class="quiet">Each state and purpose resolves separately, in this order.</p>
     <div class="settings-page-capture-change"><h3>1 · This reading</h3>Only the selected channel</div>
     <div class="settings-page-capture-change"><h3>2 · This device</h3>Overrides the assigned profile</div>
-    <div class="settings-page-capture-change"><h3>3 · Assigned profile</h3>${profile?.name ?? "Not assigned"}</div>
+    <div class="settings-page-capture-change"><h3>3 · Assigned profile</h3>${profileLabel(base, profile?.id ?? null)}</div>
     <div class="settings-page-capture-change"><h3>4 · Workshop default</h3>Unset means off</div>
   `,
           false,

@@ -60,11 +60,14 @@ async fn named(w: &Workshop, offer: Offer) -> (Api, Arc<Mutex<Recorder>>) {
         Some(administration(recorder.clone())),
         offer,
     );
-    let directory = Arc::new(Meters { identity, dryer });
-    (
-        w.serve(with_display(routes, vec![directory])).await,
-        recorder,
-    )
+    let mut directories: Vec<Arc<dyn Directory>> = vec![Arc::new(Meters {
+        identity: identity.clone(),
+        dryer,
+    })];
+    if offer != Offer::Filament {
+        directories.push(printer_service::capture_names(w.db.pool.clone(), identity));
+    }
+    (w.serve(with_display(routes, directories)).await, recorder)
 }
 
 fn expected() -> Value {
@@ -141,4 +144,32 @@ async fn a_shared_meter_does_not_disclose_filament_names_on_the_printers_offer()
         ok(api.preview(&view["edit"]).await).await.get("display"),
         None
     );
+}
+
+#[tokio::test]
+async fn a_failed_directory_lookup_withholds_the_whole_answer_until_recovery() {
+    let w = Workshop::new().await;
+    let (api, _recorder) = named(&w, Offer::Workshop).await;
+    let view = api.read().await;
+    assert_eq!(view["display"], expected());
+    crate::machines_sql!(
+        &w.db.pool,
+        sqlx::query("alter table printer_history_bindings rename to offline"),
+        execute
+    )
+    .unwrap();
+    for response in [api.get().await, api.preview(&view["edit"]).await] {
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            response.json::<Value>().await.unwrap(),
+            json!({"code":"capture_unavailable"})
+        );
+    }
+    crate::machines_sql!(
+        &w.db.pool,
+        sqlx::query("alter table offline rename to printer_history_bindings"),
+        execute
+    )
+    .unwrap();
+    assert_eq!(api.read().await["display"], expected());
 }
