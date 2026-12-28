@@ -308,7 +308,9 @@ snapshot, check the same journal, coverage, history and replay floor as
 descending observation time then commit order, at or before the requested
 instant. The checkpoint verifies continuity; it is **not** a lower bound on
 the selected sample. Reject an expired winner even if the caller's checkpoint
-is still valid. Keep estimates and outages in the ordering. Never use graph
+is still valid. Keep estimates and outages in the ordering. `covered_from`
+bounds what the held registration can prove: a retained predecessor before
+that instant is not eligible. Never use graph
 selection, graph retention or an aggregate to answer this read.
 
 The [current Filament worker](../../apps/filament/service/src/automatic/worker.rs) drains dryer inputs and commits detector state with resulting sessions and spool participation. The [detector](../../apps/filament/service/src/automatic/detector.rs) needs sustained fresh power, interrupts on a missing watt reading, and only uses energy when the optional meter/counter evidence supports it. The [Filament baseline](../../apps/filament/service/migrations/postgres/0001_filament.sql) preserves a power outage and pairs optional energy from the same snapshot window.

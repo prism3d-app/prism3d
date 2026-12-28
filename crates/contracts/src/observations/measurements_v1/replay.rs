@@ -190,6 +190,9 @@ fn check_inputs(
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AsOf {
     pub tail: Cursor,
+    /// Earliest time covered by this registration. A retained predecessor
+    /// before it is not evidence of the current detector's state.
+    pub covered_from: DateTime<Utc>,
     pub latest: Option<Observation>,
 }
 

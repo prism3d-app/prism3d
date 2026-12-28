@@ -229,8 +229,10 @@ at T (inclusive) and strictly above the threshold. An estimate, outage,
 missing or stale value cannot pass. Do not search backwards for a better
 value. A verified sample from before enablement can still answer a **new**
 trigger if the same full-detail registration covers it. A sample from a
-previous registration cannot prove continuity. Retained triggers do not run
-on enablement.
+previous registration cannot prove continuity. If the current registration
+covers the whole minute but has no candidate, record `Missing` and continue;
+an older registration's predecessor cannot block that decision. Retained
+triggers do not run on enablement.
 
 `Evaluation::condition` records the result and normalized sample identity,
 time and measured value when available. `Missing` means no candidate;
@@ -242,6 +244,16 @@ plan on a disposable copy. A transient owner failure retries from the last
 commit; a broken checkpoint stops the rule for review. Neither later
 arrivals nor corrections reopen a committed decision. A sustained trigger
 tests once per qualifying interval, even when the gate fails.
+
+An Automations restart can resume a pending trigger while the original
+Recorder registration survives. Rebuilding the Recorder, even for an
+identical binding, loses its in-memory proof of uninterrupted full capture.
+A different window stops the revision with `Problem::Gap` before advancing
+the trigger. The stop survives subsequent restarts. An Admin can inspect
+the rule, problem and previously committed history, **not** a run for the
+unprocessed event. Review the source owner's records before re-enabling:
+explicit re-enable starts at the then-current trigger tail and does not
+recover those unprocessed events. No replacement sample authorizes a resend.
 
 ## Execution and recovery
 
