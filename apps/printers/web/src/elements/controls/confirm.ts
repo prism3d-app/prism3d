@@ -55,6 +55,7 @@ export class Confirmation implements ReactiveController {
   render(printer: Printer, busy: boolean, notice: string | null, submit: () => void) {
     if (!this.prompt) return nothing;
     const { title, body, cancel = "Cancel", confirm, pending } = copy(this.prompt, printer);
+    const removing = this.prompt.kind === "remove";
     const dismiss = () => {
       if (!busy) this.dismiss();
     };
@@ -67,11 +68,23 @@ export class Confirmation implements ReactiveController {
     };
     return html`
       <dialog class="printers-controls-confirm" role="alertdialog" aria-modal="true"
-        aria-labelledby=${`${this.id}-title`} aria-describedby=${`${this.id}-detail`}
+        aria-labelledby=${`${this.id}-title`}
+        aria-describedby=${`${this.id}-detail${removing ? ` ${this.id}-maintenance ${this.id}-print` : ""}`}
         @cancel=${cancelEvent} @click=${backdrop}>
         <div class="printers-controls-confirm-body">
           <h2 class="printers-controls-confirm-title" id=${`${this.id}-title`}>${title}</h2>
           <p class="printers-controls-confirm-detail" id=${`${this.id}-detail`}>${body}</p>
+          ${
+            removing
+              ? html`
+                <p class="printers-controls-confirm-detail" id=${`${this.id}-maintenance`} data-consequence="maintenance-deleted">
+                  Its maintenance history is permanently deleted.
+                </p>
+                <p class="printers-controls-confirm-detail banner" id=${`${this.id}-print`}>
+                  Removing a printer does not stop its active print.
+                </p>`
+              : nothing
+          }
           ${message(notice)}
           <div class="printers-controls-confirm-actions">
             <button type="button" class="secondary" autofocus @click=${dismiss}>${cancel}</button>
@@ -108,7 +121,7 @@ function copy(prompt: Prompt, printer: Printer) {
     case "remove":
       return {
         title: `Remove ${printer.name}?`,
-        body: `Prism3D stops watching this printer and forgets its address and API key. Nothing on the printer changes, and you can add it again later.${
+        body: `Prism3D stops watching this printer and forgets its address and API key. Nothing on the printer changes.${
           printer.model.protocol === "prusalink"
             ? " This removes PrusaLink for the workshop. Personal Prusa Connect printers and private cameras are kept."
             : ""

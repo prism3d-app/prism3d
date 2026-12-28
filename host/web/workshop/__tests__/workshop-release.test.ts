@@ -148,7 +148,6 @@ test.each([
 
 test.each([
   ["/printers/queue", "production-page", "Print queue"],
-  ["/printers/maintenance", "printers-maintenance", "Maintenance"],
   ["/printers/parts", "printers-parts", "Parts & supplies"],
 ])("%s places a read-only placeholder without opening the fleet or queue API", async (path, tag, label) => {
   const api = fakeApi({ [permissions]: { body: admin } });
@@ -161,6 +160,25 @@ test.each([
   expect(screen.getByRole("link", { name: label }).getAttribute("aria-current")).toBe("page");
   expect(screen.queryByRole("status")).toBeNull();
   expect(api.sent("GET", "/api/production/queue")).toEqual([]);
+  expect(api.sent("GET", "/api/printers")).toEqual([]);
+});
+
+test("a User opens an addressed printer's Maintenance history without mounting the fleet", async () => {
+  const api = fakeApi({
+    [permissions]: { body: user },
+    "GET /api/printers/maintenance": {
+      body: { printers: [{ id: "atlas", name: "Atlas", model: "Bambu Lab H2D", location: null }], entries: [] },
+    },
+  });
+  await open("/printers/maintenance?printer=atlas");
+  const main = within(screen.getByRole("main"));
+  await main.findByRole("heading", { name: "Atlas", level: 1 });
+  const history = within(main.getByRole("region", { name: "Printer history" }));
+  expect(history.getByRole("status").getAttribute("data-result")).toBe("empty-log");
+  expect(history.getByRole("button", { name: "Add entry" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Maintenance", current: "page" }).getAttribute("href")).toBe(
+    "/printers/maintenance",
+  );
   expect(api.sent("GET", "/api/printers")).toEqual([]);
 });
 

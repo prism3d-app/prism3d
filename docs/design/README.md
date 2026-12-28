@@ -83,7 +83,22 @@ The [printer-card icon design](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXl
 
 The [Bambu fault workflow](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1049-49119) ([phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1049-51437)) offers only the server's actions for the displayed fault. Confirm an action in the card after the physical fix, with hands clear. General controls stay separate. If the result isn't confirmed, **Check printer now** reads status only; the same fault continuing to show is not permission to send again. If the server cannot verify the exact fault and action on that model, follow the guidance at the printer.
 
-**Printers** contains **All printers** (`/`), [**Print queue**](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1157-3659) (`/printers/queue`, workflow-enabled Workshop only), [**Maintenance**](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1509-967995) (`/printers/maintenance`), [**Parts & supplies**](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1509-968516) (`/printers/parts`) and **Timelapses** (`/printers/timelapses`, Admin only). Print queue, Maintenance and Parts & supplies show coming-soon cards to signed-in people. Opening any of those cards does not read a queue, ask for maintenance data or operate a printer. The Production module owns the queue; it owns no printer connection.
+**Printers** contains **All printers** (`/`), [**Print queue**](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1157-3659) (`/printers/queue`, workflow-enabled Workshop only), [**Maintenance**](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1509-967995) (`/printers/maintenance`), [**Parts & supplies**](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1509-968516) (`/printers/parts`) and **Timelapses** (`/printers/timelapses`, Admin only). Print queue and Parts & supplies show coming-soon cards to signed-in people. The Production module owns the queue; it owns no printer connection.
+
+In [#1321](https://github.com/prism3d-app/prism3d/issues/1321), **Maintenance** shows
+recently completed work across the accessible workshop printers, with printer links to
+[History](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1687-2330)
+(`?printer={id}`). Include printer links even for machines without an entry yet.
+Use the same [Add entry](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1687-1960)
+page in Full and [standalone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1687-4944),
+stacked on [phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1706-758495).
+Allow backdating and optional free text for the part and note. Show the author and offer
+[correction](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1668-990) and
+[confirmed removal](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1668-1233)
+only for the author and Admins. The [printer removal confirmation](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=488-196)
+says maintenance history is deleted, and removing a printer does not stop an active print.
+Omit task, due, print-hour and stock controls until their own issues. No maintenance view or
+log action contacts equipment.
 
 **Filament** contains **My spools** (`/filament/spools`), **Catalog** (`/filament/catalog`) and **Places** (`/filament/places`). Bare `/filament` opens My spools. Each section stores its own last address and scroll position for the verified visit, like Workspace. Spool labels and stock forms belong to My spools; forms do not become return addresses. The plate check belongs to All printers.
 

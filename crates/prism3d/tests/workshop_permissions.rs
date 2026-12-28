@@ -2,6 +2,8 @@
 #[path = "workshop_permissions/automations.rs"]
 mod automations;
 mod common;
+#[path = "workshop_permissions/maintenance.rs"]
+mod maintenance;
 mod passkey_support;
 
 use std::time::Duration;
