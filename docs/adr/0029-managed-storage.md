@@ -63,11 +63,18 @@ before reconciling interrupted writes and unreferenced files. If either
 cannot be verified, delete nothing and disable only that owner. These rules
 do not enable reclamation of retained objects.
 
-Exclude temporary files from backups. A restore starts with a fresh, empty
-temporary area under explicit restore custody. Missing temporary slices need
-a new slice; they must not resume or retry using different bytes. Explicit
-Save publishes through Projects and gives the result the ordinary retention
-and backup guarantees of a Library revision.
+Exclude temporary files from backups. After verifying the owner history and
+the local Library, automatically recreate a missing or completely empty
+temporary area on that same device. Check the device and permissions before
+writing its marker. Never adopt a nonempty unmarked directory or replace an
+incorrect marker. No restore flag is required.
+
+On startup and while running, a verified directory can be missing some or
+all temporary files. Delete no files in that pass. Atomically clear the
+affected references and mark only the plates that need the missing files
+“slice again”. Keep a completed output downloadable even if its input has
+gone. Do not retry with different bytes. Explicit Save publishes through
+Projects with the ordinary backup and retention guarantees of a Library revision.
 
 ### Automatic storage tiering
 

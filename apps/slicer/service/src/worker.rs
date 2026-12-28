@@ -4,6 +4,7 @@
 use std::{sync::Arc, time::Duration};
 
 use prism3d_contracts::slicer_v2::{Failure, Invocation, Plate, PlateId, Progress};
+use prism3d_contracts::storage::objects_v1::{ObjectId, StorageError};
 use tokio::{
     sync::watch,
     time::{Instant, sleep, sleep_until},
@@ -33,6 +34,7 @@ struct Work {
     id: JobId,
     plate: PlateId,
     attempt: Attempt,
+    input: ObjectId,
 }
 
 impl Worker {
@@ -84,6 +86,11 @@ impl Worker {
             id: job.request.id,
             plate: plate.id,
             attempt: job.attempt,
+            input: self
+                .jobs
+                .store
+                .object(job.request.id, plate.id, "input_id")
+                .await?,
         };
         plate.restarted |= matches!(plate.state, State::Running(_));
         plate.state = State::Running(Progress::default());
@@ -113,20 +120,16 @@ impl Worker {
             sender.send_replace(value);
         };
         let deadline = Instant::now() + DEADLINE;
-        // Finish the owner query before watching for cancellation: watch
-        // itself must be able to acquire the single owner connection.
-        let object = self
-            .jobs
-            .store
-            .object(work.id, work.plate, "input_id")
-            .await?;
         let verify = async {
             self.jobs
                 .files
-                .open(reference(object, input.input_bytes, input.checksum))
+                .open(reference(work.input, input.input_bytes, input.checksum))
                 .await
                 .map(VerifiedInput)
-                .or(Err(Failure::InvalidInput))
+                .map_err(|error| match error {
+                    StorageError::Missing | StorageError::Unverified => Failure::InvalidInput,
+                    _ => Failure::Stopped,
+                })
         };
         let verified = match self.watch(work, deadline, &mut receiver, verify).await? {
             Some(Ok(stream)) => stream,
@@ -229,6 +232,9 @@ impl Worker {
         };
         current.job.finish(self.jobs.access.now());
         self.jobs.store.update(&current, object).await?;
-        self.jobs.store.sweep(self.jobs.files.as_ref()).await
+        self.jobs
+            .store
+            .sweep(self.jobs.files.as_ref(), self.jobs.access.now())
+            .await
     }
 }

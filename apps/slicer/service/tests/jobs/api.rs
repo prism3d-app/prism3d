@@ -268,6 +268,38 @@ async fn commands_are_attempt_scoped_and_a_spoofed_header_is_not_a_caller() {
 }
 
 #[tokio::test]
+async fn upload_stalls_are_not_size_errors_and_real_progress_resets_the_clock() {
+    use futures_util::stream;
+    use std::time::Duration;
+    let f = Fixture::new(false).await;
+    tokio::time::pause();
+    // Supply the multipart header slowly and deliberately omit its last
+    // field. It must reach the parser, despite taking longer than two minutes.
+    let make = |delay: Duration, count: usize| {
+        use futures_util::StreamExt;
+        let chunks = stream::iter(0..count).then(move |_| async move {
+            tokio::time::sleep(delay).await;
+            Ok::<_, std::io::Error>("x")
+        });
+        multipart("{}", &[]).map(|_| Body::from_stream(chunks))
+    };
+    let slow = submit(
+        api(&f),
+        make(Duration::from_secs(45), 4),
+        StatusCode::UNPROCESSABLE_ENTITY,
+    )
+    .await;
+    assert_eq!(slow["code"], "invalid");
+    for request in [
+        make(Duration::from_secs(65), 1),
+        make(Duration::from_secs(45), 90),
+    ] {
+        let result = submit(api(&f), request, StatusCode::REQUEST_TIMEOUT).await;
+        assert_eq!(result["code"], "upload_timeout");
+    }
+}
+
+#[tokio::test]
 async fn malformed_and_ambiguous_plate_lists_leave_no_partial_job() {
     let f = Fixture::new(false).await;
     let plate = json!({"id":FIRST,"encoding":"stl","input_bytes":1,"checksum":checksum(&[4])});

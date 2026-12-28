@@ -19,8 +19,9 @@ CREATE INDEX slice_file ON slice_jobs (owner, file_key, position);
 CREATE TABLE slice_plates (
     job BLOB NOT NULL REFERENCES slice_jobs(id) ON DELETE CASCADE,
     plate BLOB NOT NULL,
-    input_id BLOB NOT NULL,
+    input_id BLOB,
     output_id BLOB,
+    CHECK (input_id IS NOT NULL OR output_id IS NOT NULL),
     PRIMARY KEY (job, plate)
 ) STRICT;
 

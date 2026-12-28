@@ -10,6 +10,7 @@ use std::{
 
 use super::*;
 use file::io_error;
+mod mount;
 
 // Even an empty partial write occupies a block and a directory entry.
 const BLOCK: u64 = 4096;
@@ -38,31 +39,6 @@ fn same(a: &File, b: &File) -> Result<(), StorageError> {
 }
 
 impl Directory {
-    pub(super) fn open(
-        path: PathBuf,
-        marker: RootMarkerId,
-        library: &File,
-    ) -> Result<Self, StorageError> {
-        let root =
-            open_verified_root(&path, root::MARKER, marker).or(Err(StorageError::WrongRoot))?;
-        let metadata = root.metadata().map_err(io_error)?;
-        if metadata.dev() != library.metadata().map_err(io_error)?.dev()
-            || metadata.mode() & 0o077 != 0
-        {
-            return Err(StorageError::WrongRoot);
-        }
-        let writer = regular_file(&root, root::MARKER.as_ref()).map_err(io_error)?;
-        writer.try_lock().or(Err(StorageError::Conflict))?;
-        Ok(Self {
-            path,
-            root,
-            marker,
-            writer,
-            gate: Mutex::new(()),
-            publication: AtomicU64::new(0),
-        })
-    }
-
     fn verified(&self) -> Result<(), StorageError> {
         let current = open_verified_root(&self.path, root::MARKER, self.marker)
             .or(Err(StorageError::WrongRoot))?;
@@ -192,9 +168,9 @@ impl Directory {
     pub(super) fn reader(&self, reference: ObjectRef) -> Result<Box<dyn Reader>, StorageError> {
         self.verified()?;
         let name = leaf(reference.object);
-        let mut file = regular_file(&self.root, name.as_ref()).map_err(io_error)?;
+        let mut file = regular_file(&self.root, name.as_ref()).map_err(read_error)?;
         file.try_lock_shared().or(Err(StorageError::Unavailable))?;
-        let current = regular_file(&self.root, name.as_ref()).map_err(io_error)?;
+        let current = regular_file(&self.root, name.as_ref()).map_err(read_error)?;
         same(&current, &file)?;
         if file::digest(&file, reference.content.bytes)? != reference.content.sha256 {
             return Err(StorageError::Unverified);
@@ -205,6 +181,14 @@ impl Directory {
             path: self.path.join(name),
             remaining: reference.content.bytes,
         }))
+    }
+}
+
+fn read_error(error: std::io::Error) -> StorageError {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        StorageError::Missing
+    } else {
+        io_error(error)
     }
 }
 

@@ -1,42 +1,44 @@
 //! Private, local-only files that are safe to omit from installation backups.
 
-use super::objects_v1::{ByteStream, ObjectId, ObjectRef, Operation, OwnerGrant};
-use std::{path::Path, sync::Arc};
+use super::objects_v1::{ByteStream, ObjectId, ObjectRef, Operation, OwnerGrant, StorageError};
+use std::{path::Path, pin::Pin, sync::Arc};
 use uuid::Uuid;
 
 /// Version of the disposable volume interface, not a retained object format.
 pub const VERSION: u16 = 1;
 
-/// Only trusted startup can initialize an empty area. A restart must find
-/// the original marker. Restore explicitly supplies a fresh empty directory.
+/// Only a new owner history requires a new empty area. An existing one can
+/// resume its marked directory or restore into an empty verified directory.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Mount {
     Fresh,
     Resume,
-    Restore,
 }
 
 impl Mount {
-    /// Only an explicit initialization intent may create a marker. A
-    /// missing mount during an ordinary restart must never become a fresh one.
+    /// A fresh database can never adopt files left by another history.
     #[must_use]
-    pub fn initialize_empty(self) -> bool {
-        match self {
-            Self::Fresh | Self::Restore => true,
-            Self::Resume => false,
-        }
+    pub fn accepts_marker(self) -> bool {
+        matches!(self, Self::Resume)
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum MountError {
+    #[error("temporary files need a local filesystem that supports block preallocation")]
+    Preallocation,
+    #[error(transparent)]
+    Storage(#[from] StorageError),
+}
+
+pub type MountOperation<'a> =
+    Pin<Box<dyn Future<Output = Result<Arc<dyn Files>, MountError>> + Send + 'a>>;
 
 /// Deployment binds this factory to exactly one owner and one local directory.
 pub trait TemporaryArea: Send + Sync {
     /// Mount only after verifying the owner database and its history.
-    fn mount<'a>(
-        &'a self,
-        grant: &'a OwnerGrant,
-        history: Uuid,
-        mode: Mount,
-    ) -> Operation<'a, Arc<dyn Files>>;
+    fn mount<'a>(&'a self, grant: &'a OwnerGrant, history: Uuid, mode: Mount)
+    -> MountOperation<'a>;
 }
 
 /// Uncommitted files are discarded when dropped. Disarm cleanup immediately

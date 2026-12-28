@@ -25,6 +25,8 @@ pub enum StartError {
     Configuration,
     #[error("could not verify Slicer history or private temporary storage")]
     Temporary,
+    #[error("server slicing needs local temporary storage with block preallocation")]
+    Preallocation,
 }
 
 fn dedicated(tables: Vec<(String,)>) -> Result<(), StartError> {

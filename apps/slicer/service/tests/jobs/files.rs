@@ -165,6 +165,125 @@ async fn while_a_plate_is_running_even_a_later_expiry_sweep_keeps_its_input() {
 }
 
 #[tokio::test]
+async fn a_missing_input_or_output_only_retires_the_plate_that_needs_it() {
+    for pg in [false, true] {
+        for restart in [false, true] {
+            recover_partial_loss(pg, restart).await;
+        }
+    }
+}
+
+async fn recover_partial_loss(pg: bool, restart: bool) {
+    let mut f = Fixture::new(pg).await;
+    let fourth = PlateId(id(27));
+    let job = f.submit(&[FIRST, SECOND, THIRD, fourth]).await;
+    for _ in 0..3 {
+        assert!(f.worker.step().await.unwrap());
+    }
+    let next = Request {
+        id: JobId(id(45)),
+        source: Source::Device(DraftId(id(99))),
+        ..request()
+    };
+    f.jobs
+        .submit(&f.user, next.clone(), uploads(&[PlateId(id(39))]))
+        .await
+        .unwrap();
+    lose_selected_files(&f.db).await;
+    if restart {
+        drop(f.worker);
+        drop(f.jobs);
+        (f.jobs, f.worker) = f.db.open(f.host.clone(), engines(&f.tool)).await;
+        // During the repair pass even the orphaned second input survives.
+        assert_eq!(temporary_files(&f.db).len(), 3);
+    }
+    verify_survivors(f, job, next.id).await;
+}
+
+async fn lose_selected_files(db: &Db) {
+    for file in temporary_files(db) {
+        let bytes = tokio::fs::read(&file).await.unwrap();
+        // Only input, only output, both, and the sole input of waiting work.
+        if matches!(bytes.as_slice(), [4] | [5, 42] | [6] | [6, 42] | [27]) {
+            tokio::fs::remove_file(file).await.unwrap();
+        }
+    }
+}
+
+async fn verify_survivors(mut f: Fixture, job: Job, next: JobId) {
+    assert!(f.worker.step().await.unwrap());
+    assert!(!f.worker.step().await.unwrap());
+    assert_eq!(
+        f.jobs
+            .download(&f.user, JOB, FIRST)
+            .await
+            .unwrap()
+            .content()
+            .await,
+        [4, 42]
+    );
+    assert_eq!(
+        f.jobs
+            .download(&f.user, next, PlateId(id(39)))
+            .await
+            .unwrap()
+            .content()
+            .await,
+        [39, 42]
+    );
+    let repaired = f.job().await;
+    assert!(
+        repaired.plates[1..]
+            .iter()
+            .all(|p| p.state == State::SliceAgain)
+    );
+    assert!(matches!(
+        f.jobs
+            .change(&f.user, JOB, job.attempt, Change::Retry)
+            .await,
+        Err(Error::Conflict)
+    ));
+    assert_eq!(temporary_files(&f.db).len(), 3);
+    verify_reopen(f, repaired).await;
+}
+
+async fn verify_reopen(f: Fixture, repaired: Job) {
+    drop(f.worker);
+    drop(f.jobs);
+    let (jobs, mut worker) = f.db.open(f.host, engines(&f.tool)).await;
+    assert!(!worker.step().await.unwrap());
+    assert_eq!(status(&jobs, &f.user).await, repaired);
+}
+
+#[tokio::test]
+async fn an_input_lock_is_retryable_and_a_vanished_download_is_missing() {
+    let mut f = Fixture::new(false).await;
+    let job = f.submit(&[FIRST]).await;
+    let path = temporary_files(&f.db).remove(0);
+    let lock = std::fs::File::open(&path).unwrap();
+    lock.try_lock().unwrap();
+    f.worker.step().await.unwrap();
+    assert_eq!(
+        f.job().await.plates[0].state,
+        State::Failed(Failure::Stopped)
+    );
+    drop(lock);
+    f.jobs
+        .change(&f.user, JOB, job.attempt, Change::Retry)
+        .await
+        .unwrap();
+    f.worker.step().await.unwrap();
+    let result = f.jobs.download(&f.user, JOB, FIRST).await.unwrap();
+    let output = result.stream.path().to_owned();
+    drop(result);
+    tokio::fs::remove_file(output).await.unwrap();
+    assert!(matches!(
+        f.jobs.download(&f.user, JOB, FIRST).await,
+        Err(Error::Missing)
+    ));
+}
+
+#[tokio::test]
 async fn a_restore_without_temporary_files_requires_a_new_slice_on_both_stores() {
     for pg in [false, true] {
         let mut f = Fixture::new(pg).await;
@@ -176,8 +295,10 @@ async fn a_restore_without_temporary_files_requires_a_new_slice_on_both_stores()
         tokio::fs::rename(root.join("temporary"), root.join("not-restored"))
             .await
             .unwrap();
-        let mut restored = f.db.temporary().await;
-        restored.restore = true;
+        let restored = f.db.temporary().await;
+        if pg {
+            tokio::fs::remove_dir(root.join("temporary")).await.unwrap();
+        }
         let (jobs, mut worker) =
             f.db.reopen(f.host, engines(&f.tool), restored)
                 .await

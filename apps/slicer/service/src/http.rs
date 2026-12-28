@@ -6,8 +6,10 @@ use std::{sync::Arc, time::Duration};
 use axum::{
     Extension, Json, Router,
     body::{Body as StreamBody, Bytes},
-    extract::{DefaultBodyLimit, Multipart, Path, Request, State, rejection::JsonRejection},
-    http::{HeaderMap, HeaderValue, StatusCode, header},
+    extract::{
+        DefaultBodyLimit, FromRequest, Multipart, Path, Request, State, rejection::JsonRejection,
+    },
+    http::{HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -32,8 +34,7 @@ use crate::{
 const METADATA: usize = 256 * 1024;
 // One default and up to 16 distinct native selections, plus framing.
 const PLAN: usize = (model::PLATES + 1) * model::SETTINGS_BYTES + METADATA;
-// As with Library uploads, do not let an abandoned upload hold a slot forever.
-const UPLOAD_TIME: Duration = Duration::from_secs(120);
+mod upload;
 type User = Extension<Arc<Caller>>;
 type Body<T> = Result<Json<T>, JsonRejection>;
 
@@ -70,6 +71,8 @@ async fn admit(request: Request, next: Next) -> Result<Response, ApiError> {
 
 #[derive(Debug, thiserror::Error)]
 enum ApiError {
+    #[error("slice upload timed out")]
+    Timeout,
     #[error(transparent)]
     Domain(#[from] Error),
     #[error("invalid request")]
@@ -84,6 +87,7 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         use StatusCode as S;
         let (status, code) = match &self {
+            Self::Timeout => (S::REQUEST_TIMEOUT, "upload_timeout"),
             Self::Domain(Error::Unauthorized) => (S::UNAUTHORIZED, "sign_in"),
             Self::Domain(Error::Forbidden) => (S::FORBIDDEN, "forbidden"),
             Self::Domain(Error::Missing) => (S::NOT_FOUND, "not_found"),
@@ -264,18 +268,15 @@ struct Selection {
 async fn submit(
     State(jobs): State<Arc<Jobs>>,
     Extension(user): User,
-    headers: HeaderMap,
-    upload: Multipart,
+    request: Request,
 ) -> Result<Json<Status>, ApiError> {
     // Multipart can otherwise be posted by a cross-origin HTML form.
-    let mut markers = headers.get_all("x-prism3d-upload").iter();
+    let mut markers = request.headers().get_all("x-prism3d-upload").iter();
     if markers.next().map(HeaderValue::as_bytes) != Some(b"1") || markers.next().is_some() {
         return Err(Error::Forbidden.into());
     }
     let _permit = jobs.upload.try_acquire().or(Err(Error::Busy))?;
-    let (request, plates) = tokio::time::timeout(UPLOAD_TIME, read(&jobs, &user, upload))
-        .await
-        .or(Err(Error::Limit))??;
+    let (request, plates) = upload::receive(&jobs, &user, request).await?;
     Ok(Json(jobs.accept(&user, request, plates).await?.into()))
 }
 

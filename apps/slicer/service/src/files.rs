@@ -17,11 +17,10 @@ use prism3d_contracts::{
 };
 use std::{path::Path, sync::Arc};
 
-/// The release binds these together. Restore requires a fresh empty directory.
+/// The release binds these together after verifying the installation history.
 pub struct Temporary {
     pub area: Arc<dyn TemporaryArea>,
     pub grant: OwnerGrant,
-    pub restore: bool,
 }
 
 /// Only Storage can issue a verified read lease. The Linux adapter must
@@ -72,7 +71,8 @@ impl From<StorageError> for Error {
     fn from(error: StorageError) -> Self {
         match error {
             StorageError::Capacity => Self::Space,
-            StorageError::Missing | StorageError::Unverified => Self::Integrity,
+            StorageError::Missing => Self::Missing,
+            StorageError::Unverified => Self::Integrity,
             _ => Self::Dependency,
         }
     }

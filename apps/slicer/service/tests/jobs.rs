@@ -415,7 +415,6 @@ impl Db {
         Temporary {
             grant,
             area: registry.temporary(access, location.id, cache, budget),
-            restore: false,
         }
     }
 

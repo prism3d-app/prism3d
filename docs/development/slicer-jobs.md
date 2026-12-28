@@ -229,10 +229,15 @@ plate. The 4 GiB admission budget counts known payloads, job documents and
 pending status growth. Storage enforces a separate hard file budget, including
 staging and open downloads. It preallocates the declared length, respecting
 other reservations, database headroom and an additional 512 MiB for Library.
+Storage resamples after a competing reservation, up to four attempts before
+reporting a transient failure. A race is not a full disk. The startup probe
+requires block preallocation; without it, report that this filesystem cannot
+reserve space for server slices. Do not fall back to sparse files.
 If the completed result cannot fit, only that plate fails (`disk_full`).
 Admission distinguishes a busy server (`429 busy`), exhausted storage
 (`507 no_space`) and an oversized upload (`413 limit`).
-Uploads time out after 120 seconds. The
+Uploads time out after 60 seconds without incoming bytes or an hour in total
+(`408 upload_timeout`), independent of the size limit. The
 outer deadline is 30 minutes per plate. These are not measurements for
 shipping a real slicer. No runtime check may fall back to an unprotected
 process.
@@ -259,8 +264,15 @@ Storage syncs files before Slicer commits their references. An interrupted
 stage, a publication without an owner commit, and an interrupted physical
 unlink are reconciled against the committed inventory. Active stages and
 readers retain shared locks; only an unreferenced file with an exclusive
-lock is reclaimed. A missing or changed directory marker, invalid owner
-history or incomplete inventory is not evidence of release. Never initialize
-over an existing directory. Backups omit temporary files. Restore with a
-fresh empty area and `Temporary::restore` set: old plates report `slice_again`
-and cannot resume, retry or download. See [ADR 0029](../adr/0029-managed-storage.md#disposable-files).
+lock is reclaimed. Refuse a wrong marker, unknown entry, nonempty unmarked
+directory or unverifiable owner history. Backups omit temporary files. After
+verifying the owner and Library, Storage recreates a missing or completely
+empty private area automatically on the same device. No manual restore step.
+
+At startup and on each sweep, missing files in a verified area trigger a
+metadata repair, not deletion. Only a plate missing its output or its needed
+input becomes `slice_again`; its references are removed in the same transaction.
+A completed result with only its input missing remains downloadable and
+cannot be retried. A later sweep may reclaim orphaned files. A vanished
+download returns `404 not_found`; a temporary I/O or lock failure during
+input verification is retryable. See [ADR 0029](../adr/0029-managed-storage.md#disposable-files).

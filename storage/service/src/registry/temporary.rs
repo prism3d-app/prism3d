@@ -2,13 +2,15 @@
 //! of retention decisions. No retained object or S3 write enters this area.
 
 mod disk;
+#[cfg(test)]
+mod tests;
 
 use prism3d_contracts::storage::{
     objects_v1::{
         ByteStream, Content, LocationId, ObjectId, ObjectRef, Operation, OwnerAccess, OwnerGrant,
         StorageError,
     },
-    temporary_v1::{Files, Mount, Pending, Reader, TemporaryArea},
+    temporary_v1::{Files, Mount, MountError, MountOperation, Pending, Reader, TemporaryArea},
 };
 use std::{
     fs::File,
@@ -63,7 +65,7 @@ impl TemporaryArea for Area {
         grant: &'a OwnerGrant,
         history: Uuid,
         mode: Mount,
-    ) -> Operation<'a, Arc<dyn Files>> {
+    ) -> MountOperation<'a> {
         Box::pin(async move {
             let owner = Uuid::from(self.access.authorize(grant)?);
             let marker = RootMarkerId(Uuid::new_v5(&owner, history.as_bytes()));
@@ -79,14 +81,12 @@ impl TemporaryArea for Area {
                 .values()
                 .any(|other| path.starts_with(other) || other.starts_with(&path))
             {
-                return Err(StorageError::WrongRoot);
+                return Err(StorageError::WrongRoot.into());
             }
-            if mode.initialize_empty() {
-                root::initialize(path.clone(), marker)
+            let directory =
+                tokio::task::spawn_blocking(move || Directory::open(path, marker, &library, mode))
                     .await
-                    .map_err(destination_error)?;
-            }
-            let directory = file::blocking(move || Directory::open(path, marker, &library)).await?;
+                    .or(Err(StorageError::Unavailable))??;
             Ok(Arc::new(LocalFiles {
                 registry: self.registry.clone(),
                 directory: Arc::new(directory),
@@ -105,10 +105,28 @@ struct LocalFiles {
 }
 
 impl LocalFiles {
-    async fn allocate(&self, size: u64) -> Result<Candidate, StorageError> {
+    async fn allocate(
+        &self,
+        size: u64,
+        mut before_commit: impl AsyncFnMut(),
+    ) -> Result<Candidate, StorageError> {
         if size == 0 || size > self.budget {
             return Err(StorageError::Capacity);
         }
+        // Only stale capacity samples retry, before consuming any source
+        // bytes. Never carry a provisional allocation into the next sample.
+        for _ in 0..4 {
+            let (stage, revision) = self.reserve_blocks(size).await?;
+            before_commit().await;
+            if self.registry.store.allocated_temporary(revision).await? {
+                return Ok(stage);
+            }
+            drop(stage);
+        }
+        Err(StorageError::Conflict)
+    }
+
+    async fn reserve_blocks(&self, size: u64) -> Result<(Candidate, i64), StorageError> {
         let sample = self
             .registry
             .budget(self.location, size)
@@ -122,17 +140,24 @@ impl LocalFiles {
         let directory = self.directory.clone();
         let budget = self.budget;
         let stage = file::blocking(move || directory.allocate(size, budget)).await?;
-        // A racing reservation invalidates our estimate. Drop the new
-        // candidate rather than holding a registry lock across file I/O.
-        if !self
-            .registry
-            .store
-            .allocated_temporary(sample.revision)
-            .await?
-        {
-            return Err(StorageError::Capacity);
-        }
-        Ok(stage)
+        Ok((stage, sample.revision))
+    }
+}
+
+impl LocalFiles {
+    async fn stage_after_sample(
+        &self,
+        size: u64,
+        expected: Option<[u8; 32]>,
+        source: &mut dyn ByteStream,
+        before_commit: impl AsyncFnMut(),
+    ) -> Result<Box<dyn Pending>, StorageError> {
+        let stage = self.allocate(size, before_commit).await?;
+        let mut sink = tokio::fs::File::from_std(stage.file.try_clone().map_err(file::io_error)?);
+        file::copy(size, source, &mut sink).await?;
+        sink.flush().await.map_err(file::io_error)?;
+        drop(sink);
+        file::blocking(move || stage.finish(size, expected)).await
     }
 }
 
@@ -143,15 +168,7 @@ impl Files for LocalFiles {
         expected: Option<[u8; 32]>,
         source: &'a mut dyn ByteStream,
     ) -> Operation<'a, Box<dyn Pending>> {
-        Box::pin(async move {
-            let stage = self.allocate(size).await?;
-            let mut sink =
-                tokio::fs::File::from_std(stage.file.try_clone().map_err(file::io_error)?);
-            file::copy(size, source, &mut sink).await?;
-            sink.flush().await.map_err(file::io_error)?;
-            drop(sink);
-            file::blocking(move || stage.finish(size, expected)).await
-        })
+        Box::pin(self.stage_after_sample(size, expected, source, async || {}))
     }
 
     fn open(&self, reference: ObjectRef) -> Operation<'_, Box<dyn Reader>> {

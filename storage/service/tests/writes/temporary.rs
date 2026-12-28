@@ -9,6 +9,34 @@ fn temp_root(fixture: &common::Fixture) -> PathBuf {
 }
 
 #[tokio::test]
+async fn no_marker_is_written_to_a_shared_or_nonempty_unmarked_directory() {
+    use std::os::unix::fs::PermissionsExt;
+    on_both_engines(async |fixture| {
+        let registry = Arc::new(fixture.connect().await);
+        let location = registry.register(ROOT, "Library").await.unwrap().id;
+        let (grant, access) = bind_owner(Uuid::new_v4().into());
+        let path = temp_root(&fixture);
+        let area = registry.temporary(access, location, path.clone(), 4096);
+        let history = Uuid::new_v4();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            area.mount(&grant, history, Mount::Resume).await.err(),
+            Some(StorageError::WrongRoot.into())
+        );
+        assert!(path.read_dir().unwrap().next().is_none());
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::write(path.join("foreign"), b"keep").unwrap();
+        assert_eq!(
+            area.mount(&grant, history, Mount::Resume).await.err(),
+            Some(StorageError::WrongRoot.into())
+        );
+        assert_eq!(fs::read(path.join("foreign")).unwrap(), b"keep");
+        assert!(!path.join(".prism3d-storage").exists());
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn a_full_temporary_area_never_disables_a_library_write() {
     on_both_engines(async |fixture| {
         let registry = Arc::new(fixture.connect().await);
@@ -166,12 +194,12 @@ async fn unverified_owner_or_root_cannot_collect_even_an_orphan() {
             area.mount(&bind_owner(owner).0, history, Mount::Fresh)
                 .await
                 .err(),
-            Some(StorageError::Forbidden)
+            Some(StorageError::Forbidden.into())
         );
         let files = area.mount(&grant, history, Mount::Fresh).await.unwrap();
         assert_eq!(
             area.mount(&grant, history, Mount::Resume).await.err(),
-            Some(StorageError::Conflict)
+            Some(StorageError::Conflict.into())
         );
         let saved = files
             .stage(3, None, &mut Slice(b"abc"))
@@ -186,7 +214,7 @@ async fn unverified_owner_or_root_cannot_collect_even_an_orphan() {
         drop(files);
         assert_eq!(
             area.mount(&grant, history, Mount::Resume).await.err(),
-            Some(StorageError::WrongRoot)
+            Some(StorageError::WrongRoot.into())
         );
         assert_eq!(fs::read(file).unwrap(), b"abc");
         assert!(
