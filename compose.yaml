@@ -56,6 +56,7 @@ services:
       PROJECT_SEARXNG_ENABLED: "true"
       PROJECT_SERPER_ENABLED: ${PROJECT_SERPER_ENABLED:-false}
       PROJECT_STORAGE_DATA_DIR: /var/lib/project-storage
+      SLICER_SCRATCH_MIB: ${SLICER_SCRATCH_MIB:-1024}
       PROJECT_STAGING_DIR: /run/project-staging
       PROJECT_STORAGE_ROOTS: ${PROJECT_STORAGE_ROOTS:-}
       PROJECT_SUPPORT_FOLDERS: ${PROJECT_SUPPORT_FOLDERS:-}
@@ -63,6 +64,10 @@ services:
     networks: [default]
     # The search socket is group-accessible, but only SearXNG may write its directory.
     group_add: ["977"]
+    # A ceiling, not a memory reservation. The worker accounts for tmpfs too.
+    mem_limit: ${PROJECT_MEMORY_LIMIT:-6g}
+    tmpfs:
+      - /run/slicer:size=${SLICER_SCRATCH_MIB:-1024}m,uid=10001,gid=10001,mode=0700,noexec,nosuid,nodev
     volumes:
       - projects_storage:/var/lib/project-storage
       - project_search_socket:/run/project-search:ro

@@ -1,12 +1,14 @@
 # Background server slices
 
 [`slicer-service`](../../apps/slicer/service/src/lib.rs) is an in-process
-library. **No release mounts it yet.** There is no production slicer, sandbox,
+library. **No release mounts it yet.** There is no packaged production slicer,
 browser upload or printer connection in this change. The controlled engine
 and permission stand-ins live only in the
 [integration tests](../../apps/slicer/service/tests/jobs.rs).
 Run `cargo test --locked -p slicer-service` with Docker available for
-disposable PostgreSQL. The same suite runs against local SQLite files.
+disposable PostgreSQL. The same suite runs against local SQLite files. On Linux
+install `libseccomp-dev` and `pkg-config` before building. The isolation tests
+need Linux 6.2 or later with Landlock ABI 3, syscall filtering and cgroup v2.
 
 ## One plate at a time
 
@@ -60,7 +62,107 @@ save the result. Shared Library access does not make unsaved results shared.
 Standalone Workspace supplies model, nozzle and profiles without Machines.
 Only the full release accepts a connected printer selection. It selects
 settings, never proves live state or grants control. Home Assistant requires
-proven runtime isolation before offering server slicing.
+proven runtime isolation before offering server slicing. It remains unavailable
+in a Home Assistant app until the app supplies a trusted identity for each
+request, storage for private jobs, background execution after disconnects,
+and the same kernel, scratch and memory guarantees. No background session or
+Home Assistant token belongs in the launcher.
+
+## Isolating a command-line tool
+
+Only a trusted adapter supplies the paths in
+[`Tool`](../../apps/slicer/service/src/sandbox.rs), the launcher path and
+native arguments. Pin a non-writable executable, the runtime loader and a
+directory containing only the tool's resources and libraries. The input must
+be a verified, private regular file held stable until the invocation ends.
+Check the tool version and settings independently. `Sandbox::probe` verifies
+the kernel policy in a separate process **without** running the tool. It
+cannot establish that a particular CLI or profile works.
+
+The launcher starts with no inherited environment or application descriptors.
+It sets a parent-death signal, limits CPU affinity and resources, drops the
+ability to gain privileges and installs both controls before `exec`:
+
+- Landlock requires ABI 3 in full. Runtime and input are read-only. Only the
+  private directory permits writes, regular files, folders and renames.
+  The adapter must use that directory for home, temporary files and output.
+  Landlock is not a separate mount namespace: metadata such as whether a path
+  exists is not secret.
+- The syscall allowlist denies network and local sockets, process creation,
+  inspection of other processes, privilege changes and unneeded I/O interfaces.
+  File-descriptor control permits duplication, descriptor and status flags,
+  and ordinary record locks. It rejects `O_ASYNC`, owner and signal selection,
+  notifications, leases and all `ioctl` operations. Sharing a UID with Projects
+  does not authorize sending it signals.
+  Only the thread form of `clone` is permitted. A wrapper that needs to
+  launch a helper is not a supported tool. The child never inherits an API,
+  printer, database or Storage connection.
+
+Map a failed probe to a plain explanation. For example `landlock` with a
+6.1 kernel means “Server slicing needs Linux 6.2 or newer. This server has
+6.1.” On a newer kernel explain that file isolation must be enabled. Distinguish
+`seccomp` (syscall filtering), `scratch` (missing or incorrectly sized private
+mount) and `not_installed` (missing program or runtime). No failure may prevent
+Library startup. A tested package must still prove these checks with its
+actual tool and deployment.
+
+Check `ProbeError::MemoryAccounting` separately from plate errors. It means
+“Server slicing needs readable cgroup v2 memory accounting for Workspace.”
+Require the private cgroup root (`0::/`), `memory.max`, `memory.current` and
+both `inactive_file` and `active_file` in `memory.stat`. A `max` ceiling means
+unbounded, not missing. Never substitute host-wide counters when the
+container's own group is hidden.
+
+The supervisor samples process peak resident memory and node and cgroup
+headroom every 100 ms. At admission and while running, estimate the group's
+working set as `memory.current` minus the sum of `inactive_file` and
+`active_file`, floored at zero. Depending on the kernel, either list can hold
+reclaimable file cache. The scratch tmpfs is charged on the anonymous lists,
+so it is not subtracted. At admission reserve the full tmpfs and another
+1 GiB for Workspace out of the lesser of node available and container remaining
+memory. The hard address-space cap is the remainder, up to 8 GiB. Require at
+least 768 MiB for the child. The resident cutoff is three quarters of its
+address-space allowance, up to 3 GiB. Use `Sandbox::minimum_free_mib` for
+the minimum to **start**, not a prediction of model complexity. Report
+“Not enough memory on the server for this plate” on `memory`.
+
+The worker runs one plate at a time. Launch on a long-lived runtime thread:
+the Linux parent-death signal follows the thread that started the child,
+not just the process. Pin the child to at most two available CPUs, use two
+allocator arenas, and bound elapsed time to 30 minutes. CPU time sums across
+threads, so the backstop allows 3600 CPU seconds. `RLIMIT_NPROC` is a
+1024-thread **per-real-UID** backstop, not a private worker quota: it counts
+Workspace and can count unrelated containers using the same UID.
+Limit open descriptors to 128, disable core
+dumps and cap each file at half the mount. A full mount is `disk_full`, even
+if the command exits successfully. Reject non-regular results and clean up on
+completion, cancellation and failure. The owner and child still share a
+memory group. The kernel address-space cap, scratch quota and reserved
+headroom matter because sampling alone cannot stop a burst. The child is
+the preferred OOM victim, but concurrent memory pressure or group OOM can
+still take down Workspace.
+
+On ARM64 the [large OrcaSlicer trial](https://github.com/prism3d-app/prism3d/issues/1161#issuecomment-8136175959)
+needed about 2 GiB resident for one plate, 128 MiB G-code and 29 MiB sliced
+3MF. The [finer run](https://github.com/prism3d-app/prism3d/issues/1161#issuecomment-8136887179)
+exceeded both 4 GiB virtual and 3 GiB resident. These are sizing data, not
+profile conformance. Verify native x86_64 before accepting an x86-only tool.
+
+### Resource smoke check
+
+Run the [Rust smoke example](../../apps/slicer/service/examples/sandbox_smoke.rs)
+only in a disposable, network-disabled Linux container with no host mounts.
+Build `project-service`, `slicer-launch` and `sandbox_smoke` for that image
+(`cargo build --locked -p project-service -p slicer-service --bin project-service --bin slicer-launch --example sandbox_smoke`).
+Copy the three executables side by side. Use a non-root UID 10001, no new
+privileges, a 2560 MiB memory limit and a dedicated empty tmpfs at `/run/slicer`
+(`size=256m,uid=10001,gid=10001,mode=0700,noexec,nosuid,nodev`). Run
+`sandbox_smoke`. It starts the real Projects program with disposable databases
+in the same container. The fixture writes 1664 MiB to disposable local disk
+to exercise reclaimable cache, and verifies the tool can create a thread while
+160 other threads of the same UID are alive. It checks Library while a controlled tool allocates
+memory and after both the memory and scratch failures. This checks shared
+resource behavior, not release routing or authorization.
 
 ## Private HTTP contract
 
@@ -123,9 +225,8 @@ Admission distinguishes a busy server (`429 busy`), exhausted storage
 (`507 no_space`) and an oversized upload (`413 limit`).
 Uploads time out after 120 seconds. The
 outer deadline is 30 minutes per plate. These are not measurements for
-shipping a real slicer. Kernel-enforced CPU, memory, disk, file, process
-and network restrictions are a separate prerequisite. No runtime check may
-fall back to an unprotected process.
+shipping a real slicer. No runtime check may fall back to an unprotected
+process.
 
 Expiration is measured from the last completed attempt, **not** submission.
 At 24 hours, reads stop serving the temporary record. An idle worker checks

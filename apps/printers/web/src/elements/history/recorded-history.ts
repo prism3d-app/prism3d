@@ -1,7 +1,7 @@
 import { type BrowserRuntime, type ReadValue, ResourceController, type Session } from "@prism3d/shared/runtime";
 import type { LitElement } from "lit";
 import type { HistoryLayout } from "./history-layout";
-import { type Channel, type PrintGraph, PrintReadError } from "./print-data";
+import { type Channel, forViewer, type PrintGraph, PrintReadError } from "./print-data";
 import {
   type Archive,
   archiveResource,
@@ -159,7 +159,7 @@ export class RecordedHistory {
     if (runtime.session !== this.session) this.watchAccess(runtime.session);
     if (!this.selection.value) {
       const resource = this.run ? recordedResource(this.run) : pageResource(this.cursors.at(-1) ?? null);
-      this.selection.use(runtime, resource);
+      this.selection.use(runtime, forViewer<Selection>(runtime.session, resource));
     }
     const previous = this.view.status;
     this.view = this.resolve(runtime);
@@ -209,7 +209,7 @@ export class RecordedHistory {
     if (key !== this.key) {
       this.releaseReading();
       this.key = key;
-      this.reading.use(runtime, resource);
+      this.reading.use(runtime, forViewer<Reading>(runtime.session, resource));
     }
     const read = this.reading.value;
     if (read?.status !== "ready") {

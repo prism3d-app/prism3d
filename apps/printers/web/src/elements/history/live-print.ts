@@ -3,6 +3,7 @@ import type { ReactiveControllerHost } from "lit";
 import {
   type Channel,
   currentResource,
+  forViewer,
   graphResource,
   type PrintGraph,
   PrintReadError,
@@ -108,7 +109,7 @@ export class LivePrint {
   private watch(runtime: BrowserRuntime, printer: string, series: string, start: string | null) {
     this.watching = true;
     const resource = currentResource(printer, series);
-    this.current.use(runtime, { ...resource, key: [...resource.key, start] });
+    this.current.use(runtime, forViewer(runtime.session, { ...resource, key: [...resource.key, start] }));
   }
 
   private select(runtime: BrowserRuntime, print: PrintSelection): PrintView {
@@ -129,7 +130,7 @@ export class LivePrint {
     if (this.graphKey !== next) {
       this.stopGraph();
       this.graphKey = next;
-      this.graph.use(runtime, resource);
+      this.graph.use(runtime, forViewer(runtime.session, resource));
     }
     const read = this.graph.value;
     if (read?.status === "failed") {

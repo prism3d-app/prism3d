@@ -34,7 +34,7 @@
       "dependencies": {
         "@prism3d/shared": "workspace:*",
         "lit": "3.3.3",
-        "occt-wasm": "5.29.0",
+        "occt-wasm": "catalog:",
       },
       "devDependencies": {
         "@testing-library/dom": "10.4.2",
@@ -133,6 +133,7 @@
         "@noble/hashes": "2.5.1",
         "@tanstack/query-core": "5.108.7",
         "@zip.js/zip.js": "2.27.0",
+        "occt-wasm": "catalog:",
         "sax": "2.0.1",
       },
       "devDependencies": {
@@ -167,6 +168,9 @@
   "overrides": {
     "@rollup/plugin-commonjs": "28.0.9",
     "domutils": "4.1.2",
+  },
+  "catalog": {
+    "occt-wasm": "5.29.0",
   },
   "packages": {
     "@ast-grep/cli": ["@ast-grep/cli@0.51.4", "", { "dependencies": { "detect-libc": "2.1.2" }, "optionalDependencies": { "@ast-grep/cli-darwin-arm64": "0.51.4", "@ast-grep/cli-darwin-x64": "0.51.4", "@ast-grep/cli-linux-arm64-gnu": "0.51.4", "@ast-grep/cli-linux-arm64-musl": "0.51.4", "@ast-grep/cli-linux-x64-gnu": "0.51.4", "@ast-grep/cli-linux-x64-musl": "0.51.4", "@ast-grep/cli-win32-arm64-msvc": "0.51.4", "@ast-grep/cli-win32-ia32-msvc": "0.51.4", "@ast-grep/cli-win32-x64-msvc": "0.51.4" }, "hasInstallScript": true, "bin": { "sg": "sg", "ast-grep": "ast-grep" } }, "sha512-Jnqs7W9VJ/XjlVD5lyYdRY8hM/MwSVh4Fyq42IljTnnKdFOaadrWn4LrqnfUhwMEzgX+eOV29Yf1qHZFCSsJWg=="],

@@ -1,4 +1,4 @@
-import type { RequestContext, Resource } from "@prism3d/shared/runtime";
+import type { RequestContext, Resource, Session } from "@prism3d/shared/runtime";
 import { printersOwner } from "../../fleet-data/resources";
 import type { Policy } from "../../settings/preferences";
 import { hasChannel, PrintReadError, readGraph, readSelection } from "./print-wire";
@@ -79,6 +79,18 @@ export const printVisit = {
 };
 
 export const liveVisit = { ...printVisit, pollWhileDisconnected: 5_000 };
+
+// The runtime reattaches observers before Lit can reset the view. A new
+// viewer must start from a fresh selection, never replay the previous URL.
+export function forViewer<T>(session: Session | null, resource: Resource<T>): Resource<T> {
+  return {
+    ...resource,
+    async read(context) {
+      if (context.session !== session) throw new PrintReadError("denied");
+      return resource.read(context);
+    },
+  };
+}
 
 export async function getPrint({ request }: RequestContext, path: string): Promise<unknown> {
   let response: Response;

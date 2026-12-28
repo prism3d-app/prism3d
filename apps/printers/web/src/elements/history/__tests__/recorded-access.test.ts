@@ -74,13 +74,19 @@ test("a replacement with the same caption cannot inherit an archive", async () =
 test("a new session starts from its own page, not the old viewer's selection", async () => {
   const page = Promise.withResolvers<Response>();
   let replaced = false;
-  const view = recorded((url) => (replaced && url.pathname.endsWith("/prints") ? page.promise : undefined));
+  const reads: string[] = [];
+  const view = recorded((url) => {
+    if (!replaced) return undefined;
+    reads.push(url.pathname + url.search);
+    return url.pathname.endsWith("/prints") ? page.promise : undefined;
+  });
   await view.choose(first);
   await view.choose("View archive");
   await view.waitForState("verified");
   replaced = true;
   view.runtime.setSession({ epoch: 2, access: { role: "guest" } });
   await view.waitForState("loading");
+  expect(reads).toEqual(["/api/printers/prints?limit=25"]);
   expect(view.screen.queryByRole("region", { name: "Recorded print" })).toBeNull();
   page.resolve(Response.json({ prints: [run(nextJob)], next: null }));
   await view.waitForState("list");

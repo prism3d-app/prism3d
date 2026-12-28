@@ -32,6 +32,9 @@ managedClips:
 projects:
   enabled: true
   image: ""
+  # A ceiling, not a request. Includes the memory-backed sandbox.
+  memoryLimit: 6Gi
+  slicerScratchMiB: 1024
   # Persistent local disk for Projects and Storage SQLite files and the default Library.
   storageSize: 10Gi
   storageClassName: ""

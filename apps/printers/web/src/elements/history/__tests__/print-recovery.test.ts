@@ -88,11 +88,17 @@ test("retry after a lost binding waits for a fresh selection before showing any 
 test("a delayed answer after a session switch never becomes the next viewer's graph", async () => {
   const pending = Promise.withResolvers<Response>();
   let next = false;
-  const view = live((url) => (next ? status(403) : url.pathname.endsWith("/graph") ? pending.promise : undefined));
+  const reads: string[] = [];
+  const view = live((url) => {
+    if (!next) return url.pathname.endsWith("/graph") ? pending.promise : undefined;
+    reads.push(url.pathname + url.search);
+    return status(403);
+  });
   await view.screen.findByRole("button", { name: "Bed" });
   next = true;
   view.runtime.setSession({ ...SESSION, epoch: 2 });
   await view.waitForState("denied");
+  expect(reads).toEqual(["/api/printers/1/prints/current?series=bed"]);
   pending.resolve(Response.json(graph()));
   await settle();
   expect(view.screen.queryByRole("img")).toBeNull();
