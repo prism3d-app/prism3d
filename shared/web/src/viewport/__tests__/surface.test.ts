@@ -83,15 +83,18 @@ test("the camera published to a parent agrees with the viewport during mount, na
 test("app-owned tools keep their node and focus when leaving the Views chooser, and can be removed", async () => {
   const view = new ViewportView();
   const tools = document.createElement("button");
+  const panel = document.createElement("aside");
   const pressed = mock();
   tools.textContent = "Section";
   tools.addEventListener("click", pressed);
   view.tools = tools;
+  view.toolPanel = panel;
   const getContext = spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   document.body.append(view);
   try {
     await next(view);
     expect(button(view, "Section")).toBe(tools);
+    expect(view.querySelector("aside")).toBe(panel);
     button(view, "Views").click();
     await next(view);
     expect(button(view, "Views").getAttribute("aria-expanded")).toBe("true");
@@ -102,8 +105,10 @@ test("app-owned tools keep their node and focus when leaving the Views chooser, 
     tools.click();
     expect(pressed).toHaveBeenCalledTimes(1);
     view.tools = undefined;
+    view.toolPanel = undefined;
     await next(view);
     expect(tools.isConnected).toBe(false);
+    expect(panel.isConnected).toBe(false);
   } finally {
     view.remove();
     getContext.mockRestore();

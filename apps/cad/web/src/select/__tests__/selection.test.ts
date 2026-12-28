@@ -36,6 +36,38 @@ describe("a click", () => {
   });
 });
 
+test("Measure keeps one or two parts without Shift, and a third starts a new measurement", () => {
+  const selection = over(models);
+  selection.click(wholeBody(front.body), false);
+  selection.request("measure");
+  expect(selection.measuring).toBe(true);
+  expect(plain(selection)).toEqual([]);
+  expect(selection.allows("body")).toBe(false);
+  for (const part of [front, edge]) selection.click(part, false);
+  expect(plain(selection)).toEqual([front, edge]);
+  selection.add([left]);
+  expect(plain(selection)).toEqual([front, edge]);
+  selection.clickAgain(edge, false);
+  expect(plain(selection)).toEqual([front, edge]);
+  selection.click(edge, false);
+  expect(plain(selection)).toEqual([front]);
+  selection.click(edge, false);
+  selection.click(left, false);
+  expect(plain(selection)).toEqual([left]);
+  selection.click(undefined, false);
+  expect(plain(selection)).toEqual([]);
+  selection.request(undefined);
+  expect(selection.measuring).toBe(false);
+  expect(selection.allows("body")).toBe(true);
+});
+
+test("Measure does not pick an arbitrary pair from a larger selection", () => {
+  const selection = over(models);
+  selection.add([front, edge, left]);
+  selection.request("measure");
+  expect(plain(selection)).toEqual([]);
+});
+
 describe("a double-click", () => {
   const round = (at: readonly Point[]): TestStep => ({
     id: "s_round",

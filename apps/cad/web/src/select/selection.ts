@@ -7,6 +7,8 @@ interface Chosen extends Picked {
   readonly reference: PartReference | undefined;
 }
 
+type PickMode = PartKind | "measure";
+
 const topologiesOf = (models: readonly Model[]) =>
   models.map(({ parts }) => parts?.topology ?? { faces: [], edges: [], corners: [] });
 
@@ -27,7 +29,7 @@ export class Selection {
   #models: readonly Model[] = [];
   #chosen: readonly Chosen[] = [];
   #pointed: Picked | undefined;
-  #wanted: PartKind | undefined;
+  #mode: PickMode | undefined;
   #keyed: readonly Chosen[] | undefined;
   #keys: ReadonlySet<string> = new Set();
 
@@ -45,19 +47,24 @@ export class Selection {
   }
 
   get wanted() {
-    return this.#wanted;
+    return this.#mode === "measure" ? undefined : this.#mode;
   }
 
-  /** A tool owns the kind it needs. Changing tools keeps only usable picks. */
-  request(kind: PartKind | undefined) {
-    if (this.#wanted === kind) return;
-    this.#wanted = kind;
+  get measuring() {
+    return this.#mode === "measure";
+  }
+
+  /** A tool owns the kinds it needs. Changing tools keeps only usable picks. */
+  request(mode: PickMode | undefined) {
+    if (this.#mode === mode) return;
+    this.#mode = mode;
     this.#pointed = undefined;
-    if (kind) this.#chosen = this.#chosen.filter((part) => part.kind === kind);
+    if (mode) this.#chosen = this.#chosen.filter(({ kind }) => this.allows(kind));
+    if (this.measuring && this.#chosen.length > 2) this.clear();
   }
 
   allows(kind: PartKind) {
-    return this.#wanted === undefined || this.#wanted === kind;
+    return this.measuring ? kind !== "body" : this.#mode === undefined || this.#mode === kind;
   }
 
   has(part: Picked) {
@@ -86,13 +93,20 @@ export class Selection {
   /** A click selects only this part, or nothing beside the model. With `adds` it adds this part, or takes it out. */
   click(part: Picked | undefined, adds: boolean) {
     if (part && !this.#canPick(part)) return;
-    if (!adds && !this.#wanted) this.#chosen = part ? [this.#choose(part)] : [];
+    if (this.measuring) this.#measure(part);
+    else if (!adds && !this.#mode) this.#chosen = part ? [this.#choose(part)] : [];
     else if (part) this.#toggle(part);
+  }
+
+  #measure(part: Picked | undefined) {
+    if (!part || (this.#chosen.length === 2 && !this.has(part))) this.clear();
+    if (part) this.#toggle(part);
   }
 
   /** The second click of a double-click. On anything but an edge it does nothing more than the first. */
   clickAgain(part: Picked | undefined, adds: boolean) {
-    if (this.#wanted) return this.click(part, adds);
+    if (this.measuring) return;
+    if (this.#mode) return this.click(part, adds);
     if (part?.kind !== "edge" || !this.#canPick(part)) return;
     const run = runOf(part, this.#models);
     const kept = adds ? this.#chosen.filter((other) => !run.some((edge) => samePart(edge, other))) : [];
@@ -101,6 +115,7 @@ export class Selection {
 
   /** Gathering a set does not toggle the parts already in it. */
   add(parts: readonly Picked[]) {
+    if (this.measuring) return;
     const keys = new Set(this.#chosen.map(keyOf));
     const topologies = topologiesOf(this.#models);
     const added: Chosen[] = [];

@@ -1,12 +1,12 @@
 import type { OpenSession } from "@prism3d/shared/runtime";
 import type { FacePick } from "../build/face-repair";
+import type { Measurement, ViewPart } from "../build/measurement";
 import { type Design, EMPTY_DESIGN } from "../design/design";
 import { type Drawn, DrawStore } from "./drawing";
 import { InLibrary } from "./in-library";
 import type { Place } from "./keeper";
 import { OpenWorker, type WorkerNote } from "./open-worker";
 import { keepDrawing, type Origin, opening, placeOf, reopening, workerFailed } from "./origin";
-import { LAST_WRITE } from "./requests";
 import { nameOf, type SavedDesign } from "./saved-design";
 import { startWorker } from "./start-worker";
 import type { Answer, Refused, Shown, ToWorker } from "./worker-messages";
@@ -26,7 +26,6 @@ export class OpenDesign implements OpenSession {
   #shown: Shown;
   #isClosed = false;
   #hasChanged = false;
-  #lastWrite: ReturnType<typeof setTimeout> | undefined;
   #place: Place | undefined;
   #settle: (refused: Refused | undefined) => void = () => undefined;
   /** Settles once there is a design to show, with why there is not when the file cannot be opened. */
@@ -99,6 +98,12 @@ export class OpenDesign implements OpenSession {
   /** Undefined when the worker stopped or the design closed before it answered. */
   async run(command: unknown) {
     return this.#forChange()?.change((id) => ({ type: "run", id, command, seen: this.#shown.state.number }));
+  }
+
+  /** `seen` is the view number, not the number of a newer design being built. */
+  async measure(seen: number, picks: readonly ViewPart[]): Promise<Measurement | undefined> {
+    const isShown = () => this.#shown.view?.number === seen && this.drawing.status === "ready";
+    return this.#worker?.measure(seen, picks, () => !this.#isClosed && !this.#shown.stopped && isShown());
   }
 
   /** A separate drawing of the input to the failed step, not a change to the shown model. */
@@ -178,9 +183,7 @@ export class OpenDesign implements OpenSession {
     this.#listeners.clear();
     globalThis.removeEventListener("beforeunload", this.#warn);
     if (!this.#place || !this.#hasChanged || !this.#worker) return this.#end();
-    this.#send({ type: "close" });
-    this.#worker.dropAnswers();
-    this.#lastWrite = setTimeout(() => this.#end(), LAST_WRITE);
+    this.#worker.finish(() => this.#end());
   }
 
   #open(design?: Design) {
@@ -204,7 +207,11 @@ export class OpenDesign implements OpenSession {
     // The accompanying `shown` is sent immediately after this packet.
     if (message.type === "drawn") return this.drawing.receive(message);
     if (message.type === "shown") {
-      this.#show(keepDrawing(this.#afterFailure(message.shown), this.#shown, this.drawing.bodies.length > 0));
+      const { shown } = message;
+      if (this.#place && shown.draft) this.#place = { ...this.#place, id: shown.draft };
+      // While it is written again, changes that could not be kept are still only here.
+      const next: Shown = this.isAtRisk && shown.kept !== "kept" ? { ...shown, kept: "failed" } : shown;
+      this.#show(keepDrawing(next, this.#shown, this.drawing.bodies.length > 0));
       this.#follow();
       return this.#settle(undefined);
     }
@@ -217,12 +224,6 @@ export class OpenDesign implements OpenSession {
     this.#tell();
   }
 
-  /** While it is written again, changes that could not be kept are still only here. */
-  #afterFailure(shown: Shown): Shown {
-    if (this.#place && shown.draft) this.#place = { ...this.#place, id: shown.draft };
-    return this.isAtRisk && shown.kept !== "kept" ? { ...shown, kept: "failed" } : shown;
-  }
-
   #fail(reason: Refused) {
     this.#end();
     if (this.#isClosed) return;
@@ -231,7 +232,6 @@ export class OpenDesign implements OpenSession {
   }
 
   #end() {
-    clearTimeout(this.#lastWrite);
     this.#worker?.end();
     this.#worker = undefined;
   }

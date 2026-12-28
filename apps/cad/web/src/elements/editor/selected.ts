@@ -42,8 +42,9 @@ export function selectionNames(shown: Shown, { selection: { models } }: DrawStor
 
 /** What the status bar says of the parts that are selected and the one pointed at. */
 function selectionText(shown: Shown, drawing: DrawStore, focused: Picked | undefined) {
-  const { picked } = drawing.selection;
+  const { measuring, picked } = drawing.selection;
   const { fullName, nameOf, bodyOf } = selectionNames(shown, drawing);
+  if (measuring) return { title: "Measure", details: picked.length ? picked.map(fullName) : ["Nothing picked"] };
   const pointing = hintsOf(drawing, fullName, focused);
   const [first, ...others] = picked;
   if (!first) return { title: "Nothing selected", details: pointing };

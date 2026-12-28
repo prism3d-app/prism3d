@@ -7,6 +7,7 @@ import type { PartKind } from "../../select/parts";
 import { BodyTree } from "./bodies";
 import { FaceRepair } from "./face-repair";
 import { CadInspection } from "./inspection";
+import { CadMeasure } from "./measure";
 import { messages } from "./messages";
 import { panel } from "./panel";
 import { PartMenu } from "./part-menu";
@@ -59,7 +60,8 @@ export class CadEditor extends LitElement {
   readonly #slow = new SlowBuild(this);
   readonly #repair = new FaceRepair(this);
   readonly #inspection = new CadInspection(this);
-  readonly #viewport = new CadViewport(this, this.#inspection, this.#repair);
+  readonly #measure = new CadMeasure(this, () => !this.#repair.phase && !this.#inspection.section);
+  readonly #viewport = new CadViewport(this, this.#inspection, this.#repair, this.#measure);
   readonly #menu = new PartMenu(this, this.#inspection);
   readonly #picking = new Picking(this, this.#menu, this.#inspection, this.#repair);
   readonly #bodies = new BodyTree({
@@ -215,6 +217,7 @@ export class CadEditor extends LitElement {
       ${this.#header(design, shown)}
       <div class="cad-editor-tools" role="toolbar" aria-label="Tools">
         <button type="button" class="chip" @click=${this.#togglePanel}>${hasPanel ? "Hide steps" : "Show steps"}</button>
+        ${this.#measure.tool()}
       </div>
       <section class="cad-editor-view" aria-label="Design" aria-busy=${shown.isBuilding}>
         ${this.#viewport.render()}

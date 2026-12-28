@@ -285,7 +285,9 @@ The [session](#the-session) turns each step into calls to the engine. The engine
 - names every face, and carries the names through every later call. A face without a name is a fault in the engine, never a result
 - lists a body's faces, edges and corners, and which of them touch, so that a reference can be found
 - gives a mesh to draw, with each triangle tied to its face
-- measures a body's volume and center. Other measuring, and exporting, come with their features
+- measures a body's volume and center, the length along an edge, and the shortest distance
+  between two finite faces, edges or corners. Lengths and distances are in millimetres and use
+  the actual solid geometry, not the display mesh. More measurements and exporting come with their features
 - releases a body it is told is no longer needed
 
 A call returns new bodies and leaves the ones it was given as they were. It fails with `impossible`, and the items at fault if the engine can tell, or with `memory`. It checks its input and result first: an open outline, a length of 0 or a shape that is not a sound solid is a failure, not a body.

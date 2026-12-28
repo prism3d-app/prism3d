@@ -71,6 +71,7 @@ export class WorkerSide {
     // A file that is still being read has nothing to stop.
     if (message.type === "pause") return this.#session?.pause();
     const session = this.#session;
+    if (message.type === "measure") return this.#measure(message);
     if (message.type === "prepare-face-repair") return this.#prepareFaceRepair(message.id, message.seen);
     if (message.type === "replace-face") return this.#replaceFace(message);
     if (!session) throw new Error(`${message.type} came before a design was opened`);
@@ -83,6 +84,17 @@ export class WorkerSide {
     }
     session[message.type]();
     this.options.send(answer);
+  }
+
+  #measure({ id, seen, picks }: Extract<ToWorker, { type: "measure" }>) {
+    const { send, onFault } = this.options;
+    let measurement: ReturnType<DesignSession["measure"]>;
+    try {
+      measurement = this.#session?.measure(seen, picks);
+    } catch (error) {
+      onFault(error);
+    }
+    send({ type: "measured", id, measurement });
   }
 
   #prepareFaceRepair(id: number, seen: number) {

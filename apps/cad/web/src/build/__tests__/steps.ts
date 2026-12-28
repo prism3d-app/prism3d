@@ -2,7 +2,7 @@ import type { Design, Json, Step } from "../../design/design";
 import type { PartReference } from "../../design/references";
 import { StepTypes } from "../../design/step-types";
 import { engine as real, rectangle } from "../../engine/__tests__/model";
-import type { Body, Edge, Engine, Topology } from "../../engine/engine";
+import type { Body, Edge, Engine, MeasurePart, Topology } from "../../engine/engine";
 import { type BuildStep, buildStep, type Site } from "../build-step";
 
 /** Stand-ins with real shapes. The features that add real steps own theirs. */
@@ -120,7 +120,7 @@ export function renumbered({ faces, edges, corners }: Topology): Topology {
  * what it was asked to make and what it still holds.
  */
 export class OtherEngine implements Engine {
-  readonly #bodies = new Map<number, Body>();
+  readonly #bodies = new Map<Body, Body>();
   readonly made: string[] = [];
   #next = 1_000_000;
 
@@ -156,11 +156,29 @@ export class OtherEngine implements Engine {
       lines: { points: lines.points, edges: swapped(lines.edges), smooth: swapped(smooth) },
     };
   }
+  edgeLength(body: Body, edge: number) {
+    const part = this.#measurePart({ body, kind: "edge", index: edge });
+    return part === undefined ? undefined : real.edgeLength(part.body, part.index);
+  }
+  shortestDistance(first: MeasurePart, second: MeasurePart) {
+    const a = this.#measurePart(first);
+    const b = this.#measurePart(second);
+    return a === undefined || b === undefined ? undefined : real.shortestDistance(a, b);
+  }
   volume = (body: Body) => real.volume(this.#real(body));
   centre = (body: Body) => real.centre(this.#real(body));
+
   release(body: Body) {
     real.release(this.#real(body));
-    this.#bodies.delete(body.handle);
+    this.#bodies.delete(body);
+  }
+
+  #measurePart(part: MeasurePart): MeasurePart | undefined {
+    const body = this.#bodies.get(part.body);
+    if (body === undefined || !Number.isInteger(part.index)) return undefined;
+    const { faces, edges, corners } = real.topology(body);
+    const lengths = { face: faces.length, edge: edges.length, corner: corners.length };
+    return { body, kind: part.kind, index: lengths[part.kind] - 1 - part.index };
   }
 
   #note(name: string) {
@@ -168,12 +186,12 @@ export class OtherEngine implements Engine {
     this.made.push(name);
   }
   #hold(body: Body): Body {
-    this.#next -= 1;
-    this.#bodies.set(this.#next, body);
-    return { handle: this.#next };
+    const other = { handle: --this.#next };
+    this.#bodies.set(other, body);
+    return other;
   }
-  #real({ handle }: Body) {
-    const body = this.#bodies.get(handle);
+  #real(other: Body) {
+    const body = this.#bodies.get(other);
     if (!body) throw new Error("A body was used after it was released");
     return body;
   }

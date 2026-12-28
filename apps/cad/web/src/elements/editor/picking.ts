@@ -208,9 +208,14 @@ export class Picking implements ReactiveController {
   #key = (event: KeyboardEvent) => {
     if (!isClear(event)) return;
     if (this.menu.close() || this.repair.cancel() || this.inspection.escape()) return event.preventDefault();
-    if (!this.#selection?.picked.length) return;
+    const selection = this.#selection;
+    if (!selection) return;
+    if (selection.picked.length) selection.clear();
+    else if (selection.measuring) {
+      selection.request(undefined);
+      this.host.querySelector<HTMLElement>(".cad-editor-measure-tool")?.focus();
+    } else return;
     event.preventDefault();
-    this.#selection.clear();
     this.host.requestUpdate();
   };
 }
