@@ -38,8 +38,23 @@ async fn repack_preserves_only_validated_mesh_and_placement() {
     let mut archive = ZipArchive::new(File::open(&output).unwrap()).unwrap();
     assert_eq!(archive.len(), 3);
     let geometry = part(&mut archive, MODEL, MODEL_BYTES).unwrap();
-    assert!(geometry.contains(r#"transform="1 0 0 0 1 0 0 0 1 33 27 0""#));
-    assert!(geometry.contains(r#"<triangle v1="0" v2="1" v3="2"/>"#));
+    let geometry = xml_document(&geometry, MODEL_NODES).unwrap();
+    let item = geometry
+        .descendants()
+        .find(|node| node.has_tag_name("item"))
+        .unwrap();
+    assert_eq!(
+        item.attribute("transform"),
+        Some("1 0 0 0 1 0 0 0 1 33 27 0")
+    );
+    let triangle = geometry
+        .descendants()
+        .find(|node| node.has_tag_name("triangle"))
+        .unwrap();
+    assert_eq!(
+        ["v1", "v2", "v3"].map(|key| triangle.attribute(key)),
+        [Some("0"), Some("1"), Some("2")]
+    );
     assert_eq!(part(&mut archive, RELS, OPC_BYTES).unwrap(), RELS_XML);
     assert_eq!(stage(&input, output).await, Err(Failure::DiskFull));
 }
@@ -194,8 +209,19 @@ fn extension_namespaces_do_not_reach_orca_and_missing_transforms_stay_missing() 
     let mut normalized = Vec::new();
     model::write(doc.root_element(), &mut normalized).unwrap();
     let normalized = String::from_utf8(normalized).unwrap();
-    assert!(!normalized.contains("outside"));
-    assert!(normalized.contains(r#"<item objectid="1"/>"#));
+    let normalized = xml_document(&normalized, MODEL_NODES).unwrap();
+    assert_eq!(
+        normalized
+            .root_element()
+            .lookup_namespace_uri(Some("outside")),
+        None
+    );
+    let item = normalized
+        .descendants()
+        .find(|node| node.has_tag_name("item"))
+        .unwrap();
+    assert_eq!(item.attribute("objectid"), Some("1"));
+    assert_eq!(item.attribute("transform"), None);
 }
 
 #[test]

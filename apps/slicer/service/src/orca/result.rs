@@ -166,9 +166,18 @@ mod tests {
         let (path, directory) = files(&serde_json::to_vec(&metadata).unwrap(), GCODE);
         let mut output = read(directory).await.unwrap();
         assert_eq!(output.size, u64::try_from(GCODE.len()).unwrap());
-        assert_eq!(output.summary.messages[0].code, "orca_slicing_warning");
-        let encoded = serde_json::to_string(&output.summary).unwrap();
-        assert!(!encoded.contains("/private"));
+        assert_eq!(
+            output.summary.messages[0],
+            Message {
+                level: Level::Warning,
+                code: "orca_slicing_warning".into(),
+                text: "OrcaSlicer reported a warning. Review the sliced plate before using it."
+                    .into(),
+                part: None,
+                layer: None,
+                position_microns: None,
+            }
+        );
         let mut buffer = [0_u8; 128];
         let n = output.stream.read(&mut buffer).await.unwrap();
         assert_eq!(&buffer[..n], GCODE);

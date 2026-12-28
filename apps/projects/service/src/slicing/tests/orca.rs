@@ -6,7 +6,7 @@ use slicer_service::{
     model::{Job, State},
     orca::{Orca, Preset},
 };
-use test_support::slicer::box_stl;
+use test_support::slicer::{Toolpath, box_stl};
 
 const MODEL: &str = "Prism3D offline fixture";
 const SECOND_MODEL: &str = "Prism3D alternate fixture";
@@ -63,7 +63,9 @@ async fn projects_slices_verified_plates_with_real_orca_without_offering_u1() {
     )
     .await;
     let final_job = settled(api, job, &source).await;
-    assert!(final_job.version.starts_with("2.5.5+"));
+    let (version, catalog_digest) = final_job.version.split_once('+').unwrap();
+    assert_eq!(version, "2.5.5");
+    assert_eq!(catalog_digest.len(), 64);
     assert_eq!(
         final_job.plates[0].state,
         State::Failed(Failure::InvalidInput)
@@ -79,7 +81,11 @@ async fn projects_slices_verified_plates_with_real_orca_without_offering_u1() {
     assert_eq!(result.size, u64::try_from(bytes.len()).unwrap());
     assert_eq!(result.checksum.0, <[u8; 32]>::from(Sha256::digest(&bytes)));
     assert_eq!(result.summary.format, Format::Gcode);
-    check_toolpath(&String::from_utf8(bytes).unwrap());
+    check_toolpath(
+        &String::from_utf8(bytes).unwrap(),
+        "Offline 0.4",
+        "Offline 0.20",
+    );
 }
 
 async fn projects() -> Fixture {
@@ -275,11 +281,11 @@ async fn check_prepared_3mf(api: &Router) {
     let (status, bytes) = download(api, job, SECOND).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(result.checksum.0, <[u8; 32]>::from(Sha256::digest(&bytes)));
-    let gcode = String::from_utf8(bytes).unwrap();
-    assert!(gcode.contains("; printer_settings_id = Alternate 0.6"));
-    assert!(gcode.contains("; print_settings_id = Alternate 0.28"));
-    assert!(!gcode.contains("G28"));
-    check_placement(&gcode);
+    check_toolpath(
+        &String::from_utf8(bytes).unwrap(),
+        "Alternate 0.6",
+        "Alternate 0.28",
+    );
 }
 
 async fn orca_process() -> Option<PathBuf> {
@@ -296,43 +302,14 @@ async fn orca_process() -> Option<PathBuf> {
     None
 }
 
-fn check_toolpath(gcode: &str) {
-    assert!(gcode.contains("OrcaSlicer 2.5.5"));
-    assert!(!gcode.lines().any(|line| line.starts_with("G28")));
-    assert!(
-        gcode
-            .lines()
-            .any(|line| line == "; printer_settings_id = Offline 0.4")
-    );
-    assert!(
-        gcode
-            .lines()
-            .any(|line| line == "; print_settings_id = Offline 0.20")
-    );
-    check_placement(gcode);
-}
-
-fn check_placement(gcode: &str) {
-    let extrusions = gcode
-        .lines()
-        .filter(|line| line.starts_with("G1 X") && line.contains(" E"));
+fn check_toolpath(gcode: &str, printer: &str, process: &str) {
+    let path = Toolpath(gcode);
+    assert_eq!(path.orca_version(), Some("2.5.5"));
+    assert_eq!(path.setting("printer_settings_id"), Some(printer));
+    assert_eq!(path.setting("print_settings_id"), Some(process));
+    assert_eq!(path.count("G28"), 0);
     let mut observed = false;
-    for line in extrusions {
-        let mut fields = line.split_ascii_whitespace().skip(1);
-        let x: f64 = fields
-            .next()
-            .unwrap()
-            .strip_prefix('X')
-            .unwrap()
-            .parse()
-            .unwrap();
-        let y: f64 = fields
-            .next()
-            .unwrap()
-            .strip_prefix('Y')
-            .unwrap()
-            .parse()
-            .unwrap();
+    for (x, y) in path.extrusion_xy() {
         assert!(
             (32.5..=43.5).contains(&x) && (26.5..=35.5).contains(&y),
             "{x}, {y}"

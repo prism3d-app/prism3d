@@ -10,7 +10,7 @@ use std::{
 
 use prism3d_contracts::slicer_v2::Failure;
 use slicer_service::sandbox::{ResultDirectory, Sandbox, Tool};
-use test_support::slicer::box_stl;
+use test_support::slicer::{Toolpath, box_stl};
 use tokio::io::AsyncReadExt;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -54,13 +54,10 @@ async fn direct_orca_slices_and_recovers_in_the_mandatory_sandbox() {
         .await
         .expect("slice the fixture");
     let gcode = successful_gcode(&output).await;
-    assert!(gcode.contains("OrcaSlicer 2.5.5"));
-    assert!(!gcode.lines().any(|line| line.starts_with("G28")));
-    assert!(
-        gcode
-            .lines()
-            .any(|line| line.starts_with("G1 X") && line.contains(" E"))
-    );
+    let path = Toolpath(&gcode);
+    assert_eq!(path.orca_version(), Some("2.5.5"));
+    assert_eq!(path.count("G28"), 0);
+    assert!(path.extrusion_xy().next().is_some());
     drop(output);
     assert_empty(&scratch);
 }

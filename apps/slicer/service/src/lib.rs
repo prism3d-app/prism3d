@@ -16,7 +16,7 @@ use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use prism3d_contracts::{
     host::identity_v1::Caller,
-    slicer_v2::{Availability, Engine, PlateId, Settings, Unavailable},
+    slicer_v2::{Availability, Engine, Settings, Unavailable},
     storage::temporary_v1::Files,
 };
 use tokio::sync::{Mutex, Notify};
@@ -25,11 +25,8 @@ use uuid::Uuid;
 pub use files::{Download, Temporary, VerifiedInput};
 pub use http::routes;
 pub use lookup::{Lookup, OpenPlate};
-use model::{
-    Attempt, Change, Job, JobId, PlateStatus, Printer, Record, Request, RevisionId, Server, Source,
-    State,
-};
-use ports::{Access, Hold, Save, Scope};
+use model::{Attempt, Change, Job, JobId, PlateStatus, Printer, Record, Request, Server, Source};
+use ports::{Access, Hold, Scope};
 pub use store::StartError;
 use store::Store;
 pub use worker::Worker;
@@ -342,61 +339,5 @@ impl Jobs {
         }
         self.wake.notify_one();
         Ok(record.job)
-    }
-
-    async fn output(
-        &self,
-        caller: &Caller,
-        id: JobId,
-        plate: PlateId,
-    ) -> Result<(Hold, Job, Download), Error> {
-        let (hold, request) = self.owner(caller, id, false).await?;
-        let _gate = self.gate.lock().await;
-        let mut record = self.current(id).await?;
-        if record.owner != hold.owner || record.job.request != request {
-            return Err(Error::Missing);
-        }
-        let State::Sliced(file) = &record.job.plate(plate)?.state else {
-            return Err(Error::Missing);
-        };
-        let object = self.store.object(id, plate, "output_id").await?;
-        drop(_gate);
-        let stream = self
-            .files
-            .open(files::reference(object, file.size, file.checksum))
-            .await?;
-        let output = Download {
-            summary: file.summary.clone(),
-            checksum: file.checksum,
-            size: file.size,
-            stream,
-        };
-        Ok((hold, record.job, output))
-    }
-
-    /// Download only this submitter's complete, verified result.
-    /// # Errors
-    /// Refuses missing access, expired jobs or damaged bytes.
-    pub async fn download(
-        &self,
-        caller: &Caller,
-        id: JobId,
-        plate: PlateId,
-    ) -> Result<Download, Error> {
-        Ok(self.output(caller, id, plate).await?.2)
-    }
-
-    /// Explicitly save through Projects, independently of the temporary copy.
-    /// # Errors
-    /// Requires both exact result access and current destination write access.
-    pub async fn save(
-        &self,
-        caller: &Caller,
-        id: JobId,
-        plate: PlateId,
-        save: Save,
-    ) -> Result<RevisionId, Error> {
-        let (hold, job, output) = self.output(caller, id, plate).await?;
-        self.access.save(&hold, &job, plate, output, save).await
     }
 }
