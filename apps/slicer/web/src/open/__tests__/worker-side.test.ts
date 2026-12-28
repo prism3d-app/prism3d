@@ -1,0 +1,101 @@
+import { expect, spyOn, test } from "bun:test";
+import { Blob as NativeBlob } from "node:buffer";
+import { writeArchive } from "@prism3d/shared/archive";
+import { OpenModel } from "../open-model";
+import { type FromWorker, type ToWorker, WorkerSide } from "../worker-side";
+
+const core = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02";
+const path = "3D/Plate.model";
+const resource = `<object id="7" name="Block"><mesh><vertices>
+  <vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/>
+  </vertices><triangles><triangle v1="0" v2="1" v3="2" paint_color="4" paint_seam="C"/></triangles></mesh></object>`;
+const settings = "Metadata/project_settings.config";
+const unsupported = "z".repeat(500);
+
+function archive(items: number) {
+  const build = '<item objectid="7" printable="0"/>'.repeat(items);
+  const files: Record<string, string> = {
+    "[Content_Types].xml": `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+      <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>`,
+    "_rels/.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+      <Relationship Id="start" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" Target="/${path}"/></Relationships>`,
+    [path]: `<model xmlns="${core}"><resources>${resource}<unknown/></resources><build>${build}</build></model>`,
+    [settings]: JSON.stringify({ [unsupported]: {}, layer_height: "0.2" }),
+  };
+  if (!items) files["Metadata/plate_1.gcode"] = "G1 X0";
+  return writeArchive(new Map(Object.entries(files).map(([key, text]) => [key, new TextEncoder().encode(text)])));
+}
+
+test("only plate counts cross the worker boundary on opening, including a large painted project", async () => {
+  const file = new NativeBlob([await (await archive(10_000)).arrayBuffer()]);
+  const session = new OpenModel("copies.3mf", file);
+  try {
+    expect(await session.opened).toEqual({
+      status: "ready",
+      format: "3mf",
+      plates: [{ number: 1, name: null, items: 10_000, outside: 0 }],
+      warnings: 3,
+    });
+    const [start, end, warnings] = await Promise.all([
+      session.items(1, 0),
+      session.items(1, 9999),
+      session.warnings(1),
+    ]);
+    expect(start).toHaveLength(100);
+    expect(end).toEqual([{ index: 9999, name: "Block", printable: false }]);
+    expect(warnings).toEqual([
+      { kind: "paint", path, object: 7, attribute: "paint_seam", count: 1 },
+      { kind: "feature", path, feature: "unknown" },
+    ]);
+  } finally {
+    session.close();
+  }
+}, 20_000);
+
+test("part and warning pages are bounded even with long source fields", async () => {
+  const replies: FromWorker[] = [];
+  const side = new WorkerSide((reply) => replies.push(reply));
+  await side.receive({ type: "open", name: "plates.3mf", file: await archive(101) });
+  await side.receive({ type: "items", plate: 1, offset: 100, id: 4 });
+  await side.receive({ type: "warnings", offset: 0, id: 5 });
+  expect(replies[0]).toMatchObject({ result: { format: "3mf", warnings: 3 } });
+  expect(replies[1]).toEqual({ type: "items", id: 4, rows: [{ index: 100, name: "Block", printable: false }] });
+  expect(replies[2]).toEqual({
+    type: "warnings",
+    id: 5,
+    rows: [
+      { kind: "settings", key: "z".repeat(256), path: settings },
+      { kind: "paint", path, object: 7, attribute: "paint_seam", count: 1 },
+      { kind: "feature", path, feature: "unknown" },
+    ],
+  });
+});
+
+test("a toolpath-only package never creates editable plate data", async () => {
+  const replies: FromWorker[] = [];
+  const side = new WorkerSide((reply) => replies.push(reply));
+  await side.receive({ type: "open", name: "sliced.3mf", file: await archive(0) });
+  expect(replies).toEqual([{ type: "opened", result: { status: "sliced" } }]);
+  await expect(side.receive({ type: "items", id: 2, plate: 1, offset: 0 })).rejects.toThrow();
+});
+
+test("the worker entry point translates a read allocation failure into a recoverable memory error", async () => {
+  class Broken extends Blob {
+    override arrayBuffer(): Promise<ArrayBuffer> {
+      return Promise.reject(new RangeError("out of memory"));
+    }
+  }
+  const hook = spyOn(self, "addEventListener");
+  const sent = Promise.withResolvers<FromWorker>();
+  const send = spyOn(self, "postMessage").mockImplementation((message: FromWorker) => sent.resolve(message));
+  try {
+    await import("../model.worker");
+    const data: ToWorker = { type: "open", name: "mesh.stl", file: new Broken() };
+    self.dispatchEvent(new MessageEvent("message", { data }));
+    expect(await sent.promise).toEqual({ type: "opened", result: { status: "memory" } });
+  } finally {
+    for (const [name, fn] of hook.mock.calls) self.removeEventListener(name, fn);
+    hook.mockRestore();
+    send.mockRestore();
+  }
+});

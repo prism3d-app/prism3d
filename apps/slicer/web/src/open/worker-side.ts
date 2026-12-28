@@ -1,0 +1,102 @@
+import { type Model, type Refused, readModel } from "./read-model";
+
+export type ToWorker =
+  | { readonly type: "open"; readonly name: string; readonly file: Blob }
+  | { readonly type: "items"; readonly id: number; readonly plate: number; readonly offset: number }
+  | { readonly type: "warnings"; readonly id: number; readonly offset: number };
+
+interface Plate {
+  readonly number: number;
+  readonly name: string | null;
+  readonly items: number;
+  readonly outside: number;
+}
+
+export interface Item {
+  readonly index: number;
+  readonly name: string | null;
+  readonly printable: boolean;
+}
+
+export type Notice = Model["warnings"][number];
+export type Opened =
+  | Refused
+  | { readonly status: "failed" | "memory" }
+  | {
+      readonly status: "ready";
+      readonly format: Model["format"];
+      readonly plates: readonly Plate[];
+      readonly warnings: number;
+    };
+export type FromWorker =
+  | { readonly type: "opened"; readonly result: Opened }
+  | { readonly type: "items"; readonly id: number; readonly rows: readonly Item[] }
+  | { readonly type: "warnings"; readonly id: number; readonly rows: readonly Notice[] };
+
+// One screenful plus room to scroll. Never clone thousands of names just to show a count.
+const PAGE = 100;
+const LABEL_LENGTH = 256;
+const label = (text: string | null) => text?.slice(0, LABEL_LENGTH) ?? null;
+
+function notice(row: Notice): Notice {
+  if (row.kind === "settings") return { ...row, key: label(row.key) };
+  if (row.kind === "feature") return { ...row, feature: row.feature.slice(0, LABEL_LENGTH) };
+  if (row.kind === "paint") return { ...row, attribute: row.attribute.slice(0, LABEL_LENGTH) };
+  return row;
+}
+
+function summary(model: Model): Opened {
+  const { format, warnings } = model;
+  const plates =
+    format === "3mf"
+      ? model.project.plates.map((p) => ({
+          number: p.number,
+          name: label(p.name),
+          items: p.items.length,
+          outside: p.outside.length,
+        }))
+      : [{ number: 1, name: null, items: format === "cad" ? model.bodies.length : 1, outside: 0 }];
+  return { status: "ready", format, plates, warnings: warnings.length };
+}
+
+function items(model: Model, name: string, plate: number, offset: number): Item[] {
+  if (model.format === "3mf") {
+    const { project } = model;
+    const selected = project.plates.find((p) => p.number === plate);
+    return (
+      selected?.items.slice(offset, offset + PAGE).map((item) => ({
+        index: item.index,
+        name: label(project.objects.get(item.id)?.name ?? item.name),
+        printable: item.printable,
+      })) ?? []
+    );
+  }
+  if (plate !== 1) return [];
+  if (model.format === "stl") return offset ? [] : [{ index: 0, name: label(name), printable: true }];
+  return model.bodies.slice(offset, offset + PAGE).map((body, i) => ({
+    index: offset + i,
+    name: body.name,
+    printable: true,
+  }));
+}
+
+/** A worker lives for exactly one file. Closing or replacing it terminates even a synchronous parser. */
+export class WorkerSide {
+  #opened: { name: string; model: Model } | undefined;
+
+  constructor(private readonly send: (message: FromWorker) => void) {}
+
+  async receive(message: ToWorker) {
+    if (message.type === "open") {
+      const result = await readModel(message.name, message.file);
+      if (result.status !== "ready") return this.send({ type: "opened", result });
+      this.#opened = { name: message.name, model: result.model };
+      return this.send({ type: "opened", result: summary(result.model) });
+    }
+    if (!this.#opened) throw new Error("No model is open");
+    const { name, model } = this.#opened;
+    const { type, id, offset } = message;
+    if (type === "items") return this.send({ type, id, rows: items(model, name, message.plate, offset) });
+    this.send({ type, id, rows: model.warnings.slice(offset, offset + PAGE).map(notice) });
+  }
+}

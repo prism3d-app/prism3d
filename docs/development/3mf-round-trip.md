@@ -65,6 +65,31 @@ sidecars. A separate test reads a million painted faces and places forty
 copies of the shared mesh. Neither test imposes a time threshold or proves
 GPU performance. These readers do not yet ship a Slicer screen.
 
+## Opening a model in Slicer
+
+The [model reader](../../apps/slicer/web/src/open/open-model.ts) starts a
+dedicated module worker per file. Send the `Blob` and file name, not a
+buffer allocated on the page. Keep geometry, settings and paint in that
+worker. The first reply contains plate names and numbers, counts of items
+and overhangs, and the number of notices. Request items or notices in pages
+of 100, using the plate number and a zero-based offset for items. Only
+display labels are shortened (256 code units). The original data stays
+intact.
+
+- Opening another file, cancelling or leaving while reading terminates
+  the worker. Results arriving after termination are ignored. An open
+  session can instead be held by the [runtime](../adr/0008-frontend-composition.md#one-worker-per-open-model-session)
+  when leaving the page. Closing it settles outstanding requests and
+  releases the worker. Worker and memory failures are separate from
+  damaged files. Opening another file starts fresh.
+- A `.3mf` with only sliced data returns `sliced`, not an editable session.
+  A `.cad` uses only [current saved bodies](cad-design-v1.md), in place
+  on one plate. For `no-result` or `out-of-date`, open and save it in CAD.
+  A `.stl` becomes one item. Allow 256 MiB and two million triangles before
+  discarding collapsed facets. This leaves room for the source bytes,
+  decoded text and output coordinates. Report omitted facets and binary
+  attributes. No reader centers, scales to fit or uploads a file.
+
 ## Reading plates
 
 The [Slicer reader](../../apps/slicer/web/src/import/plates.ts) keeps the
@@ -159,7 +184,9 @@ filament, supports, seam and fuzzy skin independently. Bambu Studio and
 OrcaSlicer use `paint_color`, `paint_supports`, `paint_seam` and
 `paint_fuzzy_skin`. In the PrusaSlicer XML namespace the corresponding
 names are `mmu_segmentation`, `custom_supports`, `custom_seam` and
-`fuzzy_skin`. A channel isn't a profile: slot 3 is not a particular RGB
+`fuzzy_skin`. Resolve paint attributes and qualified metadata names using
+the in-scope namespace, not the spelling of a prefix. Rebinding a prefix
+doesn't replace an earlier layer. A channel isn't a profile: slot 3 is not a particular RGB
 color, and reading these instructions doesn't generate supports.
 
 Inside the worker, `visit` emits each
