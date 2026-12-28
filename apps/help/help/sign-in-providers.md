@@ -20,7 +20,7 @@ client_id = "replace-with-client-id"
 client_secret_file = "/run/prism3d/providers/github-secret"
 ```
 
-- The preset can be `github`, `google` or `apple`. It supplies the protocol, addresses and response mode. Leave those fields out.
+- The preset can be `google` or `github`. It supplies the protocol, addresses and response mode. Leave those fields out.
 - For your own OpenID Connect provider, omit `preset`. Set `name` and `issuer` to the display name and issuer URL. Prism3D uses discovery.
 - For OAuth without a preset, set `name`, `protocol = "oauth2"`, `authorize_url`, `token_url` and `user_url` instead. Use HTTPS for the provider addresses.
 - Always supply `client_id` and exactly one secret source. Instead of a file, `client_secret_env` can name an environment variable available to the service. Never put the secret itself in the table.

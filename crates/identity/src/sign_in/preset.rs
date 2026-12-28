@@ -25,16 +25,6 @@ pub fn presets() -> &'static [Preset] {
             response_mode: "query",
         },
         Preset {
-            name: "Apple",
-            protocol: "oidc",
-            issuer_url: Some("https://appleid.apple.com"),
-            authorize_url: None,
-            token_url: None,
-            user_url: None,
-            scope: Some("openid"),
-            response_mode: "form_post",
-        },
-        Preset {
             name: "GitHub",
             protocol: "oauth2",
             issuer_url: None,
@@ -54,29 +44,15 @@ mod tests {
     #[test]
     fn presets_only_fill_protocol_fields() {
         let presets = presets();
-        assert_eq!(presets.len(), 3);
-        let google = presets
-            .iter()
-            .find(|preset| preset.name == "Google")
-            .unwrap();
-        let apple = presets
-            .iter()
-            .find(|preset| preset.name == "Apple")
-            .unwrap();
-        let github = presets
-            .iter()
-            .find(|preset| preset.name == "GitHub")
-            .unwrap();
+        assert_eq!(presets.len(), 2);
+        let google = &presets[0];
+        assert_eq!(google.name, "Google");
         assert_eq!(google.protocol, "oidc");
-        assert_eq!(apple.protocol, "oidc");
-        assert_eq!(apple.response_mode, "form_post");
+        assert_eq!(google.issuer_url, Some("https://accounts.google.com"));
+        assert!(google.authorize_url.is_none());
+        let github = &presets[1];
+        assert_eq!(github.name, "GitHub");
         assert_eq!(github.protocol, "oauth2");
         assert!(github.user_url.is_some());
-        assert!(google.issuer_url.is_some());
-        assert!(
-            presets
-                .iter()
-                .all(|preset| preset.authorize_url.is_none() || preset.protocol == "oauth2")
-        );
     }
 }

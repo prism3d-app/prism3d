@@ -1,7 +1,7 @@
 # Alpha provider file reference
 
 For current setup instructions, see [Add a sign-in provider](https://prism3d.app/docs/help/sign-in-providers/).
-This reference covers the file fields and migration from older deployments.
+This reference covers the provider file fields and deployment options.
 Settings shows providers but never edits them ([ADR 0004](../../docs/adr/0004-oidc-sign-in.md)).
 
 Set `PRISM3D_PROVIDERS_FILE` to the file's path. Without it, no provider is offered. A file Prism3D cannot read, or a provider in it that is not right, stops the start with a message naming the provider.
@@ -25,7 +25,7 @@ client_secret_env = "IDM_CLIENT_SECRET"
 
 | Field | Meaning |
 | --- | --- |
-| `preset` | `google`, `apple` or `github`. It fills the protocol, addresses and response mode, which the entry then leaves out. |
+| `preset` | `google` or `github`. It fills the protocol, addresses and response mode, which the entry then leaves out. |
 | `name` | What the sign-in page shows. Required without a preset; with one, it replaces the preset's name. |
 | `protocol` | `oidc` (the default) or `oauth2`. |
 | `issuer` | An OIDC provider's issuer. Prism3D reads the rest from its discovery document. |
@@ -58,10 +58,6 @@ services:
 ## Kubernetes
 
 Mount the file from a ConfigMap and each secret from a Secret, then point `PRISM3D_PROVIDERS_FILE` at the file and each `client_secret_file` at its secret.
-
-## Upgrading from providers saved in Settings
-
-Earlier versions kept providers, client secrets included, in the database, where Settings edited them. The first start of this version removes them. Before upgrading, list each one in the providers file, with its client secret from the provider's own console, since Settings never showed a saved secret. People's sign-ins stay linked to their profiles, so a provider listed again with the same issuer works as before.
 
 ## Removing a provider
 
