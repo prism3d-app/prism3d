@@ -60,6 +60,7 @@ pub(super) struct Save<'a> {
     parent: Option<Uuid>,
     model: Option<Uuid>,
     derivation: Option<Derivation>,
+    lock_session: Option<Uuid>,
     file: &'a StagedFile,
 }
 
@@ -80,6 +81,7 @@ impl<'a> Save<'a> {
             source: Source::Artifact(artifact),
             source_url: None,
             derivation: None,
+            lock_session: None,
         }
     }
 
@@ -100,6 +102,7 @@ impl<'a> Save<'a> {
             source: Source::Grouped(Uuid::new_v4()),
             source_url: None,
             derivation: None,
+            lock_session: None,
         }
     }
 }
@@ -142,6 +145,7 @@ pub(super) async fn save(
         parent: input.fields.parent,
         model: input.fields.model,
         derivation: input.fields.derivation,
+        lock_session: input.fields.lock_session,
         file: &file,
     };
     let mut tx = state.pool.begin().await?;
@@ -202,6 +206,7 @@ pub(super) async fn external(
         parent,
         model,
         derivation: None,
+        lock_session: None,
     }
     .publish(tx)
     .await
@@ -225,6 +230,7 @@ struct Fields {
     parent: Option<Uuid>,
     model: Option<Uuid>,
     derivation: Option<Derivation>,
+    lock_session: Option<Uuid>,
 }
 
 impl Fields {
@@ -243,6 +249,9 @@ impl Fields {
             }
             Some("parent_revision_id") if self.parent.is_none() => {
                 self.parent = Some(parse_id(&upload::read_text(field).await?)?);
+            }
+            Some("lock_session_id") if self.lock_session.is_none() => {
+                self.lock_session = Some(parse_id(&upload::read_text(field).await?)?);
             }
             Some("model_id") if self.model.is_none() => {
                 self.model = Some(parse_id(&upload::read_text(field).await?)?);
