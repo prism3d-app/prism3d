@@ -45,6 +45,8 @@ pub(super) fn prepare(parent: u32, limits: Limits) -> Result<(), Error> {
     if u32::try_from(getppid().as_raw()) != Ok(parent) {
         return Err(Error::Inherited);
     }
+    // Collect paths, not DirEntry handles: the descriptor for the enumeration
+    // itself must be closed before checking which handles are still open.
     let descriptors = fs::read_dir("/proc/self/fd")?
         .map(|entry| entry.map(|e| e.path()))
         .collect::<io::Result<Vec<_>>>()?;
@@ -70,6 +72,11 @@ fn limit_parallelism() -> Result<(), Error> {
     // Pick from the caller's actual cpuset; containers may not include CPU 0.
     let current = Pid::from_raw(0);
     let available = sched_getaffinity(current)?;
+    sched_setaffinity(current, &worker_cpus(&available)?)?;
+    Ok(())
+}
+
+pub(super) fn worker_cpus(available: &CpuSet) -> Result<CpuSet, Error> {
     let mut use_cpus = CpuSet::new();
     let mut count = 0;
     for index in 0..CpuSet::count() {
@@ -81,8 +88,7 @@ fn limit_parallelism() -> Result<(), Error> {
             break;
         }
     }
-    sched_setaffinity(current, &use_cpus)?;
-    Ok(())
+    Ok(use_cpus)
 }
 
 fn hard_limits(limits: Limits) -> Result<(), Error> {
@@ -127,7 +133,11 @@ pub(super) fn files(tool: &Tool, input: &Path, scratch: &Path) -> Result<(), Err
         rules = rules.add_rule(PathBeneath::new(PathFd::new(path)?, rights))?;
     }
     let status = rules.restrict_self()?;
-    if status.ruleset != RulesetStatus::FullyEnforced || !status.no_new_privs {
+    verify(status.ruleset, status.no_new_privs)
+}
+
+pub(super) fn verify(status: RulesetStatus, no_new_privileges: bool) -> Result<(), Error> {
+    if status != RulesetStatus::FullyEnforced || !no_new_privileges {
         return Err(Error::Partial);
     }
     Ok(())

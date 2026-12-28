@@ -177,6 +177,29 @@ fn only_the_plate_and_scratch_are_accessible_and_allocations_are_bounded() {
 }
 
 #[test]
+fn a_sparse_cpu_assignment_is_respected_and_partial_landlock_is_not_enough() {
+    use landlock::RulesetStatus;
+    use nix::sched::CpuSet;
+
+    let mut available = CpuSet::new();
+    available.set(2).unwrap();
+    assert_eq!(policy::worker_cpus(&available).unwrap(), available);
+    available.set(5).unwrap();
+    let pair = available;
+    available.set(9).unwrap();
+    assert_eq!(policy::worker_cpus(&available).unwrap(), pair);
+    for (policy, flag) in [
+        (RulesetStatus::PartiallyEnforced, true),
+        (RulesetStatus::FullyEnforced, false),
+    ] {
+        assert!(matches!(
+            policy::verify(policy, flag),
+            Err(policy::Error::Partial)
+        ));
+    }
+}
+
+#[test]
 fn the_kernel_stops_cpu_and_file_overruns() {
     assert_eq!(child("cpu").signal(), Some(nix::libc::SIGXCPU));
     assert_eq!(child("file").signal(), Some(nix::libc::SIGXFSZ));
