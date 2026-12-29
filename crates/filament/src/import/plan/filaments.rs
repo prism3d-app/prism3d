@@ -6,9 +6,9 @@
 //!
 //! A filament is matched by its first spool. A maker's color code that the catalog sells exactly
 //! one color of the brand under matches that color. Otherwise the catalog's own matcher
-//! ([`Catalog::ranked_colors`]) decides: one color with the same words is a match, and any other
-//! colors it finds are close matches to choose from. With none, the filament is looked for by its
-//! brand, material and product, so a custom spool can start from it.
+//! ([`Catalog::ranked_colors`]) supplies candidates. A unique exact name, or a lone close color
+//! whose product and color names independently agree with the file, is a match. Other candidates
+//! are offered for review. With none, a custom spool can start from the catalog filament.
 
 use serde::Serialize;
 
@@ -17,6 +17,8 @@ use crate::catalog::ColorChoice;
 use crate::catalog::Error;
 use crate::catalog::Named;
 use crate::catalog::Ranked;
+use crate::catalog::matching::words;
+use crate::catalog::suggest::covers;
 use crate::import::ImportedSpool;
 
 /// The most close matches listed for one filament.
@@ -65,7 +67,7 @@ pub enum Match {
 pub enum By {
     /// The maker's color code, as a size's SKU.
     MakerCode,
-    /// Brand, material, product and color name.
+    /// Brand, material, product and color name, with the swatch when the names differ.
     Names,
 }
 
@@ -142,7 +144,7 @@ fn found(catalog: &Catalog, spool: &ImportedSpool) -> Result<Match, Error> {
     }
     let named = named(spool);
     let ranked = catalog.ranked_colors(named)?;
-    match by_names(catalog, &ranked)? {
+    match by_names(catalog, &ranked, spool)? {
         Some(found) => Ok(found),
         None => custom(catalog, named),
     }
@@ -175,16 +177,56 @@ fn by_code(catalog: &Catalog, spool: &ImportedSpool) -> Result<Option<Match>, Er
     }))
 }
 
-/// The one color with the spool's words, else the matcher's colors to choose from, else `None`.
-fn by_names(catalog: &Catalog, ranked: &[Ranked]) -> Result<Option<Match>, Error> {
+/// The exact or corroborated match, else the matcher's colors to choose from, else `None`.
+fn by_names(
+    catalog: &Catalog,
+    ranked: &[Ranked],
+    spool: &ImportedSpool,
+) -> Result<Option<Match>, Error> {
     if let Some(color) = only_same_words(catalog, ranked)? {
-        return Ok(Some(Match::Matched {
-            color,
-            by: By::Names,
-        }));
+        return Ok(Some(matched_by_names(color)));
     }
-    let colors = choices(catalog, ranked)?;
-    Ok((!colors.is_empty()).then_some(Match::Choose { colors }))
+    let mut colors = choices(catalog, ranked)?;
+    match colors.as_slice() {
+        [] => Ok(None),
+        [color] if corroborates(spool, color) => Ok(colors.pop().map(matched_by_names)),
+        _ => Ok(Some(Match::Choose { colors })),
+    }
+}
+
+fn matched_by_names(color: ColorChoice) -> Match {
+    Match::Matched {
+        color,
+        by: By::Names,
+    }
+}
+
+/// The ranked matcher pools all words and uses the first swatch. For an automatic close match,
+/// check that the product and shade separately agree and that the file gives only one swatch.
+fn corroborates(spool: &ImportedSpool, color: &ColorChoice) -> bool {
+    let named = named(spool);
+    let shade = words(named.color);
+    let catalog_shade = words(color.color.as_deref().unwrap_or_default());
+    spool.hexes.len() == 1
+        && !shade.is_empty()
+        && !catalog_shade.is_empty()
+        && (covers(&shade, &catalog_shade) || covers(&catalog_shade, &shade))
+        && same_product(named, color)
+}
+
+fn same_product(named: Named<'_>, color: &ColorChoice) -> bool {
+    let material = words(named.material);
+    let mut product = words(&format!("{} {}", named.material, named.product));
+    let catalog = words(&format!(
+        "{} {}",
+        color.material.as_deref().unwrap_or_default(),
+        color.filament
+    ));
+    // Profiles can call a generic material "Basic". Don't discard meaningful qualifiers such
+    // as "GF" or "High Speed", even if the generic product has a color with the same swatch.
+    !product.is_empty()
+        && (product == catalog
+            || (catalog == material && product.remove("basic") && product == material))
 }
 
 fn only_same_words(catalog: &Catalog, ranked: &[Ranked]) -> Result<Option<ColorChoice>, Error> {

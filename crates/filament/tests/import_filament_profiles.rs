@@ -326,6 +326,26 @@ fn the_product_is_the_plastic_and_the_makers_line_of_it() {
 }
 
 #[test]
+fn an_other_dropdown_placeholder_is_not_a_product_line() {
+    let file = "short_code,brand,material,material_type,color\n\
+                s1,Acme,ASA,'-- Other --,Red\n\
+                s2,Acme,ASA,-- Other --,Red\n\
+                s3,Acme,ASA,Other,Red\n";
+    let products: Vec<_> = spools(file)
+        .into_iter()
+        .map(|spool| spool.product)
+        .collect();
+    assert_eq!(
+        products,
+        [
+            Some("ASA".into()),
+            Some("ASA".into()),
+            Some("ASA Other".into())
+        ]
+    );
+}
+
+#[test]
 fn two_spools_with_the_same_id_are_refused_naming_both() {
     let file = r#"[
         {"short_code": "a1", "brand": "Acme", "color": "Moss", "filament_id": "f1"},

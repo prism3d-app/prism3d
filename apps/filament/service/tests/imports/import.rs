@@ -22,6 +22,23 @@ const PREVIEW: &str = "/api/filament/import/preview";
 const JADE_WHITE: &str = "0f6c2f6e-0001-4000-8000-000000000002";
 
 #[tokio::test]
+async fn importing_without_a_manual_choice_links_the_single_corroborated_color() {
+    let service = service().await;
+    let file = "short_code,brand,material,material_type,color,rgb\n\
+                a1,Bambu Lab,PLA,Basic,Mintt,#A4DAC2\n";
+    let mint = "43928319-ff9d-56d8-8c09-826fa9f8f23e";
+    let shown = preview(&service, file).await;
+    assert_eq!(shown["filaments"][0]["match"]["kind"], "matched");
+    assert_eq!(shown["filaments"][0]["match"]["color"]["id"], mint);
+
+    let (status, body) = import(&service, file, json!({})).await;
+    assert_eq!(status, 201, "{body}");
+    let stored = spools(&service).await;
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0]["link"], mint);
+}
+
+#[tokio::test]
 async fn a_filament_chosen_not_to_import_leaves_all_its_spools_out() {
     let service = service().await;
     let file = r##"[

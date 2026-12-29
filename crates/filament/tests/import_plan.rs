@@ -26,6 +26,7 @@ use uuid::Uuid;
 const RED: &str = "0f6c2f6e-0001-4000-8000-000000000001";
 const JADE: &str = "0f6c2f6e-0001-4000-8000-000000000002";
 const MINT: &str = "43928319-ff9d-56d8-8c09-826fa9f8f23e";
+const SKY_BLUE: &str = "348f8e56-321a-525a-bfd2-a7939099d900";
 
 const HEADER: &str = "short_code,brand,material,material_type,color,rgb,location,\
 remaining_grams,filament_id,spool_spool_type,spool_empty_spool_weight,\
@@ -135,9 +136,9 @@ fn spools_group_by_the_files_filament_id_else_by_their_names_ignoring_case_and_s
 fn each_filament_is_matched_by_code_by_names_offered_close_colors_or_kept_custom() {
     let preview = planned(
         &[
-            "a1,Bambu Lab,PLA,Basic,Scarlet (10200),#C12E1F,,1000,,,,,,,",
+            "a1,Bambu Lab,PLA,Basic,Scarlet ( 10200 ),#C12E1F,,1000,,,,,,,",
             "a2,Bambu Lab,PLA,Basic,Jade White,#FFFFFF,,1000,,,,,,,",
-            "a3,Bambu Lab,PLA,Basic,Mintt,#A5DAC2,,1000,,,,,,,",
+            "a3,Elegoo,PLA,Matte,Sky Blue,#7EC8E3,,1000,,,,,,,",
             "a4,Bambu Lab,PLA,Basic,Lavender,#E0B0FF,,1000,,,,,,,",
             "a5,Acme,PLA,Matte,Moss,#556B2F,,1000,,,,,,,",
         ],
@@ -161,7 +162,11 @@ fn each_filament_is_matched_by_code_by_names_offered_close_colors_or_kept_custom
         panic!("{:?}", found[2])
     };
     let ids: Vec<&str> = colors.iter().map(|color| color.id.as_str()).collect();
-    assert_eq!(ids, [MINT], "a near miss with a close hex is a choice");
+    assert_eq!(
+        ids,
+        [SKY_BLUE],
+        "a close color for a different product is still a choice"
+    );
     assert_eq!(
         found[3],
         &Match::FilamentOnly {
@@ -175,6 +180,81 @@ fn each_filament_is_matched_by_code_by_names_offered_close_colors_or_kept_custom
     assert_eq!(
         (summary.to_match_filaments, summary.to_match_spools),
         (3, 3)
+    );
+}
+
+#[test]
+fn a_single_close_color_of_the_same_product_matches_automatically() {
+    let preview = planned(
+        &["a1,Bambu Lab,PLA,Basic,Mintt,#A4DAC2,,1000,,,,,,,"],
+        &Yours::default(),
+    );
+    let Match::Matched { color, by } = &preview.filaments[0].found else {
+        panic!("{:?}", preview.filaments[0].found)
+    };
+    assert_eq!((color.id.as_str(), *by), (MINT, By::Names));
+    assert_eq!(
+        (
+            preview.summary.matched_spools,
+            preview.summary.to_match_spools
+        ),
+        (1, 0)
+    );
+}
+
+#[test]
+fn a_basic_label_can_match_a_catalog_product_named_only_for_its_material() {
+    let preview = planned(
+        &["a1,Elegoo,PLA,Basic,Sky Blue,#7EC8E3,,1000,,,,,,,"],
+        &Yours::default(),
+    );
+    let Match::Matched { color, by } = &preview.filaments[0].found else {
+        panic!("{:?}", preview.filaments[0].found)
+    };
+    assert_eq!((color.id.as_str(), *by), (SKY_BLUE, By::Names));
+}
+
+#[test]
+fn a_close_swatch_without_a_color_name_still_needs_review() {
+    let preview = planned(
+        &["a1,Bambu Lab,PLA,Basic,,#A5DAC2,,1000,,,,,,,"],
+        &Yours::default(),
+    );
+    let Match::Choose { colors } = &preview.filaments[0].found else {
+        panic!("{:?}", preview.filaments[0].found)
+    };
+    assert_eq!(
+        colors.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+        [MINT]
+    );
+}
+
+#[test]
+fn two_close_colors_of_the_same_product_still_need_review() {
+    const MINT_LEAF: &str = "5d1c0000-0000-4000-8000-000000000002";
+    let folder =
+        std::env::temp_dir().join(format!("prism3d-import-catalog-{}", std::process::id()));
+    let rows = format!(
+        "{}\ninsert into colors (id, filament_id, name, hex, origin, hexes, families, traits, \
+         discontinued, sources) select '{MINT_LEAF}', filament_id, 'Mint Leaf', '#A5DAC4', \
+         origin, hexes, families, traits, discontinued, sources from colors where id = '{MINT}';",
+        test_support::CATALOG_ROWS
+    );
+    test_support::write_catalog(&folder, test_support::CATALOG_SCHEMA, &rows);
+    let catalog = Catalog::open(&folder)
+        .expect("readable")
+        .expect("a catalog");
+    std::fs::remove_dir_all(folder).expect("remove test catalog");
+    let source = Source::FilamentProfiles;
+    let csv = format!("{HEADER}\na1,Bambu Lab,PLA,Basic,Mintt,#A5DAC2,,1000,,,,,,,\n");
+    let spools = read(source, csv.as_bytes()).expect("spools");
+    let preview = preview(source, &spools, &catalog, &Yours::default()).expect("preview");
+    let Match::Choose { colors } = &preview.filaments[0].found else {
+        panic!("{:?}", preview.filaments[0].found)
+    };
+    assert_eq!(
+        colors.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+        [MINT, MINT_LEAF]
     );
 }
 
