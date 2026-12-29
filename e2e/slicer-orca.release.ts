@@ -152,9 +152,17 @@ async function saveLibraryResult(page: Page, version: string, model: Model) {
   await page.getByRole("button", { name: "Slice", exact: true }).click();
   const job = await submitPlate(page);
   const bytes = await checkResult(page, job, version);
-  await page.getByRole("button", { name: "Save sliced file", exact: true }).click();
+  const writes = observeActions(page);
+  const openSave = page.getByRole("button", { name: "Save sliced file", exact: true });
+  await openSave.click();
   const dialog = page.getByRole("dialog", { name: "Save sliced file" });
   const confirm = dialog.getByRole("button", { name: "Save revision", exact: true });
+  await expect(confirm).toBeFocused();
+  await confirm.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(openSave).toBeFocused();
+  expect(writes).toEqual([]);
+  await openSave.click();
   await expect(confirm).toBeFocused();
   const result = page.waitForResponse(
     (response) =>
@@ -171,6 +179,7 @@ async function saveLibraryResult(page: Page, version: string, model: Model) {
   await expect(dialog.getByRole("link", { name: "Open in Library" })).toHaveAttribute("href", detail);
   await dialog.getByRole("link", { name: "Open in Library" }).click();
   await expect(page).toHaveURL(detail);
+  await expect(page.locator(`[id="revision-${revision}"]`)).toBeVisible();
 
   const root = `/api/projects/library/${source.projectId}/revisions`;
   const sliced = await page.request.get(`${root}/${revision}/original`);
