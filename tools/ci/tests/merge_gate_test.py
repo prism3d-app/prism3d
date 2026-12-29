@@ -149,11 +149,10 @@ class MergeGate(unittest.TestCase):
             merge_gate.reconcile()
         self.assertEqual(self.writes.pop()[2]["conclusion"], "success")
 
-    def test_stale_merge_wrong_source_and_old_workflow_never_write(self) -> None:
+    def test_stale_merge_and_wrong_source_never_write(self) -> None:
         for path, data in (
             (ARTIFACT, {"artifacts": []}),
             (CI, {"total_count": 1, "workflow_runs": [RUN | {"head_branch": "elsewhere"}]}),
-            (WORK, {"total_count": 1, "jobs": [WORKLOAD | {"name": "CI passed"}]}),
         ):
             with self.subTest(path=path), patch.dict(self.reads, {path: data}):
                 merge_gate.reconcile()
@@ -164,6 +163,12 @@ class MergeGate(unittest.TestCase):
         self.assertEqual(self.writes, [])
 
     def test_only_the_trusted_completion_edit_or_manual_job_can_write(self) -> None:
+        ci = load(".github/workflows/ci.yml")["jobs"]
+        self.assertEqual(ci["gate"]["name"], merge_gate.WORKLOAD)
+        self.assertNotIn(merge_gate.CHECK, [job.get("name") for job in ci.values()])
+        policy = load(merge_gate.ATTRIBUTION_WORKFLOW)
+        self.assertEqual(policy["jobs"]["attribution"]["name"], merge_gate.ATTRIBUTION)
+        self.assertIn("edited", policy["on"]["pull_request"]["types"])
         job = load(".github/workflows/visual-review.yml")["jobs"]["gate"]
         self.assertEqual(job["needs"], ["discover", "publish"])
         self.assertEqual(

@@ -151,18 +151,19 @@ lockfile and verify the fix there with `bun install --frozen-lockfile`.
 ## Today
 
 GitHub Actions runs the PR matrix and enforces coverage in [CI](#ci-check).
-`Protect main` requires **CI passed** from GitHub Actions. Attribution, Semgrep, and the
-[Visual review published](#visual-review) receipt are unchanged. Actions also measures and
+The two merge requirements are **CI passed** and `semgrep/ci` from GitHub Actions.
+The [aggregate gate](#aggregate-gate) includes attribution and the
+[Visual review published](#visual-review) receipt. Actions also measures and
 [publishes Main coverage](#main-publication-on-actions).
 
-`main` requires the separate `Check PR and commit attribution` check. It runs on PR opens, reopens, edits and pushes. It flags common agent credits and signatures in the description and commits unique to the PR, skipping fenced code examples. Keep human co-author trailers and factual notes about tools used for validation. [CodeRabbit reviews](#selective-coderabbit-reviews) leave the PR description alone.
+`Check PR and commit attribution` runs on PR opens, reopens, edits and pushes. It flags common agent credits and signatures in the description and commits unique to the PR, skipping fenced code examples. Keep human co-author trailers and factual notes about tools used for validation. [CodeRabbit reviews](#selective-coderabbit-reviews) leave the PR description alone.
 
 The [selector](../../tools/ci/changes.py) selects jobs from the tested merge. For `scripts`,
 `lint` and `package`, [check inputs](../../tools/ci/check_inputs.py) map paths to checks and
 [check steps](../../tools/ci/check_steps.py) define the commands in execution order.
 The [runner](../../tools/ci/checks.py) prepares dependencies and stops at the first failure.
 Use `python3 -m tools.ci.local_plan` to preview the selected checks, Rust shards, browser engines
-and jobs required by **CI passed**. The preview does not install tools or start runs.
+and jobs required by **CI workload**. The preview does not install tools or start runs.
 
 - `selection`: selects checks before setting up any application toolchain. `migrations` checks migration numbers across the checkout when migration inputs or the validator change. `docs` checks [what the docs point at](#docs-check) when a Markdown file, the justfile or a `package.json` changes
 - `scripts`: selected shell syntax and ShellCheck, Ruff/mypy and tests for Python tooling, the source [ratchet](#ratchet), and the check that the design tokens are [generated from the Figma export](../design/figma-export.md)
@@ -654,31 +655,27 @@ read-only repository permissions and no secrets. It cancels superseded runs of t
 checkout must be GitHub's tested merge with the PR head as its second parent. Selection compares
 the merge against its first parent before setting up any application tools.
 
-The final **CI passed** check recomputes that plan, requires each selected job to succeed and
+The **CI workload** job recomputes that plan, requires each selected job to succeed and
 each unselected job to skip, and checks the exact list of browser and sandbox completion receipts
 for the merge. A missing matrix cell, failed or cancelled job, unexpected skip, or wrong-commit
 receipt is not a pass. No PR run writes a shared cache. Codecov publication is advisory. Test results are
 in GitHub Actions logs and artifacts.
 
-### Staging the aggregate gate
+### Aggregate gate
 
-Install the [trusted publisher](../../tools/ci/merge_gate.py) on `main` before renaming the
-PR job from **CI passed** to **CI workload**. Until then the publisher leaves the old job
-alone. A PR cannot install its own `workflow_run` handler. Keep all four required checks
-during verification.
-
-For **CI workload** runs the final job of [Visual review](../../.github/workflows/visual-review.yml)
-writes **CI passed** on the tested merge, not the shared head. It checks the latest CI attempt's
-workload job and publication receipt, the latest matching Attribution job and the live PR
+The [trusted publisher](../../tools/ci/merge_gate.py) runs on `main` at the end of
+[Visual review](../../.github/workflows/visual-review.yml). It writes **CI passed** on the
+tested merge, not the shared head. It checks the latest CI attempt's **CI workload**
+job and publication receipt, the latest matching Attribution job and the live PR
 description. Only a failed advisory Codecov upload can leave the workflow red while the gate
 passes. The visual verdict remains advisory; a missing publication blocks the gate.
 Attribution requests and completions refresh the gate without starting the reviewer or CI.
 The writer reads GitHub metadata only, serializes by head and never waits on a polling runner.
 
-Verify a new PR, an attribution failure and correction by editing its description, and a CI
-retry. Check the run and attempt in the merge check. Before removing the two redundant
-requirements from `Protect main`, update any open PRs still running the old job and verify
-**CI passed** and `semgrep/ci` from GitHub Actions. Do not remove either producer.
+For a red gate, check the linked CI attempt. Fix an attribution violation in the PR
+description by editing it; a bad commit needs an updated branch. For missing publication
+on a completed attempt, [refresh the review](#visual-review). If the tested merge changed
+or its evidence expired, start a fresh CI run for the current merge.
 
 ### Ten-minute PR target
 
@@ -686,7 +683,7 @@ Ten minutes is a performance goal, not a requirement for switching providers. Do
 keep both providers running to collect timings or wait for warm caches.
 
 Measure from the PR run's `created_at` through the **last required check** on that tested merge,
-including queues, assembly, **CI passed** and **Visual review published**. Include any delay
+including queues, assembly, **CI passed** and `semgrep/ci`. Include any delay
 before visual publication while the CI workflow finishes its advisory upload. Compare first attempts separately for
 narrow web, service, and broad/shared changes. Record cold builds, snapshot hits, waits for
 the exact Main baseline, failures and retries separately. Check total runner minutes as well
@@ -705,9 +702,9 @@ per window). A new push is a new observation, not a retry. The tables show neare
 P50/P90 for successful first attempts, with separate sample sizes for the CI gate and
 the last required check. Only the latter counts toward ten minutes.
 
-- Match **Visual review published** to attempt one using the run's `tested-merge-<sha>`
-  artifact name and the check's CI attempt link. Include attribution and `semgrep/ci`
-  on the head (trusted fork scans publish on the merge). Missing, ambiguous or overwritten
+- Match **CI passed** to attempt one using the run's `tested-merge-<sha>` artifact name
+  and the aggregate check's CI attempt link. Include `semgrep/ci` on the head (trusted
+  fork scans publish on the merge). Missing, ambiguous, pre-cutover or overwritten
   evidence leaves the last time unknown, never inferred from the gate or workflow end.
   The merge artifact is retained for seven days.
 - Compare like workloads using measured jobs, not file names. Narrow web is one web
@@ -766,8 +763,8 @@ The direct `semgrep.yml` job skips these requests under a different name so its 
 satisfy `semgrep/ci`. To retry a trusted scan, rerun **Semgrep fork and Dependabot review**
 for the current PR head.
 
-Verify a docs-only fork PR and a small UI fork PR from a non-member account. Check attribution,
-**CI passed**, `semgrep/ci` and **Visual review published** on the current PR. If GitHub changes
+Verify a docs-only fork PR and a small UI fork PR from a non-member account. Check
+**CI passed**, its attribution and publication inputs, and `semgrep/ci` on the current PR. If GitHub changes
 the tested merge, start a new run on that merge; retrying an old run doesn't update its checkout.
 
 ## Local preflight
@@ -1021,7 +1018,7 @@ The [reviewer](../../.github/workflows/visual-review.yml) starts once on **CI**'
 event, not on repeated `in_progress` transitions. Its read-only job checks `visual-report`
 every 15 seconds for up to three minutes. A successful render or an intentional skip
 can be reviewed before the rest of CI
-finishes. Both jobs check out `refs/heads/main` without persisted credentials. Neither checks
+finishes. All jobs check out `refs/heads/main` without persisted credentials. None checks
 out or runs the PR.
 
 The read-only job matches an open PR by source repository, branch and exact head, and
@@ -1032,7 +1029,8 @@ prevent review of a valid report, but a superseded run can't publish.
 CI completion triggers a fallback for slow or failed renders and for retries, which can
 reuse artifacts from a previous attempt. The **Visual review published** check links to
 the exact CI run and attempt. If that attempt already published on the current merge, the
-fallback skips the model and all writes. Manual dispatch still refreshes a completed run.
+fallback skips the model and review writes but still updates the [aggregate gate](#aggregate-gate).
+Manual dispatch refreshes both the review and the gate for a completed run.
 The separate fork and Dependabot coverage publisher still requires successful CI.
 
 The writer keeps the `main`-only `main-coverage` environment for the optional model's OIDC subject.

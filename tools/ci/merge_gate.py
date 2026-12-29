@@ -123,9 +123,6 @@ def refresh(head: github.PullHead) -> None:
         invalidate(merge)
         return
     rows = jobs(run)
-    # Install the trusted publisher before renaming the required job in ci.yml.
-    if any(job["name"] == CHECK for job in rows):
-        return
     pr = github.Target(head.number, head.head, merge.merge, run["id"], run["run_attempt"])
     publish(pr, run["conclusion"], rows)
 
