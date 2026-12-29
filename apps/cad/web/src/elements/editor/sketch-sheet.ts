@@ -38,6 +38,8 @@ interface Sheet {
   readonly area: Area;
   readonly plane: Plane;
   readonly shape: SketchShape | undefined;
+  readonly face?: boolean | undefined;
+  readonly guide?: string | undefined;
   readonly corner: Corner | undefined;
   readonly pending: boolean;
   readonly sizeOnRelease: boolean;
@@ -46,10 +48,10 @@ interface Sheet {
 }
 
 /** A flat workspace; pointer positions and the numeric fields use the same coordinates. */
-export function sketchSheet({ area, plane, shape, corner, pending, sizeOnRelease, click, move }: Sheet) {
+export function sketchSheet({ area, plane, shape, face, guide, corner, pending, sizeOnRelease, click, move }: Sheet) {
   const [x, y, width, height] = area;
   const spacing = 10 ** Math.floor(Math.log10(width / 8));
-  const [across, up] = planeAxes[plane];
+  const [across, up] = face ? ["U", "V"] : planeAxes[plane];
   const from = ({ currentTarget, clientX, clientY }: MouseEvent) =>
     pointOnSheet((currentTarget as Element).getBoundingClientRect(), area, clientX, clientY);
   const pick = (event: MouseEvent) => {
@@ -64,7 +66,7 @@ export function sketchSheet({ area, plane, shape, corner, pending, sizeOnRelease
     if (sizeOnRelease && event.isPrimary && event.button === 0) pick(event);
   };
   return html`
-    <svg class="cad-editor-sketch-sheet" role="img" aria-label=${`${plane.toUpperCase()} sketch canvas`}
+    <svg class="cad-editor-sketch-sheet" role="img" aria-label=${`${face ? "Face" : plane.toUpperCase()} sketch canvas`}
       viewBox=${area.join(" ")} @click=${sizeOnRelease ? nothing : pick} @pointerdown=${capture}
       @pointerup=${release} @pointermove=${(event: PointerEvent) => move(from(event))}
       @pointerleave=${() => move(undefined)}>
@@ -76,6 +78,7 @@ export function sketchSheet({ area, plane, shape, corner, pending, sizeOnRelease
       <rect x=${x} y=${y} width=${width} height=${height} fill="url(#cad-sketch-grid)" />
       <path class="cad-editor-sketch-axes" d=${`M ${x} 0 H ${x + width} M 0 ${y} V ${y + height}`} />
       <circle class="cad-editor-sketch-origin" cx="0" cy="0" r=${width / 200} />
+      ${guide ? svg`<path class="cad-editor-sketch-face-outline" aria-hidden="true" d=${guide} />` : nothing}
       ${shape ? outline(shape, pending, width / 160) : nothing}
       ${
         corner && shape?.shape !== "circle"

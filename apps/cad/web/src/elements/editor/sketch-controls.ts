@@ -32,7 +32,8 @@ export function drawingMode(
 }
 
 export function drawingStatus(input?: SketchInput) {
-  const message = input ? `${input.plane.toUpperCase()} plane · ${tools[input.shape]}` : "Choose a sketch plane";
+  const plane = input?.face ? "Selected face" : `${input?.plane.toUpperCase()} plane`;
+  const message = input ? `${plane} · ${tools[input.shape]}` : "Choose a sketch plane";
   return html`<p class="cad-editor-selection">${message}</p>`;
 }
 
@@ -51,11 +52,32 @@ interface FormActions {
   readonly cancel: () => void;
 }
 
-export function choosePlane(plane: Plane, choose: (plane: Plane) => void, { submit, cancel }: FormActions) {
+export function confirmFace(label: string, use: () => void, cancel: () => void) {
+  return html`<section class="cad-editor-sketch-face-card" aria-label="Sketch on selected face">
+    <h2 class="cad-editor-sketch-title">Sketch on selected face</h2>
+    <p>${label}</p>
+    <p class="cad-editor-sketch-note">The view turns square to this face so you can draw directly on it.</p>
+    <div class="cad-editor-sketch-actions">
+      <button type="button" class="cad-editor-sketch-use-face" data-action="primary" @click=${use}>Use this face</button>
+      <button type="button" data-action="secondary" @click=${cancel}>Cancel</button>
+    </div>
+  </section>`;
+}
+
+export function choosePlane(
+  plane: Plane,
+  choose: (plane: Plane) => void,
+  { submit, cancel }: FormActions,
+  faceUnavailable = false,
+) {
   return html`
     <form class="cad-editor-sketch-card" aria-label="Choose a sketch plane" @submit=${submit}>
       <h2 class="cad-editor-sketch-title">Choose a sketch plane</h2>
-      <p class="cad-editor-sketch-note">Pick a base plane to draw on.</p>
+      <p class="cad-editor-sketch-note">${
+        faceUnavailable
+          ? "This face can’t be used as a sketch plane. Pick a base plane to draw on."
+          : "Pick a base plane to draw on."
+      }</p>
       <div class="cad-editor-sketch-actions" role="group" aria-label="Base planes">
         ${repeat(
           planes,
@@ -96,7 +118,7 @@ export function sketchForm({
   submit,
   cancel,
 }: SketchForm) {
-  const [x, y] = planeAxes[sketch.plane];
+  const [x, y] = sketch.face ? ["U", "V"] : planeAxes[sketch.plane];
   const name = tools[sketch.shape];
   const position = sketch.shape === "circle" ? "Center" : "Corner";
   const labels = {

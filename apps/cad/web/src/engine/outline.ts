@@ -1,41 +1,26 @@
 import type { Vec3 } from "occt-wasm";
-import type { Curve, Plane, Point, Profile } from "./engine";
+import type { Curve, Point, Profile } from "./engine";
+import { planeAxes } from "./face-frame";
 
 /** Places closer than this are the same, in millimetres. */
 export const SAME = 1e-6;
 
-/** Each plane's right, up and own direction. */
-const planes: Readonly<Record<Plane, readonly [Point, Point, Point]>> = {
-  xy: [
-    [1, 0, 0],
-    [0, 1, 0],
-    [0, 0, 1],
-  ],
-  xz: [
-    [1, 0, 0],
-    [0, 0, 1],
-    [0, -1, 0],
-  ],
-  yz: [
-    [0, 1, 0],
-    [0, 0, 1],
-    [1, 0, 0],
-  ],
-};
+const worldOrigin: Point = [0, 0, 0];
 
 /** The way an outline is extruded. */
-export function directionOf({ plane }: Pick<Profile, "plane">): Vec3 {
-  const [x, y, z] = planes[plane][2];
+export function directionOf({ plane, frame }: Pick<Profile, "plane" | "frame">): Vec3 {
+  const [x, y, z] = frame?.normal ?? planeAxes[plane][2];
   return { x, y, z };
 }
 
 /** A place on the profile's plane, in space. */
 export function onPlane(
-  { plane, offset }: Pick<Profile, "plane" | "offset">,
+  { plane, offset, frame }: Pick<Profile, "plane" | "offset" | "frame">,
   [right, up]: readonly [number, number],
 ): Vec3 {
-  const [u, v, w] = planes[plane];
-  const at = (axis: 0 | 1 | 2) => u[axis] * right + v[axis] * up + w[axis] * offset;
+  const [u, v, w] = frame ? [frame.right, frame.up, frame.normal] : planeAxes[plane];
+  const origin = frame?.origin ?? worldOrigin;
+  const at = (axis: 0 | 1 | 2) => origin[axis] + u[axis] * right + v[axis] * up + w[axis] * offset;
   return { x: at(0), y: at(1), z: at(2) };
 }
 

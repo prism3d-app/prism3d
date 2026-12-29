@@ -1,9 +1,10 @@
-import { buildStep } from "../build/build-step";
+import { buildStep, type InputOf } from "../build/build-step";
 import { StepFailure } from "../build/failure";
 import type { Design, Step } from "../design/design";
 import type { Input } from "../design/fields";
 import { evaluate } from "../design/formula/evaluate";
 import { parameterValues } from "../design/formula/parameters";
+import type { FaceReference } from "../design/references";
 import { readStepInput } from "../design/step-types";
 import type { Plane, Profile } from "../engine/engine";
 import { type RectangleInput, readRectangle, rectangleInputOf, rectangleProfile } from "./rectangle";
@@ -15,9 +16,12 @@ type CircleAt<T> = {
   readonly y: T;
   readonly diameter: T;
 };
-export type SketchInput = (RectangleInput & { readonly shape: "rectangle" }) | CircleAt<string>;
-export type SketchShape =
-  (NonNullable<ReturnType<typeof readRectangle>> & { readonly shape: "rectangle" }) | CircleAt<number>;
+interface FaceSupport {
+  readonly face?: FaceReference;
+}
+export type SketchInput = FaceSupport & ((RectangleInput & { readonly shape: "rectangle" }) | CircleAt<string>);
+export type SketchShape = FaceSupport &
+  ((NonNullable<ReturnType<typeof readRectangle>> & { readonly shape: "rectangle" }) | CircleAt<number>);
 
 const planes = ["xy", "xz", "yz"] as const;
 const length = { kind: "formula", of: "length" } as const;
@@ -52,54 +56,67 @@ function circleProfile(circle: CircleAt<number>): Profile | undefined {
   return { plane, offset: 0, curves: [{ kind: "circle", item: "rim", centre: [x, y], radius: diameter / 2 }] };
 }
 
-export const sketchStep = buildStep({
+const fields = {
+  shape: { kind: "choice", from: ["rectangle", "circle"] },
+  plane: { kind: "choice", from: planes },
+  x: length,
+  y: length,
+  width: size,
+  height: size,
+  diameter: size,
+} as const;
+
+function sketchProfile({ shape, plane, x, y, width, height, diameter }: InputOf<typeof fields>) {
+  const sketch =
+    shape === "circle"
+      ? circleProfile({ shape, plane, x, y, diameter: diameter ?? 0 })
+      : rectangleProfile({ plane, x, y, width: width ?? 0, height: height ?? 0 });
+  if (!sketch) throw new StepFailure({ reason: "impossible", items: [] });
+  return sketch;
+}
+
+export const originSketchStep = buildStep({
   type: "sketch",
   version: 2,
-  fields: {
-    shape: { kind: "choice", from: ["rectangle", "circle"] },
-    plane: { kind: "choice", from: planes },
-    x: length,
-    y: length,
-    width: size,
-    height: size,
-    diameter: size,
-  },
+  fields,
   invalidField: invalidSize,
-  run({ shape, plane, x, y, width, height, diameter }) {
-    const sketch =
-      shape === "circle"
-        ? circleProfile({ shape, plane, x, y, diameter: diameter ?? 0 })
-        : rectangleProfile({ plane, x, y, width: width ?? 0, height: height ?? 0 });
-    if (!sketch) throw new StepFailure({ reason: "impossible", items: [] });
-    return { sketch };
+  run(input) {
+    return { sketch: sketchProfile(input) };
   },
 });
 
-/** Known inputs were validated by the same rule as package reads and commands. */
+export const sketchStep = buildStep({
+  ...originSketchStep,
+  version: 3,
+  fields: { ...fields, face: { kind: "reference", to: ["face"], optional: true } },
+  run(input, site) {
+    const sketch = sketchProfile(input);
+    return { sketch: input.face ? { ...sketch, frame: site.frame(input.face, sketch.plane) } : sketch };
+  },
+});
+
+/** Recognize all saved sketch versions without changing their formulas. */
 export function sketchInputOf(step: Step): SketchInput | undefined {
   if (step.type !== "sketch") return undefined;
   if (step.version === 1) {
     const input = rectangleInputOf(step);
     return input && { ...input, shape: "rectangle" };
   }
-  if (step.version !== sketchStep.version) return undefined;
-  const input = readStepInput(sketchStep, step.input);
-  return input.ok ? (input.value as SketchInput) : undefined;
+  const type = [originSketchStep, sketchStep].find(({ version }) => version === step.version);
+  if (!type) return undefined;
+  const read = readStepInput(type, step.input);
+  return read.ok ? (read.value as Input & SketchInput) : undefined;
 }
 
-export function writeSketchInput(input: SketchInput, step?: Step): Input {
-  if (step?.version === 1) {
-    const { shape, ...rectangle } = input;
-    return rectangle;
-  }
-  return input;
+export function writeSketchInput({ face, ...input }: SketchInput, step?: Step): Input {
+  const { shape, ...unshaped } = input;
+  const saved = step?.version === 1 ? unshaped : input;
+  if (!face) return saved;
+  const { near, place, ...named } = face;
+  return { ...saved, face: { ...named, ...(near && { near }), ...(place && { place }) } };
 }
 
-export function readSketch(input: SketchInput, design: Design): SketchShape | undefined {
-  if (input.shape === "rectangle") {
-    const rectangle = readRectangle(input, design);
-    return rectangle && { ...rectangle, shape: "rectangle" };
-  }
+function readCircle(input: CircleAt<string> & FaceSupport, design: Design): SketchShape | undefined {
   const parameters = parameterValues(design.parameters);
   if (!parameters.ok) return undefined;
   const values = [input.x, input.y, input.diameter].map((text) => evaluate(text, length.of, parameters.values));
@@ -107,4 +124,10 @@ export function readSketch(input: SketchInput, design: Design): SketchShape | un
   if (!x?.ok || !y?.ok || !diameter?.ok) return undefined;
   const circle = { ...input, x: x.value, y: y.value, diameter: diameter.value };
   return circleFits(circle) ? circle : undefined;
+}
+
+export function readSketch(input: SketchInput, design: Design): SketchShape | undefined {
+  if (input.shape === "circle") return readCircle(input, design);
+  const rectangle = readRectangle(input, design);
+  return rectangle && { ...input, ...rectangle };
 }

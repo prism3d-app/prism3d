@@ -47,6 +47,21 @@ export interface MeasurePart {
 export type Plane = "xy" | "xz" | "yz";
 type Flat = readonly [number, number];
 
+/** Orthonormal, right-handed axes of a sketch on a planar face. */
+export interface FaceFrame {
+  readonly origin: Point;
+  readonly right: Point;
+  readonly up: Point;
+  readonly normal: Point;
+}
+
+export interface FlatFace {
+  /** Any point on the plane. */
+  readonly point: Point;
+  /** The outward normal of the solid, not the surface's unsigned direction. */
+  readonly normal: Point;
+}
+
 /** One line or circle of a sketch, with its ID there. Sizes are in millimetres. */
 export type Curve =
   | { readonly item: string; readonly kind: "line"; readonly from: Flat; readonly to: Flat }
@@ -55,7 +70,9 @@ export type Curve =
 /** One closed outline on a plane: a circle, or lines in order that each start where the last one ended. */
 export interface Profile {
   readonly plane: Plane;
-  /** How far the plane is moved along its own direction. */
+  /** Overrides the origin plane's basis, using `plane` only as the orientation seed. */
+  readonly frame?: FaceFrame;
+  /** How far the plane is moved along its own direction from its origin. */
   readonly offset: number;
   readonly curves: readonly Curve[];
 }
@@ -121,6 +138,8 @@ export interface Engine {
   round(step: string, body: Body, edges: readonly { item: string; edge: number }[], radius: number): Body;
   topology(body: Body): Topology;
   draw(body: Body, tolerance: number): BodyDrawing;
+  /** Exact plane of this face in the body's topology, independent of the drawing. */
+  flatFace(body: Body, index: number): FlatFace | undefined;
   /** Length along the selected edge, in millimetres, or undefined if it cannot be measured. */
   edgeLength(body: Body, edge: number): number | undefined;
   /** Minimum distance between the selected parts, in millimetres, or undefined if it cannot be measured. */

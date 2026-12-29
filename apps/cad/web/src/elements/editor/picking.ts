@@ -170,7 +170,7 @@ export class Picking implements ReactiveController {
   };
 
   #click = ({ detail }: CustomEvent<ViewportClick>) => {
-    if (this.host.extruding) return;
+    if (this.host.sketching || this.host.extruding) return;
     const part = this.#partAt(detail);
     if (this.repair.phase) {
       this.repair.pick(part);
@@ -199,7 +199,7 @@ export class Picking implements ReactiveController {
   };
 
   #context = (event: CustomEvent<ViewportPoint>) => {
-    if (this.repair.phase || this.host.extruding) return;
+    if (this.repair.phase || this.host.sketching || this.host.extruding) return;
     const view = this.#view;
     const selection = this.#selection;
     const canvas = view?.querySelector("canvas");
@@ -214,7 +214,7 @@ export class Picking implements ReactiveController {
   };
 
   #key = (event: KeyboardEvent) => {
-    if (this.host.extruding || !isClear(event)) return;
+    if (this.host.sketching || this.host.extruding || !isClear(event)) return;
     if (this.#closeTool() || this.#clearSelection()) event.preventDefault();
   };
 

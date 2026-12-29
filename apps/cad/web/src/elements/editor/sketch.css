@@ -25,6 +25,29 @@ cad-editor .cad-editor-sketch-title {
   font: var(--type-card-title);
 }
 
+cad-editor .cad-editor-sketch-face-card {
+  position: absolute;
+  inset-block-start: 4rem;
+  inset-inline-start: 15.5rem;
+  width: min(18rem, calc(100% - 16rem));
+  display: grid;
+  gap: var(--space-12);
+  padding: var(--space-16);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body);
+}
+
+cad-editor .cad-editor-sketch-face-outline {
+  fill: none;
+  stroke: currentColor;
+  stroke-dasharray: 4 4;
+  opacity: 0.65;
+  vector-effect: non-scaling-stroke;
+}
+
 cad-editor .cad-editor-sketch-note {
   font: var(--type-body);
 }
