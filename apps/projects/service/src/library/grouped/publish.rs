@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use sea_query::{Expr, ExprTrait, Query};
+use sea_query::{Expr, Query};
 use sqlx::types::Json;
 use uuid::Uuid;
 
@@ -117,21 +117,16 @@ impl Request {
         let store::CreatedProject {
             project,
             revision_id,
+            model_id,
         } = store::insert(tx, self.profile, first, self.plan.location_id).await?;
         let file_id = project
             .file_id
             .ok_or_else(|| ApiError::internal("identify initial file"))?;
-        let query = Query::select()
-            .column("model_id")
-            .from("project_files")
-            .and_where(Expr::col("id").eq(file_id))
-            .take();
-        let model = query_tx!(tx, query, query_scalar_with, fetch_one)?;
         Ok(DestinationIds {
             project: project.id,
             initial: Some(Initial {
                 entry,
-                model,
+                model: model_id,
                 saved: files::Saved {
                     file_id,
                     revision_id,
@@ -189,7 +184,7 @@ impl Request {
 }
 
 impl Receipt {
-    pub(super) async fn replay(
+    pub(in crate::library) async fn replay(
         tx: &mut Transaction<'_>,
         profile: Uuid,
         id: Uuid,
@@ -207,7 +202,7 @@ impl Receipt {
         }))
     }
 
-    pub(super) async fn record(
+    pub(in crate::library) async fn record(
         &self,
         tx: &mut Transaction<'_>,
         profile: Uuid,

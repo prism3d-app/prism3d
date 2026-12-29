@@ -159,7 +159,7 @@ function readPlan(body: unknown) {
   return { address: { id: plan["request"]["id"], plate: plate["id"] }, plan, form: body };
 }
 
-export async function open(offers: readonly Profile[] = [offer], saved?: SavedRevision) {
+export async function open(offers: readonly Profile[] = [offer], saved?: SavedRevision, projects = Boolean(saved)) {
   const worker = useWorkers();
   const submitted = Promise.withResolvers<ReturnType<typeof readPlan>>();
   const uploadReply = Promise.withResolvers<ReturnType<typeof job> | { status: number; body: unknown }>();
@@ -174,7 +174,7 @@ export async function open(offers: readonly Profile[] = [offer], saved?: SavedRe
     ingressPath: "/workshop",
     installed: [
       { id: "slicer", apiBase: "/api/slicer/" },
-      ...(saved ? [{ id: "projects", apiBase: "/api/projects/" }] : []),
+      ...(projects ? [{ id: "projects", apiBase: "/api/projects/" }] : []),
     ],
   });
   runtime.setSession({ epoch: 1, access: { role: "admin", profile: "maker", version: 1 } });

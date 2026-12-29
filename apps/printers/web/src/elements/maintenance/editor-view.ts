@@ -2,11 +2,21 @@ import { html, nothing } from "lit";
 import type { Log, Printer } from "./api";
 import { addForm, collect, editForm, removal } from "./editor";
 import { type EntryEditor, messages, type PageActions, type TaskEditor, type View } from "./presentation";
+import { printHoursForm } from "./print-hours";
 import { detailsDraft, detailsForm, removeTask, taskDraft, taskForm } from "./task-editor";
 
 type EditorView = Exclude<View, { kind: "log" }>;
 
 export function editor(data: Log, view: EditorView, selected: Printer | undefined, actions: PageActions) {
+  if (view.kind === "edit-hours") {
+    if (!selected || !actions.admin) return nothing;
+    return printHoursForm(selected, view.source, {
+      busy: actions.busy,
+      cancel: () => actions.show({ kind: "log" }),
+      choose: (source) => actions.show({ ...view, source }, { focus: false }),
+      save: (draft) => void actions.write({ kind: "set-hours", printer: selected.id, draft }),
+    });
+  }
   if (view.kind === "add-task" || "task" in view) {
     return selected && actions.admin ? tasks(data, view, selected, actions) : nothing;
   }
@@ -54,22 +64,31 @@ const unavailable = html`<p role="alert" class="banner">${messages.missing}</p>`
 
 function tasks(data: Log, view: TaskEditor, printer: Printer, { busy, show, write }: PageActions) {
   const cancel = () => show({ kind: "log" });
+  const schedule = {
+    mode: view.repeat,
+    choose: (repeat: TaskEditor["repeat"]) => show({ ...view, repeat }, { focus: false }),
+  };
   if (view.kind === "add-task") {
-    return taskForm(undefined, undefined, data.today, {
-      busy,
-      cancel,
-      save: (form) => {
-        const task = taskDraft(form);
-        const date = new FormData(form).get("last_done_on");
-        if (task)
-          void write({
-            kind: "add-task",
-            printer: printer.id,
-            task,
-            lastDone: typeof date === "string" && date ? date : null,
-          });
+    return taskForm(
+      undefined,
+      undefined,
+      { today: data.today, schedule },
+      {
+        busy,
+        cancel,
+        save: (form) => {
+          const task = taskDraft(form, view.repeat);
+          const date = new FormData(form).get("last_done_on");
+          if (task)
+            void write({
+              kind: "add-task",
+              printer: printer.id,
+              task,
+              lastDone: typeof date === "string" && date ? date : null,
+            });
+        },
       },
-    });
+    );
   }
   const task = data.tasks.find(({ id }) => id === view.task.id);
   if (!task) return unavailable;
@@ -81,18 +100,23 @@ function tasks(data: Log, view: TaskEditor, printer: Printer, { busy, show, writ
       () => void write({ kind: "remove-task", task }),
     );
   }
-  return taskForm(view.draft, { ...task, enabled: view.enabled }, data.today, {
-    busy,
-    cancel,
-    save: (form) => {
-      const draft = taskDraft(form);
-      const enabled = new FormData(form).get("enabled") === "on";
-      if (draft) void write({ kind: "edit-task", task, draft, enabled });
+  return taskForm(
+    view.draft,
+    { ...task, enabled: view.enabled },
+    { today: data.today, schedule },
+    {
+      busy,
+      cancel,
+      save: (form) => {
+        const draft = taskDraft(form, view.repeat);
+        const enabled = new FormData(form).get("enabled") === "on";
+        if (draft) void write({ kind: "edit-task", task, draft, enabled });
+      },
+      remove: (form) => {
+        const draft = taskDraft(form, view.repeat);
+        const enabled = new FormData(form).get("enabled") === "on";
+        if (draft) show({ ...view, kind: "remove-task", task, draft, enabled });
+      },
     },
-    remove: (form) => {
-      const draft = taskDraft(form);
-      const enabled = new FormData(form).get("enabled") === "on";
-      if (draft) show({ kind: "remove-task", task, draft, enabled });
-    },
-  });
+  );
 }

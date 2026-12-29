@@ -1,13 +1,7 @@
 import { html, nothing } from "lit";
-import type { Draft, Entry, Task, TaskDraft } from "./api";
+import { calendarUnit, type Draft, type Entry, type Task, type TaskDraft } from "./api";
 import { performed, saveActions, submit } from "./editor";
-
-const units: Record<TaskDraft["interval_unit"], string> = {
-  days: "Days",
-  weeks: "Weeks",
-  months: "Months",
-  years: "Years",
-};
+import { type RepeatChoice, repeatFields } from "./task-schedule";
 
 interface Actions {
   readonly busy: boolean;
@@ -19,16 +13,17 @@ function text(form: FormData, name: string) {
   return String(form.get(name) ?? "").trim();
 }
 
-export function taskDraft(form: HTMLFormElement): TaskDraft | undefined {
+export function taskDraft(form: HTMLFormElement, mode: RepeatChoice["mode"]): TaskDraft | undefined {
   const fields = new FormData(form);
-  const unit = fields.get("interval_unit");
-  if (unit !== "days" && unit !== "weeks" && unit !== "months" && unit !== "years") return;
-  return {
+  const draft = {
     work: text(fields, "work"),
     part: text(fields, "part") || null,
-    interval_count: Number(fields.get("interval_count")),
-    interval_unit: unit,
+    interval_hours: mode === "calendar" ? null : Number(fields.get("interval_hours")),
   };
+  if (mode === "hours") return { ...draft, interval_count: null, interval_unit: null };
+  const unit = calendarUnit.safeParse(fields.get("interval_unit"));
+  if (!unit.success) return;
+  return { ...draft, interval_count: Number(fields.get("interval_count")), interval_unit: unit.data };
 }
 
 export function detailsDraft(form: HTMLFormElement, entry: Entry): Draft {
@@ -44,7 +39,7 @@ export function detailsDraft(form: HTMLFormElement, entry: Entry): Draft {
 export function taskForm(
   draft: TaskDraft | undefined,
   task: Task | undefined,
-  today: string,
+  context: { readonly today: string; readonly schedule: RepeatChoice },
   actions: Actions & { readonly remove?: (form: HTMLFormElement) => void },
 ) {
   const name = task ? "Edit task" : "Add task";
@@ -61,41 +56,38 @@ export function taskForm(
           aria-describedby="maintenance-task-part-hint" .value=${draft?.part ?? ""}>
         <span class="printers-maintenance-hint" id="maintenance-task-part-hint">Free text, such as “AMS 2”. It appears beside the task name.</span>
       </div>
-      <div class="printers-maintenance-interval">
-        <label class="text-field">Every
-          <input class="printers-maintenance-input" name="interval_count" type="number" min="1" max="999" step="1"
-            .value=${String(draft?.interval_count ?? 1)} required>
-        </label>
-        <label class="text-field">Calendar unit
-          <select class="printers-maintenance-input" name="interval_unit">
-            ${Object.entries(units).map(
-              ([value, label]) => html`<option value=${value}
-              ?selected=${value === (draft?.interval_unit ?? "months")}>${label}</option>`,
-            )}
-          </select>
-        </label>
-      </div>
-      ${
-        task
-          ? html`<div class="text-field">
-              <label for="maintenance-task-reminder">Reminder</label>
-              <select class="printers-maintenance-input" id="maintenance-task-reminder" name="enabled" aria-describedby="maintenance-task-reminder-hint">
-                <option value="on" ?selected=${task.enabled}>On</option>
-                <option value="off" ?selected=${!task.enabled}>Off</option>
-              </select>
-              <span class="printers-maintenance-hint" id="maintenance-task-reminder-hint">Turning a reminder off keeps its baseline and removes its due hint.</span>
-            </div>`
-          : html`<div class="text-field">
-              <label for="maintenance-task-last-done">Last done (optional)</label>
-              <input class="printers-maintenance-input" id="maintenance-task-last-done" name="last_done_on" type="date"
-                max=${today} min="0001-01-01" aria-describedby="maintenance-task-last-done-hint">
-              <span class="printers-maintenance-hint" id="maintenance-task-last-done-hint">Leave empty to start counting on the day you add the task (UTC).</span>
-            </div>`
-      }
+      ${repeatFields(draft, context.schedule)}
+      ${task ? reminder(task) : lastDone(context.today, context.schedule.mode)}
       ${saveActions(task ? "Save changes" : "Add task", actions.cancel)}
       ${actions.remove ? html`<button type="button" data-action="text" @click=${remove(actions.remove)}>Remove task</button>` : nothing}
     </fieldset>
   </form>`;
+}
+
+function reminder(task: Task) {
+  return html`<div class="text-field">
+    <label for="maintenance-task-reminder">Reminder</label>
+    <select class="printers-maintenance-input" id="maintenance-task-reminder" name="enabled" aria-describedby="maintenance-task-reminder-hint">
+      <option value="on" ?selected=${task.enabled}>On</option>
+      <option value="off" ?selected=${!task.enabled}>Off</option>
+    </select>
+    <span class="printers-maintenance-hint" id="maintenance-task-reminder-hint">Turning a reminder off keeps its baseline and removes its due hint.</span>
+  </div>`;
+}
+
+function lastDone(today: string, mode: RepeatChoice["mode"]) {
+  return html`<div class="text-field">
+    <label for="maintenance-task-last-done">Last done (optional)</label>
+    <input class="printers-maintenance-input" id="maintenance-task-last-done" name="last_done_on" type="date"
+      max=${today} min="0001-01-01" aria-describedby="maintenance-task-last-done-hint">
+    <span class="printers-maintenance-hint" id="maintenance-task-last-done-hint">
+      ${
+        mode === "calendar"
+          ? "Leave empty to start counting on the day you add the task (UTC)."
+          : "Leave empty to start counting when you add the task. If you enter an earlier date, print hours for that date may be unavailable."
+      }
+    </span>
+  </div>`;
 }
 
 function remove(action: NonNullable<Parameters<typeof taskForm>[3]["remove"]>) {

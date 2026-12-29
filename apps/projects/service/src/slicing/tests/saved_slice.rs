@@ -5,12 +5,12 @@ use prism3d_contracts::slicer_v2::{Failure, Material};
 use sqlx::{SqlitePool, sqlite::SqliteConnectOptions};
 
 const SLICE_DB: &str = "slicer.sqlite3";
-const DESIGN: &[u8] = include_bytes!("../../../../../../e2e/fixtures/inbox/hook.3mf");
+pub(super) const DESIGN: &[u8] = include_bytes!("../../../../../../e2e/fixtures/inbox/hook.3mf");
 const PLATE: &[u8] = b"plate B";
-const RESULT: &[u8] = b"G1 X1";
+pub(super) const RESULT: &[u8] = b"G1 X1";
 const SETTINGS: &str = r#"{"slicer":"prusa_slicer","profiles":{"printer":"Native 0.4","process":"Quality","filaments":["PLA Blue","Support"],"overrides":{"layer_height":"0.17"}}}"#;
 
-struct RecipeTool;
+pub(super) struct RecipeTool;
 
 impl Engine<VerifiedInput> for RecipeTool {
     fn availability(&self, _: &Target, _: &Settings) -> Availability {
@@ -200,7 +200,7 @@ async fn an_http_save_cannot_set_recipe_fields_or_reuse_a_receipt_in_another_pro
     }
 }
 
-fn recipe(design: &Value) -> Value {
+pub(super) fn recipe(design: &Value) -> Value {
     let hash = |bytes: &[u8]| -> [u8; 32] { Sha256::digest(bytes).into() };
     json!({
         "source": design, "plate": SECOND, "engine_version": "4.2",
@@ -216,7 +216,7 @@ fn recipe(design: &Value) -> Value {
     })
 }
 
-async fn prepared_slice(postgres: Option<&test_support::Postgres>) -> (Fixture, Value) {
+pub(super) async fn prepared_slice(postgres: Option<&test_support::Postgres>) -> (Fixture, Value) {
     let mut engines = Engines::new();
     engines.insert(Server::PrusaSlicer, Arc::new(RecipeTool));
     let f = with_projects(Selection::Sqlite(SLICE_DB.into()), engines, postgres).await;
@@ -227,9 +227,14 @@ async fn prepared_slice(postgres: Option<&test_support::Postgres>) -> (Fixture, 
     let design = json!({
         "project": project["id"], "file": files["files"][0]["id"], "revision": project["revision_id"]
     });
+    submit_recipe(api, json!({"library": design})).await;
+    (f, design)
+}
+
+pub(super) async fn submit_recipe(api: &Router, source: Value) {
     let digest: [u8; 32] = Sha256::digest(PLATE).into();
     let plan = json!({
-        "request": plan(json!({"library": design})),
+        "request": plan(source),
         "plates": [
             {"id": FIRST, "encoding": "stl", "input_bytes": 5, "checksum": <[u8;32]>::from(Sha256::digest(b"other"))},
             {"id": SECOND, "encoding": "stl", "input_bytes": 7, "checksum": digest,
@@ -254,7 +259,6 @@ async fn prepared_slice(postgres: Option<&test_support::Postgres>) -> (Fixture, 
         StatusCode::OK
     );
     ready_with(api, SECOND, RESULT).await;
-    (f, design)
 }
 
 async fn add_design_revision(api: &Router, design: &Value) {
@@ -320,11 +324,11 @@ async fn expire_job(f: &Fixture) {
     assert_eq!(count, 0);
 }
 
-fn get(path: &str) -> Request {
+pub(super) fn get(path: &str) -> Request {
     send(path).body(Body::empty()).unwrap()
 }
 
-async fn history(api: &Router, project: &str) -> Value {
+pub(super) async fn history(api: &Router, project: &str) -> Value {
     response(
         api,
         get(&format!("/api/projects/library/{project}/files")),
@@ -344,7 +348,7 @@ fn check_sliced<'a>(history: &'a Value, revision: &Value) -> &'a Value {
     saved
 }
 
-async fn read_recipe(api: &Router, project: &str, revision: &Value) -> Value {
+pub(super) async fn read_recipe(api: &Router, project: &str, revision: &Value) -> Value {
     let revision = revision.as_str().unwrap();
     let path = format!("/api/projects/library/{project}/revisions/{revision}/server-slice");
     response(api, get(&path), StatusCode::OK).await.1
@@ -355,7 +359,11 @@ async fn save(api: &Router, intent: Value, status: StatusCode) -> (StatusCode, V
     response(api, json_request(&path, intent), status).await
 }
 
-async fn response(api: &Router, req: Request, expected: StatusCode) -> (StatusCode, Value) {
+pub(super) async fn response(
+    api: &Router,
+    req: Request,
+    expected: StatusCode,
+) -> (StatusCode, Value) {
     let (status, bytes) = request(api, req).await;
     assert_eq!(status, expected, "{}", String::from_utf8_lossy(&bytes));
     (status, serde_json::from_slice(&bytes).unwrap())

@@ -111,5 +111,39 @@ test("an offline shared printer keeps maintenance across visits without receivin
     ]);
   });
 
+  await test.step("Admin hours and a combined reminder work while the printer is offline", () =>
+    exerciseOfflineHours(page));
+
   expect(await (await request.get(`${protocol}/fixtures/maintenance/commands`)).json()).toEqual({ commands: 0 });
 });
+
+async function exerciseOfflineHours(page: Page) {
+  const meter = page.getByRole("region", { name: "Print hours" });
+  const currentHours = meter.getByRole("paragraph").filter({ hasText: /^412 h$/ });
+  await meter.getByRole("button", { name: "Enter hours" }).click();
+  const hours = page.getByRole("form", { name: "Print hours for Maintenance fixture" });
+  await hours.getByLabel("Print hours so far").fill("412");
+  await hours.getByRole("button", { name: "Save print hours" }).click();
+  await expect(currentHours).toBeVisible();
+
+  await page.getByRole("button", { name: "Add task" }).click();
+  const form = page.getByRole("form", { name: "Add task" });
+  await form.getByLabel("Task", { exact: true }).fill("Replace nozzle");
+  await form.getByRole("radio", { name: "Whichever comes first" }).check();
+  await form.getByLabel("Print hours between reminders").fill("300");
+  await form.getByRole("button", { name: "Add task" }).click();
+  const task = page.getByRole("region", { name: "Tasks" }).getByRole("article", { name: "Replace nozzle" });
+  await expect(task).toHaveAttribute("data-task-state", "scheduled");
+  await expect(task).toContainText("300 print hours");
+  await page.reload();
+  await expect(task).toHaveAttribute("data-task-state", "scheduled");
+  await expect(currentHours).toBeVisible();
+
+  await task.getByRole("button", { name: "Mark done" }).click();
+  await task.getByRole("button", { name: "Add details" }).click();
+  const details = page.getByRole("form", { name: "Add details" });
+  await details.getByLabel("Date").fill("2024-12-12");
+  await details.getByRole("button", { name: "Save changes" }).click();
+  await expect(task).toHaveAttribute("data-task-state", "due");
+  await expect(task.getByText("Print hours at the last completion are unavailable.", { exact: false })).toBeVisible();
+}

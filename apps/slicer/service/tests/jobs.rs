@@ -132,6 +132,17 @@ impl Access for Host {
             Ok(RevisionId(intent.save_id))
         })
     }
+
+    fn save_device<'a>(
+        &'a self,
+        _: &'a Hold,
+        _: &'a Job,
+        _: PlateId,
+        _: Download,
+        _: axum::extract::Multipart,
+    ) -> Operation<'a, slicer_service::ports::DeviceSaved> {
+        Box::pin(async { Err(Error::Forbidden) })
+    }
 }
 
 // This adapter is linked only by the integration test binary. A blocked slice

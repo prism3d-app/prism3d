@@ -1,89 +1,8 @@
-import { afterEach, expect, setSystemTime, test } from "bun:test";
-import { type BrowserRuntime, installRuntime, type Session } from "@prism3d/shared/runtime";
+import { expect, setSystemTime, test } from "bun:test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { maintenancePreference } from "../../../settings/preferences";
-import type { Entry, Log, Task } from "../api";
-import { element } from "../maintenance";
-
-const user: Session = { epoch: 1, access: { profile: "grace", role: "user", version: 2, printer_ids: ["atlas"] } };
-const admin: Session = { epoch: 1, access: { profile: "grace", role: "admin", version: 2 } };
-const atlas = { id: "atlas", name: "Atlas", model: "Snapmaker U1", location: "Lab" };
-const entry: Entry = {
-  id: "cleaned",
-  printer_id: atlas.id,
-  author_id: "grace",
-  work: "Cleaned the sheet",
-  performed_on: "2024-12-12",
-  logged_at: "2024-12-20T10:00:00Z",
-  part: null,
-  note: null,
-  task_id: null,
-  can_correct: true,
-};
-
-const calendarTask: Task = {
-  id: "desiccant",
-  printer_id: atlas.id,
-  work: "Check desiccant",
-  part: "AMS 2",
-  interval_count: 1,
-  interval_unit: "months",
-  created_on: "2024-01-31",
-  last_done_on: null,
-  due_on: "2024-02-29",
-  enabled: true,
-};
-const mockToday = "2024-03-01";
-
-let dispose: (() => Promise<void>) | undefined;
-
-afterEach(async () => {
-  await dispose?.();
-  dispose = undefined;
-});
-
-function mount(
-  fetch: (url: string, init: RequestInit) => Response | Promise<Response>,
-  options?: { session: Session; printer: string },
-) {
-  const frame = document.createElement("iframe");
-  const settings = Reflect.get(window, "happyDOM").settings;
-  const enabled = settings.enableIframePageLoading;
-  settings.enableIframePageLoading = true;
-  try {
-    document.body.append(frame);
-  } finally {
-    settings.enableIframePageLoading = enabled;
-  }
-  const doc = frame.contentDocument;
-  const browser = frame.contentWindow;
-  if (!doc || !browser) throw new Error("Could not mount isolated Maintenance document");
-  const runtime: BrowserRuntime = installRuntime(doc, {
-    installed: [
-      { id: "printers", apiBase: "/api/printers/" },
-      { id: "host", apiBase: "/api/" },
-    ],
-    fetch: async (url, init) =>
-      url === "/api/people/grace/name" ? Response.json({ name: "Grace" }) : fetch(url, init),
-  });
-  if (options) browser.history.replaceState(null, "", `about:/printers/maintenance?printer=${options.printer}`);
-  runtime.setSession(options?.session ?? user);
-  browser.customElements.define("printers-maintenance", element);
-  const node = doc.createElement("printers-maintenance") as InstanceType<typeof element>;
-  dispose = async () => {
-    doc.body.replaceChildren();
-    runtime.setSession(null);
-    frame.remove();
-    await node.updateComplete;
-  };
-  doc.body.append(node);
-  return { node, screen: within(node), runtime, browser };
-}
-
-function answer(entries: readonly Entry[], tasks: readonly Task[] = []) {
-  const log: Log = { printers: [atlas], entries, tasks, today: mockToday };
-  return Response.json(log);
-}
+import type { Entry, Task } from "../api";
+import { admin, answer, atlas, calendarTask, entry, mockToday, mount, user } from "./fixture";
 
 test("the empty log can add backdated work and resolve the signed-in author's name", async () => {
   let entries: readonly Entry[] = [];
@@ -159,8 +78,8 @@ test("visit grouping starts from the verified default, without saving a temporar
 });
 
 test("grouping by printer sorts its scheduled work before turned-off tasks and shows the most recent work", async () => {
-  const grease = { ...calendarTask, id: "grease", work: "Grease the rails", due_on: "2024-03-02" };
-  const turnedOff = { ...calendarTask, id: "fan", work: "Clean the fan", enabled: false };
+  const grease = { ...calendarTask, id: "grease", work: "Grease the rails", due_on: "2024-03-02", is_due: false };
+  const turnedOff = { ...calendarTask, id: "fan", work: "Clean the fan", enabled: false, is_due: false };
   const { screen } = mount((url) =>
     url === "/api/printers/maintenance"
       ? answer([entry], [turnedOff, grease, calendarTask])
@@ -204,7 +123,13 @@ test("an Admin adds a calendar task with an explicit last-done date", async () =
       if (url === "/api/printers/maintenance") return answer([], tasks);
       if (url === "/api/printers/atlas/maintenance-tasks" && init.method === "POST") {
         expect(JSON.parse(String(init.body))).toEqual({
-          task: { work: calendarTask.work, part: "AMS 2", interval_count: 2, interval_unit: "weeks" },
+          task: {
+            work: calendarTask.work,
+            part: "AMS 2",
+            interval_count: 2,
+            interval_unit: "weeks",
+            interval_hours: null,
+          },
           last_done_on: "2024-02-23",
         });
         tasks = [{ ...calendarTask, interval_count: 2, interval_unit: "weeks", last_done_on: "2024-02-23" }];
@@ -235,7 +160,7 @@ test("an Admin can turn a reminder off and remove it without deleting its histor
       if (url === "/api/printers/atlas/maintenance-tasks/desiccant") {
         if (init.method === "PUT") {
           expect(JSON.parse(String(init.body))).toMatchObject({ enabled: false });
-          tasks = [{ ...calendarTask, enabled: false }];
+          tasks = [{ ...calendarTask, enabled: false, is_due: false }];
         } else if (init.method === "DELETE") {
           tasks = [];
         } else {
@@ -274,7 +199,12 @@ test("returning after UTC midnight refreshes the due list and resets a cached vi
   let today = "2024-03-01";
   const { node, screen, browser } = mount((url) => {
     if (url !== "/api/printers/maintenance") return new Response(null, { status: 404 });
-    return Response.json({ printers: [atlas], entries: [], tasks: [{ ...calendarTask, due_on: "2024-03-02" }], today });
+    return Response.json({
+      printers: [atlas],
+      entries: [],
+      tasks: [{ ...calendarTask, due_on: "2024-03-02", is_due: today === "2024-03-02" }],
+      today,
+    });
   });
   try {
     const upcoming = within(await screen.findByRole("region", { name: "Coming up" }));
@@ -329,7 +259,7 @@ test("a one-click completion exposes Add details and Undo against the same entry
       return new Response(null, { status: 204 });
     }
     return completed
-      ? answer([recorded], [{ ...calendarTask, last_done_on: mockToday, due_on: "2024-04-01" }])
+      ? answer([recorded], [{ ...calendarTask, last_done_on: mockToday, due_on: "2024-04-01", is_due: false }])
       : answer([], [calendarTask]);
   });
   const due = within(await screen.findByRole("region", { name: "Due" }));

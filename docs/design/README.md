@@ -108,6 +108,20 @@ and Compact, a quiet link opens that printer’s Maintenance only while a task i
 Do not use fault colors, change the printer’s status or add a sidebar count. There
 are no notifications.
 
+With [#1537](https://github.com/prism3d-app/prism3d/issues/1537), add the
+[Print hours card](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1670-10250)
+on a printer's Maintenance page. It explains the source and gaps and counts the
+whole printer, including for tasks named for a part. Only an Admin can
+[enter starting hours](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1669-85778)
+or [correct a reported total](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1669-86041).
+Use the same task editor for
+[Print hours](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1669-645)
+and [Whichever comes first](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1669-913).
+Either interval can make a combined task due; Mark done restarts both. If a
+backdated completion has no known hours, say so. Only measured print time
+advances the hour interval; correcting or resetting the displayed meter is not
+printing. Manufacturer-recommended defaults are separate (#1324).
+
 The [#1321](https://github.com/prism3d-app/prism3d/issues/1321) log remains available
 for standalone work, independent of a task’s schedule.
 Use the same [Add entry](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1687-1960)

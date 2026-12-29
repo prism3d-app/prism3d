@@ -33,7 +33,7 @@ pub struct PrinterStatus {
     /// Positive extrusion reported for this job, never inferred from time,
     /// heater state, file progress or planned material.
     pub filament_flowed: bool,
-    /// Seconds the current job has spent printing, as Klipper reports it.
+    /// Seconds the device reports spending on this job, never a time estimate.
     pub print_duration: Option<f64>,
     /// The printer's own estimate of the seconds left in the job, when it gives one.
     pub remaining_seconds: Option<f64>,

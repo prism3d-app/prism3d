@@ -11,6 +11,8 @@ use crate::database::{Pool, query_pool};
 use crate::startup_tests::{IdentityFixture, listener, test_runtime};
 use crate::test_database::Database;
 
+mod hours;
+
 struct Fixture {
     db: Database,
     client: Client,
@@ -124,12 +126,13 @@ async fn the_offline_log_orders_by_performed_date_not_save_order() {
         201
     );
     let list = fixture.list().await;
+    let printers = list["printers"].as_array().unwrap();
     assert_eq!(
-        list["printers"],
-        json!([
-            {"id":first,"name":"Atlas","model":null,"location":null},
-            {"id":second,"name":"Atlas","model":null,"location":null},
-        ])
+        printers
+            .iter()
+            .map(|printer| &printer["id"])
+            .collect::<Vec<_>>(),
+        [&json!(first), &json!(second)]
     );
     let entries = list["entries"].as_array().unwrap();
     let records: Vec<_> = entries

@@ -6,10 +6,11 @@ use sea_query::{Expr, ExprTrait, LockType, Order, Query};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{Draft, calendar};
+use super::{Draft, calendar, meter};
 use crate::database::{Pool, Transaction, expressions::lock, query_tx};
 use crate::error::{ApiError, ApiResult, internal};
 use crate::permissions::Access;
+use crate::printers::hours::HoursStore;
 
 pub(super) const LOG: &str = "printer_maintenance";
 
@@ -24,6 +25,8 @@ struct Printer {
     name: String,
     model: Option<String>,
     location: Option<String>,
+    #[sqlx(skip)]
+    print_hours: meter::View,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -104,7 +107,9 @@ pub(super) async fn list(pool: &Pool, actor: &Access) -> sqlx::Result<Log> {
         .order_by("id", Order::Desc)
         .take();
     let mut entries: Vec<Entry> = query_tx!(&mut tx, log, query_as_with, fetch_all)?;
-    let tasks = calendar::tasks(&mut tx, actor).await?;
+    let ids: Vec<_> = printers.iter().map(|printer| printer.id).collect();
+    let hours = HoursStore::current_many(&mut tx, &ids).await?;
+    let tasks = calendar::tasks(&mut tx, actor, today, &hours).await?;
     tx.commit().await?;
     for printer in &mut printers {
         printer.model = printer
@@ -112,6 +117,9 @@ pub(super) async fn list(pool: &Pool, actor: &Access) -> sqlx::Result<Log> {
             .as_deref()
             .and_then(super::super::models::find)
             .map(|model| model.name.to_owned());
+        if let Some(reading) = hours.get(&printer.id) {
+            printer.print_hours = reading.into();
+        }
     }
     for entry in &mut entries {
         entry.can_correct = can_correct(actor, entry.author_id);
@@ -144,21 +152,26 @@ pub(super) async fn require_editor(
     printer: MachineId,
     entry: EntryId,
     actor: &Access,
-) -> ApiResult<Option<Uuid>> {
+) -> ApiResult<(Option<Uuid>, NaiveDate)> {
     let mut selected = Query::select()
-        .columns(["author_id", "task_id"])
+        .columns(["author_id", "task_id", "performed_on"])
         .from(LOG)
         .and_where(Expr::col("printer_id").eq(Uuid::from(printer)))
         .and_where(Expr::col("id").eq(entry.0))
         .take();
     lock(&mut selected, tx.engine(), LockType::Update);
-    let (author, task): (Uuid, Option<Uuid>) =
+    let (author, task, performed_on): (Uuid, Option<Uuid>, NaiveDate) =
         query_tx!(tx, selected, query_as_with, fetch_optional)
             .map_err(internal("lock printer maintenance entry"))?
             .ok_or(ApiError::Status(StatusCode::NOT_FOUND))?;
     can_correct(actor, author)
-        .then_some(task)
+        .then_some((task, performed_on))
         .ok_or(ApiError::Status(StatusCode::FORBIDDEN))
+}
+
+pub(super) struct Completion {
+    pub(super) task: Uuid,
+    pub(super) print_progress: Option<i64>,
 }
 
 pub(super) async fn add(
@@ -166,7 +179,7 @@ pub(super) async fn add(
     printer: MachineId,
     author: ProfileId,
     draft: Draft,
-    task: Option<Uuid>,
+    completion: Option<Completion>,
 ) -> sqlx::Result<EntryId> {
     let id = Uuid::new_v4();
     let insert = Query::insert()
@@ -176,31 +189,43 @@ pub(super) async fn add(
             "printer_id",
             "author_id",
             "performed_on",
+            "logged_at",
             "work",
             "part",
             "note",
             "task_id",
+            "print_progress",
         ])
         .values_panic([
             id.into(),
             Uuid::from(printer).into(),
             Uuid::from(author).into(),
             draft.performed_on.into(),
+            Utc::now().into(),
             draft.work.into(),
             draft.part.into(),
             draft.note.into(),
-            task.into(),
+            completion.as_ref().map(|completion| completion.task).into(),
+            completion
+                .and_then(|completion| completion.print_progress)
+                .into(),
         ])
         .take();
     query_tx!(tx, insert, query_with, execute).map(|_| EntryId(id))
+}
+
+pub(super) enum ProgressChange {
+    Unchanged,
+    Replace(Option<i64>),
 }
 
 pub(super) async fn correct(
     tx: &mut Transaction<'_>,
     entry: EntryId,
     draft: Draft,
+    progress: ProgressChange,
 ) -> sqlx::Result<()> {
-    let update = Query::update()
+    let mut update = Query::update()
         .table(LOG)
         .value("performed_on", draft.performed_on)
         .value("work", draft.work)
@@ -208,6 +233,9 @@ pub(super) async fn correct(
         .value("note", draft.note)
         .and_where(Expr::col("id").eq(entry.0))
         .take();
+    if let ProgressChange::Replace(progress) = progress {
+        update.value("print_progress", progress);
+    }
     query_tx!(tx, update, query_with, execute).map(drop)
 }
 

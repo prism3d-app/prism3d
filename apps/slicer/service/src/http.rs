@@ -9,7 +9,7 @@ use axum::{
     extract::{
         DefaultBodyLimit, FromRequest, Multipart, Path, Request, State, rejection::JsonRejection,
     },
-    http::{HeaderValue, StatusCode, header},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -29,13 +29,13 @@ use crate::{
     model::{
         self, Attempt, Change, Checksum, Job, JobId, Phase, PlateStatus, Printer, Profile, Server,
     },
-    ports::Save,
 };
 
 // Bound metadata and multipart framing separately from the plate budget.
 const METADATA: usize = 256 * 1024;
 // One default and up to 16 distinct native selections, plus framing.
 const PLAN: usize = (model::PLATES + 1) * model::SETTINGS_BYTES + METADATA;
+mod save;
 mod upload;
 type User = Extension<Arc<Caller>>;
 type Body<T> = Result<Json<T>, JsonRejection>;
@@ -50,8 +50,12 @@ pub fn routes(jobs: Arc<Jobs>) -> Router {
         .route("/jobs/file", post(file))
         .route("/jobs/{job}", get(status).post(change))
         .route("/jobs/{job}/{plate}/download", get(download))
-        .route("/jobs/{job}/{plate}/save", post(save))
+        .route("/jobs/{job}/{plate}/save", post(save::library))
         .layer(DefaultBodyLimit::max(METADATA))
+        .route(
+            "/jobs/{job}/{plate}/save-device",
+            post(save::device).layer(DefaultBodyLimit::max(model::INPUT_BYTES + METADATA)),
+        )
         .route(
             "/jobs",
             post(submit).layer(DefaultBodyLimit::max(model::INPUT_BYTES + PLAN)),
@@ -255,18 +259,6 @@ async fn download(
     ))
 }
 
-async fn save(
-    State(jobs): State<Arc<Jobs>>,
-    Extension(user): User,
-    Path((job, plate)): Path<(Uuid, Uuid)>,
-    body: Body<Save>,
-) -> Result<Json<model::RevisionId>, ApiError> {
-    Ok(Json(
-        jobs.save(&user, JobId(job), PlateId(plate), body?.0)
-            .await?,
-    ))
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Plan {
@@ -289,14 +281,18 @@ async fn submit(
     Extension(user): User,
     request: Request,
 ) -> Result<Json<Status>, ApiError> {
-    // Multipart can otherwise be posted by a cross-origin HTML form.
-    let mut markers = request.headers().get_all("x-prism3d-upload").iter();
-    if markers.next().map(HeaderValue::as_bytes) != Some(b"1") || markers.next().is_some() {
-        return Err(Error::Forbidden.into());
-    }
+    require_upload_marker(request.headers())?;
     let _permit = jobs.upload.try_acquire().or(Err(Error::Busy))?;
     let (request, plates) = upload::receive(&jobs, &user, request).await?;
     Ok(Json(jobs.accept(&user, request, plates).await?.into()))
+}
+
+fn require_upload_marker(headers: &HeaderMap) -> Result<(), Error> {
+    // Multipart can otherwise be posted by a cross-origin HTML form.
+    if !headers.get_all("x-prism3d-upload").iter().eq(["1"]) {
+        return Err(Error::Forbidden);
+    }
+    Ok(())
 }
 
 async fn read(

@@ -232,6 +232,7 @@ pub(super) struct FirstFile<'a> {
 pub(super) struct CreatedProject {
     pub project: Project,
     pub revision_id: Uuid,
+    pub model_id: Uuid,
 }
 
 /// Call only after all blobs have been stored, under the storage settings row lock.
@@ -274,7 +275,7 @@ pub(super) async fn insert(
         location_revision,
         organization,
     } = creation::insert_project(tx, &title, location_id).await?;
-    let (_, file) = initial_file(tx, id, "Model 1", &file_name).await?;
+    let (model_id, file) = initial_file(tx, id, "Model 1", &file_name).await?;
     let revision_id = Uuid::new_v4();
     let project = Project {
         id,
@@ -317,6 +318,7 @@ pub(super) async fn insert(
     Ok(CreatedProject {
         project: project.with_presentation(),
         revision_id,
+        model_id,
     })
 }
 

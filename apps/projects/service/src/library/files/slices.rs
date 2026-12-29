@@ -1,12 +1,16 @@
 //! A released slice is an ordinary new Library file, never an edit selected
 //! by a matching filename. Reuse the same validation, replay and publication.
 
+mod device;
+
 use super::*;
 use crate::database::{Transaction, query_pool, query_tx};
 use prism3d_contracts::slicer_v2::{Encoding, Estimates, Format, PlateId, Settings, Target};
 use prism3d_contracts::storage::objects_v1::Content;
 use sea_query::{Expr, ExprTrait};
 use serde::Deserialize;
+
+pub use device::{DeviceSliceSave, DeviceSliceSaved};
 
 /// The Library identity at submission, not the later head of the design file.
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -100,28 +104,8 @@ impl SliceLibrary {
         let state = &self.0;
         let binding = store::writer_location(&state.pool, intent.project, false).await?;
         let lease = state.begin_transfer()?;
-        let limits = state.limits;
-        let extension = match intent.metadata.output_format {
-            Format::Gcode => "gcode",
-            Format::Bgcode => "bgcode",
-            Format::SlicedThreeMf => "3mf",
-        };
-        let name = slice_name(&intent.name, extension)?;
-        let file = with_codec(lease.clone(), move || {
-            StagedFile::stage(intent.input, name, limits)
-        })
-        .await?;
-        let staged = Content {
-            bytes: file.original.size,
-            sha256: file.original.sha256.bytes(),
-        };
-        let expected = Content {
-            bytes: intent.metadata.output_bytes,
-            sha256: intent.metadata.output_sha256,
-        };
-        if staged != expected {
-            return Err(ApiError::invalid("The slice changed. Slice again."));
-        }
+        let file =
+            stage_output(state, &lease, &intent.name, &intent.metadata, intent.input).await?;
         let derivation = intent
             .metadata
             .source
@@ -144,6 +128,38 @@ impl SliceLibrary {
         let (_, Json(saved)) = publish_file(state, destination, lease, file, fields).await?;
         Ok(saved.revision_id)
     }
+}
+
+async fn stage_output(
+    state: &Library,
+    lease: &crate::library::Lease,
+    stem: &str,
+    metadata: &ServerSlice,
+    input: File,
+) -> Result<StagedFile, ApiError> {
+    let limits = state.limits;
+    let extension = match metadata.output_format {
+        Format::Gcode => "gcode",
+        Format::Bgcode => "bgcode",
+        Format::SlicedThreeMf => "3mf",
+    };
+    let name = slice_name(stem, extension)?;
+    let file = with_codec(lease.clone(), move || {
+        StagedFile::stage(input, name, limits)
+    })
+    .await?;
+    let staged = Content {
+        bytes: file.original.size,
+        sha256: file.original.sha256.bytes(),
+    };
+    let expected = Content {
+        bytes: metadata.output_bytes,
+        sha256: metadata.output_sha256,
+    };
+    if staged != expected {
+        return Err(ApiError::invalid("The slice changed. Slice again."));
+    }
+    Ok(file)
 }
 
 impl Save<'_> {

@@ -2,22 +2,25 @@
 //! subrequest. Worker tasks get no profile, session or authority to save.
 
 use std::{
+    fs::File,
     os::unix::fs::{FileTypeExt, PermissionsExt},
     path::PathBuf,
     time::Duration,
 };
 
-use axum::http::StatusCode;
+use axum::{extract::Multipart, http::StatusCode};
 use chrono::{DateTime, Utc};
 use prism3d_contracts::{
     host::identity_v1::{Caller, CallerAudience},
     slicer_v2::PlateId,
 };
-use project_service::{ServerSlice, SliceLibrary, SliceSave, SliceSource, VerifiedProfile};
+use project_service::{
+    DeviceSliceSave, ServerSlice, SliceLibrary, SliceSave, SliceSource, VerifiedProfile,
+};
 use slicer_service::{
     Download, Error,
-    model::{Job, Printer, RevisionId, Source},
-    ports::{Access, Hold, Operation, Owner, Save, Scope},
+    model::{Job, Printer, ProjectId, RevisionId, Source},
+    ports::{Access, DeviceSaved, Hold, Operation, Owner, Save, Scope},
 };
 
 pub(super) struct Workspace {
@@ -149,35 +152,7 @@ impl Access for Workspace {
         intent: Save,
     ) -> Operation<'a, RevisionId> {
         Box::pin(async move {
-            let selected = job
-                .plates
-                .iter()
-                .find(|entry| entry.id == plate)
-                .ok_or(Error::Missing)?;
-            let metadata = ServerSlice {
-                source: library_source(job.request.source),
-                plate: selected.id,
-                engine_version: job.version.clone(),
-                settings: selected.settings.clone(),
-                settings_sha256: selected.settings_digest.0,
-                target: job.request.printer.target.clone(),
-                connected_printer: job.request.printer.connected.map(|id| id.0),
-                input_encoding: selected.encoding,
-                input_bytes: selected.input_bytes,
-                input_sha256: selected.checksum.0,
-                output_format: bytes.summary.format,
-                output_bytes: bytes.size,
-                output_sha256: bytes.checksum.0,
-                estimates: bytes.summary.estimates.clone(),
-            };
-            // Retain the lease while Library stages and verifies this file.
-            // No second in-memory copy or caller-supplied path is involved.
-            let path = bytes.stream.path().to_owned();
-            let input = tokio::fs::File::open(path)
-                .await
-                .or(Err(Error::Missing))?
-                .into_std()
-                .await;
+            let (metadata, input) = library_output(job, plate, &bytes).await?;
             let saved = self
                 .library
                 .save(SliceSave {
@@ -194,4 +169,70 @@ impl Access for Workspace {
             saved.map(RevisionId).map_err(refusal)
         })
     }
+
+    fn save_device<'a>(
+        &'a self,
+        hold: &'a Hold,
+        job: &'a Job,
+        plate: PlateId,
+        bytes: Download,
+        upload: Multipart,
+    ) -> Operation<'a, DeviceSaved> {
+        Box::pin(async move {
+            let (metadata, output) = library_output(job, plate, &bytes).await?;
+            let saved = self
+                .library
+                .save_device(DeviceSliceSave {
+                    profile: hold.owner.0,
+                    job: job.request.id.0,
+                    metadata,
+                    output,
+                    upload,
+                })
+                .await;
+            drop(bytes);
+            let saved = saved.map_err(refusal)?;
+            Ok(DeviceSaved {
+                project_id: ProjectId(saved.project_id),
+                source_revision_id: RevisionId(saved.source_revision_id),
+                revision_id: RevisionId(saved.revision_id),
+            })
+        })
+    }
+}
+
+async fn library_output(
+    job: &Job,
+    plate: PlateId,
+    bytes: &Download,
+) -> Result<(ServerSlice, File), Error> {
+    let selected = job
+        .plates
+        .iter()
+        .find(|entry| entry.id == plate)
+        .ok_or(Error::Missing)?;
+    let metadata = ServerSlice {
+        source: library_source(job.request.source),
+        plate: selected.id,
+        engine_version: job.version.clone(),
+        settings: selected.settings.clone(),
+        settings_sha256: selected.settings_digest.0,
+        target: job.request.printer.target.clone(),
+        connected_printer: job.request.printer.connected.map(|id| id.0),
+        input_encoding: selected.encoding,
+        input_bytes: selected.input_bytes,
+        input_sha256: selected.checksum.0,
+        output_format: bytes.summary.format,
+        output_bytes: bytes.size,
+        output_sha256: bytes.checksum.0,
+        estimates: bytes.summary.estimates.clone(),
+    };
+    // The caller holds the lease through Library staging and verification.
+    // Neither a caller-supplied path nor a second in-memory copy is involved.
+    let input = tokio::fs::File::open(bytes.stream.path())
+        .await
+        .or(Err(Error::Missing))?
+        .into_std()
+        .await;
+    Ok((metadata, input))
 }

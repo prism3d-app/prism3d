@@ -252,7 +252,7 @@ async fn a_stale_tab_cannot_log_as_the_account_now_signed_in() {
 }
 
 #[tokio::test]
-async fn assigned_users_can_complete_calendar_tasks_but_cannot_manage_them_or_see_other_reminders()
+async fn assigned_users_can_complete_combined_tasks_but_cannot_manage_them_or_see_other_reminders()
 {
     let db = common::database().await;
     let (app, _, ada) = ada_in(&db).await;
@@ -272,23 +272,17 @@ async fn assigned_users_can_complete_calendar_tasks_but_cannot_manage_them_or_se
     let cookie = login(&app, &mut key).await;
     let admin = Editor::open(&app, &ada).await;
     let user = Editor::open(&app, &cookie).await;
-    let draft = json!({"work":"Check desiccant","interval_count":1,"interval_unit":"months"});
+    let draft = json!({
+        "work":"Check desiccant","interval_count":1,"interval_unit":"months","interval_hours":12
+    });
     let make = json!({"task":draft,"last_done_on":"2024-01-31"});
 
-    for printer in [assigned, unassigned] {
-        assert_eq!(
-            admin
-                .request(Method::POST, &format!("{printer}/maintenance-tasks"))
-                .json(&make)
-                .send()
-                .await
-                .unwrap()
-                .status(),
-            201
-        );
-    }
+    add_combined_task(&admin, assigned, 3_600, &make).await;
+    add_combined_task(&admin, unassigned, 7_200, &make).await;
     let full = admin.list().await;
     let own = user.list().await;
+    assert_eq!(own["printers"].as_array().unwrap().len(), 1);
+    assert_eq!(own["printers"][0]["print_hours"]["seconds"], 3_600);
     let tasks = own["tasks"].as_array().unwrap();
     assert_eq!(tasks.len(), 1);
     assert_eq!(tasks[0]["printer_id"], json!(assigned));
@@ -316,12 +310,35 @@ async fn assigned_users_can_complete_calendar_tasks_but_cannot_manage_them_or_se
     );
 
     let mismatched = format!("{unassigned}/maintenance-tasks/{task}/complete");
-    assert_calendar_refusals(&admin, &user, &own_path, &hidden_path, &mismatched, &make).await;
+    assert_task_refusals(&admin, &user, &own_path, &hidden_path, &mismatched, &make).await;
 
-    assert_calendar_completion_and_undo(&user, assigned, &own_path).await;
+    assert_completion_and_undo(&user, assigned, &own_path).await;
 }
 
-async fn assert_calendar_refusals(
+async fn add_combined_task(admin: &Editor<'_>, printer: Uuid, seconds: i64, draft: &Value) {
+    assert_eq!(
+        admin
+            .request(Method::PUT, &format!("{printer}/maintenance-hours"))
+            .json(&json!({"source":"manual","seconds":seconds}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        204
+    );
+    assert_eq!(
+        admin
+            .request(Method::POST, &format!("{printer}/maintenance-tasks"))
+            .json(draft)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        201
+    );
+}
+
+async fn assert_task_refusals(
     admin: &Editor<'_>,
     user: &Editor<'_>,
     own_path: &str,
@@ -330,7 +347,10 @@ async fn assert_calendar_refusals(
     make: &Value,
 ) {
     let (tasks, _) = own_path.rsplit_once('/').unwrap();
+    let printer = tasks.split('/').next().unwrap();
     for request in [
+        user.request(Method::PUT, &format!("{printer}/maintenance-hours"))
+            .json(&json!({"source":"manual","seconds":0})),
         user.request(Method::POST, tasks).json(make),
         user.request(Method::PUT, own_path)
             .json(&json!({"task":make["task"],"enabled":false})),
@@ -351,7 +371,7 @@ async fn assert_calendar_refusals(
     );
 }
 
-async fn assert_calendar_completion_and_undo(user: &Editor<'_>, assigned: Uuid, own_path: &str) {
+async fn assert_completion_and_undo(user: &Editor<'_>, assigned: Uuid, own_path: &str) {
     let result = user
         .request(Method::POST, &format!("{own_path}/complete"))
         .send()
@@ -363,10 +383,13 @@ async fn assert_calendar_completion_and_undo(user: &Editor<'_>, assigned: Uuid, 
     assert_eq!(log["entries"][0]["id"], json!(id));
     assert_eq!(log["entries"][0]["author_id"], json!(user.profile));
     assert_eq!(log["entries"][0]["performed_on"], log["today"]);
+    assert_eq!(log["tasks"][0]["print_seconds_remaining"], 43_200);
     assert_eq!(
         user.change(Method::DELETE, &format!("{assigned}/maintenance/{id}"), "")
             .await,
         204
     );
-    assert_eq!(user.list().await["tasks"][0]["due_on"], "2024-02-29");
+    let log = user.list().await;
+    assert_eq!(log["tasks"][0]["due_on"], "2024-02-29");
+    assert_eq!(log["tasks"][0]["print_seconds_remaining"], Value::Null);
 }

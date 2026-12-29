@@ -34,7 +34,8 @@ export function history(
   links: Links,
 ) {
   const names = new Map(printers.map((printer) => [printer.id, printer]));
-  return html`<section class="printers-maintenance-card" aria-label=${selected ? "Printer history" : "Recent work"}>
+  return html`<section class=${selected ? "printers-maintenance-card printers-maintenance-history" : "printers-maintenance-card"}
+    aria-label=${selected ? "Printer history" : "Recent work"}>
     <header class="printers-maintenance-heading">
       <h2 class="printers-maintenance-title" tabindex="-1">${selected ? "History" : "Recently done"}</h2>
       ${selected ? html`<button type="button" data-action="secondary" ?disabled=${links.busy} @click=${links.add}>Add entry</button>` : nothing}
@@ -48,11 +49,15 @@ export function history(
             (entry) => row(entry, selected ? undefined : names.get(entry.printer_id), links),
           )}
         </ul>`
-        : html`<p role="status" data-result=${printers.length ? "empty-log" : "empty-fleet"}>
-          ${printers.length ? "No maintenance entries yet." : "No printers are available to log maintenance."}
-        </p>`
+        : emptyHistory(printers.length)
     }
   </section>`;
+}
+
+function emptyHistory(printers: number) {
+  return printers
+    ? html`<p role="status" data-result="empty-log">No maintenance entries yet.</p>`
+    : html`<p role="status" data-result="empty-fleet">No printers are available to log maintenance.</p>`;
 }
 
 function row(entry: Entry, printer: Printer | undefined, links: Links) {
