@@ -9,12 +9,11 @@ import { ModelReader, type OpenModel, type OpenResult } from "../../open/open-mo
 import { isToolpathRefusal } from "../../toolpath/format";
 import { failed, openedIdentity, opening, type Recovery, sources, tooNarrow } from "./file-cards";
 import { LibraryChoice } from "./library-choice";
-import { fitPanels, usePanelKey } from "./panels";
-import { PlateViewport } from "./plate-viewport";
-import { platesFor } from "./plates";
+import { PlateEditor } from "./plate-editor";
 import { failedToolpath, openingToolpath } from "./toolpath-cards";
 import { ToolpathMount, ToolpathPreview } from "./toolpath-preview";
 import "./page.css";
+import "./server-slice.css";
 import "./viewport.css";
 
 /** The document runtime keeps a ready model and its worker across visits. */
@@ -25,11 +24,9 @@ export class SlicerPage extends LitElement {
   #focusNext = false;
   #focusLibrary = false;
   #shown: OpenModel["shown"] | undefined;
-  #plates: ReturnType<typeof platesFor> | undefined;
   #preview: ToolpathPreview | undefined;
   readonly #previewMount = new ToolpathMount();
-  #small: MediaQueryList | undefined;
-  readonly #viewport = new PlateViewport();
+  readonly #editor = new PlateEditor(this, () => this.requestUpdate());
   readonly #library = new LibraryChoice();
   readonly #handoff = new RevisionHandoff(this, "slicer");
   readonly #size = new ScreenSize(this, () => {
@@ -51,10 +48,8 @@ export class SlicerPage extends LitElement {
     const { openWork } = this.#runtime;
     this.#reader = new ModelReader(openWork, this.getAttribute("kernel-base") ?? undefined);
     this.#unsubscribe = openWork.subscribe(this.#changed);
-    this.#small = this.ownerDocument.defaultView?.matchMedia("(width <= 1024px)");
-    this.#small?.addEventListener("change", this.#responsive);
+    this.#editor.connect();
     this.addEventListener("keydown", this.#panelKey);
-    this.addEventListener("viewport-motion", this.#motion);
     this.#changed();
     this.#openHandoff();
     this.requestUpdate();
@@ -66,18 +61,13 @@ export class SlicerPage extends LitElement {
     this.#reader?.leave();
     this.#reader = undefined;
     this.#library.clear();
-    if (this.#plates) this.#plates.update = undefined;
-    this.#plates = undefined;
+    this.#editor.disconnect();
     this.#preview = undefined;
     this.#previewMount.disconnect();
     this.#shown = undefined;
     this.#focusNext = false;
     this.#focusLibrary = false;
-    this.#viewport.disconnect();
-    this.removeAttribute("data-moving");
-    this.#small?.removeEventListener("change", this.#responsive);
     this.removeEventListener("keydown", this.#panelKey);
-    this.removeEventListener("viewport-motion", this.#motion);
     super.disconnectedCallback();
   }
 
@@ -86,27 +76,18 @@ export class SlicerPage extends LitElement {
     const shown = model?.shown;
     if (this.#shown === shown) return;
     this.#shown = shown;
-    if (this.#plates) this.#plates.update = undefined;
-    this.#plates = model && shown?.status === "ready" ? platesFor(model, shown) : undefined;
+    this.#editor.clear();
     this.#previewMount.disconnect();
     this.#preview = shown?.status === "toolpath" ? new ToolpathPreview(shown.path) : undefined;
-    if (this.#plates) {
-      this.#plates.update = () => this.requestUpdate();
-      this.#responsive();
-    }
+    if (model && shown?.status === "ready") this.#editor.show(this.#runtime, model, shown);
     if (this.contains(this.ownerDocument.activeElement)) this.#focusNext = true;
     this.requestUpdate();
   };
 
   protected override updated() {
-    this.#previewMount.sync(this.#size.isPhone ? undefined : this.#preview, this.#runtime, () => this.requestUpdate());
-    const workspace = this.querySelector<HTMLElement>(".slicer-page-workspace");
-    if (workspace && this.#plates) {
-      this.#viewport.sync(this.#runtime, workspace, this.#plates.preview, () => this.requestUpdate());
-    } else {
-      this.#viewport.disconnect();
-      this.removeAttribute("data-moving");
-    }
+    const preview = this.#preview ?? this.#editor.preview;
+    this.#previewMount.sync(this.#size.isPhone ? undefined : preview, this.#runtime, () => this.requestUpdate());
+    this.#editor.updated(this.#runtime);
     if (!this.#focusNext) return;
     this.#focusNext = false;
     const preferred = this.#focusLibrary && this.querySelector<HTMLElement>("[data-from-library]");
@@ -114,21 +95,8 @@ export class SlicerPage extends LitElement {
     (preferred || this.querySelector<HTMLElement>("button,a"))?.focus();
   }
 
-  #responsive = () => {
-    if (!this.#plates) return;
-    fitPanels(this, this.#plates, this.#small?.matches ?? false);
-    this.requestUpdate();
-  };
-
   #panelKey = (event: KeyboardEvent) => {
-    this.#viewport.escape(event);
-    if (this.#plates && !this.#size.isPhone) usePanelKey(this, this.#plates, event);
-  };
-
-  #motion = (event: Event) => {
-    if (!(event instanceof CustomEvent) || typeof event.detail !== "boolean") return;
-    const typing = this.ownerDocument.activeElement?.closest("input,textarea,select,[contenteditable]");
-    this.toggleAttribute("data-moving", event.detail && !typing);
+    if (!this.#size.isPhone) this.#editor.key(event);
   };
 
   #choose = () => this.querySelector("input")?.click();
@@ -194,7 +162,7 @@ export class SlicerPage extends LitElement {
         ? openingToolpath(model, this.#backToLibrary)
         : opening(model.name, shown.receiving === true, this.#back);
     }
-    if (shown.status === "ready") return this.#plates?.render(this.#viewport.render(this.#plates.preview));
+    if (shown.status === "ready") return this.#editor.render();
     if (shown.status === "toolpath") return this.#preview?.render(() => this.requestUpdate());
     return this.#refused(model, shown);
   }
@@ -233,6 +201,7 @@ export class SlicerPage extends LitElement {
       <header class="slicer-page-bar">
         <h1 class="slicer-page-heading">Slicer</h1>
         ${model && (model.ready || (model.toolpath && model.shown.status !== "opening")) ? openedIdentity(model, this.#back) : nothing}
+        ${this.#editor.actions()}
       </header>
       ${
         this.#library.active

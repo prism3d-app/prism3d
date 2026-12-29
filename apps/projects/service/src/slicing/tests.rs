@@ -22,6 +22,7 @@ const USER: Uuid = Uuid::from_u128(1);
 const JOB: Uuid = Uuid::from_u128(2);
 const FIRST: Uuid = Uuid::from_u128(3);
 const SECOND: Uuid = Uuid::from_u128(4);
+const PROFILES: &str = "/api/slicer/profiles";
 
 struct Controlled {
     started: Notify,
@@ -463,6 +464,12 @@ async fn library_does_not_wait_for_the_engine_probe() {
         serde_json::from_slice::<Value>(&body).unwrap(),
         json!({"state":"unavailable","reason":"starting"})
     );
+    let (status, body) = request(&f.api, send(PROFILES).body(Body::empty()).unwrap()).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap(),
+        json!({"state":"unavailable","reason":"starting"})
+    );
     create_project(&f.api).await;
 
     let (_, engines) = tool();
@@ -499,6 +506,23 @@ async fn empty_registry_never_bypasses_profile_admission_or_claims_to_be_a_faile
     assert_eq!(
         serde_json::from_slice::<Value>(&bytes).unwrap()["reason"],
         "not_installed"
+    );
+}
+
+#[tokio::test]
+async fn a_ready_slicer_with_no_engines_offers_an_empty_profile_list_only_after_sign_in() {
+    let f = fixture(Selection::Sqlite("slicer.sqlite3".into()), Engines::new()).await;
+    wait_for(&f.api, "empty").await;
+    let (status, bytes) = request(&f.api, send(PROFILES).body(Body::empty()).unwrap()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap(), json!([]));
+
+    let anonymous = Request::get(PROFILES).body(Body::empty()).unwrap();
+    let (status, bytes) = request(&f.api, anonymous).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap()["code"],
+        "sign_in_required"
     );
 }
 

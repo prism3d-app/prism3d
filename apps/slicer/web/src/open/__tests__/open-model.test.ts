@@ -3,6 +3,7 @@ import { Blob as NativeBlob } from "node:buffer";
 import { writeArchive } from "@prism3d/shared/archive";
 import { digestOf, writeResult } from "@prism3d/shared/cad/result";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
+import { readStl } from "@prism3d/shared/stl";
 import { ModelReader, OpenModel } from "../open-model";
 import { previewPlate, usablePreview } from "../preview";
 import { readModel } from "../read-model";
@@ -69,6 +70,29 @@ test("the module worker opens a device STL without sending its vertices back to 
   }
 });
 
+test("the model session prepares an ASCII STL through the module worker and returns only the checked binary mesh", async () => {
+  // Happy DOM's Blob is not the browser-native Blob that the real worker sends through structured clone.
+  const original = globalThis.Blob;
+  Object.defineProperty(globalThis, "Blob", { value: NativeBlob });
+  const session = new OpenModel("clip.STL", stl);
+  try {
+    expect(await session.preparePlate(1)).toBeUndefined();
+    expect(await session.opened).toMatchObject({ status: "ready" });
+    expect(await session.preparePlate(2)).toEqual({ status: "unavailable" });
+    const plate = await session.preparePlate(1);
+    if (plate?.status !== "ready") throw new Error("No prepared plate");
+    expect(plate.encoding).toBe("stl");
+    expect(plate.file.size).toBe(134);
+    expect(readStl(new Uint8Array(await plate.file.arrayBuffer()), 1)).toMatchObject({
+      status: "ready",
+      points: new Float32Array([1, 2, 3, 4, 2, 3, 1, 8, 3]),
+    });
+  } finally {
+    session.close();
+    globalThis.Blob = original;
+  }
+});
+
 test("CAD names and relative positions come from current placed bodies, not rebuilt design steps", async () => {
   const result = await readModel("case.cad", await cad("ready"));
   if (result.status !== "ready" || result.model.format !== "cad") throw new Error(result.status);
@@ -122,6 +146,7 @@ test("the worker can answer a later page of the object list without including an
   const session = new OpenModel("case.cad", new NativeBlob([await (await cad("ready")).arrayBuffer()]));
   try {
     expect(await session.opened).toMatchObject({ status: "ready", format: "cad", plates: [{ items: 2 }] });
+    expect(await session.preparePlate(1)).toEqual({ status: "unsupported" });
     expect(await session.items(1, 1)).toEqual([{ index: 1, name: "Clip", printable: true }]);
     expect(await session.items(2, 0)).toEqual([]);
     expect(await session.warnings(0)).toEqual([]);
@@ -320,11 +345,11 @@ test("closing or crashing after opening settles all outstanding page requests", 
     let told = 0;
     session.subscribe(() => told++)();
     worker.send(ready);
-    const pending = Promise.all([session.items(1, 0), session.warnings(0)]);
+    const pending = Promise.all([session.items(1, 0), session.warnings(0), session.preparePlate(1)]);
     if (close) session.close();
     else worker.dispatchEvent(new Event("error"));
     worker.send({ type: "items", id: 1, rows: [] });
-    expect(await pending).toEqual([undefined, undefined]);
+    expect(await pending).toEqual([undefined, undefined, undefined]);
     expect(told).toBe(0);
     expect(worker.ended).toBe(true);
     expect(session.shown.status).toBe(close ? "closed" : "failed");
@@ -365,6 +390,8 @@ test("one CAD body per list item, without copying mesh arrays into an answer", a
       { index: 1, name: "Clip", printable: true },
     ],
   });
+  await side.receive({ type: "prepare-plate", plate: 1, id: 8 });
+  expect(messages.at(-1)).toEqual({ type: "prepare-plate", id: 8, result: { status: "unsupported" } });
 });
 
 test("a valid STL keeps usable geometry and lists the skipped facets and unsupported attributes", async () => {

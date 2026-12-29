@@ -111,6 +111,10 @@ impl Engine<VerifiedInput> for Orca {
         }
     }
 
+    fn curated_profiles(&self) -> Vec<(Target, Settings)> {
+        self.catalog.curated_profiles()
+    }
+
     fn slice<'a>(&'a self, plate: Plate<VerifiedInput>, report: Report<'a>) -> Invocation<'a> {
         Box::pin(async move {
             let preset = self

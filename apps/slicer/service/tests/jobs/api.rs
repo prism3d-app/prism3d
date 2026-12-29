@@ -42,15 +42,110 @@ fn multipart(plan: &str, fields: &[&str]) -> HttpRequest<Body> {
         .unwrap()
 }
 
-async fn submit(router: Router, request: HttpRequest<Body>, expected: StatusCode) -> Value {
+async fn json_response(router: Router, request: HttpRequest<Body>, expected: StatusCode) -> Value {
     let response = router.oneshot(request).await.unwrap();
     let status = response.status();
+    assert_eq!(
+        response.headers()[header::CACHE_CONTROL],
+        "private, no-store"
+    );
     let bytes = to_bytes(response.into_body(), 4 * 1024 * 1024)
         .await
         .unwrap();
     let value: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(status, expected, "{value}");
     value
+}
+
+fn poll(job: JobId) -> HttpRequest<Body> {
+    HttpRequest::get(format!("/api/slicer/jobs/{}", job.0))
+        .body(Body::empty())
+        .unwrap()
+}
+
+#[tokio::test]
+async fn an_exact_job_poll_recovers_the_submit_receipt_and_reports_progress() {
+    let mut f = Fixture::new(false).await;
+    let plan = json!({"request":request(),"plates":[{"id":FIRST,"encoding":"stl","input_bytes":1,"checksum":checksum(&[4])}]});
+    let upload = multipart(&plan.to_string(), &[&FIRST.0.to_string()]);
+    let receipt = json_response(api(&f), upload, StatusCode::OK).await;
+    let recovered = json_response(api(&f), poll(JOB), StatusCode::OK).await;
+    assert_eq!(recovered, receipt);
+    assert_eq!(recovered["phase"], "waiting");
+    assert_eq!(recovered["request"]["id"], json!(JOB));
+
+    assert!(f.worker.step().await.unwrap());
+    let settled = json_response(api(&f), poll(JOB), StatusCode::OK).await;
+    assert_eq!(settled["phase"], "sliced");
+    assert_eq!(settled["attempt"], receipt["attempt"]);
+    assert_eq!(settled["plates"][0]["state"]["sliced"]["size"], 2);
+}
+
+#[tokio::test]
+async fn an_exact_job_poll_requires_current_access_and_hides_other_owners_jobs() {
+    let mut f = Fixture::new(false).await;
+    f.submit(&[FIRST]).await;
+    let bare = slicer_service::routes(f.jobs.clone());
+    assert_eq!(
+        json_response(bare.clone(), poll(JOB), StatusCode::UNAUTHORIZED).await["code"],
+        "sign_in"
+    );
+    let admin = bare.layer(Extension(f.admin.clone()));
+    let absent = json_response(api(&f), poll(JobId(id(42))), StatusCode::NOT_FOUND).await;
+    assert_eq!(absent, json!({"code":"not_found"}));
+    assert_eq!(
+        json_response(admin, poll(JOB), StatusCode::NOT_FOUND).await,
+        absent
+    );
+
+    f.host.version.store(0, SeqCst);
+    assert_eq!(
+        json_response(api(&f), poll(JOB), StatusCode::FORBIDDEN).await["code"],
+        "forbidden"
+    );
+    f.host.version.store(1, SeqCst);
+    f.host.source_visible.store(false, SeqCst);
+    assert_eq!(
+        json_response(api(&f), poll(JOB), StatusCode::NOT_FOUND).await,
+        absent
+    );
+    f.host.source_visible.store(true, SeqCst);
+    assert!(f.worker.step().await.unwrap());
+    assert_eq!(
+        json_response(api(&f), poll(JOB), StatusCode::OK).await["phase"],
+        "sliced"
+    );
+    f.host.clock.fetch_add(86400, SeqCst);
+    assert_eq!(
+        json_response(api(&f), poll(JOB), StatusCode::NOT_FOUND).await,
+        absent
+    );
+}
+
+#[tokio::test]
+async fn curated_profiles_are_offered_only_while_the_exact_selection_is_available() {
+    let f = Fixture::new(false).await;
+    let get = || {
+        HttpRequest::get("/api/slicer/profiles")
+            .body(Body::empty())
+            .unwrap()
+    };
+    f.tool.version.store(2, SeqCst);
+    assert_eq!(
+        json_response(api(&f), get(), StatusCode::OK).await,
+        json!([])
+    );
+    f.tool.version.store(1, SeqCst);
+    assert_eq!(
+        json_response(api(&f), get(), StatusCode::OK).await,
+        json!([{
+            "server":"prusa_slicer", "version":"1",
+            "target":{"maker":"prusa","model":"Core","nozzle_microns":400},
+            "settings":{"slicer":"prusa_slicer","profiles":{
+                "printer":"Core","process":"Fine","filaments":["PLA"],"overrides":{}
+            }}
+        }])
+    );
 }
 
 #[tokio::test]
@@ -73,7 +168,7 @@ async fn a_large_file_reopens_with_digests_instead_of_resending_each_plates_prof
     let plan = json!({"request":request(),"plates":plates}).to_string();
     assert!(plan.len() > 400_000);
     let fields: Vec<_> = ids.iter().map(String::as_str).collect();
-    let receipt = submit(api(&f), multipart(&plan, &fields), StatusCode::OK).await;
+    let receipt = json_response(api(&f), multipart(&plan, &fields), StatusCode::OK).await;
     assert_eq!(
         receipt["plates"][0]["settings"]["profiles"]["overrides"]["nullable_value"],
         ""
@@ -116,7 +211,7 @@ async fn exhausted_storage_is_not_reported_as_an_oversized_upload() {
     };
     let plan = json!({"request":next,"plates":[{"id":SECOND,"encoding":"stl","input_bytes":1,"checksum":checksum(&[4])}]});
     let data = multipart(&plan.to_string(), &[&SECOND.0.to_string()]);
-    let result = submit(api(&f), data, StatusCode::INSUFFICIENT_STORAGE).await;
+    let result = json_response(api(&f), data, StatusCode::INSUFFICIENT_STORAGE).await;
     assert_eq!(result["code"], "no_space");
     assert_eq!(f.db.plate_count().await, 1);
 }
@@ -129,7 +224,7 @@ async fn preview_before_upload_and_reopen_to_download_the_exact_result() {
     assert_eq!(preview["availability"]["available"]["version"], "0");
     let plan = json!({"request":request(),"plates":[{"id":FIRST,"encoding":"stl","input_bytes":1,"checksum":checksum(&[4])}]});
     let data = multipart(&plan.to_string(), &[&FIRST.0.to_string()]);
-    let queued = submit(api(&f), data, StatusCode::OK).await;
+    let queued = json_response(api(&f), data, StatusCode::OK).await;
     assert_eq!(queued["phase"], "waiting");
     assert_eq!(queued["request"]["id"], json!(JOB));
     assert!(f.worker.step().await.unwrap());
@@ -185,11 +280,11 @@ async fn shared_preferences_require_administration_and_a_per_run_override_is_not
             ))
             .unwrap()
     };
-    let denied = submit(api(&f), preference(), StatusCode::FORBIDDEN).await;
+    let denied = json_response(api(&f), preference(), StatusCode::FORBIDDEN).await;
     assert_eq!(denied["code"], "forbidden");
     let admin = slicer_service::routes(f.jobs.clone()).layer(Extension(f.admin.clone()));
     assert_eq!(
-        submit(admin, preference(), StatusCode::OK).await,
+        json_response(admin, preference(), StatusCode::OK).await,
         "orca_slicer"
     );
     let actual = call(api(&f), "preferred", json!(printer), StatusCode::OK).await;
@@ -208,7 +303,7 @@ async fn shared_preferences_require_administration_and_a_per_run_override_is_not
     };
     let plan = json!({"request":other,"plates":[{"id":FIRST,"encoding":"stl","input_bytes":1,"checksum":checksum(&[4])}]});
     let data = multipart(&plan.to_string(), &[&FIRST.0.to_string()]);
-    let refused = submit(api(&f), data, StatusCode::UNPROCESSABLE_ENTITY).await;
+    let refused = json_response(api(&f), data, StatusCode::UNPROCESSABLE_ENTITY).await;
     assert_eq!(
         refused,
         json!({"code":"unavailable","reason":"not_installed"})
@@ -227,7 +322,7 @@ async fn commands_are_attempt_scoped_and_a_spoofed_header_is_not_a_caller() {
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(cancel.to_string()))
         .unwrap();
-    let result = submit(
+    let result = json_response(
         slicer_service::routes(f.jobs.clone()),
         fake,
         StatusCode::UNAUTHORIZED,
@@ -284,7 +379,7 @@ async fn upload_stalls_are_not_size_errors_and_real_progress_resets_the_clock() 
         });
         multipart("{}", &[]).map(|_| Body::from_stream(chunks))
     };
-    let slow = submit(
+    let slow = json_response(
         api(&f),
         make(Duration::from_secs(45), 4),
         StatusCode::UNPROCESSABLE_ENTITY,
@@ -295,7 +390,7 @@ async fn upload_stalls_are_not_size_errors_and_real_progress_resets_the_clock() 
         make(Duration::from_secs(65), 1),
         make(Duration::from_secs(45), 90),
     ] {
-        let result = submit(api(&f), request, StatusCode::REQUEST_TIMEOUT).await;
+        let result = json_response(api(&f), request, StatusCode::REQUEST_TIMEOUT).await;
         assert_eq!(result["code"], "upload_timeout");
     }
 }
@@ -309,12 +404,12 @@ async fn malformed_and_ambiguous_plate_lists_leave_no_partial_job() {
     let mut form = multipart(&plan, &[&key]);
     form.headers_mut().remove("x-prism3d-upload");
     assert_eq!(
-        submit(api(&f), form, StatusCode::FORBIDDEN).await["code"],
+        json_response(api(&f), form, StatusCode::FORBIDDEN).await["code"],
         "forbidden"
     );
     let large = multipart(&"x".repeat(3 * 1024 * 1024), &[]);
     assert_eq!(
-        submit(api(&f), large, StatusCode::PAYLOAD_TOO_LARGE).await["code"],
+        json_response(api(&f), large, StatusCode::PAYLOAD_TOO_LARGE).await["code"],
         "limit"
     );
     for data in [
@@ -328,11 +423,11 @@ async fn malformed_and_ambiguous_plate_lists_leave_no_partial_job() {
             &[&key, &key],
         ),
     ] {
-        let result = submit(api(&f), data, StatusCode::UNPROCESSABLE_ENTITY).await;
+        let result = json_response(api(&f), data, StatusCode::UNPROCESSABLE_ENTITY).await;
         assert_eq!(result["code"], "invalid");
     }
     let oversized = json!({"request":request(),"plates":vec![plate;17]});
-    let result = submit(
+    let result = json_response(
         api(&f),
         multipart(&oversized.to_string(), &[]),
         StatusCode::PAYLOAD_TOO_LARGE,

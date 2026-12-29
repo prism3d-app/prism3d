@@ -43,6 +43,11 @@ pub trait Engine<I: Stream>: Send + Sync {
     /// Check this exact model and native settings against the installed build.
     fn availability(&self, target: &Target, settings: &Settings) -> Availability;
 
+    /// Exact profile selections curated for discovery, not every tuple the adapter can run.
+    fn curated_profiles(&self) -> Vec<(Target, Settings)> {
+        Vec::new()
+    }
+
     /// Slice one immutable plate. Cancellation must discard incomplete work.
     /// # Errors
     /// Return a typed failure instead of a partial file or raw diagnostics.

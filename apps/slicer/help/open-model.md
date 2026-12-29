@@ -20,7 +20,15 @@ Opening from Library does not create a save or edit the saved file. Select **Can
 
 Check any warnings before using a model. A part may be missing some of its shape, or painting, modifiers or settings may not have been read. Notes tell you about small gaps and geometry left out of a STEP file. **Dismiss** hides the message, not the warning mark on an affected part.
 
-You can inspect the plate and its parts. Slicer doesn't yet edit, save, slice or print these files. A sliced file has no parts to edit. Choose the original model for the plate view.
+You can inspect the plate and its parts. A sliced file has no parts to edit. Choose the original model for the plate view.
+
+## Slice a plate on your server
+
+When your server offers a qualified slicing profile, select a plate and check the printer, nozzle, filament and process shown in **Settings**. Slicer uses the selected server profile, not settings embedded in the file. This first workflow accepts an STL or a plain, single-plate 3MF; unsupported model features are refused rather than silently removed.
+
+Choose **Slice**, then **Slice on your Prism3D server**. Only that confirmation uploads the prepared plate and its slicing settings. It doesn't save them to Library or start a print. The server deletes temporary inputs and unsaved results 24 hours after the job ends.
+
+Watch progress on the plate. **Cancel** stops a waiting or running job. When the slice finishes, **Preview** shows the model toolpath, not a printer simulation. **Download** retrieves the result even if the browser can't show its preview.
 
 ## Preview a saved toolpath
 
@@ -36,7 +44,7 @@ Preview supports some planar, single-extruder text G-code files, not every slice
 - With the view focused, use the arrow keys to orbit, hold Shift to pan, and use + or − to zoom. **Views** (V) offers standard angles. **Fit** (Z) frames the plate between the open panels; **Reset** (0) also restores the default angle.
 - **Show plates** and **Show settings** open the panels. Use `[` or `]` to toggle one, or Shift+H to hide or show both. A smaller window shows one at a time. Moving the camera briefly fades the panels, without moving the parts.
 
-The grid uses the build area from the file when its location is known. Otherwise it is a reference around the model, not a printer size or a check that the parts fit. **Settings** shows what was read from the file; it is not an active slicing profile.
+The grid uses the build area from the file when its location is known. Otherwise it is a reference around the model, not a printer size or a check that the parts fit. Without a selected server profile, **Settings** shows what was read from the file.
 
 If 3D is unavailable or a plate is too large to draw, you can still check its parts, settings and warnings. For a 3D preview, use a current browser with WebGL2 enabled or a smaller model.
 

@@ -1,17 +1,35 @@
 import { TOOLPATH_BYTES, type ToolpathResult } from "./format";
-import { parseToolpath } from "./parse";
+import { parseToolpath, type ToolpathSource } from "./parse";
 
-async function read(file: Blob): Promise<ToolpathResult> {
+type WorkerResult = ToolpathResult | { readonly status: "failed" | "capacity" };
+
+async function read(file: Blob, source: ToolpathSource): Promise<ToolpathResult> {
   if (file.size > TOOLPATH_BYTES) return { status: "toolpath-large" };
-  return parseToolpath(new Uint8Array(await file.arrayBuffer()));
+  return parseToolpath(new Uint8Array(await file.arrayBuffer()), source);
+}
+
+function readRequest(data: unknown): WorkerResult | Promise<ToolpathResult> {
+  if (data instanceof Blob) return read(data, "library");
+  // Only the caller that obtained the matching verified server result opts in.
+  if (
+    typeof data === "object" &&
+    data !== null &&
+    "kind" in data &&
+    data.kind === "server-orca-u1" &&
+    "file" in data &&
+    data.file instanceof Blob
+  ) {
+    return read(data.file, data.kind);
+  }
+  return { status: "failed" };
 }
 
 self.addEventListener(
   "message",
   async ({ data }: MessageEvent<unknown>) => {
-    let result: ToolpathResult | { readonly status: "failed" | "capacity" };
+    let result: WorkerResult;
     try {
-      result = data instanceof Blob ? await read(data) : { status: "failed" };
+      result = await readRequest(data);
     } catch (error) {
       result = { status: error instanceof RangeError ? "capacity" : "failed" };
     }

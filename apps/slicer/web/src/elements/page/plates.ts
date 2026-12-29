@@ -2,8 +2,10 @@ import { html, nothing, type TemplateResult } from "lit";
 import type { OpenModel } from "../../open/open-model";
 import type { PlatePreview, SourceSettings } from "../../open/preview";
 import type { Item, Notice, Ready } from "../../open/worker-side";
+import type { ServerSlice } from "../../server/slice";
 import { type Group, notices, partCount } from "./notices";
 import { type Panel, Panels } from "./panels";
+import { serverChoice, serverPanel, sliceStatus } from "./server-slice";
 
 type Plate = Ready["plates"][number];
 const numberOf = (plate: Plate) => String(plate.number).padStart(2, "0");
@@ -50,6 +52,7 @@ class Plates {
   #readingPreview = false;
   readonly panels = new Panels();
   update: (() => void) | undefined;
+  server: ServerSlice | undefined;
 
   constructor(
     private readonly model: OpenModel,
@@ -62,6 +65,7 @@ class Plates {
 
   #select(plate: Plate) {
     if (this.#selected === plate) return;
+    this.server?.dismiss();
     this.#parts = [];
     this.#selected = plate;
     this.#readingParts = false;
@@ -73,6 +77,10 @@ class Plates {
 
   get preview() {
     return this.#preview;
+  }
+
+  get selectedPlate() {
+    return this.#selected?.number;
   }
 
   async #readPreview(): Promise<void> {
@@ -126,7 +134,7 @@ class Plates {
         aria-label="Plate ${numberOf(plate)} ${plate.name ?? ""}" @click=${() => this.#select(plate)}>
         <span>${plate.name ? `${numberOf(plate)}　${plate.name}` : `Plate ${numberOf(plate)}`}</span>
         <span class="slicer-page-caption">${plate.items}</span>
-        <span class="slicer-page-caption">Not sliced</span>
+        <span class="slicer-page-caption">${sliceStatus(this.server, plate.number)}</span>
       </button>
       ${selected ? this.#list(plate) : nothing}`;
   }
@@ -155,15 +163,20 @@ class Plates {
   }
 
   #settingsPanel() {
+    const choice = this.server?.choices.selected;
+    const native = choice?.settings.profiles;
     const rows = [
-      ["Printer", this.#settings?.printer],
-      ["Build plate", this.#settings?.surface],
-      ["Filament", this.#settings?.material],
-      ["Process", this.#settings?.process],
+      [
+        "Printer",
+        choice ? `${choice.target.model} · ${choice.target.nozzle_microns / 1_000} mm` : this.#settings?.printer,
+      ],
+      ["Build plate", choice ? "Set by the server profile" : this.#settings?.surface],
+      ["Filament", native ? native.filaments.join(", ") : this.#settings?.material],
+      ["Process", native?.process ?? this.#settings?.process],
     ];
     return html`<section class="slicer-page-settings slicer-page-fades" aria-label="Settings">
       <h2 class="slicer-page-name">Settings</h2>
-      <dl class="slicer-page-setting-list">${rows.map(
+      <dl class="slicer-page-setting-list">${this.server ? serverChoice(this.server) : nothing}${rows.map(
         ([title, value]) =>
           html`<div class="slicer-page-setting"><dt class="slicer-page-caption">${title}</dt><dd class="slicer-page-setting-value">${value ?? "Not supplied"}</dd></div>`,
       )}</dl>
@@ -203,6 +216,7 @@ class Plates {
               : nothing
           }
         </div>
+        ${serverPanel(this.server, plate?.number)}
       </div>
       </div>
       <footer class="slicer-page-status">

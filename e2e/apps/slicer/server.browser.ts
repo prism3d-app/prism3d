@@ -1,0 +1,142 @@
+import { createHash } from "node:crypto";
+import { expect, type Page, type Route, test } from "@playwright/test";
+import { framePath } from "../../slicer-toolpath";
+import { userSession } from "../session";
+
+const target = { maker: "prusa", model: "Test Model", nozzle_microns: 400 };
+const settings = {
+  slicer: "prusa_slicer",
+  profiles: { printer: "Test Model (0.4 nozzle)", process: "Standard", filaments: ["PLA"], overrides: {} },
+};
+const offer = { server: "prusa_slicer", version: "fixture+v1", target, settings };
+const attempt = "28b3e739-0500-4c58-adb5-79e6a128a469";
+const paths = "/api/slicer/jobs";
+const output = framePath();
+
+function checksum(bytes: Uint8Array) {
+  return [...createHash("sha256").update(bytes).digest()];
+}
+
+function tetrahedron() {
+  const corners = [
+    [10, 10, 0],
+    [20, 10, 0],
+    [10, 20, 0],
+    [10, 10, 10],
+  ];
+  const faces = [
+    [0, 2, 1],
+    [0, 1, 3],
+    [0, 3, 2],
+    [1, 2, 3],
+  ];
+  const bytes = Buffer.alloc(84 + 50 * faces.length);
+  bytes.writeUInt32LE(faces.length, 80);
+  faces.forEach((face, triangle) => {
+    face
+      .flatMap((corner) => corners[corner] ?? [])
+      .forEach((coordinate, index) => {
+        bytes.writeFloatLE(coordinate, 84 + 50 * triangle + 12 + 4 * index);
+      });
+  });
+  return bytes;
+}
+
+async function open(page: Page, offers = [offer]) {
+  await userSession(page);
+  await page.route("**/api/slicer/profiles", (route) => route.fulfill({ json: offers }));
+  await page.goto("/workspace/slicer");
+  await page.getByLabel("Device file").setInputFiles({
+    name: "Wedge.stl",
+    mimeType: "model/stl",
+    buffer: tetrahedron(),
+  });
+  await expect(page.getByRole("region", { name: "Plates and parts" })).toBeVisible();
+}
+
+async function submitted(route: Route) {
+  const request = route.request();
+  const bytes = request.postDataBuffer();
+  const contentType = request.headers()["content-type"];
+  if (!bytes || !contentType) throw new Error("The slice needs one multipart plate");
+  const data = await new Response(new Uint8Array(bytes), { headers: { "content-type": contentType } }).formData();
+  const metadata = data.get("plan");
+  if (typeof metadata !== "string") throw new Error("Missing slice plan");
+  const plan = JSON.parse(metadata);
+  expect(request.method()).toBe("POST");
+  expect(request.headers()["x-prism3d-upload"]).toBe("1");
+  expect(plan.request).toMatchObject({ printer: { target }, choice: offer.server, settings });
+  const [plate] = plan.plates;
+  expect([...data.keys()]).toEqual(["plan", plate.id]);
+  const file = data.get(plate.id);
+  if (!(file instanceof Blob)) throw new Error("The selected plate is missing");
+  const prepared = Buffer.from(await file.arrayBuffer());
+  expect(plate).toMatchObject({ encoding: "stl", input_bytes: prepared.length, checksum: checksum(prepared) });
+  expect(prepared.readUInt32LE(80)).toBe(4);
+  return { id: String(plan.request.id), plate: String(plate.id) };
+}
+
+function job(id: string, plate: string, state: unknown) {
+  return { request: { id }, attempt, server: offer.server, version: offer.version, plates: [{ id: plate, state }] };
+}
+
+test("opening and dismissing server-slice consent do not upload a plate", async ({ page }) => {
+  const writes: string[] = [];
+  await page.route(`**${paths}`, (route) => {
+    writes.push(route.request().method());
+    return route.fulfill({ status: 500 });
+  });
+  await open(page);
+  const slice = page.getByRole("button", { name: "Slice", exact: true });
+  await slice.click();
+  const confirmation = page.getByRole("button", { name: "Slice on your Prism3D server" });
+  await expect(confirmation).toBeFocused();
+  await expect(page.getByRole("region", { name: "Server slicing" })).toBeVisible();
+  await confirmation.press("Escape");
+  await expect(confirmation).toHaveCount(0);
+  await expect(slice).toBeFocused();
+  expect(writes).toEqual([]);
+});
+
+test("a confirmed slice uploads one checked plate, reports progress and previews the exact result", async ({
+  page,
+}) => {
+  const advance = Promise.withResolvers<void>();
+  const result = {
+    size: Buffer.byteLength(output),
+    checksum: checksum(Buffer.from(output)),
+    summary: { format: "gcode", messages: [] },
+  };
+  await page.route(`**${paths}`, async (route) => {
+    const { id, plate } = await submitted(route);
+    await page.route(`**${paths}/${id}`, async (status) => {
+      await advance.promise;
+      await status.fulfill({ json: job(id, plate, { sliced: result }) });
+    });
+    await page.route(`**${paths}/${id}/${plate}/download`, (download) =>
+      download.fulfill({ body: output, headers: { "content-disposition": "attachment" } }),
+    );
+    await route.fulfill({ json: job(id, plate, { running: 40 }) });
+  });
+  await open(page);
+  try {
+    await page.getByRole("button", { name: "Slice", exact: true }).click();
+    await page.getByRole("button", { name: "Slice on your Prism3D server" }).click();
+    await expect(page.getByRole("progressbar", { name: "Slicing progress" })).toHaveAttribute("value", "40");
+  } finally {
+    advance.resolve();
+  }
+  const link = page.getByRole("link", { name: "Download" });
+  await expect(link).toHaveAttribute("download", "Plate-1.gcode");
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await expect(page.getByRole("slider", { name: "Layer" })).toHaveValue("2");
+  await expect(link).toHaveAttribute("download", "Plate-1.gcode");
+  await page.getByRole("button", { name: "Back to plate" }).click();
+  await expect(page.getByRole("region", { name: "Plates and parts" })).toBeVisible();
+});
+
+test("a model can still be inspected when the server has no qualified profiles", async ({ page }) => {
+  await open(page, []);
+  await expect(page.getByRole("button", { name: "Slice", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Measure", exact: true })).toBeVisible();
+});

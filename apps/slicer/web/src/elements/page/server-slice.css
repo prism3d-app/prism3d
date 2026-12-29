@@ -1,0 +1,31 @@
+slicer-page .slicer-page-server-panel {
+  position: relative;
+  display: grid;
+  gap: var(--space-8);
+  grid-area: 1 / 2;
+  align-self: end;
+  justify-self: center;
+  width: min(100%, 34rem);
+  max-height: 50%;
+  overflow: auto;
+  margin-block-end: var(--space-48);
+  padding: var(--space-12);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  font: var(--type-body);
+}
+
+slicer-page .slicer-page-server-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: end;
+  gap: var(--space-8);
+}
+
+slicer-page .slicer-page-server-preview {
+  align-self: center;
+  justify-self: center;
+  padding: var(--space-16);
+}

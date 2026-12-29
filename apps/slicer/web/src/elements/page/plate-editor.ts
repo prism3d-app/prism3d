@@ -1,0 +1,149 @@
+import type { BrowserRuntime } from "@prism3d/shared/runtime";
+import { html, nothing } from "lit";
+import type { OpenModel } from "../../open/open-model";
+import type { Ready } from "../../open/worker-side";
+import { serverSliceFor } from "../../server/slice";
+import type { Toolpath } from "../../toolpath/format";
+import { fitPanels, usePanelKey } from "./panels";
+import { PlateViewport } from "./plate-viewport";
+import { platesFor } from "./plates";
+import { resultDownload, serverPreviewStatus } from "./server-slice";
+import { ToolpathPreview } from "./toolpath-preview";
+
+export class PlateEditor {
+  #plates: ReturnType<typeof platesFor> | undefined;
+  #serverPreview: { readonly path: Toolpath; readonly view: ToolpathPreview } | undefined;
+  #focus: string | undefined;
+  #small: MediaQueryList | undefined;
+  readonly #viewport = new PlateViewport();
+
+  constructor(
+    private readonly host: HTMLElement,
+    private readonly update: () => void,
+  ) {}
+
+  connect() {
+    this.#small = this.host.ownerDocument.defaultView?.matchMedia("(width <= 1024px)");
+    this.#small?.addEventListener("change", this.#responsive);
+    this.host.addEventListener("viewport-motion", this.#motion);
+  }
+
+  disconnect() {
+    this.clear();
+    this.#viewport.disconnect();
+    this.host.removeAttribute("data-moving");
+    this.#small?.removeEventListener("change", this.#responsive);
+    this.host.removeEventListener("viewport-motion", this.#motion);
+  }
+
+  show(runtime: BrowserRuntime, model: OpenModel, ready: Ready) {
+    const plates = platesFor(model, ready);
+    this.#plates = plates;
+    plates.update = this.update;
+    if (runtime.apiBase("slicer")) {
+      plates.server = serverSliceFor(runtime, model);
+      plates.server.attach(this.#serverChanged);
+    }
+    this.#responsive();
+  }
+
+  clear() {
+    this.#serverPreview = undefined;
+    this.#focus = undefined;
+    if (!this.#plates) return;
+    this.#plates.update = undefined;
+    this.#plates.server?.detach();
+    this.#plates.server = undefined;
+    this.#plates = undefined;
+  }
+
+  get preview() {
+    return this.#serverPreview?.view;
+  }
+
+  updated(runtime: BrowserRuntime) {
+    const workspace = this.host.querySelector<HTMLElement>(".slicer-page-workspace");
+    if (workspace && this.#plates) {
+      this.#viewport.sync(runtime, workspace, this.#plates.preview, this.update);
+    } else {
+      this.#viewport.disconnect();
+      this.host.removeAttribute("data-moving");
+    }
+    const focus = this.#focus;
+    if (focus) {
+      this.#focus = undefined;
+      this.host.querySelector<HTMLElement>(focus)?.focus();
+    }
+  }
+
+  key(event: KeyboardEvent) {
+    const slice = this.#plates?.server;
+    if (event.key === "Escape" && slice?.screen.status === "confirm") {
+      event.preventDefault();
+      this.#focus = "[data-start-slice]";
+      slice.dismiss();
+      return;
+    }
+    this.#viewport.escape(event);
+    if (this.#plates) usePanelKey(this.host, this.#plates, event);
+  }
+
+  #responsive = () => {
+    if (!this.#plates) return;
+    fitPanels(this.host, this.#plates, this.#small?.matches ?? false);
+    this.update();
+  };
+
+  #motion = (event: Event) => {
+    if (!(event instanceof CustomEvent) || typeof event.detail !== "boolean") return;
+    const typing = this.host.ownerDocument.activeElement?.closest("input,textarea,select,[contenteditable]");
+    this.host.toggleAttribute("data-moving", event.detail && !typing);
+  };
+
+  #serverChanged = () => {
+    if (this.host.ownerDocument.activeElement?.hasAttribute("data-dismiss-slice")) {
+      this.#focus = "[data-start-slice]";
+    }
+    const preview = this.#plates?.server?.preview;
+    if (preview?.status === "opening") this.#focus = "[data-close-slice-preview]";
+    if (preview?.status === "toolpath") {
+      if (this.#serverPreview?.path !== preview.path) {
+        this.#serverPreview = { path: preview.path, view: new ToolpathPreview(preview.path, true) };
+      }
+    } else this.#serverPreview = undefined;
+    this.update();
+  };
+
+  render() {
+    const plates = this.#plates;
+    const slice = plates?.server;
+    if (slice?.preview) {
+      return (
+        this.preview?.render(this.update) ??
+        html`<div class="slicer-page-server-preview">${serverPreviewStatus(slice)}</div>`
+      );
+    }
+    return plates?.render(this.#viewport.render(plates.preview));
+  }
+
+  actions() {
+    const slice = this.#plates?.server;
+    if (!slice) return nothing;
+    if (slice.preview) {
+      const close = () => {
+        this.#focus = "[data-preview-slice]";
+        slice.closePreview();
+      };
+      return html`<button type="button" data-action="secondary" data-close-slice-preview
+        @click=${close}>Back to plate</button>${resultDownload(slice)}`;
+    }
+    const plate = this.#plates?.selectedPlate;
+    if (!slice.choices.entries.length || plate === undefined) return nothing;
+    const begin = () => {
+      this.#focus = "[data-confirm-slice]";
+      slice.confirm(plate);
+    };
+    return html`<button type="button" data-action="primary" data-start-slice
+      ?disabled=${!slice.choices.selected || slice.busy} @click=${begin}>Slice</button>`;
+  }
+}

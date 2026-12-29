@@ -45,6 +45,9 @@ async fn projects_slices_verified_plates_with_real_orca_without_offering_u1() {
     let f = projects().await;
     let api = &f.api;
     wait_for(api, "installed").await;
+    let (status, body) = request(api, send(PROFILES).body(Body::empty()).unwrap()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), json!([]));
     let source = json!({"device":Uuid::new_v4()});
     let mut u1 = plan(Uuid::new_v4(), source.clone());
     u1["printer"]["target"]["model"] = json!("Snapmaker U1");

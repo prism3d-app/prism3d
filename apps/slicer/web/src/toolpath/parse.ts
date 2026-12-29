@@ -1,4 +1,4 @@
-import { readBlock } from "./block";
+import { commandText, readBlock } from "./block";
 import {
   linePurpose,
   type Purpose,
@@ -8,6 +8,7 @@ import {
   type ToolpathResult,
 } from "./format";
 import { Motion } from "./motion";
+import { OrcaU1Plan, type ReadLine } from "./orca-u1";
 import { Paths } from "./paths";
 
 const LF = 10;
@@ -36,8 +37,7 @@ class Reader {
       this.#purpose = linePurpose(text.slice(1)) ?? this.#purpose;
       return;
     }
-    const comment = text.indexOf(";");
-    const code = (comment === -1 ? text : text.slice(0, comment)).trimEnd();
+    const code = commandText(text);
     if (!code) return;
     const block = readBlock(code);
     if (typeof block === "string") return block;
@@ -47,7 +47,7 @@ class Reader {
   }
 }
 
-function readLines(bytes: Uint8Array, reader: Reader) {
+function readLines(bytes: Uint8Array, read: ReadLine) {
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   let count = 0;
   for (let start = 0; start < bytes.length; ) {
@@ -57,18 +57,23 @@ function readLines(bytes: Uint8Array, reader: Reader) {
     if (next - start > TOOLPATH_LINE_BYTES || ++count > TOOLPATH_LINES) return "toolpath-large";
     const line = decode(decoder, bytes.subarray(start, end), start === 0);
     if (line === undefined) return "toolpath-invalid";
-    const status = reader.line(line);
+    const status = read(line);
     start = next;
     if (status) return status;
   }
   return undefined;
 }
 
-export function parseToolpath(bytes: Uint8Array): ToolpathResult {
+export type ToolpathSource = "library" | "server-orca-u1";
+
+export function parseToolpath(bytes: Uint8Array, source: ToolpathSource = "library"): ToolpathResult {
   if (bytes.length > TOOLPATH_BYTES) return { status: "toolpath-large" };
   const reader = new Reader();
-  const status = readLines(bytes, reader);
+  const read: ReadLine = (line) => reader.line(line);
+  const plan = source === "server-orca-u1" ? new OrcaU1Plan(read) : undefined;
+  const status = readLines(bytes, plan ? (line) => plan.line(line) : read);
   if (status) return { status };
+  if (plan && !plan.complete) return { status: "toolpath-unsupported" };
   const path = reader.paths.finish();
   return path ? { status: "toolpath", path } : { status: "toolpath-empty" };
 }

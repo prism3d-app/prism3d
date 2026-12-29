@@ -36,6 +36,8 @@ impl Hold {
 /// Library source and its job is accessible only to the authenticated owner.
 #[derive(Clone, Copy)]
 pub enum Scope<'a> {
+    /// Discover curated profiles without accessing any connected printer or file.
+    Profiles,
     Preferences(&'a Printer),
     Configure(&'a Printer),
     File(Source),
