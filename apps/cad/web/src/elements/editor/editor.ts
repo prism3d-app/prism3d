@@ -1,10 +1,9 @@
 import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type PropertyValues } from "lit";
 import type { OpenDesign } from "../../open/open-design";
-import { downloadHref } from "../../open/saved-design";
-import type { Shown } from "../../open/worker-side";
 import type { PartKind } from "../../select/parts";
 import { BodyTree } from "./bodies";
+import { documentBar } from "./document-bar";
 import { FaceRepair } from "./face-repair";
 import { CadInspection } from "./inspection";
 import { CadMeasure } from "./measure";
@@ -14,6 +13,7 @@ import { PartMenu } from "./part-menu";
 import { Picking } from "./picking";
 import { selectionStatus } from "./selected";
 import { boxView } from "./selection-box";
+import { CadSketch } from "./sketch";
 import { SlowBuild } from "./slow-build";
 import { CadViewport } from "./viewport";
 import "./editor.css";
@@ -23,22 +23,6 @@ const typing = "input, textarea, select, [contenteditable]";
 function isPanelShortcut({ key, shiftKey, ctrlKey, altKey, metaKey, repeat, target }: KeyboardEvent) {
   if (key !== "H" || !shiftKey || ctrlKey || altKey || metaKey || repeat) return false;
   return !(target instanceof Element && target.closest(typing));
-}
-
-function origin({ saved, isFromDevice, isAtRisk }: OpenDesign) {
-  if (saved) {
-    const { projectTitle, revision, branchedFrom } = saved;
-    const place = `${projectTitle} / Revision ${revision}`;
-    return branchedFrom ? `${place} · Branched from revision ${branchedFrom}` : place;
-  }
-  if (isAtRisk) return "Only in this tab";
-  return isFromDevice ? "From this device" : "Only in this browser";
-}
-
-function status({ saved, isSaved }: OpenDesign) {
-  if (!saved) return "Not saved yet";
-  if (!isSaved) return "Unsaved changes";
-  return saved.branchedFrom ? "Branch saved" : "Saved to Library";
 }
 
 /** The open design, with its panel beside it. */
@@ -61,6 +45,10 @@ export class CadEditor extends LitElement {
   readonly #repair = new FaceRepair(this);
   readonly #inspection = new CadInspection(this);
   readonly #measure = new CadMeasure(this, () => !this.#repair.phase && !this.#inspection.section);
+  readonly #sketch = new CadSketch(
+    this,
+    () => !this.#repair.phase && !this.#inspection.section && !this.#measure.active,
+  );
   readonly #viewport = new CadViewport(this, this.#inspection, this.#repair, this.#measure);
   readonly #menu = new PartMenu(this, this.#inspection);
   readonly #picking = new Picking(this, this.#menu, this.#inspection, this.#repair);
@@ -113,6 +101,7 @@ export class CadEditor extends LitElement {
 
   protected override willUpdate(changed: PropertyValues) {
     if (changed.has("design") && this.isConnected) {
+      this.#sketch.reset();
       this.#bodies.clear();
       this.#menu.close(false);
       this.#inspection.reset();
@@ -138,7 +127,12 @@ export class CadEditor extends LitElement {
   }
 
   #key = (event: KeyboardEvent) => {
-    if (event.defaultPrevented || !isPanelShortcut(event)) return;
+    if (event.defaultPrevented) return;
+    if (this.#sketch.escape(event)) {
+      event.preventDefault();
+      return;
+    }
+    if (this.#sketch.active || !isPanelShortcut(event)) return;
     event.preventDefault();
     this.#togglePanel();
   };
@@ -170,64 +164,41 @@ export class CadEditor extends LitElement {
 
   #close = () => this.dispatchEvent(new CustomEvent("cad-close", { bubbles: true }));
 
-  #changes(design: OpenDesign, { canUndo, canRedo, unavailable }: Shown) {
-    if (unavailable) return html`<p class="cad-editor-note">View only</p>`;
-    if (design.editing?.readOnly) return html`<p class="cad-editor-note">Read only</p>`;
-    return html`
-      <button type="button" data-action="secondary" ?disabled=${!canUndo} @click=${() => design.undo()}>Undo</button>
-      <button type="button" data-action="secondary" ?disabled=${!canRedo} @click=${() => design.redo()}>Redo</button>
-      <p class="cad-editor-note" role="status">${status(design)}</p>`;
-  }
-
-  #saveButton({ saved, isSaved }: OpenDesign) {
-    return html`
-      <button type="button" data-action="primary" ?disabled=${isSaved} @click=${this.#save}>
-        ${saved ? "Save revision" : "Save"}
-      </button>`;
-  }
-
-  #last(design: OpenDesign, { unavailable }: Shown) {
-    const { saved, editing } = design;
-    if (unavailable) return nothing;
-    if (!editing?.readOnly || !saved) return this.canSave ? this.#saveButton(design) : nothing;
-    const href = downloadHref(this.runtime ?? runtimeFor(this.ownerDocument), saved);
-    return href ? html`<a class="cad-editor-download" href=${href} download=${saved.fileName}>Download</a>` : nothing;
-  }
-
-  #header(design: OpenDesign, shown: Shown) {
-    return html`
-      <header class="cad-editor-bar">
-        <h1 class="cad-editor-app" tabindex="-1">CAD</h1>
-        <div class="cad-editor-document">
-          <p class="cad-editor-name">${design.name}</p>
-          <p class="cad-editor-note">${origin(design)}</p>
-        </div>
-        ${this.#changes(design, shown)}
-        <button type="button" data-action="secondary" @click=${this.#close}>Open…</button>
-        ${this.#last(design, shown)}
-      </header>`;
-  }
-
   protected override render() {
     const { design, hasPanel } = this;
     if (!design) return nothing;
     const { shown } = design;
     const isSlow = this.#slow.isSlow(shown.isBuilding);
+    const sketching = this.#sketch.active;
     return html`
-      ${this.#header(design, shown)}
+      ${documentBar(design, () => this.runtime ?? runtimeFor(this.ownerDocument), {
+        canSave: this.canSave,
+        sketching,
+        open: this.#close,
+        save: this.#save,
+      })}
       <div class="cad-editor-tools" role="toolbar" aria-label="Tools">
-        <button type="button" class="chip" @click=${this.#togglePanel}>${hasPanel ? "Hide steps" : "Show steps"}</button>
-        ${this.#measure.tool()}
+        ${
+          sketching
+            ? nothing
+            : html`
+          <button type="button" class="chip" @click=${this.#togglePanel}>${hasPanel ? "Hide steps" : "Show steps"}</button>`
+        }
+        ${this.#sketch.tool()}
+        ${sketching ? nothing : this.#measure.tool()}
       </div>
       <section class="cad-editor-view" aria-label="Design" aria-busy=${shown.isBuilding}>
-        ${this.#viewport.render()}
-        <div class="cad-editor-box-layer">${boxView(this.#picking.box)}</div>
-        ${this.#inspection.renderHandle(this.#viewport.view)}
-        ${hasPanel ? this.#panel(design) : nothing} ${messages(design, isSlow, this.#edit, this.#repair)}
-        ${this.#menu.render()}
+        <div ?hidden=${sketching}>
+          ${this.#viewport.render()}
+          <div class="cad-editor-box-layer">${boxView(this.#picking.box)}</div>
+          ${this.#inspection.renderHandle(this.#viewport.view)}
+          ${hasPanel ? this.#panel(design) : nothing} ${messages(design, isSlow, this.#edit, this.#repair)}
+          ${this.#menu.render()}
+        </div>
+        ${this.#sketch.render()}
       </section>
       <footer class="cad-editor-status">
-        ${selectionStatus(design, isSlow, this.#picking, this.#inspection, this.#repair)}
+        ${sketching ? this.#sketch.status() : selectionStatus(design, isSlow, this.#picking, this.#inspection, this.#repair)}
         <p class="cad-editor-note cad-editor-shortcut">
           <kbd class="cad-editor-key">Shift+H</kbd> ${hasPanel ? "Hide panels" : "Show panels"}
         </p>
@@ -242,7 +213,9 @@ export class CadEditor extends LitElement {
       preview ?? design.drawing,
       preview?.bodies.map(({ id }) => id),
     );
-    return panel(design.shown, rows, this.#repair.phase ? this.#repair.offer?.step : undefined);
+    return panel(design.shown, rows, this.#repair.phase ? this.#repair.offer?.step : undefined, (step) =>
+      this.#sketch.canEdit(step) ? () => this.#sketch.edit(step) : undefined,
+    );
   }
 }
 

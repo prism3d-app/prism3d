@@ -1,0 +1,107 @@
+cad-editor .cad-editor-sketch-workspace {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(15rem, 18rem) minmax(0, 1fr);
+  gap: var(--space-12);
+  padding: var(--space-12);
+  background: color-mix(in srgb, var(--scrim), var(--spectrum-blue) 6%);
+}
+
+cad-editor .cad-editor-sketch-card {
+  align-self: start;
+  max-height: 100%;
+  overflow: auto;
+  display: grid;
+  gap: var(--space-12);
+  padding: var(--space-16);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+cad-editor .cad-editor-sketch-title {
+  font: var(--type-card-title);
+}
+
+cad-editor .cad-editor-sketch-note {
+  font: var(--type-body);
+}
+
+cad-editor .cad-editor-sketch-mode {
+  margin-inline-end: auto;
+  font: var(--type-body-strong);
+}
+
+cad-editor .cad-editor-sketch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+cad-editor .cad-editor-sketch-plane-choice[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--sunken);
+}
+
+cad-editor .cad-editor-sketch-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-8);
+}
+
+cad-editor .cad-editor-sketch-error {
+  color: var(--danger);
+}
+
+cad-editor .cad-editor-sketch-drawing {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  color: var(--on-scrim);
+}
+
+cad-editor .cad-editor-sketch-sheet {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+cad-editor .cad-editor-sketch-grid,
+cad-editor .cad-editor-sketch-axes,
+cad-editor .cad-editor-sketch-outline {
+  fill: none;
+  stroke: currentColor;
+  vector-effect: non-scaling-stroke;
+}
+
+cad-editor .cad-editor-sketch-grid {
+  opacity: 0.18;
+}
+
+cad-editor .cad-editor-sketch-axes {
+  opacity: 0.5;
+}
+
+cad-editor .cad-editor-sketch-origin,
+cad-editor .cad-editor-sketch-corner {
+  fill: currentColor;
+}
+
+cad-editor .cad-editor-sketch-outline {
+  fill: color-mix(in srgb, var(--on-scrim) 10%, transparent);
+  stroke-width: 2px;
+}
+
+cad-editor .cad-editor-sketch-outline[data-preview] {
+  stroke-dasharray: 6 4;
+}
+
+cad-editor .cad-editor-sketch-axes-key {
+  position: absolute;
+  inset: auto var(--space-8) var(--space-8) auto;
+  font: var(--type-secondary-bold);
+  pointer-events: none;
+}

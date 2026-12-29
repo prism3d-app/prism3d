@@ -13,7 +13,15 @@ On a computer, sign in and choose **Workspace → CAD**. You can also bookmark `
 
 To open an earlier saved version, find it in the project's [revision history](help:projects.revisions) and choose **Open in CAD** on that row. Browser **Back** returns to the same revision. If another design is open, CAD asks you to close it before opening the selected save.
 
-CAD is new. It can open a design, show its saved model, list its sizes, steps and bodies, and save it to Library. Modeling tools are not available yet.
+CAD can open a design, show its saved model, list its sizes, steps and bodies, and save it to Library. You can draw a rectangle as a sketch; turning the sketch into a solid is not available yet.
+
+## Draw a rectangle
+
+1. Choose **Sketch**, choose **XY**, **XZ**, or **YZ**, then choose **Start sketch**. The flat grid shows which axes run across and up.
+2. Click opposite corners of the rectangle. Or tab through the corner coordinates, width, and height and type exact values. The fields use the design's units unless you include a unit such as `48 mm`. Enter a positive width and height. If the outline is offscreen, choose **Fit rectangle**.
+3. Choose **Finish sketch** to add it to **Steps**, or **Cancel** to leave the design unchanged. The rectangle is a closed outline, not a body.
+
+Choose the sketch's name in **Steps** to reopen it and change its position or size. **Undo** and **Redo** apply to completed changes. Changing the width or height does not move the corner; changing the corner does not resize the rectangle.
 
 ## Look around a model
 

@@ -1,0 +1,176 @@
+import { afterEach, expect, spyOn, test } from "bun:test";
+import { fireEvent, waitFor, within } from "@testing-library/dom";
+import { OtherEngine } from "../../../build/__tests__/steps";
+import { EMPTY_DESIGN } from "../../../design/design";
+import { LocalWorker } from "../../../open/__tests__/workers";
+import { OpenDesign } from "../../../open/open-design";
+import { element } from "../editor";
+import { byCorners, pointOnSheet, sheetArea } from "../sketch-sheet";
+
+customElements.get("cad-editor") ?? customElements.define("cad-editor", element);
+
+afterEach(() => document.body.replaceChildren());
+
+async function mount(designValue = EMPTY_DESIGN, origin: ConstructorParameters<typeof OpenDesign>[2] = {}) {
+  const design = new OpenDesign(
+    "Sketch drawing",
+    designValue,
+    origin,
+    () =>
+      new LocalWorker({
+        start: async () => new OtherEngine(),
+      }),
+  );
+  const editor = Object.assign(new element(), { design });
+  document.body.append(editor);
+  const needs = within(editor);
+  const button = (name: string) => {
+    const button = [...editor.querySelectorAll("button")].find((node) => node.textContent?.trim() === name);
+    if (!button) throw new Error(`Missing ${name} button`);
+    return button;
+  };
+  const press = async (name: string) => {
+    fireEvent.click(button(name));
+    await editor.updateComplete;
+  };
+  const start = async (plane: string) => {
+    await press("Sketch");
+    await press(plane);
+    fireEvent.submit(needs.getByRole("form", { name: "Choose a sketch plane", hidden: true }));
+    await editor.updateComplete;
+  };
+  const type = async (name: string, value: string) => {
+    fireEvent.input(needs.getByLabelText(name), { target: { value } });
+    await editor.updateComplete;
+  };
+  const finish = async () => {
+    const form = editor.querySelector(".cad-editor-sketch-card");
+    if (!form) throw new Error("Missing rectangle form");
+    fireEvent.submit(form);
+    await editor.updateComplete;
+  };
+  await design.opened;
+  await waitFor(() => expect(design.shown.isBuilding).toBe(false));
+  await editor.updateComplete;
+  return { design, editor, needs, button, press, start, type, finish };
+}
+
+test("exact input adds a native sketch and reopening edits the same step on its plane", async () => {
+  const { design, editor, start, type, finish, press, needs } = await mount({ ...EMPTY_DESIGN, units: "in" });
+  try {
+    await start("YZ");
+    await type("Corner Y", "-1");
+    await type("Width", "2");
+    await type("Height", "28 mm");
+    const before = editor.querySelector(".cad-editor-sketch-sheet")?.getAttribute("viewBox");
+    await press("Fit rectangle");
+    expect(editor.querySelector(".cad-editor-sketch-sheet")?.getAttribute("viewBox")).not.toBe(before);
+    await finish();
+    await waitFor(() => expect(design.shown.state.design.steps).toHaveLength(1));
+    await waitFor(() => expect(!!editor.querySelector(".cad-editor-sketch-card")).toBe(false));
+    const [step] = design.shown.state.design.steps;
+    expect(step).toMatchObject({
+      type: "sketch",
+      input: { plane: "yz", x: "-1 in", y: "0 in", width: "2 in", height: "28 mm" },
+    });
+    expect(design.drawing.bodies).toHaveLength(0);
+    await press("Sketch 1");
+    expect((needs.getByLabelText("Width") as HTMLInputElement).value).toBe("2 in");
+    await type("Height", "32 mm");
+    await finish();
+    await waitFor(() => expect(design.shown.state.design.steps[0]?.input["height"]).toBe("32 mm"));
+    expect(design.shown.state.design.steps).toHaveLength(1);
+    expect(design.shown.state.design.steps[0]?.id).toBe(step?.id);
+  } finally {
+    design.close();
+  }
+});
+
+test("invalid dimensions stay local, and Escape cancels without an undo entry", async () => {
+  const { design, editor, start, type, finish, needs } = await mount();
+  try {
+    await start("XZ");
+    await type("Width", "0");
+    await type("Height", "28 mm");
+    await finish();
+    expect(needs.getByRole("alert", { hidden: true })).toBeTruthy();
+    fireEvent.keyDown(needs.getByLabelText("Width"), { key: "Escape" });
+    await editor.updateComplete;
+    expect(needs.queryByRole("form", { name: "Rectangle", hidden: true })).toBeNull();
+    expect(design.shown.state.design.steps).toHaveLength(0);
+    expect(design.shown.canUndo).toBe(false);
+  } finally {
+    design.close();
+  }
+});
+
+test("pointer mapping shares the SVG scale and excludes letterboxed space", () => {
+  const viewport = { left: 40, top: 60, width: 500, height: 200 };
+  const area = sheetArea();
+  expect(pointOnSheet(viewport, area, 290, 160)).toEqual([0, -0]);
+  expect(pointOnSheet(viewport, area, 310, 120)).toEqual([10, 20]);
+  expect(pointOnSheet(viewport, area, 60, 90)).toBeUndefined();
+  expect(pointOnSheet({ ...viewport, height: 0 }, area, 290, 160)).toBeUndefined();
+  expect(byCorners("xz", [10, 20], [-20, 4], "mm")).toEqual({
+    plane: "xz",
+    x: "-20 mm",
+    y: "4 mm",
+    width: "30 mm",
+    height: "16 mm",
+  });
+});
+
+test("clicking corners previews locally, and Escape cancels the pending corner before leaving", async () => {
+  const { design, editor, start, finish, needs } = await mount();
+  try {
+    await start("XY");
+    const canvas = needs.getByRole("img", { name: "XY sketch canvas", hidden: true });
+    canvas.getBoundingClientRect = () => new DOMRect(40, 60, 500, 200);
+    const outlines = () => canvas.querySelectorAll(".cad-editor-sketch-outline");
+    fireEvent.click(canvas, { clientX: 290, clientY: 160 });
+    fireEvent.pointerMove(canvas, { clientX: 350, clientY: 120 });
+    await editor.updateComplete;
+    expect(outlines()[0]?.hasAttribute("data-preview")).toBe(true);
+    fireEvent.pointerLeave(canvas);
+    await editor.updateComplete;
+    expect(outlines()).toHaveLength(0);
+    fireEvent.keyDown(canvas, { key: "Escape" });
+    await editor.updateComplete;
+    expect(canvas.querySelector(".cad-editor-sketch-corner")).toBeNull();
+    expect(needs.getByRole("form", { name: "Rectangle", hidden: true })).toBeTruthy();
+    fireEvent.click(canvas, { clientX: 350, clientY: 120 });
+    fireEvent.click(canvas, { clientX: 350, clientY: 120 });
+    fireEvent.click(canvas, { clientX: 290, clientY: 160 });
+    await editor.updateComplete;
+    expect(outlines()[0]?.getAttribute("width")).toBe("30");
+    expect(outlines()[0]?.hasAttribute("data-preview")).toBe(false);
+    expect(design.shown.state.design.steps).toHaveLength(0);
+    await finish();
+    await waitFor(() => expect(design.shown.state.design.steps).toHaveLength(1));
+  } finally {
+    design.close();
+  }
+});
+
+test("an edit that loses its worker response is retained for retry; a stale draft is not submitted", async () => {
+  const { design, start, type, finish, needs, press } = await mount();
+  try {
+    await start("XY");
+    await type("Width", "48");
+    await type("Height", "28");
+    const run = spyOn(design, "run").mockResolvedValueOnce(undefined);
+    await finish();
+    await waitFor(() => expect(needs.getByRole("alert", { hidden: true })).toBeTruthy());
+    expect((needs.getByLabelText("Width") as HTMLInputElement).value).toBe("48");
+    await design.run({ type: "parameter.add", name: "span", kind: "length", value: "12 mm" });
+    await waitFor(() => expect(design.shown.state.design.parameters).toHaveLength(1));
+    const attempts = run.mock.calls.length;
+    await finish();
+    expect(run).toHaveBeenCalledTimes(attempts);
+    expect(design.shown.state.design.steps).toHaveLength(0);
+    await press("Cancel sketch");
+    expect(needs.queryByRole("form", { name: "Rectangle", hidden: true })).toBeNull();
+  } finally {
+    design.close();
+  }
+});

@@ -176,6 +176,14 @@ Steps run in order. A step may use only what earlier steps made. Turning a step 
 
 Cutting and joining are not types. A step that makes a solid says what to do with it: start a new body, join, cut, or keep the overlap.
 
+The first built-in `sketch` (version 1) is a rectangle. Its input has `plane` (`xy`, `xz`, or `yz`) and
+four length formulas: `x`, `y`, `width`, and `height`. Here `x` and `y` mean the two local axes of
+the selected plane in its named order, not necessarily world X and Y. They locate the lower-left
+corner on the plane. Width and height must be positive and produce a noncollapsed outline. The
+step makes a closed profile, not a body. Its four line IDs are stable when the rectangle moves
+or changes size. Finishing in the editor uses `step.add` or `step.change`; the two clicks and
+unfinished input stay on the page, not in undo history or the package.
+
 **A step that is not available**, because its plugin is missing or its version is newer, keeps its data exactly as it was. The design opens to its last result, says what is missing, and can be viewed, exported from that result and downloaded. It cannot be changed until the step is available, because nothing after a change could be rebuilt.
 
 **A step that fails** stays in the design with its reason. The steps that need it fail too, and the last good result stays in view. A design with a failed step can still be saved.

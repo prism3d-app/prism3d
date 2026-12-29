@@ -1,4 +1,5 @@
 import { html, nothing, svg, type TemplateResult } from "lit";
+import type { Step } from "../../design/design";
 import type { Shown } from "../../open/worker-side";
 import "./panel.css";
 
@@ -8,6 +9,7 @@ interface Row {
   readonly value?: string;
   readonly isFailed?: boolean;
   readonly isRepairing?: boolean;
+  readonly edit?: (() => void) | undefined;
 }
 
 const fold = svg`<path d="M6.75 13.5L11.25 9L6.75 4.5" />`;
@@ -20,10 +22,14 @@ const failedMark = html`
     Failed
   </span>`;
 
-const row = ({ number, name, value, isFailed, isRepairing }: Row) => html`
+const row = ({ number, name, value, isFailed, isRepairing, edit }: Row) => html`
   <li class="cad-editor-row" ?data-repairing=${isRepairing}>
     ${number ? html`<span class="cad-editor-number">${number}</span>` : nothing}
-    <span class="cad-editor-row-name">${name}</span>
+    ${
+      edit
+        ? html`<button class="chip cad-editor-row-name" type="button" @click=${edit}>${name}</button>`
+        : html`<span class="cad-editor-row-name">${name}</span>`
+    }
     ${value ? html`<span class="cad-editor-detail">${value}</span>` : nothing}
     ${isFailed ? failedMark : nothing}
   </li>`;
@@ -48,7 +54,12 @@ function section(title: string, rows: readonly TemplateResult[], empty: string, 
 }
 
 /** The sizes, steps and bodies of the design, each in a section that folds. */
-export function panel(shown: Shown, bodies: readonly TemplateResult[], repairing?: string) {
+export function panel(
+  shown: Shown,
+  bodies: readonly TemplateResult[],
+  repairing?: string,
+  edit?: (step: Step) => (() => void) | undefined,
+) {
   const { design } = shown.state;
   const { unavailable, failures } = shown;
   // Nothing is known of a newer format but its last result, which is not the same as having no steps.
@@ -65,12 +76,13 @@ export function panel(shown: Shown, bodies: readonly TemplateResult[], repairing
               ),
               section(
                 "Steps",
-                design.steps.map(({ id, name }, at) =>
+                design.steps.map((step, at) =>
                   row({
                     number: String(at + 1).padStart(2, "0"),
-                    name,
-                    isFailed: failures.has(id),
-                    isRepairing: id === repairing,
+                    name: step.name,
+                    isFailed: failures.has(step.id),
+                    isRepairing: step.id === repairing,
+                    edit: edit?.(step),
                   }),
                 ),
                 "No steps yet",

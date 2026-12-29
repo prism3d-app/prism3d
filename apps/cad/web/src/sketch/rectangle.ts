@@ -1,0 +1,108 @@
+import { buildStep } from "../build/build-step";
+import { StepFailure } from "../build/failure";
+import type { Design, Step } from "../design/design";
+import { readInput } from "../design/fields";
+import { evaluate } from "../design/formula/evaluate";
+import { parameterValues } from "../design/formula/parameters";
+import type { Plane, Profile } from "../engine/engine";
+
+export type RectangleInput = {
+  readonly plane: Plane;
+  readonly x: string;
+  readonly y: string;
+  readonly width: string;
+  readonly height: string;
+};
+
+interface Rectangle {
+  readonly plane: Plane;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+const LENGTH = { kind: "formula", of: "length" } as const;
+const RECTANGLE_STEP = {
+  type: "sketch",
+  version: 1,
+  fields: {
+    plane: { kind: "choice", from: ["xy", "xz", "yz"] },
+    x: LENGTH,
+    y: LENGTH,
+    width: LENGTH,
+    height: LENGTH,
+  },
+} as const;
+
+function rectangleFormulas({ x, y, width, height }: Step["input"]) {
+  return typeof x === "string" && typeof y === "string" && typeof width === "string" && typeof height === "string"
+    ? { x, y, width, height }
+    : undefined;
+}
+
+/** Recognize the built-in step without changing the source formulas. */
+export const rectangleInputOf = (step: Step): RectangleInput | undefined => {
+  const { type, version, fields } = RECTANGLE_STEP;
+  if (step.type !== type || step.version !== version) return undefined;
+  const read = readInput(fields, step.input);
+  if (!read.ok) return undefined;
+  const plane = fields.plane.from.find((plane) => plane === read.value["plane"]);
+  const formulas = rectangleFormulas(read.value);
+  return plane && formulas ? { plane, ...formulas } : undefined;
+};
+
+function extentEnd(start: number, size: number) {
+  const end = start + size;
+  // A positive size can still disappear when added to a sufficiently large coordinate.
+  return size > 0 && Number.isFinite(end) && end > start ? end : undefined;
+}
+
+function oppositeCorner({ x, y, width, height }: Rectangle) {
+  const right = extentEnd(x, width);
+  const back = extentEnd(y, height);
+  return right === undefined || back === undefined ? undefined : { right, back };
+}
+
+/** Work out the plane-local lengths in millimetres for a preview. */
+export const readRectangle = (input: RectangleInput, design: Design): Rectangle | undefined => {
+  const worked = parameterValues(design.parameters);
+  if (!worked.ok) return undefined;
+  const length = (source: string) => {
+    const read = evaluate(source, LENGTH.of, worked.values);
+    return read.ok ? read.value : undefined;
+  };
+  const x = length(input.x);
+  const y = length(input.y);
+  const width = length(input.width);
+  const height = length(input.height);
+  if (x === undefined || y === undefined || width === undefined || height === undefined) return undefined;
+  const rectangle = { plane: input.plane, x, y, width, height };
+  return oppositeCorner(rectangle) ? rectangle : undefined;
+};
+
+export function rectangleProfile(rectangle: Rectangle): Profile | undefined {
+  const opposite = oppositeCorner(rectangle);
+  if (!opposite) return undefined;
+  const { plane, x, y } = rectangle;
+  const { right, back } = opposite;
+  return {
+    plane,
+    offset: 0,
+    curves: [
+      { kind: "line", item: "front", from: [x, y], to: [right, y] },
+      { kind: "line", item: "right", from: [right, y], to: [right, back] },
+      { kind: "line", item: "back", from: [right, back], to: [x, back] },
+      { kind: "line", item: "left", from: [x, back], to: [x, y] },
+    ],
+  };
+}
+
+export const rectangleStep = buildStep({
+  ...RECTANGLE_STEP,
+  run(input) {
+    const sketch = rectangleProfile(input);
+    if (!sketch) throw new StepFailure({ reason: "impossible", items: [] });
+    return { sketch };
+  },
+});
