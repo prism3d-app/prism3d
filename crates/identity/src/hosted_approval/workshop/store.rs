@@ -11,6 +11,26 @@ pub(super) struct LinkedGrant {
     pub profile: Uuid,
     pub version: i64,
     pub link: Uuid,
+    needs_provider: bool,
+}
+
+impl LinkedGrant {
+    pub(super) async fn record_provider(
+        &self,
+        tx: &mut Transaction<'_>,
+        approval: &VerifiedApproval,
+    ) -> sqlx::Result<()> {
+        if self.needs_provider {
+            let update = Query::update()
+                .table(LINKS)
+                .value("provider", approval.provider().as_str())
+                .and_where(Expr::col("id").eq(self.link))
+                .and_where(Expr::col("provider").is_null())
+                .take();
+            query_tx!(tx, update, query_with, execute)?;
+        }
+        Ok(())
+    }
 }
 
 fn link_for(approval: &VerifiedApproval, column: &'static str) -> SelectStatement {
@@ -48,12 +68,14 @@ pub(super) async fn lock_linked(
         return Ok(None);
     }
     let mut link = link_for(approval, "id");
-    link.and_where(Expr::col("profile_id").eq(profile));
+    link.column("provider")
+        .and_where(Expr::col("profile_id").eq(profile));
     lock(&mut link, tx.engine(), LockType::Share);
-    let link: Option<Uuid> = query_tx!(tx, link, query_scalar_with, fetch_optional)?;
-    Ok(link.map(|link| LinkedGrant {
+    let link: Option<(Uuid, Option<String>)> = query_tx!(tx, link, query_as_with, fetch_optional)?;
+    Ok(link.map(|(link, provider)| LinkedGrant {
         profile,
         version,
         link,
+        needs_provider: provider.is_none(),
     }))
 }

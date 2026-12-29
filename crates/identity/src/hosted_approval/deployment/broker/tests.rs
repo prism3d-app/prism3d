@@ -226,8 +226,13 @@ async fn the_workshops_file_pins_the_key_that_signs_the_result() {
             .unwrap();
     let store = BrokerStore::open(pool).await.unwrap();
     let subject = PairwiseSubject::from_uuid(uuid::Uuid::from_u128(91));
-    let identity =
-        ConfirmedIdentity::verified(&installation, pending.request().id(), subject, None);
+    let identity = ConfirmedIdentity::verified(
+        &installation,
+        pending.request().id(),
+        subject,
+        crate::hosted_approval::HostedProvider::Github,
+        None,
+    );
     let signed_id = store
         .confirm(identity, &config.signer, current_time)
         .await

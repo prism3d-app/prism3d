@@ -123,9 +123,17 @@ issuers to the workshop.
 ### Personal link endpoints
 
 On a hosted-enabled Workshop, `GET /api/session/hosted-links` returns only the
-current profile's opaque local link IDs and an advisory `fresh_local_proof`
-flag. It does not contact Identity or return account names, provider
-identifiers, or subjects. Even an Admin cannot list another profile's links.
+current profile's opaque local link IDs, their verified Google or GitHub
+labels, and an advisory `fresh_local_proof` flag. The label comes from the
+signed Identity result, not the browser's provider choice. Existing unlabeled
+links return a `null` provider until a successful hosted sign-in supplies it.
+Listing does not contact Identity or return provider account identifiers,
+names, or subjects. Even an Admin cannot list another profile's links.
+
+Deploy the Identity and Workshop versions that support the `provider` claim
+together. Older results lack it and older Workshops reject unknown claims;
+mixed versions cannot finish a hosted approval. Local passkey sign-in does
+not depend on the broker.
 
 The `start`, `poll`, and `cancel` POSTs beneath that path use the same
 same-origin action header, per-attempt browser cookie and tab proof as hosted

@@ -100,10 +100,10 @@ class Schema(unittest.TestCase):
                 [Problem(Rule.SCHEMA, f"machines: missing ['{table}'], unexpected []")],
             )
 
-    def test_host_requires_all_migrations_through_hosted_link_cutoffs(self) -> None:
+    def test_host_requires_all_migrations_through_hosted_link_provider(self) -> None:
         checksum = "a" * 96
         history = f"1|t|{checksum}\n2|t|{checksum}\n"
-        for version in range(3, 9):
+        for version in range(3, 10):
             self.assertEqual(check_history("prism3d", history), [Problem(Rule.HISTORY, "prism3d")])
             failed = history + f"{version}|f|{checksum}\n"
             self.assertEqual(check_history("prism3d", failed), [Problem(Rule.HISTORY, "prism3d")])

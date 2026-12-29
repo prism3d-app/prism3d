@@ -113,6 +113,7 @@ impl Workshop {
             &self.home,
             self.id(),
             PairwiseSubject::from_uuid(Uuid::from_u128(subject)),
+            super::super::HostedProvider::Google,
             Some(time(1001)),
         )
     }

@@ -128,6 +128,7 @@ async fn provider_return_only_becomes_evidence_after_confirmation_and_outbound_p
         PairwiseSubject(Uuid::from_u128(HOME_SUBJECT))
     );
     assert_eq!(approval.issuer(), ISSUER);
+    assert_eq!(approval.provider(), super::HostedProvider::Google);
     assert_eq!(approval.installation(), pending.request().installation());
     assert_eq!(approval.request_id(), id);
     assert_eq!(approval.purpose(), ApprovalPurpose::SignIn);

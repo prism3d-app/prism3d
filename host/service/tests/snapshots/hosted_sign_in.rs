@@ -98,13 +98,21 @@ async fn workshop_images_keep_hosted_links_but_exclude_approval_outcomes() {
     let pool = &fixture.db.pool;
     let link = Query::insert()
         .into_table("hosted_identity_links")
-        .columns(["id", "registration_id", "issuer", "subject", "profile_id"])
+        .columns([
+            "id",
+            "registration_id",
+            "issuer",
+            "subject",
+            "profile_id",
+            "provider",
+        ])
         .values_panic([
             id(11).into(),
             id(12).into(),
             ISSUER.into(),
             id(13).into(),
             id(42).into(),
+            "github".into(),
         ])
         .take();
     query_pool!(pool, link, query_with, execute).unwrap();
@@ -177,7 +185,7 @@ async fn assert_sqlite_image(bytes: &[u8]) {
     assert_eq!(outcomes, 0);
     let link = copy
         .query_one(
-            "select id, registration_id, issuer, subject, profile_id from hosted_identity_links",
+            "select id, registration_id, issuer, subject, profile_id, provider from hosted_identity_links",
             [],
             |row| {
                 Ok((
@@ -186,6 +194,7 @@ async fn assert_sqlite_image(bytes: &[u8]) {
                     row.get::<_, String>(2)?,
                     row.get::<_, Vec<u8>>(3)?,
                     row.get::<_, Vec<u8>>(4)?,
+                    row.get::<_, String>(5)?,
                 ))
             },
         )
@@ -197,7 +206,8 @@ async fn assert_sqlite_image(bytes: &[u8]) {
             id(12).into_bytes().to_vec(),
             ISSUER.to_owned(),
             id(13).into_bytes().to_vec(),
-            id(42).into_bytes().to_vec()
+            id(42).into_bytes().to_vec(),
+            "github".to_owned()
         )
     );
 }
@@ -222,7 +232,7 @@ fn assert_postgres_image(bytes: &[u8]) {
         links,
         [
             &json!({ "id": id(11), "registration_id": id(12), "issuer": ISSUER,
-                  "subject": id(13), "profile_id": id(42) })
+                  "subject": id(13), "profile_id": id(42), "provider": "github" })
         ]
     );
 }
