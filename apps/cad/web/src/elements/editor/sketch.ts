@@ -30,6 +30,8 @@ function validDraft({ open, base }: Pick<SketchDraft, "open" | "base">, current:
 }
 
 const sizeFocus = (shape: SizedInput["shape"]) => (shape === "circle" ? "#cad-sketch-diameter" : "#cad-sketch-width");
+const canSwitchTool = (draft: Draft | LineDraft) =>
+  !draft.step && !(draft.phase === "line" && draft.input.segments.length);
 
 /** Holds only the unfinished sketch. Finish issues the same command used by other design clients. */
 export class CadSketch {
@@ -56,6 +58,11 @@ export class CadSketch {
 
   get coversModel() {
     return this.active && this.#mode?.phase !== "face";
+  }
+
+  get #drawing() {
+    const mode = this.#mode;
+    return mode && "input" in mode ? mode : undefined;
   }
 
   reset() {
@@ -111,15 +118,8 @@ export class CadSketch {
   };
 
   #tool = (shape: Shape) => {
-    const draft = this.#mode;
-    if (
-      !(draft?.phase === "draw" || draft?.phase === "line") ||
-      draft.step ||
-      draft.pending ||
-      draft.input.shape === shape
-    )
-      return;
-    if (draft.phase === "line" && draft.input.segments.length) return;
+    const draft = this.#drawing;
+    if (!draft || !canSwitchTool(draft) || draft.pending || draft.input.shape === shape) return;
     const { plane, face } = draft.input;
     const input = shape === "line" ? emptyLine(plane, face) : emptySketch(shape, plane, face);
     this.#begin(draft.open, input, draft.outline);
@@ -136,7 +136,7 @@ export class CadSketch {
   }
 
   cancel = () => {
-    if ((this.#mode?.phase === "draw" || this.#mode?.phase === "line") && this.#mode.pending) return;
+    if (this.#drawing?.pending) return;
     this.#show(undefined, ".cad-sketch-start");
   };
 
@@ -151,21 +151,25 @@ export class CadSketch {
 
   #finish = async (event?: SubmitEvent) => {
     event?.preventDefault();
-    const draft = this.#mode;
-    if (!draft || !("input" in draft) || draft.pending) return;
+    const draft = this.#drawing;
+    if (!draft || draft.pending) return;
     if (!validDraft(draft, this.host.design)) {
       this.#show({ ...draft, issue: "The design changed or became read only. Cancel and reopen the sketch." });
       return;
     }
-    if (draft.phase === "line") {
-      if (!draft.input.segments.length) return;
-      if (!lineIn(draft)) {
-        this.#show({ ...draft, issue: "This chain no longer has usable segment lengths." });
-        return;
-      }
-      await this.#commit(draft, draft.input);
+    return draft.phase === "line" ? this.#finishLine(draft) : this.#finishSize(draft);
+  };
+
+  async #finishLine(draft: LineDraft) {
+    if (!draft.input.segments.length) return;
+    if (!lineIn(draft)) {
+      this.#show({ ...draft, issue: "This chain no longer has usable segment lengths." });
       return;
     }
+    await this.#commit(draft, draft.input);
+  }
+
+  async #finishSize(draft: Draft) {
     const input = unitInput(draft.input, draft.base.design.units);
     if (!readSketch(input, draft.base.design)) {
       const size = input.shape === "circle" ? "a diameter" : "a width and height";
@@ -180,7 +184,7 @@ export class CadSketch {
       return;
     }
     await this.#commit(draft, input);
-  };
+  }
 
   async #commit(draft: Draft | LineDraft, input: SketchInput) {
     const pending = { ...draft, pending: true };
@@ -193,9 +197,8 @@ export class CadSketch {
 
   tool() {
     if (this.#mode) {
-      const mode = this.#mode;
-      const draft = mode.phase === "draw" || mode.phase === "line" ? mode : undefined;
-      const canSwitch = !draft?.step && !(draft?.phase === "line" && draft.input.segments.length);
+      const draft = this.#drawing;
+      const canSwitch = draft && canSwitchTool(draft);
       return drawingMode(draft?.input.shape, canSwitch ? this.#tool : undefined, !!draft?.pending, this.cancel);
     }
     if (!available(this.host.design)) return nothing;
@@ -206,7 +209,7 @@ export class CadSketch {
   status = () =>
     this.#mode?.phase === "face"
       ? html`<p class="cad-editor-selection">Selected flat face · ${this.#mode.choice.label}</p>`
-      : drawingStatus(this.#mode?.phase === "draw" || this.#mode?.phase === "line" ? this.#mode.input : undefined);
+      : drawingStatus(this.#drawing?.input);
 
   #plane = (plane: Plane) => {
     if (this.#mode?.phase === "plane") this.#show({ ...this.#mode, plane });

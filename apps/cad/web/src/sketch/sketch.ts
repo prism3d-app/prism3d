@@ -115,13 +115,11 @@ const lineFields = {
 
 function invalidSketch(input: Input) {
   const { shape, segments, close } = input;
-  if (shape !== "line") {
-    if (segments !== undefined) return "segments";
-    if (close !== undefined) return "close";
-    return invalidSize(input);
-  }
-  const sizes = ["width", "height", "diameter"].find((key) => Object.hasOwn(input, key));
-  if (sizes) return sizes;
+  if (shape !== "line") return ["segments", "close"].find((key) => Object.hasOwn(input, key)) ?? invalidSize(input);
+  return ["width", "height", "diameter"].find((key) => Object.hasOwn(input, key)) ?? invalidSegments(segments, close);
+}
+
+function invalidSegments(segments: unknown, close: unknown) {
   if (!Array.isArray(segments)) return "segments";
   const ids = new Set<string>();
   for (const [index, segment] of segments.entries()) {

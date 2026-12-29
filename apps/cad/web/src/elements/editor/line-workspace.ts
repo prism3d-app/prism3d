@@ -111,12 +111,12 @@ function lineHint(draft: LineDraft) {
 
 function lineCard(draft: LineDraft, actions: Actions, line: ReturnType<typeof lineIn>, preview: boolean) {
   const placed = draft.input.segments.length > 0;
-  const status = line && placed ? profileIssue(line) : undefined;
+  const status = placed && line ? profileIssue(line) : undefined;
   return html`<form class="cad-editor-sketch-card" aria-label="Line" @submit=${(event: SubmitEvent) => {
     event.preventDefault();
     actions.place();
   }}>
-    <h2 class="cad-editor-sketch-title">${status === "open" && !preview ? "Open outline · Line" : "Line"}</h2>
+    <h2 class="cad-editor-sketch-title">${lineTitle(status, preview)}</h2>
     <p id="cad-line-hint" class="cad-editor-sketch-note">${lineHint(draft)}</p>
     ${status ? html`<p class="cad-editor-sketch-note" role="status" data-outline=${status}>${outlineIssues[status]}</p>` : nothing}
     ${canExtend(draft) && line ? sizing(draft, actions) : nothing}
@@ -124,6 +124,9 @@ function lineCard(draft: LineDraft, actions: Actions, line: ReturnType<typeof li
     ${placed ? finishActions(draft, actions, canClose(draft, line)) : nothing}
   </form>`;
 }
+
+const lineTitle = (status: ProfileIssue | undefined, preview: boolean) =>
+  status === "open" && !preview ? "Open outline · Line" : "Line";
 
 function finishActions(draft: LineDraft, actions: Actions, closable: boolean) {
   return html`<div class="cad-editor-sketch-actions">

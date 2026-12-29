@@ -61,44 +61,49 @@ interface Sheet {
 }
 
 /** A flat workspace; pointer positions and the numeric fields use the same coordinates. */
-export function sketchSheet({
-  area,
-  plane,
-  shape,
-  face,
-  guide,
-  corner,
-  pending,
-  sizeOnRelease,
-  previewLine,
-  close,
-  keyboard,
-  click,
-  move,
-}: Sheet) {
-  const [x, y, width, height] = area;
-  const spacing = 10 ** Math.floor(Math.log10(width / 8));
+export function sketchSheet(sheet: Sheet) {
+  const { area, plane, face, keyboard, sizeOnRelease } = sheet;
   const [across, up] = face ? ["U", "V"] : planeAxes[plane];
-  const from = ({ currentTarget, clientX, clientY }: MouseEvent) =>
-    pointOnSheet((currentTarget as Element).getBoundingClientRect(), area, clientX, clientY);
-  const pick = (event: MouseEvent) => {
-    const point = from(event);
-    if (point) click(point);
-  };
-  const capture = (event: PointerEvent) => {
-    if (sizeOnRelease && event.isPrimary && event.button === 0)
-      (event.currentTarget as Element).setPointerCapture(event.pointerId);
-  };
-  const release = (event: PointerEvent) => {
-    if (sizeOnRelease && event.isPrimary && event.button === 0) pick(event);
-  };
+  const { pick, capture, release, hover, leave } = sheetPointer(sheet);
   return html`
     <svg class="cad-editor-sketch-sheet" role=${keyboard ? "application" : "img"} aria-label=${`${face ? "Face" : plane.toUpperCase()} sketch canvas`}
       tabindex=${keyboard ? "0" : nothing} @keydown=${keyboard ?? nothing}
       aria-describedby=${keyboard ? "cad-line-hint" : nothing}
       viewBox=${area.join(" ")} @click=${sizeOnRelease ? nothing : pick} @pointerdown=${capture}
-      @pointerup=${release} @pointermove=${(event: PointerEvent) => move(from(event))}
-      @pointerleave=${() => move(undefined)}>
+      @pointerup=${release} @pointermove=${hover} @pointerleave=${leave}>
+      ${grid(area)}
+      ${drawing(sheet)}
+    </svg>
+    <p class="cad-editor-sketch-axes-key">Across: ${across} · Up: ${up}</p>`;
+}
+
+function sheetPointer({ area, sizeOnRelease, click, move }: Sheet) {
+  const from = ({ currentTarget, clientX, clientY }: MouseEvent) =>
+    currentTarget instanceof Element
+      ? pointOnSheet(currentTarget.getBoundingClientRect(), area, clientX, clientY)
+      : undefined;
+  const pick = (event: MouseEvent) => {
+    const point = from(event);
+    if (point) click(point);
+  };
+  const primaryRelease = ({ isPrimary, button }: PointerEvent) => sizeOnRelease && isPrimary && button === 0;
+  return {
+    pick,
+    capture(event: PointerEvent) {
+      if (primaryRelease(event) && event.currentTarget instanceof Element)
+        event.currentTarget.setPointerCapture(event.pointerId);
+    },
+    release(event: PointerEvent) {
+      if (primaryRelease(event)) pick(event);
+    },
+    hover: (event: PointerEvent) => move(from(event)),
+    leave: () => move(undefined),
+  };
+}
+
+function grid([x, y, width, height]: Area) {
+  const spacing = 10 ** Math.floor(Math.log10(width / 8));
+  return svg`
       <defs>
         <pattern id="cad-sketch-grid" width=${spacing} height=${spacing} patternUnits="userSpaceOnUse">
           <path class="cad-editor-sketch-grid" d=${`M ${spacing} 0 H 0 V ${spacing}`} />
@@ -106,27 +111,29 @@ export function sketchSheet({
       </defs>
       <rect x=${x} y=${y} width=${width} height=${height} fill="url(#cad-sketch-grid)" />
       <path class="cad-editor-sketch-axes" d=${`M ${x} 0 H ${x + width} M 0 ${y} V ${y + height}`} />
-      <circle class="cad-editor-sketch-origin" cx="0" cy="0" r=${width / 200} />
-      ${guide ? svg`<path class="cad-editor-sketch-face-outline" aria-hidden="true" d=${guide} />` : nothing}
-      ${shape ? outline(shape, pending, width / 160) : nothing}
-      ${previewLine ? drawLine(previewLine, true) : nothing}
-      ${
-        close && shape?.shape === "line"
-          ? svg`<circle class="cad-editor-line-start" aria-hidden="true"
-        cx=${shape.x} cy=${-shape.y} r=${width / 70}
-        @click=${(event: MouseEvent) => {
-          event.stopPropagation();
-          close();
-        }} />`
-          : nothing
-      }
+      <circle class="cad-editor-sketch-origin" cx="0" cy="0" r=${width / 200} />`;
+}
+
+function drawing({ area: [, , width], shape, guide, corner, pending, previewLine, close }: Sheet) {
+  return svg`
+    ${guide ? svg`<path class="cad-editor-sketch-face-outline" aria-hidden="true" d=${guide} />` : nothing}
+    ${shape ? outline(shape, pending, width / 160) : nothing}
+    ${previewLine ? drawLine(previewLine, true) : nothing}
+    ${startMarker(close, shape, width / 70)}
       ${
         corner && shape?.shape !== "circle"
           ? svg`<circle class="cad-editor-sketch-corner" cx=${corner[0]} cy=${-corner[1]} r=${width / 160} />`
           : nothing
-      }
-    </svg>
-    <p class="cad-editor-sketch-axes-key">Across: ${across} · Up: ${up}</p>`;
+      }`;
+}
+
+function startMarker(close: Sheet["close"], shape: Sheet["shape"], radius: number) {
+  if (!close || shape?.shape !== "line") return nothing;
+  return svg`<circle class="cad-editor-line-start" aria-hidden="true" cx=${shape.x} cy=${-shape.y} r=${radius}
+    @click=${(event: MouseEvent) => {
+      event.stopPropagation();
+      close();
+    }} />`;
 }
 
 function drawLine({ item, from, to }: LineCurve, pending = false) {

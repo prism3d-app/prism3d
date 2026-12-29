@@ -60,15 +60,17 @@ export function profileChoice(
           ${choice.step.name}${choice.shape ? ` · ${tools[choice.shape.shape]}` : ""}
         </button>`,
       )}
-      ${
-        shown && !shape
-          ? html`<p class="cad-editor-inspection-error" role="alert">
-        ${shown.issue ? outlineIssues[shown.issue] : shown.step.enabled ? "This sketch does not have a usable closed outline." : "This sketch is disabled."}</p>
-        ${shown.step.enabled ? html`<button type="button" data-action="secondary" @click=${() => edit(shown.step)}>Edit sketch</button>` : nothing}`
-          : nothing
-      }
+      ${unusableProfile(shown, edit)}
       <p class="cad-editor-inspection-note">Enter selects the focused profile · Esc cancels</p>
     </section>`;
+}
+
+function unusableProfile(shown: Choice | undefined, edit: (step: Step) => void) {
+  if (!shown || shown.shape) return nothing;
+  const { step, issue } = shown;
+  const reason = issue ? outlineIssues[issue] : "This sketch does not have a usable closed outline.";
+  return html`<p class="cad-editor-inspection-error" role="alert">${step.enabled ? reason : "This sketch is disabled."}</p>
+    ${step.enabled ? html`<button type="button" data-action="secondary" @click=${() => edit(step)}>Edit sketch</button>` : nothing}`;
 }
 
 interface DepthOptions {

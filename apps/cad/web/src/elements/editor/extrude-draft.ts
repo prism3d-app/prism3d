@@ -5,7 +5,7 @@ import { parameterValues } from "../../design/formula/parameters";
 import type { DesignState } from "../../design/history";
 import { profileIssue } from "../../engine/profile";
 import type { OpenDesign } from "../../open/open-design";
-import { readSketch, sketchInputOf } from "../../sketch/sketch";
+import { readSketch, type SketchInput, sketchInputOf } from "../../sketch/sketch";
 import { namedBodies } from "./bodies";
 import type { Choice } from "./extrude-controls";
 import type { PreviewShape } from "./extrude-geometry";
@@ -64,13 +64,16 @@ export function available(open: OpenDesign | undefined): open is OpenDesign {
 export function profile(step: Step, open: OpenDesign): Choice | undefined {
   const input = sketchInputOf(step);
   if (!input) return undefined;
-  const frame = input.face && sketchFrame(open, step.id);
-  const shape = step.enabled && (!input.face || frame) ? readSketch(input, open.shown.state.design) : undefined;
-  if (shape?.shape === "line") {
-    const issue = profileIssue(shape);
-    if (issue) return { step, issue };
-  }
-  return { step, shape: shape && frame ? { ...shape, frame } : shape };
+  const shape = step.enabled ? profileShape(input, step.id, open) : undefined;
+  const issue = shape?.shape === "line" ? profileIssue(shape) : undefined;
+  return issue ? { step, issue } : { step, shape };
+}
+
+function profileShape(input: SketchInput, id: string, open: OpenDesign): PreviewShape | undefined {
+  const shape = readSketch(input, open.shown.state.design);
+  if (!shape || !input.face) return shape;
+  const frame = sketchFrame(open, id);
+  return frame && { ...shape, frame };
 }
 
 export function existing(open: OpenDesign, step: Step): Depth | undefined {

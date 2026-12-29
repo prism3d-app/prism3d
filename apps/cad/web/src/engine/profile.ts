@@ -36,6 +36,7 @@ function reaches({ from, to }: LineCurve, [x, y]: Flat) {
 
 const oppositeSigns = (a: number, b: number) => (a < 0 && b > 0) || (a > 0 && b < 0);
 const onLine = (distance: number) => Math.abs(distance) <= SAME;
+const onSegment = (line: LineCurve, point: Flat, distance: number) => onLine(distance) && reaches(line, point);
 
 function touches(a: LineCurve, b: LineCurve) {
   const first = side(a, b.from);
@@ -44,10 +45,10 @@ function touches(a: LineCurve, b: LineCurve) {
   const end = side(b, a.to);
   return (
     (oppositeSigns(first, last) && oppositeSigns(start, end)) ||
-    (onLine(first) && reaches(a, b.from)) ||
-    (onLine(last) && reaches(a, b.to)) ||
-    (onLine(start) && reaches(b, a.from)) ||
-    (onLine(end) && reaches(b, a.to))
+    onSegment(a, b.from, first) ||
+    onSegment(a, b.to, last) ||
+    onSegment(b, a.from, start) ||
+    onSegment(b, a.to, end)
   );
 }
 
@@ -55,11 +56,14 @@ function touches(a: LineCurve, b: LineCurve) {
 export function profileIssue({ curves, open }: Pick<Profile, "curves" | "open">): ProfileIssue | undefined {
   if (open) return "open";
   const first = curves[0];
-  if (curves.length === 1 && first?.kind === "circle")
-    return finite(first.centre) && Number.isFinite(first.radius) && first.radius > 0 ? undefined : "degenerate";
-  if (first?.kind !== "line" || curves.length < 3 || !curves.every((curve) => curve.kind === "line"))
-    return "degenerate";
+  if (!first) return "degenerate";
+  if (first.kind === "circle") return circleIssue(first, curves.length);
+  if (curves.length < 3 || !curves.every((curve) => curve.kind === "line")) return "degenerate";
   return lineIssue(curves, first);
+}
+
+function circleIssue({ centre, radius }: Extract<Curve, { kind: "circle" }>, count: number): ProfileIssue | undefined {
+  return count === 1 && finite(centre) && Number.isFinite(radius) && radius > 0 ? undefined : "degenerate";
 }
 
 function lineIssue(curves: readonly LineCurve[], first: LineCurve): ProfileIssue | undefined {
