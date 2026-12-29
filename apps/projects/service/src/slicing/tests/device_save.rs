@@ -225,7 +225,10 @@ async fn an_existing_device_save_refuses_a_writer_binding_changed_during_storage
     }
 }
 
-async fn rotate_binding_during_storage(f: &Fixture, database: Option<&test_support::Postgres>) {
+pub(super) async fn rotate_binding_during_storage(
+    f: &Fixture,
+    database: Option<&test_support::Postgres>,
+) {
     // The cleanup journal is written after write admission via a separate
     // connection. Rotate placement evidence at that point, not before the
     // save has captured the writer it will use. A second rotation is a no-op.
@@ -288,7 +291,7 @@ async fn a_device_job_cannot_save_a_result_without_its_original() {
     assert_eq!(files["files"].as_array().unwrap().len(), 1);
 }
 
-async fn ready_device(database: Option<&test_support::Postgres>) -> Fixture {
+pub(super) async fn ready_device(database: Option<&test_support::Postgres>) -> Fixture {
     let mut engines = Engines::new();
     engines.insert(Server::PrusaSlicer, Arc::new(RecipeTool));
     let f = with_projects(

@@ -1,43 +1,35 @@
-import type { SavedRevision } from "@prism3d/shared/library";
-import { html, nothing, render } from "lit";
-import { appHref } from "../../../../../../shared/web/src/app-path";
+import { html, render } from "lit";
 import {
   type ConfirmedSave,
   deviceSave,
   forgetRefusedSave,
   librarySave,
   previousSave,
-  type SavedSlice,
   type SliceSaveTarget,
 } from "../../server/save";
 import type { ServerSlice } from "../../server/slice";
-import { serverName } from "../../server/wire";
 import { DeviceSaveChoice, type ProjectChoice, saveTitle } from "./device-save-choice";
+import { libraryTitle, type SaveSource, saveFinished, saveOutcome, saveScope, saveSummary } from "./save-slice-views";
 import { plateLabel } from "./server-slice";
+import { SliceReview } from "./slice-review";
 
 type Selection = {
-  readonly source: SavedRevision | File;
-  readonly target: SliceSaveTarget;
+  readonly source: SaveSource;
+  readonly selected: SliceSaveTarget;
+  readonly available: readonly SliceSaveTarget[];
   readonly slice: ServerSlice;
 };
-const libraryTitle = "Save sliced file";
 
-const errors = new Map([
-  ["not_found", "The slice or its project is no longer available. If the slice expired, slice again."],
-  ["forbidden", "You no longer have permission to save this result."],
-  ["sign_in", "Sign in again to save this result."],
-  ["limit", "The sliced file is too large for Library."],
-  ["no_space", "Library doesn’t have enough space for this file."],
-  ["lost_reply", "The save couldn’t be confirmed. Try again to check the same save."],
-  ["stale_attempt", "The save couldn’t be finished. Check the project and try again."],
-]);
+type Step =
+  | { readonly kind: "scope" }
+  | { readonly kind: "device"; readonly choice: DeviceSaveChoice }
+  | { readonly kind: "review"; readonly review: SliceReview }
+  | { readonly kind: "attempt"; readonly save: ConfirmedSave; readonly stop: () => void };
 
 export class SaveSliceDialog {
   readonly #dialog: HTMLDialogElement;
-  #source: Selection | undefined;
-  #choice: DeviceSaveChoice | undefined;
-  #attempt: ConfirmedSave | undefined;
-  #stop: (() => void) | undefined;
+  #selection: Selection | undefined;
+  #step: Step | undefined;
   #opener: HTMLElement | undefined;
 
   constructor(private readonly host: HTMLElement) {
@@ -51,32 +43,41 @@ export class SaveSliceDialog {
     this.#dialog = dialog;
   }
 
-  open(source: SavedRevision | File, slice: ServerSlice, target: SliceSaveTarget, event: Event) {
-    if (this.#source) return;
-    this.#source = { source, target, slice };
+  open(
+    source: SaveSource,
+    slice: ServerSlice,
+    selected: SliceSaveTarget,
+    event: Event,
+    available: readonly SliceSaveTarget[] = [selected],
+  ) {
+    if (this.#selection) return;
+    this.#selection = { source, selected, slice, available };
     if (event.currentTarget instanceof HTMLElement) this.#opener = event.currentTarget;
     this.#dialog.setAttribute("aria-label", source instanceof File ? saveTitle : libraryTitle);
-    this.#attach(
-      source instanceof File
-        ? previousSave(slice, target)
-        : librarySave(slice, target, source.projectId, source.fileName),
-    );
-    if (source instanceof File && !this.#attempt) this.#choose(source, slice, target);
-    this.#render();
+    const unresolved = previousSave(slice, [selected]);
+    if (unresolved?.needsResolution || available.length === 1) this.#choose([selected]);
+    else this.#show({ kind: "scope" });
     this.host.append(this.#dialog);
     this.#dialog.showModal();
   }
 
-  keepOnly(target: SliceSaveTarget | undefined) {
-    const source = this.#source;
-    if (source && (source.target.id !== target?.id || source.target.plate !== target.plate)) this.close();
+  keepOnly(target: SliceSaveTarget | undefined, available?: readonly SliceSaveTarget[]) {
+    const { selected } = this.#selection ?? {};
+    if (!selected) return;
+    if (selected.id !== target?.id || selected.plate !== target.plate) {
+      this.close();
+      return;
+    }
+    const before = this.#selection?.available;
+    const lost =
+      available &&
+      before?.some((plate) => !available.some((current) => current.id === plate.id && current.plate === plate.plate));
+    if (lost) this.close();
   }
 
   close() {
-    this.#attach(undefined);
-    this.#choice?.close();
-    this.#choice = undefined;
-    this.#source = undefined;
+    this.#finishStep();
+    this.#selection = undefined;
     this.#dialog.close();
     this.#dialog.remove();
     if (this.#opener?.isConnected) this.#opener.focus();
@@ -84,104 +85,103 @@ export class SaveSliceDialog {
   }
 
   #dismiss = () => {
-    if (this.#attempt?.progress.status !== "saving") this.close();
+    const step = this.#step;
+    if (step?.kind === "attempt" && step.save.progress.status === "saving") return;
+    this.close();
   };
 
-  #attach(save: ConfirmedSave | undefined) {
-    this.#stop?.();
-    this.#attempt = save;
-    this.#stop = save?.listen(this.#render);
+  #finishStep() {
+    const step = this.#step;
+    this.#step = undefined;
+    if (step?.kind === "attempt") step.stop();
+    else if (step?.kind === "device") step.choice.close();
+    else if (step?.kind === "review") step.review.close();
   }
 
-  #choose(source: File, slice: ServerSlice, target: SliceSaveTarget) {
-    const submit = (choice: ProjectChoice) => {
-      if (this.#source?.source !== source || this.#attempt) return;
-      const save = deviceSave(slice, target, source, choice);
-      this.#choice?.close();
-      this.#choice = undefined;
-      this.#attach(save);
-      void save.confirm();
-    };
-    this.#choice = new DeviceSaveChoice(
-      slice.runtime,
-      source.name,
-      plateLabel(target.number),
-      this.#render,
-      this.#dismiss,
-      submit,
-    );
+  #show(step: Step) {
+    this.#finishStep();
+    this.#step = step;
+    this.#render();
   }
 
-  #chooseAgain = () => {
-    const selection = this.#source;
-    const save = this.#attempt;
-    if (!(selection?.source instanceof File) || !save?.canChangeDestination) return;
-    forgetRefusedSave(selection.slice, save);
-    this.#attach(undefined);
-    this.#choose(selection.source, selection.slice, selection.target);
+  #observe(save: ConfirmedSave, confirm = false) {
+    if (this.#step?.kind === "attempt" && this.#step.save === save) return;
+    this.#show({ kind: "attempt", save, stop: save.listen(this.#render) });
+    if (confirm) void save.confirm();
+  }
+
+  #choose = (targets: readonly SliceSaveTarget[]) => {
+    const selection = this.#selection;
+    if (!selection) return;
+    const { slice, source } = selection;
+    const existing = previousSave(slice, targets);
+    if (existing) return this.#observe(existing);
+    if (source instanceof File) return this.#device(source, slice, targets);
+    const review = new SliceReview(source, slice, targets, this.#render, this.#dismiss);
+    this.#show({ kind: "review", review });
+    review.connect();
     this.#render();
   };
 
-  #render = () => {
-    const selection = this.#source;
-    if (!selection) return;
-    render(this.#attempt ? this.#contents(selection, this.#attempt) : this.#choice?.render(), this.#dialog);
-    if (this.#dialog.open && this.#attempt?.progress.status !== "saving") {
-      this.#dialog.querySelector<HTMLElement>("[autofocus]")?.focus();
-    }
+  #device(source: File, slice: ServerSlice, targets: readonly SliceSaveTarget[]) {
+    const submit = (choice: ProjectChoice) => {
+      if (this.#selection?.source === source && this.#step?.kind === "device") {
+        this.#observe(deviceSave(slice, targets, source, choice), true);
+      }
+    };
+    const labels = targets.map(({ number }) => plateLabel(number)).join(", ");
+    const choice = new DeviceSaveChoice(slice.runtime, source.name, labels, this.#render, this.#dismiss, submit);
+    this.#show({ kind: "device", choice });
+  }
+
+  #chooseAgain = () => {
+    const selection = this.#selection;
+    const step = this.#step;
+    if (!selection || !(selection.source instanceof File) || step?.kind !== "attempt") return;
+    forgetRefusedSave(selection.slice, step.save);
+    this.#choose(step.save.targets);
   };
 
-  #contents({ source, target }: Selection, save: ConfirmedSave) {
-    const progress = save.progress;
-    const device = source instanceof File;
-    if (progress.status === "saved") return this.#finished(progress, device);
-    const { target: printer, settings } = target.profile;
-    const [version] = target.version.split("+");
-    const subject = device
-      ? `${source.name} / This device → ${save.projectTitle}`
-      : `${source.projectTitle} / ${source.fileName} / Revision ${source.revision}`;
-    return html`
-      <h2 class="slicer-page-save-title">${device ? saveTitle : libraryTitle}</h2>
-      <p class="slicer-page-caption">${subject}</p>
-      <p class="slicer-page-save-summary">${plateLabel(target.number)}</p>
-      <p>${serverName[target.server]} ${version} · Server</p>
-      <p class="slicer-page-caption">${printer.model} · ${printer.nozzle_microns / 1_000} mm<br>
-        ${settings.profiles.process} · ${settings.profiles.filaments.join(", ")}</p>
-      ${device ? nothing : html`<p class="slicer-page-caption">Save a new sliced revision. The source and earlier slices stay unchanged.</p>`}
-      ${this.#outcome(save, device)}`;
-  }
+  #render = () => {
+    if (!this.#selection || !this.#step) return;
+    render(this.#contents(this.#selection, this.#step), this.#dialog);
+    if (this.#dialog.open) this.#dialog.querySelector<HTMLElement>("[autofocus]")?.focus();
+  };
 
-  #finished({ project, revision }: SavedSlice, device: boolean) {
-    const path = `/workspace/library/projects/${encodeURIComponent(project)}#revision-${encodeURIComponent(revision)}`;
-    return html`
-      <h2 class="slicer-page-save-title">Sliced file saved</h2>
-      <p role="status">${device ? "The source file and sliced revision are in Library." : "A new sliced revision is in Library."}</p>
-      <div class="slicer-page-save-actions">
-        <a class="link-chip" href=${appHref(path, this.host.ownerDocument)}>Open in Library</a>
-        <button type="button" data-action="secondary" autofocus @click=${this.#dismiss}>Done</button>
-      </div>`;
-  }
-
-  #outcome(save: ConfirmedSave, device: boolean) {
-    const progress = save.progress;
-    const saving = progress.status === "saving";
-    return html`
-      ${saving ? html`<p role="status">${device ? "Saving source file and sliced revision…" : "Saving sliced revision…"}</p>` : nothing}
-      ${
-        progress.status === "failed"
-          ? html`<p role="alert" data-error=${progress.code}>${errors.get(progress.code) ?? "The sliced file couldn’t be saved."}</p>`
-          : nothing
-      }
-      <div class="slicer-page-save-actions">
-        ${
-          device && save.canChangeDestination
-            ? html`<button type="button" data-action="secondary" @click=${this.#chooseAgain}>Choose another project</button>`
-            : nothing
+  #contents(selection: Selection, step: Step) {
+    const { source } = selection;
+    switch (step.kind) {
+      case "scope":
+        return saveScope({ ...selection, choose: this.#choose, dismiss: this.#dismiss });
+      case "device":
+        return step.choice.render();
+      case "review":
+        return step.review.comparison() ?? this.#review(selection, step.review);
+      case "attempt": {
+        const { save } = step;
+        const device = source instanceof File;
+        if (save.progress.status === "saved") {
+          return saveFinished(this.host.ownerDocument, save.progress, save.targets, device, this.#dismiss);
         }
-        <button type="button" data-action="primary" autofocus ?disabled=${saving} @click=${() => void save.confirm()}>
-          ${progress.status === "failed" ? "Try again" : "Save revision"}
-        </button>
-        <button type="button" data-action="secondary" ?disabled=${saving} @click=${this.#dismiss}>Cancel</button>
+        return html`${saveSummary(source, save.targets, save.projectTitle)}
+          ${saveOutcome(save, device, this.#dismiss, this.#chooseAgain)}`;
+      }
+    }
+  }
+
+  #review({ source, slice }: Selection, review: SliceReview) {
+    const plates = review.plates;
+    const confirm = () => {
+      if (this.#step?.kind !== "review" || this.#step.review !== review || source instanceof File || !plates) return;
+      this.#observe(librarySave(slice, plates, source), true);
+    };
+    return html`
+      ${saveSummary(source, review.targets)}
+      ${review.history()}
+      <div class="slicer-page-save-actions">
+        <button type="button" data-action="primary" ?autofocus=${Boolean(plates)} ?disabled=${!plates}
+          @click=${confirm}>${review.targets.length === 1 ? "Save revision" : "Save revisions"}</button>
+        <button type="button" data-action="secondary" @click=${this.#dismiss}>Cancel</button>
       </div>`;
   }
 }

@@ -73,3 +73,10 @@ slicer-page .slicer-page-save-project-field {
   display: grid;
   gap: var(--space-12);
 }
+
+slicer-page .slicer-page-slice-differences {
+  display: grid;
+  grid-template-columns: minmax(7rem, auto) 1fr;
+  gap: var(--space-8) var(--space-12);
+  margin: 0;
+}

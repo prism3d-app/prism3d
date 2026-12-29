@@ -9,6 +9,7 @@ import { download, listing } from "./projects-owner-files";
 import { expectPrivateSlicer } from "./projects-release-storage";
 import { required } from "./required";
 import { expectLogin, setUpWorkshop } from "./sign-in";
+import { checkNativeBatch } from "./slicer-orca-batch";
 import { saveDeviceResult } from "./slicer-orca-device";
 import { stockOrcaModels } from "./slicer-orca-model";
 
@@ -167,15 +168,12 @@ async function saveLibraryResult(page: Page, version: string, model: Model) {
   await expect(confirm).toBeFocused();
   const result = page.waitForResponse(
     (response) =>
-      response.request().method() === "POST" &&
-      new URL(response.url()).pathname.startsWith(`${jobRoot}/${job}/`) &&
-      new URL(response.url()).pathname.endsWith("/save"),
+      response.request().method() === "POST" && new URL(response.url()).pathname === "/api/slicer/results/save",
   );
   await confirm.click();
   const saved = await result;
   expect(saved.status()).toBe(200);
-  const revision: unknown = await saved.json();
-  if (typeof revision !== "string") throw new Error("Missing saved slice revision");
+  const revision = await readSavedRevision(saved, job);
   const detail = `/workspace/library/projects/${source.projectId}#revision-${revision}`;
   await expect(dialog.getByRole("link", { name: "Open in Library" })).toHaveAttribute("href", detail);
   await dialog.getByRole("link", { name: "Open in Library" }).click();
@@ -200,6 +198,51 @@ async function saveLibraryResult(page: Page, version: string, model: Model) {
   const original = await page.request.get(`${root}/${source.revisionId}/original`);
   expect(original.status()).toBe(200);
   expect(await original.body()).toEqual(model.buffer);
+  return { source, revision };
+}
+
+async function readSavedRevision(saved: { json(): Promise<unknown> }, job: string) {
+  const value = await saved.json();
+  const entries = isRecord(value) ? value["revisions"] : undefined;
+  const first: unknown = Array.isArray(entries) ? entries[0] : undefined;
+  if (!isRecord(first) || first["job"] !== job || typeof first["revision_id"] !== "string") {
+    throw new Error("Missing saved slice revision");
+  }
+  return first["revision_id"];
+}
+
+async function resliceLibrary(page: Page, source: RevisionSelection, earlier: string) {
+  await page.goto(revisionEditorPath("slicer", source));
+  await page.getByRole("button", { name: "Slice", exact: true }).click();
+  const job = await submitPlate(page);
+  await expect(page.getByRole("button", { name: "Preview", exact: true })).toBeVisible({ timeout: 45_000 });
+  await page.getByRole("button", { name: "Save sliced file", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Save sliced file" });
+  await dialog.getByRole("button", { name: "Compare slices", exact: true }).click();
+  await expect(dialog.getByRole("heading", { name: "Compare slices" })).toBeVisible();
+  await expect(dialog.locator("dt").filter({ hasText: "SHA-256" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Back to review" }).click();
+
+  const [saved] = await Promise.all([
+    page.waitForResponse((response) => new URL(response.url()).pathname === "/api/slicer/results/save"),
+    dialog.getByRole("button", { name: "Save revision", exact: true }).click(),
+  ]);
+  expect(saved.status()).toBe(200);
+  const later = await readSavedRevision(saved, job);
+  expect(later).not.toBe(earlier);
+  const listing = await page.request.get(`/api/projects/library/${source.projectId}/files`);
+  expect(listing.status()).toBe(200);
+  expect(await listing.json()).toMatchObject({
+    files: expect.arrayContaining([
+      expect.objectContaining({
+        kind: "sliced",
+        revisions: [
+          expect.objectContaining({ id: earlier, parent_revision_id: null }),
+          expect.objectContaining({ id: later, parent_revision_id: earlier }),
+        ],
+      }),
+    ]),
+  });
 }
 
 function observeActions(page: Page) {
@@ -229,15 +272,16 @@ test("the packaged editor slices and previews the exact private stock Orca resul
       const job = await submitPlate(page);
       const output = await checkResult(page, job, version);
       await expect(page.getByRole("button", { name: "Save sliced file", exact: true })).toHaveCount(0);
-      deviceProject = await saveDeviceResult(page, job, version, model, output, deviceProject);
-      expect(actions.slice(index * 2)).toEqual([
-        jobRoot,
-        expect.stringMatching(/^\/api\/slicer\/jobs\/[^/]+\/[^/]+\/save-device$/),
-      ]);
+      deviceProject = await saveDeviceResult(page, version, model, output, deviceProject);
+      expect(actions.slice(index * 2)).toEqual([jobRoot, "/api/slicer/results/save-device"]);
       await page.getByRole("button", { name: "Open…" }).click();
     });
   }
   const plain = models.find(({ mimeType }) => mimeType === "model/3mf");
   if (!plain) throw new Error("Missing the Library model fixture");
-  await test.step("save a Library slice without modifying the input", () => saveLibraryResult(page, version, plain));
+  const { source, revision } = await test.step("save a Library slice without modifying the input", () =>
+    saveLibraryResult(page, version, plain));
+  await test.step("compare and save a new revision of the same sliced file", () =>
+    resliceLibrary(page, source, revision));
+  await test.step("download and save both plates from one device source", () => checkNativeBatch(page, submitPlate));
 });

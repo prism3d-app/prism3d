@@ -1,76 +1,90 @@
 import type { BrowserRuntime, Session } from "@prism3d/shared/runtime";
 import type { OpenModel } from "../open/open-model";
-import { cancel, downloadPath, profiles, submit } from "./api";
-import { Choices } from "./choices";
+import { cancel, type JobAddress, profiles } from "./api";
+import { Choices, profileKey } from "./choices";
 import { JobWatch } from "./job-watch";
-import { ServerPreview } from "./preview";
-import { type Active, cancellation, confirmation, type Draft, needsStatus, type Screen } from "./state";
-import { type Job, jobInProgress, newId, type Source } from "./wire";
-
-type Watch = { unsubscribe(): void };
-const sessions = new WeakMap<OpenModel, ServerSlice>();
-
-export function serverSliceFor(runtime: BrowserRuntime, model: OpenModel) {
-  const previous = sessions.get(model);
-  if (previous && previous.runtime === runtime) return previous;
-  const slice = new ServerSlice(runtime, model);
-  sessions.set(model, slice);
-  return slice;
-}
-
+import { type CompletedSlice, SliceResults } from "./results";
+import * as flow from "./state";
+import { PlateUpload } from "./upload";
+import { type Job, jobInProgress } from "./wire";
 /** One foreground slice at a time for the open model, even if the page disconnects. */
 export class ServerSlice {
   #session: Session | null = null;
-  #catalog: Watch | undefined;
+  #catalog: { unsubscribe(): void } | undefined;
   readonly #poll = new JobWatch();
   #update: (() => void) | undefined;
   #operation: AbortController | undefined;
-  #device: string | undefined;
+  readonly #upload: PlateUpload;
   readonly choices = new Choices();
-  #screen: Screen = { status: "idle" };
-  readonly #preview: ServerPreview;
-  #cancelling = false;
+  #foreground: flow.Screen = flow.idle;
+  readonly #results: SliceResults;
+  #cancelling: JobAddress | undefined;
 
   constructor(
     readonly runtime: BrowserRuntime,
-    private readonly model: Pick<OpenModel, "library" | "preparePlate">,
+    model: Pick<OpenModel, "library" | "preparePlate">,
   ) {
-    this.#preview = new ServerPreview(runtime, () => this.#changed());
+    this.#upload = new PlateUpload(runtime, model);
+    this.#results = new SliceResults(runtime, this.#changed);
   }
 
   get screen() {
-    return this.#screen;
+    return this.plateScreen(this.#results.selected);
+  }
+
+  get foreground() {
+    return this.#sameSession() ? this.#foreground : flow.idle;
+  }
+
+  plateScreen(number: number | undefined): flow.Screen {
+    return this.#sameSession() ? this.#results.screen(number, this.#foreground) : flow.idle;
+  }
+
+  selectPlate(number: number | undefined) {
+    if (this.#results.selected === number) return;
+    this.#results.selected = number;
+    if (this.#foreground.status === "confirm") this.#foreground = flow.idle;
+    this.closePreview();
   }
 
   get preview() {
-    return this.#preview.result;
+    return this.selectedResult ? this.#results.preview.result : undefined;
   }
 
   get cancelling() {
-    return this.#cancelling;
+    return this.#cancelling !== undefined;
   }
 
   get busy() {
-    const screen = this.screen;
-    return screen.status === "confirm" || screen.status === "preparing" || needsStatus(screen);
+    return this.cancelling || this.foreground.status !== "idle";
   }
 
-  get download() {
-    const base = this.runtime.apiBase("slicer");
-    const screen = this.#screen;
-    return base && this.#sameSession() && screen.status === "tracking" && screen.job?.state.status === "sliced"
-      ? base + downloadPath(screen.address)
-      : undefined;
+  get selectedResult() {
+    const number = this.#results.selected;
+    return number === undefined ? undefined : this.completed(number);
+  }
+
+  resultStatus(number: number) {
+    return this.#sameSession() ? this.#results.status(number, this.choices.selectedKey) : "incomplete";
+  }
+
+  completed(): readonly CompletedSlice[];
+  completed(number: number): CompletedSlice | undefined;
+  completed(number?: number): readonly CompletedSlice[] | CompletedSlice | undefined {
+    const profile = this.#sameSession() ? this.choices.selectedKey : undefined;
+    return number === undefined ? this.#results.all(profile) : this.#results.current(number, profile);
   }
 
   attach(update: () => void) {
+    this.#catalog?.unsubscribe();
     this.#update = update;
     this.#sessionChanged();
     this.#catalog = this.runtime.watch(profiles, (value) => {
       this.#sessionChanged();
-      this.choices.replace(value.status === "ready" ? value.data : []);
+      if (value.status !== "loading") this.choices.replace(value.status === "ready" ? value.data : []);
       this.#changed();
     });
+    this.#results.watchExpiry();
     this.#resumePolling();
   }
 
@@ -78,31 +92,38 @@ export class ServerSlice {
     this.#update = undefined;
     this.#catalog?.unsubscribe();
     this.#catalog = undefined;
+    this.#stopPending();
+    if (this.#foreground.status === "confirm" || this.#foreground.status === "preparing") this.#foreground = flow.idle;
+    this.#results.stop();
+    this.closePreview();
+  }
+
+  #stopPending() {
     this.#poll.stop();
     this.#operation?.abort();
     this.#operation = undefined;
-    if (this.#screen.status === "confirm" || this.#screen.status === "preparing") this.#screen = { status: "idle" };
-    this.#preview.close();
   }
 
   #sessionChanged() {
-    const session = this.runtime.session;
-    if (this.#session === session) return;
-    this.#session = session;
-    this.#poll.stop();
-    this.#operation?.abort();
-    this.#operation = undefined;
-    this.#device = undefined;
-    this.choices.replace([]);
-    this.#screen = { status: "idle" };
-    this.#preview.close();
+    if (this.#session === this.runtime.session) return;
+    this.#session = this.runtime.session;
+    this.#stopPending();
+    this.#upload.reset();
+    this.#cancelling = undefined;
+    this.choices.reset();
+    this.#foreground = flow.idle;
+    this.#results.clear();
+    this.closePreview();
   }
 
   #sameSession() {
     return this.#session !== null && this.runtime.session === this.#session;
   }
 
-  #changed = () => this.#update?.();
+  #changed = () => {
+    if (this.#results.preview.result && !this.selectedResult) this.closePreview();
+    else this.#update?.();
+  };
 
   choose(index: number) {
     if (this.busy) return;
@@ -112,64 +133,44 @@ export class ServerSlice {
 
   confirm(number: number) {
     const profile = this.choices.selected;
-    if (this.busy || !profile || !this.#sameSession()) return;
-    this.#screen = { status: "confirm", number, profile };
-    this.#changed();
+    if (this.busy || !profile || !this.#sameSession() || this.#results.selected !== number) return;
+    this.#foreground = { status: "confirm", number, profile };
+    this.closePreview();
   }
 
   dismiss() {
-    if (this.#screen.status !== "confirm") return;
-    this.#screen = { status: "idle" };
+    if (this.#foreground.status !== "confirm") return;
+    this.#foreground = flow.idle;
     this.#changed();
-  }
-
-  #source(): Source {
-    const saved = this.model.library?.saved;
-    if (saved) return { library: { project: saved.projectId, file: saved.fileId, revision: saved.revisionId } };
-    this.#device ??= newId();
-    return { device: this.#device };
   }
 
   async start(number: number) {
-    const screen = confirmation(this.#screen, number);
+    const screen = flow.confirmation(this.#foreground, number);
     if (!screen || !this.#sameSession()) return;
-    if (!this.choices.entries.includes(screen.profile)) return this.#fail(number, "profile_changed");
+    if (this.choices.selectedKey !== profileKey(screen.profile)) return this.#fail(number, "profile_changed");
     const operation = new AbortController();
     this.#operation = operation;
-    this.#screen = { ...screen, status: "preparing" };
+    this.#foreground = { ...screen, status: "preparing" };
     this.#changed();
-    try {
-      await this.#prepareAndSubmit(screen, operation);
-    } catch {
-      if (!this.#owns(operation)) return;
-      // A lost response is not evidence the upload failed. Look up this exact ID and never resend automatically.
-      if (this.#screen.status === "preparing") return this.#fail(number, "unsupported");
-    } finally {
-      if (this.#operation === operation) this.#operation = undefined;
-    }
+    await this.#send(screen, operation);
+    if (this.#operation !== operation) return;
+    this.#operation = undefined;
     this.#resumePolling();
   }
 
-  async #prepareAndSubmit(draft: Draft, operation: AbortController) {
-    const { number, profile } = draft;
-    const prepared = await this.model.preparePlate(number);
+  async #send(screen: flow.Draft, operation: AbortController) {
+    const answer = await this.#upload
+      .send(screen, operation.signal, (active) => {
+        if (!this.#owns(operation)) throw new Error("The slice no longer belongs to this session");
+        this.#foreground = { ...active, status: "tracking" };
+        this.#changed();
+      })
+      .catch(() => undefined);
     if (!this.#owns(operation)) return;
-    if (prepared?.status !== "ready") return this.#fail(number, prepared?.status ?? "unsupported");
-    const address = { id: newId(), plate: newId() };
-    const active = { number, address, profile };
-    this.#screen = { ...active, status: "tracking" };
-    this.#changed();
-    const answer = await this.runtime.mutate(submit, {
-      ...address,
-      source: this.#source(),
-      profile,
-      encoding: prepared.encoding,
-      file: prepared.file,
-      signal: operation.signal,
-    });
-    if (!this.#owns(operation)) return;
-    if (answer.status === "job") this.#received(active, answer.job);
-    else if (answer.code !== "invalid_reply") this.#fail(number, answer.code);
+    if (answer?.status === "job") this.#received(answer.active, answer.job);
+    else if (answer?.status === "refused" && answer.code !== "invalid_reply") this.#fail(screen.number, answer.code);
+    // If the reply was lost after uploading, poll the same tracking address; never upload it again.
+    else if (this.#foreground.status === "preparing") this.#fail(screen.number, "unsupported");
   }
 
   #owns(operation: AbortController) {
@@ -177,63 +178,73 @@ export class ServerSlice {
   }
 
   #fail(number: number, code: string) {
-    this.#screen = { status: "failed", number, code };
+    this.#finish({ status: "failed", number, code });
+  }
+
+  #finish(screen: flow.TerminalScreen) {
+    this.#poll.stop();
+    this.#foreground = flow.idle;
+    this.#results.finish(screen);
     this.#changed();
   }
 
-  #received(active: Active, job: Job) {
-    if (job.server !== active.profile.server) {
-      this.#poll.stop();
+  #received(active: flow.Active, job: Job) {
+    if (job.server !== active.profile.server || job.version !== active.profile.version) {
       return this.#fail(active.number, "invalid_reply");
     }
-    this.#screen = { number: active.number, address: active.address, profile: active.profile, status: "tracking", job };
-    if (!jobInProgress(job)) this.#poll.stop();
+    const { number, address, profile } = active;
+    const screen = { number, address, profile, status: "tracking" as const, job };
+    this.#results.accept(active, job);
+    if (!jobInProgress(job)) return this.#finish(screen);
+    this.#foreground = screen;
     this.#changed();
   }
 
   #resumePolling() {
-    const screen = this.#screen;
-    if (!needsStatus(screen)) return;
+    const screen = this.#foreground;
+    if (!flow.needsStatus(screen)) return;
     this.#poll.watch(this.runtime, screen.address, (update) => {
-      const latest = this.#screen;
-      if (!this.#sameSession() || latest.status !== "tracking" || latest.address !== screen.address) return;
+      const latest = this.#tracking(screen.address);
+      if (!latest) return;
       if ("job" in update) return this.#received(latest, update.job);
-      if (update.status === "missing") {
-        this.#poll.stop();
-        return this.#fail(latest.number, "not_found");
-      }
-      this.#screen = { ...latest, offline: true };
+      if (update.status === "missing") return this.#fail(latest.number, "not_found");
+      this.#foreground = { ...latest, offline: true };
       this.#changed();
     });
   }
 
+  #tracking(address: JobAddress) {
+    const screen = this.foreground;
+    return screen.status === "tracking" && screen.address === address ? screen : undefined;
+  }
+
   async cancel() {
-    const screen = this.#screen;
-    if (screen.status !== "tracking" || this.#cancelling || !this.#sameSession()) return;
-    const active = cancellation(screen);
-    if (!active) return;
-    this.#cancelling = true;
+    const screen = this.foreground;
+    const active = flow.cancellation(screen);
+    if (!active || this.#cancelling) return;
+    const address = active.address;
+    this.#cancelling = address;
     this.#changed();
     try {
-      const answer = await this.runtime.mutate(cancel, active);
-      if (answer.status === "job" && this.#screen === screen) this.#received(screen, answer.job);
+      const answer = await this.runtime.mutate(cancel, { ...address, attempt: active.attempt });
+      const latest = this.#tracking(address);
+      if (answer.status === "job" && latest) this.#received(latest, answer.job);
     } catch {
       // Polling can still tell whether the cancellation took effect.
     } finally {
-      this.#cancelling = false;
-      this.#changed();
+      if (this.#cancelling === address) {
+        this.#cancelling = undefined;
+        this.#changed();
+      }
     }
   }
 
   openPreview() {
-    const screen = this.#screen;
-    if (this.#sameSession() && screen.status === "tracking" && screen.job) {
-      return this.#preview.open(screen.address, screen.job, screen.profile);
-    }
-    return undefined;
+    const target = this.selectedResult;
+    return target && this.#results.openPreview(target);
   }
 
   closePreview() {
-    this.#preview.close();
+    this.#results.preview.close();
   }
 }

@@ -51,7 +51,8 @@ use api_error::{ApiError, TRANSFERS_BUSY};
 pub use artifacts::protected_input::LooseInput;
 pub use cleanup::Cleanup;
 pub use files::{
-    DeviceSliceSave, DeviceSliceSaved, ServerSlice, SliceLibrary, SliceSave, SliceSource,
+    DeviceSliceSave, DeviceSliceSaved, PreparedSliceBatch, ServerSlice, SliceBatchOutput,
+    SliceLibrary, SliceSave, SliceSource,
 };
 pub(crate) use inbox::Inboxes;
 pub use managed::{BindError as ManagedStorageBindError, ManagedStorage, PROJECTS_OWNER};
@@ -193,10 +194,7 @@ fn public_routes() -> Router<Library> {
             "/api/projects/library/{id}/revisions/{revision}/inputs",
             put(files::record_inputs).layer(DefaultBodyLimit::max(16 * 1024)),
         )
-        .route(
-            "/api/projects/library/{id}/revisions/{revision}/server-slice",
-            get(files::server_slice),
-        )
+        .merge(files::slice_routes())
         .merge(locks::routes())
         .merge(placement_routes())
         .route(

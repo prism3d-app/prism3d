@@ -3,15 +3,16 @@ import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
 import type { OpenModel } from "../../open/open-model";
 import type { Ready } from "../../open/worker-side";
-import { saveTarget } from "../../server/save";
+import { RESULT_GROUP_LIMIT } from "../../server/api";
+import { serverSliceFor } from "../../server/open-slice";
 import type { ServerSlice } from "../../server/slice";
-import { serverSliceFor } from "../../server/slice";
 import type { Toolpath } from "../../toolpath/format";
+import { DownloadSliceDialog } from "./download-slice-dialog";
 import { fitPanels, usePanelKey } from "./panels";
 import { PlateViewport } from "./plate-viewport";
 import { platesFor } from "./plates";
 import { SaveSliceDialog } from "./save-slice-dialog";
-import { resultDownload, serverPreviewStatus } from "./server-slice";
+import { serverPreviewStatus } from "./server-slice";
 import { ToolpathPreview } from "./toolpath-preview";
 import "./save-slice.css";
 
@@ -23,12 +24,14 @@ export class PlateEditor {
   #source: SavedRevision | File | undefined;
   readonly #viewport = new PlateViewport();
   readonly #save: SaveSliceDialog;
+  readonly #download: DownloadSliceDialog;
 
   constructor(
     private readonly host: HTMLElement,
     private readonly update: () => void,
   ) {
     this.#save = new SaveSliceDialog(host);
+    this.#download = new DownloadSliceDialog(host);
   }
 
   connect() {
@@ -52,6 +55,7 @@ export class PlateEditor {
     plates.update = this.update;
     if (runtime.apiBase("slicer")) {
       plates.server = serverSliceFor(runtime, model);
+      plates.server.selectPlate(plates.selectedPlate);
       plates.server.attach(this.#serverChanged);
     }
     this.#responsive();
@@ -59,6 +63,7 @@ export class PlateEditor {
 
   clear() {
     this.#save.close();
+    this.#download.close();
     this.#source = undefined;
     this.#serverPreview = undefined;
     this.#focus = undefined;
@@ -113,7 +118,9 @@ export class PlateEditor {
   };
 
   #serverChanged = () => {
-    this.#save.keepOnly(saveTarget(this.#plates?.server));
+    const slice = this.#plates?.server;
+    this.#save.keepOnly(slice?.selectedResult, slice?.completed());
+    this.#download.sync();
     if (this.host.ownerDocument.activeElement?.hasAttribute("data-dismiss-slice")) {
       this.#focus = "[data-start-slice]";
     }
@@ -136,7 +143,7 @@ export class PlateEditor {
         html`<div class="slicer-page-server-preview">${serverPreviewStatus(slice)}</div>`
       );
     }
-    return plates?.render(this.#viewport.render(plates.preview));
+    return plates?.render(this.#viewport.render(plates.preview), this.#downloadAction());
   }
 
   actions() {
@@ -149,7 +156,7 @@ export class PlateEditor {
         slice.closePreview();
       };
       return html`<button type="button" data-action="secondary" data-close-slice-preview
-        @click=${close}>Back to plate</button>${save}${resultDownload(slice)}`;
+        @click=${close}>Back to plate</button>${save}${this.#downloadAction()}`;
     }
     const plate = this.#plates?.selectedPlate;
     if (!slice.choices.entries.length || plate === undefined) return save;
@@ -163,12 +170,20 @@ export class PlateEditor {
 
   #saveAction(slice: ServerSlice) {
     const source = this.#source;
-    const target = saveTarget(slice);
-    return source && target && (slice.preview || this.#plates?.selectedPlate === target.number)
+    const target = slice.selectedResult;
+    return source && target
       ? html`<button type="button" data-action="secondary"
-          @click=${(event: Event) => this.#save.open(source, slice, target, event)}>${
-            source instanceof File ? "Save to Library…" : "Save sliced file"
-          }</button>`
+          @click=${(event: Event) => {
+            const current = slice.selectedResult;
+            if (!current) return;
+            const all = slice.completed();
+            this.#save.open(source, slice, current, event, all.length <= RESULT_GROUP_LIMIT ? all : [current]);
+          }}>${source instanceof File ? "Save to Library…" : "Save sliced file"}</button>`
       : nothing;
+  }
+
+  #downloadAction() {
+    const plates = this.#plates;
+    return plates?.server ? this.#download.action(plates.server, plates.downloadContext) : nothing;
   }
 }

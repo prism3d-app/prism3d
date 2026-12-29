@@ -18,7 +18,7 @@ pub(super) struct Reservations {
 enum Publication {
     WorkingDirectory(Uuid),
     Artifact { profile: Uuid, upload: Uuid },
-    DeviceSlice { profile: Uuid, save: Uuid },
+    Slice { profile: Uuid, save: Uuid },
 }
 
 pub(super) struct LocationPin {
@@ -96,14 +96,13 @@ impl Pool {
             .await
     }
 
-    /// Keep exact paired requests serialized while the SQLite writer is yielded.
-    pub(crate) async fn device_slice(
+    /// Keep exact slice requests serialized while the SQLite writer is yielded.
+    pub(crate) async fn slice_publication(
         &self,
         profile: Uuid,
         save: Uuid,
     ) -> Option<OwnedMutexGuard<()>> {
-        self.publication(Publication::DeviceSlice { profile, save })
-            .await
+        self.publication(Publication::Slice { profile, save }).await
     }
 
     async fn publication(&self, key: Publication) -> Option<OwnedMutexGuard<()>> {
@@ -111,5 +110,29 @@ impl Pool {
             Self::Postgres(_) => None,
             Self::Sqlite(owner) => Some(owner.reservations.publication(key).lock_owned().await),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_storage_location_stays_pinned_until_its_last_writer_releases_it() {
+        let reservations = Arc::new(Reservations::default());
+        let location = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        assert!(!reservations.pinned(location));
+        let first = reservations.pin(location);
+        let second = reservations.pin(location);
+        let unrelated = reservations.pin(other);
+
+        drop(first);
+        assert!(reservations.pinned(location));
+        drop(second);
+        assert!(!reservations.pinned(location));
+        assert!(reservations.pinned(other));
+        drop(unrelated);
+        assert!(!reservations.pinned(other));
     }
 }

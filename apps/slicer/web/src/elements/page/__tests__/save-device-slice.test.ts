@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
-import { job, jobs, offer, open, resetServerSlice, sliced } from "./server-slice-fixture";
+import { job, offer, open, resetServerSlice, sliced } from "./server-slice-fixture";
 
 afterEach(resetServerSlice);
 
@@ -8,7 +8,7 @@ const library = "/workshop/api/projects/library";
 const project = "c5eb29f3-5414-4965-a42f-3fdce4809550";
 const source = "5e7d6515-14e4-41db-a136-7cc7df4d3c49";
 const result = "8518b557-52cb-41c9-87f8-b396f6c27faf";
-const receipt = { project_id: project, source_revision_id: source, revision_id: result };
+const save = "/workshop/api/slicer/results/save-device";
 const action = "Save to Library…";
 
 async function ready() {
@@ -16,8 +16,12 @@ async function ready() {
   const address = await submit();
   uploadReply.resolve(job(address, sliced()));
   const button = await screen.findByRole("button", { name: action });
-  const save = `${jobs}/${address.id}/${address.plate}/save-device`;
-  return { http, button, save };
+  const receipt = {
+    project_id: project,
+    source_revision_id: source,
+    revisions: [{ job: address.id, plate: address.plate, revision_id: result }],
+  };
+  return { http, button, save, address, receipt };
 }
 
 function chooser(button: HTMLElement) {
@@ -60,7 +64,7 @@ test("choosing then canceling a new project does not create it or upload the sou
 });
 
 test("an existing-project save sends only the immutable source and links to the exact result", async () => {
-  const { http, button, save } = await ready();
+  const { http, button, save, address, receipt } = await ready();
   http.route(`GET ${library}`, {
     body: {
       projects: [
@@ -83,7 +87,7 @@ test("an existing-project save sends only the immutable source and links to the 
   const { plan, file } = sent(request?.body);
   expect(plan).toEqual({
     destination: { type: "existing", project_id: project },
-    name: "Enclosure · Plate 01",
+    items: [{ job: address.id, plate: address.plate, number: 1, name: "Enclosure · Plate 01" }],
     save_id: expect.any(String),
   });
   expect(file.name).toBe("Enclosure.3mf");
@@ -92,8 +96,8 @@ test("an existing-project save sends only the immutable source and links to the 
 });
 
 test("a malformed receipt keeps the selected new project and retries the same paired save", async () => {
-  const { http, button, save } = await ready();
-  http.route(`POST ${save}`, { body: { ...receipt, revision_id: source } });
+  const { http, button, save, receipt } = await ready();
+  http.route(`POST ${save}`, { body: { ...receipt, revisions: [{ ...receipt.revisions[0], revision_id: source }] } });
   let dialog = chooser(button);
   nameProject(dialog, "New bench");
   click(dialog, "Save to Library");
@@ -112,7 +116,7 @@ test("a malformed receipt keeps the selected new project and retries the same pa
 });
 
 test("a definite refusal lets the user pick another project without reusing the rejected intent", async () => {
-  const { http, button, save } = await ready();
+  const { http, button, save, receipt } = await ready();
   http.route(`POST ${save}`, { status: 403, body: { code: "forbidden" } });
   const dialog = chooser(button);
   nameProject(dialog, "Rejected");

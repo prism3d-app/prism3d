@@ -6,7 +6,7 @@ use sqlx::{SqlitePool, sqlite::SqliteConnectOptions};
 
 const SLICE_DB: &str = "slicer.sqlite3";
 pub(super) const DESIGN: &[u8] = include_bytes!("../../../../../../e2e/fixtures/inbox/hook.3mf");
-const PLATE: &[u8] = b"plate B";
+pub(super) const PLATE: &[u8] = b"plate B";
 pub(super) const RESULT: &[u8] = b"G1 X1";
 const SETTINGS: &str = r#"{"slicer":"prusa_slicer","profiles":{"printer":"Native 0.4","process":"Quality","filaments":["PLA Blue","Support"],"overrides":{"layer_height":"0.17"}}}"#;
 
@@ -302,7 +302,7 @@ async fn fork_snapshot(api: &Router, project: &str, generation: &Value) -> Value
     copied["project_id"].clone()
 }
 
-async fn expire_job(f: &Fixture) {
+pub(super) async fn expire_job(f: &Fixture) {
     let pool =
         SqlitePool::connect_with(SqliteConnectOptions::new().filename(f.root.join(SLICE_DB)))
             .await

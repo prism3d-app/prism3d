@@ -12,15 +12,18 @@ use axum::{extract::Multipart, http::StatusCode};
 use chrono::{DateTime, Utc};
 use prism3d_contracts::{
     host::identity_v1::{Caller, CallerAudience},
-    slicer_v2::PlateId,
+    slicer_v2::{PlateId, publication::SavedBatch},
 };
 use project_service::{
-    DeviceSliceSave, ServerSlice, SliceLibrary, SliceSave, SliceSource, VerifiedProfile,
+    DeviceSliceSave, ServerSlice, SliceBatchOutput, SliceLibrary, SliceSave, SliceSource,
+    VerifiedProfile,
 };
 use slicer_service::{
     Download, Error,
     model::{Job, Printer, ProjectId, RevisionId, Source},
-    ports::{Access, DeviceSaved, Hold, Operation, Owner, Save, Scope},
+    ports::{
+        Access, Batch, BatchSource, DeviceSaved, Hold, Operation, Owner, Save, Scope, Selection,
+    },
 };
 
 pub(super) struct Workspace {
@@ -129,12 +132,12 @@ impl Access for Workspace {
                 Scope::Preferences(target) | Scope::Configure(target) | Scope::Slice(_, target) => {
                     self.target(target).await?;
                 }
-                Scope::Profiles | Scope::File(_) | Scope::History(_) => (),
+                Scope::Profiles | Scope::Publish | Scope::File(_) | Scope::History(_) => (),
             }
             match scope {
                 Scope::File(source) | Scope::Slice(source, _) => self.check(&[source]).await?,
                 Scope::History(sources) => self.check(sources).await?,
-                Scope::Profiles | Scope::Preferences(_) | Scope::Configure(_) => (),
+                Scope::Profiles | Scope::Publish | Scope::Preferences(_) | Scope::Configure(_) => {}
             }
             Ok(Hold {
                 owner: Owner(admission.id()),
@@ -199,6 +202,55 @@ impl Access for Workspace {
             })
         })
     }
+
+    fn save_batch<'a>(
+        &'a self,
+        selection: Selection<'a>,
+        intent: Batch,
+    ) -> Operation<'a, SavedBatch> {
+        Box::pin(async move {
+            let owner = selection.owner().0;
+            let (batch, kind) = match intent {
+                Batch::Library(plan) => (
+                    SliceLibrary::prepare_batch(owner, plan),
+                    BatchSource::Library,
+                ),
+                Batch::Device(upload) => (
+                    self.library.prepare_device_batch(owner, upload).await,
+                    BatchSource::Device,
+                ),
+            };
+            let batch = batch.map_err(refusal)?;
+            if let Some(saved) = self.library.replay_batch(&batch).await.map_err(refusal)? {
+                return Ok(saved);
+            }
+            let selected = match selection.read(batch.items(), kind).await {
+                Ok(selected) => selected,
+                Err(error) => {
+                    // A concurrent publisher can commit just as a private job expires.
+                    return self
+                        .library
+                        .replay_batch(&batch)
+                        .await
+                        .map_err(refusal)?
+                        .ok_or(error);
+                }
+            };
+            let mut outputs = Vec::with_capacity(selected.len());
+            for (item, result) in batch.items().iter().zip(&selected) {
+                let (metadata, input) =
+                    library_output(&result.job, item.plate, &result.output).await?;
+                outputs.push(SliceBatchOutput {
+                    job: result.job.request.id.0,
+                    metadata,
+                    input,
+                });
+            }
+            let saved = self.library.save_batch(batch, outputs).await;
+            drop(selected);
+            saved.map_err(refusal)
+        })
+    }
 }
 
 async fn library_output(
@@ -214,6 +266,7 @@ async fn library_output(
     let metadata = ServerSlice {
         source: library_source(job.request.source),
         plate: selected.id,
+        number: None,
         engine_version: job.version.clone(),
         settings: selected.settings.clone(),
         settings_sha256: selected.settings_digest.0,
