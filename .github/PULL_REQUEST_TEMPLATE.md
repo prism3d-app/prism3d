@@ -9,3 +9,4 @@
 ## Docs
 
 <!-- Link the affected Help or contributor docs, or explain why no docs changed. -->
+<!-- If a shared boundary changes, link the decision and affected views in https://github.com/prism3d-app/prism3d-architecture and identify the consumers. -->

@@ -2,6 +2,7 @@
 
 - Verify this checkout and branch before editing. Read the nearest `AGENTS.md` and the docs it points at.
 - GitHub [`prism3d-app/prism3d`](https://github.com/prism3d-app/prism3d) `main` is the source. Start new work on a branch from `origin/main`.
+- Before changing ownership, shared contracts, trust, execution or distribution, compare the [Today and Target views](https://github.com/prism3d-app/prism3d-architecture) and follow [ecosystem review](https://github.com/prism3d-app/prism3d-architecture/blob/main/CONTRIBUTING.md). Link the affected decision and model change in the PR. Keep app decisions and tests here.
 - Work items live on the [Prism3D GitHub Project](https://github.com/orgs/prism3d-app/projects/1). This repository does not use BMad and does not keep a second planning store.
 - When you start a task or feature, set both its GitHub issue planning status and its Prism3D Project `Status` to `In progress` (`In Progress` on the Project). When the issue's scope is complete, set both to `Done`, which closes the issue as completed. Verify both fields rather than assuming a change to one updates the other.
 - Apply the same rule to parent features and epics: once a sub-issue is `In Progress` or `Done`, the parent is `In Progress` until all its sub-issues are `Done`. Then set both parent statuses to `Done`. Check each affected ancestor when updating a child.
