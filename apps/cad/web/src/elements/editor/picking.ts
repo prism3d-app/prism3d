@@ -215,15 +215,22 @@ export class Picking implements ReactiveController {
 
   #key = (event: KeyboardEvent) => {
     if (this.host.extruding || !isClear(event)) return;
-    if (this.menu.close() || this.repair.cancel() || this.inspection.escape()) return event.preventDefault();
+    if (this.#closeTool() || this.#clearSelection()) event.preventDefault();
+  };
+
+  #closeTool() {
+    return this.menu.close() || this.repair.cancel() || this.inspection.escape();
+  }
+
+  #clearSelection() {
     const selection = this.#selection;
-    if (!selection) return;
+    if (!selection) return false;
     if (selection.picked.length) selection.clear();
     else if (selection.measuring) {
       selection.measure(false);
       this.host.querySelector<HTMLElement>(".cad-editor-measure-tool")?.focus();
-    } else return;
-    event.preventDefault();
+    } else return false;
     this.host.requestUpdate();
-  };
+    return true;
+  }
 }

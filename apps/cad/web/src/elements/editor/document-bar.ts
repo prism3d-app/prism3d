@@ -1,5 +1,5 @@
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
-import { html, nothing } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
 import type { OpenDesign } from "../../open/open-design";
 import { downloadHref } from "../../open/saved-design";
 
@@ -62,4 +62,15 @@ export function documentBar(design: OpenDesign, runtime: () => BrowserRuntime, a
       <button type="button" data-action="secondary" ?disabled=${actions.modeling} @click=${actions.open}>Open…</button>
       ${last(design, runtime, actions)}
     </header>`;
+}
+
+export function editorTools(
+  hasPanel: boolean | undefined,
+  togglePanel: () => void,
+  tools: readonly (TemplateResult | typeof nothing)[],
+) {
+  return html`<div class="cad-editor-tools" role="toolbar" aria-label="Tools">
+    ${hasPanel === undefined ? nothing : html`<button type="button" class="chip" @click=${togglePanel}>${hasPanel ? "Hide steps" : "Show steps"}</button>`}
+    ${tools}
+  </div>`;
 }

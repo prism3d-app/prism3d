@@ -76,7 +76,9 @@ test("drag release extrudes a circle once, with no step while dragging", async (
   await choose(page, "Circle");
   const arrow = page.getByRole("button", { name: "Extrusion depth handle" });
   await expect(arrow).toBeVisible();
-  await expect(page.locator("viewport-view")).toHaveJSProperty("bodies", expect.arrayContaining([expect.anything()]));
+  const candidateCount = () =>
+    page.locator("viewport-view").evaluate((view: Element & { bodies?: readonly unknown[] }) => view.bodies?.length);
+  await expect.poll(candidateCount).toBe(1);
   const box = await arrow.boundingBox();
   if (!box) throw new Error("Missing extrusion handle");
   const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];

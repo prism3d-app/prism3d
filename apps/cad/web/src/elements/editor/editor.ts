@@ -3,7 +3,7 @@ import { html, LitElement, nothing, type PropertyValues } from "lit";
 import type { OpenDesign } from "../../open/open-design";
 import type { PartKind } from "../../select/parts";
 import { BodyTree } from "./bodies";
-import { documentBar } from "./document-bar";
+import { documentBar, editorTools } from "./document-bar";
 import { CadExtrude } from "./extrude";
 import { FaceRepair } from "./face-repair";
 import { CadInspection } from "./inspection";
@@ -192,17 +192,7 @@ export class CadEditor extends LitElement {
         open: this.#close,
         save: this.#save,
       })}
-      <div class="cad-editor-tools" role="toolbar" aria-label="Tools">
-        ${
-          modeling
-            ? nothing
-            : html`
-          <button type="button" class="chip" @click=${this.#togglePanel}>${hasPanel ? "Hide steps" : "Show steps"}</button>`
-        }
-        ${this.extruding ? nothing : this.#sketch.tool()}
-        ${sketching ? nothing : this.#extrude.tool()}
-        ${modeling ? nothing : this.#measure.tool()}
-      </div>
+      ${editorTools(modeling ? undefined : hasPanel, this.#togglePanel, this.#modelTools())}
       <section class="cad-editor-view" aria-label="Design" aria-busy=${shown.isBuilding}>
         <div ?hidden=${sketching}>
           ${this.#viewport.render()}
@@ -215,12 +205,24 @@ export class CadEditor extends LitElement {
         ${this.#sketch.render()}
       </section>
       <footer class="cad-editor-status">
-        ${sketching ? this.#sketch.status() : this.extruding ? this.#extrude.status() : selectionStatus(design, isSlow, this.#picking, this.#inspection, this.#repair)}
+        ${this.#status(design, isSlow)}
         <p class="cad-editor-note cad-editor-shortcut">
           <kbd class="cad-editor-key">Shift+H</kbd> ${hasPanel ? "Hide panels" : "Show panels"}
         </p>
         <p class="cad-editor-note">${shown.state.design.units}</p>
       </footer>`;
+  }
+
+  #modelTools() {
+    if (this.#sketch.active) return [this.#sketch.tool()];
+    if (this.extruding) return [this.#extrude.tool()];
+    return [this.#sketch.tool(), this.#extrude.tool(), this.#measure.tool()];
+  }
+
+  #status(design: OpenDesign, isSlow: boolean) {
+    if (this.#sketch.active) return this.#sketch.status();
+    if (this.extruding) return this.#extrude.status();
+    return selectionStatus(design, isSlow, this.#picking, this.#inspection, this.#repair);
   }
 
   #panel(design: OpenDesign) {

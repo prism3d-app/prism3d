@@ -53,6 +53,16 @@ function previewStep({ steps }: Design) {
   return id;
 }
 
+function resolveExtrusion(sketches: ReadonlyMap<string, Profile>, design: Design, given: unknown) {
+  const input = readExtrudeInput(given);
+  const profile = input && sketches.get(input.profile.step);
+  if (!input || !profile) return undefined;
+  const parameters = parameterValues(design.parameters);
+  if (!parameters.ok) return undefined;
+  const distance = evaluate(input.distance, fields.distance.of, parameters.values);
+  return distance.ok ? { profile, distance: distance.value } : undefined;
+}
+
 export function drawExtrusion(
   engine: Engine,
   sketches: ReadonlyMap<string, Profile>,
@@ -60,16 +70,11 @@ export function drawExtrusion(
   given: unknown,
   tolerance: number,
 ): ResultBody | undefined {
-  const input = readExtrudeInput(given);
-  const profile = input && sketches.get(input.profile.step);
-  if (!input || !profile) return undefined;
-  const parameters = parameterValues(design.parameters);
-  if (!parameters.ok) return undefined;
-  const distance = evaluate(input.distance, fields.distance.of, parameters.values);
-  if (!distance.ok) return undefined;
+  const resolved = resolveExtrusion(sketches, design, given);
+  if (!resolved) return undefined;
   const step = previewStep(design);
   try {
-    const body = solid(engine, step, profile, distance.value);
+    const body = solid(engine, step, resolved.profile, resolved.distance);
     try {
       return { id: `${step}/1`, mesh: engine.draw(body, tolerance).mesh };
     } finally {

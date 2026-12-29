@@ -92,6 +92,10 @@ export class CadViewport implements ReactiveController {
     view.partContext = !extruding && !this.repair.phase;
     view.appearance = this.inspection.appearance;
     view.toolPanel = this.measure.panel;
+    this.#fit(view, design, extruding);
+  }
+
+  #fit(view: ViewportView, design: OpenDesign, extruding: boolean) {
     if (!extruding) this.#previewFit = false;
     if (!view.bodies.length || (extruding ? this.#previewFit : this.#hasFit)) return;
     if (extruding) {
