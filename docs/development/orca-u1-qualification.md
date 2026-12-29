@@ -274,8 +274,9 @@ job's recorded checksum and checks that the preview draws the model, not
 the startup purge. A missing native profile fails the test instead of
 falling back to a mock.
 
-Build a local Projects candidate from the current release and the qualified
-pinned Orca runtime and stock profiles above. The disposable sandboxes
+Follow the [local image build recipe](orca-packaged-editor.md) for the
+current release and the qualified pinned Orca runtime and stock profiles.
+The disposable sandboxes
 require a new `prism3d-e2e-images-*` build project containing `<project>-projects`
 for that candidate, plus the matching `<project>-identity-host` for Workspace
 and `<project>-prism3d`, `<project>-workshop-schema` and `<project>-mocks`
