@@ -1,7 +1,10 @@
 //! Passkeys as the database keeps them (ADR 0004).
 
 use prism3d_host_db::{Pool, Read, Transaction, query_pool, query_read, query_tx};
-use sea_query::{Asterisk, Expr, ExprTrait, Func, JoinType, LockType, PostgresQueryBuilder, Query};
+use sea_query::{
+    Asterisk, Expr, ExprTrait, Func, JoinType, LockType, PostgresQueryBuilder, Query,
+    SelectStatement,
+};
 use sea_query_sqlx::SqlxBinder;
 use sqlx::AssertSqlSafe;
 use sqlx::types::Json;
@@ -12,20 +15,6 @@ use webauthn_rs::prelude::Passkey;
 
 use super::cookie::Way;
 use crate::database::lock;
-
-/// True while passkey `id` is still on `profile`.
-pub async fn passkey_of(pool: &Pool, id: Uuid, profile: Uuid) -> Result<bool, sqlx::Error> {
-    let select = Query::select()
-        .expr(Expr::exists(
-            Query::select()
-                .expr(Expr::val(1))
-                .from("passkeys")
-                .and_where(owned_key(id, profile))
-                .take(),
-        ))
-        .take();
-    query_pool!(pool, select, query_scalar_with, fetch_one)
-}
 
 /// The credential ids of every passkey on `profile`, so a device that holds one is not asked to
 /// make another, which would replace it there.
@@ -39,19 +28,31 @@ pub async fn credential_ids(pool: &Pool, profile: Uuid) -> Result<Vec<Credential
     Ok(ids.into_iter().collect())
 }
 
-/// Recheck the exact credential on the same executor as its profile.
-/// PostgreSQL keeps both locks until the caller's transaction ends.
-pub(super) async fn check_way(db: Read<'_, '_>, way: Way, profile: Uuid) -> sqlx::Result<bool> {
+/// Raw provider cookies must match the deployment's expected issuer; evidence
+/// already admitted by the Host can recheck the same immutable link ID.
+pub(super) fn select_way(way: Way, profile: Uuid, issuer: Option<&str>) -> SelectStatement {
     let (table, column, id) = match way {
         Way::Passkey(id) => ("passkeys", "id", id),
         Way::Linked { link, .. } => ("profile_sign_ins", "link_id", link),
     };
-    let mut select = Query::select()
+    Query::select()
         .column(column)
         .from(table)
         .and_where(Expr::col(column).eq(id))
         .and_where(Expr::col("profile_id").eq(profile))
-        .take();
+        .and_where_option(issuer.map(|issuer| Expr::col("issuer").eq(issuer)))
+        .take()
+}
+
+/// Recheck the exact credential on the same executor as its profile.
+/// A write fence keeps both PostgreSQL locks until the transaction ends.
+pub(super) async fn hold_way(
+    db: Read<'_, '_>,
+    way: Way,
+    profile: Uuid,
+    issuer: Option<&str>,
+) -> sqlx::Result<bool> {
+    let mut select = select_way(way, profile, issuer);
     lock(&mut select, db.engine(), LockType::Share);
     let held: Option<Uuid> = query_read!(db, select, query_scalar_with, fetch_optional)?;
     Ok(held.is_some())

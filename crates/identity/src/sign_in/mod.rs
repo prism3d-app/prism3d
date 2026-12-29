@@ -42,7 +42,8 @@ pub use provider_file::Secrets;
 pub use provider_file::read_providers;
 pub use provider_file::read_providers_file;
 pub use session::{
-    Target, admit_access, admitted, authorize, checked_session, current_profile, current_session,
+    Target, admit_access, admitted, authorize, authorize_session, checked_session, current_profile,
+    current_session,
 };
 pub use token_fault::log_id_token_refusal;
 

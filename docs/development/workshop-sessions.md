@@ -174,6 +174,11 @@ for mutations and does not grant access on its own. Host snapshot tests verify
 that session rows are not exported. Release sign-in, cookie issuance, and
 permission checks are not switched to this store yet.
 
+The existing admission path now verifies the grant and exact sign-in method
+in one database query and forwards the verified session, never a second decode
+of the cookie. Cookie-based write rechecks apply the same configured-provider
+and issuer binding while holding the authority rows in the caller's transaction.
+
 The [#1420 trial](https://github.com/prism3d-app/prism3d/issues/1420#issuecomment-8151354235)
 confirmed local passkey return and recovery but found a persistent cookie on a
 shared browser. It did not implement this session store. Use clock-controlled

@@ -9,15 +9,11 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::http::{HeaderMap, Method};
 use axum::routing::get;
-use prism3d_host_db::query_pool;
-use sea_query::{Expr, ExprTrait, Query as SqlQuery};
-
 use uuid::Uuid;
 
 use super::cookie::Session;
 use super::cookie::Way;
 use super::cookie::open_session;
-use super::passkey_store::passkey_of;
 use super::permissions;
 use super::provider::configured;
 use crate::app::AppState;
@@ -54,11 +50,28 @@ pub async fn authorize(
     headers: &HeaderMap,
     target: Target,
 ) -> Result<ForwardedIdentity, StatusCode> {
-    let access = permissions::current(state, headers)
+    authorize_session(state, headers, target)
+        .await
+        .map(|(identity, _)| identity)
+}
+
+/// Return the exact session admitted by the Host along with the forwarded
+/// identity. A downstream write fence must hold this evidence, not reopen the
+/// transport cookie to manufacture a second copy.
+///
+/// # Errors
+/// Returns 401 for a missing session, 403 for an ineligible grant, or 500 if
+/// Host authority cannot be read.
+pub async fn authorize_session(
+    state: &AppState,
+    headers: &HeaderMap,
+    target: Target,
+) -> Result<(ForwardedIdentity, Session), StatusCode> {
+    let (session, access) = checked_access(state, headers)
         .await
         .map_err(unread("reading the caller's permissions"))?
         .ok_or(StatusCode::UNAUTHORIZED)?;
-    admit_access(target, &access)
+    Ok((admit_access(target, &access)?, session))
 }
 
 /// Apply the target's admission rule to a current grant verified by the Host.
@@ -120,31 +133,39 @@ pub async fn checked_session(
     state: &AppState,
     headers: &HeaderMap,
 ) -> Result<Option<Session>, sqlx::Error> {
-    let Some(session) = named_cookie(headers, SESSION_COOKIE)
-        .and_then(|value| open_session(&state.session_key, &value))
-    else {
+    Ok(checked_access(state, headers)
+        .await?
+        .map(|(session, _)| session))
+}
+
+pub(super) async fn checked_access(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<Option<(Session, permissions::Access)>, sqlx::Error> {
+    let Some(presented) = presented(state, headers) else {
         return Ok(None);
     };
-    let way_in = match session.way {
-        Way::Linked { provider, link } => {
-            let Some(provider) = configured(&state.providers, provider) else {
-                return Ok(None);
-            };
-            let select = SqlQuery::select()
-                .expr(Expr::exists(
-                    SqlQuery::select()
-                        .expr(Expr::val(1))
-                        .from("profile_sign_ins")
-                        .and_where(Expr::col("profile_id").eq(session.profile_id))
-                        .and_where(Expr::col("link_id").eq(link))
-                        .and_where(Expr::col("issuer").eq(provider.issuer()))
-                        .take(),
-                ))
-                .take();
-            query_pool!(&state.pool, select, query_scalar_with, fetch_one)?
-        }
-        Way::Passkey(id) => passkey_of(&state.pool, id, session.profile_id).await?,
+    let access =
+        permissions::read_bound_access(&state.pool, &presented.session, presented.issuer).await?;
+    Ok(access.map(|access| (presented.session, access)))
+}
+
+/// Bind a cookie to the current deployment before checking its credential on
+/// either a read snapshot or the caller's existing write transaction.
+pub(super) struct PresentedSession<'a> {
+    pub session: Session,
+    pub issuer: Option<&'a str>,
+}
+
+pub(super) fn presented<'a>(
+    state: &'a AppState,
+    headers: &HeaderMap,
+) -> Option<PresentedSession<'a>> {
+    let value = named_cookie(headers, SESSION_COOKIE)?;
+    let session = open_session(&state.session_key, &value)?;
+    let issuer = match session.way {
+        Way::Linked { provider, .. } => Some(configured(&state.providers, provider)?.issuer()),
+        Way::Passkey(_) => None,
     };
-    let version = permissions::version(&state.pool, session.profile_id).await?;
-    Ok((way_in && Some(session.version) == version && !session.expired()).then_some(session))
+    Some(PresentedSession { session, issuer })
 }

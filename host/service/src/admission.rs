@@ -10,8 +10,6 @@ use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{MethodRouter, get};
 use prism3d_identity::ForwardedIdentity;
-use prism3d_identity::cookie::open_session;
-use prism3d_identity::cookie_headers::{SESSION_COOKIE, named_cookie};
 use prism3d_identity::sign_in::{self, Target};
 use tower_http::services::ServeDir;
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -108,17 +106,11 @@ async fn authenticate(
     mut request: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
-    let identity = sign_in::authorize(&host, request.headers(), target).await?;
+    let (identity, session) = sign_in::authorize_session(&host, request.headers(), target).await?;
     if !prism3d_identity::matches_profile(request.headers(), identity.profile()) {
         return Err(StatusCode::FORBIDDEN);
     }
-    if let ForwardedIdentity::Admin(profile) = identity {
-        // authorize checked the provider, credential and grant. Pass only
-        // the session for the write fence, never the cookie or signing key.
-        let session = named_cookie(request.headers(), SESSION_COOKIE)
-            .and_then(|value| open_session(&host.session_key, &value))
-            .filter(|session| session.profile_id == profile)
-            .ok_or(StatusCode::FORBIDDEN)?;
+    if let ForwardedIdentity::Admin(_) = identity {
         request.extensions_mut().insert(session);
     }
     let headers = request.headers_mut();
