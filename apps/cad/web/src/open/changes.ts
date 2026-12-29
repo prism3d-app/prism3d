@@ -21,13 +21,16 @@ const resultOf = (view: View, design: Design): Result => ({
  * Keeps the design as soon as it changes, and again with its shapes when they are built. Until then the last good shapes
  * go with it, which say which design they are of. Gives what a file of the design has in it now.
  */
-export function followChanges(session: DesignSession, keeper: Keeper, { isChanged = false, result, files }: Before) {
-  const given = files && { files };
+export function followChanges(
+  session: DesignSession,
+  keeper: Keeper | undefined,
+  { isChanged = false, result, files }: Before,
+) {
   let last = result;
   let seen: Pick<Snapshot, "state" | "view" | "isBuilding"> = { ...session.snapshot, isBuilding: isChanged };
   const opened = seen.state.number;
 
-  const content = (): PackageContent => ({ design: session.snapshot.state.design, result: last, ...given });
+  const content = (): PackageContent => ({ design: session.snapshot.state.design, result: last, files });
   const hasNews = ({ state, isBuilding }: Snapshot) => state !== seen.state || isBuilding !== seen.isBuilding;
   const look = () => {
     const now = session.snapshot;
@@ -36,10 +39,10 @@ export function followChanges(session: DesignSession, keeper: Keeper, { isChange
     if (view && view !== seen.view) last = resultOf(view, state.design);
     const isNew = hasNews(now) && (isChanged || state.number > opened);
     seen = now;
-    if (isNew) keeper.keep(content());
+    if (isNew) keeper?.keep(content());
   };
 
   session.subscribe(look);
-  if (isChanged) keeper.keep(content());
+  if (isChanged) keeper?.keep(content());
   return content;
 }

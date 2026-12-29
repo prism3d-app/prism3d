@@ -1,18 +1,11 @@
 import { expect, spyOn, test } from "bun:test";
 import { fileURLToPath } from "node:url";
-import { readStepExchange, startKernel } from "@prism3d/shared/cad/kernel";
-import { digestOf } from "@prism3d/shared/cad/result";
-import { BooleanOp, OcctError, OcctErrorCode } from "occt-wasm";
-import { StepTypes } from "../../design/step-types";
-import { readPackage, writePackage } from "../../package/package";
+import { startKernel, takeStepBodies } from "@prism3d/shared/cad/kernel";
+import { OcctError, OcctErrorCode } from "occt-wasm";
 import { readCadStep } from "../step";
+import { fixture } from "./fixtures";
 
 const wasm = await Bun.file(fileURLToPath(import.meta.resolve("occt-wasm/dist/occt-wasm.wasm"))).arrayBuffer();
-
-function fixture(name: string) {
-  // These are the independent CADProps exports already exercised by the Slicer suite.
-  return Bun.file(new URL(`../../../../../slicer/web/src/open/__tests__/fixtures/step/${name}.step`, import.meta.url));
-}
 
 test("the inch block has its physical dimensions in millimetres without tessellation", async () => {
   using kernel = await startKernel(wasm);
@@ -44,43 +37,17 @@ test("the two named occurrences remain separate and keep their placement", async
   );
 });
 
-test("the exact STEP attachment reopens without a mesh and its placed solid can be cut", async () => {
-  const original = fixture("assembly");
-  const source = await original.bytes();
-  const digest = digestOf(source);
+test("taking the assembly transfers only its two placed solids, which their new owner can release", async () => {
   using kernel = await startKernel(wasm);
-  const read = await readCadStep(original, async () => kernel);
+  const earlier = kernel.makeBox(1, 2, 3);
+  const read = takeStepBodies(await fixture("assembly").bytes(), kernel);
   if (read.status !== "ready") throw new Error(read.status);
-  // Only exercise the existing attachment mechanism; there is no STEP feature in the design yet.
-  const design = { units: "mm", parameters: [], steps: [], bodies: [] } as const;
-  const saved = await writePackage({ design, files: new Map([[digest, read.source]]) });
-  if (!saved) throw new Error("The fixture should fit in a design package");
-  const reopened = await readPackage(saved, new StepTypes([]));
-  if (reopened.status !== "ready") throw new Error(reopened.status);
-  expect(reopened.files.get(digest)).toEqual(source);
-  expect(reopened.result).toBeUndefined();
-  await cutReopened(reopened.files.get(digest));
+  expect(kernel.shapeCount).toBe(3);
+  expect(read.solids.map((solid) => kernel.getBoundingBox(solid).xmin)).toEqual([0, 40]);
+  for (const solid of read.solids) kernel.release(solid);
+  expect(kernel.shapeCount).toBe(1);
+  expect(kernel.getVolume(earlier)).toBeCloseTo(6, 6);
 });
-
-async function cutReopened(bytes: Uint8Array | undefined) {
-  if (!bytes) throw new Error("Missing STEP attachment");
-  using kernel = await startKernel(wasm);
-  const tool = kernel.translate(kernel.makeBox(2, 20, 30), 40, 0, 0);
-  const volumes = new Map<string | null, number>();
-  const status = await readStepExchange(new Blob([new Uint8Array(bytes)]), {}, (exchange) =>
-    exchange.visitSolids(kernel, {
-      solid(shape, name) {
-        const cut = kernel.booleanOp(BooleanOp.Cut, [shape], [tool]).result;
-        if (!kernel.isValid(cut)) return false;
-        volumes.set(name, kernel.getVolume(cut));
-        return true;
-      },
-    }),
-  );
-  expect(status).toBe("ready");
-  expect(volumes.get("Block 1")).toBeCloseTo(6000, 6);
-  expect(volumes.get("Block 2")).toBeCloseTo(4800, 6);
-}
 
 test("surface-only STEP is not reported as a damaged exchange", async () => {
   using kernel = await startKernel(wasm);
@@ -109,6 +76,24 @@ test("an invalid solid refuses the whole assembly and identifies the affected oc
     name: "Block 2",
     number: 2,
   });
+  expect(kernel.shapeCount).toBe(0);
+});
+
+test("refusing the second occurrence releases even the first solid intended for transfer", async () => {
+  using kernel = await startKernel(wasm);
+  const source = await fixture("assembly").bytes();
+  const earlier = kernel.makeBox(1, 2, 3);
+  const validate = kernel.isValid.bind(kernel);
+  const invalid = spyOn(kernel, "isValid").mockImplementation((shape) => kernel.getBoundingBox(shape).xmin < 40);
+  expect(takeStepBodies(source, kernel)).toEqual({ status: "invalid-solid", name: "Block 2", number: 2 });
+  expect(kernel.shapeCount).toBe(1);
+  expect(kernel.getVolume(earlier)).toBeCloseTo(6, 6);
+  invalid.mockImplementation(validate);
+  const retry = takeStepBodies(source, kernel);
+  if (retry.status !== "ready") throw new Error(retry.status);
+  expect(retry.solids.map((solid) => kernel.getBoundingBox(solid).xmin)).toEqual([0, 40]);
+  for (const solid of retry.solids) kernel.release(solid);
+  expect(kernel.shapeCount).toBe(1);
 });
 
 test("kernel memory exhaustion while measuring a solid is capacity, not damaged geometry", async () => {

@@ -54,4 +54,4 @@ Copy [the template](template.md). Status is `proposed` until Milestone 1, then `
 - [0034 Slice in the browser by default, with optional native server jobs](0034-slicing.md)
 - [0035 Keep workshop membership separate from public creator identity](0035-workshop-and-creator-identities.md)
 - [0036 Share one Extension Store for approved WebAssembly packages across apps](0036-extension-store.md)
-- [0037 Build browser engines against a public slicing SDK in this repository](0037-slicing-sdk.md)
+- [0037 Build browser engines against an independent headless slicing SDK](0037-slicing-sdk.md)

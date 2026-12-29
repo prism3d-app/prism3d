@@ -1,3 +1,4 @@
+import { isDigest } from "@prism3d/shared/cad";
 import { isRecord } from "@prism3d/shared/cad/shape";
 import type { Json, QuantityKind } from "./design";
 import { MAX_FORMULA_LENGTH } from "./formula/tokens";
@@ -8,6 +9,7 @@ export type Field = { readonly optional?: true } & (
   | { readonly kind: "formula"; readonly of: QuantityKind }
   | { readonly kind: "reference"; readonly to: readonly Reference["kind"][] }
   | { readonly kind: "choice"; readonly from: readonly string[] }
+  | { readonly kind: "attachment" }
   | { readonly kind: "flag" }
   | { readonly kind: "list"; readonly of: Field; readonly min: number; readonly max: number }
   | { readonly kind: "group"; readonly fields: Fields }
@@ -44,6 +46,8 @@ function readSingle(field: Exclude<Field, { kind: "list" | "group" }>, value: un
     }
     case "choice":
       return typeof value === "string" && field.from.includes(value) ? value : undefined;
+    case "attachment":
+      return isDigest(value) ? value : undefined;
     case "flag":
       return typeof value === "boolean" ? value : undefined;
     default:

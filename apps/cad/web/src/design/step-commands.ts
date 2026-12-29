@@ -72,13 +72,14 @@ export const stepCommands = {
       if (isUsed(design, id, types)) return invalid("id");
       if (design.steps.length >= MAX_STEPS) return refuse({ code: "too-large" });
       const type = types.latest(wanted);
-      if (!type) return invalid("step");
+      if (!type || type.fixedFirst) return invalid("step");
       const input = readStepInput(type, raw);
       if (!input.ok) return invalid(input.field);
       const { version } = type;
       const step: Step = { id, type: type.type, version, name, enabled: true, madeBy: by, input: input.value };
       const steps = placed(design.steps, step, before);
       if (!steps.ok) return steps;
+      if (types.misplacedSeed(steps.value)) return invalid("before");
       const after = { ...design, steps: steps.value };
       return badReference(after, step, [], types) ?? changed(after, id);
     },
@@ -95,6 +96,10 @@ export const stepCommands = {
     (design, { step: id, name, enabled, input, allowBroken }, context) => {
       const old = find(design, id);
       if (!old) return missing;
+      if (context.types.find(old)?.fixedFirst) {
+        if (enabled === false) return invalid("enabled");
+        if (input !== undefined) return invalid("input");
+      }
       const step = { ...old, name: name ?? old.name, enabled: enabled ?? old.enabled };
       const named = { ...design, steps: replace(design.steps, step) };
       const after = input === undefined ? changed(named) : withInput(named, step, input, context);
@@ -106,8 +111,11 @@ export const stepCommands = {
     (design, { step: id, before, allowBroken }, { types }) => {
       const step = find(design, id);
       if (!step) return missing;
+      if (types.find(step)?.fixedFirst) return invalid("step");
       const steps = placed(design.steps, step, before);
-      return steps.ok ? unlessBroken(design, { ...design, steps: steps.value }, types, allowBroken) : steps;
+      if (!steps.ok) return steps;
+      if (types.misplacedSeed(steps.value)) return invalid("before");
+      return unlessBroken(design, { ...design, steps: steps.value }, types, allowBroken);
     },
   ),
   "step.remove": command(

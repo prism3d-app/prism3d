@@ -10,6 +10,7 @@ import { invalid, refuse } from "../design/refusal";
 import type { StepTypes } from "../design/step-types";
 import { type Engine, EngineFailure } from "../engine/engine";
 import { type Part, referenceTo } from "../engine/find";
+import type { Files } from "../package/package";
 import type { Snapshot } from "./snapshot";
 
 export type { Snapshot, View } from "./snapshot";
@@ -20,6 +21,7 @@ type Result = Pick<Snapshot, "isBuilding" | "isPaused" | "view" | "failures" | "
 
 export interface SessionOptions {
   readonly design: Design;
+  readonly files?: Files | undefined;
   readonly number?: number | undefined;
   readonly types: StepTypes<BuildStep>;
   readonly newId: NewId;
@@ -215,7 +217,8 @@ export class DesignSession {
   }
 
   async #start() {
-    return new Builder(await this.#options.start(), this.#options.types);
+    const { start, types, files } = this.#options;
+    return new Builder(await start(), types, { files });
   }
 
   #now(): Snapshot {

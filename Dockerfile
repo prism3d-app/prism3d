@@ -9,7 +9,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends libseccomp-dev \
     && rm -rf /var/lib/apt/lists/*
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
-COPY --parents crates/*/Cargo.toml shared/*/Cargo.toml host/service/Cargo.toml apps/*/service/Cargo.toml apps/slicer/engine/Cargo.toml storage/service/Cargo.toml observations/service/Cargo.toml ./
+COPY --parents crates/*/Cargo.toml shared/*/Cargo.toml host/service/Cargo.toml apps/*/service/Cargo.toml storage/service/Cargo.toml observations/service/Cargo.toml ./
 COPY deploy/container/build-dependencies.sh /usr/local/bin/build-dependencies
 
 # Each dependency layer matches the feature resolution of its consumers. Projects

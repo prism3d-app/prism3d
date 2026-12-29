@@ -40,7 +40,7 @@ For settings:
 
 Chosen options: **slice in the browser by default**, using **existing engines compiled to WebAssembly** and **each slicer's own profiles**. This keeps a device file local without making people recreate their printer setup. Offer a native server job only when the person asks for one.
 
-**Beta Ready requires browser packages for OrcaSlicer, Bambu Studio and PrusaSlicer.** These are qualification targets, not a list of available builds. A native executable does not qualify its browser counterpart. Keep the [custom Rust engine](../development/slicer-engine.md) and its tests, but defer further development [until after beta](https://github.com/prism3d-app/prism3d/issues/1584).
+**Beta Ready requires browser packages for OrcaSlicer, Bambu Studio and PrusaSlicer.** These are qualification targets, not a list of available builds. A native executable does not qualify its browser counterpart. The [experimental Rust engine](https://github.com/prism3d-app/prism3d/issues/1584) and its tests live separately. Its development is deferred until after beta. No Prism3D build or test requires access to that repository.
 
 ### The app
 
@@ -75,6 +75,8 @@ Use that engine's native machine, process and filament profiles in either locati
 A 3MF made in another slicer opens as it would in a desktop slicer. It starts with the preferred slicer, uses the settings that slicer supports and lists the rest. When the file says which slicer made it, and that slicer supports the printer, offer to switch.
 
 ### Slicing in the browser
+
+Use the headless [Prism3D Slicer](https://github.com/prism3d-app/prism3d-slicer) SDK for engine operations. Keep the plate editor, toolpath display, profile controls, consent and result handling here. Test the SDK independently with fixtures and test the real integration through this app, not a second slicer UI.
 
 Load the selected [Extension Store package](0036-extension-store.md) on demand in an isolated worker. Use the [public slicing SDK](0037-slicing-sdk.md) to check support, run the slice, report progress, cancel and return the file for preview or download. Keep the editable model in its [own session](0008-frontend-composition.md#one-worker-per-open-model-session).
 

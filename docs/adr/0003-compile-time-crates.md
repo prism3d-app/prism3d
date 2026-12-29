@@ -42,13 +42,15 @@ An optional [native slicer](0034-slicing.md#slicing-on-the-server) is a separate
 
 Prism3D stays one repository:
 
-- A contract change lands with its callers in one pull request.
-- Sharing code between apps needs no published packages. The [public slicing SDK](0037-slicing-sdk.md) stays in this repository but can be used independently.
+- An internal contract change lands with its callers in one pull request.
+- Sharing code between apps needs no published packages. Independently consumable libraries have their own release boundaries: the [slicing SDK](0037-slicing-sdk.md) and [headless Extension Store](0036-extension-store.md). The app owns the integration and user interface for both.
 - Linting, formatting, tests and CI are configured once, and each app still gets its own test suite and CI target ([#560](https://github.com/prism3d-app/prism3d/issues/560)).
 
 Isolation between apps comes from build checks, not from separate repositories.
 
 Some things may live elsewhere: the filament catalog, which is already separate ([ADR 0018](0018-published-filament-catalog.md)), the browser extension ([ADR 0024](0024-model-connectors.md)), a desktop helper, and the manifests a Home Assistant app repository needs.
+
+The experimental Rust slicer is an independent library, not an app or a workspace dependency. If it returns as a browser engine it must use the same [public SDK](0037-slicing-sdk.md) and qualification process as the upstream engines.
 
 The folders mirror the app map in [ADR 0010](0010-running-services.md), so a boundary is visible in the tree:
 

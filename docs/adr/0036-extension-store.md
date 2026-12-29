@@ -25,6 +25,14 @@ How can Slicer load a new engine, and another app later add a different kind of 
 
 Chosen option: **one approved registry and browser runtime shared across apps**. The Extension Store owns discovery, approval and package lifetime. Each app defines the operations and data it offers to an extension. For example, [Slicer](0034-slicing.md) requests a whole-plate engine; this does not give the engine access to Projects or to a CAD session.
 
+### Headless store and workshop host
+
+[Prism3D Extensions](https://github.com/prism3d-app/prism3d-extensions) owns the reusable package format, registry tooling, verifier, cache and browser execution boundary. Its standalone code is Apache-2.0. That grant does not change the [workshop license](0002-agpl.md) or the license of an extension. Keep an extension's notices and source obligations with its package.
+
+Prism3D owns the storefront UI, sign-in, installation policy and grants. The trusted host selects the registry key, same-origin delivery directory, allowed operations and limits. It cancels the grant on logout or loss of access. The library receives the grant lifetime, not the session. Neither registry approval nor a cache hit grants workshop access.
+
+Consume a reviewed, immutable library version. Before removing an in-tree implementation, run the existing browser tests against that dependency in both release hosts. Check denial, offline reuse, withdrawal during a job and recovery. A local checkout of the other repository must not be needed to build Prism3D.
+
 ### What can be installed
 
 Only the Prism3D-approved registry can supply packages. Review each release, its publisher, requested capabilities, provenance, licenses and resource requirements before approval. An author signature alone is not approval. Never run code supplied by a project or load a module directly from a file, pasted URL or alternate registry.

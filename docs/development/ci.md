@@ -10,7 +10,7 @@ Each kind of code has one language and one place. Do not introduce another.
 
 | Code | Where | Language | Tests |
 | --- | --- | --- | --- |
-| Services and libraries | `crates/`, `host/service/`, `apps/*/service/`, `apps/slicer/engine/` | Rust ([guide](rust.md)) | `cargo test` |
+| Services and libraries | `crates/`, `host/service/`, `apps/*/service/` | Rust ([guide](rust.md)) | `cargo test` |
 | Web apps, static site, release entry points and Playwright scenarios | `apps/*/web/`, `site/`, `host/web/`, `shared/web/`, `e2e/` | TypeScript ([guide](typescript.md)) | `bun test`, Playwright |
 | Build, CI and release tooling that runs on a runner or a developer's machine | `tools/` | Python | `unittest` files named `*_test.py` in a `tests/` folder beside the code |
 | What runs or is read inside a container | `deploy/container/` | POSIX `sh` | A Python test under `tools/` that runs the script with stand-in commands |
@@ -151,9 +151,9 @@ lockfile and verify the fix there with `bun install --frozen-lockfile`.
 ## Today
 
 GitHub Actions runs the PR matrix and enforces coverage in [CI](#ci-check).
-The two merge requirements are **CI passed** and `semgrep/ci` from GitHub Actions.
-The [aggregate gate](#aggregate-gate) includes attribution and the
-[Visual review published](#visual-review) receipt. Actions also measures and
+The merge checks are **CI verified**, **Check PR and commit attribution**, and
+`semgrep/ci`. Visual report generation is part of **CI verified**;
+[publishing the advisory review](#visual-review) is not. Actions also measures and
 [publishes Main coverage](#main-publication-on-actions).
 
 `Check PR and commit attribution` runs on PR opens, reopens, edits and pushes. It flags common agent credits and signatures in the description and commits unique to the PR, skipping fenced code examples. Keep human co-author trailers and factual notes about tools used for validation. [CodeRabbit reviews](#selective-coderabbit-reviews) leave the PR description alone.
@@ -163,7 +163,7 @@ The [selector](../../tools/ci/changes.py) selects jobs from the tested merge. Fo
 [check steps](../../tools/ci/check_steps.py) define the commands in execution order.
 The [runner](../../tools/ci/checks.py) prepares dependencies and stops at the first failure.
 Use `python3 -m tools.ci.local_plan` to preview the selected checks, Rust shards, browser engines
-and jobs required by **CI workload**. The preview does not install tools or start runs.
+and jobs required by **CI verified**. The preview does not install tools or start runs.
 
 - `selection`: selects checks before setting up any application toolchain. `migrations` checks migration numbers across the checkout when migration inputs or the validator change. `docs` checks [what the docs point at](#docs-check) when a Markdown file, the justfile or a `package.json` changes
 - `scripts`: selected shell syntax and ShellCheck, Ruff/mypy and tests for Python tooling, the source [ratchet](#ratchet), and the check that the design tokens are [generated from the Figma export](../design/figma-export.md)
@@ -655,27 +655,15 @@ read-only repository permissions and no secrets. It cancels superseded runs of t
 checkout must be GitHub's tested merge with the PR head as its second parent. Selection compares
 the merge against its first parent before setting up any application tools.
 
-The **CI workload** job recomputes that plan, requires each selected job to succeed and
+The native **CI verified** job recomputes that plan, requires each selected job to succeed and
 each unselected job to skip, and checks the exact list of browser and sandbox completion receipts
 for the merge. A missing matrix cell, failed or cancelled job, unexpected skip, or wrong-commit
-receipt is not a pass. No PR run writes a shared cache. Codecov publication is advisory. Test results are
-in GitHub Actions logs and artifacts.
+receipt is not a pass. A selected visual render must finish and upload its report; there is no
+wait for the trusted review verdict or comment. No PR run writes a shared cache. Codecov
+publication is advisory. Test results are in GitHub Actions logs and artifacts.
 
-### Aggregate gate
-
-The [trusted publisher](../../tools/ci/merge_gate.py) runs on `main` at the end of
-[Visual review](../../.github/workflows/visual-review.yml). It writes **CI passed** on the
-tested merge, not the shared head. It checks the latest CI attempt's **CI workload**
-job, successful CI completion, the latest matching Attribution job, the live PR description
-and the visual publication receipt. The visual verdict remains advisory; missing publication
-blocks the gate. Codecov uploads run separately and are not part of the gate.
-Attribution requests and completions refresh the gate without starting the reviewer or CI.
-The writer reads GitHub metadata only, serializes by head and never waits on a polling runner.
-
-For a red gate, check the linked CI attempt. Fix an attribution violation in the PR
-description by editing it; a bad commit needs an updated branch. For missing publication
-on a completed attempt, [refresh the review](#visual-review). If the tested merge changed
-or its evidence expired, start a fresh CI run for the current merge.
+Attribution is a separate native check so editing the PR description rechecks it
+without restarting the test matrix. Semgrep remains independent of both.
 
 ### Ten-minute PR target
 
@@ -683,8 +671,8 @@ Ten minutes is a performance goal, not a requirement for switching providers. Do
 keep both providers running to collect timings or wait for warm caches.
 
 Measure from the PR run's `created_at` through the **last required check** on that tested merge,
-including queues, assembly, **CI passed** and `semgrep/ci`. Do not include the advisory
-Codecov workflow. Compare first attempts separately for
+including queues, assembly, **CI verified**, attribution, and `semgrep/ci`. Do not include
+advisory visual review or Codecov publication. Compare first attempts separately for
 narrow web, service, and broad/shared changes. Record cold builds, snapshot hits, waits for
 the exact Main baseline, failures and retries separately. Check total runner minutes as well
 as wall time before adding more parallel jobs.
@@ -702,9 +690,9 @@ per window). A new push is a new observation, not a retry. The tables show neare
 P50/P90 for successful first attempts, with separate sample sizes for the CI gate and
 the last required check. Only the latter counts toward ten minutes.
 
-- Match **CI passed** to attempt one using the run's `tested-merge-<sha>` artifact name
-  and the aggregate check's CI attempt link. Include `semgrep/ci` on the head (trusted
-  fork scans publish on the merge). Missing, ambiguous, pre-cutover or overwritten
+- Read **CI verified** from the first attempt's CI jobs. Use `tested-merge-<sha>` to
+  identify the tested merge if Semgrep published there instead of on the head. Attribution
+  is read from the head. Missing, ambiguous, pre-cutover or overwritten
   evidence leaves the last time unknown, never inferred from the gate or workflow end.
   The merge artifact is retained for seven days.
 - Compare like workloads using measured jobs, not file names. Narrow web is one web
@@ -734,7 +722,7 @@ gh api "repos/prism3d-app/prism3d/actions/runs/$RUN_ID/jobs?per_page=100" \
 
 [PR #1493](https://github.com/prism3d-app/prism3d/pull/1493) moved PR checks and Main coverage to
 Actions. The [Protect main ruleset](https://github.com/prism3d-app/prism3d/settings/rules/28871781)
-requires **CI passed** instead of **RWX: Prism3D**. Keep the `main-coverage` environment for
+uses native Actions CI rather than **RWX: Prism3D**. Keep the `main-coverage` environment for
 visual review's model identity.
 
 If a PR still starts RWX, update the branch from `main` and check for an old `.rwx/benchmark.yml`.
@@ -764,7 +752,7 @@ satisfy `semgrep/ci`. To retry a trusted scan, rerun **Semgrep fork and Dependab
 for the current PR head.
 
 Verify a docs-only fork PR and a small UI fork PR from a non-member account. Check
-**CI passed**, its attribution and publication inputs, and `semgrep/ci` on the current PR. If GitHub changes
+**CI verified**, attribution and `semgrep/ci` on the current PR. If GitHub changes
 the tested merge, start a new run on that merge; retrying an old run doesn't update its checkout.
 
 ## Local preflight
@@ -1029,16 +1017,16 @@ prevent review of a valid report, but a superseded run can't publish.
 CI completion triggers a fallback for slow or failed renders and for retries, which can
 reuse artifacts from a previous attempt. The **Visual review published** check links to
 the exact CI run and attempt. If that attempt already published on the current merge, the
-fallback skips the model and review writes but still updates the [aggregate gate](#aggregate-gate).
-Manual dispatch refreshes both the review and the gate for a completed run.
-The separate fork and Dependabot coverage publisher still requires successful CI.
+fallback skips the model and review writes. Manual dispatch refreshes the advisory review for a
+completed run. The separate PR Codecov publisher still requires successful CI.
 
 The writer keeps the `main`-only `main-coverage` environment for the optional model's OIDC subject.
 GitHub's workflow token reads Actions, contents and issues and writes pull requests
 and checks. As `github-actions[bot]`, it updates one marked conversation comment and one
 **Visual review** check on GitHub's current test merge. A fail verdict is advisory. After both
 writes succeed, **Visual review published** records publication on the same merge, not the shared
-head. A failed publication or a different tested merge does not get a successful receipt.
+head. The receipt prevents duplicate publication; it is not a merge requirement. A failed
+publication or a different tested merge does not get a successful receipt.
 GitHub checks still attach to commits, not PR conversations; if two PRs share the same test
 merge SHA, verify the marked comment is present on the PR being merged.
 
@@ -1291,7 +1279,7 @@ PRISM3D_CONTRACT_USE_SANDBOX=1 sh e2e/run.sh --config contracts.config.ts \
   --project=filament-owner --project=printers-owner
 ```
 
-Use freshly built images from the candidate, not previously published images. In the PR, record the tested commit SHA, exact commands and results (including failures or skips); link or attach relevant Playwright reports, traces or recovery logs where available. State which suites were not run and why. A green **CI passed** check is not evidence that any of the wider local suites ran.
+Use freshly built images from the candidate, not previously published images. In the PR, record the tested commit SHA, exact commands and results (including failures or skips); link or attach relevant Playwright reports, traces or recovery logs where available. State which suites were not run and why. A green **CI verified** check is not evidence that any of the wider local suites ran.
 
 Hosted Workshop jobs run in parallel and require both engines to finish the same scenarios.
 Each job verifies the full six-store Workshop, including spool and Discover settings after
@@ -1390,11 +1378,11 @@ inventory and locations separately from the core and API tests. Each group runs 
 new integration targets from Cargo metadata.
 Removing a named target requires updating the split.
 
-The shared owner has four jobs: shared infrastructure, `slicer-engine`, `slicer-service` and
+The shared owner has three jobs: shared infrastructure, `slicer-service` and
 `slicer-orca`. The last job runs the Slicer library tests and both native Orca proofs, including the Projects
 test binary, inside the same offline container. The library needs its private cgroup v2 memory
 counters, which the bare Actions runner lacks. These are execution boundaries, not new coverage flags: any shared selection
-still needs all four jobs. The LLVM merger derives the expected shard directories from
+still needs all three jobs. The LLVM merger derives the expected shard directories from
 the selected owners and rejects missing, empty or extra shard inputs.
 
 The [Orca runtime](orca-server-slicer.md#proof-before-enablement) has a separate BuildKit
@@ -1437,10 +1425,7 @@ sources alone. A second failure stops the step. Only after a successful download
 | Production | `production-service`; the same owner tests run with SQLite and PostgreSQL |
 | Host | `prism3d-host`, `prism3d-host-db`, identity, AI and Home Assistant; the same owner tests run with SQLite and PostgreSQL |
 | Storage | `prism3d-storage` with the registry feature, including both database engines |
-| Shared | Contracts, common HTTP and Home Assistant protocol, snapshots, Observations, Automations, Slicer engine and service, test support and benchmark targets |
-
-When the shared Rust lane runs on a PR, `slicer-engine` also links the
-[Slicer engine tests](slicer-engine.md#checks) for `wasm32-unknown-unknown` with the pinned Rust.
+| Shared | Contracts, common HTTP and Home Assistant protocol, snapshots, Observations, Automations, Slicer service, test support and benchmark targets |
 
 Only the LLVM mappings and execution profiles travel to the coverage task, which combines the
 selected lanes' counters before exporting LCOV. Actions runs all
@@ -1598,7 +1583,7 @@ by scope: that experiment ran Library alone, not the full Projects owner.
 The [coverage job](../../tools/ci/coverage/actions.py) uses the verified two-parent checkout and
 this run's `pr-coverage-<merge SHA>`. It applies the existing ignore rules and targets in
 `codecov.yml`. A missing selected report, a changed production file without coverage, invalid
-counts, or a threshold failure fails **CI passed**.
+counts, or a threshold failure fails **CI verified**.
 
 - Patch: at least 95% of measured lines added or changed in production files against the merge's
   first parent. Compare renamed files to their original blobs. No changed executable lines means
@@ -1623,7 +1608,7 @@ successful CI for same-repository, fork and Dependabot PRs. Its read-only collec
 validates the evidence before passing it to a separate OIDC job. Neither job checks out or
 executes PR code. The workflow checks the current PR, tested merge, parents and run attempt.
 It does not publish if coverage was intentionally skipped. A Codecov failure is visible in
-this workflow and does not change the required Actions coverage decision or delay **CI passed**.
+this workflow and does not change the required Actions coverage decision or delay **CI verified**.
 
 The uploader indexes the tested Git tree for Codecov's file list without checking out PR files.
 It uploads one report per selected owner, with the PR number and exact tested first parent.
@@ -1706,7 +1691,7 @@ The coverage gate evaluates each changed production file separately. A well-test
 
 [The file check](../../tools/ci/coverage/file_floors.py) uses the tested merge's first parent for both the diff and the LCOV baseline. Git-detected renames use the old production path for the baseline. Deleted and untouched files do not block the PR. [#574](https://github.com/prism3d-app/prism3d/issues/574) tracks existing files below 90%.
 
-The check covers Rust sources under `crates/*/src`, `shared/*/src`, `host/service/src`, `storage/service/src`, `observations/service/src`, `apps/*/service/src` and `apps/slicer/engine/src`, and TypeScript and TSX under the web source roots above. It respects `codecov.yml` exclusions and skips test modules and helpers, TypeScript declarations and web entry points exercised by Playwright. Missing head coverage for an eligible file fails the check.
+The check covers Rust sources under `crates/*/src`, `shared/*/src`, `host/service/src`, `storage/service/src`, `observations/service/src` and `apps/*/service/src`, and TypeScript and TSX under the web source roots above. It respects `codecov.yml` exclusions and skips test modules and helpers, TypeScript declarations and web entry points exercised by Playwright. Missing head coverage for an eligible file fails the check.
 
 For local preflight, compare the whole file's covered and executable lines in LCOV, not just the edited lines. At 95% or higher no baseline is needed. Otherwise, for a modified file, compare with the exact base's `main-coverage` artifact (`reports/<owner>.lcov`). Compare exact ratios, not rounded percentages.
 

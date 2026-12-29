@@ -15,7 +15,7 @@ CRATES = (
     "host/service",
     "apps/filament/service",
     "apps/projects/service",
-    "apps/slicer/engine",
+    "apps/slicer/service",
     "storage/service",
     "observations/service",
 )

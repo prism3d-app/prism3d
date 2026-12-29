@@ -117,7 +117,7 @@ function disagreement({ parameters, steps, bodies }: Design) {
 }
 
 function checked(design: Design, types: StepTypes): ReadDesign {
-  const field = disagreement(design);
+  const field = disagreement(design) ?? types.misplacedSeed(design.steps);
   if (field) return { status: "damaged", field };
   const bad = badFormula(design, types);
   if (bad) return { status: "damaged", field: "parameter" in bad ? bad.parameter : `${bad.step}.${bad.field}` };
