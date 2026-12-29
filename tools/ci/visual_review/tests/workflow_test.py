@@ -202,11 +202,17 @@ class Workflow(unittest.TestCase):
         with patch.dict(os.environ, PR_EARLY=outputs["early"]), patch.object(actions, "review", return_value=Review()):
             actions.publish()
         receipt = self.writes[-1][2]
-        self.assertEqual((receipt["name"], receipt["details_url"]), (github.PUBLISHED, PR.attempt_url))
+        self.assertEqual(receipt["name"], github.PUBLISHED)
+        link = receipt["output"]["summary"].split("](")[1].split(")")[0]
+        self.assertEqual(link, "https://github.com/prism3d-app/prism3d/actions/runs/123/attempts/1")
 
         # The completion event can arrive before or after the first writer releases its lock.
         self.output.unlink()
-        self.reads[PUBLISHED] = {"check_runs": [receipt | {"app": {"slug": "github-actions"}}]}
+        stored = receipt | {
+            "app": {"slug": "github-actions"},
+            "details_url": "https://github.com/prism3d-app/prism3d/runs/162171822692",
+        }
+        self.reads[PUBLISHED] = {"check_runs": [stored]}
         self.reads[RUNS] = {"total_count": 1, "workflow_runs": [RUN]}
         self.event.write_text(json.dumps({"action": "completed", "workflow_run": RUN}))
         with patch.object(actions, "review") as review:
@@ -224,14 +230,14 @@ class Workflow(unittest.TestCase):
             "app": {"slug": "github-actions"},
             "external_id": "visual-review-published-17",
             "conclusion": "success",
-            "details_url": PR.attempt_url,
+            "output": {"summary": PR.receipt_summary},
         }
         self.reads[PUBLISHED] = {"check_runs": [check]}
         self.assertTrue(github.published(PR))
         self.assertFalse(github.published(replace(PR, attempt=2)))
         self.assertFalse(github.published(replace(PR, number=18)))
         self.assertFalse(github.published(replace(PR, run_id=PR.run_id + 1)))
-        for change in ({"conclusion": "failure"}, {"app": {"slug": "other"}}):
+        for change in ({"conclusion": "failure"}, {"app": {"slug": "other"}}, {"output": {"summary": None}}):
             self.reads[PUBLISHED] = {"check_runs": [check | change]}
             self.assertFalse(github.published(PR))
 
