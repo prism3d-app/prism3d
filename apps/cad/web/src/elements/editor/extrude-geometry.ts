@@ -1,5 +1,7 @@
 import type { Sight, Vector } from "@prism3d/shared/viewport";
 import type { SketchFrame } from "../../build/build-step";
+import { pointOnArc } from "../../engine/arc";
+import type { ArcCurve } from "../../engine/engine";
 import { directionOf, onPlane } from "../../engine/outline";
 import { along } from "../../section/plane";
 import type { SketchShape } from "../../sketch/sketch";
@@ -7,14 +9,45 @@ import type { Corner } from "./sketch-input";
 
 export type PreviewShape = SketchShape & { readonly frame?: SketchFrame | undefined };
 
-export function inside(shape: SketchShape, [x, y]: Corner) {
-  if (shape.shape === "line") {
-    // A ray to the right toggles once per crossing; the half-open interval counts a vertex only once.
-    return shape.curves.reduce((inArea, { from: [ax, ay], to: [bx, by] }) => {
-      if (ay > y === by > y) return inArea;
-      return x < ax + ((bx - ax) * (y - ay)) / (by - ay) ? !inArea : inArea;
-    }, false);
+// Display/picking only. A quarter pixel is below the outline stroke; cap the work at extreme zoom.
+const ARC_CHORD_ERROR_PX = 0.25;
+const MAX_ARC_SEGMENTS = 256;
+
+function arcInterior(arc: ArcCurve, pixelsPerMm: number) {
+  const radiusPx = arc.radius * pixelsPerMm;
+  // The sagitta for a chord of angle a is r * (1 - cos(a/2)) <= r * a² / 8.
+  const angle = Math.min(Math.PI / 12, Math.sqrt((8 * ARC_CHORD_ERROR_PX) / radiusPx));
+  const segments = Math.min(MAX_ARC_SEGMENTS, Math.max(2, Math.ceil(Math.abs(arc.sweep) / angle)));
+  return Array.from({ length: segments - 1 }, (_, index) => pointOnArc(arc, (index + 1) / segments));
+}
+
+function crossesRay([ax, ay]: Corner, [bx, by]: Corner, [x, y]: Corner) {
+  // A ray to the right toggles once per crossing; the half-open interval counts a vertex only once.
+  return ay > y !== by > y && x < ax + ((bx - ax) * (y - ay)) / (by - ay);
+}
+
+function oddArcCrossings(arc: ArcCurve, point: Corner, pixelsPerMm: number) {
+  let previous = arc.from;
+  let odd = false;
+  for (const vertex of arcInterior(arc, pixelsPerMm)) {
+    odd = odd !== crossesRay(previous, vertex, point);
+    previous = vertex;
   }
+  return odd !== crossesRay(previous, arc.to, point);
+}
+
+export function inside(shape: SketchShape, point: Corner, pixelsPerMm = 1) {
+  if (shape.shape === "line" || shape.shape === "path") {
+    return (
+      !shape.open &&
+      shape.curves.reduce((odd, curve) => {
+        const crossedOddTimes =
+          curve.kind === "arc" ? oddArcCrossings(curve, point, pixelsPerMm) : crossesRay(curve.from, curve.to, point);
+        return odd !== crossedOddTimes;
+      }, false)
+    );
+  }
+  const [x, y] = point;
   const dx = x - shape.x;
   const dy = y - shape.y;
   return shape.shape === "circle"
@@ -23,15 +56,22 @@ export function inside(shape: SketchShape, [x, y]: Corner) {
 }
 
 function center(shape: SketchShape): Corner {
-  if (shape.shape === "line") {
-    const count = shape.curves.length || 1;
-    return shape.curves.reduce<Corner>(([x, y], { from }) => [x + from[0] / count, y + from[1] / count], [0, 0]);
+  if (shape.shape === "line" || shape.shape === "path") {
+    const points = shape.curves.flatMap((curve) =>
+      curve.kind === "arc" ? [curve.from, pointOnArc(curve, 0.5)] : [curve.from],
+    );
+    const count = points.length || 1;
+    return points.reduce<Corner>(([x, y], [u, v]) => [x + u / count, y + v / count], [0, 0]);
   }
   return shape.shape === "circle" ? [shape.x, shape.y] : [shape.x + shape.width / 2, shape.y + shape.height / 2];
 }
 
-function outline(shape: SketchShape): readonly Corner[] {
-  if (shape.shape === "line") return shape.curves.map(({ from }) => from);
+function outline(shape: SketchShape, pixelsPerMm: number): readonly Corner[] {
+  if (shape.shape === "line" || shape.shape === "path") {
+    return shape.curves.flatMap((curve) =>
+      curve.kind === "arc" ? [curve.from, ...arcInterior(curve, pixelsPerMm)] : [curve.from],
+    );
+  }
   const { x, y } = shape;
   if (shape.shape === "rectangle") {
     const { width: w, height: h } = shape;
@@ -58,7 +98,7 @@ export function extrusionGuide(shape: PreviewShape, distance: number, sight: Sig
     return [x, y, z];
   };
   const place = (point: Vector) => sight.place(point).slice(0, 2).join(",");
-  const points = outline(shape).map(base);
+  const points = outline(shape, sight.scale).map(base);
   const lower = points.map(place);
   const upper = points.map((point) => place(along(point, axis, distance)));
   const start = base(center(shape));
@@ -74,7 +114,27 @@ export function extrusionGuide(shape: PreviewShape, distance: number, sight: Sig
   return {
     base: lower.join(" "),
     top: upper.join(" "),
-    sides: shape.shape !== "circle" ? lower.map((point, index) => `${point} ${upper[index]}`) : [],
+    // Sample vertices smooth the rims, but do not introduce seams into the sides.
+    sides: sideLines(
+      shape,
+      (from) => {
+        const point = base(from);
+        return `${place(point)} ${place(along(point, axis, distance))}`;
+      },
+      lower,
+      upper,
+    ),
     handle,
   };
+}
+
+function sideLines(
+  shape: PreviewShape,
+  placeSide: (from: Corner) => string,
+  lower: readonly string[],
+  upper: readonly string[],
+) {
+  if (shape.shape === "circle") return [];
+  if (shape.shape === "path") return shape.curves.map(({ from }) => placeSide(from));
+  return lower.map((point, index) => `${point} ${upper[index]}`);
 }

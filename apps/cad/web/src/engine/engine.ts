@@ -62,12 +62,25 @@ export interface FlatFace {
   readonly normal: Point;
 }
 
-/** One line or circle of a sketch, with its ID there. Sizes are in millimetres. */
+/** A partial circle, in sketch coordinates. Angles are in radians; the sweep is signed. */
+export interface ArcCurve {
+  readonly kind: "arc";
+  readonly item: string;
+  readonly from: Flat;
+  readonly to: Flat;
+  readonly centre: Flat;
+  readonly radius: number;
+  readonly start: number;
+  readonly sweep: number;
+}
+
+/** One curve of a sketch, with its ID there. Sizes are in millimetres. */
 export type Curve =
   | { readonly item: string; readonly kind: "line"; readonly from: Flat; readonly to: Flat }
-  | { readonly item: string; readonly kind: "circle"; readonly centre: Flat; readonly radius: number };
+  | { readonly item: string; readonly kind: "circle"; readonly centre: Flat; readonly radius: number }
+  | ArcCurve;
 
-/** A circle or ordered lines on a plane. Only a simple closed outline can make a solid. */
+/** A circle or ordered lines and arcs on a plane. Only a simple closed outline can make a solid. */
 export interface Profile {
   readonly plane: Plane;
   /** Overrides the origin plane's basis, using `plane` only as the orientation seed. */

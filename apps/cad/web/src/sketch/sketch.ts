@@ -1,4 +1,3 @@
-import { isRecord } from "@prism3d/shared/cad/shape";
 import { buildStep, type InputOf } from "../build/build-step";
 import { StepFailure } from "../build/failure";
 import type { Design, Step } from "../design/design";
@@ -8,8 +7,17 @@ import { parameterValues } from "../design/formula/parameters";
 import type { FaceReference } from "../design/references";
 import { readStepInput } from "../design/step-types";
 import type { Plane, Profile } from "../engine/engine";
-import { type LineAt, type LineShape, lineShape, MAX_LINE_SEGMENTS, readLine } from "./line";
+import { type LineAt, type LineShape, lineShape, readLine } from "./line";
+import { type PathAt, type PathShape, pathShape, readPath } from "./path";
 import { type RectangleInput, readRectangle, rectangleInputOf, rectangleProfile } from "./rectangle";
+import {
+  closeField,
+  invalidSegments,
+  lineSegments,
+  pathSegments,
+  resolvedLineSegment,
+  resolvedPathSegment,
+} from "./segments";
 
 type CircleAt<T> = {
   readonly shape: "circle";
@@ -22,9 +30,14 @@ interface FaceSupport {
   readonly face?: FaceReference;
 }
 export type SketchInput = FaceSupport &
-  ((RectangleInput & { readonly shape: "rectangle" }) | CircleAt<string> | LineAt<string>);
+  ((RectangleInput & { readonly shape: "rectangle" }) | CircleAt<string> | LineAt<string> | PathAt<string>);
 export type SketchShape = FaceSupport &
-  ((NonNullable<ReturnType<typeof readRectangle>> & { readonly shape: "rectangle" }) | CircleAt<number> | LineShape);
+  (
+    | (NonNullable<ReturnType<typeof readRectangle>> & { readonly shape: "rectangle" })
+    | CircleAt<number>
+    | LineShape
+    | PathShape
+  );
 
 const planes = ["xy", "xz", "yz"] as const;
 const length = { kind: "formula", of: "length" } as const;
@@ -98,45 +111,38 @@ export const sketchStep = buildStep({
   },
 });
 
-const item = { kind: "item" } as const;
 const lineFields = {
   ...fields,
   face: { kind: "reference", to: ["face"], optional: true },
   shape: { kind: "choice", from: ["rectangle", "circle", "line"] },
-  segments: {
-    kind: "list",
-    of: { kind: "group", fields: { id: item, length, angle: { kind: "formula", of: "angle" } } },
-    min: 1,
-    max: MAX_LINE_SEGMENTS,
-    optional: true,
-  },
-  close: { ...item, optional: true },
+  segments: lineSegments,
+  close: closeField,
 } as const;
 
-function invalidSketch(input: Input) {
+function invalidSketch(input: Input, taggedSegments = false) {
   const { shape, segments, close } = input;
-  if (shape !== "line") return ["segments", "close"].find((key) => Object.hasOwn(input, key)) ?? invalidSize(input);
-  return ["width", "height", "diameter"].find((key) => Object.hasOwn(input, key)) ?? invalidSegments(segments, close);
+  if (shape !== "line" && shape !== "path")
+    return ["segments", "close"].find((key) => Object.hasOwn(input, key)) ?? invalidSize(input);
+  return (
+    ["width", "height", "diameter"].find((key) => Object.hasOwn(input, key)) ??
+    invalidSegments(segments, close, taggedSegments ? shape : undefined)
+  );
 }
 
-function invalidSegments(segments: unknown, close: unknown) {
-  if (!Array.isArray(segments)) return "segments";
-  const ids = new Set<string>();
-  for (const [index, segment] of segments.entries()) {
-    const id: unknown = isRecord(segment) ? segment["id"] : undefined;
-    if (typeof id !== "string" || ids.has(id)) return `segments.${index}.id`;
-    ids.add(id);
-  }
-  if (typeof close === "string" && ids.has(close)) return "close";
-  return undefined;
+function chainProfile(chain: LineShape | PathShape | undefined): Profile {
+  if (!chain) throw new StepFailure({ reason: "impossible", items: [] });
+  const { plane, curves, open } = chain;
+  return { plane, offset: 0, curves, ...(open && { open }) };
 }
 
-function buildLine(input: InputOf<typeof lineFields>) {
-  const { close, ...given } = input;
-  const line = lineShape({ ...given, shape: "line", segments: input.segments ?? [], ...(close && { close }) });
-  if (!line) throw new StepFailure({ reason: "impossible", items: [] });
-  const { curves, open } = line;
-  return { plane: line.plane, offset: 0, curves, ...(open && { open }) };
+function buildLine({
+  plane,
+  x,
+  y,
+  segments,
+  close,
+}: Pick<InputOf<typeof lineFields>, "plane" | "x" | "y" | "segments" | "close">) {
+  return chainProfile(lineShape({ shape: "line", plane, x, y, segments: segments ?? [], ...(close && { close }) }));
 }
 
 export const connectedSketchStep = buildStep({
@@ -150,6 +156,41 @@ export const connectedSketchStep = buildStep({
   },
 });
 
+const pathFields = {
+  ...lineFields,
+  shape: { kind: "choice", from: ["rectangle", "circle", "line", "path"] },
+  segments: pathSegments,
+} as const;
+
+function currentProfile(input: InputOf<typeof pathFields>): Profile {
+  const { shape, segments, plane, x, y, close } = input;
+  if (shape === "rectangle" || shape === "circle") return sketchProfile({ ...input, shape });
+  if (shape === "line") {
+    const lines = segments?.map(resolvedLineSegment);
+    if (!lines?.every((line) => line !== undefined)) throw new StepFailure({ reason: "impossible", items: [] });
+    return buildLine({ plane, x, y, segments: lines, close });
+  }
+  const path = segments?.map(resolvedPathSegment);
+  return chainProfile(
+    path?.every((segment) => segment !== undefined)
+      ? pathShape({ shape, plane, x, y, segments: path, ...(close && { close }) })
+      : undefined,
+  );
+}
+
+const pathSketchStep = buildStep({
+  type: "sketch",
+  version: 5,
+  fields: pathFields,
+  invalidField: (input) => invalidSketch(input, true),
+  run(input, site) {
+    const sketch = currentProfile(input);
+    return { sketch: input.face ? { ...sketch, ...site.frame(input.face, sketch.plane) } : sketch };
+  },
+});
+
+export const sketchSteps = [originSketchStep, sketchStep, connectedSketchStep, pathSketchStep] as const;
+
 /** Recognize all saved sketch versions without changing their formulas. */
 export function sketchInputOf(step: Step): SketchInput | undefined {
   if (step.type !== "sketch") return undefined;
@@ -157,7 +198,7 @@ export function sketchInputOf(step: Step): SketchInput | undefined {
     const input = rectangleInputOf(step);
     return input && { ...input, shape: "rectangle" };
   }
-  const type = [originSketchStep, sketchStep, connectedSketchStep].find(({ version }) => version === step.version);
+  const type = sketchSteps.find(({ version }) => version === step.version);
   if (!type) return undefined;
   const read = readStepInput(type, step.input);
   return read.ok ? (read.value as Input & SketchInput) : undefined;
@@ -186,6 +227,10 @@ export function readSketch(input: SketchInput, design: Design): SketchShape | un
   if (input.shape === "line") {
     const line = readLine(input, design);
     return line && { ...line, ...(input.face && { face: input.face }) };
+  }
+  if (input.shape === "path") {
+    const path = readPath(input, design);
+    return path && { ...path, ...(input.face && { face: input.face }) };
   }
   const rectangle = readRectangle(input, design);
   return rectangle && { ...input, ...rectangle };

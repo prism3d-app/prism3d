@@ -1,5 +1,5 @@
 import type { Vec3 } from "occt-wasm";
-import type { Curve, Point, Profile } from "./engine";
+import type { Point, Profile } from "./engine";
 import { planeAxes } from "./face-frame";
 
 /** Places closer than this are the same, in millimetres. */
@@ -23,6 +23,3 @@ export function onPlane(
   const at = (axis: 0 | 1 | 2) => origin[axis] + u[axis] * right + v[axis] * up + w[axis] * offset;
   return { x: at(0), y: at(1), z: at(2) };
 }
-
-export const middleOf = (curve: Curve): readonly [number, number] =>
-  curve.kind === "circle" ? curve.centre : [(curve.from[0] + curve.to[0]) / 2, (curve.from[1] + curve.to[1]) / 2];

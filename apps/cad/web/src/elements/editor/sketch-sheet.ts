@@ -1,24 +1,42 @@
 import { html, nothing, svg } from "lit";
-import type { Plane } from "../../engine/engine";
+import { pointOnArc } from "../../engine/arc";
+import type { ArcCurve, Plane } from "../../engine/engine";
 import type { LineCurve } from "../../engine/profile";
 import type { SketchShape } from "../../sketch/sketch";
 import type { Corner } from "./sketch-input";
 
 type Area = readonly [x: number, y: number, width: number, height: number];
+type Segment = LineCurve | ArcCurve;
+
+const TURN = 2 * Math.PI;
 
 export const planeAxes = { xy: ["X", "Y"], xz: ["X", "Z"], yz: ["Y", "Z"] } as const;
 export const planes = ["xy", "xz", "yz"] as const;
+
+function segmentExtents(curve: Segment): readonly Corner[] {
+  const { from, to } = curve;
+  if (curve.kind === "line") return [from, to];
+  const points = [from, to];
+  // The endpoints alone miss extrema of the swept part of the circle.
+  for (let quarter = 0; quarter < 4; quarter++) {
+    const offset = ((quarter * (Math.PI / 2) - curve.start) * Math.sign(curve.sweep)) % TURN;
+    const travelled = offset < 0 ? offset + TURN : offset;
+    if (travelled < Math.abs(curve.sweep)) points.push(pointOnArc(curve, travelled / Math.abs(curve.sweep)));
+  }
+  return points;
+}
 
 /** Display coordinates use down for positive Y; sketch coordinates use up. */
 export function sheetArea(shape?: SketchShape): Area {
   if (!shape) return [-60, -50, 120, 100];
   const { x, y } = shape;
-  if (shape.shape === "line") {
-    const ends = shape.curves.flatMap(({ from, to }) => [from, to]);
-    const left = Math.min(x, ...ends.map(([u]) => u));
-    const right = Math.max(x, ...ends.map(([u]) => u));
-    const bottom = Math.min(y, ...ends.map(([, v]) => v));
-    const top = Math.max(y, ...ends.map(([, v]) => v));
+  if (shape.shape === "line" || shape.shape === "path") {
+    const points = shape.curves.flatMap(segmentExtents);
+    const [u0, v0] = shape.curves[0]?.from ?? [x, y];
+    const left = Math.min(u0, ...points.map(([u]) => u));
+    const right = Math.max(u0, ...points.map(([u]) => u));
+    const bottom = Math.min(v0, ...points.map(([, v]) => v));
+    const top = Math.max(v0, ...points.map(([, v]) => v));
     const span = Math.max(right - left, top - bottom, 1) * 1.35;
     return [(left + right - span) / 2, -(bottom + top + span) / 2, span, span];
   }
@@ -30,18 +48,27 @@ export function sheetArea(shape?: SketchShape): Area {
   return [cx - span / 2, -cy - span / 2, span, span];
 }
 
-export function pointOnSheet(
+function sheetPosition(
   { left, top, width, height }: Pick<DOMRect, "left" | "top" | "width" | "height">,
   [x, y, w, h]: Area,
   clientX: number,
   clientY: number,
-): Corner | undefined {
+): { readonly point: Corner; readonly scale: number } | undefined {
   const scale = Math.min(width / w, height / h);
   if (!(scale > 0)) return undefined;
   const u = (clientX - left - (width - w * scale) / 2) / scale;
   const v = (clientY - top - (height - h * scale) / 2) / scale;
   if (u < 0 || u > w || v < 0 || v > h) return undefined;
-  return [x + u, -(y + v)];
+  return { point: [x + u, -(y + v)], scale };
+}
+
+export function pointOnSheet(
+  rect: Pick<DOMRect, "left" | "top" | "width" | "height">,
+  area: Area,
+  x: number,
+  y: number,
+) {
+  return sheetPosition(rect, area, x, y)?.point;
 }
 
 interface Sheet {
@@ -53,10 +80,10 @@ interface Sheet {
   readonly corner: Corner | undefined;
   readonly pending: boolean;
   readonly sizeOnRelease: boolean;
-  readonly previewLine?: LineCurve | undefined;
+  readonly previewLine?: Segment | undefined;
   readonly close?: (() => void) | undefined;
   readonly keyboard?: ((event: KeyboardEvent) => void) | undefined;
-  readonly click: (point: Corner) => void;
+  readonly click: (point: Corner, pixelsPerMm: number) => void;
   readonly move: (point: Corner | undefined) => void;
 }
 
@@ -80,11 +107,11 @@ export function sketchSheet(sheet: Sheet) {
 function sheetPointer({ area, sizeOnRelease, click, move }: Sheet) {
   const from = ({ currentTarget, clientX, clientY }: MouseEvent) =>
     currentTarget instanceof Element
-      ? pointOnSheet(currentTarget.getBoundingClientRect(), area, clientX, clientY)
+      ? sheetPosition(currentTarget.getBoundingClientRect(), area, clientX, clientY)
       : undefined;
   const pick = (event: MouseEvent) => {
-    const point = from(event);
-    if (point) click(point);
+    const position = from(event);
+    if (position) click(position.point, position.scale);
   };
   const primaryRelease = ({ isPrimary, button }: PointerEvent) => sizeOnRelease && isPrimary && button === 0;
   return {
@@ -96,7 +123,7 @@ function sheetPointer({ area, sizeOnRelease, click, move }: Sheet) {
     release(event: PointerEvent) {
       if (primaryRelease(event)) pick(event);
     },
-    hover: (event: PointerEvent) => move(from(event)),
+    hover: (event: PointerEvent) => move(from(event)?.point),
     leave: () => move(undefined),
   };
 }
@@ -118,7 +145,7 @@ function drawing({ area: [, , width], shape, guide, corner, pending, previewLine
   return svg`
     ${guide ? svg`<path class="cad-editor-sketch-face-outline" aria-hidden="true" d=${guide} />` : nothing}
     ${shape ? outline(shape, pending, width / 160) : nothing}
-    ${previewLine ? drawLine(previewLine, true) : nothing}
+    ${previewLine ? drawSegment(previewLine, true) : nothing}
     ${startMarker(close, shape, width / 70)}
       ${
         corner && shape?.shape !== "circle"
@@ -128,21 +155,34 @@ function drawing({ area: [, , width], shape, guide, corner, pending, previewLine
 }
 
 function startMarker(close: Sheet["close"], shape: Sheet["shape"], radius: number) {
-  if (!close || shape?.shape !== "line") return nothing;
-  return svg`<circle class="cad-editor-line-start" aria-hidden="true" cx=${shape.x} cy=${-shape.y} r=${radius}
+  if (!close || (shape?.shape !== "line" && shape?.shape !== "path")) return nothing;
+  const start = shape.curves[0]?.from;
+  if (!start) return nothing;
+  return svg`<circle class="cad-editor-line-start" aria-hidden="true" cx=${start[0]} cy=${-start[1]} r=${radius}
     @click=${(event: MouseEvent) => {
       event.stopPropagation();
       close();
     }} />`;
 }
 
-function drawLine({ item, from, to }: LineCurve, pending = false) {
-  return svg`<line class="cad-editor-sketch-outline" ?data-preview=${pending} data-segment=${pending ? nothing : item}
+function drawSegment(curve: Segment, pending = false) {
+  const { item, from, to } = curve;
+  const segment = pending ? nothing : item;
+  if (curve.kind === "arc") {
+    const { radius, sweep } = curve;
+    const large = Math.abs(sweep) > Math.PI ? 1 : 0;
+    // Flipping Y reverses angular orientation: a negative sketch sweep is clockwise on the sheet.
+    const clockwise = sweep < 0 ? 1 : 0;
+    const path = `M ${from[0]} ${-from[1]} A ${radius} ${radius} 0 ${large} ${clockwise} ${to[0]} ${-to[1]}`;
+    return svg`<path class="cad-editor-sketch-outline" fill-opacity="0" ?data-preview=${pending}
+      data-segment=${segment} d=${path} />`;
+  }
+  return svg`<line class="cad-editor-sketch-outline" ?data-preview=${pending} data-segment=${segment}
     x1=${from[0]} y1=${-from[1]} x2=${to[0]} y2=${-to[1]} />`;
 }
 
 function outline(shape: SketchShape, pending: boolean, marker: number) {
-  if (shape.shape === "line") return shape.curves.map((line) => drawLine(line));
+  if (shape.shape === "line" || shape.shape === "path") return shape.curves.map((curve) => drawSegment(curve));
   const { x, y } = shape;
   if (shape.shape === "circle") {
     const r = shape.diameter / 2;
