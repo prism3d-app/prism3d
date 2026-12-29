@@ -916,6 +916,10 @@ tree with its own frozen Bun lockfile. It takes the [browser sandbox](#browser-s
 and runs the same Playwright scenarios and Chromium against both isolated app hosts. There is
 no Compose stack or live workshop. The page uses a fixed UTC clock, bundled Figtree, reduced
 motion and disabled animations. The fixtures have no cameras or updating event streams.
+The fleet fixture waits for Figtree before returning the printer list. Otherwise Chromium can
+keep the fallback font's text position inside the native **Group by** control even after
+`document.fonts.ready`. The [regression test](../../e2e/apps/printers/visual-font.browser.ts)
+compares that control on a delayed font load and a warm visit in the same document.
 
 | Screen | Seed and element mapping |
 | --- | --- |
