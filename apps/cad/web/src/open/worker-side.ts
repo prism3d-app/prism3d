@@ -6,6 +6,7 @@ import type { discardSaved, keepDraft } from "../drafts/drafts";
 import type { Engine } from "../engine/engine";
 import { type Files, type PackageContent, type ReadPackage, readPackage, writePackage } from "../package/package";
 import { DesignSession, type Snapshot } from "../session/session";
+import { stepDesign } from "../step/import-step";
 import { followChanges } from "./changes";
 import { type Drawn, DrawPublication, drawnBody, standaloneDrawing } from "./drawing";
 import { Keeper, type Kept } from "./keeper";
@@ -60,13 +61,14 @@ export class WorkerSide {
   #content: (() => PackageContent) | undefined;
   #keeping: Pick<Shown, "kept" | "draft"> = {};
   #step: string | undefined;
+  #closed = false;
   readonly #drawing = new DrawPublication();
 
   constructor(private readonly options: WorkerSideOptions) {}
 
   receive(message: ToWorker) {
     if (message.type === "open") return this.#open(message.design, message);
-    if (message.type === "read") return void this.#read(message);
+    if (message.type === "read" || message.type === "open-step") return void this.#read(message);
     if (message.type === "close") return void this.#close();
     // A file that is still being read has nothing to stop.
     if (message.type === "pause") return this.#session?.pause();
@@ -133,6 +135,7 @@ export class WorkerSide {
   }
 
   async #close() {
+    this.#closed = true;
     this.#session?.close();
     await this.#keeper?.finished;
     this.options.send({ type: "closed" });
@@ -162,17 +165,27 @@ export class WorkerSide {
     this.options.send({ type: "changed", change: { kept: undefined } });
   }
 
-  async #read(message: Extract<ToWorker, { type: "read" }>) {
+  async #read(message: Extract<ToWorker, { type: "read" | "open-step" }>) {
     const { types, send, onFault } = this.options;
     try {
+      if (message.type === "open-step") return await this.#readStep(message);
       const read = await readPackage(message.file, types);
+      if (this.#closed) return;
       if (read.status === "ready") this.#openRead(read, message);
       else if (read.status === "newer") this.#showNewer(read, message.number ?? 1);
       else send({ type: "refused", reason: read.status });
     } catch (error) {
+      if (this.#closed) return;
       onFault(error);
       send({ type: "refused", reason: "failed" });
     }
+  }
+
+  async #readStep({ file, place }: Extract<ToWorker, { type: "open-step" }>) {
+    const seed = await stepDesign(file);
+    if (this.#closed) return;
+    if (seed.status !== "ready") return this.options.send({ type: "refused", reason: seed.status });
+    this.#open(seed.design, { place, files: seed.files, isChanged: true });
   }
 
   #openRead(read: Ready, { design: changed, place, isChanged, number = 1 }: Extract<ToWorker, { type: "read" }>) {
@@ -199,6 +212,7 @@ export class WorkerSide {
       ...options,
       onFault,
       design,
+      files: given.files,
       number: given.number,
       newId: randomId,
       onStep: (step) => {
@@ -224,8 +238,8 @@ export class WorkerSide {
         tell();
       };
       this.#keeper = new Keeper({ place, keep, discard, onFault, tell: update });
-      this.#content = followChanges(session, this.#keeper, given);
     }
+    this.#content = followChanges(session, this.#keeper, given);
     session.subscribe(tell);
     tell();
   }

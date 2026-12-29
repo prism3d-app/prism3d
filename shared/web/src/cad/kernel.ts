@@ -1,7 +1,7 @@
 import { OcctKernel, type ShapeHandle } from "occt-wasm";
 import type { Mesh } from "./result";
 
-export { readStepExchange, type StepLimits } from "./step";
+export { readStepExchange, type StepLimits, type StepSolidResult, takeStepBodies } from "./step";
 
 /** Start a kernel only when the owning worker needs it. The caller owns its lifetime and all shape handles. */
 export function startKernel(wasm: URL | ArrayBuffer) {

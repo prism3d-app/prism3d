@@ -172,7 +172,7 @@ describe("a newer design", () => {
   test("stops the run before it, which has no answer, and uses what that built", async () => {
     const engine = new OtherEngine();
     // It looks for something newer after every step.
-    const builder = new Builder(engine, types, 0);
+    const builder = new Builder(engine, types, { workFor: 0 });
     const older = builder.build(slotted);
     const newer = builder.build(sized(slotted, "slot", "20 mm"));
     expect(await older).toBeUndefined();
@@ -191,7 +191,7 @@ describe("a newer design", () => {
   });
 
   test("replaces one that was built but not drawn", async () => {
-    const builder = new Builder(new OtherEngine(), types, 0);
+    const builder = new Builder(new OtherEngine(), types, { workFor: 0 });
     const older = builder.build(slotted);
     for (let turn = 0; turn < slotted.steps.length; turn += 1) await new Promise((done) => setTimeout(done));
     const newer = builder.build({ ...slotted, steps: [] });

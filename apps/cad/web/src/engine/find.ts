@@ -49,8 +49,12 @@ const namesIn = (reference: PartReference) => (reference.kind === "face" ? [refe
 
 /** It belongs to a different face for each name, so an edge between two pieces of one face needs both. */
 function belongsTo({ own }: Candidate, names: readonly FaceName[]) {
-  return names.every(
-    (name) => own.filter((face) => face.includes(name)).length >= names.filter((other) => other === name).length,
+  return (
+    names.length > 0 &&
+    own.every((face) => face.length > 0) &&
+    names.every(
+      (name) => own.filter((face) => face.includes(name)).length >= names.filter((other) => other === name).length,
+    )
   );
 }
 
@@ -104,17 +108,29 @@ function withHint(kind: Kind, names: readonly FaceName[], hint: Hint): PartRefer
   return kind === "face" ? { kind, face, ...hint } : { kind, faces: names, ...hint };
 }
 
+function stableNames(part: Candidate) {
+  // An edge or corner partly bounded by unnamed import faces isn't a persistent pick either.
+  if (!part.own.length || part.own.length > MAX_NAMES || part.own.some((face) => !face.length)) return undefined;
+  // Engines may list the names of a merged face in any order.
+  return part.own.flatMap((face) => face.toSorted()[0] ?? []).sort();
+}
+
+function samePart(found: Found, { body, index }: Part): boolean {
+  return found.ok && found.part.body === body && found.part.index === index;
+}
+
 /** What to save when a person picks a part, or undefined when it could not be told from another one later. */
-export function referenceTo(bodies: readonly Topology[], kind: Kind, { body, index }: Part): PartReference | undefined {
+export function referenceTo(bodies: readonly Topology[], kind: Kind, pick: Part): PartReference | undefined {
+  const { body, index } = pick;
   const topology = bodies[body];
   const part = topology && partsOf(topology, body, kind)[index];
   if (!part) return undefined;
-  // Engines may list the names of a merged face in any order.
-  const names = part.own.flatMap((face) => face.toSorted()[0] ?? []).sort();
+  const names = stableNames(part);
+  if (!names) return undefined;
   const all = candidatesIn(bodies, kind, names);
   const picked = all.find((other) => other.body === body && other.index === index);
-  if (!picked || names.length > MAX_NAMES) return undefined;
+  if (!picked) return undefined;
   const reference = withHint(kind, names, hintFor(picked, all));
   const found = find(bodies, reference);
-  return found.ok ? reference : undefined;
+  return samePart(found, pick) ? reference : undefined;
 }
