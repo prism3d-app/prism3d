@@ -51,18 +51,26 @@ function plainTag(tag: QualifiedTag) {
   return true;
 }
 
+const packagingParts = new Set(["[content_types].xml", "_rels/.rels"]);
+const layoutParts = [membersPath, bedPath];
+
+function geometryParts(project: Project) {
+  const { paths, model } = project.source;
+  if (layoutParts.some((name) => paths.has(name)) && !plainPlateLayout(project)) return false;
+  return [...paths.keys()].every(
+    (name) =>
+      name === model ||
+      packagingParts.has(name) ||
+      layoutParts.includes(name) ||
+      /^metadata\/thumbnail\.(png|jpe?g)$/.test(name),
+  );
+}
+
 /** The display parser deliberately ignores some source attributes. Audit the bounded XML before reusing its meshes. */
 export async function plainThreeMf(file: Blob, project: Project) {
   const { source } = project;
   const path = source.paths.get(source.model);
-  if (!path || source.documents.size !== 1) return false;
-  const hasLayout = source.paths.has(membersPath) || source.paths.has(bedPath);
-  if (hasLayout && !plainPlateLayout(project)) return false;
-  for (const name of source.paths.keys()) {
-    if (name === source.model || name === "[content_types].xml" || name === "_rels/.rels") continue;
-    if (name === membersPath || name === bedPath) continue;
-    if (!/^metadata\/thumbnail\.(png|jpe?g)$/.test(name)) return false;
-  }
+  if (!path || source.documents.size !== 1 || !geometryParts(project)) return false;
   const archive = await Archive.open(file, { entries: 16, bytes: 2 * PREPARED_3MF_BYTES, allowFolders: true });
   const bytes = await archive.read(path, PREPARED_3MF_BYTES);
   let plain = true;
