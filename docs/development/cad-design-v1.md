@@ -176,13 +176,13 @@ Steps run in order. A step may use only what earlier steps made. Turning a step 
 
 Cutting and joining are not types. A step that makes a solid says what to do with it: start a new body, join, cut, or keep the overlap.
 
-The first built-in `sketch` (version 1) is a rectangle. Its input has `plane` (`xy`, `xz`, or `yz`) and
-four length formulas: `x`, `y`, `width`, and `height`. Here `x` and `y` mean the two local axes of
-the selected plane in its named order, not necessarily world X and Y. They locate the lower-left
-corner on the plane. Width and height must be positive and produce a noncollapsed outline. The
-step makes a closed profile, not a body. Its four line IDs are stable when the rectangle moves
-or changes size. Finishing in the editor uses `step.add` or `step.change`; the two clicks and
-unfinished input stay on the page, not in undo history or the package.
+The built-in `sketch` version 2 has `plane` (`xy`, `xz`, or `yz`), `shape`, and the length formulas
+`x` and `y` along the plane's local axes. A `rectangle` uses `x` and `y` for its lower-left corner
+and has `width` and `height`. A `circle` uses them for its center and has `diameter`. Sizes are
+positive lengths; the step must produce a noncollapsed outline. The rectangle's four line IDs and
+the circle's `rim` ID stay stable as they move or resize. Version 1 has the rectangle fields without
+`shape` and can still be opened and edited. Both versions make closed profiles, not bodies.
+Finishing uses `step.add` or `step.change`; unfinished input stays on the page, not in history or the package.
 
 **A step that is not available**, because its plugin is missing or its version is newer, keeps its data exactly as it was. The design opens to its last result, says what is missing, and can be viewed, exported from that result and downloaded. It cannot be changed until the step is available, because nothing after a change could be rebuilt.
 

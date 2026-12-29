@@ -2,10 +2,10 @@ import { isBodyId, isFlag, isGiven, isLabel, isText, MAX_BODY_NAMES, oneOf, opti
 import { type Change, type Context, changed, command, placed, replace, without } from "./change";
 import { brokenSteps } from "./checks";
 import { bodyStep, type Design, isStepId, MAX_STEPS, type Step } from "./design";
-import { type Leaf, readInput } from "./fields";
+import type { Leaf } from "./fields";
 import { type Reference, sameReference, sourcesOf, stepsNamedBy } from "./references";
 import { invalid, type Outcome, refuse } from "./refusal";
-import type { StepTypes } from "./step-types";
+import { readStepInput, type StepTypes } from "./step-types";
 
 const missing = refuse({ code: "not-found", field: "step" });
 
@@ -49,7 +49,7 @@ function unlessBroken(before: Design, after: Design, types: StepTypes, allowed =
 function withInput(design: Design, step: Step, given: unknown, { types }: Context): Outcome<Change> {
   const type = types.find(step);
   if (!type) return refuse({ code: "unavailable", steps: [step.id] });
-  const input = readInput(type.fields, given);
+  const input = readStepInput(type, given);
   if (!input.ok) return invalid(input.field);
   const next = { ...step, input: input.value };
   const after = { ...design, steps: replace(design.steps, next) };
@@ -73,7 +73,7 @@ export const stepCommands = {
       if (design.steps.length >= MAX_STEPS) return refuse({ code: "too-large" });
       const type = types.latest(wanted);
       if (!type) return invalid("step");
-      const input = readInput(type.fields, raw);
+      const input = readStepInput(type, raw);
       if (!input.ok) return invalid(input.field);
       const { version } = type;
       const step: Step = { id, type: type.type, version, name, enabled: true, madeBy: by, input: input.value };

@@ -3,11 +3,48 @@ import { repeat } from "lit/directives/repeat.js";
 import type { Units } from "../../design/design";
 import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
 import type { Plane } from "../../engine/engine";
-import type { RectangleInput } from "../../sketch/rectangle";
+import type { SketchInput } from "../../sketch/sketch";
+import { type Field, type Shape, tools } from "./sketch-input";
 import { planeAxes, planes } from "./sketch-sheet";
 
-const fields = ["x", "y", "width", "height"] as const;
-export type Field = (typeof fields)[number];
+const fields = { rectangle: ["x", "y", "width", "height"], circle: ["x", "y", "diameter"] } as const;
+
+export function drawTools(active: Shape, choose: (shape: Shape) => void, pending: boolean) {
+  return html`<div class="cad-editor-sketch-actions" role="group" aria-label="Draw tools">
+    ${(["rectangle", "circle"] as const).map(
+      (shape) => html`
+      <button type="button" class="chip cad-editor-sketch-plane-choice" aria-pressed=${shape === active}
+        ?disabled=${pending} @click=${() => choose(shape)}>${tools[shape]}</button>`,
+    )}
+  </div>`;
+}
+
+export function drawingMode(
+  shape: Shape | undefined,
+  change: ((shape: Shape) => void) | undefined,
+  pending: boolean,
+  cancel: () => void,
+) {
+  return html`
+    ${shape && change ? drawTools(shape, change, pending) : nothing}
+    <span class="cad-editor-sketch-mode">${shape ? tools[shape] : "Sketch plane"}</span>
+    <button type="button" class="chip" @click=${cancel} ?disabled=${pending}>Cancel sketch</button>`;
+}
+
+export function drawingStatus(input?: SketchInput) {
+  const message = input ? `${input.plane.toUpperCase()} plane · ${tools[input.shape]}` : "Choose a sketch plane";
+  return html`<p class="cad-editor-selection">${message}</p>`;
+}
+
+function drawingHint(input: SketchInput, pickedPoint: boolean) {
+  if (input.shape === "circle")
+    return pickedPoint
+      ? "Pick a point on the circle or type its diameter."
+      : "Pick the center, then size the circle. Or type exact coordinates and diameter.";
+  return pickedPoint
+    ? "Place the opposite corner, or type width and height."
+    : "Pick two corners, or enter exact coordinates and size.";
+}
 
 interface FormActions {
   readonly submit: (event: SubmitEvent) => void;
@@ -34,8 +71,8 @@ export function choosePlane(plane: Plane, choose: (plane: Plane) => void, { subm
     </form>`;
 }
 
-interface RectangleForm extends FormActions {
-  readonly rectangle: RectangleInput;
+interface SketchForm extends FormActions {
+  readonly sketch: SketchInput;
   readonly units: Units;
   readonly pickedCorner: boolean;
   readonly pending: boolean;
@@ -43,10 +80,11 @@ interface RectangleForm extends FormActions {
   readonly input: (field: Field, value: string) => void;
   readonly fit: () => void;
   readonly canFit: boolean;
+  readonly placing: boolean;
 }
 
-export function rectangleForm({
-  rectangle,
+export function sketchForm({
+  sketch,
   units,
   pickedCorner,
   pending,
@@ -54,34 +92,45 @@ export function rectangleForm({
   input,
   fit,
   canFit,
+  placing,
   submit,
   cancel,
-}: RectangleForm) {
-  const [x, y] = planeAxes[rectangle.plane];
-  const labels = { x: `Corner ${x}`, y: `Corner ${y}`, width: "Width", height: "Height" };
+}: SketchForm) {
+  const [x, y] = planeAxes[sketch.plane];
+  const name = tools[sketch.shape];
+  const position = sketch.shape === "circle" ? "Center" : "Corner";
+  const labels = {
+    x: `${position} ${x}`,
+    y: `${position} ${y}`,
+    width: "Width",
+    height: "Height",
+    diameter: "Diameter",
+  };
+  const value: Readonly<Partial<Record<Field, string>>> = { ...sketch };
   const change = (field: Field, { currentTarget }: Event) => {
     if (currentTarget instanceof HTMLInputElement) input(field, currentTarget.value);
   };
   return html`
-    <form class="cad-editor-sketch-card" aria-label="Rectangle" @submit=${submit}>
-      <h2 class="cad-editor-sketch-title">Rectangle</h2>
-      <p class="cad-editor-sketch-note">${pickedCorner ? "Place the opposite corner, or type width and height." : "Pick two corners, or enter exact coordinates and size."}</p>
+    <form class="cad-editor-sketch-card" aria-label=${name} @submit=${submit}>
+      <h2 class="cad-editor-sketch-title">${name}</h2>
+      <p class="cad-editor-sketch-note">${drawingHint(sketch, pickedCorner)}</p>
       <div class="cad-editor-sketch-fields">
         ${repeat(
-          fields,
+          fields[sketch.shape],
           (field) => field,
           (field) => html`<label class="cad-editor-inspection-field">${labels[field]}
             <input class="cad-editor-inspection-input" id=${`cad-sketch-${field}`} type="text"
-              autocomplete="off" maxlength=${MAX_FORMULA_LENGTH} placeholder=${units} .value=${rectangle[field]}
+              autocomplete="off" maxlength=${MAX_FORMULA_LENGTH} placeholder=${units} .value=${value[field] ?? ""}
               ?disabled=${pending} @input=${(event: Event) => change(field, event)}>
           </label>`,
         )}
       </div>
       ${issue ? html`<p class="cad-editor-sketch-error" role="alert">${issue}</p>` : nothing}
       <div class="cad-editor-sketch-actions">
-        <button type="submit" data-action="primary" ?disabled=${pending}>Finish sketch</button>
+        <button type="submit" class="cad-editor-sketch-confirm" data-action="primary"
+          ?disabled=${pending}>${placing ? "Place circle" : "Finish sketch"}</button>
         <button type="button" data-action="secondary" ?disabled=${pending} @click=${cancel}>Cancel</button>
-        <button type="button" data-action="text" ?disabled=${pending || !canFit} @click=${fit}>Fit rectangle</button>
+        <button type="button" data-action="text" ?disabled=${pending || !canFit} @click=${fit}>Fit ${name.toLowerCase()}</button>
       </div>
     </form>`;
 }
