@@ -180,6 +180,13 @@ part. Ignore zero-area bed outlines for placement. JSON uses the standard
 parser's last value for a repeated key. The reader neither runs scripts nor
 opens paths named in settings.
 
+- Select the profile and object table independently. When both formats are
+  present for the same role, prefer `project_settings.config` over
+  `Slic3r_PE.config` and `model_settings.config` over `Slic3r_PE_model.config`.
+  Report each skipped file and the unsupported `PrusaSlicer3_project.json`
+  by its original path. Keep their bytes in the source. Only infer Prusa
+  beds when the selected profile is the INI, never just because the package
+  contains one.
 - A plain model or an ordinary one-bed project opens as a single plate.
   `isSlicerProject` distinguishes a file with project or model settings
   from geometry alone. An application name by itself is not a project.
