@@ -12,7 +12,7 @@ How should filament, and later the slicer, stay separate on the server without b
 
 - A spool updated by an AMS and a spool opened from a label are the same row.
 - Filament does not need its own site on day one.
-- A later slicer needs an engine in WebAssembly and existing slicers on the server, not only a JavaScript bundle ([ADR 0034](0034-slicing.md)).
+- Slicer needs browser engines in WebAssembly and may also use an approved native executable on the server ([ADR 0034](0034-slicing.md)).
 - Apps are built and tested independently ([ADR 0010](0010-running-services.md)), but a change to what one app offers another must be made together with its callers. Whether a frontend app is versioned or released on its own is not decided.
 
 ## Considered Options
@@ -34,16 +34,16 @@ For example, the Filament release registers the host, Storage, Observations and 
 
 ### Plugins
 
-Prism3D may load plugins from its own plugin store, and from nowhere else. A plugin is WebAssembly and runs in the browser. It never runs in the server process, so it does not change how the services are built, registered or connected.
+Plugins are Prism3D extensions. Only the shared [Extension Store](0036-extension-store.md) supplies them, as approved WebAssembly packages that run in the browser. They never run on the server or change how services are built, registered or connected.
 
-How plugins are published, installed, given access and updated is not decided. That needs its own record before the first plugin loads.
+An optional [native slicer](0034-slicing.md#slicing-on-the-server) is a separate, isolated executable selected by a built-in adapter, not a plugin or a package installed by the Store.
 
 ### One repository, laid out by app
 
 Prism3D stays one repository:
 
 - A contract change lands with its callers in one pull request.
-- Shared code needs no published packages.
+- Sharing code between apps needs no published packages. The [public slicing SDK](0037-slicing-sdk.md) stays in this repository but can be used independently.
 - Linting, formatting, tests and CI are configured once, and each app still gets its own test suite and CI target ([#560](https://github.com/prism3d-app/prism3d/issues/560)).
 
 Isolation between apps comes from build checks, not from separate repositories.
