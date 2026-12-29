@@ -7,7 +7,7 @@ import { extrudeInputOf, extrusionInputOf } from "../../build/extrude";
 import type { Failure } from "../../build/failure";
 import { freshStorage } from "../../drafts/__tests__/fresh";
 import { type Body, EngineFailure } from "../../engine/engine";
-import { readPackage } from "../../package/package";
+import { readPackage, writePackage } from "../../package/package";
 import { STEP_TYPES } from "../../step-types";
 import { readCutPreview } from "../cut-preview";
 import type { CutPreview, OpenDesign } from "../open-design";
@@ -113,6 +113,7 @@ test("through all reevaluates the supporting solid before the cut, not a saved d
   const command = cut();
   const { profile, target } = command.input;
   const through = { profile, target, reverse: true, end: "through" } as const;
+  let copy: OpenDesign | undefined;
   try {
     await view(open, 1);
     expect(await open.previewCut(1, { profile, target, end: "through" })).toEqual({
@@ -141,7 +142,19 @@ test("through all reevaluates the supporting solid before the cut, not a saved d
       kind: "body",
       volumeMm3: expect.closeTo(12100, 6),
     });
+    const saved = await readPackage(await packed(open), STEP_TYPES);
+    if (saved.status !== "ready") throw new Error(saved.status);
+    const sourceOnly = await writePackage({ design: saved.design, files: saved.files });
+    if (!sourceOnly) throw new Error("Missing source-only package");
+    copy = newOpen(sourceOnly);
+    await view(copy, 1);
+    expect(copy.shown.state.design.steps[3]?.input).toEqual(through);
+    expect(await copy.measure(1, [{ body, kind: "body", index: 0 }])).toMatchObject({
+      kind: "body",
+      volumeMm3: expect.closeTo(12100, 6),
+    });
   } finally {
+    copy?.close();
     open.close();
   }
 });
