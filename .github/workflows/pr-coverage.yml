@@ -1,4 +1,4 @@
-name: Fork and manual Codecov uploads
+name: PR Codecov uploads
 on:
   workflow_run:
     workflows: [CI]
@@ -17,11 +17,7 @@ jobs:
     if: >-
       github.repository == 'prism3d-app/prism3d' &&
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      (github.event.workflow_run.head_repository.full_name != github.repository ||
-      github.event.workflow_run.actor.login == 'dependabot[bot]')))
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

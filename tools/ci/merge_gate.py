@@ -55,8 +55,7 @@ def passed(rows: Sequence[Document], name: str) -> bool:
 def blocker(
     conclusion: str, rows: Sequence[Document], credited: bool, attributed: bool, published: bool
 ) -> Blocker | None:
-    # A failed advisory Codecov upload can turn the workflow red independently of the workload.
-    if not passed(rows, WORKLOAD) or not accepted_result(conclusion, rows):
+    if conclusion != "success" or not passed(rows, WORKLOAD):
         return Blocker.WORKLOAD
     if credited:
         return Blocker.DESCRIPTION
@@ -65,13 +64,6 @@ def blocker(
     if not published:
         return Blocker.PUBLICATION
     return None
-
-
-def accepted_result(conclusion: str, rows: Sequence[Document]) -> bool:
-    if conclusion == "success":
-        return True
-    failed = [job["name"] for job in rows if job["conclusion"] not in ("success", "skipped")]
-    return conclusion == "failure" and failed == ["Upload to Codecov"]
 
 
 def attributed(head: github.PullHead) -> bool:

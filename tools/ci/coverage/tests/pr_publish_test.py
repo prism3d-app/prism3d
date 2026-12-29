@@ -10,6 +10,7 @@ from zipfile import ZipFile
 from tools.ci import REPOSITORY, actions_artifacts
 from tools.ci.coverage import actions, codecov, pr_publish
 from tools.ci.tests.actions_artifacts_test import HEAD, MERGE, PR, PULL, RUN
+from tools.ci.tests.site_workflow_test import selected
 from tools.ci.visual_review import github
 from tools.ci.visual_review.github import MergeHead
 from tools.process import ToolError, output
@@ -98,6 +99,9 @@ class Publication(unittest.TestCase):
         self.baseline.assert_not_called()
 
     def test_manual_dispatch_can_republish_the_current_completed_run(self) -> None:
+        self.jobs.append({"name": "Upload to Codecov", "conclusion": "success"})
+        self.assertEqual(self.execute("collect"), {})
+        self.download.assert_not_called()
         self.event.write_text(json.dumps({"inputs": {"pr_number": "17"}}))
         with patch.dict(os.environ, GITHUB_EVENT_NAME="workflow_dispatch"):
             self.assertEqual(json.loads(self.execute("collect")["target"]), TARGET)
@@ -243,12 +247,16 @@ class Publication(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_untrusted_workflow_cannot_collect_or_prepare(self) -> None:
-        with patch.object(actions, "dispatch") as dispatch:
-            for change in ({"GITHUB_REF": "refs/pull/17/merge"}, {"GITHUB_REPOSITORY": "fork/prism3d"}):
+        with patch.object(actions, "collect") as collect:
+            for change in (
+                {"GITHUB_REF": "refs/pull/17/merge"},
+                {"GITHUB_REPOSITORY": "fork/prism3d"},
+                {"GITHUB_EVENT_NAME": "pull_request"},
+            ):
                 for command in ("collect", "prepare", "notify"):
                     with patch.dict(os.environ, change), self.assertRaises(ToolError):
                         self.execute(command)
-            dispatch.assert_not_called()
+            collect.assert_not_called()
         self.download.assert_not_called()
 
 
@@ -298,6 +306,23 @@ class TreeIndex(unittest.TestCase):
 
 
 class Workflow(unittest.TestCase):
+    def test_only_successful_ci_or_manual_dispatch_starts_trusted_publication(self) -> None:
+        ci = load(".github/workflows/ci.yml")["jobs"]
+        self.assertIn("coverage", ci["gate"]["needs"])
+        self.assertFalse(any("id-token" in job.get("permissions", {}) for job in ci.values()))
+        job = load(".github/workflows/pr-coverage.yml")["jobs"]["collect"]
+        guard = " ".join(job["if"].split())
+        context = {
+            "github.repository": REPOSITORY,
+            "github.ref": "refs/heads/main",
+            "github.event_name": "workflow_run",
+            "github.event.workflow_run.conclusion": "success",
+        }
+        self.assertTrue(selected(guard, context))
+        self.assertFalse(selected(guard, context | {"github.event.workflow_run.conclusion": "failure"}))
+        self.assertFalse(selected(guard, context | {"github.ref": "refs/heads/change"}))
+        self.assertTrue(selected(guard, context | {"github.event_name": "workflow_dispatch"}))
+
     def test_actions_artifact_validation_and_oidc_are_in_different_trusted_jobs(self) -> None:
         workflow = load(".github/workflows/pr-coverage.yml")
         self.assertEqual(

@@ -130,7 +130,7 @@ lockfile and verify the fix there with `bun install --frozen-lockfile`.
 - **Test what a workflow does, not its text.** Evaluate the condition or run the step with each input that matters. Do not assert that a YAML value contains an expression.
 - **Pin every action to a commit SHA**, with the release in a comment. Pin tool inputs as described under [Dependency pinning](#dependency-pinning).
 - **Least privilege.** Set `permissions` on every workflow and widen it per job. A job that needs no token uses `permissions: {}`.
-- **Pull requests only read.** A pull request never writes a cache, publishes an image or package, or receives a secret. Only the isolated [Codecov uploader](#advisory-pr-comments-on-codecov) may request an OIDC token; it runs the publisher from the trusted base. Do not use `pull_request_target`.
+- **Pull requests only read.** A pull request never writes a cache, publishes an image or package, receives a secret or requests an OIDC token. Do not use `pull_request_target`.
 - **Secrets stay out of logs and arguments.** Prefer GitHub OIDC to a stored token. Pass a secret through `env`, never in a command line or an artifact.
 - **Every required task counts.** Test which inputs select it. Do not allow failure or cancellation to count as success.
 - **Cancel superseded runs** with a `concurrency` group per pull request. Do not cancel a run that publishes.
@@ -666,9 +666,9 @@ in GitHub Actions logs and artifacts.
 The [trusted publisher](../../tools/ci/merge_gate.py) runs on `main` at the end of
 [Visual review](../../.github/workflows/visual-review.yml). It writes **CI passed** on the
 tested merge, not the shared head. It checks the latest CI attempt's **CI workload**
-job and publication receipt, the latest matching Attribution job and the live PR
-description. Only a failed advisory Codecov upload can leave the workflow red while the gate
-passes. The visual verdict remains advisory; a missing publication blocks the gate.
+job, successful CI completion, the latest matching Attribution job, the live PR description
+and the visual publication receipt. The visual verdict remains advisory; missing publication
+blocks the gate. Codecov uploads run separately and are not part of the gate.
 Attribution requests and completions refresh the gate without starting the reviewer or CI.
 The writer reads GitHub metadata only, serializes by head and never waits on a polling runner.
 
@@ -683,8 +683,8 @@ Ten minutes is a performance goal, not a requirement for switching providers. Do
 keep both providers running to collect timings or wait for warm caches.
 
 Measure from the PR run's `created_at` through the **last required check** on that tested merge,
-including queues, assembly, **CI passed** and `semgrep/ci`. Include any delay
-before visual publication while the CI workflow finishes its advisory upload. Compare first attempts separately for
+including queues, assembly, **CI passed** and `semgrep/ci`. Do not include the advisory
+Codecov workflow. Compare first attempts separately for
 narrow web, service, and broad/shared changes. Record cold builds, snapshot hits, waits for
 the exact Main baseline, failures and retries separately. Check total runner minutes as well
 as wall time before adding more parallel jobs.
@@ -1618,15 +1618,12 @@ refresh it. Never substitute a report from a different commit.
 
 ### Advisory PR comments on Codecov
 
-On same-repository PRs, **Upload to Codecov** runs inside [CI](../../.github/workflows/ci.yml)
-after `coverage` passes, in parallel with any remaining checks. It reads the exact merge's
-validated owner LCOV from this run, and checks out the publisher from the trusted base SHA.
-Only this job can request OIDC; it doesn't execute PR code.
-
-For forks and Dependabot, the [fallback workflow](../../.github/workflows/pr-coverage.yml)
-runs from `main` after successful CI. Its read-only collector validates the evidence before
-passing it to a separate OIDC job. Both paths check the
-current PR, tested merge, parents and run attempt. An intentional skip needs no report.
+[PR Codecov uploads](../../.github/workflows/pr-coverage.yml) runs from `main` after
+successful CI for same-repository, fork and Dependabot PRs. Its read-only collector
+validates the evidence before passing it to a separate OIDC job. Neither job checks out or
+executes PR code. The workflow checks the current PR, tested merge, parents and run attempt.
+It does not publish if coverage was intentionally skipped. A Codecov failure is visible in
+this workflow and does not change the required Actions coverage decision or delay **CI passed**.
 
 The uploader indexes the tested Git tree for Codecov's file list without checking out PR files.
 It uploads one report per selected owner, with the PR number and exact tested first parent.
@@ -1641,10 +1638,9 @@ The publisher rechecks the open PR's merge and current CI attempt before uploadi
 and again before requesting evaluation. Codecov posts the advisory comment according to
 `codecov.yml`; unchanged coverage can suppress it. PR coverage is not sent to Repowise.
 
-If an upload fails for the current merge, retry the failed job while the LCOV artifact is
-available. To republish without rerunning CI, use **Run workflow** on `main` with the
-PR number. If GitHub generated a different test merge, start a new CI run for that
-merge first.
+If an upload fails for the current merge, use **Run workflow** on `main` with the PR number
+to republish while the LCOV artifact is available. If GitHub generated a different test merge,
+start a new CI run for that merge first.
 
 ### Main publication on Actions
 

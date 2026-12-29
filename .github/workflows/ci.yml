@@ -141,40 +141,6 @@ jobs:
           REPORTS_DIR: ${{ runner.temp }}/owner-coverage
         run: python3 -B -m tools.ci.coverage.actions gate
 
-  codecov:
-    name: Upload to Codecov
-    needs: [changes, coverage]
-    if: >-
-      needs.coverage.result == 'success' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.actor != 'dependabot[bot]'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    permissions:
-      actions: read
-      contents: read
-      pull-requests: read
-      id-token: write
-    steps:
-      # Execute only the publisher from the trusted base, never the PR checkout.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.base.sha }}
-          persist-credentials: false
-      - name: Verify this run's LCOV and index the tested merge
-        id: reports
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          COVERAGE_OWNERS: ${{ needs.changes.outputs.coverage-owners }}
-        run: python3 -B -m tools.ci.coverage.actions direct
-      - name: Publish the verified PR coverage
-        if: steps.reports.outputs.target != ''
-        uses: ./.github/actions/publish-coverage
-        with:
-          owners: ${{ steps.reports.outputs.owners }}
-          reports-dir: ${{ runner.temp }}/pr-coverage
-          target: ${{ steps.reports.outputs.target }}
-
   app-browser:
     needs: changes
     if: needs.changes.outputs.browser-cells != '[]'

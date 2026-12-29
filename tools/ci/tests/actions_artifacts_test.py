@@ -1,5 +1,4 @@
 import hashlib
-import json
 import os
 import stat
 import unittest
@@ -12,10 +11,8 @@ from zipfile import ZipFile, ZipInfo
 from tools.ci import REPOSITORY
 from tools.ci import actions_artifacts as artifacts
 from tools.ci.coverage import actions as coverage
-from tools.ci.coverage import codecov
 from tools.ci.visual_review import github
 from tools.process import ToolError
-from tools.workflows import load
 
 HEAD, MERGE = "a" * 40, "b" * 40
 FORK = "fork/prism3d"
@@ -144,86 +141,6 @@ class ArtifactIdentity(unittest.TestCase):
         ):
             self.assertEqual(coverage.main_artifact(HEAD), report)
             find.assert_called_once_with(1011, f"main-coverage-{HEAD}")
-
-
-class DirectUpload(unittest.TestCase):
-    def setUp(self) -> None:
-        self.root = Path(self.enterContext(TemporaryDirectory()))
-        self.event = self.root / "event.json"
-        self.output = self.root / "output"
-        self.pull = {
-            "number": 17,
-            "head": {"sha": HEAD, "repo": {"full_name": REPOSITORY}},
-            "base": {"ref": "main", "repo": {"full_name": REPOSITORY}},
-        }
-        self.event.write_text(json.dumps({"pull_request": self.pull}))
-        self.enterContext(
-            patch.dict(
-                os.environ,
-                GITHUB_EVENT_NAME="pull_request",
-                GITHUB_EVENT_PATH=str(self.event),
-                GITHUB_OUTPUT=str(self.output),
-                GITHUB_REPOSITORY=REPOSITORY,
-                GITHUB_ACTOR="writer",
-                GITHUB_REF="refs/pull/17/merge",
-                GITHUB_SHA=MERGE,
-                GITHUB_RUN_ID="1001",
-                GITHUB_RUN_ATTEMPT="1",
-                RUNNER_TEMP=str(self.root),
-                COVERAGE_OWNERS='["settings-web"]',
-            )
-        )
-        self.enterContext(patch.object(github, "current_merge", return_value=PR))
-        self.latest = self.enterContext(patch.object(artifacts, "latest", return_value=RUN | {"status": "in_progress"}))
-
-    def test_only_the_upload_job_can_request_oidc_and_it_runs_after_coverage(self) -> None:
-        jobs = load(artifacts.CI_WORKFLOW)["jobs"]
-        self.assertEqual(
-            [name for name, job in jobs.items() if job.get("permissions", {}).get("id-token") == "write"],
-            ["codecov"],
-        )
-        self.assertEqual(jobs["codecov"]["needs"], ["changes", "coverage"])
-        self.assertNotIn("codecov", jobs["gate"]["needs"])
-        self.assertEqual(
-            jobs["codecov"]["steps"][0]["with"],
-            {"ref": "${{ github.event.pull_request.base.sha }}", "persist-credentials": False},
-        )
-
-    def test_forks_dependabot_and_non_merge_refs_cannot_upload_directly(self) -> None:
-        for changes in ({"GITHUB_ACTOR": "dependabot[bot]"}, {"GITHUB_REF": "refs/heads/main"}):
-            with patch.dict(os.environ, changes), self.assertRaises(ToolError):
-                coverage.publish("direct")
-        self.event.write_text(json.dumps({"pull_request": self.pull | {"head": PULL["head"]}}))
-        with self.assertRaises(ToolError):
-            coverage.publish("direct")
-        self.latest.assert_not_called()
-
-    def test_only_a_current_attempt_can_prepare_or_notify(self) -> None:
-        target = {"merge": MERGE, "head": HEAD, "number": "17", "commit": HEAD}
-        with (
-            patch.object(artifacts, "find", return_value={"id": 8}) as find,
-            patch.object(coverage, "unpack") as unpack,
-            patch.object(coverage, "tested_base", return_value="c" * 40),
-            patch.object(codecov, "wait_for_baseline") as wait,
-            patch.object(coverage, "publication_target", return_value=json.dumps(target)),
-        ):
-            coverage.publish("direct")
-            find.assert_called_once_with(1001, f"pr-coverage-{MERGE}")
-            self.assertEqual([owner.flag for owner in unpack.call_args.args[2]], ["settings-web"])
-            wait.assert_called_once()
-            self.assertEqual(
-                dict(line.split("=", 1) for line in self.output.read_text().splitlines())["target"], json.dumps(target)
-            )
-            self.output.unlink()
-            with patch.dict(os.environ, PR_TARGET=json.dumps(target)):
-                coverage.publish("notify")
-                self.assertEqual(self.output.read_text(), f"commit={HEAD}\n")
-                self.output.unlink()
-                self.latest.return_value = RUN | {"status": "in_progress", "run_attempt": 2}
-                coverage.publish("notify")
-                coverage.publish("direct")
-                self.assertFalse(self.output.exists())
-                unpack.assert_called_once()
 
 
 class ArtifactBytes(unittest.TestCase):

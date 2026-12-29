@@ -13,7 +13,7 @@ from tools.ci import actions_artifacts as artifacts
 from tools.ci.actions import emit
 from tools.ci.coverage import codecov, pr_publish
 from tools.ci.coverage.gate import evaluate
-from tools.ci.coverage.owners import Owner, owners_at, read_owners, select
+from tools.ci.coverage.owners import Owner, owners_at, read_owners
 from tools.ci.coverage.reports import validated
 from tools.ci.visual_review import github
 from tools.process import ToolError, exit_status
@@ -77,17 +77,21 @@ def gate() -> None:
         evaluate(os.environ, load_baseline=baseline)
 
 
-def selected(run_id: int) -> bool:
-    jobs = github.request(f"actions/runs/{run_id}/jobs?per_page=100")
-    (job,) = [job for job in jobs["jobs"] if job["name"] == "coverage"]
+def selected(run_id: int, *, automatic: bool) -> bool:
+    jobs = github.request(f"actions/runs/{run_id}/jobs?per_page=100")["jobs"]
+    (job,) = [job for job in jobs if job["name"] == "coverage"]
     if job["conclusion"] not in ("success", "skipped"):
         raise ToolError("The Actions coverage gate neither passed nor intentionally skipped")
+    # Open PRs on an older base can still have the inline publisher.
+    if automatic and any(job["name"] == "Upload to Codecov" and job["conclusion"] == "success" for job in jobs):
+        return False
     return bool(job["conclusion"] == "success")
 
 
 def current_measurement() -> tuple[github.MergeHead, github.Document] | None:
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-    result = artifacts.requested(os.environ["GITHUB_EVENT_NAME"], event)
+    name = os.environ["GITHUB_EVENT_NAME"]
+    result = artifacts.requested(name, event)
     if not result:
         return None
     head, requested = result
@@ -95,7 +99,7 @@ def current_measurement() -> tuple[github.MergeHead, github.Document] | None:
     run = requested or artifacts.latest(head)
     if not merge or not run or not artifacts.current(merge, run["id"], run["run_attempt"], success=True):
         return None
-    if not selected(run["id"]):
+    if not selected(run["id"], automatic=name == "workflow_run"):
         return None
     return merge, run
 
@@ -136,71 +140,19 @@ def collect() -> None:
         )
 
 
-def direct_merge() -> github.MergeHead:
-    """Only same-repository pull requests can publish from the in-progress CI run."""
-    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-    pull = event["pull_request"]
-    if (
-        os.environ["GITHUB_EVENT_NAME"] != "pull_request"
-        or os.environ["GITHUB_ACTOR"] == "dependabot[bot]"
-        or pull["head"]["repo"]["full_name"] != REPOSITORY
-        or (pull["base"]["repo"]["full_name"], pull["base"]["ref"]) != (REPOSITORY, "main")
-        or os.environ["GITHUB_REF"] != f"refs/pull/{pull['number']}/merge"
-    ):
-        raise ToolError("Expected a same-repository CI pull request to main")
-    return github.MergeHead(pull["number"], pull["head"]["sha"], os.environ["GITHUB_SHA"])
-
-
-def current_direct(merge: github.MergeHead) -> bool:
-    if merge != direct_merge() or github.current_merge(merge, settle=True) != merge:
-        return False
-    run = artifacts.latest(merge)
-    return bool(
-        run
-        and run["status"] == "in_progress"
-        and run["id"] == int(os.environ["GITHUB_RUN_ID"])
-        and run["run_attempt"] == int(os.environ["GITHUB_RUN_ATTEMPT"])
-    )
-
-
-def direct() -> None:
-    merge = direct_merge()
-    if not current_direct(merge):
-        return
-    artifact = artifacts.find(int(os.environ["GITHUB_RUN_ID"]), f"pr-coverage-{merge.merge}")
-    if not artifact:
-        raise ToolError("Missing owner reports for the successful coverage job")
-    configured = read_owners()
-    owners = select(os.environ["COVERAGE_OWNERS"], configured)
-    unpack(artifact, Path(os.environ["RUNNER_TEMP"]) / "pr-coverage", owners)
-    base = tested_base(merge)
-    if len(owners) < len(configured):
-        codecov.wait_for_baseline(
-            codecov.commits_endpoint(REPOSITORY), base, REPOSITORY, list(configured), codecov.http_get
-        )
-    if current_direct(merge):
-        emit({"owners": json.dumps([owner.flag for owner in owners]), "target": publication_target(merge, base)})
-
-
 def current_target(target: github.Document) -> github.MergeHead | None:
     pr = pr_publish.pull_head(str(target["number"]), target["head"])
     merge = target["merge"]
     if not artifacts.SHA.fullmatch(merge):
         raise ValueError("Invalid coverage merge")
     tested = github.MergeHead(pr.number, pr.head, merge)
-    if os.environ["GITHUB_EVENT_NAME"] == "pull_request":
-        return tested if current_direct(tested) else None
     receipt = target["actions"]
     return tested if artifacts.current(tested, receipt["id"], receipt["attempt"], success=True) else None
 
 
-def publication_target(merge: github.MergeHead, base: str) -> str:
-    return pr_publish.publication_target(merge, base, os.environ)
-
-
 def prepare(target: github.Document) -> None:
     if merge := current_target(target):
-        verified = json.loads(publication_target(merge, target["base"]))
+        verified = json.loads(pr_publish.publication_target(merge, target["base"], os.environ))
         emit({"target": json.dumps(verified | {"actions": target["actions"]})})
 
 
@@ -216,25 +168,16 @@ def publish(command: str) -> None:
     if os.environ["GITHUB_REPOSITORY"] != REPOSITORY:
         raise ToolError("Unexpected repository for PR coverage")
     event = os.environ["GITHUB_EVENT_NAME"]
-    if event == "pull_request":
-        if command not in ("direct", "notify"):
-            raise ToolError("Only direct Codecov publication is allowed from CI")
-    elif os.environ["GITHUB_REF"] != "refs/heads/main" or event not in ("workflow_run", "workflow_dispatch"):
-        raise ToolError("Coverage recovery requires the trusted main workflow")
-    dispatch(command)
-
-
-def dispatch(command: str) -> None:
-    if command == "direct":
-        direct()
-    elif command == "collect":
+    if os.environ["GITHUB_REF"] != "refs/heads/main" or event not in ("workflow_run", "workflow_dispatch"):
+        raise ToolError("PR coverage publication requires the trusted main workflow")
+    if command == "collect":
         collect()
     elif command == "prepare":
         prepare(json.loads(os.environ["PR_TARGET"]))
     elif command == "notify":
         notify(json.loads(os.environ["PR_TARGET"]))
     else:
-        raise ToolError("Expected gate, direct, collect, prepare or notify")
+        raise ToolError("Expected gate, collect, prepare or notify")
 
 
 def main() -> None:
