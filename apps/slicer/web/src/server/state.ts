@@ -24,5 +24,5 @@ export function needsStatus(screen: Screen): screen is Tracking {
 
 export function cancellation(screen: Screen) {
   if (screen.status !== "tracking" || !screen.job || !jobInProgress(screen.job)) return undefined;
-  return { ...screen.address, attempt: screen.job.attempt };
+  return { address: screen.address, attempt: screen.job.attempt };
 }

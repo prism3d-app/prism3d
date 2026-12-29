@@ -160,12 +160,19 @@ function estimates(value: unknown): value is Estimates {
 }
 
 function resultFile(value: unknown): ResultFile | undefined {
-  if (!isRecord(value) || !isRecord(value["summary"])) return;
+  if (!isRecord(value)) return;
   const { checksum, size } = value;
-  const { format, messages, estimates: metrics } = value["summary"];
-  if (!integer(size) || size === 0 || !digest(checksum) || !resultFormat(format) || !notices(messages)) return;
-  if (metrics !== undefined && !estimates(metrics)) return;
-  return { size, checksum, format, messages, ...(metrics && { estimates: metrics }) };
+  if (!integer(size) || size === 0 || !digest(checksum)) return;
+  const summary = resultSummary(value["summary"]);
+  return summary && { size, checksum, ...summary };
+}
+
+function resultSummary(value: unknown): Pick<ResultFile, "format" | "messages" | "estimates"> | undefined {
+  if (!isRecord(value)) return;
+  const { format, messages, estimates: metrics } = value;
+  if (!resultFormat(format) || !notices(messages)) return;
+  if (metrics === undefined) return { format, messages };
+  return estimates(metrics) ? { format, messages, estimates: metrics } : undefined;
 }
 
 const passive = oneOf("waiting", "cancelled");
@@ -194,28 +201,35 @@ function matchingPlate(plates: unknown, id: PlateId) {
   return matches.length === 1 && isRecord(matches[0]) ? matches[0] : undefined;
 }
 
-export function readJob(value: unknown, id: JobId, plate: PlateId): Job | undefined {
-  if (!isRecord(value)) return;
-  const { request, attempt, server: selected, version, plates, expires } = value;
+function jobIdentity(value: Record<string, unknown>, id: JobId) {
+  const { request, attempt, server: selected, version } = value;
   if (!isRecord(request) || request["id"] !== id || !uuid(attempt) || !server(selected) || !text(version)) return;
+  return { id, attempt, server: selected, version };
+}
+
+function readJobPlate(plates: unknown, plate: PlateId) {
   const found = matchingPlate(plates, plate);
   if (!found) return;
-  const { checksum, state: wireState } = found;
-  if (checksum !== undefined && !digest(checksum)) return;
-  const expiresAt = typeof expires === "string" ? Date.parse(expires) : undefined;
-  if (expires !== undefined && expires !== null && !Number.isFinite(expiresAt)) return;
-  const status = state(wireState);
-  return (
-    status && {
-      id,
-      attempt,
-      server: selected,
-      version,
-      state: status,
-      ...(checksum && { inputChecksum: checksum }),
-      ...(expiresAt !== undefined && { expiresAt }),
-    }
-  );
+  const status = state(found["state"]);
+  if (!status) return;
+  const { checksum } = found;
+  if (checksum === undefined) return { state: status };
+  return digest(checksum) ? { state: status, inputChecksum: checksum } : undefined;
+}
+
+function expiry(value: unknown): { expiresAt?: number } | undefined {
+  if (value == null) return {};
+  if (typeof value !== "string") return undefined;
+  const expiresAt = Date.parse(value);
+  return Number.isFinite(expiresAt) ? { expiresAt } : undefined;
+}
+
+export function readJob(value: unknown, id: JobId, plate: PlateId): Job | undefined {
+  if (!isRecord(value)) return;
+  const identity = jobIdentity(value, id);
+  const result = readJobPlate(value["plates"], plate);
+  const lifecycle = expiry(value["expires"]);
+  return identity && result && lifecycle ? { ...identity, ...result, ...lifecycle } : undefined;
 }
 
 /** UUID v4 also works on the plain-HTTP Workshop origin. */

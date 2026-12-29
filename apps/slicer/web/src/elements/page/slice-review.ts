@@ -106,24 +106,24 @@ export class SliceReview {
     const label = plateLabel(target.number);
     if (!replies || replies.status === "loading")
       return html`<p role="status">Checking earlier slices for ${label}…</p>`;
-    if (replies.status !== "ready") {
-      if (!row.watch)
-        return html`<p role="alert">Could not identify the prepared result for ${label}. Slice it again.</p>`;
-      return html`<p role="alert">Could not check earlier slices for ${label}.</p>
-        <button type="button" data-action="secondary" autofocus @click=${() => row.watch?.retry()}>Try again</button>`;
-    }
+    if (replies.status !== "ready") return this.#problem(row.watch, label);
     if (replies.data.length === 0) return nothing;
     const old = prior(row);
     return html`
       ${replies.data.length > 1 ? this.#branch(row, replies.data) : nothing}
-      ${
-        old
-          ? html`<p class="slicer-page-caption">${label} will follow ${old.file_name}, revision ${old.revision}.</p>
-            <button type="button" data-action="secondary" @click=${() => this.#compare(row)}>${
-              this.#rows.length === 1 ? "Compare slices" : `Compare slices for ${label}`
-            }</button>`
-          : nothing
-      }`;
+      ${old ? this.#previous(row, label, old) : nothing}`;
+  }
+
+  #problem(watch: Row["watch"], label: string) {
+    if (!watch) return html`<p role="alert">Could not identify the prepared result for ${label}. Slice it again.</p>`;
+    return html`<p role="alert">Could not check earlier slices for ${label}.</p>
+      <button type="button" data-action="secondary" autofocus @click=${() => watch.retry()}>Try again</button>`;
+  }
+
+  #previous(row: Row, label: string, old: PreviousSlice) {
+    const action = this.#rows.length === 1 ? "Compare slices" : `Compare slices for ${label}`;
+    return html`<p class="slicer-page-caption">${label} will follow ${old.file_name}, revision ${old.revision}.</p>
+      <button type="button" data-action="secondary" @click=${() => this.#compare(row)}>${action}</button>`;
   }
 
   #branch(row: Row, candidates: readonly PreviousSlice[]) {
