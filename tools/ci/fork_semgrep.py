@@ -83,7 +83,7 @@ def publish(pr: MergeHead, result: str) -> None:
 
 def discover(env: Mapping[str, str]) -> None:
     event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())
-    if pr := artifacts.ci_head(event["workflow_run"], status="in_progress"):
+    if pr := artifacts.ci_head(event, early=True):
         with Path(env["GITHUB_OUTPUT"]).open("a") as outputs:
             print(f"number={pr.number}", file=outputs)
             print(f"head={pr.head}", file=outputs)

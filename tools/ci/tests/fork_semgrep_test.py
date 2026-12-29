@@ -163,7 +163,7 @@ class ForkSemgrep(unittest.TestCase):
     def test_workflow_separates_untrusted_files_scanner_secret_and_check_writer(self) -> None:
         workflow = load(".github/workflows/semgrep-fork.yml")
         signal = load(".github/workflows/ci.yml")["name"]
-        self.assertEqual(workflow["on"], {"workflow_run": {"workflows": [signal], "types": ["in_progress"]}})
+        self.assertEqual(workflow["on"], {"workflow_run": {"workflows": [signal], "types": ["requested"]}})
         self.assertEqual(workflow["permissions"], {})
         scan, publish = (workflow["jobs"][name] for name in ("scan", "publish"))
         self.assertEqual(scan["permissions"], {"contents": "read"})
