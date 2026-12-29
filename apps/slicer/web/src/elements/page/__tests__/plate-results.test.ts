@@ -59,6 +59,40 @@ function controller({ runtime }: Fixture) {
   return serverSliceFor(runtime, model);
 }
 
+test("local plate changes invalidate only their own downloads, including late server completions", async () => {
+  const fixture = await open();
+  const model = new ModelReader(fixture.runtime.openWork).current;
+  if (!model) throw new Error("No open model");
+  const first = await fixture.submit();
+  fixture.uploadReply.resolve(job(first, sliced()));
+  await screen.findByRole("link", { name: "Download" });
+  select("Plate 02 Lid");
+  await fixture.page.updateComplete;
+  const posted = Promise.withResolvers<ReturnType<typeof readPlan>["address"]>();
+  const delayed = Promise.withResolvers<ReturnType<typeof job>>();
+  fixture.http.route(`POST ${jobs}`, ({ body }) => {
+    posted.resolve(readPlan(body).address);
+    return delayed.promise;
+  });
+  select("Slice");
+  await fixture.page.updateComplete;
+  select("Slice on your Prism3D server");
+  const second = await posted.promise;
+  model.plans.select(2, { distributionId: "local", key: "first", slots: 1 });
+  delayed.resolve(job(second, sliced()));
+  await settle();
+  expect(controller(fixture).busy).toBe(false);
+  expect(controller(fixture).completed()).toMatchObject([{ ...first, number: 1 }]);
+  select("Plate 01 Housing");
+  await fixture.page.updateComplete;
+  expect(direct().getAttribute("href")).toBe(downloadUrl(first));
+  model.plans.edit(1, { materials: [0], layerHeights: [{ z: 3, height: 0.12 }] });
+  await fixture.page.updateComplete;
+  expect(controller(fixture).completed()).toEqual([]);
+  expect(screen.queryByRole("link", { name: "Download" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Preview" })).toBeNull();
+});
+
 test("a background completion belongs only to its own plate and supplies an exact save target", async () => {
   const fixture = await open(undefined, undefined, true);
   const { http, page, submit, uploadReply, uploads } = fixture;

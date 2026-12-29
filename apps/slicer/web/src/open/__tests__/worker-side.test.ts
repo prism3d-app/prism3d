@@ -158,6 +158,10 @@ test("the worker entry point reports a capacity problem without diagnosing the c
       { type: "opened", result: { status: "capacity" } },
       { type: "opened", result: { status: "capacity" } },
     ]);
+    sent = Promise.withResolvers<FromWorker>();
+    const data: ToWorker = { type: "open", name: "retry.3mf", file: await archive(1) };
+    inbox.dispatchEvent(new MessageEvent("message", { data }));
+    expect(await sent.promise).toMatchObject({ type: "opened", result: { status: "ready", format: "3mf" } });
   } finally {
     hook.mockRestore();
     send.mockRestore();

@@ -36,6 +36,14 @@ export class ServerSlice {
     return this.#sameSession() ? this.#foreground : flow.idle;
   }
 
+  invalidate(number: number) {
+    if (this.#foreground.status !== "idle" && this.#foreground.number === number) {
+      this.#stopPending();
+      this.#foreground = flow.idle;
+    }
+    this.#results.invalidate(number);
+  }
+
   plateScreen(number: number | undefined): flow.Screen {
     return this.#sameSession() ? this.#results.screen(number, this.#foreground) : flow.idle;
   }
@@ -159,22 +167,19 @@ export class ServerSlice {
   }
 
   async #send(screen: flow.Draft, operation: AbortController) {
+    const current = () => this.#operation === operation && !operation.signal.aborted && this.#sameSession();
     const answer = await this.#upload
       .send(screen, operation.signal, (active) => {
-        if (!this.#owns(operation)) throw new Error("The slice no longer belongs to this session");
+        if (!current()) throw new Error("The slice no longer belongs to this session");
         this.#foreground = { ...active, status: "tracking" };
         this.#changed();
       })
       .catch(() => undefined);
-    if (!this.#owns(operation)) return;
+    if (!current()) return;
     if (answer?.status === "job") this.#received(answer.active, answer.job);
     else if (answer?.status === "refused" && answer.code !== "invalid_reply") this.#fail(screen.number, answer.code);
     // If the reply was lost after uploading, poll the same tracking address; never upload it again.
     else if (this.#foreground.status === "preparing") this.#fail(screen.number, "unsupported");
-  }
-
-  #owns(operation: AbortController) {
-    return this.#operation === operation && !operation.signal.aborted && this.#sameSession();
   }
 
   #fail(number: number, code: string) {
@@ -204,7 +209,7 @@ export class ServerSlice {
     const screen = this.#foreground;
     if (!flow.needsStatus(screen)) return;
     this.#poll.watch(this.runtime, screen.address, (update) => {
-      const latest = this.#tracking(screen.address);
+      const latest = flow.tracking(this.foreground, screen.address);
       if (!latest) return;
       if ("job" in update) return this.#received(latest, update.job);
       if (update.status === "missing") return this.#fail(latest.number, "not_found");
@@ -213,21 +218,15 @@ export class ServerSlice {
     });
   }
 
-  #tracking(address: JobAddress) {
-    const screen = this.foreground;
-    return screen.status === "tracking" && screen.address === address ? screen : undefined;
-  }
-
   async cancel() {
-    const screen = this.foreground;
-    const active = flow.cancellation(screen);
+    const active = flow.cancellation(this.foreground);
     if (!active || this.#cancelling) return;
     const address = active.address;
     this.#cancelling = address;
     this.#changed();
     try {
       const answer = await this.runtime.mutate(cancel, { ...address, attempt: active.attempt });
-      const latest = this.#tracking(address);
+      const latest = flow.tracking(this.foreground, address);
       if (answer.status === "job" && latest) this.#received(latest, answer.job);
     } catch {
       // Polling can still tell whether the cancellation took effect.

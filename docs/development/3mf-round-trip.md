@@ -296,6 +296,48 @@ Run `bun test --preload ./shared/web/__tests__/setup.ts ./apps/slicer/web`
 for generated projects. These tests check reading, not the behavior of a
 desktop slicer or a printer.
 
+### Switching engines without rewriting the model
+
+Use [`OpenModel.plans`](../../apps/slicer/web/src/open/plate-plans.ts) in the
+existing Slicer session. `select` changes one plate, not a preference. Supply
+the distribution ID, ordered filament count and an opaque key for the **exact**
+[SDK selection](https://github.com/prism3d-app/prism3d-slicer/blob/main/docs/recipe-identity.md)
+(protocol, upstream, build, target including nozzle, profiles and output format).
+Never key by a display name, family or preset alone. `configure` stores the
+machine, process, filament and sparse local overrides for that selection.
+`edit` separately sets the plate's zero-based material-to-tool mapping and
+layer ranges (each height applies from its Z until the next change). `read`
+returns a copy. Foreign file settings stay inert in the model worker; never
+copy them into an active namespace based on the generator string.
+
+`prepare` requests one [snapshot](../../apps/slicer/web/src/open/plate-snapshot.ts),
+not the server upload format or the viewport buffers. `iN` refers to source
+build index N, not display order; `iN.pP.fF` identifies leaf occurrence P
+and the volume's first retained face F. Shared spans reuse a mesh handle
+within the request. Keep the composed transform separate from the triangle
+bytes, subtracting the plate origin once. Translate one-based extruder and
+whole-face paint assignments to zero-based material slots. Refuse a split
+face, seam/support/fuzzy paint, unrepresentable volume, omitted geometry,
+unresolved placement or uninterpreted layer sidecar rather than flatten it.
+The original records and bytes remain available after refusal.
+
+The app checks capabilities, scope, keys and references **before** calling
+the host's local `validate`. That boundary must use the
+[public SDK](https://github.com/prism3d-app/prism3d-slicer/blob/main/docs/sdk.md)
+to check the exact selection, values, inheritance and dependencies, and bind
+the checked recipe to the captured input digests. Keep the source revision
+outside the SDK request. Pass the returned signal to subsequent work and
+check `current()` before accepting output. A newer preparation, edit,
+switch or close supersedes the old invocation, even after switching back.
+An edit also invalidates that plate's pending or completed server result;
+the plain server serializer cannot represent these plans.
+
+The [round-trip tests](../../apps/slicer/web/src/open/__tests__/plate-plans.test.ts)
+use synthetic descriptions and stop at validation. This is in-memory editor
+state, not saved-project serialization, an engine picker, package approval
+or a browser executor. See [ADR 0034](../adr/0034-slicing.md#one-snapshot-per-plate)
+and [ADR 0037](../adr/0037-slicing-sdk.md#the-plate-contract).
+
 ## Check Library storage
 
 Before relying on part-level storage for Projects ([ADR 0023](../adr/0023-project-app.md), [#15](https://github.com/prism3d-app/prism3d/issues/15)), use one 3MF downloaded normally from MakerWorld and one from Printables. Use models you have permission to test. Keep the packages and any private listing details out of Git.

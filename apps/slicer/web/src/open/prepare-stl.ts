@@ -4,7 +4,7 @@ import type { Model } from "./read-model";
 const HEADER_BYTES = 84;
 const FACET_BYTES = 50;
 
-async function hasMaterialHeader(file: Blob) {
+export async function hasMaterialHeader(file: Blob) {
   if (file.size < HEADER_BYTES) return false;
   const bytes = await file.slice(0, HEADER_BYTES).arrayBuffer();
   // Use the same binary/ASCII distinction as readStl, including binary files with a trailer.
