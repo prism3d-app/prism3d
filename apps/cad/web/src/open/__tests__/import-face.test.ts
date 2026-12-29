@@ -1,0 +1,95 @@
+import { expect, test } from "bun:test";
+import { fileURLToPath } from "node:url";
+import { waitFor } from "@testing-library/dom";
+import { find, referenceTo } from "../../engine/find";
+import { OcctEngine } from "../../engine/occt";
+import { readPackage, writePackage } from "../../package/package";
+import { fixture } from "../../step/__tests__/fixtures";
+import { STEP_TYPES } from "../../step-types";
+import { OpenDesign } from "../open-design";
+import { LocalWorker } from "./workers";
+
+const wasm = Bun.file(fileURLToPath(import.meta.resolve("occt-wasm/dist/occt-wasm.wasm")));
+const start = () => new LocalWorker({ start: async () => OcctEngine.start(await wasm.arrayBuffer()) });
+
+async function built(open: OpenDesign, number: number) {
+  await waitFor(() =>
+    expect(open.shown).toMatchObject({
+      isBuilding: false,
+      failures: new Map(),
+      view: { number },
+    }),
+  );
+}
+
+function partsOf(open: OpenDesign) {
+  return open.drawing.selection.models.map(({ parts }) => {
+    if (!parts) throw new Error("Missing exact drawing topology");
+    return parts;
+  });
+}
+
+test("a sketch on the second STEP occurrence reopens from the original bytes alone", async () => {
+  const original = fixture("assembly");
+  const opened = new OpenDesign("Assembly", { stepFile: original, sourceName: "Assembly.step" }, {}, start);
+  let reopened: OpenDesign | undefined;
+  try {
+    expect(await opened.inspected).toMatchObject({ sizeMm: [50, 20, 30] });
+    expect(opened.acceptStep()).toBe(true);
+    await built(opened, 1);
+    const parts = partsOf(opened);
+    const occurrence = parts[1];
+    if (!occurrence) throw new Error("Missing second occurrence");
+    const index = occurrence.forms.findIndex((form) => form.kind === "flat" && form.normal[2] > 0.9);
+    const faces = parts.map(({ topology }) => topology);
+    const picked = referenceTo(faces, "face", { body: 1, index });
+    if (picked?.kind !== "face") throw new Error("The second top face did not get a persistent name");
+    expect(faces[0]?.faces.some(({ names }) => names.includes(picked.face))).toBe(false);
+    const input = {
+      shape: "circle",
+      plane: "xy",
+      face: { kind: "face", face: picked.face },
+      x: "45 mm",
+      y: "10 mm",
+      diameter: "4 mm",
+    };
+    expect(await opened.run({ type: "step.add", id: "s_face", step: "sketch", name: "Assembly pad", input })).toEqual({
+      ok: true,
+      value: ["s_face"],
+    });
+    await built(opened, 2);
+    expect(opened.shown.sketchFrames?.get("s_face")?.origin).toEqual([0, 0, 30]);
+    expect(
+      await opened.run({
+        type: "step.add",
+        id: "s_pad1",
+        step: "extrude",
+        name: "Pad",
+        input: { profile: { kind: "step", step: "s_face" }, distance: "8 mm" },
+      }),
+    ).toEqual({ ok: true, value: ["s_pad1"] });
+    await built(opened, 3);
+
+    const packed = await opened.pack();
+    if (!packed) throw new Error("No saved package");
+    const unpacked = await readPackage(packed, STEP_TYPES);
+    if (unpacked.status !== "ready") throw new Error(unpacked.status);
+    expect([...unpacked.files.values()]).toEqual([await original.bytes()]);
+    const withoutDrawing = await writePackage({ design: unpacked.design, files: unpacked.files });
+    if (!withoutDrawing) throw new Error("No source-only package");
+    reopened = new OpenDesign("Assembly", withoutDrawing, {}, start);
+    await built(reopened, 1);
+    const after = partsOf(reopened).map(({ topology }) => topology);
+    const found = find(after, picked);
+    if (!found.ok || found.part.body !== 1) throw new Error("Support did not resolve to the second occurrence");
+    expect(after[1]?.faces[found.part.index]?.centre).toEqual([45, 10, 30]);
+    expect(reopened.shown.sketchFrames).toEqual(opened.shown.sketchFrames);
+    const measured = await reopened.measure(1, [{ body: "s_pad1/1", kind: "body", index: 0 }]);
+    if (measured?.kind !== "body") throw new Error("No rebuilt pad");
+    expect(measured.sizeMm).toEqual([4, 4, 8]);
+    expect(measured.volumeMm3).toBeCloseTo(32 * Math.PI, 6);
+  } finally {
+    reopened?.close();
+    opened.close();
+  }
+});

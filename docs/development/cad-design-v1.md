@@ -185,8 +185,15 @@ Its `file` is the SHA-256 of the original bytes. The bytes stay in the existing 
 the result mesh is not a source for modeling. Rebuilding reads the placed solids in millimetres
 without recovering the source app's history. Each body ID is `<step>/<ordinal>` in the v1 reader's
 root, occurrence and solid order for those immutable bytes. Preserve that order for v1 when changing
-the reader; never infer identity from a body's size or position. Imported faces, edges and corners
-do not have persistent references yet. Semantic face names created by later modeling steps still work.
+the reader; never infer identity from a body's size or position. A source face is named
+`<step>/import/<body-ordinal-base36>_<signature>` before tessellation. The signature is the first
+28 hex digits of the SHA-256 of the placed face's binary B-rep from the pinned kernel, including
+its trims. Faces with the same signature on the same body are all left unnamed. Naming is bounded
+separately from reading the solids: budget exhaustion can leave bodies usable without named
+faces. Do not change this identity rule in place when upgrading the reader or serializer. If the
+same reference cannot be resolved, report it as missing rather than trying a nearby face.
+Boolean history carries these names like other face names, allowing edges and corners to be
+referenced when all their supporting faces have names.
 Normal commands cannot replace the attachment, disable the import step, or move another step before it.
 They can rename or remove the step subject to the usual dependency checks.
 

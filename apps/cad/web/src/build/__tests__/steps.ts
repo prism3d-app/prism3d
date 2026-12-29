@@ -135,8 +135,8 @@ export class OtherEngine implements Engine {
     return real.inspectStep(...given);
   }
 
-  importStep(source: Uint8Array) {
-    const read = real.importStep(source);
+  importStep(...given: Parameters<Engine["importStep"]>) {
+    const read = real.importStep(...given);
     if (read.status !== "ready") return read;
     // The occurrence order, unlike kernel handles and topology indexes, is part of the import contract.
     return { status: read.status, bodies: read.bodies.map((body) => this.#hold(body)) };

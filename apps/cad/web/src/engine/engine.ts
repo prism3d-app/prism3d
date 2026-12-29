@@ -119,14 +119,14 @@ export type StepImport = { readonly status: "ready"; readonly bodies: readonly B
 export type InspectedStep = { readonly status: "ready"; readonly inspection: StepInspection } | StepFailure;
 
 /**
- * Turns sizes into solids. Faces made here keep their names through later steps. Imported faces have no persistent
- * names. Each call makes new bodies and leaves those it was given as they were.
+ * Turns sizes into solids. Identified faces keep their names through later steps.
+ * Each call makes new bodies and leaves those it was given as they were.
  */
 export interface Engine {
   /** Inspect and keep the solids for a subsequent import of these same bytes in this engine. */
   inspectStep(exchange: StepExchange): InspectedStep;
   /** Placed solids, in immutable exchange traversal order. */
-  importStep(source: Uint8Array): StepImport;
+  importStep(step: string, source: Uint8Array): StepImport;
   /** Its faces are `start`, `end`, and `side` for each curve. */
   extrude(step: string, profile: Profile, distance: number): Body;
   /** The bodies that are left, or none. */

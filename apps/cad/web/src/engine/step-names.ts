@@ -1,0 +1,57 @@
+import { digestOf } from "@prism3d/shared/cad/result";
+import { OcctError, type OcctKernel, type ShapeHandle } from "occt-wasm";
+import { faceNameOf } from "../design/names";
+import type { Named } from "./history";
+
+// Naming is optional; a complex source must still be usable as a body.
+const FACE_LIMIT = 10_000;
+const BYTE_LIMIT = 64 * 1024 * 1024;
+type FaceReader = Pick<OcctKernel, "getSubShapes" | "toBREPBinary" | "release">;
+interface Budget {
+  faces: number;
+  bytes: number;
+}
+
+/** `import` v1 uses the existing placed solid order, but never the kernel's face order as an identity. */
+export function namedStepSolids(kernel: FaceReader, step: string, solids: readonly ShapeHandle[]): Named[] {
+  const budget = { faces: FACE_LIMIT, bytes: BYTE_LIMIT };
+  return solids.map((shape, at) => ({
+    shape,
+    names: namesOf(kernel, shape, step, at + 1, budget),
+    // A signature can fail or repeat, and boolean history can omit a face.
+    allowsUnnamed: true,
+  }));
+}
+
+function namesOf(kernel: FaceReader, shape: ShapeHandle, step: string, body: number, budget: Budget): Named["names"] {
+  if (budget.faces <= 0 || budget.bytes <= 0) return [];
+  let faces: readonly ShapeHandle[] = [];
+  try {
+    faces = kernel.getSubShapes(shape, "face");
+    budget.faces -= faces.length;
+    if (budget.faces < 0) return [];
+    const keys = signatures(kernel, faces, budget);
+    const counts = new Map<string, number>();
+    for (const key of keys) counts.set(key, (counts.get(key) ?? 0) + 1);
+    return keys.map((key) =>
+      counts.get(key) === 1 ? [faceNameOf(step, "import", `${body.toString(36)}_${key}`)] : [],
+    );
+  } catch (error) {
+    if (error instanceof OcctError || error instanceof RangeError) return [];
+    throw error;
+  } finally {
+    for (const face of faces) kernel.release(face);
+  }
+}
+
+/** Serialize the exact trimmed, placed face before CAD tessellates it or runs another step. */
+function signatures(kernel: FaceReader, faces: readonly ShapeHandle[], budget: Budget) {
+  const keys: string[] = [];
+  for (const face of faces) {
+    const bytes = kernel.toBREPBinary(face);
+    budget.bytes -= bytes.byteLength;
+    if (budget.bytes < 0) return [];
+    keys.push(digestOf(bytes).slice(0, 28));
+  }
+  return keys;
+}
