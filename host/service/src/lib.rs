@@ -26,6 +26,7 @@ pub mod esphome;
 pub mod events;
 pub mod homekit;
 mod identity;
+pub mod managed_certificate;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod matter;
 pub mod mqtt;

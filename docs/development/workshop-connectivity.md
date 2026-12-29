@@ -99,6 +99,14 @@ before the first outbound request, independently of hosted sign-in:
 
 ## Acceptance evidence
 
+The local [`WorkshopCertificate`](../../host/service/src/managed_certificate.rs)
+slot is the boundary between issuance and activation. It accepts only a trusted
+chain for the registered name with the matching local private key. A refused
+renewal keeps the prior certificate; a now-invalid certificate cannot be
+selected. The disposable issuer tests exercise this boundary, including a real
+in-memory TLS handshake. They do not register DNS names, run ACME, persist a
+certificate across restart, or switch a release's listener.
+
 The [#1415 trial](https://github.com/prism3d-app/prism3d/issues/1415#issuecomment-8150540622)
 verified origin restrictions in Chromium and separate TLS/name failures with
 fixtures, not provisioning. [DNS-01](https://letsencrypt.org/docs/challenge-types/#dns-01-challenge)
