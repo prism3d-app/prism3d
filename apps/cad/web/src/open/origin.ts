@@ -17,6 +17,8 @@ export interface Origin {
   readonly editing?: Editing | undefined;
 }
 
+export type DesignSource = Design | Blob | { readonly stepFile: Blob; readonly sourceName: string };
+
 /** What to show until the worker has something. */
 export const opening = (design: Design): Shown => ({
   state: { number: 1, design },
@@ -28,13 +30,19 @@ export const opening = (design: Design): Shown => ({
 });
 
 export function openingMessage(
-  source: Design | Blob,
+  source: DesignSource,
   design: Design | undefined,
   shown: Shown,
   place?: Place,
 ): ToWorker {
   const keeping = { place, isChanged: shown.kept !== undefined, number: shown.state.number };
   if (source instanceof Blob) return { type: "read", file: source, design, ...keeping };
+  if ("stepFile" in source) {
+    const file = source.stepFile;
+    return design
+      ? { type: "restore-step", file, design, ...keeping }
+      : { type: "inspect-step", file, name: source.sourceName };
+  }
   return { type: "open", design: design ?? source, ...keeping };
 }
 

@@ -8,6 +8,7 @@ import {
 } from "occt-wasm";
 import { unreadable } from "../archive";
 import { stepText } from "./step-text";
+import { stepLengthUnits } from "./step-units";
 
 const LIMITS = {
   // The exchange text and assembly tree coexist in one browser worker.
@@ -39,10 +40,14 @@ export type StepSolidResult =
   | { readonly status: Exclude<StepAssembly, "ready"> }
   | StepFailure;
 
-interface Exchange {
+export interface StepExchange {
   readonly source: Uint8Array<ArrayBuffer>;
   /** The exchange owns all temporary handles. */
   visitSolids(kernel: OcctKernel, visitor: StepVisitor): StepAssembly;
+  /** Transfers the placed solids to the caller on success. */
+  takeSolids(kernel: OcctKernel, inspect: StepVisitor["solid"]): StepSolidResult;
+  /** OCCT transfers the geometry to millimetres and does not expose the source units through its binding. */
+  lengthUnits(): readonly string[];
 }
 
 const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
@@ -184,10 +189,17 @@ function visitStepSolids(
   return assembly.count ? "ready" : "no-solids";
 }
 
-function takeStepSolids(kernel: OcctKernel, text: string, limits: StepLimits): StepSolidResult {
+function takeStepSolids(
+  kernel: OcctKernel,
+  text: string,
+  limits: StepLimits,
+  inspect?: StepVisitor["solid"],
+): StepSolidResult {
   const solids: ShapeHandle[] = [];
+  const solid: StepVisitor["solid"] = (shape, name, number) =>
+    kernel.isValid(shape) && (inspect?.(shape, name, number) ?? true);
   try {
-    const status = visitStepSolids(kernel, text, limits, { solid: (shape) => kernel.isValid(shape) }, solids);
+    const status = visitStepSolids(kernel, text, limits, { solid }, solids);
     return status === "ready" ? { status, solids } : { status };
   } catch (error) {
     for (const solid of solids) kernel.release(solid);
@@ -222,14 +234,19 @@ export function takeStepBodies(source: Uint8Array, kernel: OcctKernel, limits: S
 export async function readStepExchange<T>(
   file: Blob,
   limits: StepLimits,
-  read: (file: Exchange) => T | Promise<T>,
+  read: (file: StepExchange) => T | Promise<T>,
 ): Promise<T | StepFailure> {
   if (file.size > (limits.bytes ?? LIMITS.bytes)) return { status: "capacity" };
   try {
     const source = new Uint8Array(await file.arrayBuffer());
     const text = readSource(source, limits);
     if (typeof text !== "string") return text;
-    return await read({ source, visitSolids: (kernel, visitor) => visitStepSolids(kernel, text, limits, visitor) });
+    return await read({
+      source,
+      visitSolids: (kernel, visitor) => visitStepSolids(kernel, text, limits, visitor),
+      takeSolids: (kernel, inspect) => takeStepSolids(kernel, text, limits, inspect),
+      lengthUnits: () => stepLengthUnits(text),
+    });
   } catch (error) {
     return failure(error);
   }

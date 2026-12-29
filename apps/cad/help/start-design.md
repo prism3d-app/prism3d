@@ -9,11 +9,19 @@ On a computer, sign in and choose **Workspace → CAD**. You can also bookmark `
 
 1. Choose **Blank design** to start with nothing in it.
 2. Choose **From Library** to continue a design you've saved. Choose its project, then the design. CAD opens the latest revision of that file.
-3. Choose **From this device** to open a `.cad` file from your computer.
+3. Choose **From this device** to open a `.cad`, `.step`, or `.stp` file from your computer.
 
 To open an earlier saved version, find it in the project's [revision history](help:projects.revisions) and choose **Open in CAD** on that row. Browser **Back** returns to the same revision. If another design is open, CAD asks you to close it before opening the selected save.
 
 CAD can open a design, show its saved model, list its sizes, steps and bodies, and save it to Library. You can draw rectangles and circles and extrude them into new bodies.
+
+## Start from a STEP file
+
+Choose a `.step` or `.stp` file under **From this device**. You can cancel while CAD reads the file. Before you continue, review the units declared in the file, the overall size in millimeters and the solids CAD found.
+
+Choose **Edit on top** to make those solids the fixed first step of a new design. The original sizes and feature history aren't editable, but you can add new steps. If the file contains only open surfaces, join them into a solid in the app that made the file and export it again.
+
+**Save** creates a Prism3D `.cad` design in Library. It never writes to the STEP file.
 
 ## Draw a rectangle
 

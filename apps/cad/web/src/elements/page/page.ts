@@ -13,6 +13,7 @@ import { Confirm, closing, discarding, resuming } from "./confirm";
 import { type Changes, changesTo, interrupted } from "./resume";
 import { SaveDialog } from "./save-dialog";
 import { cadScreen } from "./screen";
+import { StepImport } from "./step-import";
 import { tooNarrow } from "./too-narrow";
 import "./page.css";
 
@@ -33,6 +34,7 @@ export class CadPage extends LitElement {
   #closing: OpenDesign | undefined;
   #unwatch: (() => void) | undefined;
   readonly #confirm = new Confirm(this);
+  readonly #stepImport = new StepImport();
   readonly #handoff = new RevisionHandoff(this, "cad");
   readonly #saving = new SaveDialog(this, () => {
     this.#nameWindow();
@@ -45,6 +47,8 @@ export class CadPage extends LitElement {
     super();
     this.addEventListener("cad-blank", this.#startBlank);
     this.addEventListener("cad-file", this.#openFile);
+    this.addEventListener("cad-step-cancel", this.#stepImport.cancel);
+    this.addEventListener("cad-step-accept", this.#stepImport.accept);
     this.addEventListener("cad-saved", this.#openSaved);
     this.addEventListener("cad-draft", this.#openDraft);
     this.addEventListener("cad-discard", this.#discard);
@@ -66,6 +70,7 @@ export class CadPage extends LitElement {
   override disconnectedCallback() {
     this.#unwatch?.();
     this.#loading = undefined;
+    this.#stepImport.cancel();
     this.#handoff.stop();
     this.#confirm.close();
     this.#saving.close();
@@ -78,6 +83,7 @@ export class CadPage extends LitElement {
     this.toggleAttribute("data-fill", !this.#size.isPhone);
     // The host takes the page away while it checks access, and then puts the same one back.
     if (this.#size.isPhone) {
+      this.#stepImport.cancel();
       this.#handoff.stop();
     } else if (this.#screen && this.#design === this.#work.find(isDesign)) {
       this.#openHandoff();
@@ -102,8 +108,14 @@ export class CadPage extends LitElement {
     this.#work.hold(new OpenDesign("Untitled design", EMPTY_DESIGN, origin));
   };
 
-  #openFile = ({ detail: file }: CustomEvent<File>) =>
-    this.#open(fromDevice(this.#runtime, file, this.#runtime.session?.access.profile));
+  #openFile = ({ detail: file }: CustomEvent<File>) => {
+    const screen = this.#screen;
+    if (screen && !this.#size.isPhone && !this.#design && /\.st(?:e)?p$/i.test(file.name)) {
+      Object.assign(screen, { status: undefined });
+      return this.#stepImport.read(this.#runtime, file, (stepImport) => Object.assign(screen, { stepImport }));
+    }
+    return this.#open(fromDevice(this.#runtime, file, this.#runtime.session?.access.profile));
+  };
 
   #openDraft = ({ detail: draft }: CustomEvent<Draft>) => this.#open(fromBrowser(this.#runtime, draft));
 
@@ -139,6 +151,7 @@ export class CadPage extends LitElement {
     this.#confirm.ask(discarding(draft), () => void discardDraft(draft.id).catch((error) => console.error(error)));
 
   #open(opening: Opening, signal?: AbortSignal) {
+    this.#stepImport.cancel();
     const screen = this.#screen;
     return openDesign(
       this.#runtime,
@@ -183,7 +196,9 @@ export class CadPage extends LitElement {
   };
 
   #follow = () => {
-    if (!this.#size.isPhone && this.#design !== this.#work.find(isDesign)) void this.#show();
+    if (this.#size.isPhone || this.#design === this.#work.find(isDesign)) return;
+    this.#stepImport.cancel();
+    void this.#show();
   };
 
   #nameWindow() {
@@ -211,7 +226,7 @@ export class CadPage extends LitElement {
   async #offerInterrupted(screen: HTMLElement | undefined) {
     if (!screen || this.#design || this.#handoff.selection !== undefined) return;
     const changes = await interrupted(this.#runtime);
-    if (changes && this.#screen === screen) this.#offer(changes);
+    if (changes && this.#screen === screen && !this.#stepImport.active) this.#offer(changes);
   }
 
   /** What had the focus is gone, so a screen reader would otherwise start again from the top of the document. */

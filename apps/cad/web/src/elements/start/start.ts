@@ -5,7 +5,9 @@ import { appHref } from "../../../../../../shared/web/src/app-path";
 import type { Draft } from "../../drafts/drafts";
 import { downloadHref, type FileStatus, profileOf, type SavedDesign } from "../../open/saved-design";
 import { canRunCad } from "../../open/support";
+import type { StepImportState } from "../page/step-import";
 import picture from "./case-and-lid.svg?url&no-inline";
+import { importCard } from "./step-card";
 import { followDrafts, unsavedList } from "./unsaved";
 import "./start.css";
 
@@ -26,6 +28,7 @@ export class CadStart extends LitElement {
   static override properties = {
     runtime: { attribute: false },
     status: { attribute: false },
+    stepImport: { attribute: false },
     isSupported: { attribute: false },
     chooser: { state: true },
     hasNoLibrary: { state: true },
@@ -35,6 +38,7 @@ export class CadStart extends LitElement {
   /** Defaults to the runtime installed by the release host. */
   declare runtime: BrowserRuntime | undefined;
   declare status: FileStatus | undefined;
+  declare stepImport: StepImportState | undefined;
   declare isSupported: boolean;
   /** From Projects, while the person chooses a design in Library. */
   declare chooser: HTMLElement | undefined;
@@ -77,6 +81,7 @@ export class CadStart extends LitElement {
 
   protected override willUpdate(changed: PropertyValues<this>) {
     if (changed.has("runtime") && this.hasUpdated) this.#follow();
+    if (changed.has("stepImport")) this.toggleAttribute("data-step-import", Boolean(this.stepImport));
     this.#wasInList = this.querySelector(".cad-start-drafts")?.contains(this.ownerDocument.activeElement) ?? false;
   }
 
@@ -88,6 +93,11 @@ export class CadStart extends LitElement {
   protected override updated(changed: PropertyValues<this>) {
     if (changed.has("chooser") && !this.chooser && !this.status) return this.#fromLibraryButton?.focus();
     if (changed.has("drafts")) this.#focusAfterDiscard();
+    if (changed.has("stepImport")) {
+      const step = this.stepImport;
+      const selector = step?.phase === "reading" ? "h2" : step ? '[data-action="primary"]' : "[data-from-device]";
+      if (step || changed.get("stepImport")) this.querySelector<HTMLElement>(selector)?.focus();
+    }
     if (!changed.has("status") || !this.status) return;
     this.querySelector<HTMLElement>(this.status.reason ? "button" : "h2")?.focus();
   }
@@ -108,6 +118,14 @@ export class CadStart extends LitElement {
   #blank = () => this.dispatchEvent(new CustomEvent("cad-blank", { bubbles: true }));
 
   #choose = () => this.querySelector("input")?.click();
+
+  #cancelStep = () => this.dispatchEvent(new Event("cad-step-cancel", { bubbles: true }));
+  #acceptStep = () => this.dispatchEvent(new Event("cad-step-accept", { bubbles: true }));
+  #stepKey = (event: KeyboardEvent) => {
+    if (!this.stepImport || event.key !== "Escape") return;
+    event.preventDefault();
+    this.#cancelStep();
+  };
 
   #chosen = ({ currentTarget: input }: Event) => {
     if (!(input instanceof HTMLInputElement)) return;
@@ -212,7 +230,7 @@ export class CadStart extends LitElement {
             </button>`
             : nothing
         }
-        <button type="button" data-action="secondary" @click=${this.#choose}>From this device</button>
+        <button type="button" data-action="secondary" data-from-device @click=${this.#choose}>From this device</button>
       </div>
       ${this.#libraryProblem()} ${unsavedList(this.drafts)}`;
   }
@@ -221,6 +239,7 @@ export class CadStart extends LitElement {
     const { status, chooser } = this;
     if (!this.isSupported) return this.#unsupported();
     if (chooser) return this.#library(chooser);
+    if (this.stepImport) return importCard(this.stepImport, this.#cancelStep, this.#acceptStep, this.#choose);
     if (!status) return this.#choices();
     return status.reason ? this.#refused(status, status.reason) : this.#opening(status);
   }
@@ -228,11 +247,12 @@ export class CadStart extends LitElement {
   protected override render() {
     return html`
       <header class="cad-start-bar"><h1 class="cad-start-app" tabindex="-1">CAD</h1></header>
-      <section class="cad-start-card" ?data-library=${Boolean(this.chooser)} aria-labelledby=${this.chooser ? nothing : "cad-start-title"}>
+      <section class="cad-start-card" ?data-library=${Boolean(this.chooser)} data-step-phase=${this.stepImport?.phase ?? nothing}
+        aria-labelledby=${this.chooser ? nothing : "cad-start-title"} @keydown=${this.#stepKey}>
         ${this.#content()}
         ${
           this.isSupported
-            ? html`<input type="file" accept=".cad" hidden aria-label="CAD design" @change=${this.#chosen} />`
+            ? html`<input type="file" accept=".cad,.step,.stp" hidden aria-label="CAD design" @change=${this.#chosen} />`
             : nothing
         }
       </section>`;

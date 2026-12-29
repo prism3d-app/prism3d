@@ -1,12 +1,14 @@
-import { drawShape, startKernel, takeStepBodies } from "@prism3d/shared/cad/kernel";
+import { drawShape, type StepExchange, startKernel, takeStepBodies } from "@prism3d/shared/cad/kernel";
 import { BooleanOp, type OcctError, type OcctKernel, type ShapeHandle, type Vec3 } from "occt-wasm";
 import { type FaceName, faceNameOf } from "../design/names";
+import { PlacedExtent } from "../step/inspection";
 import {
   type Body,
   type BodyDrawing,
   type Curve,
   type Engine,
   EngineFailure,
+  type InspectedStep,
   type MeasurePart,
   type Point,
   type Profile,
@@ -30,6 +32,7 @@ export class OcctEngine implements Engine {
   readonly #kernel: OcctKernel;
   // Separate kernels can issue the same numeric handle.
   readonly #bodies = new Map<Body, Named>();
+  #inspected: { readonly source: Uint8Array; readonly solids: readonly ShapeHandle[] } | undefined;
 
   private constructor(kernel: OcctKernel) {
     this.#kernel = kernel;
@@ -39,8 +42,31 @@ export class OcctEngine implements Engine {
     return new OcctEngine(await startKernel(wasm));
   }
 
+  inspectStep(exchange: StepExchange): InspectedStep {
+    const { source } = exchange;
+    const units = exchange.lengthUnits();
+    const names: (string | null)[] = [];
+    const extent = new PlacedExtent();
+    const read = exchange.takeSolids(this.#kernel, (shape, name) => {
+      const box = this.#kernel.getBoundingBox(shape, { precise: true, useTriangulation: false });
+      if (!Object.values(box).every(Number.isFinite)) return false;
+      extent.add(box);
+      names.push(name);
+      return true;
+    });
+    if (read.status !== "ready") return read;
+    for (const prior of this.#inspected?.solids ?? []) this.#kernel.release(prior);
+    this.#inspected = { source, solids: read.solids };
+    return { status: "ready", inspection: { units, sizeMm: extent.size(), names } };
+  }
+
   importStep(source: Uint8Array): StepImport {
-    const read = takeStepBodies(source, this.#kernel);
+    const prepared = this.#inspected;
+    if (prepared?.source === source) this.#inspected = undefined;
+    const read =
+      prepared?.source === source
+        ? { status: "ready" as const, solids: prepared.solids }
+        : takeStepBodies(source, this.#kernel);
     if (read.status !== "ready") return read;
     const bodies = read.solids.map((shape) => this.#own({ shape, names: [], allowsUnnamed: true }));
     return { status: "ready", bodies };
