@@ -1,16 +1,19 @@
 import type { Result } from "@prism3d/shared/cad/result";
 import type { BuildStep } from "../build/build-step";
+import { CUT_UNAVAILABLE } from "../build/cut-preview";
 import { type Design, EMPTY_DESIGN, randomId } from "../design/design";
 import type { StepTypes } from "../design/step-types";
 import type { discardSaved, keepDraft } from "../drafts/drafts";
 import type { Engine } from "../engine/engine";
 import { type Files, type PackageContent, type ReadPackage, readPackage, writePackage } from "../package/package";
-import { DesignSession, type Snapshot } from "../session/session";
+import { DesignSession } from "../session/session";
 import { stepDesign } from "../step/import-step";
 import { followChanges } from "./changes";
+import { cutDrawing } from "./cut-preview";
 import { type Drawn, DrawPublication, drawnBody, standaloneDrawing } from "./drawing";
 import { Keeper, type Kept } from "./keeper";
 import type { FromWorker, Keeping, SeparateDrawing, Shown, ToWorker } from "./worker-messages";
+import { built, type Saved, shown, viewOf } from "./worker-view";
 
 export type { FromWorker, Refused, Shown, ToWorker } from "./worker-messages";
 
@@ -23,8 +26,6 @@ export interface WorkerSideOptions {
   readonly onFault: (error: unknown) => void;
 }
 
-type Saved = Pick<Shown, "view" | "unavailable">;
-
 /** What came with the design. */
 interface Given extends Keeping {
   readonly saved?: Saved;
@@ -33,26 +34,6 @@ interface Given extends Keeping {
 }
 
 type Ready = Extract<ReadPackage, { status: "ready" }>;
-
-const viewOf = ({ result, isCurrent }: Pick<Ready, "result" | "isCurrent">, number: number): Shown["view"] =>
-  result && { number: isCurrent ? number : 0, bodies: result.bodies.map(({ id }) => id) };
-
-function shown({ view, ...rest }: Snapshot, saved: Saved): Shown {
-  return { ...rest, ...saved, ...(view && { view: { number: view.number, bodies: view.bodies.map(({ id }) => id) } }) };
-}
-
-/** Settles when nothing is building. A design that is closed first is never built. */
-function built(session: DesignSession) {
-  return new Promise<void>((resolve) => {
-    const look = () => {
-      if (session.snapshot.isBuilding) return;
-      unsubscribe();
-      resolve();
-    };
-    const unsubscribe = session.subscribe(look);
-    look();
-  });
-}
 
 /** Holds the open design in its worker, does what the page asks and tells it what to show. */
 export class WorkerSide {
@@ -75,6 +56,7 @@ export class WorkerSide {
     const session = this.#session;
     if (message.type === "measure") return this.#measure(message);
     if (message.type === "preview-extrude") return this.#previewExtrude(message);
+    if (message.type === "preview-cut") return this.#previewCut(message);
     if (message.type === "prepare-face-repair") return this.#prepareFaceRepair(message.id, message.seen);
     if (message.type === "replace-face") return this.#replaceFace(message);
     if (!session) throw new Error(`${message.type} came before a design was opened`);
@@ -112,6 +94,18 @@ export class WorkerSide {
       const body = this.#session?.previewExtrude(seen, input);
       return body && standaloneDrawing([body]);
     });
+  }
+
+  #previewCut({ id, seen, input, editing }: Extract<ToWorker, { type: "preview-cut" }>) {
+    const { send, onFault } = this.options;
+    try {
+      const result = this.#session?.previewCut(seen, input, editing);
+      const preview = result?.status === "ready" ? cutDrawing(result.bodies) : result;
+      send({ type: "cut-preview-drawn", id, preview });
+    } catch (error) {
+      onFault(error);
+      send({ type: "cut-preview-drawn", id, preview: CUT_UNAVAILABLE });
+    }
   }
 
   #sendDrawing(type: SeparateDrawing["type"], id: number, draw: () => Drawn | undefined) {

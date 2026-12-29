@@ -1,5 +1,6 @@
 import type { EvolutionData, OcctKernel, ShapeHandle } from "occt-wasm";
 import { type FaceName, faceNameOf } from "../design/names";
+import type { Body } from "./engine";
 
 /** A shape with the names of its faces, in the order the kernel lists them. */
 export interface Named {
@@ -7,6 +8,31 @@ export interface Named {
   readonly names: readonly (readonly FaceName[])[];
   /** A result descended from neutral geometry can contain faces with no persistent name. */
   readonly allowsUnnamed?: boolean | undefined;
+}
+
+/** A transferred solid is owned by `hold`, including when it refuses to keep the shape. */
+export function ownSolids(
+  kernel: Pick<OcctKernel, "getSubShapes" | "subShapesIndexed" | "release">,
+  { shape, names, allowsUnnamed }: Named,
+  hold: (named: Named) => Body,
+  release: (body: Body) => void,
+) {
+  const solids = kernel.getSubShapes(shape, "solid");
+  const bodies: Body[] = [];
+  let claimed = 0;
+  try {
+    for (const solid of solids) {
+      const places = kernel.subShapesIndexed(shape, solid, "face");
+      const named = { shape: solid, names: places.map((place) => names[place] ?? []), allowsUnnamed };
+      claimed++;
+      bodies.push(hold(named));
+    }
+    return bodies;
+  } catch (error) {
+    for (const body of bodies) release(body);
+    for (const solid of solids.slice(claimed)) kernel.release(solid);
+    throw error;
+  }
 }
 
 /** How the kernel marks a face in its lists. */

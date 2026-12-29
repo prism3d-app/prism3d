@@ -149,6 +149,111 @@ test("a worker refusal keeps the pending depth for correction", async () => {
   }
 });
 
+const plate: Step = {
+  id: "s_plate",
+  type: "extrude",
+  version: 1,
+  name: "Plate",
+  madeBy: "person",
+  enabled: true,
+  input: { profile: { kind: "step", step: rectangle.id }, distance: "20 mm" },
+};
+
+function circleAt(x: number): Step {
+  return {
+    ...rectangle,
+    id: "s_hole",
+    name: "Hole",
+    input: { shape: "circle", plane: "xy", x: `${x} mm`, y: "5 mm", diameter: "4 mm" },
+  };
+}
+
+test("Cut explicitly picks its only body, previews removed material, and reopening fixes the result and target", async () => {
+  const { editor, open, press, needs, fill, depth, submit, view } = await start([rectangle, plate, circleAt(10)]);
+  try {
+    await press("Hole · Circle");
+    expect(needs.getByRole("button", { name: "New body", hidden: true }).getAttribute("aria-pressed")).toBe("true");
+    await press("Cut");
+    expect(needs.queryByLabelText("Depth")).toBeNull();
+    expect(view.bodies[0]?.highlighted).toBe(true);
+    const chooser = needs.getByRole("region", { name: "Choose the body to cut", hidden: true });
+    fireEvent.click(within(chooser).getByRole("button", { name: "Body 1", hidden: true }));
+    await waitFor(() => expect(view.bodies.find((body) => body.translucent)).toBeDefined());
+    await press("New body");
+    await waitFor(() => expect(view.bodies.find((body) => body.translucent)).toBeUndefined());
+    await press("Cut");
+    const chooseAgain = needs.getByRole("region", { name: "Choose the body to cut", hidden: true });
+    fireEvent.click(within(chooseAgain).getByRole("button", { name: "Body 1", hidden: true }));
+    await waitFor(() => expect(view.bodies.find((body) => body.translucent)).toBeDefined());
+    expect(view.bodies.find((body) => body.color)?.color).toEqual([0.95, 0.24, 0.18]);
+    expect(open.drawing.bodies.map(({ id }) => String(id))).toEqual(["s_plate/1"]);
+    expect(open.shown.state.design.steps).toHaveLength(3);
+    fill("8 mm");
+    submit();
+    await waitFor(() => expect(open.shown.state.design.steps).toHaveLength(4));
+    await waitFor(() => expect(!editor.extruding && !open.shown.isBuilding).toBe(true));
+    const step = open.shown.state.design.steps[3];
+    expect(step?.input).toEqual({
+      profile: { kind: "step", step: "s_hole" },
+      target: { kind: "body", body: "s_plate/1" },
+      distance: "8 mm",
+    });
+    await press("Extrude 1");
+    expect(depth().value).toBe("8 mm");
+    expect(needs.queryByRole("group", { name: "Extrusion result", hidden: true })).toBeNull();
+    const form = needs.getByRole("form", { name: "Extrude", hidden: true });
+    expect(within(form).queryByRole("button", { name: "Body 1", hidden: true })).toBeNull();
+    fill("6 mm");
+    submit();
+    await waitFor(() => expect(open.shown.state.design.steps[3]?.input["distance"]).toBe("6 mm"));
+    expect(open.shown.state.design.steps[3]?.id).toBe(step?.id);
+  } finally {
+    open.close();
+  }
+});
+
+test("Cut can back out of target picking, and a refusal sends no command", async () => {
+  const { editor, open, press, needs, submit, depth, view } = await start([rectangle, plate, circleAt(40)]);
+  try {
+    await press("Hole · Circle");
+    await press("Cut");
+    await press("Back to Extrude");
+    expect(depth().value).toBe("10 mm");
+    await press("Cut");
+    const sight = view.sight;
+    if (!sight) throw new Error("Missing viewport camera");
+    const [x, y] = sight.place([10, 5, 20]);
+    view.dispatchEvent(
+      new CustomEvent("viewport-click", { bubbles: true, detail: { x, y, pointer: "mouse", count: 1 } }),
+    );
+    await editor.updateComplete;
+    const run = spyOn(open, "run");
+    submit();
+    await waitFor(() => expect(needs.getByText(/would not remove anything/)).toBeTruthy());
+    expect(run).not.toHaveBeenCalled();
+    expect(open.shown.state.design.steps).toHaveLength(3);
+    fireEvent.keyDown(depth(), { key: "Escape" });
+    await editor.updateComplete;
+    expect(editor.extruding).toBe(false);
+    expect(view.bodies).toBe(open.drawing.bodies);
+  } finally {
+    open.close();
+  }
+});
+
+test("Cut with no body explains what to do and can return to New body", async () => {
+  const { open, press, needs, depth } = await start();
+  try {
+    await press("Profile · Rectangle");
+    await press("Cut");
+    expect(needs.getByText(/There is no body to cut/)).toBeTruthy();
+    await press("Back to Extrude");
+    expect(depth().value).toBe("10 mm");
+  } finally {
+    open.close();
+  }
+});
+
 test("the circle preview handle sizes the candidate and pointer cancel restores the exact depth", async () => {
   const circle = { ...rectangle, input: { shape: "circle", plane: "xy", x: "0 mm", y: "0 mm", diameter: "12 mm" } };
   const { editor, open, needs, view, fill, depth } = await start([circle]);

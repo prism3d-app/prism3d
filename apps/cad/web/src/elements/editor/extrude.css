@@ -22,6 +22,17 @@ cad-editor .cad-editor-extrude-fields {
   gap: var(--space-12);
 }
 
+cad-editor .cad-editor-extrude-results {
+  display: flex;
+  gap: var(--space-8);
+  margin-block-start: var(--space-4);
+}
+
+cad-editor .cad-editor-extrude-result[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--sunken);
+}
+
 cad-editor .cad-editor-extrude-sheet {
   position: absolute;
   inset: 0 0 0 15rem;

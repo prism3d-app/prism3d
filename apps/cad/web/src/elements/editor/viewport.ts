@@ -101,7 +101,8 @@ export class CadViewport implements ReactiveController {
     if (!extruding) this.#previewFit = false;
     if (!view.bodies.length || (extruding ? this.#previewFit : this.#hasFit)) return false;
     if (extruding) {
-      if (view.bodies.every((body) => this.host.drawing?.bodies.includes(body))) return false;
+      const committed = new Set(this.host.drawing?.bodies.map(({ id }) => id));
+      if (view.bodies.every(({ id }) => committed.has(id))) return false;
       this.#previewFit = true;
     } else this.#hasFit = true;
     return true;

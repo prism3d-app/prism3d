@@ -61,7 +61,15 @@ export class ExtrudeHandle {
     this.restore();
   };
 
-  render(handle: Handle, depth: number, width: number, height: number, pending: boolean, submit: () => void) {
+  render(
+    handle: Handle,
+    depth: number,
+    width: number,
+    height: number,
+    pending: boolean,
+    submit: () => void,
+    title = "Drag to set depth; release to extrude",
+  ) {
     const { x, y, dx, dy } = handle;
     if (!this.#drag && (x < 0 || y < 0 || x > width || y > height)) return nothing;
     const style = styleMap({
@@ -70,7 +78,7 @@ export class ExtrudeHandle {
       transform: `rotate(${Math.atan2(dy, dx)}rad)`,
     });
     return html`<button class="cad-editor-extrude-arrow" type="button" style=${style} ?disabled=${pending}
-      aria-label="Extrusion depth handle" title="Drag to set depth; release to extrude"
+      aria-label="Extrusion depth handle" title=${title}
       @pointerdown=${(event: PointerEvent) => this.#start(event, handle, depth)}
       @pointermove=${this.#moving} @pointerup=${this.#release} @pointercancel=${this.#cancel}
       @lostpointercapture=${this.#cancel}

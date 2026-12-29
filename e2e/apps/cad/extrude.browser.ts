@@ -99,3 +99,68 @@ test("drag release extrudes a circle once, with no step while dragging", async (
   await expect(page.getByText("1 body", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Extrude 2", exact: true })).toHaveCount(0);
 });
+
+test("Cut asks for a body, previews material and keeps that body when the depth is edited or undone", async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 1024, height: 720 });
+  await sketch(page);
+  await choose(page, "Rectangle");
+  await page.getByLabel("Depth", { exact: true }).fill("18 mm");
+  await page.getByLabel("Depth", { exact: true }).press("Enter");
+  await expect(page.getByText("1 body", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Sketch", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Start sketch" }).press("Enter");
+  await page.getByRole("button", { name: "Circle", exact: true }).press("Enter");
+  await page.getByLabel("Center X").fill("24");
+  await page.getByLabel("Center Y").fill("14");
+  await page.getByLabel("Diameter").fill("12");
+  await page.getByRole("button", { name: "Place circle" }).press("Enter");
+  await page.getByRole("button", { name: "Finish sketch" }).press("Enter");
+  await expect(page.getByRole("button", { name: "Sketch 2" })).toBeVisible();
+  await ready(page);
+
+  await page.getByRole("button", { name: "Extrude", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Sketch 2 · Circle" }).press("Enter");
+  const modes = page.getByRole("group", { name: "Extrusion result" });
+  await expect(modes.getByRole("button", { name: "New body" })).toHaveAttribute("aria-pressed", "true");
+  await modes.getByRole("button", { name: "Cut", exact: true }).press("Enter");
+  const target = page.getByRole("region", { name: "Choose the body to cut" }).getByRole("button", { name: "Body 1" });
+  await expect(target).toBeFocused();
+  const depth = page.getByLabel("Depth", { exact: true });
+  await expect(depth).toHaveCount(0);
+  await target.press("Enter");
+  await expect(depth).toBeFocused();
+  const transparentBody = () =>
+    page.locator("viewport-view").evaluate(
+      (
+        view: Element & {
+          bodies?: readonly { translucent?: boolean; color?: readonly number[] }[];
+        },
+      ) => view.bodies?.map(({ translucent, color }) => ({ translucent: !!translucent, red: color?.[0] === 0.95 })),
+    );
+  await expect.poll(transparentBody).toEqual([
+    { translucent: true, red: false },
+    { translucent: false, red: true },
+  ]);
+  await info.attach("Cut preview, small desktop", { body: await page.screenshot(), contentType: "image/png" });
+  const step = page.getByRole("button", { name: "Extrude 2", exact: true });
+  await expect(step).toHaveCount(0);
+  await depth.fill("20 mm");
+  await depth.press("Enter");
+  await expect(step).toBeVisible();
+  await ready(page);
+  await expect(page.getByText("1 body", { exact: true })).toBeVisible();
+  await step.press("Enter");
+  await expect(depth).toHaveValue("20 mm");
+  await expect(modes).toHaveCount(0);
+  await depth.fill("12 mm");
+  await depth.press("Enter");
+  await expect(depth).toHaveCount(0);
+  await ready(page);
+  await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
+  await expect(page.getByRole("button", { name: "Redo", exact: true })).toBeEnabled();
+  await ready(page);
+  await step.press("Enter");
+  await expect(depth).toHaveValue("20 mm");
+});

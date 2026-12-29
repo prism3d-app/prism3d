@@ -214,6 +214,11 @@ If nothing is removed, the whole body would disappear, or the body would split, 
 the last good result stays visible. This first slice never assigns IDs by the order the kernel returns
 pieces. Supporting split cuts later requires persistent piece identity before they can be referenced.
 
+Cut previews render the intersection of the tool and the explicitly selected target, not the whole
+tool. When editing an existing cut, preview uses the target immediately before that step so it does
+not cut the already-cut result. The sketch and target stay fixed while editing the depth; downstream
+steps rebuild after commit. Preview refusals leave history and the published drawing unchanged.
+
 **A step that is not available**, because its plugin is missing or its version is newer, keeps its data exactly as it was. The design opens to its last result, says what is missing, and can be viewed, exported from that result and downloaded. It cannot be changed until the step is available, because nothing after a change could be rebuilt.
 
 **A step that fails** stays in the design with its reason. The steps that need it fail too, and the last good result stays in view. A design with a failed step can still be saved.

@@ -136,7 +136,7 @@ export class Renderer {
     const { gl } = this;
     gl.uniform4f(this.#at.section, ...section);
     gl.uniform1f(this.#at.opacity, 1);
-    for (const body of scene.visible) this.#draw(body, target);
+    for (const body of scene.visible) if (!body.translucent) this.#draw(body, target);
     if (marks.tints.length) {
       // The canvas stays as solid as the body under the tint.
       gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
@@ -145,11 +145,17 @@ export class Renderer {
       gl.disable(gl.BLEND);
     }
     this.#caps(target);
+    const transparent = scene.visible.filter((body) => body.translucent);
+    if (transparent.length) this.#translucent(transparent, scene, [], target, section);
   }
 
   #seeThrough(scene: Scene, marks: Marks, target: Vector, section: Section) {
-    const { gl } = this;
     this.#caps(target);
+    this.#translucent(scene.visible, scene, marks.tints, target, section);
+  }
+
+  #translucent(bodies: readonly DrawBody[], scene: Scene, tints: readonly Tint[], target: Vector, section: Section) {
+    const { gl } = this;
     gl.uniform4f(this.#at.section, ...section);
     gl.uniform1f(this.#at.opacity, SEE_THROUGH_OPACITY);
     // Both sides are drawn. Test against opaque caps only (caps win ties), so near faces cannot hide far ones.
@@ -159,14 +165,14 @@ export class Renderer {
     // Like accumulated opacity, it is order-independent, even for intersecting bodies.
     gl.blendFuncSeparate(gl.ONE_MINUS_DST_COLOR, gl.ONE, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.enable(gl.BLEND);
-    for (const body of scene.visible) if (!body.geometry.lines) this.#draw(body, target);
-    this.#tints(scene, marks.tints, target);
+    for (const body of bodies) if (!body.geometry.lines) this.#draw(body, target);
+    this.#tints(scene, tints, target);
     gl.disable(gl.BLEND);
     gl.depthMask(true);
     gl.depthFunc(gl.LEQUAL);
     // With no depth writes from transparent faces, lines and mark strokes remain visible.
     gl.uniform1f(this.#at.opacity, 1);
-    for (const body of scene.visible) if (body.geometry.lines) this.#draw(body, target);
+    for (const body of bodies) if (body.geometry.lines) this.#draw(body, target);
   }
 
   update(scene: Scene, marks: Marks, caps: ViewAppearance["caps"]) {

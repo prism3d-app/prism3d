@@ -1,39 +1,36 @@
-import type { ViewBody } from "@prism3d/shared/viewport";
+import type { ViewBody, ViewportClick } from "@prism3d/shared/viewport";
 import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, nothing } from "lit";
 import type { Step } from "../../design/design";
-import { DrawStore } from "../../open/drawing";
+import { pickAt } from "../../select/pick";
+import { bodyChoice } from "./cut-controls";
 import type { CadEditor } from "./editor";
 import { type Choice, depthControls, depthPreview, extrudeStatus, profileChoice } from "./extrude-controls";
 import {
   available,
+  type CutTarget,
   type Depth,
   depthOf,
   type Editing,
   existing,
   extrudeCommand,
-  inputOf,
-  type PickProfile,
+  type Mode,
   profile,
+  statusOf,
+  targetsOf,
 } from "./extrude-draft";
 import { ExtrudeHandle } from "./extrude-handle";
+import { ExtrudePreview } from "./extrude-preview";
 import { sizeIn } from "./sketch-input";
-
-type Mode = PickProfile | Depth;
 
 /** The active tool owns a temporary drawing. Only commit sends a command to the design. */
 export class CadExtrude {
   #mode: Mode | undefined;
-  #candidate: readonly ViewBody[] = [];
-  #received: Depth | undefined;
-  #preview: { readonly draft: Depth; readonly result: Promise<readonly ViewBody[]> } | undefined;
-  #scene:
-    | {
-        readonly base: readonly ViewBody[];
-        readonly candidate: readonly ViewBody[];
-        readonly bodies: readonly ViewBody[];
-      }
-    | undefined;
+  readonly #preview = new ExtrudePreview(
+    () => this.#depth,
+    (draft) => this.#valid(draft),
+    () => this.host.requestUpdate(),
+  );
   #dragText: string | undefined;
   readonly #handle = new ExtrudeHandle(
     () => {
@@ -58,6 +55,7 @@ export class CadExtrude {
     host.addEventListener("viewport-camera", () => {
       if (this.#depth) host.requestUpdate();
     });
+    host.addEventListener("viewport-click", this.#pickOnModel);
   }
 
   get active() {
@@ -69,9 +67,7 @@ export class CadExtrude {
 
   reset() {
     this.#mode = undefined;
-    this.#candidate = [];
-    this.#received = undefined;
-    this.#scene = undefined;
+    this.#preview.clear();
     this.#dragText = undefined;
     this.#handle.reset();
   }
@@ -104,9 +100,43 @@ export class CadExtrude {
   };
 
   #begin(draft: Depth) {
+    this.#preview.clear();
     this.#show(draft, "#cad-extrude-depth");
-    this.#refresh();
+    this.#preview.refresh();
   }
+
+  #result = (cut: boolean) => {
+    const draft = this.#depth;
+    if (!draft || draft.step || draft.committing) return;
+    if (!cut) {
+      if (draft.target) this.#begin({ ...draft, target: undefined, issue: undefined });
+      return;
+    }
+    const targets = targetsOf(draft.open);
+    this.#show(
+      { phase: "target", draft, targets, pointed: targets[0] },
+      targets.length ? ".cad-editor-cut-target" : ".cad-editor-cut-back",
+    );
+  };
+
+  #pickOnModel = ({ detail }: CustomEvent<ViewportClick>) => {
+    const mode = this.#mode;
+    if (mode?.phase !== "target") return;
+    const sight = this.host.querySelector<ViewportView>("viewport-view")?.sight;
+    if (!sight) return;
+    const pick = pickAt(mode.draft.open.drawing.selection.models, sight, detail, "body");
+    const target = mode.targets.find(({ id }) => id === pick?.body);
+    if (target) this.#target(target);
+  };
+
+  #target = (target: CutTarget) => {
+    const mode = this.#mode;
+    if (mode?.phase === "target" && this.#valid(mode.draft)) this.#begin({ ...mode.draft, target, issue: undefined });
+  };
+
+  #back = () => {
+    if (this.#mode?.phase === "target") this.#begin(this.#mode.draft);
+  };
 
   canEdit = (step: Step) => available(this.host.design) && this.canStart() && !!existing(this.host.design, step);
 
@@ -144,36 +174,8 @@ export class CadExtrude {
     const draft = this.#depth;
     if (!draft || draft.committing || draft.text === text) return;
     this.#show({ ...draft, text, issue: undefined });
-    this.#refresh();
+    this.#preview.refresh();
   };
-
-  async #draw(draft: Depth) {
-    if (!this.#valid(draft) || depthOf(draft) === undefined) return [];
-    const packet = await draft.open.previewExtrude(draft.base.number, inputOf(draft));
-    const drawing = new DrawStore();
-    if (packet) drawing.receive(packet);
-    return drawing.bodies;
-  }
-
-  #refresh() {
-    const draft = this.#depth;
-    if (!draft || this.#preview || draft.committing) return;
-    const result = this.#draw(draft);
-    this.#preview = { draft, result };
-    void result.then((bodies) => {
-      this.#preview = undefined;
-      if (this.#depth === draft) {
-        this.#received = draft;
-        this.#candidate = bodies;
-        this.host.requestUpdate();
-      } else this.#refresh();
-    });
-  }
-
-  #build(draft: Depth) {
-    if (this.#received === draft) return this.#candidate;
-    return this.#preview?.draft === draft ? this.#preview.result : this.#draw(draft);
-  }
 
   #commit = async () => {
     const draft = this.#depth;
@@ -186,10 +188,10 @@ export class CadExtrude {
       );
     const pending = { ...draft, committing: true };
     this.#show(pending);
-    const built = await this.#build(draft);
+    const built = await this.#preview.check(draft);
     if (this.#depth !== pending) return;
     if (!this.#valid(draft)) return this.#show({ ...draft, issue: "The design changed. Cancel and reopen Extrude." });
-    if (!built.length) return this.#show({ ...draft, issue: "This profile and depth could not make a solid." });
+    if (built.issue) return this.#show({ ...draft, issue: built.issue }, "#cad-extrude-depth");
     const answer = await draft.open.run(extrudeCommand(draft));
     if (this.#depth !== pending) return;
     if (answer?.ok) this.#close();
@@ -197,13 +199,10 @@ export class CadExtrude {
   };
 
   viewBodies(bodies: readonly ViewBody[]) {
-    const draft = this.#depth;
-    if (!draft || !this.#candidate.length || depthOf(draft) === undefined) return bodies;
-    if (this.#scene?.base === bodies && this.#scene.candidate === this.#candidate) return this.#scene.bodies;
-    const edited = draft.step && `${draft.step.id}/1`;
-    const combined = [...bodies.filter(({ id }) => id !== edited), ...this.#candidate];
-    this.#scene = { base: bodies, candidate: this.#candidate, bodies: combined };
-    return combined;
+    const pointed = this.#mode?.phase === "target" && this.#mode.pointed;
+    return pointed
+      ? bodies.map((body) => (body.id === pointed.id ? { ...body, highlighted: true } : body))
+      : this.#preview.view(bodies);
   }
 
   tool() {
@@ -215,11 +214,13 @@ export class CadExtrude {
       ?disabled=${!this.canStart()} @click=${this.#start}>Extrude</button>`;
   }
 
-  status = () => extrudeStatus(this.#mode?.phase === "pick", !!this.#depth?.step);
+  status = () => extrudeStatus(statusOf(this.#mode));
 
   render(view: ViewportView | undefined) {
     const mode = this.#mode;
     if (!mode) return nothing;
+    if (mode.phase === "target")
+      return bodyChoice(mode.targets, (pointed) => this.#show({ ...mode, pointed }), this.#target, this.#back);
     if (mode.phase === "pick")
       return profileChoice(
         mode.choices,
@@ -232,15 +233,17 @@ export class CadExtrude {
         },
       );
     return html`
-      ${depthPreview(view, mode.shape, depthOf(mode) ?? 0, this.#handle, !!mode.committing, this.#commit)}
+      ${depthPreview(view, mode.shape, depthOf(mode) ?? 0, this.#handle, !!mode.committing, this.#commit, !!mode.target)}
       ${depthControls({
         depth: mode.text,
         units: mode.base.design.units,
         editing: mode.step?.name,
-        issue: mode.issue,
+        issue: this.#preview.issue(mode),
+        target: mode.target,
         pending: !!mode.committing,
         move: this.#change,
         submit: this.#commit,
+        result: this.#result,
       })}
     `;
   }

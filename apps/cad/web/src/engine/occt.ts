@@ -13,7 +13,7 @@ import {
   type StepImport,
   type Topology,
 } from "./engine";
-import { followed, groups, type Named, roundedNames } from "./history";
+import { followed, groups, type Named, ownSolids, roundedNames } from "./history";
 import { formOf, linesOf, smoothEdges } from "./look";
 import { angleBetween, measured, radiusOf, sizeOf } from "./measure";
 import { directionOf, isClosed, middleOf, onPlane, SAME } from "./outline";
@@ -76,10 +76,12 @@ export class OcctEngine implements Engine {
       const history = this.#kernel.booleanOp(operations[how], [first], [second], options);
       const all = { shape: keep(history.result), names: followed(this.#kernel, inputs, history) };
       const allowsUnnamed = inputs.some((input) => input.allowsUnnamed);
-      return this.#kernel.getSubShapes(all.shape, "solid").map((solid) => {
-        const places = this.#kernel.subShapesIndexed(all.shape, solid, "face");
-        return this.#hold({ shape: solid, names: places.map((place) => all.names[place] ?? []), allowsUnnamed });
-      });
+      return ownSolids(
+        this.#kernel,
+        { ...all, allowsUnnamed },
+        (named) => this.#hold(named),
+        (solid) => this.release(solid),
+      );
     });
   }
 
