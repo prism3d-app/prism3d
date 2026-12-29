@@ -167,8 +167,16 @@ pub(super) async fn presented<'a>(
     let Some(secret) = presented_secret(headers) else {
         return Ok(None);
     };
+    presented_for_secret(state, &secret, db).await
+}
+
+pub(super) async fn presented_for_secret<'a>(
+    state: &'a AppState,
+    secret: &Secret,
+    db: Read<'_, '_>,
+) -> sqlx::Result<Option<PresentedSession<'a>>> {
     let installation = installation_id(&state.session_key);
-    let Some(record) = browser_sessions::current(db, installation, &secret, Utc::now()).await?
+    let Some(record) = browser_sessions::current(db, installation, secret, Utc::now()).await?
     else {
         return Ok(None);
     };

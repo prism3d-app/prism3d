@@ -8,6 +8,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Duration, Utc};
 use prism3d_host_db::{Read, Transaction, query_read, query_tx};
 use sea_query::{Condition, Expr, ExprTrait, LockType, Query, SelectStatement, UpdateStatement};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -38,7 +39,8 @@ pub fn installation_id(key: &SessionKey) -> Uuid {
 }
 
 /// Default to a shared browser unless the person chose to remember it.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, sqlx::Type)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, sqlx::Type)]
+#[serde(rename_all = "lowercase")]
 #[sqlx(type_name = "text", rename_all = "lowercase")]
 pub enum Mode {
     Personal,
@@ -130,11 +132,40 @@ pub struct Issued {
     pub secret: Secret,
 }
 
+/// Only the timing of the currently authenticated browser, not a session ID
+/// or any proof usable to authenticate a request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, sqlx::FromRow)]
+pub(crate) struct Window {
+    pub mode: Mode,
+    pub absolute_deadline: DateTime<Utc>,
+    pub idle_deadline: Option<DateTime<Utc>>,
+}
+
 impl Record {
+    pub(crate) fn window(&self) -> Window {
+        Window {
+            mode: self.mode,
+            absolute_deadline: self.absolute_deadline,
+            idle_deadline: self.idle_deadline,
+        }
+        .bounded()
+    }
+
     pub(crate) fn deadline(&self) -> DateTime<Utc> {
-        self.idle_deadline.map_or(self.absolute_deadline, |idle| {
-            std::cmp::min(idle, self.absolute_deadline)
-        })
+        self.window().deadline()
+    }
+}
+
+impl Window {
+    fn bounded(mut self) -> Self {
+        self.idle_deadline = self
+            .idle_deadline
+            .map(|idle| std::cmp::min(idle, self.absolute_deadline));
+        self
+    }
+
+    pub(crate) fn deadline(self) -> DateTime<Utc> {
+        self.idle_deadline.unwrap_or(self.absolute_deadline)
     }
 }
 
@@ -240,13 +271,13 @@ pub async fn current(
 /// and background work must not call this. An expired record never revives.
 ///
 /// # Errors
-/// Returns storage failure; a stale or invalid session returns `false`.
-pub async fn extend_shared(
+/// Returns storage failure; a stale or invalid session returns `None`.
+pub(crate) async fn extend_shared(
     tx: &mut Transaction<'_>,
     installation_id: Uuid,
     secret: &Secret,
     now: DateTime<Utc>,
-) -> sqlx::Result<bool> {
+) -> sqlx::Result<Option<Window>> {
     let update = Query::update()
         .table(TABLE)
         .value("last_activity_at", now)
@@ -256,8 +287,10 @@ pub async fn extend_shared(
         .and_where(Expr::col("mode").eq(Mode::Shared.stored()))
         .and_where(Expr::col("last_activity_at").lte(now))
         .cond_where(live_at(now))
+        .returning(Query::returning().columns(["mode", "absolute_deadline", "idle_deadline"]))
         .take();
-    Ok(query_tx!(tx, update, query_with, execute)?.rows_affected() == 1)
+    let window: Option<Window> = query_tx!(tx, update, query_as_with, fetch_optional)?;
+    Ok(window.map(Window::bounded))
 }
 
 /// End one browser, scoped to the already authorized profile and installation.
@@ -314,14 +347,16 @@ pub(crate) fn select_live(installation_id: Uuid, id: Uuid, now: DateTime<Utc>) -
 }
 
 /// Hold the session through a write, after its profile and credential locks.
+/// A renewal takes the update lock directly to avoid concurrent lock upgrades.
 pub(crate) async fn hold_live(
     db: Read<'_, '_>,
     installation_id: Uuid,
     id: Uuid,
     now: DateTime<Utc>,
+    lock_type: LockType,
 ) -> sqlx::Result<bool> {
     let mut select = select_live(installation_id, id, now);
-    lock(&mut select, db.engine(), LockType::Share);
+    lock(&mut select, db.engine(), lock_type);
     let found: Option<Uuid> = query_read!(db, select, query_scalar_with, fetch_optional)?;
     Ok(found.is_some())
 }
