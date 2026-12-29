@@ -92,16 +92,20 @@ export class CadViewport implements ReactiveController {
     view.partContext = !extruding && !this.repair.phase;
     view.appearance = this.inspection.appearance;
     view.toolPanel = this.measure.panel;
-    this.#fit(view, design, extruding);
+    if (this.#needsFit(view, extruding)) this.#fit(view, design);
   }
 
-  #fit(view: ViewportView, design: OpenDesign, extruding: boolean) {
+  #needsFit(view: ViewportView, extruding: boolean) {
     if (!extruding) this.#previewFit = false;
-    if (!view.bodies.length || (extruding ? this.#previewFit : this.#hasFit)) return;
+    if (!view.bodies.length || (extruding ? this.#previewFit : this.#hasFit)) return false;
     if (extruding) {
-      if (view.bodies.every((body) => this.host.drawing?.bodies.includes(body))) return;
+      if (view.bodies.every((body) => this.host.drawing?.bodies.includes(body))) return false;
       this.#previewFit = true;
     } else this.#hasFit = true;
+    return true;
+  }
+
+  #fit(view: ViewportView, design: OpenDesign) {
     // Fit once for a newly opened design, not again on a rebuild, undo, or progress update.
     void view.updateComplete.then(
       () => {
