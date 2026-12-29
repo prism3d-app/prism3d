@@ -6,6 +6,13 @@ import type { Destination } from "../../server/save";
 type Project = { readonly id: string; readonly title: string };
 export type ProjectChoice = { readonly destination: Destination; readonly title: string };
 
+function editableProject(entry: unknown): Project | undefined {
+  if (!isRecord(entry) || entry["can_move"] !== true) return undefined;
+  const { id, title } = entry;
+  if (typeof id !== "string" || !id || typeof title !== "string" || !title) throw new Error("Invalid project");
+  return { id, title };
+}
+
 const projects: Resource<readonly Project[]> = {
   owner: { id: "projects" },
   key: ["device-save-destinations"],
@@ -15,15 +22,7 @@ const projects: Resource<readonly Project[]> = {
     if (!response.ok) throw new Error("Library unavailable");
     const value: unknown = await response.json();
     if (!isRecord(value) || !Array.isArray(value["projects"])) throw new Error("Invalid Library response");
-    const choices: Project[] = [];
-    for (const entry of value["projects"] as unknown[]) {
-      if (isRecord(entry) && entry["can_move"] === true) {
-        const { id, title } = entry;
-        if (typeof id !== "string" || !id || typeof title !== "string" || !title) throw new Error("Invalid project");
-        choices.push({ id, title });
-      }
-    }
-    return choices;
+    return (value["projects"] as unknown[]).map(editableProject).filter((entry) => entry !== undefined);
   },
 };
 

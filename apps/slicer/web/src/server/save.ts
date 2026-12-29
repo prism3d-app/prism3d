@@ -20,21 +20,24 @@ type SaveInput =
       readonly projectTitle: string;
     };
 
-type Saved = { readonly status: "saved"; readonly project: string; readonly revision: string };
+export type SavedSlice = { readonly status: "saved"; readonly project: string; readonly revision: string };
 type Failed = { readonly status: "failed"; readonly code: string; readonly uncertain: boolean };
-type Receipt = Saved | Failed;
+type Receipt = SavedSlice | Failed;
 
 const uuid = (value: unknown): value is string =>
   typeof value === "string" && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(value);
 const failed = (code: string, uncertain = true): Failed => ({ status: "failed", code, uncertain });
 
-function receipt(save: SaveInput, value: unknown): Saved | undefined {
+function receipt(save: SaveInput, value: unknown): SavedSlice | undefined {
   if (save.kind === "library") {
     return uuid(value) ? { status: "saved", project: save.intent.destination, revision: value } : undefined;
   }
+  return deviceReceipt(save.intent.destination, value);
+}
+
+function deviceReceipt(where: Destination, value: unknown): SavedSlice | undefined {
   if (!isRecord(value)) return undefined;
   const { project_id: project, source_revision_id: source, revision_id: revision } = value;
-  const where = save.intent.destination;
   if (where.type === "existing" && where.project_id !== project) return undefined;
   return uuid(project) && uuid(source) && uuid(revision) && source !== revision
     ? { status: "saved", project, revision }

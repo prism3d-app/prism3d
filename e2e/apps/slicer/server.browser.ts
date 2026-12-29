@@ -52,9 +52,9 @@ function tetrahedron() {
   return bytes;
 }
 
-async function open(page: Page) {
+async function open(page: Page, withProjects = false) {
   await userSession(page);
-  await page.goto("/workspace/slicer");
+  await page.goto(withProjects ? "/workspace/slicer?projects=stand-in" : "/workspace/slicer");
   await page.getByLabel("Device file").setInputFiles({
     name: "Wedge.stl",
     mimeType: "model/stl",
@@ -214,7 +214,7 @@ test("a device slice retries the same source and project after an uncertain save
       }),
     });
   });
-  await open(page);
+  await open(page, true);
   await page.getByRole("button", { name: "Slice", exact: true }).click();
   await page.getByRole("button", { name: "Slice on your Prism3D server" }).click();
   const openSave = page.getByRole("button", { name: "Save to Library…", exact: true });

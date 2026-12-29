@@ -7,6 +7,7 @@ import {
   forgetRefusedSave,
   librarySave,
   previousSave,
+  type SavedSlice,
   type SliceSaveTarget,
 } from "../../server/save";
 import type { ServerSlice } from "../../server/slice";
@@ -133,18 +134,8 @@ export class SaveSliceDialog {
   #contents({ source, target }: Selection, save: ConfirmedSave) {
     const progress = save.progress;
     const device = source instanceof File;
-    if (progress.status === "saved") {
-      const path = `/workspace/library/projects/${encodeURIComponent(progress.project)}#revision-${encodeURIComponent(progress.revision)}`;
-      return html`
-        <h2 class="slicer-page-save-title">Sliced file saved</h2>
-        <p role="status">${device ? "The source file and sliced revision are in Library." : "A new sliced revision is in Library."}</p>
-        <div class="slicer-page-save-actions">
-          <a class="link-chip" href=${appHref(path, this.host.ownerDocument)}>Open in Library</a>
-          <button type="button" data-action="secondary" autofocus @click=${this.#dismiss}>Done</button>
-        </div>`;
-    }
+    if (progress.status === "saved") return this.#finished(progress, device);
     const { target: printer, settings } = target.profile;
-    const saving = progress.status === "saving";
     const [version] = target.version.split("+");
     const subject = device
       ? `${source.name} / This device → ${save.projectTitle}`
@@ -157,6 +148,24 @@ export class SaveSliceDialog {
       <p class="slicer-page-caption">${printer.model} · ${printer.nozzle_microns / 1_000} mm<br>
         ${settings.profiles.process} · ${settings.profiles.filaments.join(", ")}</p>
       ${device ? nothing : html`<p class="slicer-page-caption">Save a new sliced revision. The source and earlier slices stay unchanged.</p>`}
+      ${this.#outcome(save, device)}`;
+  }
+
+  #finished({ project, revision }: SavedSlice, device: boolean) {
+    const path = `/workspace/library/projects/${encodeURIComponent(project)}#revision-${encodeURIComponent(revision)}`;
+    return html`
+      <h2 class="slicer-page-save-title">Sliced file saved</h2>
+      <p role="status">${device ? "The source file and sliced revision are in Library." : "A new sliced revision is in Library."}</p>
+      <div class="slicer-page-save-actions">
+        <a class="link-chip" href=${appHref(path, this.host.ownerDocument)}>Open in Library</a>
+        <button type="button" data-action="secondary" autofocus @click=${this.#dismiss}>Done</button>
+      </div>`;
+  }
+
+  #outcome(save: ConfirmedSave, device: boolean) {
+    const progress = save.progress;
+    const saving = progress.status === "saving";
+    return html`
       ${saving ? html`<p role="status">${device ? "Saving source file and sliced revision…" : "Saving sliced revision…"}</p>` : nothing}
       ${
         progress.status === "failed"
