@@ -104,6 +104,20 @@ impl Catalog {
         Ok(Self { entries, version })
     }
 
+    pub(super) fn curated_profiles(&self) -> Vec<(Target, Settings)> {
+        // Hook-free presets supplied by the direct probe are not a release offer.
+        self.entries
+            .iter()
+            .filter_map(|entry| match &entry.source {
+                Source::StockU1(_) => Some((
+                    entry.target.clone(),
+                    Settings::OrcaSlicer(entry.profiles.clone()),
+                )),
+                Source::HookFree(_) => None,
+            })
+            .collect()
+    }
+
     pub(super) fn select(
         &self,
         target: &Target,

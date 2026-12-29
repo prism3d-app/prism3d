@@ -26,7 +26,9 @@ use uuid::Uuid;
 
 use crate::{
     Error, Jobs, Lookup,
-    model::{self, Attempt, Change, Checksum, Job, JobId, Phase, PlateStatus, Printer, Server},
+    model::{
+        self, Attempt, Change, Checksum, Job, JobId, Phase, PlateStatus, Printer, Profile, Server,
+    },
     ports::Save,
 };
 
@@ -43,9 +45,10 @@ type Body<T> = Result<Json<T>, JsonRejection>;
 pub fn routes(jobs: Arc<Jobs>) -> Router {
     let api = Router::new()
         .route("/preferred", post(preferred).put(prefer))
+        .route("/profiles", get(profiles))
         .route("/availability", post(availability))
         .route("/jobs/file", post(file))
-        .route("/jobs/{job}", post(change))
+        .route("/jobs/{job}", get(status).post(change))
         .route("/jobs/{job}/{plate}/download", get(download))
         .route("/jobs/{job}/{plate}/save", post(save))
         .layer(DefaultBodyLimit::max(METADATA))
@@ -160,6 +163,13 @@ async fn prefer(
     Ok(Json(choice.server))
 }
 
+async fn profiles(
+    State(jobs): State<Arc<Jobs>>,
+    Extension(user): User,
+) -> Result<Json<Vec<Profile>>, ApiError> {
+    Ok(Json(jobs.profiles(&user).await?))
+}
+
 async fn availability(
     State(jobs): State<Arc<Jobs>>,
     Extension(user): User,
@@ -200,6 +210,14 @@ async fn file(
 struct Command {
     attempt: Attempt,
     change: Change,
+}
+
+async fn status(
+    State(jobs): State<Arc<Jobs>>,
+    Extension(user): User,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Status>, ApiError> {
+    Ok(Json(jobs.status(&user, JobId(id)).await?.into()))
 }
 
 async fn change(

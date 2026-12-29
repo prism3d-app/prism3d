@@ -75,7 +75,7 @@ impl Source {
 }
 
 /// The browser cannot ask the server to run the browser engine.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Server {
     BambuStudio,
@@ -148,6 +148,15 @@ impl Printer {
             .then_some(())
             .ok_or(Error::Invalid)
     }
+}
+
+/// One exact, installed native selection offered to the editor.
+#[derive(Serialize)]
+pub(crate) struct Profile {
+    pub server: Server,
+    pub version: String,
+    pub target: Target,
+    pub settings: Settings,
 }
 
 /// Metadata for an exact request. The selected engine must match the settings tag.
