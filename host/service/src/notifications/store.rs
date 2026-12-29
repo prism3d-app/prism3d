@@ -5,18 +5,26 @@ use prism3d_host_db::{Pool, Transaction, query_pool, query_tx};
 use sea_query::{Expr, ExprTrait, Func, LockType, OnConflict, Order, Query};
 use uuid::Uuid;
 
-use super::{Attempt, Destination, Error, Receipt, SettingsKey, ntfy::Ntfy};
+use super::{Attempt, Destination, Error, Receipt, Scope, SettingsKey, ntfy::Ntfy};
 
 const DESTINATIONS: &str = "notification_destinations";
 const RECEIPTS: &str = "notification_receipts";
 const LEDGER: &str = "notification_ledger";
-// At roughly 256 bytes per logical row budget about 8 MiB of the 64 MiB
-// Host image. Never expire the keys protecting against a replay.
-const RECEIPT_LIMIT: i64 = 32_768;
-// Storage and Machines each have a guaranteed half of the fixed image
-// budget. A noisy installation cannot spend the other caller's share.
-const CALLER_LIMIT: i64 = RECEIPT_LIMIT / 2;
+// Never retire identities to free space. Existing rows and the global
+// counter continue to count, even for a legacy caller above its allocation.
+const TEXT_CALLER_LIMIT: i64 = 16_384;
+const AUTOMATIONS_LIMIT: i64 = 4_096;
+const RECEIPT_LIMIT: i64 = 2 * TEXT_CALLER_LIMIT + AUTOMATIONS_LIMIT;
 const IDENTITY: [&str; 3] = ["caller", "action_id", "destination_id"];
+
+impl Scope {
+    const fn receipt_limit(self) -> i64 {
+        match self {
+            Self::Text(_) => TEXT_CALLER_LIMIT,
+            Self::Automations => AUTOMATIONS_LIMIT,
+        }
+    }
+}
 
 #[derive(sqlx::FromRow)]
 pub(super) struct Summary {
@@ -185,7 +193,7 @@ pub(super) async fn approve_key_change(
 
 /// Only the insert winner pays for a slot. The short writer reservation on
 /// SQLite and the row lock on PostgreSQL serialize competing last-slot claims.
-async fn reserve_receipt(tx: &mut Transaction<'_>, caller: &'static str) -> Result<(), Error> {
+async fn reserve_receipt(tx: &mut Transaction<'_>, caller: Scope) -> Result<(), Error> {
     let read = Query::select()
         .column("claimed")
         .from(LEDGER)
@@ -196,17 +204,18 @@ async fn reserve_receipt(tx: &mut Transaction<'_>, caller: &'static str) -> Resu
     if claimed >= RECEIPT_LIMIT {
         return Err(Error::LedgerFull);
     }
-    if claimed >= CALLER_LIMIT {
+    let caller_limit = caller.receipt_limit();
+    if claimed >= caller_limit {
         // The provisional insert is visible here. Read only after locking
         // the shared ledger, so concurrent last-slot claims serialize.
         let query = Query::select()
             .expr(Func::count(Expr::col("action_id")))
             .from(RECEIPTS)
-            .and_where(Expr::col("caller").eq(caller))
+            .and_where(Expr::col("caller").eq(caller.name()))
             .take();
         let used: i64 =
             query_tx!(&mut *tx, query, query_scalar_with, fetch_one).map_err(super::unavailable)?;
-        if used > CALLER_LIMIT {
+        if used > caller_limit {
             return Err(Error::LedgerFull);
         }
     }
@@ -221,7 +230,7 @@ async fn reserve_receipt(tx: &mut Transaction<'_>, caller: &'static str) -> Resu
 impl Attempt {
     fn matching(self) -> Expr {
         Expr::col("caller")
-            .eq(self.caller)
+            .eq(self.caller.name())
             .and(Expr::col("action_id").eq(Uuid::from(self.action)))
             .and(Expr::col("destination_id").eq(Uuid::from(self.destination.id)))
     }
@@ -259,7 +268,7 @@ impl Attempt {
                 "outcome",
             ])
             .values([
-                Expr::val(self.caller),
+                Expr::val(self.caller.name()),
                 Expr::val(Uuid::from(self.action)),
                 Expr::val(Uuid::from(self.destination.id)),
                 Expr::val(Uuid::from(self.destination.revision)),

@@ -3,7 +3,6 @@
 
 use std::{
     num::NonZeroU64,
-    pin::Pin,
     sync::{Arc, Mutex},
 };
 
@@ -105,14 +104,10 @@ struct Mail(Arc<Mutex<Vec<(RuleId, Fact)>>>);
 struct Delivery(RuleId, Mail);
 
 impl Notification for Delivery {
-    fn send(
-        &self,
-        _: ActionId,
-        fact: Fact,
-    ) -> Pin<Box<dyn Future<Output = OutcomeOfDelivery> + Send + '_>> {
+    fn send(&self, _: ActionId, fact: Fact) -> automations_service::ports::SendOutcome<'_> {
         Box::pin(async move {
             self.1.0.lock().unwrap().push((self.0, fact));
-            OutcomeOfDelivery::Delivered
+            Ok(OutcomeOfDelivery::Delivered)
         })
     }
 }

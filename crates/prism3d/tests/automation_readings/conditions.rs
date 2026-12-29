@@ -4,7 +4,7 @@
 use super::*;
 use prism3d_contracts::automations_v1::{ConditionResult, Evaluation, ReadingCondition};
 
-const SHELF: ReadingCondition = ReadingCondition {
+pub(super) const SHELF: ReadingCondition = ReadingCondition {
     resource: Resource::Location(Place(id(70))),
     binding: Binding(id(71)),
     metric: Metric::HumidityPercent,
@@ -30,6 +30,10 @@ fn humidity() -> Consumer {
 
 impl Site {
     async fn shelf(&self) -> ProducerGrant {
+        self.shelf_for(RULE).await
+    }
+
+    pub(super) async fn shelf_for(&self, rule: RuleId) -> ProducerGrant {
         let w = &self.workshop;
         seed!(
             &w.inventory,
@@ -43,20 +47,17 @@ impl Site {
             "insert into place_channels (place_id,revision,role,source_id,generation,device_id,channel_id,assigned_at)
              values ($1,$2,'humidity',$3,$4,$5,$6,'2025-01-01T00:00:00.000000Z')"
         ).bind(id(70)).bind(id(71)).bind(id(6)).bind(id(7)).bind(id(72)).bind(id(73)));
+        let mut sensor = humidity();
+        sensor.requirements[0].rule = rule.0.into();
         w.recorder
             .lock()
             .await
-            .register(
-                humidity().scope.series,
-                vec![humidity()],
-                Phase::Idle,
-                at(0),
-            )
+            .register(sensor.scope.series, vec![sensor], Phase::Idle, at(0))
             .await
             .unwrap()
     }
 
-    async fn publish(&self, producer: &ProducerGrant, sample: Observation) {
+    pub(super) async fn publish(&self, producer: &ProducerGrant, sample: Observation) {
         let mut recorder = self.workshop.recorder.lock().await;
         assert_eq!(
             recorder.submit(producer, sample).await,
@@ -65,7 +66,7 @@ impl Site {
     }
 }
 
-fn sample(second: i64, value: Option<f64>) -> Observation {
+pub(super) fn sample(second: i64, value: Option<f64>) -> Observation {
     Observation {
         series: humidity().scope.series,
         ..observation(second, value)

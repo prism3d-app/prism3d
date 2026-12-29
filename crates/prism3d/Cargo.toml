@@ -47,7 +47,7 @@ uuid = { version = "1.29.3", features = ["v4", "v5", "serde"] }
 
 [dev-dependencies]
 prism3d-identity = { path = "../identity", features = ["grant-fixture"] }
-prism3d-host = { path = "../../host/service", features = ["power-fixture"] }
+prism3d-host = { path = "../../host/service", features = ["notification-fixture", "power-fixture"] }
 digest_auth = "=0.4.0"
 futures = "0.3"
 hex = "0.4"

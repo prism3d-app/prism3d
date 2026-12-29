@@ -187,6 +187,7 @@ async fn commit_draft(
     // Drain before taking the Host writer: a publisher may still need it.
     let _pause = app.home_assistant.pause_power().await?;
     let tx = admin_write(&app, &headers).await?;
+    let _configuration = notification_edit(&app)?;
     let revision = store::save(
         tx,
         &app.home_assistant.places,
@@ -222,6 +223,7 @@ async fn remove(
         let mut current = app.home_assistant.lock().await;
         let _pause = app.home_assistant.pause_power().await?;
         let tx = admin_write(&app, &headers).await?;
+        let _configuration = notification_edit(&app)?;
         store::remove(
             tx,
             &app.home_assistant.places,
@@ -235,6 +237,13 @@ async fn remove(
     })
     .await
     .map_err(internal("apply Home Assistant removal"))?
+}
+
+fn notification_edit(app: &AppState) -> ApiResult<tokio::sync::OwnedRwLockWriteGuard<()>> {
+    app.grant_fences
+        .notification_configuration()
+        .try_write_owned()
+        .or(Err(CONNECTION_CHANGED))
 }
 
 async fn verify_recheck(

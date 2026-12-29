@@ -395,7 +395,7 @@ async fn full_ledger_refuses_new_uploads_without_discarding_existing_evidence() 
     let jpeg = jpeg(16, 16, ColorType::Luma);
     let near_limit = sea_query::Query::update()
         .table("notification_ledger")
-        .value("claimed", 32_767_i64)
+        .value("claimed", 36_863_i64)
         .take();
     prism3d_host_db::query_pool!(&fixture.db.pool, near_limit, query_with, execute).unwrap();
     let send = |action| {

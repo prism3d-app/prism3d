@@ -13,10 +13,15 @@ use prism3d_contracts::{
     },
     snapshots_v1::History,
 };
-use tokio::time::timeout;
+use std::sync::Arc;
+use tokio::{sync::Mutex, time::timeout};
 use uuid::Uuid;
 
 use super::{LocalIdentity, permissions};
+use crate::{
+    SettingsKey,
+    notifications::automation::{self, InteractiveFence},
+};
 
 // The worker also bounds the entire preparation, including resource checks.
 const WAIT: Duration = Duration::from_secs(5);
@@ -37,6 +42,7 @@ fn require_margin(expires: u64, now: chrono::DateTime<chrono::Utc>) -> Result<()
 pub struct LocalAutomationPermissions {
     identity: LocalIdentity,
     verifier: Verifier,
+    history: History,
     namespace: Uuid,
 }
 
@@ -58,8 +64,26 @@ impl LocalAutomationPermissions {
         Ok(Self {
             identity,
             verifier,
+            history,
             namespace: Uuid::new_v5(&installation, timeline.as_bytes()),
         })
+    }
+
+    /// Give this audience a text-only destination port and a separate
+    /// read-only receipt port. Both use this exact local Host.
+    #[must_use]
+    pub fn notifications(
+        &self,
+        key: Option<Arc<SettingsKey>>,
+        lineage: Arc<dyn automation::Lineage>,
+    ) -> (automation::Delivery, automation::Receipts) {
+        automation::bind(
+            &self.identity.inner.host,
+            &self.verifier,
+            self.history,
+            lineage,
+            key,
+        )
     }
 
     fn revision(&self, profile: Profile, version: i64) -> GrantRevision {
@@ -85,11 +109,12 @@ impl LocalAutomationPermissions {
             .ok_or(Error::Forbidden)?;
         require_margin(session.exp, chrono::Utc::now())?;
         let profile = Profile(session.profile_id);
-        Ok(AdminHold::from_guard(
+        let guard: InteractiveFence = Arc::new(Mutex::new(tx));
+        Ok(self.verifier.attest_admin(AdminHold::from_guard(
             profile,
             self.revision(profile, session.version),
-            tx,
-        ))
+            guard,
+        )))
     }
 }
 
@@ -124,6 +149,7 @@ impl Permissions for LocalAutomationPermissions {
                 self.revision(saved.profile, held.version),
                 held,
             )
+            .map(|hold| self.verifier.attest_run(hold))
         })
     }
 }

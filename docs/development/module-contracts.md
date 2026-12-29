@@ -71,12 +71,12 @@ outcome automatically retries. Cancellation or a missing acknowledgement
 can leave `Uncertain` indefinitely. Run outside control, admission and
 snapshot paths; never keep an owner transaction open for delivery.
 
-Host reserves room for **32,768** receipt identities across callers, with
-at most **16,384** new and historical identities per caller. The global
-ceiling also protects installations with an older, uneven allocation.
-A new claim at either limit returns `LedgerFull` before any provider I/O. Existing
-receipts remain readable and replay cannot consume a second slot. Never
-delete uncertain or completed evidence to resume sending. Before enabling
+Host allows **36,864** receipt identities across all callers. Machines and
+Storage retain **16,384** slots each. Automations has **4,096** separate
+slots. All historical identities count, including older, uneven allocations.
+A new claim at either limit returns `LedgerFull` before any provider I/O.
+Exact receipts remain readable and replay cannot consume a second slot.
+Never delete uncertain or completed evidence to resume sending. Before enabling
 high-volume producers, establish a retirement boundary with each owner
 that excludes replay across restarts and restores; v1 has no such proof.
 
@@ -95,6 +95,24 @@ authority to a different address. No HTTP route sends notifications.
   `notify.<service>` or the default `persistent_notification.create` can be
   selected with `service`. A changed source revision requires a new selection.
   No new URL, token or Supervisor credential is stored.
+
+### Automations notifications and receipts
+
+The release binds a [separate Host operation](../../host/service/src/notifications/automation.rs)
+to the local [automation-access audience](#host-automation-access-v1). It
+does not add a caller, content variant or attachment operation to the
+published v1 text interface. The operation consumes one stable action ID and
+typed evidence from the exact authorized rule revision. Host owns the fixed
+text, destination configuration and provider transport. The original rule,
+grant, configuration, input and deployment fences remain in force through
+dispatch and settlement. The durable Host claim excludes duplicate wire
+dispatch without holding a database writer during provider I/O.
+
+Automations has its own scope in the same receipt ledger. The read-only
+lookup is not a delivery grant. It requires independently witnessed Host
+lineage and the original action and destination revision even after an edit
+or removal. An absent or uncertain receipt never establishes non-delivery
+or permits replay. See [Automations recovery](automations-v1.md#checking-uncertain-actions).
 
 ## Host notification attachments v1
 

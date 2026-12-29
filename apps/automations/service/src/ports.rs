@@ -151,15 +151,16 @@ pub struct Execution {
     pub destination: Box<dyn Notification>,
 }
 
+/// A settled or uncertain outcome, or a bounded pre-dispatch refusal.
+pub type SendOutcome<'a> =
+    Pin<Box<dyn Future<Output = Result<OutcomeOfDelivery, Problem>> + Send + 'a>>;
+
 /// A pre-bound destination and revision. No address or arbitrary body.
 pub trait Notification: Send + Sync {
     /// Verify the binding through the attempt. Deduplicate by registered
-    /// caller, action and destination. Record before external I/O.
-    fn send(
-        &self,
-        action: ActionId,
-        fact: Fact,
-    ) -> Pin<Box<dyn Future<Output = OutcomeOfDelivery> + Send + '_>>;
+    /// caller, action and destination. Record before external I/O. Return
+    /// `Err` only for a definite refusal before dispatch, never a lost reply.
+    fn send(&self, action: ActionId, fact: Fact) -> SendOutcome<'_>;
 }
 
 /// Read-only Host receipt lookup bound to the registered Automations audience.

@@ -9,7 +9,6 @@ mod records;
 
 use std::{
     num::NonZeroU64,
-    pin::Pin,
     sync::{Arc, Mutex},
 };
 
@@ -77,18 +76,14 @@ struct Mail {
 }
 
 impl Notification for Mail {
-    fn send(
-        &self,
-        _: ActionId,
-        fact: Fact,
-    ) -> Pin<Box<dyn Future<Output = OutcomeOfDelivery> + Send + '_>> {
+    fn send(&self, _: ActionId, fact: Fact) -> automations_service::ports::SendOutcome<'_> {
         Box::pin(async move {
             self.sent.lock().unwrap().push(fact);
             if let Some(entered) = &self.stalled {
                 entered.notify_one();
                 std::future::pending::<()>().await;
             }
-            OutcomeOfDelivery::Delivered
+            Ok(OutcomeOfDelivery::Delivered)
         })
     }
 }

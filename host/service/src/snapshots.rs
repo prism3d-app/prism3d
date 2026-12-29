@@ -42,6 +42,11 @@ pub trait Deployment: Send + Sync + 'static {
 
 pub use prism3d_snapshots::{Config as HostImage, Participant};
 
+#[cfg(test)]
+pub(crate) fn test_image(pool: &HostPool, config: HostImage) -> Participant {
+    image::participant(pool, config)
+}
+
 /// Storage has separate audiences for its database image and pin custody.
 pub struct Pins {
     pub port: Arc<dyn SnapshotStorage>,

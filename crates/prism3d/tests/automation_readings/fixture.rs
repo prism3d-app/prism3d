@@ -2,7 +2,6 @@
 //! The test owns all assignment mutations, deployment custody and delivery.
 
 use std::{
-    pin::Pin,
     sync::{
         Arc, Mutex as StdMutex,
         atomic::{AtomicBool, AtomicI64, Ordering},
@@ -43,7 +42,7 @@ use prism3d_observations::{
     Observations,
     capture::{self, Receipt, Recorder},
 };
-use test_support::Postgres;
+use test_support::{HostDatabase, Postgres};
 use tokio::sync::{Mutex, Notify, RwLock};
 use uuid::Uuid;
 
@@ -127,11 +126,7 @@ pub struct Mail {
 struct Bound(Arc<Mail>);
 
 impl Notification for Bound {
-    fn send(
-        &self,
-        _: ActionId,
-        fact: Fact,
-    ) -> Pin<Box<dyn Future<Output = OutcomeOfDelivery> + Send + '_>> {
+    fn send(&self, _: ActionId, fact: Fact) -> automations_service::ports::SendOutcome<'_> {
         Box::pin(async move {
             self.0.sent.lock().unwrap().push(fact);
             self.0.started.notify_one();
@@ -139,7 +134,7 @@ impl Notification for Bound {
                 self.0.resume.notified().await;
                 self.0.returned.notify_one();
             }
-            OutcomeOfDelivery::Delivered
+            Ok(OutcomeOfDelivery::Delivered)
         })
     }
 }
@@ -217,7 +212,7 @@ impl Access for Release {
 pub struct Workshop {
     files: tempfile::TempDir,
     servers: Option<[Postgres; 3]>,
-    _host: Postgres,
+    _host: HostDatabase,
     pub people: Host,
     pub enabler: Uuid,
     pub other_headers: HeaderMap,
@@ -247,12 +242,12 @@ impl SettlementBlock {
     }
 }
 
-async fn sign_in(host: &Postgres) -> (Host, LocalIdentity, Caller, Uuid, Caller, HeaderMap) {
+async fn sign_in(host: &HostDatabase) -> (Host, LocalIdentity, Caller, Uuid, Caller, HeaderMap) {
     let provider = common::test_provider();
     let provider_id = provider.id;
     let people = Host {
         product: Product::Prism3D,
-        pool: host.pool.clone().into(),
+        pool: host.pool.clone(),
         grant_fences: Default::default(),
         session_key: Arc::new(*common::session_key()),
         public_url: "https://workshop.example".into(),
@@ -263,7 +258,22 @@ async fn sign_in(host: &Postgres) -> (Host, LocalIdentity, Caller, Uuid, Caller,
     };
     let identity = LocalIdentity::new(people.clone());
     let login = async || {
-        let cookie = common::admin_cookie(&host.pool, provider_id).await;
+        let cookie = match &host.pool {
+            prism3d_host::HostPool::Postgres(pool) => common::admin_cookie(pool, provider_id).await,
+            prism3d_host::HostPool::Sqlite(pool) => {
+                let profile = Uuid::new_v4();
+                let link = Uuid::new_v4();
+                sqlx::query("insert into profiles (id,name,workshop_role) values ($1,'Workshop admin','admin')")
+                    .bind(profile).execute(pool).await.unwrap();
+                sqlx::query("insert into profile_sign_ins (profile_id,issuer,subject,provider_name,link_id) values ($1,$2,$3,'Test',$4)")
+                    .bind(profile).bind(common::test_provider().issuer()).bind(profile.to_string()).bind(link)
+                    .execute(pool).await.unwrap();
+                format!(
+                    "prism3d_session={}",
+                    prism3d::session_cookie(common::session_key(), provider_id, link, profile, 0)
+                )
+            }
+        };
         let mut headers = HeaderMap::new();
         headers.insert(COOKIE, cookie.parse().unwrap());
         let (caller, profile) = identity.verified_session(&headers).await.unwrap().unwrap();
@@ -326,7 +336,10 @@ impl Workshop {
     pub async fn new() -> Self {
         let files = tempfile::tempdir().unwrap();
         let root = files.path().canonicalize().unwrap();
-        let host = test_support::host_database().await;
+        let host = match common::machines::selected_engine() {
+            Engine::Sqlite => HostDatabase::start_sqlite().await,
+            Engine::Postgres => HostDatabase::start_postgres().await,
+        };
         let (people, identity, admin, enabler, other, other_headers) = sign_in(&host).await;
         let servers = match common::machines::selected_engine() {
             Engine::Sqlite => None,
