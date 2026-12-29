@@ -4,37 +4,79 @@ import type { JobAddress } from "./api";
 import type { ServerSlice } from "./slice";
 import { newId, type Profile, type Server } from "./wire";
 
-type SaveInput = JobAddress & {
-  readonly destination: string;
+type Intent = {
   readonly save_id: string;
   readonly name: string;
 };
 
-type Receipt =
-  { readonly status: "saved"; readonly revision: string } | { readonly status: "failed"; readonly code: string };
+export type Destination =
+  { readonly type: "existing"; readonly project_id: string } | { readonly type: "new"; readonly title: string };
+type SaveInput =
+  | { readonly kind: "library"; readonly intent: Intent & { readonly destination: string } }
+  | {
+      readonly kind: "device";
+      readonly intent: Intent & { readonly destination: Destination };
+      readonly source: File;
+      readonly projectTitle: string;
+    };
 
-const owner = { id: "slicer" };
-const revisionId = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
-const saveSlice: Mutation<SaveInput, Receipt> = {
-  owner,
-  transient: true,
-  record: ({ id }) => ["server-job", id],
-  async write({ id, plate, ...intent }, { request }) {
-    const response = await request(`jobs/${encodeURIComponent(id)}/${encodeURIComponent(plate)}/save`, {
-      method: "POST",
+type Saved = { readonly status: "saved"; readonly project: string; readonly revision: string };
+type Failed = { readonly status: "failed"; readonly code: string; readonly uncertain: boolean };
+type Receipt = Saved | Failed;
+
+const uuid = (value: unknown): value is string =>
+  typeof value === "string" && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(value);
+const failed = (code: string, uncertain = true): Failed => ({ status: "failed", code, uncertain });
+
+function receipt(save: SaveInput, value: unknown): Saved | undefined {
+  if (save.kind === "library") {
+    return uuid(value) ? { status: "saved", project: save.intent.destination, revision: value } : undefined;
+  }
+  if (!isRecord(value)) return undefined;
+  const { project_id: project, source_revision_id: source, revision_id: revision } = value;
+  const where = save.intent.destination;
+  if (where.type === "existing" && where.project_id !== project) return undefined;
+  return uuid(project) && uuid(source) && uuid(revision) && source !== revision
+    ? { status: "saved", project, revision }
+    : undefined;
+}
+
+function requestBody(save: SaveInput) {
+  if (save.kind === "library") {
+    return {
+      body: JSON.stringify(save.intent),
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(intent),
-      redirect: "error",
       signal: AbortSignal.timeout(120_000),
+    };
+  }
+  const body = new FormData();
+  body.set("plan", JSON.stringify(save.intent));
+  body.set("source", save.source);
+  // The source upload and the two managed writes have independent server deadlines.
+  return { body, headers: { "x-prism3d-upload": "1" }, signal: AbortSignal.timeout(720_000) };
+}
+
+const saveSlice: Mutation<{ readonly address: JobAddress; readonly save: SaveInput }, Receipt> = {
+  owner: { id: "slicer" },
+  transient: true,
+  record: ({ address }) => ["server-job", address.id],
+  async write({ address: { id, plate }, save }, { request }) {
+    const action = save.kind === "library" ? "save" : "save-device";
+    const response = await request(`jobs/${encodeURIComponent(id)}/${encodeURIComponent(plate)}/${action}`, {
+      method: "POST",
+      redirect: "error",
+      ...requestBody(save),
     });
     const value: unknown = await response.json().catch(() => undefined);
     if (!response.ok) {
       const code = isRecord(value) ? value["code"] : undefined;
-      return { status: "failed", code: typeof code === "string" ? code : `http_${response.status}` };
+      const status = response.status;
+      return failed(
+        typeof code === "string" ? code : `http_${status}`,
+        status >= 500 || status === 408 || status === 409,
+      );
     }
-    return typeof value === "string" && revisionId.test(value)
-      ? { status: "saved", revision: value }
-      : { status: "failed", code: "lost_reply" };
+    return receipt(save, value) ?? failed("lost_reply");
   },
 };
 
@@ -79,18 +121,28 @@ type Progress = { readonly status: "ready" | "saving" } | Receipt;
 
 export class ConfirmedSave {
   #progress: Progress = { status: "ready" };
+  #uncertain = false;
   readonly #listeners = new Set<() => void>();
   readonly #session;
 
   constructor(
-    readonly runtime: BrowserRuntime,
-    readonly input: SaveInput,
+    private readonly runtime: BrowserRuntime,
+    readonly address: JobAddress,
+    private readonly save: SaveInput,
   ) {
     this.#session = runtime.session;
   }
 
   get progress() {
     return this.#progress;
+  }
+
+  get projectTitle() {
+    return this.save.kind === "device" ? this.save.projectTitle : undefined;
+  }
+
+  get canChangeDestination() {
+    return this.#progress.status === "failed" && !this.#uncertain;
   }
 
   listen(change: () => void) {
@@ -100,36 +152,62 @@ export class ConfirmedSave {
 
   #show(progress: Progress) {
     this.#progress = progress;
+    if (progress.status === "failed" && progress.uncertain) this.#uncertain = true;
     for (const listener of this.#listeners) listener();
   }
 
   async confirm() {
     if (this.#progress.status === "saving" || this.#progress.status === "saved") return;
     if (!this.#session || this.runtime.session !== this.#session) {
-      this.#show({ status: "failed", code: "sign_in" });
+      this.#show(failed("sign_in", false));
       return;
     }
     this.#show({ status: "saving" });
     try {
-      this.#show(await this.runtime.mutate(saveSlice, this.input));
+      this.#show(await this.runtime.mutate(saveSlice, { address: this.address, save: this.save }));
     } catch {
-      this.#show({ status: "failed", code: this.runtime.session === this.#session ? "lost_reply" : "sign_in" });
+      this.#show(failed(this.runtime.session === this.#session ? "lost_reply" : "sign_in"));
     }
   }
 }
 
 const saves = new WeakMap<ServerSlice, ConfirmedSave>();
 
-export function saveFor(slice: ServerSlice, target: SliceSaveTarget, destination: string, fileName: string) {
+export function previousSave(slice: ServerSlice, target: SliceSaveTarget) {
   const saved = saves.get(slice);
-  if (saved?.input.id === target.id && saved.input.plate === target.plate) return saved;
-  const next = new ConfirmedSave(slice.runtime, {
-    id: target.id,
-    plate: target.plate,
-    destination,
-    save_id: newId(),
-    name: sliceName(fileName, target.number),
+  return saved?.address.id === target.id && saved.address.plate === target.plate ? saved : undefined;
+}
+
+export function librarySave(slice: ServerSlice, target: SliceSaveTarget, destination: string, fileName: string) {
+  return (
+    previousSave(slice, target) ??
+    startSave(slice, target, {
+      kind: "library",
+      intent: { destination, save_id: newId(), name: sliceName(fileName, target.number) },
+    })
+  );
+}
+
+export function deviceSave(
+  slice: ServerSlice,
+  target: SliceSaveTarget,
+  source: File,
+  choice: { readonly destination: Destination; readonly title: string },
+) {
+  return startSave(slice, target, {
+    kind: "device",
+    source,
+    projectTitle: choice.title,
+    intent: { destination: choice.destination, save_id: newId(), name: sliceName(source.name, target.number) },
   });
+}
+
+export function forgetRefusedSave(slice: ServerSlice, save: ConfirmedSave) {
+  if (saves.get(slice) === save && save.canChangeDestination) saves.delete(slice);
+}
+
+function startSave(slice: ServerSlice, target: SliceSaveTarget, save: SaveInput) {
+  const next = new ConfirmedSave(slice.runtime, target, save);
   saves.set(slice, next);
   return next;
 }

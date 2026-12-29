@@ -9,6 +9,7 @@ import { download, listing } from "./projects-owner-files";
 import { expectPrivateSlicer } from "./projects-release-storage";
 import { required } from "./required";
 import { expectLogin, setUpWorkshop } from "./sign-in";
+import { saveDeviceResult } from "./slicer-orca-device";
 import { stockOrcaModels } from "./slicer-orca-model";
 
 const slicer = "/workspace/slicer";
@@ -217,19 +218,25 @@ test("the packaged editor slices and previews the exact private stock Orca resul
   const version = await availableVersion(page);
   const actions = observeActions(page);
   const models = stockOrcaModels();
+  let deviceProject: string | undefined;
   for (const [index, model] of models.entries()) {
     await test.step(model.name, async () => {
       await page.getByLabel("Device file").setInputFiles(model);
       await page.getByRole("button", { name: "Slice", exact: true }).click();
       const confirm = page.getByRole("button", { name: "Slice on your Prism3D server" });
       await expect(confirm).toBeVisible();
-      expect(actions).toEqual(Array.from({ length: index }, () => jobRoot));
-      await checkResult(page, await submitPlate(page), version);
+      expect(actions).toHaveLength(index * 2);
+      const job = await submitPlate(page);
+      const output = await checkResult(page, job, version);
       await expect(page.getByRole("button", { name: "Save sliced file", exact: true })).toHaveCount(0);
+      deviceProject = await saveDeviceResult(page, job, version, model, output, deviceProject);
+      expect(actions.slice(index * 2)).toEqual([
+        jobRoot,
+        expect.stringMatching(/^\/api\/slicer\/jobs\/[^/]+\/[^/]+\/save-device$/),
+      ]);
       await page.getByRole("button", { name: "Open…" }).click();
     });
   }
-  expect(actions).toEqual([jobRoot, jobRoot]);
   const plain = models.find(({ mimeType }) => mimeType === "model/3mf");
   if (!plain) throw new Error("Missing the Library model fixture");
   await test.step("save a Library slice without modifying the input", () => saveLibraryResult(page, version, plain));

@@ -20,7 +20,7 @@ export class PlateEditor {
   #serverPreview: { readonly path: Toolpath; readonly view: ToolpathPreview } | undefined;
   #focus: string | undefined;
   #small: MediaQueryList | undefined;
-  #source: SavedRevision | undefined;
+  #source: SavedRevision | File | undefined;
   readonly #viewport = new PlateViewport();
   readonly #save: SaveSliceDialog;
 
@@ -48,7 +48,7 @@ export class PlateEditor {
   show(runtime: BrowserRuntime, model: OpenModel, ready: Ready) {
     const plates = platesFor(model, ready);
     this.#plates = plates;
-    this.#source = model.library?.saved;
+    this.#source = model.library?.saved ?? (runtime.apiBase("projects") ? model.deviceFile : undefined);
     plates.update = this.update;
     if (runtime.apiBase("slicer")) {
       plates.server = serverSliceFor(runtime, model);
@@ -166,7 +166,9 @@ export class PlateEditor {
     const target = saveTarget(slice);
     return source && target && (slice.preview || this.#plates?.selectedPlate === target.number)
       ? html`<button type="button" data-action="secondary"
-          @click=${(event: Event) => this.#save.open(source, slice, target, event)}>Save sliced file</button>`
+          @click=${(event: Event) => this.#save.open(source, slice, target, event)}>${
+            source instanceof File ? "Save to Library…" : "Save sliced file"
+          }</button>`
       : nothing;
   }
 }
