@@ -34,6 +34,11 @@ pub(super) fn select_way(way: Way, profile: Uuid, issuer: Option<&str>) -> Selec
     let (table, column, id) = match way {
         Way::Passkey(id) => ("passkeys", "id", id),
         Way::Linked { link, .. } => ("profile_sign_ins", "link_id", link),
+        Way::Hosted { link, .. } => ("hosted_identity_links", "id", link),
+    };
+    let registration = match way {
+        Way::Hosted { registration, .. } => Some(Expr::col("registration_id").eq(registration)),
+        Way::Passkey(_) | Way::Linked { .. } => None,
     };
     Query::select()
         .column(column)
@@ -41,6 +46,7 @@ pub(super) fn select_way(way: Way, profile: Uuid, issuer: Option<&str>) -> Selec
         .and_where(Expr::col(column).eq(id))
         .and_where(Expr::col("profile_id").eq(profile))
         .and_where_option(issuer.map(|issuer| Expr::col("issuer").eq(issuer)))
+        .and_where_option(registration)
         .take()
 }
 

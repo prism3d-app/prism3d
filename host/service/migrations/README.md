@@ -65,6 +65,14 @@ session rows: PostgreSQL does not export them, and the private SQLite copy
 is cleared and rebuilt before it is published. Restore therefore cannot
 revive a browser session from the image.
 
+`0006_hosted_sign_in` adds hosted identity links and short-lived approval
+intents and terminal receipts on the Workshop side. A hosted link belongs to a
+broker registration and maps an issuer and subject to a local profile. It is
+independent of directly configured provider links and is removed when its
+profile is deleted. Host images keep hosted links with their profiles. They keep
+the approval outcome schema but exclude its rows on both engines, so a restored
+image does not carry forward pending, completed or cancelled requests.
+
 ## Recovery handoff
 
 - **[#622](https://github.com/prism3d-app/prism3d/issues/622):** the

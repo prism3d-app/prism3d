@@ -22,7 +22,7 @@ use prism3d_identity::{cookie::Way, cookie_headers::SESSION_COOKIE};
 use serde_json::Value;
 use sqlx::PgPool;
 
-pub const HOST_SCHEMA_VERSION: u64 = 5;
+pub const HOST_SCHEMA_VERSION: u64 = 6;
 
 /// Test clients and servers in one test binary must agree on the session key.
 pub fn session_key() -> &'static [u8; 32] {

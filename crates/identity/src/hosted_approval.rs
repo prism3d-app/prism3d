@@ -1,12 +1,13 @@
 //! The Workshop side of optional Prism3D Identity approval.
 //!
-//! This exchange stops at verified evidence. It is not a configured provider,
-//! session credential or workshop admission decision.
+//! The exchange stops at verified evidence. The distinct `workshop` module
+//! applies local authority; a broker approval is never itself a session.
 
 pub mod broker;
 mod request;
 mod token;
 mod transport;
+pub mod workshop;
 
 pub use request::{
     ApprovalPurpose, ApprovalRequest, BrowserProof, InstallationId, PairwiseSubject,
@@ -111,14 +112,31 @@ impl HostedApprovals {
         tab: &TabProof,
         now: ServerTime,
     ) -> Result<VerifiedApproval, ApprovalError> {
+        let verified = self.verify(pending, &result, browser, tab, now)?;
+        pending.end();
+        Ok(verified)
+    }
+
+    fn verify(
+        &self,
+        pending: &PendingApproval,
+        result: &RetrievedApproval,
+        browser: &BrowserProof,
+        tab: &TabProof,
+        now: ServerTime,
+    ) -> Result<VerifiedApproval, ApprovalError> {
         pending.waiting_at(now)?;
         pending.check_browser(browser, tab)?;
         let request = pending.request();
         self.check_workshop(request)?;
         let claims = self.broker.verify(&result.0, self.installation)?;
         request.check_result(&claims, now)?;
-        pending.end();
         Ok(VerifiedApproval(claims))
+    }
+
+    pub(crate) fn issuer_for(&self, registration: uuid::Uuid, origin: &str) -> Option<&str> {
+        (self.installation.uuid() == registration && self.origin.as_str() == origin)
+            .then(|| self.broker.issuer())
     }
 
     fn check_workshop(&self, request: &ApprovalRequest) -> Result<(), ApprovalError> {
@@ -203,7 +221,7 @@ impl fmt::Debug for RetrievedApproval {
     }
 }
 
-/// Verified evidence for one request. It cannot create a workshop session or membership.
+/// Verified evidence for one request, not a grant of membership or a browser session.
 #[must_use]
 pub struct VerifiedApproval(ResultClaims);
 
