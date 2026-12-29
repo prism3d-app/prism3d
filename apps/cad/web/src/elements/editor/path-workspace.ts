@@ -18,7 +18,7 @@ const names = {
   length: "Length",
   angle: "Angle",
 };
-const fields = { arc: ["radius", "start", "sweep"], line: ["length", "angle"] } as const;
+const fields = { arc: ["radius", "start", "sweep"], line: ["length", "angle"], center: ["x", "y"] } as const;
 const heading = (draft: PathDraft) => (draft.tool === "arc" ? "Center arc" : "Line");
 
 function field(draft: PathDraft, name: PathField, actions: Actions) {
@@ -65,8 +65,9 @@ function placement(draft: PathDraft, actions: Actions) {
     return html`
     <div class="cad-editor-sketch-fields">${field(draft, "x", actions)}${field(draft, "y", actions)}</div>
     <button type="submit" data-action="primary">${draft.tool === "arc" ? "Use center" : "Use start"}</button>`;
+  const names = draft.fields.x !== undefined ? [...fields.center, ...fields.arc] : fields[draft.tool];
   return html`
-    <div class="cad-editor-sketch-fields">${fields[draft.tool].map((name) => field(draft, name, actions))}</div>
+    <div class="cad-editor-sketch-fields">${names.map((name) => field(draft, name, actions))}</div>
     <div class="cad-editor-sketch-actions">
       <button type="submit" data-action="primary">${draft.edit ? "Update arc" : draft.tool === "arc" ? "Place arc" : "Place line"}</button>
       <button type="button" data-action="secondary" @click=${actions.cancel}>Cancel</button>

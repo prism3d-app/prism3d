@@ -1,7 +1,7 @@
 import type { Plane } from "../../engine/engine";
 import { MAX_PATH_SEGMENTS } from "../../sketch/path";
 import { readSketch, type SketchInput } from "../../sketch/sketch";
-import type { Corner, LineInput } from "./sketch-input";
+import { type Corner, type LineInput, withUnit } from "./sketch-input";
 import type { SketchDraft } from "./sketch-workspace";
 
 export type PathInput = Extract<SketchInput, { shape: "path" }>;
@@ -68,7 +68,13 @@ export function canClosePath({ input, edit, pending }: PathDraft) {
 export function withSegment(draft: PathDraft, segment: Segment): PathInput {
   const { input, edit } = draft;
   const segments = edit ? input.segments.map((old) => (old.id === edit ? segment : old)) : [...input.segments, segment];
-  return { ...input, segments };
+  return { ...input, ...updatedCenter(draft), segments };
+}
+
+function updatedCenter({ input, edit, base, fields }: PathDraft) {
+  if (!edit || input.segments[0]?.id !== edit) return;
+  const units = base.design.units;
+  return { x: withUnit(fields.x ?? input.x, units), y: withUnit(fields.y ?? input.y, units) };
 }
 
 export function prepared(draft: PathDraft, segment: Segment) {

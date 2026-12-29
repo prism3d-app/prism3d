@@ -81,7 +81,11 @@ export function pathActions(
       const arc = draft.input.segments.find((item) => item.id === id);
       if (arc?.kind === "arc") {
         const { radius, start, sweep } = arc;
-        show({ ...resetPath(draft), tool: "arc", edit: id, fields: { radius, start, sweep } }, "#cad-path-radius");
+        const center = draft.input.segments[0] === arc ? { x: draft.input.x, y: draft.input.y } : {};
+        show(
+          { ...resetPath(draft), tool: "arc", edit: id, fields: { ...center, radius, start, sweep } },
+          "#cad-path-radius",
+        );
       }
     },
     field(field: PathField, value: string) {

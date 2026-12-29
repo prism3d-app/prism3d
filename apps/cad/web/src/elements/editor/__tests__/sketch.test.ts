@@ -408,13 +408,16 @@ test("an exact center arc keeps its identity when closed and edited after reopen
     await press("Sketch 1");
     await press("Edit arc 1");
     expect((needs.getByLabelText("Radius") as HTMLInputElement).value).toBe("12 mm");
+    expect(needs.getByLabelText("Center X")).toHaveProperty("value", "10 mm");
+    await type("Center X", "11");
     await type("Radius", "15");
     await finish();
     await press("Finish sketch");
     await waitFor(() =>
-      expect(design.shown.state.design.steps[0]?.input["segments"]).toEqual([
-        { kind: "arc", id: "segment_1", radius: "15 mm", start: "90 deg", sweep: "-180 deg" },
-      ]),
+      expect(design.shown.state.design.steps[0]?.input).toMatchObject({
+        x: "11 mm",
+        segments: [{ kind: "arc", id: "segment_1", radius: "15 mm", start: "90 deg", sweep: "-180 deg" }],
+      }),
     );
   } finally {
     design.close();
