@@ -98,6 +98,10 @@ export class ExtrudePreview {
     );
   }
 
+  ready(draft: Depth) {
+    return this.#received?.draft === draft && this.#received.candidate.bodies.length > 0;
+  }
+
   view(base: readonly ViewBody[]) {
     const draft = this.draft();
     const candidate = this.#received?.candidate;

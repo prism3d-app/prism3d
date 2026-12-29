@@ -318,7 +318,7 @@ test.each([
   ["no-material", /would not remove anything/],
   ["unavailable", /could not be previewed/],
 ] as const)("Through all keeps a refused %s cut out of history", async (reason, message) => {
-  const { open, view, needs, press, submit } = await start([rectangle, plate, circleAt(10)]);
+  const { open, view, needs, press } = await start([rectangle, plate, circleAt(10)]);
   try {
     await press("Hole · Circle");
     await press("Cut");
@@ -337,10 +337,38 @@ test.each([
       expect.objectContaining({ end: "through" }),
       undefined,
     );
-    submit();
+    const chip = needs.getByRole("button", { name: "Through all", hidden: true });
+    fireEvent.keyDown(chip, { key: "Enter", repeat: true });
+    fireEvent.keyDown(chip, { key: " ", repeat: true });
+    fireEvent.keyDown(chip, { key: "Enter" });
+    const commit = needs.getByRole<HTMLButtonElement>("button", { name: "Cut through all", hidden: true });
+    expect(commit.disabled).toBe(true);
     await waitFor(() => expect(knowsWhy()).toBe(true));
     expect(run).not.toHaveBeenCalled();
     expect(open.shown.state.design.steps).toHaveLength(3);
+  } finally {
+    open.close();
+  }
+});
+
+test("Enter commits a valid Through all preview when its chip is already selected", async () => {
+  const { open, view, needs, press } = await start([rectangle, plate, circleAt(10)]);
+  try {
+    await press("Hole · Circle");
+    await press("Cut");
+    const chooser = needs.getByRole("region", { name: "Choose the body to cut", hidden: true });
+    fireEvent.click(within(chooser).getByRole("button", { name: "Body 1", hidden: true }));
+    await waitFor(() => expect(view.bodies.some(({ translucent }) => translucent)).toBe(true));
+    await press("Through all");
+    const chip = needs.getByRole("button", { name: "Through all", hidden: true });
+    const commit = needs.getByRole<HTMLButtonElement>("button", { name: "Cut through all", hidden: true });
+    await waitFor(() => expect(commit.disabled).toBe(false));
+    const run = spyOn(open, "run");
+    fireEvent.keyDown(chip, { key: "Enter", repeat: true });
+    expect(run).not.toHaveBeenCalled();
+    fireEvent.keyDown(chip, { key: "Enter" });
+    await waitFor(() => expect(open.shown.state.design.steps[3]?.input).toMatchObject({ end: "through" }));
+    expect(run).toHaveBeenCalledTimes(1);
   } finally {
     open.close();
   }

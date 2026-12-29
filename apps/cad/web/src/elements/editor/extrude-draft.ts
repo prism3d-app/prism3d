@@ -135,7 +135,7 @@ export function hasExtent(draft: Depth) {
   return draft.end === "through" ? canChooseEnd(draft) : depthOf(draft) !== undefined;
 }
 
-export const extentFocus = ({ end }: Depth) => (end === "through" ? "#cad-cut-submit" : "#cad-extrude-depth");
+export const extentFocus = ({ end }: Depth) => (end === "through" ? "#cad-cut-through" : "#cad-extrude-depth");
 
 export function chooseEnd(draft: Depth, end: Depth["end"]): Depth {
   return canChooseEnd(draft) && draft.end !== end ? { ...draft, end, issue: undefined } : draft;

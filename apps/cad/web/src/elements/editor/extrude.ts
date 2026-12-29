@@ -184,7 +184,7 @@ export class CadExtrude {
 
   #commit = async () => {
     const draft = this.#depth;
-    if (!draft || draft.committing) return;
+    if (!draft || draft.committing || (draft.end && !this.#preview.ready(draft))) return;
     const refuse = (issue: string) => this.#show({ ...draft, issue }, extentFocus(draft));
     const changed = "The design changed. Cancel and reopen Extrude.";
     if (!this.#valid(draft)) return refuse(changed);
@@ -243,6 +243,7 @@ export class CadExtrude {
         submit: this.#commit,
         result: this.#result,
         chooseEnd: this.#end,
+        ready: this.#preview.ready(mode),
       })}
     `;
   }

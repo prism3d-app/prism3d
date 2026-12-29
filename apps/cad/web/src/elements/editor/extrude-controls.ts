@@ -86,6 +86,7 @@ interface DepthOptions {
   readonly submit: () => void;
   readonly result: (cut: boolean) => void;
   readonly chooseEnd: (end: Depth["end"]) => void;
+  readonly ready: boolean;
 }
 
 export function depthPreview(view: ViewportView | undefined, draft: Depth, handle: ExtrudeHandle, submit: () => void) {
@@ -118,8 +119,8 @@ export function depthPreview(view: ViewportView | undefined, draft: Depth, handl
   `;
 }
 
-export function depthControls(draft: Depth, { issue, move, submit, result, chooseEnd }: DepthOptions) {
-  const { text, base, step, target, end } = draft;
+export function depthControls(draft: Depth, { issue, move, submit, result, chooseEnd, ready }: DepthOptions) {
+  const { step, target, end } = draft;
   const pending = !!draft.committing;
   return html`
     <form class="cad-editor-extrude-card" aria-label="Extrude" @submit=${(event: SubmitEvent) => {
@@ -128,29 +129,30 @@ export function depthControls(draft: Depth, { issue, move, submit, result, choos
     }}>
       <h2 class="cad-editor-inspection-title">${step?.name ?? "Extrude"}</h2>
       ${resultControl(target, !!step, pending, result)}
-      ${canChooseEnd(draft) ? endControl(end, pending, chooseEnd, submit) : nothing}
+      ${canChooseEnd(draft) ? endControl(end, pending, ready, chooseEnd, submit) : nothing}
       <div class="cad-editor-extrude-fields">
-        ${
-          end === "through"
-            ? nothing
-            : html`<label class="cad-editor-inspection-field">Depth
-          <input id="cad-extrude-depth" class="cad-editor-inspection-input" type="text" autocomplete="off"
-            maxlength=${MAX_FORMULA_LENGTH} placeholder=${base.design.units} .value=${text} ?disabled=${pending}
-            aria-invalid=${Boolean(issue)} @input=${(event: Event) => {
-              if (event.currentTarget instanceof HTMLInputElement) move(event.currentTarget.value);
-            }}>
-        </label>`
-        }
+        ${end === "through" ? nothing : depthField(draft, !!issue, move)}
         ${targetControl(target, !!step, pending, () => result(true))}
       </div>
       ${issue ? html`<p class="cad-editor-inspection-error" role="alert">${issue}</p>` : nothing}
       ${
         end === "through"
-          ? html`<p class="cad-editor-inspection-note">Red shows what is removed. Choose Cut or press Enter to
+          ? html`<p class="cad-editor-inspection-note">Red shows what is removed. There is no depth to drag. Choose Cut or press Enter to
             ${step ? "update" : "add"} the step. Esc cancels.</p>
-          <button id="cad-cut-submit" type="submit" data-action="primary" ?disabled=${pending}>Cut</button>`
+          <button id="cad-cut-submit" type="submit" data-action="primary" aria-label="Cut through all"
+            ?disabled=${!ready}>Cut</button>`
           : html`<p class="cad-editor-inspection-note">${target ? "Red shows what is removed." : "Drag the arrow or type a depth."}
           Releasing or pressing Enter ${step ? "updates" : "adds"} the step. Esc cancels.</p>`
       }
     </form>`;
+}
+
+function depthField({ text, base, committing }: Depth, invalid: boolean, move: DepthOptions["move"]) {
+  return html`<label class="cad-editor-inspection-field">Depth
+    <input id="cad-extrude-depth" class="cad-editor-inspection-input" type="text" autocomplete="off"
+      maxlength=${MAX_FORMULA_LENGTH} placeholder=${base.design.units} .value=${text} ?disabled=${!!committing}
+      aria-invalid=${invalid} @input=${(event: Event) => {
+        if (event.currentTarget instanceof HTMLInputElement) move(event.currentTarget.value);
+      }}>
+  </label>`;
 }

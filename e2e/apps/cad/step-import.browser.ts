@@ -104,6 +104,7 @@ test("a STEP face cut switches between Depth and Through all without changing it
   const end = page.getByRole("group", { name: "End condition" });
   const through = end.getByRole("button", { name: "Through all" });
   const exact = end.getByRole("button", { name: "Depth" });
+  const commit = page.getByRole("button", { name: "Cut through all", exact: true });
   await expect(exact).toHaveAttribute("aria-pressed", "true");
   await depth.fill("8 mm");
   await expect.poll(() => removedZ(page)).toEqual([22, 30]);
@@ -115,11 +116,11 @@ test("a STEP face cut switches between Depth and Through all without changing it
   const cut = steps.getByRole("button", { name: "Extrude 1", exact: true });
   await expect(cut).toHaveCount(0);
   await info.attach("Through all on a STEP face", { body: await page.screenshot(), contentType: "image/png" });
-  await page.locator("#cad-cut-submit").click();
+  await commit.click();
   await expect(cut).toBeVisible();
   await expect(editor(page)).toHaveAttribute("aria-busy", "false");
   await cut.press("Enter");
-  await expect(page.locator("#cad-cut-submit")).toBeFocused();
+  await expect(through).toBeFocused();
   await expect.poll(() => removedZ(page)).toEqual([0, 30]);
   await expect(page.getByRole("group", { name: "Extrusion result" })).toHaveCount(0);
   await exact.click();
