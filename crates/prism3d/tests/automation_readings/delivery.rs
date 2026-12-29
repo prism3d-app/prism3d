@@ -11,6 +11,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::post,
 };
+use prism3d_contracts::automations_v1::ConditionResult;
 use prism3d_host::{
     SettingsKey,
     notifications::automation::{HistoryHold, Lineage},
@@ -24,8 +25,13 @@ use tokio::{
 };
 use tower::ServiceExt;
 
+#[path = "delivery_dryers.rs"]
+mod dryers;
 #[path = "delivery_source.rs"]
 mod source;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "delivery_storage.rs"]
+mod storage;
 
 const SETTINGS: &str = "/api/settings/notifications";
 const WAIT: Duration = Duration::from_secs(10);
@@ -182,26 +188,16 @@ impl Release {
                 if self.product == ReleaseProduct::Filament {
                     config.machines = None;
                 }
+                if self.product == ReleaseProduct::Printers {
+                    config.filament = None;
+                    config.capture = None;
+                }
             })
             .await
     }
 
     async fn request(&self, edit: Option<Value>) -> Response {
-        let headers = &self.site.workshop.other_headers;
-        let mut req = Request::builder()
-            .uri(SETTINGS)
-            .header("cookie", &headers["cookie"]);
-        let body = if let Some(edit) = edit {
-            req = req.method("PUT").header("content-type", "application/json");
-            Body::from(edit.to_string())
-        } else {
-            Body::empty()
-        };
-        self.settings
-            .clone()
-            .oneshot(req.body(body).unwrap())
-            .await
-            .unwrap()
+        request(&self.settings, &self.site.workshop, SETTINGS, edit).await
     }
 
     async fn selections(&self) -> Vec<Destination> {
@@ -236,6 +232,24 @@ impl Release {
             "action":"enable", "id":destination.id.0, "revision":destination.revision.0, "enabled":false
         }))).await.status()
     }
+}
+
+async fn request(router: &Router, w: &Workshop, path: &str, put: Option<Value>) -> Response {
+    let mut request = Request::builder()
+        .method(if put.is_some() { "PUT" } else { "GET" })
+        .uri(path)
+        .header("cookie", &w.other_headers["cookie"]);
+    let body = if let Some(input) = put {
+        request = request.header("content-type", "application/json");
+        Body::from(input.to_string())
+    } else {
+        Body::empty()
+    };
+    router
+        .clone()
+        .oneshot(request.body(body).unwrap())
+        .await
+        .unwrap()
 }
 
 fn host_history() -> History {
@@ -349,7 +363,45 @@ async fn job_and_sustained_reading_share_the_sender_across_restart() {
 }
 
 #[tokio::test]
-async fn a_drying_rule_sends_only_when_its_independent_condition_passes() {
+async fn printers_notifies_for_a_machine_job_without_any_sensor_registration() {
+    let release = Release::new(ReleaseProduct::Printers).await;
+    let mut provider = Provider::start().await;
+    let destination = release.add(&provider, true).await;
+    let w = &release.site.workshop;
+    let runtime = release.open().await;
+    runtime
+        .rules()
+        .save(&w.admin, JOB, None, to(job(), destination))
+        .await
+        .unwrap();
+    assert_eq!(
+        runtime
+            .rules()
+            .save(&w.admin, DRYING, None, to(drying(), destination))
+            .await,
+        Err(Problem::Missing.into())
+    );
+    release.site.finish_job().await;
+    let (result, ()) = tokio::join!(
+        runtime.reconcile(),
+        provider.accept("Prism3D: An automation matched a finished job.")
+    );
+    assert_eq!(result, Ok(None));
+    drop(runtime);
+    let runtime = release.open().await;
+    assert_eq!(runtime.reconcile().await, Ok(None));
+    let runs = runtime.rules().history(&w.other, JOB).await.unwrap();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].evaluation.fact.id, FactId(id(51)));
+    assert_eq!(
+        runs[0].delivery.unwrap().outcome,
+        OutcomeOfDelivery::Delivered
+    );
+    provider.silent();
+}
+
+#[tokio::test]
+async fn a_restarted_drying_rule_sends_only_for_fresh_authorized_humidity_at_completion() {
     let release = Release::new(ReleaseProduct::Filament).await;
     let mut provider = Provider::start().await;
     let destination = release.add(&provider, true).await;
@@ -363,32 +415,91 @@ async fn a_drying_rule_sends_only_when_its_independent_condition_passes() {
         .save(&w.admin, DRYING, None, rule)
         .await
         .unwrap();
-    for (session, time, reading) in [(52, 1, Some(30.)), (53, 2, None)] {
-        release
-            .site
-            .publish(&shelf, conditions::sample(time, reading))
-            .await;
-        release.site.complete(session, time).await;
-        w.clock.store(time, Ordering::SeqCst);
-        assert_eq!(runtime.reconcile().await, Ok(None));
-    }
-    let runs = runtime.rules().history(&w.other, DRYING).await.unwrap();
-    assert_eq!(runs.len(), 2);
-    assert!(runs.iter().all(|run| run.delivery.is_none()));
+    verify_negative_humidity(&release.site, &shelf, &runtime).await;
     provider.silent();
     release
         .site
-        .publish(&shelf, conditions::sample(4, Some(75.)))
+        .publish(&shelf, conditions::sample(68, Some(30.1)))
         .await;
-    release.site.complete(54, 4).await;
-    w.clock.store(4, Ordering::SeqCst);
+    release.site.complete(57, 128).await;
+    release
+        .site
+        .publish(&shelf, conditions::sample(129, Some(10.)))
+        .await;
+    w.clock.store(200, Ordering::SeqCst);
+    drop(runtime);
+    // A rule-owner restart retains the original Recorder's window. An actual
+    // Recorder rebuild remains fail closed (conditions.rs).
+    let runtime = release.open().await;
+    let preview = runtime.rules().preview(&w.other, DRYING).await.unwrap();
+    assert_eq!(preview.len(), 1);
+    assert_eq!(preview[0].fact.at, at(128));
+    assert_eq!(
+        preview[0].condition,
+        Some(ConditionResult::Passed(conditions::evidence(
+            68,
+            Evidence::Measured(30.1)
+        )))
+    );
+    assert_eq!(preview[0].decision, Decision::Notify);
+    provider.silent();
     let (result, ()) = tokio::join!(
         runtime.reconcile(),
         provider.accept("Prism3D: An automation matched a completed drying session.")
     );
     assert_eq!(result, Ok(None));
-    runtime.reconcile().await.unwrap();
+    drop(runtime);
+    let runtime = release.open().await;
+    assert_eq!(runtime.reconcile().await, Ok(None));
+    let runs = runtime.rules().history(&w.other, DRYING).await.unwrap();
+    assert_eq!(runs.len(), 6);
+    assert_eq!(runs[5].evaluation, preview[0]);
+    assert_eq!(
+        runs[5].delivery.unwrap().outcome,
+        OutcomeOfDelivery::Delivered
+    );
     provider.silent();
+}
+
+async fn verify_negative_humidity(site: &Site, shelf: &ProducerGrant, runtime: &Runtime) {
+    let w = &site.workshop;
+    for (time, reading) in [(2, Some(30.)), (3, None), (5, Some(20.)), (6, Some(82.))] {
+        site.publish(shelf, conditions::sample(time, reading)).await;
+    }
+    w.clock.store(70, Ordering::SeqCst);
+    let measured = |time, value| conditions::evidence(time, Evidence::Measured(value));
+    let cases = [
+        (1, ConditionResult::Missing, Skip::Unknown),
+        (
+            2,
+            ConditionResult::NotAbove(measured(2, 30.)),
+            Skip::ConditionFalse,
+        ),
+        (
+            3,
+            ConditionResult::Unavailable(conditions::evidence(3, Evidence::Unknown)),
+            Skip::Unknown,
+        ),
+        (
+            5,
+            ConditionResult::NotAbove(measured(5, 20.)),
+            Skip::ConditionFalse,
+        ),
+        (67, ConditionResult::Stale(measured(6, 82.)), Skip::Unknown),
+    ];
+    let api = runtime.rules();
+    for (i, (time, expected, reason)) in cases.into_iter().enumerate() {
+        site.complete(52 + i as u128, time).await;
+        let preview = api.preview(&w.other, DRYING).await.unwrap();
+        assert_eq!(preview.len(), 1);
+        assert_eq!(preview[0].condition, Some(expected));
+        assert_eq!(preview[0].decision, Decision::Skip(reason));
+        assert_eq!(runtime.reconcile().await, Ok(None));
+        let runs = api.history(&w.other, DRYING).await.unwrap();
+        assert_eq!(runs.len(), i + 1);
+        assert_eq!(runs[i].evaluation, preview[0]);
+        assert_eq!(runs[i].delivery, None);
+    }
 }
 
 async fn wait_for_accepted_receipt(pool: &prism3d_host::HostPool) {
@@ -555,14 +666,28 @@ async fn timeout_preserves_one_unresolved_action_and_revocation_prevents_the_nex
     let release = Release::new(ReleaseProduct::Filament).await;
     let mut provider = Provider::start().await;
     let destination = release.add(&provider, true).await;
+    let shelf = release.site.shelf_for(DRYING).await;
     let w = &release.site.workshop;
     let runtime = release.open().await;
     runtime
         .rules()
-        .save(&w.admin, DRYING, None, to(drying(), destination))
+        .save(
+            &w.admin,
+            DRYING,
+            None,
+            Rule {
+                condition: Some(conditions::SHELF),
+                ..to(drying(), destination)
+            },
+        )
         .await
         .unwrap();
+    release
+        .site
+        .publish(&shelf, conditions::sample(1, Some(60.)))
+        .await;
     release.site.finish_drying().await;
+    w.clock.store(1, Ordering::SeqCst);
     let mut pass = Box::pin(runtime.reconcile());
     let call = tokio::select! {
         result = &mut pass => panic!("delivery did not start: {result:?}"),
@@ -602,7 +727,12 @@ async fn timeout_preserves_one_unresolved_action_and_revocation_prevents_the_nex
     )
     .await
     .unwrap();
+    release
+        .site
+        .publish(&shelf, conditions::sample(2, Some(65.)))
+        .await;
     release.site.complete(53, 2).await;
+    w.clock.store(2, Ordering::SeqCst);
     runtime.reconcile().await.unwrap();
     assert_eq!(
         runtime.rules().list(&w.other).await.unwrap()[0].problem,
