@@ -8,13 +8,19 @@ export type Corner = readonly [x: number, y: number];
 export type Shape = SketchInput["shape"];
 export type SizedInput = Exclude<SketchInput, { shape: "line" | "path" }>;
 export type LineInput = Extract<SketchInput, { shape: "line" }>;
-export type Field = "x" | "y" | "width" | "height" | "diameter";
+export type Field = "x" | "y" | "width" | "height" | "diameter" | "spacing" | "angle";
 
 const bareNumber = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 export const withUnit = (text: string, units: Units | "deg") =>
   bareNumber.test(text.trim()) ? `${text.trim()} ${units}` : text;
 
-export const tools = { rectangle: "Rectangle", circle: "Circle", line: "Line", path: "Center arc" } as const;
+export const tools = {
+  rectangle: "Rectangle",
+  circle: "Circle",
+  slot: "Slot",
+  line: "Line",
+  path: "Center arc",
+} as const;
 
 export function sketchCommand(input: SketchInput, design: Design, step?: Step) {
   const saved = writeSketchInput(input, step);
@@ -27,11 +33,22 @@ export function sketchCommand(input: SketchInput, design: Design, step?: Step) {
 
 export function emptySketch(shape: SizedInput["shape"], plane: Plane, face?: FaceReference): SizedInput {
   const origin = { plane, x: "0", y: "0", ...(face && { face }) };
+  if (shape === "slot") return { ...origin, shape, spacing: "", width: "", angle: "0" };
   return shape === "circle" ? { ...origin, shape, diameter: "" } : { ...origin, shape, width: "", height: "" };
 }
 
 export function unitInput(input: SizedInput, units: Units): SizedInput {
   const at = { x: withUnit(input.x, units), y: withUnit(input.y, units) };
+  if (input.shape === "slot") {
+    const { spacing, width, angle } = input;
+    return {
+      ...input,
+      ...at,
+      spacing: withUnit(spacing, units),
+      width: withUnit(width, units),
+      angle: withUnit(angle, "deg"),
+    };
+  }
   return input.shape === "circle"
     ? { ...input, ...at, diameter: withUnit(input.diameter, units) }
     : { ...input, ...at, width: withUnit(input.width, units), height: withUnit(input.height, units) };
@@ -46,7 +63,12 @@ export function atPoint(input: SizedInput, [x, y]: Corner, units: Units): SizedI
   return { ...emptySketch(input.shape, input.plane, input.face), x: sizeIn(x, units), y: sizeIn(y, units) };
 }
 
-export function byPoints(input: SizedInput, [ax, ay]: Corner, [bx, by]: Corner, units: Units): SizedInput {
+export function byPoints(
+  input: Exclude<SizedInput, { shape: "slot" }>,
+  [ax, ay]: Corner,
+  [bx, by]: Corner,
+  units: Units,
+): SizedInput {
   if (input.shape === "circle") {
     return {
       ...input,

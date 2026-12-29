@@ -4,10 +4,14 @@ import type { Units } from "../../design/design";
 import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
 import type { Plane } from "../../engine/engine";
 import type { SketchInput } from "../../sketch/sketch";
-import { type Field, type Shape, type SizedInput, tools } from "./sketch-input";
+import { type Field, type Shape, type SizedInput, sizeIn, tools } from "./sketch-input";
 import { planeAxes, planes } from "./sketch-sheet";
 
-const fields = { rectangle: ["x", "y", "width", "height"], circle: ["x", "y", "diameter"] } as const;
+const fields = {
+  rectangle: ["x", "y", "width", "height"],
+  circle: ["x", "y", "diameter"],
+  slot: ["x", "y", "spacing", "width", "angle"],
+} as const;
 
 export function drawTools(
   active: Shape,
@@ -29,7 +33,7 @@ export function drawingMode(
   change: ((shape: Shape) => void) | undefined,
   pending: boolean,
   cancel: () => void,
-  available: readonly Shape[] = ["rectangle", "circle", "line", "path"],
+  available: readonly Shape[],
 ) {
   return html`
     ${shape && change ? drawTools(shape, change, pending, available) : nothing}
@@ -43,7 +47,13 @@ export function drawingStatus(input?: SketchInput) {
   return html`<p class="cad-editor-selection">${message}</p>`;
 }
 
-function drawingHint(input: SizedInput, pickedPoint: boolean) {
+function drawingHint(input: SizedInput, pickedPoint: boolean, pickedAxis: boolean) {
+  if (input.shape === "slot") {
+    if (pickedAxis) return "Pick either side of the slot to set its width.";
+    return pickedPoint
+      ? "Pick the center of the other rounded end."
+      : "Pick the centers of both rounded ends, then set the width. Or enter exact dimensions.";
+  }
   if (input.shape === "circle")
     return pickedPoint
       ? "Pick a point on the circle or type its diameter."
@@ -103,6 +113,8 @@ interface SketchForm extends FormActions {
   readonly sketch: SizedInput;
   readonly units: Units;
   readonly pickedCorner: boolean;
+  readonly pickedAxis: boolean;
+  readonly overallLength: number | undefined;
   readonly pending: boolean;
   readonly issue: string | undefined;
   readonly input: (field: Field, value: string) => void;
@@ -111,10 +123,18 @@ interface SketchForm extends FormActions {
   readonly placing: boolean;
 }
 
+function slotLength(shape: SizedInput["shape"], overallLength: number | undefined, units: Units) {
+  if (shape !== "slot") return nothing;
+  const value = overallLength === undefined ? "—" : sizeIn(overallLength, units);
+  return html`<p class="cad-editor-sketch-note">Overall length: <output aria-label="Overall length">${value}</output></p>`;
+}
+
 export function sketchForm({
   sketch,
   units,
   pickedCorner,
+  pickedAxis,
+  overallLength,
   pending,
   issue,
   input,
@@ -126,13 +146,15 @@ export function sketchForm({
 }: SketchForm) {
   const [x, y] = sketch.face ? ["U", "V"] : planeAxes[sketch.plane];
   const name = tools[sketch.shape];
-  const position = sketch.shape === "circle" ? "Center" : "Corner";
+  const position = sketch.shape === "rectangle" ? "Corner" : "Center";
   const labels = {
     x: `${position} ${x}`,
     y: `${position} ${y}`,
     width: "Width",
     height: "Height",
     diameter: "Diameter",
+    spacing: "Center spacing",
+    angle: "Angle",
   };
   const value: Readonly<Partial<Record<Field, string>>> = { ...sketch };
   const change = (field: Field, { currentTarget }: Event) => {
@@ -141,22 +163,23 @@ export function sketchForm({
   return html`
     <form class="cad-editor-sketch-card" aria-label=${name} @submit=${submit}>
       <h2 class="cad-editor-sketch-title">${name}</h2>
-      <p class="cad-editor-sketch-note">${drawingHint(sketch, pickedCorner)}</p>
+      <p class="cad-editor-sketch-note">${drawingHint(sketch, pickedCorner, pickedAxis)}</p>
       <div class="cad-editor-sketch-fields">
         ${repeat(
           fields[sketch.shape],
           (field) => field,
           (field) => html`<label class="cad-editor-inspection-field">${labels[field]}
             <input class="cad-editor-inspection-input" id=${`cad-sketch-${field}`} type="text"
-              autocomplete="off" maxlength=${MAX_FORMULA_LENGTH} placeholder=${units} .value=${value[field] ?? ""}
+              autocomplete="off" maxlength=${MAX_FORMULA_LENGTH} placeholder=${field === "angle" ? "deg" : units} .value=${value[field] ?? ""}
               ?disabled=${pending} @input=${(event: Event) => change(field, event)}>
           </label>`,
         )}
       </div>
+      ${slotLength(sketch.shape, overallLength, units)}
       ${issue ? html`<p class="cad-editor-sketch-error" role="alert">${issue}</p>` : nothing}
       <div class="cad-editor-sketch-actions">
         <button type="submit" class="cad-editor-sketch-confirm" data-action="primary"
-          ?disabled=${pending}>${placing ? "Place circle" : "Finish sketch"}</button>
+          ?disabled=${pending}>${placing ? `Place ${name.toLowerCase()}` : "Finish sketch"}</button>
         <button type="button" data-action="secondary" ?disabled=${pending} @click=${cancel}>Cancel</button>
         <button type="button" data-action="text" ?disabled=${pending || !canFit} @click=${fit}>Fit ${name.toLowerCase()}</button>
       </div>

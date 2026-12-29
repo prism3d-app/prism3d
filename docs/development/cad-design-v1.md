@@ -249,6 +249,12 @@ the chain closed, using a last line where necessary. Arc side faces keep their s
 Closed mixed profiles follow the same simple, nondegenerate outline rule as lines. Display paths
 and picking do not change the saved geometry or the exact circular edge used by the solid model.
 
+Version 6 adds `shape: "slot"` and keeps the existing sketch inputs. A slot saves the first end
+center as `x`, `y`, the positive center-to-center `spacing`, the positive `width`, and the `angle`
+of the axis in degrees from the first sketch axis. These are formulas. The overall length is
+derived as spacing plus width, not saved. Two straight sides and two exact semicircles form
+one closed outline, with stable side IDs on rebuild.
+
 The built-in `extrude` version 1 takes a `profile` step reference to an earlier closed sketch and a
 strictly positive length formula `distance`. It creates a new solid in the positive normal of the sketch
 plane, leaving earlier bodies untouched. Its ID is `<step>/1`; the start and end faces and each profile

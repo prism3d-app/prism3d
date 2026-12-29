@@ -112,7 +112,9 @@ test("pointer mapping shares the SVG scale and excludes letterboxed space", () =
   expect(pointOnSheet(viewport, area, 310, 120)).toEqual([10, 20]);
   expect(pointOnSheet(viewport, area, 60, 90)).toBeUndefined();
   expect(pointOnSheet({ ...viewport, height: 0 }, area, 290, 160)).toBeUndefined();
-  expect(byPoints(emptySketch("rectangle", "xz"), [10, 20], [-20, 4], "mm")).toEqual({
+  const rectangle = emptySketch("rectangle", "xz");
+  if (rectangle.shape !== "rectangle") throw new Error("Expected a rectangle draft");
+  expect(byPoints(rectangle, [10, 20], [-20, 4], "mm")).toEqual({
     shape: "rectangle",
     plane: "xz",
     x: "-20 mm",
@@ -521,6 +523,91 @@ test("a mixed outline accepts exact and pointer lines and rejects a zero length"
         { kind: "line", id: "segment_3", length: "10 mm", angle: "90 deg" },
       ]),
     );
+  } finally {
+    design.close();
+  }
+});
+
+test("a pointer slot previews both rounded ends, refuses a collapsed width, and saves a closed sketch", async () => {
+  const { design, editor, start, press, needs } = await mount();
+  try {
+    await start("XY");
+    await press("Slot");
+    const canvas = editor.querySelector(".cad-editor-sketch-sheet");
+    if (!canvas) throw new Error("Missing slot canvas");
+    canvas.getBoundingClientRect = () => new DOMRect(40, 60, 500, 200);
+    const pick = async (clientX: number, clientY: number) => {
+      fireEvent.click(canvas, { clientX, clientY });
+      await editor.updateComplete;
+    };
+    await pick(290, 160);
+    await pick(290, 160);
+    expect(needs.getByRole("alert", { hidden: true })).toBeTruthy();
+    fireEvent.pointerMove(canvas, { clientX: 330, clientY: 160 });
+    await editor.updateComplete;
+    expect(canvas.querySelectorAll("line[data-preview]")).toHaveLength(1);
+    await pick(330, 160);
+    await pick(310, 160);
+    expect(needs.getByRole("alert", { hidden: true })).toBeTruthy();
+    fireEvent.pointerMove(canvas, { clientX: 310, clientY: 152 });
+    await editor.updateComplete;
+    expect(canvas.querySelectorAll("path[data-preview]")).toHaveLength(2);
+    await pick(310, 152);
+    expect(canvas.querySelectorAll("path[data-segment]")).toHaveLength(2);
+    expect(canvas.querySelectorAll("line[data-segment]")).toHaveLength(2);
+    expect(design.shown.state.design.steps).toHaveLength(0);
+    await press("Finish sketch");
+    await waitFor(() =>
+      expect(design.shown.state.design.steps[0]?.input).toMatchObject({
+        shape: "slot",
+        plane: "xy",
+        x: "0 mm",
+        y: "0 mm",
+        spacing: "20 mm",
+        width: "8 mm",
+        angle: "0 deg",
+      }),
+    );
+  } finally {
+    design.close();
+  }
+});
+
+test("exact slot inputs preview, reject zero spacing, and reopen with their own units", {
+  timeout: 15_000,
+}, async () => {
+  const { design, editor, needs, start, press, type, finish } = await mount({ ...EMPTY_DESIGN, units: "in" });
+  try {
+    await start("XZ");
+    await press("Slot");
+    await type("Center X", "1");
+    await type("Center spacing", "0");
+    await type("Width", "0.25");
+    await type("Angle", "30");
+    await finish();
+    expect(needs.getByRole("alert", { hidden: true })).toBeTruthy();
+    expect(design.shown.state.design.steps).toHaveLength(0);
+    await type("Center spacing", "2");
+    expect(needs.getByRole("status", { name: "Overall length", hidden: true })).toHaveProperty("value", "2.25 in");
+    await finish();
+    expect(editor.querySelectorAll("path[data-segment]")).toHaveLength(2);
+    await finish();
+    await waitFor(() =>
+      expect(design.shown.state.design.steps[0]?.input).toMatchObject({
+        shape: "slot",
+        plane: "xz",
+        x: "1 in",
+        spacing: "2 in",
+        width: "0.25 in",
+        angle: "30 deg",
+      }),
+    );
+    await waitFor(() => expect(editor.querySelector(".cad-editor-sketch-card")).toBeNull());
+    await press("Sketch 1");
+    expect(needs.getByLabelText("Width")).toHaveProperty("value", "0.25 in");
+    await type("Width", "0.5");
+    await finish();
+    await waitFor(() => expect(design.shown.state.design.steps[0]?.input["width"]).toBe("0.5 in"));
   } finally {
     design.close();
   }

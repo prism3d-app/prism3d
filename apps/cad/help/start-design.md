@@ -56,6 +56,15 @@ the previous endpoint. You can finish an open sketch, or choose **Close with a l
 profile for Extrude or Cut. Reopen the sketch in **Steps**, choose **Edit arc**, and update its
 values before finishing the sketch again.
 
+## Draw a slot
+
+Choose **Slot**, pick the centers of its two rounded ends, then pick a point on either side of the
+center line to set the width. Or enter the first center, **Center spacing**, **Width**, and **Angle**,
+then choose **Place slot**. **Overall length** is the center spacing plus the width.
+
+Choose **Finish sketch** to save the closed outline. It is ready for Extrude or Cut without a
+separate close step. Select the sketch in **Steps** to change its dimensions.
+
 ## Draw on a flat face
 
 Select one flat face on a native body or an imported STEP solid, either in the model or from **Bodies**. Choose **Sketch → Use this face**. CAD turns the drawing square to the face and shows its outline as a guide. Draw a rectangle, circle, or line chain using the face-local **U** and **V** coordinates.
