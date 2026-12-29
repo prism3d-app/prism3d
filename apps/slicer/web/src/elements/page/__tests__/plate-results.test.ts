@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import { ModelReader } from "../../../open/open-model";
 import { serverSliceFor } from "../../../server/open-slice";
@@ -175,6 +175,14 @@ test("the chooser offers the selected original file or a ZIP of only completed p
   expect(http.sent("GET", downloadUrl(plate1))).toEqual([]);
   expect(uploads()).toHaveLength(2);
 
+  select("Download");
+  const download = dialog().getByRole("link", { name: /^Download all 2 completed plates/ });
+  // The browser handles the attachment; this component test observes the dialog closing.
+  download.addEventListener("click", (event) => event.preventDefault(), { once: true });
+  fireEvent.click(download);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(document.activeElement).toBe(openDownload);
+
   select("Plate 03 Foot");
   await page.updateComplete;
   select("Download");
@@ -217,6 +225,36 @@ test("a past server deadline removes the exact result from preview, save and dow
   expect(screen.queryByRole("button", { name: "Preview" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Save to Library…" })).toBeNull();
   expect(screen.queryByRole("link", { name: "Download" })).toBeNull();
+});
+
+test("an open download choice closes when another included result expires", async () => {
+  let now = Date.now();
+  const time = spyOn(Date, "now").mockImplementation(() => now);
+  try {
+    const fixture = await open();
+    const deadline = now + 80;
+    const first = await fixture.submit();
+    const { body } = job(first, sliced());
+    fixture.uploadReply.resolve({ status: 200, body: { ...body, expires: new Date(deadline).toISOString() } });
+    await screen.findByRole("link", { name: "Download" });
+    select("Plate 02 Lid");
+    await fixture.page.updateComplete;
+    const second = await nextSlice(fixture, sliced());
+    select("Download");
+    const chooser = screen.getByRole("dialog", { name: "Download sliced files" });
+    const cancelled = new Event("cancel", { cancelable: true });
+    fireEvent(chooser, cancelled);
+    expect(cancelled.defaultPrevented).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    select("Download");
+    expect(controller(fixture).completed()).toHaveLength(2);
+    now = deadline;
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(direct().getAttribute("href")).toBe(downloadUrl(second));
+    expect(controller(fixture).completed()).toHaveLength(1);
+  } finally {
+    time.mockRestore();
+  }
 });
 
 test("a set beyond the streaming ZIP entry cap offers exact individual downloads", async () => {

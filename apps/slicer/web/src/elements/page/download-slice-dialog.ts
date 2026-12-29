@@ -40,14 +40,18 @@ function directDownload(
   slice: ServerSlice,
   target: CompletedSlice,
   content: string | ReturnType<typeof html>,
-  row = false,
+  finish?: () => void,
 ) {
   const base = slice.runtime.apiBase("slicer");
   if (!base || slice.completed(target.number) !== target) return nothing;
   const guard = (event: Event) => {
-    if (slice.completed(target.number) !== target) event.preventDefault();
+    if (slice.completed(target.number) !== target) {
+      event.preventDefault();
+    } else if (finish) {
+      setTimeout(finish, 0);
+    }
   };
-  return html`<a class=${row ? "slicer-page-download-row" : "link-chip"}
+  return html`<a class=${finish ? "slicer-page-download-row" : "link-chip"}
     href=${base + downloadPath(target)} download=${fileName(target)} @click=${guard}>${content}</a>`;
 }
 
@@ -125,6 +129,9 @@ export class DownloadSliceDialog {
       if (!matches(selection)) {
         event.preventDefault();
         this.close();
+      } else {
+        // Leave the anchor connected through its native download activation.
+        setTimeout(this.close, 0);
       }
     };
     return html`<a class="slicer-page-download-row" href=${base + archiveDownloadPath(completed)}
@@ -142,7 +149,7 @@ export class DownloadSliceDialog {
         slice,
         target,
         row(`Download ${plateTitle(context, target)}`, [fileName(target), ...estimateDetails([target])]),
-        true,
+        this.close,
       );
     return html`
       <h2 class="slicer-page-download-title">Download sliced files</h2>
