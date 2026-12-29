@@ -1,0 +1,244 @@
+import { afterEach, expect, test } from "bun:test";
+import { fireEvent, screen, within } from "@testing-library/dom";
+import { ModelReader } from "../../../open/open-model";
+import { serverSliceFor } from "../../../server/open-slice";
+import {
+  button,
+  job,
+  jobs,
+  offer,
+  open,
+  readPlan,
+  resetServerSlice,
+  settle,
+  sha256,
+  showSettings,
+  slice,
+  sliced,
+  toolpath,
+} from "./server-slice-fixture";
+
+afterEach(resetServerSlice);
+
+type Fixture = Awaited<ReturnType<typeof open>>;
+const dialog = () => within(screen.getByRole("dialog", { name: "Download sliced files" }));
+const select = (name: string) => fireEvent.click(button(name));
+const direct = () => screen.getByRole("link", { name: "Download" });
+const downloadUrl = ({ id, plate }: { readonly id: string; readonly plate: string }) =>
+  `${jobs}/${id}/${plate}/download`;
+
+async function nextSlice({ page, http }: Fixture, state: unknown) {
+  const posted = Promise.withResolvers<ReturnType<typeof readPlan>["address"]>();
+  http.route(`POST ${jobs}`, ({ body }) => {
+    const { address } = readPlan(body);
+    posted.resolve(address);
+    return job(address, state);
+  });
+  fireEvent.click(slice());
+  await page.updateComplete;
+  fireEvent.click(button("Slice on your Prism3D server"));
+  const address = await posted.promise;
+  await settle();
+  return address;
+}
+
+function controller({ runtime }: Fixture) {
+  const model = new ModelReader(runtime.openWork).current;
+  if (!model) throw new Error("No open model");
+  return serverSliceFor(runtime, model);
+}
+
+test("a background completion belongs only to its own plate and supplies an exact save target", async () => {
+  const fixture = await open(undefined, undefined, true);
+  const { http, page, submit, uploadReply, uploads } = fixture;
+  const address = await submit();
+  select("Plate 02 Lid");
+  await page.updateComplete;
+  expect(slice()).toHaveProperty("disabled", true);
+  expect(uploads()).toHaveLength(1);
+
+  const response = job(address, sliced());
+  uploadReply.resolve({
+    status: 200,
+    body: { ...response.body, plates: [{ id: address.plate, state: sliced(), checksum: sha256("exact input") }] },
+  });
+  await settle();
+  expect(controller(fixture).selectedResult).toBeUndefined();
+  expect(controller(fixture).completed()).toMatchObject([
+    {
+      ...address,
+      number: 1,
+      inputChecksum: sha256("exact input"),
+      result: { estimates: { print_seconds: 3_600 }, checksum: sha256(toolpath) },
+    },
+  ]);
+  expect(screen.queryByRole("button", { name: "Preview" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Download" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Save to Library…" })).toBeNull();
+
+  select("Plate 01 Housing");
+  await page.updateComplete;
+  expect(direct().getAttribute("href")).toBe(downloadUrl(address));
+  expect(button("Save to Library…") instanceof HTMLButtonElement).toBe(true);
+  http.route(`GET ${downloadUrl(address)}`, { body: new Blob([toolpath]) });
+  select("Preview");
+  expect((await screen.findByRole("slider", { name: "Layer" })) instanceof HTMLInputElement).toBe(true);
+  expect(http.sent("GET", downloadUrl(address))).toHaveLength(1);
+  select("Back to plate");
+  await page.updateComplete;
+  select("Plate 02 Lid");
+  await page.updateComplete;
+  expect(screen.queryByRole("slider", { name: "Layer" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Preview" })).toBeNull();
+});
+
+test.each([{ failed: "stopped" }, "cancelled"])(
+  "a later %p on another plate cannot substitute a result",
+  async (outcome) => {
+    const fixture = await open();
+    const plate1 = await fixture.submit();
+    fixture.uploadReply.resolve(job(plate1, sliced()));
+    await screen.findByRole("link", { name: "Download" });
+    select("Plate 02 Lid");
+    await fixture.page.updateComplete;
+    await nextSlice(fixture, outcome);
+    expect(screen.queryByRole("link", { name: "Download" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Preview" })).toBeNull();
+    select("Plate 01 Housing");
+    await fixture.page.updateComplete;
+    expect(direct().getAttribute("href")).toBe(downloadUrl(plate1));
+
+    await nextSlice(fixture, outcome);
+    expect(direct().getAttribute("href")).toBe(downloadUrl(plate1));
+  },
+);
+
+test("two completed previews fetch only their own exact job and keep the other plate’s result", async () => {
+  const fixture = await open();
+  const { page, http } = fixture;
+  const first = await fixture.submit();
+  fixture.uploadReply.resolve(job(first, sliced()));
+  await screen.findByRole("link", { name: "Download" });
+
+  select("Plate 02 Lid");
+  await page.updateComplete;
+  const lidToolpath = `${toolpath}G0 Z0.6\n;TYPE:Inner wall\nG1 X3 E1\n`;
+  const second = await nextSlice(fixture, sliced("gcode", lidToolpath));
+  http.route(`GET ${downloadUrl(first)}`, { body: new Blob([toolpath]) });
+  http.route(`GET ${downloadUrl(second)}`, { body: new Blob([lidToolpath]) });
+
+  select("Preview");
+  expect((await screen.findByRole("slider", { name: "Layer" })).getAttribute("max")).toBe("3");
+  expect(http.sent("GET", downloadUrl(first))).toEqual([]);
+  expect(http.sent("GET", downloadUrl(second))).toHaveLength(1);
+  select("Back to plate");
+  await page.updateComplete;
+  select("Plate 01 Housing");
+  await page.updateComplete;
+  select("Preview");
+  expect((await screen.findByRole("slider", { name: "Layer" })).getAttribute("max")).toBe("2");
+  expect(http.sent("GET", downloadUrl(first))).toHaveLength(1);
+  expect(http.sent("GET", downloadUrl(second))).toHaveLength(1);
+});
+
+test("the chooser offers the selected original file or a ZIP of only completed plates in plate order", async () => {
+  const fixture = await open(undefined, undefined, false, [
+    { number: 1, name: "Housing", items: 0, outside: 0 },
+    { number: 2, name: "Lid", items: 0, outside: 0 },
+    { number: 3, name: "Foot", items: 0, outside: 0 },
+  ]);
+  const { page, submit, uploadReply, http, uploads } = fixture;
+  select("Plate 02 Lid");
+  await page.updateComplete;
+  const plate2 = await submit();
+  uploadReply.resolve(job(plate2, sliced("bgcode")));
+  await screen.findByRole("link", { name: "Download" });
+
+  select("Plate 01 Housing");
+  await page.updateComplete;
+  const plate1 = await nextSlice(fixture, sliced("sliced_three_mf"));
+  const openDownload = button("Download");
+  openDownload.click();
+  const single = dialog().getByRole("link", { name: /^Download Plate 01 · Housing/ });
+  expect(single.getAttribute("href")).toBe(downloadUrl(plate1));
+  expect(single.getAttribute("download")).toBe("Plate-1.3mf");
+  expect(dialog().getByText(/2 of 3 plates have current results/).textContent).toContain("aren’t included");
+  const archive = dialog().getByRole("link", { name: /^Download all 2 completed plates/ });
+  const url = new URL(archive.getAttribute("href") ?? "", "http://localhost");
+  expect(url.pathname).toBe("/workshop/api/slicer/results/download");
+  expect(url.searchParams.getAll("item")).toEqual([`1:${plate1.id}:${plate1.plate}`, `2:${plate2.id}:${plate2.plate}`]);
+  expect(archive.getAttribute("download")).toBe("sliced-plates.zip");
+  fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement === openDownload).toBe(true);
+  expect(http.sent("GET", url.pathname + url.search)).toEqual([]);
+  expect(http.sent("GET", downloadUrl(plate1))).toEqual([]);
+  expect(uploads()).toHaveLength(2);
+
+  select("Plate 03 Foot");
+  await page.updateComplete;
+  select("Download");
+  expect(dialog().getByText("The selected plate has no current result.").textContent).toBe(
+    "The selected plate has no current result.",
+  );
+  expect(dialog().getAllByRole("link")).toHaveLength(1);
+});
+
+test("a different profile removes only current eligibility; returning to the exact profile restores it", async () => {
+  const changed = { ...offer, version: "fixture+two" };
+  const fixture = await open([offer, changed], undefined, true);
+  const { page } = fixture;
+  showSettings();
+  await page.updateComplete;
+  const profiles = screen.getByRole("combobox", { name: "Slicer" });
+  fireEvent.change(profiles, { target: { value: "0" } });
+  await page.updateComplete;
+  const address = await fixture.submit();
+  fixture.uploadReply.resolve(job(address, sliced()));
+  await screen.findByRole("link", { name: "Download" });
+
+  fireEvent.change(profiles, { target: { value: "1" } });
+  await page.updateComplete;
+  expect(controller(fixture).completed()).toEqual([]);
+  expect(screen.queryByRole("link", { name: "Download" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Preview" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Save to Library…" })).toBeNull();
+  expect(screen.getByText(/sliced with a different profile/).textContent).toContain("slice again");
+  fireEvent.change(profiles, { target: { value: "0" } });
+  await page.updateComplete;
+  expect(direct().getAttribute("href")).toBe(downloadUrl(address));
+});
+
+test("a past server deadline removes the exact result from preview, save and download", async () => {
+  const fixture = await open(undefined, undefined, true);
+  const address = await fixture.submit();
+  const { body } = job(address, sliced());
+  fixture.uploadReply.resolve({ status: 200, body: { ...body, expires: "2000-01-01T00:00:00Z" } });
+  expect((await screen.findByText(/result has expired. Slice again/)).textContent).toContain("make a new result");
+  expect(controller(fixture).completed()).toEqual([]);
+  expect(screen.queryByRole("button", { name: "Preview" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Save to Library…" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Download" })).toBeNull();
+});
+
+test("a set beyond the streaming ZIP entry cap offers exact individual downloads", async () => {
+  const plates = Array.from({ length: 17 }, (_, index) => ({ number: index + 1, name: null, items: 0, outside: 0 }));
+  const fixture = await open(undefined, undefined, false, plates);
+  const first = await fixture.submit();
+  fixture.uploadReply.resolve(job(first, sliced()));
+  await screen.findByRole("link", { name: "Download" });
+  for (let number = 2; number <= plates.length; number++) {
+    select(`Plate ${String(number).padStart(2, "0")}`);
+    await fixture.page.updateComplete;
+    await nextSlice(fixture, sliced());
+  }
+  select("Download");
+  expect(dialog().getByText(/up to 16 plates. Download the plates individually/).textContent).toContain("ZIP");
+  expect(dialog().queryByRole("link", { name: /download all/i })).toBeNull();
+  expect(dialog().getAllByRole("link")).toHaveLength(17);
+  expect(
+    dialog()
+      .getByRole("link", { name: /^Download Plate 01 / })
+      .getAttribute("href"),
+  ).toBe(downloadUrl(first));
+});

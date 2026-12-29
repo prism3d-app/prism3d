@@ -65,11 +65,11 @@ class Plates {
 
   #select(plate: Plate) {
     if (this.#selected === plate) return;
-    this.server?.dismiss();
     this.#parts = [];
     this.#selected = plate;
     this.#readingParts = false;
     this.#preview = undefined;
+    this.server?.selectPlate(plate.number);
     void this.#readPreview();
     if (plate.items) void this.#moreParts();
     this.update?.();
@@ -81,6 +81,14 @@ class Plates {
 
   get selectedPlate() {
     return this.#selected?.number;
+  }
+
+  get downloadContext() {
+    const saved = this.model.library?.saved;
+    return {
+      source: saved ? `${saved.projectTitle} / ${saved.fileName} / Revision ${saved.revision}` : this.model.name,
+      plates: this.ready.plates,
+    };
   }
 
   async #readPreview(): Promise<void> {
@@ -129,9 +137,10 @@ class Plates {
 
   #plate(plate: Plate) {
     const selected = this.#selected === plate;
+    const label = plate.name ? `Plate ${numberOf(plate)} ${plate.name}` : `Plate ${numberOf(plate)}`;
     return html`
       <button type="button" class="slicer-page-plate" aria-pressed=${selected}
-        aria-label="Plate ${numberOf(plate)} ${plate.name ?? ""}" @click=${() => this.#select(plate)}>
+        aria-label=${label} @click=${() => this.#select(plate)}>
         <span>${plate.name ? `${numberOf(plate)}　${plate.name}` : `Plate ${numberOf(plate)}`}</span>
         <span class="slicer-page-caption">${plate.items}</span>
         <span class="slicer-page-caption">${sliceStatus(this.server, plate.number)}</span>
@@ -184,7 +193,7 @@ class Plates {
     </section>`;
   }
 
-  render(viewport: TemplateResult) {
+  render(viewport: TemplateResult, download: TemplateResult | typeof nothing) {
     const plate = this.#selected;
     const saved = this.model.library?.saved;
     return html`
@@ -216,7 +225,7 @@ class Plates {
               : nothing
           }
         </div>
-        ${serverPanel(this.server, plate?.number)}
+        ${serverPanel(this.server, plate?.number, download)}
       </div>
       </div>
       <footer class="slicer-page-status">

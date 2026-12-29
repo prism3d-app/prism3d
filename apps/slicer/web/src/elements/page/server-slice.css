@@ -29,3 +29,57 @@ slicer-page .slicer-page-server-preview {
   justify-self: center;
   padding: var(--space-16);
 }
+
+slicer-page .slicer-page-download-dialog {
+  box-sizing: border-box;
+  width: min(33rem, calc(100% - var(--space-32)));
+  max-height: calc(100% - var(--space-32));
+  padding: var(--space-24);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body);
+  overflow-wrap: anywhere;
+}
+
+slicer-page .slicer-page-download-dialog[open] {
+  display: grid;
+  gap: var(--space-12);
+}
+
+slicer-page .slicer-page-download-dialog::backdrop {
+  background: color-mix(in srgb, var(--scrim) 45%, transparent);
+}
+
+slicer-page .slicer-page-download-title {
+  font: var(--type-card-title);
+}
+
+slicer-page .slicer-page-download-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-12);
+  border-radius: var(--radius-md);
+  background: var(--sunken);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+slicer-page .slicer-page-download-row:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+
+slicer-page .slicer-page-download-detail {
+  display: block;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+slicer-page .slicer-page-download-actions {
+  display: flex;
+  justify-content: end;
+}

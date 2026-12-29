@@ -1,4 +1,4 @@
-import { afterEach, expect, jest, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { fireEvent, screen, within } from "@testing-library/dom";
 import type { Profile } from "../../../server/wire";
 import {
@@ -12,6 +12,7 @@ import {
   resetServerSlice,
   settle,
   sha256,
+  showSettings,
   slice,
   sliced,
   toolpath,
@@ -24,10 +25,7 @@ const progress = () => screen.getByRole("progressbar", { name: "Slicing progress
 const maybeDownload = () => screen.queryByRole("link", { name: "Download" });
 const maybePreview = () => screen.queryByRole("button", { name: "Preview" });
 
-afterEach(() => {
-  resetServerSlice();
-  jest.useRealTimers();
-});
+afterEach(resetServerSlice);
 
 test.each(["Cancel", "Escape"])(
   "%s dismisses application consent without uploading and returns focus to Slice",
@@ -77,7 +75,7 @@ test("choosing a server profile and plate uploads only that prepared plate with 
   fireEvent.click(button("Plate 02 Lid"));
   await page.updateComplete;
   expect(button("Plate 02 Lid").getAttribute("aria-pressed")).toBe("true");
-  fireEvent.click(button("Show settings"));
+  showSettings();
   await settle();
   const settings = within(screen.getByRole("region", { name: "Settings" }));
   const profiles = settings.getByRole("combobox", { name: "Slicer" });
@@ -121,7 +119,7 @@ test("without any server profiles the original model and its source settings rem
   const { page } = await open([]);
   expect(screen.queryByRole("button", { name: "Slice" })).toBeNull();
   expect(button("Plate 01 Housing").getAttribute("aria-pressed")).toBe("true");
-  fireEvent.click(button("Show settings"));
+  showSettings();
   await page.updateComplete;
 
   const settings = within(screen.getByRole("region", { name: "Settings" }));
@@ -161,7 +159,6 @@ test("a waiting job exposes cancellation, then reports running progress and sett
 });
 
 test("a temporary status failure hides stale progress and reconnects to the same job without another upload", async () => {
-  jest.useFakeTimers();
   const { http, submit, uploadReply, uploads } = await open();
   const address = await submit();
   const path = `${jobs}/${address.id}`;
@@ -179,9 +176,11 @@ test("a temporary status failure hides stale progress and reconnects to the same
   expect(maybePreview()).toBeNull();
 
   http.route(`GET ${path}`, job(address, { running: 63 }));
-  jest.advanceTimersByTime(1_000);
-  await settle();
-  expect(progress().getAttribute("value")).toBe("63");
+  expect(
+    (await serverPanel().findByRole("progressbar", { name: "Slicing progress" }, { timeout: 3_000 })).getAttribute(
+      "value",
+    ),
+  ).toBe("63");
   expect(serverPanel().getByRole("button", { name: "Cancel" }).hasAttribute("disabled")).toBe(false);
   // A transport outage is not consent to send the selected geometry again.
   expect(uploads()).toHaveLength(1);

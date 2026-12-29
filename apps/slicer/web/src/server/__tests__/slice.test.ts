@@ -51,6 +51,7 @@ function fixture(
   });
   runtime.setSession({ epoch: 1, access: { role: "user", profile: "maker", version: 0, printer_ids: null } });
   const slice = new ServerSlice(runtime, { library: undefined, preparePlate });
+  slice.selectPlate(1);
   slice.attach(() => undefined);
   return { runtime, slice };
 }
@@ -66,6 +67,7 @@ test("if plate preparation refuses, the user sees the refusal without sending th
   );
   try {
     await waitFor(() => expect(slice.choices.selected).toEqual(offer));
+    slice.selectPlate(2);
     slice.confirm(2);
     await slice.start(2);
     expect(slice.screen).toEqual({ status: "failed", number: 2, code: "unsupported" });
@@ -171,7 +173,7 @@ test("an unexpected engine is not accepted as the result of an explicit choice",
     slice.confirm(1);
     await slice.start(1);
     expect(slice.screen).toEqual({ status: "failed", number: 1, code: "invalid_reply" });
-    expect(slice.download).toBeUndefined();
+    expect(slice.selectedResult).toBeUndefined();
   } finally {
     slice.detach();
   }
