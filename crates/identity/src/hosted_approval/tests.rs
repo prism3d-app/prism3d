@@ -1,4 +1,5 @@
 mod broker;
+mod https;
 mod trust;
 
 use std::net::{IpAddr, Ipv4Addr};
@@ -72,7 +73,7 @@ async fn poll(
 ) -> Option<RetrievedApproval> {
     host.poll(pending, time(1003))
         .unwrap()
-        .retrieve(async |endpoint, assertion| {
+        .retrieve_with(async |endpoint, assertion| {
             Ok(broker.poll(endpoint, assertion.as_jwt(), time(1003)))
         })
         .await
@@ -87,7 +88,7 @@ async fn delivered(
     // Stand in for an outbound transport delivering a response not yet trusted by the Host.
     host.poll(pending, time(1003))
         .unwrap()
-        .retrieve(async |_, _| Ok(PollReply::Approved(token)))
+        .retrieve_with(async |_, _| Ok(PollReply::Approved(token)))
         .await
         .unwrap()
         .unwrap()
@@ -406,7 +407,7 @@ async fn cancellation_while_a_poll_is_outbound_refuses_its_late_reply() {
     let host = &fixture.home.host;
     let attempt = host.poll(&pending, time(1003)).unwrap();
     let result = attempt
-        .retrieve(async |endpoint, assertion| {
+        .retrieve_with(async |endpoint, assertion| {
             pending.cancel();
             Ok(fixture
                 .broker
@@ -440,7 +441,7 @@ async fn poll_retries_use_new_client_assertions_but_return_the_same_approval_onc
     let result = host
         .poll(&pending, time(1003))
         .unwrap()
-        .retrieve(async |endpoint, assertion| {
+        .retrieve_with(async |endpoint, assertion| {
             let reply = fixture
                 .broker
                 .poll(endpoint.clone(), assertion.as_jwt(), time(1003));
@@ -490,7 +491,7 @@ async fn a_stalled_transport_does_not_extend_or_consume_the_operation() {
     let timed_out = host
         .poll(&pending, time(1003))
         .unwrap()
-        .retrieve(async |_, _| std::future::pending().await)
+        .retrieve_with(async |_, _| std::future::pending().await)
         .await;
     assert!(matches!(timed_out, Err(ApprovalError::Timeout(_))));
     assert_eq!(clock.elapsed(), Duration::from_secs(5));
@@ -498,14 +499,18 @@ async fn a_stalled_transport_does_not_extend_or_consume_the_operation() {
     let unavailable = host
         .poll(&pending, time(1008))
         .unwrap()
-        .retrieve(async |_, _| Err(TransportUnavailable))
+        .retrieve_with(async |_, _| {
+            Err(PollTransportError::UnexpectedStatus(
+                http::StatusCode::SERVICE_UNAVAILABLE,
+            ))
+        })
         .await;
     assert!(matches!(unavailable, Err(ApprovalError::Transport(_))));
 
     let retry = host
         .poll(&pending, time(1008))
         .unwrap()
-        .retrieve(async |endpoint, assertion| {
+        .retrieve_with(async |endpoint, assertion| {
             Ok(fixture
                 .broker
                 .poll(endpoint, assertion.as_jwt(), time(1008)))
@@ -534,7 +539,7 @@ async fn broker_denial_does_not_produce_approval_evidence() {
         .host
         .poll(&pending, time(1003))
         .unwrap()
-        .retrieve(async |_, _| Ok(PollReply::Denied))
+        .retrieve_with(async |_, _| Ok(PollReply::Denied))
         .await;
     assert!(matches!(refused, Err(ApprovalError::BrokerDenied)));
 }

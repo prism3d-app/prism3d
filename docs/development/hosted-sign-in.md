@@ -178,32 +178,52 @@ Keep their callback and local passkeys working unchanged. Tests for a direct
 provider outage or a withdrawn invitation at its callback are regression
 coverage, not evidence of hosted approval.
 
-The Workshop's `prism3d_identity::hosted_approval` exchange uses an injected
-outbound transport. It takes an already verified registration and a pinned
-broker issuer, poll endpoint and key set. It does not register a workshop,
-discover keys or enable a sign-in route. The exchange uses compact ES256 JWTs
-with exact `kid` selection and separate types and keys for each direction:
+The Workshop's `prism3d_identity::hosted_approval` exchange takes an already
+verified registration and a pinned broker issuer, poll endpoint and key set.
+It does not register a workshop, discover keys or enable a sign-in route. The
+exchange uses compact ES256 JWTs with exact `kid` selection and separate types
+and keys for each direction:
 
 | Direction | JWT type | Claims |
 | --- | --- | --- |
 | Workshop authenticates each poll | `prism3d-installation-poll+jwt` | `iss` and `sub` are the registered installation ID. `aud` is the exact HTTPS poll endpoint. `request_id` identifies the operation. Use fresh `jti`, `iat` and `exp`; limit to 30 seconds or the request deadline, whichever comes first. |
 | Broker returns confirmed proof | `prism3d-approval-result+jwt` | `iss` is the pinned broker issuer. `aud` is the installation ID. `sub` is its pairwise subject. Bind `request_id`, `nonce`, exact `origin` and `purpose`, plus `iat`, `exp` and `jti`; include `auth_time` only when attested. |
 
+### Poll transport
+
+Use `POST` to the configured poll endpoint with the installation JWT in
+`Authorization: Bearer` and no request body or query. Request `application/jwt`
+and mark the request `Cache-Control: no-store`. The broker must also send
+`Cache-Control: no-store` on every reply. The Workshop verifies TLS using Web
+PKI, never follows a redirect, does not use an environment proxy, and does
+not automatically replay a poll assertion. A new attempt signs a new assertion.
+
+| Broker response | Workshop interpretation |
+| --- | --- |
+| `202 Accepted` | Still waiting. No evidence. |
+| `200 OK`, `Content-Type: application/jwt` | One compact result of up to 4096 bytes. The response is not trusted until the signature, bindings and local proofs pass. |
+| `403 Forbidden` | Broker refused the attempt. No evidence. |
+| Anything else, bad content type, excess bytes, stalled body or connection failure | Transport failure. No evidence. |
+
 The Host checks expiry at verification, not when the poll was sent. Poll
-timeouts are bounded, and a retry does not move the deadline. Browser and tab
-proof digests stay on the Host. No poll can issue a browser session. The
-in-memory operation can release verified evidence once; cancelling locally
-before verification rejects even an already retrieved result.
+headers and body share one timeout of at most five seconds and never extend
+the request deadline. Browser and tab proof digests stay on the Host. No poll
+can issue a browser session. The in-memory operation can release verified
+evidence once; cancelling locally before verification rejects even an already
+retrieved result.
 
 Contract tests use two disposable registrations and stand-in Google/GitHub
-evidence. They exercise signed outbound polls and results, explicit
-confirmation, wrong-installation denial, retries, cancellation and two tabs.
-They do not exercise HTTPS transport, actual upstream provider ceremonies or
-durable broker/Host storage. For the next slice, define broker transport
-serialization, registration and key refresh, poll pacing, acknowledgement and
-remote cancellation. A Host cancellation must race consumption in the same
-store as the local completion. An already retrieved result is not evidence that
-remote revocation has been checked. Fixture trust must not become a deployment
+evidence. They exercise signed outbound polls and results over loopback TLS,
+redirect refusal, bounded replies, explicit confirmation, wrong-installation
+denial, retries, local cancellation and two tabs. They do not exercise actual
+upstream provider ceremonies or durable broker/Host storage. The broker needs
+its own data owner, separate from the Workshop database, to atomically retain
+pending requests, verifier key references, client replay markers, and the
+single signed result through acknowledgement, cancellation or expiry. Define
+broker registration, key refresh, poll pacing, and acknowledgement and
+remote-cancellation operations there. A Host cancellation must race consumption
+in the same store as the local completion. A retrieved result is not evidence
+that remote revocation was checked. Fixture trust must not become a deployment
 mode.
 
 Before enabling a hosted sign-in route on the workshop, connect verified

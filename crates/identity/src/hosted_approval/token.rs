@@ -22,7 +22,7 @@ const RESULT_TYPE: &str = "prism3d-approval-result+jwt";
 /// Use fresh authentication for each attempt; no assertion is valid beyond its request.
 const POLL_LIFETIME: Duration = Duration::from_secs(30);
 /// Fixed claims and a P-256 signature fit comfortably in this compact-token limit.
-const MAX_ASSERTION_BYTES: usize = 4096;
+pub(super) const MAX_ASSERTION_BYTES: usize = 4096;
 /// A key label is an opaque bounded selector, not a URL.
 const MAX_KEY_ID_BYTES: usize = 128;
 

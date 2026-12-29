@@ -66,6 +66,7 @@ struct Registration {
 }
 
 pub(super) struct Broker {
+    endpoint: Url,
     signing: EncodingKey,
     public: DecodingKey,
     registered: HashMap<String, Registration>,
@@ -88,14 +89,23 @@ pub(super) enum ProviderEvidence {
 
 impl Broker {
     pub(super) fn new() -> Self {
+        Self::at(Url::parse(ENDPOINT).expect("poll URL"))
+    }
+
+    pub(super) fn at(endpoint: Url) -> Self {
         let (signing, public) = keys(1);
         Self {
+            endpoint,
             signing,
             public,
             registered: HashMap::new(),
             requests: HashMap::new(),
             seen_assertions: HashSet::new(),
         }
+    }
+
+    fn issuer(&self) -> Url {
+        self.endpoint.join("/").expect("issuer URL")
     }
 
     pub(super) fn workshop(&mut self, seed: u8, name: &str) -> HostedApprovals {
@@ -115,8 +125,8 @@ impl Broker {
             WorkshopOrigin::parse(&origin).expect("workshop origin"),
             InstallationKey::new(name.to_owned(), private).expect("installation key"),
             BrokerTrust::new(
-                Url::parse(ISSUER).expect("issuer URL"),
-                Url::parse(ENDPOINT).expect("poll URL"),
+                self.issuer(),
+                self.endpoint.clone(),
                 BTreeMap::from([(BROKER_KEY_ID.to_owned(), self.public.clone())]),
             )
             .expect("fixture trust"),
@@ -164,7 +174,7 @@ impl Broker {
         };
         let wire = serde_json::to_value(request).expect("serialize the outbound request");
         let payload = json!({
-            "iss": ISSUER,
+            "iss": self.issuer().as_str(),
             "aud": request.installation(),
             "sub": Uuid::from_u128(subject),
             "request_id": id,
@@ -241,14 +251,14 @@ impl Broker {
 
     fn verify_poll(&self, endpoint: Url, token: &str, now: ServerTime) -> Option<Caller> {
         let header = jsonwebtoken::decode_header(token).ok()?;
-        if endpoint.as_str() != ENDPOINT
+        if endpoint != self.endpoint
             || header.typ.as_deref() != Some("prism3d-installation-poll+jwt")
         {
             return None;
         }
         let registration = self.registered.get(header.kid.as_deref()?)?;
         let mut validation = Validation::new(Algorithm::ES256);
-        validation.set_audience(&[ENDPOINT]);
+        validation.set_audience(&[self.endpoint.as_str()]);
         validation.set_issuer(&[registration.id]);
         validation.sub = Some(registration.id.to_string());
         validation.validate_exp = false;
@@ -257,7 +267,7 @@ impl Broker {
             .claims;
         (caller.iss == registration.id
             && caller.sub == registration.id
-            && caller.aud == ENDPOINT
+            && caller.aud == self.endpoint.as_str()
             && caller.current_at(now))
         .then_some(caller)
     }
