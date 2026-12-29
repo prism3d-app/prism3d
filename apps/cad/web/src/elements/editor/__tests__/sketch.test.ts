@@ -314,6 +314,27 @@ test("a keyboard line keeps placed segments when its pending preview is canceled
   }
 });
 
+test("Escape clears an unplaced start, then leaves the line tool without making a step", async () => {
+  const { design, editor, start, press, needs } = await mount();
+  try {
+    await start("XY");
+    await press("Line");
+    const getCanvas = () => needs.getByRole("application", { name: "XY sketch canvas", hidden: true });
+    fireEvent.keyDown(getCanvas(), { key: "Enter" });
+    await editor.updateComplete;
+    expect(needs.getByLabelText("Length")).toBeTruthy();
+    fireEvent.keyDown(needs.getByLabelText("Length"), { key: "Escape" });
+    await editor.updateComplete;
+    expect(getCanvas()).toBeTruthy();
+    fireEvent.keyDown(getCanvas(), { key: "Escape" });
+    await editor.updateComplete;
+    expect(editor.querySelector(".cad-editor-sketch-card")).toBeNull();
+    expect(design.shown.state.design.steps).toEqual([]);
+  } finally {
+    design.close();
+  }
+});
+
 test("only the marked start closes a pointer chain, and a crossing close leaves its segments intact", async () => {
   const { design, editor, start, press } = await mount();
   try {
@@ -325,6 +346,12 @@ test("only the marked start closes a pointer chain, and a crossing close leaves 
     const pick = (x: number, y: number) => fireEvent.click(canvas, { clientX: 290 + x * 2, clientY: 160 - y * 2 });
     pick(0, 0);
     await editor.updateComplete;
+    fireEvent.pointerMove(canvas, { clientX: 314, clientY: 136 });
+    await editor.updateComplete;
+    expect(canvas.querySelector("line[data-preview]")).not.toBeNull();
+    fireEvent.pointerLeave(canvas);
+    await editor.updateComplete;
+    expect(canvas.querySelector("line[data-preview]")).toBeNull();
     pick(12, 12);
     pick(1, 12);
     pick(12, 1);
