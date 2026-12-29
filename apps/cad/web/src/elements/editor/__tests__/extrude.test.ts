@@ -8,7 +8,16 @@ import { EMPTY_DESIGN, type Step } from "../../../design/design";
 import { LocalWorker } from "../../../open/__tests__/workers";
 import { OpenDesign } from "../../../open/open-design";
 import { element } from "../editor";
-import { type Depth, inputOf, profile, targetsOf } from "../extrude-draft";
+import {
+  canChooseEnd,
+  chooseEnd,
+  type Depth,
+  existing,
+  hasExtent,
+  inputOf,
+  profile,
+  targetsOf,
+} from "../extrude-draft";
 import { extrusionGuide, inside } from "../extrude-geometry";
 import { ExtrudeHandle } from "../extrude-handle";
 
@@ -197,6 +206,39 @@ test("only a new cut on its own support defaults inward; saved cuts keep their d
   }
 });
 
+test("a through-all draft keeps the target and direction, but does not use its typed depth", async () => {
+  const source = circleAt(10);
+  const { open } = await start([rectangle, plate, source]);
+  try {
+    const shape = profile(source, open)?.shape;
+    const [target] = targetsOf(open);
+    if (!shape || !target) throw new Error("Missing the sketch and target");
+    const draft: Depth = { phase: "depth", open, base: open.shown.state, source, shape, text: "not a length" };
+    expect(chooseEnd(draft, "through")).toBe(draft);
+    const cut = { ...draft, target, issue: "Earlier depth is invalid" };
+    const through = chooseEnd(cut, "through");
+    expect(hasExtent(cut)).toBe(false);
+    expect(hasExtent(through)).toBe(true);
+    expect(through.issue).toBeUndefined();
+    expect(inputOf(through)).toEqual({
+      profile: { kind: "step", step: "s_hole" },
+      target: { kind: "body", body: "s_plate/1" },
+      end: "through",
+    });
+    expect(chooseEnd(through, undefined).text).toBe("not a length");
+    const saved: Step = { ...plate, id: "s_saved", version: 4, input: { ...inputOf(through), reverse: true } };
+    const reopened = existing(open, saved);
+    if (!reopened) throw new Error("Missing reopened Through all draft");
+    expect(canChooseEnd(reopened)).toBe(true);
+    expect(inputOf(reopened)).toMatchObject({ end: "through", reverse: true });
+    const old = { ...reopened, step: { ...saved, version: 3 }, end: undefined };
+    expect(canChooseEnd(old)).toBe(false);
+    expect(chooseEnd(old, "through")).toBe(old);
+  } finally {
+    open.close();
+  }
+});
+
 test("Cut explicitly picks its only body, previews removed material, and reopening fixes the result and target", async () => {
   const { editor, open, press, needs, fill, depth, submit, view } = await start([rectangle, plate, circleAt(10)]);
   try {
@@ -265,6 +307,73 @@ test("Cut can back out of target picking, and a refusal sends no command", async
     await editor.updateComplete;
     expect(editor.extruding).toBe(false);
     expect(view.bodies).toBe(open.drawing.bodies);
+  } finally {
+    open.close();
+  }
+});
+
+test.each([
+  ["empty", /would remove all/],
+  ["split", /would split/],
+  ["no-material", /would not remove anything/],
+  ["unavailable", /could not be previewed/],
+] as const)("Through all keeps a refused %s cut out of history", async (reason, message) => {
+  const { open, view, needs, press } = await start([rectangle, plate, circleAt(10)]);
+  try {
+    await press("Hole · Circle");
+    await press("Cut");
+    const chooser = needs.getByRole("region", { name: "Choose the body to cut", hidden: true });
+    fireEvent.click(within(chooser).getByRole("button", { name: "Body 1", hidden: true }));
+    await waitFor(() => expect(view.bodies.some(({ translucent }) => translucent)).toBe(true));
+    const preview = spyOn(open, "previewCut").mockResolvedValue({ status: "refused", reason });
+    const run = spyOn(open, "run");
+    await press("Through all");
+    const knowsWhy = () => message.test(needs.getByRole("alert", { hidden: true }).textContent ?? "");
+    await waitFor(() => expect(knowsWhy()).toBe(true));
+    expect(view.bodies).toBe(open.drawing.bodies);
+    expect(needs.queryByLabelText("Depth")).toBeNull();
+    expect(preview).toHaveBeenCalledWith(
+      open.shown.state.number,
+      expect.objectContaining({ end: "through" }),
+      undefined,
+    );
+    const chip = needs.getByRole("button", { name: "Through all", hidden: true });
+    fireEvent.keyDown(chip, { key: "Enter", repeat: true });
+    fireEvent.keyDown(chip, { key: " ", repeat: true });
+    fireEvent.keyDown(chip, { key: "Enter" });
+    const commit = needs.getByRole<HTMLButtonElement>("button", { name: "Cut through all", hidden: true });
+    expect(commit.disabled).toBe(true);
+    await waitFor(() => expect(knowsWhy()).toBe(true));
+    expect(run).not.toHaveBeenCalled();
+    expect(open.shown.state.design.steps).toHaveLength(3);
+  } finally {
+    open.close();
+  }
+});
+
+test("Enter commits a valid Through all preview when its chip is already selected", async () => {
+  const { open, view, needs, press } = await start([rectangle, plate, circleAt(10)]);
+  try {
+    await press("Hole · Circle");
+    await press("Cut");
+    const chooser = needs.getByRole("region", { name: "Choose the body to cut", hidden: true });
+    fireEvent.click(within(chooser).getByRole("button", { name: "Body 1", hidden: true }));
+    await waitFor(() => expect(view.bodies.some(({ translucent }) => translucent)).toBe(true));
+    await press("Through all");
+    const chip = needs.getByRole("button", { name: "Through all", hidden: true });
+    const commit = needs.getByRole<HTMLButtonElement>("button", { name: "Cut through all", hidden: true });
+    await waitFor(() => expect(commit.disabled).toBe(false));
+    const run = spyOn(open, "run").mockResolvedValueOnce(undefined);
+    fireEvent.keyDown(chip, { key: "Enter", repeat: true });
+    expect(run).not.toHaveBeenCalled();
+    fireEvent.keyDown(chip, { key: "Enter" });
+    await waitFor(() => expect(needs.queryByRole("alert", { hidden: true })).not.toBeNull());
+    await waitFor(() => expect(commit.disabled).toBe(false));
+    expect(open.shown.state.design.steps).toHaveLength(3);
+    fireEvent.click(commit);
+    fireEvent.submit(needs.getByRole("form", { name: "Extrude", hidden: true }));
+    await waitFor(() => expect(open.shown.state.design.steps[3]?.input).toMatchObject({ end: "through" }));
+    expect(run).toHaveBeenCalledTimes(2);
   } finally {
     open.close();
   }

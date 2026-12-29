@@ -260,6 +260,13 @@ history. New body, base-plane cuts, and cuts of another body keep the forward di
 or editing an existing operation uses its saved direction, including the forward direction of v1
 and v2. It does not guess the side from which preview happens to remove material.
 
+Version 4 accepts `end: "through"` instead of `distance` for a cut with an explicit `target`.
+It keeps the same direction rule. Preview and rebuild project the target's exact pre-cut bounding
+box onto the requested direction and run a prism from the sketch plane past the farthest possible
+point. The projection bounds the tool; only the exact solid intersection is removed. The derived
+distance isn't saved. A thicker target needs no edit to the cut, and the operation never changes
+direction or targets another body to find material.
+
 Cut previews render the intersection of the tool and the explicitly selected target, not the whole
 tool. When editing an existing cut, preview uses the target immediately before that step so it does
 not cut the already-cut result. The sketch, target and direction stay fixed while editing the depth; downstream

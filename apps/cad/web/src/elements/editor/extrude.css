@@ -33,6 +33,10 @@ cad-editor .cad-editor-extrude-result[aria-pressed="true"] {
   background: var(--sunken);
 }
 
+cad-editor .cad-editor-through-submit {
+  justify-self: stretch;
+}
+
 cad-editor .cad-editor-extrude-sheet {
   position: absolute;
   inset: 0 0 0 15rem;

@@ -1,5 +1,5 @@
 import { html, nothing } from "lit";
-import type { CutTarget } from "./extrude-draft";
+import type { CutTarget, Depth, PickTarget } from "./extrude-draft";
 
 export function resultControl(
   target: CutTarget | undefined,
@@ -35,12 +35,36 @@ export function targetControl(target: CutTarget | undefined, fixed: boolean, pen
   </div>`;
 }
 
+export function endControl(
+  end: Depth["end"],
+  pending: boolean,
+  canSubmit: boolean,
+  choose: (end: Depth["end"]) => void,
+  submit: () => void,
+) {
+  const enter = (event: KeyboardEvent) => {
+    if (end !== "through" || event.key !== "Enter") return;
+    event.preventDefault();
+    if (!event.repeat && canSubmit) submit();
+  };
+  return html`<div>
+    <p class="cad-editor-inspection-note">End condition</p>
+    <div role="group" aria-label="End condition" class="cad-editor-extrude-results">
+      <button type="button" class="chip cad-editor-extrude-result" aria-pressed=${end === undefined}
+        ?disabled=${pending} @click=${() => choose(undefined)}>Depth</button>
+      <button id="cad-cut-through" type="button" class="chip cad-editor-extrude-result" aria-pressed=${end === "through"}
+        ?disabled=${pending} @click=${() => choose("through")} @keydown=${enter}>Through all</button>
+    </div>
+  </div>`;
+}
+
 export function bodyChoice(
-  targets: readonly CutTarget[],
+  mode: PickTarget,
   point: (target: CutTarget) => void,
   pick: (target: CutTarget) => void,
   back: () => void,
 ) {
+  const { targets } = mode;
   return html`
     <section class="cad-editor-extrude-card" aria-label="Choose the body to cut">
       <h2 class="cad-editor-inspection-title">Extrude</h2>

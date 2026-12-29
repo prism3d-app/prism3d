@@ -5,15 +5,17 @@ import type { Step } from "../../design/design";
 import { pickAt } from "../../select/pick";
 import { bodyChoice } from "./cut-controls";
 import type { CadEditor } from "./editor";
-import { type Choice, depthControls, depthPreview, extrudeStatus, profileChoice } from "./extrude-controls";
+import * as controls from "./extrude-controls";
 import {
   available,
   type CutTarget,
+  chooseEnd,
   type Depth,
-  depthOf,
   type Editing,
   existing,
+  extentFocus,
   extrudeCommand,
+  hasExtent,
   type Mode,
   profile,
   statusOf,
@@ -93,23 +95,29 @@ export class CadExtrude {
     this.#show({ phase: "pick", open, base, choices, shown: choices[0] }, ".cad-editor-extrude-profile");
   };
 
-  #choose = ({ step: source, shape }: Choice) => {
+  #choose = ({ step: source, shape }: controls.Choice) => {
     const draft = this.#mode;
     if (draft?.phase !== "pick" || !shape || !this.#valid(draft)) return;
     this.#begin({ phase: "depth", open: draft.open, base: draft.base, source, shape, text: "10 mm" });
   };
-
-  #begin(draft: Depth) {
+  #begin(draft: Depth, focus: string | false = extentFocus(draft)) {
     this.#preview.clear();
-    this.#show(draft, "#cad-extrude-depth");
+    this.#show(draft, focus || undefined);
     this.#preview.refresh();
   }
+
+  #end = (end: Depth["end"]) => {
+    const draft = this.#depth;
+    if (!draft || draft.committing) return;
+    const next = chooseEnd(draft, end);
+    if (next !== draft) this.#begin(next, false);
+  };
 
   #result = (cut: boolean) => {
     const draft = this.#depth;
     if (!draft || draft.step || draft.committing) return;
     if (!cut) {
-      if (draft.target) this.#begin({ ...draft, target: undefined, issue: undefined });
+      if (draft.target) this.#begin({ ...draft, target: undefined, end: undefined, issue: undefined });
       return;
     }
     const targets = targetsOf(draft.open);
@@ -132,10 +140,6 @@ export class CadExtrude {
   #target = (target: CutTarget) => {
     const mode = this.#mode;
     if (mode?.phase === "target" && this.#valid(mode.draft)) this.#begin({ ...mode.draft, target, issue: undefined });
-  };
-
-  #back = () => {
-    if (this.#mode?.phase === "target") this.#begin(this.#mode.draft);
   };
 
   canEdit = (step: Step) => available(this.host.design) && this.canStart() && !!existing(this.host.design, step);
@@ -178,24 +182,23 @@ export class CadExtrude {
   };
 
   #commit = async () => {
-    const draft = this.#depth;
-    if (!draft || draft.committing) return;
-    if (!this.#valid(draft)) return this.#show({ ...draft, issue: "The design changed. Cancel and reopen Extrude." });
-    if (depthOf(draft) === undefined)
-      return this.#show(
-        { ...draft, issue: "Enter a depth greater than zero, for example 10 mm." },
-        "#cad-extrude-depth",
-      );
+    const draft = this.#preview.forCommit();
+    if (!draft) return;
+    const refuse = (issue: string) => this.#show({ ...draft, issue }, extentFocus(draft));
+    const changed = "The design changed. Cancel and reopen Extrude.";
+    if (!this.#valid(draft)) return refuse(changed);
+    if (!hasExtent(draft)) return refuse("Enter a depth greater than zero, for example 10 mm.");
     const pending = { ...draft, committing: true };
     this.#show(pending);
     const built = await this.#preview.check(draft);
     if (this.#depth !== pending) return;
-    if (!this.#valid(draft)) return this.#show({ ...draft, issue: "The design changed. Cancel and reopen Extrude." });
-    if (built.issue) return this.#show({ ...draft, issue: built.issue }, "#cad-extrude-depth");
+    if (!this.#valid(draft)) return refuse(changed);
+    if (built.issue) return refuse(built.issue);
     const answer = await draft.open.run(extrudeCommand(draft));
     if (this.#depth !== pending) return;
-    if (answer?.ok) this.#close();
-    else this.#show({ ...draft, issue: "CAD couldn’t finish the extrusion. Your depth is still here." });
+    if (answer?.ok) return this.#close();
+    refuse("CAD couldn’t finish the extrusion. Your changes are still here.");
+    this.#preview.refresh();
   };
 
   viewBodies(bodies: readonly ViewBody[]) {
@@ -206,25 +209,25 @@ export class CadExtrude {
   }
 
   tool() {
-    if (this.active)
-      return html`<button class="chip" type="button" aria-pressed="true"
-      ?disabled=${this.#depth?.committing} @click=${this.cancel}>Cancel Extrude</button>`;
-    if (!available(this.host.design)) return nothing;
-    return html`<button class="chip cad-editor-extrude-start" type="button"
-      ?disabled=${!this.canStart()} @click=${this.#start}>Extrude</button>`;
+    if (this.active) return controls.extrudeTool(this.#start, this.cancel, !!this.#depth?.committing);
+    return available(this.host.design) ? controls.extrudeTool(this.#start, undefined, !this.canStart()) : nothing;
   }
 
-  status = () => extrudeStatus(statusOf(this.#mode));
+  status = () => controls.extrudeStatus(statusOf(this.#mode));
 
   render(view: ViewportView | undefined) {
     const mode = this.#mode;
     if (!mode) return nothing;
     if (mode.phase === "target")
-      return bodyChoice(mode.targets, (pointed) => this.#show({ ...mode, pointed }), this.#target, this.#back);
+      return bodyChoice(
+        mode,
+        (pointed) => this.#show({ ...mode, pointed }),
+        this.#target,
+        () => this.#begin(mode.draft),
+      );
     if (mode.phase === "pick")
-      return profileChoice(
-        mode.choices,
-        mode.shown,
+      return controls.profileChoice(
+        mode,
         (shown) => this.#show({ ...mode, shown }),
         this.#choose,
         (step) => {
@@ -233,17 +236,14 @@ export class CadExtrude {
         },
       );
     return html`
-      ${depthPreview(view, mode, this.#handle, this.#commit)}
-      ${depthControls({
-        depth: mode.text,
-        units: mode.base.design.units,
-        editing: mode.step?.name,
+      ${controls.depthPreview(view, mode, this.#handle, this.#commit)}
+      ${controls.depthControls(mode, {
         issue: this.#preview.issue(mode),
-        target: mode.target,
-        pending: !!mode.committing,
         move: this.#change,
         submit: this.#commit,
         result: this.#result,
+        chooseEnd: this.#end,
+        ready: this.#preview.ready(mode),
       })}
     `;
   }

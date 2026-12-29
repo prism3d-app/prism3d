@@ -148,6 +148,8 @@ export interface Engine {
   shortestDistance(first: MeasurePart, second: MeasurePart): number | undefined;
   /** Extents along X, Y and Z in millimetres, independent of the drawing. */
   bodySize(body: Body): Point | undefined;
+  /** Conservative world-axis bounds of the exact solid, without tessellation. */
+  bounds(body: Body): readonly [Point, Point];
   /** Area of the selected face within its boundaries, in square millimetres. */
   faceArea(part: MeasurePart): number | undefined;
   /** Radius in millimetres, only for cylindrical faces and circular edges. */

@@ -60,8 +60,9 @@ This tool makes a new body in one direction from the sketch plane. A depth must 
 ### Cut a body
 
 1. Choose **Extrude** and select a closed sketch. Under **Result**, choose **Cut**, then select the body to cut in the card or on the model. CAD asks even when there is only one body.
-2. Drag the arrow or type a positive **Depth**. If you sketched on a face and chose that same body, the new cut goes inward from the face. The target turns see-through and red shows the material that would be removed. Release or press Enter to cut, or press Esc to leave the model unchanged.
-3. Reopen the cut step to change its depth; the target and direction stay the same. **Undo** brings the material back in one action.
+2. Choose **Depth** to drag the arrow or type a positive depth. Release the arrow or press Enter to cut. Choose **Through all** to go all the way through the selected body, then choose **Cut** or press Enter to commit. Through all has no depth to drag and still cuts through if the body gets thicker.
+3. Check the red preview before committing. If you sketched on a face and chose that same body, a new cut goes inward from the face. Esc leaves the model unchanged.
+4. Reopen the cut step to change its end condition or depth. The target and direction stay the same. Older saved cuts offer depth changes only. **Undo** brings the material back in one action.
 
 The cut keeps the body's name. If it misses the body, only touches it, would remove it entirely, or would split it into several bodies, change the sketch, depth, or target and try again.
 

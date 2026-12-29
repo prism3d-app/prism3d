@@ -20,6 +20,15 @@ const editor = (page: Page) => page.getByRole("region", { name: "Design", exact:
 const edit = (page: Page) => page.getByRole("button", { name: "Edit on top" });
 const start = (page: Page) => page.getByRole("button", { name: "From this device" });
 
+// Measure the red intersection, not a projected arrow or a cached preview.
+const removedZ = (page: Page) =>
+  page.locator("viewport-view").evaluate((view: ViewportView) => {
+    const points = view.bodies.find(({ color }) => color?.[0] === 0.95)?.geometry.points;
+    if (!points?.length) return undefined;
+    const z = points.filter((_, index) => index % 3 === 2);
+    return [Math.min(...z), Math.max(...z)];
+  });
+
 for (const [width, height] of [
   [1140, 960],
   [956, 720],
@@ -51,7 +60,9 @@ for (const [width, height] of [
   });
 }
 
-test("a STEP face sketch reopens from a draft and cuts inward on its supporting solid", async ({ page }) => {
+test("a STEP face cut switches between Depth and Through all without changing its target or side", async ({
+  page,
+}, info) => {
   await signIn(page, "maker");
   await choose(page, await file("assembly", "Sensor assembly.step"));
   await edit(page).press("Enter");
@@ -90,26 +101,45 @@ test("a STEP face sketch reopens from a draft and cuts inward on its supporting 
   await page.getByRole("button", { name: "Cut", exact: true }).press("Enter");
   const targets = page.getByRole("region", { name: "Choose the body to cut" });
   await targets.getByRole("button", { name: "Block 2", exact: true }).press("Enter");
-  // Check the actual red intersection: the picked support is at Z=30 and no material exists above it.
-  const removedZ = () =>
-    page.locator("viewport-view").evaluate((view: ViewportView) => {
-      const points = view.bodies.find(({ color }) => color?.[0] === 0.95)?.geometry.points;
-      if (!points?.length) return undefined;
-      const z = points.filter((_, index) => index % 3 === 2);
-      return [Math.min(...z), Math.max(...z)];
-    });
+  const end = page.getByRole("group", { name: "End condition" });
+  const through = end.getByRole("button", { name: "Through all" });
+  const exact = end.getByRole("button", { name: "Depth" });
+  const commit = page.getByRole("button", { name: "Cut through all", exact: true });
+  await expect(exact).toHaveAttribute("aria-pressed", "true");
   await depth.fill("8 mm");
-  await expect.poll(removedZ).toEqual([22, 30]);
-  await depth.press("Enter");
+  await expect.poll(() => removedZ(page)).toEqual([22, 30]);
+  await through.click();
+  await expect(through).toHaveAttribute("aria-pressed", "true");
+  await expect(depth).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Extrusion depth handle" })).toHaveCount(0);
+  await expect.poll(() => removedZ(page)).toEqual([0, 30]);
   const cut = steps.getByRole("button", { name: "Extrude 1", exact: true });
+  await expect(cut).toHaveCount(0);
+  await info.attach("Through all on a STEP face", { body: await page.screenshot(), contentType: "image/png" });
+  await commit.click();
   await expect(cut).toBeVisible();
   await expect(editor(page)).toHaveAttribute("aria-busy", "false");
   await cut.press("Enter");
-  await expect(depth).toHaveValue("8 mm");
+  await expect(through).toBeFocused();
+  await expect.poll(() => removedZ(page)).toEqual([0, 30]);
+  await expect(page.getByRole("group", { name: "Extrusion result" })).toHaveCount(0);
+  await exact.click();
+  await expect(depth).toHaveValue("10 mm");
   await depth.fill("5 mm");
-  await expect.poll(removedZ).toEqual([25, 30]);
+  await expect.poll(() => removedZ(page)).toEqual([25, 30]);
   await depth.press("Enter");
   await expect(depth).toHaveCount(0);
+  await expect(editor(page)).toHaveAttribute("aria-busy", "false");
+  await cut.press("Enter");
+  await expect(depth).toHaveValue("5 mm");
+  await through.click();
+  await expect(commit).toBeEnabled();
+  await through.press("Enter");
+  await expect(end).toHaveCount(0);
+  await expect(editor(page)).toHaveAttribute("aria-busy", "false");
+  await cut.press("Enter");
+  await expect(through).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => removedZ(page)).toEqual([0, 30]);
 });
 
 test("an inch STEP keeps its declared units and reports physical bounds in millimeters", async ({ page }) => {

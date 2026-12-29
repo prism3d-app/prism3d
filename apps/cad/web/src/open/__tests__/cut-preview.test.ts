@@ -7,7 +7,7 @@ import { extrudeInputOf, extrusionInputOf } from "../../build/extrude";
 import type { Failure } from "../../build/failure";
 import { freshStorage } from "../../drafts/__tests__/fresh";
 import { type Body, EngineFailure } from "../../engine/engine";
-import { readPackage } from "../../package/package";
+import { readPackage, writePackage } from "../../package/package";
 import { STEP_TYPES } from "../../step-types";
 import { readCutPreview } from "../cut-preview";
 import type { CutPreview, OpenDesign } from "../open-design";
@@ -87,7 +87,7 @@ test.each([
       kind: "body",
       volumeMm3: expect.closeTo(5800, 6),
     });
-    expect(open.shown.state.design.steps[3]).toMatchObject({ version: 3, input: reverse });
+    expect(open.shown.state.design.steps[3]).toMatchObject({ version: 4, input: reverse });
   } finally {
     open.close();
   }
@@ -104,6 +104,67 @@ test.each(["0 mm", "-4 mm"])("a reverse cut still rejects a distance of %s", asy
     await waitFor(() => expect(open.shown.failures.get(command.id)).toEqual({ reason: "impossible", items: [] }));
     expect(open.shown.view?.number).toBe(1);
   } finally {
+    open.close();
+  }
+});
+
+test("through all reevaluates the supporting solid before the cut, not a saved depth", async () => {
+  const open = newOpen(designWith(onTop));
+  const command = cut();
+  const { profile, target } = command.input;
+  const through = { profile, target, reverse: true, end: "through" } as const;
+  let copy: OpenDesign | undefined;
+  try {
+    await view(open, 1);
+    expect(await open.previewCut(1, { profile, target, end: "through" })).toEqual({
+      status: "refused",
+      reason: "no-material",
+    });
+    const preview = meshes(await open.previewCut(1, through));
+    expect(preview.map(({ mesh }) => meshVolume(mesh))).toEqual([expect.closeTo(6000, 6), expect.closeTo(500, 6)]);
+    expect(await open.run({ ...command, input: through })).toEqual({ ok: true, value: [command.id] });
+    await view(open, 2);
+    expect(await open.measure(2, [{ body, kind: "body", index: 0 }])).toMatchObject({
+      kind: "body",
+      volumeMm3: expect.closeTo(5500, 6),
+    });
+    expect(
+      await open.run({ type: "step.change", step: plate.id, input: { ...plate.input, distance: "22 mm" } }),
+    ).toEqual({
+      ok: true,
+      value: [],
+    });
+    await view(open, 3);
+    expect(open.shown.state.design.steps[3]).toMatchObject({ version: 4, input: through });
+    const restored = meshes(await open.previewCut(3, through, command.id));
+    expect(restored.map(({ mesh }) => meshVolume(mesh))).toEqual([expect.closeTo(13200, 6), expect.closeTo(1100, 6)]);
+    expect(await open.measure(3, [{ body, kind: "body", index: 0 }])).toMatchObject({
+      kind: "body",
+      volumeMm3: expect.closeTo(12100, 6),
+    });
+    const saved = await readPackage(await packed(open), STEP_TYPES);
+    if (saved.status !== "ready") throw new Error(saved.status);
+    const sourceOnly = await writePackage({ design: saved.design, files: saved.files });
+    if (!sourceOnly) throw new Error("Missing source-only package");
+    copy = newOpen(sourceOnly);
+    await view(copy, 1);
+    expect(copy.shown.state.design.steps[3]?.input).toEqual(through);
+    expect(await copy.measure(1, [{ body, kind: "body", index: 0 }])).toMatchObject({
+      kind: "body",
+      volumeMm3: expect.closeTo(12100, 6),
+    });
+    const short = { profile, target, reverse: true, distance: "5 mm" } as const;
+    const edited = meshes(await copy.previewCut(1, short, command.id));
+    expect(edited.map(({ mesh }) => meshVolume(mesh))).toEqual([expect.closeTo(13200, 6), expect.closeTo(250, 6)]);
+    expect(await copy.run({ type: "step.change", step: command.id, input: short })).toEqual({ ok: true, value: [] });
+    await view(copy, 2);
+    expect(copy.shown.state.design.steps[3]?.input).toEqual(short);
+    expect(await copy.measure(2, [{ body, kind: "body", index: 0 }])).toMatchObject({
+      kind: "body",
+      volumeMm3: expect.closeTo(12950, 6),
+    });
+  } finally {
+    copy?.close();
     open.close();
   }
 });

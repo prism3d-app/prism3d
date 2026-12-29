@@ -1,6 +1,6 @@
 import type { ViewBody } from "@prism3d/shared/viewport";
 import { type Drawn, DrawStore } from "../../open/drawing";
-import { type Depth, depthOf, inputOf } from "./extrude-draft";
+import { type Depth, hasExtent, inputOf } from "./extrude-draft";
 
 type Candidate = { readonly bodies: readonly ViewBody[]; readonly issue?: string | undefined };
 const unavailable: Candidate = { bodies: [], issue: "This profile and depth could not make a solid." };
@@ -11,26 +11,35 @@ function bodiesOf(packet: Drawn | undefined) {
   return drawing.bodies;
 }
 
-function cutIssue(reason: "empty" | "split" | "no-material" | "unavailable", name: string) {
+function cutIssue(reason: "empty" | "split" | "no-material" | "unavailable", name: string, through: boolean) {
+  const tryDepth = through ? " Try Depth or another sketch." : "";
   const messages = {
-    empty: `This would remove all of ${name}.`,
-    split: `This would split ${name} apart.`,
-    "no-material": `This would not remove anything. The cut misses ${name} or only touches it. Try another sketch, depth or body.`,
-    unavailable: "This cut could not be previewed. Check the profile and depth.",
+    empty: `This would remove all of ${name}.${tryDepth}`,
+    split: `This would split ${name} apart.${tryDepth}`,
+    "no-material": `This would not remove anything. The cut misses ${name} or only touches it. ${
+      through ? "Try another sketch or body." : "Try another sketch, depth or body."
+    }`,
+    unavailable: through
+      ? "This cut could not be previewed. Check the sketch and target."
+      : "This cut could not be previewed. Check the profile and depth.",
   };
   return messages[reason];
 }
 
 async function draw(draft: Depth): Promise<Candidate> {
-  if (depthOf(draft) === undefined) return unavailable;
+  if (!hasExtent(draft)) return unavailable;
   const input = inputOf(draft);
-  const { open, base, step, target } = draft;
-  if (!("target" in input) || !target) {
+  const { open, base, step } = draft;
+  if (!("target" in input)) {
     const bodies = bodiesOf(await open.previewExtrude(base.number, input));
     return bodies.length ? { bodies } : unavailable;
   }
   const packet = await open.previewCut(base.number, input, step?.id);
-  if (packet?.status === "refused") return { bodies: [], issue: cutIssue(packet.reason, target.name) };
+  if (packet?.status === "refused")
+    return {
+      bodies: [],
+      issue: cutIssue(packet.reason, draft.target?.name ?? "the chosen body", draft.end === "through"),
+    };
   const [original, ...removed] = bodiesOf(packet?.drawing);
   if (!original || !removed.length) return unavailable;
   return {
@@ -89,10 +98,19 @@ export class ExtrudePreview {
     );
   }
 
+  ready(draft: Depth) {
+    return this.#received?.draft === draft && this.#received.candidate.bodies.length > 0;
+  }
+
+  forCommit() {
+    const draft = this.draft();
+    return draft && !draft.committing && (!draft.end || this.ready(draft)) ? draft : undefined;
+  }
+
   view(base: readonly ViewBody[]) {
     const draft = this.draft();
     const candidate = this.#received?.candidate;
-    if (!draft || !candidate?.bodies.length || depthOf(draft) === undefined) return base;
+    if (!draft || !candidate?.bodies.length || !hasExtent(draft)) return base;
     if (this.#scene?.base === base && this.#scene.candidate === candidate) return this.#scene.combined;
     const replaced = draft.target?.id ?? (draft.step && `${draft.step.id}/1`);
     const combined = [...base.filter(({ id }) => id !== replaced), ...candidate.bodies];
