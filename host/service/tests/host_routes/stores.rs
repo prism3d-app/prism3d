@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::Server;
-use crate::support::{config, database, fixture_query, user};
+use crate::support::{PROFILE, config, database, fixture_query, user};
 
 const PATH: &str = "/api/settings/stores";
 const FIRST: Uuid = Uuid::from_u128(1);
@@ -51,13 +51,17 @@ async fn promote(pool: &HostPool) {
     .unwrap();
 }
 
-async fn write(server: &Server, method: Method, id: Option<Uuid>, data: Value) -> Response {
+fn authorized(server: &Server, method: Method, id: Option<Uuid>) -> reqwest::RequestBuilder {
     let suffix = id.map_or_else(String::new, |id| format!("/{id}"));
-    let request = server
+    server
         .client
-        .request(method.clone(), format!("{}{PATH}{suffix}", server.origin))
+        .request(method, format!("{}{PATH}{suffix}", server.origin))
         .headers(server.session())
-        .header("x-prism3d-role", "admin");
+        .header("x-prism3d-role", "admin")
+}
+
+async fn write(server: &Server, method: Method, id: Option<Uuid>, data: Value) -> Response {
+    let request = authorized(server, method.clone(), id);
     let request = if method == Method::DELETE {
         request
     } else {
@@ -140,6 +144,51 @@ async fn signed_in_members_read_stores_but_cannot_change_them_by_spoofing_admin_
             id: FIRST,
             name: "Print Depot".into(),
             homepage: None
+        }]
+    );
+}
+
+#[tokio::test]
+async fn a_stale_expected_profile_cannot_read_or_change_stores_as_the_current_admin() {
+    let db = database().await;
+    user(&db.pool, &[]).await;
+    promote(&db.pool).await;
+    let server = settings(&db.pool, prism3d_host::Product::Prism3D).await;
+    saved(create(&server, FIRST, fields("Original", None), None).await).await;
+    for (method, id, data) in [
+        (Method::GET, None, Value::Null),
+        (
+            Method::POST,
+            None,
+            json!({"id": SECOND, "fields": fields("Extra", None), "separate_from": null}),
+        ),
+        (Method::PUT, Some(FIRST), fields("Renamed", None)),
+        (Method::DELETE, Some(FIRST), Value::Null),
+    ] {
+        let request = authorized(&server, method, id)
+            .header("x-filament-if-profile", Uuid::from_u128(42).to_string());
+        let request = if data.is_null() {
+            request
+        } else {
+            request.json(&data)
+        };
+        assert_eq!(
+            request.send().await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
+    }
+    let matching = authorized(&server, Method::GET, None)
+        .header("x-filament-if-profile", PROFILE.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(matching.status(), StatusCode::OK);
+    assert_eq!(
+        matching.json::<Vec<Row>>().await.unwrap(),
+        vec![Row {
+            id: FIRST,
+            name: "Original".into(),
+            homepage: None,
         }]
     );
 }

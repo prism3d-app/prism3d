@@ -75,12 +75,7 @@ fn host_key(url: &Url) -> Option<&str> {
 
 fn parse_homepage(value: &str) -> Result<Url, ApiError> {
     // Parse syntax only; never resolve the hostname or make an HTTP request.
-    if value.len() > MAX_HOMEPAGE_BYTES
-        || value.chars().any(char::is_control)
-        || !value.split_once("://").is_some_and(|(scheme, _)| {
-            scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
-        })
-    {
+    if !valid_homepage_input(value) {
         return Err(INVALID_HOMEPAGE);
     }
     let url = Url::parse(value).map_err(|_| INVALID_HOMEPAGE)?;
@@ -92,4 +87,12 @@ fn parse_homepage(value: &str) -> Result<Url, ApiError> {
         return Err(INVALID_HOMEPAGE);
     }
     Ok(url)
+}
+
+fn valid_homepage_input(value: &str) -> bool {
+    value.len() <= MAX_HOMEPAGE_BYTES
+        && !value.chars().any(char::is_control)
+        && value.split_once("://").is_some_and(|(scheme, _)| {
+            scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
+        })
 }

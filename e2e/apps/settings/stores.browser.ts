@@ -8,27 +8,19 @@ const layer = {
   homepage: "https://layers.invalid/shop",
 };
 
+function object(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected an object");
+  // Checked that the JSON value is an object; its properties still have unknown types.
+  return value as Record<string, unknown>;
+}
+
 function submitted(value: unknown) {
-  if (
-    !value ||
-    typeof value !== "object" ||
-    !("id" in value) ||
-    typeof value.id !== "string" ||
-    !("separate_from" in value) ||
-    !("fields" in value)
-  )
-    throw new Error("Expected a Stores submission");
-  const { fields } = value;
-  if (
-    !fields ||
-    typeof fields !== "object" ||
-    !("name" in fields) ||
-    typeof fields.name !== "string" ||
-    !("homepage" in fields) ||
-    typeof fields.homepage !== "string"
-  )
-    throw new Error("Expected the filled-in draft");
-  return { id: value.id, separateFrom: value.separate_from, name: fields.name, homepage: fields.homepage };
+  const { id, separate_from: separateFrom, fields } = object(value);
+  const { name, homepage } = object(fields);
+  if (typeof id !== "string" || typeof name !== "string" || typeof homepage !== "string") {
+    throw new Error("Expected a Stores submission with a filled-in draft");
+  }
+  return { id, separateFrom, name, homepage };
 }
 
 test("a member gets the view-only directory even through an Admin editor address", async ({ page }) => {

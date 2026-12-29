@@ -4,16 +4,17 @@ mod input;
 mod store;
 
 use axum::extract::{DefaultBodyLimit, Path, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::routing::{get, put};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
+use prism3d_identity::cookie::Session;
 use prism3d_identity::error::{ApiError, ApiResult, internal};
-use prism3d_identity::sign_in::permissions::{admin_write, current};
+use prism3d_identity::sign_in::{Target, permissions::hold_admin_write};
 use serde::{Deserialize, Serialize};
 use tower_http::set_header::SetResponseHeaderLayer;
 use uuid::Uuid;
 
-use crate::{Host, Product};
+use crate::{Host, HostTransaction, Product, admission};
 use input::{Fields, Input};
 
 // Accommodate escaped URLs and names while keeping write requests small.
@@ -63,22 +64,20 @@ pub(super) fn routes(host: Host) -> Router {
     if matches!(host.product, Product::Workspace) {
         return Router::new();
     }
-    Router::new()
+    let routes = Router::new()
         .route("/api/settings/stores", get(list).post(create))
         .route("/api/settings/stores/{id}", put(edit).delete(archive))
         .layer(DefaultBodyLimit::max(INPUT_LIMIT))
-        .layer(SetResponseHeaderLayer::overriding(
+        .with_state(host.clone());
+    admission::admit_routes(host, Target::Inventory, routes).layer(
+        SetResponseHeaderLayer::overriding(
             header::CACHE_CONTROL,
             HeaderValue::from_static("private, no-store"),
-        ))
-        .with_state(host)
+        ),
+    )
 }
 
-async fn list(State(host): State<Host>, headers: HeaderMap) -> ApiResult<Json<Vec<SavedStore>>> {
-    current(&host, &headers)
-        .await
-        .map_err(internal("check Stores access"))?
-        .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
+async fn list(State(host): State<Host>) -> ApiResult<Json<Vec<SavedStore>>> {
     Ok(Json(
         store::list(&host.pool)
             .await
@@ -86,12 +85,21 @@ async fn list(State(host): State<Host>, headers: HeaderMap) -> ApiResult<Json<Ve
     ))
 }
 
+async fn begin(
+    host: &Host,
+    session: Option<Extension<Session>>,
+) -> ApiResult<HostTransaction<'static>> {
+    // The shared gate checks the expected profile and only forwards an Admin session.
+    let Extension(session) = session.ok_or(ApiError::Status(StatusCode::FORBIDDEN))?;
+    hold_admin_write(host, &session).await
+}
+
 async fn create(
     State(host): State<Host>,
-    headers: HeaderMap,
+    session: Option<Extension<Session>>,
     Json(request): Json<Create>,
 ) -> ApiResult<Json<Creation>> {
-    let mut tx = admin_write(&host, &headers).await?;
+    let mut tx = begin(&host, session).await?;
     let fields = Fields::try_from(request.fields)?;
     let result = store::create(&mut tx, request.id, &fields, request.separate_from)
         .await
@@ -110,11 +118,11 @@ async fn create(
 
 async fn edit(
     State(host): State<Host>,
-    headers: HeaderMap,
+    session: Option<Extension<Session>>,
     Path(id): Path<StoreId>,
     Json(input): Json<Input>,
 ) -> ApiResult<StatusCode> {
-    let mut tx = admin_write(&host, &headers).await?;
+    let mut tx = begin(&host, session).await?;
     let fields = Fields::try_from(input)?;
     if !store::edit(&mut tx, id, &fields)
         .await
@@ -128,10 +136,10 @@ async fn edit(
 
 async fn archive(
     State(host): State<Host>,
-    headers: HeaderMap,
+    session: Option<Extension<Session>>,
     Path(id): Path<StoreId>,
 ) -> ApiResult<StatusCode> {
-    let mut tx = admin_write(&host, &headers).await?;
+    let mut tx = begin(&host, session).await?;
     if !store::archive(&mut tx, id)
         .await
         .map_err(internal("archive saved store"))?

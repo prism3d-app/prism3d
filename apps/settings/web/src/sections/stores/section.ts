@@ -1,5 +1,6 @@
 import { ResourceController } from "@prism3d/shared/runtime";
 import { html, nothing, type PropertyValues } from "lit";
+import type { SectionContext } from "../../../../../../shared/web/src/settings";
 import { newSettingsId } from "../../new-id";
 import { LocalSettingsSection, type SectionSession, SettingsReadError } from "../sign-in/session";
 import { type StoreId, type StoreView, storeHref, storeList } from "./address";
@@ -76,7 +77,7 @@ export class SettingsStores extends LocalSettingsSection {
     save: () => this.save(),
     separate: (id) => this.save(id),
     input: (key, event) => {
-      if (!(event.target instanceof HTMLInputElement) || !this.draft) return;
+      if (!(event.target instanceof HTMLInputElement) || !this.draft || this.state.kind === "saving") return;
       this.draft = { ...this.draft, [key]: event.target.value };
       if (!blocked(this.state)) this.state = { kind: "idle" };
       this.requestUpdate();
@@ -110,12 +111,13 @@ export class SettingsStores extends LocalSettingsSection {
   }
 
   private async write(input: Write) {
-    const { lease, view, state } = this;
-    if (!lease || !this.admin || state.kind === "saving" || blocked(state)) return;
-    this.state = { kind: "saving" };
+    const lease = this.writableLease();
+    if (!lease) return;
+    const saving: SaveState = { kind: "saving" };
+    this.state = saving;
     this.requestUpdate();
     const result = await lease.runtime.mutate(changeStores, input).catch(() => undefined);
-    if (view !== this.view || lease !== this.lease || !this.admin) return;
+    if (this.state !== saving || !this.isCurrent(lease)) return;
     if (result?.kind === "saved") return this.go(storeList);
     this.state =
       result?.kind === "similar"
@@ -128,13 +130,21 @@ export class SettingsStores extends LocalSettingsSection {
     this.requestUpdate();
   }
 
+  private writableLease() {
+    return this.admin && !blocked(this.state) && this.state.kind !== "saving" ? this.lease : undefined;
+  }
+
   protected override render() {
     const { settings, view } = this;
     if (!settings || !this.isCurrent(this.lease)) return nothing;
+    if (this.admin && view.kind !== "list" && !this.deniedRead()) return this.renderEditor();
+    return this.renderList(settings);
+  }
+
+  private renderList(settings: SectionContext) {
     const value = this.directory.value;
     const notice = this.readNotice();
     if (this.deniedRead()) return directory(settings, undefined, notice, false);
-    if (this.admin && view.kind !== "list") return this.renderEditor();
     const data = value?.status === "ready" || value?.status === "failed" ? value.data : undefined;
     return directory(settings, data, notice, value?.status === "ready" && !value.refreshing);
   }

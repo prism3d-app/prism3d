@@ -46,7 +46,7 @@ function storeLink(context: SectionContext, view: StoreView, label: string) {
   return html`<a class="link-chip" href=${storeHref(context.ingressPath, view)}>${label}</a>`;
 }
 
-function storeRow(context: SectionContext, store: Store, admin: boolean, editable: boolean) {
+function storeRow(context: SectionContext, store: Store, editable: boolean) {
   const url = homepageUrl(store.homepage);
   return html`<li class="settings-page-stores-row" aria-label=${store.name}>
     <div><p>${store.name}</p>
@@ -57,7 +57,7 @@ function storeRow(context: SectionContext, store: Store, admin: boolean, editabl
       }</p>
     </div>
     ${
-      admin && editable
+      editable
         ? html`<button type="button" data-action="secondary" aria-label=${`Edit ${store.name}`}
         @click=${() => context.navigate(storeHref(context.ingressPath, { kind: "edit", id: store.id }))}>Edit</button>`
         : nothing
@@ -78,34 +78,28 @@ export function directory(
     html`
     <p class="quiet">${description(context)}</p>
     ${notice}
-    ${
-      data === undefined
-        ? nothing
-        : html`
-      ${
-        data.length
-          ? html`<ul class="settings-page-stores-list">
-        ${repeat(
-          data,
-          (store) => store.id,
-          (store) => storeRow(context, store, admin, editable),
-        )}
-      </ul>`
-          : html`<h3 class="settings-page-stores-empty">No stores yet</h3>
-        <p class="quiet">You can keep recording spools and parts without one.</p>`
-      }
-      ${
-        admin
-          ? editable
-            ? html`<div><button type="button" data-action=${data.length ? "secondary" : "primary"}
-          @click=${() => context.navigate(storeHref(context.ingressPath, { kind: "add" }))}>Add store</button></div>`
-            : nothing
-          : html`<p class="quiet" data-state="read-only">Only an Admin can change stores.</p>`
-      }
-    `
-    }
+    ${data === undefined ? nothing : rows(context, data, admin && editable)}
+    ${data === undefined ? nothing : footer(context, admin, editable, data.length > 0)}
   `,
   );
+}
+
+function rows(context: SectionContext, data: readonly Store[], editable: boolean) {
+  if (!data.length)
+    return html`<h3 class="settings-page-stores-empty">No stores yet</h3>
+    <p class="quiet">You can keep recording spools and parts without one.</p>`;
+  return html`<ul class="settings-page-stores-list">${repeat(
+    data,
+    (store) => store.id,
+    (store) => storeRow(context, store, editable),
+  )}</ul>`;
+}
+
+function footer(context: SectionContext, admin: boolean, editable: boolean, hasRows: boolean) {
+  if (!admin) return html`<p class="quiet" data-state="read-only">Only an Admin can change stores.</p>`;
+  if (!editable) return nothing;
+  return html`<div><button type="button" data-action=${hasRows ? "secondary" : "primary"}
+    @click=${() => context.navigate(storeHref(context.ingressPath, { kind: "add" }))}>Add store</button></div>`;
 }
 
 export function similarWarning(similar: Similar) {

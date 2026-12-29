@@ -50,8 +50,8 @@ export const stores: Resource<readonly Store[]> = {
   owner: host,
   key: ["stores"],
   reportRefreshing: true,
-  async read({ request }) {
-    const response = await request(PATH);
+  async read({ request, session }) {
+    const response = await request(PATH, { headers: { "X-Filament-If-Profile": session.access.profile } });
     if (!response.ok) throw new SettingsReadError(response.status);
     const body = await json(response);
     if (!listOf(body, validStore)) throw new Error("Invalid Stores response");
@@ -59,36 +59,46 @@ export const stores: Resource<readonly Store[]> = {
   },
 };
 
-function result(response: Response, body: unknown): Outcome {
-  if (response.status === 204 || (response.ok && record(body) && body["kind"] === "saved")) return { kind: "saved" };
-  if (response.status === 401 || response.status === 403) return { kind: "error", code: "denied" };
-  if (
-    response.ok &&
-    record(body) &&
-    body["kind"] === "similar" &&
-    validStore(body["store"]) &&
-    typeof body["same_homepage"] === "boolean"
-  )
-    return { kind: "similar", store: body["store"], sameHomepage: body["same_homepage"] };
-  const code = record(body) ? body["code"] : null;
-  if (code === "store_changed" || code === "store_name_invalid" || code === "store_homepage_invalid") {
-    return { kind: "error", code };
+function errorCode(status: number, code: unknown): WriteError {
+  if (status === 401 || status === 403) return "denied";
+  switch (code) {
+    case "store_changed":
+    case "store_name_invalid":
+    case "store_homepage_invalid":
+      return code;
+    default:
+      return "save_failed";
   }
+}
+
+function result(response: Response, value: unknown): Outcome {
+  const body = record(value) ? value : undefined;
+  if (!response.ok) return { kind: "error", code: errorCode(response.status, body?.["code"]) };
+  if (response.status === 204 || body?.["kind"] === "saved") return { kind: "saved" };
+  if (body?.["kind"] === "similar") return similar(body);
   return { kind: "error", code: "save_failed" };
+}
+
+function similar(body: Record<string, unknown>): Outcome {
+  const { store, same_homepage: sameHomepage } = body;
+  return validStore(store) && typeof sameHomepage === "boolean"
+    ? { kind: "similar", store, sameHomepage }
+    : { kind: "error", code: "save_failed" };
 }
 
 export const changeStores: Mutation<Write, Outcome> = {
   owner: host,
   record: () => stores.key,
-  async write(write, { request }) {
+  async write(write, { request, session }) {
     const path = write.kind === "add" ? PATH : `${PATH}/${encodeURIComponent(write.id)}`;
+    const headers = { "X-Filament-If-Profile": session.access.profile };
     const response = await request(
       path,
       write.kind === "archive"
-        ? { method: "DELETE" }
+        ? { method: "DELETE", headers }
         : {
             method: write.kind === "add" ? "POST" : "PUT",
-            headers: { "Content-Type": "application/json" },
+            headers: { ...headers, "Content-Type": "application/json" },
             body: JSON.stringify(
               write.kind === "add"
                 ? { id: write.id, fields: write.fields, separate_from: write.separate_from }
