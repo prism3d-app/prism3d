@@ -82,6 +82,8 @@ periodSeconds: 5
     {{- end }}
     - name: PRISM3D_SLICER
       value: {{ ternary "enabled" "disabled" .Values.projects.slicer | quote }}
+    - name: PRISM3D_SLICER_ORCA
+      value: {{ ternary "enabled" "disabled" .Values.projects.slicerOrca | quote }}
     {{- if .Values.projects.slicer }}
     - name: PRISM3D_SLICE_TARGET_DIR
       value: /run/slice-targets

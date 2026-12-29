@@ -8,6 +8,8 @@ use slicer_service::{
 };
 use test_support::slicer::{Prepared3mf, Toolpath, box_3mf, box_stl};
 
+mod stock;
+
 const MODEL: &str = "Prism3D offline fixture";
 const SECOND_MODEL: &str = "Prism3D alternate fixture";
 const MACHINE: &[u8] = br#"{
@@ -167,9 +169,13 @@ async fn submit_plates(
 }
 
 async fn settled(api: &Router, job: Uuid, source: &Value) -> Job {
+    settled_for(api, job, source, &plan(job, source.clone())["printer"]).await
+}
+
+async fn settled_for(api: &Router, job: Uuid, source: &Value, printer: &Value) -> Job {
     tokio::time::timeout(Duration::from_secs(10), async {
         let lookup = json!({
-            "source":source, "printer":plan(job, source.clone())["printer"],
+            "source":source, "printer":printer,
             "server":"orca_slicer", "plates":[]
         });
         loop {

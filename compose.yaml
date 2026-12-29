@@ -57,6 +57,7 @@ services:
       PROJECT_SERPER_ENABLED: ${PROJECT_SERPER_ENABLED:-false}
       PROJECT_STORAGE_DATA_DIR: /var/lib/project-storage
       PRISM3D_SLICER: &slicer ${PRISM3D_SLICER:-enabled}
+      PRISM3D_SLICER_ORCA: ${PRISM3D_SLICER_ORCA:-enabled}
       PRISM3D_SLICE_TARGET_DIR: &targets /run/slice-targets
       SLICER_SCRATCH_MIB: ${SLICER_SCRATCH_MIB:-1024}
       PROJECT_STAGING_DIR: /run/project-staging

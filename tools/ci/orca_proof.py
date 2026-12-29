@@ -15,6 +15,7 @@ from tools.process import ROOT, ToolError, output, run
 
 DOCKERFILE = ROOT / "docker/orca-proof.Dockerfile"
 PROJECTS = "slicing::tests::orca::projects_slices_verified_plates_with_real_orca_without_offering_u1"
+STOCK = "slicing::tests::orca::stock::release_registers_the_verified_u1_and_honors_orca_opt_out"
 PROFILE = re.compile(r"orca-proof-(?:direct|projects|library)-[0-9]+-[0-9]+(?:_[0-9]+)?\.profraw")
 
 
@@ -122,6 +123,8 @@ def prove(launcher: Path, direct: Path, projects: Path, directory: Path, *, libr
             mode = "--include-ignored" if library else "--ignored"
             execute(container, "direct", ["/usr/local/bin/orca_sandbox", mode])
             execute(container, "projects", ["/usr/local/bin/projects-tests", "--ignored", "--exact", PROJECTS])
+            if library:
+                execute(container, "projects", ["/usr/local/bin/projects-tests", "--ignored", "--exact", STOCK])
             collect(container, directory, library=library is not None)
         finally:
             # The labeled holder is removed by owned_container if a command

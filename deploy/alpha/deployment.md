@@ -47,11 +47,20 @@ not whether the HTTPS proxy or its certificate is ready.
 ## Server slicing requirements
 
 The Projects service runs the optional Slicer job queue. These packages do
-**not** ship a command-line slicer yet. After sign-in `GET /api/slicer`
-reports `empty` when there are no tools. An unavailable database, worker or
-temporary area reports `unavailable` with a reason. Neither case prevents
-Library startup. Disable the module with `PRISM3D_SLICER=disabled` in Compose
-or `projects.slicer=false` in Helm.
+**not** include a command-line slicer. After sign-in `GET /api/slicer`
+reports `empty` when there are no verified tools. An unavailable database,
+worker or temporary area reports `unavailable` with a reason. Neither case
+prevents Library startup. Disable the module with `PRISM3D_SLICER=disabled`
+in Compose or `projects.slicer=false` in Helm.
+
+On Linux, Projects discovers OrcaSlicer only at `/opt/prism3d/orca` with
+`/usr/local/bin/slicer-launch`. It verifies the exact native runtime and
+[reviewed Snapmaker U1 profiles](../../docs/development/orca-u1-qualification.md)
+before offering it. Discovery is on by default and does not install a tool.
+To skip Orca even if a matching installation is present, set
+`PRISM3D_SLICER_ORCA=disabled` in Compose or `projects.slicerOrca=false` in
+Helm, then restart Projects. A refused installation is reported in the
+Projects log and does not stop Library.
 
 In full Prism3D, Machines checks connected printer selections over
 `targets.sock` in `PRISM3D_SLICE_TARGET_DIR` (`/run/slice-targets`).

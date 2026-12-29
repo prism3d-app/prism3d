@@ -2,10 +2,12 @@
 //! on a Slicer database, worker, tool or temporary disk.
 
 mod access;
+mod engines;
 #[cfg(test)]
 mod tests;
 
 use std::{
+    future::Future,
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -126,11 +128,19 @@ impl Setup {
         }
     }
 
-    pub fn mount(
+    pub fn mount_release(
+        self,
+        router: Router,
+        library: SliceLibrary,
+    ) -> (Router, Option<JoinHandle<()>>) {
+        self.mount(router, library, engines::installed())
+    }
+
+    fn mount(
         mut self,
         router: Router,
         library: SliceLibrary,
-        engines: Engines,
+        engines: impl Future<Output = Engines> + Send + 'static,
     ) -> (Router, Option<JoinHandle<()>>) {
         if matches!(self.selection, Selection::Omitted) {
             return (router, None);
@@ -164,9 +174,11 @@ impl Setup {
     async fn supervise(
         self,
         access: Arc<Workspace>,
-        engines: Engines,
+        engines: impl Future<Output = Engines>,
         status: watch::Sender<Service>,
     ) {
+        // Verify the package once in the optional worker, before starting its retry loop.
+        let engines = engines.await;
         let mut delay = FIRST_RETRY;
         loop {
             let started = Instant::now();

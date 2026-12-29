@@ -50,4 +50,7 @@ ARG LAUNCHER
 COPY profiles/ /opt/orca-proof/resources/profiles/
 COPY --chmod=0555 slicer-launch ${LAUNCHER}
 COPY --chmod=0555 slicer-* orca_sandbox projects-tests /usr/local/bin/
+# Let Projects discover the fixture at the release-owned location.
+RUN mkdir -p /opt/prism3d && ln -s /opt/orca-proof /opt/prism3d/orca
+ENV SLICER_SCRATCH_MIB=256
 USER 10001:10001

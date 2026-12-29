@@ -105,6 +105,23 @@ async fn workspace(
     prepare: impl FnOnce(&Path),
     machines: Option<PathBuf>,
 ) -> Fixture {
+    workspace_with(
+        selection,
+        std::future::ready(engines),
+        postgres,
+        prepare,
+        machines,
+    )
+    .await
+}
+
+async fn workspace_with(
+    selection: Selection,
+    engines: impl Future<Output = Engines> + Send + 'static,
+    postgres: Option<&test_support::Postgres>,
+    prepare: impl FnOnce(&Path),
+    machines: Option<PathBuf>,
+) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -427,6 +444,33 @@ async fn library_works_when_slicer_is_omitted_or_the_package_cannot_isolate() {
     );
     create_project(&ha.api).await;
     assert!(!ha.root.join("slices").exists());
+}
+
+#[tokio::test]
+async fn library_does_not_wait_for_the_engine_probe() {
+    let (finish, probe) = tokio::sync::oneshot::channel();
+    let f = workspace_with(
+        Selection::Sqlite("slicer.sqlite3".into()),
+        async move { probe.await.unwrap() },
+        None,
+        |_| (),
+        None,
+    )
+    .await;
+    let (status, body) = request(&f.api, send(ROOT).body(Body::empty()).unwrap()).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap(),
+        json!({"state":"unavailable","reason":"starting"})
+    );
+    create_project(&f.api).await;
+
+    let (_, engines) = tool();
+    finish.send(engines).ok().expect("probe is still running");
+    assert_eq!(
+        wait_for(&f.api, "installed").await["installed"],
+        json!(["prusa_slicer"])
+    );
 }
 
 #[tokio::test]
