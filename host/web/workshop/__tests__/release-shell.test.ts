@@ -83,14 +83,19 @@ test.each([
   [
     "filament",
     ["filament", "help", "settings"],
-    { standaloneFilament: true, climate: true, invoiceAi: true, notifications: true },
+    { standaloneFilament: true, climate: true, invoiceAi: true, notifications: true, stores: true },
   ],
   [
     "projects",
     ["projects", "help", "settings"],
-    { standaloneFilament: false, climate: false, invoiceAi: false, notifications: false },
+    { standaloneFilament: false, climate: false, invoiceAi: false, notifications: false, stores: false },
   ],
-  ["prism3d", undefined, { standaloneFilament: false, climate: true, invoiceAi: true, notifications: true }],
+  [
+    "prism3d",
+    undefined,
+    { standaloneFilament: false, climate: true, invoiceAi: true, notifications: true, stores: true },
+  ],
+  ["prism3d", ["printers", "help", "settings"], { stores: true }],
 ] as const)("%s gives Settings its own release facts", async (product, installed, facts) => {
   fakeApi({ [permissions]: { body: user } });
   await inComposition(releaseFixture(installed), async () => {
@@ -100,6 +105,24 @@ test.each([
     expect(page.settingsContext.session?.access).toEqual(user);
   });
 });
+
+test.each([user, { role: "admin", profile: "ada", version: 0 } as const])(
+  "Filament ingress does not offer the local Stores directory to $role",
+  async (access) => {
+    ingress();
+    fakeApi({ [`GET ${prefix}${path}`]: { body: access } });
+    await inComposition(releaseFixture(["filament", "help", "settings"]), async () => {
+      await open("/settings?view=stores&action=add", "filament");
+      const page = (await placed("settings-page")) as HTMLElement & { settingsContext: SettingsContext };
+      expect(page.settingsContext.stores).toBe(false);
+      expect(page.settingsContext.ingressPath).toBe(prefix);
+      expect(page.settingsContext.session?.access).toEqual(access);
+      await within(page).findByRole("region", { name: "Release updates" });
+      expect(within(page).queryByRole("region", { name: "Stores" })).toBeNull();
+      expect(within(page).queryByRole("region", { name: "Add store" })).toBeNull();
+    });
+  },
+);
 
 test.each([
   ["prism3d", "CAD", "cad-page", "/workspace/cad", "CAD · Prism3D", undefined],

@@ -214,6 +214,17 @@ pub async fn admin_write(state: &AppState, headers: &HeaderMap) -> ApiResult<Tra
         .await
         .map_err(internal("check session"))?
         .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
+    hold_admin_write(state, &caller).await
+}
+
+/// Recheck and hold the exact session admitted by Host through an Admin write.
+///
+/// # Errors
+/// Refuses an inactive session or one without Admin permission, and reports database errors.
+pub async fn hold_admin_write(
+    state: &AppState,
+    caller: &Session,
+) -> ApiResult<Transaction<'static>> {
     let mut tx = match &state.pool {
         Pool::Postgres(pool) => pool
             .begin_with("begin isolation level read committed")
@@ -222,7 +233,7 @@ pub async fn admin_write(state: &AppState, headers: &HeaderMap) -> ApiResult<Tra
         Pool::Sqlite(_) => state.pool.begin().await,
     }
     .map_err(internal("begin equipment change"))?;
-    if !hold(&mut tx, &caller, Action::Administer)
+    if !hold(&mut tx, caller, Action::Administer)
         .await
         .map_err(internal("authorize equipment change"))?
     {

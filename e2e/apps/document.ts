@@ -101,6 +101,7 @@ function prepareScreen(screen: HTMLElement, session: Runtime.Session | null) {
       climate: query.has("climate"),
       notifications: query.has("notifications"),
       capture: query.has("capture"),
+      stores: !ingressPath,
       ...(query.has("devices") && { devices: deviceFixture(query) }),
       invoiceAi: query.has("invoice-ai"),
     };

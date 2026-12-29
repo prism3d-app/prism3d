@@ -17,6 +17,7 @@ OWNER_TABLES = {
         "notification_destinations",
         "notification_ledger",
         "notification_receipts",
+        "saved_stores",
     },
     "machines": {
         "printers",
@@ -79,7 +80,7 @@ REMOVED = {
     "_project_migrations",
 }
 MIGRATION_COUNTS = {
-    "prism3d": 6,
+    "prism3d": 7,
     "machines": 19,
     "filament": 6,
     "projects": 10,
