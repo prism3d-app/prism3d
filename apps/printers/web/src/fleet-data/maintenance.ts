@@ -1,6 +1,7 @@
-import { type RequestContext, type Resource, ResourceController } from "@prism3d/shared/runtime";
+import { type BrowserRuntime, type RequestContext, type Resource, ResourceController } from "@prism3d/shared/runtime";
 import type { ReactiveControllerHost } from "lit";
 import * as z from "zod/mini";
+import type { FleetLayout } from "../settings/preferences";
 import { CalendarRefresh } from "./calendar-refresh";
 import { maintenanceDueKey, printersOwner } from "./resources";
 
@@ -24,9 +25,18 @@ export const maintenanceDue: Resource<DueCounts> = {
 };
 
 export class DueReminders extends ResourceController<DueCounts> {
+  private active = false;
+
   constructor(host: ReactiveControllerHost & HTMLElement) {
     super(host);
     new CalendarRefresh(host, () => this.retry());
+  }
+
+  bind(runtime: BrowserRuntime, localPrinterCount: number, layout: FleetLayout) {
+    const active = localPrinterCount > 0 && layout !== "cameras";
+    if (this.active === active) return;
+    this.active = active;
+    this.use(runtime, active ? maintenanceDue : undefined);
   }
 
   get counts() {

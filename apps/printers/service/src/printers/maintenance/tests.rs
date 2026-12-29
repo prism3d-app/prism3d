@@ -525,3 +525,36 @@ async fn invalid_calendar_drafts_are_refused_without_creating_work_or_a_reminder
     assert_eq!(log["tasks"], json!([]));
     assert_eq!(log["entries"], json!([]));
 }
+
+#[tokio::test]
+async fn calendar_units_survive_api_storage_and_determine_the_due_date() {
+    let fixture = Fixture::offline().await;
+    let printer = printer(&fixture.db.pool, 1).await;
+    let path = format!("/{printer}/maintenance-tasks");
+    for (unit, due_on) in [
+        ("days", "2024-02-01"),
+        ("weeks", "2024-02-13"),
+        ("months", "2024-03-30"),
+        ("years", "2026-01-30"),
+    ] {
+        let mut task = calendar_draft(unit, 2);
+        task["interval_unit"] = json!(unit);
+        let added = fixture
+            .send(
+                Method::POST,
+                &path,
+                Some(json!({ "task": task, "last_done_on": "2024-01-30" })),
+            )
+            .await;
+        assert_eq!(added.status(), 201);
+        let log = fixture.list().await;
+        let saved = log["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|saved| saved["work"] == unit)
+            .unwrap();
+        assert_eq!(saved["interval_unit"], unit);
+        assert_eq!(saved["due_on"], due_on);
+    }
+}

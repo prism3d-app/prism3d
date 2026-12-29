@@ -2,7 +2,7 @@ import { ResourceController, runtimeFor, type Session } from "@prism3d/shared/ru
 import { html, LitElement } from "lit";
 import { type FleetView, fleetResults } from "../../fleet-data/fleet";
 import type { FleetPrinter } from "../../fleet-data/fleet-printer";
-import { DueReminders, maintenanceDue } from "../../fleet-data/maintenance";
+import { DueReminders } from "../../fleet-data/maintenance";
 import type { Printer, PrinterModel } from "../../fleet-data/printers";
 import type { PrusaPrinter } from "../../fleet-data/prusa-fleet";
 import { combineFleet } from "../../fleet-data/prusa-links";
@@ -75,7 +75,6 @@ class PrintersFleet extends LitElement {
   override connectedCallback() {
     super.connectedCallback();
     this.fleet.use(this.runtime, printersResource);
-    this.due.use(this.runtime, maintenanceDue);
     this.models.use(this.runtime, modelsResource);
     this.viewPreference.use(this.runtime, fleetPreference);
     this.cameras.connect(this.runtime);
@@ -190,6 +189,7 @@ class PrintersFleet extends LitElement {
     const personal =
       this.personal.value?.status === "ready" ? (this.personal.value.data ?? emptyPersonal) : emptyPersonal;
     const rows = answer(this.fleet.value) ?? null;
+    this.due.bind(this.runtime, rows?.length ?? 0, this.layout);
     this.combined = combineFleet(rows, personal, answer(this.models.value) ?? null);
     this.bindCameras(this.combined.fleet);
     clearTimeout(this.expiryTimer);

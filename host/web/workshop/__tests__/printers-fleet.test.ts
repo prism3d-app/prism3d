@@ -276,6 +276,20 @@ test("maintenance changes remove the quiet link without changing fleet status", 
   expect(page.getByRole("button", { name: "Needs attention: 0" }).getAttribute("aria-pressed")).toBe("false");
 });
 
+test("the fleet reads reminders only after a shared printer is available", async () => {
+  const { api, page, stream } = await mount({
+    [fleetRoute]: { body: [] },
+    [dueRoute]: { body: { counts: { core: 1 } } },
+  });
+  await page.findByRole("heading", { name: "No printers yet" });
+  expect(api.sent("GET", "/api/printers/maintenance-due")).toEqual([]);
+
+  stream.send("printer", c);
+  const core = within(await page.findByRole("article", { name: "Core" }));
+  await core.findByRole("link", { name: "1 maintenance task due" });
+  expect(api.sent("GET", "/api/printers/maintenance-due")).toHaveLength(1);
+});
+
 test("a fleet outage keeps the last card until a real SSE reset recovers it", async () => {
   const { api, page, stream } = await mount();
   await page.findByRole("article", { name: "Atlas" });
