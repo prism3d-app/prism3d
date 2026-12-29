@@ -40,12 +40,13 @@ interface Sheet {
   readonly shape: SketchShape | undefined;
   readonly corner: Corner | undefined;
   readonly pending: boolean;
+  readonly sizeOnRelease: boolean;
   readonly click: (point: Corner) => void;
   readonly move: (point: Corner | undefined) => void;
 }
 
 /** A flat workspace; pointer positions and the numeric fields use the same coordinates. */
-export function sketchSheet({ area, plane, shape, corner, pending, click, move }: Sheet) {
+export function sketchSheet({ area, plane, shape, corner, pending, sizeOnRelease, click, move }: Sheet) {
   const [x, y, width, height] = area;
   const spacing = 10 ** Math.floor(Math.log10(width / 8));
   const [across, up] = planeAxes[plane];
@@ -55,9 +56,17 @@ export function sketchSheet({ area, plane, shape, corner, pending, click, move }
     const point = from(event);
     if (point) click(point);
   };
+  const capture = (event: PointerEvent) => {
+    if (sizeOnRelease && event.isPrimary && event.button === 0)
+      (event.currentTarget as Element).setPointerCapture(event.pointerId);
+  };
+  const release = (event: PointerEvent) => {
+    if (sizeOnRelease && event.isPrimary && event.button === 0) pick(event);
+  };
   return html`
     <svg class="cad-editor-sketch-sheet" role="img" aria-label=${`${plane.toUpperCase()} sketch canvas`}
-      viewBox=${area.join(" ")} @click=${pick} @pointermove=${(event: PointerEvent) => move(from(event))}
+      viewBox=${area.join(" ")} @click=${sizeOnRelease ? nothing : pick} @pointerdown=${capture}
+      @pointerup=${release} @pointermove=${(event: PointerEvent) => move(from(event))}
       @pointerleave=${() => move(undefined)}>
       <defs>
         <pattern id="cad-sketch-grid" width=${spacing} height=${spacing} patternUnits="userSpaceOnUse">

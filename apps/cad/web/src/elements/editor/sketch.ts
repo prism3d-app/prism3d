@@ -45,6 +45,7 @@ function validDraft({ open, base }: Draft, current: OpenDesign | undefined) {
 
 const sizeFocus = (shape: Shape) => (shape === "circle" ? "#cad-sketch-diameter" : "#cad-sketch-width");
 const resolve = ({ input, base: { design } }: Draft) => readSketch(unitInput(input, design.units), design);
+const placing = (draft: Draft) => draft.input.shape === "circle" && !draft.placed;
 
 /** Holds only the unfinished sketch. Finish issues the same command used by other design clients. */
 export class CadSketch {
@@ -160,31 +161,34 @@ export class CadSketch {
     event.preventDefault();
     const draft = this.#mode;
     if (draft?.phase !== "draw" || draft.pending) return;
-    const { open, base, step } = draft;
     if (!validDraft(draft, this.host.design)) {
       this.#show({ ...draft, issue: "The design changed or became read only. Cancel and reopen the sketch." });
       return;
     }
-    const input = unitInput(draft.input, base.design.units);
-    if (!readSketch(input, base.design)) {
+    const input = unitInput(draft.input, draft.base.design.units);
+    if (!readSketch(input, draft.base.design)) {
       const size = input.shape === "circle" ? "a diameter" : "a width and height";
       this.#show({ ...draft, issue: `Enter valid coordinates and ${size} greater than zero.` });
       return;
     }
-    if (input.shape === "circle" && !draft.placed) {
+    if (placing(draft)) {
       this.#show(
         { ...draft, input, first: undefined, hover: undefined, placed: true, issue: undefined },
         ".cad-editor-sketch-confirm",
       );
       return;
     }
+    await this.#commit(draft, input);
+  };
+
+  async #commit(draft: Draft, input: SketchInput) {
     const pending = { ...draft, pending: true };
     this.#show(pending);
-    const answer = await open.run(sketchCommand(input, base.design, step));
+    const answer = await draft.open.run(sketchCommand(input, draft.base.design, draft.step));
     if (this.#mode !== pending) return;
     if (answer?.ok) this.#show(undefined, ".cad-sketch-start");
     else this.#show({ ...draft, issue: "CAD couldn’t finish this sketch. Your changes are still here." });
-  };
+  }
 
   tool() {
     if (this.#mode) {
@@ -200,12 +204,6 @@ export class CadSketch {
 
   #plane = (plane: Plane) => this.#show({ phase: "plane", plane });
 
-  #fit = () => {
-    const draft = this.#mode;
-    if (draft?.phase !== "draw") return;
-    this.#show({ ...draft, area: sheetArea(resolve(draft)) });
-  };
-
   render() {
     const mode = this.#mode;
     if (!mode) return nothing;
@@ -219,7 +217,7 @@ export class CadSketch {
     const units = design.units;
     const current = resolve(mode);
     const drawn = first && hover ? readSketch(byPoints(input, first, hover, units), design) : current;
-    const placing = input.shape === "circle" && !mode.placed;
+    const wantsPlacement = placing(mode);
     return html`<div class="cad-editor-sketch-workspace">
       ${sketchForm({
         sketch: input,
@@ -228,9 +226,9 @@ export class CadSketch {
         pending: !!mode.pending,
         issue: mode.issue,
         input: this.#input,
-        fit: this.#fit,
+        fit: () => this.#show({ ...mode, area: sheetArea(current) }),
         canFit: !!current,
-        placing,
+        placing: wantsPlacement,
         submit: this.#finish,
         cancel: this.cancel,
       })}
@@ -240,7 +238,8 @@ export class CadSketch {
           plane: input.plane,
           shape: drawn,
           corner: first,
-          pending: !!first || placing,
+          pending: !!first || wantsPlacement,
+          sizeOnRelease: input.shape === "circle",
           click: this.#corner,
           move: this.#float,
         })}

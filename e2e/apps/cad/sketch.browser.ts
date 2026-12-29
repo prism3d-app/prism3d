@@ -34,6 +34,7 @@ test("a keyboard-only rectangle can be corrected, edited, undone and restored fr
   await card.getByLabel("Width").press("Enter");
   await expect(steps.getByRole("button", { name: "Sketch 1" })).toBeVisible();
   await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
+  await expect(page.getByRole("button", { name: "Redo", exact: true })).toBeEnabled();
   await steps.getByRole("button", { name: "Sketch 1" }).press("Enter");
   await expect(card.getByLabel("Width")).toHaveValue("48 mm");
   await card.getByLabel("Width").press("Escape");

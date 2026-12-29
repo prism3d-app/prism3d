@@ -230,3 +230,28 @@ test("editing a version-one rectangle keeps its input format", async () => {
     design.close();
   }
 });
+
+test("releasing the primary pointer sizes the circle from its picked center", async () => {
+  const { design, editor, start, press, needs } = await mount();
+  try {
+    await start("XY");
+    await press("Circle");
+    const sheet = needs.getByRole("img", { name: "XY sketch canvas", hidden: true });
+    const capture = spyOn(sheet, "setPointerCapture").mockImplementation(() => undefined);
+    sheet.getBoundingClientRect = () => new DOMRect(40, 60, 500, 200);
+    const pointer = { clientX: 290, clientY: 160, pointerId: 1, isPrimary: true, button: 0 };
+    fireEvent.pointerDown(sheet, pointer);
+    expect(capture).toHaveBeenCalledWith(1);
+    fireEvent.pointerUp(sheet, pointer);
+    fireEvent.pointerMove(sheet, { ...pointer, clientX: 314 });
+    await editor.updateComplete;
+    expect(sheet.querySelector(".cad-editor-sketch-outline")?.hasAttribute("data-preview")).toBe(true);
+    fireEvent.pointerUp(sheet, { ...pointer, clientX: 314 });
+    await editor.updateComplete;
+    expect(sheet.querySelector(".cad-editor-sketch-outline")?.getAttribute("r")).toBe("12");
+    expect(sheet.querySelector(".cad-editor-sketch-outline")?.hasAttribute("data-preview")).toBe(false);
+    expect(design.shown.state.design.steps).toHaveLength(0);
+  } finally {
+    design.close();
+  }
+});
