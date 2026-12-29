@@ -4,6 +4,7 @@
   "help": [
     "printers.fleet",
     "printers.maintenance",
+    "printers.parts",
     "printers.connect",
     "printers.monitor",
     "printers.supported",

@@ -26,6 +26,7 @@ mod moonraker;
 mod motion;
 mod nozzle_cache;
 mod overlays;
+mod parts;
 mod pictures;
 mod plate;
 mod plate_check;

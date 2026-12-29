@@ -25,7 +25,8 @@ return to the design. Signing out ends the session.
 
 If the sidebar shows only icons, choose **Expand sidebar** at the bottom to see **Help** and **Settings**. Admins also see **Automations** there.
 
-**Timelapses** and **Automations** are for Admins. Automations, Print queue and Parts & supplies are coming soon, and their pages have no controls yet.
+**Timelapses** and **Automations** are for Admins. Automations and Print queue show a coming-soon page.
+Signed-in Users can open **Printers → Parts & supplies** to track shared stock.
 
 The apps you see depend on what was installed. For example, Filament by Prism3D has its own inventory and settings but no Printers screen.
 

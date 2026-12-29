@@ -146,16 +146,17 @@ test.each([
   expect(api.sent("GET", "/api/printers")).toEqual([]);
 });
 
-test("Parts & supplies stays a read-only placeholder without opening the fleet or queue API", async () => {
-  const api = fakeApi({ [permissions]: { body: admin } });
+test("a verified User opens the Parts & supplies owner without opening the fleet or queue API", async () => {
+  const api = fakeApi({
+    [permissions]: { body: user },
+    "GET /api/printers/parts": { body: { items: [], models: [] } },
+  });
   await open("/printers/parts");
   const main = within(screen.getByRole("main"));
   const heading = await main.findByRole("heading", { name: "Parts & supplies", level: 1 });
   expect(heading.closest("printers-parts")).not.toBeNull();
-  expect(main.getAllByRole("heading", { level: 2 })).toHaveLength(1);
-  for (const role of ["button", "link", "textbox"]) expect(main.queryByRole(role)).toBeNull();
+  expect((await main.findByRole("button", { name: "Add item" })).hasAttribute("disabled")).toBe(false);
   expect(screen.getByRole("link", { name: "Parts & supplies" }).getAttribute("aria-current")).toBe("page");
-  expect(screen.queryByRole("status")).toBeNull();
   expect(api.sent("GET", "/api/production/queue")).toEqual([]);
   expect(api.sent("GET", "/api/printers")).toEqual([]);
 });

@@ -93,13 +93,13 @@ impl Authority for IdentityFixture {
     fn hold<'a>(
         &'a self,
         _: &'a Caller,
-        _: &'a [Action],
+        actions: &'a [Action],
     ) -> Decision<'a, Option<(Access, GrantHold)>> {
-        Box::pin(async {
+        Box::pin(async move {
             Ok(self
                 .current(&HeaderMap::new())
                 .await?
-                .filter(Access::is_admin)
+                .filter(|access| access.is_admin() || actions == [Action::MaintainInventory])
                 .map(|access| (access, GrantHold::new(()))))
         })
     }
@@ -283,6 +283,7 @@ async fn machines_migrate_twice_without_host_or_production_schema() {
             "printer hours",
             "maintenance hour schedules",
             "recommended maintenance",
+            "parts inventory",
         ]
     );
     let tables: Vec<String> = match &db.pool {
@@ -301,6 +302,8 @@ async fn machines_migrate_twice_without_host_or_production_schema() {
     };
     assert!(tables.iter().any(|name| name == "printers"));
     assert!(tables.iter().any(|name| name == "printer_change_outbox"));
+    assert!(tables.iter().any(|name| name == "printer_parts"));
+    assert!(tables.iter().any(|name| name == "printer_part_movements"));
     assert!(tables.iter().any(|name| name == "power_alert_policy"));
     assert!(tables.iter().any(|name| name == "power_alert_outbox"));
     assert!(!tables.iter().any(|name| matches!(

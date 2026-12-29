@@ -39,11 +39,26 @@ impl Identity for PrinterIdentity {
 
 impl Authority for PrinterIdentity {
     fn current<'a>(&'a self, headers: &'a HeaderMap) -> Decision<'a, Option<Access>> {
-        Box::pin(async { Ok(self.0.current(headers).await?.map(access)) })
+        Box::pin(async {
+            Ok(self
+                .0
+                .current(headers)
+                .await?
+                .filter(|actor| prism3d_identity::matches_profile(headers, actor.profile()))
+                .map(access))
+        })
     }
 
     fn session<'a>(&'a self, headers: &'a HeaderMap) -> Decision<'a, Option<(Caller, ProfileId)>> {
-        Box::pin(self.0.verified_session(headers))
+        Box::pin(async {
+            Ok(self
+                .0
+                .verified_session(headers)
+                .await?
+                .filter(|(_, profile)| {
+                    prism3d_identity::matches_profile(headers, (*profile).into())
+                }))
+        })
     }
 
     fn hold<'a>(
