@@ -1,4 +1,5 @@
 mod broker;
+mod trust;
 
 use std::net::{IpAddr, Ipv4Addr};
 
@@ -109,6 +110,7 @@ async fn provider_return_only_becomes_evidence_after_confirmation_and_outbound_p
     let result = poll(&fixture.home.host, &mut fixture.broker, &pending)
         .await
         .unwrap();
+    assert_eq!(format!("{result:?}"), "RetrievedApproval { .. }");
     let approval = fixture
         .home
         .host
@@ -131,6 +133,7 @@ async fn provider_return_only_becomes_evidence_after_confirmation_and_outbound_p
     assert_eq!(approval.authenticated_at(), Some(time(1001)));
     assert_eq!(approval.expires_at(), time(1300));
     assert_eq!(json!(approval.result_id()), signed["jti"]);
+    assert_eq!(format!("{approval:?}"), "VerifiedApproval { .. }");
 }
 
 #[tokio::test]
@@ -492,6 +495,13 @@ async fn a_stalled_transport_does_not_extend_or_consume_the_operation() {
     assert!(matches!(timed_out, Err(ApprovalError::Timeout(_))));
     assert_eq!(clock.elapsed(), Duration::from_secs(5));
 
+    let unavailable = host
+        .poll(&pending, time(1008))
+        .unwrap()
+        .retrieve(async |_, _| Err(TransportUnavailable))
+        .await;
+    assert!(matches!(unavailable, Err(ApprovalError::Transport(_))));
+
     let retry = host
         .poll(&pending, time(1008))
         .unwrap()
@@ -513,6 +523,33 @@ async fn a_stalled_transport_does_not_extend_or_consume_the_operation() {
         )
         .unwrap();
     assert_eq!(confirmed.expires_at(), time(1300));
+}
+
+#[tokio::test]
+async fn broker_denial_does_not_produce_approval_evidence() {
+    let mut fixture = Fixture::new();
+    let pending = fixture.home_approval(ApprovalPurpose::SignIn);
+    let refused = fixture
+        .home
+        .host
+        .poll(&pending, time(1003))
+        .unwrap()
+        .retrieve(async |_, _| Ok(PollReply::Denied))
+        .await;
+    assert!(matches!(refused, Err(ApprovalError::BrokerDenied)));
+}
+
+#[test]
+fn no_operation_starts_after_its_parent_deadline() {
+    let fixture = Fixture::new();
+    let pending = fixture.home.host.start(
+        ApprovalPurpose::Join,
+        &fixture.browser,
+        &fixture.tab,
+        time(1000),
+        Some(time(1000)),
+    );
+    assert!(matches!(pending, Err(ApprovalError::Expired)));
 }
 
 #[test]
