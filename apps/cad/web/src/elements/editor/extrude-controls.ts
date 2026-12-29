@@ -96,6 +96,7 @@ export function depthPreview(
   return html`
     ${svg`<svg class="cad-editor-extrude-guide" aria-hidden="true">
       <polygon class="cad-editor-extrude-outline" points=${guide.base} />
+      ${guide.sides.map((points) => svg`<polyline class="cad-editor-extrude-outline" data-preview points=${points} />`)}
       <polygon class="cad-editor-extrude-outline" data-preview points=${guide.top} />
     </svg>`}
     ${handle.render(guide.handle, depth, canvas.clientWidth, canvas.clientHeight, pending, submit)}

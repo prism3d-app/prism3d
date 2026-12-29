@@ -42,6 +42,11 @@ test("exact extrusion previews, refuses zero, reopens and undoes a depth change"
   await expect(depth).toHaveValue("10 mm");
   await expect(step).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Extrusion depth handle" })).toBeVisible();
+  const fitWidth = () =>
+    page
+      .locator("polygon.cad-editor-extrude-outline[data-preview]")
+      .evaluate((outline) => outline.getBoundingClientRect().width);
+  await expect.poll(fitWidth).toBeGreaterThan(160);
   await info.attach("Extrude preview, small desktop", { body: await page.screenshot(), contentType: "image/png" });
   await depth.fill("0 mm");
   await depth.press("Enter");

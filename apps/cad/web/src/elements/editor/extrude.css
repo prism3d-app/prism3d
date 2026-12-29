@@ -47,6 +47,7 @@ cad-editor .cad-editor-extrude-outline {
 cad-editor .cad-editor-extrude-outline[data-preview] {
   stroke: var(--spectrum-blue);
   stroke-dasharray: 6 4;
+  fill: color-mix(in srgb, var(--spectrum-blue) 18%, transparent);
 }
 
 cad-editor .cad-editor-extrude-arrow {
