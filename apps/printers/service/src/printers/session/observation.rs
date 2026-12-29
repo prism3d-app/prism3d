@@ -2,16 +2,67 @@ use std::sync::Arc;
 
 use crate::database::Pool;
 use sqlx::types::chrono::{DateTime, Utc};
-use tokio::sync::mpsc;
+use tokio::sync::{broadcast, mpsc};
+use uuid::Uuid;
 
-use super::{Command, History, Jobs, PrinterStatus, Session, Sessions, handoff};
+use super::{Command, History, Jobs, PrinterStatus, Session, Sessions, handoff, webcams};
+use crate::printers::errors;
 use crate::printers::finish_photo::Candidate;
 use crate::printers::history;
-use crate::printers::protocol::{BambuObservation, RecordBambuMode};
+use crate::printers::hours::Evidence;
+use crate::printers::protocol::{BambuObservation, RecordBambuMode, StatusError};
 use crate::printers::store::{self, Connection};
 use crate::printers::usage::OccupancyStamps;
 
+pub(super) struct Poll {
+    pub(super) status: PrinterStatus,
+    pub(super) at: DateTime<Utc>,
+    hours: Evidence,
+}
+
 impl Session {
+    pub(super) async fn poll(
+        &mut self,
+        webcams: &mut webcams::Refresh,
+        previous_failure: &mut Option<StatusError>,
+    ) -> Poll {
+        let model = self.printer.model;
+        let result = self
+            .live
+            .status(&self.http, self.printer.target(), model)
+            .await;
+        let failure = result.as_ref().err().copied();
+        self.note_reachability(*previous_failure, failure);
+        *previous_failure = failure;
+        webcams.check(self, result.is_ok()).await;
+        let (status, hours) = match result {
+            Ok(status) => {
+                let hours = self.live.hours(self.printer.target(), &status).await;
+                (errors::with_door(status, model.door_sensor), hours)
+            }
+            Err(_) => (PrinterStatus::unavailable(), Evidence::Unavailable),
+        };
+        let now = Utc::now();
+        let at = DateTime::from_timestamp_micros(now.timestamp_micros()).unwrap_or(now);
+        Poll { status, at, hours }
+    }
+
+    /// Logs when the connection recovers or the reason it cannot be used changes.
+    fn note_reachability(&self, was: Option<StatusError>, now: Option<StatusError>) {
+        if was == now {
+            return;
+        }
+        let Some(failure) = now else {
+            tracing::info!(printer = %self.id, "printer is answering again");
+            return;
+        };
+        let reason = match failure {
+            StatusError::BambuCertificate => "Bambu MQTT certificate could not be verified",
+            StatusError::Unreachable => "printer stopped answering",
+        };
+        tracing::warn!(printer = %self.id, address = %self.printer.address, "{reason}");
+    }
+
     /// Removes this session's entry, unless a newer session already replaced it.
     pub(super) fn forget(&self) {
         let mut tasks = self.tasks.lock().expect("printer sessions");
@@ -53,11 +104,12 @@ impl Session {
     pub(super) async fn saved(
         &mut self,
         jobs: &mut Jobs,
-        update: &PrinterStatus,
-        observed_at: DateTime<Utc>,
+        poll: Poll,
         finished: Option<(String, Candidate)>,
         inbox: &mut mpsc::Receiver<Command>,
     ) -> Option<Command> {
+        let update = &poll.status;
+        let observed_at = poll.at;
         {
             // Equipment edits share this gate. A saved status does not
             // entitle a retired session to publish later evidence.
@@ -68,6 +120,13 @@ impl Session {
                 .unwrap_or(false)
             {
                 return None;
+            }
+            if self
+                .hours
+                .record(&self.pool, &self.printer, poll.hours, observed_at)
+                .await
+            {
+                let _ = self.maintenance_wakes.send(self.id);
             }
             let stamps = self.record_materials(update, observed_at).await;
             let tracked = self.track(jobs, update, &stamps).await;
@@ -137,6 +196,10 @@ impl Session {
 }
 
 impl Sessions {
+    pub(in crate::printers) fn maintenance_wakes(&self) -> broadcast::Receiver<Uuid> {
+        self.maintenance_wakes.subscribe()
+    }
+
     pub(in crate::printers) fn alert_photos(&self) -> crate::printers::job_alerts::photo::Photos {
         self.alert_photos.clone()
     }
@@ -200,8 +263,6 @@ mod tests {
     use crate::printers::protocol::{BambuControls, DeveloperMode, Protocol, Target};
     use crate::printers::store::Changes;
     use std::task::{Context, Poll, Waker};
-    use uuid::Uuid;
-
     #[tokio::test]
     async fn a_model_edit_winning_the_lock_cannot_pass_manual_consent_to_its_successor()
     -> Result<(), sqlx::Error> {

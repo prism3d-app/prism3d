@@ -1,7 +1,29 @@
 printers-maintenance {
+  container-type: inline-size;
   display: grid;
   gap: var(--space-16);
   overflow-wrap: anywhere;
+}
+
+printers-maintenance .printers-maintenance-printer-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  grid-template-areas: "tasks hours" "history hours";
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  gap: var(--space-16) var(--space-20);
+}
+
+printers-maintenance .printers-maintenance-tasks {
+  grid-area: tasks;
+}
+
+printers-maintenance .printers-maintenance-hours {
+  grid-area: hours;
+}
+
+printers-maintenance .printers-maintenance-history {
+  grid-area: history;
 }
 
 printers-maintenance .printers-maintenance-heading {
@@ -47,13 +69,20 @@ printers-maintenance .printers-maintenance-form {
   max-width: none;
 }
 
-printers-maintenance .printers-maintenance-fields {
+printers-maintenance .printers-maintenance-fields,
+printers-maintenance .printers-maintenance-interval,
+printers-maintenance .printers-maintenance-choices {
   display: grid;
   gap: var(--space-12);
   border: 0;
   padding: 0;
   margin: 0;
   min-inline-size: 0;
+}
+
+printers-maintenance .printers-maintenance-fields[hidden],
+printers-maintenance .printers-maintenance-interval[hidden] {
+  display: none;
 }
 
 printers-maintenance .printers-maintenance-hint {
@@ -108,9 +137,66 @@ printers-maintenance .printers-maintenance-note {
 }
 
 printers-maintenance .printers-maintenance-interval {
-  display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-8);
+}
+
+printers-maintenance .printers-maintenance-combined {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-12);
+}
+
+printers-maintenance .printers-maintenance-source {
+  display: grid;
+  gap: var(--space-8);
+}
+
+printers-maintenance .printers-maintenance-radio {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  font: var(--type-body);
+}
+
+printers-maintenance .printers-maintenance-segments {
+  display: flex;
+  flex-wrap: wrap;
+  justify-self: start;
+  margin-block-start: var(--space-6);
+  padding: var(--space-2);
+  background: var(--sunken);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+}
+
+printers-maintenance .printers-maintenance-segment {
+  position: relative;
+  padding: var(--space-6) var(--space-12);
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+printers-maintenance .printers-maintenance-segment-input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+
+printers-maintenance .printers-maintenance-segment:has(.printers-maintenance-segment-input:checked) {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+printers-maintenance .printers-maintenance-segment:has(.printers-maintenance-segment-input:focus-visible) {
+  outline: var(--space-2) solid var(--accent);
 }
 
 printers-maintenance .printers-maintenance-tally,
@@ -123,6 +209,20 @@ printers-maintenance .printers-maintenance-tally {
   border-radius: var(--radius-md);
   padding: var(--space-4) var(--space-8);
   font: var(--type-label);
+}
+
+@container (max-width: 46rem) {
+  printers-maintenance .printers-maintenance-printer-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "tasks" "hours" "history";
+    grid-template-rows: auto;
+  }
+}
+
+@container (max-width: 30rem) {
+  printers-maintenance .printers-maintenance-combined {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 40rem) {

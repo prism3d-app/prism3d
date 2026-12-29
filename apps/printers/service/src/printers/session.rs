@@ -14,21 +14,20 @@ mod webcams;
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use crate::database::Pool;
-use sqlx::types::chrono::{DateTime, Utc};
 use tokio::sync::{broadcast, mpsc, watch};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 use super::camera::Cameras;
 use super::drying::Drying;
-use super::errors;
 use super::finish_photo::{self, Finish};
 use super::history::History;
+use super::hours::Watcher;
 use super::jobs::Jobs;
 use super::pictures::Pictures;
 use super::plate_image::Fetched;
 use super::positions::Positions;
-use super::protocol::{Live, StatusError};
+use super::protocol::Live;
 use super::status::PrinterStatus;
 use super::store;
 use crate::BambuTrust;
@@ -54,6 +53,7 @@ pub struct Sessions {
     recovery: recovery::Memory,
     /// Where a printer whose plate image or finish photo changed is announced.
     nudges: broadcast::Sender<Uuid>,
+    maintenance_wakes: broadcast::Sender<Uuid>,
     material_wakes: watch::Sender<()>,
 }
 
@@ -82,6 +82,7 @@ impl Sessions {
             bambu_files: None,
             recovery: recovery::Memory::default(),
             nudges,
+            maintenance_wakes: broadcast::channel(64).0,
             material_wakes: watch::channel(()).0,
         }
     }
@@ -244,6 +245,8 @@ impl Sessions {
             finish: Finish::new(self.photo_every),
             positions: Positions::default(),
             drying: Drying::default(),
+            hours: Watcher::default(),
+            maintenance_wakes: self.maintenance_wakes.clone(),
             material_wakes: self.material_wakes.clone(),
             job_wakes: self.job_feeds.wakes.clone(),
             material_status: None,
@@ -283,6 +286,8 @@ struct Session {
     finish: Finish,
     positions: Positions,
     drying: Drying,
+    hours: Watcher,
+    maintenance_wakes: broadcast::Sender<Uuid>,
     material_wakes: watch::Sender<()>,
     job_wakes: watch::Sender<()>,
     material_status: Option<MaterialStatus>,
@@ -306,33 +311,26 @@ impl Session {
         let mut previous_failure = None;
         let mut webcams = webcams::Refresh::default();
         loop {
-            let polled = self.poll(&mut webcams).await;
-            let observed_at = DateTime::from_timestamp_micros(Utc::now().timestamp_micros())
-                .unwrap_or_else(Utc::now);
-            let failure = polled.as_ref().err().copied();
-            self.note_reachability(previous_failure, failure);
-            previous_failure = failure;
-            let update = polled.unwrap_or_else(|_| PrinterStatus::unavailable());
+            let poll = self.poll(&mut webcams, &mut previous_failure).await;
+            let update = &poll.status;
             // Retire the previous job's pictures before the new status can be read.
-            let photo_job = jobs.alert_photo_job(&update);
+            let photo_job = jobs.alert_photo_job(update);
             if photo_job.is_none() {
                 self.alert_photos.forget(self.id);
             }
-            let finished = self.settle_photos(&update, photo_job);
-            self.keep(queue.as_ref(), &update, observed_at).await;
-            let pending = match store::record(&self.pool, &self.printer, &update).await {
+            let finished = self.settle_photos(update, photo_job);
+            self.keep(queue.as_ref(), update, poll.at).await;
+            let pending = match store::record(&self.pool, &self.printer, update).await {
                 // The printer was removed or pointed elsewhere while this poll ran, so this
                 // session is done. A database error is not that.
                 Ok(false) => return self.forget(),
-                Ok(true) => {
-                    self.saved(&mut jobs, &update, observed_at, finished, &mut inbox)
-                        .await
-                }
+                Ok(true) => self.saved(&mut jobs, poll, finished, &mut inbox).await,
                 Err(error) => {
                     tracing::warn!(printer = %self.id, %error, "printer status was not saved");
                     self.alert_photos.forget(self.id);
                     self.positions.forget_report();
                     self.drying.interrupt();
+                    self.hours.interrupt();
                     self.finish.unsaved(finished.map(|(_, image)| image));
                     None
                 }
@@ -344,32 +342,6 @@ impl Session {
             }
             self.wait_for_work(&mut inbox, &mut transfers).await;
         }
-    }
-
-    async fn poll(&mut self, webcams: &mut webcams::Refresh) -> Result<PrinterStatus, StatusError> {
-        let model = self.printer.model;
-        let result = self
-            .live
-            .status(&self.http, self.printer.target(), model)
-            .await;
-        webcams.check(self, result.is_ok()).await;
-        result.map(|status| errors::with_door(status, model.door_sensor))
-    }
-
-    /// Logs when the connection recovers or the reason it cannot be used changes.
-    fn note_reachability(&self, was: Option<StatusError>, now: Option<StatusError>) {
-        if was == now {
-            return;
-        }
-        let Some(failure) = now else {
-            tracing::info!(printer = %self.id, "printer is answering again");
-            return;
-        };
-        let reason = match failure {
-            StatusError::BambuCertificate => "Bambu MQTT certificate could not be verified",
-            StatusError::Unreachable => "printer stopped answering",
-        };
-        tracing::warn!(printer = %self.id, address = %self.printer.address, "{reason}");
     }
 
     /// Whether this task is still the one registered for its printer.

@@ -58,6 +58,8 @@ common_tables! {
     "print_recording_policy",
     "printer_change_outbox",
     "printer_history_bindings",
+    "printer_hours_jobs",
+    "printer_hours_snapshots",
     "printer_maintenance",
     "printer_maintenance_tasks",
     "printer_positions",

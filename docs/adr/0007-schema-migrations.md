@@ -142,8 +142,20 @@ maintenance grouping. Tasks belong to configured shared printers. The optional
 task ID on a log entry connects completion and schedule in the same database
 transaction. The next due date is derived from the latest performed date still
 in the log, or from the task's creation date when none remain. There is no
-separate due-date or counter to update. Removing a task clears the association
+separate stored due date to update. Removing a task clears the association
 without changing the entry's text, dates or attribution. Removing a printer
 deletes its tasks and log. The grouping preference uses the existing
 `machine_profile_preferences` table and the verified Host profile, not browser
 storage.
+
+**[#1537](https://github.com/prism3d-app/prism3d/issues/1537):** Machines owns a
+shared printer's print-hour evidence independently of its displayed total. A
+printer counter may reset; an Admin correction may set a new total. Neither is
+evidence of printing. The owner keeps counter epochs and native job receipts
+so repeated or interrupted reports can't count the same time twice. A task and
+its log entries snapshot the progress that the owner can establish at the
+relevant time, including for a corrected UTC performed date. A missing
+historical snapshot stays unknown. Use the
+latest completion for both triggers; either can be due without the other.
+Deleting the printer deletes its hour evidence as well as its tasks and log.
+No part of this state authorizes a command or requires another app's database.

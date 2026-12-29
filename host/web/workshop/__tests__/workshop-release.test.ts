@@ -165,7 +165,25 @@ test("a User opens an addressed printer's Maintenance history without mounting t
     [permissions]: { body: user },
     "GET /api/printers/maintenance": {
       body: {
-        printers: [{ id: "atlas", name: "Atlas", model: "Bambu Lab H2D", location: null }],
+        printers: [
+          {
+            id: "atlas",
+            name: "Atlas",
+            model: "Bambu Lab H2D",
+            location: null,
+            print_hours: {
+              seconds: null,
+              source: "unavailable",
+              partial: true,
+              resettable: false,
+              reported_seconds: null,
+              reported_at: null,
+              baseline_seconds: null,
+              baseline_at: null,
+              baseline_by: null,
+            },
+          },
+        ],
         entries: [],
         tasks: [],
         today: "2025-03-01",
@@ -176,6 +194,8 @@ test("a User opens an addressed printer's Maintenance history without mounting t
   const main = within(screen.getByRole("main"));
   await main.findByRole("heading", { name: "Atlas", level: 1 });
   expect(main.getByRole("region", { name: "Tasks" })).toBeTruthy();
+  const meter = within(main.getByRole("region", { name: "Print hours" }));
+  expect(meter.queryByRole("button")).toBeNull();
   const history = within(main.getByRole("region", { name: "Printer history" }));
   expect(history.getByRole("status").getAttribute("data-result")).toBe("empty-log");
   expect(history.getByRole("button", { name: "Add entry" })).toBeTruthy();

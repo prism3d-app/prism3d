@@ -1,5 +1,6 @@
 //! A workshop record, independent of printer sessions and device state.
 mod calendar;
+mod meter;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -35,6 +36,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route(LOG, get(list))
         .route(PRINTER_LOG, axum::routing::post(add))
         .route(ENTRY, put(correct).delete(remove))
+        .route(meter::ROUTE, put(meter::correct))
         .merge(calendar::routes())
         .layer(DefaultBodyLimit::max(BODY_LIMIT_BYTES))
 }
@@ -136,16 +138,31 @@ async fn correct(
     let draft = body.map_err(unread_body)?.0.validate()?;
     let printer = printer.into();
     let (mut tx, actor, _grant) = log_write(&state, &headers, printer).await?;
-    if store::require_editor(&mut tx, printer, entry, &actor)
-        .await?
-        .is_some()
-    {
-        calendar::performed_date(draft.performed_on, calendar::today())?;
-    }
-    store::correct(&mut tx, entry, draft)
+    meter::lock(&mut tx, printer.into()).await?;
+    let (task, previous_date) = store::require_editor(&mut tx, printer, entry, &actor).await?;
+    let progress =
+        corrected_progress(&mut tx, printer, task, previous_date, draft.performed_on).await?;
+    store::correct(&mut tx, entry, draft, progress)
         .await
         .map_err(internal("correct printer maintenance entry"))?;
     commit(tx, &state, printer, StatusCode::NO_CONTENT).await
+}
+
+async fn corrected_progress(
+    tx: &mut Transaction<'_>,
+    printer: MachineId,
+    task: Option<Uuid>,
+    previous_date: NaiveDate,
+    date: NaiveDate,
+) -> ApiResult<store::ProgressChange> {
+    if task.is_some() {
+        calendar::performed_date(date, calendar::today())?;
+        if date != previous_date {
+            let progress = meter::completion(tx, printer.into(), date).await?;
+            return Ok(store::ProgressChange::Replace(progress));
+        }
+    }
+    Ok(store::ProgressChange::Unchanged)
 }
 
 async fn remove(

@@ -6,6 +6,7 @@ mod details;
 mod feed_channels;
 mod file_transfer;
 mod job_id;
+pub(super) mod print_totals;
 mod readings;
 mod snapmaker_u1;
 mod thumbnail;
@@ -115,6 +116,7 @@ pub struct Live {
     nozzles: NozzleCache,
     jobs: job_id::JobIds,
     u1: u1_metadata::Cache,
+    pub(super) totals: print_totals::Totals,
 }
 
 impl Live {
@@ -130,6 +132,7 @@ impl Live {
             self.nozzles.forget();
             self.jobs.forget();
             self.u1 = u1_metadata::Cache::default();
+            self.totals.disconnected();
             return Err(());
         };
         if model.is_snapmaker_u1() {
