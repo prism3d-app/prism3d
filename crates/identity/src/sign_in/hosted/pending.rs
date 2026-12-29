@@ -357,3 +357,6 @@ impl Operation {
 fn now() -> ServerTime {
     ServerTime::from_unix_seconds(u64::try_from(Utc::now().timestamp()).unwrap_or_default())
 }
+
+#[cfg(test)]
+mod tests;

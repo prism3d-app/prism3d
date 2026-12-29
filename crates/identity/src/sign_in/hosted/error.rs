@@ -58,3 +58,120 @@ pub(super) fn hosted_refusal<E: Display>(stage: &'static str) -> impl FnOnce(E) 
         UNAVAILABLE
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{future, time::Duration};
+
+    use axum::{body::to_bytes, http::header, response::IntoResponse};
+    use jsonwebtoken::errors::ErrorKind;
+    use serde_json::Value;
+    use webauthn_rs::prelude::WebauthnError;
+
+    use super::*;
+    use crate::browser_sessions::IssueError;
+    use crate::hosted_approval::PollTransportError;
+
+    async fn assert_status_only(error: ApiError, status: StatusCode) {
+        assert!(matches!(error, ApiError::Status(actual) if actual == status));
+        let response = error.into_response();
+        assert_eq!(response.status(), status);
+        assert_eq!(response.headers().get(header::SET_COOKIE), None);
+        assert!(
+            to_bytes(response.into_body(), 1024)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn approval_endings_denials_and_transport_failures_are_distinct() {
+        let timeout = tokio::time::timeout(Duration::from_secs(1), future::pending::<()>())
+            .await
+            .unwrap_err();
+        for (error, status) in [
+            (ApprovalError::Ended, StatusCode::GONE),
+            (ApprovalError::Expired, StatusCode::GONE),
+            (ApprovalError::BrowserMismatch, StatusCode::FORBIDDEN),
+            (ApprovalError::BrokerDenied, StatusCode::FORBIDDEN),
+            (
+                ApprovalError::Unverified(ErrorKind::InvalidToken.into()),
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                ApprovalError::Transport(PollTransportError::InvalidLink),
+                StatusCode::SERVICE_UNAVAILABLE,
+            ),
+            (
+                ApprovalError::Timeout(timeout),
+                StatusCode::SERVICE_UNAVAILABLE,
+            ),
+            (
+                ApprovalError::Signing(ErrorKind::InvalidKeyFormat.into()),
+                StatusCode::SERVICE_UNAVAILABLE,
+            ),
+        ] {
+            assert_status_only(approval_error(error), status).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn completion_refuses_ineligible_accounts_and_sanitizes_storage_failures() {
+        assert_status_only(
+            completion_error(CompletionError::Approval(ApprovalError::Ended)),
+            StatusCode::GONE,
+        )
+        .await;
+        assert_status_only(
+            completion_error(CompletionError::Denied),
+            StatusCode::FORBIDDEN,
+        )
+        .await;
+        for error in [
+            CompletionError::NotConfigured,
+            CompletionError::Database(sqlx::Error::Protocol("private database detail".into())),
+            CompletionError::Issue(IssueError::Storage(sqlx::Error::PoolClosed)),
+        ] {
+            assert_status_only(completion_error(error), StatusCode::SERVICE_UNAVAILABLE).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn enrollment_exposes_only_the_codes_a_person_can_correct() {
+        for (error, code) in [
+            (EnrollmentError::InvalidName, "name"),
+            (EnrollmentError::CodeGone, "code"),
+        ] {
+            let error = enrollment_error(error);
+            assert!(matches!(error, ApiError::CodedRefusal { code: actual, .. } if actual == code));
+            let response = error.into_response();
+            assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+            let bytes = to_bytes(response.into_body(), 1024).await.unwrap();
+            let body: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(body["code"], code);
+        }
+        assert_status_only(
+            enrollment_error(EnrollmentError::Approval(ApprovalError::Expired)),
+            StatusCode::GONE,
+        )
+        .await;
+        for error in [
+            EnrollmentError::AlreadySignedIn,
+            EnrollmentError::AlreadyLinked,
+            EnrollmentError::ApprovalRequired,
+            EnrollmentError::PasskeyRejected(WebauthnError::InvalidClientDataType),
+        ] {
+            assert_status_only(enrollment_error(error), StatusCode::FORBIDDEN).await;
+        }
+        for error in [
+            EnrollmentError::NotConfigured,
+            EnrollmentError::PasskeyUnavailable,
+            EnrollmentError::PasskeyOptions(WebauthnError::InvalidClientDataType),
+            EnrollmentError::Database(sqlx::Error::Protocol("private database detail".into())),
+            EnrollmentError::Issue(IssueError::Storage(sqlx::Error::PoolClosed)),
+        ] {
+            assert_status_only(enrollment_error(error), StatusCode::SERVICE_UNAVAILABLE).await;
+        }
+    }
+}
