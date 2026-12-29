@@ -40,7 +40,7 @@ shared/                              code more than one app uses
 ```
 
 - An app's server code and web code sit together under its folder. CAD, Help and Settings have screens only. [`cad/`](cad-design-v1.md) is in every release that has Projects.
-- Slicer owns the browser editor, [slicing SDK](../adr/0037-slicing-sdk.md), upstream engine integrations and [optional server jobs](slicer-jobs.md). The experimental Rust engine is separate. Its [last in-tree reference](https://github.com/prism3d-app/prism3d/blob/510c9327ee342954547f22f5554b135c7ed1a835/docs/development/slicer-engine.md) documents the original algorithms, fixtures and measurements.
+- The Slicer app owns the browser editor, [integration tests](orca-browser-proof.md) and [optional server jobs](slicer-jobs.md). [Prism3D Slicer](../adr/0037-slicing-sdk.md) owns the headless SDK, experimental engine builds and qualification. The experimental Rust engine is separate. Its [last in-tree reference](https://github.com/prism3d-app/prism3d/blob/510c9327ee342954547f22f5554b135c7ed1a835/docs/development/slicer-engine.md) documents the original algorithms, fixtures and measurements.
 - `host/` contains the common host and the release entry points. Only the entry points link the selected backend implementations and register them together ([ADR 0003](../adr/0003-compile-time-crates.md)). Keep domain logic out of that wiring.
 - `observations/service/` owns the installation's [measurement history](../adr/0013-sampled-readings.md) and its migrations. Apps use the contract in `shared/contracts`, not a copy of the storage code.
 - `storage/service/` owns [managed storage](../adr/0029-managed-storage.md). Extract the reusable adapters and registry, not Projects' revision, membership or retention rules.

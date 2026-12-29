@@ -27,7 +27,7 @@ Chosen option: **a public plate protocol and SDK in [Prism3D Slicer](https://git
 
 Keep executable examples and a headless browser test, not a separate playground. Exercise a pinned engine, native profiles, a local fixture, progress, diagnostics, download and cancellation without the Prism3D shell, Lit elements, account, server API, Extension Store service or printer. Inside Prism3D the [Extension Store](0036-extension-store.md) still controls which packages may run. A public SDK is not permission to sideload an engine.
 
-Prism3D owns the editable document, UI, preview rendering, job authorization, Library and Production. It pins reviewed SDK and engine artifacts by immutable identity. Before switching inputs, compare the standalone build with the in-tree proof and run the application’s import, preview and download tests on those exact artifacts. Neither repository requires a checkout of the other. The [existing proof](../development/orca-browser-proof.md) is an experiment, not a production package.
+Prism3D owns the editable document, UI, preview rendering, job authorization, Library and Production. It pins reviewed SDK and engine artifacts by immutable identity. Before switching inputs, compare standalone outputs with the [recorded evidence](../development/orca-u1-comparison.md) and run the application’s import, preview and download tests on those exact artifacts. Neither repository requires a checkout of the other. The [existing proof](../development/orca-browser-proof.md) is an experiment, not a production package.
 
 ### The plate contract
 

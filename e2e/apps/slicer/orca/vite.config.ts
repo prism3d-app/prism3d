@@ -7,11 +7,11 @@ const root = resolve(import.meta.dirname, "../../../..");
 const measurement = process.env["PRISM3D_ORCA_MEASURE"];
 const fine = measurement === "fine";
 
-// Only these two local build outputs may enter the fixture. Never execute an
-// import from target/ or let Vite serve that directory as public assets.
+// Check the standalone exports against the fixture's own pins. Never import
+// from target/ or let Vite serve that directory as public assets.
 function verified(name: "browser.mjs" | "browser.wasm") {
   const variant = fine ? "browser-fine" : "browser";
-  const lock = readFileSync(resolve(root, `tools/ci/orca_wasm/${variant}.sha256`), "utf8");
+  const lock = readFileSync(resolve(import.meta.dirname, `${variant}.sha256`), "utf8");
   const bytes = readFileSync(resolve(root, `target/orca-${variant}`, name));
   const digest = createHash("sha256").update(bytes).digest("hex");
   if (!lock.split("\n").includes(`${digest}  ${name}`)) throw new Error(`Unexpected ${name} digest`);
