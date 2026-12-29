@@ -45,7 +45,10 @@ pub(super) fn routes() -> Router<Arc<Broker>> {
 async fn bounded(request: Request, next: Next) -> ApiResult {
     tokio::time::timeout(MACHINE_TIMEOUT, next.run(request))
         .await
-        .map_err(|_| ApiError::Status(StatusCode::REQUEST_TIMEOUT))
+        .map_err(|elapsed| {
+            tracing::debug!(%elapsed, "hosted broker machine request timed out");
+            ApiError::Status(StatusCode::REQUEST_TIMEOUT)
+        })
 }
 
 /// A verified installation with public keys supplied by the trusted broker registry.
