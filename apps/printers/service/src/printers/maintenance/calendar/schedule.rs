@@ -1,3 +1,5 @@
+use std::str::FromStr;
+
 use chrono::{Datelike, Days, Months, NaiveDate};
 use serde::{Deserialize, Serialize};
 
@@ -38,10 +40,10 @@ impl Unit {
     }
 }
 
-impl TryFrom<&str> for Unit {
-    type Error = std::io::Error;
+impl FromStr for Unit {
+    type Err = std::io::Error;
 
-    fn try_from(unit: &str) -> Result<Self, Self::Error> {
+    fn from_str(unit: &str) -> Result<Self, Self::Err> {
         match unit {
             "days" => Ok(Self::Days),
             "weeks" => Ok(Self::Weeks),
@@ -85,7 +87,7 @@ pub(super) fn date(
     from: NaiveDate,
 ) -> sqlx::Result<Option<NaiveDate>> {
     let unit = unit
-        .map(Unit::try_from)
+        .map(str::parse::<Unit>)
         .transpose()
         .map_err(sqlx::Error::decode)?;
     Ok(unit
