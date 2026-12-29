@@ -230,10 +230,18 @@ the bytes that went into the engine, not the whole original file. A refused
 save neither creates a project nor leaves a source file on its own.
 An ordinary upload and a server save cannot replay one another. A Library rejection of an
 oversized or over-expanded 3MF returns `413 limit`, not a temporary outage.
-Each new save intent creates a new sliced file. Saving a later slice as a
-revision of that same file needs an explicit target file, planned in
-[#1165](https://github.com/prism3d-app/prism3d/issues/1165). Equal names do
-not select an existing file for revision.
+The existing per-plate save always adds a sliced file. A reviewed batch item
+can instead name an exact earlier sliced revision as its parent. Projects
+checks the same source, prepared bytes, and known plate number before
+publishing it as a new revision under ordinary writer and file locks. Equal
+names do not select a parent. Earlier metadata without a plate number is
+eligible only as a reviewed exact-input candidate.
+
+The save review reads `GET /api/projects/library/{project}/revisions/{source}/server-slice-history?input_sha256=…&number=…&format=…`.
+This bounded read returns up to twelve compatible current tips, one per
+sliced file, without getting result bytes. The comparison reads the prior
+recipe and compares it with the fresh selected recipe. A catalog without
+the older exact version must not imply that the old result can be reproduced.
 
 For a local 257 MiB transfer in each direction with both actual Caddyfiles,
 put Caddy 2 on `PATH` and run `cargo test --locked -p project-service --bin
@@ -254,8 +262,25 @@ are defined in the [job model](../../apps/slicer/service/src/model.rs).
 | `POST /jobs/file` | Send the [current file and plate descriptions](../../apps/slicer/service/src/lookup.rs). A source is `{"device":"<draft UUID>"}` or `{"library":{"project":"<UUID>","file":"<UUID>","revision":"<UUID>"}}`. The response lists jobs for this file and identifies `current` sliced plates in each. |
 | `POST /jobs/{job}` | Send `{attempt, change}`. Change is `"cancel"`, `{"edit":"<plate UUID>"}` or `"retry"`. A later attempt rejects a stale command. |
 | `GET /jobs/{job}/{plate}/download` | Retrieve verified bytes as an attachment. |
+| `GET /results/download` | Navigate directly with repeated `item=NUMBER:JOB_UUID:PLATE_UUID` query parameters to download a ZIP attachment. |
 | `POST /jobs/{job}/{plate}/save` | For a Library job, send `{destination, save_id, name}` to explicitly save via Projects. Use a filename stem such as `Spool holder · Plate 02`, without `.gcode`, `.bgcode` or `.3mf`. The server adds the actual extension and applies Library filename rules. Return the new revision ID. |
 | `POST /jobs/{job}/{plate}/save-device` | For a device job, send `X-Prism3D-Upload: 1` and multipart `plan` (`{save_id, destination, name}`) followed by `source` (original file with its filename). Select `{type:"existing", project_id}` or `{type:"new", title}`. Projects resolves storage. The sliced file comes from the authorized job, never the multipart body. Return `{project_id, source_revision_id, revision_id}` for the two saved files. |
+| `POST /results/save` | Save 1–16 current Library results from one exact source in one transaction. Send `{save_id, destination, items}` where `destination` is a project UUID and each item is `{job, plate, number, name, parent_revision_id?}`. Return `{project_id, source_revision_id, revisions:[{job, plate, revision_id}]}` in selection order. |
+| `POST /results/save-device` | Use the same batch `items` without parents, the device destination selector and upload marker above, and multipart `plan` plus the original `source`. Save the source once and all selected results in one transaction. The response has the same shape as `/results/save`. |
+
+Batch receipts bind the selected results, destination and original bytes
+when applicable. An exact confirmed retry returns the same receipt even
+after the private jobs expire. If any plate cannot be saved, none of the
+batch is published. Saving and downloading do not submit print work.
+
+An archive requires 2–16 distinct positive plate numbers and distinct job/plate
+pairs from one exact draft or Library revision. Every result must be complete,
+unexpired, accessible to its original submitter and verified before the response
+starts. The ZIP streams the unchanged files in plate order as `Plate-N.gcode`,
+`Plate-N.bgcode` or `Plate-N.3mf`, without creating any Library or temporary
+archive file. Four simultaneous archives can hold leases (`429 busy` if full).
+Abandoning the response releases its remaining read leases. A read error after
+preflight aborts the stream without completing the archive.
 
 Use a fresh job UUID per intent and retain it for an identical retry of a lost
 upload response. Changing bytes, target, plate order or settings under that ID

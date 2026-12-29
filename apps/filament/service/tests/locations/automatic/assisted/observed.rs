@@ -87,7 +87,7 @@ async fn only_the_current_detection_can_be_claimed_and_manual_finish_requires_st
 async fn standalone_interruption_leaves_a_manual_timer_even_after_power_returns_and_goes_idle() {
     let (service, person) = support::local::with_user().await;
     let dryer = Dryer::new(service).await;
-    let user = person.client(0);
+    let user = person.client(0).await;
     let spool = dryer.spool(None).await;
     dryer.enable().await;
     let id = dryer.start_plan(&user, &plan(&[&spool])).await;

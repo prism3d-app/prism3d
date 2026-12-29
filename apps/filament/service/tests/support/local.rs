@@ -1,7 +1,7 @@
 //! Standalone private API requests authenticate with a cookie, never proxy identity headers.
 
 use super::Service;
-use prism3d_identity::cookie::{SessionKey, Way, way_cookie};
+use prism3d_identity::cookie::{SessionKey, Way};
 use prism3d_identity::cookie_headers::SESSION_COOKIE;
 use reqwest::{Client, header};
 use sqlx::PgPool;
@@ -11,6 +11,7 @@ pub struct Person {
     pub id: Uuid,
     pub passkey: Uuid,
     key: SessionKey,
+    host: PgPool,
 }
 
 impl Person {
@@ -38,21 +39,33 @@ impl Person {
         .execute(pool)
         .await
         .expect("local passkey");
-        Self { id, passkey, key }
+        Self {
+            id,
+            passkey,
+            key,
+            host: pool.clone(),
+        }
     }
 
-    pub async fn another_device(&self, pool: &PgPool) -> Self {
-        Self::device(pool, self.key, self.id).await
+    pub async fn another_device(&self) -> Self {
+        Self::device(&self.host, self.key, self.id).await
     }
 
-    pub fn cookie(&self, version: i64) -> String {
-        let value = way_cookie(&self.key, Way::Passkey(self.passkey), self.id, version);
+    pub async fn cookie(&self, version: i64) -> String {
+        let value = test_support::browser_cookie(
+            &self.host.clone().into(),
+            &self.key,
+            Way::Passkey(self.passkey),
+            self.id,
+            version,
+        )
+        .await;
         format!("{SESSION_COOKIE}={value}")
     }
 
-    pub fn client(&self, version: i64) -> Client {
+    pub async fn client(&self, version: i64) -> Client {
         let mut headers = header::HeaderMap::new();
-        headers.insert(header::COOKIE, self.cookie(version).parse().unwrap());
+        headers.insert(header::COOKIE, self.cookie(version).await.parse().unwrap());
         Client::builder().default_headers(headers).build().unwrap()
     }
 }
@@ -88,7 +101,7 @@ pub async fn with_settings(
     let admin = Person::seed(&host.pool, key, "Ada", "admin").await;
     let user = Person::seed(&host.pool, key, "Grace", "user").await;
     (
-        super::serving(database, host, None, server, admin.client(0)),
+        super::serving(database, host, None, server, admin.client(0).await),
         user,
     )
 }

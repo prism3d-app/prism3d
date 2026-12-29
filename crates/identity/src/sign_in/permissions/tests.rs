@@ -1,5 +1,5 @@
 use super::*;
-use crate::cookie::{Way, way_cookie};
+use crate::cookie::Way;
 use crate::sign_in::{Target, admitted, authorize};
 use crate::{ForwardedIdentity, Product, Provider};
 use serde_json::json;
@@ -49,12 +49,16 @@ async fn signed_in(host: &AppState, profile: Uuid, role: &str) -> HeaderMap {
         ])
         .take();
     query_pool!(&host.pool, insert, query_with, execute).unwrap();
-    cookie_headers(&way_cookie(
-        &host.session_key,
-        Way::Passkey(credential),
-        profile,
-        0,
-    ))
+    issued_cookie(host, Way::Passkey(credential), profile).await
+}
+
+async fn issued_cookie(host: &AppState, way: Way, profile: Uuid) -> HeaderMap {
+    let mut change = host.pool.begin().await.unwrap();
+    let issued = session::issue(host, &HeaderMap::new(), &mut change, way, profile, 0)
+        .await
+        .unwrap();
+    change.commit().await.unwrap();
+    cookie_headers(&issued.secret.to_cookie())
 }
 
 fn cookie_headers(cookie: &str) -> HeaderMap {
@@ -125,6 +129,32 @@ async fn unreadable_authority_is_not_a_signed_out_or_admitted_session() {
 }
 
 #[tokio::test]
+async fn a_revoked_browser_cannot_reuse_previously_admitted_write_evidence() {
+    let database = HostDatabase::start().await;
+    let host = host(&database.pool);
+    let headers = signed_in(&host, ADMIN, "admin").await;
+    let caller = session::checked_session(&host, &headers)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut logout = host.pool.begin().await.unwrap();
+    assert!(
+        browser_sessions::revoke(
+            &mut logout,
+            caller.installation_id,
+            caller.profile_id,
+            caller.id,
+            Utc::now(),
+        )
+        .await
+        .unwrap()
+    );
+    logout.commit().await.unwrap();
+    let mut write = host.pool.begin().await.unwrap();
+    assert!(!hold(&mut write, &caller, Action::Administer).await.unwrap());
+}
+
+#[tokio::test]
 async fn provider_cookies_use_the_same_binding_for_admission_and_write_rechecks() {
     let database = HostDatabase::start().await;
     let mut host = host(&database.pool);
@@ -148,15 +178,15 @@ async fn provider_cookies_use_the_same_binding_for_admission_and_write_rechecks(
         ])
         .take();
     query_pool!(&host.pool, link, query_with, execute).unwrap();
-    let headers = cookie_headers(&way_cookie(
-        &host.session_key,
+    let headers = issued_cookie(
+        &host,
         Way::Linked {
             provider: PROVIDER,
             link: LINK,
         },
         USER,
-        0,
-    ));
+    )
+    .await;
 
     for (providers, expected) in [
         (vec![provider(issuer)], Ok(ForwardedIdentity::User(USER))),

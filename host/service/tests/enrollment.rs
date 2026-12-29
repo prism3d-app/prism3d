@@ -27,8 +27,29 @@ async fn setup(pool: &HostPool) -> sqlx::Result<Uuid> {
     Ok(profiles::good_code(pool, &code).await?.expect("setup"))
 }
 
+async fn admit(pool: &HostPool, arrival: &Arrival<'_>) -> sqlx::Result<Admission> {
+    let mut change = pool.begin().await?;
+    let admission = profiles::admit(&mut change, arrival).await?;
+    change.commit().await?;
+    Ok(admission)
+}
+
+async fn linked_session(
+    pool: &HostPool,
+    profile: Uuid,
+    issuer: &str,
+    subject: &str,
+) -> sqlx::Result<(Uuid, i64)> {
+    let mut change = pool.begin().await?;
+    let link = profiles::linked_session(&mut change, profile, issuer, subject)
+        .await?
+        .ok_or(sqlx::Error::RowNotFound)?;
+    change.commit().await?;
+    Ok(link)
+}
+
 async fn enroll(pool: &HostPool, subject: &str, code: Uuid) -> sqlx::Result<Uuid> {
-    let Admission::Joined(id) = profiles::admit(pool, &arrival(subject, Some(code))).await? else {
+    let Admission::Joined(id) = admit(pool, &arrival(subject, Some(code))).await? else {
         panic!("expected a new profile");
     };
     Ok(id)
@@ -44,13 +65,12 @@ async fn setup_has_one_winner_even_with_two_verified_accounts() -> sqlx::Result<
         Err(PermissionError::Conflict)
     ));
     assert_eq!(
-        profiles::admit(pool, &arrival("Ada", None)).await?,
+        admit(pool, &arrival("Ada", None)).await?,
         Admission::Unknown
     );
     let ada = arrival("Ada", Some(code));
     let grace = arrival("Grace", Some(code));
-    let (first, second) =
-        tokio::try_join!(profiles::admit(pool, &ada), profiles::admit(pool, &grace))?;
+    let (first, second) = tokio::try_join!(admit(pool, &ada), admit(pool, &grace))?;
     assert!(matches!(
         (first, second),
         (Admission::Joined(_), Admission::CodeGone) | (Admission::CodeGone, Admission::Joined(_))
@@ -121,11 +141,11 @@ async fn invitation_rechecks_issuer_and_only_creates_a_user() -> sqlx::Result<()
         "update profiles set suspended=true where id=$1",
         admin
     )?;
-    assert_eq!(profiles::admit(pool, &invitee).await?, Admission::CodeGone);
+    assert_eq!(admit(pool, &invitee).await?, Admission::CodeGone);
     let ada = arrival("Ada", None);
-    assert_eq!(profiles::admit(pool, &ada).await?, Admission::Linked(admin));
+    assert_eq!(admit(pool, &ada).await?, Admission::Linked(admin));
     assert!(matches!(
-        profiles::linked_session(pool, admin, ada.issuer, ada.subject).await,
+        linked_session(pool, admin, ada.issuer, ada.subject).await,
         Err(sqlx::Error::RowNotFound)
     ));
     Ok(())
@@ -137,25 +157,25 @@ async fn admin_recovery_does_not_take_over_an_identity() -> sqlx::Result<()> {
     let pool = &database.pool;
     let original = enroll(pool, "Ada", setup(pool).await?).await?;
     let ada = arrival("Ada", None);
-    let link = profiles::linked_session(pool, original, ada.issuer, ada.subject).await?;
+    let link = linked_session(pool, original, ada.issuer, ada.subject).await?;
     let old = bootstrap::recovery_code(pool).await.unwrap();
     let new = bootstrap::recovery_code(pool).await.unwrap();
     assert!(profiles::good_code(pool, &old).await?.is_none());
     assert!(device_codes::good(pool, &new).await?.is_none());
     let code = profiles::good_code(pool, &new).await?.unwrap();
     assert_eq!(
-        profiles::admit(pool, &arrival("Ada", Some(code))).await?,
+        admit(pool, &arrival("Ada", Some(code))).await?,
         Admission::Linked(original)
     );
     let recovered = enroll(pool, "Grace", code).await?;
     assert_ne!(original, recovered);
     assert_eq!(role(pool, recovered).await?, "admin");
     assert_eq!(
-        profiles::linked_session(pool, original, ada.issuer, ada.subject).await?,
+        linked_session(pool, original, ada.issuer, ada.subject).await?,
         link
     );
     assert_eq!(
-        profiles::admit(pool, &arrival("Lin", Some(code))).await?,
+        admit(pool, &arrival("Lin", Some(code))).await?,
         Admission::CodeGone
     );
     Ok(())
@@ -313,7 +333,7 @@ async fn grants_and_credentials_survive_restart_not_removal() -> sqlx::Result<()
     let pool = &database.pool;
     let profile = enroll(pool, "Ada", setup(pool).await?).await?;
     let ada = arrival("Ada", None);
-    let (link, _) = profiles::linked_session(pool, profile, ada.issuer, ada.subject).await?;
+    let (link, _) = linked_session(pool, profile, ada.issuer, ada.subject).await?;
     let mut tx = lock_owner(pool, profile).await?;
     device_codes::make(&mut tx, device_codes::Kind::Recovery, profile).await?;
     tx.commit().await?;

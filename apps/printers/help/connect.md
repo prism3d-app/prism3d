@@ -20,7 +20,7 @@ Enter the **API key** only if Moonraker requires one. Choose **Connect**.
 
 ### Prusa
 
-Enter the printer’s PrusaLink address and the **API key** from the printer’s network settings. Choose **Connect**. You do not need a Prusa account for this connection.
+Enter the printer’s PrusaLink address and the **API key** from the printer’s network settings. If you have a Buddy3D, select **Buddy3D camera** and enter the camera’s private IP address, not the printer’s. The feed is shared with anyone in the workshop who can see the printer. Choose **Connect**. You do not need a Prusa account for this connection.
 
 ### Bambu Lab
 
@@ -38,8 +38,13 @@ Your Prusa Connect account is private to your profile. If you do not have **Add 
 
 1. In **Add printer**, choose **Prusa Connect** under **Printer type**. Choose a saved connection or name a new one and sign in on Prusa’s site.
 2. Select the printers you want and choose **Test selected**. If a check fails, make sure the printer is online in Prusa Connect and retry, or continue with the printers that passed.
-3. Check the names and locations, then choose **Review**. If a printer matches an existing PrusaLink printer, check which card it will link to. The workshop keeps its local connection and your account stays private.
-4. Confirm the additions or links, then choose **Done**.
+3. Check the names and locations for your profile. Admins can also set up local connections and cameras on the same **Add printer** form.
+4. Choose **Review** and check what will be shared. Prism3D verifies that the local and cloud connections identify the same printer before sharing. If a local check fails, go back to correct its details or continue without sharing. After you confirm the additions or links, choose **Done**.
+
+### Local connections and cameras
+
+- To share a new local connection, select **Add PrusaLink and share with the workshop**. Enter the printer’s local address, PrusaLink API key, model and a separate workshop name and optional location. You can also enter a camera URL or the private IP address of a Buddy3D. The local camera is shared with the printer; your Prusa Connect account stays private.
+- To keep the printer personal, leave sharing off. You can still add a private **Buddy3D camera IP**. If Prism3D finds a matching workshop printer, it links your Prusa Connect connection to that card without changing the workshop connection or camera.
 
 ## Check the connection
 

@@ -2,7 +2,7 @@
 
 use axum::extract::{DefaultBodyLimit, FromRequestParts, Query, State, rejection::QueryRejection};
 use axum::http::{HeaderValue, Method, StatusCode, header, request::Parts};
-use axum::response::{IntoResponse, Redirect, Response};
+use axum::response::{Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router, middleware};
 use serde::Deserialize;
@@ -10,18 +10,20 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::Failure;
-use super::discovery::Verified;
-use super::discovery::printers::DetailTarget;
-use super::store::{self, Accounts, Action, Check, Destination, NO_KEY, STALE};
+use super::store::{self, Accounts, Action, Destination, NO_KEY};
 use crate::app::AppState;
 use crate::error::{ApiError, ApiResult, internal};
 use crate::machines_key_check as key_check;
 
 mod buddy;
+mod check;
+mod enrollment;
 mod fleet;
 mod local;
 mod photo;
 mod poll;
+
+use check::{Request, check};
 
 pub(crate) fn routes(state: &AppState, host: prism3d_host::Host) -> Router<AppState> {
     let base = "/api/connected-accounts/prusa";
@@ -295,84 +297,8 @@ async fn printers(
     Profile(profile): Profile,
     Json(action): Json<Action>,
 ) -> ApiResult {
-    check(&state, profile, action, Some(fleet::Request::Discover)).await
-}
-
-// Storage failures stop the request. Provider failures must still go
-// through checked() to release the lease and persist credential changes.
-async fn verified(
-    account: &Accounts<'_>,
-    saved: &store::Saved,
-    check: Uuid,
-    grant: &mut super::Grant,
-) -> ApiResult<Result<Verified, Failure>> {
-    match grant.ensure_current().await {
-        Ok(true) => {
-            // Rotation can invalidate the old credential immediately.
-            // Persist the new one before a slow probe or browser disconnect.
-            let tx = account
-                .checked(saved, check, Some(&grant.tokens), Check::Renewed)
-                .await?;
-            store::commit(tx).await?;
-        }
-        Ok(false) => (),
-        Err(error) => return Ok(Err(error)),
-    }
-    Ok(grant.verified_for(&saved.subject_hash).await)
-}
-
-async fn check(
-    state: &AppState,
-    profile: Uuid,
-    action: Action,
-    request: Option<fleet::Request<'_>>,
-) -> ApiResult {
-    let account = accounts(state, profile, false).await?;
-    let check = Uuid::new_v4();
-    let saved = account.checkout(action, check).await?;
-    run_check(&account, action, check, saved, request).await
-}
-
-async fn run_check(
-    account: &Accounts<'_>,
-    action: Action,
-    check: Uuid,
-    saved: store::Saved,
-    request: Option<fleet::Request<'_>>,
-) -> ApiResult {
-    let mut grant = account.open(&saved).ok_or(STALE)?;
-    let session = verified(account, &saved, check, &mut grant).await?;
-    let result = match (session, &request) {
-        (Ok(session), Some(current)) => {
-            let active = |target: Option<DetailTarget>| async move {
-                account.active(action.id, check).await?;
-                if let fleet::Request::Poll(poll) = current {
-                    return poll.active(account, action, target).await;
-                }
-                Ok(true)
-            };
-            let selection = current.selection();
-            session.printers(&selection, active).await.map(Some)
-        }
-        (Ok(_), None) => Ok(None),
-        (Err(failure), _) => Err(failure),
-    };
-    poll::confirm_viewer(request.as_ref(), account, action, check).await?;
-    let tokens = (!matches!(result, Err(Failure::Reconnect))).then_some(&grant.tokens);
-    let outcome = match &result {
-        Err(error) => Check::Failed(error),
-        Ok(_) if matches!(request, Some(fleet::Request::Poll(_))) => Check::Polled,
-        Ok(_) => Check::Verified,
-    };
-    let tx = account.checked(&saved, check, tokens, outcome).await?;
-    match (request, result) {
-        (Some(request), Ok(Some(page))) => request.finish(account, &saved, check, page, tx).await,
-        (_, result) => {
-            store::commit(tx).await?;
-            result.map_err(provider_error)?;
-            Ok(StatusCode::NO_CONTENT.into_response())
-        }
-    }
+    let request = Request::Fleet(fleet::FleetRequest::Discover);
+    check(&state, profile, action, Some(request)).await
 }
 
 #[derive(Deserialize)]

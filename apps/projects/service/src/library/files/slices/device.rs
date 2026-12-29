@@ -2,7 +2,9 @@
 use std::fs::File;
 
 use axum::{extract::Multipart, http::StatusCode};
+use prism3d_contracts::slicer_v2::publication::DeviceDestination as Destination;
 use sea_query::{Func, Query};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::time::timeout;
@@ -42,20 +44,25 @@ struct Plan {
     name: String,
 }
 
-#[derive(Deserialize, Serialize)]
-#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
-enum Destination {
-    Existing { project_id: Uuid },
-    New { title: String },
+pub(super) async fn receive<P: DeserializeOwned>(
+    body: Multipart,
+    plan_limit: usize,
+) -> Result<(P, String, File), ApiError> {
+    timeout(upload::UPLOAD_TIMEOUT, read(body, plan_limit))
+        .await
+        .map_err(|_elapsed| ApiError(StatusCode::REQUEST_TIMEOUT, "Upload timed out."))?
 }
 
-async fn receive(mut body: Multipart) -> Result<(Plan, String, File), ApiError> {
+async fn read<P: DeserializeOwned>(
+    mut body: Multipart,
+    plan_limit: usize,
+) -> Result<(P, String, File), ApiError> {
     let mut plan = None;
     let mut source = None;
     while let Some(field) = body.next_field().await.map_err(upload::multipart_failed)? {
         match (field.name(), field.file_name()) {
             (Some("plan"), None) if plan.is_none() => {
-                let text = upload::read_text(field).await?;
+                let text = upload::read_bounded_text(field, plan_limit).await?;
                 // Keep parser details from the untrusted plan out of the public reply.
                 plan = Some(serde_json::from_str(&text).map_err(|_parse_error| invalid_plan())?);
             }
@@ -103,47 +110,54 @@ impl Request {
             .map(DeviceSliceSaved::from_receipt)
             .transpose()
     }
+}
 
-    async fn lock_receipt(&self, tx: &mut Transaction<'_>) -> Result<(), ApiError> {
-        if tx.engine() == Engine::Postgres {
-            // Identical saves must not race for the same staged Storage
-            // objects. Lock only this receipt; no project row is held for I/O.
-            let identity = format!("device-slice:{}:{}", self.profile, self.plan.save_id);
-            let key = Func::cust("hashtextextended").arg(identity).arg(9_i64);
-            let lock = Query::select()
-                .expr(Func::cust("pg_advisory_xact_lock").arg(key))
-                .take();
-            query_tx!(tx, lock, query_with, execute)?;
+pub(super) async fn lock_receipt(
+    tx: &mut Transaction<'_>,
+    profile: Uuid,
+    save_id: Uuid,
+) -> Result<(), ApiError> {
+    if tx.engine() == Engine::Postgres {
+        // Identical saves must not race for the same staged Storage
+        // objects. Lock only this receipt; no project row is held for I/O.
+        let identity = format!("device-slice:{profile}:{save_id}");
+        let key = Func::cust("hashtextextended").arg(identity).arg(9_i64);
+        let lock = Query::select()
+            .expr(Func::cust("pg_advisory_xact_lock").arg(key))
+            .take();
+        query_tx!(tx, lock, query_with, execute)?;
+    }
+    Ok(())
+}
+
+pub(super) async fn binding(
+    tx: &mut Transaction<'_>,
+    destination: &Destination,
+) -> Result<(Uuid, Option<Uuid>), ApiError> {
+    match *destination {
+        Destination::Existing { project_id } => {
+            let (location, revision) = store::writer_location(tx, project_id, false).await?;
+            Ok((location, Some(revision)))
         }
-        Ok(())
-    }
-
-    async fn binding(&self, tx: &mut Transaction<'_>) -> Result<(Uuid, Option<Uuid>), ApiError> {
-        match self.plan.destination {
-            Destination::Existing { project_id } => {
-                let (location, revision) = store::writer_location(tx, project_id, false).await?;
-                Ok((location, Some(revision)))
-            }
-            Destination::New { ref title } => {
-                grouped::valid_title(title)?;
-                Ok((settings::default_id(tx).await?, None))
-            }
+        Destination::New { ref title } => {
+            grouped::valid_title(title)?;
+            Ok((settings::default_id(tx).await?, None))
         }
     }
+}
 
-    async fn lock_writer(
-        &self,
-        tx: &mut Transaction<'_>,
-    ) -> Result<Option<(Uuid, Uuid)>, ApiError> {
-        let current = match self.plan.destination {
-            Destination::Existing { project_id } => {
-                Some(store::writer_location(&mut *tx, project_id, true).await?)
-            }
-            Destination::New { .. } => None,
-        };
-        settings::lock(tx).await?;
-        Ok(current)
-    }
+pub(super) async fn lock_writer(
+    tx: &mut Transaction<'_>,
+    destination: &Destination,
+) -> Result<Option<(Uuid, Uuid)>, ApiError> {
+    let current = match *destination {
+        Destination::Existing { project_id } => {
+            Some(store::writer_location(&mut *tx, project_id, true).await?)
+        }
+        Destination::New { .. } => None,
+    };
+    settings::lock(tx).await?;
+    Ok(current)
 }
 
 impl SliceLibrary {
@@ -163,9 +177,7 @@ impl SliceLibrary {
             return Err(invalid_plan());
         }
         let lease = state.begin_transfer()?;
-        let (plan, name, file) = timeout(upload::UPLOAD_TIMEOUT, receive(intent.upload))
-            .await
-            .map_err(|_elapsed| ApiError(StatusCode::REQUEST_TIMEOUT, "Upload timed out."))??;
+        let (plan, name, file) = receive(intent.upload, crate::MAX_IMPORT_TEXT_BYTES).await?;
         let original =
             with_codec(lease.clone(), move || StagedOriginal::capture(file, name)).await?;
         let fingerprint =
@@ -191,14 +203,14 @@ impl Request {
     ) -> Result<DeviceSliceSaved, ApiError> {
         let receipt_guard = state
             .pool
-            .device_slice(self.profile, self.plan.save_id)
+            .slice_publication(self.profile, self.plan.save_id)
             .await;
         let mut tx = state.pool.begin().await?;
-        self.lock_receipt(&mut tx).await?;
+        lock_receipt(&mut tx, self.profile, self.plan.save_id).await?;
         if let Some(saved) = self.replay(&mut tx).await? {
             return Ok(saved);
         }
-        let (location, revision) = self.binding(&mut tx).await?;
+        let (location, revision) = binding(&mut tx, &self.plan.destination).await?;
         settings::reserve(&mut tx, location).await?;
         let backend = settings::backend(&mut tx, state, location).await?;
         let staged = tx
@@ -218,7 +230,7 @@ impl Request {
                 Ok::<_, ApiError>((files, leftovers))
             }))
             .await;
-        let current = self.lock_writer(&mut tx).await?;
+        let current = lock_writer(&mut tx, &self.plan.destination).await?;
         if let Some(saved) = self.replay(&mut tx).await? {
             return Ok(saved);
         }
@@ -240,68 +252,6 @@ impl Request {
         Ok(saved)
     }
 
-    async fn source(
-        &self,
-        tx: &mut Transaction<'_>,
-        location: Uuid,
-        source: &StagedFile,
-    ) -> Result<(Uuid, Saved, Option<Uuid>), ApiError> {
-        match &self.plan.destination {
-            Destination::Existing { project_id } => {
-                let id = *project_id;
-                let save = Save {
-                    project: id,
-                    profile: self.profile,
-                    source: Source::Upload(Uuid::new_v4()),
-                    source_url: None,
-                    parent: None,
-                    model: None,
-                    derivation: None,
-                    lock_session: None,
-                    file: source,
-                };
-                Ok((id, save.publish_upload(tx).await?, None))
-            }
-            Destination::New { title } => {
-                let upload = Import {
-                    mode: intake::Mode::Attributed,
-                    method: "device",
-                    import_id: self.plan.save_id,
-                    location_id: Some(location),
-                    title: Some(title.trim().to_owned()),
-                    source_url: None,
-                    creator: None,
-                    license: None,
-                    file_name: source.original.file_name.clone(),
-                    discovery: None,
-                };
-                let first = store::FirstFile {
-                    upload,
-                    embedded: source.embedded.clone(),
-                    staged: source,
-                    intent: Some(&self.fingerprint),
-                };
-                let created = store::insert(tx, self.profile, first, location).await?;
-                let saved = Saved {
-                    file_id: created
-                        .project
-                        .file_id
-                        .ok_or_else(|| ApiError::internal("identify device source"))?,
-                    revision_id: created.revision_id,
-                };
-                credit::record(
-                    tx,
-                    saved.revision_id,
-                    "device",
-                    None,
-                    source.embedded.as_ref(),
-                )
-                .await?;
-                Ok((created.project.id, saved, Some(created.model_id)))
-            }
-        }
-    }
-
     async fn publish(
         self,
         tx: &mut Transaction<'_>,
@@ -309,7 +259,13 @@ impl Request {
         source: &StagedFile,
         result: &StagedFile,
     ) -> Result<Receipt, ApiError> {
-        let (project, original, model) = self.source(tx, location, source).await?;
+        let source_save = SourceSave {
+            profile: self.profile,
+            save_id: self.plan.save_id,
+            destination: &self.plan.destination,
+            fingerprint: &self.fingerprint,
+        };
+        let (project, original, model) = source_save.publish(tx, location, source).await?;
         let slice = SliceReceipt {
             job: self.job,
             metadata: ServerSlice {
@@ -344,6 +300,77 @@ impl Request {
             .record(tx, self.profile, self.plan.save_id, &self.fingerprint)
             .await?;
         Ok(receipt)
+    }
+}
+
+pub(super) struct SourceSave<'a> {
+    pub(super) profile: Uuid,
+    pub(super) save_id: Uuid,
+    pub(super) destination: &'a Destination,
+    pub(super) fingerprint: &'a [u8; 32],
+}
+
+impl SourceSave<'_> {
+    pub(super) async fn publish(
+        &self,
+        tx: &mut Transaction<'_>,
+        location: Uuid,
+        source: &StagedFile,
+    ) -> Result<(Uuid, Saved, Option<Uuid>), ApiError> {
+        match self.destination {
+            Destination::Existing { project_id } => {
+                let id = *project_id;
+                let save = Save {
+                    project: id,
+                    profile: self.profile,
+                    source: Source::Upload(Uuid::new_v4()),
+                    source_url: None,
+                    parent: None,
+                    model: None,
+                    derivation: None,
+                    lock_session: None,
+                    file: source,
+                };
+                Ok((id, save.publish_upload(tx).await?, None))
+            }
+            Destination::New { title } => {
+                let upload = Import {
+                    mode: intake::Mode::Attributed,
+                    method: "device",
+                    import_id: self.save_id,
+                    location_id: Some(location),
+                    title: Some(title.trim().to_owned()),
+                    source_url: None,
+                    creator: None,
+                    license: None,
+                    file_name: source.original.file_name.clone(),
+                    discovery: None,
+                };
+                let first = store::FirstFile {
+                    upload,
+                    embedded: source.embedded.clone(),
+                    staged: source,
+                    intent: Some(self.fingerprint),
+                };
+                let created = store::insert(tx, self.profile, first, location).await?;
+                let saved = Saved {
+                    file_id: created
+                        .project
+                        .file_id
+                        .ok_or_else(|| ApiError::internal("identify device source"))?,
+                    revision_id: created.revision_id,
+                };
+                credit::record(
+                    tx,
+                    saved.revision_id,
+                    "device",
+                    None,
+                    source.embedded.as_ref(),
+                )
+                .await?;
+                Ok((created.project.id, saved, Some(created.model_id)))
+            }
+        }
     }
 }
 

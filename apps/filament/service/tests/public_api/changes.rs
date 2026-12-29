@@ -178,7 +178,7 @@ async fn climate_binding_notices_follow_committed_edits_without_binding_details(
         .await
         .expect("configure the fixture source");
     let shelf = add_shelf(&service, "Sensor shelf").await;
-    let client = user.client(0);
+    let client = user.client(0).await;
     let mut stream = Stream::from_response(
         client
             .get(service.url("/api/filament/events"))

@@ -131,9 +131,9 @@ async fn workshop_and_standalone_mount_the_same_worker_under_local_sign_in() {
             login_index: None,
         };
         let identity = Arc::new(LocalIdentity::new(host.clone()));
-        let _admin = fixture::person(&db.pool, &identity, 10, "admin").await;
+        let _admin = fixture::person(&host, &identity, 10, "admin").await;
         let client = Client::builder()
-            .default_headers(fixture::headers(10))
+            .default_headers(fixture::headers(&host, 10).await)
             .build()
             .unwrap();
         let admission = match mode {

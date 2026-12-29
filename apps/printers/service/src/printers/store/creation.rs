@@ -84,7 +84,9 @@ impl NewPrinter<'_> {
 
 /// Serialize the absence check through insertion across profiles and server
 /// processes. PostgreSQL's transaction-scoped advisory lock covers absent rows.
-async fn lock_prusalink_setup(db: &mut Transaction<'_>) -> sqlx::Result<()> {
+pub(in crate::printers) async fn lock_prusalink_setup(
+    db: &mut Transaction<'_>,
+) -> sqlx::Result<()> {
     if db.engine() == Engine::Sqlite {
         return Ok(());
     }

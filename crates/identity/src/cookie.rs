@@ -9,34 +9,50 @@ use aes_gcm::KeyInit;
 use aes_gcm::aead::Aead;
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use chrono::{DateTime, Duration, Utc};
 use serde::Deserialize;
 use serde::Serialize;
 use uuid::Uuid;
 
-pub(crate) const SESSION_SECONDS: u64 = 14 * 24 * 60 * 60;
+use crate::browser_sessions::{Mode, Record};
+
 pub(crate) const LOGIN_SECONDS: u64 = 5 * 60;
+const DIRECT_PROOF_LIFETIME: Duration = Duration::minutes(5);
 
 pub type SessionKey = [u8; 32];
 
-/// Existing installations may supply more than 32 bytes. Keep the same first
-/// 32 bytes used to seal their current sessions.
+/// Configured deployments may supply more than 32 bytes. The first 32 bytes
+/// seal the pending sign-in ceremonies and identify the local session scope.
 pub fn decode_key(value: &str) -> Option<SessionKey> {
     let bytes = STANDARD.decode(value.trim()).ok()?;
     bytes.get(..32)?.try_into().ok()
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Local authority evidence read from the Host, never a cookie payload.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Session {
     pub way: Way,
     pub profile_id: Uuid,
     pub version: i64,
     pub exp: u64,
+    pub(crate) id: Uuid,
+    pub(crate) installation_id: Uuid,
+    mode: Mode,
+    direct_proof_at: Option<DateTime<Utc>>,
 }
 
 impl Session {
-    /// Seal this session without resetting its original expiry.
-    pub fn sealed(&self, key: &SessionKey) -> String {
-        seal(key, self)
+    pub(crate) fn from_record(installation_id: Uuid, record: Record) -> Self {
+        Self {
+            way: record.way,
+            profile_id: record.profile_id,
+            version: record.access_version,
+            exp: u64::try_from(record.deadline().timestamp()).unwrap_or_default(),
+            id: record.id,
+            installation_id,
+            mode: record.mode,
+            direct_proof_at: record.direct_proof_at,
+        }
     }
 
     pub fn expired(&self) -> bool {
@@ -44,7 +60,11 @@ impl Session {
     }
 
     pub fn recent(&self) -> bool {
-        self.exp > now() + SESSION_SECONDS - LOGIN_SECONDS
+        let now = Utc::now();
+        self.mode == Mode::Personal
+            && self.direct_proof_at.is_some_and(|proof| {
+                proof <= now && now.signed_duration_since(proof) < DIRECT_PROOF_LIFETIME
+            })
     }
 }
 
@@ -72,37 +92,6 @@ pub struct LoginState {
     pub bind: String,
     pub join: Option<Join>,
     exp: u64,
-}
-
-/// A session signed in through a provider.
-pub fn session_cookie(
-    key: &SessionKey,
-    provider: Uuid,
-    link: Uuid,
-    profile_id: Uuid,
-    version: i64,
-) -> String {
-    way_cookie(key, Way::Linked { provider, link }, profile_id, version)
-}
-
-pub fn way_cookie(key: &SessionKey, way: Way, profile_id: Uuid, version: i64) -> String {
-    let session = Session {
-        way,
-        profile_id,
-        version,
-        exp: now() + SESSION_SECONDS,
-    };
-    session.sealed(key)
-}
-
-/// Checks the sealed value and expiry. The host must still validate the profile,
-/// sign-in method and session version against its own records.
-pub fn open_session(key: &SessionKey, value: &str) -> Option<Session> {
-    let session: Session = open(key, value)?;
-    if session.expired() {
-        return None;
-    }
-    Some(session)
 }
 
 impl LoginState {
@@ -209,10 +198,9 @@ mod tests {
     use super::code_challenge;
     use super::login_state;
     use super::open_login_state;
-    use super::open_session;
     use super::random_token;
     use super::safe_next;
-    use super::session_cookie;
+    use crate::browser_sessions::Secret;
     use uuid::Uuid;
 
     fn new_key() -> [u8; 32] {
@@ -222,43 +210,15 @@ mod tests {
     }
 
     #[test]
-    fn session_round_trip_names_its_profile() {
-        let profile = Uuid::from_u128(7);
+    fn an_old_sealed_session_is_not_a_browser_session_secret() {
         let key = new_key();
-        let cookie = session_cookie(&key, Uuid::nil(), Uuid::new_v4(), profile, 0);
-        let session = open_session(&key, &cookie).expect("session");
-        assert_eq!(session.profile_id, profile);
-    }
-
-    #[test]
-    fn a_session_from_another_key_is_rejected() {
-        let cookie = session_cookie(&new_key(), Uuid::nil(), Uuid::new_v4(), Uuid::nil(), 0);
-        assert!(open_session(&new_key(), &cookie).is_none());
-    }
-
-    #[test]
-    fn truncated_and_malformed_session_cookies_are_rejected() {
-        let key = new_key();
-        for value in ["", "YQ", "not valid base64"] {
-            assert!(open_session(&key, value).is_none());
-        }
-    }
-
-    #[test]
-    fn existing_passkey_sessions_keep_the_credential_and_grant_version() {
-        let key = new_key();
-        let credential = Uuid::new_v4();
-        let profile = Uuid::new_v4();
         let previous = serde_json::json!({
-            "way": { "Passkey": credential },
-            "profile_id": profile,
+            "way": { "Passkey": Uuid::new_v4() },
+            "profile_id": Uuid::new_v4(),
             "version": 8,
             "exp": super::now() + 300,
         });
-        let session = open_session(&key, &super::seal(&key, &previous)).unwrap();
-        assert_eq!(session.way, super::Way::Passkey(credential));
-        assert_eq!(session.profile_id, profile);
-        assert_eq!(session.version, 8);
+        assert!(Secret::from_cookie(&super::seal(&key, &previous)).is_none());
     }
 
     #[test]
@@ -289,25 +249,30 @@ mod tests {
     }
 
     #[test]
-    fn an_old_session_is_not_fresh_proof_for_recovery() {
-        let key = new_key();
-        let cookie = session_cookie(&key, Uuid::nil(), Uuid::new_v4(), Uuid::new_v4(), 0);
-        let mut session = open_session(&key, &cookie).unwrap();
-        assert!(session.recent());
-        session.exp -= super::LOGIN_SECONDS;
-        assert!(!session.recent());
-        session.exp = 0;
-        assert!(open_session(&key, &super::seal(&key, &session)).is_none());
-    }
+    fn fresh_proof_requires_a_personal_session_and_recent_direct_authentication() {
+        use super::{Duration, Mode, Record, Session, Utc, Way};
 
-    #[test]
-    fn tampered_session_is_rejected() {
-        let key = new_key();
-        let cookie = session_cookie(&key, Uuid::nil(), Uuid::new_v4(), Uuid::nil(), 0);
-        let mut chars: Vec<u8> = cookie.into_bytes();
-        chars[0] ^= 0x1;
-        let tampered = String::from_utf8_lossy(&chars);
-        assert!(open_session(&key, &tampered).is_none());
+        let now = Utc::now();
+        let session = |mode, direct_proof_at| {
+            Session::from_record(
+                Uuid::new_v4(),
+                Record {
+                    id: Uuid::new_v4(),
+                    profile_id: Uuid::new_v4(),
+                    access_version: 8,
+                    way: Way::Passkey(Uuid::new_v4()),
+                    mode,
+                    absolute_deadline: now + Duration::days(14),
+                    idle_deadline: None,
+                    direct_proof_at,
+                },
+            )
+        };
+        assert!(session(Mode::Personal, Some(now)).recent());
+        assert!(!session(Mode::Personal, Some(now - Duration::minutes(6))).recent());
+        assert!(!session(Mode::Personal, Some(now + Duration::minutes(1))).recent());
+        assert!(!session(Mode::Personal, None).recent());
+        assert!(!session(Mode::Shared, Some(now)).recent());
     }
 
     #[test]

@@ -12,6 +12,7 @@ use slicer_service::VerifiedInput;
 use std::os::unix::fs::PermissionsExt;
 use tokio::sync::Notify;
 
+mod batch_save;
 mod device_save;
 mod machines;
 #[cfg(target_os = "linux")]

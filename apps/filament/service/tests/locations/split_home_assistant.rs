@@ -219,16 +219,14 @@ async fn host_profiles(pool: &HostPool) -> (prism3d_host::Host, Client, Client) 
     )
     .await
     .unwrap();
-    let identity = LocalIdentity::new(prepared.identity.clone());
-    fixture::person(pool, &identity, 10, "admin").await;
-    fixture::person(pool, &identity, 20, "user").await;
-    let client = |id| {
-        Client::builder()
-            .default_headers(fixture::headers(id))
-            .build()
-            .unwrap()
-    };
-    (prepared.identity, client(10), client(20))
+    let host = prepared.identity;
+    let identity = LocalIdentity::new(host.clone());
+    fixture::person(&host, &identity, 10, "admin").await;
+    fixture::person(&host, &identity, 20, "user").await;
+    let client = |headers| Client::builder().default_headers(headers).build().unwrap();
+    let admin = client(fixture::headers(&host, 10).await);
+    let user = client(fixture::headers(&host, 20).await);
+    (host, admin, user)
 }
 
 async fn assert_separate_stores(pool: &Database) {

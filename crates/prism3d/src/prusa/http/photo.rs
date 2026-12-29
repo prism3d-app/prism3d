@@ -7,6 +7,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use uuid::Uuid;
 
+use super::check::verified;
 use super::fleet::Target;
 use super::{AppState, Profile, accounts, provider_error};
 use crate::error::{ApiError, ApiResult, internal};
@@ -26,7 +27,7 @@ pub(super) async fn get(
     let (saved, binding) = account.checkout_photo(action, check, target.id).await?;
     let mut grant = account.open(&saved).ok_or(STALE)?;
     let active = || active(&state, &headers, &account, check, &target, &binding);
-    let result = match super::verified(&account, &saved, check, &mut grant).await? {
+    let result = match verified(&account, &saved, check, &mut grant).await? {
         Ok(session) => {
             session
                 .photo(&binding.key, binding.hardware.as_deref(), active)

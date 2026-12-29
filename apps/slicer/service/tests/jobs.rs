@@ -35,6 +35,8 @@ use uuid::Uuid;
 mod access;
 #[path = "jobs/api.rs"]
 mod api;
+#[path = "jobs/archive.rs"]
+mod archive;
 #[path = "jobs/edits.rs"]
 mod edits;
 #[path = "jobs/files.rs"]
@@ -143,6 +145,14 @@ impl Access for Host {
     ) -> Operation<'a, slicer_service::ports::DeviceSaved> {
         Box::pin(async { Err(Error::Forbidden) })
     }
+
+    fn save_batch<'a>(
+        &'a self,
+        _: slicer_service::ports::Selection<'a>,
+        _: slicer_service::ports::Batch,
+    ) -> Operation<'a, prism3d_contracts::slicer_v2::publication::SavedBatch> {
+        Box::pin(async { Err(Error::Forbidden) })
+    }
 }
 
 // This adapter is linked only by the integration test binary. A blocked slice
@@ -211,6 +221,13 @@ impl Engine<VerifiedInput> for Tool {
                 5 => output.size += 1,
                 6 => output.size -= 1,
                 9 => output.size = 512 * 1024 * 1024 + 1,
+                10 => {
+                    output.summary.format = match plate.id {
+                        FIRST => Format::Gcode,
+                        SECOND => Format::Bgcode,
+                        _ => Format::SlicedThreeMf,
+                    };
+                }
                 7 | 8 => {
                     output.stream = Box::new(Interrupted {
                         stream: output.stream,

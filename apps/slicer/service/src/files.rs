@@ -6,12 +6,12 @@ use crate::{
     model::{
         Checksum, Job, JobId, OUTPUT_BYTES, PlateStatus, Request, RevisionId, Source, State, Upload,
     },
-    ports::{DeviceSaved, Hold, Save},
+    ports::{Batch, DeviceSaved, Hold, Save, Scope, Selection},
 };
 use axum::extract::Multipart;
 use prism3d_contracts::{
     host::identity_v1::Caller,
-    slicer_v2::{Failure, Output, PlateId, Read, Stream, Summary},
+    slicer_v2::{Failure, Output, PlateId, Read, Stream, Summary, publication::SavedBatch},
     storage::{
         objects_v1::{
             ByteStream, Content, ObjectId, ObjectRef, Operation, OwnerGrant, StorageError,
@@ -179,7 +179,7 @@ impl Jobs {
         })
     }
 
-    async fn output(
+    pub(crate) async fn output(
         &self,
         caller: &Caller,
         id: JobId,
@@ -252,5 +252,19 @@ impl Jobs {
         self.access
             .save_device(&hold, &job, plate, output, upload)
             .await
+    }
+
+    pub(crate) async fn save_batch(
+        &self,
+        caller: &Caller,
+        intent: Batch,
+    ) -> Result<SavedBatch, Error> {
+        let hold = self.hold(caller, Scope::Publish).await?;
+        let selection = Selection {
+            jobs: self,
+            caller,
+            hold,
+        };
+        self.access.save_batch(selection, intent).await
     }
 }

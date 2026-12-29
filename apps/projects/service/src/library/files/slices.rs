@@ -1,7 +1,9 @@
 //! A released slice is an ordinary new Library file, never an edit selected
 //! by a matching filename. Reuse the same validation, replay and publication.
 
+mod batch;
 mod device;
+mod history;
 
 use super::*;
 use crate::database::{Transaction, query_pool, query_tx};
@@ -9,11 +11,14 @@ use prism3d_contracts::slicer_v2::{Encoding, Estimates, Format, PlateId, Setting
 use prism3d_contracts::storage::objects_v1::Content;
 use sea_query::{Expr, ExprTrait};
 use serde::Deserialize;
+use std::num::NonZeroU32;
 
+pub use batch::{PreparedSliceBatch, SliceBatchOutput};
 pub use device::{DeviceSliceSave, DeviceSliceSaved};
+pub(in crate::library) use history::show as show_history;
 
 /// The Library identity at submission, not the later head of the design file.
-#[derive(Clone, Copy, Deserialize, Serialize)]
+#[derive(Clone, Copy, Deserialize, Eq, PartialEq, Serialize)]
 pub struct SliceSource {
     pub project: Uuid,
     pub file: Uuid,
@@ -38,6 +43,9 @@ impl SliceSource {
 pub struct ServerSlice {
     pub source: Option<SliceSource>,
     pub plate: PlateId,
+    /// The editor ordinal, unknown for saves before result batches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<NonZeroU32>,
     pub engine_version: String,
     /// Its tag identifies the selected engine; the job guarantees a match.
     pub settings: Settings,
@@ -51,6 +59,23 @@ pub struct ServerSlice {
     pub output_bytes: u64,
     pub output_sha256: [u8; 32],
     pub estimates: Estimates,
+}
+
+impl ServerSlice {
+    /// Match the same model revision and prepared input. A known editor
+    /// ordinal distinguishes plates with identical input. The run's plate UUID
+    /// can change when the editor resubmits; older recipes have no ordinal.
+    #[must_use]
+    pub fn matches_input(&self, fresh: &Self) -> bool {
+        self.source.is_some()
+            && self.source == fresh.source
+            && self.input_encoding == fresh.input_encoding
+            && self.input_bytes == fresh.input_bytes
+            && self.input_sha256 == fresh.input_sha256
+            && self
+                .number
+                .is_none_or(|number| Some(number) == fresh.number)
+    }
 }
 
 pub(super) struct SliceReceipt {

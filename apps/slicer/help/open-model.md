@@ -61,13 +61,17 @@ Change between Point, Edge, and Face between clicks to measure between different
 
 Readings are **Approximate** because they use the mesh rather than the original solid geometry. **Copy** includes the unit. Click again to start a new pair, **Clear** to remove the picks, or **Close** or Escape to leave Measure. Changing plates or opening another file clears the picks and closes the card. Measure never changes parts, their positions or the file. It is not available in toolpath preview or on some dense meshes.
 
-## Save a sliced plate to Library
+## Save or download sliced plates
 
 When a plate opened from Library finishes slicing on the server, choose **Save sliced file**. Check the source revision, plate and slicer settings, then choose **Save revision**. This saves the result in the source project without changing the original file or earlier slices. **Open in Library** takes you to the exact saved revision.
 
 For a model opened from your device, choose **Save to Library…** after the server finishes slicing. Pick a project you can edit or name a new one. Confirm to save the source file and the sliced result together. Nothing is saved if you cancel, and the file on your device stays unchanged.
 
-Use **Download** if you only want the G-code on your device. Download does not save anything to Library.
+Slice the other plates you need before saving. When more than one plate is ready, you can choose the current plate or **Save all sliced plates**. A save includes only completed, current results. With a device model, the group shares one saved source file. You can save or download up to 16 results together; use individual plates for larger sets.
+
+When Library has a previous result for the same prepared plate, **Compare slices** shows the engine build, settings, estimates, and checksums side by side. If an earlier engine build is no longer offered, the old result stays in Library but cannot be reproduced with the current catalog. If more than one earlier result matches, choose which history to continue. Saving adds a revision to the sliced file; it does not change the source or the earlier result.
+
+Use **Download** if you only want the sliced files on your device. With multiple current results, choose one or download them together as a ZIP. Download does not save anything to Library. An out-of-date plate must be sliced again before saving or downloading. The preview size limit does not change the downloadable file.
 
 ## Return or start over
 

@@ -78,7 +78,7 @@ fn request(server: &Server, method: Method) -> RequestBuilder {
     server
         .client
         .request(method, format!("{}{PATH}{path}", server.origin))
-        .headers(session_headers(Way::Passkey(PASSKEY), VERSION))
+        .headers(server.session())
 }
 
 impl archives::Administration for Empty {
@@ -107,7 +107,12 @@ async fn supervisor_archive_mount_does_not_trust_a_client_claiming_the_workshop_
     let routes =
         ingress_archive_routes(identity.clone(), Arc::new(Empty(identity)), Offer::Printers);
     let (_core, verified) = admin_fixture().await;
-    let server = Server::start(routes.layer(Extension(verified))).await;
+    let browser = test_support::HostDatabase::start_sqlite().await;
+    user(&browser.pool, &[]).await;
+    let server = Server::start(routes.layer(Extension(verified)))
+        .await
+        .with_session(&browser.pool)
+        .await;
     let view = server.get(PATH).await.json::<Value>().await.unwrap();
     assert_eq!(view["purposes"], json!(["history", "pre_event", "archive"]));
     assert_eq!(view["archive_options"]["channels"], json!([]));
@@ -192,6 +197,8 @@ async fn withhold_after_demotion(method: Method) -> (Value, Value) {
         Some(paused.clone()),
         Offer::Workshop,
     ))
+    .await
+    .with_session(&db.pool)
     .await;
     let edit = json!({"revision":Uuid::from_u128(42), "workshop": [], "profiles": [],
         "assignments": [], "devices": [], "series": [], "retention": []});
@@ -234,7 +241,10 @@ async fn unavailable_is_not_an_empty_policy_and_is_private_to_admins() {
     let db = database().await;
     let identity = Arc::new(LocalIdentity::new(host(&db.pool).await));
     user(&db.pool, &[]).await;
-    let server = Server::start(local_routes(identity, None, Offer::Printers)).await;
+    let server = Server::start(local_routes(identity, None, Offer::Printers))
+        .await
+        .with_session(&db.pool)
+        .await;
     assert_eq!(server.get(PATH).await.status(), StatusCode::UNAUTHORIZED);
     for method in [Method::GET, Method::POST, Method::PUT] {
         let response = request(&server, method)
@@ -299,11 +309,16 @@ async fn read_and_save_share_a_single_host_connection_without_losing_the_admin_h
         Some(owner.clone()),
         Offer::Printers,
     ))
+    .await
+    .with_session(&pool)
     .await;
     let rejected = request(&foreign, Method::GET).send().await.unwrap();
     assert_eq!(rejected.status(), StatusCode::UNAUTHORIZED);
 
-    let server = Server::start(local_routes(identity, Some(owner), Offer::Printers)).await;
+    let server = Server::start(local_routes(identity, Some(owner), Offer::Printers))
+        .await
+        .with_session(&pool)
+        .await;
     let edit = json!({"revision":Uuid::from_u128(42), "workshop": [], "profiles": [],
         "assignments": [], "devices": [], "series": [], "retention": []});
     let (read, save) = tokio::join!(
@@ -325,6 +340,7 @@ async fn a_grant_revoked_during_upload_cannot_reach_the_save() {
         Some(Arc::new(Empty(identity))),
         Offer::Workshop,
     );
+    let headers = session_headers(&db.pool, Way::Passkey(PASSKEY), VERSION).await;
     let upload = futures_util::stream::once(async move {
         // Body extraction follows the initial admission, with no Host
         // transaction held while a client is still sending the request.
@@ -337,9 +353,7 @@ async fn a_grant_revoked_during_upload_cannot_reach_the_save() {
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from_stream(upload))
         .unwrap();
-    request
-        .headers_mut()
-        .extend(session_headers(Way::Passkey(PASSKEY), VERSION));
+    request.headers_mut().extend(headers);
     let response = routes.oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
 }
@@ -355,6 +369,8 @@ async fn only_complete_unambiguous_documents_can_reach_the_owner() {
         Some(Arc::new(Empty(identity))),
         Offer::Workshop,
     ))
+    .await
+    .with_session(&db.pool)
     .await;
     let view = request(&server, Method::GET)
         .send()
@@ -410,17 +426,17 @@ async fn only_complete_unambiguous_documents_can_reach_the_owner() {
 #[tokio::test]
 async fn ingress_is_bound_to_the_verified_user_not_cookies_or_role_headers() {
     let identity = Supervisor::bind();
-    let user = bind_caller_audience().0.issue(());
+    let unverified = bind_caller_audience().0.issue(());
     assert_eq!(
-        identity.admit(&user, AdmissionTarget::Profile).await,
+        identity.admit(&unverified, AdmissionTarget::Profile).await,
         Err(IdentityError::Forbidden)
     );
     assert_eq!(
-        identity.authorize(&user, Action::Submit).await,
+        identity.authorize(&unverified, Action::Submit).await,
         Err(IdentityError::Forbidden)
     );
     assert_eq!(
-        identity.authorize(&user, Action::Administer).await,
+        identity.authorize(&unverified, Action::Administer).await,
         Err(IdentityError::NotAdmitted)
     );
     let routes = ingress_routes(
@@ -428,7 +444,12 @@ async fn ingress_is_bound_to_the_verified_user_not_cookies_or_role_headers() {
         Some(Arc::new(Empty(identity))),
         Offer::Filament,
     );
-    let unsigned = Server::start(routes.clone()).await;
+    let browser = test_support::HostDatabase::start_sqlite().await;
+    user(&browser.pool, &[]).await;
+    let unsigned = Server::start(routes.clone())
+        .await
+        .with_session(&browser.pool)
+        .await;
     let response = request(&unsigned, Method::GET)
         .header("x-prism3d-role", "admin")
         .send()
@@ -438,7 +459,10 @@ async fn ingress_is_bound_to_the_verified_user_not_cookies_or_role_headers() {
     assert_eq!(response.headers()["x-filament-access"], "denied");
 
     let (core, verified) = admin_fixture().await;
-    let server = Server::start(routes.layer(Extension(verified))).await;
+    let server = Server::start(routes.layer(Extension(verified)))
+        .await
+        .with_session(&browser.pool)
+        .await;
     let read = server.get(PATH).await;
     assert_eq!(read.status(), StatusCode::OK);
     let view = read.json::<Value>().await.unwrap();

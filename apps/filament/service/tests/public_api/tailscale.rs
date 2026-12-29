@@ -180,6 +180,7 @@ async fn standalone_rechecks_the_admin_after_the_tailnet_lookup() {
     fake.lock().expect("fake").pause = Some(pause.clone());
     let pending = person
         .client(1)
+        .await
         .put(service.url(TAILSCALE))
         .json(&json!({ "secret": TOKEN }))
         .send();

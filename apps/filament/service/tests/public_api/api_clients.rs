@@ -305,7 +305,7 @@ async fn standalone_client_management_requires_an_active_admin() {
     let url = service.url(CLIENTS);
     for (client, expected) in [
         (support::workshop_client("admin"), 401),
-        (person.client(0), 403),
+        (person.client(0).await, 403),
     ] {
         for request in [
             client.get(&url),
@@ -375,16 +375,23 @@ async fn standalone_registration_rechecks_grant_and_exact_passkey_after_reading_
     let promote = json!({"version":0,"role":"admin","suspended":false});
     assert_eq!(service.send(Method::PUT, &path, Some(promote)).await.0, 204);
 
-    let spare = person.another_device(&service.host_pool).await;
-    delayed_registration(&service, person.cookie(1), async {
+    let spare = person.another_device().await;
+    delayed_registration(&service, person.cookie(1).await, async {
         let url = service.url(&format!("/api/people/passkeys/{}", person.passkey));
         assert_eq!(
-            spare.client(1).delete(url).send().await.unwrap().status(),
+            spare
+                .client(1)
+                .await
+                .delete(url)
+                .send()
+                .await
+                .unwrap()
+                .status(),
             204
         );
     })
     .await;
-    delayed_registration(&service, spare.cookie(1), async {
+    delayed_registration(&service, spare.cookie(1).await, async {
         let demote = json!({"version":1,"role":"user","printer_ids":null,"suspended":false});
         assert_eq!(service.send(Method::PUT, &path, Some(demote)).await.0, 204);
     })

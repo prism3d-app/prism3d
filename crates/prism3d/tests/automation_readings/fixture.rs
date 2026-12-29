@@ -268,10 +268,7 @@ async fn sign_in(host: &HostDatabase) -> (Host, LocalIdentity, Caller, Uuid, Cal
                 sqlx::query("insert into profile_sign_ins (profile_id,issuer,subject,provider_name,link_id) values ($1,$2,$3,'Test',$4)")
                     .bind(profile).bind(common::test_provider().issuer()).bind(profile.to_string()).bind(link)
                     .execute(pool).await.unwrap();
-                format!(
-                    "prism3d_session={}",
-                    prism3d::session_cookie(common::session_key(), provider_id, link, profile, 0)
-                )
+                common::linked_session(&host.pool, provider_id, link, profile).await
             }
         };
         let mut headers = HeaderMap::new();

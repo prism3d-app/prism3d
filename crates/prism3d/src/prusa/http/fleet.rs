@@ -1,6 +1,4 @@
-//! An enrollment is an explicit batch, not a side effect of authorization
-//! or discovery. Recheck the selection at confirmation; no browser-supplied
-//! status, serial, capability or "passed" flag is trusted.
+//! Discover and refresh the signed-in profile's printer inventory.
 
 use std::collections::HashSet;
 
@@ -13,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{AppState, Profile, accounts, check};
+use super::{AppState, Profile, Request, accounts, check};
 use crate::error::{ApiError, ApiResult, internal};
 use crate::prusa::discovery::printers::{Key, MAX_PRINTERS, Printer, PrinterPage};
 use crate::prusa::store::{self, Accounts, Action, STALE, fleet};
@@ -27,39 +25,19 @@ pub(super) fn routes(base: &str) -> Router<AppState> {
         .route("/api/printers/prusa-connect/refresh", post(refresh))
         .route("/api/printers/prusa-connect/remove", post(remove))
         .route(&format!("{base}/test-printers"), post(test))
-        .route(&format!("{base}/enroll"), post(enroll))
+        .route(&format!("{base}/enroll"), post(super::enrollment::enroll))
         .layer(DefaultBodyLimit::max(128 * 1024))
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Batch<T> {
-    id: Uuid,
-    revision: Uuid,
-    printers: Vec<T>,
+pub(super) struct Batch<T> {
+    pub(super) id: Uuid,
+    pub(super) revision: Uuid,
+    pub(super) printers: Vec<T>,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Draft {
-    id: String,
-    organization_id: Option<String>,
-    proof: String,
-    local_id: Option<Uuid>,
-    name: String,
-    location: Option<String>,
-}
-
-impl Draft {
-    fn key(&self) -> Key {
-        Key {
-            id: self.id.clone(),
-            organization_id: self.organization_id.clone(),
-        }
-    }
-}
-
-fn normalize(name: &mut String, location: &mut Option<String>) -> ApiResult<()> {
+pub(super) fn normalize(name: &mut String, location: &mut Option<String>) -> ApiResult<()> {
     *name = name.trim().to_owned();
     *location = location
         .as_deref()
@@ -82,7 +60,7 @@ fn normalize(name: &mut String, location: &mut Option<String>) -> ApiResult<()> 
     Ok(())
 }
 
-fn validate(keys: &[Key]) -> ApiResult<()> {
+pub(super) fn validate(keys: &[Key]) -> ApiResult<()> {
     let mut seen = HashSet::new();
     if !(1..=MAX_PRINTERS).contains(&keys.len())
         || keys.iter().any(|k| !k.valid() || !seen.insert(k))
@@ -104,24 +82,13 @@ async fn test(
         id: batch.id,
         revision: batch.revision,
     };
-    check(&state, profile, action, Some(Request::Test(batch.printers))).await
-}
-
-async fn enroll(
-    State(state): State<AppState>,
-    Profile(profile): Profile,
-    Json(mut batch): Json<Batch<Draft>>,
-) -> ApiResult {
-    let action = Action {
-        id: batch.id,
-        revision: batch.revision,
-    };
-    for draft in &mut batch.printers {
-        normalize(&mut draft.name, &mut draft.location)?;
-    }
-    let request = Request::Enroll(batch.printers);
-    validate(&request.selection())?;
-    check(&state, profile, action, Some(request)).await
+    check(
+        &state,
+        profile,
+        action,
+        Some(Request::Fleet(FleetRequest::Test(batch.printers))),
+    )
+    .await
 }
 
 #[derive(Deserialize)]
@@ -227,7 +194,7 @@ async fn refresh(
         &state,
         profile,
         action,
-        Some(Request::Refresh(target.id, key)),
+        Some(Request::Fleet(FleetRequest::Refresh(target.id, key))),
     )
     .await
 }
@@ -241,46 +208,20 @@ async fn remove(
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub(super) enum Request<'a> {
+pub(super) enum FleetRequest<'a> {
     Discover,
     Test(Vec<Key>),
-    Enroll(Vec<Draft>),
     Refresh(Uuid, Key),
     Poll(super::poll::Poll<'a>),
 }
 
-fn status(printer: Option<&Printer>) -> &'static str {
+pub(super) fn status(printer: Option<&Printer>) -> &'static str {
     match printer {
         Some(p) if p.already_added => "already_added",
         Some(p) if p.tested && p.online == Some(true) => "passed",
         Some(p) if p.tested => "offline",
         _ => "unavailable",
     }
-}
-
-async fn save_selection(
-    change: &mut fleet::Change<'_>,
-    access: &Accounts<'_>,
-    action: Action,
-    page: &PrinterPage,
-    drafts: Vec<Draft>,
-) -> ApiResult {
-    let mut batch = change.enrollment().await?;
-    for draft in drafts {
-        let printer = page
-            .find(&draft.key())
-            .filter(|p| status(Some(p)) == "passed")
-            .ok_or(STALE)?;
-        access.require_proof(action, printer, &draft.proof)?;
-        if draft.local_id != printer.local.as_ref().map(|m| m.id) {
-            return Err(STALE);
-        }
-        batch
-            .insert(printer, &draft.name, draft.location.as_deref())
-            .await?;
-    }
-    batch.commit().await?;
-    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 fn test_result(
@@ -302,12 +243,11 @@ fn test_result(
     Ok(result)
 }
 
-impl Request<'_> {
+impl FleetRequest<'_> {
     pub(super) fn selection(&self) -> Vec<Key> {
         match self {
             Self::Discover => vec![],
             Self::Test(keys) => keys.clone(),
-            Self::Enroll(drafts) => drafts.iter().map(Draft::key).collect(),
             Self::Refresh(_, key) => vec![key.clone()],
             Self::Poll(poll) => poll.batch.keys(),
         }
@@ -327,7 +267,7 @@ impl Request<'_> {
         };
         let polling = matches!(self, Self::Poll(_));
         let mut change = fleet::Change::begin(access, saved, check, &mut page, tx, polling).await?;
-        // Commit loss of access even when enrollment or refresh fails.
+        // Commit loss of access even when refresh fails.
         let reply = match self {
             Self::Discover => Ok(Json(&page).into_response()),
             Self::Test(keys) => {
@@ -336,9 +276,6 @@ impl Request<'_> {
                     .map(|key| test_result(access, action, key, &page))
                     .collect::<ApiResult<Vec<_>>>()?;
                 Ok(Json(json!({"results":results})).into_response())
-            }
-            Self::Enroll(drafts) => {
-                save_selection(&mut change, access, action, &page, drafts).await
             }
             Self::Poll(poll) => {
                 change.poll(poll.batch, &page).await?;

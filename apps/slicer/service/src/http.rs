@@ -35,6 +35,7 @@ use crate::{
 const METADATA: usize = 256 * 1024;
 // One default and up to 16 distinct native selections, plus framing.
 const PLAN: usize = (model::PLATES + 1) * model::SETTINGS_BYTES + METADATA;
+mod archive;
 mod save;
 mod upload;
 type User = Extension<Arc<Caller>>;
@@ -50,8 +51,14 @@ pub fn routes(jobs: Arc<Jobs>) -> Router {
         .route("/jobs/file", post(file))
         .route("/jobs/{job}", get(status).post(change))
         .route("/jobs/{job}/{plate}/download", get(download))
+        .route("/results/download", archive::route())
         .route("/jobs/{job}/{plate}/save", post(save::library))
+        .route("/results/save", post(save::library_batch))
         .layer(DefaultBodyLimit::max(METADATA))
+        .route(
+            "/results/save-device",
+            post(save::device_batch).layer(DefaultBodyLimit::max(model::INPUT_BYTES + METADATA)),
+        )
         .route(
             "/jobs/{job}/{plate}/save-device",
             post(save::device).layer(DefaultBodyLimit::max(model::INPUT_BYTES + METADATA)),

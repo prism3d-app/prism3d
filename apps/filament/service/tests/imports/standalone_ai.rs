@@ -77,7 +77,7 @@ fn read(service: &Service, client: &Client, role: &str) -> RequestBuilder {
 #[tokio::test]
 async fn keyless_install_shares_only_admin_confirmed_services_and_not_model_choices() {
     let (service, person) = local::with_user().await;
-    let user = person.client(0);
+    let user = person.client(0).await;
     let providers = service.url(PROVIDERS);
     let host = provider().await;
     let shared = connection(&host, None);
@@ -121,7 +121,7 @@ async fn personal_invoice_backup_never_returns_its_key_and_is_reviewed_and_commi
     let key = SettingsKey::from_hex(&"ab".repeat(32)).unwrap();
     let (service, person) =
         local::with_settings(filament_service::DEFAULT_TAILSCALE_API, Some(key)).await;
-    let user = person.client(0);
+    let user = person.client(0).await;
     let form = connection(&provider().await, Some("private-fixture"));
     let saved = answer(user.post(service.url(PROVIDERS)).json(&form), 201).await;
     assert_eq!(saved["has_key"], true);
@@ -196,7 +196,7 @@ async fn standalone_key_recovery_preserves_shared_services_without_workshop_tabl
         service.post(PROVIDERS, connection(&host, None)).await.0,
         201
     );
-    let user = person.client(0);
+    let user = person.client(0).await;
     let url = service.url(PROVIDERS);
     let form = connection(&host, Some("fixture"));
     answer(user.post(&url).json(&form), 201).await;
@@ -237,12 +237,12 @@ async fn a_model_change_waiting_for_another_tab_cannot_outlive_its_passkey() -> 
         .post(PROVIDERS, connection(&provider().await, None))
         .await;
     let pick = json!({"preferred":{"provider":shared["id"],"model":"first"}});
+    let request = person.client(0).await.put(service.url(MODELS)).json(&pick);
     let mut other_tab = service.host_pool.begin().await?;
     sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text || ':invoice', 0))")
         .bind(person.id)
         .execute(&mut *other_tab)
         .await?;
-    let request = person.client(0).put(service.url(MODELS)).json(&pick);
     let saving = tokio::spawn(request.send());
     // Wait for authentication to complete and the save to queue behind us.
     tokio::time::timeout(std::time::Duration::from_secs(5), async {

@@ -1,14 +1,22 @@
 import { html, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
-import { locationMaxLength } from "../local-api";
-import { button, checked, field, formOf } from "../view";
-import type { Checks, Connection, Discovery, Enrollment, Passed, Printer } from "./api";
-import { count, draft, matches, outcomes, skippedReason, type Target, wording } from "./results";
+import type { PrinterModel } from "../../../fleet-data/printers";
+import { button, checked, formOf } from "../view";
+import type { Checks, Connection, Discovery, Enrollment, Printer } from "./api";
+import { count, matches, outcomes, type Passed, skippedReason, type Target, wording } from "./results";
+import { draft, enrollment, type PrinterDraft, printerFields, type Receipt, receipt } from "./setup";
 
+type Reviewed = { checks: Checks; passed: Passed[] };
 export type Review =
   | { kind: "select"; selected: ReadonlySet<Printer> }
   | { kind: "tested"; checks: Checks }
-  | { kind: "names" | "confirm" | "added"; checks: Checks; passed: Passed[]; drafts: Enrollment[] };
+  | (Reviewed & { kind: "names"; drafts: PrinterDraft[] })
+  | (Reviewed & { kind: "confirm"; drafts: PrinterDraft[]; printers: Enrollment[] })
+  | (Reviewed & { kind: "added"; printers: Receipt[] });
+
+export function added({ passed, checks, printers }: Extract<Review, { kind: "confirm" }>): Review {
+  return { kind: "added", checks, passed, printers: printers.map(receipt) };
+}
 
 /** Printers the person has chosen, tested or named, but not added yet. */
 export function unsavedReview({ review }: { kind: string; review?: Review }) {
@@ -23,6 +31,7 @@ type Options = {
   busy: boolean;
   route: string;
   target?: Target | undefined;
+  setup: { models: PrinterModel[] } | undefined;
   update(review: Review | ((current: Review) => Review)): void;
   test(printers: Printer[], prior?: Checks): void;
   enroll(printers: Enrollment[]): void;
@@ -144,75 +153,74 @@ function tested(checks: Checks, options: Options) {
     </div>`;
 }
 
-type DraftReview = Extract<Review, { drafts: Enrollment[] }>;
-
-function names(review: DraftReview, { id, update }: Options) {
+function names(review: Extract<Review, { kind: "names" }>, { id, setup, update }: Options) {
   const { passed, drafts, checks } = review;
-  const invalid = drafts.some(({ name }) => !name.trim());
-  const edit = (index: number, patch: Partial<Pick<Enrollment, "name" | "location">>) =>
+  const printers = passed.flatMap((printer, index) => {
+    const item = drafts[index];
+    const ready = item && enrollment(printer, item);
+    return ready ? [ready] : [];
+  });
+  const canReview = printers.length === passed.length;
+  const edit = (index: number, change: (item: PrinterDraft) => PrinterDraft) =>
     update((current) =>
       current.kind === "names"
-        ? { ...current, drafts: current.drafts.map((item, at) => (at === index ? { ...item, ...patch } : item)) }
+        ? { ...current, drafts: current.drafts.map((item, at) => (at === index ? change(item) : item)) }
         : current,
     );
   return html`<form class="printers-editor-flow" @submit=${(event: Event) => {
-    if (formOf(event))
-      update((current) =>
-        current.kind === "names" && current.drafts.every(({ name }) => name.trim())
-          ? { ...current, kind: "confirm" }
-          : current,
-      );
+    if (formOf(event)?.reportValidity() && canReview) update({ ...review, kind: "confirm", printers });
   }}>
-    ${step("names", `Choose private names and locations for ${count(passed.length)}.`)}
-    ${drafts.map(
-      (item, index) => html`<fieldset class="printers-editor-identity">
-      <legend class="printers-editor-legend">${passed[index]?.name}${item.organization_id ? ` · Organization · ${item.organization_id}` : ""}</legend>
-      ${passed[index]?.local ? html`<strong>Link to ${passed[index]?.local?.name}</strong>` : nothing}
-      ${field(`${id}-${index}`, {
-        label: "Printer name",
-        name: "name",
-        required: true,
-        maxlength: 256,
-        value: item.name,
-        input: ({ value }) => edit(index, { name: value }),
-      })}
-      ${field(`${id}-${index}`, {
-        label: "Location (optional)",
-        name: "location",
-        maxlength: locationMaxLength,
-        value: item.location ?? "",
-        input: ({ value }) => edit(index, { location: value }),
-      })}
-    </fieldset>`,
+    ${step(
+      "names",
+      setup
+        ? `Set up ${count(passed.length)} for your profile. Use separate names and locations for any workshop connections.`
+        : `Choose private names and locations for ${count(passed.length)}.`,
     )}
+    ${passed.map((printer, index) => {
+      const item = drafts[index];
+      return item
+        ? printerFields(`${id}-${index}`, printer, item, setup?.models, (change) => edit(index, change))
+        : nothing;
+    })}
     <div class="printers-editor-actions">${button("Back", () => update({ kind: "tested", checks }))}
-      <button type="submit" class="printers-editor-button" ?disabled=${invalid}>Review</button>
+      <button type="submit" class="printers-editor-button" ?disabled=${!canReview}>Review</button>
     </div>
   </form>`;
 }
 
-function confirmation(review: DraftReview, { account, target, busy, route, update, enroll, close }: Options) {
+function confirmedPrinter(item: Receipt, account: Connection, passed: Passed | undefined, added: boolean) {
+  return row(
+    item.name,
+    `${item.location ?? "No location"} · Through ${account.name}${item.organization_id ? ` · Organization · ${item.organization_id}` : ""}`,
+    setupSummary(item, passed, added),
+  );
+}
+
+function setupSummary({ workshop, privateCamera }: Receipt, passed: Passed | undefined, added: boolean) {
+  if (workshop)
+    return [`Workshop PrusaLink: ${workshop.name}`, workshop.location, workshop.camera && "Shared camera"]
+      .filter(Boolean)
+      .join(" · ");
+  const link = passed?.local ? `${added ? "Linked to" : "Link to"} ${passed.local.name}` : null;
+  return [link, privateCamera && "Private Buddy3D camera"].filter(Boolean).join(" · ");
+}
+
+function confirmation(
+  review: Extract<Review, { kind: "confirm" | "added" }>,
+  { account, target, busy, route, update, enroll, close }: Options,
+) {
   const { passed, checks } = review;
-  const added = review.kind === "added";
-  const printers = review.drafts.map((item) => ({
-    ...item,
-    name: item.name.trim(),
-    location: item.location?.trim() || null,
-  }));
-  const { action, prompt, done, pending, linked } = wording(passed);
+  const saved = review.kind === "added";
+  const printers = saved ? review.printers : review.printers.map(receipt);
+  const shared = printers.filter(({ workshop }) => workshop).length;
+  const { action, prompt, done, pending, linked } = wording(passed, shared);
   const skipped = Array.from(matches(checks, target).reviewed).filter(([, check]) => check.status !== "passed");
-  return html`${step(added ? "added" : "confirm", added ? done : prompt)}
-    ${printers.map((item, index) =>
-      row(
-        item.name,
-        `${item.location ?? "No location"} · Through ${account.name}${item.organization_id ? ` · Organization · ${item.organization_id}` : ""}`,
-        passed[index]?.local ? `${added ? "Linked to" : "Link to"} ${passed[index]?.local?.name}` : undefined,
-      ),
-    )}
+  return html`${step(saved ? "added" : "confirm", saved ? done : prompt)}
+    ${printers.map((item, index) => confirmedPrinter(item, account, passed[index], saved))}
     ${skipped.length ? html`<strong>Not added</strong>` : nothing}
     ${skipped.map(([printer, check]) => row(printer.name, skippedReason(check.status)))}
     ${
-      added
+      saved
         ? html`<a class="printers-editor-button" href=${route} @click=${(event: MouseEvent) => {
             if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
               event.preventDefault();
@@ -220,15 +228,19 @@ function confirmation(review: DraftReview, { account, target, busy, route, updat
             }
           }}>Done</a>`
         : html`
-      <p class="printers-editor-hint">${
-        linked
-          ? "Each linked printer keeps one card. The existing workshop setup stays unchanged. Your Prusa account and Connect camera stay private. Linking creates no new history."
-          : `Only you see these printers through your connection. No other printers on ${account.name} will be added.`
-      }</p>
-      <div class="printers-editor-actions">${button("Back", () => update({ ...review, kind: "names" }), busy)}
-        ${button(busy ? pending : action, () => enroll(printers), busy, "primary")}
+      <p class="printers-editor-hint">${sharingHint(account.name, shared, linked)}</p>
+      <div class="printers-editor-actions">${button("Back", () => update({ kind: "names", checks, passed, drafts: review.drafts }), busy)}
+        ${button(busy ? pending : action, () => enroll(review.printers), busy, "primary")}
       </div>`
     }`;
+}
+
+function sharingHint(account: string, shared: number, linked: boolean) {
+  if (shared)
+    return "Prism3D verifies that both connections identify the same printer before sharing local status, jobs and any shared camera. Your Prusa Connect account and private cameras stay private.";
+  if (linked)
+    return "Each linked printer keeps one card. The existing workshop setup stays unchanged. Your Prusa account and private cameras stay private. Linking creates no new history.";
+  return `Only you see these printers through your connection. No other printers on ${account} will be added.`;
 }
 
 export function reviewPrinters(review: Review, options: Options) {

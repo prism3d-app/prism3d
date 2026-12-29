@@ -79,7 +79,7 @@ impl Accounts<'_> {
     }
 }
 
-fn address(input: &str) -> Option<Ipv4Addr> {
+pub(in crate::prusa) fn buddy_address(input: &str) -> Option<Ipv4Addr> {
     input.parse::<Ipv4Addr>().ok().filter(Ipv4Addr::is_private)
 }
 
@@ -88,9 +88,11 @@ pub(super) fn sent<'de, D: Deserializer<'de>>(
     input: D,
 ) -> Result<Option<Option<Ipv4Addr>>, D::Error> {
     let ip = Option::<String>::deserialize(input)?;
-    ip.map(|s| address(&s).ok_or_else(|| serde::de::Error::custom("Use a private IPv4 address.")))
-        .transpose()
-        .map(Some)
+    ip.map(|s| {
+        buddy_address(&s).ok_or_else(|| serde::de::Error::custom("Use a private IPv4 address."))
+    })
+    .transpose()
+    .map(Some)
 }
 
 #[derive(sqlx::FromRow)]
@@ -108,7 +110,7 @@ pub(super) struct Camera {
 
 impl Stored {
     fn url(&self) -> Option<Url> {
-        let ip = address(self.buddy_camera_ip.as_deref()?)?;
+        let ip = buddy_address(self.buddy_camera_ip.as_deref()?)?;
         Url::parse(&format!("rtsp://{ip}/live")).ok()
     }
 

@@ -38,11 +38,14 @@ function cameraSelection(draft: PrinterDraft) {
     if (String(initial).startsWith("usb:") && !String(draft["camera"] ?? "").trim()) draft["forget_camera"] = true;
     delete draft["camera_source"];
   }
+  // Buddy3D is a URL preset, not a distinct source in the shared camera API.
+  if (source === "buddy") delete draft["camera_source"];
   // An unrelated edit from a stale tab must not change a saved source or rotation.
   if (draft["camera_source"] === initial) delete draft["camera_source"];
   delete draft["initial_camera_source"];
   delete draft["camera_uid"];
   delete draft["usb_id"];
+  delete draft["buddy_ip"];
 }
 
 export function printerDraft(form: HTMLFormElement): PrinterDraft {

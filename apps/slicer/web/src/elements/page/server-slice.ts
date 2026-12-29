@@ -1,22 +1,34 @@
-import { html, nothing } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
+import type { CompletedSlice } from "../../server/results";
 import type { ServerSlice } from "../../server/slice";
 import { type JobState, serverName } from "../../server/wire";
 
 export const plateLabel = (number: number) => `Plate ${String(number).padStart(2, "0")}`;
 
-function placedStatus(state: JobState) {
-  if (state.status === "running") return `Slicing · ${state.progress}%`;
-  if (state.status === "sliced") return "Sliced";
-  if (state.status === "cancelled") return "Canceled";
-  return state.status === "waiting" ? "Waiting on the server" : "Not sliced";
-}
+const resultLabels = { ready: "Sliced", stale: "Profile changed", expired: "Expired" } as const;
 
 export function sliceStatus(slice: ServerSlice | undefined, number: number) {
-  const screen = slice?.screen;
-  if (!screen || screen.status === "idle" || screen.number !== number) return "Not sliced";
+  if (!slice) return "Not sliced";
+  const screen = slice.plateScreen(number);
+  const active = pendingLabel(screen);
+  if (active) return active;
+  const result = slice.resultStatus(number);
+  if (result !== "incomplete") return resultLabels[result];
+  return terminalLabel(screen.status === "tracking" ? screen.job?.state.status : undefined);
+}
+
+function pendingLabel(screen: ServerSlice["screen"]) {
   if (screen.status === "preparing") return "Preparing";
-  if (screen.status !== "tracking") return "Not sliced";
-  return screen.job ? placedStatus(screen.job.state) : "Waiting on the server";
+  if (screen.status !== "tracking") return undefined;
+  if (screen.offline) return "Reconnecting";
+  const state = screen.job?.state;
+  if (!state || state.status === "waiting") return "Waiting on the server";
+  return state.status === "running" ? `Slicing · ${state.progress}%` : undefined;
+}
+
+function terminalLabel(state: JobState["status"] | undefined) {
+  if (state === "unavailable") return "Expired";
+  return state === "cancelled" ? "Canceled" : "Not sliced";
 }
 
 export function serverChoice(slice: ServerSlice) {
@@ -83,19 +95,7 @@ function tracking(slice: ServerSlice, screen: Extract<ServerSlice["screen"], { s
   const { number, job } = screen;
   const state = job?.state;
   if (screen.offline) return html`<p>Reconnecting to ${plateLabel(number)}’s slice job…</p>`;
-  if (state?.status === "sliced") {
-    return html`<p>${plateLabel(number)} sliced on the server</p>
-      ${state.result.messages.map(({ text, level }) => html`<p>${level === "warning" ? "Warning" : "Note"}: ${text}</p>`)}
-      <div class="slicer-page-server-actions">
-        ${resultDownload(slice)}
-        ${
-          state.result.format === "gcode"
-            ? html`<button type="button" data-action="primary" data-preview-slice
-                @click=${() => void slice.openPreview()}>Preview</button>`
-            : nothing
-        }
-      </div>`;
-  }
+  if (state?.status === "sliced") return nothing;
   if (state?.status === "failed") return html`<p role="alert" data-error=${state.reason}>${refusal(state.reason)}</p>`;
   if (state?.status === "cancelled") return html`<p>${plateLabel(number)} slicing canceled.</p>`;
   if (state?.status === "unavailable")
@@ -112,18 +112,68 @@ function tracking(slice: ServerSlice, screen: Extract<ServerSlice["screen"], { s
     </div>`;
 }
 
-export function serverPanel(slice: ServerSlice | undefined, selected: number | undefined) {
-  const screen = slice?.screen;
-  if (!slice || !screen || screen.status === "idle" || (screen.status === "confirm" && selected !== screen.number)) {
-    return nothing;
-  }
+export function serverPanel(
+  slice: ServerSlice | undefined,
+  selected: number | undefined,
+  download: TemplateResult | typeof nothing,
+) {
+  if (!slice || selected === undefined) return nothing;
+  const screen = slice.screen;
+  const foreground = slice.foreground;
+  const hasOtherOperation = foreground.status !== "idle" && foreground.number !== selected;
+  if (screen.status === "idle" && !hasOtherOperation && download === nothing) return nothing;
   return html`<section class="slicer-page-server-panel" aria-label="Server slicing" aria-live="polite">
+    ${hasOtherOperation ? slicePanel(slice, foreground) : nothing}
     ${slicePanel(slice, screen)}
+    ${resultPanel(slice, selected, screen, download)}
   </section>`;
 }
 
-function slicePanel(slice: ServerSlice, screen: Exclude<ServerSlice["screen"], { status: "idle" }>) {
+function resultPanel(
+  slice: ServerSlice,
+  selected: number,
+  screen: ServerSlice["screen"],
+  download: TemplateResult | typeof nothing,
+) {
+  const target = slice.selectedResult;
+  const details = target ? selectedResult(target, screen) : resultUnavailable(selected, slice.resultStatus(selected));
+  return html`${details}${resultActions(slice, target, download)}`;
+}
+
+function resultActions(
+  slice: ServerSlice,
+  target: CompletedSlice | undefined,
+  download: TemplateResult | typeof nothing,
+) {
+  if (!target && download === nothing) return nothing;
+  return html`<div class="slicer-page-server-actions">${download}${
+    target?.result.format === "gcode"
+      ? html`<button type="button" data-action="primary" data-preview-slice
+          @click=${() => void slice.openPreview()}>Preview</button>`
+      : nothing
+  }</div>`;
+}
+
+function selectedResult(target: CompletedSlice, screen: ServerSlice["screen"]) {
+  const latest = screen.status === "tracking" && screen.job?.state.status === "sliced";
+  return html`<p>${plateLabel(target.number)} ${latest ? "sliced on the server" : "· Last successful server slice"}</p>
+    ${target.result.messages.map(({ text, level }) => html`<p>${level === "warning" ? "Warning" : "Note"}: ${text}</p>`)}`;
+}
+
+function resultUnavailable(number: number, status: ReturnType<ServerSlice["resultStatus"]>) {
+  if (status === "stale") {
+    return html`<p data-result-status=${status}>${plateLabel(number)} was sliced with a different profile. Return to that profile or slice again.</p>`;
+  }
+  if (status === "expired") {
+    return html`<p data-result-status=${status}>${plateLabel(number)}’s result has expired. Slice again to make a new result.</p>`;
+  }
+  return nothing;
+}
+
+function slicePanel(slice: ServerSlice, screen: ServerSlice["screen"]) {
   switch (screen.status) {
+    case "idle":
+      return nothing;
     case "confirm":
       return consent(slice, screen.number);
     case "preparing":
@@ -135,15 +185,6 @@ function slicePanel(slice: ServerSlice, screen: Exclude<ServerSlice["screen"], {
     default:
       return screen satisfies never;
   }
-}
-
-export function resultDownload(slice: ServerSlice) {
-  const address = slice.download;
-  const screen = slice.screen;
-  if (!address || screen.status !== "tracking" || screen.job?.state.status !== "sliced") return nothing;
-  const format = screen.job.state.result.format;
-  const extension = format === "sliced_three_mf" ? "3mf" : format;
-  return html`<a href=${address} download=${`Plate-${screen.number}.${extension}`} class="link-chip">Download</a>`;
 }
 
 export function serverPreviewStatus(slice: ServerSlice) {

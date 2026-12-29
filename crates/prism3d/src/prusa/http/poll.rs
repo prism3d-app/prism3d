@@ -7,10 +7,10 @@ use axum::response::IntoResponse;
 use serde::Deserialize;
 use uuid::Uuid;
 
-use super::{
-    Accounts, Action, ApiError, ApiResult, AppState, DetailTarget, Failure, Profile, accounts,
-    fleet::Request, run_check,
-};
+use super::check::{Request, run_check};
+use super::fleet::FleetRequest;
+use super::{Accounts, Action, ApiError, ApiResult, AppState, Failure, Profile, accounts};
+use crate::prusa::discovery::printers::DetailTarget;
 use crate::prusa::store::fleet::poll::Batch;
 
 #[derive(Deserialize)]
@@ -55,12 +55,12 @@ impl Poll<'_> {
 /// A revoked session is not a provider failure. Do not delay a subsequent
 /// authorized request or publish any result from the old viewer.
 pub(super) async fn confirm_viewer(
-    request: Option<&Request<'_>>,
+    poll: Option<&Poll<'_>>,
     account: &Accounts<'_>,
     action: Action,
     check: Uuid,
 ) -> ApiResult<()> {
-    if let Some(Request::Poll(poll)) = request
+    if let Some(poll) = poll
         && let Err(error) = poll.authorize(account.profile).await
     {
         account.cancel_poll(action, check).await?;
@@ -89,10 +89,10 @@ pub(super) async fn poll(
     let Some((saved, batch)) = account.poll_due(action, check).await? else {
         return Ok(StatusCode::NO_CONTENT.into_response());
     };
-    let request = Request::Poll(Poll {
+    let request = Request::Fleet(FleetRequest::Poll(Poll {
         batch,
         state: &state,
         cookies,
-    });
+    }));
     run_check(&account, action, check, saved, Some(request)).await
 }

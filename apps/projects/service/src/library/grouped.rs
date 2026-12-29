@@ -49,7 +49,7 @@ pub(super) struct Receipt {
 
 #[derive(Deserialize, Serialize)]
 pub(super) struct SavedEntry {
-    id: Uuid,
+    pub(super) id: Uuid,
     file_id: Uuid,
     pub(super) revision_id: Uuid,
     #[serde(skip_serializing_if = "Option::is_none")]

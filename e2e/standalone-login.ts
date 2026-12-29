@@ -124,8 +124,9 @@ async function signedOut(visitor: Page, code: string, adminProfile: string) {
 }
 
 async function returnWithPasskey(admin: Page, code: string, adminProfile: string) {
-  const logout = await admin.request.post("/logout", { maxRedirects: 0 });
-  expect(logout.status()).toBe(303);
+  await admin.goto("/filament");
+  await admin.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(admin).toHaveURL("/login?stay=1");
   expect((await admin.request.get(permissions)).status()).toBe(401);
   const next = `/filament/spools/${code}?from=label`;
   await admin.goto(next);
