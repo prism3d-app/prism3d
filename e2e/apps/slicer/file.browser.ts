@@ -32,9 +32,14 @@ async function choose(page: Page, name: string, content = model, action = "From 
 test("a file can be replaced after leaving and coming back without uploading either copy", async ({ page }) => {
   // The isolated host reads permissions before mounting the publication.
   await expect(page.getByRole("button", { name: "From this device" })).toBeVisible();
-  const uploads: string[] = [];
+  const unexpected: { method: string; url: string }[] = [];
   page.context().on("request", (request) => {
-    if (request.method() !== "GET" || request.url().includes("/api/")) uploads.push(request.url());
+    const url = new URL(request.url());
+    const method = request.method();
+    // Discovery is independent of the open file. It may not carry a model or any of its inputs.
+    const catalog = method === "GET" && url.pathname === "/api/slicer/profiles" && !url.search;
+    if (catalog && request.postDataBuffer() === null) return;
+    if (method !== "GET" || url.pathname.startsWith("/api/")) unexpected.push({ method, url: url.href });
   });
   const started = page.waitForEvent("worker");
   await choose(page, "Bracket.stl");
@@ -52,7 +57,7 @@ test("a file can be replaced after leaving and coming back without uploading eit
   await expect(parts.getByText("Collar.stl", { exact: true })).toBeVisible();
   await expect(page.getByText("Bracket.stl", { exact: true })).toHaveCount(0);
   expect(page.workers()).toHaveLength(1);
-  expect(uploads).toEqual([]);
+  expect(unexpected).toEqual([]);
 });
 
 test("a STEP solid opens on its own plate with the isolated publication's kernel", async ({ page }) => {
