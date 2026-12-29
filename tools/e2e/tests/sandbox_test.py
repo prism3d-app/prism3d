@@ -27,6 +27,16 @@ class Names(unittest.TestCase):
 
 
 class Files(unittest.TestCase):
+    def test_orca_browser_runs_without_workshop_services_or_a_native_slicer(self) -> None:
+        suite = SUITES["orca-browser"]
+        self.assertEqual(suite.files, ("e2e/screenshots.yaml",))
+        self.assertTrue((ROOT / "e2e" / suite.config).is_file())
+        env = published(suite, [41000, 41001])
+        self.assertEqual(env["PW_TEST_CONNECT_WS_ENDPOINT"], "ws://127.0.0.1:41000/")
+        self.assertEqual(env["PW_TEST_CONNECT_EXPOSE_NETWORK"], "<loopback>")
+        self.assertEqual(env["PRISM3D_BROWSER_APP_PORT"], "41001")
+        self.assertEqual(env["PRISM3D_E2E_NODE_MODULES"], str(ROOT / "e2e/node_modules"))
+
     def test_every_suite_names_compose_files_that_exist(self) -> None:
         for name, suite in SUITES.items():
             for file in suite.files:

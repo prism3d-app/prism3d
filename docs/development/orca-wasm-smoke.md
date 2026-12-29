@@ -60,9 +60,8 @@ only the two runtime files. Its default command kills Node after
 60 seconds with a two-second grace period. Neither this timeout nor
 the serial scheduler tests user cancellation.
 
-This is enough to try [the browser worker](https://github.com/prism3d-app/prism3d/issues/1589),
-not to claim feasibility for the editor. The translated prepared 3MF,
-local preview/download, privacy and cancellation, [same-source comparison](https://github.com/prism3d-app/prism3d/issues/1590)
+The [separate browser experiment](orca-browser-proof.md) tests translated
+3MF, local preview/download, privacy and cancellation. [Same-source comparison](https://github.com/prism3d-app/prism3d/issues/1590)
 and [browser limits](https://github.com/prism3d-app/prism3d/issues/1591)
 remain unproven. Do not use the smoke to claim full settings, placement,
 tool-change, firmware or safety equivalence. See [ADR 0037](../adr/0037-slicing-sdk.md).
