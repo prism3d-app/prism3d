@@ -2,6 +2,7 @@
 //! can supply independent custody, binding exclusion and safe delivery.
 
 mod access;
+mod delivery;
 mod hints;
 
 use std::{path::Path, sync::Arc};
@@ -16,7 +17,7 @@ use prism3d_contracts::{
     host::automation_access_v1::{AdminHold, RunHold},
     snapshots_v1::{History, Product},
 };
-use prism3d_host::LocalIdentity;
+use prism3d_host::{LocalIdentity, SettingsKey, notifications::automation::Lineage};
 use prism3d_snapshots::{Config, owner_v2::Participant};
 use tokio::sync::{Mutex, OwnedMutexGuard};
 
@@ -72,6 +73,16 @@ pub enum Database<'a> {
     Postgres(&'a str),
 }
 
+/// Normal release composition uses Host. A supplied adapter is for trusted
+/// boundary fixtures and does not grant access to Host's receipt ledger.
+pub enum NotificationDelivery {
+    Host {
+        key: Option<Arc<SettingsKey>>,
+        lineage: Arc<dyn Lineage>,
+    },
+    Supplied(Arc<dyn Delivery>),
+}
+
 /// Use the same Host audience, session registry, assignment gates and
 /// recorder as the release's other callers. An absent dependency in a
 /// selected domain is an outage, not a change to the product.
@@ -82,7 +93,7 @@ pub struct Registration<'a> {
     pub mount: Mount,
     pub database: Database<'a>,
     pub snapshot: Config,
-    pub delivery: Arc<dyn Delivery>,
+    pub delivery: NotificationDelivery,
     pub machines: Option<Machines<'a>>,
     pub filament: Option<Filament<'a>>,
     pub capture: Option<Capture<'a>>,
@@ -131,7 +142,11 @@ impl Installation {
             .try_lock_owned()
             .or(Err(OpenError::AlreadyOpen))?;
         let config = configure();
-        let (access, hints) = Release::bind(self.product, &config)?;
+        let access::Registered {
+            access,
+            hints,
+            receipts,
+        } = Release::bind(self.product, &config)?;
         let access = Arc::new(access);
         let owner = match config.database {
             Database::Sqlite(path) => Automations::sqlite(path, config.mount, access).await?,
@@ -141,6 +156,7 @@ impl Installation {
             snapshot: owner.snapshot(config.snapshot),
             owner,
             hints: Mutex::new(hints),
+            receipts,
             _slot: slot,
         }))
     }
@@ -151,6 +167,7 @@ pub struct Runtime {
     owner: Automations,
     snapshot: Participant,
     hints: Mutex<Hints>,
+    receipts: Option<Box<dyn Receipts>>,
     _slot: OwnedMutexGuard<()>,
 }
 
@@ -172,9 +189,12 @@ impl Runtime {
     /// Propagate unverifiable custody or owner state.
     pub async fn reconcile_receipts(
         &mut self,
-        receipts: &dyn Receipts,
         after: Option<ActionId>,
     ) -> Result<ReceiptPage, Error> {
+        let receipts = self
+            .receipts
+            .as_deref()
+            .ok_or(prism3d_contracts::automations_v1::Problem::Unavailable)?;
         self.owner.reconcile_receipts(receipts, after).await
     }
 

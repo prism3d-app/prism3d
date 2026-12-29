@@ -5,7 +5,6 @@ mod common;
 
 use std::{
     num::NonZeroU64,
-    pin::Pin,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -89,18 +88,14 @@ struct Mail {
 struct Delivery(RuleId, Arc<Mail>);
 
 impl Notification for Delivery {
-    fn send(
-        &self,
-        _: ActionId,
-        fact: Fact,
-    ) -> Pin<Box<dyn Future<Output = OutcomeOfDelivery> + Send + '_>> {
+    fn send(&self, _: ActionId, fact: Fact) -> automations_service::ports::SendOutcome<'_> {
         Box::pin(async move {
             self.1.notifications.lock().unwrap().push((self.0, fact));
             self.1.sent.notify_one();
             if *self.1.lose_reply.lock().unwrap() == Some(fact.id) {
                 std::future::pending::<()>().await;
             }
-            OutcomeOfDelivery::Delivered
+            Ok(OutcomeOfDelivery::Delivered)
         })
     }
 }

@@ -1,4 +1,5 @@
 mod attachments;
+mod ledger;
 
 use axum::body::Bytes;
 use axum::extract::{OriginalUri, State};
@@ -379,7 +380,7 @@ async fn full_ledger_blocks_new_claims_but_reconciles_old_ones_across_registrati
     let (host, grant) = fixture.register(Caller::Storage);
     let near_limit = sea_query::Query::update()
         .table("notification_ledger")
-        .value("claimed", 32_767_i64)
+        .value("claimed", 36_863_i64)
         .take();
     prism3d_host_db::query_pool!(&fixture.db.pool, near_limit, query_with, execute).unwrap();
     let last = Uuid::new_v4().into();
@@ -578,7 +579,7 @@ async fn invalid_content_or_lost_authority_never_creates_a_receipt() {
         Err(Error::Forbidden)
     );
     assert_eq!(host.receipt(&grant, action, destination).await, Ok(None));
-    host.key = None;
+    host.sender.key = None;
     assert_eq!(
         host.deliver(&grant, action, destination, Content::Printer("Started"))
             .await,

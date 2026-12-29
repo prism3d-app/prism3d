@@ -212,11 +212,18 @@ fn valid_origin(raw: &str, url: &Url) -> bool {
     {
         return false;
     }
-    #[cfg(test)]
-    if url.scheme() == "http" && matches!(url.host_str(), Some("127.0.0.1" | "localhost")) {
+    #[cfg(any(test, feature = "notification-fixture"))]
+    if fixture_origin(url) {
         return true;
     }
     url.scheme() == "https"
+}
+
+#[cfg(any(test, feature = "notification-fixture"))]
+fn fixture_origin(url: &Url) -> bool {
+    url.scheme() == "http"
+        && (url.host_str() == Some("127.0.0.1")
+            || (cfg!(test) && url.host_str() == Some("localhost")))
 }
 
 #[cfg(test)]

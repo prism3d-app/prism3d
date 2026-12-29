@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use automations_service::{
     drying, jobs,
-    ports::{Access, Admin, Custody, Execution, Inputs},
+    ports::{Access, Admin, Custody, Execution, Inputs, Receipts},
     readings::{ReadingAdmin, Readings},
 };
 use chrono::{DateTime, Utc};
@@ -26,7 +26,7 @@ use prism3d_host::LocalAutomationPermissions;
 use prism3d_observations::{Observations, capture};
 use tokio::sync::{Mutex, RwLock};
 
-use super::{Delivery, Deployment, Hints, References, Registration};
+use super::{Delivery, Deployment, Hints, References, Registration, delivery};
 
 /// The *actual* domain edit gate, shared with every writer of visibility,
 /// assignments, source generations and recorder replacement. Leave the
@@ -79,6 +79,12 @@ pub(super) struct Release {
     deployment: Arc<dyn Deployment>,
     delivery: Arc<dyn Delivery>,
     feeds: Feeds<jobs::Jobs, drying::Drying, Arc<Readings>>,
+}
+
+pub(super) struct Registered {
+    pub access: Release,
+    pub hints: Hints,
+    pub receipts: Option<Box<dyn Receipts>>,
 }
 
 impl Machines<'_> {
@@ -134,16 +140,18 @@ fn readings(
 }
 
 impl Release {
-    pub(super) fn bind(
-        product: Product,
-        config: &Registration<'_>,
-    ) -> Result<(Self, Hints), Error> {
+    pub(super) fn bind(product: Product, config: &Registration<'_>) -> Result<Registered, Error> {
+        if config.host_history.installation != config.mount.history.installation {
+            return Err(Problem::Gap.into());
+        }
         let (grant, verifier) = automation_access_v1::bind();
         let permissions = LocalAutomationPermissions::new(
             config.identity.clone(),
             verifier,
             config.host_history,
         )?;
+        let delivery::Registered { delivery, receipts } =
+            delivery::bind(&permissions, &config.delivery);
         // Only product selection can omit an owner. An outage removes
         // live reads and wake-ups, never the owner's reference policy.
         let machines = match product {
@@ -175,11 +183,11 @@ impl Release {
         if printers.is_ok() || places.is_ok() {
             hints.readings = capture.map(|source| source.observations.subscribe());
         }
-        let release = Self {
+        let access = Self {
             permissions,
             grant,
             deployment: config.deployment.clone(),
-            delivery: config.delivery.clone(),
+            delivery,
             feeds: Feeds {
                 jobs,
                 drying,
@@ -187,7 +195,11 @@ impl Release {
                 places,
             },
         };
-        Ok((release, hints))
+        Ok(Registered {
+            access,
+            hints,
+            receipts,
+        })
     }
 }
 

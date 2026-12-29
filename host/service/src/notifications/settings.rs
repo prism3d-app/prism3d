@@ -205,6 +205,16 @@ async fn apply(
     let mut admin = Admin::begin(&settings, &headers, user).await?;
     // A decoder diagnostic can contain values from the body.
     let Json(edit) = body.map_err(|error| ApiError::Status(error.status()))?;
+    let _configuration = settings
+        .local
+        .as_ref()
+        .map(|host| {
+            host.grant_fences
+                .notification_configuration()
+                .try_write_owned()
+        })
+        .transpose()
+        .map_err(|_| CHANGED)?;
     let tx = &mut admin.tx;
     let changed = match edit {
         Edit::Add {

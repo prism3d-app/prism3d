@@ -4,7 +4,6 @@
 use std::{
     num::NonZeroU64,
     path::PathBuf,
-    pin::Pin,
     sync::{
         Arc, Mutex,
         atomic::{AtomicI64, Ordering},
@@ -296,14 +295,10 @@ impl Records for Journal {
 }
 
 impl Notification for Held {
-    fn send(
-        &self,
-        action: ActionId,
-        fact: Fact,
-    ) -> Pin<Box<dyn Future<Output = OutcomeOfDelivery> + Send + '_>> {
+    fn send(&self, action: ActionId, fact: Fact) -> automations_service::ports::SendOutcome<'_> {
         Box::pin(async move {
             if matches!(self.1.outcome, Reply::Reject) {
-                return OutcomeOfDelivery::Failed;
+                return Ok(OutcomeOfDelivery::Failed);
             }
             self.0.0.mailbox.lock().unwrap().push((action, fact));
             self.0.0.sent.notify_one();
@@ -313,9 +308,9 @@ impl Notification for Held {
             if matches!(self.1.outcome, Reply::Lost) {
                 std::future::pending().await
             } else if matches!(self.1.outcome, Reply::Uncertain) {
-                OutcomeOfDelivery::Uncertain
+                Ok(OutcomeOfDelivery::Uncertain)
             } else {
-                OutcomeOfDelivery::Delivered
+                Ok(OutcomeOfDelivery::Delivered)
             }
         })
     }

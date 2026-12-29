@@ -49,12 +49,13 @@ destination ID and revision, and outcome. Keep this evidence across normal
 restarts; after a divergent restore do not infer that a missing receipt
 means a send never happened. Reconcile with the calling owners before
 resuming dispatch. `notification_ledger` counts distinct claims and is
-captured with the receipts. Its 32,768-claim ceiling bounds the fixed-size
-ledger's contribution to the Host image (about 8 MiB at 256 bytes per
-exported receipt), not the size of other settings. Host also limits each
-caller to 16,384 identities, counting all outcomes including uncertain and
-failed claims. At capacity Host refuses new actions instead of forgetting
-old evidence. Do not reset the counter or delete receipts.
+captured with the receipts. The 36,864-claim ceiling includes 16,384
+identities each for Machines and Storage and 4,096 for Automations. This
+changes admission, not the schema or image format. Existing outcomes and
+counts are preserved, including evidence above a caller's allocation. At
+either limit Host refuses new actions rather than forgetting old evidence.
+The Host image still has a 64 MiB export cap; the ledger cap does not bound
+the size of other settings. Do not reset the counter or delete receipts.
 
 ## Recovery handoff
 

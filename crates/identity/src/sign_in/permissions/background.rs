@@ -15,9 +15,19 @@ use crate::{Host, database::lock};
 
 /// Process-local fences for one Host, not a cache of access decisions.
 #[derive(Clone, Default)]
-pub struct GrantFences(Arc<Mutex<HashMap<Uuid, Weak<RwLock<()>>>>>);
+pub struct GrantFences {
+    profiles: Arc<Mutex<HashMap<Uuid, Weak<RwLock<()>>>>>,
+    notification_configuration: Arc<RwLock<()>>,
+}
 
 impl GrantFences {
+    /// Order local notification and source edits against Automations delivery.
+    /// Writers must not wait for this gate while holding a Host SQL writer.
+    #[must_use]
+    pub fn notification_configuration(&self) -> Arc<RwLock<()>> {
+        self.notification_configuration.clone()
+    }
+
     /// While a test holds a reader, a second reader can only be refused
     /// when a writer has reached the queue for this exact profile.
     #[cfg(feature = "grant-fixture")]
@@ -28,7 +38,7 @@ impl GrantFences {
 
     fn profile(&self, id: Uuid) -> Arc<RwLock<()>> {
         let mut entries = self
-            .0
+            .profiles
             .lock()
             .expect("no I/O during grant lock registration");
         if let Some(fence) = entries.get(&id).and_then(Weak::upgrade) {
