@@ -5,24 +5,31 @@ use std::net::{Ipv4Addr, SocketAddr};
 use axum::{Router, serve::Listener};
 use rustls::{ServerConfig, pki_types::PrivatePkcs8KeyDer};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tokio_rustls::{TlsAcceptor, server::TlsStream};
 
 use super::ApprovalHttp;
 
-pub(super) struct Loopback {
+pub(in crate::hosted_approval) struct Loopback {
     tcp: TcpListener,
     pub address: SocketAddr,
 }
 
 impl Loopback {
-    pub(super) async fn bind() -> Self {
-        let tcp = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    pub(in crate::hosted_approval) async fn bind() -> Self {
+        Self::bind_port(0).await
+    }
+
+    pub(in crate::hosted_approval) async fn bind_port(port: u16) -> Self {
+        let tcp = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+            .await
+            .unwrap();
         let address = tcp.local_addr().unwrap();
         Self { tcp, address }
     }
 
-    pub(super) fn serve(self, router: Router) -> Server {
+    pub(in crate::hosted_approval) fn serve(self, router: Router) -> Server {
         let key = rcgen::generate_simple_self_signed(vec![
             "identity.invalid".to_owned(),
             self.address.ip().to_string(),
@@ -46,27 +53,37 @@ impl Loopback {
             tcp: self.tcp,
             tls: TlsAcceptor::from(std::sync::Arc::new(config)),
         };
-        let task = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let (shutdown, stop) = oneshot::channel();
+        let task = tokio::spawn(async move {
+            axum::serve(listener, router)
+                .with_graceful_shutdown(async {
+                    let _ = stop.await;
+                })
+                .await
+                .unwrap();
+        });
         Server {
             address: self.address,
             root,
             task,
+            shutdown: Some(shutdown),
         }
     }
 }
 
-pub(super) struct Server {
+pub(in crate::hosted_approval) struct Server {
     address: SocketAddr,
     root: reqwest::Certificate,
     task: JoinHandle<()>,
+    shutdown: Option<oneshot::Sender<()>>,
 }
 
 impl Server {
-    pub(super) fn address(&self) -> SocketAddr {
+    pub(in crate::hosted_approval) fn address(&self) -> SocketAddr {
         self.address
     }
 
-    pub(super) fn client(&self) -> ApprovalHttp {
+    pub(in crate::hosted_approval) fn client(&self) -> ApprovalHttp {
         let client = ApprovalHttp::builder()
             .tls_built_in_root_certs(false)
             .add_root_certificate(self.root.clone())
@@ -75,6 +92,14 @@ impl Server {
             .build()
             .unwrap();
         ApprovalHttp(client)
+    }
+
+    pub(in crate::hosted_approval) async fn stop(mut self) {
+        self.shutdown.take().unwrap().send(()).unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), &mut self.task)
+            .await
+            .unwrap()
+            .unwrap();
     }
 }
 

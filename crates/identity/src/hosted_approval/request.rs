@@ -41,7 +41,7 @@ impl fmt::Display for InstallationId {
 /// An approval request's independent identifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct RequestId(Uuid);
+pub struct RequestId(pub(super) Uuid);
 
 impl RequestId {
     /// Return the UUID carried on the approval exchange and in the broker store.

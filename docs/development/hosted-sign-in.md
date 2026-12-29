@@ -212,12 +212,6 @@ can issue a browser session. The in-memory operation can release verified
 evidence once; cancelling locally before verification rejects even an already
 retrieved result.
 
-Contract tests use two disposable registrations and stand-in Google/GitHub
-evidence. They exercise signed outbound polls and results over loopback TLS,
-redirect refusal, bounded replies, explicit confirmation, wrong-installation
-denial, retries, local cancellation and two tabs. They do not exercise actual
-upstream provider ceremonies.
-
 ### Broker durability
 
 The `hosted_approval::broker` store has its own schema and refuses a Workshop
@@ -237,19 +231,64 @@ expiry after acquiring the writer transaction, then:
   winning terminal action is harmless. Acknowledgement names the result;
   neither terminal outcome can yield the signed reply again.
 
-The first store retains request tombstones and refuses expired requests; a
-production broker still needs request retention/cleanup, registration and key
-rotation, rate limits, and routes around these authenticated operations. It
-does not check upstream registrations or user accounts itself. The Workshop
-still must race its own cancellation against local consumption in the same
-transaction as admission. A retrieved result is not evidence that remote
-revocation was checked. Fixture trust must not become a deployment mode.
+### Broker HTTP and upstream verification
+
+`hosted_approval::broker::http::BrokerHttp` mounts an Axum router on a dedicated
+Identity HTTPS origin. `POST /approvals/poll` implements the wire contract
+above. It verifies the Bearer assertion against the installed public keys and
+configured endpoint, never against a key or endpoint from the request.
+
+Request creation is an in-process connector for an already authenticated
+installation and its already verified origin, not a public registration or
+start API. It returns a stable hosted address and comparison code for an
+identical retry. The address opens a review page, not approval. Each provider
+start creates a per-attempt browser cookie, state and PKCE S256 challenge.
+Only the fixed Google or GitHub callback can claim its matching attempt.
+Google uses the pinned issuer, key-set URL and RS256, and validates the client
+audience and nonce. GitHub requests no scopes and uses the stable numeric ID
+from its authenticated user endpoint. Neither connector supplies a provider
+profile, email or upstream token to the Workshop. GitHub supplies no
+authentication time.
+
+Provider return saves a candidate, not a signed result. A separate same-origin
+POST with the same hosted browser proof and the code from the Workshop tab
+confirms the displayed origin and action. Provider issuer/subject mapping,
+installation-specific subject and signing commit together. Pending ceremonies,
+confirmed results and replay receipts survive broker restart. Expiry is checked
+on use; a subsequent registration prunes expired requests and their ceremony
+data. Completion or broker cancellation removes the ceremony data. Upstream
+failure leaves the request unapproved; retry with a new provider attempt or use
+local sign-in. The browser limit is per request, not a deployment rate limiter.
+
+Run `cargo test --locked -p prism3d-identity hosted_approval` for the owning
+suite. The router tests use the real Workshop poll client and disposable
+loopback HTTPS listeners for the broker and fake Google/GitHub authorization,
+token, key and user endpoints. They reopen the same broker SQLite file after
+closing the listener and pool. These are two registered Workshop clients, not
+two running Host services or a browser end-to-end suite. Test trust and fake
+provider endpoints are compiled only in tests.
+
+The router does not provision TLS, verify domain/key ownership, publish or
+refresh broker keys, or manage a live installation registry. A deployment
+must enforce the configured HTTPS authority and request bounds, keep the
+broker pool private with SQLite foreign keys enabled, and omit authorization
+headers, cookies and callback URLs from access logs. Before deployment, wire
+verified registration and rotation/revocation, authenticated request creation,
+cancel and acknowledge, poll pacing, rate limits and idle retention cleanup.
+The store's cancel/acknowledge operations are not exposed through the poll
+route. A retrieved result is not evidence that remote revocation was checked.
+
+## Workshop completion remains local
 
 Before enabling a hosted sign-in route on the workshop, connect verified
 registration to the [trusted connection](workshop-connectivity.md#first-contact)
 and implement a single local completion transaction using the
 [session and enrollment contract](workshop-sessions.md). Do not reuse the
 direct callback's browser-wide state or its provider-only first setup.
+Even for an already-linked account, the Host must persist the pending intent,
+race cancellation against consumption, recheck the exact hosted link and
+current profile, and commit the result receipt and its session together. The
+current in-memory `finish` returns evidence before any such commit.
 Keep the first Admin's passkey and local setup/invitation authority in that
 transaction; existing-profile link management is separate
 ([#1440](https://github.com/prism3d-app/prism3d/issues/1440)).
