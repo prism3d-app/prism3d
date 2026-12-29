@@ -73,7 +73,7 @@ pub(super) fn sample(second: i64, value: Option<f64>) -> Observation {
     }
 }
 
-fn evidence(second: i64, value: Evidence) -> Fact {
+pub(super) fn evidence(second: i64, value: Evidence) -> Fact {
     Fact {
         id: FactId(id(1000 + u128::try_from(second).unwrap())),
         revision: NonZeroU64::MIN,

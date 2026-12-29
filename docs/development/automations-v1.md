@@ -416,6 +416,8 @@ exercise the Host Settings, notification and receipt adapters against loopback n
 Standalone Filament does not need Machines or Home Assistant to send.
 Installed combinations, coordinated registration and external recovery still need
 [#478](https://github.com/prism3d-app/prism3d/issues/478).
+See the [#604 verification and installed handoff](devices-automations-verification.md)
+for the joined provider, dryer and notification scenarios and their limits.
 
 ## Editor boundary
 

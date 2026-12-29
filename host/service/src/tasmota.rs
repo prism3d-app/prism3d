@@ -104,6 +104,23 @@ pub struct Tasmota {
     state: Arc<Mutex<State>>,
 }
 
+#[cfg(feature = "power-fixture")]
+impl Tasmota {
+    /// Exercise the real HTTP adapter against an ephemeral loopback peer.
+    #[doc(hidden)]
+    pub async fn loopback_meter(
+        registration: Registration,
+        port: u16,
+        mac: &str,
+        clock: Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>,
+    ) -> Self {
+        let connection = Connection::loopback(port, mac, None);
+        let meter = Self::new(registration, connection, Access::Monitor).unwrap();
+        meter.state.lock().await.now = clock;
+        meter
+    }
+}
+
 // Allow an authentication check, status probe and command ahead of us.
 const WAIT: Duration = Duration::from_secs(10);
 
