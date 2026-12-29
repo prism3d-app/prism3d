@@ -131,7 +131,7 @@ test("a connected arc and lines cut the selected body with an exact curved face 
     if (result?.kind !== "body") throw new Error("Expected cut body");
     expect(result.volumeMm3).toBeCloseTo(6000 - 12 * Math.PI, 6);
     const names = design.drawing.selection.models[0]?.parts?.topology.faces.flatMap(({ names }) => names);
-    expect(names).toContain("s_cutout/side/rim");
+    expect(names).toEqual(expect.arrayContaining(["s_cutout/side/rim"]));
     design.undo();
     await view(design, 3);
     expect(await design.measure(3, request)).toMatchObject({ kind: "body", volumeMm3: expect.closeTo(6000, 6) });

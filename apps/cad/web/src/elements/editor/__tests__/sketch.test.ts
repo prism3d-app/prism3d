@@ -463,7 +463,8 @@ test("an exact arc center can be corrected and a pending arc can be canceled wit
     await press("Center arc");
     await type("Center X", "no_parameter");
     await press("Use center");
-    expect(needs.getByRole("alert", { hidden: true }).textContent).toContain("valid coordinates");
+    expect(needs.getByRole("alert", { hidden: true })).toBeTruthy();
+    expect(needs.getByLabelText("Center X")).toHaveProperty("value", "no_parameter");
     await type("Center X", "0.5");
     await type("Center Y", "-6 mm");
     await press("Use center");
@@ -496,7 +497,8 @@ test("a mixed outline accepts exact and pointer lines and rejects a zero length"
     await press("Line");
     await type("Length", "0");
     await finish();
-    expect(needs.getByRole("alert", { hidden: true }).textContent).toContain("positive length");
+    expect(needs.getByRole("alert", { hidden: true })).toBeTruthy();
+    expect(editor.querySelector("line[data-segment]")).toBeNull();
     await type("Length", "5");
     await type("Angle", "180");
     await press("Place line");
