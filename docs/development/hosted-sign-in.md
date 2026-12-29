@@ -178,20 +178,33 @@ Keep their callback and local passkeys working unchanged. Tests for a direct
 provider outage or a withdrawn invitation at its callback are regression
 coverage, not evidence of hosted approval.
 
-Agree one broker/Host wire contract before adding either runtime endpoint:
-who owns verified installation registrations and pending-result storage; how
-the Host pins the broker issuer and key set; which library-backed assertion
-profile is used in each direction; and the exact audiences, payloads, deadlines
-and retry/acknowledgement outcomes. Specify which side can cancel after
-retrieval and what the Host can enforce before committing. A Host cancellation
-must race local completion in the same store.
+The Workshop's `prism3d_identity::hosted_approval` exchange uses an injected
+outbound transport. It takes an already verified registration and a pinned
+broker issuer, poll endpoint and key set. It does not register a workshop,
+discover keys or enable a sign-in route. The exchange uses compact ES256 JWTs
+with exact `kid` selection and separate types and keys for each direction:
 
-The first executable check can use two disposable pre-verified registrations
-with independent fixture keys, stand-in providers and an explicit confirmation
-event. Prove that one installation can retrieve the same bound result until
-acknowledgement and the other cannot retrieve or use it, including when private
-addresses overlap. Stop at a verified result, not a browser session. Fixture
-trust must not become a deployment mode.
+| Direction | JWT type | Claims |
+| --- | --- | --- |
+| Workshop authenticates each poll | `prism3d-installation-poll+jwt` | `iss` and `sub` are the registered installation ID. `aud` is the exact HTTPS poll endpoint. `request_id` identifies the operation. Use fresh `jti`, `iat` and `exp`; limit to 30 seconds or the request deadline, whichever comes first. |
+| Broker returns confirmed proof | `prism3d-approval-result+jwt` | `iss` is the pinned broker issuer. `aud` is the installation ID. `sub` is its pairwise subject. Bind `request_id`, `nonce`, exact `origin` and `purpose`, plus `iat`, `exp` and `jti`; include `auth_time` only when attested. |
+
+The Host checks expiry at verification, not when the poll was sent. Poll
+timeouts are bounded, and a retry does not move the deadline. Browser and tab
+proof digests stay on the Host. No poll can issue a browser session. The
+in-memory operation can release verified evidence once; cancelling locally
+before verification rejects even an already retrieved result.
+
+Contract tests use two disposable registrations and stand-in Google/GitHub
+evidence. They exercise signed outbound polls and results, explicit
+confirmation, wrong-installation denial, retries, cancellation and two tabs.
+They do not exercise HTTPS transport, actual upstream provider ceremonies or
+durable broker/Host storage. For the next slice, define broker transport
+serialization, registration and key refresh, poll pacing, acknowledgement and
+remote cancellation. A Host cancellation must race consumption in the same
+store as the local completion. An already retrieved result is not evidence that
+remote revocation has been checked. Fixture trust must not become a deployment
+mode.
 
 Before enabling a hosted sign-in route on the workshop, connect verified
 registration to the [trusted connection](workshop-connectivity.md#first-contact)
