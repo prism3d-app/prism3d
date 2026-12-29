@@ -48,6 +48,10 @@ function nameOf(design: DesignState["design"]) {
   return `Sketch ${number}`;
 }
 
+function validDraft({ open, base }: Draft, current: OpenDesign | undefined) {
+  return open === current && available(open) && open.shown.state.number === base.number;
+}
+
 /** Holds only the unfinished sketch. Finish issues the same command used by other design clients. */
 export class CadSketch {
   #mode: Mode | undefined;
@@ -150,7 +154,7 @@ export class CadSketch {
     const draft = this.#mode;
     if (draft?.phase !== "draw" || draft.pending) return;
     const { open, base, step } = draft;
-    if (open !== this.host.design || !available(open) || open.shown.state.number !== base.number) {
+    if (!validDraft(draft, this.host.design)) {
       this.#show({ ...draft, issue: "The design changed or became read only. Cancel and reopen the sketch." });
       return;
     }
@@ -208,13 +212,8 @@ export class CadSketch {
         submit: this.#choose,
         cancel: this.cancel,
       })}</div>`;
-    const {
-      input,
-      base: { design },
-      first,
-      hover,
-      area,
-    } = mode;
+    const { input, first, hover, area } = mode;
+    const { design } = mode.base;
     const units = design.units;
     const current = readRectangle(inputForBuild(input, units), design);
     const drawn = first && hover ? readRectangle(byCorners(input.plane, first, hover, units), design) : current;

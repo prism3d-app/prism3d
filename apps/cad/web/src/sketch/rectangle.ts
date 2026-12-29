@@ -35,17 +35,21 @@ const RECTANGLE_STEP = {
   },
 } as const;
 
+function rectangleFormulas({ x, y, width, height }: Step["input"]) {
+  return typeof x === "string" && typeof y === "string" && typeof width === "string" && typeof height === "string"
+    ? { x, y, width, height }
+    : undefined;
+}
+
 /** Recognize the built-in step without changing the source formulas. */
 export const rectangleInputOf = (step: Step): RectangleInput | undefined => {
   const { type, version, fields } = RECTANGLE_STEP;
   if (step.type !== type || step.version !== version) return undefined;
   const read = readInput(fields, step.input);
   if (!read.ok) return undefined;
-  const { plane: choice, x, y, width, height } = read.value;
-  const plane = fields.plane.from.find((plane) => plane === choice);
-  if (plane === undefined || typeof x !== "string" || typeof y !== "string") return undefined;
-  if (typeof width !== "string" || typeof height !== "string") return undefined;
-  return { plane, x, y, width, height };
+  const plane = fields.plane.from.find((plane) => plane === read.value["plane"]);
+  const formulas = rectangleFormulas(read.value);
+  return plane && formulas ? { plane, ...formulas } : undefined;
 };
 
 function extentEnd(start: number, size: number) {
