@@ -49,7 +49,9 @@ test.each([
 
 test.each([
   ["; EXECUTABLE_BLOCK_START", "; missing start"],
+  ["PRINT_START", "; EXECUTABLE_BLOCK_START\nPRINT_START"],
   ["G21\n", ""],
+  ["G21\n", "G21\n; unexpected interruption\n"],
   ["M83 ; use relative distances for extrusion", "M82"],
   ["G1 Z.25\n", "G1 Z.25\nPRINT_START\n"],
   ["G1 Z.65\nG1 Z.25\n", ""], // The purge's Z must not anchor model paths.
@@ -57,8 +59,12 @@ test.each([
   ["TIMELAPSE_TAKE_FRAME", "G91"],
   ["DEFECT_DETECTION_DETECT", "M82"],
   ["SET_PRINT_STATS_INFO TOTAL_LAYER=15 CURRENT_LAYER=1", "SET_PRINT_STATS_INFO"],
+  ["G1 X33.4 Y34.6 E.41828", "; EXECUTABLE_BLOCK_END\nG1 X33.4 Y34.6 E.41828"],
   ["; filament end gcode", "G91"],
+  ["; filament end gcode", ";LAYER_CHANGE"],
   ["TIMELAPSE_STOP", "G1 X0 Y0"],
+  ["TIMELAPSE_STOP", "; EXECUTABLE_BLOCK_END"],
+  ["M73 P100 R0", "G1 X0 Y0"],
   ["; EXECUTABLE_BLOCK_END", "; missing end"],
   ["; CONFIG_BLOCK_END", "G1 X0 Y0"],
 ])("refuses missing or changed stock framing: %s", (before, after) => {

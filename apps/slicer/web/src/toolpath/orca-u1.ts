@@ -63,16 +63,19 @@ export class OrcaU1Plan {
 
   #startup(line: string, code: string): ReturnType<ReadLine> {
     if (line === START || line === END || line === ";LAYER_CHANGE") return UNSUPPORTED;
-    const token = code || line;
-    if (token === PREAMBLE[this.#preambleLines]) this.#preambleLines++;
-    else this.#preambleLines = token === MODES[0] ? 1 : 0;
-    if (this.#preambleLines !== PREAMBLE.length) return;
+    if (!this.#readPreamble(code || line)) return;
     this.#section = "plan";
     for (const mode of MODES) {
       const status = this.draw(mode);
       if (status) return status;
     }
     return undefined;
+  }
+
+  #readPreamble(token: string) {
+    if (token === PREAMBLE[this.#preambleLines]) this.#preambleLines++;
+    else this.#preambleLines = token === MODES[0] ? 1 : 0;
+    return this.#preambleLines === PREAMBLE.length;
   }
 
   #plan(line: string, code: string): ReturnType<ReadLine> {
@@ -127,15 +130,26 @@ export class OrcaU1Plan {
   }
 
   #shutdown(line: string, code: string): ReturnType<ReadLine> {
-    if (line === START || line === ";LAYER_CHANGE" || line === ";TYPE:Custom") return UNSUPPORTED;
-    if (line === END) {
-      if (this.#shutdownLines !== SHUTDOWN.length) return UNSUPPORTED;
-      this.#section = "trailing";
-    }
-    if (!code) return;
-    if (this.#shutdownLines === SHUTDOWN.length) return progressCommand.test(code) ? this.draw(line) : UNSUPPORTED;
-    if (code !== SHUTDOWN[this.#shutdownLines]) return UNSUPPORTED;
+    if (!code) return this.#shutdownComment(line);
+    const expected = SHUTDOWN[this.#shutdownLines];
+    if (expected === undefined) return progressCommand.test(code) ? this.draw(line) : UNSUPPORTED;
+    if (code !== expected) return UNSUPPORTED;
     this.#shutdownLines++;
     return undefined;
+  }
+
+  #shutdownComment(line: string): ReturnType<ReadLine> {
+    switch (line) {
+      case START:
+      case ";LAYER_CHANGE":
+      case ";TYPE:Custom":
+        return UNSUPPORTED;
+      case END:
+        if (this.#shutdownLines !== SHUTDOWN.length) return UNSUPPORTED;
+        this.#section = "trailing";
+        return;
+      default:
+        return;
+    }
   }
 }
