@@ -142,13 +142,10 @@ class Target(MergeHead):
     attempt: int
 
     @property
-    def attempt_url(self) -> str:
-        return f"https://github.com/{REPOSITORY}/actions/runs/{self.run_id}/attempts/{self.attempt}"
-
-    @property
     def receipt_summary(self) -> str:
         # GitHub replaces details_url with the Actions check URL. The summary survives a round trip.
-        return f"Published the advisory Visual review check and PR comment for [this CI attempt]({self.attempt_url})."
+        url = f"https://github.com/{REPOSITORY}/actions/runs/{self.run_id}/attempts/{self.attempt}"
+        return f"Published the advisory Visual review check and PR comment for [this CI attempt]({url})."
 
 
 def linked(pr: Target) -> Document:

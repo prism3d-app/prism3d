@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from tools.ci import performance
 from tools.ci.changes import FULL, SERVICES, WEB
 from tools.ci.coverage.owners import read_owners
 from tools.ci.rust_owners import OWNER_PACKAGES
@@ -60,6 +61,18 @@ class RequiredChecks(unittest.TestCase):
         main = load(".github/workflows/main-coverage.yml")
         self.assertEqual(main["on"]["push"], {"branches": ["main"]})
         self.assertEqual(load(".github/workflows/ci.yml")["on"]["pull_request"]["branches"], ["main"])
+
+    def test_ci_requires_the_render_job_not_review_publication(self) -> None:
+        workflow = load(".github/workflows/ci.yml")
+        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        gate = workflow["jobs"]["gate"]
+        self.assertEqual(gate["name"], performance.GATE)
+        self.assertIn("visual-report", gate["needs"])
+        self.assertNotIn("permissions", gate)
+        self.assertNotIn("environment", gate)
+        policy = load(".github/workflows/attribution.yml")
+        self.assertEqual(policy["jobs"]["attribution"]["name"], performance.ATTRIBUTION)
+        self.assertIn("edited", policy["on"]["pull_request"]["types"])
 
     def test_no_planned_owner_is_missing_a_runner_or_coverage_flag(self) -> None:
         self.assertEqual(SERVICES, set(OWNER_PACKAGES))
