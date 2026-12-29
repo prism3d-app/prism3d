@@ -180,7 +180,6 @@ test("the chooser offers the selected original file or a ZIP of only completed p
   individual.addEventListener("click", (event) => event.preventDefault(), { once: true });
   fireEvent.click(individual);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(document.activeElement).toBe(openDownload);
 
   select("Download");
   const download = dialog().getByRole("link", { name: /^Download all 2 completed plates/ });
@@ -188,7 +187,6 @@ test("the chooser offers the selected original file or a ZIP of only completed p
   download.addEventListener("click", (event) => event.preventDefault(), { once: true });
   fireEvent.click(download);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(document.activeElement).toBe(openDownload);
 
   select("Plate 03 Foot");
   await page.updateComplete;

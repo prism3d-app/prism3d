@@ -74,6 +74,57 @@ async fn library_batch_keeps_exact_revisions_from_multiple_jobs_after_expiry() {
 }
 
 #[tokio::test]
+async fn library_batches_keep_the_cross_project_source_without_local_derivation() {
+    let pg = test_support::postgres().await;
+    for database in [None, Some(&pg)] {
+        let (f, design) = prepared_slice(database).await;
+        let api = &f.api;
+        let other = create_project(api).await;
+        let other_design = library_source(api, &other).await["library"].clone();
+        submit_plate(
+            api,
+            json!({"library": other_design}),
+            NEXT_JOB,
+            NEW_PLATE,
+            PLATE,
+        )
+        .await;
+
+        // Saving in both directions exercises both writer lock orderings,
+        // regardless of the IDs assigned to the two projects.
+        for (source, destination, job, plate, bytes) in [
+            (&design, &other_design, JOB, SECOND, RESULT),
+            (&other_design, &design, NEXT_JOB, NEW_PLATE, b"G1 X10"),
+        ] {
+            let source_project = source["project"].as_str().unwrap();
+            let target = destination["project"].as_str().unwrap();
+            let source_before = history(api, source_project).await;
+            let target_before = history(api, target).await;
+            let intent = library_batch(
+                &destination["project"],
+                json!([item(job, plate, 2, "Second")]),
+            );
+            let saved = save(api, &intent).await;
+            assert_eq!(saved["project_id"], destination["project"]);
+            assert_eq!(saved["source_revision_id"], source["revision"]);
+            assert_eq!(picks(&saved), vec![json!([job, plate])]);
+
+            let listing = history(api, target).await;
+            assert_eq!(listing["files"].as_array().unwrap().len(), 2);
+            let sliced = by_kind(&listing, "sliced");
+            let id = &saved["revisions"][0]["revision_id"];
+            assert_eq!(sliced["revisions"].as_array().unwrap().len(), 1);
+            assert_eq!(&sliced["revisions"][0]["id"], id);
+            assert_eq!(sliced["revisions"][0]["derivation"], Value::Null);
+            assert_eq!(read_recipe(api, target, id).await["source"], *source);
+            assert_eq!(source_bytes(api, target, id).await, bytes);
+            assert_eq!(listing["files"][0], target_before["files"][0]);
+            assert_eq!(history(api, source_project).await, source_before);
+        }
+    }
+}
+
+#[tokio::test]
 async fn batch_refuses_mixed_sources_and_foreign_or_missing_results_without_writes() {
     let pg = test_support::postgres().await;
     for database in [None, Some(&pg)] {

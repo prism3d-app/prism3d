@@ -113,3 +113,23 @@ impl Write for Block {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_spill_cannot_grow_or_partially_overwrite_the_pending_block() {
+        let mut block = Block::default();
+        let payload = vec![0x5a; BLOCK_BYTES];
+        block.write_all(&payload).unwrap();
+        block.flush().unwrap();
+        assert_eq!(
+            block.write_all(&[0xff]).unwrap_err().kind(),
+            io::ErrorKind::Other
+        );
+        assert_eq!(block.take().unwrap().as_ref(), payload);
+        block.write_all(&[0xff]).unwrap();
+        assert_eq!(block.take().unwrap().as_ref(), [0xff]);
+    }
+}
