@@ -91,18 +91,14 @@ function fitCircle(points: readonly Point[]): Circle | null {
   return { center: [meanX + cx, meanY + cy], radius };
 }
 
-function isFullRim(points: readonly Point[], { center: [cx, cy], radius }: Circle, maxError: number): boolean {
+function windsOnce(points: readonly Point[], [cx, cy]: Point): boolean {
   const last = points.at(-1);
   if (!last) return false;
   let previous = Math.atan2(last[1] - cy, last[0] - cx);
   let direction = 0;
   let seamCrossings = 0;
   for (const [x, y] of points) {
-    const dx = x - cx;
-    const dy = y - cy;
-    // Check maximum geometric radial error, not the algebraic residual or an average.
-    if (Math.abs(Math.hypot(dx, dy) - radius) > maxError) return false;
-    const angle = Math.atan2(dy, dx);
+    const angle = Math.atan2(y - cy, x - cx);
     const delta = angle - previous;
     const crossesSeam = Math.abs(delta) > Math.PI;
     const step = crossesSeam ? delta - Math.sign(delta) * FULL_TURN_RADIANS : delta;
@@ -116,6 +112,21 @@ function isFullRim(points: readonly Point[], { center: [cx, cy], radius }: Circl
   return seamCrossings === 1;
 }
 
+function checkedDiameter({ points, extent, planeError }: NonNullable<ReturnType<typeof projectLoop>>) {
+  // Normalize the fit to the rim's extent before accumulating squared distances.
+  const scaled = points.map(([x, y]): Point => [x / extent, y / extent]);
+  const circle = fitCircle(scaled);
+  if (!circle) return null;
+  const diameter = 2 * circle.radius * extent;
+  if (!(diameter > 0 && Number.isFinite(diameter))) return null;
+  if (planeError > Math.min(MAX_PLANE_ERROR_MM, (diameter / 2) * MAX_RADIAL_ERROR_FRACTION)) return null;
+  const maxError = Math.min(circle.radius * MAX_RADIAL_ERROR_FRACTION, MAX_RADIAL_ERROR_MM / extent);
+  const [cx, cy] = circle.center;
+  // Check every geometric radial error, not the algebraic residual or an average.
+  const round = scaled.every(([x, y]) => Math.abs(Math.hypot(x - cx, y - cy) - circle.radius) <= maxError);
+  return round && windsOnce(scaled, circle.center) ? diameter : null;
+}
+
 /** Diameter in world mm of an ordered, implicitly closed boundary, or null if it is not a full circular rim. */
 export function rimDiameter(loop: readonly Vector[], normal: Vector): number | null {
   const [origin] = loop;
@@ -123,17 +134,5 @@ export function rimDiameter(loop: readonly Vector[], normal: Vector): number | n
   const basis = planeBasis(normal);
   if (!basis) return null;
   const projected = projectLoop(loop, origin, basis);
-  if (!projected) return null;
-
-  const { points, extent, planeError } = projected;
-  // Normalize the fit to the rim's extent before accumulating squared distances.
-  const scaled = points.map(([x, y]): Point => [x / extent, y / extent]);
-  const circle = fitCircle(scaled);
-  if (!circle) return null;
-  const radiusMm = circle.radius * extent;
-  const diameter = 2 * radiusMm;
-  if (!(diameter > 0 && Number.isFinite(diameter))) return null;
-  if (planeError > Math.min(MAX_PLANE_ERROR_MM, radiusMm * MAX_RADIAL_ERROR_FRACTION)) return null;
-  const maxError = Math.min(circle.radius * MAX_RADIAL_ERROR_FRACTION, MAX_RADIAL_ERROR_MM / extent);
-  return isFullRim(scaled, circle, maxError) ? diameter : null;
+  return projected ? checkedDiameter(projected) : null;
 }
