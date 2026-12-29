@@ -1257,6 +1257,11 @@ It separates three jobs that used to happen on each image runner:
 | Projects | Projects and the identity Host fixture |
 | Composed Workshop and screenshots | Workshop and Projects |
 
+Buildx setup has a five-minute limit. Building the web payload or warming either web
+cache has a ten-minute limit per step. Cold Rust payloads keep their longer job budgets.
+Node/Bun setup and standalone frozen installs have five minutes each; browser installation
+steps have ten. These limits do not apply to the test commands.
+
 The [cache warmer](../../.github/workflows/e2e-cache.yml) is the only writer of these BuildKit
 caches. On trusted `main` pushes, it exports separate dependency and finished-payload caches
 with `mode=min`, not every intermediate build tree. Workshop and standalone Filament share
@@ -1330,6 +1335,13 @@ snapshot. The [Rust setup action](../../.github/actions/ci-rust/action.yml) shar
 compiler and coverage profile with the test jobs. The cache excludes workspace crates and
 coverage evidence. On a miss or eviction, test jobs compile normally without waiting for the
 snapshot. The [Docker image cache](#e2e-build-cache) is separate.
+
+Rust toolchain setup, [cache restore or lookup](../../.github/actions/ci-rust-cache/action.yml)
+and native package installation appear as separate Actions steps, each limited to five
+minutes. The native step logs the package index refresh and installation times separately.
+Only the Printers and camera test cells install FFmpeg. The snapshot build and Rust tests
+run outside these setup limits. If a runner stalls during setup, check the failed step and
+use **Re-run failed jobs** on the same merge to reuse completed work.
 
 | Owner | Packages |
 | --- | --- |
