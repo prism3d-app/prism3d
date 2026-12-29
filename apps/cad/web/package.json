@@ -7,13 +7,13 @@
   },
   "dependencies": {
     "@prism3d/shared": "workspace:*",
-    "earcut": "3.0.2",
+    "earcut": "3.2.5",
     "lit": "3.3.3",
     "occt-wasm": "catalog:"
   },
   "devDependencies": {
     "@testing-library/dom": "10.4.2",
-    "@types/earcut": "3.0.0",
+    "@types/earcut": "3.2.4",
     "fake-indexeddb": "6.2.9",
     "vite": "8.4.5"
   }
