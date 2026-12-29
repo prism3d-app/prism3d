@@ -1,0 +1,31 @@
+name: Retire stale Rust snapshots
+on:
+  schedule:
+    - cron: '37 5 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  prune:
+    if: >-
+      github.repository == 'prism3d-app/prism3d' &&
+      github.ref == 'refs/heads/main' &&
+      vars.PRUNE_RUST_CACHES == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: prune-rust-snapshots
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Delete only retired Main coverage snapshots
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRUNE_RUST_CACHES: ${{ vars.PRUNE_RUST_CACHES }}
+        run: python3 -B -m tools.ci.rust_cache --apply

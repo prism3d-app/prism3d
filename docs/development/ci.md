@@ -672,6 +672,37 @@ narrow web, service, and broad/shared changes. Record cold builds, snapshot hits
 the exact Main baseline, failures and retries separately. Check total runner minutes as well
 as wall time before adding more parallel jobs.
 
+Open the [CI performance](../../.github/workflows/ci-performance.yml) job summary
+on Mondays (09:23 UTC) or run it on demand. Locally, with `gh` signed in:
+
+```sh
+python3 -B -m tools.ci.performance
+```
+
+This reads GitHub metadata only. It compares the newest 20 completed `ci.yml` PR runs
+by creation time with the preceding 20 (`--window 5` for a smaller sample, maximum 30
+per window). A new push is a new observation, not a retry. The tables show nearest-rank
+P50/P90 for successful first attempts, with separate sample sizes for the CI gate and
+the last required check. Only the latter counts toward ten minutes.
+
+- Match **Visual review published** to attempt one using the run's `tested-merge-<sha>`
+  artifact name and the check's CI attempt link. Include attribution and `semgrep/ci`
+  on the head (trusted fork scans publish on the merge). Missing, ambiguous or overwritten
+  evidence leaves the last time unknown, never inferred from the gate or workflow end.
+  The merge artifact is retained for seven days.
+- Compare like workloads using measured jobs, not file names. Narrow web is one web
+  owner, service is Rust only with at most one service owner (including its shards and
+  integration lanes), broad/shared is mixed, multi-owner or shared, and other has no
+  measured owner jobs. Job metadata cannot distinguish cold builds, snapshot hits or
+  exact Main baseline waits; check the run logs separately.
+- Runner-minutes sum `started_at` to `completed_at` once per CI job execution, including
+  parallel jobs, failures and assigned cancellations. These are **not billed minutes**.
+  A failed-only retry can copy earlier jobs with new IDs. Count a matching runner ID,
+  job name, start and finish only in the earliest attempt that reports that execution.
+  Other workflows are excluded. Retries are counted and timed separately in the
+  original run's window. Compare totals alongside the measured run counts; incomplete
+  listings (over 300 jobs or 100 artifacts/checks per lookup) are unavailable, not zero.
+
 The [historical full run](https://github.com/prism3d-app/prism3d/actions/runs/51803016425)
 took 13:27 including synchronous publication. Even with a dependency cache, `prism3d` took
 10:32 and Filament 8:57. Those are measurements of the old workflow, not a prediction for
@@ -916,6 +947,10 @@ tree with its own frozen Bun lockfile. It takes the [browser sandbox](#browser-s
 and runs the same Playwright scenarios and Chromium against both isolated app hosts. There is
 no Compose stack or live workshop. The page uses a fixed UTC clock, bundled Figtree, reduced
 motion and disabled animations. The fixtures have no cameras or updating event streams.
+The fleet fixture waits for Figtree before returning the printer list. Otherwise Chromium can
+keep the fallback font's text position inside the native **Group by** control even after
+`document.fonts.ready`. The [regression test](../../e2e/apps/printers/visual-font.browser.ts)
+compares that control on a delayed font load and a warm visit in the same document.
 
 | Screen | Seed and element mapping |
 | --- | --- |
@@ -1330,10 +1365,11 @@ an unassigned package fails planning instead of disappearing. The lint job check
 packages and their production budgets. It runs in parallel so a service's tests do not wait for lint.
 
 On both Main and PRs, [Actions](../../tools/ci/rust_shards.py) divides the selected owners into
-parallel jobs. The `prism3d` harness has three groups: printer protocols and controls, devices
-and automation, and the remaining Workshop tests. Filament separates inventory and locations
-from the core and API tests. Each group runs on **both** database engines without
-exchanging binaries. The remaining group includes new integration targets from Cargo metadata.
+parallel jobs. The `prism3d` harness has three groups: printer protocols, controls and
+history; devices and automation; and the remaining Workshop tests. Filament runs imports,
+inventory and locations separately from the core and API tests. Each group runs on
+**both** database engines without exchanging binaries. The remaining group includes
+new integration targets from Cargo metadata.
 Removing a named target requires updating the split.
 
 The shared owner has four jobs: shared infrastructure, `slicer-engine`, `slicer-service` and
@@ -1353,6 +1389,13 @@ snapshot. The [Rust setup action](../../.github/actions/ci-rust/action.yml) shar
 compiler and coverage profile with the test jobs. The cache excludes workspace crates and
 coverage evidence. On a miss or eviction, test jobs compile normally without waiting for the
 snapshot. The [Docker image cache](#e2e-build-cache) is separate.
+
+Preview stale Rust snapshots with `python3 -B -m tools.ci.rust_cache` and a signed-in
+`gh`. The [maintenance workflow](../../.github/workflows/rust-cache.yml) runs daily or
+on manual dispatch from `main` only when the repository variable `PRUNE_RUST_CACHES`
+is `true`. It keeps the two newest Linux x64 coverage snapshots and any used in the
+past six hours. It deletes older snapshots by ID, never by prefix, and cannot select
+PR caches, BuildKit layers or coverage artifacts. Unset the variable to stop cleanup.
 
 Rust toolchain setup, [cache restore or lookup](../../.github/actions/ci-rust-cache/action.yml)
 and native package installation appear as separate Actions steps, each limited to five

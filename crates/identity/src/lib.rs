@@ -9,6 +9,7 @@ pub mod cookie;
 pub mod cookie_headers;
 mod database;
 pub mod device_codes;
+pub mod hosted_approval;
 pub mod ingress;
 mod pages;
 pub mod profiles;

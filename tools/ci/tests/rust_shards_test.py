@@ -46,6 +46,15 @@ class Shards(unittest.TestCase):
                 self.assertEqual("--bins" in flags, any(kind == ("bin",) for _, kind, _ in expected))
             self.assertCountEqual(completed, inventory)
 
+    def test_history_and_imports_run_in_the_lighter_cells(self) -> None:
+        for lane, cell, suite in (
+            ("prism3d", "prism3d-printers", "history"),
+            ("filament", "filament-inventory", "imports"),
+        ):
+            with self.subTest(suite=suite):
+                _, targets = shards.build_plan(lane, cell, self.packages, self.targets[lane])
+                self.assertIn(suite, {name for _, kind, name in targets if kind == ("test",)})
+
     def test_a_stale_split_cannot_silently_start_running_a_different_suite(self) -> None:
         targets = [target for target in self.targets["filament"] if target[2] != "inventory"]
         with self.assertRaisesRegex(rust.PlanError, "inventory"):

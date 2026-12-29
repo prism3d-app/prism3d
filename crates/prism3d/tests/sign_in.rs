@@ -1,12 +1,14 @@
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
 use axum::Router;
 use axum::extract::Query;
 use axum::extract::State;
+use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::routing::post;
 use base64::Engine;
@@ -32,8 +34,11 @@ use uuid::Uuid;
 mod common;
 #[path = "sign_in/html.rs"]
 mod html;
+#[path = "sign_in/independence.rs"]
+mod independence;
 #[path = "sign_in/pages.rs"]
 mod pages;
+mod passkey_support;
 #[path = "sign_in/permissions.rs"]
 mod permissions;
 
@@ -221,8 +226,8 @@ fn signing_key() -> &'static SigningKey {
     })
 }
 
-/// Starts the fake OIDC/OAuth issuer and returns its base URL.
-async fn start_issuer() -> String {
+/// Starts the fake OIDC/OAuth issuer, returning its base URL and availability switch.
+async fn start_issuer() -> (String, Arc<AtomicBool>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
     let key = signing_key();
@@ -233,10 +238,27 @@ async fn start_issuer() -> String {
         pem: key.pem.clone(),
         issuer: url.clone(),
     };
+    let available = Arc::new(AtomicBool::new(true));
+    let router = issuer_router(issuer).layer(axum::middleware::from_fn_with_state(
+        available.clone(),
+        issuer_availability,
+    ));
     tokio::spawn(async move {
-        axum::serve(listener, issuer_router(issuer)).await.unwrap();
+        axum::serve(listener, router).await.unwrap();
     });
-    url
+    (url, available)
+}
+
+async fn issuer_availability(
+    State(available): State<Arc<AtomicBool>>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    if available.load(Ordering::Relaxed) {
+        next.run(request).await
+    } else {
+        axum::http::StatusCode::SERVICE_UNAVAILABLE.into_response()
+    }
 }
 
 /// The app with the "Workshop" OIDC provider in its providers file, served by a fake issuer, and
@@ -244,6 +266,7 @@ async fn start_issuer() -> String {
 struct Workshop {
     app: App,
     issuer: String,
+    provider_available: Arc<AtomicBool>,
     provider: Uuid,
     providers: Vec<prism3d::Provider>,
 }
@@ -281,7 +304,7 @@ async fn workshop_with(db: &Database, options: Options) -> Workshop {
 }
 
 async fn workshop_listing(db: &Database, options: Options, forge: bool) -> Workshop {
-    let issuer = start_issuer().await;
+    let (issuer, provider_available) = start_issuer().await;
     let providers = common::providers(&providers_file(&issuer, forge), SECRET);
     let options = Options {
         providers: providers.clone(),
@@ -292,6 +315,7 @@ async fn workshop_listing(db: &Database, options: Options, forge: bool) -> Works
         provider: Uuid::nil(),
         providers,
         issuer,
+        provider_available,
     };
     workshop.provider = workshop.listed("Workshop").id;
     workshop
@@ -589,7 +613,7 @@ async fn an_oidc_sign_in_sets_a_session_once_and_cannot_be_replayed() {
 #[tokio::test]
 async fn a_form_post_callback_requires_the_starting_browser_and_keeps_the_destination() {
     let db = common::database().await;
-    let issuer = start_issuer().await;
+    let (issuer, _) = start_issuer().await;
     let mut providers = common::providers(&providers_file(&issuer, false), SECRET);
     providers[0].scope = None;
     providers[0].response_mode = "form_post".into();

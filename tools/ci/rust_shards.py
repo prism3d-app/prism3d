@@ -8,10 +8,18 @@ from tools.ci import rust_owners as rust
 from tools.process import run
 
 # Each group takes whole integration executables. The original scope keeps all other
-# targets, including new ones. See Actions runs 51803016425 and 52365410150 for timings.
+# targets, including new ones. See the Main timings through Actions run 52445387392.
 GROUPS = {
     "prism3d": {
-        "prism3d-printers": {"bambu", "controls", "moonraker", "printer_events", "prusa_accounts", "prusalink"},
+        "prism3d-printers": {
+            "bambu",
+            "controls",
+            "history",
+            "moonraker",
+            "printer_events",
+            "prusa_accounts",
+            "prusalink",
+        },
         "prism3d-devices": {
             "automation_drying",
             "automation_jobs",
@@ -24,7 +32,7 @@ GROUPS = {
             "home_assistant",
         },
     },
-    "filament": {"filament-inventory": {"inventory", "locations"}},
+    "filament": {"filament-inventory": {"imports", "inventory", "locations"}},
     "slicer-service": {"slicer-orca": {"orca_sandbox"}},
 }
 REMAINDER = {"prism3d": "prism3d-workshop", "filament": "filament-core"}

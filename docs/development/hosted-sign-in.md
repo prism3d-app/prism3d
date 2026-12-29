@@ -169,3 +169,48 @@ contract tests, Host `sign_in` integration tests and bundled Playwright before
 shipping. No live registrations required. Production service ownership,
 provider approvals, retention policy and key custody need operational review
 before launch; they are not prerequisites for local sign-in.
+
+## First server-only increment
+
+The deployment-configured providers are not an implementation of this exchange.
+They use the workshop's callback, client registration and issuer/subject links.
+Keep their callback and local passkeys working unchanged. Tests for a direct
+provider outage or a withdrawn invitation at its callback are regression
+coverage, not evidence of hosted approval.
+
+The Workshop's `prism3d_identity::hosted_approval` exchange uses an injected
+outbound transport. It takes an already verified registration and a pinned
+broker issuer, poll endpoint and key set. It does not register a workshop,
+discover keys or enable a sign-in route. The exchange uses compact ES256 JWTs
+with exact `kid` selection and separate types and keys for each direction:
+
+| Direction | JWT type | Claims |
+| --- | --- | --- |
+| Workshop authenticates each poll | `prism3d-installation-poll+jwt` | `iss` and `sub` are the registered installation ID. `aud` is the exact HTTPS poll endpoint. `request_id` identifies the operation. Use fresh `jti`, `iat` and `exp`; limit to 30 seconds or the request deadline, whichever comes first. |
+| Broker returns confirmed proof | `prism3d-approval-result+jwt` | `iss` is the pinned broker issuer. `aud` is the installation ID. `sub` is its pairwise subject. Bind `request_id`, `nonce`, exact `origin` and `purpose`, plus `iat`, `exp` and `jti`; include `auth_time` only when attested. |
+
+The Host checks expiry at verification, not when the poll was sent. Poll
+timeouts are bounded, and a retry does not move the deadline. Browser and tab
+proof digests stay on the Host. No poll can issue a browser session. The
+in-memory operation can release verified evidence once; cancelling locally
+before verification rejects even an already retrieved result.
+
+Contract tests use two disposable registrations and stand-in Google/GitHub
+evidence. They exercise signed outbound polls and results, explicit
+confirmation, wrong-installation denial, retries, cancellation and two tabs.
+They do not exercise HTTPS transport, actual upstream provider ceremonies or
+durable broker/Host storage. For the next slice, define broker transport
+serialization, registration and key refresh, poll pacing, acknowledgement and
+remote cancellation. A Host cancellation must race consumption in the same
+store as the local completion. An already retrieved result is not evidence that
+remote revocation has been checked. Fixture trust must not become a deployment
+mode.
+
+Before enabling a hosted sign-in route on the workshop, connect verified
+registration to the [trusted connection](workshop-connectivity.md#first-contact)
+and implement a single local completion transaction using the
+[session and enrollment contract](workshop-sessions.md). Do not reuse the
+direct callback's browser-wide state or its provider-only first setup.
+Keep the first Admin's passkey and local setup/invitation authority in that
+transaction; existing-profile link management is separate
+([#1440](https://github.com/prism3d-app/prism3d/issues/1440)).
