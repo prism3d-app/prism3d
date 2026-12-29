@@ -96,7 +96,7 @@ test("an explicit close accepts a chain whose exact endpoint already meets its s
     const measurement = await opened.measure(2, [{ body: "s_raise/1", kind: "body", index: 0 }]);
     expect(measurement).toMatchObject({ kind: "body", volumeMm3: 72 });
     const names = opened.drawing.selection.models[0]?.parts?.topology.faces.flatMap(({ names }) => names);
-    expect(names).not.toContain("s_raise/side/join");
+    expect(names?.includes("s_raise/side/join")).toBe(false);
   } finally {
     opened.close();
   }
