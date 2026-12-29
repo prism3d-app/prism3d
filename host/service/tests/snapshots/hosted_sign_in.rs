@@ -1,14 +1,95 @@
 use chrono::{DateTime, Utc};
 use prism3d_contracts::snapshots_v1::{Artifact, DatabaseFormat};
-use prism3d_host_db::query_pool;
+use prism3d_host_db::{Pool, query_pool};
 use sea_query::{Order, Query};
 use serde_json::{Value, json};
+use test_support::HostDatabase;
 use uuid::Uuid;
 
 use super::fixture::{Fixture, id};
 use super::{host_image, read, ready};
 
 const ISSUER: &str = "https://identity.example";
+
+#[tokio::test]
+async fn workshop_images_keep_the_cutoff_schema_without_copying_live_cutoffs() {
+    let fixture = Fixture::new().await;
+    let pool = &fixture.db.pool;
+    let digest = vec![0xa7; 32];
+    let revoked_at = "2035-01-02T03:04:05.123456Z".parse().unwrap();
+    assert_eq!(
+        insert_cutoff(pool, digest.clone(), revoked_at)
+            .await
+            .unwrap(),
+        1
+    );
+
+    let client = fixture.connect();
+    let image = host_image(&ready(client.request().await.unwrap()));
+    let bytes = read(client.open(Artifact::Image(image)).await.unwrap()).await;
+    match image.image.format {
+        DatabaseFormat::SqliteOnlineBackup => {
+            let file = tempfile::NamedTempFile::new().unwrap();
+            tokio::fs::write(file.path(), &bytes).await.unwrap();
+            let copy = rusqlite::Connection::open(file.path()).unwrap();
+            let count: i64 = copy
+                .query_row("select count(*) from hosted_link_cutoffs", [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(count, 0);
+            assert!(
+                !bytes
+                    .windows(digest.len())
+                    .any(|window| window == digest.as_slice())
+            );
+        }
+        DatabaseFormat::PostgresExport => {
+            let text = std::str::from_utf8(&bytes).unwrap();
+            assert!(text.lines().all(|line| {
+                let (table, _): (String, Value) = serde_json::from_str(line).unwrap();
+                table != "hosted_link_cutoffs"
+            }));
+        }
+    }
+
+    let cutoffs = Query::select()
+        .columns(["identity_digest", "revoked_at"])
+        .from("hosted_link_cutoffs")
+        .take();
+    let live: Vec<(Vec<u8>, DateTime<Utc>)> =
+        query_pool!(pool, cutoffs, query_as_with, fetch_all).unwrap();
+    assert_eq!(live, [(digest, revoked_at)]);
+}
+
+#[tokio::test]
+async fn link_cutoffs_reject_digests_that_are_not_32_bytes() {
+    let db = HostDatabase::start().await;
+    let revoked_at = "2035-01-02T03:04:05.123456Z".parse().unwrap();
+    for length in [31, 33] {
+        let err = insert_cutoff(&db.pool, vec![0xa7; length], revoked_at)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            err.as_database_error()
+                .map(sqlx::error::DatabaseError::kind),
+            Some(sqlx::error::ErrorKind::CheckViolation)
+        );
+    }
+}
+
+async fn insert_cutoff(
+    pool: &Pool,
+    digest: Vec<u8>,
+    revoked_at: DateTime<Utc>,
+) -> Result<u64, sqlx::Error> {
+    let cutoff = Query::insert()
+        .into_table("hosted_link_cutoffs")
+        .columns(["identity_digest", "revoked_at"])
+        .values_panic([digest.into(), revoked_at.into()])
+        .take();
+    Ok(query_pool!(pool, cutoff, query_with, execute)?.rows_affected())
+}
 
 #[tokio::test]
 async fn workshop_images_keep_hosted_links_but_exclude_approval_outcomes() {

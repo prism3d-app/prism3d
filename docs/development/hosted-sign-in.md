@@ -346,4 +346,24 @@ together. A conflict never reveals who owns the other link, and linking
 never creates a profile, changes permissions or issues a browser cookie.
 
 This server operation is not published as a Settings action yet. The
-Settings handoff and local disconnection contract stay in [#1440](https://github.com/prism3d-app/prism3d/issues/1440).
+Settings handoff stays in [#1440](https://github.com/prism3d-app/prism3d/issues/1440).
+
+### Disconnect an online sign-in method
+
+The Workshop's `hosted_approval::disconnect::disconnect` requires the
+owner's fresh proof of their alternative local passkey in a remembered
+browser. It works without broker configuration or network access. The
+Workshop removes only the selected local link, ends the live browser
+sessions that used it, and keeps the current browser, local passkeys and
+grants. It does not disconnect the upstream account or affect other
+Workshops.
+
+The same transaction records a short-lived cutoff for the exact hosted
+identity. The row holds its digest and cutoff time, not its profile. A
+pending request can only be checked against that cutoff once Identity has
+attested its subject. Sign-in, setup, joining and linking all reject proof
+from an affected pre-disconnection operation, even if the account has
+already been linked again. Because the wire clock uses whole seconds, a
+request started in the same second as disconnection is also refused. The
+cutoff is kept through the full approval window, pruned by a later
+disconnect, and excluded from snapshots.

@@ -112,9 +112,14 @@ impl LinkApproval {
             return Err(LinkError::LocalProof);
         }
         hold_owner(&mut tx, &caller).await?;
-        let link = links::insert(&mut tx, caller.profile_id, &approval)
-            .await?
-            .ok_or(LinkError::Conflict)?;
+        let link = links::insert(
+            &mut tx,
+            caller.profile_id,
+            &approval,
+            self.request().started_at(),
+        )
+        .await?
+        .ok_or(LinkError::Conflict)?;
         let result = approval.result_id();
         self.transition(client, &mut tx, Some(result)).await?;
         let now = Utc::now();
@@ -193,7 +198,7 @@ impl LinkApproval {
     }
 }
 
-async fn presented_passkey(
+pub(super) async fn presented_passkey(
     host: &Host,
     headers: &HeaderMap,
     tx: &mut Transaction<'_>,
@@ -207,7 +212,10 @@ async fn presented_passkey(
     Ok(caller.session)
 }
 
-async fn hold_owner(tx: &mut Transaction<'_>, caller: &Session) -> Result<(), LinkError> {
+pub(super) async fn hold_owner(
+    tx: &mut Transaction<'_>,
+    caller: &Session,
+) -> Result<(), LinkError> {
     if !permissions::hold(tx, caller, permissions::Action::Personal(caller.profile_id)).await?
         || !caller.recent()
     {
@@ -239,4 +247,4 @@ pub enum LinkError {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

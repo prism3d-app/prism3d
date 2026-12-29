@@ -77,6 +77,10 @@ image does not carry forward pending, completed or cancelled requests.
 archived rows. No app database references it. Host images retain the directory;
 normal reads exclude archived rows, and no restore action is exposed in Settings.
 
+`0008_hosted_link_cutoffs` records a disconnect time against a digest of the
+exact broker registration, issuer and subject. It stores no profile or Admin
+data. Host images keep the cutoff schema but exclude its rows on both engines.
+
 ## Recovery handoff
 
 - **[#622](https://github.com/prism3d-app/prism3d/issues/622):** the

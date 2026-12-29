@@ -3,7 +3,7 @@ use sea_query::{Expr, ExprTrait, LockType, Query, SelectStatement};
 use uuid::Uuid;
 
 use crate::database::lock;
-use crate::hosted_approval::VerifiedApproval;
+use crate::hosted_approval::{ServerTime, VerifiedApproval, links::Identity};
 
 const LINKS: &str = "hosted_identity_links";
 
@@ -26,6 +26,7 @@ fn link_for(approval: &VerifiedApproval, column: &'static str) -> SelectStatemen
 pub(super) async fn lock_linked(
     tx: &mut Transaction<'_>,
     approval: &VerifiedApproval,
+    started: ServerTime,
 ) -> sqlx::Result<Option<LinkedGrant>> {
     // Find a candidate without a lock, then hold the profile first. A
     // concurrent link or roster change cannot escape the second check.
@@ -43,6 +44,9 @@ pub(super) async fn lock_linked(
     let Some(version) = query_tx!(tx, grant, query_scalar_with, fetch_optional)? else {
         return Ok(None);
     };
+    if !Identity::verified(approval).allows(tx, started).await? {
+        return Ok(None);
+    }
     let mut link = link_for(approval, "id");
     link.and_where(Expr::col("profile_id").eq(profile));
     lock(&mut link, tx.engine(), LockType::Share);

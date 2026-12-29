@@ -19,7 +19,11 @@ pub(super) fn participant(pool: &HostPool, config: Config) -> Participant {
     )
 }
 
-const TRANSIENT_TABLES: &[&str] = &["browser_sessions", "hosted_approval_outcomes"];
+const TRANSIENT_TABLES: &[&str] = &[
+    "browser_sessions",
+    "hosted_approval_outcomes",
+    "hosted_link_cutoffs",
+];
 
 const TABLES: &[&str] = &[
     "_sqlx_migrations",
@@ -28,6 +32,7 @@ const TABLES: &[&str] = &[
     "profile_sign_ins",
     "hosted_identity_links",
     "hosted_approval_outcomes",
+    "hosted_link_cutoffs",
     "passkeys",
     "browser_sessions",
     "join_codes",

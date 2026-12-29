@@ -200,6 +200,10 @@ impl ApprovalRequest {
         self.expires_at
     }
 
+    pub(super) fn started_at(&self) -> ServerTime {
+        self.started_at
+    }
+
     pub(super) fn nonce(&self) -> Uuid {
         self.nonce
     }

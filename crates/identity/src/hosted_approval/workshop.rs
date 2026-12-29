@@ -44,7 +44,7 @@ impl ReturningApproval {
         Self::start_at(host, mode, browser, tab, Utc::now()).await
     }
 
-    async fn start_at(
+    pub(super) async fn start_at(
         host: &Host,
         mode: Mode,
         browser: &BrowserProof,
@@ -114,8 +114,8 @@ impl ReturningApproval {
         let client = self.client(host)?;
         let approval =
             client.verify(&self.pending, result, browser, tab, server_time(Utc::now()))?;
-        let mut tx = host.pool.begin().await?;
-        let grant = store::lock_linked(&mut tx, &approval)
+        let mut tx = host.pool.begin_fence().await?;
+        let grant = store::lock_linked(&mut tx, &approval, self.request().started_at())
             .await?
             .ok_or(CompletionError::Denied)?;
         if session::presented(host, headers, (&mut tx).into())
