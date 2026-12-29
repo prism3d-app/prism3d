@@ -10,6 +10,9 @@ proofs. The separate source and notice audit at
 `b94cf3dfe7b7e4a6cb3f044b7ab88039e98c9078` is not a profile review or
 authorization to distribute the image.
 
+The [headless WebAssembly smoke](orca-wasm-smoke.md) uses the same
+profile sources. It is a separate build experiment, not browser qualification.
+
 ## Pinned tuple
 
 Use [`3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a`][source], the official

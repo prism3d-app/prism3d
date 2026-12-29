@@ -40,15 +40,15 @@ def project_index(name: str, data: bytes, files: frozenset[str]) -> bytes:
     return (json.dumps(index, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode()
 
 
-def stage(directory: Path) -> None:
-    """Fetch exact inputs into a private image build context, not the job container."""
+def stage(directory: Path, *, source: Path | None = None) -> None:
+    """Stage exact inputs from the source archive or the pinned upstream URLs."""
     pins = {name: digest for digest, name in (line.split("  ", 1) for line in PINS.read_text().splitlines() if line)}
     for name, digest in pins.items():
+        upstream = INDEXES.get(name, digest)
+        data = download(name, upstream) if source is None else check((source / name).read_bytes(), upstream, name)
         if name in INDEXES:
-            data = project_index(name, download(name, INDEXES[name]), frozenset(pins))
+            data = project_index(name, data, frozenset(pins))
             check(data, digest, name)
-        else:
-            data = download(name, digest)
         file = directory / name
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(data)
