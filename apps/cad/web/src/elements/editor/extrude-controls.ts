@@ -139,7 +139,7 @@ export function depthControls(draft: Depth, { issue, move, submit, result, choos
         end === "through"
           ? html`<p class="cad-editor-inspection-note">Red shows what is removed. There is no depth to drag. Choose Cut or press Enter to
             ${step ? "update" : "add"} the step. Esc cancels.</p>
-          <button id="cad-cut-submit" type="submit" data-action="primary" aria-label="Cut through all"
+          <button class="cad-editor-through-submit" type="submit" data-action="primary" aria-label="Cut through all"
             ?disabled=${!ready}>Cut</button>`
           : html`<p class="cad-editor-inspection-note">${target ? "Red shows what is removed." : "Drag the arrow or type a depth."}
           Releasing or pressing Enter ${step ? "updates" : "adds"} the step. Esc cancels.</p>`
