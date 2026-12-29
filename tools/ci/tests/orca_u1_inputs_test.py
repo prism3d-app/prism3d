@@ -9,6 +9,34 @@ from tools.process import ToolError
 
 
 class StockProofInputs(unittest.TestCase):
+    def test_offline_staging_rejects_changed_profile_and_unprojected_index_bytes(self) -> None:
+        index = b'{"machine_list":[]}'
+        projected = b'{\n  "machine_list": []\n}\n'
+        profile = b'{"name":"test"}'
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            pins = root / "inputs.sha256"
+            pins.write_text(
+                f"{hashlib.sha256(projected).hexdigest()}  Vendor.json\n"
+                f"{hashlib.sha256(profile).hexdigest()}  Vendor/leaf.json\n"
+            )
+            (root / "Vendor").mkdir()
+            (root / "Vendor/leaf.json").write_bytes(profile + b"\n")
+            (root / "Vendor.json").write_bytes(index + b"\n")
+            with (
+                patch.object(orca_u1_inputs, "PINS", pins),
+                patch.object(orca_u1_inputs, "INDEXES", {"Vendor.json": hashlib.sha256(index).hexdigest()}),
+            ):
+                with self.assertRaisesRegex(ToolError, "digest: Vendor.json"):
+                    orca_u1_inputs.stage(root / "out", source=root)
+                (root / "Vendor.json").write_bytes(index)
+                with self.assertRaisesRegex(ToolError, "digest: Vendor/leaf.json"):
+                    orca_u1_inputs.stage(root / "out", source=root)
+                (root / "Vendor/leaf.json").write_bytes(profile)
+                orca_u1_inputs.stage(root / "out", source=root)
+            self.assertEqual((root / "out/Vendor.json").read_bytes(), projected)
+            self.assertEqual((root / "out/Vendor/leaf.json").read_bytes(), profile)
+
     def test_projection_keeps_only_the_pinned_profiles_in_upstream_order(self) -> None:
         upstream = b"""{
             "version": "1",
