@@ -1,10 +1,12 @@
 import type { EvolutionData, OcctKernel, ShapeHandle } from "occt-wasm";
-import type { FaceName } from "../design/names";
+import { type FaceName, faceNameOf } from "../design/names";
 
 /** A shape with the names of its faces, in the order the kernel lists them. */
 export interface Named {
   readonly shape: ShapeHandle;
   readonly names: readonly (readonly FaceName[])[];
+  /** A result descended from neutral geometry can contain faces with no persistent name. */
+  readonly allowsUnnamed?: boolean | undefined;
 }
 
 /** How the kernel marks a face in its lists. */
@@ -42,4 +44,20 @@ export function followed(kernel: OcctKernel, inputs: readonly Named[], history: 
     for (const to of faces) carry(inputs[input]?.names[from], to);
   }
   return names.map((face) => [...face].sort());
+}
+
+export function roundedNames(
+  kernel: OcctKernel,
+  step: string,
+  input: Named,
+  history: EvolutionData,
+  items: ReadonlyMap<number | undefined, string>,
+) {
+  const names = followed(kernel, [input], history);
+  for (const { from, faces } of groups(history.edgeGeneratedIndexed)) {
+    const item = items.get(from);
+    if (item !== undefined) for (const place of faces) names[place]?.push(faceNameOf(step, "round", item));
+  }
+  // An untracked result on a neutral body may be an existing imported face, not a new blend.
+  return input.allowsUnnamed ? names : names.map((face) => (face.length ? face : [faceNameOf(step, "blend")]));
 }

@@ -49,8 +49,12 @@ const namesIn = (reference: PartReference) => (reference.kind === "face" ? [refe
 
 /** It belongs to a different face for each name, so an edge between two pieces of one face needs both. */
 function belongsTo({ own }: Candidate, names: readonly FaceName[]) {
-  return names.every(
-    (name) => own.filter((face) => face.includes(name)).length >= names.filter((other) => other === name).length,
+  return (
+    names.length > 0 &&
+    own.every((face) => face.length > 0) &&
+    names.every(
+      (name) => own.filter((face) => face.includes(name)).length >= names.filter((other) => other === name).length,
+    )
   );
 }
 
@@ -111,10 +115,12 @@ export function referenceTo(bodies: readonly Topology[], kind: Kind, { body, ind
   if (!part) return undefined;
   // Engines may list the names of a merged face in any order.
   const names = part.own.flatMap((face) => face.toSorted()[0] ?? []).sort();
+  // An edge or corner partly bounded by unnamed import faces isn't a persistent pick either.
+  if (!names.length || names.length !== part.own.length || names.length > MAX_NAMES) return undefined;
   const all = candidatesIn(bodies, kind, names);
   const picked = all.find((other) => other.body === body && other.index === index);
-  if (!picked || names.length > MAX_NAMES) return undefined;
+  if (!picked) return undefined;
   const reference = withHint(kind, names, hintFor(picked, all));
   const found = find(bodies, reference);
-  return found.ok ? reference : undefined;
+  return found.ok && found.part.body === body && found.part.index === index ? reference : undefined;
 }

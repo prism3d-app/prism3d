@@ -16,12 +16,33 @@ const cutReasons = {
   "no-material": "This cut would not remove material from the chosen body.",
 } as const;
 
+function attachmentReason(problem: Extract<Failure, { reason: "attachment" }>["problem"]): string {
+  switch (problem) {
+    case "missing":
+      return "The original STEP file is missing.";
+    case "capacity":
+      return "The STEP file is too large or complex to build.";
+    case "no-solids":
+      return "The STEP file contains no solids.";
+    case "invalid-solid":
+      return "The STEP file contains a solid that can’t be used for editing.";
+    case "unsafe":
+    case "damaged":
+    case "unreadable":
+      return "The original STEP file can’t be read safely.";
+    default:
+      return problem satisfies never;
+  }
+}
+
 function reasonOf(step: Step, failure: Failure): string {
   switch (failure.reason) {
     case "missing":
       return `The ${pointedAt(step, failure.field)} it needs is gone.`;
     case "ambiguous":
       return `CAD can’t tell which ${pointedAt(step, failure.field)} it needs.`;
+    case "attachment":
+      return attachmentReason(failure.problem);
     case "impossible":
       return "Its shape can’t be made with these sizes.";
     case "cut":

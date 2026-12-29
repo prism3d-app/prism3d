@@ -1,8 +1,10 @@
+import type { FileDigest } from "@prism3d/shared/cad";
 import { bodyStep } from "../design/design";
 import type { Leaf } from "../design/fields";
 import { type PartReference, type Reference, sameReference } from "../design/references";
 import type { Body, Engine, Profile, Topology } from "../engine/engine";
 import { find } from "../engine/find";
+import type { Files } from "../package/package";
 import type { Made, Modeling, Site } from "./build-step";
 import { StepFailure } from "./failure";
 
@@ -42,12 +44,22 @@ export class StepSite implements Site {
     private readonly leaves: readonly Leaf[],
     private readonly owner: Engine,
     private readonly topologyOf: TopologyOf,
+    private readonly files: Files | undefined,
   ) {
     this.engine = noting(owner, topologyOf, this.#made);
   }
 
   get bodies() {
     return this.before.bodies;
+  }
+
+  importStep(file: FileDigest) {
+    const bytes = this.files?.get(file);
+    if (!bytes) throw new StepFailure({ reason: "attachment", problem: "missing" });
+    const read = this.owner.importStep(bytes);
+    if (read.status !== "ready") throw new StepFailure({ reason: "attachment", problem: read.status });
+    for (const body of read.bodies) this.#made.add(body);
+    return read.bodies;
   }
 
   body(reference: Extract<Reference, { kind: "body" }>) {

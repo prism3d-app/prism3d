@@ -26,6 +26,8 @@ export interface Keeping {
 
 export type ToWorker =
   | ({ readonly type: "open"; readonly design: Design } & Keeping)
+  /** Start a new design on an immutable copy of a device STEP exchange. */
+  | ({ readonly type: "open-step"; readonly file: Blob } & Pick<Keeping, "place">)
   /** A `.cad` file. It is copied only when it is read. `design` is what it has become since, when it was changed. */
   | ({ readonly type: "read"; readonly file: Blob; readonly design?: Design | undefined } & Keeping)
   | Change

@@ -3,6 +3,8 @@ import { digestOf, isDigest } from "./digest";
 import { type ResultBody, readResult } from "./result";
 import { bodyShape, FORMAT, isList, isRecord, isVersion, MAX_BODY_NAMES, readShape, VERSION } from "./shape";
 
+export { type FileDigest, isDigest } from "./digest";
+
 const MIB = 1024 * 1024;
 export const DESIGN = "design.json";
 export const RESULT = "result.json";

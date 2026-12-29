@@ -1,3 +1,4 @@
+import type { FileDigest } from "@prism3d/shared/cad";
 import type { Field, Fields, Input } from "../design/fields";
 import type { PartReference, Reference } from "../design/references";
 import type { StepType } from "../design/step-types";
@@ -9,13 +10,15 @@ type ValueOf<F extends Field> = F extends { readonly kind: "formula" }
     ? Extract<Reference, { readonly kind: K }>
     : F extends { readonly kind: "choice"; readonly from: readonly (infer C)[] }
       ? C
-      : F extends { readonly kind: "flag" }
-        ? boolean
-        : F extends { readonly kind: "list"; readonly of: infer Item extends Field }
-          ? readonly ValueOf<Item>[]
-          : F extends { readonly kind: "group"; readonly fields: infer Inner extends Fields }
-            ? InputOf<Inner>
-            : never;
+      : F extends { readonly kind: "attachment" }
+        ? FileDigest
+        : F extends { readonly kind: "flag" }
+          ? boolean
+          : F extends { readonly kind: "list"; readonly of: infer Item extends Field }
+            ? readonly ValueOf<Item>[]
+            : F extends { readonly kind: "group"; readonly fields: infer Inner extends Fields }
+              ? InputOf<Inner>
+              : never;
 
 /** An input with its formulas worked out, in millimetres and degrees. */
 export type InputOf<F extends Fields> = {
@@ -30,6 +33,7 @@ export interface Site {
   readonly step: string;
   readonly engine: Modeling;
   readonly bodies: ReadonlyMap<string, Body>;
+  importStep(file: FileDigest): readonly Body[];
   body(reference: Extract<Reference, { readonly kind: "body" }>): Body;
   sketch(reference: Extract<Reference, { readonly kind: "step" }>): Profile;
   /** The body that a face, edge or corner is on, and its place in that body's topology. */
@@ -52,6 +56,7 @@ export function buildStep<const F extends Fields>(step: {
   readonly type: string;
   readonly version: number;
   readonly fields: F;
+  readonly fixedFirst?: StepType["fixedFirst"];
   readonly invalidField?: StepType["invalidField"];
   run(input: InputOf<F>, site: Site): Made;
 }): BuildStep {

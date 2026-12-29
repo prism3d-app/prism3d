@@ -1,0 +1,293 @@
+import { expect, test } from "bun:test";
+import { FILES } from "@prism3d/shared/cad";
+import { OtherEngine } from "../../build/__tests__/steps";
+import { type BuildStep, buildStep } from "../../build/build-step";
+import { Builder } from "../../build/builder";
+import type { SingleCommand } from "../../design/apply";
+import { type Design, EMPTY_DESIGN, type Step } from "../../design/design";
+import { readDesign, writeDesign } from "../../design/document";
+import { StepTypes } from "../../design/step-types";
+import { discardSaved, keepDraft } from "../../drafts/drafts";
+import { referenceTo } from "../../engine/find";
+import { OcctEngine } from "../../engine/occt";
+import { type FromWorker, type Shown, WorkerSide } from "../../open/worker-side";
+import { digestOfDesign, forged, pyramid, saved } from "../../package/__tests__/fixtures";
+import { type PackageContent, readPackage } from "../../package/package";
+import { STEP_TYPES } from "../../step-types";
+import { importStep } from "../import-step";
+import { fixture } from "./fixtures";
+
+const wasm = await Bun.file(new URL(import.meta.resolve("occt-wasm/dist/occt-wasm.wasm"))).arrayBuffer();
+const assemblyDigest = "b57f6b685994e0fb3305243de5bff74a357736f7be98175a754e6e2b808eaabe";
+const fixed: Step = {
+  type: "import",
+  version: 1,
+  enabled: true,
+  madeBy: "person",
+  id: "s_assembly",
+  name: "Assembly",
+  input: { file: assemblyDigest },
+};
+const imported: Design = { ...EMPTY_DESIGN, steps: [fixed] };
+
+// The STEP replay foundation doesn't depend on the production Cut step's schema.
+const drill = buildStep({
+  type: "test-drill",
+  version: 1,
+  fields: { target: { kind: "reference", to: ["body"] } },
+  run({ target }, site) {
+    const input = site.body(target);
+    const tool = site.engine.extrude(
+      site.step,
+      { plane: "xy", offset: 0, curves: [{ kind: "circle", item: "rim", centre: [45, 10], radius: 2 }] },
+      30,
+    );
+    const cuts = site.engine.combine("cut", input, tool);
+    const [cut] = cuts;
+    if (!cut || cuts.length !== 1) throw new Error("The drill should leave one body");
+    return { bodies: new Map(site.bodies).set(target.body, cut) };
+  },
+});
+
+function worker(types = STEP_TYPES) {
+  const messages: FromWorker[] = [];
+  const listeners = new Set<(entry: FromWorker) => void>();
+  const fault = Promise.withResolvers<never>();
+  // Route an unexpected worker failure to the waiting test instead of an unhandled rejection between requests.
+  void fault.promise.catch(() => undefined);
+  const side = new WorkerSide({
+    types,
+    start: () => OcctEngine.start(wasm),
+    keep: keepDraft,
+    discard: discardSaved,
+    onFault: fault.reject,
+    send(message) {
+      messages.push(message);
+      for (const listen of listeners) listen(message);
+    },
+  });
+  const ofType = <T extends FromWorker["type"]>(
+    type: T,
+    entry: FromWorker,
+  ): entry is Extract<FromWorker, { type: T }> => entry.type === type;
+  const take = <T extends FromWorker["type"]>(type: T) => {
+    const message = messages.filter((entry) => ofType(type, entry)).at(-1);
+    if (!message) throw new Error(`No ${type} message`);
+    return message;
+  };
+  async function when<T extends FromWorker["type"]>(
+    type: T,
+    fits: (entry: Extract<FromWorker, { type: T }>) => boolean,
+  ) {
+    const right = (entry: FromWorker): entry is Extract<FromWorker, { type: T }> => ofType(type, entry) && fits(entry);
+    const already = messages.findLast(right);
+    if (already) return already;
+    const next = Promise.withResolvers<Extract<FromWorker, { type: T }>>();
+    const listen = (entry: FromWorker) => {
+      if (right(entry)) next.resolve(entry);
+    };
+    listeners.add(listen);
+    try {
+      return await Promise.race([next.promise, fault.promise]);
+    } finally {
+      listeners.delete(listen);
+    }
+  }
+  let id = 0;
+  return {
+    side,
+    take,
+    when,
+    async shown(number = 1): Promise<Shown> {
+      const { shown } = await when("shown", ({ shown }) => shown.state.number === number && !shown.isBuilding);
+      return shown;
+    },
+    run(command: SingleCommand) {
+      side.receive({ type: "run", id: ++id, seen: take("shown").shown.state.number, command });
+      return take("answer").outcome;
+    },
+    measure(body: string) {
+      side.receive({
+        type: "measure",
+        id: ++id,
+        seen: take("shown").shown.view?.number ?? 0,
+        picks: [{ body, kind: "body", index: 0 }],
+      });
+      return take("measured").measurement;
+    },
+    async pack() {
+      const request = ++id;
+      side.receive({ type: "pack", id: request });
+      const { file } = await when("packed", ({ id }) => id === request);
+      if (!file) throw new Error("The design does not fit in a package");
+      return file;
+    },
+  };
+}
+
+test("a device STEP design writes the exact bytes and body IDs into a native package", async () => {
+  const opened = worker();
+  const source = fixture("assembly");
+  opened.side.receive({ type: "open-step", file: source });
+  const { state, view, failures } = await opened.shown();
+  const [step] = state.design.steps;
+  if (!step) throw new Error("The import is missing");
+  expect(state.design.steps).toEqual([{ ...fixed, id: step.id, name: "Imported STEP" }]);
+  expect(failures.size).toBe(0);
+  const packed = await readPackage(await opened.pack(), STEP_TYPES);
+  if (packed.status !== "ready") throw new Error(packed.status);
+  expect([...packed.files]).toEqual([[assemblyDigest, await source.bytes()]]);
+  expect(packed.design).toEqual(state.design);
+  const ids = [`${step.id}/1`, `${step.id}/2`];
+  expect(view?.bodies).toEqual(ids);
+  expect(packed.result?.bodies.map(({ id }) => id)).toEqual(ids);
+  opened.side.receive({ type: "close" });
+});
+
+test("an unsafe STEP source is refused as a device import before a design opens", async () => {
+  const opened = worker();
+  const file = new Blob(["ISO-10303-21;\nREFERENCE;\nENDSEC;\nEND-ISO-10303-21;"]);
+  opened.side.receive({ type: "open-step", file });
+  expect(await opened.when("refused", () => true)).toEqual({ type: "refused", reason: "damaged" });
+  const source = fixture("assembly");
+  opened.side.receive({ type: "open-step", file: source });
+  const { state, view } = await opened.shown();
+  const step = state.design.steps[0];
+  if (!step) throw new Error("The import is missing after retry");
+  expect(view?.bodies).toEqual([`${step.id}/1`, `${step.id}/2`]);
+  opened.side.receive({ type: "close" });
+});
+
+test("a STEP design without a preview reopens on placed solids that can be cut by body ID", async () => {
+  const opened = worker(new StepTypes<BuildStep>([importStep, drill]));
+  const bytes = await fixture("assembly").bytes();
+  const file = await saved({ design: imported, files: new Map([[assemblyDigest, bytes]]) });
+  opened.side.receive({ type: "read", file });
+  const { view } = await opened.shown();
+  expect(view?.bodies).toEqual(["s_assembly/1", "s_assembly/2"]);
+  expect(opened.measure("s_assembly/2")).toEqual({ kind: "body", sizeMm: [10, 20, 30], volumeMm3: 6000 });
+  const initial = opened.take("drawn");
+  const original = initial.status === "ready" && initial.bodies[1]?.parts?.topology;
+  if (!original) throw new Error("The placed occurrence was not drawn");
+  for (const kind of ["face", "edge", "corner"] as const) {
+    expect(referenceTo([original], kind, { body: 0, index: 0 })).toBeUndefined();
+  }
+
+  const input = { target: { kind: "body", body: "s_assembly/2" } };
+  const outcome = opened.run({ type: "step.add", id: "s_drill", step: "test-drill", name: "Drill", input });
+  expect(outcome).toEqual({ ok: true, value: ["s_drill"] });
+  const after = await opened.shown(2);
+  expect(after.view?.bodies).toEqual(["s_assembly/1", "s_assembly/2"]);
+  expect(after.failures.size).toBe(0);
+  expect(opened.measure("s_assembly/1")).toEqual({ kind: "body", sizeMm: [10, 20, 30], volumeMm3: 6000 });
+  const drilled = opened.measure("s_assembly/2");
+  if (drilled?.kind !== "body") throw new Error("Expected a drilled solid");
+  expect(drilled.volumeMm3).toBeCloseTo(6000 - 120 * Math.PI, 6);
+
+  const drawn = opened.take("drawn");
+  const topology = drawn.status === "ready" && drawn.bodies[1]?.parts?.topology;
+  if (!topology) throw new Error("The cut was not drawn");
+  const wall = topology.faces.findIndex(({ names }) => names.includes("s_drill/side/rim"));
+  expect(referenceTo([topology], "face", { body: 0, index: wall })).toEqual({ kind: "face", face: "s_drill/side/rim" });
+  const rim = topology.edges.findIndex(({ faces }) => faces.includes(wall));
+  expect(rim).toBeGreaterThanOrEqual(0);
+  expect(referenceTo([topology], "edge", { body: 0, index: rim })).toBeUndefined();
+  opened.side.receive({ type: "close" });
+});
+
+test("dropping the shown import releases both of the builder's bodies", async () => {
+  const files = new Map([[assemblyDigest, await fixture("assembly").bytes()]]);
+  const engine = new OtherEngine();
+  const builder = new Builder(engine, STEP_TYPES, { files });
+  const built = await builder.build(imported);
+  if (!built?.ok) throw new Error("Expected both occurrences");
+  builder.show(built.bodies);
+  expect(engine.held).toBe(2);
+  const removed = await builder.build(EMPTY_DESIGN);
+  if (!removed?.ok) throw new Error("Expected a blank design");
+  // The viewed bodies are still held until the new design is shown.
+  expect(engine.held).toBe(2);
+  builder.show(removed.bodies);
+  expect(engine.held).toBe(0);
+});
+
+test("a missing attachment keeps only the saved drawing; removing the failed seed still allows edits and saves", async () => {
+  const result = { design: digestOfDesign(imported), bodies: [{ id: "s_assembly/1", mesh: pyramid }] };
+  const opened = worker();
+  opened.side.receive({ type: "read", file: await saved({ design: imported, result }) });
+  const before = await opened.shown();
+  expect(before.failures.get(fixed.id)).toEqual({ reason: "attachment", problem: "missing" });
+  expect(before.view?.bodies).toEqual(["s_assembly/1"]);
+  expect(opened.take("drawn")).toEqual({ type: "drawn", status: "ready", bodies: result.bodies });
+  expect(opened.measure("s_assembly/1")).toBeUndefined();
+  expect(opened.run({ type: "step.remove", step: fixed.id })).toEqual({ ok: true, value: [] });
+  const after = await opened.shown(2);
+  expect(after.failures.size).toBe(0);
+  expect(after.view?.bodies).toEqual([]);
+  const packed = await readPackage(await opened.pack(), STEP_TYPES);
+  expect(packed).toMatchObject({ status: "ready", design: EMPTY_DESIGN, isCurrent: true, result: { bodies: [] } });
+  opened.side.receive({ type: "close" });
+});
+
+test("a hash-valid STEP attachment containing only a surface fails instead of producing a body", async () => {
+  const digest = "3b9cfe6e949f4ab6b11716cc6d566a908d2077acfcfa5bc08fba18e5a677029c";
+  const files = new Map([[digest, await fixture("open-surface").bytes()]]);
+  const design = { ...imported, steps: [{ ...fixed, input: { file: digest } }] };
+  const opened = worker();
+  opened.side.receive({ type: "read", file: await saved({ design, files }) });
+  const { failures, stopped, view } = await opened.shown();
+  expect(failures.get(fixed.id)).toEqual({ reason: "attachment", problem: "no-solids" });
+  expect(view).toBeUndefined();
+  expect(stopped).toBeUndefined();
+  opened.side.receive({ type: "close" });
+});
+
+test("a different solid under the expected attachment digest is refused before replay", async () => {
+  const wrongBytes = await fixture("inch-block").bytes();
+  const file = await forged({ "design.json": writeDesign(imported), [`${FILES}${assemblyDigest}`]: wrongBytes });
+  expect(await readPackage(file, STEP_TYPES)).toEqual({ status: "damaged", at: `${FILES}${assemblyDigest}` });
+});
+
+test("commands can rename but cannot insert before, fabricate, move, disable, or replace the fixed import", async () => {
+  const content: PackageContent = {
+    design: imported,
+    files: new Map([[assemblyDigest, await fixture("assembly").bytes()]]),
+  };
+  const opened = worker();
+  opened.side.receive({ type: "read", file: await saved(content) });
+  await opened.shown();
+  const commands: readonly (readonly [SingleCommand, string])[] = [
+    [{ type: "step.add", step: "import", name: "Another import", input: fixed.input }, "step"],
+    [{ type: "step.move", step: fixed.id }, "step"],
+    [{ type: "step.change", step: fixed.id, enabled: false }, "enabled"],
+    [{ type: "step.change", step: fixed.id, input: fixed.input }, "input"],
+    [
+      {
+        type: "step.add",
+        step: "sketch",
+        before: fixed.id,
+        name: "Sketch",
+        input: { plane: "xy", shape: "rectangle", x: "0 mm", y: "0 mm", width: "2 mm", height: "2 mm" },
+      },
+      "before",
+    ],
+  ];
+  for (const [command, field] of commands)
+    expect(opened.run(command)).toEqual({ ok: false, refusal: { code: "invalid", field } });
+  expect(opened.run({ type: "step.change", step: fixed.id, name: "Fixed base" })).toEqual({ ok: true, value: [] });
+  const after = await opened.shown(2);
+  expect(after.state.design.steps).toEqual([{ ...fixed, name: "Fixed base" }]);
+  opened.side.receive({ type: "close" });
+});
+
+test("a package cannot declare a misplaced, disabled or path-based import", () => {
+  const other = { ...fixed, type: "plugin/new", id: "s_other" };
+  const cases = [
+    { steps: [other, fixed], field: "steps.1.type" },
+    { steps: [{ ...fixed, enabled: false }], field: "steps.0.enabled" },
+    { steps: [{ ...fixed, input: { file: "file:///assembly.step" } }], field: "steps.0.input.file" },
+  ];
+  for (const { steps, field } of cases) {
+    expect(readDesign(writeDesign({ ...imported, steps }), STEP_TYPES)).toEqual({ status: "damaged", field });
+  }
+});

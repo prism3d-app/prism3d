@@ -1,5 +1,5 @@
-import { drawShape, startKernel } from "@prism3d/shared/cad/kernel";
-import { BooleanOp, type EvolutionData, type OcctError, type OcctKernel, type ShapeHandle, type Vec3 } from "occt-wasm";
+import { drawShape, startKernel, takeStepBodies } from "@prism3d/shared/cad/kernel";
+import { BooleanOp, type OcctError, type OcctKernel, type ShapeHandle, type Vec3 } from "occt-wasm";
 import { type FaceName, faceNameOf } from "../design/names";
 import {
   type Body,
@@ -10,9 +10,10 @@ import {
   type MeasurePart,
   type Point,
   type Profile,
+  type StepImport,
   type Topology,
 } from "./engine";
-import { followed, groups, type Named } from "./history";
+import { followed, groups, type Named, roundedNames } from "./history";
 import { formOf, linesOf, smoothEdges } from "./look";
 import { angleBetween, measured, radiusOf, sizeOf } from "./measure";
 import { directionOf, isClosed, middleOf, onPlane, SAME } from "./outline";
@@ -36,6 +37,13 @@ export class OcctEngine implements Engine {
 
   static async start(wasm: URL | ArrayBuffer) {
     return new OcctEngine(await startKernel(wasm));
+  }
+
+  importStep(source: Uint8Array): StepImport {
+    const read = takeStepBodies(source, this.#kernel);
+    if (read.status !== "ready") return read;
+    const bodies = read.solids.map((shape) => this.#own({ shape, names: [], allowsUnnamed: true }));
+    return { status: "ready", bodies };
   }
 
   extrude(step: string, profile: Profile, length: number): Body {
@@ -67,9 +75,10 @@ export class OcctEngine implements Engine {
       const options = { inputFaceHashes, hashUpperBound: HASHES };
       const history = this.#kernel.booleanOp(operations[how], [first], [second], options);
       const all = { shape: keep(history.result), names: followed(this.#kernel, inputs, history) };
+      const allowsUnnamed = inputs.some((input) => input.allowsUnnamed);
       return this.#kernel.getSubShapes(all.shape, "solid").map((solid) => {
         const places = this.#kernel.subShapesIndexed(all.shape, solid, "face");
-        return this.#hold({ shape: solid, names: places.map((place) => all.names[place] ?? []) });
+        return this.#hold({ shape: solid, names: places.map((place) => all.names[place] ?? []), allowsUnnamed });
       });
     });
   }
@@ -88,7 +97,11 @@ export class OcctEngine implements Engine {
         }
         const hashes = this.#kernel.subShapeHashes(input.shape, "face", HASHES);
         const history = this.#kernel.filletWithHistory(input.shape, [...picked.keys()], radius, hashes, HASHES);
-        return this.#hold({ shape: history.result, names: this.#roundedNames(step, input, history, items) });
+        return this.#hold({
+          shape: history.result,
+          names: roundedNames(this.#kernel, step, input, history, items),
+          allowsUnnamed: input.allowsUnnamed,
+        });
       },
       (error) => (error.faultyEdges ?? []).flatMap((edge) => picked.get(edge) ?? []),
     );
@@ -189,22 +202,21 @@ export class OcctEngine implements Engine {
     return withShapes(this.#kernel, work, atFault);
   }
 
-  #roundedNames(step: string, input: Named, history: EvolutionData, items: ReadonlyMap<number | undefined, string>) {
-    const names = followed(this.#kernel, [input], history);
-    for (const { from, faces } of groups(history.edgeGeneratedIndexed)) {
-      const item = items.get(from);
-      if (item !== undefined) for (const place of faces) names[place]?.push(faceNameOf(step, "round", item));
+  #hold(named: Named): Body {
+    try {
+      if (!this.#kernel.isSolid(named.shape) || !this.#kernel.isValid(named.shape))
+        throw new EngineFailure("impossible");
+      if (!named.allowsUnnamed && named.names.some((names) => !names.length)) {
+        throw new Error("The engine lost track of a face");
+      }
+      return this.#own(named);
+    } catch (error) {
+      this.#kernel.release(named.shape);
+      throw error;
     }
-    return names.map((face) => (face.length ? face : [faceNameOf(step, "blend")]));
   }
 
-  #hold(named: Named): Body {
-    if (!this.#kernel.isSolid(named.shape) || !this.#kernel.isValid(named.shape)) {
-      this.#kernel.release(named.shape);
-      throw new EngineFailure("impossible");
-    }
-    // A face without a name could never be found again, so it is a fault here and not in the design.
-    if (named.names.some((names) => !names.length)) throw new Error("The engine lost track of a face");
+  #own(named: Named): Body {
     const body = { handle: named.shape };
     this.#bodies.set(body, named);
     return body;
