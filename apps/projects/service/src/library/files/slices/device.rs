@@ -56,7 +56,8 @@ async fn receive(mut body: Multipart) -> Result<(Plan, String, File), ApiError> 
         match (field.name(), field.file_name()) {
             (Some("plan"), None) if plan.is_none() => {
                 let text = upload::read_text(field).await?;
-                plan = Some(serde_json::from_str(&text).map_err(|_| invalid_plan())?);
+                // Keep parser details from the untrusted plan out of the public reply.
+                plan = Some(serde_json::from_str(&text).map_err(|_parse_error| invalid_plan())?);
             }
             (Some("source"), Some(name)) if source.is_none() => {
                 let name = upload::design_name(name)?;
@@ -164,7 +165,7 @@ impl SliceLibrary {
         let lease = state.begin_transfer()?;
         let (plan, name, file) = timeout(upload::UPLOAD_TIMEOUT, receive(intent.upload))
             .await
-            .map_err(|_| ApiError(StatusCode::REQUEST_TIMEOUT, "Upload timed out."))??;
+            .map_err(|_elapsed| ApiError(StatusCode::REQUEST_TIMEOUT, "Upload timed out."))??;
         let original =
             with_codec(lease.clone(), move || StagedOriginal::capture(file, name)).await?;
         let fingerprint =
