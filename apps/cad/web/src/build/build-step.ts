@@ -26,7 +26,7 @@ export type InputOf<F extends Fields> = {
 };
 
 /** The engine calls a step can make. What it makes on the way is let go for it. */
-export type Modeling = Pick<Engine, "extrude" | "combine" | "round" | "topology" | "volume">;
+export type Modeling = Pick<Engine, "extrude" | "combine" | "round" | "topology" | "volume" | "bounds">;
 
 export interface SketchFrame extends FaceFrame {
   /** The body that owns the selected face at this sketch's place in history. */

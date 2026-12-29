@@ -5,9 +5,9 @@ import {
   type CutInput,
   type CutRefusal,
   cutRemainder,
+  cutTool,
   extrusionDistance,
   extrusionInputOf,
-  extrusionSolid,
   previewStep,
   readCutInput,
 } from "./extrude";
@@ -68,12 +68,13 @@ export function drawCut(
   { input, original, profile }: CutSite,
   tolerance: number,
 ): { readonly status: "ready"; readonly bodies: readonly ResultBody[] } | CutPreviewRefused {
-  const distance = extrusionDistance(design, input);
-  if (distance === undefined) return CUT_UNAVAILABLE;
+  const end = "end" in input ? input.end : extrusionDistance(design, input);
+  if (end === undefined) return CUT_UNAVAILABLE;
   const step = previewStep(design);
   const temporary: Body[] = [];
   try {
-    const tool = extrusionSolid(engine, step, profile, distance, input.reverse);
+    const tool = cutTool(engine, step, profile, original, end, input.reverse);
+    if (typeof tool === "string") return { status: "refused", reason: tool };
     return drawRemoval(engine, original, tool, step, tolerance, temporary);
   } catch (error) {
     if (!(error instanceof EngineFailure) || error.reason !== "impossible") throw error;

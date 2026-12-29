@@ -70,7 +70,7 @@ export function profile(step: Step, open: OpenDesign): Choice | undefined {
 
 export function existing(open: OpenDesign, step: Step): Depth | undefined {
   const input = extrusionInputOf(step);
-  if (!input) return undefined;
+  if (!input || "end" in input) return undefined;
   const base = open.shown.state;
   const source = base.design.steps.find(({ id }) => id === input.profile.step);
   const shape = source && profile(source, open)?.shape;
@@ -86,7 +86,7 @@ export function reverseCut({ step, target, shape, reverse }: Depth) {
   return target !== undefined && (step ? reverse === true : shape.frame?.support === target.id);
 }
 
-export function inputOf(draft: Depth): ExtrudeInput | CutInput {
+export function inputOf(draft: Depth): ExtrudeInput | (ExtrudeInput & CutInput) {
   const { source, text, base, target } = draft;
   const input: ExtrudeInput = {
     profile: { kind: "step", step: source.id },

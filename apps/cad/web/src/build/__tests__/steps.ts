@@ -185,6 +185,10 @@ export class OtherEngine implements Engine {
     const own = this.#bodies.get(body);
     return own === undefined ? undefined : real.bodySize(own);
   }
+  bounds(body: Body) {
+    return real.bounds(this.#real(body));
+  }
+
   faceArea(part: MeasurePart) {
     const own = this.#measurePart(part);
     return own === undefined ? undefined : real.faceArea(own);

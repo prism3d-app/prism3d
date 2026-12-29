@@ -87,7 +87,7 @@ test.each([
       kind: "body",
       volumeMm3: expect.closeTo(5800, 6),
     });
-    expect(open.shown.state.design.steps[3]).toMatchObject({ version: 3, input: reverse });
+    expect(open.shown.state.design.steps[3]).toMatchObject({ version: 4, input: reverse });
   } finally {
     open.close();
   }
@@ -103,6 +103,44 @@ test.each(["0 mm", "-4 mm"])("a reverse cut still rejects a distance of %s", asy
     expect(await open.run({ ...command, input: reverse })).toEqual({ ok: true, value: [command.id] });
     await waitFor(() => expect(open.shown.failures.get(command.id)).toEqual({ reason: "impossible", items: [] }));
     expect(open.shown.view?.number).toBe(1);
+  } finally {
+    open.close();
+  }
+});
+
+test("through all reevaluates the supporting solid before the cut, not a saved depth", async () => {
+  const open = newOpen(designWith(onTop));
+  const command = cut();
+  const { profile, target } = command.input;
+  const through = { profile, target, reverse: true, end: "through" } as const;
+  try {
+    await view(open, 1);
+    expect(await open.previewCut(1, { profile, target, end: "through" })).toEqual({
+      status: "refused",
+      reason: "no-material",
+    });
+    const preview = meshes(await open.previewCut(1, through));
+    expect(preview.map(({ mesh }) => meshVolume(mesh))).toEqual([expect.closeTo(6000, 6), expect.closeTo(500, 6)]);
+    expect(await open.run({ ...command, input: through })).toEqual({ ok: true, value: [command.id] });
+    await view(open, 2);
+    expect(await open.measure(2, [{ body, kind: "body", index: 0 }])).toMatchObject({
+      kind: "body",
+      volumeMm3: expect.closeTo(5500, 6),
+    });
+    expect(
+      await open.run({ type: "step.change", step: plate.id, input: { ...plate.input, distance: "22 mm" } }),
+    ).toEqual({
+      ok: true,
+      value: [],
+    });
+    await view(open, 3);
+    expect(open.shown.state.design.steps[3]).toMatchObject({ version: 4, input: through });
+    const restored = meshes(await open.previewCut(3, through, command.id));
+    expect(restored.map(({ mesh }) => meshVolume(mesh))).toEqual([expect.closeTo(13200, 6), expect.closeTo(1100, 6)]);
+    expect(await open.measure(3, [{ body, kind: "body", index: 0 }])).toMatchObject({
+      kind: "body",
+      volumeMm3: expect.closeTo(12100, 6),
+    });
   } finally {
     open.close();
   }

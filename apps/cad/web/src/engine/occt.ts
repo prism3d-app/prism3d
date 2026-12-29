@@ -14,7 +14,7 @@ import {
 import { extruded } from "./extrusion";
 import { followed, type Named, ownSolids, roundedNames } from "./history";
 import { formOf, linesOf, smoothEdges } from "./look";
-import { angleBetween, measured, radiusOf, sizeOf } from "./measure";
+import { angleBetween, boundsOf, measured, radiusOf, sizeOf } from "./measure";
 import { edgePlaces, holders, type KeepShape, pickedShape, point, topologyOf, withShapes } from "./parts";
 import { PreparedStep } from "./prepared-step";
 import { namedStepSolids } from "./step-names";
@@ -151,6 +151,10 @@ export class OcctEngine implements Engine {
   bodySize(body: Body): Point | undefined {
     const named = this.#bodies.get(body);
     return named === undefined ? undefined : this.#measure(() => sizeOf(this.#kernel, named.shape));
+  }
+
+  bounds(body: Body) {
+    return this.#run(() => boundsOf(this.#kernel, this.#named(body).shape));
   }
 
   faceArea(part: MeasurePart): number | undefined {

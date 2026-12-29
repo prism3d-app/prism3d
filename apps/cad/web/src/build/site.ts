@@ -36,6 +36,7 @@ function noting(engine: Engine, topology: TopologyOf, made: Set<Body>): Modeling
     combine: (...given) => engine.combine(...given).map(note),
     round: (...given) => note(engine.round(...given)),
     volume: (body) => engine.volume(body),
+    bounds: (body) => engine.bounds(body),
     topology,
   };
 }

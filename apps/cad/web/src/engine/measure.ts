@@ -19,11 +19,19 @@ export function measured<T extends number | Point>(work: () => T | undefined): T
   }
 }
 
-export function sizeOf(kernel: OcctKernel, shape: ShapeHandle): Point {
+export function boundsOf(kernel: OcctKernel, shape: ShapeHandle): readonly [Point, Point] {
   const { xmin, ymin, zmin, xmax, ymax, zmax } = kernel.getBoundingBox(shape, {
     precise: true,
     useTriangulation: false,
   });
+  return [
+    [xmin, ymin, zmin],
+    [xmax, ymax, zmax],
+  ];
+}
+
+export function sizeOf(kernel: OcctKernel, shape: ShapeHandle): Point {
+  const [[xmin, ymin, zmin], [xmax, ymax, zmax]] = boundsOf(kernel, shape);
   return [xmax - xmin, ymax - ymin, zmax - zmin];
 }
 

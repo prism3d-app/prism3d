@@ -42,7 +42,7 @@ test("a cut preserves the target name and solid ID through undo, redo and native
     reopened = copy;
     await view(copy, 1);
     expect(await volume(copy, 1)).toBeCloseTo(5500, 6);
-    expect(copy.shown.state.design.steps[3]).toMatchObject({ id: "s_cutout", version: 3, input: cut().input });
+    expect(copy.shown.state.design.steps[3]).toMatchObject({ id: "s_cutout", version: 4, input: cut().input });
   } finally {
     reopened?.close();
     open.close();
@@ -98,6 +98,26 @@ test.each([[true], [false]])("a new body rejects reverse: %s without a cut targe
       ok: false,
       refusal: { code: "invalid", field: "input.reverse" },
     });
+    expect(open.shown.canUndo).toBe(false);
+  } finally {
+    open.close();
+  }
+});
+
+test("through all needs a target and is an alternative to a depth", async () => {
+  const open = newOpen(designWith(profile("s_outline", 10, 5, 10, 5)));
+  try {
+    await view(open, 1);
+    const command = cut();
+    const { profile, target } = command.input;
+    const invalid = [
+      [{ profile, end: "through" }, "input.target"],
+      [{ profile, target, end: "through", distance: "5 mm" }, "input.distance"],
+      [{ profile, target }, "input.distance"],
+    ] as const;
+    for (const [input, field] of invalid) {
+      expect(await open.run({ ...command, input })).toEqual({ ok: false, refusal: { code: "invalid", field } });
+    }
     expect(open.shown.canUndo).toBe(false);
   } finally {
     open.close();
