@@ -35,12 +35,15 @@ const open = (file: Blob) =>
   );
 
 async function current(opened: OpenDesign, number: number) {
-  await waitFor(() =>
-    expect(opened.shown).toMatchObject({
-      view: { number, bodies: [first, second] },
-      isBuilding: false,
-      failures: new Map(),
-    }),
+  await waitFor(
+    () =>
+      expect(opened.shown).toMatchObject({
+        view: { number, bodies: [first, second] },
+        isBuilding: false,
+        failures: new Map(),
+      }),
+    // This source-only replay reads and rebuilds the real STEP assembly, including its boolean cut.
+    { timeout: 5_000 },
   );
 }
 

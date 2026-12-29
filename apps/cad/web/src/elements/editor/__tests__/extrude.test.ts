@@ -363,12 +363,17 @@ test("Enter commits a valid Through all preview when its chip is already selecte
     const chip = needs.getByRole("button", { name: "Through all", hidden: true });
     const commit = needs.getByRole<HTMLButtonElement>("button", { name: "Cut through all", hidden: true });
     await waitFor(() => expect(commit.disabled).toBe(false));
-    const run = spyOn(open, "run");
+    const run = spyOn(open, "run").mockResolvedValueOnce(undefined);
     fireEvent.keyDown(chip, { key: "Enter", repeat: true });
     expect(run).not.toHaveBeenCalled();
     fireEvent.keyDown(chip, { key: "Enter" });
+    await waitFor(() => expect(needs.queryByRole("alert", { hidden: true })).not.toBeNull());
+    await waitFor(() => expect(commit.disabled).toBe(false));
+    expect(open.shown.state.design.steps).toHaveLength(3);
+    fireEvent.click(commit);
+    fireEvent.submit(needs.getByRole("form", { name: "Extrude", hidden: true }));
     await waitFor(() => expect(open.shown.state.design.steps[3]?.input).toMatchObject({ end: "through" }));
-    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledTimes(2);
   } finally {
     open.close();
   }

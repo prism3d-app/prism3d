@@ -100,7 +100,6 @@ export class CadExtrude {
     if (draft?.phase !== "pick" || !shape || !this.#valid(draft)) return;
     this.#begin({ phase: "depth", open: draft.open, base: draft.base, source, shape, text: "10 mm" });
   };
-
   #begin(draft: Depth, focus: string | false = extentFocus(draft)) {
     this.#preview.clear();
     this.#show(draft, focus || undefined);
@@ -197,8 +196,9 @@ export class CadExtrude {
     if (built.issue) return refuse(built.issue);
     const answer = await draft.open.run(extrudeCommand(draft));
     if (this.#depth !== pending) return;
-    if (answer?.ok) this.#close();
-    else refuse("CAD couldn’t finish the extrusion. Your changes are still here.");
+    if (answer?.ok) return this.#close();
+    refuse("CAD couldn’t finish the extrusion. Your changes are still here.");
+    this.#preview.refresh();
   };
 
   viewBodies(bodies: readonly ViewBody[]) {
