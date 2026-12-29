@@ -74,17 +74,20 @@ function remember(current: Catalog, digest: string) {
 
 type Refusal = "missing" | "revoked" | "manifest" | "pin";
 
+function matchesPin(entry: ExtensionManifest, pin: ExtensionPin, known: string | null) {
+  const digest = bytesToHex(sha256(utf8.encode(JSON.stringify(entry))));
+  return pin.sha256 === digest && (known === null || known === digest);
+}
+
 function select(current: Catalog, pin: ExtensionPin): ExtensionManifest | Refusal {
-  const matches = current.approved.filter(({ id, version }) => id === pin.id && version === pin.version);
-  if (!identifier(pin.id) || !identifier(pin.version)) return "missing";
+  if (!identity(pin)) return "missing";
   const known = localStorage.getItem(versionKey(pin));
   if (known === "revoked") return "revoked";
+  const matches = current.approved.filter(({ id, version }) => id === pin.id && version === pin.version);
   if (!matches.length) return "missing";
   const [entry] = matches;
   if (matches.length !== 1 || !manifest(entry)) return "manifest";
-  const digest = bytesToHex(sha256(utf8.encode(JSON.stringify(entry))));
-  if (pin.sha256 !== digest || (known !== null && known !== digest)) return "pin";
-  return entry;
+  return matchesPin(entry, pin, known) ? entry : "pin";
 }
 
 type Changed = "stale" | "expired" | "revoked";

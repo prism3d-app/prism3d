@@ -70,7 +70,11 @@ test("both contracts get only their own verified WASM and data, including offlin
 test("untrusted keys and altered signed metadata cannot authorize even cached bytes", async () => {
   await activate(pin, slicing, "release");
   const altered = { ...catalog, payload: signed([{ ...manifest, permissions: [] }]).payload };
-  for (const store of [bundledExtensions(registry().publicKey, catalog), bundledExtensions(publicKey, altered)]) {
+  for (const store of [
+    bundledExtensions(registry().publicKey, catalog),
+    bundledExtensions(publicKey, altered),
+    bundledExtensions(publicKey, { ...catalog, signature: "not-hex" }),
+  ]) {
     expect(await store(pin, slicing, "cache")).toEqual(blocked("catalog"));
   }
 });

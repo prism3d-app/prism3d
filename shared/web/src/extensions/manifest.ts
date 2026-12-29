@@ -63,15 +63,23 @@ function range(value: unknown): value is Range {
   );
 }
 
-function artifact(value: unknown): value is Artifact {
-  if (!fields(value, ["role", "name", "bytes", "sha256"])) return false;
-  const { name, role, bytes, sha256 } = value;
-  if (!identifier(name) || !positive(bytes) || typeof sha256 !== "string" || !/^[a-f0-9]{64}$/.test(sha256))
-    return false;
+function allowedName(role: unknown, name: string) {
   if (role === "module") return name.endsWith(".wasm");
   if (role === "data") return /\.(bin|json)$/.test(name);
   if (role === "source") return /\.(txt|zip)$/.test(name);
   return (role === "license" || role === "notices") && name.endsWith(".txt");
+}
+
+function artifact(value: unknown): value is Artifact {
+  if (!fields(value, ["role", "name", "bytes", "sha256"])) return false;
+  const { name, role, bytes, sha256 } = value;
+  return (
+    identifier(name) &&
+    allowedName(role, name) &&
+    positive(bytes) &&
+    typeof sha256 === "string" &&
+    /^[a-f0-9]{64}$/.test(sha256)
+  );
 }
 
 function complete(artifacts: readonly Artifact[]) {
@@ -99,11 +107,8 @@ export function manifest(value: unknown): value is ExtensionManifest {
   }
   const { id, version, publisher, kind, runtime, host, protocol, permissions, artifacts } = value;
   return (
-    identifier(id) &&
-    identifier(version) &&
+    [id, version, kind, runtime].every(identifier) &&
     publisher === "prism3d" &&
-    identifier(kind) &&
-    identifier(runtime) &&
     range(host) &&
     range(protocol) &&
     list(permissions, permission) &&
