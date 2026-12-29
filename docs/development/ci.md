@@ -1354,6 +1354,13 @@ compiler and coverage profile with the test jobs. The cache excludes workspace c
 coverage evidence. On a miss or eviction, test jobs compile normally without waiting for the
 snapshot. The [Docker image cache](#e2e-build-cache) is separate.
 
+Preview stale Rust snapshots with `python3 -B -m tools.ci.rust_cache` and a signed-in
+`gh`. The [maintenance workflow](../../.github/workflows/rust-cache.yml) runs daily or
+on manual dispatch from `main` only when the repository variable `PRUNE_RUST_CACHES`
+is `true`. It keeps the two newest Linux x64 coverage snapshots and any used in the
+past six hours. It deletes older snapshots by ID, never by prefix, and cannot select
+PR caches, BuildKit layers or coverage artifacts. Unset the variable to stop cleanup.
+
 Rust toolchain setup, [cache restore or lookup](../../.github/actions/ci-rust-cache/action.yml)
 and native package installation appear as separate Actions steps, each limited to five
 minutes. Only the Printers and camera test cells install FFmpeg. The snapshot build and
