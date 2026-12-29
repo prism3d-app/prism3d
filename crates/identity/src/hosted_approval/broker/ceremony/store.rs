@@ -138,7 +138,7 @@ pub(super) async fn begin(
         .values_panic([
             start.id.into(),
             request.0.into(),
-            provider.path().into(),
+            provider.as_str().into(),
             browser.digest().into(),
             start.challenge.verifier.as_str().into(),
             start.challenge.nonce.as_str().into(),
@@ -185,7 +185,7 @@ pub(super) async fn claim_callback(
         .columns(["verifier", "nonce"])
         .and_where(browser_matches(attempt))
         .and_where(pending(now)?)
-        .and_where(Expr::col("provider").eq(provider.path()))
+        .and_where(Expr::col("provider").eq(provider.as_str()))
         .and_where(Expr::col("verifier").is_not_null())
         .take();
     let (sql, args) = query.build_sqlx(SqliteQueryBuilder);
@@ -222,7 +222,7 @@ pub(super) async fn record_provider(
         ])
         .and_where(browser_matches(attempt))
         .and_where(pending(now)?)
-        .and_where(Expr::col("provider").eq(provider.path()))
+        .and_where(Expr::col("provider").eq(provider.as_str()))
         .and_where(Expr::col("verifier").is_null())
         .and_where(Expr::col("subject").is_null())
         .returning_col("request_id")
@@ -252,11 +252,7 @@ pub(super) struct Candidate {
 
 impl Candidate {
     pub(super) fn provider(&self) -> Result<Provider, BrokerStoreError> {
-        match self.provider.as_str() {
-            "google" => Ok(Provider::Google),
-            "github" => Ok(Provider::Github),
-            _ => Err(BrokerStoreError::InvalidEvidence),
-        }
+        Provider::parse(&self.provider).ok_or(BrokerStoreError::InvalidEvidence)
     }
 
     pub(super) fn authenticated_at(&self) -> Result<Option<ServerTime>, BrokerStoreError> {

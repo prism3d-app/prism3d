@@ -130,13 +130,21 @@ pub(super) async fn insert(
     let link = Uuid::new_v4();
     let insert = Query::insert()
         .into_table("hosted_identity_links")
-        .columns(["id", "registration_id", "issuer", "subject", "profile_id"])
+        .columns([
+            "id",
+            "registration_id",
+            "issuer",
+            "subject",
+            "profile_id",
+            "provider",
+        ])
         .values_panic([
             link.into(),
             approval.installation().uuid().into(),
             approval.issuer().into(),
             approval.subject().0.into(),
             profile.into(),
+            approval.provider().as_str().into(),
         ])
         .on_conflict(
             OnConflict::columns(["registration_id", "issuer", "subject"])

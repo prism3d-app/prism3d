@@ -21,7 +21,7 @@ use crate::cookie::safe_next;
 use crate::cookie_headers::named_cookie;
 use crate::error::{ApiError, ApiResult};
 use crate::hosted_approval::enrollment::EnrollmentPurpose;
-use crate::hosted_approval::{BrowserProof, RequestId, TabProof};
+use crate::hosted_approval::{BrowserProof, HostedProvider, RequestId, TabProof};
 
 use error::hosted_refusal;
 use pending::{Flow, Operation, Slot, Surface};
@@ -61,25 +61,9 @@ fn router<S: Clone + Send + Sync + 'static>(flow: Flow) -> Router<S> {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Provider {
-    Google,
-    GitHub,
-}
-
-impl Provider {
-    fn hint(&self) -> &'static str {
-        match self {
-            Self::Google => "google",
-            Self::GitHub => "github",
-        }
-    }
-}
-
-#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Start {
-    provider: Provider,
+    provider: HostedProvider,
     tab_proof: String,
     remember: bool,
     next: Option<String>,
@@ -153,12 +137,14 @@ async fn start(
 async fn register(
     flow: &Flow,
     operation: Operation,
-    provider: Provider,
+    provider: HostedProvider,
     next: String,
     permit: tokio::sync::OwnedSemaphorePermit,
     browser_cookie: &str,
 ) -> ApiResult<Response> {
-    let started = flow.register(operation.request(), provider.hint()).await?;
+    let started = flow
+        .register(operation.request(), provider.as_str())
+        .await?;
     let id = started.id;
     flow.insert(operation, next, permit).await;
     with_cookie(

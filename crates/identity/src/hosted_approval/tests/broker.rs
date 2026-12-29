@@ -173,18 +173,20 @@ impl Broker {
             "only one fixture result is minted"
         );
         let request = &registered.request;
-        let (subject, auth_time) = match registered.evidence.expect("verified at provider") {
-            ProviderEvidence::Google if request.origin().as_str() == "https://home.invalid" => {
-                (HOME_SUBJECT, Some(time(1001)))
-            }
-            ProviderEvidence::Google => (CLUB_SUBJECT, Some(time(1001))),
-            ProviderEvidence::GitHub => (GITHUB_SUBJECT, None),
-        };
+        let (subject, provider, auth_time) =
+            match registered.evidence.expect("verified at provider") {
+                ProviderEvidence::Google if request.origin().as_str() == "https://home.invalid" => {
+                    (HOME_SUBJECT, "google", Some(time(1001)))
+                }
+                ProviderEvidence::Google => (CLUB_SUBJECT, "google", Some(time(1001))),
+                ProviderEvidence::GitHub => (GITHUB_SUBJECT, "github", None),
+            };
         let wire = serde_json::to_value(request).expect("serialize the outbound request");
         let payload = json!({
             "iss": self.issuer().as_str(),
             "aud": request.installation(),
             "sub": Uuid::from_u128(subject),
+            "provider": provider,
             "request_id": id,
             "nonce": wire["nonce"],
             "origin": request.origin(),

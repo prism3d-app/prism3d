@@ -142,6 +142,7 @@ impl Fixture {
             "iss": broker.issuer().as_str(),
             "aud": request.installation(),
             "sub": Uuid::from_u128(subject),
+            "provider": "github",
             "request_id": request.id(),
             "nonce": serde_json::to_value(request).unwrap()["nonce"],
             "origin": request.origin(),
