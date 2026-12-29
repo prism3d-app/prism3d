@@ -76,8 +76,7 @@ test("a cut preserves the target name and solid ID through undo, redo and native
     expect(open.shown.state.design.bodies).toEqual([{ id: body, name: "Original plate" }]);
     const model = open.drawing.selection.models[0];
     const names = model?.parts?.topology.faces.flatMap((face) => face.names);
-    expect(names).toContain("s_plate/end");
-    expect(names).toContain("s_cutout/side/front");
+    expect(names).toEqual(expect.arrayContaining(["s_plate/end", "s_cutout/side/front"]));
 
     open.undo();
     await view(open, 3);
@@ -133,6 +132,24 @@ test("a cut never substitutes the only visible body for a missing target", async
       expect(open.shown.failures.get("s_cutout")).toEqual({ reason: "missing", field: "input.target" }),
     );
     expect(await volume(open, 1)).toBeCloseTo(6000, 6);
+  } finally {
+    open.close();
+  }
+});
+
+test("an exact depth cuts just the named body even when another overlaps it", async () => {
+  const source = designWith(profile("s_outline", 10, 5, 10, 5));
+  source.steps.splice(2, 0, { ...plate, id: "s_twin", name: "Twin" });
+  const open = newOpen(source);
+  try {
+    await waitFor(() => expect(open.shown.view).toEqual({ number: 1, bodies: [body, "s_twin/1"] }));
+    expect(await open.run(cut("4 mm"))).toEqual({ ok: true, value: ["s_cutout"] });
+    await waitFor(() => expect(open.shown.view).toEqual({ number: 2, bodies: [body, "s_twin/1"] }));
+    expect(await volume(open, 2)).toBeCloseTo(5800, 6);
+    expect(await open.measure(2, [{ body: "s_twin/1", kind: "body", index: 0 }])).toMatchObject({
+      kind: "body",
+      volumeMm3: expect.closeTo(6000, 6),
+    });
   } finally {
     open.close();
   }
