@@ -46,11 +46,11 @@ fn package(name: &str, version: &str, images: &[&str]) -> Value {
 }
 
 fn matrix(version: &str, channel: &str) -> Value {
-    let workshop = package(
-        "prism3d",
-        version,
-        &["prism3d", "prism3d-projects", "prism3d-usb"],
-    );
+    let image = match version {
+        "2026.12.0-alpha.1" | "2026.12.0-alpha.2" => "prism3d-projects",
+        _ => "prism3d-workspace",
+    };
+    let workshop = package("prism3d", version, &["prism3d", image, "prism3d-usb"]);
     json!({
         "schema":1, "channel":channel, "tag":format!("v{version}"),
         "sha":"a".repeat(40), "verified_on":"2027-01-20",
@@ -119,6 +119,36 @@ fn only_the_pre_transfer_matrix_can_name_the_former_owner() {
         workshop(&[original(NEXT)], LEGACY),
         Err(Invalid::Package)
     ));
+}
+
+#[test]
+fn workshop_requires_the_image_from_its_own_release() {
+    let before = "2026.12.0-alpha.2";
+    let mut carried = matrix(before, "alpha");
+    let previous = release(carried.clone());
+    assert_eq!(
+        workshop(std::slice::from_ref(&previous), before).unwrap(),
+        None
+    );
+
+    let mut next = matrix(NEXT, "alpha");
+    let original = &mut carried["products"]["workshop"];
+    original["status"] = json!("unchanged");
+    next["products"]["workshop"] = original.take();
+    assert_eq!(workshop(&[release(next)], before).unwrap(), None);
+
+    let candidate = matrix(NEXT, "alpha");
+    let wrong = candidate
+        .to_string()
+        .replace("prism3d-workspace", "prism3d-projects");
+    assert!(matches!(
+        workshop(&[release(serde_json::from_str(&wrong).unwrap())], before),
+        Err(Invalid::Package)
+    ));
+    let update = workshop(&[previous, release(candidate)], before)
+        .unwrap()
+        .unwrap();
+    assert_eq!(update.version, NEXT);
 }
 
 #[test]

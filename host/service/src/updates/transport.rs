@@ -4,8 +4,7 @@ use std::time::Duration;
 
 use reqwest::{Client, StatusCode, redirect};
 
-use super::inventory;
-use crate::Product;
+use super::{Product, inventory};
 
 const PUBLIC_RELEASES: &str =
     "https://api.github.com/repos/prism3d-app/prism3d/releases?per_page=100";

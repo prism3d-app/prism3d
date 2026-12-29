@@ -42,13 +42,21 @@ class Evidence(unittest.TestCase):
             products.references(ALPHA, WORKSHOP),
             [
                 f"ghcr.io/prism3d-app/prism3d:{ALPHA}",
-                f"ghcr.io/prism3d-app/prism3d-projects:{ALPHA}",
+                f"ghcr.io/prism3d-app/prism3d-workspace:{ALPHA}",
                 f"ghcr.io/prism3d-app/prism3d-usb:{ALPHA}",
                 f"ghcr.io/prism3d-app/charts/prism3d:{ALPHA}",
             ],
         )
         self.assertEqual(
             products.archives(ALPHA, WORKSHOP), [f"prism3d-{ALPHA}.tgz", f"prism3d-compose-{ALPHA}.tar.gz"]
+        )
+
+    def test_bake_keeps_the_internal_target_but_only_pushes_the_new_repository(self) -> None:
+        bake = ghcr.bake(ALPHA, SHA, "amd64", WORKSHOP)
+        self.assertEqual(bake["target"]["projects"]["target"], "projects")
+        self.assertEqual(
+            bake["target"]["projects"]["output"],
+            ["type=image,name=ghcr.io/prism3d-app/prism3d-workspace,push-by-digest=true,name-canonical=true,push=true"],
         )
 
     def test_the_shared_chart_can_be_tracked_separately_from_the_application(self) -> None:
@@ -427,7 +435,7 @@ class Publishing(unittest.TestCase):
         (self.dist / "digests.json").write_text(json.dumps(dict.fromkeys(refs, DIGEST)))
         tags = {
             "ghcr.io/prism3d-app/prism3d": ALPHA,
-            "ghcr.io/prism3d-app/prism3d-projects": ALPHA,
+            "ghcr.io/prism3d-app/prism3d-workspace": ALPHA,
             "ghcr.io/prism3d-app/prism3d-usb": f"{ALPHA}\n2027.1.0-alpha.1",
         }
         with (

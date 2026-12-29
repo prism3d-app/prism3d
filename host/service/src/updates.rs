@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 use tower_http::set_header::SetResponseHeaderLayer;
 
-use crate::{Host, Product};
+use crate::{Host, Product as HostProduct};
 use inventory::Update;
 
 // Only a boolean preference or an empty JSON object is accepted.
@@ -30,9 +30,36 @@ const CHANGED: ApiError = ApiError::CodedConflict {
 #[derive(Clone)]
 struct Settings {
     host: Host,
+    product: Product,
     installed: Option<&'static str>,
     checking: Arc<Mutex<()>>,
     source: transport::Source,
+}
+
+#[derive(Clone, Copy)]
+enum Product {
+    Prism3D,
+    Filament,
+}
+
+impl Product {
+    fn published(product: HostProduct) -> Option<Self> {
+        // Only installable release units get update routes or access to the feed.
+        if matches!(product, HostProduct::Prism3D) {
+            Some(Self::Prism3D)
+        } else if matches!(product, HostProduct::Filament) {
+            Some(Self::Filament)
+        } else {
+            None
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Prism3D => "workshop",
+            Self::Filament => "filament",
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -81,13 +108,6 @@ impl Checked {
 }
 
 impl Settings {
-    fn product(&self) -> &'static str {
-        match self.host.product {
-            Product::Prism3D => "workshop",
-            Product::Filament => "filament",
-        }
-    }
-
     fn version(&self) -> ApiResult<&'static str> {
         self.installed.ok_or(ApiError::CodedRefusal {
             code: "release_build_unknown",
@@ -103,7 +123,8 @@ impl Settings {
             .transpose()
             .map_err(internal("read last release check"))?
             .filter(|last| {
-                Some(last.installed.as_str()) == self.installed && last.product == self.product()
+                Some(last.installed.as_str()) == self.installed
+                    && last.product == self.product.name()
             })
             .map(|last| last.view(Utc::now()));
         Ok(Json(Snapshot {
@@ -119,8 +140,12 @@ fn published(flag: Option<&str>, version: Option<&'static str>) -> Option<&'stat
 }
 
 pub(super) fn routes(host: Host) -> Router {
+    let Some(product) = Product::published(host.product) else {
+        return Router::new();
+    };
     router(Settings {
         host,
+        product,
         installed: published(
             option_env!("VITE_PRISM3D_PUBLISHED"),
             option_env!("VITE_PRISM3D_VERSION"),
@@ -198,7 +223,7 @@ async fn check(
 
     let update = state
         .source
-        .check(state.host.product, installed)
+        .check(state.product, installed)
         .await
         .map_err(|error| {
             tracing::warn!(%error, "release check failed");
@@ -208,7 +233,7 @@ async fn check(
             }
         })?;
     let checked = Checked {
-        product: state.product().to_owned(),
+        product: state.product.name().to_owned(),
         installed: installed.to_owned(),
         checked_at: Utc::now(),
         update,

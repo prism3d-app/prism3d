@@ -332,11 +332,13 @@ def promote(version: str, directory: Path, units: frozenset[str] = ALL) -> None:
 def check_unchanged(approved: planner.Plan) -> None:
     """A failed earlier announcement must not leave an orphan alias behind a carried record."""
     prior = manifest.entries(approved.previous)
-    for image in products.images(ALL - approved.units):
-        original = prior[image.unit]
-        ref = image.reference(original["version"])
-        if resolve(f"{image.repository}:alpha") != original["oci"][ref]:
-            raise ReleaseError(Reason.ALIAS_DRIFT, image.repository)
+    for unit in products.APPLICATIONS - approved.units:
+        original = prior[unit]
+        version = original["version"]
+        for image in products.published_images(version, frozenset({unit})):
+            ref = image.reference(version)
+            if resolve(f"{image.repository}:alpha") != original["oci"][ref]:
+                raise ReleaseError(Reason.ALIAS_DRIFT, image.repository)
 
 
 def finish(operation: str, directory: Path, evidence: manifest.Evidence, approved: planner.Plan) -> None:

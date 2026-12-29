@@ -167,6 +167,22 @@ class AnnouncementBody(unittest.TestCase):
         before = sections(proposal, record)["Before installing an updated product"]
         self.assertEqual(before.split("\n\n")[1:], [notes.UNKNOWN])
 
+    def test_workshop_package_cutover_explains_image_and_storage_without_claiming_an_upgrade(self) -> None:
+        previous = manifest.release(build(SECOND, "b" * 40), DAY, PREVIOUS)
+        request = replace(REQUEST, notes=SHARED)
+        proposal = plan.generate(request, HEAD, [*TAGS, f"v{SECOND}"], previous, {}, lambda *_: ["Cargo.lock"])
+        version = "2026.12.0-alpha.3"
+        record = manifest.release(build(version, HEAD, proposal.units), DAY, previous)
+        body = sections(proposal, record)
+        workshop_text = body["Prism3D Workshop"]
+        self.assertIn("ghcr.io/prism3d-app/prism3d-projects", workshop_text)
+        self.assertIn("ghcr.io/prism3d-app/prism3d-workspace", workshop_text)
+        self.assertIn("keep the existing volumes, databases and keys", workshop_text)
+        self.assertIn("Do not import data from older private Projects installations.", workshop_text)
+        self.assertIn("Do not upgrade in place.", body["Before installing an updated product"])
+        self.assertNotIn(notes.WORKSPACE_CHANGE, body["Filament by Prism3D (standalone)"])
+        self.assertEqual(record["products"]["workshop"]["upgrade"], manifest.ALPHA_UPGRADE)
+
     def test_mismatched_plan_or_channel_cannot_render_the_alpha_announcement(self) -> None:
         proposal = plan.generate(replace(REQUEST, notes=SHARED), HEAD, TAGS, PREVIOUS, {}, lambda *_: ["Cargo.lock"])
         record = manifest.release(build(SECOND, HEAD, proposal.units), DAY, PREVIOUS)

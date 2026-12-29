@@ -27,7 +27,7 @@ Images support Linux on `amd64` and `arm64`.
 
 | Product | Images under `ghcr.io/prism3d-app/` | Charts under `oci://ghcr.io/prism3d-app/charts/` |
 | --- | --- | --- |
-| Prism3D workshop | `prism3d`, `prism3d-projects` | `prism3d` |
+| Prism3D workshop | `prism3d`, `prism3d-workspace` | `prism3d` |
 | Workshop with a Linux USB camera | `prism3d-usb` instead of `prism3d` | Use the Compose camera overlay for device access |
 | Standalone Filament | `prism3d-filament` | `filament` |
 | Optional single-instance Postgres | Upstream Postgres | `prism3d-postgres` |
@@ -85,8 +85,44 @@ helm install inventory oci://ghcr.io/prism3d-app/charts/filament \
 ```
 
 Each application chart defaults to its own release's image versions. For the
-optional database chart use `support.postgres.version` from `release.json`. Use a fresh
-installation; older alpha schemas do not upgrade in place.
+optional database chart use `support.postgres.version` from `release.json`.
+For an existing installation, check the release's supported starting versions
+before upgrading.
+
+## Upgrade the Workshop from `2026.12.0-alpha.2`
+
+The Workshop now ships `ghcr.io/prism3d-app/prism3d-workspace` in place of
+`ghcr.io/prism3d-app/prism3d-projects`. The previous releases and their image
+references are unchanged. There is no new image under the old name and no
+standalone Workspace package.
+
+Follow these steps only if the Workshop is on `2026.12.0-alpha.2` and the target
+release lists it as a supported starting version. Back up the stopped installation
+(databases, keys, and Library files). Use the target Workshop version's Compose
+bundle or Helm chart, not a mix of images from different releases.
+
+- **Compose:** Use the same project name (`-p`), matching overlays, and storage
+  configuration. If a local override sets `services.projects.image`, remove
+  that override to use the bundled image or update it to
+  `ghcr.io/prism3d-app/prism3d-workspace:<target-version>`. Run
+  `docker compose up -d --wait --no-build` with the same project and file
+  arguments. Do not run `down -v` or create a new project.
+- **Helm:** Upgrade the existing release in the same namespace. Use the new
+  chart defaults for image references or update the custom `projects.image`
+  value to the new repository and target version. Review saved overrides so
+  they do not restore the old image. Keep the existing claims and Secret.
+
+The Compose service stays `projects`, the Helm values key stays
+`projects.image`, and the volumes, claims, database names, and
+`.prism3d-projects` storage marker stay unchanged. Preserve `projects_storage`
+in Compose or `project-storage` in Helm as well as any separately configured
+storage destinations and PostgreSQL databases. If recovery is necessary, see
+[Upgrade and restore](deployment.md#upgrade-and-restore); switching back only
+the image does not restore the old schemas.
+
+This is an upgrade of that Workshop, not an import from an earlier private
+Projects deployment or an older, incompatible alpha. Keep those installations
+and backups separate; do not attach their databases or Library storage.
 
 ## Verify an image
 
@@ -112,6 +148,9 @@ can turn on manual checks and choose **Check now**. This is off by default.
 GitHub sees the server's address but not which product or version is installed.
 The server compares releases locally, notifies you only about your product and
 channel, and never installs or restarts anything. Turn off checks to clear the result.
+The Workshop checker in `2026.12.0-alpha.2` expects the old image name and may
+not recognize the renamed package. Check GitHub Releases directly, or use the
+read-only command below with `--installed 2026.12.0-alpha.2`.
 
 ### Checking an alpha installed before the repository move
 
@@ -227,6 +266,8 @@ If the plan is stale, regenerate and review it rather than editing the JSON.
    open each new package's **Package settings → Change visibility → Public**.
    A package admin must do this once per package, including all three charts.
    Visibility applies to the entire package, **not** to individual tags.
+   `prism3d-workspace` is a new package and needs this step even though
+   the previous `prism3d-projects` package is public.
 4. If `public` stops on a private package, fix visibility and choose **Re-run
    failed jobs** on the same run. A clean runner checks both platforms, the
    image signatures, and each chart against the release download before any

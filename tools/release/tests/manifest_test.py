@@ -16,7 +16,7 @@ FILAMENT = frozenset({"filament"})
 
 def build(version: str, sha: str, units: frozenset[str] = products.ALL) -> Evidence:
     downloads = {name: sha256(name.encode()) for name in products.archives(version, units)}
-    oci = {ref: sha256(ref.encode()) for ref in products.references(version, units)}
+    oci = {ref: sha256(ref.encode()) for ref in products.published_references(version, units)}
     return Evidence(version, sha, units, downloads, oci)
 
 
@@ -99,6 +99,7 @@ class History(PublishedFixture):
         self.assertEqual(unchanged, {**self.first["products"]["workshop"], "status": "unchanged"})
         self.assertEqual(unchanged["sha"], self.original.sha)
         self.assertEqual(len(unchanged["oci"]), 4)
+        self.assertIn(f"{products.REGISTRY}/prism3d-projects:{FIRST}", unchanged["oci"])
         self.assertEqual(self.second["support"]["postgres"]["version"], FIRST)
         filament = self.second["products"]["filament"]
         self.assertEqual(filament["version"], SECOND)

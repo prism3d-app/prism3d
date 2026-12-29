@@ -78,7 +78,7 @@ class Evidence:
         if not products.valid_selection(self.units) or not re.fullmatch("[0-9a-f]{40}", self.sha):
             raise EvidenceError("Invalid release scope or source revision")
         require_inventory(self.downloads, products.archives(self.version, self.units))
-        require_inventory(self.oci, products.references(self.version, self.units))
+        require_inventory(self.oci, products.published_references(self.version, self.units))
 
     def record(self, unit: str, *, updated: bool) -> dict[str, Any]:
         if unit not in self.units:
@@ -89,7 +89,7 @@ class Evidence:
             "status": "updated" if updated else "unchanged",
             "version": self.version,
             "sha": self.sha,
-            "oci": {key: self.oci[key] for key in products.references(self.version, scope)},
+            "oci": {key: self.oci[key] for key in products.published_references(self.version, scope)},
             "downloads": {
                 name: {"url": f"{url}/{name}", "digest": self.downloads[name]}
                 for name in products.archives(self.version, scope)

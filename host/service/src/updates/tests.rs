@@ -65,7 +65,7 @@ impl Drop for Fixture {
 }
 
 impl Fixture {
-    async fn start(product: Product) -> Self {
+    async fn start(product: HostProduct) -> Self {
         let db = HostDatabase::start().await;
         let profile = Query::insert()
             .into_table("profiles")
@@ -116,6 +116,7 @@ impl Fixture {
         let task = tokio::spawn(async move { axum::serve(listener, upstream).await });
         let local = Settings {
             host,
+            product: Product::published(product).unwrap(),
             installed: Some(FIRST),
             checking: Arc::default(),
             source: transport::Source::Loopback(format!("{base}/list")),
@@ -186,7 +187,7 @@ async fn call(state: Settings, method: Method, body: Value) -> (StatusCode, Valu
 
 #[tokio::test]
 async fn only_an_explicit_check_after_consent_contacts_the_public_list() {
-    let mut fixture = Fixture::start(Product::Filament).await;
+    let mut fixture = Fixture::start(HostProduct::Filament).await;
     let state = fixture.local.clone();
     let (_, before) = call(state.clone(), Method::GET, Value::Null).await;
     assert_eq!(
@@ -237,7 +238,7 @@ async fn only_an_explicit_check_after_consent_contacts_the_public_list() {
 
 #[tokio::test]
 async fn failed_checks_keep_the_previous_workshop_result_and_retry_only_on_request() {
-    let mut fixture = Fixture::start(Product::Prism3D).await;
+    let mut fixture = Fixture::start(HostProduct::Prism3D).await;
     fixture.enable().await;
     fixture.answer.notify_one();
     let (_, initial) = call(fixture.local.clone(), Method::POST, json!({})).await;
@@ -265,7 +266,7 @@ async fn failed_checks_keep_the_previous_workshop_result_and_retry_only_on_reque
 
 #[tokio::test]
 async fn opting_out_then_back_in_or_losing_access_fences_in_flight_results() {
-    let mut fixture = Fixture::start(Product::Filament).await;
+    let mut fixture = Fixture::start(HostProduct::Filament).await;
     fixture.enable().await;
     for expected in [StatusCode::CONFLICT, StatusCode::FORBIDDEN] {
         let state = fixture.local.clone();
@@ -293,7 +294,7 @@ async fn opting_out_then_back_in_or_losing_access_fences_in_flight_results() {
 
 #[tokio::test]
 async fn signed_out_visitors_users_and_unpublished_builds_cannot_check() {
-    let fixture = Fixture::start(Product::Prism3D).await;
+    let fixture = Fixture::start(HostProduct::Prism3D).await;
     let request = Request::builder().uri(PATH).body(Body::empty()).unwrap();
     let unsigned = routes(fixture.local.host.clone())
         .oneshot(request)

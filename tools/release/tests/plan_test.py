@@ -209,7 +209,7 @@ class ReviewedPipeline(unittest.TestCase):
         self.record = self.root / "release.json"
         aliases = {
             f"{image.repository}:alpha": PREVIOUS["products"]["workshop"]["oci"][image.reference(FIRST)]
-            for image in products.images(frozenset({"workshop"}))
+            for image in products.published_images(FIRST, frozenset({"workshop"}))
         }
         self.enterContext(patch.object(ghcr, "resolve", side_effect=aliases.__getitem__))
 

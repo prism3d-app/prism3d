@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
-use crate::Product;
+use super::Product;
 
 mod locations;
 
@@ -271,8 +271,8 @@ impl Package {
     }
 
     fn evidence(&self, item: &Release, product: Product) -> Result<(), Invalid> {
-        let chart_ref = "charts/prism3d";
-        let workshop = ["prism3d", "prism3d-usb", "prism3d-projects", chart_ref];
+        let workspace = locations::workspace_image(&self.version);
+        let workshop = ["prism3d", "prism3d-usb", workspace, "charts/prism3d"];
         let (chart, refs): (&str, &[&str]) = match product {
             Product::Prism3D => ("prism3d", &workshop),
             Product::Filament => ("filament", &["prism3d-filament", "charts/filament"]),
