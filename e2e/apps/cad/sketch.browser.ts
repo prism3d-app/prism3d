@@ -68,3 +68,40 @@ test("two canvas clicks preview and place a rectangle without making a body", as
   await expect(page.getByRole("button", { name: "Sketch 1" })).toBeVisible();
   await expect(page.getByText("0 bodies")).toBeVisible();
 });
+
+test("a circle can be sized by pointer and reopened with an exact diameter on its plane", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1024, height: 720 });
+  await blank(page);
+  await page.getByRole("button", { name: "Sketch", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "YZ", exact: true }).press("Space");
+  await page.getByRole("button", { name: "Start sketch" }).press("Enter");
+  await page.getByRole("group", { name: "Draw tools" }).getByRole("button", { name: "Circle" }).press("Enter");
+  const card = page.getByRole("form", { name: "Circle" });
+  await expect(card.getByLabel("Diameter")).toBeFocused();
+  const view = page.getByRole("img", { name: "YZ sketch canvas" });
+  const box = await view.boundingBox();
+  if (!box) throw new Error("Missing sketch canvas");
+  const scale = Math.min(box.width / 120, box.height / 100);
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.click(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 12 * scale, y, { steps: 4 });
+  const outline = view.locator("circle.cad-editor-sketch-outline");
+  await expect(outline).toHaveAttribute("data-preview", "");
+  await page.mouse.up();
+  await expect(outline).not.toHaveAttribute("data-preview", "");
+  await expect.poll(async () => Number.parseFloat(await card.getByLabel("Diameter").inputValue())).toBeCloseTo(24, 0);
+  await card.getByRole("button", { name: "Finish sketch" }).press("Enter");
+
+  const step = page.getByRole("button", { name: "Sketch 1", exact: true });
+  await step.press("Enter");
+  const center = await card.getByLabel("Center Y").inputValue();
+  await card.getByLabel("Diameter").fill("32 mm");
+  await expect(outline).toHaveAttribute("r", "16");
+  await info.attach("Circle sketch, small desktop", { body: await page.screenshot(), contentType: "image/png" });
+  await card.getByLabel("Diameter").press("Enter");
+  await expect(page.getByText("0 bodies")).toBeVisible();
+  await step.press("Enter");
+  await expect(card.getByLabel("Diameter")).toHaveValue("32 mm");
+  await expect(card.getByLabel("Center Y")).toHaveValue(center);
+});

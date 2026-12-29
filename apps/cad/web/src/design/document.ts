@@ -26,9 +26,9 @@ import {
   type Parameter,
   type Step,
 } from "./design";
-import { type Input, readInput } from "./fields";
+import type { Input } from "./fields";
 import { isParameterName } from "./formula/parameters";
-import type { StepTypes } from "./step-types";
+import { readStepInput, type StepTypes } from "./step-types";
 
 /** What `design.json` turned out to be. */
 export type ReadDesign =
@@ -98,7 +98,7 @@ function readStep(value: unknown, types: StepTypes): Read<Step> {
   if (!step.ok) return step;
   const type = types.find(step.value);
   if (!type) return step;
-  const input = readInput(type.fields, step.value.input);
+  const input = readStepInput(type, step.value.input);
   return input.ok ? { ok: true, value: { ...step.value, input: input.value } } : input;
 }
 

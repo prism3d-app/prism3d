@@ -5,7 +5,8 @@ import { EMPTY_DESIGN } from "../../../design/design";
 import { LocalWorker } from "../../../open/__tests__/workers";
 import { OpenDesign } from "../../../open/open-design";
 import { element } from "../editor";
-import { byCorners, pointOnSheet, sheetArea } from "../sketch-sheet";
+import { byPoints, emptySketch } from "../sketch-input";
+import { pointOnSheet, sheetArea } from "../sketch-sheet";
 
 customElements.get("cad-editor") ?? customElements.define("cad-editor", element);
 
@@ -71,7 +72,7 @@ test("exact input adds a native sketch and reopening edits the same step on its 
     const [step] = design.shown.state.design.steps;
     expect(step).toMatchObject({
       type: "sketch",
-      input: { plane: "yz", x: "-1 in", y: "0 in", width: "2 in", height: "28 mm" },
+      input: { shape: "rectangle", plane: "yz", x: "-1 in", y: "0 in", width: "2 in", height: "28 mm" },
     });
     expect(design.drawing.bodies).toHaveLength(0);
     await press("Sketch 1");
@@ -111,7 +112,8 @@ test("pointer mapping shares the SVG scale and excludes letterboxed space", () =
   expect(pointOnSheet(viewport, area, 310, 120)).toEqual([10, 20]);
   expect(pointOnSheet(viewport, area, 60, 90)).toBeUndefined();
   expect(pointOnSheet({ ...viewport, height: 0 }, area, 290, 160)).toBeUndefined();
-  expect(byCorners("xz", [10, 20], [-20, 4], "mm")).toEqual({
+  expect(byPoints(emptySketch("rectangle", "xz"), [10, 20], [-20, 4], "mm")).toEqual({
+    shape: "rectangle",
     plane: "xz",
     x: "-20 mm",
     y: "4 mm",
@@ -170,6 +172,60 @@ test("an edit that loses its worker response is retained for retry; a stale draf
     expect(design.shown.state.design.steps).toHaveLength(0);
     await press("Cancel sketch");
     expect(needs.queryByRole("form", { name: "Rectangle", hidden: true })).toBeNull();
+  } finally {
+    design.close();
+  }
+});
+
+test("circle sizing uses the center and radius, and placement is not a committed step", async () => {
+  const { design, editor, start, press, type, finish, needs } = await mount();
+  try {
+    await start("XY");
+    await press("Circle");
+    await press("Rectangle");
+    await press("Circle");
+    await type("Center X", "5");
+    await type("Diameter", "-1");
+    await finish();
+    expect(needs.getByRole("alert", { hidden: true })).toBeTruthy();
+    await type("Diameter", "24");
+    await finish();
+    expect(design.shown.state.design.steps).toHaveLength(0);
+    const circle = editor.querySelector(".cad-editor-sketch-outline");
+    expect(circle?.getAttribute("cx")).toBe("5");
+    expect(circle?.getAttribute("r")).toBe("12");
+    expect(circle?.hasAttribute("data-preview")).toBe(false);
+    await finish();
+    await waitFor(() => expect(design.shown.state.design.steps[0]?.input["diameter"]).toBe("24 mm"));
+    await waitFor(() => expect(!!editor.querySelector(".cad-editor-sketch-card")).toBe(false));
+    await press("Sketch 1");
+    await type("Diameter", "32");
+    await finish();
+    await waitFor(() => expect(design.shown.state.design.steps[0]?.input["diameter"]).toBe("32 mm"));
+    expect(design.shown.state.design.steps[0]?.input["x"]).toBe("5 mm");
+    expect(design.drawing.bodies).toHaveLength(0);
+  } finally {
+    design.close();
+  }
+});
+
+test("editing a version-one rectangle keeps its input format", async () => {
+  const step = {
+    id: "s_rect",
+    type: "sketch",
+    version: 1,
+    name: "Old rectangle",
+    enabled: true,
+    madeBy: "person",
+    input: { plane: "xy", x: "0 mm", y: "0 mm", width: "6 mm", height: "3 mm" },
+  } as const;
+  const { design, press, type, finish } = await mount({ ...EMPTY_DESIGN, steps: [step] });
+  try {
+    await press("Old rectangle");
+    await type("Width", "8 mm");
+    await finish();
+    await waitFor(() => expect(design.shown.state.design.steps[0]?.input["width"]).toBe("8 mm"));
+    expect(design.shown.state.design.steps[0]).toEqual({ ...step, input: { ...step.input, width: "8 mm" } });
   } finally {
     design.close();
   }
