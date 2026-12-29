@@ -14,6 +14,7 @@ afterEach(() => {
 });
 
 const fleetRoute = "GET /api/printers";
+const dueRoute = "GET /api/printers/maintenance-due";
 const display = "GET /api/printers/display-preference";
 const camera = "GET /api/printers/camera-preferences";
 const displayBody = (layout: string) => ({ default_view: layout, profile_scope: "fixture" });
@@ -249,6 +250,44 @@ test("a replacement Workshop session cancels the previous reader's archive and s
   expect(page.queryByRole("button", row)).toBeNull();
   expect(page.queryByRole("region", { name: "Recorded print" })).toBeNull();
   expect(api.sent("GET", `${path}/archive`)).toHaveLength(1);
+});
+
+test("maintenance changes remove the quiet link without changing fleet status", async () => {
+  const { api, page, stream } = await mount({ [dueRoute]: { body: { counts: { core: 1 } } } });
+  const card = await page.findByRole("article", { name: "Core" });
+  const core = within(card);
+  const linkName = "1 maintenance task due";
+  expect((await core.findByRole("link", { name: linkName })).getAttribute("href")).toBe(
+    "/printers/maintenance?printer=core",
+  );
+  const offline = page.getByRole("button", { name: "Offline: 1" });
+  expect(offline.getAttribute("aria-pressed")).toBe("false");
+  const compact = page.getByRole("button", { name: "Compact" });
+  fireEvent.click(compact);
+  await waitFor(() => expect(compact.getAttribute("aria-pressed")).toBe("true"));
+  const link = core.getByRole("link", { name: linkName });
+
+  api.route(dueRoute, { body: { counts: {} } });
+  stream.send("maintenance", {});
+  await waitFor(() => expect(link.isConnected).toBe(false));
+  expect(card.isConnected).toBe(true);
+  expect(core.queryByRole("link", { name: linkName })).toBeNull();
+  expect(page.getByRole("button", { name: "Offline: 1" }).getAttribute("aria-pressed")).toBe("false");
+  expect(page.getByRole("button", { name: "Needs attention: 0" }).getAttribute("aria-pressed")).toBe("false");
+});
+
+test("the fleet reads reminders only after a shared printer is available", async () => {
+  const { api, page, stream } = await mount({
+    [fleetRoute]: { body: [] },
+    [dueRoute]: { body: { counts: { core: 1 } } },
+  });
+  await page.findByRole("heading", { name: "No printers yet" });
+  expect(api.sent("GET", "/api/printers/maintenance-due")).toEqual([]);
+
+  stream.send("printer", c);
+  const core = within(await page.findByRole("article", { name: "Core" }));
+  await core.findByRole("link", { name: "1 maintenance task due" });
+  expect(api.sent("GET", "/api/printers/maintenance-due")).toHaveLength(1);
 });
 
 test("a fleet outage keeps the last card until a real SSE reset recovers it", async () => {

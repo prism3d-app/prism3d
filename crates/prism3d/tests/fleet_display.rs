@@ -176,6 +176,41 @@ async fn invalid_preferences_are_rejected_without_changing_the_saved_default() {
 }
 
 #[tokio::test]
+async fn the_maintenance_default_rejects_a_stale_profile_and_saves_only_for_the_active_profile() {
+    let db = common::database().await;
+    let provider = common::test_provider();
+    let ada = add_profile(&db.host_pool, "Ada").await;
+    let grace = add_profile(&db.host_pool, "Grace").await;
+    let ada_cookie = session(&db.host_pool, provider.id, ada).await;
+    let grace_cookie = session(&db.host_pool, provider.id, grace).await;
+    let fleet = serve(&db, provider).await;
+    let url = fleet.replace("display-preference", "maintenance-preference");
+    let client = common::client();
+    let choice = json!({ "default_group": "printer", "profile_scope": ada });
+
+    for (cookie, status) in [
+        ("", StatusCode::UNAUTHORIZED),
+        (&grace_cookie, StatusCode::PRECONDITION_FAILED),
+        (&ada_cookie, StatusCode::NO_CONTENT),
+    ] {
+        let response = client
+            .put(&url)
+            .header(header::COOKIE, cookie)
+            .json(&choice)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status);
+    }
+    assert_eq!(read_preference(&url, &ada_cookie).await, choice);
+    assert_eq!(
+        read_preference(&url, &grace_cookie).await,
+        json!({ "default_group": "due", "profile_scope": grace })
+    );
+    assert_view(&fleet, &ada_cookie, ada, "cards").await;
+}
+
+#[tokio::test]
 async fn a_session_for_a_removed_profile_cannot_read_or_save_a_default() {
     let db = common::database().await;
     let provider = common::test_provider();

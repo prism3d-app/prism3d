@@ -1,7 +1,18 @@
 import { html, nothing, svg } from "lit";
 import { repeat } from "lit/directives/repeat.js";
+import { appHref } from "../../../../../../shared/web/src/app-path";
 import { type Details, facts, type PassiveFact } from "../../fleet-data/details";
 import { levelLabel, type PrinterError } from "../../fleet-data/errors";
+import { maintenancePath } from "../../fleet-data/maintenance";
+
+export function maintenanceLink(host: HTMLElement, id: string | undefined, count: number, visible: boolean) {
+  if (!visible || !id) return nothing;
+  return count > 0
+    ? html`<div><a class="link-chip" href=${appHref(maintenancePath(id), host.ownerDocument)}>
+        ${count} maintenance ${count === 1 ? "task" : "tasks"} due
+      </a></div>`
+    : nothing;
+}
 
 const glyphs = {
   wifi: "M3 9a14 14 0 0 1 18 0M6.5 12.5a8.5 8.5 0 0 1 11 0M10 16a3 3 0 0 1 4 0M12 19h.01",

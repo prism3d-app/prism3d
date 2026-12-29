@@ -4,45 +4,38 @@ import type { SectionContext } from "../../../../../../shared/web/src/settings";
 import {
   type CameraPreferences,
   cameraPreferences,
-  type FleetLayout,
-  type FleetPreference,
-  fleetPreference,
   type Policy,
   recordingPolicy,
   saveCamera,
-  saveFleet,
   savePolicy,
 } from "../../settings/preferences";
-import { answer, SettingsElement, SettingsModal } from "../../settings/view";
+import { answer, SettingsElement } from "../../settings/view";
 import { AlertEditor } from "./alerts";
 import * as cards from "./cards";
 import { omitted, PreferenceEdits, profileChanged, signedOut } from "./edits";
+import { FleetDisplay } from "./fleet-display";
 import { PowerAlertEditor } from "./power-alert-editor";
 import "./settings.css";
 
 class PrintersSettings extends SettingsElement {
-  private readonly fleet = new ResourceController<FleetPreference | null>(this);
   private readonly cameras = new ResourceController<CameraPreferences | null>(this);
   private readonly policy = new ResourceController<Policy | null>(this);
   private readonly alerts = new AlertEditor(this, `${this.uid}-alerts`, () => this.signIn());
   private readonly powerAlerts = new PowerAlertEditor(this, `${this.uid}-power-alerts`, () => this.signIn());
-  private readonly modal = new SettingsModal(this);
-  private opener: FleetPreference | undefined;
   private readonly edits = new PreferenceEdits({
     runtime: () => this.runtime,
     refresh: () => this.requestUpdate(),
     connected: () => this.isConnected,
     signIn: () => this.signIn(),
-    closeFleet: () => {
-      this.opener = undefined;
-    },
+    closeFleet: () => this.fleetDisplay.close(),
   });
+  private readonly fleetDisplay = new FleetDisplay(this, `${this.uid}-fleet`, this.edits);
   private reported: boolean | undefined;
   private reportedBy: SectionContext["reportAvailable"] | undefined;
   private authReported = false;
 
   private refreshProfiles = () => {
-    this.fleet.retry();
+    this.fleetDisplay.refresh();
     this.cameras.retry();
     if (this.settings?.visible) {
       this.alerts.refresh();
@@ -63,11 +56,10 @@ class PrintersSettings extends SettingsElement {
   protected override willUpdate(changed: PropertyValues<this>) {
     if (!changed.has("settings") || !this.sessionChanged(changed.get("settings"))) return;
     this.edits.reset();
-    this.opener = undefined;
     this.authReported = false;
     const active = !!this.settings;
     const runtime = active ? this.runtime : undefined;
-    this.fleet.use(runtime, active ? fleetPreference : undefined);
+    this.fleetDisplay.bind(runtime);
     this.cameras.use(runtime, active ? cameraPreferences : undefined);
     this.policy.use(runtime, this.admin ? recordingPolicy : undefined);
   }
@@ -89,71 +81,13 @@ class PrintersSettings extends SettingsElement {
 
   private reportAvailability(report: SectionContext["reportAvailable"]) {
     const reachable =
-      !omitted(this.fleet.value) ||
+      this.fleetDisplay.available ||
       !omitted(this.cameras.value) ||
       (this.admin && (this.alerts.available || !omitted(this.policy.value)));
     if (this.reported === reachable && this.reportedBy === report) return;
     this.reported = reachable;
     this.reportedBy = report;
     report(reachable);
-  }
-
-  private chooseFleet(layout: FleetLayout) {
-    const current = this.opener;
-    if (!current) return;
-    void this.edits.save(
-      "fleet",
-      saveFleet,
-      { current, layout },
-      (result) => {
-        this.opener = undefined;
-        return result.outcome === "profile-changed" ? profileChanged("default view") : undefined;
-      },
-      "Could not save the default view. Try again.",
-    );
-  }
-
-  private fleetCard() {
-    const read = this.fleet.value;
-    if (omitted(read)) return nothing;
-    const id = `${this.uid}-fleet`;
-    const current = answer(read);
-    const failed = read?.status === "failed" || this.edits.state("fleet").verify;
-    return cards.card(
-      "fleet-display",
-      "Your profile",
-      id,
-      failed
-        ? this.edits.readError("fleet", this.fleet, "Could not read the default view.")
-        : current
-          ? this.fleetView(id, current)
-          : html`<p role="status">Loading the default view…</p>`,
-      "fleet-display-settings",
-    );
-  }
-
-  private fleetView(id: string, current: FleetPreference) {
-    const pending = !!this.edits.state("fleet").pending;
-    const feedback = this.edits.feedback("fleet");
-    return html`${cards.fleetControls(id, current, pending, (event) => {
-      this.modal.remember(event.currentTarget);
-      this.opener = current;
-      this.edits.clear("fleet");
-    })}${
-      this.opener
-        ? cards.fleetDialog(
-            `${this.uid}-default`,
-            pending,
-            feedback,
-            (layout) => this.chooseFleet(layout),
-            () => {
-              if (this.edits.state("fleet").pending) return;
-              this.opener = undefined;
-              this.edits.clear("fleet");
-            },
-          )
-        : feedback
-    }`;
   }
 
   private editCamera(current: CameraPreferences, patch: Partial<CameraPreferences>) {
@@ -233,7 +167,7 @@ class PrintersSettings extends SettingsElement {
     if (!this.settings) return nothing;
     const overlays = this.href("/settings?category=printers&view=overlays");
     return html`<div class="settings-columns settings-page-columns">
-      ${this.fleetCard()}
+      ${this.fleetDisplay.render()}
       ${this.cameraCard()}
       ${this.admin ? cards.overlayShortcut(overlays, this.settings.navigate) : nothing}
       ${this.admin ? this.policyCard() : nothing}

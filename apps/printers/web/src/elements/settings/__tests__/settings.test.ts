@@ -7,6 +7,7 @@ const mount = (routes: Parameters<typeof fixture>[2], input?: Parameters<typeof 
   fixture("printers-settings", element, routes, input);
 
 const display = "/api/printers/display-preference";
+const maintenance = "/api/printers/maintenance-preference";
 const camera = "/api/printers/camera-preferences";
 const history = "/api/printers/recording-policy";
 const revision = "67156da3-620e-499c-889b-8359d95ddd16";
@@ -92,6 +93,40 @@ test("does not replay a stale fleet edit on the profile returned by readback", a
   expect((await view.screen.findByRole("alert")).getAttribute("data-error")).toBe("profile_changed");
   await view.screen.findByRole("button", { name: "Default view: Compact" });
   expect(view.sent(`PUT ${display}`)).toEqual([{ default_view: "cameras", profile_scope: "profile-one" }]);
+});
+
+test("a User can save a Maintenance default without changing the Fleet default", async () => {
+  let saved = { default_group: "due", profile_scope: layout.profile_scope };
+  const view = mount(
+    {
+      [`GET ${display}`]: () => Response.json(layout),
+      [`GET ${maintenance}`]: () => Response.json(saved),
+      [`PUT ${maintenance}`]: (init) => {
+        saved = JSON.parse(String(init.body));
+        return status(204);
+      },
+    },
+    { session: user },
+  );
+  const card = within(await view.screen.findByRole("region", { name: "Fleet display" }));
+  const group = await card.findByRole<HTMLSelectElement>("combobox", { name: "Default maintenance view" });
+  expect(group.value).toBe("due");
+  fireEvent.change(group, { target: { value: "printer" } });
+  await waitFor(() => expect(!group.disabled && group.value === "printer").toBe(true));
+  expect(view.sent(`PUT ${maintenance}`)).toEqual([{ default_group: "printer", profile_scope: layout.profile_scope }]);
+  expect(view.sent(`PUT ${display}`)).toEqual([]);
+  expect(card.getByRole("button", { name: "Default view: Cards" })).toBeTruthy();
+});
+
+test("a failed Maintenance default read does not hide the Fleet default", async () => {
+  const view = mount({ [`GET ${display}`]: () => Response.json(layout), [`GET ${maintenance}`]: () => status(503) });
+  const card = within(await view.screen.findByRole("region", { name: "Fleet display" }));
+  expect((await card.findByRole("alert")).getAttribute("data-error")).toBe("read_failed");
+  await card.findByRole("button", { name: "Default view: Cards" });
+  view.route(`GET ${maintenance}`, () => Response.json({ default_group: "due", profile_scope: layout.profile_scope }));
+  fireEvent.click(card.getByRole("button", { name: "Try again" }));
+  const group = await card.findByRole<HTMLSelectElement>("combobox", { name: "Default maintenance view" });
+  expect(group.value).toBe("due");
 });
 
 test("changing the camera mode preserves a concurrently saved rate and reveals only limited-mode controls", async () => {

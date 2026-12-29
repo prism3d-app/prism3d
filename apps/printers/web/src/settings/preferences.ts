@@ -4,6 +4,9 @@ import { printers } from "./view";
 export const fleetLayouts = { cards: "Cards", compact: "Compact", cameras: "Cameras" };
 export type FleetLayout = keyof typeof fleetLayouts;
 export type FleetPreference = { layout: FleetLayout; profileScope: string };
+export const maintenanceGroups = { due: "What’s due", printer: "Printer" };
+export type MaintenanceGroup = keyof typeof maintenanceGroups;
+export type MaintenancePreference = { group: MaintenanceGroup; profileScope: string };
 
 export const cameraModes = { all: "All open tiles", limited: "A set number", paused: "Paused until played" };
 export const cameraFeedLimits = Array.from({ length: 16 }, (_, index) => index + 1);
@@ -26,6 +29,7 @@ export const thresholds = {
 export type Policy = { threshold: keyof typeof thresholds; revision: string };
 
 const fleetPath = "display-preference";
+const maintenancePath = "maintenance-preference";
 const cameraPath = "camera-preferences";
 const policyPath = "recording-policy";
 
@@ -87,26 +91,62 @@ export const fleetPreference: Resource<FleetPreference | null> = {
     }),
 };
 
+export const maintenancePreference: Resource<MaintenancePreference | null> = {
+  owner: printers,
+  key: [maintenancePath],
+  staleTime: 0,
+  read: ({ request }) =>
+    read(request, maintenancePath, async (response) => {
+      const { default_group, profile_scope } = await response.json();
+      return { group: named(maintenanceGroups, default_group), profileScope: scope(profile_scope) };
+    }),
+};
+
 export type ProfileSave<T> = { outcome: "saved" | "profile-changed" | "unchanged"; data: T | null };
 type FleetChange = { current: FleetPreference; layout: FleetLayout };
+
+async function saveDefault<T extends { profileScope: string }>(
+  context: RequestContext,
+  resource: Resource<T | null>,
+  path: string,
+  profileScope: string,
+  change?: object,
+): Promise<ProfileSave<T>> {
+  let saved = false;
+  if (change) {
+    const response = await put(context, path, { ...change, profile_scope: profileScope });
+    saved = response.ok;
+    if (!saved && response.status !== 412 && response.status !== 401)
+      throw new Error("Could not save the display default");
+  }
+  const data = await confirm(resource, context);
+  if (data?.profileScope !== profileScope) return { outcome: "profile-changed", data };
+  return { outcome: saved ? "saved" : "unchanged", data };
+}
 
 export const saveFleet: Mutation<FleetChange, ProfileSave<FleetPreference>> = {
   owner: printers,
   record: () => fleetPreference.key,
-  async write({ current, layout }, context) {
-    let saved = false;
-    if (current.layout !== layout) {
-      const response = await put(context, fleetPath, { default_view: layout, profile_scope: current.profileScope });
-      saved = response.ok;
-      if (!saved && response.status !== 412 && response.status !== 401)
-        throw new Error("Could not save the default view");
-    }
-    const data = await confirm(fleetPreference, context);
-    if (data?.profileScope !== current.profileScope) return { outcome: "profile-changed", data };
-    return { outcome: saved ? "saved" : "unchanged", data };
+  write({ current, layout }, context) {
+    const change = current.layout === layout ? undefined : { default_view: layout };
+    return saveDefault(context, fleetPreference, fleetPath, current.profileScope, change);
   },
   effects(result, _, cache) {
     cache.replace(fleetPreference, result.data);
+  },
+};
+
+type MaintenanceChange = { current: MaintenancePreference; group: MaintenanceGroup };
+
+export const saveMaintenance: Mutation<MaintenanceChange, ProfileSave<MaintenancePreference>> = {
+  owner: printers,
+  record: () => maintenancePreference.key,
+  write({ current, group }, context) {
+    const change = current.group === group ? undefined : { default_group: group };
+    return saveDefault(context, maintenancePreference, maintenancePath, current.profileScope, change);
+  },
+  effects(result, _, cache) {
+    cache.replace(maintenancePreference, result.data);
   },
 };
 

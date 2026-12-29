@@ -13,6 +13,7 @@ import {
   type StatusFilter,
 } from "../../fleet-data/fleet";
 import type { FleetPrinter } from "../../fleet-data/fleet-printer";
+import type { DueCounts } from "../../fleet-data/maintenance";
 import type { Printer } from "../../fleet-data/printers";
 import type { PrusaLink } from "../../fleet-data/prusa-links";
 import { publication } from "../../fleet-data/publication";
@@ -31,6 +32,7 @@ export type FleetPlacement = {
   playback: ReadonlyMap<string, CameraPlayback>;
   interval: number;
   maxFps: number | null;
+  due: DueCounts | undefined;
 };
 
 type ListOptions = {
@@ -128,6 +130,8 @@ function placeCard(printer: FleetPrinter, fleet: FleetPlacement) {
   const { host, visit, results, layout, links, cloudAvailable, playback, interval, maxFps } = fleet;
   const id = printer.id;
   const link = links.get(id);
+  const sharedId = link?.local.id ?? ("snapshot" in printer ? undefined : id);
+  const maintenanceCount = layout === "cameras" || !sharedId ? 0 : (fleet.due?.[sharedId] ?? 0);
   const mode = layout === "cameras" ? visit.mode(id) : "card";
   const full = layout === "cameras" || visit.details(id, layout);
   const cameraOpen = layout === "cameras" ? !visit.muted.has(id) : visit.open.has(id);
@@ -141,7 +145,20 @@ function placeCard(printer: FleetPrinter, fleet: FleetPlacement) {
       ? undefined
       : totalLabel(printer);
   return guard(
-    [printer, link, cloudAvailable, mode, layout, full, cameraOpen, stream, interval, maxFps, printTotal],
+    [
+      printer,
+      link,
+      cloudAvailable,
+      mode,
+      layout,
+      full,
+      cameraOpen,
+      stream,
+      interval,
+      maxFps,
+      printTotal,
+      maintenanceCount,
+    ],
     () =>
       publication(host, "printers-card", {
         attributes: { "printer-id": id },
@@ -157,6 +174,7 @@ function placeCard(printer: FleetPrinter, fleet: FleetPlacement) {
           interval,
           maxFps,
           printTotal,
+          maintenanceCount,
         },
       }),
   );

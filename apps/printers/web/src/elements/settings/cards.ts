@@ -17,7 +17,7 @@ import { settingsHeading } from "../../settings/view";
 
 type Content = TemplateResult | typeof nothing;
 
-function choices<T extends string>(entries: Record<T, string>) {
+export function choices<T extends string>(entries: Record<T, string>) {
   return Object.entries(entries).map(([id, label]) => html`<option value=${id}>${label}</option>`);
 }
 
@@ -25,7 +25,7 @@ function numberChoices(values: readonly number[], label: (n: number) => string |
   return values.map((n) => html`<option value=${n}>${label(n)}</option>`);
 }
 
-function settingSelect(
+export function settingSelect(
   label: string,
   current: string | number,
   options: TemplateResult[],

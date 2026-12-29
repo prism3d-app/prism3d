@@ -2,6 +2,9 @@ import type { DataOwner, Resource, ResourceUpdate } from "@prism3d/shared/runtim
 import type { Printer, PrinterModel } from "./printers";
 import { eventValue, isPrinter, isPrinterModel, record, text } from "./wire";
 
+export const maintenanceLogKey = ["maintenance"] as const;
+export const maintenanceDueKey = ["maintenance-due"] as const;
+
 export const printersOwner: DataOwner = {
   id: "printers",
   changes: {
@@ -15,8 +18,11 @@ export const printersOwner: DataOwner = {
       },
       removed: (event) => {
         const printer = removed(event);
-        return printer ? [["prints"], ["history", printer.key], ["archive", printer.key]] : [];
+        return printer
+          ? [["prints"], ["history", printer.key], ["archive", printer.key], maintenanceLogKey, maintenanceDueKey]
+          : [];
       },
+      maintenance: () => [maintenanceLogKey, maintenanceDueKey],
       sampled: (event) => {
         const value = eventValue(event);
         const ids = record(value) ? value["ids"] : undefined;
