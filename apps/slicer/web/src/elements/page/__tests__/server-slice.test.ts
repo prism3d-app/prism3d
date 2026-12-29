@@ -55,6 +55,7 @@ test.each(["Cancel", "Escape"])(
 const otherOffer: Profile = {
   server: "orca_slicer",
   version: "fixture+two",
+  preview: null,
   target: { maker: "other", model: "Example Core", nozzle_microns: 600 },
   settings: {
     slicer: "orca_slicer",

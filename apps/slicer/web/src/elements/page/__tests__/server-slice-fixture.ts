@@ -19,6 +19,7 @@ export const toolpath = "G90\nM83\nG0 X0 Y0 Z0.2\n;TYPE:Outer wall\nG1 X12 E1\nG
 export const offer: Profile = {
   server: "prusa_slicer",
   version: "fixture+one",
+  preview: null,
   target: { maker: "prusa", model: "Example Mini", nozzle_microns: 400 },
   settings: {
     slicer: "prusa_slicer",
@@ -158,7 +159,7 @@ export async function open(offers: readonly Profile[] = [offer]) {
   const submitted = Promise.withResolvers<ReturnType<typeof readPlan>>();
   const uploadReply = Promise.withResolvers<ReturnType<typeof job> | { status: number; body: unknown }>();
   const http = fakeApi({
-    "GET /workshop/api/slicer/profiles": { body: offers.map((entry) => ({ ...entry, preview: null })) },
+    "GET /workshop/api/slicer/profiles": { body: offers },
     [`POST ${jobs}`]: ({ body }) => {
       submitted.resolve(readPlan(body));
       return uploadReply.promise;
