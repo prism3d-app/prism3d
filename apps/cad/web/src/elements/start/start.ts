@@ -91,8 +91,12 @@ export class CadStart extends LitElement {
 
   /** What was pressed is gone, so the focus goes to what took its place. */
   protected override updated(changed: PropertyValues<this>) {
-    if (changed.has("chooser") && !this.chooser && !this.status) return this.#fromLibraryButton?.focus();
+    if (changed.has("chooser") && !this.chooser && !this.status)
+      return this.querySelector<HTMLElement>("[data-from-library]")?.focus();
     if (changed.has("drafts")) this.#focusAfterDiscard();
+    this.#focusOpening(changed);
+  }
+  #focusOpening(changed: PropertyValues<this>) {
     if (changed.has("stepImport")) focusImport(this, this.stepImport, changed.get("stepImport"));
     if (!changed.has("status") || !this.status) return;
     this.querySelector<HTMLElement>(this.status.reason ? "button" : "h2")?.focus();
@@ -105,10 +109,6 @@ export class CadStart extends LitElement {
 
   get #runtime() {
     return this.runtime ?? runtimeFor(this.ownerDocument);
-  }
-
-  get #fromLibraryButton() {
-    return this.querySelector<HTMLElement>("[data-from-library]");
   }
 
   #blank = () => this.dispatchEvent(new CustomEvent("cad-blank", { bubbles: true }));
