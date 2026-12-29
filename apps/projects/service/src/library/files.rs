@@ -6,11 +6,12 @@ mod records;
 
 use std::fs::File;
 
-use axum::Json;
 use axum::extract::multipart::MultipartRejection;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Multipart, Path, State};
 use axum::http::{HeaderMap, StatusCode};
+use axum::routing::get;
+use axum::{Json, Router};
 use serde::Serialize;
 use tokio::time::timeout;
 use uuid::Uuid;
@@ -245,10 +246,21 @@ async fn publish_file(
 }
 
 mod slices;
-pub(super) use slices::show as server_slice;
 pub use slices::{
     DeviceSliceSave, DeviceSliceSaved, ServerSlice, SliceLibrary, SliceSave, SliceSource,
 };
+
+pub(super) fn slice_routes() -> Router<Library> {
+    Router::new()
+        .route(
+            "/api/projects/library/{id}/revisions/{revision}/server-slice",
+            get(slices::show),
+        )
+        .route(
+            "/api/projects/library/{id}/revisions/{revision}/server-slice-history",
+            get(slices::show_history),
+        )
+}
 
 pub(super) async fn external(
     tx: &mut crate::database::Transaction<'_>,

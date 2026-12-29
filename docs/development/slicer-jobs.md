@@ -254,8 +254,18 @@ are defined in the [job model](../../apps/slicer/service/src/model.rs).
 | `POST /jobs/file` | Send the [current file and plate descriptions](../../apps/slicer/service/src/lookup.rs). A source is `{"device":"<draft UUID>"}` or `{"library":{"project":"<UUID>","file":"<UUID>","revision":"<UUID>"}}`. The response lists jobs for this file and identifies `current` sliced plates in each. |
 | `POST /jobs/{job}` | Send `{attempt, change}`. Change is `"cancel"`, `{"edit":"<plate UUID>"}` or `"retry"`. A later attempt rejects a stale command. |
 | `GET /jobs/{job}/{plate}/download` | Retrieve verified bytes as an attachment. |
+| `GET /results/download` | Navigate directly with repeated `item=NUMBER:JOB_UUID:PLATE_UUID` query parameters to download a ZIP attachment. |
 | `POST /jobs/{job}/{plate}/save` | For a Library job, send `{destination, save_id, name}` to explicitly save via Projects. Use a filename stem such as `Spool holder · Plate 02`, without `.gcode`, `.bgcode` or `.3mf`. The server adds the actual extension and applies Library filename rules. Return the new revision ID. |
 | `POST /jobs/{job}/{plate}/save-device` | For a device job, send `X-Prism3D-Upload: 1` and multipart `plan` (`{save_id, destination, name}`) followed by `source` (original file with its filename). Select `{type:"existing", project_id}` or `{type:"new", title}`. Projects resolves storage. The sliced file comes from the authorized job, never the multipart body. Return `{project_id, source_revision_id, revision_id}` for the two saved files. |
+
+An archive requires 2–16 distinct positive plate numbers and distinct job/plate
+pairs from one exact draft or Library revision. Every result must be complete,
+unexpired, accessible to its original submitter and verified before the response
+starts. The ZIP streams the unchanged files in plate order as `Plate-N.gcode`,
+`Plate-N.bgcode` or `Plate-N.3mf`, without creating any Library or temporary
+archive file. Four simultaneous archives can hold leases (`429 busy` if full).
+Abandoning the response releases its remaining read leases. A read error after
+preflight aborts the stream without completing the archive.
 
 Use a fresh job UUID per intent and retain it for an identical retry of a lost
 upload response. Changing bytes, target, plate order or settings under that ID

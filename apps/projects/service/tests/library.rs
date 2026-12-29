@@ -53,6 +53,8 @@ mod removal;
 mod revisions;
 #[path = "library/settings.rs"]
 mod settings;
+#[path = "library/slice_history.rs"]
+mod slice_history;
 #[path = "library/snapshot_export.rs"]
 mod snapshot_export;
 #[path = "library/snapshots.rs"]

@@ -179,7 +179,7 @@ impl Jobs {
         })
     }
 
-    async fn output(
+    pub(super) async fn output(
         &self,
         caller: &Caller,
         id: JobId,

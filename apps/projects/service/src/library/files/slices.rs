@@ -2,6 +2,7 @@
 //! by a matching filename. Reuse the same validation, replay and publication.
 
 mod device;
+mod history;
 
 use super::*;
 use crate::database::{Transaction, query_pool, query_tx};
@@ -11,6 +12,7 @@ use sea_query::{Expr, ExprTrait};
 use serde::Deserialize;
 
 pub use device::{DeviceSliceSave, DeviceSliceSaved};
+pub(in crate::library) use history::show as show_history;
 
 /// The Library identity at submission, not the later head of the design file.
 #[derive(Clone, Copy, Deserialize, Serialize)]
