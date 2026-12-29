@@ -14,7 +14,7 @@ use html5ever::tokenizer::{
     BufferQueue, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, states::RawKind,
 };
 use prism3d_host::StartupError;
-use prism3d_identity::{Secrets, cookie, profiles, sign_in};
+use prism3d_identity::{Secrets, cookie, cookie_headers::SESSION_COOKIE, profiles, sign_in};
 use reqwest::{Client, Response, Url, header, redirect::Policy};
 use serde_json::{Value, json};
 
@@ -578,18 +578,33 @@ async fn standalone_expired_admin_session_is_never_a_grant() {
     let db = test_support::postgres().await;
     let inventory = OwnerDatabase::fresh().await;
     let key = session_key();
-    let server = host(&db, &inventory, key, vec![provider().await]).await;
+    let provider = provider().await;
+    let provider_id = provider.id;
+    let server = host(&db, &inventory, key, vec![provider]).await;
     let base = &server.base;
     let client = Client::builder().redirect(Policy::none()).build().unwrap();
     let code = profiles::setup_code(&db.pool.clone().into())
         .await
         .unwrap()
         .unwrap();
-    let live = join(&client, base, &code).await;
-    let (name, value) = live.split_once('=').unwrap();
-    let mut expired = cookie::open_session(&key, value).unwrap();
-    expired.exp = 0;
-    let stale = format!("{name}={}", expired.sealed(&key));
+    join(&client, base, &code).await;
+    let (profile, link) = sqlx::query_as("select profile_id, link_id from profile_sign_ins")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    let cookie = test_support::browser_cookie_at(
+        &db.pool.clone().into(),
+        &key,
+        cookie::Way::Linked {
+            provider: provider_id,
+            link,
+        },
+        profile,
+        0,
+        chrono::Utc::now() - chrono::TimeDelta::days(15),
+    )
+    .await;
+    let stale = format!("{SESSION_COOKIE}={cookie}");
     let places = format!("{base}/api/filament/places");
     for request in [
         client.get(&places),

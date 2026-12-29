@@ -10,8 +10,8 @@ use prism3d_contracts::{
     },
     observations::measurements_v1::ResourceOwner,
 };
-use prism3d_host::{Host, HostPool, LocalHomeAssistant, LocalIdentity, Product};
-use prism3d_identity::cookie::{Way, way_cookie};
+use prism3d_host::{Host, LocalHomeAssistant, LocalIdentity, Product};
+use prism3d_identity::{cookie::Way, cookie_headers::SESSION_COOKIE};
 use test_support::HostDatabase;
 
 use super::{Arc, Capability, Ordering, Uuid, conformance::at, peer::Peer};
@@ -42,35 +42,35 @@ pub(super) struct Workshop {
     _database: HostDatabase,
 }
 
-pub(crate) fn headers(profile: u128) -> HeaderMap {
-    let cookie = way_cookie(
-        &[7; 32],
+pub(crate) async fn headers(host: &Host, profile: u128) -> HeaderMap {
+    let cookie = test_support::browser_cookie(
+        &host.pool,
+        &host.session_key,
         Way::Passkey(Uuid::from_u128(profile + 1)),
         Uuid::from_u128(profile),
         0,
-    );
+    )
+    .await;
     let mut headers = HeaderMap::new();
-    headers.insert(COOKIE, format!("prism3d_session={cookie}").parse().unwrap());
+    headers.insert(
+        COOKIE,
+        format!("{SESSION_COOKIE}={cookie}").parse().unwrap(),
+    );
     headers
 }
 
-pub(crate) async fn person(
-    pool: &HostPool,
-    identity: &LocalIdentity,
-    n: u128,
-    role: &str,
-) -> Caller {
+pub(crate) async fn person(host: &Host, identity: &LocalIdentity, n: u128, role: &str) -> Caller {
     let profile = Uuid::from_u128(n);
     let passkey = Uuid::from_u128(n + 1);
     host_write!(
-        pool,
+        &host.pool,
         sqlx::query("insert into profiles (id,name,workshop_role) values ($1,$2,$3)")
             .bind(profile)
             .bind(role)
             .bind(role)
     );
     host_write!(
-        pool,
+        &host.pool,
         sqlx::query(
             "insert into passkeys (id,profile_id,credential_id,credential,label)
              values ($1,$2,$3,'{}','Fixture')"
@@ -80,7 +80,7 @@ pub(crate) async fn person(
         .bind(passkey.as_bytes().as_slice())
     );
     identity
-        .verified_session(&headers(n))
+        .verified_session(&headers(host, n).await)
         .await
         .unwrap()
         .unwrap()
@@ -107,8 +107,8 @@ impl Workshop {
             login_index: None,
         };
         let identity = Arc::new(LocalIdentity::new(host.clone()));
-        let admin = person(&host.pool, &identity, 10, "admin").await;
-        let user = person(&host.pool, &identity, 20, "user").await;
+        let admin = person(&host, &identity, 10, "admin").await;
+        let user = person(&host, &identity, 20, "user").await;
         owner_sql!(
             &inventory.pool,
             sqlx::query(

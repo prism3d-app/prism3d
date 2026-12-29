@@ -11,7 +11,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use axum::Router;
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::routing::get;
 use prism3d_contracts::host::configuration_v1::SourceId;
 use prism3d_contracts::host::source_bindings_v1::{
@@ -19,7 +19,7 @@ use prism3d_contracts::host::source_bindings_v1::{
 };
 use prism3d_home_assistant::place_sensors::{PlaceBindings, PlaceReading, PlaceSensors};
 use prism3d_host::{
-    HomeAssistantMonitor, LocalConfig, Reach, SettingsKey, StartupError, WorkshopProfile,
+    HomeAssistantMonitor, HostPool, LocalConfig, Reach, SettingsKey, StartupError, WorkshopProfile,
     admission, bundle_routes, help_documents, host_routes, read_settings_key, settings_routes,
     supervisor_settings_routes,
 };
@@ -37,6 +37,7 @@ struct Server {
     client: Client,
     origin: String,
     task: JoinHandle<std::io::Result<()>>,
+    session: Option<HeaderMap>,
 }
 
 impl Server {
@@ -54,7 +55,17 @@ impl Server {
             client,
             origin,
             task,
+            session: None,
         }
+    }
+
+    async fn with_session(mut self, pool: &HostPool) -> Self {
+        self.session = Some(session_headers(pool, Way::Passkey(PASSKEY), VERSION).await);
+        self
+    }
+
+    fn session(&self) -> HeaderMap {
+        self.session.clone().expect("server has a browser fixture")
     }
 
     async fn get(&self, path: &str) -> Response {
@@ -68,7 +79,7 @@ impl Server {
     async fn get_as_user(&self, path: &str) -> Response {
         self.client
             .get(format!("{}{path}", self.origin))
-            .headers(session_headers(Way::Passkey(PASSKEY), VERSION))
+            .headers(self.session())
             .send()
             .await
             .unwrap()
@@ -199,7 +210,10 @@ async fn packaged_login_is_public_but_help_assets_require_a_current_session() {
     tokio::fs::write(assets.join("help.json"), b"[]")
         .await
         .unwrap();
-    let server = Server::start(host_routes(host(&database.pool).await, root.path())).await;
+    let server = Server::start(host_routes(host(&database.pool).await, root.path()))
+        .await
+        .with_session(&database.pool)
+        .await;
 
     let response = server.get("/login").await;
     assert_eq!(response.status(), StatusCode::OK);
@@ -228,6 +242,8 @@ async fn profile_check_ignores_forged_browser_identity_and_rechecks_suspension()
         host(&database.pool).await,
         Path::new("no-web-build"),
     ))
+    .await
+    .with_session(&database.pool)
     .await;
     let request = || {
         server
@@ -240,11 +256,7 @@ async fn profile_check_ignores_forged_browser_identity_and_rechecks_suspension()
     assert_eq!(forged.status(), StatusCode::UNAUTHORIZED);
     assert!(!forged.headers().contains_key("x-prism3d-role"));
     assert!(!forged.headers().contains_key("x-prism3d-profile"));
-    let session = || {
-        request()
-            .headers(session_headers(Way::Passkey(PASSKEY), VERSION))
-            .send()
-    };
+    let session = || request().headers(server.session()).send();
     let verified = session().await.unwrap();
     assert_eq!(verified.status(), StatusCode::NO_CONTENT);
     assert_eq!(verified.headers()["x-prism3d-role"], "user");
@@ -339,6 +351,8 @@ async fn the_workshop_does_not_serve_retired_workspace_paths_or_uninstalled_edit
         )),
         Router::new(),
     ))
+    .await
+    .with_session(&database.pool)
     .await;
     for path in [
         "/workspace/cad",
@@ -369,11 +383,11 @@ async fn signing_back_in_keeps_the_exact_project_bookmark() {
         Path::new("no-web-build"),
     ))
     .await;
-    let session = session_headers(Way::Passkey(PASSKEY), VERSION);
+    let session = session_headers(&database.pool, Way::Passkey(PASSKEY), VERSION).await;
     let signed_out = server
         .client
         .post(format!("{}/logout", server.origin))
-        .headers(session.clone())
+        .headers(session)
         .send()
         .await
         .unwrap();
@@ -392,6 +406,7 @@ async fn signing_back_in_keeps_the_exact_project_bookmark() {
         "/login?next=%2Fworkspace%2Flibrary%2Fprojects%2Fd4464fe5-f670-41c5-a3a0-becd71e938f%2566%3Ffrom%3Dsaved%2Blink%26view%3Dfiles%2523notes"
     );
 
+    let session = session_headers(&database.pool, Way::Passkey(PASSKEY), VERSION).await;
     let signed_in = server
         .client
         .get(format!("{}{login}", server.origin))
@@ -418,6 +433,8 @@ async fn help_requires_a_session_and_returns_users_to_their_bookmark() {
         )),
         Router::new(),
     ))
+    .await
+    .with_session(&database.pool)
     .await;
     let bookmark = "/help/filament/places?from=labels&view=all";
     for path in ["/help", bookmark, "/help/other-app/first-3d-print"] {
@@ -471,6 +488,8 @@ async fn standalone_projects_keeps_help_private() {
         host,
         Target::Profile,
     )))
+    .await
+    .with_session(&database.pool)
     .await;
     let path = "/help/projects/library";
     let signed_out = server.get(path).await;
@@ -508,6 +527,8 @@ async fn installed_printer_fallback_does_not_bypass_host_admission() {
         )),
         Router::new(),
     ))
+    .await
+    .with_session(&database.pool)
     .await;
 
     let signed_out = server.get("/").await;
@@ -560,7 +581,7 @@ async fn installed_printer_documents_keep_their_distinct_http_admission() {
             "{}/plate-check/00000000-0000-0000-0000-000000000003",
             server.origin
         ))
-        .headers(session_headers(Way::Passkey(PASSKEY), VERSION))
+        .headers(session_headers(&database.pool, Way::Passkey(PASSKEY), VERSION).await)
         .send()
         .await
         .unwrap();
@@ -590,6 +611,8 @@ async fn fleet_and_printer_sections_require_a_current_profile() {
         )),
         Router::new(),
     ))
+    .await
+    .with_session(&database.pool)
     .await;
     for (address, target) in [
         ("/", "/login?next=%2F"),
@@ -646,6 +669,8 @@ async fn the_workshop_document_routes_follow_the_selected_profile() {
             Some((profile, get(|| async { "Printer fixture" }))),
             Router::new(),
         ))
+        .await
+        .with_session(&database.pool)
         .await;
         let path = "/_prism3d/release/projects";
         let response = server.get_as_user(path).await;
@@ -698,11 +723,13 @@ async fn queue_and_upload_documents_require_the_same_current_signed_in_profile()
             "/login?next=%2Fprinters%2Fqueue%2Fuploads%2Fd4464fe5-f670-41c5-a3a0-becd71e938f%2566%3Ffrom%3Dsaved%2Blink%26view%3Dfiles%2523notes",
         ),
     ];
-    let request = |path, version| {
+    let current = session_headers(&database.pool, Way::Passkey(PASSKEY), VERSION).await;
+    let stale = session_headers(&database.pool, Way::Passkey(PASSKEY), VERSION + 1).await;
+    let request = |path, headers: &HeaderMap| {
         server
             .client
             .get(format!("{}{path}", server.origin))
-            .headers(session_headers(Way::Passkey(PASSKEY), version))
+            .headers(headers.clone())
             .send()
     };
     for (path, login) in bookmarks {
@@ -710,7 +737,7 @@ async fn queue_and_upload_documents_require_the_same_current_signed_in_profile()
         assert_eq!(signed_out.status(), StatusCode::SEE_OTHER, "{path}");
         assert_eq!(signed_out.headers()[header::LOCATION], login, "{path}");
 
-        let signed_in = request(path, VERSION).await.unwrap();
+        let signed_in = request(path, &current).await.unwrap();
         assert_eq!(signed_in.status(), StatusCode::OK, "{path}");
         assert_eq!(signed_in.headers()["x-prism3d-document"], "host", "{path}");
         assert_eq!(
@@ -720,7 +747,7 @@ async fn queue_and_upload_documents_require_the_same_current_signed_in_profile()
         );
         assert_eq!(signed_in.text().await.unwrap(), index, "{path}");
 
-        let revoked = request(path, VERSION + 1).await.unwrap();
+        let revoked = request(path, &stale).await.unwrap();
         assert_eq!(revoked.status(), StatusCode::SEE_OTHER, "{path}");
         assert_eq!(revoked.headers()[header::LOCATION], login, "{path}");
     }
@@ -728,7 +755,7 @@ async fn queue_and_upload_documents_require_the_same_current_signed_in_profile()
     support::close(&database.pool).await;
     for (path, _) in bookmarks {
         assert_eq!(
-            request(path, VERSION).await.unwrap().status(),
+            request(path, &current).await.unwrap().status(),
             StatusCode::SERVICE_UNAVAILABLE,
             "{path}"
         );
@@ -739,7 +766,10 @@ async fn queue_and_upload_documents_require_the_same_current_signed_in_profile()
 async fn the_workflow_does_not_redirect_unknown_upload_paths_to_sign_in() {
     let database = database().await;
     user(&database.pool, &[]).await;
-    let server = workflow_server(host(&database.pool).await).await;
+    let server = workflow_server(host(&database.pool).await)
+        .await
+        .with_session(&database.pool)
+        .await;
     for path in [
         "/workspace/uploads",
         "/workspace/uploads/d4464fe5-f670-41c5-a3a0-becd71e938ff",
@@ -768,7 +798,7 @@ async fn upload_documents_admit_head_but_not_writes() {
     let head = server
         .client
         .head(&url)
-        .headers(session_headers(Way::Passkey(PASSKEY), VERSION))
+        .headers(session_headers(&database.pool, Way::Passkey(PASSKEY), VERSION).await)
         .send()
         .await
         .unwrap();

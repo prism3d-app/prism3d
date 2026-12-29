@@ -1356,8 +1356,8 @@ async fn signed_in_as(workshop: &Workshop, pool: &PgPool, subject: &str) -> (Str
         .await
         .unwrap();
     let cookie =
-        prism3d::session_cookie(common::session_key(), workshop.provider, link, profile, 0);
-    (profile.to_string(), format!("prism3d_session={cookie}"))
+        common::linked_session(&pool.clone().into(), workshop.provider, link, profile).await;
+    (profile.to_string(), cookie)
 }
 
 #[tokio::test]

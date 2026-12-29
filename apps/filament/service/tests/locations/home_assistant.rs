@@ -100,7 +100,7 @@ async fn climate_readings_refuse_empty_or_unbounded_selections_before_provider_i
 async fn optional_manual_connection_protects_secrets_and_only_returns_current_bound_readings() {
     let (service, person) = local::with_user().await;
     let signed_out = Client::new();
-    let user = person.client(0);
+    let user = person.client(0).await;
     assert_eq!(
         service.get(SETTINGS).await,
         json!({"url":null,"token_saved":false})
@@ -154,7 +154,7 @@ async fn optional_manual_connection_protects_secrets_and_only_returns_current_bo
 #[tokio::test]
 async fn switching_sources_discards_a_pending_discovery_and_all_prior_samples() {
     let (service, person) = local::with_user().await;
-    let user = person.client(0);
+    let user = person.client(0).await;
     let sensors = Sensors::default();
     let discovery = connect(&service, sensors.clone()).await;
     let (path, link) = link(&service, &discovery).await;

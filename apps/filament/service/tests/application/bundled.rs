@@ -6,12 +6,8 @@ use axum::{Extension, Router};
 use filament_service::{BundlePorts, ProxyIngress, Sources};
 use prism3d_contracts::host::configuration_v1::bind_source_configuration;
 use prism3d_host::{Host, HostSourceConfiguration, LocalIdentity, Product};
-use prism3d_identity::{
-    cookie::{Way, way_cookie},
-    cookie_headers::SESSION_COOKIE,
-};
+use prism3d_identity::{cookie::Way, cookie_headers::SESSION_COOKIE};
 use reqwest::{Client, StatusCode};
-use sqlx::PgPool;
 use tokio::net::TcpListener;
 use uuid::Uuid;
 
@@ -91,7 +87,11 @@ impl Bundle {
     }
 }
 
-async fn profile_cookie(pool: &PgPool, host: &Host, role: &str) -> (Uuid, String) {
+async fn profile_cookie(host: &Host, role: &str) -> (Uuid, String) {
+    let pool = host
+        .pool
+        .postgres()
+        .expect("bundled fixture uses PostgreSQL Host");
     let (profile, passkey): (Uuid, Uuid) = sqlx::query_as(
         "with profile as (
             insert into profiles (id, name, workshop_role)
@@ -101,14 +101,21 @@ async fn profile_cookie(pool: &PgPool, host: &Host, role: &str) -> (Uuid, String
          select gen_random_uuid(), id, uuid_send(gen_random_uuid()), '{}', 'Fixture key' from profile
          returning profile_id, id",
     ).bind(role).fetch_one(pool).await.unwrap();
-    let proof = way_cookie(&host.session_key, Way::Passkey(passkey), profile, 0);
+    let proof = test_support::browser_cookie(
+        &host.pool,
+        &host.session_key,
+        Way::Passkey(passkey),
+        profile,
+        0,
+    )
+    .await;
     (profile, format!("{SESSION_COOKIE}={proof}"))
 }
 
 #[tokio::test]
 async fn mounted_inventory_uses_the_exact_host_session_and_release_document() {
     let bundle = Bundle::start().await;
-    let (profile, cookie) = profile_cookie(&bundle.workshop.pool, &bundle.host, "admin").await;
+    let (profile, cookie) = profile_cookie(&bundle.host, "admin").await;
     let client = Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .build()
@@ -203,7 +210,7 @@ async fn neither_listener_accepts_forged_profiles_or_allows_user_administration(
             assert!(!response.headers().contains_key("location"));
         }
     }
-    let (_, cookie) = profile_cookie(&bundle.workshop.pool, &bundle.host, "user").await;
+    let (_, cookie) = profile_cookie(&bundle.host, "user").await;
     for origin in [&bundle.direct, &bundle.proxy] {
         for (path, status) in [
             ("spools", 200),
@@ -228,7 +235,7 @@ async fn neither_listener_accepts_forged_profiles_or_allows_user_administration(
 #[tokio::test]
 async fn bundled_documents_and_private_apis_fail_closed_on_host_admission_outage() {
     let bundle = Bundle::start().await;
-    let (_, cookie) = profile_cookie(&bundle.workshop.pool, &bundle.host, "user").await;
+    let (_, cookie) = profile_cookie(&bundle.host, "user").await;
     sqlx::query("alter table profiles rename to unavailable_profiles")
         .execute(&bundle.workshop.pool)
         .await

@@ -9,14 +9,16 @@ use prism3d_contracts::{
         MeasurementWriter, Observation, ProducerAccess, ProducerGrant, WriteError, WriteOutcome,
     },
 };
-use prism3d_identity::cookie::{Session, Way};
+use prism3d_identity::{cookie::Way, cookie_headers::SESSION_COOKIE};
+use std::sync::OnceLock;
 use test_support::HostDatabase;
 use tokio::sync::Notify;
 
-// Keep the signed cookie valid at ingress while testing the device margin
-// against a fixed instant, independent of the Core observation clock.
+// Freeze the device admission clock ahead of ingress, but within the personal
+// lifetime so the issued session was created before ingress's real clock.
 fn admission_time() -> DateTime<Utc> {
-    conformance::at(4_102_444_800) // 2100-01-01 UTC
+    static ADMISSION: OnceLock<DateTime<Utc>> = OnceLock::new();
+    *ADMISSION.get_or_init(|| conformance::at(Utc::now().timestamp()) + TimeDelta::days(1))
 }
 
 struct Local {
@@ -86,25 +88,29 @@ impl Local {
         }
     }
 
-    fn headers(seconds: i64) -> HeaderMap {
-        let session = Session {
-            profile_id: Uuid::from_u128(10),
-            way: Way::Passkey(Uuid::from_u128(11)),
-            version: 0,
-            exp: (admission_time() + TimeDelta::seconds(seconds))
-                .timestamp()
-                .try_into()
-                .unwrap(),
-        };
+    async fn headers(&self, seconds: i64) -> HeaderMap {
+        // Backdate the personal session so it expires at the exact device margin.
+        let issued_at = admission_time() + TimeDelta::seconds(seconds) - TimeDelta::days(14);
+        let cookie = test_support::browser_cookie_at(
+            &self.host.pool,
+            &self.host.session_key,
+            Way::Passkey(Uuid::from_u128(11)),
+            Uuid::from_u128(10),
+            0,
+            issued_at,
+        )
+        .await;
         let mut headers = HeaderMap::new();
-        let cookie = session.sealed(common::session_key());
-        headers.insert(COOKIE, format!("prism3d_session={cookie}").parse().unwrap());
+        headers.insert(
+            COOKIE,
+            format!("{SESSION_COOKIE}={cookie}").parse().unwrap(),
+        );
         headers
     }
 
     async fn caller(&self, seconds: i64) -> Caller {
         self.identity
-            .verified_session(&Self::headers(seconds))
+            .verified_session(&self.headers(seconds).await)
             .await
             .unwrap()
             .unwrap()

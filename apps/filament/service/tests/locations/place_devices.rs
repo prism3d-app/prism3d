@@ -246,7 +246,7 @@ async fn revoked_or_foreign_evidence_never_admits_a_device_read() {
     let row = bind(w, &core.devices, role).await;
     let read = |caller| core.devices.current(caller, dryer(), role);
     let foreign = prism3d_host::LocalIdentity::new(w.host.clone())
-        .verified_session(&fixture::headers(20))
+        .verified_session(&fixture::headers(&w.host, 20).await)
         .await
         .unwrap()
         .unwrap()

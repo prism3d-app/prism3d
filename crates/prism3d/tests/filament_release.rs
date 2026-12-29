@@ -19,7 +19,7 @@ mod storage;
 
 use common::MachinesDatabase;
 use prism3d_host::HostPool;
-use prism3d_identity::cookie::{Way, way_cookie};
+use prism3d_identity::{cookie::Way, cookie_headers::SESSION_COOKIE};
 use uuid::Uuid;
 
 // Link the test session to a stored User passkey in the binary's real Host
@@ -50,8 +50,9 @@ async fn user_session(host: HostPool) -> String {
         HostPool::Postgres(pool) => enroll!(pool),
         HostPool::Sqlite(pool) => enroll!(pool),
     }
-    let cookie = way_cookie(&[81; 32], Way::Passkey(key), profile, 0);
-    format!("prism3d_session={cookie}")
+    let cookie =
+        test_support::browser_cookie(&host, &[81; 32], Way::Passkey(key), profile, 0).await;
+    format!("{SESSION_COOKIE}={cookie}")
 }
 
 fn release_command() -> Command {

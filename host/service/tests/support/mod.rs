@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use axum::http::{HeaderMap, header};
 use prism3d_host::{HostPool, LocalConfig};
-use prism3d_identity::cookie::{SessionKey, Way, way_cookie};
+use prism3d_identity::cookie::{SessionKey, Way};
 use prism3d_identity::cookie_headers::SESSION_COOKIE;
 use uuid::Uuid;
 
@@ -71,8 +71,12 @@ pub async fn user(pool: &HostPool, machines: &[Uuid]) {
     .expect("add fixture passkey");
 }
 
-pub fn session_headers(way: Way, version: i64) -> HeaderMap {
-    let cookie = way_cookie(&SESSION_KEY, way, PROFILE, version);
+pub async fn session_headers(pool: &HostPool, way: Way, version: i64) -> HeaderMap {
+    let cookie = test_support::browser_cookie(pool, &SESSION_KEY, way, PROFILE, version).await;
+    cookie_headers(&cookie)
+}
+
+pub fn cookie_headers(cookie: &str) -> HeaderMap {
     let mut headers = HeaderMap::new();
     headers.insert(
         header::COOKIE,

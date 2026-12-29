@@ -167,7 +167,7 @@ async fn bundled_observes_one_elapsed_run_and_allows_user_corrections() {
 #[tokio::test]
 async fn standalone_observes_one_elapsed_run_and_allows_user_corrections() {
     let (service, user) = support::local::with_user().await;
-    cycle(Dryer::new(service).await, user.client(0)).await;
+    cycle(Dryer::new(service).await, user.client(0).await).await;
 }
 
 async fn cycle(dryer: Dryer, user: Client) {

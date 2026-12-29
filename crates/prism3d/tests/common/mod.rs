@@ -18,6 +18,7 @@ use prism3d::AppState;
 use prism3d::Sessions;
 use prism3d_host::{HostPool, LocalIdentity, WorkshopProfile};
 use prism3d_identity::{Host, Product};
+use prism3d_identity::{cookie::Way, cookie_headers::SESSION_COOKIE};
 use serde_json::Value;
 use sqlx::PgPool;
 
@@ -366,10 +367,24 @@ pub async fn linked_cookie(
     .fetch_one(pool)
     .await
     .unwrap();
-    format!(
-        "prism3d_session={}",
-        prism3d::session_cookie(session_key(), provider, link, profile, 0)
+    linked_session(&pool.clone().into(), provider, link, profile).await
+}
+
+pub async fn linked_session(
+    host: &HostPool,
+    provider: uuid::Uuid,
+    link: uuid::Uuid,
+    profile: uuid::Uuid,
+) -> String {
+    let cookie = test_support::browser_cookie(
+        host,
+        session_key(),
+        Way::Linked { provider, link },
+        profile,
+        0,
     )
+    .await;
+    format!("{SESSION_COOKIE}={cookie}")
 }
 
 pub async fn read_profile_preference(url: &str, cookie: &str) -> serde_json::Value {

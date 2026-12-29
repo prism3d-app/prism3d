@@ -2,6 +2,7 @@
 //! Only `[dev-dependencies]` use this crate.
 
 mod bambu_tls;
+mod browser;
 mod catalog;
 pub mod dryer_trace;
 mod host;
@@ -25,6 +26,7 @@ use testcontainers::runners::AsyncRunner;
 use tokio::sync::Mutex;
 
 pub use bambu_tls::{LegacyLeaf, TestCa, bambu_ca};
+pub use browser::{browser_cookie, browser_cookie_at};
 pub use catalog::ROWS as CATALOG_ROWS;
 pub use catalog::SCHEMA as CATALOG_SCHEMA;
 pub use catalog::catalog;

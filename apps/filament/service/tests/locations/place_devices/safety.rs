@@ -223,7 +223,8 @@ async fn host_removal_sees_the_offline_channel_and_invalidates_a_probe_after_det
     let settings = format!("http://{address}/api/settings/home-assistant");
     let url = format!("{settings}?revision={}", Uuid::from_u128(2));
     let client = reqwest::Client::new();
-    let remove = || client.delete(&url).headers(fixture::headers(10)).send();
+    let headers = fixture::headers(&w.host, 10).await;
+    let remove = || client.delete(&url).headers(headers.clone()).send();
     let blocked = remove().await.unwrap();
     assert_eq!(blocked.status(), 409);
     let refusal: serde_json::Value = blocked.json().await.unwrap();
@@ -242,7 +243,7 @@ async fn host_removal_sees_the_offline_channel_and_invalidates_a_probe_after_det
         core.peer.change(|peer| peer.wait_at = None);
         let reconnect = client
             .post(format!("{settings}/test"))
-            .headers(fixture::headers(10))
+            .headers(headers.clone())
             .json(&json!({"url":core.peer.address}))
             .send()
             .await

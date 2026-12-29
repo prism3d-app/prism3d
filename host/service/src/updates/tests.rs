@@ -5,7 +5,7 @@ use axum::response::Redirect;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use prism3d_host_db::query_pool;
-use prism3d_identity::cookie::{Way, way_cookie};
+use prism3d_identity::cookie::Way;
 use prism3d_identity::cookie_headers::SESSION_COOKIE;
 use sea_query::{Expr, Query};
 use serde_json::{Value, json};
@@ -160,7 +160,7 @@ impl Fixture {
 
 async fn call(state: Settings, method: Method, body: Value) -> (StatusCode, Value) {
     let uri = if method == Method::POST { CHECK } else { PATH };
-    let cookie = way_cookie(&KEY, Way::Passkey(PASSKEY), PROFILE, 0);
+    let cookie = session(&state.host).await;
     let request = Request::builder()
         .uri(uri)
         .method(method)
@@ -185,12 +185,23 @@ async fn call(state: Settings, method: Method, body: Value) -> (StatusCode, Valu
     (status, value)
 }
 
+async fn session(host: &Host) -> String {
+    test_support::browser_cookie(
+        &host.pool,
+        &host.session_key,
+        Way::Passkey(PASSKEY),
+        PROFILE,
+        0,
+    )
+    .await
+}
+
 #[tokio::test]
 async fn workspace_has_no_update_routes_before_it_has_its_own_release() {
     let fixture = Fixture::start(HostProduct::Prism3D).await;
     let mut host = fixture.local.host.clone();
     host.product = HostProduct::Workspace;
-    let cookie = way_cookie(&KEY, Way::Passkey(PASSKEY), PROFILE, 0);
+    let cookie = session(&host).await;
     for (method, path) in [(Method::GET, PATH), (Method::POST, CHECK)] {
         let request = Request::builder()
             .uri(path)

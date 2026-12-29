@@ -33,7 +33,7 @@ async fn only_the_cookie_can_grant_access_even_with_duplicate_identity_headers()
     assert_eq!(admin["role"], "admin");
     let id = admin["profile"].as_str().unwrap();
     let signed_out = Client::new();
-    let user = person.client(0);
+    let user = person.client(0).await;
     let permissions = service.url(PERMISSIONS);
     let places = service.url(PLACES);
     let body = json!({"name":"Studio","kind":"shelf"});
@@ -82,7 +82,7 @@ async fn only_the_cookie_can_grant_access_even_with_duplicate_identity_headers()
 async fn private_reads_and_streams_need_a_session_and_only_admins_manage_network_access() {
     let (service, person) = local::with_user().await;
     let signed_out = Client::new();
-    let user = person.client(0);
+    let user = person.client(0).await;
     let addresses = service.url(ADDRESSES);
     let network = json!({"name":"Test","network":"192.0.2.1"});
     let admin = service.get(PERMISSIONS).await;
@@ -131,7 +131,7 @@ async fn private_reads_and_streams_need_a_session_and_only_admins_manage_network
 #[tokio::test]
 async fn malformed_and_ambiguous_sessions_never_authorize_a_write() {
     let (service, person) = local::with_user().await;
-    let cookie = person.cookie(0);
+    let cookie = person.cookie(0).await;
     let client = Client::new();
     let url = service.url(PLACES);
     let shelf = json!({"name":"Store","kind":"shelf"});
@@ -141,7 +141,7 @@ async fn malformed_and_ambiguous_sessions_never_authorize_a_write() {
         write().header("cookie", format!("{cookie}; {cookie}")),
         write()
             .header("cookie", &cookie)
-            .header("cookie", person.cookie(0)),
+            .header("cookie", person.cookie(0).await),
         client
             .get(&url)
             .header("cookie", format!("{cookie}; {cookie}")),
@@ -175,18 +175,18 @@ async fn role_changes_and_suspension_end_the_old_sessions_without_losing_the_las
 
     let access = format!("/api/people/{}/access", person.id);
     let promote = json!({"version":0,"role":"admin","suspended":false});
-    let user = person.client(0);
+    let user = person.client(0).await;
     let settings = service.url(ADDRESSES);
     expect(user.put(service.url(&access)).json(&promote), 403).await;
     change(&service, &access, promote, 204).await;
     change(&service, &access, suspend, 409).await;
     expect(user.get(&settings), 401).await;
-    let promoted = person.client(1);
+    let promoted = person.client(1).await;
     expect(promoted.get(&settings), 200).await;
     let demote = json!({"version":1,"role":"user","printer_ids":null,"suspended":false});
     change(&service, &access, demote, 204).await;
     expect(promoted.get(&settings), 401).await;
-    let current = person.client(2);
+    let current = person.client(2).await;
     expect(current.get(&settings), 403).await;
     let inventory = service.url(PLACES);
     expect(current.get(&inventory), 200).await;
@@ -197,7 +197,7 @@ async fn role_changes_and_suspension_end_the_old_sessions_without_losing_the_las
         204,
     )
     .await;
-    for client in [current, person.client(3)] {
+    for client in [current, person.client(3).await] {
         expect(client.get(&inventory), 401).await;
         expect(client.get(service.url("/api/filament/events")), 401).await;
         expect(
@@ -214,12 +214,12 @@ async fn role_changes_and_suspension_end_the_old_sessions_without_losing_the_las
 #[tokio::test]
 async fn removing_the_exact_passkey_revokes_the_session_even_with_another_device() {
     let (service, person) = local::with_user().await;
-    let user = person.client(0);
+    let user = person.client(0).await;
     let permissions = service.url(PERMISSIONS);
     assert_eq!(private(user.get(&permissions)).await["role"], "user");
     let path = service.url(&format!("/api/people/passkeys/{}", person.passkey));
     expect(user.delete(&path), 409).await;
-    let spare = person.another_device(&service.host_pool).await.client(0);
+    let spare = person.another_device().await.client(0).await;
     expect(spare.delete(&path), 204).await;
     let shelf = json!({"name":"Store","kind":"shelf"});
     expect(user.post(service.url(PLACES)).json(&shelf), 401).await;
