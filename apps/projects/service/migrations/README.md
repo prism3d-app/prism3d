@@ -17,6 +17,7 @@ listening and fail if a migration fails.
 | `0008` Shared Library project organization | [SQL](postgres/0008_project_organization.sql) | [SQL](sqlite/0008_project_organization.sql) |
 | `0009` Track changes to Library project organization | [SQL](postgres/0009_project_recency.sql) | [SQL](sqlite/0009_project_recency.sql) |
 | `0010` Project notes | [SQL](postgres/0010_project_notes.sql) | [SQL](sqlite/0010_project_notes.sql) |
+| `0011` Immutable server slice recipes | [SQL](postgres/0011_server_slice_metadata.sql) | [SQL](sqlite/0011_server_slice_metadata.sql) |
 
 The moved PostgreSQL files retain their bytes, checksums and
 `public._sqlx_migrations` history. The SQLite history starts with an empty
@@ -60,6 +61,11 @@ and saved revisions until their organization changes.
 or converting private design notes or Resume data. Notes default to `personal`
 visibility, use an opaque author profile ID, and are deleted with their project.
 The application supplies `created_at`; there is no database timestamp default.
+
+`0011` lets Projects store the recipe for a saved server slice with its revision.
+It records the original Library source separately from the prepared plate digest;
+the prepared geometry can include unsaved edits. Existing save receipts have no
+recipe to backfill and still resolve to their original revision.
 
 SQLite connections must enable foreign keys and register the `projects_fold`
 collation used by the case-insensitive location, model and snapshot name

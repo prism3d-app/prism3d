@@ -48,6 +48,77 @@ async fn verify_save_ids(api: &Router, project: &Value) {
     assert_eq!(result.0, StatusCode::OK);
     assert_eq!(request(api, save(server)).await, result);
     assert_eq!(request(api, upload(server)).await.0, StatusCode::CONFLICT);
+    let revision: Uuid = serde_json::from_slice(&result.1).unwrap();
+    let path = format!("/api/projects/library/{destination}/revisions/{revision}/server-slice");
+    let (status, bytes) = request(api, send(&path).body(Body::empty()).unwrap()).await;
+    assert_eq!(status, StatusCode::OK);
+    let metadata: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(metadata.get("source"), Some(&Value::Null));
+    assert_eq!(metadata["plate"], json!(FIRST));
+}
+
+#[tokio::test]
+async fn a_device_save_receipt_from_before_recipe_storage_still_replays() {
+    let pg = test_support::postgres().await;
+    for server in [None, Some(&pg)] {
+        let (engine, engines) = tool();
+        let f = with_projects(Selection::Sqlite("slicer.sqlite3".into()), engines, server).await;
+        let api = &f.api;
+        wait_for(api, "installed").await;
+        let project = create_project(api).await;
+        engine.finish.notify_one();
+        assert_eq!(
+            request(api, submission(json!({"device":JOB}))).await.0,
+            StatusCode::OK
+        );
+        ready(api, FIRST).await;
+        let url = format!("/api/slicer/jobs/{JOB}/{FIRST}/save");
+        let intent = json!({"destination":project["id"], "save_id":Uuid::new_v4(),"name":"Slice"});
+        let receipt = request(api, json_request(&url, intent.clone())).await;
+        assert_eq!(receipt.0, StatusCode::OK);
+        let revision: Uuid = serde_json::from_slice(&receipt.1).unwrap();
+        simulate_old_receipt(&f, server, revision).await;
+        assert_eq!(request(api, json_request(&url, intent)).await, receipt);
+        let id = project["id"].as_str().unwrap();
+        let path = format!("/api/projects/library/{id}/revisions/{revision}/server-slice");
+        let (status, bytes) = request(api, send(&path).body(Body::empty()).unwrap()).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&bytes).unwrap()["code"],
+            "not_found"
+        );
+    }
+}
+
+async fn simulate_old_receipt(
+    f: &Fixture,
+    server: Option<&test_support::Postgres>,
+    revision: Uuid,
+) {
+    // Migration 0011 leaves existing saved revisions with a NULL recipe.
+    let query = "update project_file_revisions set server_slice=null where id=$1";
+    let result = if let Some(server) = server {
+        sqlx::query(query)
+            .bind(revision)
+            .execute(&server.pool)
+            .await
+            .unwrap()
+            .rows_affected()
+    } else {
+        use sqlx::{SqlitePool, sqlite::SqliteConnectOptions};
+        let pool = SqlitePool::connect_with(
+            SqliteConnectOptions::new().filename(f.root.join("projects.sqlite3")),
+        )
+        .await
+        .unwrap();
+        sqlx::query(query)
+            .bind(revision)
+            .execute(&pool)
+            .await
+            .unwrap()
+            .rows_affected()
+    };
+    assert_eq!(result, 1);
 }
 
 pub(super) async fn check_name_and_replay(api: &Router, project: &Value, url: &str, save_id: Uuid) {

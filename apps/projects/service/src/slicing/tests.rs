@@ -17,6 +17,7 @@ mod machines;
 mod orca;
 mod proxy;
 mod release;
+mod saved_slice;
 
 const USER: Uuid = Uuid::from_u128(1);
 const JOB: Uuid = Uuid::from_u128(2);
@@ -365,12 +366,16 @@ async fn check_save(api: &Router, project: &Value, url: &str) {
 }
 
 async fn ready(api: &Router, plate: Uuid) {
+    ready_with(api, plate, b"G1 X1").await;
+}
+
+async fn ready_with(api: &Router, plate: Uuid, expected: &[u8]) {
     let path = format!("/api/slicer/jobs/{JOB}/{plate}/download");
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             let (code, data) = request(api, send(&path).body(Body::empty()).unwrap()).await;
             if code == StatusCode::OK {
-                assert_eq!(data, b"G1 X1");
+                assert_eq!(data, expected);
                 break;
             }
             assert_eq!(

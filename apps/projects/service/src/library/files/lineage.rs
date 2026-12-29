@@ -38,6 +38,14 @@ pub(in crate::library) struct Derivation {
 }
 
 impl Derivation {
+    pub(super) fn slice(revision: Uuid) -> Self {
+        Self {
+            revision_ids: vec![revision],
+            tool: None,
+            settings: None,
+        }
+    }
+
     pub(super) async fn read(mut field: Field<'_>) -> Result<Self, ApiError> {
         // The JSON can include multi-byte settings and 32 UUIDs. Bound it
         // separately from the uploaded file, before allocating the full body.
@@ -175,9 +183,9 @@ fn description(value: Option<String>, maximum: usize) -> Result<Option<String>, 
     Ok((!text.trim().is_empty()).then_some(text))
 }
 
-/// Walk forward through edits and inputs once, under the same project lock
-/// as copy publication. A dependent cannot be an input, and a copy already
-/// froze the credit of every revision it depended on.
+/// Walk forward through edits and inputs once, under the same project lock as
+/// publication. A dependent cannot be an input, and a copy or same-project
+/// server slice already froze the credit of every revision it depended on.
 async fn check_annotation(
     tx: &mut Transaction<'_>,
     output: Uuid,
@@ -196,9 +204,29 @@ async fn check_annotation(
             Expr::col(("project_file_revisions", "source_revision_id")).equals(("affected", "id")),
         )
         .take();
+    let sliced = Query::select()
+        .expr(1_i32)
+        .from("affected")
+        .inner_join(
+            "project_revision_inputs",
+            Expr::col(("project_revision_inputs", "input_revision_id")).equals(("affected", "id")),
+        )
+        .inner_join(
+            "project_file_revisions",
+            Expr::col(("project_file_revisions", "id"))
+                .equals(("project_revision_inputs", "revision_id")),
+        )
+        .inner_join(
+            "project_derivations",
+            Expr::col(("project_derivations", "revision_id"))
+                .equals(("project_revision_inputs", "revision_id")),
+        )
+        .and_where(Expr::col(("project_derivations", "on_save")))
+        .and_where(Expr::col(("project_file_revisions", "server_slice")).is_not_null())
+        .take();
     let query = Query::select()
         .expr(Expr::exists(cycle))
-        .expr(Expr::exists(copied))
+        .expr(Expr::exists(copied).or(Expr::exists(sliced)))
         .with_cte(affected_revisions(tx.engine(), output))
         .take();
     let (cycle, copied): (bool, bool) = query_tx!(tx, query, query_as_with, fetch_one)?;
@@ -211,7 +239,7 @@ async fn check_annotation(
     if copied {
         return Err(ApiError(
             StatusCode::CONFLICT,
-            "A copy depends on this history. Save a new revision to record inputs.",
+            "A saved copy or slice depends on this history. Save a new revision to record inputs.",
         ));
     }
     Ok(())

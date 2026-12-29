@@ -2,10 +2,59 @@
 //! by a matching filename. Reuse the same validation, replay and publication.
 
 use super::*;
-use crate::database::query_tx;
+use crate::database::{Transaction, query_pool, query_tx};
+use prism3d_contracts::slicer_v2::{Encoding, Estimates, Format, PlateId, Settings, Target};
 use prism3d_contracts::storage::objects_v1::Content;
 use sea_query::{Expr, ExprTrait};
+use serde::Deserialize;
 
+/// The Library identity at submission, not the later head of the design file.
+#[derive(Clone, Copy, Deserialize, Serialize)]
+pub struct SliceSource {
+    pub project: Uuid,
+    pub file: Uuid,
+    pub revision: Uuid,
+}
+
+impl SliceSource {
+    async fn require(self, tx: &mut Transaction<'_>) -> Result<(), ApiError> {
+        let query = store::revision_selection(self.project, self.revision)
+            .column(("f", "id"))
+            .and_where(Expr::col(("f", "id")).eq(self.file))
+            .take();
+        let found: Option<Uuid> = query_tx!(tx, query, query_scalar_with, fetch_optional)?;
+        found.ok_or_else(ApiError::not_found)?;
+        Ok(())
+    }
+}
+
+/// The recipe and integrity evidence for one selected server plate. No work
+/// directory, prepared bytes, private device draft ID or access grant is saved.
+#[derive(Deserialize, Serialize)]
+pub struct ServerSlice {
+    pub source: Option<SliceSource>,
+    pub plate: PlateId,
+    pub engine_version: String,
+    /// Its tag identifies the selected engine; the job guarantees a match.
+    pub settings: Settings,
+    pub settings_sha256: [u8; 32],
+    pub target: Target,
+    pub connected_printer: Option<Uuid>,
+    pub input_encoding: Encoding,
+    pub input_bytes: u64,
+    pub input_sha256: [u8; 32],
+    pub output_format: Format,
+    pub output_bytes: u64,
+    pub output_sha256: [u8; 32],
+    pub estimates: Estimates,
+}
+
+pub(super) struct SliceReceipt {
+    pub(super) job: Uuid,
+    pub(super) metadata: ServerSlice,
+}
+
+/// The Library operations available to the trusted Slicer release adapter.
 #[derive(Clone)]
 pub struct SliceLibrary(Library);
 
@@ -16,10 +65,9 @@ pub struct SliceSave {
     pub project: Uuid,
     pub save_id: Uuid,
     pub name: String,
-    pub extension: &'static str,
-    pub result: (Uuid, Uuid),
+    pub job: Uuid,
+    pub metadata: ServerSlice,
     pub input: File,
-    pub expected: Content,
 }
 
 impl SliceLibrary {
@@ -31,18 +79,12 @@ impl SliceLibrary {
     /// file ID from a different project, or a newer revision of the file.
     /// # Errors
     /// Return 404 for an absent source and 503 for an unavailable owner.
-    pub async fn check(&self, sources: &[(Uuid, Uuid, Uuid)]) -> Result<(), StatusCode> {
+    pub async fn check(&self, sources: &[SliceSource]) -> Result<(), StatusCode> {
         let mut tx = store::snapshot(&self.0.pool)
             .await
             .or(Err(StatusCode::SERVICE_UNAVAILABLE))?;
-        for &(project, file, revision) in sources {
-            let query = store::revision_selection(project, revision)
-                .column(("f", "id"))
-                .and_where(Expr::col(("f", "id")).eq(file))
-                .take();
-            let found: Option<Uuid> = query_tx!(&mut tx, query, query_scalar_with, fetch_optional)
-                .or(Err(StatusCode::SERVICE_UNAVAILABLE))?;
-            found.ok_or(StatusCode::NOT_FOUND)?;
+        for &source in sources {
+            source.require(&mut tx).await.map_err(|error| error.0)?;
         }
         tx.commit().await.or(Err(StatusCode::SERVICE_UNAVAILABLE))
     }
@@ -59,19 +101,39 @@ impl SliceLibrary {
         let binding = store::writer_location(&state.pool, intent.project, false).await?;
         let lease = state.begin_transfer()?;
         let limits = state.limits;
-        let name = slice_name(&intent.name, intent.extension)?;
+        let extension = match intent.metadata.output_format {
+            Format::Gcode => "gcode",
+            Format::Bgcode => "bgcode",
+            Format::SlicedThreeMf => "3mf",
+        };
+        let name = slice_name(&intent.name, extension)?;
         let file = with_codec(lease.clone(), move || {
             StagedFile::stage(intent.input, name, limits)
         })
         .await?;
-        if file.original.size != intent.expected.bytes
-            || file.original.sha256.bytes() != intent.expected.sha256
-        {
+        let staged = Content {
+            bytes: file.original.size,
+            sha256: file.original.sha256.bytes(),
+        };
+        let expected = Content {
+            bytes: intent.metadata.output_bytes,
+            sha256: intent.metadata.output_sha256,
+        };
+        if staged != expected {
             return Err(ApiError::invalid("The slice changed. Slice again."));
         }
+        let derivation = intent
+            .metadata
+            .source
+            .filter(|source| source.project == intent.project)
+            .map(|source| Derivation::slice(source.revision));
         let fields = Fields {
             save_id: Some(intent.save_id),
-            slice_result: Some(intent.result),
+            slice_result: Some(SliceReceipt {
+                job: intent.job,
+                metadata: intent.metadata,
+            }),
+            derivation,
             ..Fields::default()
         };
         let destination = Destination {
@@ -82,6 +144,35 @@ impl SliceLibrary {
         let (_, Json(saved)) = publish_file(state, destination, lease, file, fields).await?;
         Ok(saved.revision_id)
     }
+}
+
+impl Save<'_> {
+    pub(super) async fn check_slice_source(
+        &self,
+        tx: &mut Transaction<'_>,
+    ) -> Result<(), ApiError> {
+        if let Some(source) = self.source.slice().and_then(|slice| slice.metadata.source) {
+            source.require(tx).await?;
+        }
+        Ok(())
+    }
+}
+
+pub(in crate::library) async fn show(
+    State(state): State<Library>,
+    _profile: Profile,
+    path: Result<Path<(Uuid, Uuid)>, PathRejection>,
+) -> Result<Json<ServerSlice>, ApiError> {
+    let Path((project, revision)) = path.map_err(|_rejection| ApiError::not_found())?;
+    let query = store::revision_selection(project, revision)
+        .column(("r", "server_slice"))
+        .and_where(Expr::col(("r", "server_slice")).is_not_null())
+        .take();
+    let stored: Option<sqlx::types::Json<ServerSlice>> =
+        query_pool!(&state.pool, query, query_scalar_with, fetch_optional)?;
+    stored
+        .map(|stored| Json(stored.0))
+        .ok_or_else(ApiError::not_found)
 }
 
 fn slice_name(stem: &str, extension: &str) -> Result<String, ApiError> {

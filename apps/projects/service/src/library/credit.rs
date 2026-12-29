@@ -7,6 +7,8 @@ use uuid::Uuid;
 use super::{ApiError, credential_free_http_url, presentation::Embedded};
 use crate::database::{Engine, Transaction, expressions, query_tx};
 
+pub(super) mod inherited;
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Claims {
@@ -56,6 +58,30 @@ pub(super) async fn record(
     user: Option<&Claims>,
     embedded: Option<&Embedded>,
 ) -> Result<(), ApiError> {
+    record_with_sources(tx, revision, method, user, embedded, None).await
+}
+
+pub(super) async fn record_slice(
+    tx: &mut Transaction<'_>,
+    revision: Uuid,
+    embedded: Option<&Embedded>,
+    source: Option<(Uuid, Uuid)>,
+) -> Result<(), ApiError> {
+    let sources = match source {
+        Some((project, input)) => inherited::read(tx, project, input).await?.sources,
+        None => None,
+    };
+    record_with_sources(tx, revision, "server_slice", None, embedded, sources).await
+}
+
+async fn record_with_sources(
+    tx: &mut Transaction<'_>,
+    revision: Uuid,
+    method: &str,
+    user: Option<&Claims>,
+    embedded: Option<&Embedded>,
+    sources: Option<Value>,
+) -> Result<(), ApiError> {
     let extracted = embedded.map(|info| {
         serde_json::json!({
             "creator": info.creator,
@@ -70,7 +96,7 @@ pub(super) async fn record(
         .map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
     let source = Query::select()
         .column(("r", "id"))
-        .expr(attribution(tx.engine(), method, user, extracted))
+        .expr(attribution(tx.engine(), method, user, extracted, sources))
         .from_as("project_file_revisions", "r")
         .join_as(
             JoinType::LeftJoin,
@@ -90,9 +116,15 @@ pub(super) async fn record(
     Ok(())
 }
 
-fn attribution(engine: Engine, method: &str, user: Option<Value>, embedded: Option<Value>) -> Expr {
+fn attribution(
+    engine: Engine,
+    method: &str,
+    user: Option<Value>,
+    embedded: Option<Value>,
+    sources: Option<Value>,
+) -> Expr {
     if engine == Engine::Sqlite {
-        return sqlite_attribution(method, user, embedded);
+        return sqlite_attribution(method, user, embedded, sources);
     }
     // Strip nulls from attribution before attaching the slice's metadata.
     Expr::cust_with_exprs(
@@ -101,13 +133,25 @@ fn attribution(engine: Engine, method: &str, user: Option<Value>, embedded: Opti
             'user',coalesce($2::jsonb,jsonb_build_object(
                 'creator',r.creator,'source_url',r.source_url,'license',r.license)),
             'embedded',coalesce($3::jsonb,'{}'::jsonb)))
+         || case when $4::jsonb is null then '{}'::jsonb
+            else jsonb_build_object('source_credits',$4::jsonb) end
          || case when a.id is null then '{}'::jsonb else jsonb_build_object(
             'slice',jsonb_build_object('kind',a.kind,'plates',a.plates)) end",
-        [Expr::val(method), Expr::val(user), Expr::val(embedded)],
+        [
+            Expr::val(method),
+            Expr::val(user),
+            Expr::val(embedded),
+            Expr::val(sources),
+        ],
     )
 }
 
-fn sqlite_attribution(method: &str, user: Option<Value>, embedded: Option<Value>) -> Expr {
+fn sqlite_attribution(
+    method: &str,
+    user: Option<Value>,
+    embedded: Option<Value>,
+    sources: Option<Value>,
+) -> Expr {
     // Claims and extracted metadata are flat string-valued objects; strip
     // their nulls before binding. The SQL fallback uses the saved claims.
     let strip = |mut value: Value| {
@@ -124,13 +168,16 @@ fn sqlite_attribution(method: &str, user: Option<Value>, embedded: Option<Value>
                 from json_each(json_object('creator', r.creator, 'source_url', r.source_url, 'license', r.license))
                 where type <> 'null'))),
             'embedded', json(coalesce(?, '{}'))),
-         case when a.id is null then '{}' else json_object(
-            'slice', json_object('kind', a.kind, 'plates', json(a.plates))) end)",
+         json_patch(
+            case when a.id is null then '{}' else json_object(
+                'slice', json_object('kind', a.kind, 'plates', json(a.plates))) end,
+            json_object('source_credits', json(?))))",
         [
             Expr::val(method),
             expressions::json_timestamp(Engine::Sqlite, Expr::cust("coalesce(a.created_at,r.saved_at)")),
             Expr::val(user.map(strip)),
             Expr::val(embedded.map(strip)),
+            Expr::val(sources),
         ],
     )
 }

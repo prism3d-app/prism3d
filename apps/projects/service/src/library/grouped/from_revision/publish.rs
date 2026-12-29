@@ -1,7 +1,4 @@
-use sea_query::{
-    BinOper, CommonTableExpression, Expr, ExprTrait, Func, JoinType, Query, Returning,
-    SelectStatement, UnionType, WithClause,
-};
+use sea_query::{Expr, ExprTrait, Func, Query, Returning};
 use serde_json::Value;
 use sqlx::types::Json;
 use uuid::Uuid;
@@ -9,33 +6,15 @@ use uuid::Uuid;
 use super::super::SavedEntry;
 use super::{ApiError, Destination, Receipt, Request, StagedFile, store};
 use crate::database::{Engine, Transaction, expressions, query_tx};
-
-mod sqlite_credit;
+use crate::library::credit::inherited::{self, Credit};
 
 const REVISIONS: &str = "project_file_revisions";
 const REVISION_CREDITS: &str = "project_revision_credits";
-const CREDITS: &str = "credits";
-const SOURCE_CREDITS: &str = "source_credits";
-const CREDIT_LIMIT: i64 = 1_048_576;
-
-#[derive(sqlx::FromRow)]
-pub(super) struct Credit {
-    supplied: Value,
-    embedded: Value,
-    sources: Option<Value>,
-}
 
 impl Request {
     pub(super) async fn credit(&self, tx: &mut Transaction<'_>) -> Result<Credit, ApiError> {
-        let engine = tx.engine();
         let source = &self.selection.source;
-        let query = credit_query(engine, source.project_id, source.revision_id);
-        let mut credit: Credit = query_tx!(tx, query, query_as_with, fetch_one)?;
-        let sources = credit.sources.as_mut().ok_or_else(ApiError::size_limit)?;
-        if engine == Engine::Sqlite {
-            sqlite_credit::finish(sources, CREDIT_LIMIT)?;
-        }
-        Ok(credit)
+        inherited::read(tx, source.project_id, source.revision_id).await
     }
 
     async fn destination(&self, tx: &mut Transaction<'_>) -> Result<(Uuid, &str), ApiError> {
@@ -70,7 +49,7 @@ impl Request {
         self.copy_revision(tx, &entry, file, &credit.supplied)
             .await?;
         let revision = entry.revision_id;
-        credit.record(tx, revision).await?;
+        record_credit(credit, tx, revision).await?;
         if matches!(self.selection.destination, Destination::New { .. }) {
             store::anchor(
                 tx,
@@ -151,152 +130,44 @@ impl Request {
     }
 }
 
-impl Credit {
-    async fn record(self, tx: &mut Transaction<'_>, revision: Uuid) -> Result<(), ApiError> {
-        let engine = tx.engine();
-        let object = match engine {
-            Engine::Postgres => "jsonb_build_object",
-            Engine::Sqlite => "json_object",
-        };
-        let document = |expr| match engine {
-            Engine::Postgres => expr,
-            Engine::Sqlite => Func::cust("json").arg(expr).into(),
-        };
-        let attribution = Func::cust(object).args([
-            Expr::val("method"),
-            Expr::val("revision"),
-            Expr::val("acquired_at"),
-            expressions::json_timestamp(engine, Expr::col("saved_at")),
-            Expr::val("user"),
-            document(Expr::val(self.supplied)),
-            Expr::val("embedded"),
-            document(Expr::val(self.embedded)),
-            Expr::val(SOURCE_CREDITS),
-            document(Expr::val(self.sources)),
-        ]);
-        let source = Query::select()
-            .column("id")
-            .expr(attribution)
-            .from(REVISIONS)
-            .and_where(Expr::col("id").eq(revision))
-            .take();
-        let query = Query::insert()
-            .into_table(REVISION_CREDITS)
-            .columns(["revision_id", "attribution"])
-            .select_from(source)
-            .expect("the saved revision supplies its ID and attribution")
-            .take();
-        query_tx!(tx, query, query_with, execute)?;
-        Ok(())
-    }
-}
-
-// Freeze only public claims. The source pointer stays on the revision, not
-// in the JSON also used in working folders and downloadable archives.
-fn credit_query(engine: Engine, project: Uuid, revision: Uuid) -> SelectStatement {
-    let ancestors = Query::select()
-        .column(("e", "source"))
-        .from("required")
-        .join_as(
-            JoinType::InnerJoin,
-            "project_revision_edges",
-            "e",
-            Expr::col(("e", "child")).equals(("required", "id")),
-        )
-        .take();
-    let required = store::revision_selection(project, revision)
-        .column(("r", "id"))
-        .union(UnionType::Distinct, ancestors)
-        .take();
-    let credits = Query::select()
-        .columns([("c", "revision_id"), ("c", "attribution")])
-        .from("required")
-        .join_as(
-            JoinType::InnerJoin,
-            REVISION_CREDITS,
-            "c",
-            Expr::col(("c", "revision_id")).equals(("required", "id")),
-        )
-        .take();
-    let closure = WithClause::new()
-        .recursive(true)
-        .cte(
-            CommonTableExpression::new()
-                .table_name("required")
-                .column("id")
-                .query(required)
-                .to_owned(),
-        )
-        .cte(
-            CommonTableExpression::new()
-                .table_name(CREDITS)
-                .query(credits)
-                .to_owned(),
-        )
-        .cte(
-            CommonTableExpression::new()
-                .table_name("records")
-                .query(credit_records(engine))
-                .to_owned(),
-        )
-        .to_owned();
-    let field = |key| {
-        Query::select()
-            .expr(document_field(key))
-            .from(CREDITS)
-            .and_where(Expr::col("revision_id").eq(revision))
-            .take()
+async fn record_credit(
+    credit: Credit,
+    tx: &mut Transaction<'_>,
+    revision: Uuid,
+) -> Result<(), ApiError> {
+    let engine = tx.engine();
+    let object = match engine {
+        Engine::Postgres => "jsonb_build_object",
+        Engine::Sqlite => "json_object",
     };
-    let (credit_bytes, sources) = match engine {
-        Engine::Postgres => (
-            Expr::cust("octet_length(credit::text)"),
-            Expr::cust("jsonb_agg(credit ORDER BY credit)"),
-        ),
-        Engine::Sqlite => (
-            Expr::cust("length(cast(credit as blob))"),
-            Expr::cust("json_group_array(json(credit))"),
-        ),
+    let document = |expr| match engine {
+        Engine::Postgres => expr,
+        Engine::Sqlite => Func::cust("json").arg(expr).into(),
     };
-    Query::select()
-        .with_cte(closure)
-        .expr_as(field("user"), "supplied")
-        .expr_as(field("embedded"), "embedded")
-        .expr_as(
-            Expr::case(credit_bytes.sum().lte(CREDIT_LIMIT), sources),
-            "sources",
-        )
-        .from("records")
-        .take()
-}
-
-fn document_field(key: &'static str) -> Expr {
-    Expr::col("attribution").binary(BinOper::Custom("->"), key)
-}
-
-fn credit_records(engine: Engine) -> SelectStatement {
-    // A chain of copies must stay flat. Do not duplicate shared inputs.
-    let mut inherited = Query::select();
-    inherited.from(CREDITS);
-    let base = match engine {
-        Engine::Postgres => {
-            inherited.expr(Func::cust("jsonb_array_elements").arg(document_field(SOURCE_CREDITS)));
-            Expr::col("attribution").sub(SOURCE_CREDITS)
-        }
-        Engine::Sqlite => {
-            inherited
-                .expr(Func::cust("json").arg(Expr::col(("source", "value"))))
-                .from_function(
-                    Func::cust("json_each").arg(document_field(SOURCE_CREDITS)),
-                    "source",
-                );
-            Func::cust("json_remove")
-                .args([Expr::col("attribution"), Expr::val("$.source_credits")])
-                .into()
-        }
-    };
-    Query::select()
-        .expr_as(base, "credit")
-        .from(CREDITS)
-        .union(UnionType::Distinct, inherited)
-        .take()
+    let attribution = Func::cust(object).args([
+        Expr::val("method"),
+        Expr::val("revision"),
+        Expr::val("acquired_at"),
+        expressions::json_timestamp(engine, Expr::col("saved_at")),
+        Expr::val("user"),
+        document(Expr::val(credit.supplied)),
+        Expr::val("embedded"),
+        document(Expr::val(credit.embedded)),
+        Expr::val(inherited::SOURCE_CREDITS),
+        document(Expr::val(credit.sources)),
+    ]);
+    let source = Query::select()
+        .column("id")
+        .expr(attribution)
+        .from(REVISIONS)
+        .and_where(Expr::col("id").eq(revision))
+        .take();
+    let query = Query::insert()
+        .into_table(REVISION_CREDITS)
+        .columns(["revision_id", "attribution"])
+        .select_from(source)
+        .expect("the saved revision supplies its ID and attribution")
+        .take();
+    query_tx!(tx, query, query_with, execute)?;
+    Ok(())
 }

@@ -11,10 +11,9 @@ use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use prism3d_contracts::{
     host::identity_v1::{Caller, CallerAudience},
-    slicer_v2::{Format, PlateId},
-    storage::objects_v1::Content,
+    slicer_v2::PlateId,
 };
-use project_service::{SliceLibrary, SliceSave, VerifiedProfile};
+use project_service::{ServerSlice, SliceLibrary, SliceSave, SliceSource, VerifiedProfile};
 use slicer_service::{
     Download, Error,
     model::{Job, Printer, RevisionId, Source},
@@ -39,6 +38,21 @@ pub(super) fn refusal(status: StatusCode) -> Error {
         StatusCode::REQUEST_TIMEOUT => Error::SaveTimeout,
         status if status.is_client_error() => Error::Invalid,
         _ => Error::Dependency,
+    }
+}
+
+fn library_source(source: Source) -> Option<SliceSource> {
+    match source {
+        Source::Device(_) => None,
+        Source::Library {
+            project,
+            file,
+            revision,
+        } => Some(SliceSource {
+            project: project.0,
+            file: file.0,
+            revision: revision.0,
+        }),
     }
 }
 
@@ -88,17 +102,7 @@ impl Workspace {
     }
 
     async fn check(&self, sources: &[Source]) -> Result<(), Error> {
-        let exact: Vec<_> = sources
-            .iter()
-            .filter_map(|source| match source {
-                Source::Device(_) => None,
-                Source::Library {
-                    project,
-                    file,
-                    revision,
-                } => Some((project.0, file.0, revision.0)),
-            })
-            .collect();
+        let exact: Vec<_> = sources.iter().copied().filter_map(library_source).collect();
         if !exact.is_empty() {
             self.library.check(&exact).await.map_err(refusal)?;
         }
@@ -145,10 +149,26 @@ impl Access for Workspace {
         intent: Save,
     ) -> Operation<'a, RevisionId> {
         Box::pin(async move {
-            let extension = match bytes.summary.format {
-                Format::Gcode => "gcode",
-                Format::Bgcode => "bgcode",
-                Format::SlicedThreeMf => "3mf",
+            let selected = job
+                .plates
+                .iter()
+                .find(|entry| entry.id == plate)
+                .ok_or(Error::Missing)?;
+            let metadata = ServerSlice {
+                source: library_source(job.request.source),
+                plate: selected.id,
+                engine_version: job.version.clone(),
+                settings: selected.settings.clone(),
+                settings_sha256: selected.settings_digest.0,
+                target: job.request.printer.target.clone(),
+                connected_printer: job.request.printer.connected.map(|id| id.0),
+                input_encoding: selected.encoding,
+                input_bytes: selected.input_bytes,
+                input_sha256: selected.checksum.0,
+                output_format: bytes.summary.format,
+                output_bytes: bytes.size,
+                output_sha256: bytes.checksum.0,
+                estimates: bytes.summary.estimates.clone(),
             };
             // Retain the lease while Library stages and verifies this file.
             // No second in-memory copy or caller-supplied path is involved.
@@ -165,13 +185,9 @@ impl Access for Workspace {
                     project: intent.destination.0,
                     save_id: intent.save_id,
                     name: intent.name,
-                    extension,
-                    result: (job.request.id.0, plate.0),
+                    job: job.request.id.0,
+                    metadata,
                     input,
-                    expected: Content {
-                        bytes: bytes.size,
-                        sha256: bytes.checksum.0,
-                    },
                 })
                 .await;
             drop(bytes);

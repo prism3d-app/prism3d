@@ -45,8 +45,9 @@ pub(super) struct Saved {
     pub(super) revision_id: Uuid,
 }
 
-enum Source {
-    Upload(Uuid, Option<(Uuid, Uuid)>),
+enum Source<'a> {
+    Upload(Uuid),
+    Slice(Uuid, &'a slices::SliceReceipt),
     Grouped(Uuid),
     /// A new file that the person designed.
     OwnDesign,
@@ -56,12 +57,12 @@ enum Source {
     },
 }
 
-impl Source {
-    fn result_ids(&self) -> (Option<Uuid>, Option<Uuid>, Option<Uuid>) {
-        match self {
-            Self::Artifact(id) => (Some(*id), None, None),
-            Self::Upload(_, Some((job, plate))) => (None, Some(*job), Some(*plate)),
-            _ => (None, None, None),
+impl<'a> Source<'a> {
+    fn slice(&self) -> Option<&'a slices::SliceReceipt> {
+        if let Self::Slice(_, slice) = self {
+            Some(slice)
+        } else {
+            None
         }
     }
 }
@@ -69,7 +70,7 @@ impl Source {
 pub(super) struct Save<'a> {
     project: Uuid,
     profile: Uuid,
-    source: Source,
+    source: Source<'a>,
     source_url: Option<String>,
     parent: Option<Uuid>,
     model: Option<Uuid>,
@@ -183,15 +184,18 @@ async fn publish_file(
         project,
         binding,
     } = destination;
+    let save_id = fields
+        .save_id
+        .ok_or_else(|| ApiError::invalid("A save ID is required."))?;
     let save = Save {
         project,
         profile: profile.0,
-        source: Source::Upload(
-            fields
-                .save_id
-                .ok_or_else(|| ApiError::invalid("A save ID is required."))?,
-            fields.slice_result,
-        ),
+        source: fields
+            .slice_result
+            .as_ref()
+            .map_or(Source::Upload(save_id), |slice| {
+                Source::Slice(save_id, slice)
+            }),
         source_url: fields.source_url,
         parent: fields.parent,
         model: fields.model,
@@ -200,6 +204,7 @@ async fn publish_file(
         file: &file,
     };
     let mut tx = state.pool.begin().await?;
+    save.check_slice_source(&mut tx).await?;
     if let Some(saved) = save.replay(&mut tx).await? {
         return Ok((StatusCode::OK, Json(saved)));
     }
@@ -221,6 +226,7 @@ async fn publish_file(
     // Lock the project only while publishing. A move during transfer must
     // not strand a committed revision at the old location.
     let current = store::writer_location(&mut tx, project, true).await?;
+    save.check_slice_source(&mut tx).await?;
     if let Some(saved) = save.replay(&mut tx).await? {
         return Ok((StatusCode::OK, Json(saved)));
     }
@@ -239,7 +245,8 @@ async fn publish_file(
 }
 
 mod slices;
-pub use slices::{SliceLibrary, SliceSave};
+pub(super) use slices::show as server_slice;
+pub use slices::{ServerSlice, SliceLibrary, SliceSave, SliceSource};
 
 pub(super) async fn external(
     tx: &mut crate::database::Transaction<'_>,
@@ -281,7 +288,7 @@ struct Input {
 struct Fields {
     save_id: Option<Uuid>,
     // Set only by the trusted release, never by the multipart parser.
-    slice_result: Option<(Uuid, Uuid)>,
+    slice_result: Option<slices::SliceReceipt>,
     source_url: Option<String>,
     parent: Option<Uuid>,
     model: Option<Uuid>,
