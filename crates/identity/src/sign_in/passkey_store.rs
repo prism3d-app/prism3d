@@ -83,13 +83,12 @@ pub async fn by_credential(pool: &Pool, credential: &[u8]) -> Result<Option<Stor
 /// Records a sign-in with passkey `id`: when it happened, and the counter the passkey reported.
 /// The saved passkey is held and read again first, so two sign-ins at once keep the higher counter.
 pub async fn used(
-    pool: &Pool,
+    change: &mut Transaction<'_>,
     id: Uuid,
     profile: Uuid,
     result: &AuthenticationResult,
 ) -> Result<Option<i64>, sqlx::Error> {
-    let mut change = pool.begin().await?;
-    let Some((Json(mut passkey), version)) = hold_for_use(&mut change, id, profile).await? else {
+    let Some((Json(mut passkey), version)) = hold_for_use(change, id, profile).await? else {
         return Ok(None);
     };
     passkey.update_credential(result);
@@ -101,8 +100,7 @@ pub async fn used(
         .value("last_used_at", change.now())
         .and_where(Expr::col("id").eq(id))
         .take();
-    query_tx!(&mut change, update, query_with, execute)?;
-    change.commit().await?;
+    query_tx!(change, update, query_with, execute)?;
     Ok(Some(version))
 }
 

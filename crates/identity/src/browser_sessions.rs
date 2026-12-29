@@ -7,11 +7,12 @@ use std::fmt;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Duration, Utc};
 use prism3d_host_db::{Read, Transaction, query_read, query_tx};
-use sea_query::{Condition, Expr, ExprTrait, Query};
+use sea_query::{Condition, Expr, ExprTrait, LockType, Query, SelectStatement, UpdateStatement};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::cookie::Way;
+use crate::cookie::{SessionKey, Way};
+use crate::database::lock;
 
 const TABLE: &str = "browser_sessions";
 const PERSONAL_LIFETIME: Duration = Duration::days(14);
@@ -19,6 +20,22 @@ const SHARED_LIFETIME: Duration = Duration::hours(8);
 const SHARED_IDLE: Duration = Duration::minutes(15);
 const SECRET_BYTES: usize = 32;
 const COOKIE_CHARS: usize = (SECRET_BYTES * 8).div_ceil(6);
+
+/// Scope local sessions to the deployment key. A restart keeps the same
+/// scope; replacing the key invalidates old sessions. This is not a browser
+/// credential or a hosted Identity registration.
+#[must_use]
+pub fn installation_id(key: &SessionKey) -> Uuid {
+    let digest: [u8; 32] = Sha256::new()
+        .chain_update(b"prism3d:browser-session-installation:v1")
+        .chain_update(key)
+        .finalize()
+        .into();
+    let (id, _) = digest
+        .split_first_chunk::<16>()
+        .expect("a SHA-256 digest has at least 16 bytes");
+    Uuid::from_bytes(*id)
+}
 
 /// Default to a shared browser unless the person chose to remember it.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, sqlx::Type)]
@@ -111,6 +128,14 @@ pub struct Record {
 pub struct Issued {
     pub record: Record,
     pub secret: Secret,
+}
+
+impl Record {
+    pub(crate) fn deadline(&self) -> DateTime<Utc> {
+        self.idle_deadline.map_or(self.absolute_deadline, |idle| {
+            std::cmp::min(idle, self.absolute_deadline)
+        })
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -247,15 +272,58 @@ pub async fn revoke(
     session_id: Uuid,
     now: DateTime<Utc>,
 ) -> sqlx::Result<bool> {
-    let update = Query::update()
+    let update = revoking(installation_id, now)
+        .and_where(Expr::col("profile_id").eq(profile_id))
+        .and_where(Expr::col("id").eq(session_id))
+        .take();
+    Ok(query_tx!(tx, update, query_with, execute)?.rows_affected() == 1)
+}
+
+/// Sign out by possession of this browser's proof, even if the profile or
+/// credential has since lost permission. A different deployment is untouched.
+pub(crate) async fn revoke_cookie(
+    tx: &mut Transaction<'_>,
+    installation_id: Uuid,
+    secret: &Secret,
+    now: DateTime<Utc>,
+) -> sqlx::Result<()> {
+    let update = revoking(installation_id, now)
+        .and_where(Expr::col("secret_digest").eq(secret.digest()))
+        .take();
+    query_tx!(tx, update, query_with, execute)?;
+    Ok(())
+}
+
+fn revoking(installation_id: Uuid, now: DateTime<Utc>) -> UpdateStatement {
+    Query::update()
         .table(TABLE)
         .value("revoked_at", now)
         .and_where(Expr::col("installation_id").eq(installation_id))
-        .and_where(Expr::col("profile_id").eq(profile_id))
-        .and_where(Expr::col("id").eq(session_id))
         .and_where(Expr::col("revoked_at").is_null())
-        .take();
-    Ok(query_tx!(tx, update, query_with, execute)?.rows_affected() == 1)
+        .take()
+}
+
+pub(crate) fn select_live(installation_id: Uuid, id: Uuid, now: DateTime<Utc>) -> SelectStatement {
+    Query::select()
+        .column("id")
+        .from(TABLE)
+        .and_where(Expr::col("installation_id").eq(installation_id))
+        .and_where(Expr::col("id").eq(id))
+        .cond_where(live_at(now))
+        .take()
+}
+
+/// Hold the session through a write, after its profile and credential locks.
+pub(crate) async fn hold_live(
+    db: Read<'_, '_>,
+    installation_id: Uuid,
+    id: Uuid,
+    now: DateTime<Utc>,
+) -> sqlx::Result<bool> {
+    let mut select = select_live(installation_id, id, now);
+    lock(&mut select, db.engine(), LockType::Share);
+    let found: Option<Uuid> = query_read!(db, select, query_scalar_with, fetch_optional)?;
+    Ok(found.is_some())
 }
 
 fn live_at(now: DateTime<Utc>) -> Condition {

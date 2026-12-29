@@ -12,6 +12,7 @@ use axum::{
     Json, Router,
     routing::{get, put},
 };
+use chrono::Utc;
 use prism3d_host_db::{Engine, Pool, Read, Transaction, query_pool, query_read};
 use sea_query::{Expr, ExprTrait, LockType, Query, SelectStatement};
 use serde::{Deserialize, Serialize};
@@ -20,6 +21,7 @@ use uuid::Uuid;
 
 use super::{cookie::Session, passkey_store, session};
 use crate::app::AppState;
+use crate::browser_sessions;
 use crate::database::{lock, printer_ids};
 use crate::error::{ApiError, ApiResult, internal};
 
@@ -236,7 +238,7 @@ pub async fn recheck(
     db: &mut Transaction<'_>,
     action: Action,
 ) -> Result<bool, sqlx::Error> {
-    let Some(caller) = session::presented(state, headers) else {
+    let Some(caller) = session::presented(state, headers, (&mut *db).into()).await? else {
         return Ok(false);
     };
     Ok(
@@ -286,6 +288,11 @@ pub(super) async fn read_bound_access(
     let way = passkey_store::select_way(caller.way, caller.profile_id, issuer);
     let select = select_grant(pool.engine(), caller.profile_id, caller.version)
         .and_where(Expr::exists(way))
+        .and_where(Expr::exists(browser_sessions::select_live(
+            caller.installation_id,
+            caller.id,
+            Utc::now(),
+        )))
         .take();
     let access = grant_row(pool.into(), select, caller.profile_id, caller.version).await?;
     Ok(access.filter(|_| !caller.expired()))
@@ -324,7 +331,8 @@ async fn hold_bound_grant(
         return Ok(None);
     };
     Ok((actor.allows(action)
-        && passkey_store::hold_way(db, caller.way, caller.profile_id, issuer).await?
+        && passkey_store::hold_way(db.reborrow(), caller.way, caller.profile_id, issuer).await?
+        && browser_sessions::hold_live(db, caller.installation_id, caller.id, Utc::now()).await?
         && !caller.expired())
     .then_some(actor))
 }

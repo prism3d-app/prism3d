@@ -456,9 +456,16 @@ fn set_cookie(header: &str) -> (&str, &str, Vec<&str>) {
     (name, value, parts.collect())
 }
 
-/// The session cookie a browser at a plain `http` address is given: kept from scripts and other
-/// sites, for the whole workshop, for two weeks.
-const SESSION_ATTRIBUTES: [&str; 4] = ["HttpOnly", "SameSite=Lax", "Path=/", "Max-Age=1209600"];
+/// The on-host HTTP cookie is host-only, and may not outlive the two-week
+/// server deadline. Its age is rounded down when the response is emitted.
+fn assert_session_attributes(attributes: &[&str]) {
+    let ["HttpOnly", "SameSite=Lax", "Path=/", age] = attributes else {
+        panic!("unexpected session cookie attributes: {attributes:?}");
+    };
+    let seconds: u64 = age.strip_prefix("Max-Age=").unwrap().parse().unwrap();
+    let personal_lifetime = 14 * 24 * 60 * 60;
+    assert!((personal_lifetime - 60..=personal_lifetime).contains(&seconds));
+}
 
 /// The printers the page served without the web app lists: each card's name and its line.
 fn printer_cards(page: &Page) -> Vec<(&str, &str)> {
@@ -602,7 +609,7 @@ async fn an_oidc_sign_in_sets_a_session_once_and_cannot_be_replayed() {
     let (name, value, attributes) = set_cookie(session);
     assert_eq!(name, "prism3d_session");
     assert!(!value.is_empty());
-    assert_eq!(attributes, SESSION_ATTRIBUTES);
+    assert_session_attributes(&attributes);
     assert!(!session.contains(SECRET));
     let cookie = session.split(';').next().unwrap();
 
@@ -1044,7 +1051,7 @@ async fn an_oauth_sign_in_sets_a_session() {
     let (name, value, attributes) = set_cookie(session);
     assert_eq!(name, "prism3d_session");
     assert!(!value.is_empty());
-    assert_eq!(attributes, SESSION_ATTRIBUTES);
+    assert_session_attributes(&attributes);
 }
 
 #[tokio::test]

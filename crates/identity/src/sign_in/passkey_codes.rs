@@ -10,11 +10,11 @@ use prism3d_host_db::{Transaction, query_tx};
 use sea_query::{Expr, ExprTrait, LockType, Query};
 use serde::Deserialize;
 use uuid::Uuid;
-use webauthn_rs::prelude::Passkey;
 
 use super::device_codes;
 use super::passkey_store;
 use super::passkeys::Ceremony;
+use super::passkeys::Made;
 use super::passkeys::MadeBody;
 use super::passkeys::failed;
 use super::passkeys::found_code;
@@ -22,7 +22,10 @@ use super::passkeys::made;
 use super::passkeys::registering;
 use super::passkeys::saved;
 use super::relying_party::available;
+use super::session;
 use crate::app::AppState;
+use crate::browser_sessions::{IssueError, Issued};
+use crate::cookie::Way;
 use crate::database::lock;
 
 #[derive(Deserialize)]
@@ -71,22 +74,20 @@ pub(super) async fn add(
         _ => None,
     })
     .await?;
-    let (code, profile) = made.asked;
-    let result = add_with_code(&state, code, profile, &made.passkey, &made.label).await;
-    Ok(saved(&state, result, profile, "passkey add"))
+    let result = add_with_code(&state, &headers, made).await;
+    Ok(saved(&state, result, "passkey add"))
 }
 
 /// Uses up the code and adds the passkey, holding the profile so it cannot be removed between the
 /// two. None when the code or the profile went first.
 async fn add_with_code(
     state: &AppState,
-    code: Uuid,
-    profile: Uuid,
-    passkey: &Passkey,
-    label: &str,
-) -> Result<Option<(Uuid, i64)>, sqlx::Error> {
+    headers: &HeaderMap,
+    made: Made<(Uuid, Uuid)>,
+) -> Result<Option<Issued>, IssueError> {
     // The one-use code's kind is only authoritative inside the transaction.
     // Recovery rotates the grant, so reserve the profile before the writer.
+    let (code, profile) = made.asked;
     let _fence = state.grant_fences.changing(profile).await;
     let mut change = state.pool.begin().await?;
     let mut select = Query::select()
@@ -108,9 +109,18 @@ async fn add_with_code(
         // with enrollment. A failed registration rolls everything back.
         version = revoke_lost_credentials(&mut change, profile).await?;
     }
-    let id = passkey_store::add(&mut change, profile, passkey, label).await?;
+    let id = passkey_store::add(&mut change, profile, &made.passkey, &made.label).await?;
+    let issued = session::issue(
+        state,
+        headers,
+        &mut change,
+        Way::Passkey(id),
+        profile,
+        version,
+    )
+    .await?;
     change.commit().await?;
-    Ok(Some((id, version)))
+    Ok(Some(issued))
 }
 
 async fn revoke_lost_credentials(db: &mut Transaction<'_>, profile: Uuid) -> sqlx::Result<i64> {

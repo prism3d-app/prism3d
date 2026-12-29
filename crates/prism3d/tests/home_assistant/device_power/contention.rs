@@ -88,8 +88,8 @@ async fn contend(
     machine: MachineId,
     admin: &Caller,
     edit: BindingEdit,
+    headers: &axum::http::HeaderMap,
 ) {
-    let headers = Local::headers(3600);
     let ((view, view_wait), (change, edit_wait), (config, config_wait)) = tokio::join!(
         measured(
             "Machines view",
@@ -98,7 +98,7 @@ async fn contend(
         measured("Machines edit", power.edit(admin, edit)),
         // An unexpectedly admitted transaction must not itself block Machines.
         measured("Host configuration", async {
-            admin_write(host, &headers).await.map(drop)
+            admin_write(host, headers).await.map(drop)
         }),
     );
     assert_eq!(view, Err(DeviceError::Unavailable));
@@ -114,7 +114,13 @@ async fn contend(
     }
 }
 
-async fn recovered(local: &Local, admin: &Caller, row: Assignment, edit: BindingEdit) {
+async fn recovered(
+    local: &Local,
+    admin: &Caller,
+    row: Assignment,
+    edit: BindingEdit,
+    headers: &axum::http::HeaderMap,
+) {
     let (key, view_wait) = measured(
         "Recovered view",
         local.power.key(admin, local.machine, Capability::Power),
@@ -147,12 +153,8 @@ async fn recovered(local: &Local, admin: &Caller, row: Assignment, edit: Binding
 
     let (change, edit_wait) = measured("Recovered edit", local.power.edit(admin, edit)).await;
     assert_eq!(change.unwrap().closed.unwrap().key(), row.key());
-    let headers = Local::headers(3600);
-    let (config, config_wait) = measured(
-        "Recovered configuration",
-        admin_write(&local.host, &headers),
-    )
-    .await;
+    let (config, config_wait) =
+        measured("Recovered configuration", admin_write(&local.host, headers)).await;
     let HostTransaction::Sqlite(mut tx, _) = config.unwrap() else {
         panic!("expected the SQLite Host")
     };
@@ -173,6 +175,7 @@ async fn recovered(local: &Local, admin: &Caller, row: Assignment, edit: Binding
 async fn busy_sqlite_history_denies_admission_and_reconfiguration_until_release() {
     let mut local = Local::start(Capability::Power).await;
     let admin = local.caller(3600).await;
+    let headers = local.headers(3600).await;
     let row = local.bind(&admin, Capability::Power).await;
     let edit = BindingEdit {
         resource: row.resource,
@@ -219,7 +222,14 @@ async fn busy_sqlite_history_denies_admission_and_reconfiguration_until_release(
         .await
         .unwrap();
     let ((), (), (refused, publication_wait)) = tokio::join!(
-        contend(&local.host, &local.power, local.machine, &admin, edit),
+        contend(
+            &local.host,
+            &local.power,
+            local.machine,
+            &admin,
+            edit,
+            &headers
+        ),
         overlap(&local.db, &local.peer, &monitor, other),
         measured("Overlapping submissions", next_report(&mut reports)),
     );
@@ -242,5 +252,5 @@ async fn busy_sqlite_history_denies_admission_and_reconfiguration_until_release(
     }
     local.refresh = monitor.shutdown().await.unwrap();
     assert_eq!(local.refresh.unresolved().count(), 0);
-    recovered(&local, &admin, row, edit).await;
+    recovered(&local, &admin, row, edit, &headers).await;
 }

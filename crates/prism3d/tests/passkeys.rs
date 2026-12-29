@@ -14,11 +14,51 @@ use serde_json::json;
 async fn the_setup_code_makes_a_profile_whose_passkey_signs_in_later() {
     let db = common::database().await;
     let (app, mut passkey, session) = ada_in(&db).await;
-    assert_eq!(who(&app, Some(session)).await.as_deref(), Some("Ada"));
+    assert_eq!(
+        who(&app, Some(session.clone())).await.as_deref(),
+        Some("Ada")
+    );
 
     let mut later = Browser::new(&app);
+    let (name, value) = session.split_once('=').unwrap();
+    later.cookies.push((name.to_owned(), value.to_owned()));
     assert_eq!(later.sign_in(&mut passkey).await, StatusCode::NO_CONTENT);
     assert_eq!(who(&app, later.session()).await.as_deref(), Some("Ada"));
+    assert_eq!(who(&app, Some(session)).await, None);
+}
+
+#[tokio::test]
+async fn a_failed_session_insert_does_not_consume_setup_or_enroll_a_passkey() {
+    let db = common::database().await;
+    let app = common::serve(&db).await;
+    let code = setup_code(&db).await;
+    let mut browser = Browser::new(&app);
+    let mut failed_passkey = Authenticator::new(&browser.origin);
+    sqlx::query("alter table browser_sessions rename to unavailable_browser_sessions")
+        .execute(&db.host_pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        browser.join(&mut failed_passkey, &code, "Ada").await,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    assert!(browser.session().is_none());
+    let counts: (i64, i64) =
+        sqlx::query_as("select (select count(*) from profiles), (select count(*) from passkeys)")
+            .fetch_one(&db.host_pool)
+            .await
+            .unwrap();
+    assert_eq!(counts, (0, 0));
+    sqlx::query("alter table unavailable_browser_sessions rename to browser_sessions")
+        .execute(&db.host_pool)
+        .await
+        .unwrap();
+    let mut passkey = Authenticator::new(&browser.origin);
+    assert_eq!(
+        browser.join(&mut passkey, &code, "Ada").await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(who(&app, browser.session()).await.as_deref(), Some("Ada"));
 }
 
 #[tokio::test]
@@ -301,6 +341,34 @@ async fn removing_a_passkey_ends_the_sessions_it_signed_in() {
         .await
         .unwrap();
     assert_eq!(who(&app, Some(session)).await, None);
+}
+
+#[tokio::test]
+async fn sign_out_refuses_the_old_cookie_and_keeps_the_other_browser_signed_in() {
+    let db = common::database().await;
+    let (app, mut passkey, first) = ada_in(&db).await;
+    let mut other = Browser::new(&app);
+    assert_eq!(other.sign_in(&mut passkey).await, StatusCode::NO_CONTENT);
+    let second = other.session().unwrap();
+    assert_ne!(first, second);
+    let profile = who(&app, Some(second.clone())).await.unwrap();
+
+    let logout = |origin: &str| {
+        common::client()
+            .post(format!("{}/logout", app.url))
+            .header("origin", origin)
+            .header("cookie", &first)
+            .send()
+    };
+    let refused = logout("https://elsewhere.example").await.unwrap();
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    assert!(who(&app, Some(first.clone())).await.is_some());
+
+    let signed_out = logout(&other.origin).await.unwrap();
+    assert_eq!(signed_out.status(), StatusCode::SEE_OTHER);
+    assert_eq!(signed_out.headers()["location"], "/login?stay=1");
+    assert_eq!(who(&app, Some(first)).await, None);
+    assert_eq!(who(&app, Some(second)).await, Some(profile));
 }
 
 #[tokio::test]

@@ -171,13 +171,18 @@ now has paired SQLite and PostgreSQL migrations, separate secret digests and
 management IDs, idle and absolute expiry, and per-browser revocation. A read
 does not renew the idle deadline. The store takes an existing Host transaction
 for mutations and does not grant access on its own. Host snapshot tests verify
-that session rows are not exported. Release sign-in, cookie issuance, and
-permission checks are not switched to this store yet.
+that session rows are not exported. Release sign-in issues an opaque cookie
+after committing the session. The Host refuses the old sealed session format,
+so browsers signed in before the cutover need to sign in again. The release
+still uses remembered sessions until the browser mode choice is implemented.
 
-The existing admission path now verifies the grant and exact sign-in method
-in one database query and forwards the verified session, never a second decode
-of the cookie. Cookie-based write rechecks apply the same configured-provider
-and issuer binding while holding the authority rows in the caller's transaction.
+Admission rechecks the stored session, current grant and exact sign-in method.
+Cookie-based write rechecks apply the same configured-provider and issuer
+binding and hold the session after the profile and credential. Sign-out
+revokes the presented browser only and refuses a cross-origin request. A
+successful sign-in replaces that browser's previous proof in the same commit.
+A direct provider callback does not establish recent proof: ambient provider
+SSO cannot attest to an interactive authentication.
 
 The [#1420 trial](https://github.com/prism3d-app/prism3d/issues/1420#issuecomment-8151354235)
 confirmed local passkey return and recovery but found a persistent cookie on a

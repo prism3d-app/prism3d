@@ -2,21 +2,23 @@
 
 use crate::ForwardedIdentity;
 pub(super) use crate::cookie_headers::{
-    LOGIN_COOKIE, SESSION_COOKIE, clear_session, named_cookie, set_login, set_session,
+    LOGIN_COOKIE, SESSION_COOKIE, named_cookie, set_login, set_session,
 };
 use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::http::{HeaderMap, Method};
 use axum::routing::get;
+use chrono::Utc;
+use prism3d_host_db::{Read, Transaction};
 use uuid::Uuid;
 
 use super::cookie::Session;
 use super::cookie::Way;
-use super::cookie::open_session;
 use super::permissions;
 use super::provider::configured;
 use crate::app::AppState;
+use crate::browser_sessions::{self, IssueError, Issued, Mode, Proof, Secret, installation_id};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -142,7 +144,7 @@ pub(super) async fn checked_access(
     state: &AppState,
     headers: &HeaderMap,
 ) -> Result<Option<(Session, permissions::Access)>, sqlx::Error> {
-    let Some(presented) = presented(state, headers) else {
+    let Some(presented) = presented(state, headers, (&state.pool).into()).await? else {
         return Ok(None);
     };
     let access =
@@ -157,15 +159,65 @@ pub(super) struct PresentedSession<'a> {
     pub issuer: Option<&'a str>,
 }
 
-pub(super) fn presented<'a>(
+pub(super) async fn presented<'a>(
     state: &'a AppState,
     headers: &HeaderMap,
-) -> Option<PresentedSession<'a>> {
-    let value = named_cookie(headers, SESSION_COOKIE)?;
-    let session = open_session(&state.session_key, &value)?;
+    db: Read<'_, '_>,
+) -> sqlx::Result<Option<PresentedSession<'a>>> {
+    let Some(secret) = presented_secret(headers) else {
+        return Ok(None);
+    };
+    let installation = installation_id(&state.session_key);
+    let Some(record) = browser_sessions::current(db, installation, &secret, Utc::now()).await?
+    else {
+        return Ok(None);
+    };
+    let session = Session::from_record(installation, record);
     let issuer = match session.way {
-        Way::Linked { provider, .. } => Some(configured(&state.providers, provider)?.issuer()),
+        Way::Linked { provider, .. } => {
+            let Some(provider) = configured(&state.providers, provider) else {
+                return Ok(None);
+            };
+            Some(provider.issuer())
+        }
         Way::Passkey(_) => None,
     };
-    Some(PresentedSession { session, issuer })
+    Ok(Some(PresentedSession { session, issuer }))
+}
+
+pub(super) fn presented_secret(headers: &HeaderMap) -> Option<Secret> {
+    Secret::from_cookie(&named_cookie(headers, SESSION_COOKIE)?)
+}
+
+pub(super) async fn issue(
+    state: &AppState,
+    headers: &HeaderMap,
+    tx: &mut Transaction<'_>,
+    way: Way,
+    profile_id: Uuid,
+    access_version: i64,
+) -> Result<Issued, IssueError> {
+    let now = Utc::now();
+    let installation = installation_id(&state.session_key);
+    let issued = browser_sessions::issue(
+        tx,
+        Proof {
+            installation_id: installation,
+            profile_id,
+            access_version,
+            way,
+            // A provider callback can succeed with ambient SSO. It does not
+            // prove a fresh, interactive authentication.
+            direct_proof_at: matches!(way, Way::Passkey(_)).then_some(now),
+        },
+        // Keep the release's existing remembered-cookie behavior until the
+        // browser mode selection is available on the sign-in screen.
+        Mode::Personal,
+        now,
+    )
+    .await?;
+    if let Some(previous) = presented_secret(headers) {
+        browser_sessions::revoke_cookie(tx, installation, &previous, now).await?;
+    }
+    Ok(issued)
 }

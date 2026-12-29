@@ -378,15 +378,14 @@ async fn the_workshop_does_not_serve_retired_workspace_paths_or_uninstalled_edit
 async fn signing_back_in_keeps_the_exact_project_bookmark() {
     let database = database().await;
     user(&database.pool, &[]).await;
-    let server = Server::start(host_routes(
-        host(&database.pool).await,
-        Path::new("no-web-build"),
-    ))
-    .await;
+    let host = host(&database.pool).await;
+    let origin = host.public_url.clone();
+    let server = Server::start(host_routes(host, Path::new("no-web-build"))).await;
     let session = session_headers(&database.pool, Way::Passkey(PASSKEY), VERSION).await;
     let signed_out = server
         .client
         .post(format!("{}/logout", server.origin))
+        .header(header::ORIGIN, origin)
         .headers(session)
         .send()
         .await

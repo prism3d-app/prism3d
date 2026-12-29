@@ -518,6 +518,7 @@ async fn client_administration_refuses_an_unverifiable_credential_until_it_retur
     let pool = &database.pool;
     let identity = administrator(pool).await;
     let headers = session_headers(pool, Way::Passkey(PASSKEY), VERSION).await;
+    let caller = verified_caller(&identity, &headers).await;
     fixture_query!(
         execute,
         pool,
