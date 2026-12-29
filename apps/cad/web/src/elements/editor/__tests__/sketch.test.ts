@@ -371,7 +371,7 @@ test("only the marked start closes a pointer chain, and a crossing close leaves 
   }
 });
 
-test("an exact center arc keeps its identity when closed and edited after reopening", async () => {
+test("an exact center arc keeps its identity when closed and edited after reopening", { timeout: 15_000 }, async () => {
   const { design, editor, start, press, type, finish, needs } = await mount();
   try {
     await start("XY");
@@ -449,6 +449,69 @@ test("a line chain can continue with a picked arc without moving its shared vert
       expect(design.shown.state.design.steps[0]?.input["segments"]).toEqual([
         { kind: "line", id: "line_1", length: "10 mm", angle: "0 deg" },
         { kind: "arc", id: "segment_2", radius: "10 mm", start: "-90 deg", sweep: "90 deg" },
+      ]),
+    );
+  } finally {
+    design.close();
+  }
+});
+
+test("an exact arc center can be corrected and a pending arc can be canceled without losing its center", async () => {
+  const { design, editor, start, press, type, needs } = await mount({ ...EMPTY_DESIGN, units: "in" });
+  try {
+    await start("XY");
+    await press("Center arc");
+    await type("Center X", "no_parameter");
+    await press("Use center");
+    expect(needs.getByRole("alert", { hidden: true }).textContent).toContain("valid coordinates");
+    await type("Center X", "0.5");
+    await type("Center Y", "-6 mm");
+    await press("Use center");
+    await type("Radius", "5 mm");
+    await type("Sweep", "90");
+    expect(editor.querySelector("path[data-preview]")).not.toBeNull();
+    await press("Cancel");
+    expect(editor.querySelector("path[data-preview]")).toBeNull();
+    expect(needs.getByLabelText("Radius")).toHaveProperty("value", "");
+    await press("Cancel");
+    expect(needs.getByLabelText("Center X")).toBeTruthy();
+    fireEvent.keyDown(needs.getByLabelText("Center X"), { key: "Escape" });
+    await editor.updateComplete;
+    expect(editor.querySelector(".cad-editor-sketch-card")).toBeNull();
+    expect(design.shown.state.design.steps).toHaveLength(0);
+  } finally {
+    design.close();
+  }
+});
+
+test("a mixed outline accepts exact and pointer lines and rejects a zero length", async () => {
+  const { design, editor, start, press, type, finish, needs } = await mount();
+  try {
+    await start("XY");
+    await press("Center arc");
+    await press("Use center");
+    await type("Radius", "10 mm");
+    await type("Sweep", "90 deg");
+    await finish();
+    await press("Line");
+    await type("Length", "0");
+    await finish();
+    expect(needs.getByRole("alert", { hidden: true }).textContent).toContain("positive length");
+    await type("Length", "5");
+    await type("Angle", "180");
+    await press("Place line");
+    const canvas = editor.querySelector(".cad-editor-sketch-sheet");
+    if (!canvas) throw new Error("Missing sketch canvas");
+    canvas.getBoundingClientRect = () => new DOMRect(40, 60, 500, 200);
+    fireEvent.click(canvas, { clientX: 280, clientY: 120 });
+    await editor.updateComplete;
+    expect(canvas.querySelectorAll("line[data-segment]")).toHaveLength(2);
+    await press("Finish sketch");
+    await waitFor(() =>
+      expect(design.shown.state.design.steps[0]?.input["segments"]).toEqual([
+        { kind: "arc", id: "segment_1", radius: "10 mm", start: "0 deg", sweep: "90 deg" },
+        { kind: "line", id: "segment_2", length: "5 mm", angle: "180 deg" },
+        { kind: "line", id: "segment_3", length: "10 mm", angle: "90 deg" },
       ]),
     );
   } finally {

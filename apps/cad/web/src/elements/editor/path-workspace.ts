@@ -9,13 +9,22 @@ import { positionStart, startCursor } from "./sketch-cursor";
 import { sketchSheet } from "./sketch-sheet";
 
 type Actions = ReturnType<typeof pathActions>;
-const names = { radius: "Radius", start: "Start angle", sweep: "Sweep", length: "Length", angle: "Angle" };
+const names = {
+  x: "Center X",
+  y: "Center Y",
+  radius: "Radius",
+  start: "Start angle",
+  sweep: "Sweep",
+  length: "Length",
+  angle: "Angle",
+};
 const fields = { arc: ["radius", "start", "sweep"], line: ["length", "angle"] } as const;
 const heading = (draft: PathDraft) => (draft.tool === "arc" ? "Center arc" : "Line");
 
 function field(draft: PathDraft, name: PathField, actions: Actions) {
-  const angle = name !== "length" && name !== "radius";
-  return html`<label class="cad-editor-inspection-field">${names[name]}
+  const angle = name === "start" || name === "sweep" || name === "angle";
+  const label = draft.tool === "line" && (name === "x" || name === "y") ? `Start ${name.toUpperCase()}` : names[name];
+  return html`<label class="cad-editor-inspection-field">${label}
     <input class="cad-editor-inspection-input" id=${`cad-path-${name}`} type="text" autocomplete="off"
       maxlength=${MAX_FORMULA_LENGTH} placeholder=${angle ? "deg" : draft.base.design.units}
       .value=${draft.fields[name] ?? ""}
@@ -30,7 +39,8 @@ function hint(draft: PathDraft) {
   if (draft.edit) return "Change the arc’s values, then update it. Finish sketch saves the changes.";
   if (draft.input.close) return "The outline is closed.";
   if (limitReached(draft)) return "This chain has reached the segment limit.";
-  if (!draft.input.x) return "Pick the center. On the canvas, use the arrow keys, then Enter.";
+  if (!draft.input.x)
+    return "Pick the first point or enter its exact coordinates. On the canvas, use the arrows, then Enter.";
   if (draft.tool === "line") return "Pick the next endpoint, or enter a length and angle.";
   if (draft.radial) return "Pick the endpoint or enter a sweep. Positive sweeps go counterclockwise.";
   if (draft.input.segments.length)
@@ -51,6 +61,10 @@ function arcEdits(draft: PathDraft, actions: Actions) {
 }
 
 function placement(draft: PathDraft, actions: Actions) {
+  if (!draft.input.x)
+    return html`
+    <div class="cad-editor-sketch-fields">${field(draft, "x", actions)}${field(draft, "y", actions)}</div>
+    <button type="submit" data-action="primary">${draft.tool === "arc" ? "Use center" : "Use start"}</button>`;
   return html`
     <div class="cad-editor-sketch-fields">${fields[draft.tool].map((name) => field(draft, name, actions))}</div>
     <div class="cad-editor-sketch-actions">
@@ -79,7 +93,7 @@ function pathCard(draft: PathDraft, actions: Actions, shape: ReturnType<typeof r
       <h2 class="cad-editor-sketch-title">${heading(draft)}</h2>
       <p id="cad-line-hint" class="cad-editor-sketch-note">${hint(draft)}</p>
       ${issue ? html`<p role="status" class="cad-editor-sketch-note" data-outline=${issue}>${outlineIssues[issue]}</p>` : nothing}
-      ${canPlace(draft) && input.x ? placement(draft, actions) : nothing}
+      ${canPlace(draft) ? placement(draft, actions) : nothing}
       ${draft.issue ? html`<p role="alert" class="cad-editor-sketch-error">${draft.issue}</p>` : nothing}
       ${arcEdits(draft, actions)}
       ${finishControls(draft, actions, closing)}

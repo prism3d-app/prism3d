@@ -7,7 +7,7 @@ import type { SketchDraft } from "./sketch-workspace";
 export type PathInput = Extract<SketchInput, { shape: "path" }>;
 export type Segment = PathInput["segments"][number];
 export type PathTool = Segment["kind"];
-export type PathField = "radius" | "start" | "sweep" | "length" | "angle";
+export type PathField = "x" | "y" | "radius" | "start" | "sweep" | "length" | "angle";
 export type PathFields = Readonly<Partial<Record<PathField, string>>>;
 
 export interface PathDraft extends SketchDraft {

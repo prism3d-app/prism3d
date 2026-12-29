@@ -46,8 +46,8 @@ Choose the sketch in **Steps** to see it again. You can continue an open chain o
 ## Draw a center arc
 
 Choose **Center arc** in the sketch drawing tools. Pick the center and a start point on the rim,
-then move to the endpoint to preview the sweep and click to place it. From the keyboard, focus the
-canvas, use the arrows to position the center, and press Enter. Enter an exact **Radius**,
+then move to the endpoint to preview the sweep and click to place it. From the keyboard, enter
+**Center X** and **Center Y**, or focus the canvas, use the arrows, and press Enter. Enter an exact **Radius**,
 **Start angle**, and **Sweep**, then choose **Place arc**. A positive sweep goes counterclockwise
 and a negative sweep goes clockwise. For a full turn, use **Circle** instead.
 

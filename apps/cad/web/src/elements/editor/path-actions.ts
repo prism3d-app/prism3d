@@ -11,7 +11,7 @@ import {
   resolved,
 } from "./path-draft";
 import { pathPlacement, radialFields } from "./path-placement";
-import type { Corner } from "./sketch-input";
+import { type Corner, withUnit } from "./sketch-input";
 
 export const pathStart = ".cad-editor-sketch-sheet";
 export const pathFinish = ".cad-editor-sketch-confirm";
@@ -20,15 +20,26 @@ export const pathField = ({ tool }: PathDraft) => (tool === "arc" ? "#cad-path-r
 const hasPendingPlacement = (draft: PathDraft) =>
   draft.edit || draft.radial || draft.hover || draft.issue || Object.keys(draft.fields).length;
 
+type ShowPath = (draft: PathDraft, focus?: string) => void;
+
+function placeCenter(draft: PathDraft, show: ShowPath) {
+  const { fields, input, base } = draft;
+  const units = base.design.units;
+  const placed = { ...input, x: withUnit(fields.x || "0", units), y: withUnit(fields.y || "0", units) };
+  if (resolved(draft, placed)) show(resetPath(draft, placed), pathField(draft));
+  else show({ ...draft, issue: "Enter valid coordinates for the first point." }, "#cad-path-x");
+}
+
 export function pathActions(
   current: () => PathDraft | undefined,
-  show: (draft: PathDraft, focus?: string) => void,
+  show: ShowPath,
   finish: () => void,
   leave: () => void,
 ) {
   const place = (point?: Corner) => {
     const draft = current();
-    if (!draft?.input.x || !canPlace(draft)) return;
+    if (!draft || !canPlace(draft)) return;
+    if (!draft.input.x) return placeCenter(draft, show);
     const made = pathPlacement(draft, point ?? draft.hover);
     if (!made) {
       const issue =
@@ -49,7 +60,7 @@ export function pathActions(
     pick(point: Corner) {
       const draft = current();
       if (!draft || !canPlace(draft) || draft.edit) return;
-      if (!draft.input.x) show({ ...draft, input: atAnchor(draft.input, point) }, pathField(draft));
+      if (!draft.input.x) show(resetPath(draft, atAnchor(draft.input, point)), pathField(draft));
       else if (draft.tool === "arc" && !draft.radial) {
         const fields = radialFields(draft, point);
         if (fields) show({ ...draft, fields, radial: true, hover: undefined, issue: undefined }, "#cad-path-sweep");

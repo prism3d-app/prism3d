@@ -7,7 +7,7 @@ import { freshStorage } from "../../drafts/__tests__/fresh";
 import type { PathAt } from "../../sketch/path";
 import { sketchInputOf } from "../../sketch/sketch";
 import { STEP_TYPES } from "../../step-types";
-import { body, designWith, newOpen, view } from "./cut-fixture";
+import { body, cut, designWith, newOpen, view } from "./cut-fixture";
 
 beforeEach(freshStorage);
 
@@ -117,6 +117,26 @@ test("a reopened line crossing an arc refuses a solid and accepts it after the p
   } finally {
     copy?.close();
     initial.close();
+  }
+});
+
+test("a connected arc and lines cut the selected body with an exact curved face and undo cleanly", async () => {
+  const design = newOpen(withRadius(designWith(saved(quarter))));
+  try {
+    await view(design, 1);
+    expect(await design.run(cut("3 mm"))).toEqual({ ok: true, value: ["s_cutout"] });
+    await view(design, 2);
+    const request = [{ body, kind: "body", index: 0 }] as const;
+    const result = await design.measure(2, request);
+    if (result?.kind !== "body") throw new Error("Expected cut body");
+    expect(result.volumeMm3).toBeCloseTo(6000 - 12 * Math.PI, 6);
+    const names = design.drawing.selection.models[0]?.parts?.topology.faces.flatMap(({ names }) => names);
+    expect(names).toContain("s_cutout/side/rim");
+    design.undo();
+    await view(design, 3);
+    expect(await design.measure(3, request)).toMatchObject({ kind: "body", volumeMm3: expect.closeTo(6000, 6) });
+  } finally {
+    design.close();
   }
 });
 
