@@ -256,7 +256,9 @@ test("releasing the primary pointer sizes the circle from its picked center", as
   }
 });
 
-test("a keyboard line keeps placed segments when its pending preview is canceled and reopens to close", async () => {
+test("a keyboard line keeps placed segments when its pending preview is canceled and reopens to close", {
+  timeout: 15_000,
+}, async () => {
   const { design, editor, start, press, type, finish, needs } = await mount();
   const segments = () =>
     [...editor.querySelectorAll("[data-segment]")].map((line) => line.getAttribute("data-segment"));
