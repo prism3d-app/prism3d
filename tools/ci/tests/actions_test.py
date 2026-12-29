@@ -1,6 +1,7 @@
 import os
 import unittest
 from pathlib import Path
+from subprocess import CompletedProcess
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
@@ -92,26 +93,92 @@ class Gate(unittest.TestCase):
             actions.verify(plan, jobs, self.root, SHA)
 
 
-class SharedCommands(unittest.TestCase):
+class NativePackages(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.dict(os.environ, RUNNER_TEMP=str(self.temp)))
+        self.enterContext(patch("tools.process.subprocess.run", side_effect=self.execute))
+
+    def native(self, statuses: list[int], cell: str = "") -> None:
+        self.commands: list[list[str]] = []
+        self.statuses = iter(statuses)
+        self.sources: dict[Path, str] = {}
+        actions.dispatch(["rust-native", cell] if cell else ["rust-native"])
+
+    def execute(self, command: list[str], **_kwargs: object) -> CompletedProcess[str]:
+        self.commands.append(command)
+        for arg in command:
+            if arg.startswith("Dir::Etc::sourcelist="):
+                path = Path(arg.split("=", 1)[1])
+                self.sources[path] = path.read_text()
+        return CompletedProcess(command, next(self.statuses, 0))
+
     def test_only_the_printer_and_camera_cells_install_codecs(self) -> None:
         for cell in ("printers", "prism3d-devices", "prism3d-workshop", "production", ""):
-            with self.subTest(cell=cell), patch.object(actions, "run") as run:
-                actions.dispatch(["rust-native", cell] if cell else ["rust-native"])
-                update, install = [call.args[0] for call in run.call_args_list]
-                self.assertEqual(update[:2], ["sudo", "apt-get"])
-                self.assertEqual(update[-1], "update")
-                self.assertIn("install", install)
-                self.assertIn("cmake", install)
-                self.assertEqual("ffmpeg" in install, cell in {"printers", "prism3d-devices"})
+            with self.subTest(cell=cell):
+                self.native([], cell)
+                update, download, install = self.commands
+                self.assertEqual(update[:5], ["sudo", "timeout", "--kill-after=5s", "45s", "apt-get"])
+                self.assertEqual(update[-2:], ["update", "--error-on=any"])
+                self.assertEqual(download[:5], ["sudo", "timeout", "--kill-after=5s", "60s", "apt-get"])
+                packages = ["build-essential", "pkg-config", "libssl-dev", "libseccomp-dev", "cmake"]
+                if cell in {"printers", "prism3d-devices"}:
+                    packages.append("ffmpeg")
+                args = ["-y", "--no-install-recommends", *packages]
+                self.assertEqual(download[download.index("install") :], ["install", "--download-only", *args])
+                self.assertEqual(install, ["sudo", "apt-get", "install", "--no-download", *args])
+                self.assertFalse(self.sources)
 
-    def test_native_setup_stops_on_a_failed_refresh_or_install(self) -> None:
-        for failed in (1, 2):
-            with self.subTest(failed=failed), patch.object(actions, "run") as run:
-                run.side_effect = [None] * (failed - 1) + [ToolError("apt failed")]
+    def test_failed_update_or_timed_out_download_refetches_from_signed_ubuntu_archive(self) -> None:
+        for primary in ([100], [0, 124]):
+            with self.subTest(primary=primary):
+                self.native(primary, "printers")
+                update, download, install = self.commands[len(primary) :]
+                (source,) = self.sources
+                self.assertTrue(source.is_relative_to(self.temp))
+                self.assertFalse(source.exists())
+                self.assertEqual(source.suffix, ".sources")
+                self.assertEqual(
+                    dict(line.split(": ", 1) for line in self.sources[source].splitlines()),
+                    {
+                        "Types": "deb",
+                        "URIs": "https://archive.ubuntu.com/ubuntu/",
+                        "Suites": "noble noble-updates noble-security",
+                        "Components": "main universe",
+                        "Signed-By": "/usr/share/keyrings/ubuntu-archive-keyring.gpg",
+                    },
+                )
+                for command in (update, download, install):
+                    self.assertIn(f"Dir::Etc::sourcelist={source}", command)
+                    self.assertIn("Dir::Etc::sourceparts=-", command)
+                self.assertEqual(update[:5], self.commands[0][:5])
+                self.assertEqual(update[-2:], ["update", "--error-on=any"])
+                self.assertEqual(download[:5], ["sudo", "timeout", "--kill-after=5s", "60s", "apt-get"])
+                self.assertIn("--download-only", download)
+                self.assertIn("--no-download", install)
+                self.assertEqual(download[-1], "ffmpeg")
+                self.assertEqual(install[-1], "ffmpeg")
+
+    def test_second_fetch_failure_never_installs_or_retries(self) -> None:
+        for statuses in ([124, 100], [0, 100, 0, 124]):
+            with self.subTest(statuses=statuses):
                 with self.assertRaises(ToolError):
-                    actions.dispatch(["rust-native", "production"])
-                self.assertEqual(run.call_count, failed)
+                    self.native(statuses)
+                self.assertEqual(len(self.commands), len(statuses))
+                self.assertTrue(all("update" in cmd or "--download-only" in cmd for cmd in self.commands))
+                self.assertEqual(list(self.temp.iterdir()), [])
 
+    def test_install_failure_is_final_on_either_source(self) -> None:
+        for statuses in ([0, 0, 100], [100, 0, 0, 100]):
+            with self.subTest(statuses=statuses):
+                with self.assertRaises(ToolError):
+                    self.native(statuses)
+                self.assertEqual(len(self.commands), len(statuses))
+                self.assertIn("--no-download", self.commands[-1])
+                self.assertEqual(list(self.temp.iterdir()), [])
+
+
+class SharedCommands(unittest.TestCase):
     def test_actions_unittest_command_does_not_run_a_reporter(self) -> None:
         steps = selected_steps("scripts", {"python"}, False)
         self.assertEqual(steps[-1].command.split(maxsplit=4)[:4], ["python3", "-B", "-m", "unittest"])

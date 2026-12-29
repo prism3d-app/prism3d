@@ -1351,10 +1351,16 @@ snapshot. The [Docker image cache](#e2e-build-cache) is separate.
 
 Rust toolchain setup, [cache restore or lookup](../../.github/actions/ci-rust-cache/action.yml)
 and native package installation appear as separate Actions steps, each limited to five
-minutes. The native step logs the package index refresh and installation times separately.
-Only the Printers and camera test cells install FFmpeg. The snapshot build and Rust tests
-run outside these setup limits. If a runner stalls during setup, check the failed step and
-use **Re-run failed jobs** on the same merge to reuse completed work.
+minutes. Only the Printers and camera test cells install FFmpeg. The snapshot build and
+Rust tests run outside these setup limits.
+
+The native step times the index refresh, download and installation separately. Even if
+the mirror keeps sending data, GNU `timeout` stops a refresh after 45 seconds or a
+download after 60 seconds, with five seconds each before a forced stop. If either fails,
+`rust-native` tries both once more using a temporary Ubuntu 24.04 source for
+`archive.ubuntu.com` and the Ubuntu archive keyring. It leaves the runner's configured
+sources alone. A second failure stops the step. Only after a successful download does
+`apt-get install --no-download` run, once. This recovery never retries installation or tests.
 
 | Owner | Packages |
 | --- | --- |
