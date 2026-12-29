@@ -1,8 +1,9 @@
-use axum::extract::{OriginalUri, State};
+use axum::extract::{OriginalUri, Path, State, rejection::PathRejection};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
 use prism3d_contracts::host::identity_v1::{Action, Identity, IdentityError};
 use prism3d_identity::Host;
+use uuid::Uuid;
 
 use crate::LocalIdentity;
 
@@ -23,8 +24,14 @@ async fn authorize(host: &Host, headers: &HeaderMap) -> Result<(), IdentityError
 pub(super) async fn page(
     State(host): State<Host>,
     OriginalUri(uri): OriginalUri,
+    upload: Result<Option<Path<Uuid>>, PathRejection>,
     headers: HeaderMap,
 ) -> Response {
+    // Only the upload detail route has a path parameter. Refuse a malformed ID
+    // before admission; artifact ownership is still checked by the Projects API.
+    if upload.is_err() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
     let Some(index) = &host.web_index else {
         return StatusCode::NOT_FOUND.into_response();
     };

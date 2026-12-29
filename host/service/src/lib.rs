@@ -17,6 +17,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 pub mod admission;
 pub mod capture;
 mod config;
+mod console_address;
 #[cfg(test)]
 #[path = "../../../crates/contracts/tests/devices_v1/conformance.rs"]
 mod device_conformance;
@@ -47,6 +48,7 @@ pub use config::{
     BundleConfig, HostDatabaseConfig, LocalConfig, PreparedLocal, StartupError, prepare_local,
     read_settings_key, web_root,
 };
+pub use console_address::console_workshop_address;
 pub use identity::{
     LocalAutomationPermissions, LocalHomeAssistant, LocalIdentity, LocalProductionSubmitters,
     hold_local_filament_administration,

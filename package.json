@@ -38,7 +38,7 @@
     "@stoplight/spectral-parsers": "1.0.5",
     "@stoplight/spectral-ref-resolver": "1.0.5",
     "@stoplight/spectral-rulesets": "1.23.1",
-    "@types/bun": "1.4.5",
+    "@types/bun": "1.5.0",
     "dependency-cruiser": "18.9.1",
     "lit-analyzer": "2.0.3",
     "typescript": "5.9.3"

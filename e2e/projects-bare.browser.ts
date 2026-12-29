@@ -53,19 +53,18 @@ test("the bare Workspace bookmark opens Library without requesting release confi
 test("a bare placement uses its original asset directory after in-app history moves to a nested route", async ({
   page,
 }) => {
-  await page.route("**/api/projects/artifacts", (route) =>
+  await page.route("**/api/projects/library", (route) =>
     route.fulfill({
-      json: { artifacts: [] },
-      headers: { "X-Prism3D-Import-Scope": "fixture" },
+      json: { projects: [], storage_configured: true },
     }),
   );
   await page.goto("/");
   await configureProjectSession(page);
-  await page.evaluate(() => history.pushState(null, "", "/workspace/uploads"));
-  const stylesheet = page.waitForResponse("**/elements/projects-print-uploads.css");
+  await page.evaluate(() => history.pushState(null, "", "/workspace/library/import"));
+  const stylesheet = page.waitForResponse("**/elements/projects-import-project.css");
   await page.getByRole("button", { name: "Show projects-page", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Your print uploads" })).toBeVisible();
-  expect(new URL((await stylesheet).url()).pathname).toBe("/elements/projects-print-uploads.css");
+  await expect(page.getByRole("heading", { name: "Add to Library", level: 2 })).toBeVisible();
+  expect(new URL((await stylesheet).url()).pathname).toBe("/elements/projects-import-project.css");
 });
 
 test("the bare host refuses both an unknown Projects element and another owner without requesting either", async ({

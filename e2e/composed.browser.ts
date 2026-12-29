@@ -16,6 +16,7 @@ import { checkSliceTarget } from "./slice-target";
 import { openEarlierFromLibrary } from "./slicer-library";
 import { previewEarlierToolpath } from "./slicer-toolpath";
 import { remainingWeight } from "./spool-reading";
+import { checkPrivatePrintUploads } from "./workshop-print-uploads";
 import { expectLiveSlotSpool, openSlotDetails, slotPrinter } from "./workshop-spool";
 
 const admitted = test.extend<{ visitor: Page }>({
@@ -139,6 +140,13 @@ admitted(
 admitted("the installed Slicer draws the chosen saved G-code, never the newer revision", async ({ page }, info) => {
   await previewEarlierToolpath(page, info, true);
 });
+
+admitted(
+  "Print queue opens a private upload that can be kept or recovered without exposing its bookmark to another profile",
+  async ({ page: admin, visitor }, info) => {
+    await checkPrivatePrintUploads(admin, visitor, info);
+  },
+);
 
 admitted.describe("Library editor handoff", () => {
   for (const { title, run } of libraryEditorScenarios) admitted(title, ({ page }) => run(page));

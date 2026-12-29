@@ -20,7 +20,7 @@ pub use database::HostDatabaseConfig;
 
 // This is deployment configuration, not a TLS or DNS readiness claim.
 fn announce_local_address(origin: &str) {
-    let on_host_only = origin.starts_with("http://");
+    let on_host_only = super::console_address::on_host_only(origin);
     let guidance = if on_host_only {
         "Use this workshop address only in a browser on this server."
     } else {

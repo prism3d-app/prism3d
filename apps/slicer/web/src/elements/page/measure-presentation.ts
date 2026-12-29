@@ -1,0 +1,68 @@
+import { type Marks, NO_MARKS, type Stroke } from "@prism3d/shared/viewport";
+import type { MeasureValue } from "../../../../../../shared/web/src/viewport/measure-panel";
+import { type MeasurePick, readFeatures } from "../../measure/feature-reading";
+
+export type PickKind = MeasurePick["kind"];
+export type Picks = readonly [] | readonly [MeasurePick] | readonly [MeasurePick, MeasurePick];
+
+export const pickNames = { point: "Point", edge: "Mesh edge", face: "Planar face" } as const;
+
+const units = { length: " mm", area: " mm²", angle: "°", distance: " mm" } as const;
+
+export function measureValues(picks: Picks): readonly MeasureValue[] {
+  const points = picks.every(({ kind }) => kind === "point");
+  const labels = {
+    length: "Length",
+    area: "Area",
+    distance: points ? "Point distance" : "Shortest distance",
+    angle: picks[0]?.kind === "edge" ? "Edge angle" : "Plane angle",
+  };
+  return readFeatures(picks).map(({ kind, value }) => ({
+    label: labels[kind],
+    text: `${value.toFixed(2)}${units[kind]}`,
+  }));
+}
+
+const blue = [0.1, 0.63, 0.92] as const;
+
+function mark(pick: MeasurePick): Stroke {
+  if (pick.kind === "point")
+    return { points: new Float32Array([...pick.position, ...pick.position]), color: blue, width: 9 };
+  const lines = pick.kind === "edge" ? [pick.ends] : pick.outline;
+  return { points: new Float32Array(lines.flatMap(([a, b]) => [...a, ...b])), color: blue, width: 3 };
+}
+
+export function measureMarks(picks: Picks | undefined): Marks {
+  return picks?.length ? { tints: [], strokes: picks.map(mark) } : NO_MARKS;
+}
+
+const misses = {
+  point: "No model surface at that location. ",
+  edge: "No visible mesh edge near that location. ",
+  face: "No visible planar face at that location. ",
+};
+const targets = {
+  point: "location on a visible model surface",
+  edge: "visible mesh edge",
+  face: "visible planar face",
+};
+
+function resultNote(picks: Picks, target: string, values: readonly MeasureValue[]) {
+  const notes = ["Approximate — measured from mesh triangles."];
+  if (picks.length === 2 && !values.some(({ label }) => label.endsWith("distance")))
+    notes.push("Shortest distance is unavailable for these picks.");
+  if (picks.length === 2 && picks.every(({ kind }) => kind === "point") && values.length === 1)
+    notes.push("Plane angle is unavailable for these points.");
+  notes.push(picks.length === 2 ? "Click to start a new pair." : `Click a ${target} to add a second pick.`);
+  return notes.join(" ");
+}
+
+export function pickNote(picks: Picks, kind: PickKind, miss: boolean, values: readonly MeasureValue[]) {
+  const prefix = miss ? misses[kind] : "";
+  const target = targets[kind];
+  if (!values.length && picks.length < 2) {
+    const which = kind !== "point" ? "a" : picks.length ? "a second" : "the first";
+    return `${prefix}Click ${which} ${target}.`;
+  }
+  return prefix + resultNote(picks, target, values);
+}

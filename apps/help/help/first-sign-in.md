@@ -23,6 +23,20 @@ kubectl -n inventory logs deployment/filament-inventory -c filament | grep -E "w
 
 Use the newest address and setup code. Open `/login` at the exact address in `workshop_origin`. If it says `on_host_only=true`, open it in a browser on the server itself. For HTTPS, check that the browser shows that exact origin without a certificate warning. Only then look for **Set up this workshop** or **Set up Filament**.
 
+To open a configured HTTPS address on a phone, the operator can show an address-only QR in the deployment terminal. Run only the line for your installation:
+
+```sh
+docker compose -p workshop -f compose.yaml exec prism3d prism3d workshop-address
+docker compose -p inventory -f compose.filament.yaml exec filament filament-service workshop-address
+```
+
+```sh
+kubectl -n workshop exec -it statefulset/prism3d-workshop -c prism3d -- prism3d workshop-address
+kubectl -n inventory exec -it deployment/filament-inventory -c filament -- filament-service workshop-address
+```
+
+Scanning only opens the address. It does not sign you in or transfer the setup code. Compare the address shown by your browser with the one in the terminal. If the certificate is not trusted, stop before entering a code. The command prints no QR for an address that can only be used on the server.
+
 Until a profile exists, each start replaces the code. If you lost it, restart the sign-in service when it's safe. Don't share logs, codes or screenshots.
 
 ## Create the first profile

@@ -1,13 +1,18 @@
 import { html, nothing } from "lit";
-import { projectLink, UPLOADS, uploadAddress } from "../../screen/navigation";
+import { PRINT_UPLOADS, printUploadAddress } from "../../../../../../shared/web/src/print-uploads";
 import { type Attempt, type PrintUpload, UploadRefused } from "./api";
 import { status } from "./status";
-import { action, aside, detailTitle, frame, listTitle, uploadBanner } from "./views";
+import { action, aside, detailTitle, frame, listTitle, uploadBanner, uploadLink } from "./views";
 
 export type Send = { attempt: Attempt; pending: boolean; error?: Error };
 type Picker = { select: (event: Event) => void; choose: () => void; retry: () => void };
 
-export function uploadRows(uploads: PrintUpload[], send: Send | undefined, { select, choose, retry }: Picker) {
+export function uploadRows(
+  uploads: PrintUpload[],
+  send: Send | undefined,
+  { select, choose, retry }: Picker,
+  page: Document,
+) {
   return frame(
     "list",
     listTitle,
@@ -16,7 +21,7 @@ export function uploadRows(uploads: PrintUpload[], send: Send | undefined, { sel
         uploads.length
           ? html`<ul class="projects-print-uploads-list">${uploads.map(
               (upload) => html`<li>
-          ${projectLink(uploadAddress(upload.id), upload.original.file_name)}
+          ${uploadLink(printUploadAddress(upload.id), upload.original.file_name, page)}
           <p class="projects-print-uploads-note">${status(upload)}</p>
         </li>`,
             )}</ul>`
@@ -25,13 +30,14 @@ export function uploadRows(uploads: PrintUpload[], send: Send | undefined, { sel
       ${send ? progress(send, retry) : nothing}
       <input hidden type="file" aria-label="Sliced file" accept=".gcode,.bgcode,.3mf" @change=${select}>
       ${action("Upload a file", choose, send?.pending)}
-    </section>${aside("Only yours", "Other people's uploads, projects and prints are never listed here.")}`,
+    </section>${aside("Only yours", "Only you can see these uploads. Uploading does not add a job or start a print.")}`,
+    page,
   );
 }
 
-export function failure(signIn: boolean, retry: () => void, path = UPLOADS) {
+export function failure(signIn: boolean, retry: () => void, path: string, page: Document) {
   return frame(
-    path === UPLOADS ? "list" : "detail",
+    path === PRINT_UPLOADS ? "list" : "detail",
     listTitle,
     html`<section class="card projects-print-uploads-panel">
       ${
@@ -41,18 +47,20 @@ export function failure(signIn: boolean, retry: () => void, path = UPLOADS) {
       }
       ${action("Try again", retry)}
     </section>`,
+    page,
   );
 }
 
-export function missing() {
+export function missing(page: Document) {
   return frame(
     "detail",
     detailTitle,
     html`<section class="card projects-print-uploads-panel" data-missing>
       <h2 class="projects-print-uploads-heading">This upload isn't available</h2>
       <p class="projects-print-uploads-note">It may belong to someone else or may have been removed. Nothing more is shown.</p>
-      ${projectLink(UPLOADS, "Back to Print uploads", { className: "projects-print-uploads-action" })}
+      ${uploadLink(PRINT_UPLOADS, "Back to Print uploads", page)}
     </section>`,
+    page,
   );
 }
 

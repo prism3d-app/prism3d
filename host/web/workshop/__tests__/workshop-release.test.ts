@@ -147,7 +147,6 @@ test.each([
 });
 
 test.each([
-  ["/printers/queue", "production-page", "Print queue"],
   ["/printers/maintenance", "printers-maintenance", "Maintenance"],
   ["/printers/parts", "printers-parts", "Parts & supplies"],
 ])("%s places a read-only placeholder without opening the fleet or queue API", async (path, tag, label) => {
@@ -160,6 +159,19 @@ test.each([
   for (const role of ["button", "link", "textbox"]) expect(main.queryByRole(role)).toBeNull();
   expect(screen.getByRole("link", { name: label }).getAttribute("aria-current")).toBe("page");
   expect(screen.queryByRole("status")).toBeNull();
+  expect(api.sent("GET", "/api/production/queue")).toEqual([]);
+  expect(api.sent("GET", "/api/printers")).toEqual([]);
+});
+
+test("Print queue links to private uploads without loading printers, scheduling or private data", async () => {
+  const api = fakeApi({ [permissions]: { body: admin } });
+  await open("/printers/queue");
+  const main = within(screen.getByRole("main"));
+  await main.findByRole("heading", { name: "Print queue", level: 1 });
+  expect(main.getByRole("heading", { name: "Scheduling is not available yet" })).toBeTruthy();
+  expect(main.getByRole("link", { name: "Open Print uploads" }).getAttribute("href")).toBe("/printers/queue/uploads");
+  expect(main.queryByRole("button")).toBeNull();
+  expect(api.sent("GET", "/api/projects/artifacts")).toEqual([]);
   expect(api.sent("GET", "/api/production/queue")).toEqual([]);
   expect(api.sent("GET", "/api/printers")).toEqual([]);
 });

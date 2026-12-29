@@ -7,15 +7,12 @@ const WORKSPACE = "/workspace";
 export const LIBRARY = `${WORKSPACE}/library`;
 export const DISCOVER = `${WORKSPACE}/discover`;
 export const IMPORT_PROJECT = `${LIBRARY}/import`;
-export const UPLOADS = `${WORKSPACE}/uploads`;
 
 const PROJECTS = `${LIBRARY}/projects`;
 const projectDetails = new RegExp(`^${PROJECTS}/([^/]+)$`);
-const uploadDetails = new RegExp(`^${UPLOADS}/([^/]+)$`);
 
 export const isLibraryList = (path: string) => path === WORKSPACE || path === LIBRARY;
 export const inLibrary = (path: string) => isLibraryList(path) || path.startsWith(`${LIBRARY}/`);
-export const inUploads = (path: string) => path === UPLOADS || uploadDetails.test(path);
 
 function logicalPath(pathname: string, page: Document) {
   const prefix = projectsIngress(page);
@@ -31,11 +28,6 @@ export function projectPath(pathname: string, page = document) {
 export const projectAddress = (id: string) => `${PROJECTS}/${encodeURIComponent(id)}`;
 export const referenceAddress = `${IMPORT_PROJECT}?source=reference`;
 export const attachAddress = (id: string) => `${IMPORT_PROJECT}?project=${encodeURIComponent(id)}`;
-export const uploadAddress = (id: string) => `${UPLOADS}/${encodeURIComponent(id)}`;
-export const uploadId = (path: string) => {
-  const segment = uploadDetails.exec(path)?.[1];
-  return segment && /^[\w-]+$/.test(segment) ? segment : undefined;
-};
 
 export function projectId(path: string) {
   const segment = projectDetails.exec(path)?.[1];

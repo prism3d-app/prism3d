@@ -24,8 +24,8 @@ bookmark neither bypasses sign-in nor grants authority to print.
 | `/workspace/library/projects/{id}` | The requested project, not the list |
 | `/workspace/cad` | Workspace → CAD (desktop only) |
 | `/workspace/slicer` | Workspace → Slicer (desktop only) |
-| `/workspace/uploads` | Direct private uploads address, pending the Print queue move in #1289 |
-| `/workspace/uploads/{id}` | The requested print upload, only for the person who uploaded it |
+| `/printers/queue/uploads` | Private uploads reached from Print queue in Workflow-enabled Workshop only |
+| `/printers/queue/uploads/{id}` | The requested print upload, only for the profile that uploaded it |
 
 The [approved Workspace addresses](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7554) replace the old Projects and Library page paths without aliases. [#1306](https://github.com/prism3d-app/prism3d/issues/1306) adds the installed editors after Library and Discover in the desktop Workspace menu: CAD, then Slicer. The phone menu omits both. Each editor owns its start screen; opening it from Workspace doesn't require a project or a printer. Do not treat the address review screen as a product page.
 
@@ -73,7 +73,7 @@ does not change project organization, file history, or anyone's resume position.
 
 ### Print uploads
 
-[Print uploads](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1140-8916) lists a person's own sliced files, how long each stays, and why one can't be discarded. Discarding asks first and can be undone for 7 days. The frames also show actions that need features Projects doesn't have yet: **Choose plates & copies**, **View print** and printer names arrive with [#31](https://github.com/prism3d-app/prism3d/issues/31). Don't show them, or tell people to print or attach a file, before they work. The frames for turning automatic removal off don't apply, because the periods are fixed.
+[Printers → Print queue](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1157-3659) opens [Your print uploads](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1140-8916) ([phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1140-8960)) in a workflow-enabled Workshop. The list shows only the current profile's sliced files, how long each stays, and why one can't be discarded. Discarding asks first and can be undone for 7 days. Uploading doesn't schedule or start a print. Standalone Workspace has no upload destination; its existing Library saves and device downloads are unchanged.
 
 ## Library intake beyond one 3MF
 
