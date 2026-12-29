@@ -1,6 +1,6 @@
 //! A schedule counts from the log, not a second record of completed work.
-mod schedule;
-mod store;
+pub(super) mod schedule;
+pub(super) mod store;
 
 use axum::Json;
 use axum::Router;
@@ -18,7 +18,7 @@ use crate::permissions::{Access, Action};
 use super::{
     Draft, PART_LIMIT, WORK_LIMIT, check_displayed_access, checked_text, commit, meter, write,
 };
-use schedule::Unit;
+use schedule::{Count, Unit};
 
 pub(super) use store::{ScheduledTask, tasks};
 
@@ -63,22 +63,37 @@ pub(super) fn performed_date(date: NaiveDate, today: NaiveDate) -> ApiResult<()>
 struct TaskDraft {
     work: String,
     part: Option<String>,
-    interval_count: Option<i32>,
+    interval_count: Option<f64>,
     interval_unit: Option<Unit>,
-    interval_hours: Option<i32>,
+    interval_hours: Option<f64>,
+}
+
+pub(super) struct TaskSpec {
+    pub(super) work: String,
+    pub(super) part: Option<String>,
+    pub(super) interval_count: Option<Count>,
+    pub(super) interval_unit: Option<Unit>,
+    pub(super) interval_hours: Option<Count>,
 }
 
 impl TaskDraft {
-    fn validate(mut self) -> ApiResult<Self> {
-        self.work = checked_text(Some(self.work), WORK_LIMIT, "maintenance_work")?.ok_or(
+    fn validate(self) -> ApiResult<TaskSpec> {
+        let work = checked_text(Some(self.work), WORK_LIMIT, "maintenance_work")?.ok_or(
             ApiError::CodedRefusal {
                 code: "maintenance_work",
                 reason: "Enter a task name.",
             },
         )?;
-        self.part = checked_text(self.part, PART_LIMIT, "maintenance_part")?;
-        schedule::validate(self.interval_count, self.interval_unit, self.interval_hours)?;
-        Ok(self)
+        let part = checked_text(self.part, PART_LIMIT, "maintenance_part")?;
+        let (interval_count, interval_hours) =
+            schedule::validate(self.interval_count, self.interval_unit, self.interval_hours)?;
+        Ok(TaskSpec {
+            work,
+            part,
+            interval_count,
+            interval_unit: self.interval_unit,
+            interval_hours,
+        })
     }
 }
 
@@ -141,13 +156,25 @@ async fn edit(
     } = body.map_err(unread_body)?.0;
     let draft = draft.validate()?;
     let (mut tx, _, _grant) = write(&state, &headers, printer.into(), Action::Administer).await?;
-    let progress = if draft.interval_hours.is_some() {
-        meter::task_start(&mut tx, printer, true).await?
-    } else {
-        None
-    };
+    let progress = edit_progress(&mut tx, printer, task, &draft).await?;
     store::edit(&mut tx, printer, task, draft, enabled, progress).await?;
     commit(tx, &state, printer.into(), StatusCode::NO_CONTENT).await
+}
+
+async fn edit_progress(
+    tx: &mut crate::database::Transaction<'_>,
+    printer: Uuid,
+    task: Uuid,
+    draft: &TaskSpec,
+) -> ApiResult<Option<i64>> {
+    if draft.interval_hours.is_none() {
+        return Ok(None);
+    }
+    let progress = meter::task_start(tx, printer, false).await?;
+    if progress.is_none() && !store::has_hours_baseline(tx, printer, task).await? {
+        return Err(meter::hours_required());
+    }
+    Ok(progress)
 }
 
 async fn remove(

@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use prism3d_contracts::host::identity_v1::ProfileId;
@@ -6,7 +8,7 @@ use sea_query::{Expr, ExprTrait, LockType, Order, Query};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{Draft, calendar, meter};
+use super::{Draft, calendar, meter, recommendations};
 use crate::database::{Pool, Transaction, expressions::lock, query_tx};
 use crate::error::{ApiError, ApiResult, internal};
 use crate::permissions::Access;
@@ -27,6 +29,10 @@ struct Printer {
     location: Option<String>,
     #[sqlx(skip)]
     print_hours: meter::View,
+    #[serde(skip)]
+    maintenance_recommendations_enabled: bool,
+    #[sqlx(skip)]
+    recommendations: Option<recommendations::Availability>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -83,7 +89,7 @@ pub(super) async fn list(pool: &Pool, actor: &Access) -> sqlx::Result<Log> {
     let today = calendar::today();
     let registry = visible
         .clone()
-        .columns(["id", "name", "model", "location"])
+        .columns(["id", "name", "model", "location", recommendations::ENABLED])
         .order_by("name", Order::Asc)
         .order_by("id", Order::Asc)
         .take();
@@ -111,13 +117,24 @@ pub(super) async fn list(pool: &Pool, actor: &Access) -> sqlx::Result<Log> {
     let hours = HoursStore::current_many(&mut tx, &ids).await?;
     let tasks = calendar::tasks(&mut tx, actor, today, &hours).await?;
     tx.commit().await?;
+    let needs_hours: BTreeSet<_> = tasks
+        .iter()
+        .filter_map(calendar::ScheduledTask::printer_needing_hours)
+        .collect();
     for printer in &mut printers {
+        let reading = hours.get(&printer.id);
+        printer.recommendations = recommendations::availability(
+            printer.model.as_deref(),
+            printer.maintenance_recommendations_enabled,
+            needs_hours.contains(&printer.id)
+                && reading.and_then(|reading| reading.seconds).is_none(),
+        );
         printer.model = printer
             .model
             .as_deref()
             .and_then(super::super::models::find)
             .map(|model| model.name.to_owned());
-        if let Some(reading) = hours.get(&printer.id) {
+        if let Some(reading) = reading {
             printer.print_hours = reading.into();
         }
     }

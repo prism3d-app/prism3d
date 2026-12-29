@@ -79,6 +79,7 @@ impl Runtime {
         clips: Option<Arc<crate::ClipStorage>>,
     ) -> Result<Self, sqlx::Error> {
         crate::ClipStorage::bind(&ports.pool, clips.as_deref()).await?;
+        printers::seed_maintenance_recommendations(&ports.pool).await?;
         let changes = Changes::start(
             ports.pool.clone(),
             equipment.filaments.clone(),

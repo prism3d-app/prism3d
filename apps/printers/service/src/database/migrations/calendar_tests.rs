@@ -148,12 +148,18 @@ async fn print_hour_upgrade_keeps_existing_calendar_tasks_linked_to_their_histor
     query_pool!(pool, history, query_with, execute).unwrap();
     pool.migrate().await.unwrap();
     let schedule = Query::select()
-        .columns(["interval_count", "interval_unit", "interval_hours"])
+        .columns([
+            "interval_count",
+            "interval_unit",
+            "interval_hours",
+            "interval_count_half",
+            "interval_hours_half",
+        ])
         .from("printer_maintenance_tasks")
         .take();
-    let saved: (i32, String, Option<i32>) =
+    let saved: (i32, String, Option<i32>, bool, bool) =
         query_pool!(pool, schedule, query_as_with, fetch_one).unwrap();
-    assert_eq!(saved, (2, "weeks".into(), None));
+    assert_eq!(saved, (2, "weeks".into(), None, false, false));
     assert_completion(pool, (author, date, Some(task), None)).await;
     let remove = Query::delete()
         .from_table("printer_maintenance_tasks")

@@ -51,6 +51,25 @@ async fn shared(w: &Workshop) -> Shared {
     .unwrap()
 }
 
+async fn assert_shared_maintenance(w: &Workshop, printer: Uuid) {
+    let recommendations: Vec<(Uuid, String, i32, i32)> = machines_query!(
+        &w.pool,
+        query_as,
+        fetch_all,
+        "select printer_id, model, minimum, maximum from printer_maintenance_recommendations
+         where task_id is not null and unit = 'hours' order by minimum"
+    )
+    .unwrap();
+    assert_eq!(
+        recommendations,
+        [
+            (printer, "prusa-xl".into(), 200, 300),
+            (printer, "prusa-xl".into(), 500, 500),
+            (printer, "prusa-xl".into(), 600, 800),
+        ]
+    );
+}
+
 #[tokio::test]
 async fn first_enrollment_shares_only_the_explicit_local_connection_and_camera() {
     let db = common::database().await;
@@ -80,6 +99,7 @@ async fn first_enrollment_shares_only_the_explicit_local_connection_and_camera()
             camera_source: "disabled".into(),
         }
     );
+    assert_shared_maintenance(&w, row.id).await;
     let jobs = tokio::time::timeout(Duration::from_secs(5), observed_jobs(&w.pool))
         .await
         .unwrap();

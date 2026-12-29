@@ -12,6 +12,7 @@ use crate::startup_tests::{IdentityFixture, listener, test_runtime};
 use crate::test_database::Database;
 
 mod hours;
+mod recommendations;
 
 struct Fixture {
     db: Database,

@@ -4,6 +4,7 @@ import type { MaintenanceGroup } from "../../settings/preferences";
 import type { Change, Draft, Entry, HoursDraft, Log, LogAnswer, Printer, ProfileId, Task, TaskDraft } from "./api";
 import { history, logHeading, printerLinks } from "./history";
 import { initialHoursSource, printHoursCard } from "./print-hours";
+import { recommendationsCard } from "./recommendations";
 import { type RepeatMode, repeatMode } from "./task-schedule";
 import { dueSections, printerTasks, type TaskActions } from "./tasks";
 
@@ -109,8 +110,11 @@ export function work(data: Log, selected: Printer | undefined, actions: Overview
     const author = selected.print_hours.baseline_by;
     return html`${dates}<div class="printers-maintenance-printer-layout">
       ${printerTasks(selected, data, true, tasks)}
-      ${printHoursCard(selected, { ...actions, edit: editHours, enteredBy: author ? actions.profileName(author) : undefined })}
       ${log}
+      <div class="printers-maintenance-sidebar">
+        ${printHoursCard(selected, { ...actions, edit: editHours, enteredBy: author ? actions.profileName(author) : undefined })}
+        ${recommendationsCard(selected, data.tasks, { ...actions, editHours })}
+      </div>
     </div>`;
   }
   return html`${dates}${overview(data, actions, tasks, log)}`;

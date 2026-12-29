@@ -159,3 +159,14 @@ historical snapshot stays unknown. Use the
 latest completion for both triggers; either can be due without the other.
 Deleting the printer deletes its hour evidence as well as its tasks and log.
 No part of this state authorizes a command or requires another app's database.
+
+**[#1324](https://github.com/prism3d-app/prism3d/issues/1324):** A bundled
+manufacturer catalog is keyed by exact saved model and stable recommendation
+key. Startup and printer setup materialize the same ordinary tasks in
+Machines, with their original source and bounds. A surviving key with no
+task records a removal; subsequent releases only insert missing keys and
+never overwrite existing tasks or resurrect a removed one. A model change
+only exposes defaults for the newly selected model and keeps the previous
+decisions and history. The per-printer pause does not change individual
+task toggles and does not apply to custom tasks. Store whole intervals and
+half-unit flags instead of rounding a manufacturer’s numeric range.

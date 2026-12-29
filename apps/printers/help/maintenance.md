@@ -7,6 +7,16 @@ Open **Printers → Maintenance** to see what is **Due**, what is **Coming up**,
 
 Reminders and the log work while the printer is offline. They don’t send notifications, change printer status, or block, pause or delay a print. Personal Prusa Connect printers without a workshop connection do not have shared tasks or history.
 
+## Manufacturer recommendations
+
+New and existing workshop printers start with the maintenance intervals the manufacturer publishes for that model, where Prism3D supports the interval. A model without verified guidance starts without recommended tasks. Open a task’s source link to see the manufacturer’s instructions before doing the work.
+
+When the manufacturer gives a range, Prism3D uses its midpoint. For example, a published range of 3–6 months starts at 4½ months. The original range stays visible even if an Admin changes the interval. Half-month reminders fall on the first UTC date at or after the midpoint between the two calendar dates.
+
+Admins can turn off individual reminders or pause the whole set in **Recommended tasks**. Pausing the set leaves custom reminders alone. Resuming it keeps individual choices, and updates don’t restore removed tasks or overwrite edits.
+
+The initial calendar countdown starts when the task was added. A print-hour reminder waits for a usable reading or starting hours; you can enter those later without holding up setup or calendar reminders. Starting hours don’t make a printer without usable print-time reports count time automatically.
+
 ## Schedule a task
 
 1. Open the printer’s Maintenance page and choose **Add task**. Only an Admin can manage tasks. Tasks are optional.

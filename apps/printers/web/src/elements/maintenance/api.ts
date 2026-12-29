@@ -2,87 +2,19 @@ import type { Mutation, RequestContext, Resource } from "@prism3d/shared/runtime
 import * as z from "zod/mini";
 import { maintenanceAccess } from "../../fleet-data/maintenance";
 import { maintenanceDueKey, maintenanceLogKey, printersOwner } from "../../fleet-data/resources";
+import { type Draft, type Entry, type Log, logSchema, type Task, type TaskDraft } from "./wire";
+
+export type { Draft, Entry, Log, Printer, PrintHours, Task, TaskDraft } from "./wire";
 
 export type PrinterId = string;
 export type EntryId = string;
 export type ProfileId = string;
 export type PrintSeconds = number;
 
-const printHours = z.object({
-  seconds: z.nullable(z.number()),
-  source: z.enum(["reported", "manual", "observed", "unavailable"]),
-  partial: z.boolean(),
-  resettable: z.boolean(),
-  reported_seconds: z.nullable(z.number()),
-  reported_at: z.nullable(z.iso.datetime({ offset: true })),
-  baseline_seconds: z.nullable(z.number()),
-  baseline_at: z.nullable(z.iso.datetime({ offset: true })),
-  baseline_by: z.nullable(z.string()),
-});
-const printer = z.object({
-  id: z.string(),
-  name: z.string(),
-  model: z.nullable(z.string()),
-  location: z.nullable(z.string()),
-  print_hours: printHours,
-});
-const draft = {
-  work: z.string(),
-  performed_on: z.iso.date(),
-  part: z.nullable(z.string()),
-  note: z.nullable(z.string()),
-};
-const entry = z.object({
-  ...draft,
-  id: z.string(),
-  printer_id: z.string(),
-  author_id: z.string(),
-  logged_at: z.iso.datetime({ offset: true }),
-  task_id: z.nullable(z.string()),
-  can_correct: z.boolean(),
-});
-export const calendarUnit = z.enum(["days", "weeks", "months", "years"]);
-const taskFields = {
-  work: z.string(),
-  part: z.nullable(z.string()),
-  interval_count: z.nullable(z.int()),
-  interval_unit: z.nullable(calendarUnit),
-  interval_hours: z.nullable(z.int()),
-};
-const task = z.object({
-  ...taskFields,
-  id: z.string(),
-  printer_id: z.string(),
-  created_on: z.iso.date(),
-  last_done_on: z.nullable(z.iso.date()),
-  due_on: z.nullable(z.iso.date()),
-  due_at_print_seconds: z.nullable(z.number()),
-  print_seconds_remaining: z.nullable(z.number()),
-  is_due: z.boolean(),
-  enabled: z.boolean(),
-});
-const log = z.object({
-  printers: z.array(printer),
-  entries: z.array(entry),
-  tasks: z.array(task),
-  today: z.iso.date(),
-});
 const profileName = z.object({ name: z.string() });
 
-export type Printer = Readonly<z.infer<typeof printer>>;
-export type PrintHours = Readonly<z.infer<typeof printHours>>;
 export type HoursDraft =
   { readonly source: "reported" } | { readonly source: "manual"; readonly seconds: PrintSeconds };
-export type Entry = Readonly<z.infer<typeof entry>>;
-export type Draft = Pick<Entry, keyof typeof draft>;
-export type Task = Readonly<z.infer<typeof task>>;
-export type TaskDraft = Pick<Task, keyof typeof taskFields>;
-export interface Log {
-  readonly printers: readonly Printer[];
-  readonly entries: readonly Entry[];
-  readonly tasks: readonly Task[];
-  readonly today: string;
-}
 
 export function visibleProfiles(log: Log | undefined, selected: PrinterId | null): ProfileId[] {
   const entries = log?.entries.filter((entry) => selected === null || entry.printer_id === selected) ?? [];
@@ -120,12 +52,13 @@ export const logResource: Resource<LogAnswer> = {
     const denied = accessFailure[response.status];
     if (denied) return { status: denied };
     if (!response.ok) throw new Error("Maintenance log unavailable");
-    return { status: "ready", log: log.parse(await response.json()) };
+    return { status: "ready", log: logSchema.parse(await response.json()) };
   },
 };
 
 export type Change =
   | { readonly kind: "set-hours"; readonly printer: PrinterId; readonly draft: HoursDraft }
+  | { readonly kind: "set-recommendations"; readonly printer: PrinterId; readonly enabled: boolean }
   | { readonly kind: "add"; readonly printer: PrinterId; readonly draft: Draft }
   | { readonly kind: "correct"; readonly entry: Entry; readonly draft: Draft }
   | { readonly kind: "remove"; readonly entry: Entry }
@@ -144,6 +77,8 @@ function endpoint(change: Change): Write {
   switch (change.kind) {
     case "set-hours":
       return [`${encodeURIComponent(change.printer)}/maintenance-hours`, "PUT", change.draft];
+    case "set-recommendations":
+      return [`${encodeURIComponent(change.printer)}/maintenance-recommendations`, "PUT", { enabled: change.enabled }];
     case "add":
       return [`${encodeURIComponent(change.printer)}/maintenance`, "POST", change.draft];
     case "correct":

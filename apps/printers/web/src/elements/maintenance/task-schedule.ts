@@ -2,6 +2,7 @@ import { html, nothing } from "lit";
 import type { PrintHours, PrintSeconds, Task, TaskDraft } from "./api";
 import { performed } from "./editor";
 import { formatHours, wholePrinter } from "./print-hours";
+import { INTERVAL_MIN, INTERVAL_STEP, MAX_CALENDAR_INTERVAL, MAX_HOUR_INTERVAL } from "./wire";
 
 const units: Readonly<Record<NonNullable<TaskDraft["interval_unit"]>, string>> = {
   days: "Days",
@@ -11,7 +12,6 @@ const units: Readonly<Record<NonNullable<TaskDraft["interval_unit"]>, string>> =
 };
 const repeats = { calendar: "Calendar time", hours: "Print hours", both: "Whichever comes first" } as const;
 export type RepeatMode = keyof typeof repeats;
-const MAX_INTERVAL_HOURS = 9_999;
 
 export interface RepeatChoice {
   readonly mode: RepeatMode;
@@ -41,8 +41,8 @@ export function repeatFields(draft: TaskDraft | undefined, { mode, choose }: Rep
     <div class=${combined ? "printers-maintenance-combined" : "printers-maintenance-fields"}>
       <fieldset class="printers-maintenance-fields" ?hidden=${mode === "calendar"} ?disabled=${mode === "calendar"}>
         <label class="text-field">Every (print hours)
-          <input class="printers-maintenance-input" name="interval_hours" type="number" min="1" step="1"
-            max=${MAX_INTERVAL_HOURS} ?required=${mode !== "calendar"} aria-label="Print hours between reminders"
+          <input class="printers-maintenance-input" name="interval_hours" type="number" min=${INTERVAL_MIN} step=${INTERVAL_STEP}
+            max=${MAX_HOUR_INTERVAL} ?required=${mode !== "calendar"} aria-label="Print hours between reminders"
             aria-describedby="maintenance-task-hours-hint" .value=${draft?.interval_hours?.toString() ?? ""}>
         </label>
       </fieldset>
@@ -67,7 +67,7 @@ export function repeatFields(draft: TaskDraft | undefined, { mode, choose }: Rep
 function calendarFields(draft: TaskDraft | undefined, mode: RepeatMode) {
   return html`<fieldset class="printers-maintenance-interval" ?hidden=${mode === "hours"} ?disabled=${mode === "hours"}>
     <label class="text-field">${mode === "both" ? "Or every" : "Every"}
-      <input class="printers-maintenance-input" name="interval_count" type="number" min="1" max="999" step="1"
+      <input class="printers-maintenance-input" name="interval_count" type="number" min=${INTERVAL_MIN} max=${MAX_CALENDAR_INTERVAL} step=${INTERVAL_STEP}
         .value=${String(draft?.interval_count ?? 1)} ?required=${mode !== "hours"}>
     </label>
     <label class="text-field">Calendar unit
@@ -97,7 +97,7 @@ export function dateReminder(task: Task, today: string) {
 }
 
 export function hoursReminder(task: Task, hours: PrintHours | undefined) {
-  if (task.interval_hours === null || !task.enabled) return nothing;
+  if (task.interval_hours === null) return nothing;
   const remaining = task.print_seconds_remaining;
   if (remaining === null) return missingHours(task, hours);
   const target = task.due_at_print_seconds;

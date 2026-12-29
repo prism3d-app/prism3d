@@ -216,6 +216,9 @@ impl<'a> NewPrinter<'a> {
             .insert((&mut *tx).into(), None, hardware)
             .await
             .map_err(internal("insert PrusaLink printer"))?;
+        crate::printers::maintenance::recommendations::seed(tx, connection.id, self.model.id)
+            .await
+            .map_err(internal("seed printer maintenance recommendations"))?;
         if let Some(change) = camera {
             store::save_camera(tx, connection.id, change).await?;
         }

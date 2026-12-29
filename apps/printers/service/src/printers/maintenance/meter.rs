@@ -114,12 +114,16 @@ pub(super) async fn task_start(
     lock(tx, printer).await?;
     let progress = current(tx, printer).await?;
     if requires_hours && progress.is_none() {
-        return Err(ApiError::CodedRefusal {
-            code: "maintenance_hours_required",
-            reason: "Enter starting print hours before adding a print-hour schedule.",
-        });
+        return Err(hours_required());
     }
     Ok(progress)
+}
+
+pub(super) fn hours_required() -> ApiError {
+    ApiError::CodedRefusal {
+        code: "maintenance_hours_required",
+        reason: "Enter starting print hours before adding a print-hour schedule.",
+    }
 }
 
 async fn current(tx: &mut Transaction<'_>, printer: Uuid) -> ApiResult<Option<i64>> {
