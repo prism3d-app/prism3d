@@ -8,6 +8,9 @@ export type FaceName = string;
 
 const faceName = /^s_[a-z0-9]{4,32}\/[a-z]{1,16}(\/[a-z0-9_]{1,32})?$/;
 
+export const isItemName = (value: unknown): value is string =>
+  typeof value === "string" && /^[a-z0-9_]{1,32}$/.test(value);
+
 export const isFaceName: Check<FaceName> = (value): value is FaceName =>
   typeof value === "string" && faceName.test(value);
 

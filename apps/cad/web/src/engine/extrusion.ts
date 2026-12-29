@@ -2,8 +2,9 @@ import type { OcctKernel, ShapeHandle, Vec3 } from "occt-wasm";
 import { type FaceName, faceNameOf } from "../design/names";
 import { type Curve, EngineFailure, type Profile } from "./engine";
 import { groups, type Named } from "./history";
-import { directionOf, isClosed, middleOf, onPlane, SAME } from "./outline";
+import { directionOf, middleOf, onPlane, SAME } from "./outline";
 import type { KeepShape } from "./parts";
+import { profileIssue } from "./profile";
 
 const distance = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
@@ -29,7 +30,7 @@ export function extruded(
   length: number,
 ): Named {
   // The kernel would close the outline by itself and make a shape nobody drew. It never returns from a length of 0.
-  if (!isClosed(profile.curves) || !(Math.abs(length) > SAME)) throw new EngineFailure("impossible");
+  if (profileIssue(profile) || !(Math.abs(length) > SAME)) throw new EngineFailure("impossible");
   const edges = profile.curves.map((curve) => keep(edgeOf(kernel, profile, curve)));
   const face = keep(kernel.makeFace(keep(kernel.makeWire(edges))));
   const items = kernel.getSubShapes(face, "edge").map((edge) => itemOf(kernel, profile, keep(edge)));

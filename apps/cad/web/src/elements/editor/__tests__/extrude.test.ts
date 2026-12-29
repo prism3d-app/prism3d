@@ -9,7 +9,7 @@ import { LocalWorker } from "../../../open/__tests__/workers";
 import { OpenDesign } from "../../../open/open-design";
 import { element } from "../editor";
 import { type Depth, inputOf, profile, targetsOf } from "../extrude-draft";
-import { extrusionGuide } from "../extrude-geometry";
+import { extrusionGuide, inside } from "../extrude-geometry";
 import { ExtrudeHandle } from "../extrude-handle";
 
 customElements.get("cad-editor") ?? customElements.define("cad-editor", element);
@@ -343,6 +343,35 @@ test("the preview arrow follows the plane normal and supports a view straight do
     toward: [0, 0, 1],
   });
   expect(edgeOn.handle).toEqual({ x: 4, y: 5.5, dx: 0, dy: -1, rate: 0.5 });
+});
+
+test("a line profile is selectable inside its polygon and places the inward handle at its average vertex", () => {
+  const shape = {
+    shape: "line",
+    plane: "xy",
+    x: 0,
+    y: 0,
+    curves: [
+      { kind: "line", item: "line_1", from: [0, 0], to: [9, 0] },
+      { kind: "line", item: "line_2", from: [9, 0], to: [0, 6] },
+      { kind: "line", item: "line_3", from: [0, 6], to: [0, 0] },
+    ],
+  } as const;
+  expect(inside(shape, [2, 2])).toBe(true);
+  expect(inside(shape, [8, 5])).toBe(false);
+  const guide = extrusionGuide(
+    shape,
+    5,
+    {
+      place: ([x, y, z]) => [x, y + z, z],
+      under: () => [0, 0, 0],
+      scale: 1,
+      toward: [0, 0, 1],
+    },
+    true,
+  );
+  expect(guide.handle).toEqual({ x: 3, y: -3, dx: 0, dy: -1, rate: 1 });
+  expect(guide.sides).toHaveLength(3);
 });
 
 test("the depth handle previews, commits on release and restores on capture loss", () => {

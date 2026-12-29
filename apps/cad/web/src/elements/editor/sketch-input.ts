@@ -6,13 +6,15 @@ import { type SketchInput, writeSketchInput } from "../../sketch/sketch";
 
 export type Corner = readonly [x: number, y: number];
 export type Shape = SketchInput["shape"];
+export type SizedInput = Exclude<SketchInput, { shape: "line" }>;
+export type LineInput = Extract<SketchInput, { shape: "line" }>;
 export type Field = "x" | "y" | "width" | "height" | "diameter";
 
 const bareNumber = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
-export const withUnit = (text: string, units: Units) =>
+export const withUnit = (text: string, units: Units | "deg") =>
   bareNumber.test(text.trim()) ? `${text.trim()} ${units}` : text;
 
-export const tools = { rectangle: "Rectangle", circle: "Circle" } as const;
+export const tools = { rectangle: "Rectangle", circle: "Circle", line: "Line" } as const;
 
 export function sketchCommand(input: SketchInput, design: Design, step?: Step) {
   const saved = writeSketchInput(input, step);
@@ -23,12 +25,12 @@ export function sketchCommand(input: SketchInput, design: Design, step?: Step) {
   return { type: "step.add", step: "sketch", name: `Sketch ${number}`, input: saved };
 }
 
-export function emptySketch(shape: Shape, plane: Plane, face?: FaceReference): SketchInput {
+export function emptySketch(shape: SizedInput["shape"], plane: Plane, face?: FaceReference): SizedInput {
   const origin = { plane, x: "0", y: "0", ...(face && { face }) };
   return shape === "circle" ? { ...origin, shape, diameter: "" } : { ...origin, shape, width: "", height: "" };
 }
 
-export function unitInput(input: SketchInput, units: Units): SketchInput {
+export function unitInput(input: SizedInput, units: Units): SizedInput {
   const at = { x: withUnit(input.x, units), y: withUnit(input.y, units) };
   return input.shape === "circle"
     ? { ...input, ...at, diameter: withUnit(input.diameter, units) }
@@ -40,11 +42,11 @@ export function sizeIn(mm: number, units: Units) {
 }
 
 /** The first pick locates the center or a corner; it does not place a profile yet. */
-export function atPoint(input: SketchInput, [x, y]: Corner, units: Units): SketchInput {
+export function atPoint(input: SizedInput, [x, y]: Corner, units: Units): SizedInput {
   return { ...emptySketch(input.shape, input.plane, input.face), x: sizeIn(x, units), y: sizeIn(y, units) };
 }
 
-export function byPoints(input: SketchInput, [ax, ay]: Corner, [bx, by]: Corner, units: Units): SketchInput {
+export function byPoints(input: SizedInput, [ax, ay]: Corner, [bx, by]: Corner, units: Units): SizedInput {
   if (input.shape === "circle") {
     return {
       ...input,
