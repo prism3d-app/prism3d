@@ -48,6 +48,109 @@ function mount(context: SectionContext) {
   return place(element);
 }
 
+test("the account inventory renders only in your own People row", async () => {
+  mount(
+    settings(async (url) => {
+      if (url === "/api/people") return list();
+      if (url === "/api/session/hosted-links")
+        return Response.json({
+          links: [
+            { id: "one", provider: "github" },
+            { id: "two", provider: "google" },
+            { id: "unlabeled", provider: null },
+          ],
+          fresh_local_proof: false,
+        });
+      return status(404);
+    }),
+  );
+  const own = within(await screen.findByRole("article", { name: "Ada" }));
+  const links = await own.findByRole("list", { name: "Linked accounts" });
+  expect(
+    within(links)
+      .getAllByRole("listitem")
+      .map((item) => item.getAttribute("aria-label")),
+  ).toEqual(["GitHub", "Google", "Online sign-in"]);
+  const other = within(screen.getByRole("article", { name: "Grace" }));
+  expect(other.queryByRole("list", { name: "Linked accounts" })).toBeNull();
+});
+
+test("a User can see their own linked accounts", async () => {
+  mount(
+    settings(
+      async (url) => {
+        if (url === "/api/people") return list([grace], [], "grace");
+        if (url === "/api/session/hosted-links")
+          return Response.json({ links: [{ id: "one", provider: "google" }], fresh_local_proof: true });
+        return status(404);
+      },
+      {},
+      { role: "user", profile: "grace", version: 3, printer_ids: [] },
+    ),
+  );
+  const own = within(await screen.findByRole("article", { name: "Grace" }));
+  const links = within(await own.findByRole("list", { name: "Linked accounts" }));
+  expect(links.getByRole("listitem", { name: "Google" })).toBeInstanceOf(HTMLLIElement);
+});
+
+test("a late linked-account response cannot follow a different profile", async () => {
+  let replaced = false;
+  const started = Promise.withResolvers<void>();
+  const late = Promise.withResolvers<Response>();
+  const context = settings(async (url) => {
+    if (url === "/api/people") return replaced ? list([grace], [], "grace") : list();
+    if (url === "/api/session/hosted-links") {
+      if (replaced) return Response.json({ links: [], fresh_local_proof: true });
+      started.resolve();
+      return late.promise;
+    }
+    return status(404);
+  });
+  const people = mount(context);
+  await started.promise;
+  replaced = true;
+  const session: SectionContext["session"] = {
+    epoch: 2,
+    access: { role: "user", profile: "grace", version: 3, printer_ids: [] },
+  };
+  runtime().setSession(session);
+  people.settings = { ...context, session };
+  late.resolve(Response.json({ links: [{ id: "former", provider: "github" }], fresh_local_proof: true }));
+  await screen.findByRole("heading", { name: "Linked accounts" });
+  const own = within(await screen.findByRole("article", { name: "Grace" }));
+  expect(own.getByRole("heading", { name: "Linked accounts" })).toBeInstanceOf(HTMLHeadingElement);
+  expect(own.queryByRole("listitem", { name: "GitHub" })).toBeNull();
+  expect(screen.queryByRole("article", { name: "Ada" })).toBeNull();
+});
+
+test("linked accounts are absent when Identity is not configured", async () => {
+  const read = Promise.withResolvers<void>();
+  const people = mount(
+    settings(async (url) => {
+      if (url === "/api/people") return list();
+      if (url === "/api/session/hosted-links") read.resolve();
+      return status(404);
+    }),
+  );
+  await read.promise;
+  await screen.findByRole("article", { name: "Ada" });
+  await people.updateComplete;
+  expect(screen.queryByRole("heading", { name: "Linked accounts" })).toBeNull();
+});
+
+test("an unreadable linked-account list is not shown as an empty profile", async () => {
+  mount(
+    settings(async (url) => {
+      if (url === "/api/people") return list();
+      if (url === "/api/session/hosted-links") return status(503);
+      return status(404);
+    }),
+  );
+  const warning = await screen.findByRole("alert");
+  expect(warning.dataset["code"]).toBe("linked_accounts_unread");
+  expect(screen.queryByRole("list", { name: "Linked accounts" })).toBeNull();
+});
+
 test("Admin edits a versioned User grant only over installed printers", async () => {
   let user = grace;
   let submitted: unknown;
@@ -235,6 +338,7 @@ test("a failed printer lookup and canceled draft do not broaden a User's grant",
   mount(
     settings(async (url) => {
       if (url === "/api/people") return list();
+      if (url === "/api/session/hosted-links") return status(404);
       if (url === "/api/people/grace/access") saved = true;
       return status(503);
     }),

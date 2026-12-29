@@ -1,7 +1,10 @@
+import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import { html, nothing, type TemplateResult } from "lit";
 import { learnMore, settingHelp } from "../../../../../../shared/web/src/help/controls";
+import type { SectionContext } from "../../../../../../shared/web/src/settings";
 import { settingsHelp } from "../../../manifest.json";
 import type { Notice } from "./changes";
+import "./linked-accounts";
 import {
   day,
   type Invite,
@@ -22,6 +25,7 @@ interface PersonRow {
   readonly standalone: boolean;
   readonly busy: boolean;
   readonly grants: TemplateResult | typeof nothing;
+  readonly personal: { settings: SectionContext | undefined; runtime: BrowserRuntime | undefined } | undefined;
   readonly passkeys: Omit<Passkeys, "person" | "busy">;
   readonly remove: (event: Event) => void;
   readonly device: () => void;
@@ -29,12 +33,18 @@ interface PersonRow {
 }
 
 export function personRow(row: PersonRow) {
-  const { person, own, divider, grants, passkeys, busy } = row;
+  const { person, own, divider, grants, passkeys, busy, personal } = row;
   return html`<article class="provider settings-page-people-row ${divider ? "settings-page-people-divider" : ""}" aria-label=${person.name}>
     ${personSummary(row)}
     ${personActions(row)}
     ${grants}
     ${own ? ownPasskeys({ ...passkeys, person, busy }) : nothing}
+    ${
+      personal
+        ? html`<settings-linked-accounts class="settings-page-linked-accounts-slot"
+          .settings=${personal.settings} .runtime=${personal.runtime}></settings-linked-accounts>`
+        : nothing
+    }
   </article>`;
 }
 
