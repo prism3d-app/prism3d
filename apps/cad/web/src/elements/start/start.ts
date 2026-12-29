@@ -5,7 +5,7 @@ import { appHref } from "../../../../../../shared/web/src/app-path";
 import type { Draft } from "../../drafts/drafts";
 import { downloadHref, type FileStatus, profileOf, type SavedDesign } from "../../open/saved-design";
 import { canRunCad } from "../../open/support";
-import type { StepImportState } from "../page/step-import";
+import type { StepImportState } from "../../step/inspection";
 import picture from "./case-and-lid.svg?url&no-inline";
 import { focusImport, importCard, stepKey } from "./step-card";
 import { followDrafts, unsavedList } from "./unsaved";

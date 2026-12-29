@@ -3,7 +3,7 @@ import type { Measurement, ViewPart } from "../build/measurement";
 import type { Design } from "../design/design";
 import type { Outcome } from "../design/refusal";
 import type { Snapshot } from "../session/session";
-import type { StepInspection } from "../step/inspection";
+import type { StepInspection, StepRefused } from "../step/inspection";
 import type { Drawn } from "./drawing";
 import type { Kept, Place } from "./keeper";
 import type { SavedDesign } from "./saved-design";
@@ -72,7 +72,7 @@ export interface Shown extends Omit<Snapshot, "view"> {
 
 /** Why a file was not opened. `failed` is a fault of CAD and not of the file. */
 export type Refused = "damaged" | "not-a-design" | "too-large" | "failed";
-export type StepRefused = Exclude<Refused, "not-a-design"> | "no-solids" | "unreadable" | "unsafe";
+export type { StepRefused } from "../step/inspection";
 
 export type FromWorker =
   | { readonly type: "shown"; readonly shown: Shown }

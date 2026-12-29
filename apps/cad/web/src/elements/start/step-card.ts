@@ -1,7 +1,6 @@
 import { html } from "lit";
 import type { StepRefused } from "../../open/worker-messages";
-import type { StepInspection } from "../../step/inspection";
-import type { StepImportState } from "../page/step-import";
+import type { StepImportState, StepInspection } from "../../step/inspection";
 import picture from "./case-and-lid.svg?url&no-inline";
 import "./step-card.css";
 

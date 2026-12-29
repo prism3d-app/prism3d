@@ -2,13 +2,7 @@ import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import { Editing } from "../../open/editing";
 import { OpenDesign } from "../../open/open-design";
 import type { StepRefused } from "../../open/worker-messages";
-import type { StepInspection } from "../../step/inspection";
-
-export type StepImportState = { readonly name: string } & (
-  | { readonly phase: "reading" }
-  | { readonly phase: "inspected"; readonly inspection: StepInspection }
-  | { readonly phase: "refused"; readonly reason: StepRefused }
-);
+import type { StepImportState } from "../../step/inspection";
 
 interface Pending {
   readonly runtime: BrowserRuntime;
