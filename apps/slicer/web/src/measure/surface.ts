@@ -10,6 +10,8 @@ import {
   triangleNormal,
 } from "./mesh-triangles";
 import { type OutlineSegment, planarRegion } from "./planar-region";
+import { rimDiameter } from "./rim-circle";
+import { type RimLoop, rimLoops } from "./rim-loops";
 
 export interface SurfacePoint {
   readonly position: Vector;
@@ -26,6 +28,12 @@ export interface FaceFeature {
   readonly normal: Vector;
   readonly triangles: readonly Triangle[];
   readonly outline: readonly Segment[];
+}
+
+export interface RimFeature {
+  readonly kind: "rim";
+  readonly outline: readonly Segment[];
+  readonly diameterMm: number;
 }
 
 // Count occurrences, not unique meshes: each instance can occlude the others.
@@ -74,10 +82,16 @@ function surfacePoint({ at, toward }: SightLine, { depth, points }: MeshHit): Su
 type Pixel = Pick<ViewportPoint, "x" | "y">;
 type SurfacePick = (sight: Sight, at: Pixel) => SurfacePoint | null;
 type PickFeature = (sight: Sight, at: Pixel, kind: "edge" | "face") => EdgeFeature | FaceFeature | null;
+type PickRim = (sight: Sight, at: Pixel) => RimFeature | null;
 
 type SurfacePicker =
   | { readonly status: "empty" | "too-dense" }
-  | { readonly status: "ready"; readonly pick: SurfacePick; readonly pickFeature: PickFeature };
+  | {
+      readonly status: "ready";
+      readonly pick: SurfacePick;
+      readonly pickFeature: PickFeature;
+      readonly pickRim: PickRim;
+    };
 
 /** Test the actual displayed mesh triangles, not the plate grid or a part's bounding box. */
 export function surfacePicker(bodies: readonly ViewBody[]): SurfacePicker {
@@ -93,6 +107,7 @@ export function surfacePicker(bodies: readonly ViewBody[]): SurfacePicker {
       return hit && surfacePoint(line, hit);
     },
     pickFeature: (sight, at, kind) => pickMeshFeature(meshes, sight, at, kind),
+    pickRim: (sight, at) => pickRim(meshes, sight, at),
   };
 }
 
@@ -122,10 +137,9 @@ function pickMeshFeature(
   at: Pixel,
   kind: "edge" | "face",
 ): EdgeFeature | FaceFeature | null {
-  const coincident: MeshHit[] = [];
-  const hit = frontmost(meshes, { at: sight.under(at.x, at.y), toward: sight.toward }, coincident);
-  const region = hit && regionAtHit(hit, coincident);
-  if (!region) return null;
+  const picked = regionAtCursor(meshes, sight, at);
+  if (!picked) return null;
+  const { region, coincident } = picked;
   const snap = kind === "edge" ? nearestEdge(sight, at, region.outline) : null;
   // An exact click on a crease may hit both incident triangles, but not an unrelated patch.
   if (coincident.some(({ triangle }) => !region.members.has(triangle) && triangle !== snap?.neighbor)) return null;
@@ -138,8 +152,23 @@ function pickMeshFeature(
   };
 }
 
-function regionAtHit(hit: MeshHit, coincident: readonly MeshHit[]) {
-  return coincident.some(({ body }) => body !== hit.body) ? null : planarRegion(hit.body, hit.triangle);
+function regionAtCursor(meshes: readonly ViewBody[], sight: Sight, { x, y }: Pixel) {
+  const coincident: MeshHit[] = [];
+  const hit = frontmost(meshes, { at: sight.under(x, y), toward: sight.toward }, coincident);
+  if (!hit || coincident.some(({ body }) => body !== hit.body)) return null;
+  const region = planarRegion(hit.body, hit.triangle);
+  return region && { region, coincident };
+}
+
+function pickRim(meshes: readonly ViewBody[], sight: Sight, at: Pixel): RimFeature | null {
+  const picked = regionAtCursor(meshes, sight, at);
+  if (!picked) return null;
+  const { region, coincident } = picked;
+  const rim = nearestLoop(sight, at, rimLoops(region.outline));
+  if (!rim || !visibleEdge(meshes, sight, rim.snap)) return null;
+  if (coincident.some(({ triangle }) => !region.members.has(triangle) && triangle !== rim.snap.neighbor)) return null;
+  const diameterMm = rimDiameter(rim.loop.vertices, region.normal);
+  return diameterMm === null ? null : { kind: "rim", outline: rim.loop.segments.map(({ ends }) => ends), diameterMm };
 }
 
 interface EdgeSnap {
@@ -159,7 +188,7 @@ function projectEdge(sight: Sight, at: Pixel, { ends, neighbor }: OutlineSegment
   return { ends, neighbor, screen, distance: Math.hypot(at.x - screen[0], at.y - screen[1]) };
 }
 
-function nearestEdge(sight: Sight, at: Pixel, outline: readonly OutlineSegment[]): EdgeSnap | null {
+function closestEdge(sight: Sight, at: Pixel, outline: readonly OutlineSegment[]) {
   let nearest: EdgeSnap | null = null;
   let tied = false;
   for (const edge of outline) {
@@ -173,7 +202,28 @@ function nearestEdge(sight: Sight, at: Pixel, outline: readonly OutlineSegment[]
       tied = false;
     }
   }
+  return { nearest, tied };
+}
+
+function nearestEdge(sight: Sight, at: Pixel, outline: readonly OutlineSegment[]) {
+  const { nearest, tied } = closestEdge(sight, at, outline);
   return tied ? null : nearest;
+}
+
+function nearestLoop(sight: Sight, at: Pixel, loops: readonly RimLoop[]) {
+  let best: { loop: RimLoop; snap: EdgeSnap } | undefined;
+  let second = Infinity;
+  for (const loop of loops) {
+    // At a vertex two equally close segments of one rim are still one candidate.
+    const { nearest: snap } = closestEdge(sight, at, loop.segments);
+    if (!snap) continue;
+    const distance = best?.snap.distance ?? Infinity;
+    if (snap.distance < distance) {
+      second = distance;
+      best = { loop, snap };
+    } else second = Math.min(second, snap.distance);
+  }
+  return best && second - best.snap.distance > EDGE_TIE_PX ? best : undefined;
 }
 
 const withinReach = (snap: EdgeSnap | null) => (snap && snap.distance <= EDGE_REACH_PX ? snap : null);

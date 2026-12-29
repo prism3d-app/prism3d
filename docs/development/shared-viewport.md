@@ -100,8 +100,10 @@ clicked sight line with visible triangles on the active plate, applying the draw
 occurrence and taking the frontmost hit. Point mode measures clicked locations; Edge picks a visible
 boundary or crease segment; Face groups adjacent coplanar triangles, keeping the actual trimmed patch
 and its holes. Mixed picks measure the shortest distance between their finite primitives, not between
-their clicks or infinite supporting planes. Two edges or two faces also give the smaller angle. All
-values are mesh-derived; Measure does not infer diameter from an arbitrary triangle edge. Work is
+their clicks or infinite supporting planes. Two edges or two faces also give the smaller angle.
+Rim mode takes the nearest unambiguous outline loop on the clicked planar patch and validates
+the full circle fit in placed millimetres. It does not infer diameter from an arbitrary triangle
+edge, incomplete arc, or noncircular outline. All values are mesh-derived. Work is
 triggered by a click, with the existing 100,000-triangle limit across visible occurrences and a separate
 pair-work limit for shortest distances. A plate or geometry change discards the picks; toolpaths have
 no Measure control. The measurement never changes the open file or its placements.

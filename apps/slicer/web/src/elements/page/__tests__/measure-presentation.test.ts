@@ -41,3 +41,10 @@ test("feature values carry the correct unit and guidance distinguishes missing d
     "Approximate — measured from mesh triangles. Shortest distance is unavailable for these picks. Click to start a new pair.",
   );
 });
+
+test("a circular rim carries only its diameter and its own outline", () => {
+  const rim = { kind: "rim", diameterMm: 12, outline: face.outline } as const;
+  expect(measureValues([rim])).toEqual([{ label: "Diameter", text: "12.00 mm" }]);
+  expect(measureMarks([rim]).strokes[0]?.points).toEqual(new Float32Array(face.outline.flat(2)));
+  expect(pickNote([], "rim", false, [])).not.toBe(pickNote([], "rim", true, []));
+});
