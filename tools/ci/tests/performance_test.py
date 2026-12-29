@@ -33,21 +33,21 @@ def job(number: int, name: str, end: str, attempt: int = 1) -> Document:
 
 class Performance(unittest.TestCase):
     def setUp(self) -> None:
-        self.gate = job(1, "CI passed", "09:00")
-        self.visual: Document = job(2, "Visual review published", "11:10") | {
-            "external_id": "visual-review-published-7",
+        self.workload = job(1, "CI workload", "09:00")
+        self.gate: Document = job(2, "CI passed", "11:10") | {
+            "external_id": "ci-passed-7",
             "output": {
-                "summary": "Published the advisory Visual review check and PR comment for "
-                "[this CI attempt](https://github.com/prism3d-app/prism3d/actions/runs/42/attempts/1)."
+                "summary": "[CI workload](https://github.com/prism3d-app/prism3d/actions/runs/42/attempts/1), "
+                "attribution and visual review publication passed."
             },
         }
         self.scan = job(3, "semgrep/ci", "02:00")
         self.attribution = job(4, "Check PR and commit attribution", "01:30")
         self.responses: dict[str, Document] = {
             RUNS: {"workflow_runs": [RUN]},
-            JOBS: {"total_count": 1, "jobs": [self.gate]},
+            JOBS: {"total_count": 1, "jobs": [self.workload]},
             ARTIFACTS: {"total_count": 1, "artifacts": [{"id": 9, "name": f"tested-merge-{MERGE}"}]},
-            RECEIPT: {"total_count": 1, "check_runs": [self.visual]},
+            RECEIPT: {"total_count": 1, "check_runs": [self.gate]},
             SIBLINGS: {"total_count": 2, "check_runs": [self.scan, self.attribution]},
         }
         self.enterContext(patch.object(performance, "output", self.api))
@@ -63,33 +63,34 @@ class Performance(unittest.TestCase):
             case _:
                 raise AssertionError(command)
 
-    def test_visual_publication_after_the_gate_includes_queue_and_upload_delay(self) -> None:
+    def test_aggregate_timing_includes_publication_after_the_workload(self) -> None:
         (sample,) = performance.collect(1)
-        self.assertEqual((sample.gate, sample.required, sample.runner_seconds), (540, 670, 480))
+        self.assertEqual((sample.gate, sample.required, sample.runner_seconds), (670, 670, 480))
 
-    def test_early_visual_publication_does_not_end_the_clock(self) -> None:
-        self.visual["completed_at"] = "2026-01-01T12:03:00Z"
-        self.assertEqual(performance.collect(1)[0].required, 540)
+    def test_only_the_aggregate_and_semgrep_count_as_required(self) -> None:
         self.attribution["completed_at"] = "2026-01-01T12:12:00Z"
+        self.assertEqual(performance.collect(1)[0].required, 670)
+        self.scan["completed_at"] = "2026-01-01T12:12:00Z"
         self.assertEqual(performance.collect(1)[0].required, 720)
 
     def test_trusted_fork_scan_can_be_last_on_the_merge(self) -> None:
         self.scan["completed_at"] = "2026-01-01T12:12:01Z"
-        self.responses[RECEIPT] = {"total_count": 2, "check_runs": [self.scan, self.visual]}
+        self.responses[RECEIPT] = {"total_count": 2, "check_runs": [self.scan, self.gate]}
         self.responses[SIBLINGS] = {"total_count": 1, "check_runs": [self.attribution]}
         self.assertEqual(performance.collect(1)[0].required, 721)
 
-    def test_unverified_publication_never_falls_back_to_gate_time(self) -> None:
+    def test_unverified_aggregate_never_falls_back_to_workload_time(self) -> None:
         for change in (
             {"conclusion": "cancelled"},
-            {"name": "Visual review"},
+            {"name": "Visual review published"},
+            {"external_id": "unrelated"},
             {"app": {"slug": "unrelated"}},
             {"completed_at": None},
-            {"output": {"summary": self.visual["output"]["summary"].replace("attempts/1", "attempts/2")}},
+            {"output": {"summary": self.gate["output"]["summary"].replace("attempts/1", "attempts/2")}},
         ):
-            with self.subTest(change=change), patch.dict(self.visual, change):
+            with self.subTest(change=change), patch.dict(self.gate, change):
                 sample = performance.collect(1)[0]
-                self.assertEqual((sample.gate, sample.required), (540, None))
+                self.assertEqual((sample.gate, sample.required), (None, None))
 
     def test_incomplete_or_ambiguous_evidence_excludes_only_the_affected_measurement(self) -> None:
         for path in (SIBLINGS, ARTIFACTS, RECEIPT):
@@ -103,10 +104,10 @@ class Performance(unittest.TestCase):
     def test_failed_first_attempt_and_retry_spend_are_not_a_success_sample(self) -> None:
         self.responses[RUNS] = {"workflow_runs": [RUN | {"run_attempt": 2}]}
         self.responses["actions/runs/42/attempts/1"] = {"conclusion": "failure"}
-        self.responses[JOBS] = {"total_count": 3, "jobs": [self.gate | {"conclusion": "failure"}]}
+        self.responses[JOBS] = {"total_count": 3, "jobs": [self.workload | {"conclusion": "failure"}]}
         self.responses[JOBS.replace("&page=1", "&page=2")] = {
             "total_count": 3,
-            "jobs": [job(5, "CI passed", "03:00", 2), job(6, "lint", "02:00", 2)],
+            "jobs": [job(5, "CI workload", "03:00", 2), job(6, "lint", "02:00", 2)],
         }
         (sample,) = performance.collect(1)
         self.assertEqual((sample.first, sample.retries, sample.gate, sample.required), ("failure", 1, None, None))
@@ -145,7 +146,7 @@ class Performance(unittest.TestCase):
             "jobs": [
                 cancelled,
                 cancelled,
-                self.gate | {"conclusion": "skipped"},
+                self.workload | {"conclusion": "skipped"},
                 job(8, "build", "07:00") | {"conclusion": "cancelled"},
             ],
         }
@@ -153,7 +154,7 @@ class Performance(unittest.TestCase):
         self.assertEqual((sample.first, sample.runner_seconds, sample.required), ("cancelled", 135, None))
 
     def test_missing_job_finish_cannot_turn_into_zero_minutes(self) -> None:
-        self.gate["completed_at"] = None
+        self.workload["completed_at"] = None
         sample = performance.collect(1)[0]
         self.assertIsNone(sample.runner_seconds)
         self.assertIsNone(sample.required)
