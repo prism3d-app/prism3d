@@ -89,9 +89,15 @@ The [Bambu fault workflow](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?n
 uses the same signed-in inventory workflow in Workshop and standalone Printers. Name and on-hand
 count are enough to add an item. Distinguish **Unknown**, **Universal**, and exact model
 compatibility; count items at or below their threshold under **Needs reorder**. A stock change
-records its kind, author, time and counts, separate from editing an item's details. Don't add
-on-order quantities to stock. Invoice review and receiving are tracked separately in
-[#1617](https://github.com/prism3d-app/prism3d/issues/1617), and manual stock does not require a store.
+records its kind, author, time and counts, separate from editing an item's details. Manual stock
+does not require a store.
+
+In [the invoice review](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1836-92203)
+([phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1836-100791)), separate
+excluded lines from parts that still need a match or pack count. A repeated order requires an
+explicit decision before confirming another copy. In [the arrival step](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1836-93885),
+all, some, or none of the units may have arrived. Only received units go into **On hand**;
+the rest remain in **On order** for a later receipt.
 
 With [#1536](https://github.com/prism3d-app/prism3d/issues/1536), **Maintenance**
 shows **Due**, **Coming up** and **Recently done** across accessible shared printers

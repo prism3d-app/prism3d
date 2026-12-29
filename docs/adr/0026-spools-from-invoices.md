@@ -59,6 +59,27 @@ Each spool gets the seller, the order number, the order date as bought on, and a
 
 **The file is not kept.** The service reads the file, answers the review, and keeps nothing of it once the import is stored or abandoned. No invoice is stored, logged, or sent anywhere but the provider of the person's chosen model, and then only when no parser reads it.
 
+### Printer parts invoices
+
+[#1617](https://github.com/prism3d-app/prism3d/issues/1617) reuses the deterministic vendor
+PDF reader as a library, not the Filament service, spool matching, or AI. Machines owns parts
+review and stock. A bounded PDF upload returns purchase evidence and proposed matches without
+writing an order. The browser keeps the file in memory for confirmation only; it sends the same
+file with the person's selections so Machines can re-read the evidence and enforce exclusions.
+Nothing stores or logs the original file.
+
+Preserve the printed quantities and net line totals. An exact suggestion needs a unique seller,
+part number and variant match; a missing part number or an ambiguous variant needs a decision.
+Exclude identified filament, complete printers and fees. An unclassified line is not proof of a
+part. A pack is a quantity to review, not permission to multiply the stock count automatically.
+Seller text stays independent of the Saved Stores directory.
+
+On confirmation, keep only the reviewed purchase evidence. Treat the order's confirmed units
+and units received as different quantities. Apply receipts and update the order in one Machines
+transaction. Use the confirmation's identity so a retry is not a second receipt. A repeated
+seller and order number (or the same file if the number is missing) is separately a warning to
+review. A later receipt uses the order's current revision and cannot exceed its outstanding units.
+
 ### Consequences
 
 - Good, because a Bambu Lab or Prusa purchase becomes spools in a few clicks with no AI and no guesswork.

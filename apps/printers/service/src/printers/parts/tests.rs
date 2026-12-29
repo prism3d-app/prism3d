@@ -8,6 +8,8 @@ use crate::Equipment;
 use crate::startup_tests::{IdentityFixture, listener, test_runtime};
 use crate::test_database::Database;
 
+mod invoice;
+
 struct Workshop {
     _db: Database,
     client: Client,

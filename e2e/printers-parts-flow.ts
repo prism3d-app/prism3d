@@ -13,8 +13,12 @@ export async function addSpare(page: Page, name: string) {
     (response) => new URL(response.url()).pathname === `/api${inventory}` && response.request().method() === "POST",
   );
   await page.getByRole("button", { name: "Add item" }).click();
-  expect((await saved).status()).toBe(201);
+  const response = await saved;
+  expect(response.status()).toBe(201);
+  const { id } = (await response.json()) as { id: unknown };
+  if (typeof id !== "string") throw new Error("The saved spare did not return its ID");
   await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+  return id;
 }
 
 export async function openSpare(page: Page, name: string) {

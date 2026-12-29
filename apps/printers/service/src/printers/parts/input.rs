@@ -5,13 +5,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{ApiError, ApiResult};
 
+const PART_NUMBER_CHARS: usize = 120;
+
 #[derive(Serialize, Deserialize)]
 pub(super) struct Details {
     pub(super) name: String,
     unit: Option<String>,
-    part_number: Option<String>,
+    pub(super) part_number: Option<String>,
     location: Option<String>,
-    seller: Option<String>,
+    pub(super) seller: Option<String>,
     reorder_level: Option<i32>,
     #[serde(default)]
     compatibility: Compatibility,
@@ -79,7 +81,7 @@ impl Details {
     fn validate(mut self) -> ApiResult<Self> {
         self.name = text(Some(self.name), 160)?.ok_or_else(|| invalid("Enter an item name."))?;
         self.unit = text(self.unit, 40)?;
-        self.part_number = text(self.part_number, 120)?;
+        self.part_number = text(self.part_number, PART_NUMBER_CHARS)?;
         self.location = text(self.location, 160)?;
         self.seller = text(self.seller, 160)?;
         if let Some(level) = self.reorder_level {
@@ -120,6 +122,26 @@ impl Price {
 }
 
 impl NewItem {
+    pub(super) fn from_purchase(name: String, seller: &str, sku: Option<&str>) -> ApiResult<Self> {
+        Self {
+            on_hand: 0,
+            details: Details {
+                name,
+                unit: None,
+                // A longer vendor label still belongs to the purchase evidence.
+                part_number: sku
+                    .filter(|sku| sku.chars().count() <= PART_NUMBER_CHARS)
+                    .map(str::to_owned),
+                location: None,
+                seller: Some(seller.to_owned()),
+                reorder_level: None,
+                compatibility: Compatibility::Unknown,
+                last_paid: None,
+            },
+        }
+        .validate()
+    }
+
     pub(super) fn validate(mut self) -> ApiResult<Self> {
         count(self.on_hand)?;
         self.details = self.details.validate()?;
@@ -136,6 +158,16 @@ impl Revision {
 }
 
 impl Adjustment {
+    pub(super) fn receipt(revision: i32, quantity: i32) -> ApiResult<Self> {
+        Self {
+            revision,
+            kind: Change::Receipt,
+            quantity,
+            note: None,
+        }
+        .validate()
+    }
+
     pub(super) fn validate(mut self) -> ApiResult<Self> {
         revision(self.revision)?;
         count(self.quantity)?;

@@ -1,3 +1,5 @@
+pub(super) mod orders;
+
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use sea_query::{Expr, ExprTrait, LockType, Order, Query};
@@ -14,12 +16,12 @@ const RECENT_MOVEMENTS: u64 = 30;
 
 #[derive(Serialize, sqlx::FromRow)]
 pub(super) struct Item {
-    id: Uuid,
+    pub(super) id: Uuid,
     revision: i32,
     on_hand: i32,
     #[serde(flatten)]
     #[sqlx(json)]
-    details: Details,
+    pub(super) details: Details,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -108,7 +110,8 @@ pub(super) async fn add(
 }
 
 pub(super) async fn edit(tx: &mut Transaction<'_>, id: Uuid, fields: Revision) -> ApiResult<()> {
-    current(tx, id, fields.revision).await?;
+    let (revision, _) = locked_stock(tx, id).await?;
+    check_revision(revision, fields.revision)?;
     let details = encode(fields.details)?;
     let update = update(id, fields.revision).value("details", details).take();
     query_tx!(tx, update, query_with, execute).map_err(internal("edit printer part"))?;
@@ -121,7 +124,28 @@ pub(super) async fn adjust(
     author: Uuid,
     fields: Adjustment,
 ) -> ApiResult<()> {
-    let previous = current(tx, id, fields.revision).await?;
+    let (revision, previous) = locked_stock(tx, id).await?;
+    check_revision(revision, fields.revision)?;
+    apply_adjustment(tx, id, author, previous, fields).await
+}
+
+async fn receive(tx: &mut Transaction<'_>, id: Uuid, author: Uuid, quantity: i32) -> ApiResult<()> {
+    let (revision, previous) = locked_stock(tx, id).await?;
+    if quantity == 0 {
+        // Even a not-yet-arrived line must link to an existing item.
+        return Ok(());
+    }
+    let fields = Adjustment::receipt(revision, quantity)?;
+    apply_adjustment(tx, id, author, previous, fields).await
+}
+
+async fn apply_adjustment(
+    tx: &mut Transaction<'_>,
+    id: Uuid,
+    author: Uuid,
+    previous: i32,
+    fields: Adjustment,
+) -> ApiResult<()> {
     let on_hand = fields.next_count(previous)?;
     let update = update(id, fields.revision).value("on_hand", on_hand).take();
     query_tx!(tx, update, query_with, execute).map_err(internal("change printer part count"))?;
@@ -142,20 +166,23 @@ fn encode(details: Details) -> ApiResult<serde_json::Value> {
     crate::postgres::json(details).map_err(internal("encode printer part details"))
 }
 
-async fn current(tx: &mut Transaction<'_>, id: Uuid, expected: i32) -> ApiResult<i32> {
+async fn locked_stock(tx: &mut Transaction<'_>, id: Uuid) -> ApiResult<(i32, i32)> {
     let mut select = Query::select()
         .columns(["revision", "on_hand"])
         .from(PARTS)
         .and_where(Expr::col("id").eq(id))
         .take();
     lock(&mut select, tx.engine(), LockType::Update);
-    let (revision, count): (i32, i32) = query_tx!(tx, select, query_as_with, fetch_optional)
+    query_tx!(tx, select, query_as_with, fetch_optional)
         .map_err(internal("lock printer part"))?
-        .ok_or(ApiError::Status(StatusCode::NOT_FOUND))?;
-    if revision != expected {
+        .ok_or(ApiError::Status(StatusCode::NOT_FOUND))
+}
+
+fn check_revision(current: i32, expected: i32) -> ApiResult<()> {
+    if current != expected {
         return Err(ApiError::Status(StatusCode::CONFLICT));
     }
-    Ok(count)
+    Ok(())
 }
 
 fn update(id: Uuid, revision: i32) -> sea_query::UpdateStatement {

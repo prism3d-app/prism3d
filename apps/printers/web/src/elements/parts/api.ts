@@ -22,9 +22,10 @@ import {
 } from "./wire";
 
 // Manual inventory uses explicit refreshes, not the fleet's printer event stream.
-const owner: DataOwner = { id: "printers" };
-const inventoryKey = ["parts"] as const;
-const detailKey = (id: ItemId) => ["part-detail", id] as const;
+export const owner: DataOwner = { id: "printers" };
+export const inventoryKey = ["parts"] as const;
+export const detailsKey = ["part-detail"] as const;
+const detailKey = (id: ItemId) => [...detailsKey, id] as const;
 const itemPath = (id: ItemId) => `parts/${encodeURIComponent(id)}`;
 
 export type ReadAnswer<T> =
@@ -73,7 +74,7 @@ export class PartsResources {
   }
 }
 
-async function readParts<T>(
+export async function readParts<T>(
   { request }: RequestContext,
   path: string,
   schema: z.ZodMiniType<T>,

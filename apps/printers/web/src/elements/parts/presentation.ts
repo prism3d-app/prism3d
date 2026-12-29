@@ -74,10 +74,16 @@ interface ListActions {
   readonly setFilter: (onlyReorder: boolean) => void;
   readonly open: (id: ItemId) => void;
   readonly add: () => void;
+  readonly upload: () => void;
+  readonly orders: () => void;
 }
 
-function addButton(add: () => void) {
-  return html`<button type="button" data-action="primary" @click=${add}>Add item</button>`;
+function listActions(actions: ListActions) {
+  return html`<div class="printers-parts-actions">
+    <button type="button" class="link-chip" @click=${actions.orders}>On order</button>
+    <button type="button" data-action="secondary" @click=${actions.upload}>Add from invoice</button>
+    <button type="button" data-action="primary" @click=${actions.add}>Add item</button>
+  </div>`;
 }
 
 export function inventoryList({ items, models }: Inventory, actions: ListActions) {
@@ -87,7 +93,7 @@ export function inventoryList({ items, models }: Inventory, actions: ListActions
       <p class="printers-parts-muted">
         Keep track of spare parts and supplies, where they are and what to reorder. An item only needs a name and a count.
       </p>
-      <div class="printers-parts-actions">${addButton(actions.add)}</div>
+      ${listActions(actions)}
     </section>`;
   }
   const reorder = items.filter(needsReorder);
@@ -100,7 +106,7 @@ export function inventoryList({ items, models }: Inventory, actions: ListActions
         <button type="button" class="printers-parts-segment" aria-pressed=${actions.onlyReorder}
           @click=${() => actions.setFilter(true)}>Needs reorder · ${reorder.length}</button>
       </div>
-      ${addButton(actions.add)}
+      ${listActions(actions)}
     </div>
     <section class="printers-parts-card" aria-label="Inventory">
       ${

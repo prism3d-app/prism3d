@@ -25,3 +25,18 @@ Counts can't go below zero. **Recent changes** shows who recorded each change an
 
 Set a reorder level and use **Needs reorder** to see items at or below that level. This list does
 not place orders. Only record a receipt once the item is on hand.
+
+## Add parts from an invoice
+
+Choose **Add from invoice** and select a supported invoice PDF. Review the proposed matches before
+continuing. For a line Prism3D can't match, choose an existing item, create a custom item, or skip
+the line. Check the count on a pack: two packs of three tubes can be two packs or six tubes, but
+not both. Filament, printers, and fees that Prism3D identifies are excluded.
+
+Prism3D can read the Bambu Lab US invoice layout and Prusa receipts that name Prusa Research as
+the merchant. If your PDF isn't recognized, add the items by hand. Prism3D does not keep the PDF
+or send it to a store or AI provider.
+
+On confirmation, choose what arrived. Only those units go into **On hand**. Open **On order**
+later to record another delivery without entering the invoice again. If the same order has
+already been added, review the warning before adding another copy.

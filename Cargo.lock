@@ -5352,6 +5352,7 @@ dependencies = [
  "bytes",
  "chrono",
  "digest_auth",
+ "filament",
  "futures",
  "getrandom 0.4.4",
  "image",

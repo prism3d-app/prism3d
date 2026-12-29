@@ -1,7 +1,7 @@
 import { ResourceController } from "@prism3d/shared/runtime";
 import { html, nothing, type PropertyValues } from "lit";
+import { newId } from "../../../../../../shared/web/src/new-id";
 import type { SectionContext } from "../../../../../../shared/web/src/settings";
-import { newSettingsId } from "../../new-id";
 import { LocalSettingsSection, type SectionSession, SettingsReadError } from "../sign-in/session";
 import { type StoreId, type StoreView, storeHref, storeList } from "./address";
 import { changeStores, type Store, stores, type Write } from "./api";
@@ -39,7 +39,7 @@ export class SettingsStores extends LocalSettingsSection {
 
   private prepareDraft() {
     if (!this.admin || this.draft) return;
-    if (this.view.kind === "add") this.draft = { id: newSettingsId(), name: "", homepage: "" };
+    if (this.view.kind === "add") this.draft = { id: newId(), name: "", homepage: "" };
     const store = this.selected;
     if (store) this.draft = { ...store, homepage: store.homepage ?? "" };
   }
