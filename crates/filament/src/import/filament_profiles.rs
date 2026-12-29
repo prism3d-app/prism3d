@@ -116,7 +116,8 @@ fn words(text: &str) -> impl Iterator<Item = String> + '_ {
 /// as `PETG-CF` for `PETG`, is the product as it is.
 fn product(material: Option<&str>, line: Option<String>) -> Option<String> {
     let named = |line: &str| material.is_none_or(|material| names(line, material));
-    match line {
+    // The export can use the dropdown's Other placeholder instead of leaving the line blank.
+    match line.filter(|line| !matches!(line.as_str(), "-- Other --" | "'-- Other --")) {
         Some(line) if named(&line) => Some(line),
         Some(line) => material.map(|material| format!("{material} {line}")),
         None => material.map(str::to_string),
@@ -131,11 +132,12 @@ fn split_color(color: Option<String>) -> (Option<String>, Option<String>) {
     let coded = color
         .strip_suffix(')')
         .and_then(|rest| rest.rsplit_once('('))
+        .map(|(name, code)| (name.trim(), code.trim()))
         .filter(|(name, code)| {
-            !name.trim().is_empty() && !code.is_empty() && code.bytes().all(|b| b.is_ascii_digit())
+            !name.is_empty() && !code.is_empty() && code.bytes().all(|b| b.is_ascii_digit())
         });
     match coded {
-        Some((name, code)) => (Some(name.trim().to_string()), Some(code.to_string())),
+        Some((name, code)) => (Some(name.to_string()), Some(code.to_string())),
         None => (Some(color), None),
     }
 }
