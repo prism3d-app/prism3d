@@ -62,13 +62,15 @@ function preview(buffer: ArrayBuffer) {
   finish("Local slice complete");
 }
 
+function measurement(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
 function timing(data: unknown) {
   if (!data || typeof data !== "object") return;
   if (!("loadMs" in data && "sliceMs" in data && "heapBytes" in data)) return;
   const { loadMs, sliceMs, heapBytes } = data;
-  if ([loadMs, sliceMs, heapBytes].every((n) => typeof n === "number" && Number.isFinite(n) && n >= 0)) {
-    return { loadMs, sliceMs, heapBytes };
-  }
+  return [loadMs, sliceMs, heapBytes].every(measurement) ? { loadMs, sliceMs, heapBytes } : undefined;
 }
 
 function receive(data: unknown) {
