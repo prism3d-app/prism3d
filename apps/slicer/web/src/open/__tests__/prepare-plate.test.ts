@@ -243,6 +243,51 @@ test("a selected desktop plate cannot fall back to exporting the first plate or 
   expect(replies.at(-1)).toEqual({ type: "prepare-plate", id: 47, result: { status: "unsupported" } });
 });
 
+const layoutPlate = (number: number, copy: number, extra = "") =>
+  `<plate><metadata key="plater_id" value="${number}"/>${extra}
+   <model_instance><metadata key="object_id" value="7"/><metadata key="instance_id" value="${copy}"/></model_instance></plate>`;
+const authoredBed = { printable_area: ["0x0", "200x0", "200x100", "0x100"] };
+
+function geometryWithLayout(config: string, profile = authoredBed) {
+  const shape = object.replace('x="123456" y="321" z="-99"', 'x="0" y="0" z="0"');
+  return threeMf(
+    shape,
+    `<item objectid="7" transform="1 0 0 0 1 0 0 0 1 8 6 0"/>
+     <item objectid="7" transform="1 0 0 0 1 0 0 0 1 270 17 0"/>`,
+    { "Metadata/model_settings.config": config, "Metadata/project_settings.config": JSON.stringify(profile) },
+  );
+}
+
+test("geometry-only layout prepares just the chosen plate at its own bed origin", async () => {
+  const original = await geometryWithLayout(`<config>${layoutPlate(1, 0)}${layoutPlate(2, 1)}</config>`);
+  const result = await prepared(original, "source.3mf", 2);
+  if (result.status !== "ready") throw new Error(result.status);
+  const inspected = await readThreeMf(result.file);
+  if (inspected.status !== "ready") throw new Error(inspected.status);
+  expect(inspected.metadata.size).toBe(0);
+  expect(inspected.items).toHaveLength(1);
+  expect(inspected.items[0]?.parts[0]?.mesh.points).toEqual(
+    new Float32Array([30, 17, 0, 32, 17, 0, 30, 20, 0, 30, 17, 4]),
+  );
+});
+
+test.each([
+  {
+    layout: `<config>${layoutPlate(1, 0, '<metadata key="layer_height" value="0.1"/>')}${layoutPlate(2, 1)}</config>`,
+    profile: authoredBed,
+  },
+  {
+    layout: `<config>${layoutPlate(1, 0)}${layoutPlate(2, 1)}</config>`,
+    profile: { ...authoredBed, machine_start_gcode: "private hook" },
+  },
+  {
+    layout: `<config>${layoutPlate(1, 0)}${layoutPlate(2, 1)}<object id="7"><part id="7" subtype="negative_part"/></object></config>`,
+    profile: authoredBed,
+  },
+])("multi-plate preparation still refuses layout files with slicing semantics %#", async ({ layout, profile }) => {
+  expect(await prepared(await geometryWithLayout(layout, profile), "source.3mf", 2)).toEqual({ status: "unsupported" });
+});
+
 test("3MF limits expanded occurrences and returns no upload when no object is printable", async () => {
   expect(await prepared(await threeMf(object, plainItem.repeat(20_000)))).toEqual({ status: "too-large" });
   expect(await prepared(await threeMf(object, `<item objectid="7" printable="0"/>`))).toEqual({

@@ -1,6 +1,7 @@
 import { Archive } from "@prism3d/shared/archive";
 import { type QualifiedTag, xmlReader } from "@prism3d/shared/model-xml";
 import type { Project } from "../import/plates";
+import { bedPath, membersPath, plainPlateLayout } from "./plain-plate-layout";
 import { PREPARED_3MF_BYTES } from "./prepared-plate";
 
 export const CORE = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02";
@@ -51,11 +52,15 @@ function plainTag(tag: QualifiedTag) {
 }
 
 /** The display parser deliberately ignores some source attributes. Audit the bounded XML before reusing its meshes. */
-export async function plainThreeMf(file: Blob, { source }: Project) {
+export async function plainThreeMf(file: Blob, project: Project) {
+  const { source } = project;
   const path = source.paths.get(source.model);
   if (!path || source.documents.size !== 1) return false;
+  const hasLayout = source.paths.has(membersPath) || source.paths.has(bedPath);
+  if (hasLayout && !plainPlateLayout(project)) return false;
   for (const name of source.paths.keys()) {
     if (name === source.model || name === "[content_types].xml" || name === "_rels/.rels") continue;
+    if (name === membersPath || name === bedPath) continue;
     if (!/^metadata\/thumbnail\.(png|jpe?g)$/.test(name)) return false;
   }
   const archive = await Archive.open(file, { entries: 16, bytes: 2 * PREPARED_3MF_BYTES, allowFolders: true });

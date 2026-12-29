@@ -289,6 +289,10 @@ The same scenario re-slices the unchanged Library model and checks that
 comparison opens before appending an exact parent revision. A real two-plate
 3MF then proves that switching plates retains both results, the ZIP preserves
 both output files, and one Library save links both revisions to one original.
+That fixture uses only a bed outline and plate membership as layout metadata.
+The editor consumes those locally, uploads only one plate's geometry, and
+continues to refuse sidecars that carry native slicing settings or special
+part roles.
 
 Follow the [local image build recipe](orca-packaged-editor.md) for the
 current release and the qualified pinned Orca runtime and stock profiles.
