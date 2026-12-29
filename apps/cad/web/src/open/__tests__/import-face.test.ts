@@ -29,6 +29,26 @@ function partsOf(open: OpenDesign) {
   });
 }
 
+function secondTop(open: OpenDesign) {
+  const parts = partsOf(open);
+  const index = parts[1]?.forms.findIndex((form) => form.kind === "flat" && form.normal[2] > 0.9) ?? -1;
+  const faces = parts.map(({ topology }) => topology);
+  const picked = referenceTo(faces, "face", { body: 1, index });
+  if (picked?.kind !== "face") throw new Error("The second top face did not get a persistent name");
+  return { picked, faces };
+}
+
+async function sourceOnly(open: OpenDesign, original: Blob) {
+  const packed = await open.pack();
+  if (!packed) throw new Error("No saved package");
+  const unpacked = await readPackage(packed, STEP_TYPES);
+  if (unpacked.status !== "ready") throw new Error(unpacked.status);
+  expect([...unpacked.files.values()]).toEqual([new Uint8Array(await original.arrayBuffer())]);
+  const withoutDrawing = await writePackage({ design: unpacked.design, files: unpacked.files });
+  if (!withoutDrawing) throw new Error("No source-only package");
+  return withoutDrawing;
+}
+
 test("a sketch on the second STEP occurrence reopens from the original bytes alone", async () => {
   const original = fixture("assembly");
   const opened = new OpenDesign("Assembly", { stepFile: original, sourceName: "Assembly.step" }, {}, start);
@@ -37,13 +57,9 @@ test("a sketch on the second STEP occurrence reopens from the original bytes alo
     expect(await opened.inspected).toMatchObject({ sizeMm: [50, 20, 30] });
     expect(opened.acceptStep()).toBe(true);
     await built(opened, 1);
-    const parts = partsOf(opened);
-    const occurrence = parts[1];
-    if (!occurrence) throw new Error("Missing second occurrence");
-    const index = occurrence.forms.findIndex((form) => form.kind === "flat" && form.normal[2] > 0.9);
-    const faces = parts.map(({ topology }) => topology);
-    const picked = referenceTo(faces, "face", { body: 1, index });
-    if (picked?.kind !== "face") throw new Error("The second top face did not get a persistent name");
+    const { picked, faces } = secondTop(opened);
+    // This identifier has to survive future releases, not only two reads by the same kernel.
+    expect(picked.face.split("/").slice(1).join("/")).toBe("import/2_a2cfc0eed3e6e7634915159b7e2e");
     expect(faces[0]?.faces.some(({ names }) => names.includes(picked.face))).toBe(false);
     const input = {
       shape: "circle",
@@ -70,14 +86,7 @@ test("a sketch on the second STEP occurrence reopens from the original bytes alo
     ).toEqual({ ok: true, value: ["s_pad1"] });
     await built(opened, 3);
 
-    const packed = await opened.pack();
-    if (!packed) throw new Error("No saved package");
-    const unpacked = await readPackage(packed, STEP_TYPES);
-    if (unpacked.status !== "ready") throw new Error(unpacked.status);
-    expect([...unpacked.files.values()]).toEqual([await original.bytes()]);
-    const withoutDrawing = await writePackage({ design: unpacked.design, files: unpacked.files });
-    if (!withoutDrawing) throw new Error("No source-only package");
-    reopened = new OpenDesign("Assembly", withoutDrawing, {}, start);
+    reopened = new OpenDesign("Assembly", await sourceOnly(opened, original), {}, start);
     await built(reopened, 1);
     const after = partsOf(reopened).map(({ topology }) => topology);
     const found = find(after, picked);

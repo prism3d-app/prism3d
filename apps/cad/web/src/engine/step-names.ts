@@ -17,25 +17,27 @@ export function namedStepSolids(kernel: FaceReader, step: string, solids: readon
   const budget = { faces: FACE_LIMIT, bytes: BYTE_LIMIT };
   return solids.map((shape, at) => ({
     shape,
-    names: namesOf(kernel, shape, step, at + 1, budget),
+    names: namesOf(step, at + 1, signaturesOf(kernel, shape, budget)),
     // A signature can fail or repeat, and boolean history can omit a face.
     allowsUnnamed: true,
   }));
 }
 
-function namesOf(kernel: FaceReader, shape: ShapeHandle, step: string, body: number, budget: Budget): Named["names"] {
+function namesOf(step: string, body: number, keys: readonly string[]): Named["names"] {
+  const counts = new Map<string, number>();
+  for (const key of keys) counts.set(key, (counts.get(key) ?? 0) + 1);
+  const occurrence = body.toString(36);
+  return keys.map((key) => (counts.get(key) === 1 ? [faceNameOf(step, "import", `${occurrence}_${key}`)] : []));
+}
+
+function signaturesOf(kernel: FaceReader, shape: ShapeHandle, budget: Budget): readonly string[] {
   if (budget.faces <= 0 || budget.bytes <= 0) return [];
   let faces: readonly ShapeHandle[] = [];
   try {
     faces = kernel.getSubShapes(shape, "face");
     budget.faces -= faces.length;
     if (budget.faces < 0) return [];
-    const keys = signatures(kernel, faces, budget);
-    const counts = new Map<string, number>();
-    for (const key of keys) counts.set(key, (counts.get(key) ?? 0) + 1);
-    return keys.map((key) =>
-      counts.get(key) === 1 ? [faceNameOf(step, "import", `${body.toString(36)}_${key}`)] : [],
-    );
+    return signatures(kernel, faces, budget);
   } catch (error) {
     if (error instanceof OcctError || error instanceof RangeError) return [];
     throw error;
