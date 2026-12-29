@@ -18,7 +18,7 @@ pub(super) struct Reservations {
 enum Publication {
     WorkingDirectory(Uuid),
     Artifact { profile: Uuid, upload: Uuid },
-    DeviceSlice { profile: Uuid, save: Uuid },
+    Slice { profile: Uuid, save: Uuid },
 }
 
 pub(super) struct LocationPin {
@@ -96,14 +96,13 @@ impl Pool {
             .await
     }
 
-    /// Keep exact paired requests serialized while the SQLite writer is yielded.
-    pub(crate) async fn device_slice(
+    /// Keep exact slice requests serialized while the SQLite writer is yielded.
+    pub(crate) async fn slice_publication(
         &self,
         profile: Uuid,
         save: Uuid,
     ) -> Option<OwnedMutexGuard<()>> {
-        self.publication(Publication::DeviceSlice { profile, save })
-            .await
+        self.publication(Publication::Slice { profile, save }).await
     }
 
     async fn publication(&self, key: Publication) -> Option<OwnedMutexGuard<()>> {

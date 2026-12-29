@@ -247,7 +247,8 @@ async fn publish_file(
 mod slices;
 pub(super) use slices::show as server_slice;
 pub use slices::{
-    DeviceSliceSave, DeviceSliceSaved, ServerSlice, SliceLibrary, SliceSave, SliceSource,
+    DeviceSliceSave, DeviceSliceSaved, PreparedSliceBatch, ServerSlice, SliceBatchOutput,
+    SliceLibrary, SliceSave, SliceSource,
 };
 
 pub(super) async fn external(

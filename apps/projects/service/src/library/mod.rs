@@ -51,7 +51,8 @@ use api_error::{ApiError, TRANSFERS_BUSY};
 pub use artifacts::protected_input::LooseInput;
 pub use cleanup::Cleanup;
 pub use files::{
-    DeviceSliceSave, DeviceSliceSaved, ServerSlice, SliceLibrary, SliceSave, SliceSource,
+    DeviceSliceSave, DeviceSliceSaved, PreparedSliceBatch, ServerSlice, SliceBatchOutput,
+    SliceLibrary, SliceSave, SliceSource,
 };
 pub(crate) use inbox::Inboxes;
 pub use managed::{BindError as ManagedStorageBindError, ManagedStorage, PROJECTS_OWNER};

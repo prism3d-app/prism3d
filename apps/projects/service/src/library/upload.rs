@@ -308,13 +308,18 @@ pub(super) fn has_3mf_extension(name: &str) -> bool {
     })
 }
 
-pub(super) async fn read_text(mut field: Field<'_>) -> Result<String, ApiError> {
+pub(super) async fn read_text(field: Field<'_>) -> Result<String, ApiError> {
+    read_bounded_text(field, MAX_IMPORT_TEXT_BYTES).await
+}
+
+pub(super) async fn read_bounded_text(
+    mut field: Field<'_>,
+    limit: usize,
+) -> Result<String, ApiError> {
     let mut bytes = Vec::new();
     while let Some(chunk) = field.chunk().await.map_err(multipart_failed)? {
-        if chunk.len() > MAX_IMPORT_TEXT_BYTES - bytes.len() {
-            return Err(ApiError::invalid(
-                "Import text fields must be at most 4096 bytes.",
-            ));
+        if chunk.len() > limit - bytes.len() {
+            return Err(ApiError::invalid("The text field exceeds its size limit."));
         }
         bytes.extend_from_slice(&chunk);
     }
