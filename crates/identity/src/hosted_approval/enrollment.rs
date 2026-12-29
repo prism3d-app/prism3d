@@ -1,8 +1,6 @@
 //! Enroll a new Workshop member using a local signup code, verified hosted
 //! identity evidence and a local passkey. Existing profiles are not targets.
 
-mod store;
-
 use axum::http::HeaderMap;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
@@ -224,7 +222,7 @@ impl Enrollment {
         }
         let approval = &candidate.approval;
         let result = approval.result_id();
-        let link = store::insert_link(&mut tx, self.profile, approval)
+        let link = super::links::insert(&mut tx, self.profile, approval)
             .await?
             .ok_or(EnrollmentError::AlreadyLinked)?;
         add_passkey(&mut tx, self.profile, &passkey, "Passkey").await?;

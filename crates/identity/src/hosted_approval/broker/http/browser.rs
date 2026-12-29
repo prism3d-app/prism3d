@@ -235,6 +235,7 @@ fn summary(context: &Context) -> ApiResult<String> {
         ApprovalPurpose::Setup => "Set up a Workshop",
         ApprovalPurpose::Join => "Join a Workshop",
         ApprovalPurpose::SignIn => "Sign in",
+        ApprovalPurpose::Link => "Link online sign-in",
     };
     Ok(format!(
         "<h1>{action}</h1><dl><dt>Workshop</dt><dd>{}</dd><dt>Comparison code</dt><dd>{}</dd></dl>",

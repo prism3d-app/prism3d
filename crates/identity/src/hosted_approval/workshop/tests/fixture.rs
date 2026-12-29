@@ -14,10 +14,10 @@ use crate::hosted_approval::tests::broker::{
 };
 use crate::hosted_approval::tests::https::{broker_router, endpoint, tls};
 
-pub(super) const HOME_PROFILE: Uuid = Uuid::from_u128(1010);
-pub(super) const OTHER_PROFILE: Uuid = Uuid::from_u128(1020);
+pub(in crate::hosted_approval) const HOME_PROFILE: Uuid = Uuid::from_u128(1010);
+pub(in crate::hosted_approval) const OTHER_PROFILE: Uuid = Uuid::from_u128(1020);
 
-pub(super) struct Fixture {
+pub(in crate::hosted_approval) struct Fixture {
     _home: HostDatabase,
     _club: HostDatabase,
     pub home: Host,
@@ -65,12 +65,7 @@ impl Fixture {
             .await
             .unwrap();
         let request = pending.request();
-        {
-            let mut broker = self.broker.lock().unwrap();
-            broker.register(request);
-            broker.provider_return(request.id(), provider);
-            broker.confirm(request.id(), server_time(Utc::now()));
-        }
+        self.confirm(request, provider);
         let result = pending
             .poll(host)
             .unwrap()
@@ -79,6 +74,19 @@ impl Fixture {
             .unwrap()
             .unwrap();
         (pending, result)
+    }
+
+    pub fn confirm(&self, request: &ApprovalRequest, provider: ProviderEvidence) {
+        {
+            let mut broker = self.broker.lock().unwrap();
+            broker.register(request);
+            broker.provider_return(request.id(), provider);
+            broker.confirm(request.id(), server_time(Utc::now()));
+        }
+    }
+
+    pub fn transport(&self) -> crate::hosted_approval::ApprovalHttp {
+        self.server.client()
     }
 
     pub async fn complete(
@@ -228,7 +236,7 @@ async fn link(host: &Host, registration: u128, subject: u128, profile: Uuid) {
     query_pool!(&host.pool, insert, query_with, execute).unwrap();
 }
 
-pub(super) fn cookie(value: &str) -> HeaderMap {
+pub(in crate::hosted_approval) fn cookie(value: &str) -> HeaderMap {
     let mut headers = HeaderMap::new();
     headers.insert(
         header::COOKIE,
@@ -249,7 +257,7 @@ pub(super) fn assert_cookie_attributes(value: &str, personal: bool) {
     }
 }
 
-pub(super) async fn rows(pool: &Pool, table: &'static str) -> i64 {
+pub(in crate::hosted_approval) async fn rows(pool: &Pool, table: &'static str) -> i64 {
     let select = Query::select()
         .expr(Func::count(Expr::val(1)))
         .from(table)
@@ -257,7 +265,7 @@ pub(super) async fn rows(pool: &Pool, table: &'static str) -> i64 {
     query_pool!(pool, select, query_scalar_with, fetch_one).unwrap()
 }
 
-pub(super) async fn state(pool: &Pool, request: RequestId) -> String {
+pub(in crate::hosted_approval) async fn state(pool: &Pool, request: RequestId) -> String {
     let select = Query::select()
         .column("state")
         .from("hosted_approval_outcomes")

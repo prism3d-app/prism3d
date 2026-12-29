@@ -62,10 +62,13 @@ impl Session {
 
     pub fn recent(&self) -> bool {
         let now = Utc::now();
-        self.window.mode == Mode::Personal
-            && self.direct_proof_at.is_some_and(|proof| {
-                proof <= now && now.signed_duration_since(proof) < DIRECT_PROOF_LIFETIME
-            })
+        self.direct_proof_deadline(now).is_some()
+    }
+
+    pub(crate) fn direct_proof_deadline(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        let proof = self.direct_proof_at?;
+        let expires = std::cmp::min(proof + DIRECT_PROOF_LIFETIME, self.window.deadline());
+        (self.window.mode == Mode::Personal && proof <= now && now < expires).then_some(expires)
     }
 }
 
