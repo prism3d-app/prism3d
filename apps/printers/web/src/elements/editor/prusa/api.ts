@@ -13,6 +13,7 @@ import {
 } from "../../../settings/prusa-responses";
 import { hostOwner, post, responseBody } from "../requests";
 import type { Problem } from "../view";
+import type { Task } from "./jobs";
 
 export type {
   Accounts,
@@ -202,7 +203,9 @@ const failures: Record<number, Problem> = {
   503: { code: "setup", message: "Ask the workshop operator to check the Prusa setup and settings key." },
 };
 
-export function failure(error: unknown): Problem {
+export function failure(error: unknown, action?: Task["action"]): Problem {
+  if (status(error, 422) && (action === "test-printers" || action === "enroll"))
+    return { code: "selection", message: "Check your printer selection, names and locations." };
   if (error instanceof PrusaError) {
     if (error.code === "prusa_duplicate")
       return { code: "duplicate", message: "That Prusa account or connection name is already in use on your profile." };

@@ -10,9 +10,9 @@ use super::{
 use crate::error::ApiResult;
 use crate::prusa::store::{self, Accounts, Action, Check, STALE};
 use crate::prusa::{
-    Grant,
+    Grant, Tokens,
     discovery::Verified,
-    discovery::printers::{DetailTarget, Key},
+    discovery::printers::{DetailTarget, Key, PrinterPage},
 };
 
 pub(super) enum Request<'a> {
@@ -37,6 +37,31 @@ impl Request<'_> {
             | Self::Enroll(_) => None,
         }
     }
+}
+
+async fn read_inventory(
+    account: &Accounts<'_>,
+    action: Action,
+    check: Uuid,
+    session: Result<Verified, Failure>,
+    request: Option<&Request<'_>>,
+) -> Result<Option<PrinterPage>, Failure> {
+    let session = session?;
+    let Some(request) = request else {
+        return Ok(None);
+    };
+    let polling = request.poll();
+    let active = |target: Option<DetailTarget>| async move {
+        account.active(action.id, check).await?;
+        if let Some(poll) = polling {
+            return poll.active(account, action, target).await;
+        }
+        Ok(true)
+    };
+    session
+        .printers(&request.selection(), active)
+        .await
+        .map(Some)
 }
 
 // Storage failures stop the request. Provider failures still release the
@@ -84,23 +109,7 @@ pub(super) async fn run_check(
     let mut grant = account.open(&saved).ok_or(STALE)?;
     let session = verified(account, &saved, check, &mut grant).await?;
     let polling = request.as_ref().and_then(Request::poll);
-    let result = match (session, &request) {
-        (Ok(session), Some(current)) => {
-            let active = |target: Option<DetailTarget>| async move {
-                account.active(action.id, check).await?;
-                if let Some(poll) = polling {
-                    return poll.active(account, action, target).await;
-                }
-                Ok(true)
-            };
-            session
-                .printers(&current.selection(), active)
-                .await
-                .map(Some)
-        }
-        (Ok(_), None) => Ok(None),
-        (Err(failure), _) => Err(failure),
-    };
+    let result = read_inventory(account, action, check, session, request.as_ref()).await;
     poll::confirm_viewer(polling, account, action, check).await?;
     let success = if polling.is_some() {
         Check::Polled
@@ -120,15 +129,26 @@ pub(super) async fn run_check(
             request.finish(account, &saved, check, page, tx).await
         }
         (_, result) => {
-            let tokens = (!matches!(result, Err(Failure::Reconnect))).then_some(&grant.tokens);
-            let outcome = match &result {
-                Ok(_) => success,
-                Err(error) => Check::Failed(error),
-            };
-            let tx = account.checked(&saved, check, tokens, outcome).await?;
-            store::commit(tx).await?;
-            result.map_err(provider_error)?;
-            Ok(StatusCode::NO_CONTENT.into_response())
+            finish_without_inventory(account, &saved, check, &grant.tokens, success, result).await
         }
     }
+}
+
+async fn finish_without_inventory(
+    account: &Accounts<'_>,
+    saved: &store::Saved,
+    check: Uuid,
+    tokens: &Tokens,
+    success: Check<'_>,
+    result: Result<Option<PrinterPage>, Failure>,
+) -> ApiResult {
+    let tokens = (!matches!(result, Err(Failure::Reconnect))).then_some(tokens);
+    let outcome = match &result {
+        Ok(_) => success,
+        Err(error) => Check::Failed(error),
+    };
+    let tx = account.checked(saved, check, tokens, outcome).await?;
+    store::commit(tx).await?;
+    result.map_err(provider_error)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }

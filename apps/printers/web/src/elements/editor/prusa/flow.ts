@@ -143,10 +143,7 @@ export class PrusaEditor {
     else if (error instanceof ReadbackError) this.unavailable = "failed";
     else if (status(error, 409) && (!enrollment || enrollment.code === "prusa_local_already_shared"))
       await this.refreshConflict(task, signal, failure(error), enrollment);
-    else if (enrollment) this.error = enrollment;
-    else if (status(error, 422) && (task.action === "test-printers" || task.action === "enroll"))
-      this.error = { code: "selection", message: "Check your printer selection, names and locations." };
-    else this.error = failure(error);
+    else this.error = enrollment ?? failure(error, task.action);
   }
 
   private async refreshConflict(task: Task, signal: AbortSignal, problem: Problem, enrollment?: Problem) {

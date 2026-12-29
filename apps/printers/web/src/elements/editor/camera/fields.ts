@@ -93,6 +93,18 @@ export class CameraFields {
       ${this.source === "buddy" ? html`<div class="printers-editor-camera-custom">${this.urls.buddyFields()}</div>` : nothing}`;
   }
 
+  private urlFields(printer: Printer | undefined, builtIn: boolean, changed: boolean) {
+    return html`<div class="printers-editor-camera-custom">
+      ${this.urls.streamFields(printer, builtIn, false, changed)}
+      ${
+        builtIn || this.offerBuddy
+          ? nothing
+          : html`<p class="printers-editor-hint">For Buddy3D, use <code>rtsp://192.168.1.72/live</code> with the camera’s own IP,
+            not the printer’s. Local RTSP is unencrypted. This feed is shared with the workshop.</p>`
+      }
+    </div>`;
+  }
+
   private local(printer?: Printer) {
     const builtIn = this.protocol === "bambu";
     const { source, initial } = this;
@@ -102,19 +114,7 @@ export class CameraFields {
       builtIn ? "Built-in camera or URL" : "Camera URL",
       local && initial.startsWith("usb:") ? "Saving will remove the USB camera from this printer." : undefined,
     )}
-      ${
-        local
-          ? html`<div class="printers-editor-camera-custom">
-        ${this.urls.streamFields(printer, builtIn, false, source !== initial)}
-        ${
-          builtIn || this.offerBuddy
-            ? nothing
-            : html`<p class="printers-editor-hint">For Buddy3D, use <code>rtsp://192.168.1.72/live</code> with the camera’s own IP,
-          not the printer’s. Local RTSP is unencrypted. This feed is shared with the workshop.</p>`
-        }
-      </div>`
-          : nothing
-      }
+      ${local ? this.urlFields(printer, builtIn, source !== initial) : nothing}
       ${this.offerBuddy ? this.buddy() : nothing}
       ${this.usb()}
       ${!local ? keyed(source, this.urls.snapshot(printer, source !== initial)) : nothing}

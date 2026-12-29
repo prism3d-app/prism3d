@@ -285,7 +285,7 @@ impl Enrollment<'_> {
             None
         };
         let (grant, verified) = match verified {
-            Ok(rows) if rows.iter().any(|s| s.local.is_some() || s.buddy.is_some()) => {
+            Ok(rows) if rows.iter().any(VerifiedSelection::needs_admin) => {
                 match local::authorize_admin(state, headers).await {
                     Ok(grant) => (Some(grant), Ok(rows)),
                     Err(error) => (None, Err(error)),
@@ -300,10 +300,7 @@ impl Enrollment<'_> {
             NewPrinter::lock_prusalink_setup(&mut tx).await?;
         }
         let mut change = Change::begin(account, saved, check, &mut page, tx, false).await?;
-        let result = match verified {
-            Ok(rows) => save_selection(&mut change, account, action, &page, rows).await,
-            Err(error) => Err(error),
-        };
+        let result = save_selection(&mut change, account, action, &page, verified).await;
         // Retire lost access and release the provider lease even if no enrollment saved.
         change.commit().await?;
         drop(grant);
@@ -333,8 +330,9 @@ async fn save_selection(
     account: &Accounts<'_>,
     action: Action,
     page: &PrinterPage,
-    verified: Vec<VerifiedSelection<'_>>,
+    verified: ApiResult<Vec<VerifiedSelection<'_>>>,
 ) -> ApiResult<Vec<NewPrusaLinkSession>> {
+    let verified = verified?;
     let mut batch = change.enrollment().await?;
     let mut sessions = Vec::new();
     for row in verified {
@@ -351,6 +349,10 @@ async fn save_selection(
 }
 
 impl VerifiedSelection<'_> {
+    fn needs_admin(&self) -> bool {
+        self.local.is_some() || self.buddy.is_some()
+    }
+
     async fn save(
         self,
         batch: &mut Change<'_>,

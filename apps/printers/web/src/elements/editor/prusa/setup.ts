@@ -50,21 +50,30 @@ export function enrollment(printer: Passed, { name, location, setup }: PrinterDr
   const base = { id, organization_id, proof, name: name.trim(), location: location.trim() || null };
   const camera = cameraAddress(setup);
   if (!base.name || camera === null) return undefined;
-  if (setup.kind === "personal")
-    return { ...base, ...(local && { local_id: local.id }), ...(camera && { buddy_camera: camera }) };
-  const { address, model, token } = setup;
-  if (local || !address.trim() || !model || !token.trim() || !setup.name.trim()) return undefined;
+  if (setup.kind === "personal") return { ...base, ...personalSetup(local, camera) };
+  if (local) return undefined;
+  const workshop = workshopLink(setup, camera);
+  return workshop ? { ...base, local: workshop } : undefined;
+}
+
+function personalSetup(local: Passed["local"], camera: string) {
+  return { ...(local && { local_id: local.id }), ...(camera && { buddy_camera: camera }) };
+}
+
+function workshopLink(setup: LocalSetup, camera: string): Enrollment["local"] {
+  const address = setup.address.trim();
+  const token = setup.token.trim();
+  const name = setup.name.trim();
+  const { model } = setup;
+  if (!address || !token || !name || !model) return undefined;
   return {
-    ...base,
-    local: {
-      address: address.trim(),
-      model,
-      token: token.trim(),
-      name: setup.name.trim(),
-      location: setup.location.trim() || null,
-      share_with_workshop: true,
-      ...(camera && { camera }),
-    },
+    address,
+    model,
+    token,
+    name,
+    location: setup.location.trim() || null,
+    share_with_workshop: true,
+    ...(camera && { camera }),
   };
 }
 
@@ -115,45 +124,50 @@ export function printerFields(
   </fieldset>`;
 }
 
-function setupFields({ id, printer, models, setup, edit }: SetupFieldOptions) {
+function setupFields(options: SetupFieldOptions) {
+  const { id, models, setup, edit } = options;
+  const shared = setup.kind === "workshop";
+  return html`${sharingChoice(options)}
+    ${shared ? workshopFields(id, models, setup, edit) : nothing}
+    ${cameraField(id, setup, edit)}`;
+}
+
+function sharingChoice({ id, printer, models, setup, edit }: SetupFieldOptions) {
+  if (printer.local) return nothing;
+  return html`<label class="printers-editor-check-label">
+    <input type="checkbox" class="printers-editor-check" .checked=${setup.kind === "workshop"} ?disabled=${!models.length}
+      aria-describedby=${`${id}-sharing`} @change=${(event: Event) => {
+        // Changing the audience never copies an address between private and shared setup.
+        const share = checked(event);
+        edit(() => (share ? newWorkshopSetup(printer, models) : { kind: "personal", camera: "" }));
+      }}>Add PrusaLink and share with the workshop
+    </label>
+    <p id=${`${id}-sharing`} class="printers-editor-hint" data-audience="workshop">
+      ${
+        models.length
+          ? "Share local printer status, jobs and any camera below. Your Prusa Connect account stays private."
+          : "PrusaLink models aren’t available. You can still add the printer to your profile."
+      }
+    </p>`;
+}
+
+function cameraField(id: string, setup: Setup, edit: SetupFieldOptions["edit"]) {
   const shared = setup.kind === "workshop";
   const invalid = cameraAddress(setup) === null;
-  return html`
-    ${
-      printer.local
-        ? nothing
-        : html`<label class="printers-editor-check-label">
-          <input type="checkbox" class="printers-editor-check" .checked=${shared} ?disabled=${!models.length}
-            aria-describedby=${`${id}-sharing`} @change=${(event: Event) => {
-              // Changing the audience never copies an address between private and shared setup.
-              const share = checked(event);
-              edit(() => (share ? newWorkshopSetup(printer, models) : { kind: "personal", camera: "" }));
-            }}>Add PrusaLink and share with the workshop
-        </label>
-        <p id=${`${id}-sharing`} class="printers-editor-hint" data-audience="workshop">
-          ${
-            models.length
-              ? "Share local printer status, jobs and any camera below. Your Prusa Connect account stays private."
-              : "PrusaLink models aren’t available. You can still add the printer to your profile."
-          }
-        </p>`
-    }
-    ${shared ? workshopFields(id, models, setup, edit) : nothing}
-    ${field(id, {
-      label: shared ? "Camera URL or Buddy3D IP (optional)" : "Buddy3D camera IP (optional)",
-      name: shared ? "shared-camera" : "buddy-camera",
-      placeholder: "192.168.1.72",
-      value: setup.camera,
-      autocomplete: "off",
-      invalid,
-      hint: shared
-        ? sharedCameraHint
-        : invalid
-          ? privateIpHint
-          : "Use the camera’s own Wi-Fi address. The feed is private to your profile and uses unencrypted local RTSP.",
-      input: ({ value }) => edit((current) => ({ ...current, camera: value })),
-    })}
-  `;
+  return field(id, {
+    label: shared ? "Camera URL or Buddy3D IP (optional)" : "Buddy3D camera IP (optional)",
+    name: shared ? "shared-camera" : "buddy-camera",
+    placeholder: "192.168.1.72",
+    value: setup.camera,
+    autocomplete: "off",
+    invalid,
+    hint: shared
+      ? sharedCameraHint
+      : invalid
+        ? privateIpHint
+        : "Use the camera’s own Wi-Fi address. The feed is private to your profile and uses unencrypted local RTSP.",
+    input: ({ value }) => edit((current) => ({ ...current, camera: value })),
+  });
 }
 
 function newWorkshopSetup(printer: Passed, models: PrinterModel[]): LocalSetup {
