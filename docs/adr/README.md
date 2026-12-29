@@ -6,7 +6,7 @@ Number files `0001-short-title.md`. Do not renumber a record.
 
 ## Proposed until Milestone 1
 
-No record is accepted before Milestone 1 ships. Until then every record stays `proposed`, including after the pull request that adds it merges, and a later change edits the record in place in its own pull request.
+Milestone 1 is now called [Beta Ready](https://github.com/prism3d-app/prism3d/milestone/1). No record is accepted before it ships. Until then every record stays `proposed`, including after the pull request that adds it merges, and a later change edits the record in place in its own pull request.
 
 ## Immutable once accepted
 
@@ -51,5 +51,7 @@ Copy [the template](template.md). Status is `proposed` until Milestone 1, then `
 - [0031 Check tokens and shared components against Figma, and review visual changes without baselines](0031-figma-source-of-truth.md)
 - [0032 Use one calendar version sequence and publish only affected products](0032-product-releases.md)
 - [0033 Model parts in the browser as a feature tree that people and an agent edit together](0033-browser-cad.md)
-- [0034 Slice on the server with existing slicers or in the browser with our own engine](0034-slicing.md)
+- [0034 Slice in the browser by default, with optional native server jobs](0034-slicing.md)
 - [0035 Keep workshop membership separate from public creator identity](0035-workshop-and-creator-identities.md)
+- [0036 Share one Extension Store for approved WebAssembly packages across apps](0036-extension-store.md)
+- [0037 Build browser engines against a public slicing SDK in this repository](0037-slicing-sdk.md)
