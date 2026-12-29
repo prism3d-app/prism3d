@@ -5,6 +5,8 @@ export interface StepType {
   readonly type: string;
   readonly version: number;
   readonly fields: Fields;
+  /** A seed set when the document is opened, not a modeling command. Its input and position are fixed. */
+  readonly fixedFirst?: true | undefined;
   /** Extra rules involving more than one field, after the individual fields were read. */
   readonly invalidField?: ((input: Input) => string | undefined) | undefined;
 }
@@ -41,6 +43,16 @@ export class StepTypes<T extends StepType = StepType> {
   leaves(step: Step): readonly Leaf[] {
     const type = this.find(step);
     return type ? [...leaves(type.fields, step.input)] : [];
+  }
+
+  /** A supported fixed seed step must be the only one, in place zero and enabled. */
+  misplacedSeed(steps: readonly Step[]) {
+    for (const [at, step] of steps.entries()) {
+      if (!this.find(step)?.fixedFirst) continue;
+      if (at !== 0) return `steps.${at}.type`;
+      if (!step.enabled) return `steps.${at}.enabled`;
+    }
+    return undefined;
   }
 
   /** Steps whose plugin is missing or whose version is newer. Their design can be viewed but not changed. */

@@ -37,6 +37,15 @@ test.each<[Step, Failure, string]>([
     "This cut would split the body. Change the profile or depth to leave one solid.",
   ],
   [cut, { reason: "cut", outcome: "no-material" }, "This cut would not remove material from the chosen body."],
+  [round, { reason: "attachment", problem: "missing" }, "The original STEP file is missing."],
+  [round, { reason: "attachment", problem: "capacity" }, "The STEP file is too large or complex to build."],
+  [round, { reason: "attachment", problem: "no-solids" }, "The STEP file contains no solids."],
+  [
+    round,
+    { reason: "attachment", problem: "invalid-solid" },
+    "The STEP file contains a solid that can’t be used for editing.",
+  ],
+  [round, { reason: "attachment", problem: "unsafe" }, "The original STEP file can’t be read safely."],
   [round, { reason: "source", step: "s_up" }, "A step it needs failed."],
 ])("it says why in plain words: %#", (step, failure, reason) => {
   const shown = { ...opening({ ...slotted, steps: [step] }), failures: new Map([[step.id, failure]]) };

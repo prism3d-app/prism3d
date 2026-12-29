@@ -2,7 +2,7 @@ name: Visual review
 
 on:
   workflow_run:
-    workflows: [CI, Attribution]
+    workflows: [CI]
     # CI can re-enter in_progress between jobs. requested fires only on the first attempt.
     types: [requested, completed]
   workflow_dispatch:
@@ -18,8 +18,7 @@ jobs:
   discover:
     if: >-
       github.repository == 'prism3d-app/prism3d' &&
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.name == 'CI')
+      github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -80,31 +79,3 @@ jobs:
           VISUAL_REVIEW_ORGANIZATION: ${{ vars.VISUAL_REVIEW_ORGANIZATION }}
           VISUAL_REVIEW_WORKSPACE: ${{ vars.VISUAL_REVIEW_WORKSPACE }}
         run: python3 -B -m tools.ci.visual_review.actions publish
-
-  gate:
-    # Reconcile even if publication failed or the early writer already issued the receipt.
-    needs: [discover, publish]
-    if: >-
-      always() &&
-      github.repository == 'prism3d-app/prism3d' &&
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' || github.event.action == 'completed' ||
-      github.event.workflow_run.name == 'Attribution')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    concurrency:
-      group: merge-gate-${{ github.event.workflow_run.head_sha || needs.discover.outputs.head }}
-      cancel-in-progress: false
-    permissions:
-      actions: read
-      checks: write
-      contents: read
-      pull-requests: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: refs/heads/main
-          persist-credentials: false
-      - env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python3 -B -m tools.ci.merge_gate

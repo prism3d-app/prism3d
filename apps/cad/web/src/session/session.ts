@@ -223,7 +223,8 @@ export class DesignSession {
   }
 
   async #start() {
-    return new Builder(await this.#options.start(), this.#options.types);
+    const { start, types, files } = this.#options;
+    return new Builder(await start(), types, { files });
   }
 
   #now(): Snapshot {
@@ -231,7 +232,6 @@ export class DesignSession {
     const { repairSite, ...result } = this.#result;
     return { state, canUndo, canRedo, ...result, repair: repairSite?.target };
   }
-
   /** A listener that throws is not a fault in the engine, and the others still hear. */
   #tell(listener: () => void) {
     try {

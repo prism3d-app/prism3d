@@ -5,6 +5,7 @@ import { parameterValues } from "../design/formula/parameters";
 import { sourcesOf } from "../design/references";
 import type { StepTypes } from "../design/step-types";
 import { type Body, type BodyDrawing, type Engine, EngineFailure, type Topology } from "../engine/engine";
+import type { Files } from "../package/package";
 import type { BuildStep } from "./build-step";
 import { CUT_UNAVAILABLE, cutPreviewSite, cutSites, drawCut } from "./cut-preview";
 import { drawExtrusion } from "./extrude";
@@ -83,7 +84,7 @@ export class Builder {
   constructor(
     private readonly engine: Engine,
     private readonly types: StepTypes<BuildStep>,
-    private readonly workFor = WORK_FOR,
+    private readonly options: { readonly files?: Files | undefined; readonly workFor?: number } = {},
   ) {}
 
   /**
@@ -155,7 +156,7 @@ export class Builder {
   #pauses() {
     let since = performance.now();
     return async () => {
-      if (performance.now() - since < this.workFor) return;
+      if (performance.now() - since < (this.options.workFor ?? WORK_FOR)) return;
       await new Promise((resolve) => setTimeout(resolve));
       since = performance.now();
     };
@@ -180,7 +181,7 @@ export class Builder {
     const before = this.#after;
     const unmet = this.#unmet(leaves);
     if (unmet) return { id, key, made: [], after: before, failure: unmet };
-    const site = new StepSite(id, before, leaves, this.engine, (body) => this.#topologyOf(body));
+    const site = new StepSite(id, before, leaves, this.engine, (body) => this.#topologyOf(body), this.options.files);
     try {
       return { id, key, ...site.finish(kind.run(input, site)) };
     } catch (error) {

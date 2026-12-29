@@ -1,4 +1,4 @@
-import type { Drawing } from "@prism3d/shared/cad/kernel";
+import type { Drawing, StepSolidResult } from "@prism3d/shared/cad/kernel";
 import type { FaceName } from "../design/names";
 
 /** x, y and z in millimetres. */
@@ -96,11 +96,16 @@ export class EngineFailure extends Error {
   }
 }
 
+export type StepImport =
+  { readonly status: "ready"; readonly bodies: readonly Body[] } | Exclude<StepSolidResult, { status: "ready" }>;
+
 /**
- * Turns sizes into solids. Every face it returns has the name of the step that made it, through every later step. Each
- * call makes new bodies and leaves those it was given as they were.
+ * Turns sizes into solids. Faces made here keep their names through later steps. Imported faces have no persistent
+ * names. Each call makes new bodies and leaves those it was given as they were.
  */
 export interface Engine {
+  /** Placed solids, in immutable exchange traversal order. */
+  importStep(source: Uint8Array): StepImport;
   /** Its faces are `start`, `end`, and `side` for each curve. */
   extrude(step: string, profile: Profile, distance: number): Body;
   /** The bodies that are left, or none. */

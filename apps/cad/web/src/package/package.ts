@@ -2,6 +2,7 @@ import { Archive, ArchiveError, writeArchive } from "@prism3d/shared/archive";
 import {
   DESIGN,
   FILES,
+  type FileDigest,
   isExpected,
   PACKAGE_LIMITS,
   type PackageLimits,
@@ -16,7 +17,7 @@ import { type ReadDesign, readDesign, writeDesign } from "../design/document";
 import type { StepTypes } from "../design/step-types";
 
 /** What the design needs from outside, by SHA-256. */
-export type Files = ReadonlyMap<string, Uint8Array>;
+export type Files = ReadonlyMap<FileDigest, Uint8Array>;
 
 interface Shown {
   /** Undefined when there is none, or when it cannot be read. It can be built again, so the design still opens. */
@@ -84,7 +85,7 @@ export async function readPackage(file: Blob, types: StepTypes, limits = PACKAGE
 export interface PackageContent {
   readonly design: Design;
   readonly result?: Result | undefined;
-  readonly files?: Files;
+  readonly files?: Files | undefined;
 }
 
 /** The files of the package by their path, in the order they are saved. */

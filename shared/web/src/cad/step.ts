@@ -7,6 +7,7 @@ import {
   type XCAFDocument,
 } from "occt-wasm";
 import { unreadable } from "../archive";
+import { stepText } from "./step-text";
 
 const LIMITS = {
   // The exchange text and assembly tree coexist in one browser worker.
@@ -33,9 +34,14 @@ interface StepVisitor {
 
 type StepAssembly = "ready" | "damaged" | "no-solids";
 
+export type StepSolidResult =
+  | { readonly status: "ready"; readonly solids: readonly ShapeHandle[] }
+  | { readonly status: Exclude<StepAssembly, "ready"> }
+  | StepFailure;
+
 interface Exchange {
   readonly source: Uint8Array<ArrayBuffer>;
-  /** The caller owns the kernel; the exchange owns all temporary handles. */
+  /** The exchange owns all temporary handles. */
   visitSolids(kernel: OcctKernel, visitor: StepVisitor): StepAssembly;
 }
 
@@ -77,32 +83,37 @@ class Assembly {
     private readonly doc: XCAFDocument,
     private readonly visitor: StepVisitor,
     limits: StepLimits,
+    private readonly taken?: ShapeHandle[],
   ) {
     this.#left = { ...LIMITS, ...limits };
   }
 
   visit(label: LabelTag, parent = identity, depth = 0) {
     if (depth > this.#left.depth || --this.#left.occurrences < 0) throw new RangeError();
-    const mark = this.kernel.checkpoint();
+    const target = this.doc.getReferredLabel(label);
+    const matrix = target === null ? parent : compose(parent, this.doc.getLocation(label));
+    this.#visitPrototype(target ?? label, target === null ? undefined : label, matrix, depth);
+  }
+
+  #visitPrototype(prototype: LabelTag, instance: LabelTag | undefined, matrix: number[], depth: number) {
+    const { isAssembly, name, shapeHandle } = this.doc.getLabelInfo(prototype);
     try {
-      this.#instance(label, parent, depth);
+      if (isAssembly) {
+        for (const child of this.doc.getChildren(prototype)) this.visit(child, matrix, depth + 1);
+      } else {
+        const part = partName(instance === undefined ? "" : this.#instanceName(instance), name);
+        if (shapeHandle === null) throw new InvalidSolid(part, this.count + 1);
+        this.#part(shapeHandle, matrix, part);
+      }
     } finally {
-      this.kernel.releaseSince(mark);
+      if (shapeHandle !== null) this.kernel.release(shapeHandle);
     }
   }
 
-  #instance(label: LabelTag, parent: number[], depth: number) {
-    const target = this.doc.getReferredLabel(label);
-    const matrix = target === null ? parent : compose(parent, this.doc.getLocation(label));
-    const info = this.doc.getLabelInfo(target ?? label);
-    if (info.isAssembly) {
-      for (const child of this.doc.getChildren(target ?? label)) this.visit(child, matrix, depth + 1);
-      return;
-    }
-    const instance = target === null ? "" : this.doc.getLabelInfo(label).name.trim();
-    const name = partName(instance, info.name);
-    if (info.shapeHandle === null) throw new InvalidSolid(name, this.count + 1);
-    this.#part(info.shapeHandle, matrix, name);
+  #instanceName(label: LabelTag) {
+    const { name, shapeHandle } = this.doc.getLabelInfo(label);
+    if (shapeHandle !== null) this.kernel.release(shapeHandle);
+    return name.trim();
   }
 
   #budget(shape: ShapeHandle) {
@@ -119,37 +130,68 @@ class Assembly {
 
   #part(shape: ShapeHandle, matrix: number[], name: string | null) {
     this.#budget(shape);
-    this.visitor.part?.(shape, name);
-    for (const solid of this.kernel.getSubShapes(shape, "solid")) this.#solid(solid, matrix, name);
+    this.#temporary(() => this.visitor.part?.(shape, name));
+    const solids = this.kernel.getSubShapes(shape, "solid");
+    try {
+      for (const solid of solids) this.#solid(solid, matrix, name);
+    } finally {
+      for (const solid of solids) this.kernel.release(solid);
+    }
   }
 
   #solid(solid: ShapeHandle, matrix: number[], name: string | null) {
     const number = this.count + 1;
-    const mark = this.kernel.checkpoint();
+    let placed: ShapeHandle | undefined;
     try {
-      const placed = this.kernel.transform(solid, matrix);
-      if (!this.visitor.solid(placed, name, number)) throw new InvalidSolid(name, number);
+      const shape = this.kernel.transform(solid, matrix);
+      placed = shape;
+      if (!this.#temporary(() => this.visitor.solid(shape, name, number))) throw new InvalidSolid(name, number);
+      if (this.taken) {
+        this.taken.push(shape);
+        placed = undefined;
+      }
       this.count = number;
     } catch (error) {
       if (error instanceof OcctError && error.code !== OcctErrorCode.OutOfMemory) throw new InvalidSolid(name, number);
       throw error;
+    } finally {
+      if (placed !== undefined) this.kernel.release(placed);
+    }
+  }
+
+  #temporary<T>(work: () => T) {
+    const mark = this.kernel.checkpoint();
+    try {
+      return work();
     } finally {
       this.kernel.releaseSince(mark);
     }
   }
 }
 
-function visitStepSolids(kernel: OcctKernel, text: string, limits: StepLimits, visitor: StepVisitor): StepAssembly {
-  const mark = kernel.checkpoint();
+function visitStepSolids(
+  kernel: OcctKernel,
+  text: string,
+  limits: StepLimits,
+  visitor: StepVisitor,
+  taken?: ShapeHandle[],
+): StepAssembly {
+  using doc = kernel.importXCAFFromSTEP(text);
+  const roots = doc.getRoots();
+  if (!roots.length) return "damaged";
+  const assembly = new Assembly(kernel, doc, visitor, limits, taken);
+  for (const label of roots) assembly.visit(label);
+  return assembly.count ? "ready" : "no-solids";
+}
+
+function takeStepSolids(kernel: OcctKernel, text: string, limits: StepLimits): StepSolidResult {
+  const solids: ShapeHandle[] = [];
   try {
-    using doc = kernel.importXCAFFromSTEP(text);
-    const roots = doc.getRoots();
-    if (!roots.length) return "damaged";
-    const assembly = new Assembly(kernel, doc, visitor, limits);
-    for (const label of roots) assembly.visit(label);
-    return assembly.count ? "ready" : "no-solids";
-  } finally {
-    kernel.releaseSince(mark);
+    const status = visitStepSolids(kernel, text, limits, { solid: (shape) => kernel.isValid(shape) }, solids);
+    return status === "ready" ? { status, solids } : { status };
+  } catch (error) {
+    for (const solid of solids) kernel.release(solid);
+    return failure(error);
   }
 }
 
@@ -161,43 +203,19 @@ function failure(error: unknown): StepFailure {
   throw error;
 }
 
-// A REFERENCE section can point outside this exchange file. The same word in an authored
-// part name or a comment isn't a section. STEP escapes a quote by doubling it.
-function hasReferences(text: string) {
-  const token = /'|\/\*|\bREFERENCE\b/gi;
-  for (let found = token.exec(text); found; found = token.exec(text)) {
-    const delimiter = found[0];
-    if (delimiter.length > 2) return true;
-    const end = delimiter === "'" ? "'" : "*/";
-    const at = text.indexOf(end, token.lastIndex);
-    if (at < 0) return true;
-    token.lastIndex = at + end.length;
-  }
-  return false;
+function readSource(source: Uint8Array, limits: StepLimits): string | StepFailure {
+  if (source.byteLength > (limits.bytes ?? LIMITS.bytes)) return { status: "capacity" };
+  return stepText(source);
 }
 
-function decode(bytes: Uint8Array) {
+/** Replay from bytes in the worker. On success the caller owns every placed solid, in exchange traversal order. */
+export function takeStepBodies(source: Uint8Array, kernel: OcctKernel, limits: StepLimits = {}): StepSolidResult {
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    const text = readSource(source, limits);
+    return typeof text === "string" ? takeStepSolids(kernel, text, limits) : text;
   } catch (error) {
-    if (!(error instanceof TypeError)) throw error;
-    return new TextDecoder("windows-1252").decode(bytes);
+    return failure(error);
   }
-}
-
-function exchange(text: string) {
-  let body = text.trimStart();
-  while (body.startsWith("/*")) {
-    const end = body.indexOf("*/", 2);
-    if (end < 0) return null;
-    body = body.slice(end + 2).trimStart();
-  }
-  const header = /^ISO-10303-21\s*;/.exec(body);
-  if (!header) return null;
-  let end = body.length;
-  while (end > 0 && /[\s\0]/.test(body.charAt(end - 1))) end--;
-  if (!body.endsWith("END-ISO-10303-21;", end)) return null;
-  return `ISO-10303-21;${body.slice(header[0].length, end)}`;
 }
 
 /** Check the input before starting a kernel. Keep the original bytes separate from the normalized exchange text. */
@@ -209,9 +227,8 @@ export async function readStepExchange<T>(
   if (file.size > (limits.bytes ?? LIMITS.bytes)) return { status: "capacity" };
   try {
     const source = new Uint8Array(await file.arrayBuffer());
-    const text = exchange(decode(source));
-    if (!text) return { status: "damaged" };
-    if (text.includes("\0") || hasReferences(text)) return { status: "unsafe" };
+    const text = readSource(source, limits);
+    if (typeof text !== "string") return text;
     return await read({ source, visitSolids: (kernel, visitor) => visitStepSolids(kernel, text, limits, visitor) });
   } catch (error) {
     return failure(error);

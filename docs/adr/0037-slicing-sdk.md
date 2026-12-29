@@ -1,4 +1,4 @@
-# Build browser engines against a public slicing SDK in this repository
+# Build browser engines against an independent headless slicing SDK
 
 - Status: proposed
 - Deciders: coffeehorn
@@ -16,15 +16,18 @@ How can another browser application slice a plate with the same engines as Prism
 
 ## Considered Options
 
-- A public plate protocol and SDK in this repository, with an adapter per engine
+- A public plate protocol and SDK in a separate repository, with an adapter per engine
+- Publish the SDK from the Prism3D application repository
 - Private bindings inside the Prism3D editor
 - One C++ interface that all slicers must implement
 
 ## Decision Outcome
 
-Chosen option: **a public plate protocol and SDK in this repository, with an adapter per engine**. Keep the contract, browser client, adapter toolkit, build recipes, fixtures and documentation together so a contract change can be tested with its producers and consumers. Make the SDK independently buildable, testable and consumable through documented public entry points. Prism3D is a consumer, not a runtime dependency.
+Chosen option: **a public plate protocol and SDK in [Prism3D Slicer](https://github.com/prism3d-app/prism3d-slicer), with an adapter per engine**. Keep the contract, browser client, adapter toolkit, build recipes, native comparison fixtures and documentation together. Test the SDK through its documented public entry points. Prism3D is a consumer, not a runtime dependency.
 
-Include a stand-alone browser example that consumes the packaged SDK, loads a pinned engine, selects native profiles, slices a local fixture in a worker, shows progress and diagnostics and downloads the result. It must also support cancellation. Require no Prism3D shell, Lit elements, account, server API, Extension Store service or printer. Inside Prism3D the [Extension Store](0036-extension-store.md) still controls which packages may run. A public SDK is not permission to sideload an engine.
+Keep executable examples and a headless browser test, not a separate playground. Exercise a pinned engine, native profiles, a local fixture, progress, diagnostics, download and cancellation without the Prism3D shell, Lit elements, account, server API, Extension Store service or printer. Inside Prism3D the [Extension Store](0036-extension-store.md) still controls which packages may run. A public SDK is not permission to sideload an engine.
+
+Prism3D owns the editable document, UI, preview rendering, job authorization, Library and Production. It pins reviewed SDK and engine artifacts by immutable identity. Before switching inputs, compare the standalone build with the in-tree proof and run the application’s import, preview and download tests on those exact artifacts. Neither repository requires a checkout of the other. The [existing proof](../development/orca-browser-proof.md) is an experiment, not a production package.
 
 ### The plate contract
 
@@ -55,7 +58,7 @@ Version the SDK and engine packages independently of Prism3D. A compatible engin
 
 Share a **Slic3r adapter toolkit** for common work such as packing meshes, resolving profile resources and collecting diagnostics. Keep the calls into each upstream tree, setting semantics and output handling in that engine's adapter. Compile it against that specific source revision. Do not impose a universal C++ ABI, require another engine to descend from Slic3r or expose replaceable internal algorithms as part of the plate protocol.
 
-Fetch official upstream source at a full commit SHA. [Pin and verify](../development/ci.md#dependency-pinning) all inputs, including submodules, dependencies, toolchains and profile resources. Keep recipes and minimal reviewed build-time patches here, not vendored source trees, rewritten slicing algorithms, maintained forks or opaque third-party binaries. Explain each patch and when it can be removed. Exclude desktop UI, networking plugins, device integrations and host-side post-processing. If a required behavior cannot be preserved, mark it unsupported rather than quietly changing the profile.
+Fetch official upstream source at a full commit SHA. [Pin and verify](../development/ci.md#dependency-pinning) all inputs, including submodules, dependencies, toolchains and profile resources. Keep recipes and minimal reviewed build-time patches in the SDK repository, not vendored source trees, rewritten slicing algorithms, maintained forks or opaque third-party binaries. Explain each patch and when it can be removed. Exclude desktop UI, networking plugins, device integrations and host-side post-processing. If a required behavior cannot be preserved, mark it unsupported rather than quietly changing the profile.
 
 Build a native reference from the same pinned upstream source and profiles as the WebAssembly target. Record any target-specific patches and flags. The reference is a test oracle, not a requirement to install a server executor or permission to run one. Existing native CLI isolation tests establish a different property and stay in place.
 
@@ -78,10 +81,15 @@ Before distribution, review the licenses of the actual engine, dependencies, glu
 
 ## Pros and Cons of the Options
 
-### A public plate protocol and SDK in this repository, with an adapter per engine
+### A public plate protocol and SDK in a separate repository, with an adapter per engine
 
 - Good, because engines can change their internals without exposing those changes to every caller.
-- Bad, because each adapter has to prove what it supports on each build.
+- Bad, because protocol changes require compatible releases and a tested consumer update.
+
+### Publish the SDK from the Prism3D application repository
+
+- Good, because a breaking change can update both sides in a single pull request.
+- Bad, because adapter builds and external contributors take on the application repository's release and tooling requirements.
 
 ### Private bindings inside the Prism3D editor
 
