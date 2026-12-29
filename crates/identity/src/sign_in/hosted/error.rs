@@ -4,6 +4,7 @@ use axum::http::StatusCode;
 
 use crate::error::ApiError;
 use crate::hosted_approval::ApprovalError;
+use crate::hosted_approval::disconnect::DisconnectError;
 use crate::hosted_approval::enrollment::EnrollmentError;
 use crate::hosted_approval::linking::LinkError;
 use crate::hosted_approval::workshop::CompletionError;
@@ -72,6 +73,16 @@ pub(super) fn link_error(error: LinkError) -> ApiError {
             code: "link_conflict",
             reason: "This online sign-in could not be linked.",
         },
+    }
+}
+
+pub(super) fn disconnect_error(error: DisconnectError) -> ApiError {
+    match error {
+        DisconnectError::Proof(error) => link_error(error),
+        DisconnectError::Missing => ApiError::Status(StatusCode::NOT_FOUND),
+        DisconnectError::Database(_) | DisconnectError::Browsers(_) => {
+            hosted_refusal("personal disconnect")(error)
+        }
     }
 }
 
@@ -151,6 +162,25 @@ mod tests {
         ] {
             assert_status_only(completion_error(error), StatusCode::SERVICE_UNAVAILABLE).await;
         }
+    }
+
+    #[tokio::test]
+    async fn personal_link_operations_do_not_expose_storage_failures() {
+        for error in [
+            link_error(LinkError::NotConfigured),
+            link_error(LinkError::Database(sqlx::Error::PoolClosed)),
+            disconnect_error(DisconnectError::Database(sqlx::Error::PoolClosed)),
+            disconnect_error(DisconnectError::Browsers(IssueError::Storage(
+                sqlx::Error::PoolClosed,
+            ))),
+        ] {
+            assert_status_only(error, StatusCode::SERVICE_UNAVAILABLE).await;
+        }
+        assert_status_only(
+            link_error(LinkError::Approval(ApprovalError::Expired)),
+            StatusCode::GONE,
+        )
+        .await;
     }
 
     #[tokio::test]

@@ -137,6 +137,12 @@ success. Success clears only the attempt cookie, not the current session.
 The initiating tab can cancel locally even after signing out or losing the
 connection to Identity.
 
+After confirming which link to remove, Settings can send
+`DELETE /api/session/hosted-links/{link}` with the same origin and action
+header. This requires a fresh local passkey session, but no connection to
+Identity. A missing or foreign link returns the same `404`. Success reports
+`{ "ended_browsers": <count> }` for this Workshop without setting a cookie.
+
 Identity can correlate online login times, installations, network addresses
 and linked provider accounts even with pairwise subjects. A compromised broker
 could impersonate a linked identity. Limit access to those records; do not
@@ -362,8 +368,9 @@ attaching the verified subject. The new link and consumption receipt commit
 together. A conflict never reveals who owns the other link, and linking
 never creates a profile, changes permissions or issues a browser cookie.
 
-This server operation is not published as a Settings action yet. The
-Settings handoff stays in [#1440](https://github.com/prism3d-app/prism3d/issues/1440).
+The visible Settings handoff stays in
+[#1440](https://github.com/prism3d-app/prism3d/issues/1440), following the
+approved design from [#1445](https://github.com/prism3d-app/prism3d/issues/1445).
 
 ### Disconnect an online sign-in method
 

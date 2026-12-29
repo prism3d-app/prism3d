@@ -1,23 +1,24 @@
 //! The current local profile's Identity links. An Admin is not entitled to
 //! inspect or change another member's connected identity.
 
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use prism3d_host_db::query_pool;
 use sea_query::{Expr, ExprTrait, Order, Query};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::error::link_error;
+use super::error::{disconnect_error, link_error};
 use super::pending::{Flow, Operation, Surface};
 use super::{
     ApiResult, Attempt, Provider, cancel_on, new_browser, poll_on, register, require_action,
     tab_proof,
 };
 use crate::error::{ApiError, internal};
+use crate::hosted_approval::disconnect;
 use crate::hosted_approval::linking::LinkApproval;
 use crate::sign_in::session;
 
@@ -27,6 +28,7 @@ pub(super) fn routes() -> Router<Flow> {
         .route("/api/session/hosted-links/start", post(start))
         .route("/api/session/hosted-links/poll", post(poll))
         .route("/api/session/hosted-links/cancel", post(cancel))
+        .route("/api/session/hosted-links/{link}", delete(remove))
 }
 
 #[derive(Serialize)]
@@ -98,4 +100,23 @@ async fn cancel(
     Json(body): Json<Attempt>,
 ) -> ApiResult<Response> {
     cancel_on(&flow, &headers, body, Surface::Settings).await
+}
+
+#[derive(Serialize)]
+struct Removed {
+    ended_browsers: u64,
+}
+
+async fn remove(
+    State(flow): State<Flow>,
+    headers: HeaderMap,
+    Path(link): Path<Uuid>,
+) -> ApiResult<Json<Removed>> {
+    require_action(&flow.host, &headers)?;
+    let result = disconnect::disconnect(&flow.host, &headers, link)
+        .await
+        .map_err(disconnect_error)?;
+    Ok(Json(Removed {
+        ended_browsers: result.ended_browsers,
+    }))
 }

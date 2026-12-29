@@ -251,18 +251,7 @@ async fn complete(site: &Site, attempt: &Attempt, profile: Uuid, role: &str) {
 }
 
 async fn assert_session(site: &Site, response: Response, profile: Uuid, role: &str) {
-    let session = response
-        .headers()
-        .get_all(header::SET_COOKIE)
-        .iter()
-        .filter_map(|value| value.to_str().ok()?.split_once(';').map(|(pair, _)| pair))
-        .find(|pair| {
-            pair.split_once('=')
-                .is_some_and(|(name, _)| name == "prism3d_session")
-        })
-        .unwrap();
-    let mut headers = http::HeaderMap::new();
-    headers.insert(header::COOKIE, session.parse().unwrap());
+    let headers = session_headers(&response);
     assert_eq!(
         checked_session(&site.host, &headers)
             .await
@@ -291,6 +280,22 @@ async fn assert_session(site: &Site, response: Response, profile: Uuid, role: &s
         response.json::<Value>().await.unwrap()["next"],
         "/projects?from=sign-in"
     );
+}
+
+fn session_headers(response: &Response) -> http::HeaderMap {
+    let session = response
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok()?.split_once(';').map(|(pair, _)| pair))
+        .find(|pair| {
+            pair.split_once('=')
+                .is_some_and(|(name, _)| name == "prism3d_session")
+        })
+        .unwrap();
+    let mut headers = http::HeaderMap::new();
+    headers.insert(header::COOKIE, session.parse().unwrap());
+    headers
 }
 
 async fn working_broker() -> (Fixture, Running) {
@@ -633,10 +638,14 @@ async fn an_unavailable_broker_does_not_revoke_local_passkey_access() {
 }
 
 async fn local_passkey_session(host: &Host) -> http::HeaderMap {
+    passkey_session(host, "admin").await
+}
+
+async fn passkey_session(host: &Host, role: &str) -> http::HeaderMap {
     let pool = &host.pool;
     let profile = Uuid::new_v4();
     let passkey = Uuid::new_v4();
-    add_profile(pool, profile, "admin").await;
+    add_profile(pool, profile, role).await;
     let insert = Query::insert()
         .into_table("passkeys")
         .columns(["id", "profile_id", "credential_id", "credential", "label"])
