@@ -55,7 +55,8 @@ Orca 2.5.5, 15 layers, `M190 S55`, positive outer-wall extrusion within
 X 33–43 / Y 27–35 mm and `PRINT_END`. It prints a summary, not the
 toolpath. The size check bounds consumption **after** export; the process
 limit also covers MEMFS while writing. The non-root container has no host
-mounts, network or credentials. Its default command kills Node after
+mounts, network or credentials. Node's permission flags allow reads of
+only the two runtime files. Its default command kills Node after
 60 seconds with a two-second grace period. Neither this timeout nor
 the serial scheduler tests user cancellation.
 
@@ -77,7 +78,7 @@ before that check and review the changes before updating the lock.
 
 | Output | Bytes | Gzip bytes | SHA-256 (raw) |
 | --- | ---: | ---: | --- |
-| `u1.wasm` | 10,565,861 | 3,380,887 | `c3eeb5600692fd30c3553ad2827362d14e14a0abee4b4f082e326bf889e94378` |
+| `u1.wasm` | 10,565,947 | 3,381,081 | `0c0d7a5605d0f4716935fa92b14d093faecdd2279109cfe5fd70dd49737a574c` |
 | `u1.js` | 101,202 | 28,920 | `b6f90a66b0de90f2d3b7fd5e2b0db0d02f0b5f4621e2f060eaaddd7e00016ce7` |
 
 Serial `wasm32-emscripten`, C++17 Release `-O2`, native Wasm exceptions
@@ -121,6 +122,10 @@ WASI command. A future reviewed host must bind an exact runtime and
 signatures, use synthetic environment values, private bounded files and
 diagnostics, and never map these names to ambient host calls. Re-audit
 the worker link; do not copy this list into a general permission policy.
+The Node glue reads the adjacent `.wasm` via `node:fs`. It still contains
+an inactive non-Node streaming `fetch` branch and lazy-file XHR support.
+Neither is an import or used here. This glue is not a reviewed browser
+runtime.
 
 | Module | Names |
 | --- | --- |
