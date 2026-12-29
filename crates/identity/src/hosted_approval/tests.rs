@@ -1,5 +1,5 @@
 pub(super) mod broker;
-mod https;
+pub(super) mod https;
 mod trust;
 
 use std::net::{IpAddr, Ipv4Addr};

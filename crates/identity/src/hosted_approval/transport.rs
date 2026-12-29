@@ -8,7 +8,7 @@ use url::Url;
 use super::token::MAX_ASSERTION_BYTES;
 use super::{PollAssertion, PollReply};
 
-const JWT_MEDIA_TYPE: &str = "application/jwt";
+pub(super) const JWT_MEDIA_TYPE: &str = "application/jwt";
 
 /// Dedicated HTTPS client for outbound approval polling, independent of direct providers.
 pub struct ApprovalHttp(pub(super) Client);
