@@ -1,7 +1,7 @@
 //! A browser may end its own session even if it has lost workshop access.
 
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use chrono::Utc;
 
@@ -10,7 +10,7 @@ use crate::browser_sessions::{self, installation_id};
 use crate::cookie_headers::clear_session;
 use crate::error::{ApiError, ApiResult, internal};
 
-use super::session::presented_secret;
+use super::{origin::same_origin, session::presented_secret};
 
 pub(super) async fn logout(
     State(state): State<AppState>,
@@ -39,36 +39,4 @@ pub(super) async fn logout(
         "/login?stay=1",
         Some(clear_session(&state.public_url)),
     ))
-}
-
-fn same_origin(public_url: &str, headers: &HeaderMap) -> bool {
-    let Ok(expected) = url::Url::parse(public_url) else {
-        return false;
-    };
-    let mut origins = headers.get_all(header::ORIGIN).iter();
-    let Some(origin) = origins.next().and_then(|value| value.to_str().ok()) else {
-        return false;
-    };
-    origins.next().is_none() && origin == expected.origin().ascii_serialization()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn logout_requires_one_exact_browser_origin() {
-        let public = "https://workshop.example:443";
-        let mut headers = HeaderMap::new();
-        assert!(!same_origin(public, &headers));
-        headers.insert(
-            header::ORIGIN,
-            "https://other.workshop.example".parse().unwrap(),
-        );
-        assert!(!same_origin(public, &headers));
-        headers.insert(header::ORIGIN, "https://workshop.example".parse().unwrap());
-        assert!(same_origin(public, &headers));
-        headers.append(header::ORIGIN, "https://workshop.example".parse().unwrap());
-        assert!(!same_origin(public, &headers));
-    }
 }

@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::browser_sessions::{Mode, Record};
+use crate::browser_sessions::{Mode, Record, Window};
 
 pub(crate) const LOGIN_SECONDS: u64 = 5 * 60;
 const DIRECT_PROOF_LIFETIME: Duration = Duration::minutes(5);
@@ -37,31 +37,32 @@ pub struct Session {
     pub exp: u64,
     pub(crate) id: Uuid,
     pub(crate) installation_id: Uuid,
-    mode: Mode,
+    pub(crate) window: Window,
     direct_proof_at: Option<DateTime<Utc>>,
 }
 
 impl Session {
     pub(crate) fn from_record(installation_id: Uuid, record: Record) -> Self {
+        let window = record.window();
         Self {
             way: record.way,
             profile_id: record.profile_id,
             version: record.access_version,
-            exp: u64::try_from(record.deadline().timestamp()).unwrap_or_default(),
+            exp: u64::try_from(window.deadline().timestamp()).unwrap_or_default(),
             id: record.id,
             installation_id,
-            mode: record.mode,
+            window,
             direct_proof_at: record.direct_proof_at,
         }
     }
 
     pub fn expired(&self) -> bool {
-        self.exp <= now()
+        self.window.deadline() <= Utc::now()
     }
 
     pub fn recent(&self) -> bool {
         let now = Utc::now();
-        self.mode == Mode::Personal
+        self.window.mode == Mode::Personal
             && self.direct_proof_at.is_some_and(|proof| {
                 proof <= now && now.signed_duration_since(proof) < DIRECT_PROOF_LIFETIME
             })

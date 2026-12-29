@@ -12,11 +12,13 @@ use tower_http::set_header::SetResponseHeaderLayer;
 pub use crate::app::see_other;
 use crate::{Host, cookie, device_codes, profiles};
 
+mod browser;
 mod devices;
 mod flow;
 mod jwks;
 mod login;
 mod logout;
+mod origin;
 mod passkey_codes;
 mod passkey_store;
 mod passkeys;
@@ -93,6 +95,7 @@ pub fn routes(host: Host) -> Router {
     login::routes()
         .merge(passkeys::routes())
         .merge(session::routes())
+        .merge(browser::routes())
         .merge(protected)
         .route_layer(SetResponseHeaderLayer::if_not_present(
             header::CACHE_CONTROL,
