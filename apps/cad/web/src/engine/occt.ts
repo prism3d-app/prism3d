@@ -1,18 +1,15 @@
-import { drawShape, type StepExchange, startKernel, takeStepBodies } from "@prism3d/shared/cad/kernel";
+import { drawShape, type StepExchange, startKernel } from "@prism3d/shared/cad/kernel";
 import { BooleanOp, type OcctError, type OcctKernel, type ShapeHandle, type Vec3 } from "occt-wasm";
 import { type FaceName, faceNameOf } from "../design/names";
-import { PlacedExtent } from "../step/inspection";
 import {
   type Body,
   type BodyDrawing,
   type Curve,
   type Engine,
   EngineFailure,
-  type InspectedStep,
   type MeasurePart,
   type Point,
   type Profile,
-  type StepImport,
   type Topology,
 } from "./engine";
 import { followed, groups, type Named, roundedNames } from "./history";
@@ -20,6 +17,7 @@ import { formOf, linesOf, smoothEdges } from "./look";
 import { angleBetween, measured, radiusOf, sizeOf } from "./measure";
 import { directionOf, isClosed, middleOf, onPlane, SAME } from "./outline";
 import { edgePlaces, holders, type KeepShape, pickedShape, point, topologyOf, withShapes } from "./parts";
+import { PreparedStep } from "./prepared-step";
 
 /** History is asked for by hash. The answers used here are by place, so two equal hashes do no harm. */
 const HASHES = 2 ** 31 - 1;
@@ -32,44 +30,26 @@ export class OcctEngine implements Engine {
   readonly #kernel: OcctKernel;
   // Separate kernels can issue the same numeric handle.
   readonly #bodies = new Map<Body, Named>();
-  #inspected: { readonly source: Uint8Array; readonly solids: readonly ShapeHandle[] } | undefined;
+  readonly #prepared: PreparedStep;
 
   private constructor(kernel: OcctKernel) {
     this.#kernel = kernel;
+    this.#prepared = new PreparedStep(kernel);
   }
 
   static async start(wasm: URL | ArrayBuffer) {
     return new OcctEngine(await startKernel(wasm));
   }
 
-  inspectStep(exchange: StepExchange): InspectedStep {
-    const { source } = exchange;
-    const units = exchange.lengthUnits();
-    const names: (string | null)[] = [];
-    const extent = new PlacedExtent();
-    const read = exchange.takeSolids(this.#kernel, (shape, name) => {
-      const box = this.#kernel.getBoundingBox(shape, { precise: true, useTriangulation: false });
-      if (!Object.values(box).every(Number.isFinite)) return false;
-      extent.add(box);
-      names.push(name);
-      return true;
-    });
-    if (read.status !== "ready") return read;
-    for (const prior of this.#inspected?.solids ?? []) this.#kernel.release(prior);
-    this.#inspected = { source, solids: read.solids };
-    return { status: "ready", inspection: { units, sizeMm: extent.size(), names } };
+  inspectStep(exchange: StepExchange) {
+    return this.#prepared.inspect(exchange);
   }
 
-  importStep(source: Uint8Array): StepImport {
-    const prepared = this.#inspected;
-    if (prepared?.source === source) this.#inspected = undefined;
-    const read =
-      prepared?.source === source
-        ? { status: "ready" as const, solids: prepared.solids }
-        : takeStepBodies(source, this.#kernel);
+  importStep(source: Uint8Array) {
+    const read = this.#prepared.take(source);
     if (read.status !== "ready") return read;
     const bodies = read.solids.map((shape) => this.#own({ shape, names: [], allowsUnnamed: true }));
-    return { status: "ready", bodies };
+    return { status: read.status, bodies };
   }
 
   extrude(step: string, profile: Profile, length: number): Body {

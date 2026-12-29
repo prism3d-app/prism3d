@@ -1,17 +1,16 @@
-import { readStepExchange } from "@prism3d/shared/cad/kernel";
-import { digestOf, type Result } from "@prism3d/shared/cad/result";
 import type { BuildStep } from "../build/build-step";
-import { type Design, EMPTY_DESIGN, randomId } from "../design/design";
+import { type Design, randomId } from "../design/design";
 import type { StepTypes } from "../design/step-types";
 import type { discardSaved, keepDraft } from "../drafts/drafts";
-import type { Engine, InspectedStep } from "../engine/engine";
-import { type Files, type PackageContent, type ReadPackage, readPackage, writePackage } from "../package/package";
-import { DesignSession, type Snapshot } from "../session/session";
-import { stepDesign } from "../step/import-step";
+import type { Engine } from "../engine/engine";
+import { type PackageContent, readPackage, writePackage } from "../package/package";
+import { DesignSession } from "../session/session";
 import { followChanges } from "./changes";
 import { type Drawn, DrawPublication, drawnBody, standaloneDrawing } from "./drawing";
 import { Keeper, type Kept } from "./keeper";
-import type { FromWorker, Keeping, SeparateDrawing, Shown, StepRefused, ToWorker } from "./worker-messages";
+import type { FromWorker, SeparateDrawing, Shown, ToWorker } from "./worker-messages";
+import { WorkerStep } from "./worker-step";
+import { beginWith, built, type Given, newer, type Ready, shown, viewOf } from "./worker-view";
 
 export type { FromWorker, Refused, Shown, ToWorker } from "./worker-messages";
 
@@ -24,43 +23,6 @@ export interface WorkerSideOptions {
   readonly onFault: (error: unknown) => void;
 }
 
-type Saved = Pick<Shown, "view" | "unavailable">;
-
-/** What came with the design. */
-interface Given extends Keeping {
-  readonly saved?: Saved;
-  readonly result?: Result | undefined;
-  readonly files?: Files;
-  readonly engine?: Engine;
-}
-
-type Ready = Extract<ReadPackage, { status: "ready" }>;
-type StepRead = Extract<ToWorker, { type: "inspect-step" | "restore-step" }>;
-
-function stepRefusal({ status }: Exclude<InspectedStep, { status: "ready" }>): StepRefused {
-  return status === "capacity" ? "too-large" : status === "invalid-solid" ? "damaged" : status;
-}
-
-const viewOf = ({ result, isCurrent }: Pick<Ready, "result" | "isCurrent">, number: number): Shown["view"] =>
-  result && { number: isCurrent ? number : 0, bodies: result.bodies.map(({ id }) => id) };
-
-function shown({ view, ...rest }: Snapshot, saved: Saved): Shown {
-  return { ...rest, ...saved, ...(view && { view: { number: view.number, bodies: view.bodies.map(({ id }) => id) } }) };
-}
-
-/** Settles when nothing is building. A design that is closed first is never built. */
-function built(session: DesignSession) {
-  return new Promise<void>((resolve) => {
-    const look = () => {
-      if (session.snapshot.isBuilding) return;
-      unsubscribe();
-      resolve();
-    };
-    const unsubscribe = session.subscribe(look);
-    look();
-  });
-}
-
 /** Holds the open design in its worker, does what the page asks and tells it what to show. */
 export class WorkerSide {
   #session: DesignSession | undefined;
@@ -69,20 +31,23 @@ export class WorkerSide {
   #keeping: Pick<Shown, "kept" | "draft"> = {};
   #step: string | undefined;
   #closed = false;
-  #inspected: (ReturnType<typeof stepDesign> & { readonly engine: Engine }) | undefined;
+  readonly #import: WorkerStep;
   readonly #drawing = new DrawPublication();
 
-  constructor(private readonly options: WorkerSideOptions) {}
+  constructor(private readonly options: WorkerSideOptions) {
+    this.#import = new WorkerStep(options, (design, given) => this.#open(design, given));
+  }
 
   receive(message: ToWorker) {
     switch (message.type) {
       case "open":
         return this.#open(message.design, message);
       case "inspect-step":
+        return void this.#import.inspect(message);
       case "restore-step":
-        return void this.#readStep(message);
+        return void this.#import.restore(message);
       case "open-step":
-        return this.#acceptStep(message);
+        return this.#import.accept(message.place);
       case "read":
         return void this.#read(message);
       case "close":
@@ -116,13 +81,6 @@ export class WorkerSide {
     }
     session[message.type]();
     this.options.send(answer);
-  }
-
-  #acceptStep({ place }: Extract<ToWorker, { type: "open-step" }>) {
-    const inspected = this.#inspected;
-    if (this.#closed || !inspected) return;
-    this.#inspected = undefined;
-    this.#open(inspected.design, { ...inspected, place, isChanged: true });
   }
 
   #measure({ id, seen, picks }: Extract<ToWorker, { type: "measure" }>) {
@@ -172,7 +130,7 @@ export class WorkerSide {
 
   async #close() {
     this.#closed = true;
-    this.#inspected = undefined;
+    this.#import.close();
     this.#session?.close();
     await this.#keeper?.finished;
     this.options.send({ type: "closed" });
@@ -208,54 +166,15 @@ export class WorkerSide {
       const read = await readPackage(message.file, types);
       if (this.#closed) return;
       if (read.status === "ready") this.#openRead(read, message);
-      else if (read.status === "newer") this.#showNewer(read, message.number ?? 1);
-      else send({ type: "refused", reason: read.status });
+      else if (read.status === "newer") {
+        if (read.result) this.#draw(read.result.bodies);
+        send({ type: "shown", shown: newer(read, message.number ?? 1) });
+      } else send({ type: "refused", reason: read.status });
     } catch (error) {
       if (this.#closed) return;
       onFault(error);
       send({ type: "refused", reason: "failed" });
     }
-  }
-
-  async #readStep(message: StepRead) {
-    const { send, onFault, start } = this.options;
-    try {
-      const read = await readStepExchange(message.file, {}, async (exchange) => {
-        if (message.type === "restore-step") return { status: "restore" as const, source: exchange.source };
-        if (this.#closed) return { status: "closed" as const };
-        const engine = await start();
-        if (this.#closed) return { status: "closed" as const };
-        const inspected = engine.inspectStep(exchange);
-        return inspected.status === "ready" ? { ...inspected, source: exchange.source, engine } : inspected;
-      });
-      if (this.#closed || read.status === "closed") return;
-      if (read.status === "restore" && message.type === "restore-step") {
-        const files = new Map([[digestOf(read.source), read.source]]);
-        return this.#open(message.design, { ...message, files });
-      }
-      if (read.status === "ready" && message.type === "inspect-step") {
-        const seed = stepDesign(read.source, message.name, read.inspection);
-        this.#inspected = { ...seed, engine: read.engine };
-        // A replacement worker must never reopen a path on disk. A Blob of the
-        // inspected bytes is independent of the browser picker’s original file.
-        return send({
-          type: "step-inspected",
-          inspection: read.inspection,
-          design: seed.design,
-          source: new Blob([read.source]),
-        });
-      }
-      if (read.status !== "restore" && read.status !== "ready") this.#stepFailed(message, stepRefusal(read));
-    } catch (error) {
-      if (this.#closed) return;
-      onFault(error);
-      this.#stepFailed(message, "failed");
-    }
-  }
-
-  #stepFailed(message: StepRead, reason: StepRefused) {
-    if (message.type === "inspect-step") return this.options.send({ type: "step-refused", reason });
-    this.options.send({ type: "refused", reason: reason === "too-large" ? reason : "damaged" });
   }
 
   #openRead(read: Ready, { design: changed, place, isChanged, number = 1 }: Extract<ToWorker, { type: "read" }>) {
@@ -267,25 +186,11 @@ export class WorkerSide {
     this.#open(changed ?? design, { place, isChanged, number, saved, result, files });
   }
 
-  #showNewer(read: Extract<ReadPackage, { status: "newer" }>, number: number) {
-    if (read.result) this.#draw(read.result.bodies);
-    const nothing = { canUndo: false, canRedo: false, isBuilding: false, isPaused: false, failures: new Map() };
-    this.options.send({
-      type: "shown",
-      shown: { ...nothing, state: { number, design: EMPTY_DESIGN }, view: viewOf(read, number), unavailable: [] },
-    });
-  }
-
   #open(design: Design, { saved = {}, engine, ...given }: Given) {
     const { send, keep, discard, onFault, ...options } = this.options;
-    let inspected = engine;
     const session = new DesignSession({
       ...options,
-      start: () => {
-        const first = inspected;
-        inspected = undefined;
-        return first ? Promise.resolve(first) : options.start();
-      },
+      start: beginWith(options.start, engine),
       onFault,
       design,
       files: given.files,
