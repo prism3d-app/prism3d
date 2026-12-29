@@ -1093,7 +1093,8 @@ is kept in `client_usage_reports`, so a retry is counted once. A spool answers i
 each with `updated_at` (when it was recorded or last corrected), and a place answers `last_dried`.
 
 A printer reports each slot's RFID tag as `tag` (`kind` and `value`; for Bambu Lab the tray UUID both of a spool's chips
-carry). `GET /api/filament/printer-slot` takes a slot's `tag_kind` and `tag`, `brand`, `product` and `color` as
+carry). Machines fills missing brand and product names from the same printer filament catalog the dashboard uses
+before publishing the current material reading. `GET /api/filament/printer-slot` takes a slot's `tag_kind` and `tag`, `brand`, `product` and `color` as
 the printer describes it, and the workshop's `printer` id with the slot's AMS `unit_id` and `slot` number or its
 external `holder`, and answers the spool with that tag (`code`, `color_name`, `remaining_weight_grams`), the
 catalog color they match (`filament_id`, `color_id`: the brand's product by its words, nearest color within

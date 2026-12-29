@@ -35,13 +35,23 @@ impl Session {
         self.note_reachability(*previous_failure, failure);
         *previous_failure = failure;
         webcams.check(self, result.is_ok()).await;
-        let (status, hours) = match result {
+        let (mut status, hours) = match result {
             Ok(status) => {
                 let hours = self.live.hours(self.printer.target(), &status).await;
                 (errors::with_door(status, model.door_sensor), hours)
             }
             Err(_) => (PrinterStatus::unavailable(), Evidence::Unavailable),
         };
+        // Filament reads the saved positions, not the catalog-enriched printer card.
+        if let Some(positions) = status
+            .readings
+            .as_mut()
+            .and_then(|readings| readings.positions.as_mut())
+        {
+            for position in positions {
+                self.filaments.describe(&mut position.slot);
+            }
+        }
         let now = Utc::now();
         let at = DateTime::from_timestamp_micros(now.timestamp_micros()).unwrap_or(now);
         Poll { status, at, hours }

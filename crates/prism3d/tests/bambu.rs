@@ -396,18 +396,39 @@ async fn a_saved_x1c_reports_its_job_temperatures_trays_and_light_without_its_co
 
 #[tokio::test]
 async fn a_saved_printer_records_where_it_holds_spools_for_the_filament_service() -> TestResult {
+    use std::io::Write;
     use std::time::Duration;
 
     use prism3d_contracts::machines::materials_v1::{
         MaterialsReader, SlotReport, bind_filament_materials,
     };
 
+    let catalog = r##"{"version": "test", "filaments": [{"brand": "Bambu Lab",
+        "name": "PLA Basic", "bambu": "GFA00", "colors": [["Cobalt Blue", "#0056B8"]]}]}"##;
+    let mut file = tempfile::NamedTempFile::new()?;
+    file.write_all(catalog.as_bytes())?;
+    let options = common::Options {
+        filaments: Arc::new(printer_service::Catalog::load(file.path())),
+        ..common::Options::default()
+    };
     let printer = Printer::printing(true);
+    let tag = "A1B2C3D4E5F60718293A4B5C6D7E8F90";
+    // The tray supplies the maker's filament ID, not the enriched brand or product on the card.
+    printer
+        .set_print([(
+            "ams",
+            json!({"ams": [{"id": "0", "info": "1001", "tray": [
+                {"id": "0", "tray_type": "PLA", "tray_color": "0056B8FF", "remain": 90,
+                 "tray_info_idx": "GFA00", "tray_uuid": tag},
+                {"id": "1", "tray_type": "", "tray_color": "00000000"}
+            ]}]}),
+        )])
+        .await;
     let address = broker(&printer);
     let db = database().await;
     let (grant, access) = bind_filament_materials();
     let materials = printer_service::MaterialsPort::new(db.pool.clone(), access);
-    let app = common::serve(&db).await;
+    let app = common::serve_with(&db, options).await;
     assert_eq!(post(&app, "", draft(&address)).await?.status(), 201);
 
     let holder = eventually(Duration::from_secs(10), async || {
@@ -429,6 +450,13 @@ async fn a_saved_printer_records_where_it_holds_spools_for_the_filament_service(
         panic!("first slot was not reported loaded: {first:?}");
     };
     assert_eq!(details.material.as_deref(), Some("PLA"));
+    assert_eq!(details.brand.as_deref(), Some("Bambu Lab"));
+    assert_eq!(details.product.as_deref(), Some("PLA Basic"));
+    assert_eq!(details.rgb, Some([0x00, 0x56, 0xB8]));
+    assert_eq!(
+        details.tag.as_ref().map(|tag| tag.value.as_str()),
+        Some(tag)
+    );
     assert_eq!(second.position.get(), 2);
     assert!(matches!(second.report, SlotReport::Empty { .. }));
     // The card is kept before the poll is saved, so it already shows this poll.
@@ -441,6 +469,10 @@ async fn a_saved_printer_records_where_it_holds_spools_for_the_filament_service(
     assert_eq!(
         printers[0]["details"]["units"][0]["id"], 0,
         "the card names its AMS by its id, and shows it as before"
+    );
+    assert_eq!(
+        printers[0]["slots"][0]["filament"]["color_name"],
+        "Cobalt Blue"
     );
     Ok(())
 }

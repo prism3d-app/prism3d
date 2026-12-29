@@ -505,6 +505,14 @@ async fn a_slots_tag_links_to_a_spool_you_have_and_finds_it() {
     let service = service().await;
     service.reads(H2D, "ams:0", 3, Some(TAG)).await;
     let code = spool(&service, BASIC_RED).await;
+    let path = format!("/api/filament/printer-slot?printer={H2D}&unit_id=0&slot=3");
+    let before = service.get(&path).await;
+    assert_eq!(
+        before["spool"],
+        Value::Null,
+        "color alone is not a tag link"
+    );
+    assert_eq!(before["color"]["color_id"], BASIC_RED);
 
     let (status, answer) = link(&service, &code, in_ams(&TAG.to_ascii_lowercase(), 3)).await;
 
@@ -516,12 +524,9 @@ async fn a_slots_tag_links_to_a_spool_you_have_and_finds_it() {
         answer["history"][1]["detail"],
         json!({ "kind": "bambu_rfid", "value": TAG })
     );
-    let slot = service
-        .get(&format!(
-            "/api/filament/printer-slot?tag_kind=bambu_rfid&tag={TAG}"
-        ))
-        .await;
+    let slot = service.get(&path).await;
     assert_eq!(slot["spool"]["code"], code);
+    assert_eq!(count(&service).await, 1);
 }
 
 #[tokio::test]
