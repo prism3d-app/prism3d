@@ -1,7 +1,6 @@
 import { html, nothing } from "lit";
 
 export const repository = "https://github.com/prism3d-app/prism3d";
-export const filamentBrand = "Filament by Prism3D";
 
 export interface Build {
   readonly version?: string | undefined;
@@ -19,13 +18,12 @@ export const installedBuild: Build = {
 
 export function sidebarAbout(
   id: string,
-  filament: boolean,
+  { about: label, brand }: { about: string; brand: string },
   build: Build,
   open: boolean,
   toggle: () => void,
   close: () => void,
 ) {
-  const label = filament ? "About Filament" : "About Prism3D";
   function dismissOnEscape(event: KeyboardEvent) {
     if (!open || event.key !== "Escape") return;
     event.stopPropagation();
@@ -41,7 +39,7 @@ export function sidebarAbout(
       ${label}
     </button>
     <section id=${id} class="sidebar-about-panel" aria-label=${label} ?hidden=${!open} @keydown=${dismissOnEscape}>
-      ${open ? aboutContents(filament ? filamentBrand : "Prism3D", build, close) : nothing}
+      ${open ? aboutContents(brand, build, close) : nothing}
     </section>`;
 }
 

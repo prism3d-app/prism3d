@@ -1,6 +1,6 @@
 """Artifacts belonging to each release unit, shared by packaging, publication and release evidence."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from tools.process import ToolError
 
@@ -8,6 +8,10 @@ OWNER = "prism3d-app"
 REPOSITORY = f"{OWNER}/prism3d"
 REGISTRY = f"ghcr.io/{OWNER}"
 SOURCE = f"https://github.com/{REPOSITORY}"
+WORKSPACE_IMAGE = "prism3d-workspace"
+PROJECTS_IMAGE = "prism3d-projects"
+LAST_PROJECTS_ALPHA = "2026.12.0-alpha.2"
+PROJECTS_IMAGE_RELEASES = frozenset({"0.1.0-alpha.1", "2026.12.0-alpha.1", LAST_PROJECTS_ALPHA})
 
 
 @dataclass(frozen=True)
@@ -30,7 +34,7 @@ class Image:
 IMAGES = (
     Image("workshop", "prism3d", "prism3d", "PRINTER"),
     Image("filament", "filament", "prism3d-filament", "FILAMENT"),
-    Image("workshop", "projects", "prism3d-projects", "PROJECTS"),
+    Image("workshop", "projects", WORKSPACE_IMAGE, "PROJECTS"),
     Image("workshop", "prism3d-usb", "prism3d-usb", "USB"),
 )
 CHARTS = {"workshop": "prism3d", "filament": "filament", "postgres": "prism3d-postgres"}
@@ -53,6 +57,14 @@ def images(units: frozenset[str]) -> list[Image]:
     return [image for image in IMAGES if image.unit in units]
 
 
+def published_images(version: str, units: frozenset[str]) -> list[Image]:
+    """Immutable old releases name the original image, even when carried forward."""
+    selected = images(units)
+    if version in PROJECTS_IMAGE_RELEASES:
+        return [replace(image, name=PROJECTS_IMAGE) if image.name == WORKSPACE_IMAGE else image for image in selected]
+    return selected
+
+
 def charts(units: frozenset[str]) -> tuple[str, ...]:
     require_known(units)
     return tuple(chart for unit, chart in CHARTS.items() if unit in units)
@@ -71,6 +83,12 @@ def chart_reference(name: str, version: str) -> str:
 def references(version: str, units: frozenset[str]) -> list[str]:
     """List versioned OCI references, images first and then charts."""
     refs = [image.reference(version) for image in images(units)]
+    refs.extend(chart_reference(name, version) for name in charts(units))
+    return refs
+
+
+def published_references(version: str, units: frozenset[str]) -> list[str]:
+    refs = [image.reference(version) for image in published_images(version, units)]
     refs.extend(chart_reference(name, version) for name in charts(units))
     return refs
 

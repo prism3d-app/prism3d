@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { defineConfig, type ProxyOptions } from "vite";
+import { products } from "./src/sign-in/product.ts";
 import { appearanceHead } from "./vite.appearance.ts";
 import { publicPages } from "./vite.public.ts";
 import { releaseElements } from "./vite.release.ts";
@@ -32,11 +33,20 @@ export default defineConfig(({ command, mode }) => {
   if (!Object.hasOwn(targets, mode)) throw new Error(`Unknown Prism3D release: ${mode}`);
   // The own-property check above narrows the CLI mode to a configured target.
   const { entry, selection, mount } = targets[mode as keyof typeof targets];
+  const product = entry === "filament" ? "filament" : selection === "projects" ? "workspace" : "workshop";
   return {
     root: resolve(import.meta.dirname, entry),
     // The Projects dev server owns the whole port; only its built assets have a prefix.
     base: command === "serve" && entry === "projects" ? "/" : mount,
-    plugins: [appearanceHead(), publicPages(entry), releaseElements(`${mount}assets/`, selection)],
+    plugins: [
+      appearanceHead(),
+      publicPages(entry, product),
+      releaseElements(`${mount}assets/`, selection),
+      {
+        name: "prism3d-product-title",
+        transformIndexHtml: (html) => html.replace("%PRISM3D_PRODUCT_NAME%", products[product].name),
+      },
+    ],
     // Filament's server prefixes the HTML. Lazy chunks and fonts resolve against their importer at ingress.
     ...(entry === "filament" && {
       experimental: { renderBuiltUrl: (_, { hostType }) => ({ relative: hostType !== "html" }) },

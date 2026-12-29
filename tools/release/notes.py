@@ -15,6 +15,14 @@ if TYPE_CHECKING:
 Changes = dict[str, list[str]]
 APPLICATIONS = {"workshop": "Prism3D Workshop", "filament": "Filament by Prism3D (standalone)"}
 WORKSHOP_INSTALL = "Install the Workshop as one unit. Do not mix in standalone versions of its apps."
+WORKSPACE_CHANGE = (
+    f"The Workshop's `projects` service now uses `{products.REGISTRY}/{products.WORKSPACE_IMAGE}` "
+    f"instead of `{products.REGISTRY}/{products.PROJECTS_IMAGE}`. Use the new Compose bundle or Helm chart "
+    "and remove or replace old image overrides. For an explicitly supported upgrade from "
+    f"`{products.LAST_PROJECTS_ALPHA}`, back up and keep the existing volumes, databases and keys. "
+    "Do not import data from older private Projects installations. This package change does not expand "
+    "the supported starting versions above."
+)
 UNKNOWN = "**Compatibility unknown.** Do not upgrade until the release owner confirms a supported path."
 
 # Changes are prose, not Markdown. Only the renderer supplies links, versions and headings.
@@ -78,7 +86,7 @@ def links(unit: str, entry: dict[str, Any]) -> str:
     return f"[Compose]({compose}) · [Helm]({helm}) · [Install and verify]({guide})"
 
 
-def section(unit: str, title: str, entry: dict[str, Any], changes: Changes) -> str:
+def section(unit: str, title: str, entry: dict[str, Any], changes: Changes, *, workspace_cutover: bool = False) -> str:
     version = entry["version"]
     url = f"{products.SOURCE}/releases/tag/v{version}"
     lines = [f"## {title} · [{version}]({url}) · {entry['status']}"]
@@ -86,6 +94,8 @@ def section(unit: str, title: str, entry: dict[str, Any], changes: Changes) -> s
         lines.append("No action needed for this release.")
     elif unit == "workshop":
         lines.append(WORKSHOP_INSTALL)
+        if workspace_cutover:
+            lines.append(WORKSPACE_CHANGE)
     if unit in changes:
         lines.append("\n".join(f"- {change}" for change in changes[unit]))
     lines.append(links(unit, entry))
@@ -120,12 +130,20 @@ def render(approved: Plan, record: dict[str, Any]) -> str:
     """Use only the changes in the approved tag and the matrix reproduced by public verification."""
     changes = reviewed_changes(approved, record)
     affected = " and ".join(title for unit, title in APPLICATIONS.items() if unit in changes)
+    prior = manifest.entries(approved.previous).get("workshop", {})
+    workspace_cutover = (
+        prior.get("version") in products.PROJECTS_IMAGE_RELEASES
+        and record["products"]["workshop"]["version"] not in products.PROJECTS_IMAGE_RELEASES
+    )
     sections = [
         f"**Alpha prerelease for evaluation.** New packages for {affected}. Products can skip calendar versions.",
         f"See [release.json]({products.SOURCE}/releases/download/{record['tag']}/release.json) "
         "for the full package list and checksums. Use the verification files from each product's own release.",
         "## Before installing an updated product\n\n" + "\n".join(guidance(approved.review["upgrade"])),
-        *(section(unit, title, record["products"][unit], changes) for unit, title in APPLICATIONS.items()),
+        *(
+            section(unit, title, record["products"][unit], changes, workspace_cutover=workspace_cutover)
+            for unit, title in APPLICATIONS.items()
+        ),
         section("postgres", "Optional Postgres chart", record["support"]["postgres"], changes),
         unavailable(record),
     ]

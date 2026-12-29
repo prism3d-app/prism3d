@@ -40,7 +40,7 @@ def release(version: str, sha: str, previous: dict[str, Any] | None = None) -> d
         sha,
         units,
         {name: sha256(name.encode()) for name in products.archives(version, units)},
-        {ref: sha256(ref.encode()) for ref in products.references(version, units)},
+        {ref: sha256(ref.encode()) for ref in products.published_references(version, units)},
     )
     return manifest.release(build, "2026-12-26", previous or {})
 

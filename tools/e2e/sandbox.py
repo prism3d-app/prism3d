@@ -18,8 +18,9 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from tools.e2e import screenshots
+from tools.e2e import screenshots, workspace_upgrade
 from tools.packaging.checks import exit_on_signals
 from tools.process import ROOT, ToolError, exit_status, run
 
@@ -55,6 +56,10 @@ BUNDLED = Suite(
     ports=("PRISM3D_E2E_PORT", "PRISM3D_E2E_MOCKS_PORT"),
     environment={"PRISM3D_PUBLIC_URL": "http://localhost:{PRISM3D_E2E_PORT}"},
 )
+REMOTE_CHROMIUM = {
+    "PW_TEST_CONNECT_WS_ENDPOINT": "ws://127.0.0.1:{PRISM3D_CAPTURE_PORT}/",
+    "PW_TEST_CONNECT_EXPOSE_NETWORK": "<loopback>",
+}
 COMPOSED = replace(
     BUNDLED,
     environment={
@@ -83,11 +88,7 @@ SUITES = {
         BUNDLED,
         files=(*BUNDLED.files, "e2e/screenshots.yaml"),
         ports=(*BUNDLED.ports, "PRISM3D_CAPTURE_PORT"),
-        environment={
-            **BUNDLED.environment,
-            "PW_TEST_CONNECT_WS_ENDPOINT": "ws://127.0.0.1:{PRISM3D_CAPTURE_PORT}/",
-            "PW_TEST_CONNECT_EXPOSE_NETWORK": "<loopback>",
-        },
+        environment={**BUNDLED.environment, **REMOTE_CHROMIUM},
         prebuilt_services=COMPOSED.prebuilt_services,
         config="site.capture.config.ts",
     ),
@@ -146,6 +147,14 @@ SUITES = {
         config="projects-standalone.config.ts",
         prebuilt_services=("identity-host", "projects"),
         postgres_overlay="e2e/projects-postgres.yaml",
+    ),
+    "workspace-upgrade": Suite(
+        files=("compose.yaml", workspace_upgrade.OVERLAY, "e2e/screenshots.yaml"),
+        ports=("PRISM3D_E2E_PORT", "PRISM3D_CAPTURE_PORT"),
+        environment={"PRISM3D_PUBLIC_URL": "http://localhost:{PRISM3D_E2E_PORT}", **REMOTE_CHROMIUM},
+        secrets=("PRISM3D_SESSION_KEY",),
+        setup_code=("PRISM3D_E2E_UPGRADE_SETUP_CODE", "prism3d"),
+        config="workspace-upgrade.config.ts",
     ),
     "ingress": Suite(
         files=("compose.filament.yaml", "e2e/standalone.yaml", "e2e/ingress.yaml"),
@@ -228,6 +237,7 @@ class Sandbox:
     """One suite in its own Compose project."""
 
     def __init__(self, name: str, image: str | None, engine: str | None = None) -> None:
+        self.name = name
         self.suite = select_engine(SUITES[name], engine)
         self.project = project_name(name)
         self.image = image
@@ -237,10 +247,14 @@ class Sandbox:
         # Compose reads every variable even to build, and refuses port 0. start() chooses the real ports.
         placeholders = published(self.suite, range(1, len(self.suite.ports) + 1))
         self.env = ambient | generated | placeholders | {"COMPOSE_PROJECT_NAME": self.project}
+        if name == "workspace-upgrade":
+            self.env["PRISM3D_E2E_WORKSPACE_IMAGE"] = workspace_upgrade.candidate_image(self.project)
 
-    def compose(self, *arguments: str, capture: bool = False, check: bool = True) -> str:
-        files = [part for name in self.suite.files for part in ("-f", name)]
-        command = ["docker", "compose", "--env-file", "/dev/null", "-p", self.project, *files, *arguments]
+    def compose(
+        self, *arguments: str, capture: bool = False, check: bool = True, files: tuple[str, ...] | None = None
+    ) -> str:
+        selected = [part for name in files or self.suite.files for part in ("-f", name)]
+        command = ["docker", "compose", "--env-file", "/dev/null", "-p", self.project, *selected, *arguments]
         return run(command, cwd=ROOT, env=self.env, capture=capture, check=check).stdout or ""
 
     def build(self) -> None:
@@ -265,25 +279,25 @@ class Sandbox:
         services = json.loads(self.compose("config", "--format", "json", capture=True))["services"]
         return {name: service["build"] for name, service in services.items() if "build" in service}
 
-    def start(self) -> None:
+    def start(self, files: tuple[str, ...] | None = None) -> None:
         # Building can take minutes. Choose ports only now, so that nothing else takes them meanwhile.
         self.env |= published(self.suite, unused_ports(len(self.suite.ports)))
         try:
-            self.compose("up", "--no-build", "-d", "--wait")
+            self.compose("up", "--no-build", "-d", "--wait", files=files)
         except ToolError:
-            self.explain()
+            self.explain(files)
             raise
         if self.suite.setup_code:
             variable, service = self.suite.setup_code
-            code = setup_code(self.compose("logs", "--no-color", service, capture=True))
+            code = setup_code(self.compose("logs", "--no-color", service, capture=True, files=files))
             if code is None:
                 raise ToolError(f"{service} printed no setup code")
             self.env[variable] = code
 
-    def explain(self) -> None:
+    def explain(self, files: tuple[str, ...] | None = None) -> None:
         """Show why it failed: removing the sandbox removes the evidence."""
-        self.compose("ps", "--all", check=False)
-        self.compose("logs", "--no-color", "--tail", "40", check=False)
+        self.compose("ps", "--all", check=False, files=files)
+        self.compose("logs", "--no-color", "--tail", "40", check=False, files=files)
 
     def test(self, arguments: Sequence[str]) -> None:
         private = {*self.suite.secrets, "FILAMENT_E2E_IMAGE", COMPOSED_IMAGE_PROJECT}
@@ -317,14 +331,40 @@ def start_reduced(workshop: Sandbox, cleanup: ExitStack) -> None:
         workshop.env[f"{prefix}_PORT"] = reduced.env["PRISM3D_E2E_PORT"]
 
 
+def start_upgrade_baseline(sandbox: Sandbox, cleanup: ExitStack) -> None:
+    directory = Path(cleanup.enter_context(TemporaryDirectory(prefix="prism3d-workspace-upgrade-")))
+    files, old_image = workspace_upgrade.prepare(directory)
+    key_file = directory / "session.env"
+    key_file.write_text(f"PRISM3D_SESSION_KEY={sandbox.env['PRISM3D_SESSION_KEY']}\n")
+    candidate = sandbox.env["PRISM3D_E2E_WORKSPACE_IMAGE"]
+    sandbox.env["PRISM3D_E2E_WORKSPACE_IMAGE"] = old_image
+    # Published Compose lives outside the checkout; mount the same locked
+    # runner dependencies as the existing remote-browser sandbox.
+    sandbox.env["PRISM3D_E2E_NODE_MODULES"] = str(E2E / "node_modules")
+    try:
+        sandbox.start((*files, str(ROOT / "e2e/screenshots.yaml")))
+    finally:
+        sandbox.env["PRISM3D_E2E_WORKSPACE_IMAGE"] = candidate
+    sandbox.env |= {
+        "PRISM3D_E2E_BASELINE_PROJECTS_IMAGE": old_image,
+        "PRISM3D_E2E_UPGRADE_ENV": str(key_file),
+    }
+
+
 def run_sandbox(sandbox: Sandbox, arguments: Sequence[str]) -> None:
     print(f"Sandbox {sandbox.project}", flush=True)
     # The place outlives the sandbox: the next run may start only once this one's network is gone.
     with socket.socket() as place, ExitStack() as cleanup:
+        if sandbox.name == "workspace-upgrade":
+            image = sandbox.env["PRISM3D_E2E_WORKSPACE_IMAGE"]
+            cleanup.callback(run, ["docker", "image", "rm", image], env=sandbox.env, capture=True, check=False)
         cleanup.callback(sandbox.remove)
         sandbox.build()
         take_turn(place)
-        sandbox.start()
+        if sandbox.name == "workspace-upgrade":
+            start_upgrade_baseline(sandbox, cleanup)
+        else:
+            sandbox.start()
         if sandbox.suite.config == COMPOSED.config and "--config" not in arguments:
             start_reduced(sandbox, cleanup)
         sandbox.test(arguments)
@@ -333,7 +373,8 @@ def run_sandbox(sandbox: Sandbox, arguments: Sequence[str]) -> None:
 def run_browser(name: str, sandbox: Sandbox, arguments: Sequence[str]) -> None:
     """The capture suite supplies its own browser and always runs the complete set."""
     if name != "screenshots":
-        run(["bunx", "playwright", "install", "chromium"], cwd=E2E)
+        if "PW_TEST_CONNECT_WS_ENDPOINT" not in sandbox.env:
+            run(["bunx", "playwright", "install", "chromium"], cwd=E2E)
         run_sandbox(sandbox, arguments)
         return
     # The hosted reporter may change output format but not test selection.

@@ -11,12 +11,12 @@ separate from using Home Assistant sensors.
 | Prism3D workshop | `compose.yaml` | `deploy/charts/prism3d` | `prism3d` |
 | Filament by Prism3D | `compose.filament.yaml` | `deploy/charts/filament` | `filament` |
 
-These packages require a **fresh install**. Never layer the product files or
-share databases across owners or installations. Use separate domains, keys,
-providers and backups. Standalone runs Filament with its own Host and inventory
-databases. It does not need Machines, Projects, a bucket or search. Filament uses
-the same schema in each package; that does not make switching product modes an
-installation migration.
+Start with a **fresh install** unless you are following a supported upgrade.
+Never layer the product files or share databases across owners or installations.
+Use separate domains, keys, providers and backups. Standalone runs Filament
+with its own Host and inventory databases. It does not need Machines, Projects,
+a bucket or search. Filament uses the same schema in each package; that does
+not make switching product modes an installation migration.
 
 ## Optional LAN address directions
 
@@ -479,8 +479,13 @@ for new recordings and do not delete apparent leftovers by hand.
 
 ## Upgrade and restore
 
+If the target Workshop release supports an upgrade from `2026.12.0-alpha.2`, follow the
+[Workspace package upgrade](README.md#upgrade-the-workshop-from-2026120-alpha2).
+Keep the same installation, owner databases, storage, and keys.
+
 There is no upgrade or data import from a previous pre-Milestone 1 schema,
-including previous packages that already put some owners in separate databases.
+including older private Projects deployments and packages that already put
+some owners in separate databases.
 Keep the old release, databases, keys and files intact. Evaluate this release
 under a new Compose project or Helm release with fresh databases and separate
 Library storage. Don't reuse old volumes or claims, edit SQLx histories or

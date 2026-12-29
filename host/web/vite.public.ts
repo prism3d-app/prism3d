@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { build, type Plugin } from "vite";
 import { readAppBuild } from "./app-build.ts";
+import { type Product, products } from "./src/sign-in/product.ts";
 
 /** Only the OBS renderer's published entry and its dependencies, never the installed-app manifest. */
 function overlayEntry() {
@@ -18,7 +19,7 @@ function overlayEntry() {
 }
 
 /** A separate graph per public page prevents shared private chunks and asset-prefix exemptions. */
-async function publicDocument(page: "login" | "overlay", filament: boolean) {
+async function publicDocument(page: "login" | "overlay", product: Product) {
   const overlay = page === "overlay";
   const entry = resolve(import.meta.dirname, overlay ? "overlay-entry.js" : "src/sign-in/entry.ts");
   const built = await build({
@@ -48,7 +49,6 @@ async function publicDocument(page: "login" | "overlay", filament: boolean) {
     throw new Error(`${page} must be self-contained`);
   }
   const icon = readFileSync(resolve(import.meta.dirname, "../../shared/web/favicon.svg")).toString("base64");
-  const product = filament ? "filament" : "workshop";
   return `<!doctype html>
 <html lang="en" ${overlay ? "data-overlay" : `data-product="${product}"`}>
 <head>
@@ -56,7 +56,7 @@ async function publicDocument(page: "login" | "overlay", filament: boolean) {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="referrer" content="no-referrer">
   <link rel="icon" href="data:image/svg+xml;base64,${icon}">
-  <title>${overlay ? "Overlay" : "Sign in"} · ${filament ? "Filament by Prism3D" : "Prism3D"}</title>
+  <title>${overlay ? "Overlay" : "Sign in"} · ${products[product].name}</title>
   <style>:root{font-family:var(--font)}body{margin:0}*{box-sizing:border-box}${String(style.source).replace(/<\/style/gi, "<\\/style")}</style>
 </head>
 <body>
@@ -66,8 +66,7 @@ async function publicDocument(page: "login" | "overlay", filament: boolean) {
 </html>`;
 }
 
-export function publicPages(entry: "workshop" | "filament" | "projects"): Plugin {
-  const filament = entry === "filament";
+export function publicPages(entry: "workshop" | "filament" | "projects", product: Product): Plugin {
   return {
     name: "prism3d-public-pages",
     configureServer(server) {
@@ -76,7 +75,7 @@ export function publicPages(entry: "workshop" | "filament" | "projects"): Plugin
         if (request.method !== "GET" || (path !== "/login" && !(entry === "workshop" && path === "/overlay"))) {
           return next();
         }
-        void publicDocument(path === "/login" ? "login" : "overlay", filament).then((html) => {
+        void publicDocument(path === "/login" ? "login" : "overlay", product).then((html) => {
           response.setHeader("Content-Type", "text/html; charset=utf-8");
           response.setHeader("Cache-Control", "no-store");
           response.end(html);
@@ -84,9 +83,9 @@ export function publicPages(entry: "workshop" | "filament" | "projects"): Plugin
       });
     },
     async generateBundle() {
-      this.emitFile({ type: "asset", fileName: "login.html", source: await publicDocument("login", filament) });
+      this.emitFile({ type: "asset", fileName: "login.html", source: await publicDocument("login", product) });
       if (entry === "workshop") {
-        this.emitFile({ type: "asset", fileName: "overlay.html", source: await publicDocument("overlay", false) });
+        this.emitFile({ type: "asset", fileName: "overlay.html", source: await publicDocument("overlay", product) });
       }
     },
   };

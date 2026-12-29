@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import { fakeApi, resetFakeApi } from "../../../../../shared/web/__tests__/fake-api";
 import type { SignInChoices } from "../flow";
 import { mountSignIn } from "../mount";
+import type { Product } from "../product";
 
 afterEach(resetFakeApi);
 
@@ -10,7 +11,7 @@ const provider = { id: "workshop", name: "Workshop" };
 const other = { id: "forge", name: "Forge" };
 const choices = { passkeys: false, providers: [provider], setup: false } satisfies SignInChoices;
 
-function open(query = "", options: Partial<SignInChoices> = {}, product?: "filament") {
+function open(query = "", options: Partial<SignInChoices> = {}, product?: Product) {
   window.history.replaceState(null, "", `/login${query}`);
   const api = fakeApi({ "GET /api/sign-in": { body: { ...choices, ...options } } });
   const root = document.createElement("div");
@@ -47,6 +48,20 @@ test.each([
 ])("names Print queue for its protected page %s", async (next) => {
   open(`?next=${encodeURIComponent(next)}`, { providers: [provider, other] });
   await screen.findByText("Sign in to continue to Print queue.");
+});
+
+test("Workspace sign-in names its standalone product and keeps the Library bookmark", async () => {
+  const next = "/workspace/library?view=files";
+  open(`?next=${encodeURIComponent(next)}`, { providers: [provider, other] }, "workspace");
+  const link = await screen.findByRole("link", { name: "Continue with Workshop" });
+  expect(providerUrl(link).searchParams.get("next")).toBe(next);
+  expect(screen.getByText("Workspace by Prism3D", { exact: true })).toBeTruthy();
+  expect(screen.getByText("Sign in to continue to Library.")).toBeTruthy();
+});
+
+test("Workspace explains its sign-in address without naming a workshop", async () => {
+  open("", { passkeys: true, address: "https://workspace.example" }, "workspace");
+  await screen.findByRole("heading", { name: "Open Workspace at workspace.example" });
 });
 
 test.each(["?view=files", "?view=files#revision-in-next"])(

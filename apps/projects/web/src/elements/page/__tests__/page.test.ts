@@ -40,7 +40,7 @@ test.each([
   api.mount("projects-page", element, { standalone: true });
   await screen.findByRole("heading", { name: tag });
   expect(placements).toEqual([["projects", tag]]);
-  expect(document.title).toBe(`${destination} · Projects`);
+  expect(document.title).toBe(`${destination} · Workspace by Prism3D`);
   expect(window.location.pathname + window.location.search + window.location.hash).toBe(path);
   expect(api.requests).toEqual([]);
 });

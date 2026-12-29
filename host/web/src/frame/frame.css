@@ -38,7 +38,7 @@ prism3d-frame > .sidebar {
   flex: none;
 }
 
-.sidebar-brand[data-product="filament"] {
+.sidebar-brand:is([data-product="filament"], [data-product="projects"]) {
   font: var(--type-reading-small);
 }
 
@@ -250,7 +250,7 @@ prism3d-frame > main:has(> [data-fill]) {
     gap: var(--space-6);
   }
 
-  .sidebar-brand[data-product="filament"] {
+  .sidebar-brand:is([data-product="filament"], [data-product="projects"]) {
     font: var(--type-card-title);
   }
 

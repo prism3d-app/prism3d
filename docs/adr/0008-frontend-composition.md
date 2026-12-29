@@ -57,7 +57,7 @@ This is build isolation, not a security sandbox. The host knows what is installe
 
 ### Routes and engines
 
-Keep one origin and one sign-in, returning to the requested page. In the bundle, Printers owns `/`, Settings `/settings` and Filament `/filament`, the same address the phone opens directly. Projects owns [Library and Workspace](#two-destinations-in-the-projects-frontend). Printers by Prism3D, [Filament by Prism3D](0022-filament-product.md) and [Projects by Prism3D](0023-project-app.md) use the same shell with their own destinations and branding.
+Keep one origin and one sign-in, returning to the requested page. In the bundle, Printers owns `/`, Settings `/settings` and Filament `/filament`, the same address the phone opens directly. Projects owns [Library and Workspace](#two-destinations-in-the-projects-frontend). Printers by Prism3D, [Filament by Prism3D](0022-filament-product.md) and [Workspace by Prism3D](0023-project-app.md) use the same shell with their own destinations and branding.
 
 Today the [proxy](0015-filament-service-process.md) sends `/filament` to the filament service for HTML as well as assets. With the Lit shell, the host serves the document for installed app routes, including `/filament` and its deep links, in both bundled and standalone releases. The owning builds still serve modules and styles under `/filament/assets/` and `/projects/assets/`. Keep the existing admission and profile checks, sign-in returns and API routing. An unknown path or missing asset is not a request for the shell.
 
@@ -167,7 +167,7 @@ Workspace is not the Print queue. `/workspace` opens Library and stays a Project
 
 A structural refactor that changes no screen needs no Figma work. A change to the navigation, or to what a screen shows, goes to the Figma thread first ([which designs to use](../design/README.md#which-designs-to-use)).
 
-Projects by Prism3D does not depend on Printers, Filament or Production. The shared Print queue is Production's, not a second personal list, and is shown only where Production is installed. See [ADR 0023](0023-project-app.md#personal-work-is-not-project-membership) for the data boundary.
+Workspace by Prism3D does not depend on Printers, Filament or Production. The shared Print queue is Production's, not a second personal list, and is shown only where Production is installed. See [ADR 0023](0023-project-app.md#personal-work-is-not-project-membership) for the data boundary.
 
 ### Bundle-only Print queue placeholder
 

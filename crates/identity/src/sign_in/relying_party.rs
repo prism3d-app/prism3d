@@ -54,7 +54,7 @@ mod tests {
 
     #[test]
     fn the_display_name_does_not_change_the_passkey_domain() {
-        for product in [Product::Prism3D, Product::Filament] {
+        for product in [Product::Prism3D, Product::Filament, Product::Workspace] {
             let party = build("https://stock.example", product).unwrap();
             let (options, _) = party
                 .start_passkey_registration(uuid::Uuid::new_v4(), "Ada", "Ada", None)

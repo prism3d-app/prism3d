@@ -30,7 +30,7 @@ start or proof that a physical print took place.
 
 The Projects compatibility socket still uses `/run/project-staging`. It trusts
 the workshop to assert the session profile. Never mount it in a proxy, expose it
-over TCP or put it in a user-accessible storage root. Standalone Projects leaves
+over TCP or put it in a user-accessible storage root. Standalone Workspace leaves
 `PROJECT_STAGING_DIR` unset and needs no printer service.
 
 ### U1 bed clearance after transfer

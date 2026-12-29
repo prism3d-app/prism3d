@@ -1,8 +1,8 @@
+import { filamentBrand, workshopBrand, workspaceBrand } from "../../../../shared/web/src/product-brand";
 import type { BrowserRuntime } from "../../../../shared/web/src/runtime";
 import type { SettingsRoute } from "../../../../shared/web/src/settings";
 import { appHref } from "../app-path";
 import type { Product } from "../frame/frame";
-import { filamentBrand } from "../frame/sidebar-about";
 import type { ReleaseApp } from "../release-manifest";
 import type { ReleaseRoute } from "./routes";
 
@@ -33,7 +33,7 @@ function configureSettings(page: HTMLElement, { product, runtime, apps }: PageHo
   };
 }
 
-const productNames = { prism3d: "Prism3D", filament: filamentBrand, projects: "Projects" } satisfies Record<
+const productNames = { prism3d: workshopBrand, filament: filamentBrand, projects: workspaceBrand } satisfies Record<
   Product,
   string
 >;

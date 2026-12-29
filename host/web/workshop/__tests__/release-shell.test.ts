@@ -103,13 +103,20 @@ test.each([
 
 test.each([
   ["prism3d", "CAD", "cad-page", "/workspace/cad", "CAD · Prism3D", undefined],
-  ["projects", "CAD", "cad-page", "/workspace/cad", "CAD · Projects", ["projects", "cad", "help", "settings"]],
+  [
+    "projects",
+    "CAD",
+    "cad-page",
+    "/workspace/cad",
+    "CAD · Workspace by Prism3D",
+    ["projects", "cad", "help", "settings"],
+  ],
   [
     "projects",
     "Slicer",
     "slicer-page",
     "/workspace/slicer",
-    "Slicer · Projects",
+    "Slicer · Workspace by Prism3D",
     ["projects", "slicer", "help", "settings"],
   ],
 ] as const)(
@@ -143,12 +150,16 @@ test.each([
   },
 );
 
-test("standalone Projects names itself and marks its page standalone", async () => {
+test("standalone Workspace names itself in the chrome and marks its page standalone", async () => {
   fakeApi({ [permissions]: { body: user } });
   await inComposition(releaseFixture(["projects", "help", "settings"]), async () => {
     await open("/workspace/library", "projects");
     expect((await placed("projects-page")).hasAttribute("standalone")).toBe(true);
-    expect(document.title).toBe("Library · Projects");
+    expect(document.title).toBe("Library · Workspace by Prism3D");
+    expect(screen.getByText("Workspace by Prism3D")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "About Workspace" }));
+    const about = await screen.findByRole("region", { name: "About Workspace" });
+    expect(within(about).getByText("Workspace by Prism3D")).toBeTruthy();
   });
 });
 

@@ -13,7 +13,7 @@ How does a person design a printable part in Prism3D? What is saved, where does 
 - A person can do full CAD by hand: a blank sketch, constraints and dimensions. Agent-led modeling is equally important. Neither is a reduced mode of the other.
 - No feature requires AI ([ADR 0027](0027-one-ai-provider.md)). Providers are already connected in Settings.
 - The person watches the agent work, gives feedback, and can take over at any step.
-- Projects by Prism3D includes CAD and may run with no printers and no filament inventory.
+- Workspace by Prism3D includes CAD and may run with no printers and no filament inventory.
 - Many starting points are downloads that hold only triangles.
 - Prism3D often runs on a small server, away from the browser.
 
@@ -42,7 +42,7 @@ Chosen options: **a feature tree with named parameters**, modeled **in the brows
 
 ### The app
 
-CAD is its own app ([ADR 0010](0010-running-services.md#the-apps)), in [Projects by Prism3D and the full Prism3D](0006-helm-and-compose.md#product-and-distribution-are-separate-choices). It needs Projects for files. It needs neither Printers, Filament nor Production, and does not look them up. Load it only when someone opens a design. It opens from Workspace ([#1244](https://github.com/prism3d-app/prism3d/issues/1244)).
+CAD is its own app ([ADR 0010](0010-running-services.md#the-apps)), in [Workspace by Prism3D and the full Prism3D](0006-helm-and-compose.md#product-and-distribution-are-separate-choices). It needs Projects for files. It needs neither Printers, Filament nor Production, and does not look them up. Load it only when someone opens a design. It opens from Workspace ([#1244](https://github.com/prism3d-app/prism3d/issues/1244)).
 
 CAD is not offered at phone screen size.
 

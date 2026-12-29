@@ -9,6 +9,14 @@ pub(super) fn publisher(tag: &str) -> &'static str {
     }
 }
 
+pub(super) fn workspace_image(version: &str) -> &'static str {
+    // Use the Workshop version, not the matrix tag: it may be carried forward.
+    match version {
+        "2026.12.0-alpha.1" | "2026.12.0-alpha.2" => "prism3d-projects",
+        _ => "prism3d-workspace",
+    }
+}
+
 pub(super) fn download(owner: &str, version: &str, name: &str) -> String {
     format!("https://github.com/{owner}/prism3d/releases/download/v{version}/{name}")
 }

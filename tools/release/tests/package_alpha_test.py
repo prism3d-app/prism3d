@@ -77,7 +77,7 @@ class Versions(unittest.TestCase):
             {
                 "PRINTER": f"{IMAGE}:{VERSION}",
                 "FILAMENT": f"{IMAGE}-filament:{VERSION}",
-                "PROJECTS": f"{IMAGE}-projects:{VERSION}",
+                "PROJECTS": f"{IMAGE}-workspace:{VERSION}",
                 "USB": f"{IMAGE}-usb:{VERSION}",
             },
         )
@@ -295,9 +295,9 @@ class SelectiveDownloads(unittest.TestCase):
         )
         values = yaml(self.tmp / "prism3d/values.yaml")
         self.assertEqual(values["image"], f"{IMAGE}:{VERSION}")
-        self.assertEqual(values["projects"]["image"], f"{IMAGE}-projects:{VERSION}")
+        self.assertEqual(values["projects"]["image"], f"{IMAGE}-workspace:{VERSION}")
         services = yaml(self.tmp / "compose.yaml")["services"]
-        self.assertEqual(services["projects"]["image"], f"{IMAGE}-projects:{VERSION}")
+        self.assertEqual(services["projects"]["image"], f"{IMAGE}-workspace:{VERSION}")
         usb = yaml(self.tmp / "deploy/compose/usb-camera.yaml")["services"]
         self.assertEqual(usb["prism3d"]["image"], f"{IMAGE}-usb:{VERSION}")
 
@@ -389,6 +389,16 @@ class Downloads(unittest.TestCase):
         self.assertEqual(len(claims), 1)
         self.assertEqual(at(claims[0], "metadata", "annotations", "helm.sh/resource-policy"), "keep")
 
+    def test_workshop_chart_uses_workspace_for_the_projects_process_and_storage_init(self) -> None:
+        values = f"{package_alpha.SITE},settingsKeySecret=settings"
+        chart = self.out / f"prism3d-{VERSION}.tgz"
+        rendered = helm_template("check", chart, values, kube_version=package_alpha.KUBERNETES)
+        pod = at(by_kind(rendered), "StatefulSet", "spec", "template", "spec")
+        service = index(at(pod, "containers"))["projects"]
+        init = index(at(pod, "initContainers"))["project-storage-directory"]
+        self.assertEqual(at(service, "image"), f"{IMAGE}-workspace:{VERSION}")
+        self.assertEqual(at(init, "image"), f"{IMAGE}-workspace:{VERSION}")
+
     def test_workshop_compose_mounts_managed_clips_without_projects(self) -> None:
         files = ["compose.yaml", "deploy/compose/no-projects.yaml", "deploy/compose/managed-clips.yaml"]
         services = package_alpha.render_compose(self.tmp, files)["services"]
@@ -446,12 +456,12 @@ class Downloads(unittest.TestCase):
         values = yaml(self.tmp / "prism3d" / "values.yaml")
         self.assertEqual(values["image"], f"{IMAGE}:{VERSION}")
         self.assertNotIn("filamentImage", values)
-        self.assertEqual(values["projects"]["image"], f"{IMAGE}-projects:{VERSION}")
+        self.assertEqual(values["projects"]["image"], f"{IMAGE}-workspace:{VERSION}")
         self.assertEqual(yaml(self.tmp / "filament" / "values.yaml")["image"], f"{IMAGE}-filament:{VERSION}")
         workshop = yaml(self.tmp / "compose.yaml")["services"]
         self.assertEqual(workshop["prism3d"]["image"], f"{IMAGE}:{VERSION}")
         self.assertEqual(workshop["workshop-schema"]["image"], f"{IMAGE}:{VERSION}")
-        self.assertEqual(workshop["projects"]["image"], f"{IMAGE}-projects:{VERSION}")
+        self.assertEqual(workshop["projects"]["image"], f"{IMAGE}-workspace:{VERSION}")
         self.assertNotIn("filament", workshop)
         standalone = yaml(self.tmp / "compose.filament.yaml")["services"]
         self.assertEqual(standalone["filament"]["image"], f"{IMAGE}-filament:{VERSION}")

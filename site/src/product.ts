@@ -1,3 +1,4 @@
+import { filamentBrand, workshopBrand, workspaceBrand } from "../../shared/web/src/product-brand.ts";
 import { guides } from "./install.ts";
 
 // The static build opts in at launch. Never infer availability from a release tag or the date.
@@ -37,7 +38,7 @@ export const jobs = [
 export const apps = [
   {
     id: "filament",
-    title: "Filament by Prism3D",
+    title: filamentBrand,
     description: "Spools, labels, drying and where everything is stored.",
     available: beta,
   },
@@ -50,13 +51,13 @@ export const apps = [
   },
   {
     id: "projects",
-    title: "Projects by Prism3D",
-    description: "Files, revisions and what was printed from them.",
+    title: workspaceBrand,
+    description: "Library, CAD and Slicer together, from the first design to the saved print file.",
     available: beta && (guides?.has("projects") ?? true),
   },
   {
     id: "prism3d",
-    title: "Prism3D",
+    title: workshopBrand,
     description: "The whole workshop in one app: printers, filament and projects together.",
     available: beta,
     feature: {

@@ -388,7 +388,7 @@ test("Install keeps narrow product labels intact and scrolls only the tab row", 
   const tabs = page.getByRole("navigation", { name: "Install product" });
   await page.evaluate(() => document.fonts.ready);
   expect(await tabs.evaluate((row) => row.scrollWidth > row.clientWidth)).toBe(true);
-  const projects = tabs.getByRole("link", { name: "Projects by Prism3D" });
+  const projects = tabs.getByRole("link", { name: "Workspace by Prism3D" });
   await projects.focus();
   await expect(projects).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);

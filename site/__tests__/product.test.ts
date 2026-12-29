@@ -22,7 +22,7 @@ function checkApps(product: DocumentFragment) {
   expect(Array.from(cards, (card) => card.querySelector("h3")?.firstChild?.textContent?.trim())).toEqual([
     "Filament by Prism3D",
     "Printers by Prism3D",
-    "Projects by Prism3D",
+    "Workspace by Prism3D",
     "Prism3D",
   ]);
   expect(product.querySelector("#production")?.closest("article")?.id).toBe("prism3d");

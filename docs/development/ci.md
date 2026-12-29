@@ -401,7 +401,7 @@ under [ADR 0032](../adr/0032-product-releases.md).
   bundled Help, manifest consumers, contract readers and shipping files, not the
   set of tests CI selected. A Filament inventory change updates Workshop and
   Filament. `compose.filament.yaml` updates only Filament. The Workshop includes
-  its USB image and Projects backing service, not a standalone Projects release.
+  its USB image and `prism3d-workspace` backing service image, not a standalone Workspace release.
   The optional Postgres chart is separate; a change to it includes both consumers.
 - **Review:** use `--include workshop` or `--include filament` to force inclusion.
   `--exclude 'filament=reason'` requires a recorded reason and owner approval;

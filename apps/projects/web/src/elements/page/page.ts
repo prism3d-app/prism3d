@@ -1,5 +1,6 @@
 import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type PropertyValues } from "lit";
+import { workshopBrand, workspaceBrand } from "../../../../../../shared/web/src/product-brand";
 import { discoverScreen } from "../../discover/reference-return";
 import type { LibraryView } from "../../screen/library-view";
 import {
@@ -150,7 +151,7 @@ class ProjectsPage extends LitElement {
     if (!this.#visit) return;
     const path = this.#visit.path;
     const destination = path === DISCOVER ? "Discover" : "Library";
-    this.ownerDocument.title = `${destination} · ${this.standalone ? "Projects" : "Prism3D"}`;
+    this.ownerDocument.title = `${destination} · ${this.standalone ? workspaceBrand : workshopBrand}`;
     this.dispatchEvent(new Event("projects-destination", { bubbles: true }));
   }
 
