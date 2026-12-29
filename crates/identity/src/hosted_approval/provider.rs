@@ -24,3 +24,18 @@ impl HostedProvider {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::HostedProvider;
+
+    #[test]
+    fn provider_labels_have_one_wire_and_storage_spelling() {
+        for provider in [HostedProvider::Google, HostedProvider::Github] {
+            let wire = serde_json::to_value(provider).unwrap();
+            assert_eq!(wire.as_str(), Some(provider.as_str()));
+            assert_eq!(HostedProvider::parse(provider.as_str()), Some(provider));
+        }
+        assert_eq!(HostedProvider::parse("not-a-provider"), None);
+    }
+}
