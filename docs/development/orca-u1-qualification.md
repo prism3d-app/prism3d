@@ -285,6 +285,11 @@ single confirmed save preserves the original bytes and links the result to
 that exact source revision. Only the source file is in the save upload; the
 server publishes the result directly from the private slice job.
 
+The same scenario re-slices the unchanged Library model and checks that
+comparison opens before appending an exact parent revision. A real two-plate
+3MF then proves that switching plates retains both results, the ZIP preserves
+both output files, and one Library save links both revisions to one original.
+
 Follow the [local image build recipe](orca-packaged-editor.md) for the
 current release and the qualified pinned Orca runtime and stock profiles.
 The disposable sandboxes

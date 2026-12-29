@@ -1,93 +1,19 @@
-import { isRecord } from "@prism3d/shared/cad/shape";
-import type { BrowserRuntime, Mutation } from "@prism3d/shared/runtime";
+import type { SavedRevision } from "@prism3d/shared/library";
+import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import type { JobAddress } from "./api";
+import { type Destination, failed, type Item, type Receipt, type SaveInput, saveSlice } from "./save-api";
 import type { ServerSlice } from "./slice";
-import { newId, type Profile, type Server } from "./wire";
+import { type Checksum, newId, type Profile, type ResultFile, type Server } from "./wire";
 
-type Intent = {
-  readonly save_id: string;
-  readonly name: string;
-};
-
-export type Destination =
-  { readonly type: "existing"; readonly project_id: string } | { readonly type: "new"; readonly title: string };
-type SaveInput =
-  | { readonly kind: "library"; readonly intent: Intent & { readonly destination: string } }
-  | {
-      readonly kind: "device";
-      readonly intent: Intent & { readonly destination: Destination };
-      readonly source: File;
-      readonly projectTitle: string;
-    };
-
-export type SavedSlice = { readonly status: "saved"; readonly project: string; readonly revision: string };
-type Failed = { readonly status: "failed"; readonly code: string; readonly uncertain: boolean };
-type Receipt = SavedSlice | Failed;
-
-const uuid = (value: unknown): value is string =>
-  typeof value === "string" && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(value);
-const failed = (code: string, uncertain = true): Failed => ({ status: "failed", code, uncertain });
-
-function receipt(save: SaveInput, value: unknown): SavedSlice | undefined {
-  if (save.kind === "library") {
-    return uuid(value) ? { status: "saved", project: save.intent.destination, revision: value } : undefined;
-  }
-  return deviceReceipt(save.intent.destination, value);
-}
-
-function deviceReceipt(where: Destination, value: unknown): SavedSlice | undefined {
-  if (!isRecord(value)) return undefined;
-  const { project_id: project, source_revision_id: source, revision_id: revision } = value;
-  if (where.type === "existing" && where.project_id !== project) return undefined;
-  return uuid(project) && uuid(source) && uuid(revision) && source !== revision
-    ? { status: "saved", project, revision }
-    : undefined;
-}
-
-function requestBody(save: SaveInput) {
-  if (save.kind === "library") {
-    return {
-      body: JSON.stringify(save.intent),
-      headers: { "content-type": "application/json" },
-      signal: AbortSignal.timeout(120_000),
-    };
-  }
-  const body = new FormData();
-  body.set("plan", JSON.stringify(save.intent));
-  body.set("source", save.source);
-  // The source upload and the two managed writes have independent server deadlines.
-  return { body, headers: { "x-prism3d-upload": "1" }, signal: AbortSignal.timeout(720_000) };
-}
-
-const saveSlice: Mutation<{ readonly address: JobAddress; readonly save: SaveInput }, Receipt> = {
-  owner: { id: "slicer" },
-  transient: true,
-  record: ({ address }) => ["server-job", address.id],
-  async write({ address: { id, plate }, save }, { request }) {
-    const action = save.kind === "library" ? "save" : "save-device";
-    const response = await request(`jobs/${encodeURIComponent(id)}/${encodeURIComponent(plate)}/${action}`, {
-      method: "POST",
-      redirect: "error",
-      ...requestBody(save),
-    });
-    const value: unknown = await response.json().catch(() => undefined);
-    if (!response.ok) {
-      const code = isRecord(value) ? value["code"] : undefined;
-      const status = response.status;
-      return failed(
-        typeof code === "string" ? code : `http_${status}`,
-        status >= 500 || status === 408 || status === 409,
-      );
-    }
-    return receipt(save, value) ?? failed("lost_reply");
-  },
-};
+export type { Destination, SavedSlice } from "./save-api";
 
 export interface SliceSaveTarget extends JobAddress {
   readonly number: number;
   readonly server: Server;
   readonly version: string;
   readonly profile: Profile;
+  readonly inputChecksum?: Checksum;
+  readonly result?: ResultFile;
 }
 
 export function saveTarget(slice: ServerSlice | undefined): SliceSaveTarget | undefined {
@@ -99,6 +25,7 @@ export function saveTarget(slice: ServerSlice | undefined): SliceSaveTarget | un
     profile: screen.profile,
     server: screen.job.server,
     version: screen.job.version,
+    result: screen.job.state.result,
   };
 }
 
@@ -130,7 +57,7 @@ export class ConfirmedSave {
 
   constructor(
     private readonly runtime: BrowserRuntime,
-    readonly address: JobAddress,
+    readonly targets: readonly SliceSaveTarget[],
     private readonly save: SaveInput,
   ) {
     this.#session = runtime.session;
@@ -146,6 +73,10 @@ export class ConfirmedSave {
 
   get canChangeDestination() {
     return this.#progress.status === "failed" && !this.#uncertain;
+  }
+
+  get needsResolution() {
+    return this.#progress.status === "saving" || (this.#progress.status === "failed" && this.#uncertain);
   }
 
   listen(change: () => void) {
@@ -167,50 +98,85 @@ export class ConfirmedSave {
     }
     this.#show({ status: "saving" });
     try {
-      this.#show(await this.runtime.mutate(saveSlice, { address: this.address, save: this.save }));
+      this.#show(await this.runtime.mutate(saveSlice, this.save));
     } catch {
       this.#show(failed(this.runtime.session === this.#session ? "lost_reply" : "sign_in"));
     }
   }
 }
 
-const saves = new WeakMap<ServerSlice, ConfirmedSave>();
+export type SavePlate = { readonly target: SliceSaveTarget; readonly parent?: string };
+type Choice = { readonly destination: Destination; readonly title: string };
 
-export function previousSave(slice: ServerSlice, target: SliceSaveTarget) {
-  const saved = saves.get(slice);
-  return saved?.address.id === target.id && saved.address.plate === target.plate ? saved : undefined;
+function items(fileName: string, plates: readonly SavePlate[]): readonly Item[] {
+  return plates.map(({ target, parent }) => ({
+    job: target.id,
+    plate: target.plate,
+    number: target.number,
+    name: sliceName(fileName, target.number),
+    ...(parent && { parent_revision_id: parent }),
+  }));
 }
 
-export function librarySave(slice: ServerSlice, target: SliceSaveTarget, destination: string, fileName: string) {
-  return (
-    previousSave(slice, target) ??
-    startSave(slice, target, {
+type SaveBook = Map<string, ConfirmedSave>;
+const attempts = new WeakMap<ServerSlice, SaveBook>();
+const addressKey = ({ id, plate }: JobAddress) => `${id}/${plate}`;
+const selectionKey = (targets: readonly JobAddress[]) => targets.map(addressKey).sort().join(",");
+
+function saves(slice: ServerSlice) {
+  const before = attempts.get(slice);
+  if (before) return before;
+  const book: SaveBook = new Map();
+  attempts.set(slice, book);
+  return book;
+}
+
+/** An unknown reply must be settled before any overlapping save can write. */
+export function previousSave(slice: ServerSlice, targets: readonly SliceSaveTarget[]) {
+  const book = saves(slice);
+  const keys = new Set(targets.map(addressKey));
+  const uncertain = [...book.values()].find(
+    (save) => save.needsResolution && save.targets.some((target) => keys.has(addressKey(target))),
+  );
+  return uncertain ?? book.get(selectionKey(targets));
+}
+
+export function librarySave(slice: ServerSlice, plates: readonly SavePlate[], source: SavedRevision) {
+  return startSave(
+    slice,
+    plates.map(({ target }) => target),
+    {
       kind: "library",
-      intent: { destination, save_id: newId(), name: sliceName(fileName, target.number) },
-    })
+      source,
+      intent: { destination: source.projectId, save_id: newId(), items: items(source.fileName, plates) },
+    },
   );
 }
 
-export function deviceSave(
-  slice: ServerSlice,
-  target: SliceSaveTarget,
-  source: File,
-  choice: { readonly destination: Destination; readonly title: string },
-) {
-  return startSave(slice, target, {
+export function deviceSave(slice: ServerSlice, targets: readonly SliceSaveTarget[], source: File, choice: Choice) {
+  return startSave(slice, targets, {
     kind: "device",
     source,
     projectTitle: choice.title,
-    intent: { destination: choice.destination, save_id: newId(), name: sliceName(source.name, target.number) },
+    intent: {
+      destination: choice.destination,
+      save_id: newId(),
+      items: items(
+        source.name,
+        targets.map((target) => ({ target })),
+      ),
+    },
   });
 }
 
 export function forgetRefusedSave(slice: ServerSlice, save: ConfirmedSave) {
-  if (saves.get(slice) === save && save.canChangeDestination) saves.delete(slice);
+  if (save.canChangeDestination) saves(slice).delete(selectionKey(save.targets));
 }
 
-function startSave(slice: ServerSlice, target: SliceSaveTarget, save: SaveInput) {
-  const next = new ConfirmedSave(slice.runtime, target, save);
-  saves.set(slice, next);
+function startSave(slice: ServerSlice, targets: readonly SliceSaveTarget[], save: SaveInput) {
+  const previous = previousSave(slice, targets);
+  if (previous) return previous;
+  const next = new ConfirmedSave(slice.runtime, targets, save);
+  saves(slice).set(selectionKey(targets), next);
   return next;
 }

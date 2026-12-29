@@ -132,7 +132,7 @@ export class DeviceSaveChoice {
     const { destination, title: project } = choice;
     return html`${title(`Save to ${project}?`)}
       <p class="slicer-page-caption">${this.fileName} / This device</p>
-      <p>This saves a copy of the source file and the sliced result for ${this.plate} to Library. The device file stays unchanged.</p>
+      <p>This saves a copy of the source file and the sliced output for ${this.plate} to Library. The device file stays unchanged.</p>
       ${this.#actions(
         destination.type,
         html`<button type="button" data-action="primary" autofocus

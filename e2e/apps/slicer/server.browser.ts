@@ -187,7 +187,7 @@ test("a device slice retries the same source and project after an uncertain save
   await offerStock(page);
   await page.route(`**${paths}`, async (route) => {
     const { id, plate } = await submitted(route);
-    await page.route(`**${paths}/${id}/${plate}/save-device`, async (save) => {
+    await page.route("**/api/slicer/results/save-device", async (save) => {
       const request = save.request();
       const bytes = request.postDataBuffer();
       const contentType = request.headers()["content-type"];
@@ -199,10 +199,20 @@ test("a device slice retries the same source and project after an uncertain save
       expect(original.name).toBe("Wedge.stl");
       expect(Buffer.from(await original.arrayBuffer())).toEqual(tetrahedron());
       const plan = JSON.parse(String(form.get("plan")));
-      expect(plan).toMatchObject({ destination: { type: "new", title: "To verify" }, name: "Wedge · Plate 01" });
+      expect(plan).toMatchObject({
+        destination: { type: "new", title: "To verify" },
+        items: [{ job: id, plate, number: 1, name: "Wedge · Plate 01" }],
+      });
       attempts.push(plan);
       if (attempts.length === 1) await save.abort("connectionreset");
-      else await save.fulfill({ json: { project_id: project, source_revision_id: source, revision_id: revision } });
+      else
+        await save.fulfill({
+          json: {
+            project_id: project,
+            source_revision_id: source,
+            revisions: [{ job: id, plate, revision_id: revision }],
+          },
+        });
     });
     await route.fulfill({
       json: job(id, plate, {

@@ -16,16 +16,33 @@ const source: SavedRevision = {
 };
 const revision = "40e10851-8ccb-48ce-98b5-b939495081b4";
 const saveAction = "Save sliced file";
+const url = "/workshop/api/slicer/results/save";
+
+function savedResult({ id, plate }: { id: string; plate: string }) {
+  return {
+    project_id: source.projectId,
+    source_revision_id: source.revisionId,
+    revisions: [{ job: id, plate, revision_id: revision }],
+  };
+}
 
 async function result(saved?: SavedRevision) {
   const ui = await open([offer], saved);
   const address = await ui.submit();
   const base = `${jobs}/${address.id}/${address.plate}`;
   ui.http.route(`GET ${base}/download`, { body: new Blob([toolpath]) });
+  if (saved) {
+    ui.http.route(
+      `GET /workshop/api/projects/library/${saved.projectId}/revisions/${saved.revisionId}/server-slice-history`,
+      {
+        body: { previous: [] },
+      },
+    );
+  }
   ui.uploadReply.resolve(job(address, sliced()));
   fireEvent.click(await screen.findByRole("button", { name: "Preview" }));
   await screen.findByRole("slider", { name: "Layer" });
-  return { ...ui, url: `${base}/save` };
+  return { ...ui, url, address, receipt: savedResult(address) };
 }
 
 async function confirmDialog() {
@@ -43,7 +60,9 @@ test("only a result from Library offers the source-project save", async () => {
 test("opening or dismissing the confirmation does not save a result and returns focus", async () => {
   const { http, url } = await result(source);
   let dialog = await confirmDialog();
-  expect(within(dialog).getByRole("button", { name: "Save revision" }).hasAttribute("autofocus")).toBe(true);
+  await waitFor(() =>
+    expect(within(dialog).getByRole("button", { name: "Save revision" }).hasAttribute("autofocus")).toBe(true),
+  );
   fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(dialog.isConnected).toBe(false);
   expect(document.activeElement).toBe(screen.getByRole("button", { name: saveAction }));
@@ -54,23 +73,27 @@ test("opening or dismissing the confirmation does not save a result and returns 
 });
 
 test("confirmation saves the checked result once and links directly to its exact new Library revision", async () => {
-  const { http, url } = await result(source);
-  const reply = Promise.withResolvers<{ body: string }>();
+  const { http, url, address, receipt } = await result(source);
+  const reply = Promise.withResolvers<{ body: typeof receipt }>();
   http.route(`POST ${url}`, () => reply.promise);
   const dialog = await confirmDialog();
-  const confirm = within(dialog).getByRole("button", { name: "Save revision" });
+  const confirm = await waitFor(() => {
+    const button = within(dialog).getByRole("button", { name: "Save revision" });
+    if (button.hasAttribute("disabled")) throw new Error("Checking saved history");
+    return button;
+  });
   fireEvent.click(confirm);
   fireEvent.click(confirm);
   await waitFor(() => expect(http.sent("POST", url)).toHaveLength(1));
   expect(http.sent("POST", url)[0]?.body).toEqual({
     destination: source.projectId,
-    name: "Fixture · Plate 01",
+    items: [{ job: address.id, plate: address.plate, number: 1, name: "Fixture · Plate 01" }],
     save_id: expect.any(String),
   });
-  expect(confirm.hasAttribute("disabled")).toBe(true);
+  expect(within(dialog).getByRole("button", { name: "Saving…" }).hasAttribute("disabled")).toBe(true);
   fireEvent(dialog, new Event("cancel", { cancelable: true }));
   expect(dialog.isConnected).toBe(true);
-  reply.resolve({ body: revision });
+  reply.resolve({ body: receipt });
   const link = await within(dialog).findByRole("link", { name: "Open in Library" });
   expect(link.getAttribute("href")).toBe(`/workspace/library/projects/${source.projectId}#revision-${revision}`);
   fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
@@ -88,15 +111,15 @@ test.each([
   { response: { body: "unverified-receipt" }, error: "lost_reply" },
   { response: () => Promise.reject(new Error("Connection lost")), error: "lost_reply" },
 ])("a $error save can retry exactly the same intent without removing Download", async ({ response, error }) => {
-  const { http, url } = await result(source);
+  const { http, url, receipt } = await result(source);
   http.route(`POST ${url}`, response);
   const dialog = await confirmDialog();
-  fireEvent.click(within(dialog).getByRole("button", { name: "Save revision" }));
+  fireEvent.click(await within(dialog).findByRole("button", { name: "Save revision" }));
   expect((await within(dialog).findByRole("alert")).getAttribute("data-error")).toBe(error);
   fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(screen.getByRole("link", { name: "Download" }).getAttribute("download")).toBe("Plate-1.gcode");
 
-  http.route(`POST ${url}`, { body: revision });
+  http.route(`POST ${url}`, { body: receipt });
   const reopened = await confirmDialog();
   fireEvent.click(within(reopened).getByRole("button", { name: "Try again" }));
   await within(reopened).findByRole("link", { name: "Open in Library" });
@@ -106,14 +129,14 @@ test.each([
 });
 
 test("a session change closes a pending save dialog without exposing a late Library receipt", async () => {
-  const { http, url, runtime } = await result(source);
-  const reply = Promise.withResolvers<{ body: string }>();
+  const { http, url, runtime, receipt } = await result(source);
+  const reply = Promise.withResolvers<{ body: typeof receipt }>();
   http.route(`POST ${url}`, () => reply.promise);
   const dialog = await confirmDialog();
-  fireEvent.click(within(dialog).getByRole("button", { name: "Save revision" }));
+  fireEvent.click(await within(dialog).findByRole("button", { name: "Save revision" }));
   await waitFor(() => expect(http.sent("POST", url)).toHaveLength(1));
   runtime.setSession(null);
-  reply.resolve({ body: revision });
+  reply.resolve({ body: receipt });
   await waitFor(() => expect(dialog.isConnected).toBe(false));
   expect(screen.queryByRole("link", { name: "Open in Library" })).toBeNull();
 });
