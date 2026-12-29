@@ -68,7 +68,11 @@ Bind each result to its source, plate, prepared input digest, target, effective 
 
 ### Which slicer starts
 
-Choose the engine by target printer, not by project or execution location. Slicer owns the per-printer preference shown in Settings. Start with Bambu Studio for Bambu Lab printers, PrusaSlicer for Prusa printers and OrcaSlicer for all others. The person can switch to any enabled engine qualified for the target. If the preference is unavailable, explain why rather than switching automatically. A choice for one job does not change the preference.
+For a new plate, use the per-printer preference shown in Settings, independently of execution location. The initial preferences are Bambu Studio for Bambu Lab printers, PrusaSlicer for Prusa printers and stock OrcaSlicer for all others. The person can switch to any enabled engine qualified for the target. If the preference is unavailable, explain why rather than switching automatically. A choice for one job does not change the preference.
+
+A printer can have several qualified engines. For example, stock OrcaSlicer with a Snapmaker U1 preset and [Snapmaker Orca](https://github.com/Snapmaker/OrcaSlicer) are distinct choices, not two names for the same build. A manufacturer preset alone does not add an engine. Show the distribution, version and compatible profiles separately from the printer and execution location.
+
+Reopen a saved Prism3D plate with its [exact recipe](0037-slicing-sdk.md#what-a-version-identifies), not today's preference. If the pinned build or catalog is missing, incompatible or revoked, retain the editable plate and identify what is unavailable. An explicit switch revalidates settings and makes a new recipe; it does not overwrite the original. A foreign 3MF's generator string is a hint, never authority to install or run a package.
 
 Use that engine's native machine, process and filament profiles in either location. Do not translate through a common Prism3D profile. Slicer renders controls from declarative setting definitions and capabilities for the selected build, target and profiles. For example, the engine declares the allowed layer heights for a nozzle; Prism3D draws the control. Show unsupported values and conflicts before slicing; never silently substitute defaults.
 
@@ -182,7 +186,7 @@ Record the extensions and exact versions used by a saved plate and slice. A plat
 
 [ADR 0008](0008-frontend-composition.md) covers the worker and shared elements. [ADR 0036](0036-extension-store.md) governs package approval and execution. [ADR 0037](0037-slicing-sdk.md) defines what a slicing engine must accept and return.
 
-The [Slicer app](https://github.com/prism3d-app/prism3d/issues/1128) consumes the [engine packages](https://github.com/prism3d-app/prism3d/issues/1582). Start qualification with the [OrcaSlicer browser trial](https://github.com/prism3d-app/prism3d/issues/1587) against the [stock U1 reference](../development/orca-u1-qualification.md).
+The [Slicer app](https://github.com/prism3d-app/prism3d/issues/1128) consumes the [engine packages](https://github.com/prism3d-app/prism3d-slicer/issues/5). The [OrcaSlicer browser trial](https://github.com/prism3d-app/prism3d-slicer/issues/14) demonstrated local slicing but did not qualify the build against the [stock U1 reference](../development/orca-u1-qualification.md). It did not test the manufacturer's fork.
 
 ## Amendments
 
