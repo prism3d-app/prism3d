@@ -222,9 +222,10 @@ impl Enrollment {
         }
         let approval = &candidate.approval;
         let result = approval.result_id();
-        let link = super::links::insert(&mut tx, self.profile, approval)
-            .await?
-            .ok_or(EnrollmentError::AlreadyLinked)?;
+        let link =
+            super::links::insert(&mut tx, self.profile, approval, self.request().started_at())
+                .await?
+                .ok_or(EnrollmentError::AlreadyLinked)?;
         add_passkey(&mut tx, self.profile, &passkey, "Passkey").await?;
         let now = Utc::now();
         Self::check_expiry(approval, now)?;

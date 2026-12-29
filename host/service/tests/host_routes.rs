@@ -117,6 +117,7 @@ async fn local_host_validation_requires_the_exact_sqlx_history() {
             "browser sessions",
             "hosted sign in",
             "saved stores",
+            "hosted link cutoffs",
         ]
     );
     support::fixture_query!(
