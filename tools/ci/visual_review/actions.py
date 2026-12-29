@@ -70,7 +70,8 @@ def render_ready(run_id: int) -> bool:
 def ready(pr: github.Target, *, early: bool) -> bool:
     merge = github.MergeHead(pr.number, pr.head, pr.merge)
     run = artifacts.current_attempt(merge, pr.run_id, pr.attempt)
-    allowed = {"in_progress", "completed"} if early else {"completed"}
+    # GitHub can queue the next jobs after the render and tested-merge receipt are ready.
+    allowed = {"queued", "in_progress", "completed"} if early else {"completed"}
     if not run or run["status"] not in allowed:
         return False
     return os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch" or not github.published(pr)
