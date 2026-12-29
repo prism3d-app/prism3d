@@ -52,9 +52,8 @@ function tetrahedron() {
   return bytes;
 }
 
-async function open(page: Page, offers = [offer]) {
+async function open(page: Page) {
   await userSession(page);
-  await page.route("**/api/slicer/profiles", (route) => route.fulfill({ json: offers }));
   await page.goto("/workspace/slicer");
   await page.getByLabel("Device file").setInputFiles({
     name: "Wedge.stl",
@@ -62,6 +61,10 @@ async function open(page: Page, offers = [offer]) {
     buffer: tetrahedron(),
   });
   await expect(page.getByRole("region", { name: "Plates and parts" })).toBeVisible();
+}
+
+function offerStock(page: Page) {
+  return page.route("**/api/slicer/profiles", (route) => route.fulfill({ json: [offer] }));
 }
 
 async function submitted(route: Route) {
@@ -92,6 +95,7 @@ function job(id: string, plate: string, state: unknown) {
 
 test("opening and dismissing server-slice consent do not upload a plate", async ({ page }) => {
   const writes: string[] = [];
+  await offerStock(page);
   await page.route(`**${paths}`, (route) => {
     writes.push(route.request().method());
     return route.fulfill({ status: 500 });
@@ -117,6 +121,7 @@ test("a confirmed slice uploads one checked plate, reports progress and previews
     checksum: checksum(Buffer.from(stockU1)),
     summary: { format: "gcode", messages: [] },
   };
+  await offerStock(page);
   await page.route(`**${paths}`, async (route) => {
     const { id, plate } = await submitted(route);
     await page.route(`**${paths}/${id}`, async (status) => {
@@ -150,7 +155,26 @@ test("a confirmed slice uploads one checked plate, reports progress and previews
 });
 
 test("a model can still be inspected when the server has no qualified profiles", async ({ page }) => {
-  await open(page, []);
+  await page.route("**/api/slicer/profiles", (route) => route.fulfill({ json: [] }));
+  await open(page);
   await expect(page.getByRole("button", { name: "Slice", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Measure", exact: true })).toBeVisible();
+});
+
+test("a catalog that finishes verifying after the editor opens becomes available without a reload", async ({
+  page,
+}) => {
+  const initial = Promise.withResolvers<void>();
+  let ready = false;
+  await page.route("**/api/slicer/profiles", async (route) => {
+    if (ready) return route.fulfill({ json: [offer] });
+    await route.fulfill({ status: 503, json: { state: "unavailable", reason: "starting" } });
+    initial.resolve();
+  });
+  await open(page);
+  await initial.promise;
+  const slice = page.getByRole("button", { name: "Slice", exact: true });
+  await expect(slice).toHaveCount(0);
+  ready = true;
+  await expect(slice).toBeEnabled({ timeout: 20_000 });
 });

@@ -17,6 +17,8 @@ import {
 
 const owner = { id: "slicer" };
 const JOB_POLL_MS = 1_000;
+// Library and the editor can open while the optional server worker is still verifying its runtime.
+const CATALOG_POLL_MS = 10_000;
 const jsonHeaders = { "content-type": "application/json" };
 
 type Refusal = { readonly status: "refused"; readonly code: string };
@@ -30,6 +32,7 @@ export const profiles: Resource<readonly Profile[]> = {
   owner,
   key: ["server-profiles"],
   staleTime: 0,
+  pollWhileDisconnected: CATALOG_POLL_MS,
   async read({ request }) {
     const response = await request("profiles", { redirect: "error" });
     if (response.status === 404 || response.status === 503) return [];
