@@ -50,7 +50,7 @@ use uuid::Uuid;
 use api_error::{ApiError, TRANSFERS_BUSY};
 pub use artifacts::protected_input::LooseInput;
 pub use cleanup::Cleanup;
-pub use files::{SliceLibrary, SliceSave};
+pub use files::{ServerSlice, SliceLibrary, SliceSave, SliceSource};
 pub(crate) use inbox::Inboxes;
 pub use managed::{BindError as ManagedStorageBindError, ManagedStorage, PROJECTS_OWNER};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -190,6 +190,10 @@ fn public_routes() -> Router<Library> {
         .route(
             "/api/projects/library/{id}/revisions/{revision}/inputs",
             put(files::record_inputs).layer(DefaultBodyLimit::max(16 * 1024)),
+        )
+        .route(
+            "/api/projects/library/{id}/revisions/{revision}/server-slice",
+            get(files::server_slice),
         )
         .merge(locks::routes())
         .merge(placement_routes())

@@ -45,7 +45,7 @@ async fn the_notes_upgrade_keeps_library_organization_and_private_design_notes()
     assert_eq!(prior, before);
     assert_eq!(
         new.iter().map(|row| (row.0, row.1)).collect::<Vec<_>>(),
-        [(10, true)]
+        [(10, true), (11, true)]
     );
     let saved: (Uuid, String, String, String, String, DateTime<Utc>) = owner_sql!(
         &pool,
@@ -169,7 +169,7 @@ async fn the_owner_backup_retains_a_personal_note_after_live_project_deletion() 
     };
     let grant = owner.grant(key, OwnerAction::Capture);
     let captured = owner.port.capture(&grant, key).await.unwrap();
-    assert_eq!(captured.image.image.schema_version, SchemaVersion(10));
+    assert_eq!(captured.image.image.schema_version, SchemaVersion(11));
 
     let deleted = owner_sql!(
         &db.pool,

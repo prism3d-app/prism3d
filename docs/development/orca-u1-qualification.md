@@ -271,7 +271,13 @@ standalone Workspace and bundled Workshop. It uses the packaged Host and
 Projects, confirms an upload in the editor, and runs the real Orca worker
 for an STL and a plain 3MF. It compares the downloaded G-code to the
 job's recorded checksum and checks that the preview draws the model, not
-the startup purge. A missing native profile fails the test instead of
+the startup purge. It also opens a plain 3MF from an exact Library
+revision and saves its sliced output in that project. The saved original
+must match the job download byte for byte, and the source model must
+remain unchanged. Projects keeps the recipe on the new revision, not in
+the temporary job database. The authorized `server-slice` revision
+endpoint reads that recipe without loading the full settings into the
+Library file list. A missing native profile fails the test instead of
 falling back to a mock.
 
 Follow the [local image build recipe](orca-packaged-editor.md) for the

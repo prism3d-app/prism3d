@@ -111,7 +111,8 @@ async fn a_populated_legacy_library_is_refused_before_binding_and_an_empty_retry
             (7, true),
             (8, true),
             (9, true),
-            (10, true)
+            (10, true),
+            (11, true)
         ]
     );
     assert!(!table_exists(&db.pool, "project_members").await);
@@ -187,7 +188,14 @@ async fn the_starter_upgrade_preserves_a_project_its_receipt_and_its_file_lock()
     assert_eq!(prior, before);
     assert_eq!(
         added.iter().map(|row| (row.0, row.1)).collect::<Vec<_>>(),
-        [(6, true), (7, true), (8, true), (9, true), (10, true)]
+        [
+            (6, true),
+            (7, true),
+            (8, true),
+            (9, true),
+            (10, true),
+            (11, true)
+        ]
     );
     let rows: Vec<(Uuid, Uuid, Uuid, Uuid, bool)> = owner_sql!(
         &db.pool,
@@ -246,7 +254,7 @@ async fn upgrading_a_shared_library_adds_organization_without_rewriting_prior_mi
     assert_eq!(prior, before);
     assert_eq!(
         added.iter().map(|row| (row.0, row.1)).collect::<Vec<_>>(),
-        [(8, true), (9, true), (10, true)]
+        [(8, true), (9, true), (10, true), (11, true)]
     );
     let row: (Uuid, String, Option<String>, String, String, bool) = owner_sql!(
         &db.pool,
@@ -269,16 +277,17 @@ async fn upgrading_a_shared_library_adds_organization_without_rewriting_prior_mi
             true
         )
     );
-    let binding: (Option<Uuid>, Option<Uuid>) = owner_sql!(
+    let binding: (Option<Uuid>, Option<Uuid>, bool) = owner_sql!(
         &db.pool,
         sqlx::query_as(
-            "select slice_job_id, slice_plate_id from project_file_revisions where id = $1"
+            "select slice_job_id, slice_plate_id, server_slice is null
+             from project_file_revisions where id = $1"
         )
         .bind(saved),
         fetch_one
     )
     .unwrap();
-    assert_eq!(binding, (Some(job), Some(plate)));
+    assert_eq!(binding, (Some(job), Some(plate), true));
 }
 
 #[tokio::test]

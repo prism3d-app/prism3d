@@ -9,6 +9,7 @@ import {
   offer,
   open,
   preparedBytes,
+  resetServerSlice,
   settle,
   sha256,
   slice,
@@ -23,7 +24,10 @@ const progress = () => screen.getByRole("progressbar", { name: "Slicing progress
 const maybeDownload = () => screen.queryByRole("link", { name: "Download" });
 const maybePreview = () => screen.queryByRole("button", { name: "Preview" });
 
-afterEach(() => jest.useRealTimers());
+afterEach(() => {
+  resetServerSlice();
+  jest.useRealTimers();
+});
 
 test.each(["Cancel", "Escape"])(
   "%s dismisses application consent without uploading and returns focus to Slice",

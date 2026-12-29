@@ -1,5 +1,5 @@
 use axum::http::StatusCode;
-use sea_query::{Expr, ExprTrait, Func, JoinType, OnConflict, Order, Query};
+use sea_query::{Expr, ExprTrait, Func, OnConflict, Order, Query};
 use serde::Serialize;
 use sqlx::types::Json;
 use uuid::Uuid;
@@ -9,6 +9,7 @@ use crate::database::{Pool, Transaction, expressions, query_tx};
 use crate::library::policies::{Layers, Revision};
 use crate::library::{credit, locks};
 
+mod replay;
 mod sqlite;
 
 #[derive(sqlx::FromRow, Serialize)]
@@ -109,77 +110,6 @@ async fn protected_revisions(
 }
 
 impl Save<'_> {
-    pub(super) async fn replay(&self, tx: &mut Transaction<'_>) -> Result<Option<Saved>, ApiError> {
-        let Source::Upload(save_id, result) = self.source else {
-            return Ok(None);
-        };
-        let engine = tx.engine();
-        let matches = Expr::col(("f", "project_id"))
-            .eq(self.project)
-            .and(store::is_not_distinct_from(
-                Expr::col(("r", "slice_job_id")),
-                result.map(|(job, _)| job),
-            ))
-            .and(store::is_not_distinct_from(
-                Expr::col(("r", "slice_plate_id")),
-                result.map(|(_, plate)| plate),
-            ))
-            .and(store::is_not_distinct_from(
-                Expr::col(("r", "parent_revision_id")),
-                self.parent,
-            ))
-            .and(expressions::same_json(
-                engine,
-                Expr::col(("r", "original")),
-                Expr::val(store::json_value(Some(&self.file.original))?),
-            ))
-            .and(Expr::col(("r", "source_artifact_id")).is_null())
-            .and(store::is_not_distinct_from(
-                Expr::col(("r", "save_model_id")),
-                self.model,
-            ))
-            .and(expressions::same_json(
-                engine,
-                Expr::col(("lineage", "derivation")),
-                Expr::val(store::json_value(self.derivation.as_ref())?),
-            ))
-            .and(store::is_not_distinct_from(
-                Expr::col(("r", "source_url")),
-                self.source_url.as_deref(),
-            ));
-        let query = Query::select()
-            .columns([("r", "file_id"), ("r", "id")])
-            .expr_as(matches, "matches")
-            .from_as("project_file_revisions", "r")
-            .join_as(
-                JoinType::InnerJoin,
-                "project_files",
-                "f",
-                Expr::col(("f", "id")).equals(("r", "file_id")),
-            )
-            .join_as(
-                JoinType::LeftJoin,
-                "project_revision_lineage",
-                "lineage",
-                Expr::col(("lineage", "revision_id"))
-                    .equals(("r", "id"))
-                    .and(Expr::col(("lineage", "on_save"))),
-            )
-            .and_where(Expr::col(("r", "saved_by")).eq(self.profile))
-            .and_where(Expr::col(("r", "save_id")).eq(save_id))
-            .take();
-        let existing: Option<(Uuid, Uuid, bool)> =
-            query_tx!(tx, query, query_as_with, fetch_optional)?;
-        match existing {
-            Some((file_id, revision_id, true)) => Ok(Some(Saved {
-                file_id,
-                revision_id,
-            })),
-            Some(_) => Err(save_conflict()),
-            None => Ok(None),
-        }
-    }
-
     async fn check_parent(&self, tx: &mut Transaction<'_>) -> Result<Option<Uuid>, ApiError> {
         let Some(parent) = self.parent else {
             return Ok(None);
@@ -224,7 +154,7 @@ impl Save<'_> {
     async fn new_file(&self, tx: &mut Transaction<'_>) -> Result<Uuid, sqlx::Error> {
         let name = &self.file.original.file_name;
         let kind = match self.source {
-            Source::Artifact(_) | Source::Upload(_, Some(_)) => "sliced",
+            Source::Artifact(_) | Source::Slice(..) => "sliced",
             _ => kind(name),
         };
         let query = Query::insert()
@@ -285,7 +215,13 @@ impl Save<'_> {
             // The group records credit with its matching entry.
             Source::Grouped(_) | Source::OwnDesign => return Ok(()),
             Source::External { .. } => "working_directory",
-            Source::Upload(..) | Source::Artifact(_) => "device",
+            Source::Slice(_, slice) if let Some(source) = slice.metadata.source => {
+                let local =
+                    (source.project == self.project).then_some((source.project, source.revision));
+                return credit::record_slice(tx, revision, self.file.embedded.as_ref(), local)
+                    .await;
+            }
+            Source::Upload(_) | Source::Slice(..) | Source::Artifact(_) => "device",
         };
         credit::record(tx, revision, method, None, self.file.embedded.as_ref()).await
     }
@@ -302,27 +238,12 @@ impl Save<'_> {
             .map_err(ApiError::internal_cause("hash manifest"))?;
         // The project lock serializes numbering, not ancestry. Saving from an
         // earlier parent creates a sibling, never a replacement for its child.
-        let (origin, saved_by, save_id, reviewer, captured_by) = match self.source {
-            Source::External { automatic: true } => {
-                ("external", None, None, None, Some(self.profile))
-            }
-            Source::External { automatic: false } => {
-                ("external", None, None, Some(self.profile), None)
-            }
-            Source::OwnDesign => ("own_design", Some(self.profile), None, None, None),
-            Source::Artifact(_) => (
-                "local_upload",
-                Some(self.profile),
-                Some(Uuid::new_v4()),
-                None,
-                None,
-            ),
-            Source::Upload(id, _) | Source::Grouped(id) => {
-                let origin = self.parent.map_or("local_upload", |_| "parent");
-                (origin, Some(self.profile), Some(id), None, None)
-            }
+        let provenance = self.provenance();
+        let source_artifact = match self.source {
+            Source::Artifact(id) => Some(id),
+            _ => None,
         };
-        let (source_artifact, job, plate) = self.source.result_ids();
+        let slice = self.source.slice();
         let mut conflict = OnConflict::columns(["saved_by", "save_id"]);
         conflict.do_nothing();
         let query = Query::insert()
@@ -346,26 +267,28 @@ impl Save<'_> {
                 "source_artifact_id",
                 "slice_job_id",
                 "slice_plate_id",
+                "server_slice",
             ])
             .values_panic([
                 expressions::uuid(tx.engine()),
                 Expr::val(file_id),
                 next_revision_number(file_id).into(),
                 Expr::val(self.parent),
-                Expr::val(saved_by),
+                Expr::val(provenance.saved_by),
                 expressions::clock(tx.engine()),
-                Expr::val(origin),
-                Expr::val(save_id),
+                Expr::val(provenance.origin),
+                Expr::val(provenance.save_id),
                 Expr::val(store::json_value(Some(&self.file.original))?),
                 Expr::val(store::json_value(manifest)?),
                 Expr::val(digest.map(|hash| hash.to_vec())),
                 Expr::val(self.model),
-                Expr::val(reviewer),
-                Expr::val(captured_by),
+                Expr::val(provenance.reviewer),
+                Expr::val(provenance.captured_by),
                 Expr::val(self.source_url.as_deref()),
                 Expr::val(source_artifact),
-                Expr::val(job),
-                Expr::val(plate),
+                Expr::val(slice.map(|slice| slice.job)),
+                Expr::val(slice.map(|slice| slice.metadata.plate.0)),
+                Expr::val(store::json_value(slice.map(|slice| &slice.metadata))?),
             ])
             .on_conflict(conflict)
             .returning(
@@ -374,6 +297,41 @@ impl Save<'_> {
             .take();
         query_tx!(tx, query, query_as_with, fetch_optional)?.ok_or_else(save_conflict)
     }
+
+    fn provenance(&self) -> Provenance {
+        let mut provenance = Provenance {
+            origin: self.parent.map_or("local_upload", |_| "parent"),
+            saved_by: Some(self.profile),
+            save_id: None,
+            reviewer: None,
+            captured_by: None,
+        };
+        match self.source {
+            Source::External { automatic } => {
+                provenance.origin = "external";
+                provenance.saved_by = None;
+                if automatic {
+                    provenance.captured_by = Some(self.profile);
+                } else {
+                    provenance.reviewer = Some(self.profile);
+                }
+            }
+            Source::OwnDesign => provenance.origin = "own_design",
+            Source::Artifact(_) => provenance.save_id = Some(Uuid::new_v4()),
+            Source::Upload(id) | Source::Slice(id, _) | Source::Grouped(id) => {
+                provenance.save_id = Some(id);
+            }
+        }
+        provenance
+    }
+}
+
+struct Provenance {
+    origin: &'static str,
+    saved_by: Option<Uuid>,
+    save_id: Option<Uuid>,
+    reviewer: Option<Uuid>,
+    captured_by: Option<Uuid>,
 }
 
 fn next_revision_number(file: Uuid) -> sea_query::SelectStatement {

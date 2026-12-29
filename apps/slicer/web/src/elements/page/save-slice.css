@@ -1,0 +1,39 @@
+slicer-page .slicer-page-save-dialog {
+  box-sizing: border-box;
+  max-width: calc(100% - var(--space-32));
+  width: 33rem;
+  max-height: calc(100% - var(--space-32));
+  padding: var(--space-24);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body);
+  overflow-wrap: anywhere;
+}
+
+slicer-page .slicer-page-save-dialog[open] {
+  display: grid;
+  gap: var(--space-12);
+}
+
+slicer-page .slicer-page-save-dialog::backdrop {
+  background: color-mix(in srgb, var(--scrim) 45%, transparent);
+}
+
+slicer-page .slicer-page-save-title {
+  font: var(--type-card-title);
+}
+
+slicer-page .slicer-page-save-summary {
+  padding: var(--space-12);
+  background: var(--sunken);
+  border-radius: var(--radius-md);
+}
+
+slicer-page .slicer-page-save-actions {
+  display: flex;
+  justify-content: end;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}

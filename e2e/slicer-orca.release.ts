@@ -1,10 +1,11 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { buffer } from "node:stream/consumers";
 import { expect, type Page, test } from "@playwright/test";
 import { isRecord } from "../shared/web/src/cad/shape";
+import { type RevisionSelection, revisionEditorPath } from "../shared/web/src/library";
 import type { ViewportView } from "../shared/web/src/viewport/surface";
 import { enroll } from "./owner-passkey";
-import { download } from "./projects-owner-files";
+import { download, listing } from "./projects-owner-files";
 import { expectPrivateSlicer } from "./projects-release-storage";
 import { required } from "./required";
 import { expectLogin, setUpWorkshop } from "./sign-in";
@@ -111,6 +112,93 @@ async function checkResult(page: Page, id: string, version: string) {
     summary: { format: "gcode" },
   });
   await checkPreview(page);
+  return bytes;
+}
+
+type Model = ReturnType<typeof stockOrcaModels>[number];
+
+async function librarySource(page: Page, model: Model): Promise<RevisionSelection> {
+  const created = await page.request.post("/api/projects/library", {
+    headers: { "X-Prism3D-Upload": "1" },
+    multipart: { import_id: randomUUID(), title: "Orca fixture", source_url: listing, file: model },
+  });
+  expect(created.status()).toBe(201);
+  const project: unknown = await created.json();
+  if (!isRecord(project) || typeof project["id"] !== "string" || typeof project["revision_id"] !== "string") {
+    throw new Error("Missing exact Library source");
+  }
+  const files = await page.request.get(`/api/projects/library/${project["id"]}/files`);
+  expect(files.status()).toBe(200);
+  const history: unknown = await files.json();
+  const file: unknown = isRecord(history) && Array.isArray(history["files"]) ? history["files"][0] : undefined;
+  if (!isRecord(file) || typeof file["id"] !== "string") throw new Error("Missing source file");
+  return { projectId: project["id"], revisionId: project["revision_id"], fileId: file["id"] };
+}
+
+async function submitPlate(page: Page) {
+  const submitted = page.waitForResponse(
+    (response) => response.request().method() === "POST" && new URL(response.url()).pathname === jobRoot,
+  );
+  await page.getByRole("button", { name: "Slice on your Prism3D server" }).click();
+  const reply = await submitted;
+  expect(reply.status()).toBe(200);
+  const job: unknown = await reply.json();
+  return jobId(job);
+}
+
+async function saveLibraryResult(page: Page, version: string, model: Model) {
+  const source = await librarySource(page, model);
+  await page.goto(revisionEditorPath("slicer", source));
+  await page.getByRole("button", { name: "Slice", exact: true }).click();
+  const job = await submitPlate(page);
+  const bytes = await checkResult(page, job, version);
+  const writes = observeActions(page);
+  const openSave = page.getByRole("button", { name: "Save sliced file", exact: true });
+  await openSave.click();
+  const dialog = page.getByRole("dialog", { name: "Save sliced file" });
+  const confirm = dialog.getByRole("button", { name: "Save revision", exact: true });
+  await expect(confirm).toBeFocused();
+  await confirm.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(openSave).toBeFocused();
+  expect(writes).toEqual([]);
+  await openSave.click();
+  await expect(confirm).toBeFocused();
+  const result = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname.startsWith(`${jobRoot}/${job}/`) &&
+      new URL(response.url()).pathname.endsWith("/save"),
+  );
+  await confirm.click();
+  const saved = await result;
+  expect(saved.status()).toBe(200);
+  const revision: unknown = await saved.json();
+  if (typeof revision !== "string") throw new Error("Missing saved slice revision");
+  const detail = `/workspace/library/projects/${source.projectId}#revision-${revision}`;
+  await expect(dialog.getByRole("link", { name: "Open in Library" })).toHaveAttribute("href", detail);
+  await dialog.getByRole("link", { name: "Open in Library" }).click();
+  await expect(page).toHaveURL(detail);
+  await expect(page.locator(`[id="revision-${revision}"]`)).toBeVisible();
+
+  const root = `/api/projects/library/${source.projectId}/revisions`;
+  const sliced = await page.request.get(`${root}/${revision}/original`);
+  expect(sliced.status()).toBe(200);
+  expect(await sliced.body()).toEqual(bytes);
+  const recipe = await page.request.get(`${root}/${revision}/server-slice`);
+  expect(recipe.status()).toBe(200);
+  expect(await recipe.json()).toMatchObject({
+    source: { project: source.projectId, file: source.fileId, revision: source.revisionId },
+    engine_version: version,
+    target: { model: "Snapmaker U1", nozzle_microns: 400 },
+    settings: { slicer: "orca_slicer" },
+    output_format: "gcode",
+    output_bytes: bytes.length,
+    output_sha256: [...createHash("sha256").update(bytes).digest()],
+  });
+  const original = await page.request.get(`${root}/${source.revisionId}/original`);
+  expect(original.status()).toBe(200);
+  expect(await original.body()).toEqual(model.buffer);
 }
 
 function observeActions(page: Page) {
@@ -128,23 +216,21 @@ test("the packaged editor slices and previews the exact private stock Orca resul
   await enter(page);
   const version = await availableVersion(page);
   const actions = observeActions(page);
-  for (const [index, model] of stockOrcaModels().entries()) {
+  const models = stockOrcaModels();
+  for (const [index, model] of models.entries()) {
     await test.step(model.name, async () => {
       await page.getByLabel("Device file").setInputFiles(model);
       await page.getByRole("button", { name: "Slice", exact: true }).click();
       const confirm = page.getByRole("button", { name: "Slice on your Prism3D server" });
       await expect(confirm).toBeVisible();
       expect(actions).toEqual(Array.from({ length: index }, () => jobRoot));
-      const submitted = page.waitForResponse(
-        (response) => response.request().method() === "POST" && new URL(response.url()).pathname === jobRoot,
-      );
-      await confirm.click();
-      const reply = await submitted;
-      expect(reply.status()).toBe(200);
-      const job: unknown = await reply.json();
-      await checkResult(page, jobId(job), version);
+      await checkResult(page, await submitPlate(page), version);
+      await expect(page.getByRole("button", { name: "Save sliced file", exact: true })).toHaveCount(0);
       await page.getByRole("button", { name: "Open…" }).click();
     });
   }
   expect(actions).toEqual([jobRoot, jobRoot]);
+  const plain = models.find(({ mimeType }) => mimeType === "model/3mf");
+  if (!plain) throw new Error("Missing the Library model fixture");
+  await test.step("save a Library slice without modifying the input", () => saveLibraryResult(page, version, plain));
 });
