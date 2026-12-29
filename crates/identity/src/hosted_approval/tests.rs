@@ -582,7 +582,7 @@ fn no_local_proofs_are_sent_outbound_or_printed() {
     let mut fixture = Fixture::new();
     let pending = fixture.home_approval(ApprovalPurpose::SignIn);
     let wire = serde_json::to_value(pending.request()).unwrap();
-    let keys: Vec<_> = wire
+    let keys: std::collections::BTreeSet<_> = wire
         .as_object()
         .unwrap()
         .keys()
@@ -590,14 +590,14 @@ fn no_local_proofs_are_sent_outbound_or_printed() {
         .collect();
     assert_eq!(
         keys,
-        [
+        std::collections::BTreeSet::from([
             "expires_at",
             "installation",
             "nonce",
             "origin",
             "purpose",
             "request_id"
-        ]
+        ])
     );
     assert_eq!(format!("{:?}", fixture.browser), "BrowserProof { .. }");
     assert_eq!(format!("{:?}", fixture.tab), "TabProof { .. }");
