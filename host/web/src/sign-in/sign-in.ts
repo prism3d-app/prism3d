@@ -4,9 +4,18 @@ import { Ceremony } from "./ceremony";
 import { readChoices } from "./choices";
 import { elsewhere, joinError, noPasskeys, type SignInChoices, safeNext, shouldSkipSignIn, signInStart } from "./flow";
 import { HostedSignIn } from "./hosted";
-import { hostedMethods, hostedProvider, hostedStatus, rememberBrowser, rememberInput } from "./hosted-card";
+import {
+  clearSignInFields,
+  hostedMethods,
+  hostedProvider,
+  hostedStatus,
+  isWorkshopSignup,
+  rememberBrowser,
+  rememberInput,
+} from "./hosted-card";
 import { addPasskey, joinWithPasskey, signInWithPasskey } from "./passkey";
 import { type Product, signInProduct } from "./product";
+import { hasChoices, returningMethods } from "./returning-card";
 import "./sign-in.css";
 
 type Choices = { kind: "loading" } | { kind: "failed" } | { kind: "ready"; data: SignInChoices };
@@ -55,11 +64,7 @@ class SignIn extends LitElement {
     this.signIn.reset();
     this.join.reset();
     this.add.reset();
-    for (const input of this.querySelectorAll<HTMLInputElement>("input[name='code'], input[name='name']")) {
-      input.value = "";
-    }
-    const remember = rememberInput(this);
-    if (remember) remember.checked = false;
+    clearSignInFields(this);
     this.hostedTrigger = null;
   };
 
@@ -110,35 +115,22 @@ class SignIn extends LitElement {
   }
 
   private renderChoices(choices: SignInChoices) {
-    const { hosted, passkeys, providers, setup } = choices;
+    const { hosted, passkeys, setup } = choices;
     const why = passkeys ? nothing : html`<p class="no-passkeys">${noPasskeys}</p>`;
-    if (!passkeys && (setup || !hosted) && providers.length === 0) return why;
+    if (!hasChoices(choices)) return why;
     // While setup is due, anyone signing in without a code would only be refused.
     if (setup) return html`${why}${this.joinForm(choices)}`;
     return html`
       ${why}
       ${hosted ? rememberBrowser(this.busy) : nothing}
-      <div class="continues">
-        ${
-          passkeys
-            ? html`
-              ${problem(this.signIn.error)}
-              <button type="button" class="continue primary" ?disabled=${this.busy} @click=${this.startPasskey}>
-                Sign in with a passkey
-              </button>
-            `
-            : nothing
-        }
-        ${hosted ? hostedMethods("Continue", this.busy, this.startHosted) : nothing}
-        ${hosted && providers.length > 0 ? html`<p>The browser choice does not apply to workshop-configured providers.</p>` : nothing}
-        ${providers.map(
-          ({ id, name }) => html`
-          <a class="continue" href=${this.busy ? nothing : signInStart(id, this.next)} @click=${this.guardDirectProvider}>
-            Continue with ${hosted ? `${name} (workshop-configured)` : name}
-          </a>
-        `,
-        )}
-      </div>
+      ${returningMethods(choices, {
+        next: this.next,
+        busy: this.busy,
+        error: this.signIn.error,
+        passkey: this.startPasskey,
+        hosted: this.startHosted,
+        direct: this.guardDirectProvider,
+      })}
       <details class="join" ?open=${joinError(this.queryError)}>
         <summary>Have an invite code?</summary>
         ${this.joinForm(choices)}
@@ -201,18 +193,27 @@ class SignIn extends LitElement {
     }
     if (!(currentTarget instanceof HTMLFormElement)) return;
     const provider = hostedProvider(submitter);
-    if (!provider && !submitter?.hasAttribute("data-passkey")) return;
+    if (!isWorkshopSignup(provider, submitter)) return;
     event.preventDefault();
     const form = new FormData(currentTarget);
     const code = String(form.get("code") ?? "");
     const name = String(form.get("name") ?? "");
-    if (provider && submitter) {
-      this.hostedTrigger = submitter;
-      const purpose = this.choices.kind === "ready" && this.choices.data.setup ? "setup" : "join";
-      void this.hosted.start({ provider, remember: false, next: this.next, enrollment: { purpose, code, name } });
+    if (provider) {
+      this.startHostedEnrollment(provider, submitter, code, name);
       return;
     }
     void this.join.run(this.next, (signal) => joinWithPasskey(code, name, undefined, signal));
+  }
+
+  private startHostedEnrollment(
+    provider: NonNullable<ReturnType<typeof hostedProvider>>,
+    trigger: HTMLElement | null,
+    code: string,
+    name: string,
+  ) {
+    this.hostedTrigger = trigger;
+    const purpose = this.choices.kind === "ready" && this.choices.data.setup ? "setup" : "join";
+    void this.hosted.start({ provider, remember: false, next: this.next, enrollment: { purpose, code, name } });
   }
 
   private addForm() {

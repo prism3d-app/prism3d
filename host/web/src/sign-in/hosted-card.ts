@@ -8,8 +8,20 @@ export function hostedProvider(button: EventTarget | null): HostedProvider | nul
   return button.value === "google" || button.value === "github" ? button.value : null;
 }
 
+export function isWorkshopSignup(provider: HostedProvider | null, button: HTMLElement | null) {
+  return provider !== null || button?.hasAttribute("data-passkey");
+}
+
 export function rememberInput(card: HTMLElement) {
   return card.querySelector<HTMLInputElement>("input[name='remember']");
+}
+
+export function clearSignInFields(card: HTMLElement) {
+  for (const input of card.querySelectorAll<HTMLInputElement>("input[name='code'], input[name='name']")) {
+    input.value = "";
+  }
+  const remember = rememberInput(card);
+  if (remember) remember.checked = false;
 }
 
 export function rememberBrowser(disabled: boolean) {

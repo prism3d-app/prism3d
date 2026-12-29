@@ -36,24 +36,20 @@ const UNAVAILABLE = { kind: "unavailable" } as const;
 export async function startHosted(start: HostedStart, tabProof: string, signal: AbortSignal): Promise<Started> {
   const response = await post("start", { ...start, next: safeNext(start.next), tab_proof: tabProof }, signal);
   if (response?.status !== 201) return failure(response);
-  const value = await bodyOf(response);
+  const approval = approvalOf(await bodyOf(response), tabProof);
+  return approval ? { kind: "started", approval } : UNAVAILABLE;
+}
+
+function approvalOf(value: Record<string, unknown> | null, tabProof: string): HostedApproval | null {
   const { id, review_url, comparison_code, expires_at } = value ?? {};
-  const reviewUrl = typeof review_url === "string" ? safeReviewUrl(review_url, tabProof) : null;
-  if (
-    typeof id !== "string" ||
-    !id ||
-    !reviewUrl ||
-    typeof comparison_code !== "string" ||
-    !comparison_code ||
-    typeof expires_at !== "number" ||
-    !Number.isSafeInteger(expires_at)
-  ) {
-    return UNAVAILABLE;
-  }
-  return {
-    kind: "started",
-    approval: { id, reviewUrl, comparisonCode: comparison_code, expiresAtMs: expires_at * 1000 },
-  };
+  if (!nonempty(id) || !nonempty(comparison_code)) return null;
+  if (typeof expires_at !== "number" || !Number.isSafeInteger(expires_at)) return null;
+  const reviewUrl = nonempty(review_url) ? safeReviewUrl(review_url, tabProof) : null;
+  return reviewUrl ? { id, reviewUrl, comparisonCode: comparison_code, expiresAtMs: expires_at * 1000 } : null;
+}
+
+function nonempty(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
 }
 
 export async function pollHosted(proof: HostedProof, signal: AbortSignal): Promise<Polled> {
