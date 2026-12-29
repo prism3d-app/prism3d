@@ -81,6 +81,10 @@ normal reads exclude archived rows, and no restore action is exposed in Settings
 exact broker registration, issuer and subject. It stores no profile or Admin
 data. Host images keep the cutoff schema but exclude its rows on both engines.
 
+`0009_hosted_link_provider` stores the verified Google or GitHub label on a
+local link. Existing links keep their access and start without a label; the
+next successful hosted sign-in can fill it in. Host images retain the label.
+
 ## Recovery handoff
 
 - **[#622](https://github.com/prism3d-app/prism3d/issues/622):** the

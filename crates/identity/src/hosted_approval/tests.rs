@@ -128,6 +128,7 @@ async fn provider_return_only_becomes_evidence_after_confirmation_and_outbound_p
         PairwiseSubject(Uuid::from_u128(HOME_SUBJECT))
     );
     assert_eq!(approval.issuer(), ISSUER);
+    assert_eq!(approval.provider(), super::HostedProvider::Google);
     assert_eq!(approval.installation(), pending.request().installation());
     assert_eq!(approval.request_id(), id);
     assert_eq!(approval.purpose(), ApprovalPurpose::SignIn);
@@ -289,6 +290,30 @@ async fn a_signed_result_cannot_substitute_request_nonce_origin_or_purpose() {
             ),
             "{claim}"
         );
+    }
+}
+
+#[tokio::test]
+async fn a_signed_result_requires_a_supported_provider() {
+    let mut fixture = Fixture::new();
+    let mut pending = fixture.home_approval(ApprovalPurpose::SignIn);
+    let mut missing = fixture.home_result(&pending);
+    let mut unsupported = missing.clone();
+    unsupported["provider"] = json!("other");
+    missing.as_object_mut().unwrap().remove("provider");
+    let host = &fixture.home.host;
+    for claims in [missing, unsupported] {
+        let result = delivered(host, &pending, fixture.broker.sign(&claims)).await;
+        assert!(matches!(
+            host.finish(
+                &mut pending,
+                result,
+                &fixture.browser,
+                &fixture.tab,
+                time(1004)
+            ),
+            Err(ApprovalError::Unverified(_))
+        ));
     }
 }
 

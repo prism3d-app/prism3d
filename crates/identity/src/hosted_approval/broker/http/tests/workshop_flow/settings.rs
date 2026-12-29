@@ -128,11 +128,11 @@ async fn settings_links_only_the_initiating_profile_on_each_workshop() {
     assert_ne!(home_link, club_link);
     assert_eq!(
         list(&home, &home_owner).await,
-        json!({"links":[home_link],"fresh_local_proof":true})
+        json!({"links":[{"id":home_link,"provider":"google"}],"fresh_local_proof":true})
     );
     assert_eq!(
         list(&club, &club_owner).await,
-        json!({"links":[club_link],"fresh_local_proof":true})
+        json!({"links":[{"id":club_link,"provider":"google"}],"fresh_local_proof":true})
     );
     assert_eq!(list(&home, &other_admin).await["links"], json!([]));
     assert_eq!(
@@ -222,6 +222,48 @@ async fn hosted_session(
 }
 
 #[tokio::test]
+async fn settings_uses_the_confirmed_provider_not_the_launch_hint() {
+    let (fixture, running) = working_broker().await;
+    let site = Site::new(&running, 2, HOME_ORIGIN).await;
+    let owner = local_passkey_session(&site.host).await;
+    // This helper selects Google for the review UI; the verified method is GitHub.
+    let attempt = site.begin_link(&owner, 1).await;
+    confirm(&attempt.link, "github", &running, &fixture).await;
+    let link = finish(&site, &attempt, &owner).await;
+    assert_eq!(
+        list(&site, &owner).await,
+        json!({"links":[{"id":link,"provider":"github"}],"fresh_local_proof":true})
+    );
+}
+
+#[tokio::test]
+async fn a_successful_hosted_sign_in_labels_an_existing_unlabeled_link() {
+    let (fixture, running) = working_broker().await;
+    let site = Site::new(&running, 2, HOME_ORIGIN).await;
+    let profile = linked(&site, 2, "admin", "google", &running, &fixture).await;
+    let select = Query::select()
+        .from("hosted_identity_links")
+        .columns(["id", "provider"])
+        .take();
+    let (link, provider): (Uuid, Option<String>) =
+        query_pool!(&site.host.pool, select, query_as_with, fetch_one).unwrap();
+    assert_eq!(provider, None);
+    let browser = hosted_session(&site, &fixture, &running, 1).await;
+    assert_eq!(
+        checked_session(&site.host, &browser)
+            .await
+            .unwrap()
+            .unwrap()
+            .profile_id,
+        profile
+    );
+    assert_eq!(
+        list(&site, &browser).await,
+        json!({"links":[{"id":link,"provider":"google"}],"fresh_local_proof":false})
+    );
+}
+
+#[tokio::test]
 async fn settings_disconnect_works_offline_and_keeps_the_proven_passkey_session() {
     let (fixture, running) = working_broker().await;
     let site = Site::new(&running, 2, HOME_ORIGIN).await;
@@ -235,7 +277,7 @@ async fn settings_disconnect_works_offline_and_keeps_the_proven_passkey_session(
     let hosted = hosted_session(&site, &fixture, &running, 2).await;
     assert_eq!(
         list(&site, &hosted).await,
-        json!({"links":[link],"fresh_local_proof":false})
+        json!({"links":[{"id":link,"provider":"google"}],"fresh_local_proof":false})
     );
 
     running.server.stop().await;

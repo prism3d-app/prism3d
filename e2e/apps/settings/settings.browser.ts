@@ -19,6 +19,32 @@ async function openAsAdmin(page: Page) {
   return openSettings(page, "admin");
 }
 
+test("only your own Settings row shows a verified hosted sign-in method", async ({ page }) => {
+  await page.route("**/api/people", (route) =>
+    route.fulfill({
+      json: {
+        you: own.id,
+        people: [own, { ...own, id: "grace", name: "Grace", workshop_role: "user" }],
+        invites: [],
+      },
+    }),
+  );
+  await page.route("**/api/session/hosted-links", (route) =>
+    route.fulfill({ json: { links: [{ id: "link", provider: "github" }], fresh_local_proof: false } }),
+  );
+  const unexpected = await openSettings(page, "admin");
+  const self = page.getByRole("article", { name: "Ada" });
+  const linked = self.getByRole("list", { name: "Linked accounts" });
+  const other = page.getByRole("article", { name: "Grace" });
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(linked.getByRole("listitem", { name: "GitHub" })).toBeVisible();
+    await expect(other.getByRole("heading", { name: "Linked accounts" })).toHaveCount(0);
+    await expect(linked.getByRole("button")).toHaveCount(0);
+  }
+  expect(unexpected).toEqual([]);
+});
+
 test("Learn more is a compact chip beside the card title, and keyboard-focusable in a phone popover", async ({
   page,
 }) => {

@@ -72,8 +72,10 @@ device grant. All messages use authenticated HTTPS.
    using fresh client authentication. Respect retry intervals and back off on
    errors without extending expiry. The signed, short-lived result contains
    the fixed issuer, installation audience, installation-specific subject,
-   request ID, nonce, origin, action, issued/expiry times, unique result ID
-   and authentication time when verified. No browser relay of that assertion.
+   verified provider kind (`google` or `github`), request ID, nonce, origin,
+   action, issued/expiry times, unique result ID and authentication time when
+   verified. The provider kind labels a local link; it does not grant access
+   or identify the upstream account. No browser relay of that assertion.
    Verify all fields and signature before use. Refuse unknown, expired,
    cancelled or mismatched results. Polling alone never creates a local session.
 5. **Finish locally.** Require the initiating browser and tab proofs, check
@@ -123,9 +125,17 @@ issuers to the workshop.
 ### Personal link endpoints
 
 On a hosted-enabled Workshop, `GET /api/session/hosted-links` returns only the
-current profile's opaque local link IDs and an advisory `fresh_local_proof`
-flag. It does not contact Identity or return account names, provider
-identifiers, or subjects. Even an Admin cannot list another profile's links.
+current profile's opaque local link IDs, their verified Google or GitHub
+labels, and an advisory `fresh_local_proof` flag. The label comes from the
+signed Identity result, not the browser's provider choice. Existing unlabeled
+links return a `null` provider until a successful hosted sign-in supplies it.
+Listing does not contact Identity or return provider account identifiers,
+names, or subjects. Even an Admin cannot list another profile's links.
+
+Deploy the Identity and Workshop versions that support the `provider` claim
+together. Older results lack it and older Workshops reject unknown claims;
+mixed versions cannot finish a hosted approval. Local passkey sign-in does
+not depend on the broker.
 
 The `start`, `poll`, and `cancel` POSTs beneath that path use the same
 same-origin action header, per-attempt browser cookie and tab proof as hosted

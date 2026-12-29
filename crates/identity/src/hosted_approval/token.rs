@@ -278,6 +278,7 @@ pub(super) struct ResultClaims {
     pub iss: String,
     pub aud: InstallationId,
     pub sub: PairwiseSubject,
+    pub provider: super::HostedProvider,
     pub request_id: RequestId,
     pub nonce: Uuid,
     pub origin: String,

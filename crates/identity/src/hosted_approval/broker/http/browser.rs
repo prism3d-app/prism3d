@@ -53,7 +53,7 @@ pub(super) async fn show(
         .into_iter()
         .filter(|provider| query.provider.is_none_or(|hint| hint == *provider))
         .map(|provider| {
-            let path = provider.path();
+            let path = provider.as_str();
             let name = match provider {
                 Provider::Google => "Google",
                 Provider::Github => "GitHub",
@@ -308,7 +308,7 @@ impl Broker {
 
     fn callback_url(&self, provider: Provider) -> Url {
         let mut callback = self.poll_endpoint.clone();
-        callback.set_path(&format!("{CALLBACK_PATH}/{}", provider.path()));
+        callback.set_path(&format!("{CALLBACK_PATH}/{}", provider.as_str()));
         callback
     }
 }

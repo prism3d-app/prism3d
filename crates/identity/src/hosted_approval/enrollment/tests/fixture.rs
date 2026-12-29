@@ -141,6 +141,7 @@ impl Fixture {
             "iss": self.broker.issuer().as_str(),
             "aud": request.installation(),
             "sub": subject,
+            "provider": "google",
             "request_id": request.id(),
             "nonce": serde_json::to_value(request).unwrap()["nonce"],
             "origin": request.origin(),
