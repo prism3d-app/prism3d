@@ -126,6 +126,21 @@ fn corrupt_key_encoding_reports_only_safe_diagnostics() {
 }
 
 #[test]
+fn a_corrupt_chain_is_rejected_even_with_a_valid_enrollment_key() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(&root.path().join("https")).unwrap();
+    let key = KeyPair::generate().unwrap();
+    let record = Record {
+        name: "installation.workshop.example".into(),
+        key: STANDARD.encode(key.serialized_der()),
+        chain: vec!["!AAA".into()],
+    };
+    let bytes = serde_json::to_vec(&record).unwrap();
+    store.replace(|file| file.write_all(&bytes)).unwrap();
+    assert!(matches!(store.load(), Err(StoreError::EncodingSymbol(0))));
+}
+
+#[test]
 fn a_generated_record_that_exceeds_the_read_limit_is_not_written() {
     let root = tempfile::tempdir().unwrap();
     let store = Store::open(&root.path().join("https")).unwrap();
@@ -155,5 +170,19 @@ fn storage_errors_are_not_treated_as_disabled_enrollment() {
     assert!(matches!(
         store.clear(),
         Err(StoreError::Io(error)) if error.kind() != io::ErrorKind::NotFound
+    ));
+    let name = DnsName::try_from("installation.workshop.example").unwrap();
+    let key = KeyPair::generate().unwrap();
+    assert!(matches!(
+        store.save(&name, &key, &[]),
+        Err(StoreError::Io(_))
+    ));
+    assert!(directory.join(RECORD).is_dir());
+
+    fs::rename(&directory, root.path().join("moved")).unwrap();
+    fs::write(&directory, b"state directory replaced by a file").unwrap();
+    assert!(matches!(
+        store.load(),
+        Err(StoreError::Io(error)) if error.kind() == io::ErrorKind::NotADirectory
     ));
 }
