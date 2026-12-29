@@ -46,6 +46,19 @@ struct Caller {
     jti: Uuid,
 }
 
+impl Caller {
+    fn current_at(&self, now: ServerTime) -> bool {
+        self.iat <= now
+            && now < self.exp
+            && self
+                .exp
+                .unix_seconds()
+                .saturating_sub(self.iat.unix_seconds())
+                <= 30
+            && !self.jti.is_nil()
+    }
+}
+
 struct Registration {
     id: InstallationId,
     origin: String,
@@ -245,11 +258,8 @@ impl Broker {
         (caller.iss == registration.id
             && caller.sub == registration.id
             && caller.aud == ENDPOINT
-            && caller.iat <= now
-            && now < caller.exp
-            && !caller.jti.is_nil()
-            && caller.exp.unix_seconds() <= caller.iat.unix_seconds() + 30)
-            .then_some(caller)
+            && caller.current_at(now))
+        .then_some(caller)
     }
 }
 

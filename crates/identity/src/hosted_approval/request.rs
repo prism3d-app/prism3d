@@ -197,6 +197,14 @@ impl ApprovalRequest {
         {
             return Err(ApprovalError::RequestMismatch);
         }
+        self.check_result_time(claims, now)
+    }
+
+    fn check_result_time(
+        &self,
+        claims: &ResultClaims,
+        now: ServerTime,
+    ) -> Result<(), ApprovalError> {
         if claims.iat < self.started_at
             || claims.iat > now
             || claims.exp <= now
