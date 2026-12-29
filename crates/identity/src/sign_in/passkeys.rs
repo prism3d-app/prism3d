@@ -27,6 +27,7 @@ use webauthn_rs::prelude::Passkey;
 use webauthn_rs::prelude::PasskeyRegistration;
 use webauthn_rs::prelude::PublicKeyCredential;
 use webauthn_rs::prelude::RegisterPublicKeyCredential;
+use webauthn_rs::prelude::WebauthnResult;
 
 use super::cookie::Way;
 use super::cookie::open_brief;
@@ -187,10 +188,26 @@ pub(super) fn registering(
     held: Option<Vec<CredentialID>>,
     ceremony: impl FnOnce(PasskeyRegistration) -> Ceremony,
 ) -> Response {
-    match party.start_passkey_registration(profile, name, name, held) {
-        Ok((options, registration)) => begun(state, &ceremony(registration), discoverable(options)),
+    match registration_options(party, profile, name, held) {
+        Ok((options, registration)) => begun(state, &ceremony(registration), Json(options)),
         Err(error) => failed("passkey options", &error),
     }
+}
+
+/// Start a local registration for a discoverable passkey. Keep the challenge
+/// state on the server or in its sealed ceremony, never in the options.
+pub(crate) fn registration_options(
+    party: &Webauthn,
+    profile: Uuid,
+    name: &str,
+    held: Option<Vec<CredentialID>>,
+) -> WebauthnResult<(serde_json::Value, PasskeyRegistration)> {
+    let (options, state) = party.start_passkey_registration(profile, name, name, held)?;
+    // Local sign-in asks for no username.
+    let mut options = json!(options);
+    options["publicKey"]["authenticatorSelection"]["residentKey"] = json!("required");
+    options["publicKey"]["authenticatorSelection"]["requireResidentKey"] = json!(true);
+    Ok((options, state))
 }
 
 /// What a code was made for, or a refusal when it is unknown, used or expired.
@@ -304,15 +321,6 @@ async fn make_profile(
     let issued = session::issue(state, headers, &mut change, Way::Passkey(id), profile, 0).await?;
     change.commit().await?;
     Ok(Some(issued))
-}
-
-/// Registration options asking for a passkey the browser can find by itself, since sign-in asks
-/// for no name.
-fn discoverable(options: impl Serialize) -> Json<serde_json::Value> {
-    let mut options = json!(options);
-    options["publicKey"]["authenticatorSelection"]["residentKey"] = json!("required");
-    options["publicKey"]["authenticatorSelection"]["requireResidentKey"] = json!(true);
-    Json(options)
 }
 
 /// The ceremony this browser began, once: a sealed state is used up when it is opened.

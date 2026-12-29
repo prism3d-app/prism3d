@@ -1,9 +1,11 @@
 //! The Workshop side of optional Prism3D Identity approval.
 //!
-//! The exchange stops at verified evidence. The distinct `workshop` module
-//! applies local authority; a broker approval is never itself a session.
+//! The exchange stops at verified evidence. The `workshop` and `enrollment`
+//! modules apply local authority; a broker approval is never itself a session.
 
 pub mod broker;
+pub mod enrollment;
+mod outcomes;
 mod request;
 mod token;
 mod transport;
@@ -19,13 +21,25 @@ pub use transport::{ApprovalHttp, PollTransportError};
 use std::fmt;
 use std::time::Duration;
 
+use chrono::{DateTime, Utc};
 use thiserror::Error;
 use url::Url;
 
+use crate::Host;
 use token::ResultClaims;
 
 /// One attempt must not block until the entire approval window expires.
 const POLL_TIMEOUT: Duration = Duration::from_secs(5);
+
+fn configured(host: &Host) -> Option<&HostedApprovals> {
+    host.hosted_approvals
+        .as_deref()
+        .filter(|client| client.origin.as_str() == host.public_url)
+}
+
+fn server_time(now: DateTime<Utc>) -> ServerTime {
+    ServerTime::from_unix_seconds(u64::try_from(now.timestamp()).unwrap_or_default())
+}
 
 /// The workshop's registered identity and trust in one broker.
 pub struct HostedApprovals {

@@ -10,6 +10,10 @@ use uuid::Uuid;
 
 use crate::database::lock;
 
+mod signup;
+pub use signup::join;
+pub(crate) use signup::{SignupCode, SignupKind, signup_code};
+
 /// The spool codes' alphabet: capitals and digits without 0, O, 1, I and L.
 const ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const CODE_LENGTH: usize = 12;
@@ -101,13 +105,16 @@ pub(crate) async fn lock_join_codes(tx: &mut Transaction<'_>) -> sqlx::Result<()
 
 /// The id of a code that is still good, without using it up.
 pub async fn good_code(pool: &Pool, code: &str) -> Result<Option<Uuid>, sqlx::Error> {
-    // Enrollment rechecks this decision when consuming the code.
-    let select = Query::select()
-        .column("id")
-        .from("workshop_joinable_codes")
-        .and_where(Expr::col("code_hash").eq(code_hash(code)))
-        .take();
+    let select = matching_code(code).column("id").take();
     query_pool!(pool, select, query_scalar_with, fetch_optional)
+}
+
+fn matching_code(code: &str) -> SelectStatement {
+    // Enrollment rechecks this decision when consuming the code.
+    Query::select()
+        .from("workshop_joinable_codes")
+        .and_where(Expr::col(("workshop_joinable_codes", "code_hash")).eq(code_hash(code)))
+        .take()
 }
 
 /// True while no profile exists, so the next person in needs the setup code.
@@ -260,46 +267,6 @@ async fn lock_arrival(tx: &mut Transaction<'_>, arrival: &Arrival<'_>) -> sqlx::
         .execute(&mut **db)
         .await?;
     Ok(())
-}
-
-/// Consume a valid code and create a profile. The host must save its first
-/// verified credential in the same transaction. False if the code is gone.
-pub async fn join(
-    tx: &mut Transaction<'_>,
-    code: Uuid,
-    id: Uuid,
-    name: &str,
-) -> Result<bool, sqlx::Error> {
-    let delete = Query::delete()
-        .from_table("join_codes")
-        .and_where(Expr::col("id").eq(code))
-        .and_where(
-            Expr::col("id").in_subquery(
-                Query::select()
-                    .column("id")
-                    .from("workshop_joinable_codes")
-                    .and_where(Expr::col("id").eq(code))
-                    .take(),
-            ),
-        )
-        .returning_col("kind")
-        .take();
-    let kind: Option<String> = query_tx!(tx, delete, query_scalar_with, fetch_optional)?;
-    let Some(kind) = kind else {
-        return Ok(false);
-    };
-    let admin = matches!(kind.as_str(), "setup" | "admin_recovery");
-    let insert = Query::insert()
-        .into_table("profiles")
-        .columns(["id", "name", "workshop_role"])
-        .values_panic([
-            Expr::val(id),
-            Expr::val(name),
-            Expr::val(if admin { "admin" } else { "user" }),
-        ])
-        .take();
-    query_tx!(tx, insert, query_with, execute)?;
-    Ok(true)
 }
 
 #[cfg(test)]

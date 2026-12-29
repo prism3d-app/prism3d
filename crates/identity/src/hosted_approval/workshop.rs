@@ -5,13 +5,13 @@ mod store;
 
 use axum::http::HeaderMap;
 use chrono::{DateTime, Utc};
-use sha2::{Digest, Sha256};
 use thiserror::Error;
 use uuid::Uuid;
 
+use super::outcomes::Intent;
 use super::{
     ApprovalError, ApprovalPurpose, ApprovalRequest, BrowserProof, HostedApprovals, OutboundPoll,
-    PendingApproval, RequestId, ResultId, RetrievedApproval, ServerTime, TabProof,
+    PendingApproval, RequestId, ResultId, RetrievedApproval, ServerTime, TabProof, server_time,
 };
 use crate::Host;
 use crate::browser_sessions::{IssueError, Mode, Proof, installation_id};
@@ -64,7 +64,8 @@ impl ReturningApproval {
             )?,
         };
         let mut tx = host.pool.begin().await?;
-        approval.intent(client).save(&mut tx, now).await?;
+        let intent = approval.intent(client);
+        intent.save(&mut tx, now, intent.expiry()?).await?;
         tx.commit().await?;
         Ok(approval)
     }
@@ -120,9 +121,13 @@ impl ReturningApproval {
         let result = approval.result_id();
         let issued =
             session::issue_browser(headers, &mut tx, self.proof(grant), self.mode, now).await?;
-        self.intent(client)
+        if !self
+            .intent(client)
             .transition(&mut tx, Some(result), now)
-            .await?;
+            .await?
+        {
+            return Err(ApprovalError::Ended.into());
+        }
         self.ensure_live(approval.expires_at(), Utc::now())?;
         tx.commit().await?;
         self.pending.end();
@@ -150,7 +155,9 @@ impl ReturningApproval {
         let mut tx = host.pool.begin().await?;
         let now = Utc::now();
         self.pending.waiting_at(server_time(now))?;
-        self.intent(client).transition(&mut tx, None, now).await?;
+        if !self.intent(client).transition(&mut tx, None, now).await? {
+            return Err(ApprovalError::Ended.into());
+        }
         tx.commit().await?;
         self.pending.end();
         Ok(())
@@ -192,45 +199,21 @@ impl ReturningApproval {
         }
     }
 
-    fn intent(&self, client: &HostedApprovals) -> store::Intent<'_> {
-        let mode = match self.mode {
-            Mode::Personal => b'p',
-            Mode::Shared => b's',
-        };
-        // Origin and issuer are canonical URL strings without newlines.
-        let digest = Sha256::new()
-            .chain_update(self.pending.binding_digest())
-            .chain_update([mode])
-            .chain_update(client.origin.as_str())
-            .chain_update(b"\n")
-            .chain_update(client.broker.issuer())
-            .finalize()
-            .into();
-        store::Intent {
-            scope: self.scope,
-            request: self.request(),
-            digest,
-        }
+    fn intent(&self, client: &HostedApprovals) -> Intent<'_> {
+        Intent::new(self.scope, &self.pending, self.mode, client)
     }
 }
 
 fn configured(host: &Host) -> Result<&HostedApprovals, CompletionError> {
-    host.hosted_approvals
-        .as_deref()
-        .filter(|client| client.origin.as_str() == host.public_url)
-        .ok_or(CompletionError::NotConfigured)
-}
-
-fn server_time(now: DateTime<Utc>) -> ServerTime {
-    ServerTime::from_unix_seconds(u64::try_from(now.timestamp()).unwrap_or_default())
+    super::configured(host).ok_or(CompletionError::NotConfigured)
 }
 
 /// One committed outcome. Do not reuse its cookie on retries or log it.
 #[must_use]
 pub struct CompletedSignIn {
-    request: RequestId,
-    result: ResultId,
-    set_cookie: String,
+    pub(super) request: RequestId,
+    pub(super) result: ResultId,
+    pub(super) set_cookie: String,
 }
 
 impl CompletedSignIn {
