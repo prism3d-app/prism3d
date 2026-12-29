@@ -4,9 +4,9 @@ use uuid::Uuid;
 
 use crate::hosted_approval::VerifiedApproval;
 
-/// Insert only a new link. The unique identity key resolves competing signups
-/// without ever locating or updating an existing account.
-pub(super) async fn insert_link(
+/// Insert only a new link. The unique identity key resolves competing links
+/// without ever locating or updating the other account.
+pub(super) async fn insert(
     tx: &mut Transaction<'_>,
     profile: Uuid,
     approval: &VerifiedApproval,

@@ -129,6 +129,7 @@ pub enum ApprovalPurpose {
     Setup,
     Join,
     SignIn,
+    Link,
 }
 
 /// The public portion of a Workshop's pending operation, sent outbound to Identity.

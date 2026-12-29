@@ -332,3 +332,18 @@ local profile, hosted link and session together. The direct callback's
 browser-wide state and provider-only first setup are not used for hosted
 sign-in. Linking an online account to an existing passkey-only profile is a
 separate [local operation](https://github.com/prism3d-app/prism3d/issues/1440).
+
+### Link an existing local account
+
+The Workshop's `hosted_approval::linking::LinkApproval` records a distinct
+`link` intent from a recently verified local passkey on a personal browser.
+Its expiry cannot outlive the local direct-proof window or session. Identity
+displays **Link online sign-in** and confirms that precise operation; it does
+not receive the local profile, session ID or either browser proof. The
+Workshop rechecks the same current browser session, passkey and grant before
+attaching the verified subject. The new link and consumption receipt commit
+together. A conflict never reveals who owns the other link, and linking
+never creates a profile, changes permissions or issues a browser cookie.
+
+This server operation is not published as a Settings action yet. The
+Settings handoff and local disconnection contract stay in [#1440](https://github.com/prism3d-app/prism3d/issues/1440).

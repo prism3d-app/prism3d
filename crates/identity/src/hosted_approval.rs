@@ -6,6 +6,8 @@
 pub mod broker;
 pub mod deployment;
 pub mod enrollment;
+pub mod linking;
+mod links;
 mod outcomes;
 mod request;
 mod token;

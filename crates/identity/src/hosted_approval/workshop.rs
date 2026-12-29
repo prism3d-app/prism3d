@@ -253,4 +253,4 @@ pub enum CompletionError {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

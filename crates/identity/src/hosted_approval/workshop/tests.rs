@@ -1,4 +1,4 @@
-mod fixture;
+pub(in crate::hosted_approval) mod fixture;
 
 use chrono::Duration;
 use prism3d_host_db::query_pool;
