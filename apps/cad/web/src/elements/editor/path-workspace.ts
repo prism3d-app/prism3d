@@ -60,7 +60,6 @@ function placement(draft: PathDraft, actions: Actions) {
 }
 
 export function pathWorkspace(draft: PathDraft, actions: Actions) {
-  const { input } = draft;
   const shape = resolved(draft);
   const closing = !!shape && canClosePath(draft);
   return html`<div class="cad-editor-sketch-workspace">
