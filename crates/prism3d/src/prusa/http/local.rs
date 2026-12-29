@@ -9,9 +9,10 @@ use prism3d_host::HostTransaction;
 use serde::Deserialize;
 use uuid::Uuid;
 
-use super::{Accounts, Action, AppState, Profile, STALE, accounts};
+use super::{Accounts, Action, AppState, Profile, accounts};
 use crate::error::{ApiError, ApiResult, internal};
 use crate::printers::{NewPrinter, Protocol};
+use crate::prusa::store::STALE;
 use printer_service::permissions::Action as Permission;
 
 #[derive(Deserialize)]
@@ -35,11 +36,7 @@ async fn authorize<'a>(
     access: &'a Accounts<'_>,
     body: &Body,
 ) -> ApiResult<(HostTransaction<'static>, Transaction<'a>, [u8; 32])> {
-    let guard = state
-        .recheck(headers, Permission::Administer)
-        .await
-        .map_err(internal("authorize workshop PrusaLink setup"))?
-        .ok_or(ApiError::Status(StatusCode::FORBIDDEN))?;
+    let guard = authorize_admin(state, headers).await?;
     let mut tx = access.write().await?;
     let account = Action {
         id: body.account_id,
@@ -47,6 +44,46 @@ async fn authorize<'a>(
     };
     let hardware = access.binding_hardware(&mut tx, account, body.id).await?;
     Ok((guard, tx, hardware))
+}
+
+pub(super) async fn authorize_admin(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> ApiResult<HostTransaction<'static>> {
+    state
+        .recheck(headers, Permission::Administer)
+        .await
+        .map_err(internal("authorize Prusa companion setup"))?
+        .ok_or(ApiError::Status(StatusCode::FORBIDDEN))
+}
+
+pub(super) fn require_sharing(allowed: bool) -> ApiResult<()> {
+    if !allowed {
+        return Err(ApiError::CodedRefusal {
+            code: "prusa_share_required",
+            reason: "Confirm sharing this printer with the workshop.",
+        });
+    }
+    Ok(())
+}
+
+pub(super) fn normalize_address(address: &str) -> ApiResult<String> {
+    Protocol::PrusaLink
+        .normalize_address(address)
+        .map_err(|_invalid| ApiError::CodedRefusal {
+            code: "prusalink_address",
+            reason: "Enter the PrusaLink host or IP address.",
+        })
+}
+
+pub(super) fn require_hardware(expected: [u8; 32], actual: [u8; 32]) -> ApiResult<()> {
+    if expected != actual {
+        return Err(ApiError::CodedConflict {
+            code: "prusa_identity_mismatch",
+            reason: "PrusaLink reported a different printer. Check the address and try again.",
+        });
+    }
+    Ok(())
 }
 
 pub(super) async fn add(
@@ -57,14 +94,8 @@ pub(super) async fn add(
 ) -> ApiResult {
     let Json(body) = request
         .map_err(|_rejection| ApiError::Refused("Check the PrusaLink connection details."))?;
-    if !body.share_with_workshop {
-        return Err(ApiError::Refused(
-            "Confirm sharing this printer with the workshop.",
-        ));
-    }
-    let address = Protocol::PrusaLink
-        .normalize_address(&body.address)
-        .map_err(|_invalid| ApiError::Refused("Enter the PrusaLink host or IP address."))?;
+    require_sharing(body.share_with_workshop)?;
+    let address = normalize_address(&body.address)?;
     let local = NewPrinter::prusalink(
         &address,
         &body.token,
@@ -82,11 +113,6 @@ pub(super) async fn add(
     if current != expected {
         return Err(STALE);
     }
-    if current != hardware {
-        return Err(ApiError::CodedConflict {
-            code: "prusa_identity_mismatch",
-            reason: "PrusaLink reported a different printer. Check the address and try again.",
-        });
-    }
+    require_hardware(current, hardware)?;
     local.save_shared(&state.printer, tx, hardware).await
 }

@@ -1,7 +1,8 @@
 import type { Printer as LocalPrinter } from "../../../fleet-data/printers";
-import type { Check, Checks, Enrollment, Passed, Printer } from "./api";
+import type { Check, Passed as CheckedPrinter, Checks, Discovery, Printer } from "./api";
 
 export type Target = Pick<LocalPrinter, "id" | "name">;
+export type Passed = CheckedPrinter & Pick<Printer, "model">;
 type Reviewed = Check | { status: "not_matched" };
 
 export const outcomes: Record<Reviewed["status"], string> = {
@@ -32,22 +33,28 @@ export function matches(checks: Checks, target?: Target) {
       if (links.has(local.id)) ambiguous = true;
       links.add(local.id);
     }
-    const { id, organization_id, name } = printer;
-    passed.push({ id, organization_id, name, proof, ...(local && { local }) });
+    const { id, organization_id, name, model } = printer;
+    passed.push({ id, organization_id, name, model, proof, ...(local && { local }) });
   }
   return { reviewed, passed, ambiguous };
-}
-
-export function draft({ id, organization_id, name, proof, local }: Passed): Enrollment {
-  return { id, organization_id, name, proof, location: null, ...(local && { local_id: local.id }) };
 }
 
 export function count(length: number) {
   return `${length} printer${length === 1 ? "" : "s"}`;
 }
 
-export function wording(passed: Passed[]) {
+export function wording(passed: Passed[], shared: number) {
   const links = passed.flatMap(({ local }) => (local ? [local.name] : []));
+  if (shared) {
+    const action = shared === passed.length ? `Save and share ${count(shared)}` : `Save ${count(passed.length)}`;
+    return {
+      action,
+      prompt: `Save ${count(passed.length)} and share ${count(shared)} with the workshop?`,
+      done: `${count(passed.length)} saved. ${count(shared)} shared with the workshop.`,
+      pending: "Checking and saving…",
+      linked: links.length > 0,
+    };
+  }
   if (!links.length) {
     const action = `Add ${count(passed.length)}`;
     return {
@@ -75,4 +82,13 @@ export function wording(passed: Passed[]) {
 
 export function skippedReason(status: Reviewed["status"]) {
   return status === "not_matched" || status === "already_added" ? outcomes[status] : "Check failed";
+}
+
+export function revisedDiscovery(discovery: Discovery, checks: Checks): Discovery {
+  return {
+    ...discovery,
+    printers: discovery.printers.map((printer) =>
+      checks.get(printer)?.status === "already_added" ? { ...printer, already_added: true } : printer,
+    ),
+  };
 }

@@ -15,10 +15,10 @@ use uuid::Uuid;
 
 use super::{API, Workshop, common, edit::edit_body, enrollment::SERIAL};
 
-const KEY: &str = "fixture-local-password";
+pub(super) const KEY: &str = "fixture-local-password";
 
 #[derive(Clone, Default)]
-struct Link {
+pub(super) struct Link {
     calls: Arc<AtomicUsize>,
     reads: Arc<AtomicUsize>,
     cleartext: Arc<AtomicUsize>,
@@ -31,20 +31,27 @@ struct Link {
 }
 
 #[derive(Default)]
-struct Pause {
-    waiting: Notify,
-    resume: Notify,
+pub(super) struct Pause {
+    pub(super) waiting: Notify,
+    pub(super) resume: Notify,
 }
 
 impl Link {
-    fn matching() -> Self {
+    pub(super) fn matching() -> Self {
         Self {
             info: json!({"serial_number": SERIAL}),
             ..Self::default()
         }
     }
 
-    async fn serve(&self) -> String {
+    pub(super) fn paused(pause: Arc<Pause>) -> Self {
+        Self {
+            pause: Some(pause),
+            ..Self::matching()
+        }
+    }
+
+    pub(super) async fn serve(&self) -> String {
         common::serve_fake(
             axum::Router::new()
                 .fallback(prusalink)
@@ -142,7 +149,7 @@ impl Workshop {
         format!("{}/api/printers", self.url.strip_suffix(API).unwrap())
     }
 
-    async fn role(&self, id: Uuid, role: &str) {
+    pub(super) async fn role(&self, id: Uuid, role: &str) {
         sqlx::query("update profiles set workshop_role = $2 where id = $1")
             .bind(id)
             .bind(role)
@@ -172,7 +179,7 @@ impl Workshop {
         response
     }
 
-    async fn no_local(&self) {
+    pub(super) async fn no_local(&self) {
         let count: i64 = machines_query!(
             &self.pool,
             query_scalar,
@@ -184,7 +191,7 @@ impl Workshop {
     }
 }
 
-async fn assert_code(response: reqwest::Response, status: StatusCode, code: &str) {
+pub(super) async fn assert_code(response: reqwest::Response, status: StatusCode, code: &str) {
     assert_eq!(response.status(), status);
     let body: Value = response.json().await.unwrap();
     assert_eq!(body["code"], code);
@@ -579,7 +586,9 @@ async fn concurrent_confirmations_from_different_profiles_reuse_one_verified_con
     assert_eq!(jobs, [(*id, "local.gcode".into(), "started".into())]);
 }
 
-async fn observed_jobs(pool: &printer_service::database::Pool) -> Vec<(Uuid, String, String)> {
+pub(super) async fn observed_jobs(
+    pool: &printer_service::database::Pool,
+) -> Vec<(Uuid, String, String)> {
     loop {
         let jobs: Vec<_> = machines_query!(
             pool,

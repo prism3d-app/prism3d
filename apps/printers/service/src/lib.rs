@@ -37,8 +37,9 @@ pub use printers::print_records::archives as print_archives;
 pub use printers::usage::UsageFeed;
 pub use printers::{
     BambuTrust, BuddyTargets, Cameras, Changes, ClipStorage, ClipStorageError, MaterialsPort,
-    NewPrinter, PlacementPort, Protocol, Sessions, buddy_camera_routes, capture_names, lock_idle,
-    reported_hardware, resume, run_timelapses, slice_target_routes, transfer, u1,
+    NewPrinter, NewPrusaLinkSession, PlacementPort, Protocol, Sessions, SharedCamera,
+    buddy_camera_routes, capture_names, lock_idle, reported_hardware, resume, run_timelapses,
+    slice_target_routes, transfer, u1,
 };
 #[cfg(unix)]
 pub use printers::{PlateAdvisory, PlateProbe};

@@ -28,6 +28,8 @@ macro_rules! machines_query {
 #[path = "prusa_accounts/camera.rs"]
 mod camera;
 mod common;
+#[path = "prusa_accounts/companions.rs"]
+mod companions;
 #[path = "prusa_accounts/database.rs"]
 mod database;
 #[path = "prusa_accounts/edit.rs"]

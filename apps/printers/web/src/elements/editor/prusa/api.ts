@@ -2,8 +2,8 @@ import type { RequestContext, Resource } from "@prism3d/shared/runtime";
 import {
   type Accounts,
   authorization,
+  type Enrollment as BaseEnrollment,
   type Connection,
-  type Enrollment,
   type Printer,
   PrusaError,
   printerChecks,
@@ -20,10 +20,22 @@ export type {
   Checks,
   Connection,
   Discovery,
-  Enrollment,
   Passed,
   Printer,
 } from "../../../settings/prusa-responses";
+
+type WorkshopLink = {
+  address: string;
+  token: string;
+  model: string;
+  name: string;
+  location: string | null;
+  camera?: string;
+  share_with_workshop: true;
+};
+
+export type Enrollment = BaseEnrollment &
+  ({ local?: never; buddy_camera?: string } | { local: WorkshopLink; buddy_camera?: never });
 
 const path = "connected-accounts/prusa";
 const returnMessages = new Map([
@@ -126,6 +138,60 @@ export async function enroll(context: RequestContext, account: Connection, print
 
 export function status(error: unknown, status: number) {
   return error instanceof PrusaError && error.status === status;
+}
+
+const enrollmentFailures = new Map([
+  ["prusa_enrollment_invalid", "Go back and check the printer and connection details."],
+  ["prusa_share_required", "Go back and confirm sharing the PrusaLink connection with the workshop."],
+  ["prusalink_address", "Go back and check the PrusaLink address."],
+  ["prusalink_token", "Go back and enter the PrusaLink API key."],
+  ["prusalink_model", "Go back and choose a PrusaLink model."],
+  ["prusalink_name", "Go back and check the shared printer name."],
+  ["prusalink_location", "Go back and check the shared printer location."],
+  ["prusa_buddy_camera", "Go back and enter the Buddy3D camera’s private IPv4 address."],
+  ["prusa_camera_scope", "Go back and check whether the camera is private or shared."],
+  ["prusa_camera_url", "Go back and check the shared camera URL or Buddy3D IP."],
+  [
+    "prusalink_address_in_use",
+    "A workshop printer already uses this address. Go back and check the PrusaLink address.",
+  ],
+  [
+    "prusalink_ambiguous",
+    "Multiple workshop printers reported the same hardware. Resolve the duplicate or add Prusa Connect only.",
+  ],
+  ["prusa_identity_mismatch", "PrusaLink reported a different printer. Go back and check its address."],
+  [
+    "prusa_cloud_identity_missing",
+    "Prusa Connect couldn’t verify this printer’s identity. Go back and add it without PrusaLink.",
+  ],
+  [
+    "prusa_local_identity_missing",
+    "PrusaLink couldn’t verify this printer’s identity. Go back and check its firmware and API key.",
+  ],
+  [
+    "prusalink_auth",
+    "PrusaLink rejected the API key. Go back and check the key, or use HTTPS if the printer doesn’t support Digest authentication.",
+  ],
+  [
+    "prusalink_unavailable",
+    "Couldn’t reach PrusaLink. Make sure the printer is online, then retry or go back to change its address.",
+  ],
+  [
+    "prusa_local_already_shared",
+    "This printer is now shared with the workshop. Check the printer again before linking it.",
+  ],
+]);
+
+export function enrollmentFailure(error: unknown): Problem | undefined {
+  if (!(error instanceof PrusaError)) return undefined;
+  if (error.status === 403)
+    return {
+      code: "admin_required",
+      message: "You need workshop admin access to set up a local connection or camera.",
+    };
+  const { code } = error;
+  const message = code && enrollmentFailures.get(code);
+  return message && code ? { code, message } : undefined;
 }
 
 const failures: Record<number, Problem> = {

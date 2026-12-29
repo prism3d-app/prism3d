@@ -16,6 +16,7 @@ export class CameraFields {
   private readonly discovery: CameraTest;
   private readonly devices: UsbDevices;
   private readonly preview: SavedPreview;
+  private readonly offerBuddy: boolean;
   private source: string;
   private angle: Rotation | undefined;
   private edited = false;
@@ -28,6 +29,7 @@ export class CameraFields {
     const { runtime, update } = host;
     const usb = printer?.camera_config?.usb_id;
     this.initial = protocol === "moonraker" ? savedChoices(printer).saved : usb ? `usb:${usb}` : "local";
+    this.offerBuddy = protocol === "prusalink" && !printer;
     this.source = this.initial;
     this.initialAngle = this.angle = printer?.camera_rotation;
     this.deviceTest = new CameraTest(host);
@@ -86,6 +88,11 @@ export class CameraFields {
     });
   }
 
+  private buddy() {
+    return html`${this.option("buddy", "Buddy3D camera")}
+      ${this.source === "buddy" ? html`<div class="printers-editor-camera-custom">${this.urls.buddyFields()}</div>` : nothing}`;
+  }
+
   private local(printer?: Printer) {
     const builtIn = this.protocol === "bambu";
     const { source, initial } = this;
@@ -93,14 +100,14 @@ export class CameraFields {
     return html`${this.option(
       "local",
       builtIn ? "Built-in camera or URL" : "Camera URL",
-      local && source !== initial ? "Saving will remove the USB camera from this printer." : undefined,
+      local && initial.startsWith("usb:") ? "Saving will remove the USB camera from this printer." : undefined,
     )}
       ${
         local
           ? html`<div class="printers-editor-camera-custom">
         ${this.urls.streamFields(printer, builtIn, false, source !== initial)}
         ${
-          builtIn
+          builtIn || this.offerBuddy
             ? nothing
             : html`<p class="printers-editor-hint">For Buddy3D, use <code>rtsp://192.168.1.72/live</code> with the camera’s own IP,
           not the printer’s. Local RTSP is unencrypted. This feed is shared with the workshop.</p>`
@@ -108,9 +115,10 @@ export class CameraFields {
       </div>`
           : nothing
       }
+      ${this.offerBuddy ? this.buddy() : nothing}
       ${this.usb()}
       ${!local ? keyed(source, this.urls.snapshot(printer, source !== initial)) : nothing}
-      ${this.rotation()}${sharing()}
+      ${this.rotation()}${sharing(this.sharingId)}
     `;
   }
 
@@ -154,8 +162,12 @@ export class CameraFields {
     `;
   }
 
+  private get sharingId() {
+    return `${this.host.id}-camera-sharing`;
+  }
+
   render(printer?: Printer) {
-    return html`<fieldset class="printers-editor-camera">
+    return html`<fieldset class="printers-editor-camera" aria-describedby=${this.protocol === "moonraker" ? nothing : this.sharingId}>
       <legend class="printers-editor-legend">Camera</legend>
       ${printer || this.protocol !== "moonraker" ? html`<input type="hidden" name="initial_camera_source" value=${this.initial}>` : nothing}
       ${this.protocol === "moonraker" ? this.moonraker(printer) : this.local(printer)}
@@ -163,8 +175,8 @@ export class CameraFields {
   }
 }
 
-function sharing() {
-  return html`<p class="printers-editor-hint">
+function sharing(id?: string) {
+  return html`<p class="printers-editor-hint" id=${id ?? nothing} data-audience="workshop">
     Anyone in this workshop who can see this printer can see its camera. Images from USB cameras and URLs you enter
     may be shared as finish photos. Camera addresses aren’t shown to viewers. Changing the printer connection, camera,
     snapshot URL or rotation resets plate calibration and removes its reference photos.

@@ -96,7 +96,7 @@ class PrintersEditor extends LitElement {
     const runtime = this.runtime;
     const mode = this.mode ?? "add";
     const admin = this.session?.access.role === "admin";
-    const models = admin && (mode === "add" || mode === "edit" || this.privateLink);
+    const models = admin && (mode === "add" || mode === "edit" || mode === "prusa-return" || this.privateLink);
     this.models.use(runtime, models ? modelsResource : undefined);
     this.printers.use(
       runtime,
@@ -175,7 +175,7 @@ class PrintersEditor extends LitElement {
         this.work = { kind: "prusa", editor: new PrusaEditor(this.host(), !this.consumedReturn) };
         this.consumedReturn = true;
       }
-      return keyed(this.generation, this.work.editor.render());
+      return keyed(this.generation, this.work.editor.render(this.models.value));
     }
     if ((mode === "add" || mode === "edit" || this.privateLink) && session.access.role !== "admin")
       return this.status("admin_required", "You need workshop admin access to set up a local printer.");
@@ -187,7 +187,7 @@ class PrintersEditor extends LitElement {
 
   private renderAdd() {
     this.work ??= { kind: "add", editor: new LocalEditor(this.host(), this.openPrusa) };
-    if (this.work.kind === "prusa") return keyed(this.generation, this.work.editor.render());
+    if (this.work.kind === "prusa") return keyed(this.generation, this.work.editor.render(this.models.value));
     if (this.work.kind === "add") return keyed(this.generation, this.work.editor.render(this.models.value));
     return nothing;
   }

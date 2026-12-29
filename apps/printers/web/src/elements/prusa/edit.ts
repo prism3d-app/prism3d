@@ -1,8 +1,8 @@
 import { html, nothing } from "lit";
 import { live } from "lit/directives/live.js";
+import { buddyIp } from "../../camera/buddy";
 import type { PrusaEdit, PrusaPrinter } from "../../fleet-data/prusa-fleet";
 import { locationMaxLength } from "../../fleet-data/requests";
-import { buddyIp } from "./buddy";
 
 export interface Draft {
   readonly name: string;
