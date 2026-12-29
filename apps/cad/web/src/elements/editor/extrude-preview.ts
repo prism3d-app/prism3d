@@ -102,6 +102,11 @@ export class ExtrudePreview {
     return this.#received?.draft === draft && this.#received.candidate.bodies.length > 0;
   }
 
+  forCommit() {
+    const draft = this.draft();
+    return draft && !draft.committing && (!draft.end || this.ready(draft)) ? draft : undefined;
+  }
+
   view(base: readonly ViewBody[]) {
     const draft = this.draft();
     const candidate = this.#received?.candidate;
