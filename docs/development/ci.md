@@ -660,6 +660,26 @@ for the merge. A missing matrix cell, failed or cancelled job, unexpected skip, 
 receipt is not a pass. No PR run writes a shared cache. Codecov publication is advisory. Test results are
 in GitHub Actions logs and artifacts.
 
+### Staging the aggregate gate
+
+Install the [trusted publisher](../../tools/ci/merge_gate.py) on `main` before renaming the
+PR job from **CI passed** to **CI workload**. Until then the publisher leaves the old job
+alone. A PR cannot install its own `workflow_run` handler. Keep all four required checks
+during verification.
+
+For **CI workload** runs the final job of [Visual review](../../.github/workflows/visual-review.yml)
+writes **CI passed** on the tested merge, not the shared head. It checks the latest CI attempt's
+workload job and publication receipt, the latest matching Attribution job and the live PR
+description. Only a failed advisory Codecov upload can leave the workflow red while the gate
+passes. The visual verdict remains advisory; a missing publication blocks the gate.
+Attribution requests and completions refresh the gate without starting the reviewer or CI.
+The writer reads GitHub metadata only, serializes by head and never waits on a polling runner.
+
+Verify a new PR, an attribution failure and correction by editing its description, and a CI
+retry. Check the run and attempt in the merge check. Before removing the two redundant
+requirements from `Protect main`, update any open PRs still running the old job and verify
+**CI passed** and `semgrep/ci` from GitHub Actions. Do not remove either producer.
+
 ### Ten-minute PR target
 
 Ten minutes is a performance goal, not a requirement for switching providers. Do not
