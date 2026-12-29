@@ -11,12 +11,17 @@ function bodiesOf(packet: Drawn | undefined) {
   return drawing.bodies;
 }
 
-function cutIssue(reason: "empty" | "split" | "no-material" | "unavailable", name: string) {
+function cutIssue(reason: "empty" | "split" | "no-material" | "unavailable", name: string, through: boolean) {
+  const tryDepth = through ? " Try Depth or another sketch." : "";
   const messages = {
-    empty: `This would remove all of ${name}.`,
-    split: `This would split ${name} apart.`,
-    "no-material": `This would not remove anything. The cut misses ${name} or only touches it. Try another sketch, depth or body.`,
-    unavailable: "This cut could not be previewed. Check the profile and depth.",
+    empty: `This would remove all of ${name}.${tryDepth}`,
+    split: `This would split ${name} apart.${tryDepth}`,
+    "no-material": `This would not remove anything. The cut misses ${name} or only touches it. ${
+      through ? "Try another sketch or body." : "Try another sketch, depth or body."
+    }`,
+    unavailable: through
+      ? "This cut could not be previewed. Check the sketch and target."
+      : "This cut could not be previewed. Check the profile and depth.",
   };
   return messages[reason];
 }
@@ -31,7 +36,10 @@ async function draw(draft: Depth): Promise<Candidate> {
   }
   const packet = await open.previewCut(base.number, input, step?.id);
   if (packet?.status === "refused")
-    return { bodies: [], issue: cutIssue(packet.reason, draft.target?.name ?? "the chosen body") };
+    return {
+      bodies: [],
+      issue: cutIssue(packet.reason, draft.target?.name ?? "the chosen body", draft.end === "through"),
+    };
   const [original, ...removed] = bodiesOf(packet?.drawing);
   if (!original || !removed.length) return unavailable;
   return {

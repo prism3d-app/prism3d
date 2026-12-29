@@ -51,7 +51,8 @@ export function statusOf(mode: Mode | undefined) {
   if (mode?.phase === "pick") return "Select a closed profile to extrude";
   if (mode?.phase === "target") return "Select the body to cut";
   const result = mode?.target ? "Cut" : "Extrude";
-  return `${result} preview · ${mode?.step ? "Changes not saved" : "Not added yet"}`;
+  const extent = mode?.end === "through" ? " · Through all" : "";
+  return `${result} preview${extent} · ${mode?.step ? "Changes not saved" : "Not added yet"}`;
 }
 
 export function targetsOf(open: OpenDesign) {
@@ -133,6 +134,8 @@ export function depthOf(draft: Depth) {
 export function hasExtent(draft: Depth) {
   return draft.end === "through" ? canChooseEnd(draft) : depthOf(draft) !== undefined;
 }
+
+export const extentFocus = ({ end }: Depth) => (end === "through" ? "#cad-cut-submit" : "#cad-extrude-depth");
 
 export function chooseEnd(draft: Depth, end: Depth["end"]): Depth {
   return canChooseEnd(draft) && draft.end !== end ? { ...draft, end, issue: undefined } : draft;

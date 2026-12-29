@@ -1,10 +1,10 @@
 import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, nothing, svg } from "lit";
-import type { Step, Units } from "../../design/design";
+import type { Step } from "../../design/design";
 import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
 import type { ProfileIssue } from "../../engine/profile";
-import { resultControl, targetControl } from "./cut-controls";
-import { type CutTarget, type Depth, depthOf, reverseCut } from "./extrude-draft";
+import { endControl, resultControl, targetControl } from "./cut-controls";
+import { canChooseEnd, type Depth, depthOf, type PickProfile, reverseCut } from "./extrude-draft";
 import { extrusionGuide, inside, type PreviewShape } from "./extrude-geometry";
 import type { ExtrudeHandle } from "./extrude-handle";
 import { outlineIssues } from "./line-workspace";
@@ -22,9 +22,16 @@ export function extrudeStatus(message: string) {
   return html`<p class="cad-editor-selection">${message}</p>`;
 }
 
+export function extrudeTool(begin: () => void, cancel: (() => void) | undefined, disabled: boolean) {
+  return cancel
+    ? html`<button type="button" class="chip" aria-pressed="true" ?disabled=${disabled}
+        @click=${cancel}>Cancel Extrude</button>`
+    : html`<button type="button" class="chip cad-editor-extrude-start" ?disabled=${disabled}
+        @click=${begin}>Extrude</button>`;
+}
+
 export function profileChoice(
-  choices: readonly Choice[],
-  shown: Choice | undefined,
+  { choices, shown }: PickProfile,
   pointTo: (choice: Choice) => void,
   choose: (choice: Choice) => void,
   edit: (step: Step) => void,
@@ -74,18 +81,15 @@ function unusableProfile(shown: Choice | undefined, edit: (step: Step) => void) 
 }
 
 interface DepthOptions {
-  readonly depth: string;
-  readonly units: Units;
-  readonly editing?: string | undefined;
-  readonly target?: CutTarget | undefined;
   readonly issue?: string | undefined;
-  readonly pending: boolean;
   readonly move: (depth: string) => void;
   readonly submit: () => void;
   readonly result: (cut: boolean) => void;
+  readonly chooseEnd: (end: Depth["end"]) => void;
 }
 
 export function depthPreview(view: ViewportView | undefined, draft: Depth, handle: ExtrudeHandle, submit: () => void) {
+  if (draft.end === "through") return nothing;
   const canvas = view?.querySelector("canvas");
   const sight = view?.sight;
   if (!canvas || !sight) return nothing;
@@ -114,26 +118,39 @@ export function depthPreview(view: ViewportView | undefined, draft: Depth, handl
   `;
 }
 
-export function depthControls({ depth, units, editing, issue, pending, target, move, submit, result }: DepthOptions) {
+export function depthControls(draft: Depth, { issue, move, submit, result, chooseEnd }: DepthOptions) {
+  const { text, base, step, target, end } = draft;
+  const pending = !!draft.committing;
   return html`
     <form class="cad-editor-extrude-card" aria-label="Extrude" @submit=${(event: SubmitEvent) => {
       event.preventDefault();
       submit();
     }}>
-      <h2 class="cad-editor-inspection-title">${editing ?? "Extrude"}</h2>
-      ${resultControl(target, !!editing, pending, result)}
+      <h2 class="cad-editor-inspection-title">${step?.name ?? "Extrude"}</h2>
+      ${resultControl(target, !!step, pending, result)}
+      ${canChooseEnd(draft) ? endControl(end, pending, chooseEnd, submit) : nothing}
       <div class="cad-editor-extrude-fields">
-        <label class="cad-editor-inspection-field">Depth
+        ${
+          end === "through"
+            ? nothing
+            : html`<label class="cad-editor-inspection-field">Depth
           <input id="cad-extrude-depth" class="cad-editor-inspection-input" type="text" autocomplete="off"
-            maxlength=${MAX_FORMULA_LENGTH} placeholder=${units} .value=${depth} ?disabled=${pending}
+            maxlength=${MAX_FORMULA_LENGTH} placeholder=${base.design.units} .value=${text} ?disabled=${pending}
             aria-invalid=${Boolean(issue)} @input=${(event: Event) => {
               if (event.currentTarget instanceof HTMLInputElement) move(event.currentTarget.value);
             }}>
-        </label>
-        ${targetControl(target, !!editing, pending, () => result(true))}
+        </label>`
+        }
+        ${targetControl(target, !!step, pending, () => result(true))}
       </div>
       ${issue ? html`<p class="cad-editor-inspection-error" role="alert">${issue}</p>` : nothing}
-      <p class="cad-editor-inspection-note">${target ? "Red shows what is removed." : "Drag the arrow or type a depth."}
-        Releasing or pressing Enter ${editing ? "updates" : "adds"} the step. Esc cancels.</p>
+      ${
+        end === "through"
+          ? html`<p class="cad-editor-inspection-note">Red shows what is removed. Choose Cut or press Enter to
+            ${step ? "update" : "add"} the step. Esc cancels.</p>
+          <button id="cad-cut-submit" type="submit" data-action="primary" ?disabled=${pending}>Cut</button>`
+          : html`<p class="cad-editor-inspection-note">${target ? "Red shows what is removed." : "Drag the arrow or type a depth."}
+          Releasing or pressing Enter ${step ? "updates" : "adds"} the step. Esc cancels.</p>`
+      }
     </form>`;
 }

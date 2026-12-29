@@ -312,6 +312,40 @@ test("Cut can back out of target picking, and a refusal sends no command", async
   }
 });
 
+test.each([
+  ["empty", /would remove all/],
+  ["split", /would split/],
+  ["no-material", /would not remove anything/],
+  ["unavailable", /could not be previewed/],
+] as const)("Through all keeps a refused %s cut out of history", async (reason, message) => {
+  const { open, view, needs, press, submit } = await start([rectangle, plate, circleAt(10)]);
+  try {
+    await press("Hole · Circle");
+    await press("Cut");
+    const chooser = needs.getByRole("region", { name: "Choose the body to cut", hidden: true });
+    fireEvent.click(within(chooser).getByRole("button", { name: "Body 1", hidden: true }));
+    await waitFor(() => expect(view.bodies.some(({ translucent }) => translucent)).toBe(true));
+    const preview = spyOn(open, "previewCut").mockResolvedValue({ status: "refused", reason });
+    const run = spyOn(open, "run");
+    await press("Through all");
+    const knowsWhy = () => message.test(needs.getByRole("alert", { hidden: true }).textContent ?? "");
+    await waitFor(() => expect(knowsWhy()).toBe(true));
+    expect(view.bodies).toBe(open.drawing.bodies);
+    expect(needs.queryByLabelText("Depth")).toBeNull();
+    expect(preview).toHaveBeenCalledWith(
+      open.shown.state.number,
+      expect.objectContaining({ end: "through" }),
+      undefined,
+    );
+    submit();
+    await waitFor(() => expect(knowsWhy()).toBe(true));
+    expect(run).not.toHaveBeenCalled();
+    expect(open.shown.state.design.steps).toHaveLength(3);
+  } finally {
+    open.close();
+  }
+});
+
 test("Cut with no body explains what to do and can return to New body", async () => {
   const { open, press, needs, depth } = await start();
   try {
