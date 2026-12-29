@@ -23,7 +23,11 @@ impl Loopback {
     }
 
     pub(super) fn serve(self, router: Router) -> Server {
-        let key = rcgen::generate_simple_self_signed(vec!["identity.invalid".to_owned()]).unwrap();
+        let key = rcgen::generate_simple_self_signed(vec![
+            "identity.invalid".to_owned(),
+            self.address.ip().to_string(),
+        ])
+        .unwrap();
         let cert = key.cert.der().clone();
         let root = reqwest::Certificate::from_der(&cert).unwrap();
         let private = PrivatePkcs8KeyDer::from(key.signing_key.serialize_der());
@@ -58,6 +62,10 @@ pub(super) struct Server {
 }
 
 impl Server {
+    pub(super) fn address(&self) -> SocketAddr {
+        self.address
+    }
+
     pub(super) fn client(&self) -> ApprovalHttp {
         let client = ApprovalHttp::builder()
             .tls_built_in_root_certs(false)

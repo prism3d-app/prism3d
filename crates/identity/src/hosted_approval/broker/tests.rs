@@ -152,6 +152,25 @@ fn signer() -> ApprovalSigner {
     ApprovalSigner::new(Url::parse(ISSUER).unwrap(), "broker".to_string(), keys(1).0).unwrap()
 }
 
+#[test]
+fn the_broker_signer_rejects_untrusted_configuration_and_redacts_key_material() {
+    for (issuer, label, key) in [
+        ("http://identity.invalid/", "broker", keys(1).0),
+        (ISSUER, "not/a/key-id", keys(1).0),
+        (
+            ISSUER,
+            "broker",
+            EncodingKey::from_secret(b"fixture only").unwrap(),
+        ),
+    ] {
+        assert!(matches!(
+            ApprovalSigner::new(Url::parse(issuer).unwrap(), label.to_owned(), key),
+            Err(BrokerStoreError::InvalidSigner)
+        ));
+    }
+    assert_eq!(format!("{:?}", signer()), "ApprovalSigner { .. }");
+}
+
 async fn approval(store: &BrokerStore, workshop: &Workshop, assertion_id: u128) -> BrokerAssertion {
     match store
         .act(workshop.attempt(BrokerAction::Poll, assertion_id), || {
@@ -209,6 +228,7 @@ async fn pending_and_confirmed_results_survive_restart_without_crossing_installa
         first.as_jwt(),
         "a restart must not sign a second result"
     );
+    assert_eq!(format!("{again:?}"), "BrokerAssertion { .. }");
     let request_id = home.id();
     let evidence = home.verify(again).await;
     assert_eq!(evidence.result_id(), id);

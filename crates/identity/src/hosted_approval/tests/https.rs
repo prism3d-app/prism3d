@@ -210,6 +210,39 @@ async fn a_tls_certificate_must_name_the_pin_even_when_its_chain_is_trusted() {
 }
 
 #[tokio::test]
+async fn the_default_transport_refuses_an_untrusted_certificate_even_for_the_right_host() {
+    let (op, server) = stub(post(|| async { StatusCode::ACCEPTED })).await;
+    // Check the production client's trust roots without a DNS request. The fixture
+    // certificate names the IP too; only its trust chain should fail.
+    let client = ApprovalHttp::new().unwrap();
+    let mut poll = op.workshop.poll(&op.pending, time(1003)).unwrap();
+    poll.endpoint.set_ip_host(server.address().ip()).unwrap();
+    let Err(ApprovalError::Transport(PollTransportError::Request(error))) =
+        poll.retrieve(&client).await
+    else {
+        panic!("untrusted TLS must fail before the broker can answer");
+    };
+    let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(&error);
+    while let Some(current) = cause {
+        if let Some(tls) = current.downcast_ref::<rustls::Error>() {
+            assert_eq!(
+                tls,
+                &rustls::Error::InvalidCertificate(rustls::CertificateError::UnknownIssuer)
+            );
+            return;
+        }
+        // std::io::Error delegates source() to its inner error; inspect the
+        // inner error itself so the TLS error is not skipped.
+        cause = current
+            .downcast_ref::<std::io::Error>()
+            .and_then(std::io::Error::get_ref)
+            .map(|inner| inner as &dyn std::error::Error)
+            .or_else(|| current.source());
+    }
+    panic!("the connection must fail certificate verification");
+}
+
+#[tokio::test]
 async fn a_streamed_result_body_cannot_exceed_the_assertion_limit() {
     let oversized = post(|| async {
         let chunks = [
