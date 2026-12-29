@@ -1,6 +1,6 @@
 import type { ViewBody } from "@prism3d/shared/viewport";
 import { type Drawn, DrawStore } from "../../open/drawing";
-import { type Depth, depthOf, inputOf } from "./extrude-draft";
+import { type Depth, hasExtent, inputOf } from "./extrude-draft";
 
 type Candidate = { readonly bodies: readonly ViewBody[]; readonly issue?: string | undefined };
 const unavailable: Candidate = { bodies: [], issue: "This profile and depth could not make a solid." };
@@ -22,7 +22,7 @@ function cutIssue(reason: "empty" | "split" | "no-material" | "unavailable", nam
 }
 
 async function draw(draft: Depth): Promise<Candidate> {
-  if (depthOf(draft) === undefined) return unavailable;
+  if (!hasExtent(draft)) return unavailable;
   const input = inputOf(draft);
   const { open, base, step, target } = draft;
   if (!("target" in input) || !target) {
@@ -92,7 +92,7 @@ export class ExtrudePreview {
   view(base: readonly ViewBody[]) {
     const draft = this.draft();
     const candidate = this.#received?.candidate;
-    if (!draft || !candidate?.bodies.length || depthOf(draft) === undefined) return base;
+    if (!draft || !candidate?.bodies.length || !hasExtent(draft)) return base;
     if (this.#scene?.base === base && this.#scene.candidate === candidate) return this.#scene.combined;
     const replaced = draft.target?.id ?? (draft.step && `${draft.step.id}/1`);
     const combined = [...base.filter(({ id }) => id !== replaced), ...candidate.bodies];

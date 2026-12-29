@@ -1,4 +1,4 @@
-import { type CutInput, type ExtrudeInput, extrusionInputOf } from "../../build/extrude";
+import { type CutInput, type ExtrudeInput, extrusionInputOf, throughCutVersion } from "../../build/extrude";
 import type { Step } from "../../design/design";
 import { evaluate } from "../../design/formula/evaluate";
 import { parameterValues } from "../../design/formula/parameters";
@@ -28,6 +28,7 @@ export interface Depth extends Editing {
   readonly shape: PreviewShape;
   readonly step?: Step | undefined;
   readonly text: string;
+  readonly end?: "through" | undefined;
   readonly target?: CutTarget | undefined;
   readonly reverse?: boolean | undefined;
   readonly issue?: string | undefined;
@@ -70,15 +71,23 @@ export function profile(step: Step, open: OpenDesign): Choice | undefined {
 
 export function existing(open: OpenDesign, step: Step): Depth | undefined {
   const input = extrusionInputOf(step);
-  if (!input || "end" in input) return undefined;
+  if (!input) return undefined;
   const base = open.shown.state;
   const source = base.design.steps.find(({ id }) => id === input.profile.step);
   const shape = source && profile(source, open)?.shape;
   if (!source || !shape) return undefined;
-  const draft = { phase: "depth", open, base, source, shape, step, text: input.distance } as const;
+  const draft = {
+    phase: "depth",
+    open,
+    base,
+    source,
+    shape,
+    step,
+    text: "distance" in input ? input.distance : "10 mm",
+  } as const;
   if (!("target" in input)) return draft;
   const target = targetsOf(open).find(({ id }) => id === input.target.body);
-  return target && { ...draft, target, reverse: input.reverse };
+  return target && { ...draft, target, reverse: input.reverse, end: "end" in input ? input.end : undefined };
 }
 
 /** A new cut into its support goes inward. Reopened cuts use only their stored direction. */
@@ -86,21 +95,35 @@ export function reverseCut({ step, target, shape, reverse }: Depth) {
   return target !== undefined && (step ? reverse === true : shape.frame?.support === target.id);
 }
 
-export function inputOf(draft: Depth): ExtrudeInput | (ExtrudeInput & CutInput) {
+export const canChooseEnd = ({ target, step }: Depth) => !!target && (!step || step.version === throughCutVersion);
+
+export function inputOf(draft: Depth): ExtrudeInput | CutInput {
   const { source, text, base, target } = draft;
-  const input: ExtrudeInput = {
-    profile: { kind: "step", step: source.id },
-    distance: withUnit(text, base.design.units),
-  };
-  if (!target) return input;
-  return { ...input, target: { kind: "body", body: target.id }, ...(reverseCut(draft) && { reverse: true }) };
+  const profile = { kind: "step", step: source.id } as const;
+  const depth = { profile, distance: withUnit(text, base.design.units) };
+  if (!target) return depth;
+  const cut = {
+    profile,
+    target: { kind: "body", body: target.id },
+    ...(reverseCut(draft) && { reverse: true }),
+  } as const;
+  return draft.end === "through" ? { ...cut, end: "through" } : { ...depth, ...cut };
 }
 
 export function depthOf(draft: Depth) {
   const params = parameterValues(draft.base.design.parameters);
   if (!params.ok) return undefined;
-  const result = evaluate(inputOf(draft).distance, "length", params.values);
+  const result = evaluate(withUnit(draft.text, draft.base.design.units), "length", params.values);
   return result.ok && result.value > 0 ? result.value : undefined;
+}
+
+/** The end condition, not an unused depth field, decides whether the draft can build. */
+export function hasExtent(draft: Depth) {
+  return draft.end === "through" ? canChooseEnd(draft) : depthOf(draft) !== undefined;
+}
+
+export function chooseEnd(draft: Depth, end: Depth["end"]): Depth {
+  return canChooseEnd(draft) && draft.end !== end ? { ...draft, end, issue: undefined } : draft;
 }
 
 export function extrudeCommand(draft: Depth) {

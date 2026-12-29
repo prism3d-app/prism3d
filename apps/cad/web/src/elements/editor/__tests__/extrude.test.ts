@@ -8,7 +8,16 @@ import { EMPTY_DESIGN, type Step } from "../../../design/design";
 import { LocalWorker } from "../../../open/__tests__/workers";
 import { OpenDesign } from "../../../open/open-design";
 import { element } from "../editor";
-import { type Depth, inputOf, profile, targetsOf } from "../extrude-draft";
+import {
+  canChooseEnd,
+  chooseEnd,
+  type Depth,
+  existing,
+  hasExtent,
+  inputOf,
+  profile,
+  targetsOf,
+} from "../extrude-draft";
 import { extrusionGuide } from "../extrude-geometry";
 import { ExtrudeHandle } from "../extrude-handle";
 
@@ -192,6 +201,39 @@ test("only a new cut on its own support defaults inward; saved cuts keep their d
     expect(inputOf({ ...pointed, step: prev })).not.toHaveProperty("reverse");
     const savedReverse = { ...prev, version: 3 };
     expect(inputOf({ ...pointed, step: savedReverse, reverse: true })).toMatchObject({ reverse: true });
+  } finally {
+    open.close();
+  }
+});
+
+test("a through-all draft keeps the target and direction, but does not use its typed depth", async () => {
+  const source = circleAt(10);
+  const { open } = await start([rectangle, plate, source]);
+  try {
+    const shape = profile(source, open)?.shape;
+    const [target] = targetsOf(open);
+    if (!shape || !target) throw new Error("Missing the sketch and target");
+    const draft: Depth = { phase: "depth", open, base: open.shown.state, source, shape, text: "not a length" };
+    expect(chooseEnd(draft, "through")).toBe(draft);
+    const cut = { ...draft, target, issue: "Earlier depth is invalid" };
+    const through = chooseEnd(cut, "through");
+    expect(hasExtent(cut)).toBe(false);
+    expect(hasExtent(through)).toBe(true);
+    expect(through.issue).toBeUndefined();
+    expect(inputOf(through)).toEqual({
+      profile: { kind: "step", step: "s_hole" },
+      target: { kind: "body", body: "s_plate/1" },
+      end: "through",
+    });
+    expect(chooseEnd(through, undefined).text).toBe("not a length");
+    const saved: Step = { ...plate, id: "s_saved", version: 4, input: { ...inputOf(through), reverse: true } };
+    const reopened = existing(open, saved);
+    if (!reopened) throw new Error("Missing reopened Through all draft");
+    expect(canChooseEnd(reopened)).toBe(true);
+    expect(inputOf(reopened)).toMatchObject({ end: "through", reverse: true });
+    const old = { ...reopened, step: { ...saved, version: 3 }, end: undefined };
+    expect(canChooseEnd(old)).toBe(false);
+    expect(chooseEnd(old, "through")).toBe(old);
   } finally {
     open.close();
   }

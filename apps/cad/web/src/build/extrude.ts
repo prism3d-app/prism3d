@@ -142,6 +142,8 @@ const endExtrusionStep = buildStep({
 
 export const extrusionSteps = [extrudeStep, targetExtrusionStep, directionalExtrusionStep, endExtrusionStep] as const;
 
+export const throughCutVersion = endExtrusionStep.version;
+
 function readExtrusion(given: unknown, schema: StepType): ExtrudeInput | CutInput | undefined {
   const read = readStepInput(schema, given);
   if (!read.ok) return undefined;
