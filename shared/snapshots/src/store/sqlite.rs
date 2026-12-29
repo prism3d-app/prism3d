@@ -15,13 +15,15 @@ pub(super) async fn export(
     migrations: &Migrator,
     schema: &Schema,
     files: Files,
+    without_rows: &'static [&'static str],
 ) -> Result<(SchemaVersion, Vec<ObjectRef>), Error> {
     let _live = pool.acquire().await?;
     let options = pool.connect_options();
     let source = options.get_filename().to_owned();
     let tables = schema.tables;
     let destination = files.scratch.clone();
-    tokio::task::spawn_blocking(move || backup_database(&source, files, tables)).await??;
+    tokio::task::spawn_blocking(move || backup_database(&source, files, tables, without_rows))
+        .await??;
 
     // Reuse any owner-specific collations, but do not create WAL sidecars
     // or consult the live file when reading the selected references.
@@ -42,7 +44,12 @@ pub(super) async fn export(
     Ok(report)
 }
 
-fn backup_database(source: &Path, files: Files, tables: &[&str]) -> Result<(), Error> {
+fn backup_database(
+    source: &Path,
+    files: Files,
+    tables: &[&str],
+    without_rows: &[&'static str],
+) -> Result<(), Error> {
     let mut source = Local::open_with_flags(source, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let view = source.transaction()?;
     let names = Query::select()
@@ -76,6 +83,24 @@ fn backup_database(source: &Path, files: Files, tables: &[&str]) -> Result<(), E
     ) {
         return Err(Error::Unsupported);
     }
+    if !without_rows.is_empty() {
+        discard_rows(&mut image, without_rows)?;
+    }
+    Ok(())
+}
+
+fn discard_rows(image: &mut Local, without_rows: &[&'static str]) -> Result<(), Error> {
+    let change = image.transaction()?;
+    for &table in without_rows {
+        let sql = Query::delete()
+            .from_table(table)
+            .to_string(SqliteQueryBuilder);
+        change.execute(&sql, [])?;
+    }
+    change.commit()?;
+    // A deleted row can remain in free pages. Rebuild the private staging
+    // image before hashing or publishing it, never the live database.
+    image.execute_batch("VACUUM")?;
     Ok(())
 }
 

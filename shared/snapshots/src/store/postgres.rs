@@ -51,6 +51,7 @@ pub(super) async fn export(
     schema: &Schema,
     scratch: std::fs::File,
     limit: u64,
+    without_rows: &[&str],
 ) -> Result<(SchemaVersion, Vec<ObjectRef>), Error> {
     let mut tx = pool
         .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
@@ -60,7 +61,11 @@ pub(super) async fn export(
     let report = view.inventory(schema, migrations).await?;
     let mut output = BufWriter::new(tokio::fs::File::from_std(scratch));
     let mut remaining = limit;
-    for &table in schema.tables.iter().chain(schema.sequences) {
+    let tables = schema
+        .tables
+        .iter()
+        .filter(|table| !without_rows.contains(table));
+    for &table in tables.chain(schema.sequences) {
         // Sequences aren't MVCC: the release's writer fence must include
         // nextval/setval through this export, including unused allocations.
         let record = if schema.sequences.contains(&table) {

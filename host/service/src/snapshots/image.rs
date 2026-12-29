@@ -8,7 +8,7 @@ pub(super) fn participant(pool: &HostPool, config: Config) -> Participant {
         HostPool::Sqlite(db) => Database::sqlite(db, &SQLITE_MIGRATOR),
         HostPool::Postgres(db) => Database::postgres(db, &POSTGRES_MIGRATOR),
     };
-    db.participant(
+    db.without_rows(&["browser_sessions"]).participant(
         config,
         Schema {
             module: Module::Host,
@@ -25,6 +25,7 @@ const TABLES: &[&str] = &[
     "profiles",
     "profile_sign_ins",
     "passkeys",
+    "browser_sessions",
     "join_codes",
     "ai_providers",
     "ai_settings_key_check",

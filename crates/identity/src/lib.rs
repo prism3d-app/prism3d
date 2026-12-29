@@ -4,6 +4,7 @@
 
 mod app;
 pub mod bootstrap;
+pub mod browser_sessions;
 pub mod cookie;
 pub mod cookie_headers;
 mod database;

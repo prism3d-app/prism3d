@@ -166,6 +166,14 @@ keep unexpired personal sessions after validation, but cancel unfinished ceremon
 
 ## Acceptance evidence
 
+The Host's [browser session store](../../crates/identity/src/browser_sessions.rs)
+now has paired SQLite and PostgreSQL migrations, separate secret digests and
+management IDs, idle and absolute expiry, and per-browser revocation. A read
+does not renew the idle deadline. The store takes an existing Host transaction
+for mutations and does not grant access on its own. Host snapshot tests verify
+that session rows are not exported. Release sign-in, cookie issuance, and
+permission checks are not switched to this store yet.
+
 The [#1420 trial](https://github.com/prism3d-app/prism3d/issues/1420#issuecomment-8151354235)
 confirmed local passkey return and recovery but found a persistent cookie on a
 shared browser. It did not implement this session store. Use clock-controlled
