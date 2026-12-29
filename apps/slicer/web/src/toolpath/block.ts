@@ -6,6 +6,11 @@ export interface Block {
 
 export const POSITION_UNKNOWN = new Set(["G28", "M18", "M84"]);
 
+export function commandText(line: string) {
+  const comment = line.indexOf(";");
+  return (comment === -1 ? line : line.slice(0, comment)).trimEnd();
+}
+
 // Printer exports in this subset use one explicit command per block and decimal words.
 // Uppercase E is an axis, never an exponent. Do not silently strip framing, macros or extra commands.
 const decimal = /^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/;

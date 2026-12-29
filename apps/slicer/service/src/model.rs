@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use chrono::{DateTime, TimeDelta, Utc};
 use prism3d_contracts::slicer_v2::{
-    Encoding, Failure, Maker, PlateId, Progress, Settings, Summary, Target,
+    CuratedProfile, Encoding, Failure, Maker, PlateId, Progress, Settings, Summary, Target,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -75,7 +75,7 @@ impl Source {
 }
 
 /// The browser cannot ask the server to run the browser engine.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Server {
     BambuStudio,
@@ -148,6 +148,15 @@ impl Printer {
             .then_some(())
             .ok_or(Error::Invalid)
     }
+}
+
+/// One exact, installed native selection offered to the editor.
+#[derive(Serialize)]
+pub(crate) struct Profile {
+    pub server: Server,
+    pub version: String,
+    #[serde(flatten)]
+    pub curated: CuratedProfile,
 }
 
 /// Metadata for an exact request. The selected engine must match the settings tag.

@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { TOOLPATH_BYTES, type ToolpathResult } from "../format";
+import { stockU1 } from "./stock-u1";
 
 class Oversized extends Blob {
   override get size() {
@@ -53,6 +54,21 @@ test("the one-shot worker transfers only the bounded draw packet and classifies 
       transfer: [],
     });
     expect(await read("not a blob")).toEqual({ result: { status: "failed" }, transfer: [] });
+    const stock = new Blob([stockU1]);
+    expect(await read(stock)).toEqual({ result: { status: "toolpath-unsupported" }, transfer: [] });
+    const server = await read({ kind: "server-orca-u1", file: stock });
+    if (server.result.status !== "toolpath") throw new Error(server.result.status);
+    const { heights, lines } = server.result.path;
+    expect([...heights]).toEqual([0.25, 0.45]);
+    expect(server.transfer).toEqual([
+      heights.buffer,
+      ...lines.flatMap(({ points, ends }) => [points.buffer, ends.buffer]),
+    ]);
+    expect(await read({ kind: "server-orca-u1", file: "not a blob" })).toEqual({
+      result: { status: "failed" },
+      transfer: [],
+    });
+    expect(await read({ kind: "server-other", file: stock })).toEqual({ result: { status: "failed" }, transfer: [] });
   } finally {
     hook.mockRestore();
     post.mockRestore();

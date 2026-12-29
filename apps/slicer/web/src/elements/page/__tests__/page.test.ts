@@ -8,7 +8,7 @@ import type { FromWorker, Opened, ToWorker } from "../../../open/worker-side";
 import { parseToolpath } from "../../../toolpath/parse";
 import { element } from "../page";
 
-customElements.define("slicer-page", element);
+if (!customElements.get("slicer-page")) customElements.define("slicer-page", element);
 if (!customElements.get("viewport-view")) customElements.define("viewport-view", ViewportView);
 
 const { Worker } = globalThis;

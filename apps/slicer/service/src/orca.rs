@@ -15,8 +15,8 @@ use std::{
 };
 
 use prism3d_contracts::slicer_v2::{
-    Availability, Encoding, Engine, Failure, Invocation, Plate, Progress, Report, Settings, Target,
-    Unavailable,
+    Availability, CuratedProfile, Encoding, Engine, Failure, Invocation, Plate, Progress, Report,
+    Settings, Target, Unavailable,
 };
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncReadExt;
@@ -109,6 +109,10 @@ impl Engine<VerifiedInput> for Orca {
             },
             Err(reason) => Availability::Unavailable(reason),
         }
+    }
+
+    fn curated_profiles(&self) -> Vec<CuratedProfile> {
+        self.catalog.curated_profiles()
     }
 
     fn slice<'a>(&'a self, plate: Plate<VerifiedInput>, report: Report<'a>) -> Invocation<'a> {

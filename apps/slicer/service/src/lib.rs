@@ -25,7 +25,9 @@ use uuid::Uuid;
 pub use files::{Download, Temporary, VerifiedInput};
 pub use http::routes;
 pub use lookup::{Lookup, OpenPlate};
-use model::{Attempt, Change, Job, JobId, PlateStatus, Printer, Record, Request, Server, Source};
+use model::{
+    Attempt, Change, Job, JobId, PlateStatus, Printer, Profile, Record, Request, Server, Source,
+};
 use ports::{Access, Hold, Scope};
 pub use store::StartError;
 use store::Store;
@@ -73,6 +75,29 @@ pub enum Database<'a> {
 /// Release-supplied, compile-time adapters. An absent engine is not simulated.
 pub type Engines = HashMap<Server, Arc<dyn Engine<VerifiedInput>>>;
 
+fn admitted_profiles(
+    server: Server,
+    engine: &dyn Engine<VerifiedInput>,
+) -> impl Iterator<Item = Profile> + '_ {
+    engine
+        .curated_profiles()
+        .into_iter()
+        .filter_map(move |curated| {
+            if server.validate(&curated.settings).is_ok()
+                && let Availability::Available { version } =
+                    engine.availability(&curated.target, &curated.settings)
+            {
+                Some(Profile {
+                    server,
+                    version,
+                    curated,
+                })
+            } else {
+                None
+            }
+        })
+}
+
 /// Private job API. The gate serializes short read-modify-write operations;
 /// it is never held while slicing, waiting for permission or saving to Projects.
 pub struct Jobs {
@@ -118,6 +143,17 @@ impl Jobs {
         tokio::time::timeout(Duration::from_secs(5), self.access.hold(caller, scope))
             .await
             .or(Err(Error::Dependency))?
+    }
+
+    async fn profiles(&self, caller: &Caller) -> Result<Vec<Profile>, Error> {
+        let _hold = self.hold(caller, Scope::Profiles).await?;
+        let mut profiles: Vec<_> = self
+            .engines
+            .iter()
+            .flat_map(|(&server, engine)| admitted_profiles(server, engine.as_ref()))
+            .collect();
+        profiles.sort_by_key(|profile| profile.server);
+        Ok(profiles)
     }
 
     /// Resolve the current per-printer preference without selecting a fallback.
@@ -293,20 +329,31 @@ impl Jobs {
             .ok_or(Error::Missing)
     }
 
+    async fn readable(&self, caller: &Caller, id: JobId) -> Result<(Hold, Record), Error> {
+        let record = self.current(id).await?;
+        let hold = self
+            .hold(caller, Scope::File(record.job.request.source))
+            .await?;
+        hold.verify(record.owner)?;
+        Ok((hold, record))
+    }
+
+    async fn status(&self, caller: &Caller, id: JobId) -> Result<Job, Error> {
+        let (_hold, record) = self.readable(caller, id).await?;
+        Ok(record.job)
+    }
+
     async fn owner(
         &self,
         caller: &Caller,
         id: JobId,
         retry: bool,
     ) -> Result<(Hold, Request), Error> {
-        let record = self.current(id).await?;
-        let request = &record.job.request;
         // A target refusal or outage must not reveal someone else's job.
-        let mut hold = self.hold(caller, Scope::File(request.source)).await?;
-        hold.verify(record.owner)?;
+        let (mut hold, record) = self.readable(caller, id).await?;
         if retry {
             drop(hold);
-            hold = self.admit(caller, request).await?;
+            hold = self.admit(caller, &record.job.request).await?;
             hold.verify(record.owner)?;
         }
         Ok((hold, record.job.request))

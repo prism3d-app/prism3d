@@ -3,7 +3,7 @@
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicI64, AtomicUsize, Ordering::SeqCst},
+        atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering::SeqCst},
     },
     time::Duration,
 };
@@ -13,9 +13,9 @@ use prism3d_contracts::storage::objects_v1::{self, ByteStream, bind_owner};
 use prism3d_contracts::{
     host::identity_v1::{Caller, CallerAudience, bind_caller_audience},
     slicer_v2::{
-        Availability, Encoding, Engine, Estimates, Failure, Format, Invocation, Level, Maker,
-        Message, Output, Plate, PlateId, Profiles, Progress, Read, Report, Settings, Stream,
-        Summary, Target, Unavailable,
+        Availability, CuratedProfile, Encoding, Engine, Estimates, Failure, Format, Invocation,
+        Level, Maker, Message, Output, Plate, PlateId, Profiles, Progress, Read, Report, Settings,
+        Stream, Summary, Target, Unavailable,
     },
 };
 use prism3d_storage::registry::LocalRegistry;
@@ -67,15 +67,16 @@ struct Host {
     audience: CallerAudience,
     clock: AtomicI64,
     version: AtomicUsize,
+    source_visible: AtomicBool,
 }
 
-fn scope_access(scope: Scope<'_>, owner: Owner) -> Result<(), Error> {
+fn scope_access(scope: Scope<'_>, owner: Owner, source_visible: bool) -> Result<(), Error> {
     if matches!(scope, Scope::Configure(_)) && owner != ADMIN {
         return Err(Error::Forbidden);
     }
     if let Scope::File(Source::Library { project, .. })
     | Scope::Slice(Source::Library { project, .. }, _) = scope
-        && project != ProjectId(id(7))
+        && (project != ProjectId(id(7)) || !source_visible)
     {
         return Err(Error::Missing);
     }
@@ -104,7 +105,7 @@ impl Access for Host {
             if version == 0 {
                 return Err(Error::Forbidden);
             }
-            scope_access(scope, owner)?;
+            scope_access(scope, owner, self.source_visible.load(SeqCst))?;
             Ok(Hold {
                 owner,
                 guard: Box::new(()),
@@ -157,6 +158,15 @@ impl Engine<VerifiedInput> for Tool {
                 version: n.to_string(),
             },
         }
+    }
+
+    fn curated_profiles(&self) -> Vec<CuratedProfile> {
+        let plan = request();
+        vec![CuratedProfile {
+            target: plan.printer.target,
+            settings: plan.settings,
+            preview: None,
+        }]
     }
 
     fn slice<'a>(&'a self, plate: Plate<VerifiedInput>, report: Report<'a>) -> Invocation<'a> {
@@ -468,6 +478,7 @@ impl Fixture {
             audience,
             clock: AtomicI64::new(100),
             version: AtomicUsize::new(1),
+            source_visible: AtomicBool::new(true),
         });
         let tool = Arc::new(Tool::default());
         let (jobs, worker) = db.open(host.clone(), tools(&tool)).await;

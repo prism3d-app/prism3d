@@ -4,6 +4,7 @@ import type { ToolpathResult } from "../toolpath/format";
 import { toolpathAnswer } from "../toolpath/result";
 import { isTextToolpath } from "./kinds";
 import { type LibraryError, type LibraryModel, readLibraryModel, sameLibraryAccess } from "./library";
+import { type PreparedPlate, preparedAnswer } from "./prepared-plate";
 import { usablePreview } from "./preview";
 import type { FromWorker, Item, Notice, Opened, ToWorker } from "./worker-side";
 
@@ -161,6 +162,14 @@ export class OpenModel implements OpenSession {
   async preview(plate: number) {
     const answer = await this.#request({ type: "preview", id: ++this.#next, plate });
     return answer?.type === "preview" ? { ...answer, result: usablePreview(answer.result) } : undefined;
+  }
+
+  async preparePlate(plate: number): Promise<PreparedPlate | undefined> {
+    const library = this.library;
+    if (library && !sameLibraryAccess(library)) return undefined;
+    const answer = await this.#request({ type: "prepare-plate", id: ++this.#next, plate });
+    if (this.shown.status !== "ready" || (library && !sameLibraryAccess(library))) return undefined;
+    return answer?.type === "prepare-plate" ? preparedAnswer(answer.result) : undefined;
   }
 
   #request(message: Exclude<ToWorker, { type: "open" }>) {

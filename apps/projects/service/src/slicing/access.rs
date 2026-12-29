@@ -122,12 +122,12 @@ impl Access for Workspace {
                 Scope::Preferences(target) | Scope::Configure(target) | Scope::Slice(_, target) => {
                     self.target(target).await?;
                 }
-                Scope::File(_) | Scope::History(_) => (),
+                Scope::Profiles | Scope::File(_) | Scope::History(_) => (),
             }
             match scope {
                 Scope::File(source) | Scope::Slice(source, _) => self.check(&[source]).await?,
                 Scope::History(sources) => self.check(sources).await?,
-                Scope::Preferences(_) | Scope::Configure(_) => (),
+                Scope::Profiles | Scope::Preferences(_) | Scope::Configure(_) => (),
             }
             Ok(Hold {
                 owner: Owner(admission.id()),

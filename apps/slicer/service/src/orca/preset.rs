@@ -1,6 +1,8 @@
 use std::{collections::BTreeMap, ffi::OsString, path::Path};
 
-use prism3d_contracts::slicer_v2::{Failure, Profiles, Settings, Target, Unavailable};
+use prism3d_contracts::slicer_v2::{
+    CuratedProfile, Failure, Preview, Profiles, Settings, Target, Unavailable,
+};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -102,6 +104,21 @@ impl Catalog {
         }
         let version = format!("{VERSION}+{}", super::hex(&digest.finalize()));
         Ok(Self { entries, version })
+    }
+
+    pub(super) fn curated_profiles(&self) -> Vec<CuratedProfile> {
+        // Hook-free presets supplied by the direct probe are not a release offer.
+        self.entries
+            .iter()
+            .filter_map(|entry| match &entry.source {
+                Source::StockU1(_) => Some(CuratedProfile {
+                    target: entry.target.clone(),
+                    settings: Settings::OrcaSlicer(entry.profiles.clone()),
+                    preview: Some(Preview::OrcaU1Deposition),
+                }),
+                Source::HookFree(_) => None,
+            })
+            .collect()
     }
 
     pub(super) fn select(

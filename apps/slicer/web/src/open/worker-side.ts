@@ -1,4 +1,8 @@
+import { ArchiveError } from "@prism3d/shared/archive";
 import type { Project } from "../import/plates";
+import { prepareStl } from "./prepare-stl";
+import { prepareThreeMf } from "./prepare-three-mf";
+import type { PreparedPlate } from "./prepared-plate";
 import { type PlatePreview, previewPlate, type SourceSettings, sourceSettings } from "./preview";
 import { type Model, type Refused, readModel } from "./read-model";
 
@@ -6,6 +10,7 @@ export type ToWorker =
   | { readonly type: "open"; readonly name: string; readonly file: Blob; readonly kernelBase?: string }
   | { readonly type: "items"; readonly id: number; readonly plate: number; readonly offset: number }
   | { readonly type: "preview"; readonly id: number; readonly plate: number }
+  | { readonly type: "prepare-plate"; readonly id: number; readonly plate: number }
   | { readonly type: "warnings"; readonly id: number; readonly offset: number };
 
 interface Plate {
@@ -37,6 +42,7 @@ export type FromWorker =
   | { readonly type: "opened"; readonly result: Opened }
   | { readonly type: "items"; readonly id: number; readonly rows: readonly Item[] }
   | { readonly type: "preview"; readonly id: number; readonly result: PlatePreview; readonly settings: SourceSettings }
+  | { readonly type: "prepare-plate"; readonly id: number; readonly result: PreparedPlate }
   | { readonly type: "warnings"; readonly id: number; readonly rows: readonly Notice[] };
 
 // One screenful plus room to scroll. Never clone thousands of names just to show a count.
@@ -113,22 +119,35 @@ function items(model: Model, name: string, plate: number, offset: number): Item[
   }));
 }
 
+function prepare(model: Model, file: Blob | null, plate: number): PreparedPlate | Promise<PreparedPlate> {
+  if (model.format === "3mf" && file) return prepareThreeMf(model.project, file, plate);
+  if (plate !== 1) return { status: "unavailable" };
+  if (model.format === "stl" && file) return prepareStl(model, file);
+  return { status: "unsupported" };
+}
+
 /** A worker lives for exactly one file. Closing or replacing it terminates even a synchronous parser. */
 export class WorkerSide {
-  #opened: { name: string; model: Model; marked: ReadonlySet<number> } | undefined;
+  #opened: { name: string; model: Model; file: Blob | null; marked: ReadonlySet<number> } | undefined;
+  #preparing = false;
 
   constructor(private readonly send: (message: FromWorker) => void) {}
 
+  async #open({ name, file, kernelBase }: Extract<ToWorker, { type: "open" }>) {
+    const result = await readModel(name, file, kernelBase);
+    if (result.status !== "ready") return this.send({ type: "opened", result });
+    const { model } = result;
+    const source = model.format === "3mf" || model.format === "stl" ? file : null;
+    this.#opened = { name, file: source, model, marked: markedItems(model) };
+    this.send({ type: "opened", result: summary(model) });
+  }
+
   async receive(message: ToWorker) {
-    if (message.type === "open") {
-      const result = await readModel(message.name, message.file, message.kernelBase);
-      if (result.status !== "ready") return this.send({ type: "opened", result });
-      this.#opened = { name: message.name, model: result.model, marked: markedItems(result.model) };
-      return this.send({ type: "opened", result: summary(result.model) });
-    }
+    if (message.type === "open") return this.#open(message);
     if (!this.#opened) throw new Error("No model is open");
-    const { name, model, marked } = this.#opened;
+    const { name, model, file, marked } = this.#opened;
     if (message.type === "preview") return this.#preview(model, message);
+    if (message.type === "prepare-plate") return this.#prepare(model, file, message);
     const { type, id, offset } = message;
     if (type === "items") {
       const rows = items(model, name, message.plate, offset).map(
@@ -137,6 +156,20 @@ export class WorkerSide {
       return this.send({ type, id, rows });
     }
     this.send({ type, id, rows: model.warnings.slice(offset, offset + PAGE).map(notice) });
+  }
+
+  async #prepare(model: Model, file: Blob | null, { type, id, plate }: Extract<ToWorker, { type: "prepare-plate" }>) {
+    // Requests may overlap while reading or writing a ZIP. Keep only one preparation's buffers in flight.
+    if (this.#preparing) return this.send({ type, id, result: { status: "unavailable" } });
+    this.#preparing = true;
+    try {
+      this.send({ type, id, result: await prepare(model, file, plate) });
+    } catch (error) {
+      const limited = error instanceof RangeError || (error instanceof ArchiveError && error.reason === "too-large");
+      this.send({ type, id, result: { status: limited ? "too-large" : "unavailable" } });
+    } finally {
+      this.#preparing = false;
+    }
   }
 
   #preview(model: Model, { id, plate }: Extract<ToWorker, { type: "preview" }>) {

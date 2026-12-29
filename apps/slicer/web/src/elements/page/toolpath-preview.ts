@@ -28,7 +28,10 @@ export class ToolpathPreview {
   #failed = false;
   #results = true;
 
-  constructor(private readonly path: Toolpath) {
+  constructor(
+    private readonly path: Toolpath,
+    private readonly serverResult = false,
+  ) {
     this.#bodies = path.lines.map(drawBody);
     this.#layer = path.heights.length;
   }
@@ -70,6 +73,7 @@ export class ToolpathPreview {
   #legend() {
     return html`<aside class="slicer-page-path-results" aria-label="Results">
       <h2 class="slicer-page-path-heading">Preview only</h2>
+      ${this.serverResult ? html`<p>Model toolpath, not a printer simulation.</p>` : nothing}
       <p>Line type</p>
       <ul class="slicer-page-path-key">${this.path.lines.map(({ purpose }) => {
         const [label, color] = palette[purpose];
