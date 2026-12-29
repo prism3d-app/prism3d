@@ -223,6 +223,11 @@ Explicit Save binds the submitter's `save_id` to the job, plate, destination,
 name and exact result bytes. The editor should remove a suggested `.3mf`,
 `.gcode` or `.bgcode` suffix before submitting the stem. Replaying a changed
 intent returns 409, even if two plates happen to produce identical G-code.
+The device-source variant also binds the original filename and its bytes.
+It publishes the original, sliced result, and their exact revision link in
+one Library save. The prepared plate digest in the recipe still describes
+the bytes that went into the engine, not the whole original file. A refused
+save neither creates a project nor leaves a source file on its own.
 An ordinary upload and a server save cannot replay one another. A Library rejection of an
 oversized or over-expanded 3MF returns `413 limit`, not a temporary outage.
 Each new save intent creates a new sliced file. Saving a later slice as a
@@ -237,7 +242,7 @@ loopback listeners and a controlled engine and profile endpoint. The standalone
 and composed browser suites separately exercise the real Host sign-in.
 
 Paths below are relative to `/api/slicer`. Responses are private and not
-cacheable. Send JSON except for the multipart submission. Types and enum tags
+cacheable. Send JSON except for multipart submission and device-source save. Types and enum tags
 are defined in the [job model](../../apps/slicer/service/src/model.rs).
 
 | Request | Operation |
@@ -249,7 +254,8 @@ are defined in the [job model](../../apps/slicer/service/src/model.rs).
 | `POST /jobs/file` | Send the [current file and plate descriptions](../../apps/slicer/service/src/lookup.rs). A source is `{"device":"<draft UUID>"}` or `{"library":{"project":"<UUID>","file":"<UUID>","revision":"<UUID>"}}`. The response lists jobs for this file and identifies `current` sliced plates in each. |
 | `POST /jobs/{job}` | Send `{attempt, change}`. Change is `"cancel"`, `{"edit":"<plate UUID>"}` or `"retry"`. A later attempt rejects a stale command. |
 | `GET /jobs/{job}/{plate}/download` | Retrieve verified bytes as an attachment. |
-| `POST /jobs/{job}/{plate}/save` | Send `{destination, save_id, name}` to explicitly save via Projects. Use a filename stem such as `Spool holder · Plate 02`, without `.gcode`, `.bgcode` or `.3mf`. The server adds the actual extension and applies Library filename rules. Return the new revision ID. |
+| `POST /jobs/{job}/{plate}/save` | For a Library job, send `{destination, save_id, name}` to explicitly save via Projects. Use a filename stem such as `Spool holder · Plate 02`, without `.gcode`, `.bgcode` or `.3mf`. The server adds the actual extension and applies Library filename rules. Return the new revision ID. |
+| `POST /jobs/{job}/{plate}/save-device` | For a device job, send `X-Prism3D-Upload: 1` and multipart `plan` (`{save_id, destination, name}`) followed by `source` (original file with its filename). Select `{type:"existing", project_id}` or `{type:"new", title}`. Projects resolves storage. The sliced file comes from the authorized job, never the multipart body. Return `{project_id, source_revision_id, revision_id}` for the two saved files. |
 
 Use a fresh job UUID per intent and retain it for an identical retry of a lost
 upload response. Changing bytes, target, plate order or settings under that ID

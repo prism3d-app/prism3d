@@ -65,7 +65,9 @@ Readings are **Approximate** because they use the mesh rather than the original 
 
 When a plate opened from Library finishes slicing on the server, choose **Save sliced file**. Check the source revision, plate and slicer settings, then choose **Save revision**. This saves the result in the source project without changing the original file or earlier slices. **Open in Library** takes you to the exact saved revision.
 
-Use **Download** if you only want the G-code on your device. Download does not save anything to Library. For results from models opened from your device, use Download.
+For a model opened from your device, choose **Save to Library…** after the server finishes slicing. Pick a project you can edit or name a new one. Confirm to save the source file and the sliced result together. Nothing is saved if you cancel, and the file on your device stays unchanged.
+
+Use **Download** if you only want the G-code on your device. Download does not save anything to Library.
 
 ## Return or start over
 

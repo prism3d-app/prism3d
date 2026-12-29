@@ -52,9 +52,9 @@ function tetrahedron() {
   return bytes;
 }
 
-async function open(page: Page) {
+async function open(page: Page, withProjects = false) {
   await userSession(page);
-  await page.goto("/workspace/slicer");
+  await page.goto(withProjects ? "/workspace/slicer?projects=stand-in" : "/workspace/slicer");
   await page.getByLabel("Device file").setInputFiles({
     name: "Wedge.stl",
     mimeType: "model/stl",
@@ -177,4 +177,63 @@ test("a catalog that finishes verifying after the editor opens becomes available
   await expect(slice).toHaveCount(0);
   ready = true;
   await expect(slice).toBeEnabled({ timeout: 20_000 });
+});
+
+test("a device slice retries the same source and project after an uncertain save", async ({ page }) => {
+  const project = "a9599df2-ecd3-4e05-8245-0625f234be5b";
+  const source = "b24365c1-2f4b-4fd8-b6f9-cb42bc52bb65";
+  const revision = "6c6a2cfb-2e14-4fc6-8fe5-b999978a0ad6";
+  const attempts: unknown[] = [];
+  await offerStock(page);
+  await page.route(`**${paths}`, async (route) => {
+    const { id, plate } = await submitted(route);
+    await page.route(`**${paths}/${id}/${plate}/save-device`, async (save) => {
+      const request = save.request();
+      const bytes = request.postDataBuffer();
+      const contentType = request.headers()["content-type"];
+      if (!bytes || !contentType) throw new Error("Missing paired save body");
+      const form = await new Response(new Uint8Array(bytes), { headers: { "content-type": contentType } }).formData();
+      const original = form.get("source");
+      expect([...form.keys()]).toEqual(["plan", "source"]);
+      if (!(original instanceof File)) throw new Error("Missing original source");
+      expect(original.name).toBe("Wedge.stl");
+      expect(Buffer.from(await original.arrayBuffer())).toEqual(tetrahedron());
+      const plan = JSON.parse(String(form.get("plan")));
+      expect(plan).toMatchObject({ destination: { type: "new", title: "To verify" }, name: "Wedge · Plate 01" });
+      attempts.push(plan);
+      if (attempts.length === 1) await save.abort("connectionreset");
+      else await save.fulfill({ json: { project_id: project, source_revision_id: source, revision_id: revision } });
+    });
+    await route.fulfill({
+      json: job(id, plate, {
+        sliced: {
+          size: Buffer.byteLength(stockU1),
+          checksum: checksum(Buffer.from(stockU1)),
+          summary: { format: "gcode", messages: [] },
+        },
+      }),
+    });
+  });
+  await open(page, true);
+  await page.getByRole("button", { name: "Slice", exact: true }).click();
+  await page.getByRole("button", { name: "Slice on your Prism3D server" }).click();
+  const openSave = page.getByRole("button", { name: "Save to Library…", exact: true });
+  await openSave.click();
+  const dialog = page.getByRole("dialog", { name: "Save to Library" });
+  await dialog.getByRole("button", { name: /^New project/ }).click();
+  await dialog.getByRole("textbox", { name: "Project name" }).fill("To verify");
+  await dialog.getByRole("button", { name: "Review save" }).click();
+  expect(attempts).toEqual([]);
+  await dialog.getByRole("button", { name: "Save to Library", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toHaveAttribute("data-error", "lost_reply");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(openSave).toBeFocused();
+  await openSave.click();
+  await dialog.getByRole("button", { name: "Try again" }).click();
+  await expect(dialog.getByRole("link", { name: "Open in Library" })).toHaveAttribute(
+    "href",
+    `/workspace/library/projects/${project}#revision-${revision}`,
+  );
+  expect(attempts).toHaveLength(2);
+  expect(attempts[0]).toEqual(attempts[1]);
 });

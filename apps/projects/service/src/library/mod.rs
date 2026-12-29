@@ -50,7 +50,9 @@ use uuid::Uuid;
 use api_error::{ApiError, TRANSFERS_BUSY};
 pub use artifacts::protected_input::LooseInput;
 pub use cleanup::Cleanup;
-pub use files::{ServerSlice, SliceLibrary, SliceSave, SliceSource};
+pub use files::{
+    DeviceSliceSave, DeviceSliceSaved, ServerSlice, SliceLibrary, SliceSave, SliceSource,
+};
 pub(crate) use inbox::Inboxes;
 pub use managed::{BindError as ManagedStorageBindError, ManagedStorage, PROJECTS_OWNER};
 #[cfg(any(target_os = "linux", target_os = "macos"))]

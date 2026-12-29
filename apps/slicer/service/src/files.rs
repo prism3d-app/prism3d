@@ -3,9 +3,12 @@
 
 use crate::{
     Error, Jobs,
-    model::{Checksum, Job, JobId, OUTPUT_BYTES, PlateStatus, Request, RevisionId, State, Upload},
-    ports::{Hold, Save},
+    model::{
+        Checksum, Job, JobId, OUTPUT_BYTES, PlateStatus, Request, RevisionId, Source, State, Upload,
+    },
+    ports::{DeviceSaved, Hold, Save},
 };
+use axum::extract::Multipart;
 use prism3d_contracts::{
     host::identity_v1::Caller,
     slicer_v2::{Failure, Output, PlateId, Read, Stream, Summary},
@@ -229,6 +232,25 @@ impl Jobs {
         save: Save,
     ) -> Result<RevisionId, Error> {
         let (hold, job, output) = self.output(caller, id, plate).await?;
+        if !matches!(job.request.source, Source::Library { .. }) {
+            return Err(Error::Invalid);
+        }
         self.access.save(&hold, &job, plate, output, save).await
+    }
+
+    pub(crate) async fn save_device(
+        &self,
+        caller: &Caller,
+        id: JobId,
+        plate: PlateId,
+        upload: Multipart,
+    ) -> Result<DeviceSaved, Error> {
+        let (hold, job, output) = self.output(caller, id, plate).await?;
+        if !matches!(job.request.source, Source::Device(_)) {
+            return Err(Error::Invalid);
+        }
+        self.access
+            .save_device(&hold, &job, plate, output, upload)
+            .await
     }
 }

@@ -2,6 +2,7 @@
 
 use std::{future::Future, pin::Pin};
 
+use axum::extract::Multipart;
 use chrono::{DateTime, Utc};
 use prism3d_contracts::{host::identity_v1::Caller, slicer_v2::PlateId};
 use serde::{Deserialize, Serialize};
@@ -56,6 +57,14 @@ pub struct Save {
     pub name: String,
 }
 
+/// Exact Library revisions published together for an original and its result.
+#[derive(Serialize)]
+pub struct DeviceSaved {
+    pub project_id: ProjectId,
+    pub source_revision_id: RevisionId,
+    pub revision_id: RevisionId,
+}
+
 /// Workspace supplies trusted request admission and Library operations.
 /// The worker has no session or Library access.
 pub trait Access: Send + Sync {
@@ -80,4 +89,17 @@ pub trait Access: Send + Sync {
         bytes: crate::Download,
         intent: Save,
     ) -> Operation<'a, RevisionId>;
+
+    /// Save a private device result together with its uploaded original. The
+    /// Library owns the multipart payload and spools it under its transfer limit.
+    /// # Errors
+    /// Refuse incomplete uploads, missing access or a changed save intent.
+    fn save_device<'a>(
+        &'a self,
+        hold: &'a Hold,
+        job: &'a Job,
+        plate: PlateId,
+        output: crate::Download,
+        upload: Multipart,
+    ) -> Operation<'a, DeviceSaved>;
 }

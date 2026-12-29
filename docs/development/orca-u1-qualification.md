@@ -278,7 +278,12 @@ remain unchanged. Projects keeps the recipe on the new revision, not in
 the temporary job database. The authorized `server-slice` revision
 endpoint reads that recipe without loading the full settings into the
 Library file list. A missing native profile fails the test instead of
-falling back to a mock.
+falling back to a mock. For device files, the scenario saves an STL and its
+result in a new Library project, then adds a plain 3MF and its result to that
+project. It checks that dismissing the chooser performs no write and that a
+single confirmed save preserves the original bytes and links the result to
+that exact source revision. Only the source file is in the save upload; the
+server publishes the result directly from the private slice job.
 
 Follow the [local image build recipe](orca-packaged-editor.md) for the
 current release and the qualified pinned Orca runtime and stock profiles.

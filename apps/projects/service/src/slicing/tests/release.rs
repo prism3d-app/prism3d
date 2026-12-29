@@ -10,17 +10,18 @@ async fn device_uploads_and_server_saves_cannot_replay_each_other() {
         let f = with_projects(Selection::Sqlite("slicer.sqlite3".into()), engines, server).await;
         wait_for(&f.api, "installed").await;
         let project = create_project(&f.api).await;
+        let source = library_source(&f.api, &project).await;
         engine.finish.notify_one();
         assert_eq!(
-            request(&f.api, submission(json!({"device":JOB}))).await.0,
+            request(&f.api, submission(source.clone())).await.0,
             StatusCode::OK
         );
         ready(&f.api, FIRST).await;
-        verify_save_ids(&f.api, &project).await;
+        verify_save_ids(&f.api, &project, &source["library"]).await;
     }
 }
 
-async fn verify_save_ids(api: &Router, project: &Value) {
+async fn verify_save_ids(api: &Router, project: &Value, source: &Value) {
     let destination = project["id"].as_str().unwrap();
     let path = format!("/api/projects/library/{destination}/files");
     let upload = |id: Uuid| {
@@ -53,12 +54,12 @@ async fn verify_save_ids(api: &Router, project: &Value) {
     let (status, bytes) = request(api, send(&path).body(Body::empty()).unwrap()).await;
     assert_eq!(status, StatusCode::OK);
     let metadata: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(metadata.get("source"), Some(&Value::Null));
+    assert_eq!(&metadata["source"], source);
     assert_eq!(metadata["plate"], json!(FIRST));
 }
 
 #[tokio::test]
-async fn a_device_save_receipt_from_before_recipe_storage_still_replays() {
+async fn a_save_receipt_from_before_recipe_storage_still_replays() {
     let pg = test_support::postgres().await;
     for server in [None, Some(&pg)] {
         let (engine, engines) = tool();
@@ -66,11 +67,10 @@ async fn a_device_save_receipt_from_before_recipe_storage_still_replays() {
         let api = &f.api;
         wait_for(api, "installed").await;
         let project = create_project(api).await;
+        let source_project = create_project(api).await;
+        let source = library_source(api, &source_project).await;
         engine.finish.notify_one();
-        assert_eq!(
-            request(api, submission(json!({"device":JOB}))).await.0,
-            StatusCode::OK
-        );
+        assert_eq!(request(api, submission(source)).await.0, StatusCode::OK);
         ready(api, FIRST).await;
         let url = format!("/api/slicer/jobs/{JOB}/{FIRST}/save");
         let intent = json!({"destination":project["id"], "save_id":Uuid::new_v4(),"name":"Slice"});
@@ -213,14 +213,14 @@ async fn library_archive_limits_are_a_permanent_413_not_a_service_outage() {
         ],
     );
     assert_eq!(request(&f.api, upload).await.0, StatusCode::OK);
-    let path = format!("/api/slicer/jobs/{JOB}/{SECOND}/save");
-    let intent = json!({"destination":project["id"],"name":"Part","save_id":Uuid::new_v4()});
-    let (status, data) = tokio::time::timeout(
-        Duration::from_secs(10),
-        wait_for_save(&f.api, &path, &intent),
-    )
-    .await
-    .unwrap();
+    let intent = json!({
+        "destination":{"type":"existing","project_id":project["id"]},
+        "name":"Part","save_id":Uuid::new_v4()
+    });
+    let (status, data) =
+        tokio::time::timeout(Duration::from_secs(10), wait_for_save(&f.api, &intent))
+            .await
+            .unwrap();
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
     assert_eq!(
         serde_json::from_slice::<Value>(&data).unwrap()["code"],
@@ -228,9 +228,13 @@ async fn library_archive_limits_are_a_permanent_413_not_a_service_outage() {
     );
 }
 
-async fn wait_for_save(api: &Router, path: &str, intent: &Value) -> (StatusCode, Vec<u8>) {
+async fn wait_for_save(api: &Router, intent: &Value) -> (StatusCode, Vec<u8>) {
     loop {
-        let response = request(api, json_request(path, intent.clone())).await;
+        let response = request(
+            api,
+            super::device_save::form_for(SECOND, intent, "original.stl", b"device snapshot"),
+        )
+        .await;
         if response.0 != StatusCode::NOT_FOUND {
             return response;
         }

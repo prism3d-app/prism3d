@@ -124,14 +124,11 @@ impl Selection {
         let saved = save.publish_upload(tx).await?;
         let receipt = Receipt {
             project_id: self.project_id,
-            entries: sqlx::types::Json(vec![SavedEntry {
-                id: self.import_id,
-                file_id: saved.file_id,
-                revision_id: saved.revision_id,
-                model_id: self.model_id,
-                member: None,
-                bundle_sha256: None,
-            }]),
+            entries: sqlx::types::Json(vec![SavedEntry::loose(
+                self.import_id,
+                saved,
+                self.model_id,
+            )]),
         };
         receipt.record(tx, profile, self.import_id, intent).await?;
         Ok(receipt)

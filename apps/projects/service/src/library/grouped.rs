@@ -23,6 +23,7 @@ use super::{
     upload, with_codec, working,
 };
 use crate::database::{Transaction, query_tx};
+pub(super) use plan::valid_title;
 use plan::{Destination, Plan};
 
 const PLAN_BYTES: usize = 64 * 1024;
@@ -50,13 +51,26 @@ pub(super) struct Receipt {
 pub(super) struct SavedEntry {
     id: Uuid,
     file_id: Uuid,
-    revision_id: Uuid,
+    pub(super) revision_id: Uuid,
     #[serde(skip_serializing_if = "Option::is_none")]
     model_id: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     member: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     bundle_sha256: Option<String>,
+}
+
+impl SavedEntry {
+    pub(super) fn loose(id: Uuid, saved: super::files::Saved, model_id: Option<Uuid>) -> Self {
+        Self {
+            id,
+            file_id: saved.file_id,
+            revision_id: saved.revision_id,
+            model_id,
+            member: None,
+            bundle_sha256: None,
+        }
+    }
 }
 
 fn conflict() -> ApiError {
@@ -161,7 +175,7 @@ async fn process<T>(
     })?
 }
 
-async fn store_group<'a, T, F>(
+pub(super) async fn store_group<'a, T, F>(
     files: &'a [T],
     deadline: impl Fn(&T) -> std::time::Duration,
     store: impl Fn(&'a T) -> F,

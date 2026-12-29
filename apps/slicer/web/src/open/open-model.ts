@@ -82,6 +82,10 @@ export class OpenModel implements OpenSession {
     return isLibrary(this.source) ? this.source : undefined;
   }
 
+  get deviceFile() {
+    return this.source instanceof File ? this.source : undefined;
+  }
+
   get toolpath() {
     const saved = this.library?.saved;
     return saved !== undefined && isTextToolpath(saved.fileName);
