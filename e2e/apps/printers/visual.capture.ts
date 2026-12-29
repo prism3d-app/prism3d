@@ -1,26 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { capture, fixedWorkshop } from "../../visual";
-import { card, printer, workshopApi } from "./workshop-fixture";
+import { openVisualFleet } from "./visual-fleet";
+import { card } from "./workshop-fixture";
 
 fixedWorkshop();
 
 test("capture the fleet with a printing and an idle card", async ({ page }, info) => {
-  // No camera or updating stream. Both cards have fixed readings and no device connection.
-  await workshopApi(page, () => [
-    printer("atlas", "Atlas", {
-      job_state: "printing",
-      job_name: "bracket.gcode",
-      job_progress: 0.62,
-      toolheads: [
-        { label: "Left", temperature: 35, target: 0, active: false },
-        { label: "Right", temperature: 221, target: 225, active: true },
-      ],
-      chamber_temp: 32,
-      details: { wifi_dbm: -58, bed_target: 60 },
-    }),
-    printer("luna", "Luna"),
-  ]);
-  await page.goto("/");
+  await openVisualFleet(page);
   const printing = card(page, "Atlas");
   const idle = card(page, "Luna");
   for (const article of [printing, idle]) {

@@ -17,13 +17,19 @@ export function fixedWorkshop() {
   });
 }
 
+export async function loadFigtree(page: Page) {
+  await page.evaluate(async () => {
+    const faces = await document.fonts.load('16px "Figtree Variable"');
+    if (!faces.length) throw new Error("Missing bundled Figtree");
+  });
+}
+
 async function settle(page: Page) {
   await page.addStyleTag({
     content: "*, *::before, *::after { animation: none !important; transition: none !important; }",
   });
+  await loadFigtree(page);
   await page.evaluate(async () => {
-    const faces = await document.fonts.load('16px "Figtree Variable"');
-    if (!faces.length) throw new Error("Missing bundled Figtree");
     await document.fonts.ready;
     // Font metrics can repack the card columns via ResizeObserver before the next paint.
     await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));

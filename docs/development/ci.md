@@ -916,6 +916,10 @@ tree with its own frozen Bun lockfile. It takes the [browser sandbox](#browser-s
 and runs the same Playwright scenarios and Chromium against both isolated app hosts. There is
 no Compose stack or live workshop. The page uses a fixed UTC clock, bundled Figtree, reduced
 motion and disabled animations. The fixtures have no cameras or updating event streams.
+The fleet fixture waits for Figtree before returning the printer list. Otherwise Chromium can
+keep the fallback font's text position inside the native **Group by** control even after
+`document.fonts.ready`. The [regression test](../../e2e/apps/printers/visual-font.browser.ts)
+compares that control on a delayed font load and a warm visit in the same document.
 
 | Screen | Seed and element mapping |
 | --- | --- |
@@ -1353,6 +1357,13 @@ snapshot. The [Rust setup action](../../.github/actions/ci-rust/action.yml) shar
 compiler and coverage profile with the test jobs. The cache excludes workspace crates and
 coverage evidence. On a miss or eviction, test jobs compile normally without waiting for the
 snapshot. The [Docker image cache](#e2e-build-cache) is separate.
+
+Preview stale Rust snapshots with `python3 -B -m tools.ci.rust_cache` and a signed-in
+`gh`. The [maintenance workflow](../../.github/workflows/rust-cache.yml) runs daily or
+on manual dispatch from `main` only when the repository variable `PRUNE_RUST_CACHES`
+is `true`. It keeps the two newest Linux x64 coverage snapshots and any used in the
+past six hours. It deletes older snapshots by ID, never by prefix, and cannot select
+PR caches, BuildKit layers or coverage artifacts. Unset the variable to stop cleanup.
 
 Rust toolchain setup, [cache restore or lookup](../../.github/actions/ci-rust-cache/action.yml)
 and native package installation appear as separate Actions steps, each limited to five
