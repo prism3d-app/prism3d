@@ -1,4 +1,4 @@
-use std::{env::VarError, path::Path};
+use std::{env::VarError, net::SocketAddr, path::Path, time::Duration};
 
 use p256::{
     SecretKey,
@@ -10,7 +10,7 @@ use prism3d_identity::hosted_approval::{
 };
 use uuid::Uuid;
 
-use super::{BundleConfig, StartupError, deployment};
+use super::{BundleConfig, SESSION_KEY, StartupError, deployment};
 
 const ORIGIN: &str = "https://workshop.example:8443";
 const INSTALLATION: Uuid = Uuid::from_u128(0x9bc16bb9_cc7c_424b_95d5_f94241a441cf);
@@ -57,17 +57,71 @@ fn write_keys(dir: &Path) {
 
 #[tokio::test]
 async fn the_bundle_host_uses_its_explicit_registered_installation_and_origin() {
+    const CHILD: &str = "PRISM3D_TEST_HOST_CONFIG_CHILD";
+    const DATABASE: &str = "configured.sqlite3";
+    const RELEASE: &str = "release";
+    const INDEX: &str = "<!doctype html><title>Workshop</title>";
+    if std::env::var_os(CHILD).is_some() {
+        check_registered_bundle(RELEASE, INDEX).await;
+        return;
+    }
+
     let dir = tempfile::tempdir().unwrap();
     let path = registration(dir.path());
     write_keys(dir.path());
-    let config = BundleConfig::read(workshop_deployment(&path, ORIGIN)).unwrap();
-    let pool = sqlx::postgres::PgPoolOptions::new()
-        .connect_lazy(config.database.postgres_url().unwrap())
+    let release = dir.path().join(RELEASE);
+    std::fs::create_dir(&release).unwrap();
+    std::fs::write(release.join("index.html"), INDEX).unwrap();
+    // Set the real startup environment without changing it for other tests.
+    let mut child = tokio::process::Command::new(std::env::current_exe().unwrap());
+    child
+        .args([
+            "--exact",
+            "config::tests::hosted::the_bundle_host_uses_its_explicit_registered_installation_and_origin",
+        ])
+        .current_dir(dir.path())
+        .env_clear()
+        .env(CHILD, "1")
+        .env("PRISM3D_SESSION_KEY", SESSION_KEY)
+        .env("PRISM3D_PUBLIC_URL", ORIGIN)
+        .env("PRISM3D_HOSTED_APPROVALS_FILE", path)
+        .env("PRISM3D_HOST_SQLITE_PATH", DATABASE)
+        .env("PRISM3D_BIND", "127.0.0.1:7410")
+        .env("PRISM3D_WEB_ROOT", RELEASE)
+        .kill_on_drop(true);
+    if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
+        child.env("LLVM_PROFILE_FILE", profile);
+    }
+    let result = tokio::time::timeout(Duration::from_secs(30), child.output())
+        .await
+        .expect("Host configuration child must finish")
         .unwrap();
+    assert!(
+        result.status.success(),
+        "Host configuration child failed:\n{}{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(dir.path().join(DATABASE).is_file(), "the child ran startup");
+}
+
+async fn check_registered_bundle(release: &str, index: &str) {
+    let config = BundleConfig::from_env().unwrap();
+    assert_eq!(config.bind, SocketAddr::from(([127, 0, 0, 1], 7410)));
+    let root = crate::web_root();
+    assert_eq!(root, Path::new(release));
+    let pool = config.database.connect().await.unwrap();
+    crate::migrate(&pool).await.unwrap();
+    let setup = config.identity.prepare(&pool).await.unwrap();
+    assert!(
+        setup.is_some(),
+        "hosted opt-in does not replace local enrollment"
+    );
     let host = config
         .identity
-        .into_host(pool.into(), dir.path(), "index.html")
+        .into_host(pool, &root, "index.html")
         .unwrap();
+    assert_eq!(host.web_index.as_deref(), Some(index));
     let approval = host
         .hosted_approvals
         .expect("the configured registration is attached to the actual Host")

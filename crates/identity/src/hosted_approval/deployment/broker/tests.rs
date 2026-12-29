@@ -1,4 +1,4 @@
-use std::fs;
+use std::{fs, io::ErrorKind, net::SocketAddr};
 
 use p256::{
     SecretKey,
@@ -138,12 +138,9 @@ async fn the_broker_router_reopens_its_database_and_only_polls_for_the_pinned_in
             None,
         )
         .unwrap();
-    let broker = fixture
-        .read_broker(&config)
-        .unwrap()
-        .into_http(current_time)
-        .await
-        .unwrap();
+    let startup = fixture.read_broker(&config).unwrap();
+    assert_eq!(startup.bind(), SocketAddr::from(([127, 0, 0, 1], 8181)));
+    let broker = startup.into_http(current_time).await.unwrap();
     broker
         .register(&registered_workshop(), pending.request())
         .await
@@ -315,6 +312,120 @@ fn a_malformed_explicit_registry_or_public_listener_cannot_open_the_broker_datab
         Err(PrivateBrokerError::Bind)
     ));
     assert!(!fixture.dir.path().join("broker.sqlite3").exists());
+}
+
+#[test]
+fn an_empty_registry_cannot_start_a_broker() {
+    let fixture = Fixture::new();
+    let config = fixture.broker(ISSUER);
+    let without_registrations = config.strip_suffix(fixture.entry().as_str()).unwrap();
+    let empty = format!("verified_workshops = []\n{without_registrations}");
+    assert!(matches!(
+        fixture.read_broker(&empty),
+        Err(PrivateBrokerError::EmptyRegistry)
+    ));
+}
+
+#[test]
+fn the_nil_uuid_cannot_identify_a_registered_workshop() {
+    let fixture = Fixture::new();
+    let config = fixture
+        .broker(ISSUER)
+        .replace(&ID.to_string(), &uuid::Uuid::nil().to_string());
+    assert!(matches!(
+        fixture.read_broker(&config),
+        Err(PrivateBrokerError::Input(InputError::InstallationId))
+    ));
+}
+
+#[test]
+fn a_provider_secret_must_be_readable_from_its_configured_file() {
+    let fixture = Fixture::new();
+    let config = fixture.broker(ISSUER);
+    fs::remove_file(fixture.dir.path().join("github-secret")).unwrap();
+    assert!(matches!(
+        fixture.read_broker(&config),
+        Err(PrivateBrokerError::Input(InputError::File {
+            field: "providers.github.client_secret_file",
+            source
+        })) if source.kind() == ErrorKind::NotFound
+    ));
+}
+
+#[test]
+fn a_provider_requires_a_nonblank_client_id_and_secret_without_embedded_whitespace() {
+    let fixture = Fixture::new();
+    let config = fixture.broker(ISSUER);
+    let invalid_id = config.replace("google-test-app", "google test app");
+    assert!(matches!(
+        fixture.read_broker(&invalid_id),
+        Err(PrivateBrokerError::ProviderCredentials {
+            provider: "providers.google.client_secret_file"
+        })
+    ));
+    for invalid in [" \n", "two words\n"] {
+        fixture.write("google-secret", invalid);
+        assert!(matches!(
+            fixture.read_broker(&config),
+            Err(PrivateBrokerError::ProviderCredentials {
+                provider: "providers.google.client_secret_file"
+            })
+        ));
+    }
+}
+
+#[test]
+fn the_broker_requires_a_persistent_sqlite_path() {
+    let fixture = Fixture::new();
+    let config = fixture.broker(ISSUER).replace("broker.sqlite3", ":memory:");
+    assert!(matches!(
+        fixture.read_broker(&config),
+        Err(PrivateBrokerError::DatabasePath)
+    ));
+}
+
+#[tokio::test]
+async fn the_broker_does_not_create_a_missing_sqlite_parent_directory() {
+    let fixture = Fixture::new();
+    let config = fixture
+        .broker(ISSUER)
+        .replace("broker.sqlite3", "missing/broker.sqlite3");
+    assert!(matches!(
+        fixture.read_broker(&config).unwrap().into_http(current_time).await,
+        Err(PrivateBrokerError::DatabaseFile(source)) if source.kind() == ErrorKind::NotFound
+    ));
+    assert!(!fixture.dir.path().join("missing").exists());
+}
+
+#[tokio::test]
+async fn the_broker_refuses_a_directory_as_its_sqlite_file() {
+    let fixture = Fixture::new();
+    tokio::fs::create_dir(fixture.dir.path().join("broker.sqlite3"))
+        .await
+        .unwrap();
+    let config = fixture.read_broker(&fixture.broker(ISSUER)).unwrap();
+    assert!(matches!(
+        config.into_http(current_time).await,
+        Err(PrivateBrokerError::DatabasePath)
+    ));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_broker_refuses_an_existing_sqlite_file_readable_by_others() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = Fixture::new();
+    let path = fixture.dir.path().join("broker.sqlite3");
+    tokio::fs::write(&path, []).await.unwrap();
+    tokio::fs::set_permissions(&path, fs::Permissions::from_mode(0o644))
+        .await
+        .unwrap();
+    let config = fixture.read_broker(&fixture.broker(ISSUER)).unwrap();
+    assert!(matches!(
+        config.into_http(current_time).await,
+        Err(PrivateBrokerError::DatabasePermissions)
+    ));
 }
 
 #[test]
