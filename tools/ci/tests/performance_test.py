@@ -1,0 +1,177 @@
+import json
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
+from unittest.mock import patch
+
+from tools.ci import performance
+from tools.ci.visual_review.github import Document
+from tools.process import ToolError
+from tools.workflows import load
+
+HEAD = "a" * 40
+MERGE = "b" * 40
+RUN = {"id": 42, "head_sha": HEAD, "created_at": "2026-01-01T12:00:00Z", "conclusion": "success", "run_attempt": 1}
+RUNS = "actions/workflows/ci.yml/runs?event=pull_request&status=completed&per_page=100"
+JOBS = "actions/runs/42/jobs?filter=all&per_page=100&page=1"
+ARTIFACTS = "actions/runs/42/artifacts?per_page=100&page=1"
+RECEIPT = f"commits/{MERGE}/check-runs?filter=all&per_page=100&page=1"
+SIBLINGS = f"commits/{HEAD}/check-runs?filter=all&per_page=100&page=1"
+
+
+def job(number: int, name: str, end: str, attempt: int = 1) -> Document:
+    return {
+        "id": number,
+        "name": name,
+        "conclusion": "success",
+        "run_attempt": attempt,
+        "started_at": "2026-01-01T12:01:00Z",
+        "completed_at": f"2026-01-01T12:{end}Z",
+        "app": {"slug": "github-actions"},
+    }
+
+
+class Performance(unittest.TestCase):
+    def setUp(self) -> None:
+        self.gate = job(1, "CI passed", "09:00")
+        self.visual: Document = job(2, "Visual review published", "11:10") | {
+            "external_id": "visual-review-published-7",
+            "output": {
+                "summary": "Published the advisory Visual review check and PR comment for "
+                "[this CI attempt](https://github.com/prism3d-app/prism3d/actions/runs/42/attempts/1)."
+            },
+        }
+        self.scan = job(3, "semgrep/ci", "02:00")
+        self.attribution = job(4, "Check PR and commit attribution", "01:30")
+        self.responses: dict[str, Document] = {
+            RUNS: {"workflow_runs": [RUN]},
+            JOBS: {"total_count": 1, "jobs": [self.gate]},
+            ARTIFACTS: {"total_count": 1, "artifacts": [{"id": 9, "name": f"tested-merge-{MERGE}"}]},
+            RECEIPT: {"total_count": 1, "check_runs": [self.visual]},
+            SIBLINGS: {"total_count": 2, "check_runs": [self.scan, self.attribution]},
+        }
+        self.enterContext(patch.object(performance, "output", self.api))
+        self.enterContext(redirect_stderr(StringIO()))
+
+    def api(self, command: list[str]) -> str:
+        match command:
+            case ["gh", "api", "--method", "GET", path]:
+                data = self.responses[path.removeprefix("repos/prism3d-app/prism3d/")]
+                if not data:
+                    raise ToolError("unavailable")
+                return json.dumps(data)
+            case _:
+                raise AssertionError(command)
+
+    def test_visual_publication_after_the_gate_includes_queue_and_upload_delay(self) -> None:
+        (sample,) = performance.collect(1)
+        self.assertEqual((sample.gate, sample.required, sample.runner_seconds), (540, 670, 480))
+
+    def test_early_visual_publication_does_not_end_the_clock(self) -> None:
+        self.visual["completed_at"] = "2026-01-01T12:03:00Z"
+        self.assertEqual(performance.collect(1)[0].required, 540)
+        self.attribution["completed_at"] = "2026-01-01T12:12:00Z"
+        self.assertEqual(performance.collect(1)[0].required, 720)
+
+    def test_trusted_fork_scan_can_be_last_on_the_merge(self) -> None:
+        self.scan["completed_at"] = "2026-01-01T12:12:01Z"
+        self.responses[RECEIPT] = {"total_count": 2, "check_runs": [self.scan, self.visual]}
+        self.responses[SIBLINGS] = {"total_count": 1, "check_runs": [self.attribution]}
+        self.assertEqual(performance.collect(1)[0].required, 721)
+
+    def test_unverified_publication_never_falls_back_to_gate_time(self) -> None:
+        for change in (
+            {"conclusion": "cancelled"},
+            {"name": "Visual review"},
+            {"app": {"slug": "unrelated"}},
+            {"completed_at": None},
+            {"output": {"summary": self.visual["output"]["summary"].replace("attempts/1", "attempts/2")}},
+        ):
+            with self.subTest(change=change), patch.dict(self.visual, change):
+                sample = performance.collect(1)[0]
+                self.assertEqual((sample.gate, sample.required), (540, None))
+
+    def test_incomplete_or_ambiguous_evidence_excludes_only_the_affected_measurement(self) -> None:
+        for path in (SIBLINGS, ARTIFACTS, RECEIPT):
+            with self.subTest(path=path), patch.dict(self.responses[path], total_count=5):
+                sample = performance.collect(1)[0]
+                self.assertEqual((sample.required, sample.runner_seconds), (None, 480))
+        duplicate = self.scan | {"id": 10}
+        self.responses[SIBLINGS] = {"total_count": 3, "check_runs": [self.scan, self.attribution, duplicate]}
+        self.assertIsNone(performance.collect(1)[0].required)
+
+    def test_failed_first_attempt_and_retry_spend_are_not_a_success_sample(self) -> None:
+        self.responses[RUNS] = {"workflow_runs": [RUN | {"run_attempt": 2}]}
+        self.responses["actions/runs/42/attempts/1"] = {"conclusion": "failure"}
+        self.responses[JOBS] = {"total_count": 3, "jobs": [self.gate | {"conclusion": "failure"}]}
+        self.responses[JOBS.replace("&page=1", "&page=2")] = {
+            "total_count": 3,
+            "jobs": [job(5, "CI passed", "03:00", 2), job(6, "lint", "02:00", 2)],
+        }
+        (sample,) = performance.collect(1)
+        self.assertEqual((sample.first, sample.retries, sample.gate, sample.required), ("failure", 1, None, None))
+        self.assertEqual((sample.runner_seconds, sample.retry_seconds), (480, 180))
+
+    def test_only_assigned_cancelled_jobs_consume_time_and_duplicate_ids_count_once(self) -> None:
+        cancelled = job(7, "lint", "03:15") | {"conclusion": "cancelled", "runner_id": 23}
+        self.responses[RUNS] = {"workflow_runs": [RUN | {"conclusion": "cancelled"}]}
+        self.responses[JOBS] = {
+            "total_count": 3,
+            "jobs": [
+                cancelled,
+                cancelled,
+                self.gate | {"conclusion": "skipped"},
+                job(8, "build", "07:00") | {"conclusion": "cancelled"},
+            ],
+        }
+        (sample,) = performance.collect(1)
+        self.assertEqual((sample.first, sample.runner_seconds, sample.required), ("cancelled", 135, None))
+
+    def test_missing_job_finish_cannot_turn_into_zero_minutes(self) -> None:
+        self.gate["completed_at"] = None
+        sample = performance.collect(1)[0]
+        self.assertIsNone(sample.runner_seconds)
+        self.assertIsNone(sample.required)
+
+    def test_newest_distinct_runs_fill_two_bounded_windows(self) -> None:
+        self.responses[RUNS] = {"workflow_runs": [RUN | {"id": 41}, RUN, RUN, RUN | {"id": 40}]}
+        self.responses[JOBS.replace("/42/", "/41/")] = {}
+        recent, previous = performance.collect(1)
+        self.assertEqual((recent.run_id, previous.run_id, previous.runner_seconds), (42, 41, None))
+
+    def test_nearest_rank_handles_small_and_empty_windows(self) -> None:
+        self.assertEqual(performance.percentiles([9, 4, 6, 1, 7, 5, 10, 2, 8, 3]), (5, 9))
+        self.assertEqual(performance.percentiles([45]), (45, 45))
+        self.assertIsNone(performance.percentiles([]))
+
+    def test_owner_scopes_ignore_composition_and_shard_fanout(self) -> None:
+        web = job(5, "measured / Web (projects)", "02:00")
+        service = [
+            job(i, f"measured / Rust ({cell})", "02:00")
+            for i, cell in enumerate(["filament-inventory", "filament-core", "prism3d-workshop"])
+        ]
+        self.assertEqual(performance.scope([web]), performance.Scope.WEB)
+        self.assertEqual(performance.scope(service), performance.Scope.SERVICE)
+        self.assertEqual(performance.scope([*service, web]), performance.Scope.BROAD)
+        self.assertEqual(performance.scope([job(9, "measured / Rust (shared)", "02:00")]), performance.Scope.BROAD)
+
+    def test_unavailable_run_list_fails_but_next_invocation_recovers(self) -> None:
+        with patch.dict(self.responses, {RUNS: {}}):
+            self.assertEqual(performance.main([]), 1)
+        with redirect_stdout(StringIO()):
+            self.assertEqual(performance.main([]), 0)
+
+    def test_transient_gateway_failure_recovers_but_rate_limit_stops_collection(self) -> None:
+        empty = json.dumps({"workflow_runs": []})
+        with patch.object(performance, "output", side_effect=[ToolError("gh: Server Error (HTTP 502)"), empty]):
+            self.assertEqual(performance.collect(1), [])
+        with (
+            patch.object(performance, "output", side_effect=[ToolError("gh: rate limit (HTTP 403)")]),
+            self.assertRaises(ToolError),
+        ):
+            performance.collect(1)
+
+    def test_only_manual_and_weekly_reads_are_scheduled(self) -> None:
+        workflow = load(".github/workflows/ci-performance.yml")
+        self.assertEqual(workflow["on"], {"workflow_dispatch": {}, "schedule": [{"cron": "23 9 * * 1"}]})
+        self.assertEqual(workflow["permissions"], {"actions": "read", "checks": "read", "contents": "read"})
