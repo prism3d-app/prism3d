@@ -133,6 +133,7 @@ test("a STEP face cut switches between Depth and Through all without changing it
   await cut.press("Enter");
   await expect(depth).toHaveValue("5 mm");
   await through.click();
+  await expect(commit).toBeEnabled();
   await through.press("Enter");
   await expect(end).toHaveCount(0);
   await expect(editor(page)).toHaveAttribute("aria-busy", "false");
