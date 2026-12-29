@@ -2,28 +2,31 @@ import { html } from "lit";
 import type { Step } from "../../design/design";
 import type { DesignState } from "../../design/history";
 import type { OpenDesign } from "../../open/open-design";
-import { readSketch, type SketchInput } from "../../sketch/sketch";
+import { readSketch } from "../../sketch/sketch";
 import { sketchForm } from "./sketch-controls";
 import type { FaceOutline } from "./sketch-face";
-import { byPoints, type Corner, type Field, unitInput } from "./sketch-input";
+import { atPoint, byPoints, type Corner, type Field, type SizedInput, unitInput } from "./sketch-input";
 import { sheetArea, sketchSheet } from "./sketch-sheet";
 
-export interface Draft {
-  readonly phase: "draw";
+export interface SketchDraft {
   readonly base: DesignState;
   readonly open: OpenDesign;
-  readonly input: SketchInput;
   readonly step?: Step;
   readonly area: ReturnType<typeof sheetArea>;
   readonly outline?: FaceOutline | undefined;
-  readonly first?: Corner | undefined;
-  readonly hover?: Corner | undefined;
   readonly issue?: string | undefined;
   readonly pending?: boolean;
+}
+
+export interface Draft extends SketchDraft {
+  readonly phase: "draw";
+  readonly input: SizedInput;
+  readonly first?: Corner | undefined;
+  readonly hover?: Corner | undefined;
   readonly placed?: boolean;
 }
 
-export const resolveSketch = ({ input, base: { design } }: Draft) => readSketch(unitInput(input, design.units), design);
+const resolveSketch = ({ input, base: { design } }: Draft) => readSketch(unitInput(input, design.units), design);
 export const placing = (draft: Draft) => draft.input.shape === "circle" && !draft.placed;
 
 interface Actions {
@@ -33,6 +36,42 @@ interface Actions {
   fit(area: Draft["area"]): void;
   finish(event: SubmitEvent): void;
   cancel(): void;
+}
+
+export function sizedActions(current: () => Draft | undefined, show: (draft: Draft, focus?: string) => void) {
+  return {
+    click(point: Corner) {
+      const draft = current();
+      if (!draft || draft.pending) return;
+      const { first, input } = draft;
+      const { units } = draft.base.design;
+      if (!first) {
+        show({ ...draft, input: atPoint(input, point, units), first: point, placed: false });
+        return;
+      }
+      const sized = byPoints(input, first, point, units);
+      if (!readSketch(sized, draft.base.design)) return;
+      show(
+        { ...draft, input: sized, first: undefined, hover: undefined, issue: undefined, placed: true },
+        sized.shape === "circle" ? ".cad-editor-sketch-confirm" : undefined,
+      );
+    },
+    move(point: Corner | undefined) {
+      const draft = current();
+      if (draft?.first) show({ ...draft, hover: point });
+    },
+    input(field: Field, value: string) {
+      const draft = current();
+      if (draft)
+        show({
+          ...draft,
+          input: { ...draft.input, [field]: value },
+          first: undefined,
+          hover: undefined,
+          issue: undefined,
+        });
+    },
+  };
 }
 
 export function drawWorkspace(mode: Draft, controls: Actions) {

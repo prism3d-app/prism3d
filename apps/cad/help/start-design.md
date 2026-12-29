@@ -13,7 +13,7 @@ On a computer, sign in and choose **Workspace → CAD**. You can also bookmark `
 
 To open an earlier saved version, find it in the project's [revision history](help:projects.revisions) and choose **Open in CAD** on that row. Browser **Back** returns to the same revision. If another design is open, CAD asks you to close it before opening the selected save.
 
-CAD can open a design, show its saved model, list its sizes, steps and bodies, and save it to Library. You can draw rectangles and circles and extrude them into new bodies.
+CAD can open a design, show its saved model, list its sizes, steps and bodies, and save it to Library. You can draw rectangles, circles, and connected lines, and extrude closed outlines into new bodies.
 
 ## Start from a STEP file
 
@@ -35,9 +35,17 @@ Choose the sketch's name in **Steps** to reopen it and change its position or si
 
 Start a sketch on a base plane, then choose **Circle** in the drawing tools. Pick the center and then a point on the rim, or type the center coordinates and an exact **Diameter**. Choose **Place circle** when entering values, then **Finish sketch** to add the closed outline to **Steps**. Reopen it to change the diameter without moving the center, or change the center without resizing it.
 
+## Draw connected lines
+
+1. Start a sketch and choose **Line**. Click the start point, or focus the canvas, move the start with the arrow keys, and press Enter. The keyboard starts at the origin (or the nearest point on the canvas if the origin is offscreen). Each arrow press moves 1 mm, or 10 mm with Shift.
+2. Click the next endpoint, or enter a positive **Length** and an **Angle** and press Enter. Angles are in degrees, measured counterclockwise from the axis running across the canvas. Each placed line starts the next one. Esc clears a pending preview without removing placed lines; **Cancel sketch** discards all unsaved sketch changes.
+3. Choose **Finish sketch** to keep an open chain, or pick the marked start point or choose **Close with a line** first. CAD does not snap lines together or close a chain just because its ends are near or coincident. If closing would make overlapping, crossing, or collapsed geometry, the chain stays open.
+
+Choose the sketch in **Steps** to see it again. You can continue an open chain or close it after reopening. **Extrude** and **Cut** require a closed outline with no crossings or overlaps. This tool does not edit individual lines once placed.
+
 ## Draw on a flat face
 
-Select one flat face on a native body or an imported STEP solid, either in the model or from **Bodies**. Choose **Sketch → Use this face**. CAD turns the drawing square to the face and shows its outline as a guide. Draw a rectangle or circle using the face-local **U** and **V** coordinates.
+Select one flat face on a native body or an imported STEP solid, either in the model or from **Bodies**. Choose **Sketch → Use this face**. CAD turns the drawing square to the face and shows its outline as a guide. Draw a rectangle, circle, or line chain using the face-local **U** and **V** coordinates.
 
 If CAD can't uniquely identify a face, it won’t offer it as a sketch plane. A saved sketch stays on the identified face when the body is rebuilt. If CAD can no longer find that face, it leaves the last good result in view instead of moving the sketch. You can make a new body outward from the face or cut inward into the body you drew on.
 

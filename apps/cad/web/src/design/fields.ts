@@ -2,6 +2,7 @@ import { isDigest } from "@prism3d/shared/cad";
 import { isRecord } from "@prism3d/shared/cad/shape";
 import type { Json, QuantityKind } from "./design";
 import { MAX_FORMULA_LENGTH } from "./formula/tokens";
+import { isItemName } from "./names";
 import { type FaceReference, type Reference, readReference } from "./references";
 
 /** What a step's input may hold. A step type describes its input with these, so that every type is checked alike. */
@@ -10,6 +11,7 @@ export type Field = { readonly optional?: true } & (
   | { readonly kind: "reference"; readonly to: readonly Reference["kind"][] }
   | { readonly kind: "choice"; readonly from: readonly string[] }
   | { readonly kind: "attachment" }
+  | { readonly kind: "item" }
   | { readonly kind: "flag" }
   | { readonly kind: "list"; readonly of: Field; readonly min: number; readonly max: number }
   | { readonly kind: "group"; readonly fields: Fields }
@@ -35,19 +37,24 @@ interface ReferenceLeaf {
 /** A reference that was read has only the fields that were given, so each is JSON. */
 const jsonOf = (reference: Reference) => ({ ...reference }) as { readonly [key: string]: Json };
 
+function readNamedReference(to: readonly Reference["kind"][], value: unknown) {
+  const reference = readReference(value);
+  return reference && to.includes(reference.kind) ? jsonOf(reference) : undefined;
+}
+
 /** The value to keep, or undefined when it does not fit. */
 function readSingle(field: Exclude<Field, { kind: "list" | "group" }>, value: unknown): Json | undefined {
   switch (field.kind) {
     case "formula":
       return typeof value === "string" && value.length <= MAX_FORMULA_LENGTH ? value : undefined;
-    case "reference": {
-      const reference = readReference(value);
-      return reference && field.to.includes(reference.kind) ? jsonOf(reference) : undefined;
-    }
+    case "reference":
+      return readNamedReference(field.to, value);
     case "choice":
       return typeof value === "string" && field.from.includes(value) ? value : undefined;
     case "attachment":
       return isDigest(value) ? value : undefined;
+    case "item":
+      return isItemName(value) ? value : undefined;
     case "flag":
       return typeof value === "boolean" ? value : undefined;
     default:

@@ -3,6 +3,7 @@ import type { Step } from "../../design/design";
 import { evaluate } from "../../design/formula/evaluate";
 import { parameterValues } from "../../design/formula/parameters";
 import type { DesignState } from "../../design/history";
+import { profileIssue } from "../../engine/profile";
 import type { OpenDesign } from "../../open/open-design";
 import { readSketch, sketchInputOf } from "../../sketch/sketch";
 import { namedBodies } from "./bodies";
@@ -65,6 +66,10 @@ export function profile(step: Step, open: OpenDesign): Choice | undefined {
   if (!input) return undefined;
   const frame = input.face && sketchFrame(open, step.id);
   const shape = step.enabled && (!input.face || frame) ? readSketch(input, open.shown.state.design) : undefined;
+  if (shape?.shape === "line") {
+    const issue = profileIssue(shape);
+    if (issue) return { step, issue };
+  }
   return { step, shape: shape && frame ? { ...shape, frame } : shape };
 }
 

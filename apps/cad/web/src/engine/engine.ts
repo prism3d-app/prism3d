@@ -45,7 +45,7 @@ export interface MeasurePart {
 }
 
 export type Plane = "xy" | "xz" | "yz";
-type Flat = readonly [number, number];
+export type Flat = readonly [number, number];
 
 /** Orthonormal, right-handed axes of a sketch on a planar face. */
 export interface FaceFrame {
@@ -67,7 +67,7 @@ export type Curve =
   | { readonly item: string; readonly kind: "line"; readonly from: Flat; readonly to: Flat }
   | { readonly item: string; readonly kind: "circle"; readonly centre: Flat; readonly radius: number };
 
-/** One closed outline on a plane: a circle, or lines in order that each start where the last one ended. */
+/** A circle or ordered lines on a plane. Only a simple closed outline can make a solid. */
 export interface Profile {
   readonly plane: Plane;
   /** Overrides the origin plane's basis, using `plane` only as the orientation seed. */
@@ -75,6 +75,8 @@ export interface Profile {
   /** How far the plane is moved along its own direction from its origin. */
   readonly offset: number;
   readonly curves: readonly Curve[];
+  /** An explicitly open chain stays open even when its endpoints coincide. */
+  readonly open?: true;
 }
 
 /** What a face is like. A flat one looks along its normal, away from the body. */

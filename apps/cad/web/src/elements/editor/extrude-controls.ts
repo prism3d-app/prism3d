@@ -2,10 +2,12 @@ import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, nothing, svg } from "lit";
 import type { Step, Units } from "../../design/design";
 import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
+import type { ProfileIssue } from "../../engine/profile";
 import { resultControl, targetControl } from "./cut-controls";
 import { type CutTarget, type Depth, depthOf, reverseCut } from "./extrude-draft";
 import { extrusionGuide, inside, type PreviewShape } from "./extrude-geometry";
 import type { ExtrudeHandle } from "./extrude-handle";
+import { outlineIssues } from "./line-workspace";
 import { tools } from "./sketch-input";
 import { sheetArea, sketchSheet } from "./sketch-sheet";
 import "./extrude.css";
@@ -13,6 +15,7 @@ import "./extrude.css";
 export interface Choice {
   readonly step: Step;
   readonly shape?: PreviewShape | undefined;
+  readonly issue?: ProfileIssue;
 }
 
 export function extrudeStatus(message: string) {
@@ -60,7 +63,7 @@ export function profileChoice(
       ${
         shown && !shape
           ? html`<p class="cad-editor-inspection-error" role="alert">
-        ${shown.step.enabled ? "This sketch does not have a usable closed outline." : "This sketch is disabled."}</p>
+        ${shown.issue ? outlineIssues[shown.issue] : shown.step.enabled ? "This sketch does not have a usable closed outline." : "This sketch is disabled."}</p>
         ${shown.step.enabled ? html`<button type="button" data-action="secondary" @click=${() => edit(shown.step)}>Edit sketch</button>` : nothing}`
           : nothing
       }

@@ -255,3 +255,91 @@ test("releasing the primary pointer sizes the circle from its picked center", as
     design.close();
   }
 });
+
+test("a keyboard line keeps placed segments when its pending preview is canceled and reopens to close", async () => {
+  const { design, editor, start, press, type, finish, needs } = await mount();
+  const segments = () =>
+    [...editor.querySelectorAll("[data-segment]")].map((line) => line.getAttribute("data-segment"));
+  try {
+    await start("YZ");
+    await press("Line");
+    const startPoint = needs.getByRole("application", { name: "YZ sketch canvas", hidden: true });
+    fireEvent.keyDown(startPoint, { key: "ArrowRight" });
+    await editor.updateComplete;
+    fireEvent.keyDown(startPoint, { key: "Enter" });
+    await editor.updateComplete;
+    await type("Length", "-18");
+    await finish();
+    expect(needs.getByRole("alert", { hidden: true })).toBeTruthy();
+    await type("Length", "18");
+    await finish();
+    await type("Length", "12");
+    await type("Angle", "90");
+    await finish();
+    await type("Length", "7");
+    expect(editor.querySelectorAll("line[data-preview]")).toHaveLength(1);
+    fireEvent.keyDown(needs.getByLabelText("Length"), { key: "Escape" });
+    await editor.updateComplete;
+    expect(editor.querySelectorAll("line[data-preview]")).toHaveLength(0);
+    expect(segments()).toEqual(["line_1", "line_2"]);
+
+    await press("Finish sketch");
+    await waitFor(() => expect(design.shown.state.design.steps).toHaveLength(1));
+    const before = design.shown.state.design.steps[0];
+    if (!before) throw new Error("Expected a saved line sketch");
+    expect(before.input).toEqual({
+      shape: "line",
+      plane: "yz",
+      x: "1 mm",
+      y: "0 mm",
+      segments: [
+        { id: "line_1", length: "18 mm", angle: "0 deg" },
+        { id: "line_2", length: "12 mm", angle: "90 deg" },
+      ],
+    });
+    await waitFor(() => expect(editor.querySelector(".cad-editor-sketch-card")).toBeNull());
+    await press("Sketch 1");
+    await press("Close with a line");
+    expect(segments()).toEqual(["line_1", "line_2", "line_3"]);
+    await press("Finish sketch");
+    await waitFor(() =>
+      expect(design.shown.state.design.steps[0]).toEqual({
+        ...before,
+        input: { ...before.input, close: "line_3" },
+      }),
+    );
+    expect(design.drawing.bodies).toHaveLength(0);
+  } finally {
+    design.close();
+  }
+});
+
+test("only the marked start closes a pointer chain, and a crossing close leaves its segments intact", async () => {
+  const { design, editor, start, press } = await mount();
+  try {
+    await start("XY");
+    await press("Line");
+    const canvas = editor.querySelector(".cad-editor-sketch-sheet");
+    if (!canvas) throw new Error("Missing line canvas");
+    canvas.getBoundingClientRect = () => new DOMRect(40, 60, 500, 200);
+    const pick = (x: number, y: number) => fireEvent.click(canvas, { clientX: 290 + x * 2, clientY: 160 - y * 2 });
+    pick(0, 0);
+    await editor.updateComplete;
+    pick(12, 12);
+    pick(1, 12);
+    pick(12, 1);
+    await editor.updateComplete;
+    const marker = canvas.querySelector(".cad-editor-line-start");
+    if (!marker) throw new Error("Missing explicit close target");
+    fireEvent.click(marker);
+    await editor.updateComplete;
+    expect(editor.querySelector("[role=alert]")).not.toBeNull();
+    expect(canvas.querySelectorAll("[data-segment]")).toHaveLength(3);
+    expect(editor.querySelector("[data-outline]")?.getAttribute("data-outline")).toBe("open");
+    await press("Finish sketch");
+    await waitFor(() => expect(design.shown.state.design.steps).toHaveLength(1));
+    expect(design.shown.state.design.steps[0]?.input["close"]).toBeUndefined();
+  } finally {
+    design.close();
+  }
+});
