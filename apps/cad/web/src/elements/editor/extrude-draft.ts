@@ -69,6 +69,10 @@ export function profile(step: Step, open: OpenDesign): Choice | undefined {
   return { step, shape: shape && frame ? { ...shape, frame } : shape };
 }
 
+function savedDepth(input: ExtrudeInput | CutInput): Pick<Depth, "text" | "end"> {
+  return "end" in input ? { text: "10 mm", end: input.end } : { text: input.distance };
+}
+
 export function existing(open: OpenDesign, step: Step): Depth | undefined {
   const input = extrusionInputOf(step);
   if (!input) return undefined;
@@ -83,11 +87,11 @@ export function existing(open: OpenDesign, step: Step): Depth | undefined {
     source,
     shape,
     step,
-    text: "distance" in input ? input.distance : "10 mm",
+    ...savedDepth(input),
   } as const;
   if (!("target" in input)) return draft;
   const target = targetsOf(open).find(({ id }) => id === input.target.body);
-  return target && { ...draft, target, reverse: input.reverse, end: "end" in input ? input.end : undefined };
+  return target && { ...draft, target, reverse: input.reverse };
 }
 
 /** A new cut into its support goes inward. Reopened cuts use only their stored direction. */
