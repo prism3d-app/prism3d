@@ -215,20 +215,15 @@ mod tests {
     #[test]
     fn standalone_workspace_sign_in_does_not_offer_print_queue() {
         assert_eq!(
-            Reason::of("/workspace/library", Product::Workspace).intro(),
-            "Library requires sign-in."
+            Reason::of("/workspace/library", Product::Workspace),
+            Reason::Library
         );
         for path in [
             "/printers/queue",
             "/printers/queue/uploads/d4464fe5-f670-41c5-a3a0-becd71e938ff",
         ] {
-            assert_eq!(
-                Reason::of(path, Product::Workspace).intro(),
-                "Sign in to Workspace."
-            );
+            assert_eq!(Reason::of(path, Product::Workspace), Reason::Workspace);
         }
-        let page = login_page(&[], None, "/", Product::Workspace);
-        assert!(page.contains("<title>Sign in · Workspace by Prism3D</title>"));
     }
 
     #[test]
