@@ -17,7 +17,7 @@ use super::{ApprovalError, PollAssertion, TrustError};
 
 /// This profile has separate signing keys and types for each direction.
 const ALGORITHM: Algorithm = Algorithm::ES256;
-const POLL_TYPE: &str = "prism3d-installation-poll+jwt";
+pub(super) const POLL_TYPE: &str = "prism3d-installation-poll+jwt";
 pub(super) const RESULT_TYPE: &str = "prism3d-approval-result+jwt";
 /// Use fresh authentication for each attempt; no assertion is valid beyond its request.
 pub(super) const POLL_LIFETIME: Duration = Duration::from_secs(30);
@@ -53,7 +53,7 @@ impl InstallationKey {
         let claims = PollClaims {
             iss: request.installation(),
             sub: request.installation(),
-            aud: endpoint.as_str(),
+            aud: endpoint.as_str().to_owned(),
             request_id: request.id(),
             iat: now,
             exp: request.expires_at().min(now.after(POLL_LIFETIME)),
@@ -158,7 +158,7 @@ pub(super) fn assertion_header(kind: &str, key_id: &str) -> Header {
     header
 }
 
-fn assertion_key_id(token: &str, kind: &str) -> Result<String, ApprovalError> {
+pub(super) fn assertion_key_id(token: &str, kind: &str) -> Result<String, ApprovalError> {
     if token.len() > MAX_ASSERTION_BYTES {
         return Err(ApprovalError::Header);
     }
@@ -171,7 +171,7 @@ fn assertion_key_id(token: &str, kind: &str) -> Result<String, ApprovalError> {
     Ok(id.to_owned())
 }
 
-fn token_policy(issuer: &str, audience: impl ToString) -> Validation {
+pub(super) fn token_policy(issuer: &str, audience: impl ToString) -> Validation {
     let mut policy = Validation::new(ALGORITHM);
     policy.set_required_spec_claims(&["iss", "aud", "sub", "exp"]);
     policy.set_issuer(&[issuer]);
@@ -182,15 +182,16 @@ fn token_policy(issuer: &str, audience: impl ToString) -> Validation {
     policy
 }
 
-#[derive(Serialize)]
-struct PollClaims<'a> {
-    iss: InstallationId,
-    sub: InstallationId,
-    aud: &'a str,
-    request_id: RequestId,
-    iat: ServerTime,
-    exp: ServerTime,
-    jti: Uuid,
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PollClaims {
+    pub iss: InstallationId,
+    pub sub: InstallationId,
+    pub aud: String,
+    pub request_id: RequestId,
+    pub iat: ServerTime,
+    pub exp: ServerTime,
+    pub jti: Uuid,
 }
 
 #[derive(Deserialize, Serialize)]

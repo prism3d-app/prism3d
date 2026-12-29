@@ -120,7 +120,17 @@ and [Whichever comes first](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?
 Either interval can make a combined task due; Mark done restarts both. If a
 backdated completion has no known hours, say so. Only measured print time
 advances the hour interval; correcting or resetting the displayed meter is not
-printing. Manufacturer-recommended defaults are separate (#1324).
+printing.
+
+With [#1324](https://github.com/prism3d-app/prism3d/issues/1324), **Recommended tasks**
+shows the manufacturer defaults for the exact saved model. New and existing
+shared printers start with [verified defaults](../../apps/printers/service/src/printers/maintenance/recommendations/catalog-sources.md) on.
+Each task links to its published source, and a range shows both the original
+bounds and the midpoint Prism3D uses. The [range editor](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1687-584)
+preserves halves and uses the same schedule and completion workflow.
+An Admin can turn individual recommendations off or pause all of them
+without pausing custom tasks. Offer **Enter hours** when a recommended
+hour reminder lacks a meter. This is not an onboarding step or printer command.
 
 The [#1321](https://github.com/prism3d-app/prism3d/issues/1321) log remains available
 for standalone work, independent of a task’s schedule.
@@ -132,12 +142,12 @@ Allow backdating and optional free text for the part and note. Show the author a
 [confirmed removal](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1668-1233)
 only for the author and Admins. The [printer removal confirmation](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=488-196)
 says maintenance history is deleted, and removing a printer does not stop an active print.
-Omit print-hour, recommended-task and stock controls until their own issues. No maintenance
+Stock controls are separate. No maintenance
 view or action contacts equipment or blocks, delays or pauses a print.
 
 **Filament** contains **My spools** (`/filament/spools`), **Catalog** (`/filament/catalog`) and **Places** (`/filament/places`). Bare `/filament` opens My spools. Each section stores its own last address and scroll position for the verified visit, like Workspace. Spool labels and stock forms belong to My spools; forms do not become return addresses. The plate check belongs to All printers.
 
-Settings opens at `/settings`. CAD and Slicer are their own apps, in Workspace by Prism3D and the full bundle. Neither is offered at phone screen size. Compose the tools from small elements, not iframe panels. The slicer has one plate editor and preview, first for server slicing and later also for our browser engine ([ADR 0034](../adr/0034-slicing.md)). WebAssembly runs the browser engines, not the pages ([ADR 0008](../adr/0008-frontend-composition.md#one-slicer-interface-two-execution-locations)).
+Settings opens at `/settings`. CAD and Slicer are their own apps, in Workspace by Prism3D and the full bundle. Neither is offered at phone screen size. Compose the tools from small elements, not iframe panels. Slicer has one plate editor and preview. Show the chosen engine separately from where it runs. Default to this device; explain what will be uploaded before a person chooses an optional server job ([ADR 0034](../adr/0034-slicing.md)). WebAssembly runs the browser engines, not the pages ([ADR 0008](../adr/0008-frontend-composition.md#one-slicer-interface-two-execution-locations)).
 
 In [Settings](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=451-365), `/settings` opens **General** (sign-in, people, Home Assistant, and network). The Sign-in card shows local Admins the configured providers, not a switch. Settings has no Sign out button and no Appearance card: [both are in the sidebar](#the-screen). **Printers** (`/settings?category=printers`) holds [Default view and Cameras view](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=844-37851) for the signed-in profile. Cameras starts with all open tiles live and shows printers without cameras. In **A set number**, the default is two live feeds (including any floating feed), allocated in display order; the rest refresh snapshots every ten seconds by default. **Paused until played** opens a feed only after Play or Float. **Filament** (`/settings?category=filament`) holds Filament API clients and Spoolman access. **Library** (`/settings?category=projects`) holds storage, Discover, and **Project configuration** for [revision policy editing](projects.md#revision-policies). Omit a category with no available sections. Mark browser, workshop, and profile settings where they appear; changing the category neither saves nor discards an open editor. Reload and sign-in returns keep the requested category.
 

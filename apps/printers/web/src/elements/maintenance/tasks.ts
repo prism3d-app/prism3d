@@ -2,6 +2,7 @@ import { html, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import type { Entry, Log, Printer, Task } from "./api";
 import { performed } from "./editor";
+import { hasRange, intervalChoice, recommendationSummary, sourceLink } from "./recommendations";
 import { dateReminder, hoursReminder, intervalLabel } from "./task-schedule";
 
 export interface TaskActions {
@@ -17,24 +18,28 @@ export interface TaskActions {
   readonly author: (entry: Entry) => string;
 }
 
-function actionButtons(task: Task, due: boolean, actions: TaskActions) {
+function actionButtons(task: Task, state: ReturnType<typeof taskState>, actions: TaskActions) {
   const entry = actions.receipt(task);
   return html`<div class="printers-maintenance-actions">
+    ${task.recommendation ? sourceLink(task.recommendation) : nothing}
     ${entry ? completionActions(entry, actions) : nothing}
     ${
-      task.enabled && (!entry || due)
+      active(state) && (!entry || state === "due")
         ? html`
-      <button type="button" data-action=${due ? "secondary" : "text"}
+      <button type="button" data-action=${state === "due" ? "secondary" : "text"}
         ?disabled=${actions.busy} @click=${() => actions.complete(task)}>Mark done</button>`
         : nothing
     }
-    ${
-      actions.admin
-        ? html`<button type="button" data-action="text" aria-label=${`Edit task: ${task.work}${task.part ? ` · ${task.part}` : ""}`}
-        ?disabled=${actions.busy} @click=${() => actions.edit(task)}>Edit</button>`
-        : nothing
-    }
+    ${actions.admin ? editButton(task, actions) : nothing}
   </div>`;
+}
+
+function editButton(task: Task, { busy, edit }: TaskActions) {
+  const range = task.recommendation && hasRange(task.recommendation);
+  const label = range ? "Change interval" : "Edit task";
+  return html`<button type="button" data-action=${range ? "secondary" : "text"}
+    aria-label=${`${label}: ${task.work}${task.part ? ` · ${task.part}` : ""}`}
+    ?disabled=${busy} @click=${() => edit(task)}>${range ? label : "Edit"}</button>`;
 }
 
 function completionActions(entry: Entry, actions: Pick<TaskActions, "busy" | "details" | "undo">) {
@@ -45,32 +50,43 @@ function completionActions(entry: Entry, actions: Pick<TaskActions, "busy" | "de
 }
 
 function taskState(task: Task) {
+  if (task.recommendation?.paused) return "paused";
   return !task.enabled ? "off" : task.is_due ? "due" : "scheduled";
+}
+
+function active(state: ReturnType<typeof taskState>) {
+  return state === "due" || state === "scheduled";
 }
 
 function taskRow(task: Task, today: string, printer: Printer | undefined, actions: TaskActions, linked: boolean) {
   const receipt = actions.receipt(task);
   const state = taskState(task);
   return html`<li>
-    <article aria-label=${task.work} class="printers-maintenance-entry" data-task-state=${state}>
+    <article aria-label=${task.work} class="printers-maintenance-entry" data-task-state=${state}
+      data-task-recommendation=${intervalChoice(task.recommendation)}>
       <div class="printers-maintenance-caption">
         <h3 class="printers-maintenance-work">${task.work}${task.part ? ` · ${task.part}` : ""}</h3>
-        ${taskSummary(task, today, receipt)}
-        ${hoursReminder(task, printer?.print_hours)}
-        ${
-          task.interval_unit !== null && task.last_done_on === null
-            ? html`<p class="printers-maintenance-hint">Counting from ${performed(task.created_on)}, when this task was added.</p>`
-            : nothing
-        }
+        ${taskSummary(task, today, receipt, state)}
+        ${task.recommendation ? recommendationSummary(task.recommendation) : nothing}
+        ${active(state) ? hoursReminder(task, printer?.print_hours) : nothing}
+        ${active(state) ? creationBaseline(task) : nothing}
         ${linked && printer ? html`<a class="link-chip" href=${actions.href(printer)}>${printer.name}</a>` : nothing}
       </div>
-      ${actionButtons(task, state === "due", actions)}
+      ${actionButtons(task, state, actions)}
     </article>
   </li>`;
 }
 
-function taskSummary(task: Task, today: string, receipt: Entry | undefined) {
-  const reminder = task.enabled ? dateReminder(task, today) : "Turned off";
+function creationBaseline(task: Task) {
+  const hasCountdown = task.interval_unit !== null || (task.recommendation && task.print_seconds_remaining !== null);
+  if (task.last_done_on !== null || !hasCountdown) return nothing;
+  return html`<p class="printers-maintenance-hint" data-reminder-baseline="created">
+    Counting from ${performed(task.created_on)}, when this task was added.</p>`;
+}
+
+function taskSummary(task: Task, today: string, receipt: Entry | undefined, state: ReturnType<typeof taskState>) {
+  const reminder =
+    state === "paused" ? "Recommendations paused" : state === "off" ? "Turned off" : dateReminder(task, today);
   return html`<p class="printers-maintenance-muted">
     ${receipt ? html`Done ${performed(receipt.performed_on)} · ` : nothing}
     ${reminder !== nothing ? html`${reminder} · ` : nothing}${intervalLabel(task)}
@@ -78,7 +94,7 @@ function taskSummary(task: Task, today: string, receipt: Entry | undefined) {
 }
 
 function byReminder(first: Task, second: Task) {
-  const order = { due: 0, scheduled: 1, off: 2 } as const;
+  const order = { due: 0, scheduled: 1, off: 2, paused: 2 } as const;
   return (
     order[taskState(first)] - order[taskState(second)] ||
     byTrigger(first, second) ||
@@ -108,9 +124,9 @@ function rows(tasks: readonly Task[], log: Log, actions: TaskActions, printer?: 
 }
 
 export function dueSections(log: Log, actions: TaskActions) {
-  const active = log.tasks.filter((task) => task.enabled).sort(byReminder);
-  const due = active.filter((task) => task.is_due);
-  const upcoming = active.filter((task) => !task.is_due);
+  const reminders = log.tasks.filter((task) => active(taskState(task))).sort(byReminder);
+  const due = reminders.filter((task) => task.is_due);
+  const upcoming = reminders.filter((task) => !task.is_due);
   return html`
     <section class="printers-maintenance-card" aria-label="Due">
       <header class="printers-maintenance-heading">

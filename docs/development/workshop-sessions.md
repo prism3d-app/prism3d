@@ -176,6 +176,16 @@ after committing the session. The Host refuses the old sealed session format,
 so browsers signed in before the cutover need to sign in again. The release
 still uses remembered sessions until the browser mode choice is implemented.
 
+The local Host exposes `GET /api/session/browser` for the current browser's
+mode and deadlines, with no identifiers or bearer. It is a read and never
+renews idle time. `POST /api/session/browser/extend` requires the configured
+origin and the non-simple `X-Prism3D-Session-Action: stay-signed-in` header.
+It rechecks the current grant and credential and locks the same session before
+advancing idle time. It cannot extend a personal browser, revive an expired
+or revoked session, or move the absolute deadline. The API changes neither
+cookie nor direct-proof time. This is the server contract for a future
+deliberate **Stay signed in** action, not a poll or a release UI change.
+
 Admission rechecks the stored session, current grant and exact sign-in method.
 Cookie-based write rechecks apply the same configured-provider and issuer
 binding and hold the session after the profile and credential. Sign-out

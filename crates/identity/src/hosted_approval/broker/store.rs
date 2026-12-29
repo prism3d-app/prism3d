@@ -6,6 +6,7 @@ use sqlx::{AssertSqlSafe, Sqlite, SqlitePool, Transaction};
 use uuid::Uuid;
 
 use super::super::request::APPROVAL_WINDOW;
+use super::ceremony::store::{clear, expire_ceremonies};
 use super::{
     ApprovalRequest, Binding, BrokerAction, BrokerAssertion, BrokerAttempt, BrokerOutcome,
     BrokerStoreError, RegisteredWorkshop, RequestId, ResultId, ServerTime,
@@ -53,7 +54,7 @@ impl Row {
     }
 }
 
-type Write<'a> = Transaction<'a, Sqlite>;
+pub(super) type Write<'a> = Transaction<'a, Sqlite>;
 
 pub(super) async fn initialize(pool: &SqlitePool) -> Result<(), BrokerStoreError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
@@ -115,13 +116,8 @@ pub(super) async fn register(
     now: ServerTime,
 ) -> Result<(), BrokerStoreError> {
     let ends = request.expires_at();
-    if ends <= now || ends > now.after(APPROVAL_WINDOW) {
-        return Err(BrokerStoreError::Unavailable);
-    }
-    let binding = Binding {
-        nonce: request.nonce(),
-        purpose: request.purpose(),
-    };
+    let binding = registration_binding(workshop, request, now)?;
+    expire_ceremonies(tx, now).await?;
     let query = Query::insert()
         .into_table(REQUESTS)
         .columns([
@@ -160,6 +156,24 @@ pub(super) async fn register(
     } else {
         Err(BrokerStoreError::Unavailable)
     }
+}
+
+fn registration_binding(
+    workshop: &RegisteredWorkshop,
+    request: &ApprovalRequest,
+    now: ServerTime,
+) -> Result<Binding, BrokerStoreError> {
+    if request.installation() != workshop.installation
+        || request.origin() != &workshop.origin
+        || request.expires_at() <= now
+        || request.expires_at() > now.after(APPROVAL_WINDOW)
+    {
+        return Err(BrokerStoreError::Unavailable);
+    }
+    Ok(Binding {
+        nonce: request.nonce(),
+        purpose: request.purpose(),
+    })
 }
 
 pub(super) async fn find(
@@ -326,9 +340,10 @@ async fn transition(
     {
         return Err(BrokerStoreError::Unavailable);
     }
+    clear(tx, request).await?;
     Ok(())
 }
 
-fn db_time(now: ServerTime) -> Result<i64, BrokerStoreError> {
+pub(super) fn db_time(now: ServerTime) -> Result<i64, BrokerStoreError> {
     Ok(i64::try_from(now.unix_seconds())?)
 }

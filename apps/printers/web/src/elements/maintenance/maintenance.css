@@ -8,7 +8,7 @@ printers-maintenance {
 printers-maintenance .printers-maintenance-printer-layout {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  grid-template-areas: "tasks hours" "history hours";
+  grid-template-areas: "tasks sidebar" "history sidebar";
   grid-template-rows: auto 1fr;
   align-items: start;
   gap: var(--space-16) var(--space-20);
@@ -18,8 +18,10 @@ printers-maintenance .printers-maintenance-tasks {
   grid-area: tasks;
 }
 
-printers-maintenance .printers-maintenance-hours {
-  grid-area: hours;
+printers-maintenance .printers-maintenance-sidebar {
+  grid-area: sidebar;
+  display: grid;
+  gap: var(--space-16);
 }
 
 printers-maintenance .printers-maintenance-history {
@@ -126,10 +128,27 @@ printers-maintenance .printers-maintenance-entry {
 }
 
 printers-maintenance .printers-maintenance-work {
-  color: var(--ink);
+  color: var(--maintenance-work-ink, var(--ink));
   font: var(--type-body-strong);
   letter-spacing: normal;
   text-transform: none;
+}
+
+printers-maintenance .printers-maintenance-entry[data-task-state="paused"] {
+  --maintenance-work-ink: var(--muted);
+}
+
+printers-maintenance .printers-maintenance-manage {
+  cursor: pointer;
+  width: fit-content;
+}
+
+printers-maintenance .printers-maintenance-manage-content {
+  margin-block-start: var(--space-8);
+}
+
+printers-maintenance .printers-maintenance-enter-hours {
+  justify-self: start;
 }
 
 printers-maintenance .printers-maintenance-note {
@@ -214,7 +233,7 @@ printers-maintenance .printers-maintenance-tally {
 @container (max-width: 46rem) {
   printers-maintenance .printers-maintenance-printer-layout {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "tasks" "hours" "history";
+    grid-template-areas: "tasks" "history" "sidebar";
     grid-template-rows: auto;
   }
 }

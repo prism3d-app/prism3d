@@ -52,6 +52,7 @@ export function buildStep<const F extends Fields>(step: {
   readonly type: string;
   readonly version: number;
   readonly fields: F;
+  readonly invalidField?: StepType["invalidField"];
   run(input: InputOf<F>, site: Site): Made;
 }): BuildStep {
   return { ...step, run: (input, site) => step.run(input as Input & InputOf<F>, site) };

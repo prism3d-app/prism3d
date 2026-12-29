@@ -58,7 +58,7 @@ async fn touch(db: &Pool, secret: &Secret, now: DateTime<Utc>) -> bool {
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    accepted
+    accepted.is_some()
 }
 
 #[tokio::test]
@@ -224,6 +224,7 @@ async fn shared_activity_extends_only_idle_never_the_eight_hour_absolute_limit()
         current_row.idle_deadline,
         Some(start_time() + Duration::minutes(491))
     );
+    assert_eq!(current_row.window().idle_deadline, Some(deadline));
     assert_eq!(current_row.direct_proof_at, Some(start_time()));
     assert!(
         current(db.into(), INSTALLATION, &issued.secret, deadline)

@@ -1,6 +1,7 @@
 //! A workshop record, independent of printer sessions and device state.
 mod calendar;
 mod meter;
+pub(super) mod recommendations;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -37,6 +38,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route(PRINTER_LOG, axum::routing::post(add))
         .route(ENTRY, put(correct).delete(remove))
         .route(meter::ROUTE, put(meter::correct))
+        .route(recommendations::ROUTE, put(recommendations::set_enabled))
         .merge(calendar::routes())
         .layer(DefaultBodyLimit::max(BODY_LIMIT_BYTES))
 }
@@ -194,6 +196,16 @@ async fn write(
     printer: MachineId,
     action: Action,
 ) -> ApiResult<(Transaction<'static>, Access, GrantHold)> {
+    let (mut tx, actor, grant) = begin_write(state, headers, action).await?;
+    store::lock_printer(&mut tx, printer).await?;
+    Ok((tx, actor, grant))
+}
+
+async fn begin_write(
+    state: &AppState,
+    headers: &HeaderMap,
+    action: Action,
+) -> ApiResult<(Transaction<'static>, Access, GrantHold)> {
     let session = state.current_session(headers).await?;
     let (actor, grant) = session
         .hold(action)
@@ -201,12 +213,11 @@ async fn write(
         .map_err(internal("authorize printer maintenance"))?
         .ok_or(ApiError::Status(StatusCode::FORBIDDEN))?;
     check_displayed_access(headers, &actor)?;
-    let mut tx = state
+    let tx = state
         .pool
         .begin_read_committed()
         .await
         .map_err(internal("begin printer maintenance change"))?;
-    store::lock_printer(&mut tx, printer).await?;
     Ok((tx, actor, grant))
 }
 

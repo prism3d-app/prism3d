@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::broker::{Broker, GITHUB_SUBJECT, HOME_SUBJECT, ProviderEvidence, time};
 use super::*;
 
-mod tls;
+pub(in crate::hosted_approval) mod tls;
 
 #[derive(Clone)]
 struct Issuer {

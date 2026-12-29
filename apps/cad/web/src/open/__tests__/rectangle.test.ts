@@ -2,9 +2,11 @@ import { beforeEach, expect, test } from "bun:test";
 import { waitFor } from "@testing-library/dom";
 import { types as fixtureTypes, raised } from "../../build/__tests__/steps";
 import { type Design, EMPTY_DESIGN } from "../../design/design";
-import { StepTypes } from "../../design/step-types";
+import { readStepInput, StepTypes } from "../../design/step-types";
 import { freshStorage } from "../../drafts/__tests__/fresh";
 import { engine } from "../../engine/__tests__/model";
+import { rectangleStep } from "../../sketch/rectangle";
+import { sketchStep } from "../../sketch/sketch";
 import { STEP_TYPES } from "../../step-types";
 import { OpenDesign } from "../open-design";
 import { type Given, LocalWorker } from "./workers";
@@ -16,7 +18,8 @@ const DESIGN: Design = {
   ...EMPTY_DESIGN,
   parameters: [{ id: "p_wide", name: "side", kind: "length", value: "2 cm", note: "" }],
 };
-const INPUT = { plane: "xz", x: "-3 mm", y: "1 in", width: "side * 2", height: "8 mm" };
+const INPUT = { shape: "rectangle", plane: "xz", x: "-3 mm", y: "1 in", width: "side * 2", height: "8 mm" };
+const CIRCLE = { shape: "circle", plane: "yz", x: "2 mm", y: "1 in", diameter: "side" };
 
 const open = (source: Design | Blob = DESIGN, given: Given = {}) =>
   new OpenDesign(
@@ -51,7 +54,7 @@ test("the worker saves and reopens a rectangle's formula sources without creatin
         view: { number: 1, bodies: [] },
         state: {
           design: {
-            steps: [{ id: ID, type: "sketch", version: 1, name: "Rectangle", enabled: true, input: INPUT }],
+            steps: [{ id: ID, type: "sketch", version: 2, name: "Rectangle", enabled: true, input: INPUT }],
           },
         },
       }),
@@ -108,4 +111,40 @@ test("a later step can extrude the worker's resolved rectangle on its chosen pla
   } finally {
     opened.close();
   }
+});
+
+test("a circle saves formula text, reopens, and is a true circular profile for later steps", async () => {
+  const extrude = fixtureTypes.latest("extrude");
+  if (!extrude) throw new Error("Expected the extrusion fixture");
+  const given = { types: new StepTypes([rectangleStep, sketchStep, extrude]) };
+  const opened = open(DESIGN, given);
+  let restored: OpenDesign | undefined;
+  try {
+    expect(await opened.run({ ...add(), name: "Circle", input: CIRCLE })).toEqual({ ok: true, value: [ID] });
+    const file = await opened.pack();
+    if (!file) throw new Error("Expected a sketch package");
+    restored = open(file, given);
+    expect(await restored.opened).toBeUndefined();
+    expect(restored.shown.state.design.steps[0]).toMatchObject({ version: 2, input: CIRCLE });
+    const step = raised("s_solid", ID, "5 mm");
+    expect(
+      await restored.run({ type: "step.add", step: step.type, id: step.id, name: step.name, input: step.input }),
+    ).toMatchObject({ ok: true });
+    const design = restored;
+    await waitFor(() => expect(design.shown.view?.bodies).toEqual(["s_solid/1"]));
+    const measured = await design.measure(design.shown.state.number, [{ body: "s_solid/1", kind: "body", index: 0 }]);
+    if (measured?.kind !== "body") throw new Error("Expected a body");
+    expect(measured.sizeMm[0]).toBeCloseTo(5, 6);
+    expect(measured.sizeMm[1]).toBeCloseTo(20, 6);
+    expect(measured.volumeMm3).toBeCloseTo(Math.PI * 100 * 5, 5);
+  } finally {
+    restored?.close();
+    opened.close();
+  }
+});
+
+test("the sketch schema rejects sizes from the wrong shape and requires the size for the chosen shape", () => {
+  expect(readStepInput(sketchStep, { ...CIRCLE, width: "8 mm" })).toEqual({ ok: false, field: "input.width" });
+  expect(readStepInput(sketchStep, { ...CIRCLE, diameter: undefined })).toEqual({ ok: false, field: "input.diameter" });
+  expect(readStepInput(sketchStep, { ...INPUT, height: undefined })).toEqual({ ok: false, field: "input.height" });
 });

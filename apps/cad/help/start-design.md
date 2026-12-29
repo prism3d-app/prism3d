@@ -13,7 +13,7 @@ On a computer, sign in and choose **Workspace → CAD**. You can also bookmark `
 
 To open an earlier saved version, find it in the project's [revision history](help:projects.revisions) and choose **Open in CAD** on that row. Browser **Back** returns to the same revision. If another design is open, CAD asks you to close it before opening the selected save.
 
-CAD can open a design, show its saved model, list its sizes, steps and bodies, and save it to Library. You can draw a rectangle as a sketch; turning the sketch into a solid is not available yet.
+CAD can open a design, show its saved model, list its sizes, steps and bodies, and save it to Library. You can draw rectangles and circles as sketches; turning a sketch into a solid is not available yet.
 
 ## Draw a rectangle
 
@@ -22,6 +22,10 @@ CAD can open a design, show its saved model, list its sizes, steps and bodies, a
 3. Choose **Finish sketch** to add it to **Steps**, or **Cancel** to leave the design unchanged. The rectangle is a closed outline, not a body.
 
 Choose the sketch's name in **Steps** to reopen it and change its position or size. **Undo** and **Redo** apply to completed changes. Changing the width or height does not move the corner; changing the corner does not resize the rectangle.
+
+## Draw a circle
+
+Start a sketch on a base plane, then choose **Circle** in the drawing tools. Pick the center and then a point on the rim, or type the center coordinates and an exact **Diameter**. Choose **Place circle** when entering values, then **Finish sketch** to add the closed outline to **Steps**. Reopen it to change the diameter without moving the center, or change the center without resizing it.
 
 ## Look around a model
 

@@ -26,6 +26,7 @@ export const atlas: Printer = {
   model: "Snapmaker U1",
   location: "Lab",
   print_hours: unavailableHours,
+  recommendations: null,
 };
 export const entry: Entry = {
   id: "cleaned",
@@ -54,6 +55,7 @@ export const calendarTask: Task = {
   print_seconds_remaining: null,
   enabled: true,
   is_due: true,
+  recommendation: null,
 };
 export const mockToday = "2024-03-01";
 

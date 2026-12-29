@@ -1,22 +1,23 @@
 import { html, nothing, svg } from "lit";
-import type { Units } from "../../design/design";
-import { unit } from "../../design/formula/quantity";
 import type { Plane } from "../../engine/engine";
-import type { RectangleInput, readRectangle } from "../../sketch/rectangle";
+import type { SketchShape } from "../../sketch/sketch";
+import type { Corner } from "./sketch-input";
 
-export type Corner = readonly [x: number, y: number];
-export type Rectangle = NonNullable<ReturnType<typeof readRectangle>>;
 type Area = readonly [x: number, y: number, width: number, height: number];
 
 export const planeAxes = { xy: ["X", "Y"], xz: ["X", "Z"], yz: ["Y", "Z"] } as const;
 export const planes = ["xy", "xz", "yz"] as const;
 
 /** Display coordinates use down for positive Y; sketch coordinates use up. */
-export function sheetArea(rectangle?: Rectangle): Area {
-  if (!rectangle) return [-60, -50, 120, 100];
-  const { x, y, width, height } = rectangle;
-  const span = Math.max(width, height, 1) * 1.35;
-  return [x + (width - span) / 2, -y - (height + span) / 2, span, span];
+export function sheetArea(shape?: SketchShape): Area {
+  if (!shape) return [-60, -50, 120, 100];
+  const { x, y } = shape;
+  const [cx, cy, size] =
+    shape.shape === "circle"
+      ? [x, y, shape.diameter]
+      : [x + shape.width / 2, y + shape.height / 2, Math.max(shape.width, shape.height)];
+  const span = Math.max(size, 1) * 1.35;
+  return [cx - span / 2, -cy - span / 2, span, span];
 }
 
 export function pointOnSheet(
@@ -33,37 +34,19 @@ export function pointOnSheet(
   return [x + u, -(y + v)];
 }
 
-function sizeIn(mm: number, units: Units) {
-  return `${Number((mm / (unit(units)?.value ?? 1)).toFixed(4))} ${units}`;
-}
-
-/** Associate the rectangle with its lower-left corner, whichever order the person clicked. */
-export function byCorners(plane: Plane, [ax, ay]: Corner, [bx, by]: Corner, units: Units): RectangleInput {
-  return {
-    plane,
-    x: sizeIn(Math.min(ax, bx), units),
-    y: sizeIn(Math.min(ay, by), units),
-    width: sizeIn(Math.abs(bx - ax), units),
-    height: sizeIn(Math.abs(by - ay), units),
-  };
-}
-
-export function atCorner(input: RectangleInput, [x, y]: Corner, units: Units): RectangleInput {
-  return { ...input, x: sizeIn(x, units), y: sizeIn(y, units), width: "", height: "" };
-}
-
 interface Sheet {
   readonly area: Area;
   readonly plane: Plane;
-  readonly rectangle: Rectangle | undefined;
+  readonly shape: SketchShape | undefined;
   readonly corner: Corner | undefined;
   readonly pending: boolean;
+  readonly sizeOnRelease: boolean;
   readonly click: (point: Corner) => void;
   readonly move: (point: Corner | undefined) => void;
 }
 
 /** A flat workspace; pointer positions and the numeric fields use the same coordinates. */
-export function sketchSheet({ area, plane, rectangle, corner, pending, click, move }: Sheet) {
+export function sketchSheet({ area, plane, shape, corner, pending, sizeOnRelease, click, move }: Sheet) {
   const [x, y, width, height] = area;
   const spacing = 10 ** Math.floor(Math.log10(width / 8));
   const [across, up] = planeAxes[plane];
@@ -73,9 +56,17 @@ export function sketchSheet({ area, plane, rectangle, corner, pending, click, mo
     const point = from(event);
     if (point) click(point);
   };
+  const capture = (event: PointerEvent) => {
+    if (sizeOnRelease && event.isPrimary && event.button === 0)
+      (event.currentTarget as Element).setPointerCapture(event.pointerId);
+  };
+  const release = (event: PointerEvent) => {
+    if (sizeOnRelease && event.isPrimary && event.button === 0) pick(event);
+  };
   return html`
     <svg class="cad-editor-sketch-sheet" role="img" aria-label=${`${plane.toUpperCase()} sketch canvas`}
-      viewBox=${area.join(" ")} @click=${pick} @pointermove=${(event: PointerEvent) => move(from(event))}
+      viewBox=${area.join(" ")} @click=${sizeOnRelease ? nothing : pick} @pointerdown=${capture}
+      @pointerup=${release} @pointermove=${(event: PointerEvent) => move(from(event))}
       @pointerleave=${() => move(undefined)}>
       <defs>
         <pattern id="cad-sketch-grid" width=${spacing} height=${spacing} patternUnits="userSpaceOnUse">
@@ -85,14 +76,25 @@ export function sketchSheet({ area, plane, rectangle, corner, pending, click, mo
       <rect x=${x} y=${y} width=${width} height=${height} fill="url(#cad-sketch-grid)" />
       <path class="cad-editor-sketch-axes" d=${`M ${x} 0 H ${x + width} M 0 ${y} V ${y + height}`} />
       <circle class="cad-editor-sketch-origin" cx="0" cy="0" r=${width / 200} />
+      ${shape ? outline(shape, pending, width / 160) : nothing}
       ${
-        rectangle
-          ? svg`<rect class="cad-editor-sketch-outline" ?data-preview=${pending}
-              x=${rectangle.x} y=${-rectangle.y - rectangle.height}
-              width=${rectangle.width} height=${rectangle.height} />`
+        corner && shape?.shape !== "circle"
+          ? svg`<circle class="cad-editor-sketch-corner" cx=${corner[0]} cy=${-corner[1]} r=${width / 160} />`
           : nothing
       }
-      ${corner ? svg`<circle class="cad-editor-sketch-corner" cx=${corner[0]} cy=${-corner[1]} r=${width / 160} />` : nothing}
     </svg>
     <p class="cad-editor-sketch-axes-key">Across: ${across} · Up: ${up}</p>`;
+}
+
+function outline(shape: SketchShape, pending: boolean, marker: number) {
+  const { x, y } = shape;
+  if (shape.shape === "circle") {
+    const r = shape.diameter / 2;
+    return svg`
+      <circle class="cad-editor-sketch-outline" ?data-preview=${pending} cx=${x} cy=${-y} r=${r} />
+      <path class="cad-editor-sketch-axes" stroke-dasharray="4 4" d=${`M ${x - r} ${-y} H ${x + r}`} />
+      <circle class="cad-editor-sketch-corner" cx=${x} cy=${-y} r=${marker} />`;
+  }
+  return svg`<rect class="cad-editor-sketch-outline" ?data-preview=${pending} x=${x}
+    y=${-y - shape.height} width=${shape.width} height=${shape.height} />`;
 }

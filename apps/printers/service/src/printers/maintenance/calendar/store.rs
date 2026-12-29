@@ -11,20 +11,32 @@ use crate::error::{ApiError, ApiResult, internal};
 use crate::permissions::Access;
 use crate::printers::hours::{HoursReading, HoursStore};
 
-use super::{TaskDraft, Unit, schedule};
-use crate::printers::maintenance::store::{LOG, visible_printers};
+use super::{
+    TaskSpec, Unit,
+    schedule::{self, Count},
+};
+use crate::printers::maintenance::{
+    recommendations::{self, Source},
+    store::{LOG, visible_printers},
+};
 
-const TASKS: &str = "printer_maintenance_tasks";
+pub(in crate::printers::maintenance) const TASKS: &str = "printer_maintenance_tasks";
 
 #[derive(sqlx::FromRow, Serialize)]
-pub(in crate::printers::maintenance) struct Task {
+struct Task {
     id: Uuid,
     printer_id: Uuid,
     work: String,
     part: Option<String>,
+    #[serde(skip)]
     interval_count: Option<i32>,
+    #[serde(skip)]
+    interval_count_half: bool,
     interval_unit: Option<String>,
+    #[serde(skip)]
     interval_hours: Option<i32>,
+    #[serde(skip)]
+    interval_hours_half: bool,
     enabled: bool,
     created_on: NaiveDate,
     last_done_on: Option<NaiveDate>,
@@ -32,16 +44,34 @@ pub(in crate::printers::maintenance) struct Task {
     created_print_progress: Option<i64>,
     #[serde(skip)]
     last_done_print_progress: Option<i64>,
+    #[serde(skip)]
+    #[sqlx(flatten)]
+    recommendation: recommendations::StoredSource,
 }
 
 #[derive(Serialize)]
 pub(in crate::printers::maintenance) struct ScheduledTask {
     #[serde(flatten)]
     task: Task,
+    interval_count: Option<Count>,
+    interval_hours: Option<Count>,
+    recommendation: Option<Source>,
     due_on: Option<NaiveDate>,
     is_due: bool,
     due_at_print_seconds: Option<i64>,
     print_seconds_remaining: Option<i64>,
+}
+
+impl ScheduledTask {
+    pub(in crate::printers::maintenance) fn printer_needing_hours(&self) -> Option<Uuid> {
+        (self.interval_hours.is_some()
+            && self.task.enabled
+            && self
+                .recommendation
+                .as_ref()
+                .is_some_and(|source| !source.paused()))
+        .then_some(self.task.printer_id)
+    }
 }
 
 impl Task {
@@ -50,9 +80,17 @@ impl Task {
         today: NaiveDate,
         hours: Option<&HoursReading>,
     ) -> sqlx::Result<ScheduledTask> {
+        let calendar = self.interval_count.map(|whole| Count {
+            whole,
+            half: self.interval_count_half,
+        });
+        let interval_hours = self.interval_hours.map(|whole| Count {
+            whole,
+            half: self.interval_hours_half,
+        });
         let due_on = schedule::date(
             self.interval_unit.as_deref(),
-            self.interval_count,
+            calendar,
             self.last_done_on.unwrap_or(self.created_on),
         )?;
         // A completion whose hours are unknown cannot fall back to the task's
@@ -63,7 +101,7 @@ impl Task {
             self.created_print_progress
         };
         let print_seconds_remaining = schedule::seconds_remaining(
-            self.interval_hours,
+            interval_hours,
             baseline,
             hours.and_then(|reading| reading.progress_seconds),
         );
@@ -71,8 +109,15 @@ impl Task {
             hours.and_then(|reading| reading.seconds),
             print_seconds_remaining,
         );
+        let recommendation =
+            self.recommendation
+                .source(calendar, self.interval_unit.as_deref(), interval_hours);
+        let active = self.enabled && !recommendation.as_ref().is_some_and(Source::paused);
         Ok(ScheduledTask {
-            is_due: self.enabled && schedule::due(today, due_on, print_seconds_remaining),
+            is_due: active && schedule::due(today, due_on, print_seconds_remaining),
+            interval_count: calendar,
+            interval_hours,
+            recommendation,
             task: self,
             due_on,
             due_at_print_seconds,
@@ -99,8 +144,10 @@ fn visible(actor: &Access) -> SelectStatement {
                 "work",
                 "part",
                 "interval_count",
+                "interval_count_half",
                 "interval_unit",
                 "interval_hours",
+                "interval_hours_half",
                 "enabled",
                 "created_on",
                 "created_print_progress",
@@ -114,6 +161,13 @@ fn visible(actor: &Access) -> SelectStatement {
         )
         .from(TASKS)
         .left_join(LOG, Expr::col((LOG, "id")).in_subquery(last_done))
+        .left_join(
+            recommendations::TABLE,
+            Expr::col((recommendations::TABLE, "task_id")).equals((TASKS, "id")),
+        )
+        .columns(recommendations::SOURCE_COLUMNS.map(|column| (recommendations::TABLE, column)))
+        .expr_as(recommendations::paused(), "recommendation_paused")
+        .and_where(recommendations::current_model())
         .and_where(
             Expr::col((TASKS, "printer_id"))
                 .in_subquery(visible_printers(actor).column("id").take()),
@@ -165,13 +219,13 @@ pub(super) async fn due(pool: &Pool, actor: &Access, today: NaiveDate) -> sqlx::
     Ok(Due { counts })
 }
 
-pub(super) async fn insert(
+pub(in crate::printers::maintenance) async fn insert(
     tx: &mut Transaction<'_>,
     printer: Uuid,
     id: Uuid,
     created_on: NaiveDate,
     print_progress: Option<i64>,
-    draft: &TaskDraft,
+    draft: &TaskSpec,
 ) -> sqlx::Result<()> {
     let insert = Query::insert()
         .into_table(TASKS)
@@ -181,8 +235,10 @@ pub(super) async fn insert(
             "work",
             "part",
             "interval_count",
+            "interval_count_half",
             "interval_unit",
             "interval_hours",
+            "interval_hours_half",
             "created_on",
             "created_print_progress",
         ])
@@ -191,9 +247,11 @@ pub(super) async fn insert(
             printer.into(),
             draft.work.as_str().into(),
             draft.part.as_deref().into(),
-            draft.interval_count.into(),
+            draft.interval_count.map(|count| count.whole).into(),
+            draft.interval_count.is_some_and(|count| count.half).into(),
             draft.interval_unit.map(Unit::name).into(),
-            draft.interval_hours.into(),
+            draft.interval_hours.map(|count| count.whole).into(),
+            draft.interval_hours.is_some_and(|count| count.half).into(),
             created_on.into(),
             print_progress.into(),
         ])
@@ -205,13 +263,29 @@ fn identified(printer: Uuid, task: Uuid) -> Expr {
     Expr::col("printer_id")
         .eq(printer)
         .and(Expr::col("id").eq(task))
+        .and(recommendations::current_model())
+}
+
+pub(super) async fn has_hours_baseline(
+    tx: &mut Transaction<'_>,
+    printer: Uuid,
+    task: Uuid,
+) -> ApiResult<bool> {
+    let read = Query::select()
+        .expr(Expr::col("created_print_progress").is_not_null())
+        .from(TASKS)
+        .and_where(identified(printer, task))
+        .take();
+    query_tx!(tx, read, query_scalar_with, fetch_optional)
+        .map_err(internal("check task print-hour baseline"))?
+        .ok_or(ApiError::Status(StatusCode::NOT_FOUND))
 }
 
 pub(super) async fn edit(
     tx: &mut Transaction<'_>,
     printer: Uuid,
     task: Uuid,
-    draft: TaskDraft,
+    draft: TaskSpec,
     enabled: bool,
     print_progress: Option<i64>,
 ) -> ApiResult<()> {
@@ -219,9 +293,23 @@ pub(super) async fn edit(
         .table(TASKS)
         .value("work", draft.work)
         .value("part", draft.part)
-        .value("interval_count", draft.interval_count)
+        .value(
+            "interval_count",
+            draft.interval_count.map(|count| count.whole),
+        )
+        .value(
+            "interval_count_half",
+            draft.interval_count.is_some_and(|count| count.half),
+        )
         .value("interval_unit", draft.interval_unit.map(Unit::name))
-        .value("interval_hours", draft.interval_hours)
+        .value(
+            "interval_hours",
+            draft.interval_hours.map(|count| count.whole),
+        )
+        .value(
+            "interval_hours_half",
+            draft.interval_hours.is_some_and(|count| count.half),
+        )
         .value(
             "created_print_progress",
             Func::coalesce([
@@ -262,16 +350,17 @@ pub(super) async fn active_description(
 ) -> ApiResult<(String, Option<String>)> {
     let mut query = Query::select()
         .columns(["enabled", "work", "part"])
+        .expr(recommendations::paused())
         .from(TASKS)
         .and_where(identified(printer, task))
         .take();
     // Keep the task's enabled state, name and part stable until its log entry commits.
     lock(&mut query, tx.engine(), LockType::Share);
-    let (active, work, part): (bool, String, Option<String>) =
+    let (active, work, part, paused): (bool, String, Option<String>, bool) =
         query_tx!(tx, query, query_as_with, fetch_optional)
             .map_err(internal("read maintenance task for completion"))?
             .ok_or(ApiError::Status(StatusCode::NOT_FOUND))?;
-    if !active {
+    if !active || paused {
         return Err(ApiError::CodedRefusal {
             code: "maintenance_task_off",
             reason: "Turn the task on before marking it done.",

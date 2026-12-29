@@ -1,8 +1,10 @@
 //! Private Prism3D Identity approval state, independent of the Workshop database.
 //!
-//! These operations begin after caller authentication and verified origin lookup,
-//! or after explicit hosted confirmation. This module provides no network routes.
+//! The store begins after caller authentication and verified origin lookup,
+//! or after explicit hosted confirmation. `http` implements those checks at the wire boundary.
 
+mod ceremony;
+pub mod http;
 mod store;
 
 use std::fmt;
@@ -201,9 +203,6 @@ impl BrokerStore {
         request: &ApprovalRequest,
         clock: impl FnOnce() -> ServerTime,
     ) -> Result<(), BrokerStoreError> {
-        if request.installation() != workshop.installation || request.origin() != &workshop.origin {
-            return Err(BrokerStoreError::Unavailable);
-        }
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         store::register(&mut tx, workshop, request, clock()).await?;
         tx.commit().await?;
@@ -322,6 +321,10 @@ pub enum BrokerStoreError {
     Replay,
     #[error("invalid confirmed provider evidence")]
     InvalidEvidence,
+    #[error("stored workshop origin is invalid")]
+    StoredOrigin(#[source] super::TrustError),
+    #[error("too many provider attempts for the approval")]
+    AttemptLimit,
 }
 
 #[cfg(test)]

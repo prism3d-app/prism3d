@@ -1,7 +1,9 @@
 import { html, nothing } from "lit";
-import { calendarUnit, type Draft, type Entry, type Task, type TaskDraft } from "./api";
+import type { Draft, Entry, Task, TaskDraft } from "./api";
 import { performed, saveActions, submit } from "./editor";
+import { intervalChoice, recommendationSummary, sourceLink } from "./recommendations";
 import { type RepeatChoice, repeatFields } from "./task-schedule";
+import { calendarInterval, calendarUnit, hourInterval } from "./wire";
 
 interface Actions {
   readonly busy: boolean;
@@ -15,15 +17,18 @@ function text(form: FormData, name: string) {
 
 export function taskDraft(form: HTMLFormElement, mode: RepeatChoice["mode"]): TaskDraft | undefined {
   const fields = new FormData(form);
+  const hours = hourInterval.safeParse(Number(fields.get("interval_hours")));
+  if (mode !== "calendar" && !hours.success) return;
   const draft = {
     work: text(fields, "work"),
     part: text(fields, "part") || null,
-    interval_hours: mode === "calendar" ? null : Number(fields.get("interval_hours")),
+    interval_hours: mode === "calendar" ? null : (hours.data ?? null),
   };
   if (mode === "hours") return { ...draft, interval_count: null, interval_unit: null };
   const unit = calendarUnit.safeParse(fields.get("interval_unit"));
-  if (!unit.success) return;
-  return { ...draft, interval_count: Number(fields.get("interval_count")), interval_unit: unit.data };
+  const count = calendarInterval.safeParse(Number(fields.get("interval_count")));
+  if (!unit.success || !count.success) return;
+  return { ...draft, interval_count: count.data, interval_unit: unit.data };
 }
 
 export function detailsDraft(form: HTMLFormElement, entry: Entry): Draft {
@@ -43,9 +48,12 @@ export function taskForm(
   actions: Actions & { readonly remove?: (form: HTMLFormElement) => void },
 ) {
   const name = task ? "Edit task" : "Add task";
-  return html`<form class="printers-maintenance-card printers-maintenance-form" aria-label=${name} @submit=${submit(actions.save)}>
+  const recommendation = task?.recommendation;
+  return html`<form class="printers-maintenance-card printers-maintenance-form" aria-label=${name}
+    data-task-recommendation=${intervalChoice(recommendation ?? null)} @submit=${submit(actions.save)}>
     <h2 class="printers-maintenance-title" tabindex="-1">${name}</h2>
     <p class="printers-maintenance-muted">Admins manage tasks. Everyone who can use this printer can mark them done.</p>
+    ${recommendation ? html`${recommendationSummary(recommendation)}${sourceLink(recommendation)}` : nothing}
     <fieldset class="printers-maintenance-fields" ?disabled=${actions.busy}>
       <label class="text-field">Task
         <input class="printers-maintenance-input" name="work" required maxlength="200" .value=${draft?.work ?? ""}>
@@ -71,7 +79,10 @@ function reminder(task: Task) {
       <option value="on" ?selected=${task.enabled}>On</option>
       <option value="off" ?selected=${!task.enabled}>Off</option>
     </select>
-    <span class="printers-maintenance-hint" id="maintenance-task-reminder-hint">Turning a reminder off keeps its baseline and removes its due hint.</span>
+    <span class="printers-maintenance-hint" id="maintenance-task-reminder-hint">
+      Turning a reminder off keeps its baseline and removes its due hint.
+      ${task.recommendation?.paused ? "This printer’s recommended tasks are paused. Your choice applies when they resume." : nothing}
+    </span>
   </div>`;
 }
 

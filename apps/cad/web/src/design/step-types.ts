@@ -1,11 +1,19 @@
 import type { Step } from "./design";
-import type { Fields, Leaf } from "./fields";
-import { leaves } from "./fields";
+import { type Fields, type Input, type Leaf, leaves, readInput } from "./fields";
 
 export interface StepType {
   readonly type: string;
   readonly version: number;
   readonly fields: Fields;
+  /** Extra rules involving more than one field, after the individual fields were read. */
+  readonly invalidField?: ((input: Input) => string | undefined) | undefined;
+}
+
+export function readStepInput(type: StepType, given: unknown): ReturnType<typeof readInput> {
+  const input = readInput(type.fields, given);
+  if (!input.ok) return input;
+  const field = type.invalidField?.(input.value);
+  return field === undefined ? input : { ok: false, field: `input.${field}` };
 }
 
 /** The steps this page can run. A plugin's types join the built-in ones. */

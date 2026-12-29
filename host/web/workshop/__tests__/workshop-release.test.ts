@@ -171,6 +171,7 @@ test("a User opens an addressed printer's Maintenance history without mounting t
             name: "Atlas",
             model: "Bambu Lab H2D",
             location: null,
+            recommendations: null,
             print_hours: {
               seconds: null,
               source: "unavailable",
