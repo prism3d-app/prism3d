@@ -173,9 +173,12 @@ export function extrusionInputOf(step: Step): ExtrudeInput | CutInput | undefine
   return type && readExtrusion(step.input, type);
 }
 
-export function extrudeInputOf(step: Step): ExtrudeInput | undefined {
-  const input = extrusionInputOf(step);
+function onlyNewBody(input: ExtrudeInput | CutInput | undefined) {
   return input && !("target" in input) ? input : undefined;
+}
+
+export function extrudeInputOf(step: Step): ExtrudeInput | undefined {
+  return onlyNewBody(extrusionInputOf(step));
 }
 
 /** Independent of history and the committed scene, but stable for this design state. */
@@ -200,9 +203,9 @@ export function drawExtrusion(
   given: unknown,
   tolerance: number,
 ): ResultBody | undefined {
-  const input = readExtrusion(given, extrudeStep);
+  const input = onlyNewBody(readExtrusion(given, extrudeStep));
   const profile = input && sketches.get(input.profile.step);
-  if (!input || "target" in input || !profile) return undefined;
+  if (!input || !profile) return undefined;
   const distance = extrusionDistance(design, input);
   if (distance === undefined) return undefined;
   const step = previewStep(design);
