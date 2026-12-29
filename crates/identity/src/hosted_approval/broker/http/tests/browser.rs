@@ -3,6 +3,37 @@ use super::*;
 use crate::hosted_approval::broker::{BrokerAction, BrokerAttempt, BrokerOutcome};
 
 #[tokio::test]
+async fn the_provider_hint_filters_the_buttons_without_approving_the_request() {
+    let fixture = Fixture::new().await;
+    let running = fixture.start(tls::Loopback::bind().await).await;
+    let op = running.begin(2, HOME_ORIGIN, 1300).await;
+    let google = op.start_url("google");
+    let github = op.start_url("github");
+    for (hint, expected) in [
+        (None, vec![google.clone(), github.clone()]),
+        (Some("provider=google"), vec![google]),
+        (Some("provider=github"), vec![github]),
+    ] {
+        let mut review = op.link.url.clone();
+        review.set_query(hint);
+        let page = running.client().get(review.clone()).send().await.unwrap();
+        assert_eq!(page.status(), StatusCode::OK);
+        let html = page.text().await.unwrap();
+        let actions: Vec<_> = html
+            .split("<form ")
+            .skip(1)
+            .map(|form| {
+                let (_, value) = form.split_once("action='").unwrap();
+                let (path, _) = value.split_once('\'').unwrap();
+                review.join(path).unwrap()
+            })
+            .collect();
+        assert_eq!(actions, expected);
+    }
+    assert!(op.poll(&running.server.client()).await.unwrap().is_none());
+}
+
+#[tokio::test]
 async fn provider_return_and_navigation_do_not_approve_without_same_browser_matching_confirmation()
 {
     let fixture = Fixture::new().await;

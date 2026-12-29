@@ -1,7 +1,8 @@
-//! Exercise the real router, Workshop poll client and file-backed store over disposable TLS.
+//! Exercise the real router, Workshop client and file-backed store over disposable TLS.
 
 mod browser;
 mod config;
+mod machine;
 mod poll;
 mod upstream;
 
@@ -106,7 +107,12 @@ impl Running {
         url(self.server.address())
     }
 
-    async fn begin(&self, owner: u8, origin: &str, deadline: u64) -> Operation {
+    fn prepare(
+        &self,
+        owner: u8,
+        origin: &str,
+        deadline: u64,
+    ) -> (HostedApprovals, PendingApproval, BrowserProof, TabProof) {
         let key = InstallationKey::new(KID.into(), keys(owner).0).unwrap();
         let trust = BrokerTrust::new(
             self.origin(),
@@ -131,6 +137,11 @@ impl Running {
                 Some(time(deadline)),
             )
             .unwrap();
+        (host, pending, browser, tab)
+    }
+
+    async fn begin(&self, owner: u8, origin: &str, deadline: u64) -> Operation {
+        let (host, pending, browser, tab) = self.prepare(owner, origin, deadline);
         let registration = workshop(owner, origin);
         let link = self
             .broker
