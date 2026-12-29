@@ -68,6 +68,10 @@ Bind each result to its source, plate, prepared input digest, target, effective 
 
 ### Which slicer starts
 
+In Settings, each person chooses which browser engines appear as choices in Slicer. Remember the enabled distributions by stable ID, separately from the preferred engine for each printer. People can enable several or none. Enabling an engine does not install it, grant access, select a version for an existing project or enable a server executor.
+
+Only offer enabled engines that the host allows and that have a qualified build for the browser, printer and nozzle. If none are usable, keep editing available, explain why and link to Settings. A disabled preference or saved recipe does not turn an engine back on. Let the person explicitly re-enable it where allowed or choose another compatible engine.
+
 For a new plate, use the per-printer preference shown in Settings, independently of execution location. The initial preferences are Bambu Studio for Bambu Lab printers, PrusaSlicer for Prusa printers and stock OrcaSlicer for all others. The person can switch to any enabled engine qualified for the target. If the preference is unavailable, explain why rather than switching automatically. A choice for one job does not change the preference.
 
 A printer can have several qualified engines. For example, stock OrcaSlicer with a Snapmaker U1 preset and [Snapmaker Orca](https://github.com/Snapmaker/OrcaSlicer) are distinct choices, not two names for the same build. A manufacturer preset alone does not add an engine. Show the distribution, version and compatible profiles separately from the printer and execution location.
@@ -82,7 +86,9 @@ A 3MF made in another slicer opens as it would in a desktop slicer. It starts wi
 
 Use the headless [Prism3D Slicer](https://github.com/prism3d-app/prism3d-slicer) SDK for engine operations. Keep the plate editor, toolpath display, profile controls, consent and result handling here. Test the SDK independently with fixtures and test the real integration through this app, not a second slicer UI.
 
-Load the selected [Extension Store package](0036-extension-store.md) on demand in an isolated worker. Use the [public slicing SDK](0037-slicing-sdk.md) to check support, run the slice, report progress, cancel and return the file for preview or download. Keep the editable model in its [own session](0008-frontend-composition.md#one-worker-per-open-model-session).
+Use lightweight trusted metadata for startup, Settings and the engine picker. Listing or enabling engines must not load their modules, full profile catalogs or workers. When an operation first needs an engine, recheck access and compatibility, verify the selected [package](0036-extension-store.md) and load only that build and the required profile data in an isolated worker. How packages reach the host is a separate, deferred decision.
+
+Use the [public slicing SDK](0037-slicing-sdk.md) to check support, run the slice, report progress, cancel and return the file for preview or download. Keep the editable model in its [own session](0008-frontend-composition.md#one-worker-per-open-model-session).
 
 An unsupported target, missing package, resource limit or failed slice never sends a model or settings to the server. Explain the problem. If a qualified native option exists, offer it as a separate action, not an automatic retry.
 
@@ -137,6 +143,7 @@ Record the extensions and exact versions used by a saved plate and slice. A plat
 - Save a 3MF with a feature the editor cannot preserve and check that the person is told before it is removed.
 - Open a 3MF made in another slicer. Check that Slicer lists the settings that do not carry over and offers to switch.
 - Slice with no connected printer and no filament inventory.
+- In both shells, enable two engines and verify neither loads until first use. Use one and verify the other stays unloaded. Switch accounts, disable the preferred engine and reopen a disabled pin offline. Check that no preference leaks, no engine starts automatically and the plate remains editable.
 - Verify no upload or silent engine change on unsupported input, missing build, cancellation or browser failure. Explicit server slicing sends only the selected plates and settings.
 - Switch engines and back, save and reopen. Check native profile choices, overrides, paint and unsupported settings survive and the controls follow the selected capabilities.
 - Require [differential tests](0037-slicing-sdk.md#confirmation) for each advertised browser engine and target without a printer. A package that loads but produces no usable toolpath does not qualify.

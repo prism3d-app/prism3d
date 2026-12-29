@@ -51,7 +51,9 @@ The server may deliver packages but never executes them. A [native slicer execut
 
 ### Updates and offline use
 
-Workshop Admins control installed versions and permissions. For a disconnected installation an Admin can import the registry's signed package and metadata through the same verification path. A local file is a delivery method, not a source of trust. Devices fetch only the selected assets from the workshop; caching them does not grant access.
+Workshop Admins control installed versions and permissions. A person's [Slicer settings](0034-slicing.md#which-slicer-starts) can narrow those choices, never expand them. Turning an engine off for one person does not uninstall it for everyone.
+
+For a disconnected installation an Admin can import the registry's signed package and metadata through the same verification path. A local file is a delivery method, not a source of trust. Devices load only the selected assets; caching them does not grant access.
 
 Pin the exact version and digest used by a document or job. Verify a new version before making it available and leave the previous pin intact on failure. An explicit update or rollback may select another approved, compatible version for new work. Neither operation rewrites history or silently changes an open document.
 
