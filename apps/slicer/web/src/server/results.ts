@@ -78,6 +78,12 @@ export class SliceResults {
     return ready && this.preview.open(target, ready.job, target.profile);
   }
 
+  invalidate(number: number) {
+    this.#plates.delete(number);
+    this.#last.delete(number);
+    this.changed();
+  }
+
   clear() {
     this.#plates.clear();
     this.#last.clear();

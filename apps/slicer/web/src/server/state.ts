@@ -18,6 +18,10 @@ export function confirmation(screen: Screen, number: number) {
   return screen.status === "confirm" && screen.number === number ? screen : undefined;
 }
 
+export function tracking(screen: Screen, address: JobAddress) {
+  return screen.status === "tracking" && screen.address === address ? screen : undefined;
+}
+
 export function needsStatus(screen: Screen): screen is Tracking {
   return screen.status === "tracking" && (!screen.job || jobInProgress(screen.job));
 }

@@ -4,6 +4,7 @@ import type { ToolpathResult } from "../toolpath/format";
 import { toolpathAnswer } from "../toolpath/result";
 import { isTextToolpath } from "./kinds";
 import { type LibraryError, type LibraryModel, readLibraryModel, sameLibraryAccess } from "./library";
+import { PlatePlans } from "./plate-plans";
 import { type PreparedPlate, preparedAnswer } from "./prepared-plate";
 import { usablePreview } from "./preview";
 import type { FromWorker, Item, Notice, Opened, ToWorker } from "./worker-side";
@@ -53,6 +54,7 @@ export class ModelReader {
 
 export class OpenModel implements OpenSession {
   readonly address = "/workspace/slicer";
+  readonly plans: PlatePlans;
   readonly #listeners = new Set<() => void>();
   readonly #waiting = new Map<number, (answer?: Page) => void>();
   #worker: ModelWorker | undefined;
@@ -72,6 +74,14 @@ export class OpenModel implements OpenSession {
     start?: () => ModelWorker,
     kernelBase?: string,
   ) {
+    this.plans = new PlatePlans(
+      this.library?.saved,
+      (plate) => this.#readable()?.plates.some((p) => p.number === plate) ?? false,
+      async (plate, plan) => {
+        const reply = await this.#request({ type: "snapshot", id: ++this.#next, plate, plan });
+        return reply?.type === "snapshot" ? reply.result : undefined;
+      },
+    );
     if (isLibrary(source)) {
       this.#shown = { status: "opening", receiving: true };
       void this.#receive(source, start ?? (this.toolpath ? startToolpath : startWorker), kernelBase);
@@ -168,11 +178,18 @@ export class OpenModel implements OpenSession {
     return answer?.type === "preview" ? { ...answer, result: usablePreview(answer.result) } : undefined;
   }
 
+  #readable() {
+    if (this.shown.status !== "ready" || (this.library && !sameLibraryAccess(this.library))) return;
+    return this.shown;
+  }
+
   async preparePlate(plate: number): Promise<PreparedPlate | undefined> {
-    const library = this.library;
-    if (library && !sameLibraryAccess(library)) return undefined;
+    if (!this.#readable()) return undefined;
+    // The native uploader cannot express a local plan. Never substitute the unedited original.
+    if (this.plans.changed(plate)) return { status: "unsupported" };
     const answer = await this.#request({ type: "prepare-plate", id: ++this.#next, plate });
-    if (this.shown.status !== "ready" || (library && !sameLibraryAccess(library))) return undefined;
+    if (!this.#readable()) return undefined;
+    if (this.plans.changed(plate)) return { status: "unsupported" };
     return answer?.type === "prepare-plate" ? preparedAnswer(answer.result) : undefined;
   }
 
@@ -202,6 +219,7 @@ export class OpenModel implements OpenSession {
   }
 
   #stop() {
+    this.plans.close();
     this.#worker?.terminate();
     this.#worker = undefined;
     for (const resolve of this.#waiting.values()) resolve();

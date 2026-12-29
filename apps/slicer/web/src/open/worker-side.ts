@@ -1,5 +1,7 @@
 import { ArchiveError } from "@prism3d/shared/archive";
 import type { Project } from "../import/plates";
+import type { Input, Issue, Projection } from "./plate-input";
+import { snapshot } from "./plate-snapshot";
 import { prepareStl } from "./prepare-stl";
 import { prepareThreeMf } from "./prepare-three-mf";
 import type { PreparedPlate } from "./prepared-plate";
@@ -10,6 +12,7 @@ export type ToWorker =
   | { readonly type: "open"; readonly name: string; readonly file: Blob; readonly kernelBase?: string }
   | { readonly type: "items"; readonly id: number; readonly plate: number; readonly offset: number }
   | { readonly type: "preview"; readonly id: number; readonly plate: number }
+  | { readonly type: "snapshot"; readonly id: number; readonly plate: number; readonly plan: Projection }
   | { readonly type: "prepare-plate"; readonly id: number; readonly plate: number }
   | { readonly type: "warnings"; readonly id: number; readonly offset: number };
 
@@ -43,6 +46,7 @@ export type FromWorker =
   | { readonly type: "items"; readonly id: number; readonly rows: readonly Item[] }
   | { readonly type: "preview"; readonly id: number; readonly result: PlatePreview; readonly settings: SourceSettings }
   | { readonly type: "prepare-plate"; readonly id: number; readonly result: PreparedPlate }
+  | { readonly type: "snapshot"; readonly id: number; readonly result: Input | Issue }
   | { readonly type: "warnings"; readonly id: number; readonly rows: readonly Notice[] };
 
 // One screenful plus room to scroll. Never clone thousands of names just to show a count.
@@ -131,7 +135,7 @@ export class WorkerSide {
   #opened: { name: string; model: Model; file: Blob | null; marked: ReadonlySet<number> } | undefined;
   #preparing = false;
 
-  constructor(private readonly send: (message: FromWorker) => void) {}
+  constructor(private readonly send: (message: FromWorker, transfer?: Transferable[]) => void) {}
 
   async #open({ name, file, kernelBase }: Extract<ToWorker, { type: "open" }>) {
     const result = await readModel(name, file, kernelBase);
@@ -147,7 +151,7 @@ export class WorkerSide {
     if (!this.#opened) throw new Error("No model is open");
     const { name, model, file, marked } = this.#opened;
     if (message.type === "preview") return this.#preview(model, message);
-    if (message.type === "prepare-plate") return this.#prepare(model, file, message);
+    if (message.type === "prepare-plate" || message.type === "snapshot") return this.#prepare(model, file, message);
     const { type, id, offset } = message;
     if (type === "items") {
       const rows = items(model, name, message.plate, offset).map(
@@ -158,15 +162,23 @@ export class WorkerSide {
     this.send({ type, id, rows: model.warnings.slice(offset, offset + PAGE).map(notice) });
   }
 
-  async #prepare(model: Model, file: Blob | null, { type, id, plate }: Extract<ToWorker, { type: "prepare-plate" }>) {
+  async #prepare(model: Model, file: Blob | null, message: Extract<ToWorker, { type: "prepare-plate" | "snapshot" }>) {
+    const { type, id, plate } = message;
+    const refuse = (status: "unavailable" | "too-large") => {
+      if (type === "snapshot") this.send({ type, id, result: status });
+      else this.send({ type, id, result: { status } });
+    };
     // Requests may overlap while reading or writing a ZIP. Keep only one preparation's buffers in flight.
-    if (this.#preparing) return this.send({ type, id, result: { status: "unavailable" } });
+    if (this.#preparing) return refuse("unavailable");
     this.#preparing = true;
     try {
-      this.send({ type, id, result: await prepare(model, file, plate) });
+      if (type === "prepare-plate") return this.send({ type, id, result: await prepare(model, file, plate) });
+      const result = await snapshot(model, file, plate, message.plan);
+      const transfer = typeof result === "string" ? [] : Array.from(result.meshes.values(), (mesh) => mesh.buffer);
+      this.send({ type, id, result }, transfer);
     } catch (error) {
       const limited = error instanceof RangeError || (error instanceof ArchiveError && error.reason === "too-large");
-      this.send({ type, id, result: { status: limited ? "too-large" : "unavailable" } });
+      refuse(limited ? "too-large" : "unavailable");
     } finally {
       this.#preparing = false;
     }
