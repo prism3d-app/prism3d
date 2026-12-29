@@ -73,6 +73,10 @@ profile is deleted. Host images keep hosted links with their profiles. They keep
 the approval outcome schema but exclude its rows on both engines, so a restored
 image does not carry forward pending, completed or cancelled requests.
 
+`0007_hosted_link_cutoffs` records a disconnect time against a digest of the
+exact broker registration, issuer and subject. It stores no profile or Admin
+data. Host images keep the cutoff schema but exclude its rows on both engines.
+
 ## Recovery handoff
 
 - **[#622](https://github.com/prism3d-app/prism3d/issues/622):** the
