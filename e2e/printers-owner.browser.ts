@@ -22,7 +22,7 @@ test("a refused key saves no printer; correcting it connects and restores the ru
   );
   await page.getByLabel("API key").fill("sandbox-token");
   expect((await connectPrinter(page)).status()).toBe(201);
-  const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "U1" }) });
+  const card = page.getByRole("article", { name: "U1", exact: true });
   await expect(card).toBeVisible();
   await expect(card.getByText("Snapmaker U1", { exact: true })).toBeVisible();
   for (const tool of ["T1", "T2", "T3", "T4", "Bed", "Chamber"]) {
