@@ -1,24 +1,20 @@
 # Slice a stock U1 fixture in a browser worker
 
 [#1589](https://github.com/prism3d-app/prism3d/issues/1589) tests the
-[headless build](orca-wasm-smoke.md) in Chromium, not a Node simulation.
+[standalone worker](orca-wasm-smoke.md) in Chromium, not a Node simulation.
 It has no product route, account, backend or printer. Use synthetic files
 only. Never print the output or serve this test build to users.
 
 ## Run
 
-On an arm64 Docker host, from the repository root:
+First [export the pinned stock worker](orca-wasm-smoke.md#export-from-source).
+Then, from the Prism3D root:
 
 ```sh
-bun install --frozen-lockfile
-docker build --platform linux/arm64 --progress=plain \
-  -f tools/ci/orca_wasm/Dockerfile --target browser \
-  --output type=local,dest=target/orca-browser .
 python3 -B -m tools.e2e.sandbox orca-browser --reporter=list
 ```
 
-The Docker build needs the same public inputs as the Node smoke. Use
-`--no-cache` for a clean build. The sandbox takes the shared browser turn,
+The sandbox installs locked E2E dependencies, takes the shared browser turn,
 allocates two loopback ports and starts **only** the [pinned Playwright
 browser](../../e2e/screenshots.yaml), not the Workshop stack. It serves a
 static Vite build and tears down that browser after the tests. On Apple
@@ -75,11 +71,13 @@ On Chromium with Playwright 1.66.1:
 ## Boundary and costs
 
 This is a fixed, compile-time test of one engine, not a package loader.
-The [browser target](../../tools/ci/orca_wasm/browser.cmake) reuses the
+The [browser target](https://github.com/prism3d-app/prism3d-slicer/blob/ca672aa88f25db5adbd1d2216c4c9483826c7f2f/engines/orca/browser.cmake) reuses the
 same official source, profile closure, dependency pins, patches, license
-obligations and serial 256–512 MiB memory as the [Node build](orca-wasm-smoke.md#build-identity-and-runtime-boundary).
-The [digest lock](../../tools/ci/orca_wasm/browser.sha256) is checked on
-export and again on the exact bytes bundled by the fixture.
+obligations and serial 256–512 MiB memory as the [Node build][node].
+The producer checks its own lock. The [fixture](../../e2e/apps/slicer/orca/vite.config.ts)
+independently checks the exact bytes it bundles against the app's
+[stock lock](../../e2e/apps/slicer/orca/browser.sha256). Missing or
+changed files fail the build; there is no download or fallback.
 
 | Build output | Bytes | `gzip -n -9` bytes | SHA-256 |
 | --- | ---: | ---: | --- |
@@ -94,7 +92,7 @@ The generated fallback URL for `browser.wasm` is not an asset to serve.
 The worker supplies `wasmBinary` and a fixed `locateFile` itself. Its blob
 inherits `connect-src 'none'` and Wasm-only compilation permission from the
 page. No scripts, credentials, URLs, presets or model filenames come from
-the input. The module uses the [35 smoke imports](orca-wasm-smoke.md#imports)
+the input. The module uses the [35 smoke imports][imports]
 plus `env.report(i32)` for progress. The generated JS supplies private
 MEMFS, synthetic environment values and clock helpers. No host paths,
 network imports, shared memory or cross-origin isolation are needed.
@@ -117,3 +115,6 @@ public SDK, typed warnings and diagnostics. Do not ship the inline worker.
 The [same-source comparison](orca-u1-comparison.md) found differences in
 the paths and feed rates. See [resource and recovery measurements](orca-browser-limits.md)
 for browser limits. Do not enable this experimental engine.
+
+[node]: https://github.com/prism3d-app/prism3d-slicer/blob/ca672aa88f25db5adbd1d2216c4c9483826c7f2f/docs/orca-wasm-smoke.md#build-identity-and-runtime-boundary
+[imports]: https://github.com/prism3d-app/prism3d-slicer/blob/ca672aa88f25db5adbd1d2216c4c9483826c7f2f/docs/orca-wasm-smoke.md#imports

@@ -8,54 +8,41 @@ enters either process. Never print the output.
 
 ## Reproduce
 
-Use native Linux arm64 Docker (including an arm64 VM on Apple Silicon),
-not an emulated native slicer. From a disposable checkout at the repository
-root:
+[Export the stock worker and native comparison](orca-wasm-smoke.md#export-from-source)
+from the same pinned source. The fine variant is not used here. From
+the Prism3D root:
 
 ```sh
-bun install --frozen-lockfile
-docker build --platform linux/arm64 --progress=plain \
-  -f tools/ci/orca_wasm/Dockerfile --target browser \
-  --output type=local,dest=target/orca-browser .
-docker build --platform linux/arm64 --progress=plain \
-  -f tools/ci/orca_wasm/Dockerfile --target comparison \
-  --output type=local,dest=target/orca-native .
 python3 -B -m tools.e2e.sandbox orca-browser \
   --config apps/slicer/orca/comparison.config.ts --reporter=list
 ```
 
-Check each exit status. Use fresh target folders. BuildKit caches the
-native slice step too; use `--no-cache-filter native` to rerun just the
-reference, `--no-cache` for a full rebuild. A missing native output is a
-failed test, not permission to compare two browser results. Playwright
-uses the [same offline Chromium fixture](orca-browser-proof.md) and
+A missing native output is a failed test, not permission to compare two
+browser results. Playwright uses the [offline Chromium fixture](orca-browser-proof.md) and
 includes the original refusal and cancellation tests. The files below
 `target/orca-native` are read by the test runner, **not** the page.
 
 ## Reference boundary
 
-The [Dockerfile](../../tools/ci/orca_wasm/Dockerfile) starts both targets
+The [standalone build](orca-wasm-smoke.md) starts both targets
 from the same verified inputs, not matching version strings. The upstream
 tree is [OrcaSlicer 2.5.5 at `3c88cf76`](https://github.com/OrcaSlicer/OrcaSlicer/tree/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a).
-The [source and license inventory](orca-wasm-smoke.md#port-review-and-patch-inventory)
+The [source and license inventory](orca-wasm-smoke.md#provenance-and-attribution)
 and [12 preset paths, model metadata and two projected indexes](../../apps/slicer/service/src/orca/stock/u1.sha256)
 apply to both. The browser module and generated host glue must match the
-[browser lock](../../tools/ci/orca_wasm/browser.sha256).
+[browser lock](../../e2e/apps/slicer/orca/browser.sha256).
 
 The native branch rebuilds the dependencies into a separate prefix. It
 uses the pinned image's Clang 24 targeting `aarch64-linux-gnu`, libstdc++,
 and GCC 13 for zlib, libpng and Expat. No Emscripten objects are linked.
-The [dependency change](../../tools/ci/orca_wasm/native/dependencies.patch)
-switches the port's CMake invocations to the native compiler and omits
-Wasm flags. The [native configuration](../../tools/ci/orca_wasm/native/CMakeLists.txt)
+The [native configuration](https://github.com/prism3d-app/prism3d-slicer/tree/ca672aa88f25db5adbd1d2216c4c9483826c7f2f/engines/orca/native)
 uses C++17, `-O2`, signed char and no fused multiply-add contraction. It
 keeps the serial scheduler, headless stubs and Arachne cast, but not the
 Wasm-only CGAL rational-arc header patch or forced rounding mode. The
 native linker retains `NSVGUtils`; the test provides the implementation
 from Orca's bundled NanoSVG header, not an SVG input path.
 
-The [reference](../../tools/ci/orca_wasm/native/reference.cpp) writes a
-known box in bed coordinates and runs `load_stl`, `Print::apply`,
+The reference writes a known box in bed coordinates and runs `load_stl`, `Print::apply`,
 `validate`, `process` and `export_gcode` directly. It doesn't call the
 worker's `run_slice`, parse the browser's result or use its 3MF transform.
 It uses the source resolver and configuration helper in common, so also

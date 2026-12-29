@@ -11,38 +11,32 @@ size, and a successful slice doesn't guarantee a working 3D view.
 
 ## Reproduce
 
-From the repository root, on the [arm64 build host](orca-wasm-smoke.md):
+[Export both pinned workers](orca-wasm-smoke.md#export-from-source)
+before running these commands from the Prism3D root. For the independent
+deadline, cancellation and recovery replay without the app, see the
+[standalone resource trial](https://github.com/prism3d-app/prism3d-slicer/tree/ca672aa88f25db5adbd1d2216c4c9483826c7f2f/qualification/resources).
 
 ```sh
-bun install --frozen-lockfile
-docker build --platform linux/arm64 --progress=plain \
-  -f tools/ci/orca_wasm/Dockerfile --target browser \
-  --output type=local,dest=target/orca-browser .
 python3 -B -m tools.e2e.sandbox orca-browser --reporter=list
 python3 -B -m tools.e2e.sandbox orca-browser \
   --config apps/slicer/orca/measurements.config.ts --reporter=list
 ```
 
-For the **sensitivity test only**, build the second target separately:
+For the **sensitivity test only**, select the separate fine export:
 
 ```sh
-docker build --platform linux/arm64 --progress=plain \
-  -f tools/ci/orca_wasm/Dockerfile --target browser-fine \
-  --output type=local,dest=target/orca-browser-fine .
 PRISM3D_ORCA_FINE=1 python3 -B -m tools.e2e.sandbox orca-browser \
   --config apps/slicer/orca/measurements.config.ts --project=chromium --reporter=list \
   -g 'isolation=false|large plate|single knurl|two plates'
 ```
 
-The [extra stage](../../tools/ci/orca_wasm/Dockerfile) starts from the
+The [fine patch](https://github.com/prism3d-app/prism3d-slicer/blob/ca672aa88f25db5adbd1d2216c4c9483826c7f2f/engines/orca/fine.patch) starts from the
 verified stock worker. It overrides only the resolved `layer_height` to
 0.10 mm before validation, **not** the initial layer or embedded presets.
 The preset name is still 0.20 Standard; this is not another qualified
-profile. The [separate lock](../../tools/ci/orca_wasm/browser-fine.sha256)
-is checked at export and bundling. Drop the override with this test once
-there is a settings adapter. Neither invocation uses a local browser or a
-Workshop stack. Delete only your own `target/orca-browser`,
-`target/orca-browser-fine` and `target/orca-page` outputs when finished.
+profile. The [separate lock](../../e2e/apps/slicer/orca/browser-fine.sha256)
+is checked at export and bundling. Neither invocation uses a local browser
+or a Workshop stack.
 
 ## What is counted
 
@@ -223,7 +217,7 @@ not isolate the effect of the setting on CPU time from changes in host load.
   `shared` field tests visibility of `SharedArrayBuffer` on the page.
   `memory64` checks whether `WebAssembly.validate` accepts a minimal i64
   memory section. Neither probe runs a slicer. This [serial
-  wasm32 build](orca-wasm-smoke.md#build-identity-and-runtime-boundary)
+  wasm32 build](orca-wasm-smoke.md)
   has no pthread pool or imported shared memory. A threaded build would
   need shared memory, isolation, a real scheduler instead of the serial
   shims and independent tests. A memory64 port needs a separate 64-bit
