@@ -76,6 +76,8 @@ A 3MF made in another slicer opens as it would in a desktop slicer. It starts wi
 
 ### Slicing in the browser
 
+Use the headless [Prism3D Slicer](https://github.com/prism3d-app/prism3d-slicer) SDK for engine operations. Keep the plate editor, toolpath display, profile controls, consent and result handling here. Test the SDK independently with fixtures and test the real integration through this app, not a second slicer UI.
+
 Load the selected [Extension Store package](0036-extension-store.md) on demand in an isolated worker. Use the [public slicing SDK](0037-slicing-sdk.md) to check support, run the slice, report progress, cancel and return the file for preview or download. Keep the editable model in its [own session](0008-frontend-composition.md#one-worker-per-open-model-session).
 
 An unsupported target, missing package, resource limit or failed slice never sends a model or settings to the server. Explain the problem. If a qualified native option exists, offer it as a separate action, not an automatic retry.
