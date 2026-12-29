@@ -46,8 +46,12 @@ webauthn-rs = { version = "0.6.3", features = ["danger-allow-state-serialisation
 [dev-dependencies]
 axum = { version = "0.8", features = ["ws"] }
 p256 = { version = "0.14", features = ["ecdsa"] }
+rcgen = "0.14"
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+tempfile = "3"
 test-support = { path = "../test-support" }
 tokio = { version = "1.54.1", features = ["macros", "rt", "test-util"] }
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry"] }
 
 [lints]

@@ -1,16 +1,19 @@
 //! The Workshop side of optional Prism3D Identity approval.
 //!
 //! This exchange stops at verified evidence. It is not a configured provider,
-//! session credential, workshop admission decision, or transport driver.
+//! session credential or workshop admission decision.
 
+pub mod broker;
 mod request;
 mod token;
+mod transport;
 
 pub use request::{
     ApprovalPurpose, ApprovalRequest, BrowserProof, InstallationId, PairwiseSubject,
     PendingApproval, RequestId, ResultId, ServerTime, TabProof, WorkshopOrigin,
 };
 pub use token::{BrokerTrust, InstallationKey};
+pub use transport::{ApprovalHttp, PollTransportError};
 
 use std::fmt;
 use std::time::Duration;
@@ -135,16 +138,21 @@ pub struct OutboundPoll {
 }
 
 impl OutboundPoll {
-    /// Retrieve a broker reply through the outbound transport, without browser data.
-    ///
-    /// The transport must use authenticated HTTPS to the supplied endpoint and must
-    /// not follow redirects or expose the assertion. This library does not supply HTTP.
+    /// Retrieve a broker reply by HTTPS from the pinned endpoint, without browser data.
     ///
     /// # Errors
     /// Returns transport failure, timeout or broker refusal. A waiting reply is not approval.
     pub async fn retrieve(
         self,
-        send: impl AsyncFnOnce(Url, PollAssertion) -> Result<PollReply, TransportUnavailable>,
+        transport: &ApprovalHttp,
+    ) -> Result<Option<RetrievedApproval>, ApprovalError> {
+        self.retrieve_with(async |endpoint, assertion| transport.poll(endpoint, assertion).await)
+            .await
+    }
+
+    async fn retrieve_with(
+        self,
+        send: impl AsyncFnOnce(Url, PollAssertion) -> Result<PollReply, PollTransportError>,
     ) -> Result<Option<RetrievedApproval>, ApprovalError> {
         let response = tokio::time::timeout(self.timeout, send(self.endpoint, self.assertion))
             .await
@@ -158,12 +166,12 @@ impl OutboundPoll {
 }
 
 /// Short-lived client authentication; use it only for its assigned outbound attempt.
-pub struct PollAssertion(String);
+struct PollAssertion(String);
 
 impl PollAssertion {
     /// Borrow the compact JWT for transport to the broker, never for logs or the browser.
     #[must_use]
-    pub fn as_jwt(&self) -> &str {
+    fn as_jwt(&self) -> &str {
         &self.0
     }
 }
@@ -177,7 +185,7 @@ impl fmt::Debug for PollAssertion {
 }
 
 /// A transport reply. The signed body is untrusted until verified by the Workshop.
-pub enum PollReply {
+enum PollReply {
     Pending,
     Approved(String),
     Denied,
@@ -257,11 +265,6 @@ impl fmt::Debug for VerifiedApproval {
     }
 }
 
-/// The outbound transport could not get a broker answer.
-#[derive(Debug, Error)]
-#[error("approval transport unavailable")]
-pub struct TransportUnavailable;
-
 /// Refused approval or failed outbound attempt. Its rendered form omits token data.
 #[derive(Error)]
 pub enum ApprovalError {
@@ -276,7 +279,7 @@ pub enum ApprovalError {
     #[error("the broker refused this approval")]
     BrokerDenied,
     #[error(transparent)]
-    Transport(#[from] TransportUnavailable),
+    Transport(#[from] PollTransportError),
     #[error("the broker did not reply in time")]
     Timeout(#[source] tokio::time::error::Elapsed),
     #[error("the approval has an invalid header")]
