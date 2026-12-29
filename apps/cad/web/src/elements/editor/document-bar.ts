@@ -67,7 +67,7 @@ export function documentBar(design: OpenDesign, runtime: () => BrowserRuntime, a
 export function editorTools(
   hasPanel: boolean | undefined,
   togglePanel: () => void,
-  tools: readonly (TemplateResult | typeof nothing)[],
+  tools: readonly (TemplateResult | symbol)[],
 ) {
   return html`<div class="cad-editor-tools" role="toolbar" aria-label="Tools">
     ${hasPanel === undefined ? nothing : html`<button type="button" class="chip" @click=${togglePanel}>${hasPanel ? "Hide steps" : "Show steps"}</button>`}
