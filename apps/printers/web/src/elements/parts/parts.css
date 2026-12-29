@@ -1,4 +1,271 @@
 printers-parts {
+  container-type: inline-size;
   display: grid;
   gap: var(--space-16);
+  font: var(--type-body);
+  overflow-wrap: anywhere;
+}
+
+printers-parts .printers-parts-heading,
+printers-parts .printers-parts-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-12);
+}
+
+printers-parts .printers-parts-caption {
+  display: grid;
+  gap: var(--space-6);
+}
+
+printers-parts .printers-parts-eyebrow {
+  color: var(--muted);
+  font: var(--type-label);
+  text-transform: uppercase;
+}
+
+printers-parts .printers-parts-muted,
+printers-parts .printers-parts-hint {
+  color: var(--muted);
+  margin: 0;
+}
+
+printers-parts .printers-parts-hint {
+  font: var(--type-secondary);
+}
+
+printers-parts .printers-parts-card {
+  display: grid;
+  gap: var(--space-12);
+  padding: var(--space-20);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+}
+
+printers-parts .printers-parts-narrow {
+  width: min(100%, 40rem);
+  max-width: none;
+}
+
+printers-parts .printers-parts-title {
+  font: var(--type-card-title);
+}
+
+printers-parts .printers-parts-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  margin: 0;
+}
+
+printers-parts .printers-parts-segments {
+  display: flex;
+  flex-wrap: wrap;
+  justify-self: start;
+  padding: var(--space-4);
+  background: var(--sunken);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+}
+
+printers-parts .printers-parts-segment {
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  padding: var(--space-6) var(--space-12);
+}
+
+printers-parts .printers-parts-segment[aria-pressed="true"],
+printers-parts .printers-parts-segment:enabled:hover {
+  color: var(--ink);
+  background: var(--surface);
+  border-color: var(--line);
+}
+
+printers-parts .printers-parts-segment:focus-visible,
+printers-parts .printers-parts-row:focus-visible {
+  outline: var(--space-2) solid var(--accent);
+  outline-offset: var(--space-2);
+}
+
+printers-parts .printers-parts-list {
+  display: grid;
+  gap: var(--space-12);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+printers-parts .printers-parts-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 4rem auto;
+  grid-template-areas: "label reorder count arrow";
+  align-items: center;
+  gap: var(--space-4) var(--space-16);
+  text-align: start;
+  width: 100%;
+  padding: var(--space-12);
+  border-radius: var(--radius-lg);
+  background: var(--sunken);
+  color: var(--ink);
+}
+
+printers-parts .printers-parts-row:enabled:hover {
+  outline: 1px solid var(--field);
+}
+
+printers-parts .printers-parts-row:enabled:hover:focus-visible {
+  outline: var(--space-2) solid var(--accent);
+}
+
+printers-parts .printers-parts-item-label,
+printers-parts .printers-parts-stock-count,
+printers-parts .printers-parts-movement {
+  display: grid;
+  gap: var(--space-4);
+}
+
+printers-parts .printers-parts-item-label {
+  grid-area: label;
+}
+
+printers-parts .printers-parts-name {
+  font: var(--type-body-strong);
+}
+
+printers-parts .printers-parts-reorder {
+  grid-area: reorder;
+  color: var(--status-paused);
+}
+
+printers-parts .printers-parts-row-count {
+  grid-area: count;
+  text-align: end;
+}
+
+printers-parts .printers-parts-row-count-label {
+  display: block;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+printers-parts .printers-parts-arrow {
+  grid-area: arrow;
+}
+
+printers-parts .printers-parts-detail-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2.08fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-16) var(--space-20);
+}
+
+printers-parts .printers-parts-detail-main {
+  display: grid;
+  gap: var(--space-16);
+}
+
+printers-parts .printers-parts-badge {
+  justify-self: start;
+  border-radius: var(--radius-sm);
+  padding: var(--space-6) var(--space-8);
+  background: var(--sunken);
+  font: var(--type-label);
+  text-transform: uppercase;
+}
+
+printers-parts .printers-parts-stock-count {
+  color: var(--muted);
+}
+
+printers-parts .printers-parts-stock-number {
+  color: var(--ink);
+  font: var(--type-page-title);
+}
+
+printers-parts .printers-parts-movement,
+printers-parts .printers-parts-receipt {
+  background: var(--sunken);
+  border-radius: var(--radius-lg);
+  padding: var(--space-12);
+}
+
+printers-parts .printers-parts-note {
+  white-space: pre-wrap;
+}
+
+printers-parts .printers-parts-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-12);
+  margin: 0;
+}
+
+printers-parts .printers-parts-fact-label {
+  color: var(--muted);
+}
+
+printers-parts .printers-parts-fact-value {
+  text-align: end;
+  margin: 0;
+}
+
+printers-parts .printers-parts-fields {
+  display: grid;
+  gap: var(--space-12);
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+
+printers-parts .printers-parts-fields[hidden] {
+  display: none;
+}
+
+printers-parts .printers-parts-quantity-error {
+  color: var(--danger);
+  margin: 0;
+}
+
+@container (max-width: 46rem) {
+  printers-parts .printers-parts-detail-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 35rem) {
+  printers-parts .printers-parts-heading,
+  printers-parts .printers-parts-toolbar {
+    flex-direction: column;
+    align-items: start;
+  }
+
+  printers-parts .printers-parts-card {
+    padding: var(--space-16);
+  }
+
+  printers-parts .printers-parts-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "label arrow" "count arrow";
+  }
+
+  printers-parts .printers-parts-row:has(.printers-parts-reorder) {
+    grid-template-areas: "label arrow" "count arrow" "reorder arrow";
+  }
+
+  printers-parts .printers-parts-row-count {
+    color: var(--muted);
+    text-align: start;
+  }
+
+  printers-parts .printers-parts-row-count-label {
+    display: inline;
+    font: inherit;
+  }
 }

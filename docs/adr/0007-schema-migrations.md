@@ -33,7 +33,7 @@ Chosen option: "SQLx migrations: ordered SQL files, applied by the server before
 - The host owns profiles, sign-in, grants and shared configuration, including [device connections and notification destinations](0011-settings.md#device-providers).
 - [Storage](0029-managed-storage.md) owns the location registry, encrypted storage credentials, object references and quota accounting. It does not own another module's schema or business records.
 - [Observations](0013-sampled-readings.md) owns one time-series database per installation. Only it migrates measurement history, regardless of how many apps use it.
-- [Machines](0010-running-services.md#machines-and-capabilities) owns equipment identity, capabilities, observed jobs and job events.
+- [Machines](0010-running-services.md#machines-and-capabilities) owns equipment identity, capabilities, observed jobs and job events, and the workshop's printer parts stock.
 - Filament owns places, spools, drying entries and detector progress.
 - Projects owns logical files, revisions, manifests and their bindings to stored content.
 - Slicer owns preparation profiles and server slicing jobs. Its database arrives with [#1128](https://github.com/prism3d-app/prism3d/issues/1128).
@@ -77,6 +77,11 @@ Identifiers are UUIDs. A place is one table, and its kind distinguishes a shelf,
 A spool stores its price, seller, place, and remaining weight. It also stores its own copy of what the published filament catalog has for its color, filament, brand and size, as JSON with a schema number, and the values edited on it ([ADR 0018](0018-published-filament-catalog.md)). A linked spool points at a color of that catalog with the product revision it is; a custom spool has no link. There are no separate own filaments. The catalog's color ids are the merged catalog's ([ADR 0016](0016-merged-filament-catalog.md)), and an id never stops resolving. The catalog is not stored in the database, so the filament service fills and updates linked spools' copies from the catalog it loads when it starts, not in a migration. A spool saved earlier from a color that the loaded catalog lacks, such as one only SpoolmanDB had, keeps its link, shows with no catalog color while it has no copy, and gets its copy from the first catalog that has the color. The catalog snapshot is not part of this schema.
 
 A job keeps started, paused, resumed, stopped, failed, finished, and filament-used as event rows. Stopped is a job a person cancelled. Failed is one the printer ended on an error. A job also keeps its name, the printer's own id for it when the printer gives one, when it started and ended, and the printer's name. Removing a printer neither deletes its jobs nor is refused because of them: the jobs stay, unlinked from the printer, and keep its name (#7). A printer row is the workshop's record of a machine. Raw protocol payloads are not stored as the history.
+
+Parts stock belongs to the workshop, not to an enrolled printer. Machines keeps each item and
+its stock changes together; the count and its movement commit in one transaction. A change uses
+the item's current revision so that stale forms cannot overwrite or replay a stock change.
+Model compatibility does not need a printer row, and seller text does not depend on Saved Stores.
 
 ### Consequences
 

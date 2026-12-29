@@ -83,7 +83,15 @@ The [printer-card icon design](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXl
 
 The [Bambu fault workflow](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1049-49119) ([phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1049-51437)) offers only the server's actions for the displayed fault. Confirm an action in the card after the physical fix, with hands clear. General controls stay separate. If the result isn't confirmed, **Check printer now** reads status only; the same fault continuing to show is not permission to send again. If the server cannot verify the exact fault and action on that model, follow the guidance at the printer.
 
-**Printers** contains **All printers** (`/`), [**Print queue**](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1157-3659) (`/printers/queue`, workflow-enabled Workshop only), [**Maintenance**](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1509-967995) (`/printers/maintenance`), [**Parts & supplies**](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1509-968516) (`/printers/parts`) and **Timelapses** (`/printers/timelapses`, Admin only). Print queue and Parts & supplies show coming-soon cards to signed-in people. The Production module owns the queue; it owns no printer connection.
+**Printers** contains **All printers** (`/`), [**Print queue**](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1157-3659) (`/printers/queue`, workflow-enabled Workshop only), [**Maintenance**](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1509-967995) (`/printers/maintenance`), [**Parts & supplies**](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1509-968516) (`/printers/parts`) and **Timelapses** (`/printers/timelapses`, Admin only). The Production module owns the queue; it owns no printer connection.
+
+[Parts & supplies](https://github.com/prism3d-app/prism3d/issues/1326#issuecomment-8191545756)
+uses the same signed-in inventory workflow in Workshop and standalone Printers. Name and on-hand
+count are enough to add an item. Distinguish **Unknown**, **Universal**, and exact model
+compatibility; count items at or below their threshold under **Needs reorder**. A stock change
+records its kind, author, time and counts, separate from editing an item's details. Don't add
+on-order quantities to stock. Invoice review and receiving are tracked separately in
+[#1617](https://github.com/prism3d-app/prism3d/issues/1617), and manual stock does not require a store.
 
 With [#1536](https://github.com/prism3d-app/prism3d/issues/1536), **Maintenance**
 shows **Due**, **Coming up** and **Recently done** across accessible shared printers

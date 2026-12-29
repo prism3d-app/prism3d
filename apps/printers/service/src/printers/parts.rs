@@ -1,0 +1,156 @@
+//! Shared workshop stock. Nothing here depends on a connected printer or store.
+mod input;
+mod store;
+#[cfg(test)]
+mod tests;
+
+use axum::extract::{DefaultBodyLimit, Extension, Path, State, rejection::JsonRejection};
+use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde::Serialize;
+use uuid::Uuid;
+
+use crate::app::AppState;
+use crate::database::Transaction;
+use crate::error::{ApiError, ApiResult, internal, unread_body};
+use crate::permissions::{Access, Action, GrantHold};
+
+use self::input::{Adjustment, NewItem, Revision};
+
+const LIST: &str = "/api/printers/parts";
+const ITEM: &str = "/api/printers/parts/{id}";
+const STOCK: &str = "/api/printers/parts/{id}/stock";
+
+pub(super) fn routes() -> Router<AppState> {
+    Router::new()
+        .route(LIST, get(list).post(add))
+        .route(ITEM, get(detail).put(edit))
+        .route(STOCK, post(adjust))
+        .layer(DefaultBodyLimit::max(16 * 1024))
+}
+
+pub(super) fn user_route(method: &Method, route: &str) -> bool {
+    matches!(
+        (method, route),
+        (&Method::GET | &Method::HEAD | &Method::POST, LIST)
+            | (&Method::GET | &Method::HEAD | &Method::PUT, ITEM)
+            | (&Method::POST, STOCK)
+    )
+}
+
+type PrivateJson<T> = ([(header::HeaderName, &'static str); 1], Json<T>);
+
+#[derive(Serialize)]
+struct Model {
+    id: &'static str,
+    name: &'static str,
+}
+
+#[derive(Serialize)]
+struct Inventory {
+    items: Vec<store::Item>,
+    models: Vec<Model>,
+}
+
+async fn list(
+    State(state): State<AppState>,
+    Extension(actor): Extension<Access>,
+    headers: HeaderMap,
+) -> ApiResult<PrivateJson<Inventory>> {
+    let items = store::list(&state.pool)
+        .await
+        .map_err(internal("list printer parts"))?;
+    super::access::confirm(&state, &headers, &actor).await?;
+    let models = super::models::MODELS
+        .iter()
+        .filter(|model| input::exact_model(model.id))
+        .map(|model| Model {
+            id: model.id,
+            name: model.name,
+        })
+        .collect();
+    Ok(private(Inventory { items, models }))
+}
+
+async fn detail(
+    State(state): State<AppState>,
+    Extension(actor): Extension<Access>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+) -> ApiResult<PrivateJson<store::Detail>> {
+    let detail = store::detail(&state.pool, id).await?;
+    super::access::confirm(&state, &headers, &actor).await?;
+    Ok(private(detail))
+}
+
+fn private<T>(data: T) -> PrivateJson<T> {
+    ([(header::CACHE_CONTROL, "private, no-store")], Json(data))
+}
+
+#[derive(Serialize)]
+struct Created {
+    id: Uuid,
+}
+
+async fn add(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Result<Json<NewItem>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<Created>)> {
+    let fields = body.map_err(unread_body)?.0.validate()?;
+    let (mut tx, actor, _grant) = write(&state, &headers).await?;
+    let id = store::add(&mut tx, actor, fields).await?;
+    commit(tx).await?;
+    Ok((StatusCode::CREATED, Json(Created { id })))
+}
+
+async fn edit(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    body: Result<Json<Revision>, JsonRejection>,
+) -> ApiResult<StatusCode> {
+    let fields = body.map_err(unread_body)?.0.validate()?;
+    let (mut tx, _, _grant) = write(&state, &headers).await?;
+    store::edit(&mut tx, id, fields).await?;
+    commit(tx).await
+}
+
+async fn adjust(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    body: Result<Json<Adjustment>, JsonRejection>,
+) -> ApiResult<StatusCode> {
+    let fields = body.map_err(unread_body)?.0.validate()?;
+    let (mut tx, actor, _grant) = write(&state, &headers).await?;
+    store::adjust(&mut tx, id, actor, fields).await?;
+    commit(tx).await
+}
+
+async fn write(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> ApiResult<(Transaction<'static>, Uuid, GrantHold)> {
+    let (access, grant) = state
+        .current_session(headers)
+        .await?
+        .hold(Action::MaintainInventory)
+        .await
+        .map_err(internal("authorize printer inventory change"))?
+        .ok_or(ApiError::Status(StatusCode::FORBIDDEN))?;
+    let tx = state
+        .pool
+        .begin_read_committed()
+        .await
+        .map_err(internal("begin printer inventory change"))?;
+    Ok((tx, access.profile().into(), grant))
+}
+
+async fn commit(tx: Transaction<'_>) -> ApiResult<StatusCode> {
+    tx.commit()
+        .await
+        .map_err(internal("commit printer inventory change"))?;
+    Ok(StatusCode::NO_CONTENT)
+}

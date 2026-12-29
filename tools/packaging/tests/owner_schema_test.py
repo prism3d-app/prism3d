@@ -55,7 +55,7 @@ class Schema(unittest.TestCase):
             with self.subTest(actual=actual):
                 self.assertEqual(check_history("production", actual), [Problem(Rule.HISTORY, "production")])
 
-    def test_machines_requires_recommendations_after_print_hour_schedules(self) -> None:
+    def test_machines_requires_parts_inventory_after_maintenance_recommendations(self) -> None:
         checksum = "a" * 96
         old = "".join(f"{version}|t|{checksum}\n" for version in range(1, 10))
         jobs = old + f"10|t|{checksum}\n"
@@ -71,9 +71,10 @@ class Schema(unittest.TestCase):
         calendar = maintenance + f"15|t|{checksum}\n"
         evidence = calendar + f"16|t|{checksum}\n"
         hours = evidence + f"17|t|{checksum}\n"
-        for history in (maintenance, calendar, evidence, hours):
+        recommendations = hours + f"18|t|{checksum}\n"
+        for history in (maintenance, calendar, evidence, hours, recommendations):
             self.assertEqual(check_history("machines", history), [Problem(Rule.HISTORY, "machines")])
-        self.assertEqual(check_history("machines", hours + f"18|t|{checksum}\n"), [])
+        self.assertEqual(check_history("machines", recommendations + f"19|t|{checksum}\n"), [])
 
     def test_machines_requires_the_history_power_and_job_alert_tables(self) -> None:
         for table in (
@@ -83,6 +84,8 @@ class Schema(unittest.TestCase):
             "printer_maintenance",
             "printer_maintenance_recommendations",
             "printer_maintenance_tasks",
+            "printer_part_movements",
+            "printer_parts",
             "printer_power_assignments",
             "job_alert_policy",
             "job_alert_outbox",

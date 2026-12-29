@@ -30,7 +30,7 @@ Admin includes User capabilities, not another person's identity. Check the actio
 | User | Prepare | Discover, Library, CAD, slicing, snapshots, pins and project policies. Projects still enforces personal data, location and Inbox access. |
 | User | Queue own work | Submit an exact authorized input, choose or change a compatible printer, edit quantities, hold, release or cancel one's own pending work before it is claimed. Manage one's own upload-only credentials. |
 | User | Print | Confirm bed clearance and start one's own eligible plate. Use printer controls including pause, resume, stop, light, heaters, fans, air duct, jog and home on authorized printers. Respect other people's active jobs and existing device safety checks. |
-| User | Maintain inventory | Update shared stock, tags, locations, drying records, weights, labels, purchases and imports. No equipment configuration or physical actuation. |
+| User | Maintain inventory | Update shared stock, including printer parts and supplies, tags, locations, drying records, weights, labels, purchases and imports. No equipment configuration or physical actuation. |
 | Admin | Manage shared work | Override queue order or priority, reassign, hold, release or cancel other people's pending work, and operate on their behalf. The same eligibility and safety checks apply. |
 | Admin | Manage people | List profiles and grants, invite, withdraw invitations, change access, suspend, restore or remove profiles. No credential management on another person's behalf. |
 | Admin | Manage equipment | Enroll, probe, edit or delete printers, change camera sources, device credentials, manual control consent and printer-slot configuration. |
