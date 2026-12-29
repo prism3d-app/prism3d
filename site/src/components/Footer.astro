@@ -20,7 +20,7 @@ const links = destinations.filter(({ href }) => href !== architecture.href);
     <a href={firstWorkshop.href}>{firstWorkshop.title}</a>
     {groups.map(({ app, pages, label }) => (
       ["printers", "filament", "projects"].includes(app) && pages[0] &&
-        <a href={pages[0].href}>{app === "projects" ? "Projects" : label}</a>
+        <a href={pages[0].href}>{app === "projects" ? "Workspace" : label}</a>
     ))}
   </section>
   <section>

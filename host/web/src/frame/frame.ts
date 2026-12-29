@@ -1,6 +1,7 @@
 import type { Access } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type PropertyValues } from "lit";
 import type { Destination } from "../../../../shared/web/src/manifest";
+import { filamentBrand, workshopBrand, workspaceBrand } from "../../../../shared/web/src/product-brand";
 import { isIngress } from "../app-path";
 import { destinationKey } from "../release/routes";
 import { type ReleaseManifest, readReleaseManifest, releaseNavigation } from "../release-manifest";
@@ -8,7 +9,7 @@ import { github, mark, sidebarIcon } from "./icons";
 import { NavigationGroups } from "./navigation-group";
 import { OpenWorkView } from "./open-work";
 import { PhoneMenu } from "./phone-menu";
-import { type Build, filamentBrand, installedBuild, repository, sidebarAbout } from "./sidebar-about";
+import { type Build, installedBuild, repository, sidebarAbout } from "./sidebar-about";
 import { type SidebarLinkOptions, sidebarLink, sidebarWidthButton } from "./sidebar-link";
 import { readCollapsed, saveCollapsed } from "./sidebar-preference";
 import { session } from "./sidebar-session";
@@ -19,9 +20,9 @@ import "./sidebar-help.css";
 import "./sidebar-session.css";
 
 const products = {
-  prism3d: { brand: "Prism3D", menu: "Workshop" },
-  filament: { brand: filamentBrand, menu: filamentBrand },
-  projects: { brand: "Projects", menu: "Projects" },
+  prism3d: { brand: workshopBrand, menu: "Workshop", about: "About Prism3D" },
+  filament: { brand: filamentBrand, menu: filamentBrand, about: "About Filament" },
+  projects: { brand: workspaceBrand, menu: workspaceBrand, about: "About Workspace" },
 };
 
 export type Product = keyof typeof products;
@@ -183,7 +184,7 @@ export class Prism3dFrame extends LitElement {
     return html`
       <div class="sidebar-footer">
         <div class="sidebar-help">
-          ${sidebarAbout(`prism3d-about-${this.#id}`, product === "filament", this.build, this.aboutOpen, this.#toggleAbout, this.#closeAbout)}
+          ${sidebarAbout(`prism3d-about-${this.#id}`, products[product], this.build, this.aboutOpen, this.#toggleAbout, this.#closeAbout)}
           <a class="sidebar-github" href=${repository} target="_blank" rel="noreferrer" aria-label=${label} data-sidebar-tooltip="github"
             @pointerenter=${tips.enter} @pointerleave=${tips.leave} @focus=${tips.focus}
             @blur=${tips.blur} @pointerdown=${tips.pointerDown}>

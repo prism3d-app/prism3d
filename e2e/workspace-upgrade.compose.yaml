@@ -1,0 +1,22 @@
+# Shared disposable overrides for both the published alpha and the candidate.
+services:
+  proxy:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    ports: !override
+      - "127.0.0.1:${PRISM3D_E2E_PORT:?Use tools.e2e.sandbox workspace-upgrade}:8080"
+  searxng: !reset null
+  projects:
+    image: ${PRISM3D_E2E_WORKSPACE_IMAGE:?Use tools.e2e.sandbox workspace-upgrade}
+    environment:
+      PROJECT_SEARXNG_ENABLED: "false"
+      PROJECT_SERPER_ENABLED: "false"
+      PROJECT_DISCOVER_COMMUNITIES: ""
+      PROJECT_STORAGE_ROOTS: ""
+      PROJECT_SUPPORT_FOLDERS: ""
+      PROJECT_INBOXES: ""
+      PRISM3D_SLICER: disabled
+  prism3d:
+    environment:
+      PRISM3D_PROVIDERS_FILE: ""
+      PRISM3D_SETTINGS_KEY_REPLACE: ""
+      PRISM3D_SLICER: disabled

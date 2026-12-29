@@ -1,8 +1,11 @@
 import socket
 import unittest
+from pathlib import Path
 from subprocess import CompletedProcess
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from tools.e2e import workspace_upgrade
 from tools.e2e.sandbox import (
     COMPOSED_IMAGE_PROJECT,
     SUITES,
@@ -10,6 +13,7 @@ from tools.e2e.sandbox import (
     main,
     project_name,
     published,
+    run_sandbox,
     setup_code,
     take_turn,
     unused_ports,
@@ -276,6 +280,57 @@ class WorkshopProfiles(unittest.TestCase):
     def test_interaction_benchmark_uses_only_the_full_project(self) -> None:
         self.assertEqual(main(["composed", "--config", "interaction.config.ts"]), 0)
         self.assertEqual(sum("up" in call.args[0] for call in self.run_tool.call_args_list), 1)
+
+
+class WorkspaceUpgrade(unittest.TestCase):
+    def test_modified_compose_asset_fails_before_extraction_or_oci_verification(self) -> None:
+        with TemporaryDirectory() as temp, patch.object(workspace_upgrade, "run") as run:
+            directory = Path(temp)
+            (directory / workspace_upgrade.ARCHIVE).write_bytes(b"not the published asset")
+            with self.assertRaisesRegex(ToolError, "Workshop baseline asset digest mismatch"):
+                workspace_upgrade.prepare(directory)
+            run.assert_called_once()
+            self.assertFalse((directory / "compose.yaml").exists())
+
+    def test_the_runner_starts_the_published_package_and_cleans_up_after_a_failed_test(self) -> None:
+        old = "ghcr.io/prism3d-app/prism3d-projects@sha256:alpha"
+        files = ("/release/compose.yaml", "/fixture.yaml", "/release/images.json")
+        sandbox = Sandbox("workspace-upgrade", None)
+        candidate = workspace_upgrade.candidate_image(sandbox.project)
+        commands = []
+
+        def simulate(command: list[str], *, env: dict[str, str], **_kwargs: object) -> CompletedProcess[str]:
+            commands.append((command, env.copy()))
+            if command[:3] == ["bunx", "playwright", "test"]:
+                raise ToolError("test failure")
+            return CompletedProcess(command, 0, stdout="Setup code: AAA-BBB")
+
+        with (
+            patch.object(workspace_upgrade, "prepare", return_value=(files, old)),
+            patch("tools.e2e.sandbox.run", side_effect=simulate),
+            patch("tools.e2e.sandbox.signal.signal"),
+            patch("tools.e2e.sandbox.take_turn"),
+            patch("tools.e2e.sandbox.unused_ports", return_value=[41001, 41002]),
+            self.assertRaisesRegex(ToolError, "test failure"),
+        ):
+            run_sandbox(sandbox, [])
+
+        (build, built), (start, started), _, (_, tested), (remove, _), (untag, _) = commands
+        self.assertEqual(build[-1], "build")
+        self.assertEqual(built["PRISM3D_E2E_WORKSPACE_IMAGE"], candidate)
+        self.assertEqual(
+            [start[i + 1] for i, part in enumerate(start) if part == "-f"],
+            [*files, str(ROOT / "e2e/screenshots.yaml")],
+        )
+        self.assertEqual(started["PRISM3D_E2E_WORKSPACE_IMAGE"], old)
+        self.assertEqual(tested["PRISM3D_PUBLIC_URL"], "http://localhost:41001")
+        self.assertEqual(tested["PW_TEST_CONNECT_WS_ENDPOINT"], "ws://127.0.0.1:41002/")
+        self.assertEqual(tested["PRISM3D_E2E_WORKSPACE_IMAGE"], candidate)
+        self.assertEqual(tested["PRISM3D_E2E_BASELINE_PROJECTS_IMAGE"], old)
+        self.assertNotIn("PRISM3D_SESSION_KEY", tested)
+        self.assertIn("--volumes", remove)
+        self.assertEqual({start[start.index("-p") + 1], remove[remove.index("-p") + 1]}, {sandbox.project})
+        self.assertEqual(untag, ["docker", "image", "rm", candidate])
 
 
 class Arguments(unittest.TestCase):

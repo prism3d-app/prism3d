@@ -36,7 +36,7 @@ To share one note with everyone signed into this workspace, choose **Show this n
 
 ## Do I need a printer to slice?
 
-No. Standalone Projects uses a printer model and nozzle. Full Prism3D can also check a shared printer, even when it's offline. If the check fails, confirm that the printer is still listed and the maker and model match, or choose the model alone. A printer listed only through your personal Prusa Connect account needs the model-only option.
+No. Standalone Workspace uses a printer model and nozzle. Full Prism3D can also check a shared printer, even when it's offline. If the check fails, confirm that the printer is still listed and the maker and model match, or choose the model alone. A printer listed only through your personal Prusa Connect account needs the model-only option.
 
 A different nozzle size doesn't prevent slicing. Check the nozzle before printing. Slicing never starts a print or gives you permission to print. This alpha doesn't include a server slicer program yet.
 
@@ -58,6 +58,6 @@ to retain data from an older evaluation, keep a [protected backup](help:help.bac
 Import only files you intend to share. Private print uploads and connected
 accounts are not shared with the Library.
 
-## Using Projects on its own
+## Using Workspace on its own
 
-In **Projects by Prism3D**, sign in through the host that provides Projects. Workspace still contains Library and Discover, alongside Help and Settings in the menu. You can import files and download revisions without Printers, Filament or Print queue. If you're using a different installation, check which one you saved the project in.
+In **Workspace by Prism3D**, sign in to your Workspace installation. Its menu includes Library, Discover, Help and Settings. You can import files and download revisions without Printers, Filament or Print queue. If you're using a different installation, check which one you saved the project in.

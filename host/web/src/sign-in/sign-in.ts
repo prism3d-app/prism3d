@@ -1,9 +1,10 @@
 import { html, LitElement, nothing } from "lit";
-import { atAnotherAddress, intro, type Product, problem } from "./card";
+import { atAnotherAddress, intro, problem } from "./card";
 import { Ceremony } from "./ceremony";
 import { readChoices } from "./choices";
 import { elsewhere, joinError, noPasskeys, type SignInChoices, safeNext, shouldSkipSignIn, signInStart } from "./flow";
 import { addPasskey, joinWithPasskey, signInWithPasskey } from "./passkey";
+import { type Product, signInProduct } from "./product";
 import "./sign-in.css";
 
 type Choices = { kind: "loading" } | { kind: "failed" } | { kind: "ready"; data: SignInChoices };
@@ -57,7 +58,7 @@ class SignIn extends LitElement {
   protected override render() {
     const data = this.choices.kind === "ready" ? this.choices.data : null;
     const there = elsewhere(data?.address, window.location);
-    const product = this.product === "filament" ? "filament" : "workshop";
+    const product = signInProduct(this.product);
     return html`
       <main class="gate-card">
         ${

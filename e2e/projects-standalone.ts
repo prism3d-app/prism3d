@@ -39,7 +39,7 @@ async function leaveDesignRunning(page: Page, nav: Locator) {
   const cad = await workspaceLink(nav, "CAD");
   await cad.click();
   await expect(page).toHaveURL(cadPath);
-  await expect(page).toHaveTitle("CAD · Projects");
+  await expect(page).toHaveTitle("CAD · Workspace by Prism3D");
   await startBlankDesign(page);
   const workers = page.workers();
   expect(workers).toHaveLength(1);
@@ -89,6 +89,8 @@ async function enterWorkspace(page: Page) {
   }
 
   await expectLogin(page, `${library}?from=saved-link`);
+  await expect(page).toHaveTitle("Sign in · Workspace by Prism3D");
+  await expect(page.getByText("Workspace by Prism3D", { exact: true })).toBeVisible();
   await enroll(page, "Set up", "Ada", code);
   await expect(page).toHaveURL(`${library}?from=saved-link`);
   await expect(page.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
@@ -98,6 +100,8 @@ async function enterWorkspace(page: Page) {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
   await expect(page).toHaveURL("/workspace");
+  await expect(page).toHaveTitle("Library · Workspace by Prism3D");
+  await expect(page.getByRole("button", { name: "About Workspace" })).toBeVisible();
 
   const nav = page.getByRole("navigation", { name: "Main" });
   await expect(workspaceButton(nav)).toHaveAttribute("aria-expanded", "true");
@@ -120,7 +124,7 @@ async function enterWorkspace(page: Page) {
   return nav;
 }
 
-test("standalone Projects uses verified identity, the release frame and its own Settings sections", async ({
+test("standalone Workspace uses verified identity, its own brand and Settings sections", async ({
   browserName,
   page,
 }, info) => {

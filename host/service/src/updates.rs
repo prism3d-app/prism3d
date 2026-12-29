@@ -45,12 +45,10 @@ enum Product {
 impl Product {
     fn published(product: HostProduct) -> Option<Self> {
         // Only installable release units get update routes or access to the feed.
-        if matches!(product, HostProduct::Prism3D) {
-            Some(Self::Prism3D)
-        } else if matches!(product, HostProduct::Filament) {
-            Some(Self::Filament)
-        } else {
-            None
+        match product {
+            HostProduct::Prism3D => Some(Self::Prism3D),
+            HostProduct::Filament => Some(Self::Filament),
+            HostProduct::Workspace => None,
         }
     }
 

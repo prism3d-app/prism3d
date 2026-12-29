@@ -11,6 +11,7 @@ enum Reason {
     Library,
     Cad,
     Slicer,
+    Workspace,
     Workshop,
 }
 
@@ -26,11 +27,16 @@ impl Reason {
             | "/workspace/library"
             | "/workspace/discover"
             | "/workspace/library/import" => Self::Library,
-            "/printers/queue" | "/printers/queue/uploads" => Self::PrintQueue,
+            "/printers/queue" | "/printers/queue/uploads"
+                if matches!(product, Product::Prism3D) =>
+            {
+                Self::PrintQueue
+            }
             "/workspace/cad" => Self::Cad,
             "/workspace/slicer" => Self::Slicer,
             _ if detail(path, "/workspace/library/projects/") => Self::Library,
-            _ if upload_detail(path) => Self::PrintQueue,
+            _ if matches!(product, Product::Prism3D) && upload_detail(path) => Self::PrintQueue,
+            _ if matches!(product, Product::Workspace) => Self::Workspace,
             _ => Self::Workshop,
         }
     }
@@ -43,6 +49,7 @@ impl Reason {
             Self::Library => "Library requires sign-in.",
             Self::Cad => "CAD requires sign-in.",
             Self::Slicer => "Slicer requires sign-in.",
+            Self::Workspace => "Sign in to Workspace.",
             Self::Workshop => "Sign in to the workshop.",
         }
     }
@@ -203,6 +210,25 @@ mod tests {
                 "{next}"
             );
         }
+    }
+
+    #[test]
+    fn standalone_workspace_sign_in_does_not_offer_print_queue() {
+        assert_eq!(
+            Reason::of("/workspace/library", Product::Workspace).intro(),
+            "Library requires sign-in."
+        );
+        for path in [
+            "/printers/queue",
+            "/printers/queue/uploads/d4464fe5-f670-41c5-a3a0-becd71e938ff",
+        ] {
+            assert_eq!(
+                Reason::of(path, Product::Workspace).intro(),
+                "Sign in to Workspace."
+            );
+        }
+        let page = login_page(&[], None, "/", Product::Workspace);
+        assert!(page.contains("<title>Sign in · Workspace by Prism3D</title>"));
     }
 
     #[test]

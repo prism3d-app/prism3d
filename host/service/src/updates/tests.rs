@@ -186,6 +186,24 @@ async fn call(state: Settings, method: Method, body: Value) -> (StatusCode, Valu
 }
 
 #[tokio::test]
+async fn workspace_has_no_update_routes_before_it_has_its_own_release() {
+    let fixture = Fixture::start(HostProduct::Prism3D).await;
+    let mut host = fixture.local.host.clone();
+    host.product = HostProduct::Workspace;
+    let cookie = way_cookie(&KEY, Way::Passkey(PASSKEY), PROFILE, 0);
+    for (method, path) in [(Method::GET, PATH), (Method::POST, CHECK)] {
+        let request = Request::builder()
+            .uri(path)
+            .method(method)
+            .header(header::COOKIE, format!("{SESSION_COOKIE}={cookie}"))
+            .body(Body::empty())
+            .unwrap();
+        let response = routes(host.clone()).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+}
+
+#[tokio::test]
 async fn only_an_explicit_check_after_consent_contacts_the_public_list() {
     let mut fixture = Fixture::start(HostProduct::Filament).await;
     let state = fixture.local.clone();

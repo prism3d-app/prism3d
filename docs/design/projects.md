@@ -6,7 +6,7 @@ Approved [desktop](https://www.figma.com/proto/E9YEKj0NUFqlP2XJBoXli2/Prism3D-De
 
 Keep the workshop landing on All printers. **Workspace** follows **Printers** and **Filament** in the primary destinations. It reveals **Library**, **Discover** and installed editors without changing the current screen. Keep configuration in Settings. **Print queue** belongs under Printers, not Workspace.
 
-[Standalone Projects](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7580) offers the same Workspace group and a Settings link to the [host-provided `/settings`](../development/README.md#projects-service), not a separate settings screen. Omit fleet, physical inventory and dispatch controls rather than offering links that cannot work.
+[Workspace by Prism3D](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7580) uses its own brand in the sidebar, phone header, and sign-in but offers the same Workspace group and a Settings link to the [host-provided `/settings`](../development/README.md#projects-service), not a separate settings screen. Omit fleet, physical inventory and dispatch controls rather than offering links that cannot work.
 
 The [workspace access rule](../adr/0023-project-app.md#workspace-library-access-transition)
 applies to Library in both releases. Tell people before saving that the workspace can

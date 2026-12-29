@@ -69,6 +69,27 @@ Use `sh e2e/run.sh` for the full local suite and the existing commands for
 [standalone, ingress and package recovery](../docs/development/ci.md#temporary-local-only-e2e).
 The composed suite does not replace those checks.
 
+## Workspace rename upgrade
+
+Run locally from the repository root with Docker Compose, Bun, Python, `gh` and `cosign`:
+
+```sh
+python3 -m tools.e2e.sandbox workspace-upgrade
+```
+
+The SQLite sandbox verifies the pinned v2026.12.0-alpha.2 Workshop Compose download,
+`digests.json` and the release signatures on both OCI indexes before running the
+published images. The pinned Chromium container used by the screenshot suite also runs
+this test. Playwright creates two Library projects, then replaces the Workshop
+containers with builds from this checkout, including the new `prism3d-workspace` image
+name. It keeps the same project, ports, named volumes and session key. The original
+bookmarks must still identify the same projects and revisions and download the same bytes.
+
+The managed storage marker created by this alpha is `.prism3d-storage`. The test checks
+it and a seeded `.prism3d-projects` legacy marker byte for byte. This is evidence for
+the rename on this particular Workshop baseline, not a general alpha upgrade or a
+standalone package upgrade.
+
 ## Hosted build and run
 
 On GitHub Actions, the [image jobs](../docs/development/ci.md#e2e-build-cache) assemble the

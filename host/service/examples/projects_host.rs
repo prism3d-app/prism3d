@@ -1,11 +1,11 @@
-//! Disposable browser fixture for the standalone Projects document.
+//! Disposable browser fixture for the standalone Workspace document.
 //! The production standalone identity deployment is owned by #500.
 
 use axum::{Router, response::Redirect, routing::get};
 use prism3d_host::{
     BundleConfig, admission, help_documents, settings_document, sign_in_routes, web_root,
 };
-use prism3d_identity::sign_in::Target;
+use prism3d_identity::{Product, sign_in::Target};
 use tokio::net::TcpListener;
 use tower_http::services::ServeFile;
 
@@ -33,6 +33,7 @@ async fn main() {
         .identity
         .into_host(pool, &root, "index.html")
         .expect("serve the disposable host");
+    host.product = Product::Workspace;
     host.login_index = Some(
         tokio::fs::read_to_string(root.join("login.html"))
             .await

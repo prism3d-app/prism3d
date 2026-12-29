@@ -1,18 +1,12 @@
 import { html, nothing } from "lit";
 import { isPrintUploads, PRINT_QUEUE } from "../../../../shared/web/src/print-uploads";
 import { signInError } from "./flow";
-
-const products = {
-  workshop: { name: "Prism3D", installation: "this workshop", admin: "the workshop Admin" },
-  filament: { name: "Filament by Prism3D", installation: "Filament", admin: "a Filament Admin" },
-};
-
-export type Product = keyof typeof products;
+import { type Product, products } from "./product";
 
 export function intro(product: Product, setup: boolean, passkeys: boolean, next: string) {
   const { name, installation, admin } = products[product];
   const how = passkeys ? "make a passkey on this device" : "sign in with an account you have";
-  const destination = product === "workshop" ? profileDestination(next) : null;
+  const destination = product === "filament" ? null : profileDestination(next, product);
   return html`
     <p class="brand-name">${name}</p>
     <h1>${setup ? `Set up ${installation}` : "Sign in"}</h1>
@@ -28,23 +22,24 @@ export function intro(product: Product, setup: boolean, passkeys: boolean, next:
 }
 
 /** This names the protected destination, but does not rewrite the original return path. */
-function profileDestination(next: string) {
+function profileDestination(next: string, product: Product) {
   const path = next.split(/[?#]/, 1)[0] ?? "";
   if (/^\/workspace(?:\/discover|\/library(?:\/import|\/projects\/[^/]+)?)?$/.test(path)) return "Library";
-  if (path === PRINT_QUEUE || isPrintUploads(path)) return "Print queue";
+  if (product === "workshop" && (path === PRINT_QUEUE || isPrintUploads(path))) return "Print queue";
   if (path === "/workspace/cad") return "CAD";
   if (path === "/workspace/slicer") return "Slicer";
   return null;
 }
 
 export function atAnotherAddress(product: Product, there: string) {
-  const standalone = product === "filament";
+  const standalone = product !== "workshop";
+  const { name, installation } = products[product];
   const address = new URL(there).host;
   return html`
-    <p class="brand-name">${products[product].name}</p>
-    <h1>Open ${standalone ? "Filament" : "the workshop"} at ${address}</h1>
+    <p class="brand-name">${name}</p>
+    <h1>Open ${standalone ? installation : "the workshop"} at ${address}</h1>
     <p>
-      ${standalone ? "Filament" : "This workshop"} signs people in at ${address}, and a passkey made there works only
+      ${standalone ? installation : "This workshop"} signs people in at ${address}, and a passkey made there works only
       there. This page was opened at ${window.location.host}.
     </p>
     <div class="continues">

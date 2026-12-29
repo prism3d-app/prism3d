@@ -28,7 +28,9 @@ test.each([
     expect(html.querySelector("style")?.textContent.length).toBeGreaterThan(0);
     if (page === "login") {
       expect(html.getElementById("root")?.localName).toBe("div");
-      expect(html.documentElement.dataset["product"]).toBe(output === "filament" ? "filament" : "workshop");
+      const product = output === "filament" ? "filament" : output === "projects-standalone" ? "workspace" : "workshop";
+      expect(html.documentElement.dataset["product"]).toBe(product);
+      if (product === "workspace") expect(html.title).toBe("Sign in · Workspace by Prism3D");
     } else {
       expect(html.querySelectorAll("printers-overlay")).toHaveLength(1);
     }
@@ -56,6 +58,7 @@ async function readDocument(output: string, mount = "/", entry = "index.html") {
   });
   try {
     const html = new window.DOMParser().parseFromString(readFileSync(resolve(root, entry), "utf8"), "text/html");
+    if (output === "projects-standalone") expect(html.title).toBe("Library · Workspace by Prism3D");
     const bootstrap = readBootstrap(html);
     const origin = "https://prism3d.example";
     const module = new URL(bootstrap.entry, origin);

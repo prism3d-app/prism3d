@@ -34,12 +34,12 @@ A release is the host plus a chosen set of apps ([ADR 0010](0010-running-service
 |---|---|---|
 | **Printers by Prism3D** | Printers, Automations, Settings, Help | Watching and controlling every printer, with cameras and history, while desktop slicers send the jobs |
 | **Filament by Prism3D** | Filament, Automations, Settings, Help | A spool inventory |
-| **Projects by Prism3D** | Projects, CAD, Slicer, Settings, Help | Designing parts, preparing plates, and keeping the files together across their life, from CAD source to sliced file, with discovery and import |
+| **Workspace by Prism3D** | Projects, CAD, Slicer, Settings, Help | Designing parts, preparing plates, and keeping the files together across their life, from CAD source to sliced file, with discovery and import |
 | **Prism3D** | Printers, Filament, Projects, CAD, Slicer, Production, Automations, Settings, Help | The full workshop |
 
 Ship the [Automations](0010-running-services.md#user-defined-automations) runtime, editor, preview and history together in Milestone 1. Printers can notify on a job without a sensor; Filament can notify on a completed drying session without Machines. Both can use readings bound to their own resources. The full workshop offers both sets of triggers. Restricting rules to the bundle would force either standalone user to install unrelated apps.
 
-Standalone Projects has no Milestone 1 rule trigger. Omit the Automations manifest, routes, workers and database there. Built-in behavior such as Storage warnings and Filament's automatic drying never needs a user rule. Automations is not a fifth product.
+Standalone Workspace has no Milestone 1 rule trigger. Omit the Automations manifest, routes, workers and database there. Built-in behavior such as Storage warnings and Filament's automatic drying never needs a user rule. Automations is not a fifth product.
 
 Every release includes the host, which supplies sign-in, shared configuration and the shell, and the Settings app, which shows the sections its installed apps contribute. The two are different things: the host holds configuration and each service stores what it acts on ([ADR 0011](0011-settings.md)), while Settings is only the screens that edit it. Production is only in Prism3D, because it needs both Projects and Printers. CAD ([ADR 0033](0033-browser-cad.md)) and Slicer need only Projects, so both releases with Projects include them. Neither has shipped yet.
 

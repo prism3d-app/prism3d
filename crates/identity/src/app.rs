@@ -15,6 +15,7 @@ use crate::{Provider, cookie::SessionKey};
 pub enum Product {
     Prism3D,
     Filament,
+    Workspace,
 }
 
 impl Product {
@@ -22,6 +23,7 @@ impl Product {
         match self {
             Self::Prism3D => "Prism3D",
             Self::Filament => "Filament by Prism3D",
+            Self::Workspace => "Workspace by Prism3D",
         }
     }
 }

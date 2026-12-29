@@ -4,8 +4,9 @@ import "../../../../shared/web/appearance-canvas.css";
 import "../../../../shared/web/chip.css";
 import { startAppearance } from "../../../../shared/web/src/appearance";
 import { mountSignIn } from "./mount";
+import { signInProduct } from "./product";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing sign-in root");
 startAppearance();
-mountSignIn(root, document.documentElement.dataset["product"] === "filament" ? "filament" : "workshop");
+mountSignIn(root, signInProduct(document.documentElement.dataset["product"]));

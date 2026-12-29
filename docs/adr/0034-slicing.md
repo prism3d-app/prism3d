@@ -14,7 +14,7 @@ How does a person turn a model into a file a printer can run, without leaving Pr
 - People trust the default profiles that come with their slicer, and most use them unchanged.
 - Most downloads are 3MF files that already have plates and settings. A part from CAD or an STL has neither.
 - One project may need parts from several printers.
-- Projects by Prism3D includes Slicer and may run with no printers and no filament inventory.
+- Workspace by Prism3D includes Slicer and may run with no printers and no filament inventory.
 - Slicing never starts a print ([ADR 0009](0009-sliced-file-event.md)).
 
 ## Considered Options
@@ -41,7 +41,7 @@ Chosen options: slicing **on the server with existing slicers and in the browser
 
 ### The app
 
-Slicer is its own app ([ADR 0010](0010-running-services.md#the-apps)), in [Projects by Prism3D and the full Prism3D](0006-helm-and-compose.md#product-and-distribution-are-separate-choices). It needs Projects for files. Printers and Filament are optional. When a printer is connected, use what it reports, such as its nozzle, instead of asking for it.
+Slicer is its own app ([ADR 0010](0010-running-services.md#the-apps)), in [Workspace by Prism3D and the full Prism3D](0006-helm-and-compose.md#product-and-distribution-are-separate-choices). It needs Projects for files. Printers and Filament are optional. When a printer is connected, use what it reports, such as its nozzle, instead of asking for it.
 
 Slicer is not offered at phone screen size.
 
