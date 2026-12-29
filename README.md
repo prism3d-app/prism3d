@@ -4,6 +4,8 @@ Filament 3D printing. Print, slice, model, and manage.
 
 [Prism3D overview](https://prism3d.app/) · [Install](https://prism3d.app/docs/install/) · [User guide](https://prism3d.app/docs/help/workshop/) · [Developer guides and API reference](https://prism3d.app/developers/) · [Contribute](CONTRIBUTING.md)
 
+See the [Prism3D architecture](https://github.com/prism3d-app/prism3d-architecture) for how the apps, services and filament catalog fit together today and what we're building toward.
+
 **Trying the alpha?** The public Install guides are coming with the beta. For now, use the
 [alpha packages and verification instructions](deploy/alpha/README.md) or
 [build from a checkout](deploy/alpha/deployment.md). In the app, open **Help** for instructions that match your installed version.

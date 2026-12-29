@@ -10,6 +10,8 @@ Browse the [open issues](https://github.com/prism3d-app/prism3d/issues) or look 
 
 Open an issue before changing behavior and agree on the scope before starting a large change. Typo-only and formatting-only edits do not need an issue.
 
+Check [Prism3D architecture](https://github.com/prism3d-app/prism3d-architecture) for data owners and system boundaries. Follow [ecosystem review](https://github.com/prism3d-app/prism3d-architecture/blob/main/CONTRIBUTING.md) before changing a shared contract, for example the catalog format or which process can run an engine. Keep [application decisions](docs/adr/README.md) and behavior tests here. Local implementation changes do not need a separate architecture PR.
+
 ## Report a bug or propose a change
 
 Search the open issues before using the [bug or change form](https://github.com/prism3d-app/prism3d/issues/new/choose). For a bug, give the Prism3D version, relevant setup, and the smallest steps that reproduce it. For a change, describe the problem and what a useful outcome would look like.
