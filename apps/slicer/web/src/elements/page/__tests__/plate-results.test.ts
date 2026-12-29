@@ -21,11 +21,22 @@ import {
 afterEach(resetServerSlice);
 
 type Fixture = Awaited<ReturnType<typeof open>>;
-const dialog = () => within(screen.getByRole("dialog", { name: "Download sliced files" }));
+const chooser = () => screen.getByRole("dialog", { name: "Download sliced files" });
+const dialog = () => within(chooser());
 const select = (name: string) => fireEvent.click(button(name));
 const direct = () => screen.getByRole("link", { name: "Download" });
 const downloadUrl = ({ id, plate }: { readonly id: string; readonly plate: string }) =>
   `${jobs}/${id}/${plate}/download`;
+
+async function chooseDownload(name: RegExp) {
+  select("Download");
+  const open = chooser();
+  const download = within(open).getByRole("link", { name });
+  // The real browser owns the attachment. Observe removal without formatting a live DOM on each retry.
+  download.addEventListener("click", (event) => event.preventDefault(), { once: true });
+  fireEvent.click(download);
+  await waitFor(() => expect(open.isConnected).toBe(false));
+}
 
 async function nextSlice({ page, http }: Fixture, state: unknown) {
   const posted = Promise.withResolvers<ReturnType<typeof readPlan>["address"]>();
@@ -175,18 +186,8 @@ test("the chooser offers the selected original file or a ZIP of only completed p
   expect(http.sent("GET", downloadUrl(plate1))).toEqual([]);
   expect(uploads()).toHaveLength(2);
 
-  select("Download");
-  const individual = dialog().getByRole("link", { name: /^Download Plate 01 · Housing/ });
-  individual.addEventListener("click", (event) => event.preventDefault(), { once: true });
-  fireEvent.click(individual);
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-
-  select("Download");
-  const download = dialog().getByRole("link", { name: /^Download all 2 completed plates/ });
-  // The browser handles the attachment; this component test observes the dialog closing.
-  download.addEventListener("click", (event) => event.preventDefault(), { once: true });
-  fireEvent.click(download);
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await chooseDownload(/^Download Plate 01 · Housing/);
+  await chooseDownload(/^Download all 2 completed plates/);
 
   select("Plate 03 Foot");
   await page.updateComplete;
@@ -246,15 +247,16 @@ test("an open download choice closes when another included result expires", asyn
     await fixture.page.updateComplete;
     const second = await nextSlice(fixture, sliced());
     select("Download");
-    const chooser = screen.getByRole("dialog", { name: "Download sliced files" });
+    const firstChooser = chooser();
     const cancelled = new Event("cancel", { cancelable: true });
-    fireEvent(chooser, cancelled);
+    fireEvent(firstChooser, cancelled);
     expect(cancelled.defaultPrevented).toBe(true);
     expect(screen.queryByRole("dialog")).toBeNull();
     select("Download");
+    const pendingDownload = chooser();
     expect(controller(fixture).completed()).toHaveLength(2);
     now = deadline;
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(pendingDownload.isConnected).toBe(false));
     expect(direct().getAttribute("href")).toBe(downloadUrl(second));
     expect(controller(fixture).completed()).toHaveLength(1);
   } finally {
