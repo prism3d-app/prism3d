@@ -47,6 +47,9 @@ tower-http = { version = "0.7", features = ["fs", "set-header"] }
 urlencoding = "2"
 uuid = { version = "1", features = ["v4", "v5", "serde"] }
 
+[target.'cfg(unix)'.dependencies]
+tempfile = "3"
+
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 prism3d-storage = { path = "../../storage/service" }
 

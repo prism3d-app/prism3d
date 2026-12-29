@@ -1,7 +1,10 @@
 //! Validate an issued certificate before making it available for managed workshop HTTPS.
-//! DNS registration, persistent custody and listener activation are separate.
+//! DNS registration and release listener activation are separate.
 
+#[cfg(unix)]
 mod issuance;
+#[cfg(unix)]
+mod store;
 
 use std::sync::Arc;
 
@@ -11,7 +14,10 @@ use rustls::pki_types::{CertificateDer, DnsName, PrivateKeyDer, ServerName, Unix
 use rustls::sign::CertifiedKey;
 use rustls::{Error, RootCertStore};
 
-pub use issuance::{EnrollmentError, IssuanceError, ManagedHttps};
+#[cfg(unix)]
+pub use issuance::{ActivationError, EnrollmentError, IssuanceError, ManagedHttps, RestoreError};
+#[cfg(unix)]
+pub use store::StoreError;
 
 /// The active local certificate for one installation's registered DNS name.
 ///
@@ -59,12 +65,55 @@ impl WorkshopCertificate {
         private_key: PrivateKeyDer<'static>,
         now: UnixTime,
     ) -> Result<(), Error> {
+        self.active = Some(Arc::new(self.validate(chain, private_key, now)?));
+        Ok(())
+    }
+
+    fn validate(
+        &self,
+        chain: Vec<CertificateDer<'static>>,
+        private_key: PrivateKeyDer<'static>,
+        now: UnixTime,
+    ) -> Result<CertifiedKey, Error> {
         self.verify_chain(&chain, now)?;
+        self.matching_key(chain, private_key)
+    }
+
+    fn matching_key(
+        &self,
+        chain: Vec<CertificateDer<'static>>,
+        private_key: PrivateKeyDer<'static>,
+    ) -> Result<CertifiedKey, Error> {
         let key = self.provider.key_provider.load_private_key(private_key)?;
         let candidate = CertifiedKey::new(chain, key);
         candidate.keys_match()?;
-        self.active = Some(Arc::new(candidate));
-        Ok(())
+        Ok(candidate)
+    }
+
+    #[cfg(unix)]
+    fn restore(
+        &mut self,
+        chain: Vec<CertificateDer<'static>>,
+        private_key: PrivateKeyDer<'static>,
+        now: UnixTime,
+    ) -> Result<(), Error> {
+        let candidate = self.matching_key(chain, private_key)?;
+        match self.verify_chain(&candidate.cert, now) {
+            Ok(()) => {
+                self.active = Some(Arc::new(candidate));
+                Ok(())
+            }
+            Err(Error::InvalidCertificate(
+                rustls::CertificateError::Expired | rustls::CertificateError::ExpiredContext { .. },
+            )) => {
+                // Chain verification can report expiry before checking the name.
+                // Keep only the enrollment, and do not renew a different name.
+                let leaf =
+                    rustls::server::ParsedCertificate::try_from(candidate.end_entity_cert()?)?;
+                rustls::client::verify_server_name(&leaf, &self.name)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     /// Return the active certificate if it is still valid at `now`.
