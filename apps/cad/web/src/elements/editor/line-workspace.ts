@@ -2,6 +2,7 @@ import { html, nothing } from "lit";
 import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
 import { type ProfileIssue, profileIssue } from "../../engine/profile";
 import { canExtend, type LineDraft, type LineField, lineIn, nextLine } from "./line-draft";
+import { positionStart, startCursor } from "./sketch-cursor";
 import type { Corner } from "./sketch-input";
 import { sketchSheet } from "./sketch-sheet";
 
@@ -20,30 +21,6 @@ interface Actions {
   close(): void;
   finish(): void;
   cancel(): void;
-}
-
-const arrows = new Map<string, Corner>([
-  ["ArrowLeft", [-1, 0]],
-  ["ArrowRight", [1, 0]],
-  ["ArrowUp", [0, 1]],
-  ["ArrowDown", [0, -1]],
-]);
-
-function onCanvas(draft: LineDraft, [x, y]: Corner): Corner {
-  const [left, top, width, height] = draft.area;
-  return [Math.min(left + width, Math.max(left, x)), Math.min(-top, Math.max(-top - height, y))];
-}
-
-const startCursor = (draft: LineDraft) => draft.cursor ?? onCanvas(draft, [0, 0]);
-
-function positionStart(draft: LineDraft, actions: Actions, event: KeyboardEvent) {
-  const [x, y] = startCursor(draft);
-  const step = event.shiftKey ? 10 : 1;
-  const direction = arrows.get(event.key);
-  if (direction) actions.cursor(onCanvas(draft, [x + direction[0] * step, y + direction[1] * step]));
-  else if (event.key === "Enter" && !event.repeat) actions.pick([x, y]);
-  else return;
-  event.preventDefault();
 }
 
 function sizing(draft: LineDraft, actions: Actions) {

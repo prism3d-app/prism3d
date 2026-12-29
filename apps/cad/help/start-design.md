@@ -43,6 +43,19 @@ Start a sketch on a base plane, then choose **Circle** in the drawing tools. Pic
 
 Choose the sketch in **Steps** to see it again. You can continue an open chain or close it after reopening. **Extrude** and **Cut** require a closed outline with no crossings or overlaps. This tool does not edit individual lines once placed.
 
+## Draw a center arc
+
+Choose **Center arc** in the sketch drawing tools. Pick the center and a start point on the rim,
+then move to the endpoint to preview the sweep and click to place it. From the keyboard, focus the
+canvas, use the arrows to position the center, and press Enter. Enter an exact **Radius**,
+**Start angle**, and **Sweep**, then choose **Place arc**. A positive sweep goes counterclockwise
+and a negative sweep goes clockwise. For a full turn, use **Circle** instead.
+
+Switch between **Line** and **Center arc** to continue an open chain. The next piece begins at
+the previous endpoint. You can finish an open sketch, or choose **Close with a line** to make a
+profile for Extrude or Cut. Reopen the sketch in **Steps**, choose **Edit arc**, and update its
+values before finishing the sketch again.
+
 ## Draw on a flat face
 
 Select one flat face on a native body or an imported STEP solid, either in the model or from **Bodies**. Choose **Sketch → Use this face**. CAD turns the drawing square to the face and shows its outline as a guide. Draw a rectangle, circle, or line chain using the face-local **U** and **V** coordinates.

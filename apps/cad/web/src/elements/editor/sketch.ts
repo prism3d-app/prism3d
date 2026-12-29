@@ -5,21 +5,21 @@ import type { Plane } from "../../engine/engine";
 import type { OpenDesign } from "../../open/open-design";
 import { readSketch, type SketchInput, sketchInputOf } from "../../sketch/sketch";
 import type { CadEditor } from "./editor";
-import { finishFocus, lineActions, lineSizeFocus, lineStartFocus } from "./line-actions";
-import { blankLineFields, canExtend, emptyLine, type LineDraft, lineIn } from "./line-draft";
+import { lineActions } from "./line-actions";
 import { lineWorkspace } from "./line-workspace";
+import { pathActions } from "./path-actions";
+import { pathWorkspace } from "./path-workspace";
 import { choosePlane, confirmFace, drawingMode, drawingStatus } from "./sketch-controls";
 import { type FaceChoice, type FaceOutline, faceOutline, pickedFace, selectedFlatFace } from "./sketch-face";
-import { emptySketch, type Shape, type SizedInput, sketchCommand, unitInput } from "./sketch-input";
-import { sheetArea } from "./sketch-sheet";
+import { emptySketch, type Shape, sketchCommand, unitInput } from "./sketch-input";
+import { activeTool, changeTool, type Drawing, drawing, drawingTools } from "./sketch-mode";
 import { type Draft, drawWorkspace, placing, type SketchDraft, sizedActions } from "./sketch-workspace";
 import "./sketch.css";
 
 type Mode =
   | { readonly phase: "plane"; readonly plane: Plane; readonly faceUnavailable?: boolean }
   | { readonly phase: "face"; readonly choice: FaceChoice; readonly open: OpenDesign; readonly base: DesignState }
-  | Draft
-  | LineDraft;
+  | Drawing;
 
 function available(design: OpenDesign | undefined): design is OpenDesign {
   return !!design && !design.editing?.readOnly && !design.shown.unavailable && !design.shown.stopped;
@@ -29,15 +29,17 @@ function validDraft({ open, base }: Pick<SketchDraft, "open" | "base">, current:
   return open === current && available(open) && open.shown.state.number === base.number;
 }
 
-const sizeFocus = (shape: SizedInput["shape"]) => (shape === "circle" ? "#cad-sketch-diameter" : "#cad-sketch-width");
-const canSwitchTool = (draft: Draft | LineDraft) =>
-  !draft.step && !(draft.phase === "line" && draft.input.segments.length);
-
 /** Holds only the unfinished sketch. Finish issues the same command used by other design clients. */
 export class CadSketch {
   #mode: Mode | undefined;
   readonly #line = lineActions(
     () => (this.#mode?.phase === "line" ? this.#mode : undefined),
+    (draft, focus) => this.#show(draft, focus),
+    () => this.#finish(),
+    () => this.cancel(),
+  );
+  readonly #path = pathActions(
+    () => (this.#mode?.phase === "path" ? this.#mode : undefined),
     (draft, focus) => this.#show(draft, focus),
     () => this.#finish(),
     () => this.cancel(),
@@ -119,20 +121,13 @@ export class CadSketch {
 
   #tool = (shape: Shape) => {
     const draft = this.#drawing;
-    if (!draft || !canSwitchTool(draft) || draft.pending || draft.input.shape === shape) return;
-    const { plane, face } = draft.input;
-    const input = shape === "line" ? emptyLine(plane, face) : emptySketch(shape, plane, face);
-    this.#begin(draft.open, input, draft.outline);
+    const next = draft && changeTool(draft, shape);
+    if (next) this.#show(next.mode, next.focus);
   };
 
   #begin(open: OpenDesign, input: SketchInput, outline?: FaceOutline, step?: Step) {
-    const base = open.shown.state;
-    const shape = step ? readSketch(input, base.design) : undefined;
-    const shared = { base, open, outline, ...(step && { step }), area: outline?.area ?? sheetArea(shape) };
-    if (input.shape === "line") {
-      const draft: LineDraft = { ...shared, phase: "line", input, fields: blankLineFields };
-      this.#show(draft, !step ? lineStartFocus : canExtend(draft) && shape ? lineSizeFocus : finishFocus);
-    } else this.#show({ ...shared, phase: "draw", input, placed: !!step }, sizeFocus(input.shape));
+    const { mode, focus } = drawing(open, input, outline, step);
+    this.#show(mode, focus);
   }
 
   cancel = () => {
@@ -143,6 +138,7 @@ export class CadSketch {
   escape(event: KeyboardEvent) {
     if (!this.#mode || event.key !== "Escape") return false;
     if (this.#mode.phase === "line") this.#line.cancel();
+    else if (this.#mode.phase === "path") this.#path.cancel();
     else if (this.#mode.phase === "draw" && this.#mode.first) {
       this.#show({ ...this.#mode, first: undefined, hover: undefined });
     } else this.cancel();
@@ -157,13 +153,13 @@ export class CadSketch {
       this.#show({ ...draft, issue: "The design changed or became read only. Cancel and reopen the sketch." });
       return;
     }
-    return draft.phase === "line" ? this.#finishLine(draft) : this.#finishSize(draft);
+    return draft.phase === "draw" ? this.#finishSize(draft) : this.#finishPath(draft);
   };
 
-  async #finishLine(draft: LineDraft) {
+  async #finishPath(draft: Exclude<Drawing, Draft>) {
     if (!draft.input.segments.length) return;
-    if (!lineIn(draft)) {
-      this.#show({ ...draft, issue: "This chain no longer has usable segment lengths." });
+    if (!readSketch(draft.input, draft.base.design)) {
+      this.#show({ ...draft, issue: "This chain no longer has usable segments." });
       return;
     }
     await this.#commit(draft, draft.input);
@@ -186,7 +182,7 @@ export class CadSketch {
     await this.#commit(draft, input);
   }
 
-  async #commit(draft: Draft | LineDraft, input: SketchInput) {
+  async #commit(draft: Drawing, input: SketchInput) {
     const pending = { ...draft, pending: true };
     this.#show(pending);
     const answer = await draft.open.run(sketchCommand(input, draft.base.design, draft.step));
@@ -198,8 +194,14 @@ export class CadSketch {
   tool() {
     if (this.#mode) {
       const draft = this.#drawing;
-      const canSwitch = draft && canSwitchTool(draft);
-      return drawingMode(draft?.input.shape, canSwitch ? this.#tool : undefined, !!draft?.pending, this.cancel);
+      const tools = drawingTools(draft);
+      return drawingMode(
+        activeTool(draft),
+        tools.length ? this.#tool : undefined,
+        !!draft?.pending,
+        this.cancel,
+        tools,
+      );
     }
     if (!available(this.host.design)) return nothing;
     return html`<button type="button" class="chip cad-sketch-start"
@@ -230,6 +232,7 @@ export class CadSketch {
         mode.faceUnavailable,
       )}</div>`;
     if (mode.phase === "line") return lineWorkspace(mode, this.#line);
+    if (mode.phase === "path") return pathWorkspace(mode, this.#path);
     return drawWorkspace(mode, {
       ...this.#sizing,
       finish: this.#finish,

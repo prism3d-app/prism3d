@@ -9,9 +9,14 @@ import { planeAxes, planes } from "./sketch-sheet";
 
 const fields = { rectangle: ["x", "y", "width", "height"], circle: ["x", "y", "diameter"] } as const;
 
-export function drawTools(active: Shape, choose: (shape: Shape) => void, pending: boolean) {
+export function drawTools(
+  active: Shape,
+  choose: (shape: Shape) => void,
+  pending: boolean,
+  available: readonly Shape[],
+) {
   return html`<div class="cad-editor-sketch-actions" role="group" aria-label="Draw tools">
-    ${(["rectangle", "circle", "line"] as const).map(
+    ${available.map(
       (shape) => html`
       <button type="button" class="chip cad-editor-sketch-plane-choice" aria-pressed=${shape === active}
         ?disabled=${pending} @click=${() => choose(shape)}>${tools[shape]}</button>`,
@@ -24,9 +29,10 @@ export function drawingMode(
   change: ((shape: Shape) => void) | undefined,
   pending: boolean,
   cancel: () => void,
+  available: readonly Shape[] = ["rectangle", "circle", "line", "path"],
 ) {
   return html`
-    ${shape && change ? drawTools(shape, change, pending) : nothing}
+    ${shape && change ? drawTools(shape, change, pending, available) : nothing}
     <span class="cad-editor-sketch-mode">${shape ? tools[shape] : "Sketch plane"}</span>
     <button type="button" class="chip" @click=${cancel} ?disabled=${pending}>Cancel sketch</button>`;
 }

@@ -6,7 +6,7 @@ import { type SketchInput, writeSketchInput } from "../../sketch/sketch";
 
 export type Corner = readonly [x: number, y: number];
 export type Shape = SketchInput["shape"];
-export type SizedInput = Exclude<SketchInput, { shape: "line" }>;
+export type SizedInput = Exclude<SketchInput, { shape: "line" | "path" }>;
 export type LineInput = Extract<SketchInput, { shape: "line" }>;
 export type Field = "x" | "y" | "width" | "height" | "diameter";
 
@@ -14,7 +14,7 @@ const bareNumber = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 export const withUnit = (text: string, units: Units | "deg") =>
   bareNumber.test(text.trim()) ? `${text.trim()} ${units}` : text;
 
-export const tools = { rectangle: "Rectangle", circle: "Circle", line: "Line" } as const;
+export const tools = { rectangle: "Rectangle", circle: "Circle", line: "Line", path: "Center arc" } as const;
 
 export function sketchCommand(input: SketchInput, design: Design, step?: Step) {
   const saved = writeSketchInput(input, step);

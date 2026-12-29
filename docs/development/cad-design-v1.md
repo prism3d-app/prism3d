@@ -238,6 +238,17 @@ have finite, noncollapsed geometry. Preview and rebuild (including Cut) use the 
 eligibility rule: a line profile must be a simple closed loop, with no nonadjacent contact or
 intersection, retracing, or collapsed area. The kernel is not asked to fix or close a chain.
 
+Version 5 adds `shape: "path"` for mixed lines and center arcs and retains the earlier rectangle,
+circle and line inputs. A path's `segments` have stable IDs. A `line` segment has `length` and
+`angle` formulas; an `arc` segment has `radius`, `start`, and signed `sweep` formulas, with angles
+in degrees and a nonzero sweep smaller than a full turn. The first `x`, `y` point is the first arc's
+center if the path starts with an arc, or the first line's start otherwise. Subsequent arc centers
+are derived from the connected start and their radial angle and radius. `close` explicitly makes
+the chain closed, using a last line where necessary. Arc side faces keep their segment IDs.
+
+Closed mixed profiles follow the same simple, nondegenerate outline rule as lines. Display paths
+and picking do not change the saved geometry or the exact circular edge used by the solid model.
+
 The built-in `extrude` version 1 takes a `profile` step reference to an earlier closed sketch and a
 strictly positive length formula `distance`. It creates a new solid in the positive normal of the sketch
 plane, leaving earlier bodies untouched. Its ID is `<step>/1`; the start and end faces and each profile
