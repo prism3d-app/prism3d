@@ -1,9 +1,9 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # The filament catalog (ADR 0018) is pulled from GHCR at the tag and digest pinned in
 # docker/filament-catalog.Dockerfile, unless FILAMENT_CATALOG_REFERENCE names another reference.
 ARG FILAMENT_CATALOG_REFERENCE=
 
-FROM rust:1-bookworm AS rust-manifests
+FROM rust:1-bookworm@sha256:2c873f08f668851095c2df73442a1a3097ba696d5a3ad46b05b52b69cf6b2e19 AS rust-manifests
 WORKDIR /src
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libseccomp-dev \
@@ -77,7 +77,9 @@ COPY --link --from=filament-payload / /
 COPY --link --from=projects-payload / /
 COPY --link --from=identity-payload / /
 
-FROM oven/bun:1 AS web-deps
+FROM oven/bun:1@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8 AS bun
+
+FROM bun AS web-deps
 WORKDIR /src
 COPY --parents package.json bun.lock apps/*/web/package.json host/web/package.json shared/web/package.json site/package.json ./
 RUN bun install --frozen-lockfile
@@ -97,7 +99,7 @@ COPY --link --from=web /src/host/web/dist-release/ /
 # The filament catalog does not carry the Bambu filament ids those details are matched by. ADD
 # fetches each file again when it changes, so every image carries the data as it was on the day
 # it was built.
-FROM oven/bun:1 AS ofdb
+FROM bun AS ofdb
 WORKDIR /src
 ADD https://api.openfilamentdatabase.org/json/all.json.gz /src/all.json.gz
 ADD https://raw.githubusercontent.com/SimplyPrint/open-filament-database/main/LICENSE /src/LICENSE
@@ -115,13 +117,13 @@ COPY docker/filament-catalog.Dockerfile /usr/local/share/filament-catalog.Docker
 RUN sh /usr/local/bin/fetch-catalog /usr/local/share/filament-catalog.Dockerfile /catalog
 
 # The printer service keeps only what its filament details show.
-FROM oven/bun:1 AS filaments
+FROM bun AS filaments
 WORKDIR /src
 COPY --from=ofdb /src/all.json.gz /src/LICENSE /src/
 COPY scripts/filaments.ts scripts/
 RUN bun scripts/filaments.ts /out /src/all.json.gz /src/LICENSE
 
-FROM debian:bookworm-slim AS runtime
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS runtime
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*

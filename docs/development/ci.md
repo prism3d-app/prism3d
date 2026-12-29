@@ -1250,6 +1250,11 @@ a substitute for either lane. Owner suites keep their own disposable databases.
 ## E2E build cache
 
 CI builds the same [Dockerfile](../../Dockerfile) targets used for local development and releases.
+The Rust, Bun and Debian bases use multi-platform index digests. An upstream tag move
+doesn't invalidate the layers on its own. Review digest updates from Dependabot, including
+the matching Bun pin in the [mock server](../../e2e/server/Dockerfile). After a Rust base
+update merges, expect cold builds until the `main` cache warmer finishes.
+
 It separates three jobs that used to happen on each image runner:
 
 1. The [payload builders](../../.github/workflows/sandbox-build.yml) export a single `web-payload`

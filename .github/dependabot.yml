@@ -55,14 +55,19 @@ updates:
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
 
-  # The base images the Dockerfile builds from.
+  # Keep the application and mock server on the same reviewed Bun image.
   - package-ecosystem: docker
-    directory: /
+    directories:
+      - /
+      - /e2e/server
     schedule:
       interval: daily
     open-pull-requests-limit: 5
     cooldown:
       default-days: 7
+    groups:
+      bun-images:
+        patterns: ["oven/bun"]
 
   # The filament catalog the image bundles (ADR 0018), pinned in docker/filament-catalog.Dockerfile.
   # It is our own release, so a day's cooldown is enough to withdraw a bad one first; Semgrep's
