@@ -2,7 +2,6 @@
 
 use super::*;
 
-const RUNTIME: &str = "/opt/orca-proof";
 const MACHINE: &str = "Snapmaker U1 (0.4 nozzle)";
 const PROCESS: &str = "0.20 Standard @Snapmaker U1 (0.4 nozzle)";
 const FILAMENT: &str = "Generic PLA @U1 0.4 nozzle";
@@ -10,14 +9,19 @@ const FILAMENT: &str = "Generic PLA @U1 0.4 nozzle";
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires the pinned native Orca runtime, stock profiles and offline Linux sandbox"]
 async fn release_registers_the_verified_u1_and_honors_orca_opt_out() {
-    let opted_out = release(Some("disabled")).await;
+    let opted_out = release(engines::load_orca(
+        Path::new("/opt/orca-proof"),
+        Some("disabled".as_ref()),
+        Some("256".as_ref()),
+    ))
+    .await;
     assert_eq!(
         wait_for(&opted_out.api, "empty").await["installed"],
         json!([])
     );
     create_project(&opted_out.api).await;
 
-    let running = release(None).await;
+    let running = release(engines::installed()).await;
     let api = &running.api;
     assert_eq!(
         wait_for(api, "installed").await["installed"],
@@ -64,15 +68,10 @@ async fn release_registers_the_verified_u1_and_honors_orca_opt_out() {
     assert!(path.count("M83") > 0);
 }
 
-async fn release(setting: Option<&'static str>) -> Fixture {
-    let load = engines::load_orca(
-        Path::new(RUNTIME),
-        setting.map(AsRef::as_ref),
-        Some("256".as_ref()),
-    );
+async fn release(engines: impl Future<Output = Engines> + Send + 'static) -> Fixture {
     workspace_with(
         Selection::Sqlite("slicer.sqlite3".into()),
-        load,
+        engines,
         None,
         |_| (),
         None,
