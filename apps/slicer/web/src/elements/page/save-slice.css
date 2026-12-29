@@ -9,6 +9,7 @@ slicer-page .slicer-page-save-dialog {
   background: var(--surface);
   color: var(--ink);
   font: var(--type-body);
+  overflow-wrap: anywhere;
 }
 
 slicer-page .slicer-page-save-dialog[open] {
@@ -21,7 +22,7 @@ slicer-page .slicer-page-save-dialog::backdrop {
 }
 
 slicer-page .slicer-page-save-title {
-  font: var(--type-headline);
+  font: var(--type-card-title);
 }
 
 slicer-page .slicer-page-save-summary {

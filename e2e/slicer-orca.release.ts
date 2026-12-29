@@ -176,6 +176,17 @@ async function saveLibraryResult(page: Page, version: string, model: Model) {
   const sliced = await page.request.get(`${root}/${revision}/original`);
   expect(sliced.status()).toBe(200);
   expect(await sliced.body()).toEqual(bytes);
+  const recipe = await page.request.get(`${root}/${revision}/server-slice`);
+  expect(recipe.status()).toBe(200);
+  expect(await recipe.json()).toMatchObject({
+    source: { project: source.projectId, file: source.fileId, revision: source.revisionId },
+    engine_version: version,
+    target: { model: "Snapmaker U1", nozzle_microns: 400 },
+    settings: { slicer: "orca_slicer" },
+    output_format: "gcode",
+    output_bytes: bytes.length,
+    output_sha256: [...createHash("sha256").update(bytes).digest()],
+  });
   const original = await page.request.get(`${root}/${source.revisionId}/original`);
   expect(original.status()).toBe(200);
   expect(await original.body()).toEqual(model.buffer);
