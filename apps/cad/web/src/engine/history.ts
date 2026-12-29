@@ -12,7 +12,7 @@ export interface Named {
 
 /** A transferred solid is owned by `hold`, including when it refuses to keep the shape. */
 export function ownSolids(
-  kernel: OcctKernel,
+  kernel: Pick<OcctKernel, "getSubShapes" | "subShapesIndexed" | "release">,
   { shape, names, allowsUnnamed }: Named,
   hold: (named: Named) => Body,
   release: (body: Body) => void,

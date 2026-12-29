@@ -9,6 +9,7 @@ import { freshStorage } from "../../drafts/__tests__/fresh";
 import { type Body, EngineFailure } from "../../engine/engine";
 import { readPackage } from "../../package/package";
 import { STEP_TYPES } from "../../step-types";
+import { readCutPreview } from "../cut-preview";
 import type { CutPreview, OpenDesign } from "../open-design";
 import { body, cut, designWith, newOpen, plate, profile, view } from "./cut-fixture";
 import { LocalWorker } from "./workers";
@@ -19,6 +20,16 @@ const outline = profile("s_outline", 10, 5, 10, 5);
 const input = cut().input;
 const savedCut = { ...plate, id: "s_cutout", version: 2, input };
 const unavailable: CutPreview = { status: "refused", reason: "unavailable" };
+
+test("only a self-contained cut packet with the target and removed solids can be shown", () => {
+  expect(readCutPreview({ status: "ready", drawing: { type: "drawn", status: "ready", bodies: [] } })).toEqual(
+    unavailable,
+  );
+  expect(readCutPreview({ status: "refused", reason: "other-target" })).toEqual(unavailable);
+  expect(
+    readCutPreview({ status: "ready", drawing: { type: "drawn", status: "ready", bodies: [{ id: "s_other/1" }] } }),
+  ).toEqual(unavailable);
+});
 
 async function packed(open: OpenDesign) {
   const file = await open.pack();

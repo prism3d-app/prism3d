@@ -179,6 +179,12 @@ test("Cut explicitly picks its only body, previews removed material, and reopeni
     const chooser = needs.getByRole("region", { name: "Choose the body to cut", hidden: true });
     fireEvent.click(within(chooser).getByRole("button", { name: "Body 1", hidden: true }));
     await waitFor(() => expect(view.bodies.find((body) => body.translucent)).toBeDefined());
+    await press("New body");
+    await waitFor(() => expect(view.bodies.find((body) => body.translucent)).toBeUndefined());
+    await press("Cut");
+    const chooseAgain = needs.getByRole("region", { name: "Choose the body to cut", hidden: true });
+    fireEvent.click(within(chooseAgain).getByRole("button", { name: "Body 1", hidden: true }));
+    await waitFor(() => expect(view.bodies.find((body) => body.translucent)).toBeDefined());
     expect(view.bodies.find((body) => body.color)?.color).toEqual([0.95, 0.24, 0.18]);
     expect(open.drawing.bodies.map(({ id }) => String(id))).toEqual(["s_plate/1"]);
     expect(open.shown.state.design.steps).toHaveLength(3);
