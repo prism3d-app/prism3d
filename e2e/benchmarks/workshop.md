@@ -60,7 +60,7 @@ If Chrome cannot launch in the host sandbox, use the pinned Playwright image on 
   docker run --rm --init --network host --shm-size 512m \
     -e COMPOSE_PROJECT_NAME -e WORKSHOP_BENCH_PORT -e WORKSHOP_BENCH_REVISION \
     -e WORKSHOP_BENCH_SETUP_CODE -e PLAYWRIGHT_JSON_OUTPUT_NAME \
-    -v "$PWD/e2e:/suite" -w /suite mcr.microsoft.com/playwright:v1.65.2-noble \
+    -v "$PWD/e2e:/suite" -w /suite "$(yq -r '.services.chromium.image' e2e/screenshots.yaml)" \
     node node_modules/@playwright/test/cli.js test -c playwright.workshop-benchmark.config.ts \
       --reporter=line,json --output=test-results/workshop-baseline-run
 )
