@@ -154,7 +154,7 @@ export class PlatePlans {
     return this.#replace(plate, { ...plan, settings });
   }
 
-  async prepare<T>(plate: number, adapter: Adapter<T>) {
+  #candidate(plate: number, adapter: Adapter<unknown>) {
     const plan = this.#plans.get(plate);
     if (!plan?.selection || !this.available(plate) || key(plan.selection) !== key(adapter.selection))
       return refused("selection");
@@ -162,7 +162,20 @@ export class PlatePlans {
     const overrides = native(plan, plan.selection);
     const at = unsupported(overrides, adapter.settings);
     if (at) return { ...refused("settings"), at };
-    const request = { limits: adapter.limits, edits: plan.edits, local: Object.keys(overrides.local) };
+    return {
+      status: "selected" as const,
+      selection: plan.selection,
+      revision: plan.revision,
+      edits: plan.edits,
+      overrides,
+    };
+  }
+
+  async prepare<T>(plate: number, adapter: Adapter<T>) {
+    const candidate = this.#candidate(plate, adapter);
+    if (candidate.status === "refused") return candidate;
+    const { selection, revision, edits, overrides } = candidate;
+    const request = { limits: adapter.limits, edits, local: Object.keys(overrides.local) };
     const operation = new AbortController();
     const current = () => this.available(plate) && !operation.signal.aborted;
     this.#pending.get(plate)?.abort();
@@ -178,8 +191,8 @@ export class PlatePlans {
         status: "ready" as const,
         plate,
         source: this.#source,
-        revision: plan.revision,
-        selection: Object.freeze({ ...plan.selection }),
+        revision,
+        selection: Object.freeze({ ...selection }),
         checked: result.checked,
         current,
         signal: operation.signal,

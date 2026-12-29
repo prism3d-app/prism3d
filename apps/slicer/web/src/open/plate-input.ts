@@ -56,14 +56,16 @@ export interface Projection {
   readonly local: readonly string[];
 }
 
+const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+
 function layers(rows: unknown) {
   if (!Array.isArray(rows)) return false;
   let previous = -1;
   for (const row of rows) {
-    if (!isRecord(row) || Object.keys(row).length !== 2) return false;
-    const { z, height } = row;
-    if (typeof z !== "number" || !Number.isFinite(z) || z < 0 || z <= previous) return false;
-    if (typeof height !== "number" || !Number.isFinite(height) || height <= 0) return false;
+    const parsed = readShape(row, { z: finite, height: finite });
+    if (!parsed.ok) return false;
+    const { z, height } = parsed.value;
+    if (z < 0 || z <= previous || height <= 0) return false;
     previous = z;
   }
   return true;
@@ -95,16 +97,20 @@ export interface Input {
   readonly meshes: ReadonlyMap<string, Uint8Array>;
 }
 
-export function inputAnswer(value: unknown): Input | Issue {
-  if (issue(value)) return value;
-  if (!isRecord(value)) return "unavailable";
-  const { plate, meshes } = value;
-  if (!isText(plate) || plate.length > CONTROL_BYTES || !(meshes instanceof Map) || !meshes.size) return "unavailable";
+function meshIssue(meshes: ReadonlyMap<unknown, unknown>): Issue | undefined {
   let remaining = MESH_BYTES;
   for (const [name, data] of meshes) {
     if (!isText(name) || !(data instanceof Uint8Array) || !data.byteLength || data.byteLength % 36) return "geometry";
     remaining -= data.byteLength;
     if (remaining < 0) return "too-large";
   }
-  return { plate, meshes };
+  return undefined;
+}
+
+export function inputAnswer(value: unknown): Input | Issue {
+  if (issue(value)) return value;
+  if (!isRecord(value)) return "unavailable";
+  const { plate, meshes } = value;
+  if (!isText(plate) || plate.length > CONTROL_BYTES || !(meshes instanceof Map) || !meshes.size) return "unavailable";
+  return meshIssue(meshes) ?? { plate, meshes };
 }

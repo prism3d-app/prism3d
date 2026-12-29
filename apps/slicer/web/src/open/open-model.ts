@@ -76,10 +76,7 @@ export class OpenModel implements OpenSession {
   ) {
     this.plans = new PlatePlans(
       this.library?.saved,
-      (plate) =>
-        this.#shown.status === "ready" &&
-        this.#shown.plates.some((p) => p.number === plate) &&
-        (!this.library || sameLibraryAccess(this.library)),
+      (plate) => this.#readable()?.plates.some((p) => p.number === plate) ?? false,
       async (plate, plan) => {
         const reply = await this.#request({ type: "snapshot", id: ++this.#next, plate, plan });
         return reply?.type === "snapshot" ? reply.result : undefined;
@@ -181,13 +178,17 @@ export class OpenModel implements OpenSession {
     return answer?.type === "preview" ? { ...answer, result: usablePreview(answer.result) } : undefined;
   }
 
+  #readable() {
+    if (this.shown.status !== "ready" || (this.library && !sameLibraryAccess(this.library))) return;
+    return this.shown;
+  }
+
   async preparePlate(plate: number): Promise<PreparedPlate | undefined> {
-    const library = this.library;
-    if (library && !sameLibraryAccess(library)) return undefined;
+    if (!this.#readable()) return undefined;
     // The native uploader cannot express a local plan. Never substitute the unedited original.
     if (this.plans.changed(plate)) return { status: "unsupported" };
     const answer = await this.#request({ type: "prepare-plate", id: ++this.#next, plate });
-    if (this.shown.status !== "ready" || (library && !sameLibraryAccess(library))) return undefined;
+    if (!this.#readable()) return undefined;
     if (this.plans.changed(plate)) return { status: "unsupported" };
     return answer?.type === "prepare-plate" ? preparedAnswer(answer.result) : undefined;
   }

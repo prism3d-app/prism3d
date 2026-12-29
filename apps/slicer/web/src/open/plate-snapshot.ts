@@ -63,23 +63,35 @@ function spans(project: Project, item: BuildItem): readonly Span[] {
   );
 }
 
+function roleOf(span: Span) {
+  if (span.role === "model") return "solid";
+  if (span.role === "modifier" || span.role === "negative") return span.role;
+  return null;
+}
+
+function assignment(kind: Part["kind"], painted: boolean, parent: string | undefined, extruder: string | undefined) {
+  if (kind === "solid") return materialSlot(parent, extruder);
+  return painted || extruder !== undefined ? "material" : null;
+}
+
 function volume(project: Project, item: BuildItem, span: Span, origin: Point, meshes: PlateMeshes): Part | Issue {
-  const { part, role, first, count, settings } = span;
+  const { part, first, count, settings } = span;
   const source = item.parts[part];
   if (!source || !count || source.mesh.skippedFaces.length) return "geometry";
-  if (role !== "model" && role !== "negative" && role !== "modifier") return "volume";
+  const kind = roleOf(span);
+  if (!kind) return "volume";
   const paint = meshes.paint(source.mesh, project.paint, first, count);
   if (typeof paint === "string") return paint;
-  const extruder = settings.get("extruder");
-  if (role !== "model" && (paint.length || extruder !== undefined)) return "material";
+  const parent = project.objects.get(item.id)?.settings.get("extruder");
+  const material = assignment(kind, paint.length > 0, parent, settings.get("extruder"));
+  if (material === "material") return material;
   const mesh = meshes.capture(source.mesh, first, count);
   if (!mesh) return "too-large";
-  const parent = project.objects.get(item.id)?.settings.get("extruder");
   return {
     id: `i${item.index}.p${part}.f${first}`,
-    kind: role === "model" ? "solid" : role,
+    kind,
     transform: placement(source.matrix, origin),
-    material: role === "model" ? materialSlot(parent, extruder) : null,
+    material,
     mesh,
     paint,
   };
@@ -88,8 +100,6 @@ function volume(project: Project, item: BuildItem, span: Span, origin: Point, me
 function projectObjects(project: Project, number: number, meshes: PlateMeshes): Instance[] | Issue {
   const plate = project.plates.find((plate) => plate.number === number);
   if (!plate?.origin) return "layout";
-  const issue = sourceIssue(project);
-  if (issue) return issue;
   const objects: Instance[] = [];
   // Cap repeated volume expansion even before the final control message size check.
   let remaining = CONTROL_BYTES / 64;
@@ -108,15 +118,7 @@ function projectObjects(project: Project, number: number, meshes: PlateMeshes): 
   return objects;
 }
 
-async function objectsFor(
-  model: Model,
-  file: Blob | null,
-  number: number,
-  meshes: PlateMeshes,
-): Promise<Instance[] | Issue> {
-  if (model.format === "3mf") return projectObjects(model.project, number, meshes);
-  if (number !== 1 || model.warnings.length) return "geometry";
-  if (model.format === "stl" && file && (await hasMaterialHeader(file))) return "material";
+function plainObjects(model: Exclude<Model, { format: "3mf" }>, meshes: PlateMeshes): Instance[] | Issue {
   const bodies = model.format === "stl" ? [{ mesh: model.mesh }] : model.bodies;
   const parts: Part[] = [];
   for (const [i, body] of bodies.entries()) {
@@ -136,6 +138,15 @@ async function objectsFor(
   return [{ id: "i0", parts }];
 }
 
+async function objectsFor(model: Model, file: Blob | null, number: number, meshes: PlateMeshes) {
+  if (model.format === "3mf") return sourceIssue(model.project) ?? projectObjects(model.project, number, meshes);
+  if (number !== 1 || model.warnings.length) return "geometry";
+  if (model.format === "stl" && file && (await hasMaterialHeader(file))) return "material";
+  return plainObjects(model, meshes);
+}
+
+const invalidSlot = (slot: number, count: number) => slot < 0 || slot >= count;
+
 function partIssue(
   { kind, paint, material }: Part,
   { features }: Projection["limits"],
@@ -143,25 +154,29 @@ function partIssue(
 ): Issue | undefined {
   if (kind !== "solid" && !features.includes(kind)) return kind;
   if (paint.length && !features.includes("paint")) return "paint";
-  if (material !== null && (material < 0 || material >= slots)) return "material";
+  if (material !== null && invalidSlot(material, slots)) return "material";
   if (paint.some((row) => row.material >= slots)) return "material";
   return undefined;
 }
 
-function supported(objects: readonly Instance[], { edits, limits, local }: Projection): Issue | undefined {
-  if (!objects.length) return "geometry";
+function planIssue({ edits, limits, local }: Projection): Issue | undefined {
   const { features, tools } = limits;
   const slots = edits.materials.length;
   if (edits.materials.some((tool) => tool >= tools)) return "material";
   if (slots > 1 && !features.includes("multiMaterial")) return "multiMaterial";
   if (edits.layerHeights.length && !features.includes("layerHeights")) return "layerHeights";
   if (local.length && !features.includes("localSettings")) return "localSettings";
+  return undefined;
+}
+
+function supported(objects: readonly Instance[], { edits, limits, local }: Projection): Issue | undefined {
+  if (!objects.length) return "geometry";
   const missing = new Set(local);
   for (const object of objects) {
     missing.delete(object.id);
     for (const part of object.parts) {
       missing.delete(part.id);
-      const issue = partIssue(part, limits, slots);
+      const issue = partIssue(part, limits, edits.materials.length);
       if (issue) return issue;
     }
   }
@@ -176,6 +191,8 @@ export async function snapshot(
 ): Promise<Input | Issue> {
   const plan = projection(request);
   if (!plan) return "unavailable";
+  const incompatible = planIssue(plan);
+  if (incompatible) return incompatible;
   const meshes = new PlateMeshes(plan.limits.maxInputBytes);
   const objects = await objectsFor(model, file, number, meshes);
   if (typeof objects === "string") return objects;
