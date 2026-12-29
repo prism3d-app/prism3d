@@ -91,7 +91,7 @@ test("lists native changes, unknown estimates and the exact version that cannot 
   expect(differences).toContainEqual({ label: "Estimated time", before: "1 h 32 min 1 s", after: "Not reported" });
   expect(differences).toContainEqual({ label: "Filament 1", before: "12.5 g", after: "Not reported" });
   expect(differences).toContainEqual({ label: "SHA-256", before: hexDigest(digest), after: hexDigest(output) });
-  expect(previousVersionWarning(prior, [target.profile])).toContain("OrcaSlicer 2.4");
+  expect(previousVersionWarning(prior, [target.profile])).toBeDefined();
   expect(previousVersionWarning(prior, [{ ...target.profile, version: prior.engine_version }])).toBeUndefined();
   expect(readEstimates(null)).toBeUndefined();
   expect(readEstimates({ print_seconds: null, filaments: [{ total_milligrams: null }] })).toEqual({

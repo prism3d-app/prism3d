@@ -59,14 +59,7 @@ impl PreparedSliceBatch {
         if outputs.len() != self.items.len() || source.is_some() == self.upload.is_some() {
             return Err(ApiError::invalid("Choose results from one exact source."));
         }
-        let (lease, original) = match self.upload.take() {
-            Some((lease, original)) => {
-                let limits = state.limits;
-                let file = with_codec(lease.clone(), move || original.validate(limits)).await?;
-                (lease, Some(file))
-            }
-            None => (state.begin_transfer()?, None),
-        };
+        let (lease, original) = self.stage_original(state).await?;
         let mut staged = Vec::with_capacity(outputs.len());
         for (item, output) in self.items.iter().zip(outputs) {
             let SliceBatchOutput {
@@ -92,6 +85,18 @@ impl PreparedSliceBatch {
                 source,
             },
         ))
+    }
+
+    async fn stage_original(
+        &mut self,
+        state: &Library,
+    ) -> Result<(Lease, Option<StagedFile>), ApiError> {
+        let Some((lease, original)) = self.upload.take() else {
+            return Ok((state.begin_transfer()?, None));
+        };
+        let limits = state.limits;
+        let file = with_codec(lease.clone(), move || original.validate(limits)).await?;
+        Ok((lease, Some(file)))
     }
 
     async fn commit(

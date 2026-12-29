@@ -54,17 +54,15 @@ function server(value: unknown): value is Server {
   return typeof value === "string" && Object.hasOwn(serverName, value);
 }
 
+const strings = (value: unknown): value is readonly string[] =>
+  Array.isArray(value) && value.every((item: unknown) => typeof item === "string");
+const overrides = (value: unknown): value is Readonly<Record<string, string>> =>
+  isRecord(value) && Object.values(value).every((item) => typeof item === "string");
+
 function native(value: unknown): value is Profile["settings"] {
   if (!isRecord(value) || !server(value["slicer"]) || !isRecord(value["profiles"])) return false;
-  const { printer, process, filaments, overrides } = value["profiles"];
-  return (
-    typeof printer === "string" &&
-    typeof process === "string" &&
-    Array.isArray(filaments) &&
-    filaments.every((item: unknown) => typeof item === "string") &&
-    isRecord(overrides) &&
-    Object.values(overrides).every((item) => typeof item === "string")
-  );
+  const { printer, process, filaments, overrides: settings } = value["profiles"];
+  return typeof printer === "string" && typeof process === "string" && strings(filaments) && overrides(settings);
 }
 
 function printerTarget(value: unknown): value is Profile["target"] {

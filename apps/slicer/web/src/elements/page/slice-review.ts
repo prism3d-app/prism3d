@@ -92,7 +92,7 @@ export class SliceReview {
             html`<dt>${label}</dt><dd>${before === after ? `${before} (unchanged)` : `${before} → ${after}`}</dd>`,
         )}
       </dl>
-      ${warning ? html`<p class="slicer-page-caption">${warning}</p>` : nothing}
+      ${warning ? html`<p class="slicer-page-caption" role="status" data-slice-version="not-offered">${warning}</p>` : nothing}
       <p class="slicer-page-caption">Saving this result keeps the earlier revision.</p>
       <div class="slicer-page-save-actions">
         <button type="button" data-action="primary" autofocus @click=${() => this.#compare(undefined)}>Back to review</button>

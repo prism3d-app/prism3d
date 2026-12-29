@@ -97,7 +97,7 @@ test("compare a reviewed earlier result and save with that exact revision as the
     fireEvent.change(branches, { target: { value: previous } });
     fireEvent.click(dialog.getByRole("button", { name: "Compare slices" }));
     expect(dialog.getByRole("heading", { name: "Compare slices" })).toBeInstanceOf(HTMLElement);
-    expect(dialog.getByText(/is not offered by this server/)).toBeInstanceOf(HTMLElement);
+    expect(dialog.getByRole("status").getAttribute("data-slice-version")).toBe("not-offered");
     expect(http.sent("POST", save)).toHaveLength(0);
     fireEvent.click(dialog.getByRole("button", { name: "Back to review" }));
     fireEvent.click(dialog.getByRole("button", { name: "Save revision" }));
@@ -125,9 +125,9 @@ test("all selected results publish as one save and yield one exact link for each
     );
     fireEvent.click(dialog.getByRole("button", { name: "Save revisions" }));
     const first = await dialog.findByRole("link", { name: "Open Plate 01 in Library" });
-    expect(first.getAttribute("href")).toContain(`#revision-${answers[0]}`);
-    expect(dialog.getByRole("link", { name: "Open Plate 02 in Library" }).getAttribute("href")).toContain(
-      `#revision-${answers[1]}`,
+    expect(first.getAttribute("href")).toBe(`/workspace/library/projects/${source.projectId}#revision-${answers[0]}`);
+    expect(dialog.getByRole("link", { name: "Open Plate 02 in Library" }).getAttribute("href")).toBe(
+      `/workspace/library/projects/${source.projectId}#revision-${answers[1]}`,
     );
     expect(http.sent("POST", save)).toHaveLength(1);
     expect(http.sent("POST", save)[0]?.body).toMatchObject({
