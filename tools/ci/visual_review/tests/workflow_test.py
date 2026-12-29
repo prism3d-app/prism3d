@@ -241,6 +241,9 @@ class Workflow(unittest.TestCase):
         with patch.object(actions, "sleep") as delay:
             actions.discover()
         self.assertEqual(delay.call_count, 12)
+        for jobs in ([RENDER], [RENDER, RENDER]):
+            self.reads[JOBS] = {"total_count": 2, "jobs": jobs}
+            actions.discover()
         for conclusion in ("failure", "cancelled"):
             self.reads[JOBS] = {"total_count": 1, "jobs": [RENDER | {"conclusion": conclusion}]}
             actions.discover()

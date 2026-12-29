@@ -46,17 +46,26 @@ def review(pr: github.Target, intended: dict[str, str]) -> Review:
         return Review(note=problem)
 
 
-def render_ready(run_id: int) -> bool:
+def render_conclusion(run_id: int) -> str | None:
+    """None means not scheduled yet or still rendering. Ambiguous results must wait for CI."""
+    jobs = github.request(f"actions/runs/{run_id}/attempts/1/jobs?per_page=100")
+    renders = [job for job in jobs["jobs"] if job["name"] == "visual-report"]
+    if jobs["total_count"] > len(jobs["jobs"]) or len(renders) > 1:
+        return "unknown"
+    if renders and renders[0]["status"] == "completed":
+        return str(renders[0]["conclusion"])
+    return None
+
+
+def render_ready(run: github.Document) -> bool:
     """Watch only the first attempt. Retries can retain artifacts from earlier attempts."""
+    if run["run_attempt"] != 1:
+        return False
     for poll in range(1 + EARLY_WINDOW_SECONDS // POLL_SECONDS):
         if poll:
             sleep(POLL_SECONDS)
-        jobs = github.request(f"actions/runs/{run_id}/attempts/1/jobs?per_page=100")
-        renders = [job for job in jobs["jobs"] if job["name"] == "visual-report"]
-        if jobs["total_count"] > len(jobs["jobs"]) or len(renders) > 1:
-            return False
-        if renders and renders[0]["status"] == "completed":
-            return renders[0]["conclusion"] in ("success", "skipped")
+        if conclusion := render_conclusion(run["id"]):
+            return conclusion in ("success", "skipped")
     return False
 
 
@@ -77,7 +86,7 @@ def target(name: str, event: github.Document, *, early: bool) -> github.Target |
     run = requested or artifacts.latest(head)
     if not run:
         return None
-    if early and (run["run_attempt"] != 1 or not render_ready(run["id"])):
+    if early and not render_ready(run):
         return None
     if merge := github.current_merge(head, settle=True):
         return github.Target(merge.number, merge.head, merge.merge, run["id"], run["run_attempt"])
