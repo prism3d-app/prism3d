@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { digestOf } from "@prism3d/shared/cad/result";
 import { waitFor } from "@testing-library/dom";
+import type { CutInput } from "../../build/extrude";
 import { EMPTY_DESIGN, type Step } from "../../design/design";
 import { OcctEngine } from "../../engine/occt";
 import { readPackage, writePackage } from "../../package/package";
@@ -49,7 +50,7 @@ async function volume(opened: OpenDesign, number: number, body: string) {
   return measured.volumeMm3;
 }
 
-test("a native Cut operates on a STEP assembly occurrence and rebuilds again from only the saved source", async () => {
+test("a native Cut previews and edits a STEP assembly occurrence, including after source-only reopen", async () => {
   const bytes = await attachment.bytes();
   const digest = digestOf(bytes);
   const files = new Map([[digest, bytes]]);
@@ -70,13 +71,24 @@ test("a native Cut operates on a STEP assembly occurrence and rebuilds again fro
     await current(opened, 1);
     expect(await volume(opened, 1, first)).toBeCloseTo(6000, 6);
     expect(await volume(opened, 1, second)).toBeCloseTo(6000, 6);
+    const input: CutInput = {
+      profile: { kind: "step", step: drill.id },
+      distance: "8 mm",
+      target: { kind: "body", body: second },
+    };
+    const originalDrawing = opened.drawing.bodies;
+    const preview = await opened.previewCut(1, input);
+    if (preview?.status !== "ready" || preview.drawing.status !== "ready") throw new Error("Missing cut preview");
+    expect(preview.drawing.bodies).toHaveLength(2);
+    expect(opened.drawing.bodies).toBe(originalDrawing);
+    expect(opened.shown.state.design.steps).toHaveLength(2);
     expect(
       await opened.run({
         type: "step.add",
         step: "extrude",
         id: "s_hole",
         name: "Machined opening",
-        input: { profile: { kind: "step", step: drill.id }, distance: "8 mm", target: { kind: "body", body: second } },
+        input,
       }),
     ).toEqual({ ok: true, value: ["s_hole"] });
     await current(opened, 2);
@@ -95,6 +107,10 @@ test("a native Cut operates on a STEP assembly occurrence and rebuilds again fro
     await current(copy, 1);
     expect(await volume(copy, 1, first)).toBeCloseTo(6000, 6);
     expect(await volume(copy, 1, second)).toBeCloseTo(6000 - Math.PI * 4 * 8, 6);
+    expect(await copy.previewCut(1, { ...input, distance: "4 mm" }, "s_hole")).toMatchObject({
+      status: "ready",
+      drawing: { status: "ready" },
+    });
   } finally {
     reopened?.close();
     opened.close();
