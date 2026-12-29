@@ -16,6 +16,8 @@ servers and `just site` for prism3d.app.
 The [shared 3D viewport](shared-viewport.md) describes the draw contract and where the editors
 place it.
 
+The [bundled extension contract](browser-extensions.md) covers approval, package pins and offline verification.
+
 ## Workshop permissions
 
 Every installation requires sign-in from first start. The [workshop permission contract](workshop-permissions.md) covers the two roles (`admin` and `user`), per-resource checks and independent integration grants. [Trusted addresses](workshop-connectivity.md), [new browser sessions and recovery](workshop-sessions.md) and [optional hosted sign-in](hosted-sign-in.md) describe further work in [#1414](https://github.com/prism3d-app/prism3d/issues/1414), not deployment instructions.
