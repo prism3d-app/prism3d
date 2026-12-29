@@ -76,6 +76,28 @@ COMPOSED_POSTGRES = replace(COMPOSED, files=("compose.yaml", "deploy/compose/pos
 COMPOSED_MIXED = replace(COMPOSED, files=("compose.yaml", "e2e/mixed-postgres.yaml", "e2e/compose.yaml"))
 COMPOSED_IMAGE_PROJECT = "PRISM3D_E2E_COMPOSED_IMAGE_PROJECT"
 REDUCED = replace(COMPOSED, config="reduced-release.config.ts", setup_code=None)
+PROJECTS = Suite(
+    files=("e2e/projects-standalone.yaml",),
+    ports=("PROJECTS_E2E_PORT",),
+    secrets=("PROJECTS_E2E_SESSION_KEY",),
+    setup_code=("PROJECTS_SETUP_CODE", "identity-host"),
+    config="projects-standalone.config.ts",
+    prebuilt_services=("identity-host", "projects"),
+    postgres_overlay="e2e/projects-postgres.yaml",
+)
+
+
+def orca_editor(suite: Suite) -> Suite:
+    return replace(
+        suite,
+        files=(*suite.files, "e2e/slicer-orca.compose.yaml"),
+        environment={**suite.environment, "SLICER_SCRATCH_MIB": "256"},
+        config="slicer-orca.config.ts",
+        postgres_overlay=None,
+    )
+
+
+ORCA_EDITOR = {"orca-workspace": orca_editor(PROJECTS), "orca-workshop": orca_editor(COMPOSED)}
 SUITES = {
     "bundled": BUNDLED,
     "discovery": Suite(
@@ -139,15 +161,8 @@ SUITES = {
         prebuilt_services=("filament",),
         postgres_overlay="deploy/compose/filament.postgres.yaml",
     ),
-    "projects": Suite(
-        files=("e2e/projects-standalone.yaml",),
-        ports=("PROJECTS_E2E_PORT",),
-        secrets=("PROJECTS_E2E_SESSION_KEY",),
-        setup_code=("PROJECTS_SETUP_CODE", "identity-host"),
-        config="projects-standalone.config.ts",
-        prebuilt_services=("identity-host", "projects"),
-        postgres_overlay="e2e/projects-postgres.yaml",
-    ),
+    "projects": PROJECTS,
+    **ORCA_EDITOR,
     "workspace-upgrade": Suite(
         files=("compose.yaml", workspace_upgrade.OVERLAY, "e2e/screenshots.yaml"),
         ports=("PRISM3D_E2E_PORT", "PRISM3D_CAPTURE_PORT"),
@@ -393,6 +408,8 @@ def check(name: str, arguments: Sequence[str]) -> None:
         engine, arguments = arguments[1], arguments[2:]
     uses_image = name in ("standalone", "ingress")
     sandbox = Sandbox(name, os.environ.get("FILAMENT_E2E_IMAGE") if uses_image else None, engine)
+    if name in ORCA_EDITOR and not sandbox.env.get(COMPOSED_IMAGE_PROJECT):
+        raise ToolError(f"Set {COMPOSED_IMAGE_PROJECT} to the local build including the qualified Orca image")
     if name == "printers":
         distribution = os.environ.get("PRISM3D_E2E_PRINTERS_DIST")
         if not distribution or not (Path(distribution) / "index.html").is_file():
