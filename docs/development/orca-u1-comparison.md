@@ -72,6 +72,14 @@ network, a non-root UID, private temporary storage and a 60-second deadline.
 
 ## Outcome: do not qualify this build
 
+For [prism3d-slicer#14](https://github.com/prism3d-app/prism3d-slicer/issues/14),
+**no-go for enabling this engine**. The [resource trials](orca-browser-limits.md)
+also found a 60-second timeout for a 201,684-byte mesh at both tested layer
+heights and unavailable 3D rendering in the Firefox container. Browser
+execution is possible, but the [engine epic](https://github.com/prism3d-app/prism3d-slicer/issues/5)
+and [SDK](https://github.com/prism3d-app/prism3d-slicer/issues/4) must not
+advertise a qualified U1 target on this evidence.
+
 Both builds select Textured PEI (55 °C), retain four 0.4 mm nozzles and
 one Generic PLA filament, select tool 0, and use relative extrusion. The
 resolved profile requests the tower, while both emitted configurations
@@ -139,7 +147,7 @@ placements; both outputs had 1,252 `G1` records from the first layer onward.
 | 12 | 26 | 0 | 0 |
 | 13 | 41 | 10 | 4 |
 
-### Evidence for [#1175](https://github.com/prism3d-app/prism3d/issues/1175)
+### Evidence for [prism3d-slicer#7](https://github.com/prism3d-app/prism3d-slicer/issues/7)
 
 Chromium 161.0.8219.4, Playwright 1.66.1, serial wasm32 without isolation
 and native Linux arm64 on OrbStack. The reference ELF SHA-256 was
