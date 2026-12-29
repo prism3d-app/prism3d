@@ -3,10 +3,13 @@ use sea_query_sqlx::SqlxBinder;
 use sqlx::{AssertSqlSafe, Sqlite};
 use uuid::Uuid;
 
-use super::super::store::{Write, db_time};
+use super::super::{
+    StoredRequestId,
+    store::{Write, db_time},
+};
 use super::{
     BrokerStoreError, BrowserAttempt, Challenge, Context, InstallationId, Link, Provider,
-    RequestId, ServerTime, Start,
+    ServerTime, Start,
 };
 
 const REQUESTS: &str = "approval_requests";
@@ -34,11 +37,11 @@ pub(in crate::hosted_approval::broker) async fn expire_ceremonies(
 
 pub(in crate::hosted_approval::broker) async fn clear(
     tx: &mut Write<'_>,
-    request: RequestId,
+    request: StoredRequestId,
 ) -> Result<(), BrokerStoreError> {
     let query = Query::delete()
         .from_table(ATTEMPTS)
-        .and_where(Expr::col("request_id").eq(request.uuid()))
+        .and_where(Expr::col("request_id").eq(request.0))
         .take();
     let (sql, args) = query.build_sqlx(SqliteQueryBuilder);
     sqlx::query_with(AssertSqlSafe(sql), args)
@@ -49,13 +52,13 @@ pub(in crate::hosted_approval::broker) async fn clear(
 
 pub(super) async fn ensure_link(
     tx: &mut Write<'_>,
-    request: RequestId,
+    request: StoredRequestId,
 ) -> Result<Link, BrokerStoreError> {
     let code = format!("{:06X}", Uuid::new_v4().as_fields().0 >> 8);
     let query = Query::insert()
         .into_table(LINKS)
         .columns(["request_id", "handle", "comparison_code"])
-        .values_panic([request.uuid().into(), Uuid::new_v4().into(), code.into()])
+        .values_panic([request.0.into(), Uuid::new_v4().into(), code.into()])
         .on_conflict(OnConflict::column("request_id").do_nothing().to_owned())
         .take();
     let (sql, args) = query.build_sqlx(SqliteQueryBuilder);
@@ -65,7 +68,7 @@ pub(super) async fn ensure_link(
     let query = Query::select()
         .from(LINKS)
         .columns(["handle", "comparison_code"])
-        .and_where(Expr::col("request_id").eq(request.uuid()))
+        .and_where(Expr::col("request_id").eq(request.0))
         .take();
     let (sql, args) = query.build_sqlx(SqliteQueryBuilder);
     Ok(sqlx::query_as_with(AssertSqlSafe(sql), args)
@@ -85,11 +88,13 @@ pub(super) async fn context<'c>(
             Expr::col((REQUESTS, "id")).equals((LINKS, "request_id")),
         )
         .columns([(LINKS, "request_id"), (LINKS, "comparison_code")])
-        .columns([(REQUESTS, "installation"), (REQUESTS, "origin")])
-        .expr_as(Expr::cust("binding -> '$.purpose'"), "purpose")
+        .columns([
+            (REQUESTS, "installation"),
+            (REQUESTS, "origin"),
+            (REQUESTS, "binding"),
+        ])
         .and_where(Expr::col("handle").eq(handle))
-        .and_where(Expr::col("state").eq("pending"))
-        .and_where(Expr::col("expires_at").gt(db_time(now)?))
+        .and_where(current_pending(now)?)
         .take();
     let (sql, args) = query.build_sqlx(SqliteQueryBuilder);
     sqlx::query_as_with(AssertSqlSafe(sql), args)
@@ -100,14 +105,14 @@ pub(super) async fn context<'c>(
 
 pub(super) async fn begin(
     tx: &mut Write<'_>,
-    request: RequestId,
+    request: StoredRequestId,
     provider: Provider,
     start: &Start,
 ) -> Result<(), BrokerStoreError> {
     let count = Query::select()
         .from(ATTEMPTS)
         .expr(Expr::col("id").count())
-        .and_where(Expr::col("request_id").eq(request.uuid()))
+        .and_where(Expr::col("request_id").eq(request.0))
         .take();
     let (sql, args) = count.build_sqlx(SqliteQueryBuilder);
     let count: i64 = sqlx::query_scalar_with(AssertSqlSafe(sql), args)
@@ -132,7 +137,7 @@ pub(super) async fn begin(
         ])
         .values_panic([
             start.id.into(),
-            request.uuid().into(),
+            request.0.into(),
             provider.path().into(),
             browser.digest().into(),
             start.challenge.verifier.as_str().into(),
@@ -156,10 +161,17 @@ fn pending(now: ServerTime) -> Result<Expr, BrokerStoreError> {
     let ids = Query::select()
         .column("id")
         .from(REQUESTS)
-        .and_where(Expr::col("state").eq("pending"))
-        .and_where(Expr::col("expires_at").gt(db_time(now)?))
+        .and_where(current_pending(now)?)
         .take();
     Ok(Expr::col("request_id").in_subquery(ids))
+}
+
+fn current_pending(now: ServerTime) -> Result<Expr, BrokerStoreError> {
+    Ok(Expr::col("state")
+        .eq("pending")
+        .and(Expr::col("expires_at").gt(db_time(now)?))
+        // An unfinished pre-machine request has no namespaced key or saved wire ID.
+        .and(Expr::cust("json_type(binding, '$.request_id') = 'text'")))
 }
 
 pub(super) async fn claim_callback(
@@ -258,14 +270,14 @@ impl Candidate {
 
 pub(super) async fn candidate<'c>(
     connection: impl sqlx::Executor<'c, Database = Sqlite>,
-    request: RequestId,
+    request: StoredRequestId,
     attempt: BrowserAttempt,
 ) -> Result<Candidate, BrokerStoreError> {
     let query = Query::select()
         .from(ATTEMPTS)
         .columns(["provider", "subject", "authenticated_at"])
         .and_where(browser_matches(attempt))
-        .and_where(Expr::col("request_id").eq(request.uuid()))
+        .and_where(Expr::col("request_id").eq(request.0))
         .and_where(Expr::col("subject").is_not_null())
         .take();
     let (sql, args) = query.build_sqlx(SqliteQueryBuilder);

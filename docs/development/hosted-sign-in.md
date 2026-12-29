@@ -212,6 +212,19 @@ can issue a browser session. The in-memory operation can release verified
 evidence once; cancelling locally before verification rejects even an already
 retrieved result.
 
+### Start, cancel and acknowledge transport
+
+The Workshop uses the same pinned HTTPS origin for bodyless `POST` requests to
+`/approvals/start`, `/approvals/cancel`, and `/approvals/acknowledge`. Each
+operation has its own JWT type and exact endpoint audience. Start also signs
+the Workshop origin, purpose, nonce and request deadline; acknowledgement
+signs the exact result ID. A fresh assertion is required for each retry.
+The broker atomically records assertion use and performs the requested
+transition. It returns a review URL and comparison code on start, and an
+empty `204` for a successful terminal action. Unauthorized, replayed and
+mismatched requests receive an empty `403`. The Workshop accepts only a
+bounded reply with a review URL on the pinned HTTPS origin and expected path.
+
 ### Broker durability
 
 The `hosted_approval::broker` store has its own schema and refuses a Workshop
@@ -238,10 +251,9 @@ Identity HTTPS origin. `POST /approvals/poll` implements the wire contract
 above. It verifies the Bearer assertion against the installed public keys and
 configured endpoint, never against a key or endpoint from the request.
 
-Request creation is an in-process connector for an already authenticated
-installation and its already verified origin, not a public registration or
-start API. It returns a stable hosted address and comparison code for an
-identical retry. The address opens a review page, not approval. Each provider
+Authenticated request creation uses already-verified installation registration.
+It returns a stable hosted address and comparison code for an identical retry.
+The address opens a review page, not approval. Each provider
 start creates a per-attempt browser cookie, state and PKCE S256 challenge.
 Only the fixed Google or GitHub callback can claim its matching attempt.
 Google uses the pinned issuer, key-set URL and RS256, and validates the client
@@ -272,11 +284,11 @@ The router does not provision TLS, verify domain/key ownership, publish or
 refresh broker keys, or manage a live installation registry. A deployment
 must enforce the configured HTTPS authority and request bounds, keep the
 broker pool private with SQLite foreign keys enabled, and omit authorization
-headers, cookies and callback URLs from access logs. Before deployment, wire
-verified registration and rotation/revocation, authenticated request creation,
-cancel and acknowledge, poll pacing, rate limits and idle retention cleanup.
-The store's cancel/acknowledge operations are not exposed through the poll
-route. A retrieved result is not evidence that remote revocation was checked.
+headers, cookies and callback URLs from access logs. Before a public rollout,
+provide registration and key rotation/revocation operations for the chosen
+deployment, external rate limiting and scheduled idle retention cleanup.
+The broker authenticates each cancel and acknowledgement separately from
+polling. A retrieved result is not evidence that remote revocation was checked.
 
 ## Workshop completion for a returning member
 
@@ -300,12 +312,23 @@ follow the explicit browser mode, and no hosted result establishes fresh
 local proof. On admission, the current link, active registration and
 current local grants must still match.
 
-The in-process API does not mount a sign-in route or enable production
-configuration. Before release, connect verified registration to the
-[trusted connection](workshop-connectivity.md#first-contact) and wire browser
-routes and authenticated machine start, cancellation and acknowledgement.
-Add linking as a separate [local operation](https://github.com/prism3d-app/prism3d/issues/1440).
-Apply the [session and enrollment contract](workshop-sessions.md) before
-enabling setup or invitations: recheck local authority and save any required
-passkey and the hosted link in the same transaction. Never reuse the direct
-callback's browser-wide state or its provider-only first setup.
+The [operator runbook](hosted-sign-in-operator.md) covers explicit, verified peer
+configuration. No deployment enables Identity by default. The Workshop hands
+off to the configured broker's own HTTPS review page; a provider query hint
+chooses which button to show there but conveys no authority. The sign-in card
+keeps the tab proof in memory. A separate host-only cookie contains the
+browser proof for that request. Neither proof is sent to the broker, encoded in
+a destination, or saved in browser storage. Start, poll, cancel and final
+passkey registration requests are same-origin JSON with an explicit action
+header. Polling is paced per request; a stalled broker must not block cancel
+or local passkeys. The Workshop returns its cookie only after the local
+commit. It reports cancellation or acknowledgement outbound after the durable
+local decision; an unavailable broker lets the result expire rather than
+undoing a session or minting a new cookie.
+
+Hosted setup and invitations follow the [session and enrollment contract](workshop-sessions.md):
+the Workshop checks local authority again and commits the required passkey,
+local profile, hosted link and session together. The direct callback's
+browser-wide state and provider-only first setup are not used for hosted
+sign-in. Linking an online account to an existing passkey-only profile is a
+separate [local operation](https://github.com/prism3d-app/prism3d/issues/1440).

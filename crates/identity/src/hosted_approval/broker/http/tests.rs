@@ -1,9 +1,11 @@
-//! Exercise the real router, Workshop poll client and file-backed store over disposable TLS.
+//! Exercise the real router, Workshop client and file-backed store over disposable TLS.
 
 mod browser;
 mod config;
+mod machine;
 mod poll;
 mod upstream;
+mod workshop_flow;
 
 use std::{
     collections::BTreeMap,
@@ -47,10 +49,11 @@ struct Fixture {
 
 impl Fixture {
     async fn new() -> Self {
+        let clock = Arc::new(AtomicU64::new(NOW));
         Self {
-            provider: Fake::start().await,
+            provider: Fake::start(Arc::clone(&clock)).await,
             dir: TempDir::new().unwrap(),
-            clock: Arc::new(AtomicU64::new(NOW)),
+            clock,
         }
     }
 
@@ -71,7 +74,7 @@ impl Fixture {
             signer,
             vec![registration(2, HOME_ORIGIN), registration(3, CLUB_ORIGIN)],
             self.provider.providers(),
-            move || time(clock.load(Ordering::Relaxed)),
+            move || clock_time(&clock),
         )
         .unwrap();
         let server = listener.serve(broker.router());
@@ -106,20 +109,13 @@ impl Running {
         url(self.server.address())
     }
 
-    async fn begin(&self, owner: u8, origin: &str, deadline: u64) -> Operation {
-        let key = InstallationKey::new(KID.into(), keys(owner).0).unwrap();
-        let trust = BrokerTrust::new(
-            self.origin(),
-            self.broker.poll_endpoint().clone(),
-            BTreeMap::from([("result".into(), keys(4).1)]),
-        )
-        .unwrap();
-        let host = HostedApprovals::new(
-            installation(owner),
-            WorkshopOrigin::parse(origin).unwrap(),
-            key,
-            trust,
-        );
+    fn prepare(
+        &self,
+        owner: u8,
+        origin: &str,
+        deadline: u64,
+    ) -> (HostedApprovals, PendingApproval, BrowserProof, TabProof) {
+        let host = self.workshop_client(owner, origin);
         let browser = BrowserProof::from_bytes([5; 32]);
         let tab = TabProof::from_bytes([owner; 32]);
         let pending = host
@@ -131,6 +127,11 @@ impl Running {
                 Some(time(deadline)),
             )
             .unwrap();
+        (host, pending, browser, tab)
+    }
+
+    async fn begin(&self, owner: u8, origin: &str, deadline: u64) -> Operation {
+        let (host, pending, browser, tab) = self.prepare(owner, origin, deadline);
         let registration = workshop(owner, origin);
         let link = self
             .broker
@@ -144,6 +145,22 @@ impl Running {
             tab,
             link,
         }
+    }
+
+    fn workshop_client(&self, owner: u8, origin: &str) -> HostedApprovals {
+        let key = InstallationKey::new(KID.into(), keys(owner).0).unwrap();
+        let trust = BrokerTrust::new(
+            self.origin(),
+            self.broker.poll_endpoint().clone(),
+            BTreeMap::from([("result".into(), keys(4).1)]),
+        )
+        .unwrap();
+        HostedApprovals::new(
+            installation(owner),
+            WorkshopOrigin::parse(origin).unwrap(),
+            key,
+            trust,
+        )
     }
 
     async fn poll_jwt(&self, jwt: &str) -> Response {
@@ -202,33 +219,7 @@ impl Operation {
         running: &Running,
         fixture: &Fixture,
     ) -> Callback {
-        let launched = running
-            .client()
-            .post(self.start_url(provider))
-            .header(
-                header::ORIGIN,
-                running.origin().origin().ascii_serialization(),
-            )
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(launched.status(), StatusCode::SEE_OTHER);
-        let cookie = launched.headers()[header::SET_COOKIE].to_str().unwrap();
-        let (cookie, attrs) = cookie.split_once("; ").unwrap();
-        assert_eq!(attrs, "Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=300");
-        let authorize = location(&launched);
-        let issued = fixture
-            .provider
-            .client()
-            .get(authorize)
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(issued.status(), StatusCode::SEE_OTHER);
-        Callback {
-            url: location(&issued),
-            cookie: cookie.to_owned(),
-        }
+        provider_callback(self.start_url(provider), running, fixture).await
     }
 
     fn poll_claims(&self, running: &Running, owner: u8) -> Value {
@@ -237,6 +228,35 @@ impl Operation {
             "request_id": self.pending.request().id(), "iat": NOW, "exp": 1020,
             "jti": Uuid::new_v4()
         })
+    }
+}
+
+async fn provider_callback(start: Url, running: &Running, fixture: &Fixture) -> Callback {
+    let launched = running
+        .client()
+        .post(start)
+        .header(
+            header::ORIGIN,
+            running.origin().origin().ascii_serialization(),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(launched.status(), StatusCode::SEE_OTHER);
+    let cookie = launched.headers()[header::SET_COOKIE].to_str().unwrap();
+    let (cookie, attrs) = cookie.split_once("; ").unwrap();
+    assert_eq!(attrs, "Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=300");
+    let issued = fixture
+        .provider
+        .client()
+        .get(location(&launched))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(issued.status(), StatusCode::SEE_OTHER);
+    Callback {
+        url: location(&issued),
+        cookie: cookie.to_owned(),
     }
 }
 
@@ -314,6 +334,15 @@ fn registration(id: u8, origin: &str) -> InstallationRegistration {
 
 fn time(seconds: u64) -> ServerTime {
     ServerTime::from_unix_seconds(seconds)
+}
+
+fn clock_time(clock: &AtomicU64) -> ServerTime {
+    let seconds = clock.load(Ordering::Relaxed);
+    if seconds != 0 {
+        return time(seconds);
+    }
+    // An integrated Workshop uses its wall clock, unlike the broker-only tests.
+    crate::hosted_approval::server_time(chrono::Utc::now())
 }
 
 fn poll_jwt(claims: &Value, key: &EncodingKey) -> String {

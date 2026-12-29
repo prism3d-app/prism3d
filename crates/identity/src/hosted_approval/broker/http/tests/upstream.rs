@@ -2,7 +2,7 @@ use std::{
     collections::HashMap,
     sync::{
         Arc, Mutex, OnceLock,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicU64, AtomicUsize, Ordering},
     },
 };
 
@@ -27,7 +27,7 @@ use url::Url;
 use uuid::Uuid;
 
 use super::{
-    Providers,
+    Providers, clock_time,
     tls::{Loopback, Server},
     url,
 };
@@ -52,6 +52,7 @@ struct Issuer {
     grants: Mutex<HashMap<Uuid, Authorization>>,
     fault: Mutex<Fault>,
     github_reads: AtomicUsize,
+    clock: Arc<AtomicU64>,
 }
 
 pub(super) struct Fake {
@@ -60,14 +61,17 @@ pub(super) struct Fake {
 }
 
 impl Fake {
-    pub(super) async fn start() -> Self {
+    pub(super) async fn start(clock: Arc<AtomicU64>) -> Self {
         tokio::task::spawn_blocking(|| {
             google_signer(false);
             google_signer(true);
         })
         .await
         .unwrap();
-        let issuer = Arc::new(Issuer::default());
+        let issuer = Arc::new(Issuer {
+            clock,
+            ..Issuer::default()
+        });
         let router = Router::new()
             .route("/{provider}/authorize", get(authorize))
             .route("/{provider}/token", post(token))
@@ -173,7 +177,12 @@ async fn token(
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     match provider.as_str() {
-        "google" => Json(google_token(auth.nonce.unwrap(), fault)).into_response(),
+        "google" => Json(google_token(
+            auth.nonce.unwrap(),
+            fault,
+            clock_time(&issuer.clock).unix_seconds(),
+        ))
+        .into_response(),
         "github" => Json(json!({
             "access_token": "fixture-access-token",
             "scope": if fault == Fault::GithubScope { "repo" } else { "" },
@@ -184,7 +193,7 @@ async fn token(
     }
 }
 
-fn google_token(nonce: String, fault: Fault) -> Value {
+fn google_token(nonce: String, fault: Fault, now: u64) -> Value {
     let mut header = Header::new(Algorithm::RS256);
     header.kid = Some(
         if fault == Fault::GoogleKey {
@@ -196,14 +205,14 @@ fn google_token(nonce: String, fault: Fault) -> Value {
     );
     let mut claims = json!({
         "iss": "https://accounts.google.com", "aud": "google-fixture", "sub": "42",
-        "nonce": nonce, "iat": 998, "exp": 1200, "auth_time": 997,
+        "nonce": nonce, "iat": now - 2, "exp": now + 200, "auth_time": now - 3,
         "email": "identity@example.invalid", "name": "Not a local name"
     });
     match fault {
         Fault::GoogleNonce => claims["nonce"] = json!("not-the-request-nonce"),
         Fault::GoogleAudience => claims["aud"] = json!("other-fixture-client"),
         Fault::GoogleIssuer => claims["iss"] = json!("https://untrusted.invalid"),
-        Fault::GoogleExpiry => claims["exp"] = json!(1000),
+        Fault::GoogleExpiry => claims["exp"] = json!(now),
         _ => {}
     }
     let key = google_signer(fault == Fault::GoogleSignature);

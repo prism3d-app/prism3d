@@ -15,6 +15,7 @@ use crate::{Host, cookie, device_codes, profiles};
 mod browser;
 mod devices;
 mod flow;
+mod hosted;
 mod jwks;
 mod login;
 mod logout;
@@ -32,17 +33,25 @@ pub(crate) mod session;
 mod settings_api;
 mod token_fault;
 
+#[cfg(test)]
+pub(crate) use hosted::fixture_routes as hosted_fixture_routes;
+
 pub use cookie::Session as AuthenticatedSession;
 pub use cookie::code_challenge;
 pub use cookie::random_token;
 pub use cookie::safe_next;
 pub use jwks::{Jwks, decoding_key, select_key};
+pub(crate) use passkey_store::add as add_passkey;
+#[cfg(test)]
+pub(crate) use passkey_store::by_credential as stored_passkey;
+pub(crate) use passkeys::registration_options;
 pub use profiles::setup_code;
 pub use provider::Provider;
 pub use provider::public_origin;
 pub use provider_file::Secrets;
 pub use provider_file::read_providers;
 pub use provider_file::read_providers_file;
+pub(crate) use relying_party::relying_party;
 pub use session::{
     Target, admit_access, admitted, authorize, authorize_session, checked_session, current_profile,
     current_session,
@@ -94,6 +103,7 @@ pub fn routes(host: Host) -> Router {
         ));
     login::routes()
         .merge(passkeys::routes())
+        .merge(hosted::routes(&host))
         .merge(session::routes())
         .merge(browser::routes())
         .merge(protected)

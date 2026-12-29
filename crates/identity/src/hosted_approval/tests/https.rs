@@ -103,10 +103,14 @@ pub(in crate::hosted_approval) fn endpoint(addr: SocketAddr) -> Url {
 }
 
 async fn stub(poll: MethodRouter) -> (Operation, tls::Server) {
+    stub_at("/approvals/poll", poll).await
+}
+
+async fn stub_at(path: &str, handler: MethodRouter) -> (Operation, tls::Server) {
     let listener = tls::Loopback::bind().await;
     let mut broker = Broker::at(endpoint(listener.address));
     let op = Operation::start(broker.workshop(2, "home"));
-    let server = listener.serve(Router::new().route("/approvals/poll", poll));
+    let server = listener.serve(Router::new().route(path, handler));
     (op, server)
 }
 
@@ -335,4 +339,148 @@ async fn an_unfinished_response_body_cannot_outwait_the_attempt() {
     tokio::time::pause();
     tokio::time::advance(Duration::from_secs(5)).await;
     assert!(matches!(reply.await, Err(ApprovalError::Timeout(_))));
+}
+
+#[tokio::test]
+async fn a_start_redirect_cannot_forward_installation_authentication() {
+    let (op, server) = stub_at(
+        "/approvals/start",
+        post(|| async {
+            (
+                StatusCode::TEMPORARY_REDIRECT,
+                [(header::LOCATION, "/approvals/poll")],
+            )
+        }),
+    )
+    .await;
+    let reply = op
+        .workshop
+        .register(op.pending.request(), time(1000), &server.client())
+        .await;
+    assert!(matches!(
+        reply,
+        Err(ApprovalError::Transport(
+            PollTransportError::UnexpectedStatus(StatusCode::TEMPORARY_REDIRECT)
+        ))
+    ));
+}
+
+#[tokio::test]
+async fn broker_start_can_only_supply_a_fixed_hosted_review_link() {
+    for (wrong_port, path, query, code) in [
+        (false, "/somewhere/else", None, "001ABC"),
+        (
+            true,
+            "/approvals/show/00000000-0000-0000-0000-000000000001",
+            None,
+            "001ABC",
+        ),
+        (
+            false,
+            "/approvals/show/00000000-0000-0000-0000-000000000001",
+            Some("next=other"),
+            "001ABC",
+        ),
+        (
+            false,
+            "/approvals/show/00000000-0000-0000-0000-000000000000",
+            None,
+            "001ABC",
+        ),
+        (
+            false,
+            "/approvals/show/00000000-0000-0000-0000-000000000001",
+            None,
+            "not-a-code",
+        ),
+    ] {
+        let listener = tls::Loopback::bind().await;
+        let poll = endpoint(listener.address);
+        let mut review = poll.clone();
+        if wrong_port {
+            review.set_port(Some(1)).unwrap();
+        }
+        review.set_path(path);
+        review.set_query(query);
+        let op = Operation::start(Broker::at(poll).workshop(2, "home"));
+        let router = Router::new().route(
+            "/approvals/start",
+            post(move || async move {
+                axum::Json(serde_json::json!({ "url": review, "comparison_code": code }))
+            }),
+        );
+        let server = listener.serve(router);
+        let reply = op
+            .workshop
+            .register(op.pending.request(), time(1000), &server.client())
+            .await;
+        assert!(matches!(
+            reply,
+            Err(ApprovalError::Transport(PollTransportError::InvalidLink))
+        ));
+    }
+}
+
+#[tokio::test]
+async fn a_streamed_start_reply_cannot_exceed_the_body_bound() {
+    let chunks = [
+        Ok::<_, Infallible>(Bytes::from(vec![b' '; 4096])),
+        Ok(Bytes::from_static(b" ")),
+    ];
+    let (op, server) = stub_at(
+        "/approvals/start",
+        post(move || async move {
+            (
+                [(header::CONTENT_TYPE, "application/json")],
+                Body::from_stream(futures_util::stream::iter(chunks)),
+            )
+        }),
+    )
+    .await;
+    let reply = op
+        .workshop
+        .register(op.pending.request(), time(1000), &server.client())
+        .await;
+    assert!(matches!(
+        reply,
+        Err(ApprovalError::Transport(
+            PollTransportError::ResponseTooLarge
+        ))
+    ));
+}
+
+#[tokio::test]
+async fn a_stalled_start_reply_cannot_outlive_the_requests_shorter_deadline() {
+    let at_body = Arc::new(tokio::sync::Notify::new());
+    let signal = at_body.clone();
+    let stalled = post(move || async move {
+        let body = Body::from_stream(futures_util::stream::poll_fn(move |_| {
+            signal.notify_one();
+            std::task::Poll::<Option<Result<Bytes, Infallible>>>::Pending
+        }));
+        ([(header::CONTENT_TYPE, "application/json")], body)
+    });
+    let (op, server) = stub_at("/approvals/start", stalled).await;
+    let short = op
+        .workshop
+        .start(
+            ApprovalPurpose::SignIn,
+            &op.browser,
+            &op.tab,
+            time(1000),
+            Some(time(1001)),
+        )
+        .unwrap();
+    let client = server.client();
+    let mut reply = std::pin::pin!(op.workshop.register(short.request(), time(1000), &client));
+    tokio::select! {
+        _ = at_body.notified() => (),
+        _ = &mut reply => panic!("the start request ended before the response body"),
+    }
+    // Advance only after the TLS response has reached the first streamed body frame.
+    tokio::time::pause();
+    let before = tokio::time::Instant::now();
+    tokio::time::advance(Duration::from_secs(1)).await;
+    assert!(matches!(reply.await, Err(ApprovalError::Timeout(_))));
+    assert_eq!(before.elapsed(), Duration::from_secs(1));
 }

@@ -14,12 +14,15 @@ use axum::{
     routing::{get, post},
 };
 use http::{HeaderValue, header};
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use url::Url;
 
 use super::{
-    ApprovalRequest, ApprovalSigner, BrokerStore, BrokerStoreError, RegisteredWorkshop, ServerTime,
+    ApprovalRequest, ApprovalSigner, AssertionUse, BrokerStore, BrokerStoreError,
+    RegisteredWorkshop, RegistrationRequest, ServerTime,
 };
+use crate::hosted_approval::token::{InstallationOperation, START_PATH};
 use installation::Registrations;
 use providers::Providers;
 
@@ -27,8 +30,7 @@ pub use installation::InstallationRegistration;
 
 /// The fixed Workshop poll endpoint path on the broker's configured origin.
 pub const POLL_PATH: &str = "/approvals/poll";
-const SHOW_PATH: &str = "/approvals/show";
-const START_PATH: &str = "/approvals/start";
+pub(in crate::hosted_approval) const SHOW_PATH: &str = "/approvals/show";
 const CONFIRM_PATH: &str = "/approvals/confirm";
 const CALLBACK_PATH: &str = "/approvals/callback";
 const MAX_FORM_BYTES: usize = 256;
@@ -72,6 +74,8 @@ struct Broker {
 }
 
 /// Hosted comparison details, safe to show to the initiating Workshop tab.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct HostedLink {
     /// An opaque public invitation to verify online, not a redemption credential.
     pub url: Url,
@@ -112,8 +116,7 @@ impl BrokerHttp {
         clock: impl Fn() -> ServerTime + Send + Sync + 'static,
     ) -> Result<Self, BrokerHttpError> {
         let origin = signer.issuer.origin().ascii_serialization();
-        let mut poll_endpoint = signer.issuer.clone();
-        poll_endpoint.set_path(POLL_PATH);
+        let poll_endpoint = InstallationOperation::Poll.endpoint(&signer.issuer);
         Ok(Self {
             state: Arc::new(Broker {
                 store,
@@ -136,10 +139,6 @@ impl BrokerHttp {
     /// Mount the hosted browser and machine exchange routes on the dedicated Identity origin.
     pub fn router(&self) -> Router {
         Router::new()
-            .route(
-                POLL_PATH,
-                post(installation::poll).layer(DefaultBodyLimit::max(0)),
-            )
             .route(&format!("{SHOW_PATH}/{{handle}}"), get(browser::show))
             .route(
                 &format!("{START_PATH}/{{handle}}/{{provider}}"),
@@ -152,6 +151,7 @@ impl BrokerHttp {
                 get(browser::review).post(browser::confirm),
             )
             .layer(DefaultBodyLimit::max(MAX_FORM_BYTES))
+            .merge(installation::routes())
             .layer(middleware::map_response(private_response))
             .with_state(Arc::clone(&self.state))
     }
@@ -159,8 +159,8 @@ impl BrokerHttp {
     /// Register a pending request using the Workshop identity authenticated by the calling
     /// provisioning/exchange connector. The authenticated identity must not come from the body.
     ///
-    /// This deliberately is not an HTTP endpoint; the shipped Workshop wire contract authenticates
-    /// polls only. An identical retry returns the same link and does not extend its lifetime.
+    /// For remote Workshops, use the authenticated machine exchange instead. An identical
+    /// retry returns the same link and does not extend its lifetime.
     ///
     /// # Errors
     /// Refuses unknown registrations, wrong origin, expired or conflicting requests.
@@ -175,12 +175,22 @@ impl BrokerHttp {
             .workshop(authenticated.installation)
             .filter(|registration| registration.origin == authenticated.origin)
             .ok_or(BrokerStoreError::Unavailable)?;
+        self.state.hosted_link(current, request.into(), None).await
+    }
+}
+
+impl Broker {
+    async fn hosted_link(
+        &self,
+        workshop: &RegisteredWorkshop,
+        request: RegistrationRequest<'_>,
+        assertion: Option<AssertionUse>,
+    ) -> Result<HostedLink, BrokerStoreError> {
         let link = self
-            .state
             .store
-            .register_link(current, request, self.state.clock.as_ref())
+            .register_link(workshop, request, assertion, self.clock.as_ref())
             .await?;
-        let mut url = self.state.poll_endpoint.clone();
+        let mut url = self.poll_endpoint.clone();
         url.set_path(&format!("{SHOW_PATH}/{}", link.handle));
         Ok(HostedLink {
             url,

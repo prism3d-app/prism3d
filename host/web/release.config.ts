@@ -20,6 +20,7 @@ const signIn = {
   "/login/start": backend,
   "/login/join": backend,
   "/login/passkey": backend,
+  "/login/hosted": backend,
   "/login/callback": backend,
   "/logout": backend,
 };

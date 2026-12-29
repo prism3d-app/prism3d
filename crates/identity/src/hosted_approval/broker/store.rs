@@ -6,10 +6,12 @@ use sqlx::{AssertSqlSafe, Sqlite, SqlitePool, Transaction};
 use uuid::Uuid;
 
 use super::super::request::APPROVAL_WINDOW;
+use super::super::token::ASSERTION_LIFETIME;
 use super::ceremony::store::{clear, expire_ceremonies};
 use super::{
-    ApprovalRequest, Binding, BrokerAction, BrokerAssertion, BrokerAttempt, BrokerOutcome,
-    BrokerStoreError, RegisteredWorkshop, RequestId, ResultId, ServerTime,
+    AssertionUse, Binding, BrokerAction, BrokerAssertion, BrokerAttempt, BrokerOutcome,
+    BrokerStoreError, RegisteredWorkshop, RegistrationRequest, ResultId, ServerTime,
+    StoredRequestId,
 };
 
 const REQUESTS: &str = "approval_requests";
@@ -112,11 +114,20 @@ async fn empty(tx: &mut Write<'_>) -> sqlx::Result<bool> {
 pub(super) async fn register(
     tx: &mut Write<'_>,
     workshop: &RegisteredWorkshop,
-    request: &ApprovalRequest,
+    request: &RegistrationRequest<'_>,
     now: ServerTime,
-) -> Result<(), BrokerStoreError> {
-    let ends = request.expires_at();
-    let binding = registration_binding(workshop, request, now)?;
+) -> Result<StoredRequestId, BrokerStoreError> {
+    let ends = request.expires_at;
+    if request.installation != workshop.installation
+        || request.origin != workshop.origin.as_str()
+        || request.binding.request_id.uuid().is_nil()
+        || request.binding.nonce.is_nil()
+        || ends <= now
+        || ends > now.after(APPROVAL_WINDOW)
+    {
+        return Err(BrokerStoreError::Unavailable);
+    }
+    let key = workshop.request_key(request.binding.request_id);
     expire_ceremonies(tx, now).await?;
     let query = Query::insert()
         .into_table(REQUESTS)
@@ -129,10 +140,10 @@ pub(super) async fn register(
             "state",
         ])
         .values_panic([
-            request.id().uuid().into(),
+            key.0.into(),
             workshop.installation.uuid().into(),
             workshop.origin.as_str().into(),
-            serde_json::to_value(&binding)?.into(),
+            serde_json::to_value(&request.binding)?.into(),
             db_time(ends)?.into(),
             State::Pending.database_value().into(),
         ])
@@ -143,49 +154,31 @@ pub(super) async fn register(
         .execute(&mut **tx)
         .await?;
     if changed.rows_affected() != 0 {
-        return Ok(());
+        return Ok(key);
     }
-    let existing = find(tx, workshop, request.id(), now)
+    let existing = find(tx, workshop, key, now)
         .await?
         .ok_or(BrokerStoreError::Unavailable)?;
     if matches!(existing.state, State::Pending | State::Confirmed)
-        && existing.binding.0 == binding
+        && existing.binding.0 == request.binding
         && existing.deadline()? == ends
     {
-        Ok(())
+        Ok(key)
     } else {
         Err(BrokerStoreError::Unavailable)
     }
 }
 
-fn registration_binding(
-    workshop: &RegisteredWorkshop,
-    request: &ApprovalRequest,
-    now: ServerTime,
-) -> Result<Binding, BrokerStoreError> {
-    if request.installation() != workshop.installation
-        || request.origin() != &workshop.origin
-        || request.expires_at() <= now
-        || request.expires_at() > now.after(APPROVAL_WINDOW)
-    {
-        return Err(BrokerStoreError::Unavailable);
-    }
-    Ok(Binding {
-        nonce: request.nonce(),
-        purpose: request.purpose(),
-    })
-}
-
 pub(super) async fn find(
     tx: &mut Write<'_>,
     workshop: &RegisteredWorkshop,
-    request: RequestId,
+    request: StoredRequestId,
     now: ServerTime,
 ) -> Result<Option<Row>, BrokerStoreError> {
     let query = Query::select()
         .from(REQUESTS)
         .columns(["binding", "state", "expires_at", "result_id", "assertion"])
-        .and_where(Expr::col("id").eq(request.uuid()))
+        .and_where(Expr::col("id").eq(request.0))
         .and_where(Expr::col("installation").eq(workshop.installation.uuid()))
         .and_where(Expr::col("origin").eq(workshop.origin.as_str()))
         .and_where(Expr::col("expires_at").gt(db_time(now)?))
@@ -198,7 +191,7 @@ pub(super) async fn find(
 
 pub(super) async fn confirm(
     tx: &mut Write<'_>,
-    request: RequestId,
+    request: StoredRequestId,
     result: ResultId,
     assertion: String,
 ) -> Result<(), BrokerStoreError> {
@@ -214,9 +207,16 @@ pub(super) async fn confirm(
 
 pub(super) async fn claim(
     tx: &mut Write<'_>,
-    attempt: &BrokerAttempt<'_>,
+    workshop: &RegisteredWorkshop,
+    assertion: AssertionUse,
     now: ServerTime,
 ) -> Result<(), BrokerStoreError> {
+    if assertion.id.is_nil()
+        || assertion.expires_at <= now
+        || assertion.expires_at > now.after(ASSERTION_LIFETIME)
+    {
+        return Err(BrokerStoreError::InvalidAssertion);
+    }
     // Expired client assertions are rejected before this call, so their markers can be dropped.
     let expired = Query::delete()
         .from_table(REPLAYS)
@@ -231,9 +231,9 @@ pub(super) async fn claim(
         .into_table(REPLAYS)
         .columns(["installation", "assertion_id", "expires_at"])
         .values_panic([
-            attempt.workshop.installation.uuid().into(),
-            attempt.assertion_id.into(),
-            db_time(attempt.expires_at)?.into(),
+            workshop.installation.uuid().into(),
+            assertion.id.into(),
+            db_time(assertion.expires_at)?.into(),
         ])
         .on_conflict(
             OnConflict::columns(["installation", "assertion_id"])
@@ -257,16 +257,17 @@ pub(super) async fn act(
     attempt: &BrokerAttempt<'_>,
     now: ServerTime,
 ) -> Result<Option<BrokerOutcome>, BrokerStoreError> {
-    let Some(row) = find(tx, attempt.workshop, attempt.request, now).await? else {
+    let key = attempt.workshop.request_key(attempt.request);
+    let Some(row) = find(tx, attempt.workshop, key, now).await? else {
         return Ok(None);
     };
-    if attempt.expires_at > row.deadline()? {
+    if attempt.assertion.expires_at > row.deadline()? {
         return Ok(None);
     }
     match attempt.action {
         BrokerAction::Poll => Ok(poll(row)),
-        BrokerAction::Cancel => cancel(tx, attempt.request, row.state).await,
-        BrokerAction::Acknowledge(result) => acknowledge(tx, attempt.request, row, result).await,
+        BrokerAction::Cancel => cancel(tx, key, row.state).await,
+        BrokerAction::Acknowledge(result) => acknowledge(tx, key, row, result).await,
     }
 }
 
@@ -282,7 +283,7 @@ fn poll(row: Row) -> Option<BrokerOutcome> {
 
 async fn cancel(
     tx: &mut Write<'_>,
-    request: RequestId,
+    request: StoredRequestId,
     state: State,
 ) -> Result<Option<BrokerOutcome>, BrokerStoreError> {
     match state {
@@ -297,7 +298,7 @@ async fn cancel(
 
 async fn acknowledge(
     tx: &mut Write<'_>,
-    request: RequestId,
+    request: StoredRequestId,
     row: Row,
     result: ResultId,
 ) -> Result<Option<BrokerOutcome>, BrokerStoreError> {
@@ -316,7 +317,7 @@ async fn acknowledge(
 
 async fn transition(
     tx: &mut Write<'_>,
-    request: RequestId,
+    request: StoredRequestId,
     state: State,
     result: Option<Uuid>,
     assertion: Option<String>,
@@ -329,7 +330,7 @@ async fn transition(
             ("result_id", Expr::val(result)),
             ("assertion", Expr::val(assertion)),
         ])
-        .and_where(Expr::col("id").eq(request.uuid()))
+        .and_where(Expr::col("id").eq(request.0))
         .take();
     let (sql, args) = query.build_sqlx(SqliteQueryBuilder);
     if sqlx::query_with(AssertSqlSafe(sql), args)

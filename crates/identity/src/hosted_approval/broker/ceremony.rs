@@ -6,18 +6,19 @@ use std::num::NonZeroU64;
 
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::store::{State, db_time};
 use super::{
-    ApprovalPurpose, ApprovalRequest, ApprovalSigner, BrokerStore, BrokerStoreError,
-    ConfirmedIdentity, PairwiseSubject, RegisteredWorkshop, RequestId, ServerTime, WorkshopOrigin,
-    confirmed_result,
+    ApprovalPurpose, ApprovalSigner, AssertionUse, Binding, BrokerStore, BrokerStoreError,
+    ConfirmedIdentity, PairwiseSubject, RegisteredWorkshop, RegistrationRequest, ServerTime,
+    StoredRequestId, WorkshopOrigin, confirmed_result, store::claim,
 };
 use crate::cookie::code_challenge;
 use crate::hosted_approval::InstallationId;
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Provider {
     Google,
@@ -68,18 +69,15 @@ pub(super) struct Link {
 
 #[derive(sqlx::FromRow)]
 pub(super) struct Context {
-    request_id: Uuid,
+    #[sqlx(rename = "request_id")]
+    key: StoredRequestId,
     installation: Uuid,
     origin: String,
-    purpose: String,
+    binding: Json<Binding>,
     pub comparison_code: String,
 }
 
 impl Context {
-    fn request(&self) -> RequestId {
-        RequestId(self.request_id)
-    }
-
     pub(super) fn installation(&self) -> InstallationId {
         InstallationId::from_uuid(self.installation)
     }
@@ -88,8 +86,8 @@ impl Context {
         WorkshopOrigin::parse(&self.origin).map_err(BrokerStoreError::StoredOrigin)
     }
 
-    pub(super) fn purpose(&self) -> Result<ApprovalPurpose, BrokerStoreError> {
-        Ok(serde_json::from_str(&self.purpose)?)
+    pub(super) fn purpose(&self) -> ApprovalPurpose {
+        self.binding.0.purpose
     }
 }
 
@@ -127,12 +125,31 @@ impl BrokerStore {
     pub(super) async fn register_link(
         &self,
         workshop: &RegisteredWorkshop,
-        request: &ApprovalRequest,
+        request: RegistrationRequest<'_>,
+        assertion: Option<AssertionUse>,
         clock: impl FnOnce() -> ServerTime,
     ) -> Result<Link, BrokerStoreError> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        super::store::register(&mut tx, workshop, request, clock()).await?;
-        let link = store::ensure_link(&mut tx, request.id()).await?;
+        let now = clock();
+        if let Some(receipt) = assertion {
+            claim(&mut tx, workshop, receipt, now).await?;
+        }
+        let registered = if assertion.is_some_and(|receipt| receipt.expires_at > request.expires_at)
+        {
+            Err(BrokerStoreError::Unavailable)
+        } else {
+            super::store::register(&mut tx, workshop, &request, now).await
+        };
+        let key = match registered {
+            Ok(key) => key,
+            Err(BrokerStoreError::Unavailable) => {
+                // As with poll, a normally refused attempt still consumes its signed receipt.
+                tx.commit().await?;
+                return Err(BrokerStoreError::Unavailable);
+            }
+            Err(error) => return Err(error),
+        };
+        let link = store::ensure_link(&mut tx, key).await?;
         tx.commit().await?;
         Ok(link)
     }
@@ -161,7 +178,7 @@ impl BrokerStore {
                 nonce: Uuid::new_v4().simple().to_string(),
             },
         };
-        store::begin(&mut tx, context.request(), provider, &start).await?;
+        store::begin(&mut tx, context.key, provider, &start).await?;
         tx.commit().await?;
         Ok(start)
     }
@@ -204,7 +221,7 @@ impl BrokerStore {
         now: ServerTime,
     ) -> Result<(Context, Provider), BrokerStoreError> {
         let context = self.hosted_context(handle, now).await?;
-        let candidate = store::candidate(&self.pool, context.request(), attempt).await?;
+        let candidate = store::candidate(&self.pool, context.key, attempt).await?;
         Ok((context, candidate.provider()?))
     }
 
@@ -226,20 +243,20 @@ impl BrokerStore {
             InstallationId::from_uuid(context.installation),
             context.origin()?,
         );
-        let candidate = store::candidate(&mut *tx, context.request(), attempt).await?;
-        let row = super::store::find(&mut tx, &workshop, context.request(), now)
+        let candidate = store::candidate(&mut *tx, context.key, attempt).await?;
+        let row = super::store::find(&mut tx, &workshop, context.key, now)
             .await?
             .filter(|row| row.state == State::Pending)
             .ok_or(BrokerStoreError::Unavailable)?;
         let subject = store::map_subject(&mut tx, workshop.installation, &candidate).await?;
         let identity = ConfirmedIdentity::verified(
             &workshop,
-            context.request(),
+            context.binding.0.request_id,
             PairwiseSubject::from_uuid(subject),
             candidate.authenticated_at()?,
         );
         let (result, assertion) = confirmed_result(&identity, signer, &row, now)?;
-        super::store::confirm(&mut tx, context.request(), result, assertion).await?;
+        super::store::confirm(&mut tx, context.key, result, assertion).await?;
         tx.commit().await?;
         Ok(())
     }

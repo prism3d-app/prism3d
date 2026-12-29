@@ -24,18 +24,48 @@ use crate::{
 /// Authorization codes and their query metadata should fit well below normal HTTP limits.
 const MAX_CALLBACK_QUERY_BYTES: usize = 4096;
 
+/// The optional presentation hint is at most one short provider name.
+const MAX_SHOW_QUERY_BYTES: usize = 32;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShowQuery {
+    provider: Option<Provider>,
+}
+
 pub(super) async fn show(
     State(broker): State<Arc<Broker>>,
     Path(handle): Path<Uuid>,
+    OriginalUri(uri): OriginalUri,
 ) -> ApiResult<Html<String>> {
+    if uri
+        .query()
+        .is_some_and(|query| query.len() > MAX_SHOW_QUERY_BYTES)
+    {
+        return Err(denied());
+    }
+    let Query(query) = Query::<ShowQuery>::try_from_uri(&uri)
+        .map_err(|error| malformed_browser_input("review link", error.status()))?;
     let context = broker.context(handle).await?;
     let summary = summary(&context)?;
+    // This only selects which fixed buttons to render; it never authorizes a provider attempt.
+    let forms = [Provider::Google, Provider::Github]
+        .into_iter()
+        .filter(|provider| query.provider.is_none_or(|hint| hint == *provider))
+        .map(|provider| {
+            let path = provider.path();
+            let name = match provider {
+                Provider::Google => "Google",
+                Provider::Github => "GitHub",
+            };
+            format!(
+                "<form method=post action='{START_PATH}/{handle}/{path}'>\
+                 <button>Continue with {name}</button></form>"
+            )
+        })
+        .collect::<String>();
     Ok(Html(format!(
-        "<!doctype html><meta charset=utf-8><title>Prism3D Identity</title>\
-         {summary}<form method=post action='{START_PATH}/{handle}/google'>\
-         <button>Continue with Google</button></form>\
-         <form method=post action='{START_PATH}/{handle}/github'>\
-         <button>Continue with GitHub</button></form>"
+        "<!doctype html><meta charset=utf-8><title>Prism3D Identity</title>{summary}{forms}"
     )))
 }
 
@@ -201,7 +231,7 @@ fn malformed_browser_input(stage: &'static str, status: http::StatusCode) -> Api
 
 fn summary(context: &Context) -> ApiResult<String> {
     let origin = context.origin().map_err(store_error)?;
-    let action = match context.purpose().map_err(store_error)? {
+    let action = match context.purpose() {
         ApprovalPurpose::Setup => "Set up a Workshop",
         ApprovalPurpose::Join => "Join a Workshop",
         ApprovalPurpose::SignIn => "Sign in",

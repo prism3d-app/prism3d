@@ -3,7 +3,9 @@
 //! short cookie, and the second checks what the browser's passkey signed. These routes are open,
 //! because they are how a caller gets a session.
 
-use crate::browser_sessions::{IssueError, Issued};
+mod returning;
+
+use crate::browser_sessions::{IssueError, Issued, Mode};
 use crate::cookie_headers::{CEREMONY_COOKIE, ceremony_cookie};
 use axum::Json;
 use axum::Router;
@@ -20,13 +22,12 @@ use serde::Serialize;
 use serde_json::json;
 use uuid::Uuid;
 use webauthn_rs::Webauthn;
-use webauthn_rs::prelude::AuthenticationResult;
 use webauthn_rs::prelude::CredentialID;
 use webauthn_rs::prelude::DiscoverableAuthentication;
 use webauthn_rs::prelude::Passkey;
 use webauthn_rs::prelude::PasskeyRegistration;
-use webauthn_rs::prelude::PublicKeyCredential;
 use webauthn_rs::prelude::RegisterPublicKeyCredential;
+use webauthn_rs::prelude::WebauthnResult;
 
 use super::cookie::Way;
 use super::cookie::open_brief;
@@ -35,14 +36,13 @@ use super::passkey_store;
 use super::profiles;
 use super::provider::consume_login_state;
 use super::relying_party::available;
-use super::relying_party::relying_party;
 use super::session::{self, named_cookie, set_session};
 use crate::app::AppState;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/login/passkey/options", post(sign_in_options))
-        .route("/login/passkey", post(sign_in))
+        .route("/login/passkey/options", post(returning::options))
+        .route("/login/passkey", post(returning::sign_in))
         .route("/login/passkey/join/options", post(join_options))
         .route("/login/passkey/join", post(join))
         .route(
@@ -55,7 +55,10 @@ pub fn routes() -> Router<AppState> {
 /// What the second request of a ceremony needs from the first.
 #[derive(Serialize, Deserialize)]
 pub(super) enum Ceremony {
-    SignIn(DiscoverableAuthentication),
+    SignIn {
+        authentication: DiscoverableAuthentication,
+        mode: Mode,
+    },
     Join {
         code: Uuid,
         name: String,
@@ -68,77 +71,6 @@ pub(super) enum Ceremony {
         profile: Uuid,
         registration: PasskeyRegistration,
     },
-}
-
-/// Asks the browser for any passkey it holds for this workshop.
-async fn sign_in_options(State(state): State<AppState>) -> Response {
-    let Some(party) = relying_party(&state) else {
-        return refused(StatusCode::NOT_FOUND, "unavailable");
-    };
-    match party.start_discoverable_authentication() {
-        Ok((options, authentication)) => {
-            begun(&state, &Ceremony::SignIn(authentication), Json(options))
-        }
-        Err(error) => failed("passkey sign-in options", &error),
-    }
-}
-
-/// Signs in as the profile whose passkey signed the challenge.
-async fn sign_in(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(credential): Json<PublicKeyCredential>,
-) -> Response {
-    let Some(party) = relying_party(&state) else {
-        return refused(StatusCode::NOT_FOUND, "unavailable");
-    };
-    let Some(Ceremony::SignIn(authentication)) = ceremony(&state, &headers).await else {
-        return refused(StatusCode::FORBIDDEN, "denied");
-    };
-    let Ok((profile, credential_id)) = party.identify_discoverable_authentication(&credential)
-    else {
-        return refused(StatusCode::FORBIDDEN, "denied");
-    };
-    let stored = match passkey_store::by_credential(&state.pool, credential_id).await {
-        Ok(Some(stored)) if stored.profile == profile => stored,
-        Ok(_) => return refused(StatusCode::FORBIDDEN, "unknown"),
-        Err(error) => return failed("passkey lookup", &error),
-    };
-    let Ok(result) =
-        party.finish_discoverable_authentication_v2(&credential, authentication, &stored.passkey)
-    else {
-        return refused(StatusCode::FORBIDDEN, "denied");
-    };
-    let id = stored.id;
-    match issue_after_use(&state, &headers, id, profile, &result).await {
-        Ok(Some(issued)) => signed_in(&state, &issued),
-        Ok(None) => refused(StatusCode::FORBIDDEN, "denied"),
-        Err(error) => failed("passkey use", &error),
-    }
-}
-
-async fn issue_after_use(
-    state: &AppState,
-    headers: &HeaderMap,
-    id: Uuid,
-    profile: Uuid,
-    result: &AuthenticationResult,
-) -> Result<Option<Issued>, IssueError> {
-    let mut change = state.pool.begin().await?;
-    let Some(version) = passkey_store::used(&mut change, id, profile, result).await? else {
-        return Ok(None);
-    };
-    let issued = session::issue(
-        state,
-        headers,
-        &mut change,
-        Way::Passkey(id),
-        profile,
-        version,
-    )
-    .await?;
-    change.commit().await?;
-    Ok(Some(issued))
 }
 
 #[derive(Deserialize)]
@@ -187,10 +119,26 @@ pub(super) fn registering(
     held: Option<Vec<CredentialID>>,
     ceremony: impl FnOnce(PasskeyRegistration) -> Ceremony,
 ) -> Response {
-    match party.start_passkey_registration(profile, name, name, held) {
-        Ok((options, registration)) => begun(state, &ceremony(registration), discoverable(options)),
+    match registration_options(party, profile, name, held) {
+        Ok((options, registration)) => begun(state, &ceremony(registration), Json(options)),
         Err(error) => failed("passkey options", &error),
     }
+}
+
+/// Start a local registration for a discoverable passkey. Keep the challenge
+/// state on the server or in its sealed ceremony, never in the options.
+pub(crate) fn registration_options(
+    party: &Webauthn,
+    profile: Uuid,
+    name: &str,
+    held: Option<Vec<CredentialID>>,
+) -> WebauthnResult<(serde_json::Value, PasskeyRegistration)> {
+    let (options, state) = party.start_passkey_registration(profile, name, name, held)?;
+    // Local sign-in asks for no username.
+    let mut options = json!(options);
+    options["publicKey"]["authenticatorSelection"]["residentKey"] = json!("required");
+    options["publicKey"]["authenticatorSelection"]["requireResidentKey"] = json!(true);
+    Ok((options, state))
 }
 
 /// What a code was made for, or a refusal when it is unknown, used or expired.
@@ -304,15 +252,6 @@ async fn make_profile(
     let issued = session::issue(state, headers, &mut change, Way::Passkey(id), profile, 0).await?;
     change.commit().await?;
     Ok(Some(issued))
-}
-
-/// Registration options asking for a passkey the browser can find by itself, since sign-in asks
-/// for no name.
-fn discoverable(options: impl Serialize) -> Json<serde_json::Value> {
-    let mut options = json!(options);
-    options["publicKey"]["authenticatorSelection"]["residentKey"] = json!("required");
-    options["publicKey"]["authenticatorSelection"]["requireResidentKey"] = json!(true);
-    Json(options)
 }
 
 /// The ceremony this browser began, once: a sealed state is used up when it is opened.
