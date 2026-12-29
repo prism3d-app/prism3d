@@ -124,15 +124,18 @@ test("through all needs a target and is an alternative to a depth", async () => 
   }
 });
 
-test("an exact depth cuts just the named body even when another overlaps it", async () => {
+test.each(["depth", "through"] as const)("%s cuts just the named body even when another overlaps it", async (end) => {
   const source = designWith(profile("s_outline", 10, 5, 10, 5));
   source.steps.splice(2, 0, { ...plate, id: "s_twin", name: "Twin" });
   const open = newOpen(source);
   try {
     await waitFor(() => expect(open.shown.view).toEqual({ number: 1, bodies: [body, "s_twin/1"] }));
-    expect(await open.run(cut("4 mm"))).toEqual({ ok: true, value: ["s_cutout"] });
+    const command = cut("4 mm");
+    const { profile, target } = command.input;
+    const input = end === "through" ? { profile, target, end } : command.input;
+    expect(await open.run({ ...command, input })).toEqual({ ok: true, value: ["s_cutout"] });
     await waitFor(() => expect(open.shown.view).toEqual({ number: 2, bodies: [body, "s_twin/1"] }));
-    expect(await volume(open, 2)).toBeCloseTo(5800, 6);
+    expect(await volume(open, 2)).toBeCloseTo(end === "through" ? 5500 : 5800, 6);
     expect(await open.measure(2, [{ body: "s_twin/1", kind: "body", index: 0 }])).toMatchObject({
       kind: "body",
       volumeMm3: expect.closeTo(6000, 6),

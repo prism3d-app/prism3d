@@ -153,6 +153,16 @@ test("through all reevaluates the supporting solid before the cut, not a saved d
       kind: "body",
       volumeMm3: expect.closeTo(12100, 6),
     });
+    const short = { profile, target, reverse: true, distance: "5 mm" } as const;
+    const edited = meshes(await copy.previewCut(1, short, command.id));
+    expect(edited.map(({ mesh }) => meshVolume(mesh))).toEqual([expect.closeTo(13200, 6), expect.closeTo(250, 6)]);
+    expect(await copy.run({ type: "step.change", step: command.id, input: short })).toEqual({ ok: true, value: [] });
+    await view(copy, 2);
+    expect(copy.shown.state.design.steps[3]?.input).toEqual(short);
+    expect(await copy.measure(2, [{ body, kind: "body", index: 0 }])).toMatchObject({
+      kind: "body",
+      volumeMm3: expect.closeTo(12950, 6),
+    });
   } finally {
     copy?.close();
     open.close();
