@@ -207,10 +207,18 @@ struct NewInvite {
     expires_at: DateTime<Utc>,
 }
 
-async fn someone(state: &AppState, headers: &HeaderMap) -> ApiResult<Session> {
-    current_session(state, headers)
-        .await
-        .ok_or(ApiError::Status(StatusCode::FORBIDDEN))
+async fn manager(state: &AppState, headers: &HeaderMap) -> ApiResult<Session> {
+    let caller = current_session(state, headers).await.ok_or(GONE)?;
+    if !access_proof(state, &caller) {
+        return Err(GONE);
+    }
+    Ok(caller)
+}
+
+/// Hosted Workshops require current local proof for membership changes.
+/// Unconfigured direct-provider sites keep their existing admission policy.
+pub(super) fn access_proof(state: &AppState, caller: &Session) -> bool {
+    state.hosted_approvals.is_none() || caller.recent()
 }
 
 pub(super) const GONE: ApiError = ApiError::Status(StatusCode::FORBIDDEN);
@@ -219,11 +227,12 @@ async fn create_invite(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> ApiResult<(StatusCode, Json<NewInvite>)> {
-    let caller = someone(&state, &headers).await?;
+    let caller = manager(&state, &headers).await?;
     let mut change = state.pool.begin().await.map_err(internal("invite"))?;
     if !permissions::hold(&mut change, &caller, Action::Administer)
         .await
         .map_err(internal("invite"))?
+        || !access_proof(&state, &caller)
     {
         return Err(GONE);
     }
@@ -266,7 +275,7 @@ async fn withdraw_invite(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> ApiResult<StatusCode> {
-    let caller = someone(&state, &headers).await?;
+    let caller = manager(&state, &headers).await?;
     let mut change = state
         .pool
         .begin()
@@ -275,6 +284,7 @@ async fn withdraw_invite(
     if !permissions::hold(&mut change, &caller, Action::Administer)
         .await
         .map_err(internal("withdraw invite"))?
+        || !access_proof(&state, &caller)
     {
         return Err(GONE);
     }
@@ -297,21 +307,15 @@ async fn remove_profile(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> ApiResult<StatusCode> {
-    let caller = someone(&state, &headers).await?;
+    let caller = manager(&state, &headers).await?;
     let passkeys = super::relying_party::relying_party(&state).is_some();
     let _fence = permissions::reserve_grant_change(&state, &caller, id)
         .await
         .map_err(internal("authorize profile removal"))?
         .ok_or(GONE)?;
-    match remove(
-        &state.pool,
-        &issuers(&state.providers),
-        passkeys,
-        &caller,
-        id,
-    )
-    .await
-    .map_err(internal("remove profile"))?
+    match remove(&state, &issuers(&state.providers), passkeys, &caller, id)
+        .await
+        .map_err(internal("remove profile"))?
     {
         Removal::Removed => Ok(StatusCode::NO_CONTENT),
         Removal::Refused => Err(GONE),
@@ -333,16 +337,18 @@ enum Removal {
 /// Serialize removal with grant changes. The caller must still be an Admin,
 /// and at least one usable Admin must remain after the removal.
 async fn remove(
-    pool: &Pool,
+    state: &AppState,
     issuers: &[String],
     passkeys: bool,
     caller: &Session,
     id: Uuid,
 ) -> Result<Removal, sqlx::Error> {
-    let mut change = pool.begin().await?;
+    let mut change = state.pool.begin().await?;
     let roster = locked_roster(change.engine());
     let everyone: Vec<Uuid> = query_tx!(&mut change, roster, query_scalar_with, fetch_all)?;
-    if !permissions::hold(&mut change, caller, Action::Administer).await? {
+    if !permissions::hold(&mut change, caller, Action::Administer).await?
+        || !access_proof(state, caller)
+    {
         return Ok(Removal::Refused);
     }
     if !everyone.contains(&id) {

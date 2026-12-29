@@ -94,13 +94,16 @@ pub(super) async fn assign(
     let caller = session::checked_session(state, headers)
         .await?
         .ok_or(Error::Denied)?;
+    if !people::access_proof(state, &caller) {
+        return Err(Error::Denied);
+    }
     let _fence = super::reserve_grant_change(state, &caller, target)
         .await?
         .ok_or(Error::Denied)?;
     let mut tx = state.pool.begin().await?;
     let roster = locked_roster(tx.engine());
     query_tx!(&mut tx, roster, query_with, execute)?;
-    if !hold(&mut tx, &caller, Action::Administer).await? {
+    if !hold(&mut tx, &caller, Action::Administer).await? || !people::access_proof(state, &caller) {
         return Err(Error::Denied);
     }
     let active_admin = match assignment {

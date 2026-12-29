@@ -41,8 +41,11 @@ pub(super) fn routes(host: &Host) -> Router<Host> {
 }
 
 #[cfg(test)]
-pub(crate) fn fixture_routes(host: Host, http: crate::hosted_approval::ApprovalHttp) -> Router {
-    router::<()>(Flow::with_transport(host, http))
+pub(super) fn fixture_routes(
+    host: Host,
+    http: crate::hosted_approval::ApprovalHttp,
+) -> Router<Host> {
+    router(Flow::with_transport(host, http))
 }
 
 fn router<S: Clone + Send + Sync + 'static>(flow: Flow) -> Router<S> {

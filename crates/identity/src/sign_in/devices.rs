@@ -36,7 +36,8 @@ async fn owner(
     fresh: bool,
 ) -> ApiResult<(Transaction<'static>, Uuid)> {
     let caller = current_session(state, headers).await.ok_or(GONE)?;
-    if fresh && !caller.recent() {
+    let needs_proof = fresh || state.hosted_approvals.is_some();
+    if needs_proof && !caller.recent() {
         return Err(GONE);
     }
     let mut tx = state
@@ -54,6 +55,7 @@ async fn owner(
     if !permissions::hold(&mut tx, &caller, Action::Personal(caller.profile_id))
         .await
         .map_err(internal("credential owner"))?
+        || (needs_proof && !caller.recent())
     {
         return Err(GONE);
     }

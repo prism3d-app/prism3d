@@ -265,6 +265,15 @@ async fn assert_session(site: &Site, response: Response, profile: Uuid, role: &s
             .headers()["x-prism3d-role"],
         role
     );
+    if role == "admin" {
+        let invite = Client::new()
+            .post(format!("{}/api/people/invites", site.url))
+            .headers(headers)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(invite.status(), StatusCode::FORBIDDEN);
+    }
     assert_eq!(
         response.json::<Value>().await.unwrap()["next"],
         "/projects?from=sign-in"
@@ -353,6 +362,13 @@ async fn an_unavailable_broker_does_not_revoke_local_passkey_access() {
             .unwrap()
             .is_some()
     );
+    let invite = Client::new()
+        .post(format!("{}/api/people/invites", site.url))
+        .headers(session)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(invite.status(), StatusCode::CREATED);
 }
 
 async fn local_passkey_session(host: &Host) -> http::HeaderMap {
@@ -379,7 +395,7 @@ async fn local_passkey_session(host: &Host) -> http::HeaderMap {
             installation_id: installation_id(&host.session_key),
             profile_id: profile,
             access_version: 0,
-            direct_proof_at: None,
+            direct_proof_at: Some(Utc::now()),
             way: Way::Passkey(passkey),
         },
         Mode::Personal,

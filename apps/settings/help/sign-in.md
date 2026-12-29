@@ -21,4 +21,6 @@ Using Google or GitHub does not grant access by itself. An existing member must 
 
 Check **Remember this browser** only on a browser you trust. An unremembered session ends after 15 minutes idle and can last at most eight hours. Use the sidebar's **Sign out** when finished; closing a tab is not sign-out. If Prism3D Identity is unavailable, return to the Workshop and use a local passkey.
 
+To change who can sign in, or to manage passkeys and recovery, sign in again with your local passkey on a remembered browser. An online approval isn’t a substitute for that fresh local proof.
+
 If you open Filament through the Home Assistant sidebar, Home Assistant verifies your account instead. Connecting a workshop to Home Assistant for sensor readings doesn’t change how you sign in.

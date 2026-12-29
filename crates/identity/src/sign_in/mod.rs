@@ -33,9 +33,6 @@ pub(crate) mod session;
 mod settings_api;
 mod token_fault;
 
-#[cfg(test)]
-pub(crate) use hosted::fixture_routes as hosted_fixture_routes;
-
 pub use cookie::Session as AuthenticatedSession;
 pub use cookie::code_challenge;
 pub use cookie::random_token;
@@ -93,6 +90,20 @@ fn configured_issuer(engine: Engine, issuers: &[String]) -> Expr {
 /// Only the local sign-in host mounts these routes. People and Settings also
 /// check the actor's authority for the requested action.
 pub fn routes(host: Host) -> Router {
+    let exchange = hosted::routes(&host);
+    routes_with_exchange(host, exchange)
+}
+
+#[cfg(test)]
+pub(crate) fn hosted_fixture_routes(
+    host: Host,
+    http: crate::hosted_approval::ApprovalHttp,
+) -> Router {
+    let exchange = hosted::fixture_routes(host.clone(), http);
+    routes_with_exchange(host, exchange)
+}
+
+fn routes_with_exchange(host: Host, exchange: Router<Host>) -> Router {
     let protected = settings_api::routes()
         .merge(people::routes())
         .merge(permissions::access_routes())
@@ -103,7 +114,7 @@ pub fn routes(host: Host) -> Router {
         ));
     login::routes()
         .merge(passkeys::routes())
-        .merge(hosted::routes(&host))
+        .merge(exchange)
         .merge(session::routes())
         .merge(browser::routes())
         .merge(protected)
