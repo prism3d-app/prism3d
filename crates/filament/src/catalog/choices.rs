@@ -96,20 +96,34 @@ impl Catalog {
                      where c.id = {RESOLVE}"
                 ),
                 [id],
-                |row| {
-                    Ok(ColorChoice {
-                        id: row.get(0)?,
-                        filament_id: row.get(1)?,
-                        brand: row.get(2)?,
-                        filament: row.get(3)?,
-                        material: row.get(4)?,
-                        color: row.get(5)?,
-                        hex: row.get(6)?,
-                    })
-                },
+                choice,
             )
             .optional()?)
     }
+
+    /// A brand's colors for file import, retaining the product and shade separately.
+    pub(crate) fn brand_color_choices(&self, brand: &str) -> Result<Vec<ColorChoice>, Error> {
+        let db = self.db();
+        let mut statement = db.prepare(
+            "select c.id, f.id, b.name, f.name, f.material, c.name, c.hex from colors c \
+             join filaments f on f.id = c.filament_id join brands b on b.id = f.brand_id \
+             where brand_key(b.name) = ?1 order by c.id",
+        )?;
+        let rows = statement.query_map([brand_key(brand)], choice)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+}
+
+fn choice(row: &rusqlite::Row<'_>) -> rusqlite::Result<ColorChoice> {
+    Ok(ColorChoice {
+        id: row.get(0)?,
+        filament_id: row.get(1)?,
+        brand: row.get(2)?,
+        filament: row.get(3)?,
+        material: row.get(4)?,
+        color: row.get(5)?,
+        hex: row.get(6)?,
+    })
 }
 
 /// Whether a filament can be looked for: it has words, and its brand has letters or digits.

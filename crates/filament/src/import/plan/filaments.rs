@@ -7,11 +7,14 @@
 //! A filament is matched by its first spool. A maker's color code that the catalog sells exactly
 //! one color of the brand under matches that color. Otherwise the catalog's own matcher
 //! ([`Catalog::ranked_colors`]) supplies candidates. A unique exact name, or a lone close color
-//! whose product and color names independently agree with the file, is a match. Other candidates
-//! are offered for review. With none, a custom spool can start from the catalog filament.
+//! whose product and color names independently agree with the file, is a match. Known maker
+//! aliases can also match when the catalog has exactly one color of that product and shade.
+//! Otherwise even an exact shade in another product is only a suggestion. With no candidates,
+//! a custom spool can start from the catalog filament.
 
 use serde::Serialize;
 
+use super::names::{alias_matches, include_same_shade, unique_aliased_color};
 use crate::catalog::Catalog;
 use crate::catalog::ColorChoice;
 use crate::catalog::Error;
@@ -67,7 +70,7 @@ pub enum Match {
 pub enum By {
     /// The maker's color code, as a size's SKU.
     MakerCode,
-    /// Brand, material, product and color name, with the swatch when the names differ.
+    /// Corroborated names or a known maker product alias with an unambiguous named shade.
     Names,
 }
 
@@ -144,10 +147,34 @@ fn found(catalog: &Catalog, spool: &ImportedSpool) -> Result<Match, Error> {
     }
     let named = named(spool);
     let ranked = catalog.ranked_colors(named)?;
-    match by_names(catalog, &ranked, spool)? {
-        Some(found) => Ok(found),
-        None => custom(catalog, named),
+    let mut suggested = match by_names(catalog, &ranked, spool)? {
+        Some(Match::Choose { colors }) => colors,
+        Some(found) => return Ok(found),
+        None => Vec::new(),
+    };
+    let alias = alias_matches(catalog, named)?;
+    if let Some(found) = alias_color(alias.colors, &spool.hexes) {
+        return Ok(found);
     }
+    if suggested.len() < MAX_CHOICES {
+        include_same_shade(catalog, named, &mut suggested)?;
+    }
+    if !suggested.is_empty() {
+        suggested.truncate(MAX_CHOICES);
+        return Ok(Match::Choose { colors: suggested });
+    }
+    custom(catalog, named, alias.product)
+}
+
+fn alias_color(mut colors: Vec<ColorChoice>, swatches: &[String]) -> Option<Match> {
+    if colors.is_empty() {
+        return None;
+    }
+    if let Some(at) = unique_aliased_color(&colors, swatches) {
+        return Some(matched_by_names(colors.swap_remove(at)));
+    }
+    colors.truncate(MAX_CHOICES);
+    Some(Match::Choose { colors })
 }
 
 /// The spool as the catalog matcher reads it, with a blank for each name it lacks.
@@ -248,8 +275,15 @@ fn choices(catalog: &Catalog, ranked: &[Ranked]) -> Result<Vec<ColorChoice>, Err
 }
 
 /// A custom spool: starting from the catalog's filament when it has it.
-fn custom(catalog: &Catalog, named: Named<'_>) -> Result<Match, Error> {
-    let filament = catalog.matching_filament(named.brand, named.material, named.product)?;
+fn custom(
+    catalog: &Catalog,
+    named: Named<'_>,
+    alias_product: Option<String>,
+) -> Result<Match, Error> {
+    let filament = match alias_product {
+        Some(id) => Some(id),
+        None => catalog.matching_filament(named.brand, named.material, named.product)?,
+    };
     Ok(
         filament.map_or(Match::NotInCatalog, |filament_id| Match::FilamentOnly {
             filament_id,

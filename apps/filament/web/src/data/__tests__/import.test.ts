@@ -10,14 +10,13 @@ const plain: Preview = {
   ...preview,
   file: { ...preview.file, prices: { priced: 2, without_currency: 0, currency: "GBP" } },
   refills: [],
-  places: { locations: [{ text: "Loft", spools: 1, kind: "new" }], printer_destination: null, not_placed: 0 },
+  places: { locations: [{ text: "Loft", source_ids: ["red1"], create_name: "Loft", kind: "new" }], not_placed: 0 },
 };
 
 describe("what Import sends", () => {
-  test("unmapped locations go to Holding instead of creating shelves or using a suggested printer destination", () => {
+  test("unchanged locations and printer placements don't send an override", () => {
     expect(importBody("filament_profiles", "", preview, draftOf(preview))).toMatchObject({
-      places: { Cabinet: { not_placed: true }, Garage: { not_placed: true }, Attic: { not_placed: true } },
-      on_printer: { not_placed: true },
+      places: {},
     });
     const draft = draftOf(plain);
     expect(draft.currency).toBe("GBP");
@@ -28,23 +27,22 @@ describe("what Import sends", () => {
       filaments: {},
       differences: {},
       refills: [],
-      places: { Loft: { not_placed: true } },
+      places: {},
     });
   });
 
   test("a location named __proto__ is a place like any other", () => {
     const places: Preview["places"] = {
-      locations: [{ text: "__proto__", spools: 1, kind: "new" }],
-      printer_destination: null,
+      locations: [{ text: "__proto__", source_ids: ["red1"], create_name: "__proto__", kind: "new" }],
       not_placed: 0,
     };
     const draft = draftOf({ ...plain, places });
-    const sent = (chosen: typeof draft) => JSON.stringify(importBody("spoolman", "[]", plain, chosen).places);
-    expect(sent(draft)).toBe('{"__proto__":{"not_placed":true}}');
-    const chosen = { ...draft, places: put(draft.places, "__proto__", { create: true }) };
-    expect(sent(chosen)).toBe('{"__proto__":{"create":true}}');
+    const sent = (chosen: typeof draft) => Object.entries(importBody("spoolman", "[]", plain, chosen).places);
+    expect(sent(draft)).toEqual([]);
+    const chosen = { ...draft, places: put(draft.places, "__proto__", { not_placed: true }) };
+    expect(sent(chosen)).toEqual([["__proto__", { not_placed: true }]]);
     const proto = "__proto__";
-    expect(chosen.places[proto]).toEqual({ create: true });
+    expect(chosen.places[proto]).toEqual({ not_placed: true });
   });
 
   test("a refill weight left unnamed is left to the import, and spaces are trimmed", () => {

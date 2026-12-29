@@ -16,8 +16,8 @@ use crate::import::plan::Location;
 use crate::import::plan::Placing;
 use crate::import::plan::Preview;
 use crate::import::plan::Yours;
+use crate::import::plan::new_name;
 use crate::import::plan::squashed;
-use crate::place::check_name;
 
 /// Where each location's spools go, and the places to add.
 #[derive(Debug, Default)]
@@ -66,7 +66,14 @@ impl Places {
     ) -> Result<Option<Target>, Error> {
         match choice {
             Some(choice) => self.choose(location, choice, yours),
-            None => Ok(preset(&location.placing, printer)),
+            None => Ok(match &location.placing {
+                Placing::Yours { place } => Some(Target::Yours(place.id)),
+                Placing::OnPrinter => printer,
+                Placing::Close { .. } | Placing::New => location
+                    .create_name
+                    .as_deref()
+                    .map(|name| self.create(name)),
+            }),
         }
     }
 
@@ -78,21 +85,23 @@ impl Places {
     ) -> Result<Option<Target>, Error> {
         match choice {
             PlaceChoice::Yours { place } => storage(yours, place).map(Some),
-            PlaceChoice::Create { name, .. } => self.create(name.as_deref(), location).map(Some),
+            PlaceChoice::Create { name, .. } => {
+                let name =
+                    new_name(name.as_deref().unwrap_or(&location.text), yours).map_err(refused)?;
+                Ok(Some(self.create(&name)))
+            }
             PlaceChoice::NotPlaced { .. } => Ok(None),
         }
     }
 
-    /// A new shelf named `name`, or as the file names the location. Locations given the same
-    /// name share one.
-    fn create(&mut self, name: Option<&str>, location: &Location) -> Result<Target, Error> {
-        let name = check_name(name.unwrap_or(&location.text)).map_err(refused)?;
-        let same = |known: &String| squashed(Some(known)) == squashed(Some(&name));
+    /// Locations given the same new shelf name share one.
+    fn create(&mut self, name: &str) -> Target {
+        let same = |known: &String| squashed(Some(known)) == squashed(Some(name));
         let at = self.new.iter().position(same).unwrap_or(self.new.len());
         if at == self.new.len() {
-            self.new.push(name);
+            self.new.push(name.to_string());
         }
-        Ok(Target::New(at))
+        Target::New(at)
     }
 }
 
@@ -101,16 +110,6 @@ fn printer(choice: Option<&PrinterChoice>, yours: &Yours) -> Result<Option<Targe
     match choice {
         Some(PrinterChoice::Yours { place }) => storage(yours, place).map(Some),
         Some(PrinterChoice::NotPlaced { .. }) | None => Ok(None),
-    }
-}
-
-/// A location the person left as the preview has it: yours goes there, a printer's goes with
-/// the printer's spools, and any other goes to Holding.
-fn preset(placing: &Placing, printer: Option<Target>) -> Option<Target> {
-    match placing {
-        Placing::Yours { place } => Some(Target::Yours(place.id)),
-        Placing::OnPrinter => printer,
-        Placing::Close { .. } | Placing::New => None,
     }
 }
 

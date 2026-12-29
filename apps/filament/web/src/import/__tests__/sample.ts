@@ -86,9 +86,10 @@ export const preview: Preview = {
     {
       ...custom("dusk", "Fizz", "Dusk", 2),
       product: "PLA Silk",
+      source_ids: ["dusk1", "dusk2"],
       match: { kind: "filament_only", filament_id: "fizz-silk" },
     },
-    { ...custom("oak", "Woodly", "Oak", 3), product: null },
+    { ...custom("oak", "Woodly", "Oak", 3), product: null, source_ids: ["oak1", "oak2", "OAK3"] },
     custom("e1", "Extra", "One"),
     custom("e2", "Extra", "Two"),
     custom("e3", "Extra", "Three"),
@@ -139,21 +140,21 @@ export const preview: Preview = {
   ],
   places: {
     locations: [
-      { text: "rack a", spools: 3, kind: "yours", place: rack },
+      { text: "rack a", source_ids: ["red1", "R2", "dusk2"], create_name: null, kind: "yours", place: rack },
       {
         text: "Cabinet",
-        spools: 2,
+        source_ids: ["moss1", "dusk1"],
+        create_name: "Cabinet",
         kind: "close",
         places: [
           { code: plaCabinet, name: "PLA cabinet", kind: "cabinet" },
           { code: petgCabinet, name: "PETG cabinet", kind: "cabinet" },
         ],
       },
-      { text: "Garage", spools: 2, kind: "new" },
-      { text: "Attic", spools: 1, kind: "new" },
-      { text: "Printer: H3C", spools: 1, kind: "on_printer" },
+      { text: "Garage", source_ids: ["oak1", "oak2"], create_name: "Garage", kind: "new" },
+      { text: "Attic", source_ids: ["e21"], create_name: "Attic", kind: "new" },
+      { text: "Printer: H3C", source_ids: ["OAK3"], create_name: null, kind: "on_printer" },
     ],
-    printer_destination: rack,
     not_placed: 2,
   },
   already_here: [
@@ -175,8 +176,6 @@ export const preview: Preview = {
     matched_spools: 2,
     to_match_filaments: 7,
     to_match_spools: 10,
-    places_to_check: 1,
-    places_to_create: 2,
     already_here: 2,
   },
 };
@@ -206,8 +205,7 @@ export const noChoices: Preview = {
   differences: [],
   refills: [],
   places: {
-    locations: [{ text: "rack a", spools: 1, kind: "yours", place: rack }],
-    printer_destination: null,
+    locations: [{ text: "rack a", source_ids: ["red1"], create_name: null, kind: "yours", place: rack }],
     not_placed: 0,
   },
   already_here: [{ source_id: "t1", code: "G7QXA", reason: "tag" }],
@@ -216,8 +214,6 @@ export const noChoices: Preview = {
     ...preview.summary,
     to_match_filaments: 0,
     to_match_spools: 0,
-    places_to_check: 0,
-    places_to_create: 0,
     already_here: 1,
   },
 };
