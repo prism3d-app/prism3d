@@ -42,6 +42,11 @@ request and again before recording the answer. Turning off clears the result and
 outstanding checks, even if another Admin turns checks back on. Supervisor ingress does not
 mount these routes. No role can install software through this feature.
 
+Any active local User or Admin can read [saved stores](../adr/0011-settings.md#saved-stores)
+in full Workshop, standalone Printers and standalone Filament. Only Admins may
+add, edit or archive a store. A printer-scope assignment or inventory grant does
+not authorize directory writes.
+
 Retain [OBS overlays](README.md#streaming-overlays) as a separately authenticated integration. Only Admins issue, list or revoke links. The `/overlay` renderer contains no workshop shell or data. Printers verifies the expiring bearer grant for every `/api/overlay` read and media connection, including while streaming. No grant means no content. Permit only the selected fields and optional bound shared camera of that one printer. Changing the source must not silently grant a different camera. Never put the fragment secret in a redirect, log or session. No fleet, personal camera, history or command access.
 
 Only Admins can open [plate checks](README.md#advisory-plate-checks), capture or inspect reference photos, edit a detection area, request a manual comparison, opt a printer into automatic checks or see its preparation advisory on the fleet. An authorized submitter's internal Production bed review can return a camera advisory when enabled, never the photos or calibration. No result confers clearance or start permission.
@@ -122,6 +127,7 @@ unavailable authority is an error, never evidence of an empty workshop.
 | `/api/printers*`, `/api/printer-models`, media and events | Printers requires a verified User for shared monitoring, including thumbnails, camera streams, snapshots, finish photos and plate images. Owner-only preferences. Require operation for `/controls` and `/plate-cleared`, including automatic camera lighting. Connection tests, timelapses and plate checks require Admin. |
 | Printer maintenance | Verified Users and Admins see tasks, log entries and print hours only for printers in their current shared-printer scope. They can log work and mark tasks done; the author and Admins can correct or remove their entries. Only Admins can manage tasks or enter and correct print hours. No device command or readiness check. |
 | `/api/settings/home-assistant*`, `/api/home-assistant/*` | Host requires Admin for setup, tests, discovery, bindings and arbitrary entity lookup. Users may read only telemetry bound to visible printers or filament locations. Only Admins can switch outlet power: Home Assistant cannot make a power cut conditional on the printer still being idle. |
+| `/api/settings/stores`, `/api/settings/stores/{id}` | Host requires a current local session for list reads and holds the verified Admin grant through add, edit and archive. No forwarded role, integration credential or printer scope is authority. |
 | `/api/projects/*` | A profile is always required. Keep file decisions in Projects. Give writers a safe destination picker, not access to storage configuration or probes. Require administration for `/storage/settings` configuration and workshop/location policy changes, not for per-project edits. |
 | `/api/slicer/*` | Slicer requires User or Admin. [Connected selections](slicer-jobs.md#connected-selections) require shared fleet visibility, not assignment or control (`printer_ids: []` is allowed). Only Admins change shared defaults. Check private job ownership, exact source and save destination separately. No slice grants print rights. |
 | `/api/ai/*`, Discover and manufacturer connections | Each owner service checks personal ownership on list, test, use and change, including retries and fallbacks. Users may use shared credential-free local AI; only Admins configure it. Never disclose stored credentials. See [ADR 0027](../adr/0027-one-ai-provider.md). |
