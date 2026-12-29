@@ -23,7 +23,7 @@ How can another browser application slice a plate with the same engines as Prism
 
 ## Decision Outcome
 
-Chosen option: **a public plate protocol and SDK in [Prism3D Slicer](https://github.com/prism3d-app/prism3d-slicer), with an adapter per engine**. Keep the contract, browser client, adapter toolkit, build recipes, native comparison fixtures and documentation together. Test the SDK through its documented public entry points. Prism3D is a consumer, not a runtime dependency.
+Chosen option: **a public plate protocol and SDK in [Prism3D Slicer](https://github.com/prism3d-app/prism3d-slicer), with an adapter per engine**. Keep the contract, browser client, Slic3r adapter SDK, build recipes, native comparison fixtures and documentation together. Test the public SDK through its documented entry points. Prism3D is a consumer, not a runtime dependency.
 
 Keep executable examples and a headless browser test, not a separate playground. Exercise a pinned engine, native profiles, a local fixture, progress, diagnostics, download and cancellation without the Prism3D shell, Lit elements, account, server API, Extension Store service or printer. Inside Prism3D the [Extension Store](0036-extension-store.md) still controls which packages may run. A public SDK is not permission to sideload an engine.
 
@@ -58,7 +58,7 @@ Version the SDK and engine packages independently of Prism3D. A compatible engin
 
 Treat a manufacturer-maintained slicer fork as an independent upstream engine. Stock OrcaSlicer and Snapmaker Orca can share adapter code but have separate release streams, catalog compatibility, package identities and qualification. Family membership is descriptive only. A data-only preset pack can target a compatible engine without creating another engine. Neither a shared printer nor matching preset names establish compatibility.
 
-Share a **Slic3r adapter toolkit** for common work such as packing meshes, resolving profile resources and collecting diagnostics. Keep the calls into each upstream tree, setting semantics and output handling in that engine's adapter. Compile it against that specific source revision. Do not impose a universal C++ ABI, require another engine to descend from Slic3r or expose replaceable internal algorithms as part of the plate protocol.
+Engine authors use a separate [Slic3r adapter SDK](https://github.com/prism3d-app/prism3d-slicer/blob/main/docs/adr/0002-distribution-adapters.md). It provides a default lifecycle from validation through cleanup, explicit extension points and a common conformance suite. Bind native settings and output handling to each pinned upstream revision. The app uses only the public slicing SDK. Loading Bambu Studio must not load PrusaSlicer or a separate Slic3r runtime. Other engines can implement the plate protocol directly. Do not impose a universal C++ ABI or expose replaceable internal algorithms as part of the protocol.
 
 Fetch each distribution's official source at a full commit SHA. [Pin and verify](../development/ci.md#dependency-pinning) all inputs, including submodules, dependencies, toolchains and profile resources. Keep recipes and minimal reviewed build-time patches in the SDK repository. Do not maintain a Prism3D fork of the slicer, vendor source trees, rewrite slicing algorithms or use opaque third-party binaries. Explain each patch and when it can be removed. Exclude desktop UI, networking plugins, device integrations and host-side post-processing. If a required behavior cannot be preserved, mark it unsupported rather than quietly changing the profile.
 
@@ -109,7 +109,7 @@ Before distribution, review the licenses of the actual engine, dependencies, glu
 
 [ADR 0034](0034-slicing.md) owns the editor and execution choices. [ADR 0002](0002-agpl.md) records Prism3D's license. The [native OrcaSlicer proof](../development/orca-server-slicer.md#proof-before-enablement) illustrates why runtime isolation and printer profile qualification are separate checks.
 
-The [SDK epic](https://github.com/prism3d-app/prism3d-slicer/issues/4) tracks this contract. The existing [Slicer v2 Rust interface](../development/module-contracts.md#slicer-v2) is an in-process contract, not the SDK's public wire format.
+The [headless platform epic](https://github.com/prism3d-app/prism3d-slicer/issues/4) tracks both SDKs, experimental builds and engine qualification. [Browser integration](https://github.com/prism3d-app/prism3d/issues/1174) belongs to the [application epic](https://github.com/prism3d-app/prism3d/issues/1128). Its test packages prove host behavior, not [five-engine acceptance](https://github.com/prism3d-app/prism3d-slicer/issues/5). The existing [Slicer v2 Rust interface](../development/module-contracts.md#slicer-v2) is an in-process contract, not the SDK's public wire format.
 
 ## Amendments
 
