@@ -161,14 +161,25 @@ test("when neither passkeys nor providers are available there is no sign-in or s
 test("the canonical workshop address is offered instead of passkeys at an alternate address", async () => {
   const { api } = open("?next=%2Fsettings&code=private#clients", {
     address: "http://localhost:8080",
+    hosted: true,
     passkeys: true,
     setup: true,
   });
   const link = await screen.findByRole("link", { name: "Go to localhost:8080" });
   expect(link.getAttribute("href")).toBe("http://localhost:8080/login?next=%2Fsettings");
   expect(screen.queryByRole("button", { name: /passkey/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Google|GitHub/ })).toBeNull();
+  expect(screen.queryByRole("checkbox")).toBeNull();
   expect(screen.queryByRole("textbox", { name: "Setup code" })).toBeNull();
   expect(api.navigations()).toEqual([]);
+});
+
+test("standalone products do not opt into the Workshop hosted handoff", async () => {
+  open("?stay", { hosted: true, passkeys: true }, "filament");
+  await screen.findByRole("button", { name: "Sign in with a passkey" });
+  expect(screen.getByRole("link", { name: "Continue with Workshop" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Google|GitHub/ })).toBeNull();
+  expect(screen.queryByRole("checkbox")).toBeNull();
 });
 
 test.each(["not an address", "http://localhost/"])(

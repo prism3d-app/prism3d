@@ -16,6 +16,10 @@ export class Ceremony implements ReactiveController {
   }
 
   hostDisconnected() {
+    this.reset();
+  }
+
+  reset() {
     this.attempt?.abort();
     this.attempt = null;
     this.error = null;

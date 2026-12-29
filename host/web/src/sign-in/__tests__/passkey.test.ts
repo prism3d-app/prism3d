@@ -159,6 +159,7 @@ test("when the Host refuses the assertion the ceremony returns its error code", 
 });
 
 const invalidCreation = [
+  { ...creationOptions, challenge: "not#base64" },
   { ...creationOptions, rp: { id: "localhost" } },
   { ...creationOptions, user: { id: "CQ", name: "Ada" } },
   { ...creationOptions, user: undefined },

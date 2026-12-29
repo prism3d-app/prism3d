@@ -14,8 +14,9 @@ export type Prompt = Pick<CredentialsContainer, "get" | "create">;
 export async function signInWithPasskey(
   credentials: Prompt = navigator.credentials,
   signal?: AbortSignal,
+  remember?: boolean,
 ): Promise<PasskeyResult> {
-  const options = await postJson("/login/passkey/options", {}, signal);
+  const options = await postJson("/login/passkey/options", remember === undefined ? {} : { remember }, signal);
   const publicKey = optionsOf(options);
   if (!publicKey || !isRequest(publicKey)) return refused(options.body);
   const credential = await ask(() =>
@@ -53,22 +54,44 @@ export function addPasskey(
 /** Makes a passkey: asks `path/options` with `body`, then sends the browser's answer to `path`. */
 async function register(path: string, body: Json, credentials: Prompt, signal?: AbortSignal): Promise<PasskeyResult> {
   const options = await postJson(`${path}/options`, body, signal);
-  const publicKey = optionsOf(options);
-  const user = publicKey?.["user"];
-  if (!publicKey || !isCreation(publicKey) || !isUser(user)) return refused(options.body);
+  const publicKey = options.ok ? passkeyCreationOptions(options.body) : null;
+  if (!publicKey) return refused(options.body);
+  const result = await createPasskey(publicKey, credentials, signal);
+  if (result.kind === "refused") return result;
+  return finish(await postJson(path, { credential: result.credential }, signal));
+}
+
+/** Decode the same Workshop registration options for local and hosted enrollment. */
+export function passkeyCreationOptions(options: unknown): PublicKeyCredentialCreationOptions | null {
+  const publicKey = isJson(options) ? options["publicKey"] : null;
+  if (!isJson(publicKey) || !isCreation(publicKey)) return null;
+  const { user, challenge, excludeCredentials } = publicKey;
+  if (!isUser(user) || typeof challenge !== "string" || typeof user["id"] !== "string") return null;
+  try {
+    return {
+      ...publicKey,
+      challenge: bytes(challenge),
+      user: { ...user, id: bytes(user["id"]) },
+      excludeCredentials: descriptors(excludeCredentials),
+    };
+  } catch {
+    return null; // The Workshop options contained invalid base64url.
+  }
+}
+
+export async function createPasskey(
+  publicKey: PublicKeyCredentialCreationOptions,
+  credentials: Prompt = navigator.credentials,
+  signal?: AbortSignal,
+): Promise<{ kind: "created"; credential: Json } | { kind: "refused"; error: string }> {
   const credential = await ask(() =>
     credentials.create({
       ...(signal ? { signal } : {}),
-      publicKey: {
-        ...publicKey,
-        challenge: bytes(publicKey["challenge"]),
-        user: { ...user, id: bytes(user["id"]) },
-        excludeCredentials: descriptors(publicKey["excludeCredentials"]),
-      },
+      publicKey,
     }),
   );
   if (typeof credential === "string") return { kind: "refused", error: credential };
-  return finish(await postJson(path, { credential: attestationJson(credential) }, signal));
+  return { kind: "created", credential: attestationJson(credential) };
 }
 
 /** The options a successful answer carries, or null when it carries none, as from a proxy's page. */
