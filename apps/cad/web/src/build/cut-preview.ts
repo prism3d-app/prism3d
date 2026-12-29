@@ -22,6 +22,8 @@ interface CutSite {
   readonly profile: Profile;
 }
 
+type SavedCutSite = CutSite & Pick<Step, "version">;
+
 function cutSite(input: CutInput, shapes: Shapes): CutSite | undefined {
   const original = shapes.bodies.get(input.target.body);
   const profile = shapes.sketches.get(input.profile.step);
@@ -30,23 +32,32 @@ function cutSite(input: CutInput, shapes: Shapes): CutSite | undefined {
 
 /** Keep only the geometry a reopened cut uses, even if an abandoned rebuild replaces its input layer. */
 export function cutSites(steps: readonly Step[], layers: readonly { readonly after: Shapes }[]) {
-  const sites = new Map<string, CutSite>();
+  const sites = new Map<string, SavedCutSite>();
   const enabled = layers[Symbol.iterator]();
   let before = NOTHING;
   for (const step of steps) {
     const input = extrusionInputOf(step);
     const site = input && "target" in input && cutSite(input, before);
-    if (site) sites.set(step.id, site);
+    if (site) sites.set(step.id, { ...site, version: step.version });
     if (step.enabled) before = enabled.next().value?.after ?? NOTHING;
   }
   return sites;
 }
 
-export function cutPreviewSite(shown: Shapes, sites: ReadonlyMap<string, CutSite>, given: unknown, editing: unknown) {
-  const input = readCutInput(given);
-  if (!input) return undefined;
-  const site = editing === undefined ? cutSite(input, shown) : typeof editing === "string" && sites.get(editing);
-  if (!site || site.input.target.body !== input.target.body || site.input.profile.step !== input.profile.step)
+export function cutPreviewSite(
+  shown: Shapes,
+  sites: ReadonlyMap<string, SavedCutSite>,
+  given: unknown,
+  editing: unknown,
+) {
+  if (editing === undefined) {
+    const input = readCutInput(given);
+    return input && cutSite(input, shown);
+  }
+  const site = typeof editing === "string" && sites.get(editing);
+  if (!site) return undefined;
+  const input = readCutInput(given, site.version);
+  if (!input || site.input.target.body !== input.target.body || site.input.profile.step !== input.profile.step)
     return undefined;
   return { ...site, input };
 }
@@ -62,7 +73,8 @@ export function drawCut(
   const step = previewStep(design);
   const temporary: Body[] = [];
   try {
-    return drawRemoval(engine, original, extrusionSolid(engine, step, profile, distance), step, tolerance, temporary);
+    const tool = extrusionSolid(engine, step, profile, distance, input.reverse);
+    return drawRemoval(engine, original, tool, step, tolerance, temporary);
   } catch (error) {
     if (!(error instanceof EngineFailure) || error.reason !== "impossible") throw error;
     return CUT_UNAVAILABLE;

@@ -62,6 +62,52 @@ function meshVolume({ points, triangles }: Mesh) {
   return Math.abs(sum / 6);
 }
 
+const onTop = { ...outline, version: 3, input: { ...outline.input, face: { kind: "face", face: "s_plate/end" } } };
+const onBottom = {
+  ...onTop,
+  input: { ...outline.input, y: "-10 mm", face: { kind: "face", face: "s_plate/start" } },
+};
+
+test.each([
+  ["top", onTop],
+  ["bottom", onBottom],
+] as const)("a reverse cut previews and removes the requested depth from the %s face", async (_face, tool) => {
+  const open = newOpen(designWith(tool));
+  try {
+    await view(open, 1);
+    const command = cut("4 mm");
+    const forward = { ...command.input, reverse: false };
+    const reverse = { ...command.input, reverse: true };
+    expect(await open.previewCut(1, forward)).toEqual({ status: "refused", reason: "no-material" });
+    const preview = meshes(await open.previewCut(1, reverse));
+    expect(preview.map(({ mesh }) => meshVolume(mesh))).toEqual([expect.closeTo(6000, 6), expect.closeTo(200, 6)]);
+    expect(await open.run({ ...command, input: reverse })).toEqual({ ok: true, value: [savedCut.id] });
+    await view(open, 2);
+    expect(await open.measure(2, [{ body, kind: "body", index: 0 }])).toMatchObject({
+      kind: "body",
+      volumeMm3: expect.closeTo(5800, 6),
+    });
+    expect(open.shown.state.design.steps[3]).toMatchObject({ version: 3, input: reverse });
+  } finally {
+    open.close();
+  }
+});
+
+test.each(["0 mm", "-4 mm"])("a reverse cut still rejects a distance of %s", async (distance) => {
+  const open = newOpen(designWith(onTop));
+  try {
+    await view(open, 1);
+    const command = cut(distance);
+    const reverse = { ...command.input, reverse: true };
+    expect(await open.previewCut(1, reverse)).toEqual(unavailable);
+    expect(await open.run({ ...command, input: reverse })).toEqual({ ok: true, value: [command.id] });
+    await waitFor(() => expect(open.shown.failures.get(command.id)).toEqual({ reason: "impossible", items: [] }));
+    expect(open.shown.view?.number).toBe(1);
+  } finally {
+    open.close();
+  }
+});
+
 test("preview draws the explicitly targeted uncut solid, then only the volume that overlaps it", async () => {
   const source = designWith(profile("s_outline", 25, 4, 10, 5));
   source.steps.push({ ...plate, id: "s_preview", input: { ...plate.input, distance: "5 mm" } });
@@ -125,27 +171,58 @@ test.each([
   }
 });
 
-test("reopening a native file previews the cut against its pre-cut geometry", async () => {
+test.each([
+  [2, outline, input],
+  [3, onTop, { ...input, reverse: true }],
+] as const)(
+  "reopening a v%i cut previews edits against its pre-cut geometry and preserves its schema",
+  async (version, tool, savedInput) => {
+    const source = designWith(tool);
+    source.steps.push({ ...savedCut, version, input: savedInput });
+    const open = newOpen(source);
+    let reopened: OpenDesign | undefined;
+    try {
+      await view(open, 1);
+      reopened = newOpen(await packed(open));
+      await view(reopened, 1);
+      const saved = reopened.shown.state.design.steps.find(({ id }) => id === savedCut.id);
+      if (!saved) throw new Error("Expected the saved Cut step");
+      expect(extrusionInputOf(saved)).toEqual(savedInput);
+      expect(extrudeInputOf(saved)).toBeUndefined();
+      expect(await reopened.previewCut(1, savedInput)).toEqual({ status: "refused", reason: "no-material" });
+      const edit = { ...savedInput, distance: "4 mm" };
+      const edited = await reopened.previewCut(1, edit, saved.id);
+      expect(meshes(edited).map(({ mesh }) => meshVolume(mesh))).toEqual([
+        expect.closeTo(6000, 6),
+        expect.closeTo(200, 6),
+      ]);
+      expect(await reopened.run({ type: "step.change", step: saved.id, input: edit })).toEqual({ ok: true, value: [] });
+      await view(reopened, 2);
+      expect(reopened.shown.state.design.steps[3]).toMatchObject({ version, input: edit });
+      expect(await reopened.measure(2, [{ body, kind: "body", index: 0 }])).toMatchObject({
+        kind: "body",
+        volumeMm3: expect.closeTo(5800, 6),
+      });
+    } finally {
+      reopened?.close();
+      open.close();
+    }
+  },
+);
+
+test("a v2 cut refuses a direction flag both in preview and in the edit command", async () => {
   const source = designWith(outline);
   source.steps.push(savedCut);
   const open = newOpen(source);
-  let reopened: OpenDesign | undefined;
   try {
     await view(open, 1);
-    reopened = newOpen(await packed(open));
-    await view(reopened, 1);
-    const saved = reopened.shown.state.design.steps.find(({ id }) => id === savedCut.id);
-    if (!saved) throw new Error("Expected the saved Cut step");
-    expect(extrusionInputOf(saved)).toEqual(input);
-    expect(extrudeInputOf(saved)).toBeUndefined();
-    expect(await reopened.previewCut(1, input)).toEqual({ status: "refused", reason: "no-material" });
-    const edited = await reopened.previewCut(1, { ...input, distance: "4 mm" }, saved.id);
-    expect(meshes(edited).map(({ mesh }) => meshVolume(mesh))).toEqual([
-      expect.closeTo(6000, 6),
-      expect.closeTo(200, 6),
-    ]);
+    const edit = { ...input, distance: "4 mm", reverse: false };
+    expect(await open.previewCut(1, edit, savedCut.id)).toEqual(unavailable);
+    expect(await open.run({ type: "step.change", step: savedCut.id, input: edit })).toEqual({
+      ok: false,
+      refusal: { code: "invalid", field: "input.reverse" },
+    });
   } finally {
-    reopened?.close();
     open.close();
   }
 });
