@@ -197,6 +197,33 @@ async fn a_refused_authenticated_start_consumes_its_receipt() {
 }
 
 #[tokio::test]
+async fn an_authenticated_machine_request_requires_the_inputs_of_its_own_operation() {
+    let fixture = Fixture::new().await;
+    let running = fixture.start(tls::Loopback::bind().await).await;
+    let home = running.begin_https(2, HOME_ORIGIN, 1300).await;
+    let mut claims = start_claims(&running, &home, 2, HOME_ORIGIN);
+    let start_input = claims.as_object_mut().unwrap().remove("input").unwrap();
+    refused(running.exchange(START, &sign(&claims, START_TYPE, 2)).await).await;
+
+    claims["aud"] = json!(running.origin().join(CANCEL).unwrap());
+    claims["input"] = start_input;
+    refused(
+        running
+            .exchange(CANCEL, &sign(&claims, CANCEL_TYPE, 2))
+            .await,
+    )
+    .await;
+
+    claims["aud"] = json!(running.origin().join(ACKNOWLEDGE).unwrap());
+    let wrong = sign(&claims, ACKNOWLEDGE_TYPE, 2);
+    refused(running.exchange(ACKNOWLEDGE, &wrong).await).await;
+    claims["input"] = json!({ "operation": "acknowledge", "result_id": Uuid::nil() });
+    let nil = sign(&claims, ACKNOWLEDGE_TYPE, 2);
+    refused(running.exchange(ACKNOWLEDGE, &nil).await).await;
+    assert!(home.poll(&running.server.client()).await.unwrap().is_none());
+}
+
+#[tokio::test]
 async fn machine_cancellation_withholds_the_signed_result_and_cannot_be_reversed() {
     let fixture = Fixture::new().await;
     let running = fixture.start(tls::Loopback::bind().await).await;
