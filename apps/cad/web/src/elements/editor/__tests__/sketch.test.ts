@@ -565,6 +565,7 @@ test("a pointer slot previews both rounded ends, refuses a collapsed width, and 
         y: "0 mm",
         spacing: "20 mm",
         width: "8 mm",
+        angle: "0 deg",
       }),
     );
   } finally {

@@ -3,6 +3,7 @@ import { SAME } from "../../engine/outline";
 import { type Corner, type SizedInput, sizeIn } from "./sketch-input";
 
 type SlotInput = Extract<SizedInput, { shape: "slot" }>;
+const degrees = new Intl.NumberFormat("en-US", { useGrouping: false, maximumFractionDigits: 10 });
 
 function axis([x, y]: Corner, [bx, by]: Corner) {
   const dx = bx - x;
@@ -13,7 +14,7 @@ function axis([x, y]: Corner, [bx, by]: Corner) {
 export function slotAxis(input: SlotInput, first: Corner, second: Corner, units: Units): SlotInput | undefined {
   const { dx, dy, span } = axis(first, second);
   if (span <= SAME) return undefined;
-  const angle = ((Math.atan2(dy, dx) * 180) / Math.PI).toFixed(10);
+  const angle = degrees.format((Math.atan2(dy, dx) * 180) / Math.PI);
   return { ...input, spacing: sizeIn(span, units), angle: `${angle} deg` };
 }
 
