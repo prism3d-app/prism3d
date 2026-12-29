@@ -130,7 +130,7 @@ function resultFile(value: unknown): ResultFile | undefined {
   const { checksum, size } = value;
   const { format, messages } = value["summary"];
   if (!integer(size) || size === 0 || !digest(checksum)) return;
-  if (resultFormat(format) && notices(messages)) return { size, checksum, format, messages };
+  return resultFormat(format) && notices(messages) ? { size, checksum, format, messages } : undefined;
 }
 
 const passive = oneOf("waiting", "cancelled");

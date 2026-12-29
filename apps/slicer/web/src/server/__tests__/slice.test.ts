@@ -100,7 +100,7 @@ test("a session change while preparing cannot send the previous session's plate"
   }
 });
 
-test("a lost submission response looks up the exact job without uploading again", async () => {
+test.each(["cancelled", "missing"] as const)("a lost response checks the exact job when it is %s", async (outcome) => {
   let submitted: ReturnType<typeof posted> | undefined;
   const requests: string[] = [];
   const { slice } = fixture(async (url, init) => {
@@ -110,13 +110,16 @@ test("a lost submission response looks up the exact job without uploading again"
       throw new Error("Connection dropped");
     }
     if (!submitted) throw new Error("Never submitted an ID");
+    if (outcome === "missing") return Response.json({ code: "not_found" }, { status: 404 });
     return status(submitted, "cancelled");
   });
   try {
     await waitFor(() => expect(slice.choices.selected).toEqual(offer));
     slice.confirm(1);
     await slice.start(1);
-    await waitFor(() => expect(slice.screen).toMatchObject({ job: { state: { status: "cancelled" } } }));
+    const expected =
+      outcome === "missing" ? { status: "failed", code: "not_found" } : { job: { state: { status: "cancelled" } } };
+    await waitFor(() => expect(slice.screen).toMatchObject(expected));
     expect(requests).toEqual(["/workshop/api/slicer/jobs", `/workshop/api/slicer/jobs/${submitted?.id}`]);
   } finally {
     slice.detach();
@@ -149,6 +152,53 @@ test("the cancellation names the observed attempt and never submits another plat
   } finally {
     slice.detach();
     poll.resolve(new Response(null, { status: 500 }));
+  }
+});
+
+test("an unexpected engine is not accepted as the result of an explicit choice", async () => {
+  const { slice } = fixture(async (_, init) => {
+    const { id, plate } = posted(init);
+    return Response.json({
+      request: { id },
+      attempt,
+      server: "bambu_studio",
+      version: "other+build",
+      plates: [{ id: plate, state: "waiting" }],
+    });
+  });
+  try {
+    await waitFor(() => expect(slice.choices.selected).toEqual(offer));
+    slice.confirm(1);
+    await slice.start(1);
+    expect(slice.screen).toEqual({ status: "failed", number: 1, code: "invalid_reply" });
+    expect(slice.download).toBeUndefined();
+  } finally {
+    slice.detach();
+  }
+});
+
+test("an unavailable cancellation leaves the running job and its observation intact", async () => {
+  const poll = Promise.withResolvers<Response>();
+  let job: ReturnType<typeof posted> | undefined;
+  const { slice } = fixture(async (url, init) => {
+    if (url === jobsPath) {
+      job = posted(init);
+      return status(job, { running: 55 });
+    }
+    if (init.method === "POST") throw new Error("Cancellation response lost");
+    return poll.promise;
+  });
+  try {
+    await waitFor(() => expect(slice.choices.selected).toEqual(offer));
+    slice.confirm(1);
+    await slice.start(1);
+    await slice.cancel();
+    expect(slice.screen).toMatchObject({ job: { state: { status: "running", progress: 55 } } });
+    if (!job) throw new Error("Missing submitted job");
+    poll.resolve(status(job, "cancelled"));
+    await waitFor(() => expect(slice.screen).toMatchObject({ job: { state: { status: "cancelled" } } }));
+  } finally {
+    slice.detach();
   }
 });
 

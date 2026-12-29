@@ -1,17 +1,27 @@
 import { createHash } from "node:crypto";
 import { expect, type Page, type Route, test } from "@playwright/test";
-import { framePath } from "../../slicer-toolpath";
+import { stockU1 } from "../../../apps/slicer/web/src/toolpath/__tests__/stock-u1";
 import { userSession } from "../session";
 
-const target = { maker: "prusa", model: "Test Model", nozzle_microns: 400 };
+const target = { maker: "other", model: "Snapmaker U1", nozzle_microns: 400 };
 const settings = {
-  slicer: "prusa_slicer",
-  profiles: { printer: "Test Model (0.4 nozzle)", process: "Standard", filaments: ["PLA"], overrides: {} },
+  slicer: "orca_slicer",
+  profiles: {
+    printer: "Snapmaker U1 (0.4 nozzle)",
+    process: "0.20 Standard @Snapmaker U1 (0.4 nozzle)",
+    filaments: ["Generic PLA @U1 0.4 nozzle"],
+    overrides: {},
+  },
 };
-const offer = { server: "prusa_slicer", version: "fixture+v1", preview: null, target, settings };
+const offer = {
+  server: "orca_slicer",
+  version: `2.5.5+${"a".repeat(64)}`,
+  preview: "orca_u1_deposition",
+  target,
+  settings,
+};
 const attempt = "28b3e739-0500-4c58-adb5-79e6a128a469";
 const paths = "/api/slicer/jobs";
-const output = framePath();
 
 function checksum(bytes: Uint8Array) {
   return [...createHash("sha256").update(bytes).digest()];
@@ -103,8 +113,8 @@ test("a confirmed slice uploads one checked plate, reports progress and previews
 }) => {
   const advance = Promise.withResolvers<void>();
   const result = {
-    size: Buffer.byteLength(output),
-    checksum: checksum(Buffer.from(output)),
+    size: Buffer.byteLength(stockU1),
+    checksum: checksum(Buffer.from(stockU1)),
     summary: { format: "gcode", messages: [] },
   };
   await page.route(`**${paths}`, async (route) => {
@@ -114,7 +124,7 @@ test("a confirmed slice uploads one checked plate, reports progress and previews
       await status.fulfill({ json: job(id, plate, { sliced: result }) });
     });
     await page.route(`**${paths}/${id}/${plate}/download`, (download) =>
-      download.fulfill({ body: output, headers: { "content-disposition": "attachment" } }),
+      download.fulfill({ body: stockU1, headers: { "content-disposition": "attachment" } }),
     );
     await route.fulfill({ json: job(id, plate, { running: 40 }) });
   });
@@ -130,6 +140,10 @@ test("a confirmed slice uploads one checked plate, reports progress and previews
   await expect(link).toHaveAttribute("download", "Plate-1.gcode");
   await page.getByRole("button", { name: "Preview", exact: true }).click();
   await expect(page.getByRole("slider", { name: "Layer" })).toHaveValue("2");
+  await expect(page.getByRole("slider", { name: "Layer" })).toHaveAttribute(
+    "aria-valuetext",
+    "Layer 2 of 2, Z 0.45 mm",
+  );
   await expect(link).toHaveAttribute("download", "Plate-1.gcode");
   await page.getByRole("button", { name: "Back to plate" }).click();
   await expect(page.getByRole("region", { name: "Plates and parts" })).toBeVisible();

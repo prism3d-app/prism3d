@@ -54,7 +54,7 @@ test.each([
 
 test("a sliced result exposes bounded metadata: exact digest, lengths and plain typed messages", () => {
   const checksum = Array.from({ length: 32 }, (_, index) => index);
-  const messages = [{ level: "warning", text: "A warning from the slicer", code: "walls" }];
+  const messages = [{ level: "warning", text: "A warning from the slicer", code: "walls" }] as const;
   const sliced = { checksum, size: 42, summary: { format: "gcode", messages } };
   expect(decode({ sliced })).toEqual({ status: "sliced", result: { checksum, size: 42, format: "gcode", messages } });
   expect(decode({ sliced: { ...sliced, checksum: [256, ...checksum.slice(1)] } })).toBeUndefined();

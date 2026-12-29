@@ -249,6 +249,21 @@ discovery path, submits a prepared 3MF through the private API, verifies
 the result, and proves that disabling Orca leaves Library available.
 Redistribution and any printer or queue operation are separate decisions.
 
+The editor reads the catalog from `GET /api/slicer/profiles`. The catalog
+offers the same admitted target, native settings and runtime version that
+the adapter uses, not a browser-maintained list of vendor profiles. The
+editor prepares the selected plate from checked geometry, not by passing
+through the original archive or its embedded settings.
+
+If a result's engine and exact version match an offer with the
+`orca_u1_deposition` projection, the preview worker can draw the model's
+deposited segments. The native U1 output reasserts millimeters, absolute XYZ
+and relative extrusion after startup, before the model section. Preview
+skips machine startup, purge, calibration and shutdown and refuses an
+unrecognized command in the model section. It does not interpret firmware
+macros or rewrite the download. The generic Library G-code preview remains
+strict, regardless of what a file calls itself.
+
 [#1161]: https://github.com/prism3d-app/prism3d/issues/1161
 [source]: https://github.com/OrcaSlicer/OrcaSlicer/tree/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/resources/profiles
 [checksums]: ../../apps/slicer/service/src/orca/stock/u1.sha256
