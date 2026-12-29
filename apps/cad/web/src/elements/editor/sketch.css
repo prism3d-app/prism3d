@@ -109,8 +109,13 @@ cad-editor .cad-editor-sketch-axes {
 }
 
 cad-editor .cad-editor-sketch-origin,
-cad-editor .cad-editor-sketch-corner {
+cad-editor .cad-editor-sketch-corner,
+cad-editor .cad-editor-line-start {
   fill: currentColor;
+}
+
+cad-editor .cad-editor-line-start {
+  cursor: pointer;
 }
 
 cad-editor .cad-editor-sketch-outline {

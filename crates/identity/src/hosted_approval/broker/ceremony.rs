@@ -4,7 +4,6 @@ pub(super) mod store;
 
 use std::num::NonZeroU64;
 
-use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use sqlx::types::Json;
 use uuid::Uuid;
@@ -16,23 +15,10 @@ use super::{
     StoredRequestId, WorkshopOrigin, confirmed_result, store::claim,
 };
 use crate::cookie::code_challenge;
+pub(super) use crate::hosted_approval::HostedProvider as Provider;
 use crate::hosted_approval::InstallationId;
 
-#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub(super) enum Provider {
-    Google,
-    Github,
-}
-
 impl Provider {
-    pub(super) fn path(self) -> &'static str {
-        match self {
-            Self::Google => "google",
-            Self::Github => "github",
-        }
-    }
-
     pub(super) fn issuer(self) -> &'static str {
         match self {
             Self::Google => "https://accounts.google.com",
@@ -253,6 +239,7 @@ impl BrokerStore {
             &workshop,
             context.binding.0.request_id,
             PairwiseSubject::from_uuid(subject),
+            candidate.provider()?,
             candidate.authenticated_at()?,
         );
         let (result, assertion) = confirmed_result(&identity, signer, &row, now)?;

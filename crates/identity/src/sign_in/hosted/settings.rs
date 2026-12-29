@@ -14,12 +14,11 @@ use uuid::Uuid;
 use super::error::{disconnect_error, link_error};
 use super::pending::{Flow, Operation, Surface};
 use super::{
-    ApiResult, Attempt, Provider, cancel_on, new_browser, poll_on, register, require_action,
-    tab_proof,
+    ApiResult, Attempt, cancel_on, new_browser, poll_on, register, require_action, tab_proof,
 };
 use crate::error::{ApiError, internal};
-use crate::hosted_approval::disconnect;
 use crate::hosted_approval::linking::LinkApproval;
+use crate::hosted_approval::{HostedProvider, disconnect};
 use crate::sign_in::session;
 
 pub(super) fn routes() -> Router<Flow> {
@@ -33,8 +32,14 @@ pub(super) fn routes() -> Router<Flow> {
 
 #[derive(Serialize)]
 struct LinkList {
-    links: Vec<Uuid>,
+    links: Vec<LinkSummary>,
     fresh_local_proof: bool,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct LinkSummary {
+    id: Uuid,
+    provider: Option<String>,
 }
 
 async fn list(State(flow): State<Flow>, headers: HeaderMap) -> ApiResult<Json<LinkList>> {
@@ -43,12 +48,12 @@ async fn list(State(flow): State<Flow>, headers: HeaderMap) -> ApiResult<Json<Li
         .map_err(internal("list personal hosted links"))?
         .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
     let select = Query::select()
-        .column("id")
+        .columns(["id", "provider"])
         .from("hosted_identity_links")
         .and_where(Expr::col("profile_id").eq(caller.profile_id))
         .order_by("id", Order::Asc)
         .take();
-    let links = query_pool!(&flow.host.pool, select, query_scalar_with, fetch_all)
+    let links = query_pool!(&flow.host.pool, select, query_as_with, fetch_all)
         .map_err(internal("list personal hosted links"))?;
     Ok(Json(LinkList {
         links,
@@ -59,7 +64,7 @@ async fn list(State(flow): State<Flow>, headers: HeaderMap) -> ApiResult<Json<Li
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LinkStart {
-    provider: Provider,
+    provider: HostedProvider,
     tab_proof: String,
 }
 

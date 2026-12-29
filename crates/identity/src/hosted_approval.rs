@@ -10,11 +10,13 @@ pub mod enrollment;
 pub mod linking;
 mod links;
 mod outcomes;
+mod provider;
 mod request;
 mod token;
 mod transport;
 pub mod workshop;
 
+pub use provider::HostedProvider;
 pub use request::{
     ApprovalPurpose, ApprovalRequest, BrowserProof, InstallationId, PairwiseSubject,
     PendingApproval, RequestId, ResultId, ServerTime, TabProof, WorkshopOrigin,
@@ -244,6 +246,12 @@ impl fmt::Debug for RetrievedApproval {
 pub struct VerifiedApproval(ResultClaims);
 
 impl VerifiedApproval {
+    /// The provider Identity verified for this approval, not a browser hint.
+    #[must_use]
+    pub fn provider(&self) -> HostedProvider {
+        self.0.provider
+    }
+
     /// The exact pinned broker issuer, not the upstream provider issuer.
     #[must_use]
     pub fn issuer(&self) -> &str {

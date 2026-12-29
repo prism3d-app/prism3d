@@ -127,6 +127,7 @@ impl ReturningApproval {
         let now = Utc::now();
         self.ensure_live(approval.expires_at(), now)?;
         let result = approval.result_id();
+        grant.record_provider(&mut tx, &approval).await?;
         let issued =
             session::issue_browser(headers, &mut tx, self.proof(grant), self.mode, now).await?;
         if !self

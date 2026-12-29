@@ -105,6 +105,7 @@ pub struct ConfirmedIdentity<'a> {
     workshop: &'a RegisteredWorkshop,
     request: RequestId,
     subject: PairwiseSubject,
+    provider: super::HostedProvider,
     authenticated_at: Option<ServerTime>,
 }
 
@@ -116,12 +117,14 @@ impl<'a> ConfirmedIdentity<'a> {
         workshop: &'a RegisteredWorkshop,
         request: RequestId,
         subject: PairwiseSubject,
+        provider: super::HostedProvider,
         authenticated_at: Option<ServerTime>,
     ) -> Self {
         Self {
             workshop,
             request,
             subject,
+            provider,
             authenticated_at,
         }
     }
@@ -285,6 +288,7 @@ fn confirmed_result(
         iss: signer.issuer.as_str().to_owned(),
         aud: identity.workshop.installation,
         sub: identity.subject,
+        provider: identity.provider,
         request_id: identity.request,
         nonce: row.binding.nonce,
         origin: identity.workshop.origin.as_str().to_owned(),

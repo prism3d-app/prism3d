@@ -184,6 +184,7 @@ export class SettingsPeople extends LocalSettingsSection {
             save: (change) => void this.change(change),
           })
         : nothing,
+      personal: own ? { settings: this.settings, runtime: this.lease?.runtime } : undefined,
       remove: (event) => this.ask(event, profileRemoval(person)),
       device: () => void this.change({ kind: "device" }),
       recovery: () => void this.change({ kind: "recovery", id: person.id }),
