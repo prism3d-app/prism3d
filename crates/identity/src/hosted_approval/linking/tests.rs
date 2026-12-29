@@ -11,7 +11,12 @@ use crate::hosted_approval::workshop::tests::fixture::{
 };
 use crate::sign_in::checked_session;
 
-async fn passkey(host: &Host, profile: Uuid, mode: Mode, age: Duration) -> HeaderMap {
+pub(in crate::hosted_approval) async fn passkey(
+    host: &Host,
+    profile: Uuid,
+    mode: Mode,
+    age: Duration,
+) -> HeaderMap {
     let key = Uuid::new_v4();
     let insert = Query::insert()
         .into_table("passkeys")

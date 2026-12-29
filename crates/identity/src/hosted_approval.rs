@@ -5,6 +5,7 @@
 
 pub mod broker;
 pub mod deployment;
+pub mod disconnect;
 pub mod enrollment;
 pub mod linking;
 mod links;

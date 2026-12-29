@@ -327,6 +327,23 @@ pub(crate) async fn revoke_cookie(
     Ok(())
 }
 
+/// End only live browser sessions that used this exact hosted credential.
+pub(crate) async fn revoke_method(
+    tx: &mut Transaction<'_>,
+    profile_id: Uuid,
+    way: Way,
+    now: DateTime<Utc>,
+) -> Result<u64, IssueError> {
+    let update = Query::update()
+        .table(TABLE)
+        .value("revoked_at", now)
+        .and_where(Expr::col("profile_id").eq(profile_id))
+        .and_where(Expr::col("way").eq(serde_json::to_value(way)?))
+        .cond_where(live_at(now))
+        .take();
+    Ok(query_tx!(tx, update, query_with, execute)?.rows_affected())
+}
+
 fn revoking(installation_id: Uuid, now: DateTime<Utc>) -> UpdateStatement {
     Query::update()
         .table(TABLE)
