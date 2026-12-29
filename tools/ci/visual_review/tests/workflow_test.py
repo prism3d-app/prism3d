@@ -196,6 +196,19 @@ class Workflow(unittest.TestCase):
         self.assertEqual(fork_semgrep.main(["discover"]), 0)
         self.assertFalse(self.output.exists())
 
+    def test_ready_render_can_publish_between_ci_jobs_but_not_without_the_merge_receipt(self) -> None:
+        self.start_ci()
+        self.reads[RUNS] = {"total_count": 1, "workflow_runs": [START]}
+        self.assertFalse(actions.ready(PR, early=False))
+        with patch.dict(self.reads, {RECEIPT: {"artifacts": []}}):
+            actions.discover()
+            self.assertFalse(self.output.exists())
+        actions.discover()
+        self.assertTrue(self.output.exists())
+        with patch.dict(os.environ, PR_EARLY="true"), patch.object(actions, "review", return_value=Review()):
+            actions.publish()
+        self.assertEqual(self.writes[-1][2]["name"], github.PUBLISHED)
+
     def test_render_can_publish_while_the_rest_of_ci_is_running(self) -> None:
         self.start_ci()
         self.reads[JOBS] = {"total_count": 1, "jobs": [RENDER | {"status": "in_progress", "conclusion": None}]}
