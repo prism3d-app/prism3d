@@ -9,17 +9,21 @@ import { lineActions } from "./line-actions";
 import { lineWorkspace } from "./line-workspace";
 import { pathActions } from "./path-actions";
 import { pathWorkspace } from "./path-workspace";
-import { choosePlane, confirmFace, drawingMode, drawingStatus } from "./sketch-controls";
+import { roundActions } from "./round-actions";
+import type { RoundDraft } from "./round-draft";
+import { roundWorkspace } from "./round-workspace";
+import { choosePlane, confirmFace, drawingStatus } from "./sketch-controls";
 import { type FaceChoice, type FaceOutline, faceOutline, pickedFace, selectedFlatFace } from "./sketch-face";
-import { emptySketch, type Shape, sketchCommand, unitInput } from "./sketch-input";
-import { activeTool, changeTool, type Drawing, drawing, drawingTools } from "./sketch-mode";
+import { emptySketch, type Shape, sizingIssue, sketchCommand, unitInput } from "./sketch-input";
+import { changeTool, type Drawing, drawing, sketchToolRow } from "./sketch-mode";
 import { type Draft, drawWorkspace, placing, type SketchDraft, sizedActions } from "./sketch-workspace";
 import "./sketch.css";
 
 type Mode =
   | { readonly phase: "plane"; readonly plane: Plane; readonly faceUnavailable?: boolean }
   | { readonly phase: "face"; readonly choice: FaceChoice; readonly open: OpenDesign; readonly base: DesignState }
-  | Drawing;
+  | Drawing
+  | RoundDraft;
 
 function available(design: OpenDesign | undefined): design is OpenDesign {
   return !!design && !design.editing?.readOnly && !design.shown.unavailable && !design.shown.stopped;
@@ -48,6 +52,10 @@ export class CadSketch {
     () => (this.#mode?.phase === "draw" ? this.#mode : undefined),
     (draft, focus) => this.#show(draft, focus),
   );
+  readonly #round = roundActions(
+    () => (this.#mode?.phase === "round" ? this.#mode : undefined),
+    (draft, focus) => this.#show(draft, focus),
+  );
 
   constructor(
     private readonly host: CadEditor,
@@ -64,7 +72,7 @@ export class CadSketch {
 
   get #drawing() {
     const mode = this.#mode;
-    return mode && "input" in mode ? mode : undefined;
+    return mode?.phase === "round" ? mode.draft : mode && "input" in mode ? mode : undefined;
   }
 
   reset() {
@@ -139,6 +147,7 @@ export class CadSketch {
     if (!this.#mode || event.key !== "Escape") return false;
     if (this.#mode.phase === "line") this.#line.cancel();
     else if (this.#mode.phase === "path") this.#path.cancel();
+    else if (this.#mode.phase === "round") this.#round.cancel();
     else if (this.#mode.phase === "draw" && this.#mode.first) {
       this.#show({ ...this.#mode, first: undefined, slotEnd: undefined, hover: undefined });
     } else this.cancel();
@@ -168,11 +177,7 @@ export class CadSketch {
   async #finishSize(draft: Draft) {
     const input = unitInput(draft.input, draft.base.design.units);
     if (!readSketch(input, draft.base.design)) {
-      const issue =
-        input.shape === "slot"
-          ? "Enter valid coordinates and angle, and a center spacing and width greater than zero."
-          : `Enter valid coordinates and ${input.shape === "circle" ? "a diameter" : "a width and height"} greater than zero.`;
-      this.#show({ ...draft, issue });
+      this.#show({ ...draft, issue: sizingIssue(input) });
       return;
     }
     if (placing(draft)) {
@@ -195,17 +200,11 @@ export class CadSketch {
   }
 
   tool() {
-    if (this.#mode) {
-      const draft = this.#drawing;
-      const tools = drawingTools(draft);
-      return drawingMode(
-        activeTool(draft),
-        tools.length ? this.#tool : undefined,
-        !!draft?.pending,
-        this.cancel,
-        tools,
-      );
-    }
+    if (this.#mode?.phase === "round")
+      return html`<span class="cad-editor-sketch-mode">Round corner</span>
+        <button type="button" class="chip" @click=${this.cancel}>Cancel sketch</button>`;
+    if (this.#mode)
+      return sketchToolRow(this.#drawing, this.#tool, this.cancel, (round) => this.#show(round, ".cad-round-choice"));
     if (!available(this.host.design)) return nothing;
     return html`<button type="button" class="chip cad-sketch-start"
       ?disabled=${!this.canStart()} @click=${this.#start}>Sketch</button>`;
@@ -236,6 +235,7 @@ export class CadSketch {
       )}</div>`;
     if (mode.phase === "line") return lineWorkspace(mode, this.#line);
     if (mode.phase === "path") return pathWorkspace(mode, this.#path);
+    if (mode.phase === "round") return roundWorkspace(mode, this.#round);
     return drawWorkspace(mode, {
       ...this.#sizing,
       finish: this.#finish,

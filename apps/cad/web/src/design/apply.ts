@@ -45,6 +45,8 @@ export type SingleCommand =
       readonly enabled?: boolean;
       /** Replaces the whole input. */
       readonly input?: Readonly<Record<string, Json>>;
+      /** An explicit forward version change of the same step type, with a complete replacement input. */
+      readonly version?: number;
       readonly allowBroken?: boolean;
     }
   | { readonly type: "step.move"; readonly step: string; readonly before?: string; readonly allowBroken?: boolean }

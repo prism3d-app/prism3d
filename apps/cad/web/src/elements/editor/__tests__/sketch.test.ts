@@ -612,3 +612,54 @@ test("exact slot inputs preview, reject zero spacing, and reopen with their own 
     design.close();
   }
 });
+
+test("a legacy rectangle upgrades only when it saves a round, and undo restores the original sketch", {
+  timeout: 15_000,
+}, async () => {
+  const rectangle = {
+    id: "s_legacy",
+    type: "sketch",
+    version: 1,
+    name: "Legacy",
+    enabled: true,
+    madeBy: "person",
+    input: { plane: "xy", x: "0 mm", y: "0 mm", width: "30 mm / 2", height: "10 mm" },
+  } as const;
+  const { design, editor, needs, press, type, finish } = await mount({ ...EMPTY_DESIGN, steps: [rectangle] });
+  try {
+    await press("Legacy");
+    await press("Round corner");
+    fireEvent.change(needs.getByLabelText("Sketch corner"), { target: { value: "front" } });
+    await editor.updateComplete;
+    await type("Radius", "12 mm");
+    await finish();
+    expect(needs.getByRole("alert", { hidden: true })).toBeTruthy();
+    expect(editor.querySelector("path[data-preview]")).toBeNull();
+    await type("Radius", "2 mm");
+    expect(editor.querySelector("path[data-preview]")).not.toBeNull();
+    fireEvent.keyDown(needs.getByLabelText("Radius"), { key: "Escape" });
+    await editor.updateComplete;
+    expect(editor.querySelector("path[data-preview]")).toBeNull();
+    expect(design.shown.state.design.steps[0]).toEqual(rectangle);
+    await press("Round corner");
+    fireEvent.change(needs.getByLabelText("Sketch corner"), { target: { value: "front" } });
+    await editor.updateComplete;
+    await type("Radius", "2 mm");
+    await finish();
+    expect(editor.querySelector('path[data-segment="round_1"]')).not.toBeNull();
+    expect(design.shown.state.design.steps[0]).toEqual(rectangle);
+    await finish();
+    await waitFor(() =>
+      expect(design.shown.state.design.steps[0]).toMatchObject({
+        ...rectangle,
+        version: 7,
+        input: { ...rectangle.input, shape: "rectangle", rounds: [{ after: "front", id: "round_1", radius: "2 mm" }] },
+      }),
+    );
+    await waitFor(() => expect(editor.querySelector(".cad-editor-sketch-card")).toBeNull());
+    await press("Undo");
+    await waitFor(() => expect(design.shown.state.design.steps[0]).toEqual(rectangle));
+  } finally {
+    design.close();
+  }
+});

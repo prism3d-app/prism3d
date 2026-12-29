@@ -1,4 +1,14 @@
-import { isBodyId, isFlag, isGiven, isLabel, isText, MAX_BODY_NAMES, oneOf, optional } from "@prism3d/shared/cad/shape";
+import {
+  isBodyId,
+  isFlag,
+  isGiven,
+  isLabel,
+  isText,
+  isVersion,
+  MAX_BODY_NAMES,
+  oneOf,
+  optional,
+} from "@prism3d/shared/cad/shape";
 import { type Change, type Context, changed, command, placed, replace, without } from "./change";
 import { brokenSteps } from "./checks";
 import { bodyStep, type Design, isStepId, MAX_STEPS, type Step } from "./design";
@@ -46,15 +56,21 @@ function unlessBroken(before: Design, after: Design, types: StepTypes, allowed =
   return steps.length ? refuse({ code: "in-use", steps, parameters: [] }) : changed(after);
 }
 
-function withInput(design: Design, step: Step, given: unknown, { types }: Context): Outcome<Change> {
+function withInput(design: Design, old: Step, step: Step, given: unknown, { types }: Context): Outcome<Change> {
   const type = types.find(step);
   if (!type) return refuse({ code: "unavailable", steps: [step.id] });
   const input = readStepInput(type, given);
   if (!input.ok) return invalid(input.field);
   const next = { ...step, input: input.value };
   const after = { ...design, steps: replace(design.steps, next) };
-  const before = references(types.leaves(step)).map(({ reference }) => reference);
+  const before = references(types.leaves(old)).map(({ reference }) => reference);
   return badReference(after, next, before, types) ?? changed(after);
+}
+
+function canUpgrade(old: Step, version: number, input: unknown, types: StepTypes) {
+  if (version <= old.version || input === undefined) return false;
+  const replacement = types.find({ type: old.type, version });
+  return !!replacement && !replacement.fixedFirst;
 }
 
 export const stepCommands = {
@@ -91,18 +107,20 @@ export const stepCommands = {
       name: optional(isLabel),
       enabled: optional(isFlag),
       input: optional(isGiven),
+      version: optional(isVersion),
       allowBroken: optional(isFlag),
     },
-    (design, { step: id, name, enabled, input, allowBroken }, context) => {
+    (design, { step: id, name, enabled, input, version, allowBroken }, context) => {
       const old = find(design, id);
       if (!old) return missing;
       if (context.types.find(old)?.fixedFirst) {
         if (enabled === false) return invalid("enabled");
         if (input !== undefined) return invalid("input");
       }
-      const step = { ...old, name: name ?? old.name, enabled: enabled ?? old.enabled };
+      if (version !== undefined && !canUpgrade(old, version, input, context.types)) return invalid("version");
+      const step = { ...old, version: version ?? old.version, name: name ?? old.name, enabled: enabled ?? old.enabled };
       const named = { ...design, steps: replace(design.steps, step) };
-      const after = input === undefined ? changed(named) : withInput(named, step, input, context);
+      const after = input === undefined ? changed(named) : withInput(named, old, step, input, context);
       return after.ok ? unlessBroken(design, after.value.design, context.types, allowBroken) : after;
     },
   ),

@@ -1,3 +1,4 @@
+import { html, nothing } from "lit";
 import type { Step } from "../../design/design";
 import type { OpenDesign } from "../../open/open-design";
 import { readSketch, type SketchInput } from "../../sketch/sketch";
@@ -5,6 +6,9 @@ import { finishFocus, lineSizeFocus, lineStartFocus } from "./line-actions";
 import { blankLineFields, canExtend, emptyLine, type LineDraft, lineIn } from "./line-draft";
 import { pathField, pathFinish, pathStart } from "./path-actions";
 import { convertLine, emptyPath, type PathDraft, resetPath } from "./path-draft";
+import { type RoundDraft, startRound } from "./round-draft";
+import { roundTool } from "./round-workspace";
+import { drawingMode } from "./sketch-controls";
 import type { FaceOutline } from "./sketch-face";
 import { emptySketch, type Shape } from "./sketch-input";
 import { sheetArea } from "./sketch-sheet";
@@ -57,7 +61,19 @@ export function drawingTools(draft: Drawing | undefined): readonly Shape[] {
   return draft.step ? [] : all;
 }
 
-export const activeTool = (draft: Drawing | undefined) =>
+export function sketchToolRow(
+  draft: Drawing | undefined,
+  switchTool: (shape: Shape) => void,
+  cancel: () => void,
+  openRound: (mode: RoundDraft) => void,
+) {
+  const tools = drawingTools(draft);
+  const row = drawingMode(activeTool(draft), tools.length ? switchTool : undefined, !!draft?.pending, cancel, tools);
+  const round = draft && startRound(draft);
+  return html`${row}${round ? roundTool(() => openRound(round)) : nothing}`;
+}
+
+const activeTool = (draft: Drawing | undefined) =>
   draft?.phase === "path" && draft.tool === "line" ? "line" : draft?.input.shape;
 
 function retargetPath(draft: PathDraft, shape: Shape): Placed {
