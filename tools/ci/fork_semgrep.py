@@ -1,5 +1,6 @@
 """Scan fork and Dependabot changes as data and publish the required check from trusted main jobs."""
 
+import json
 import os
 import re
 import sys
@@ -8,6 +9,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from tools.ci import REPOSITORY
+from tools.ci import actions_artifacts as artifacts
 from tools.ci.visual_review import github
 from tools.ci.visual_review.github import MergeHead, PullHead
 from tools.process import ToolError, exit_status, output, run
@@ -79,13 +81,28 @@ def publish(pr: MergeHead, result: str) -> None:
     github.publish_check(pr, CHECK, conclusion, CHECK, summary)
 
 
-def dispatch(command: str, env: Mapping[str, str]) -> None:
+def discover(env: Mapping[str, str]) -> None:
+    event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())
+    if pr := artifacts.ci_head(event["workflow_run"], status="in_progress"):
+        with Path(env["GITHUB_OUTPUT"]).open("a") as outputs:
+            print(f"number={pr.number}", file=outputs)
+            print(f"head={pr.head}", file=outputs)
+
+
+def require_trusted_main(env: Mapping[str, str]) -> None:
     if (env.get("GITHUB_REPOSITORY"), env.get("GITHUB_REF"), env.get("GITHUB_EVENT_NAME")) != (
         REPOSITORY,
         "refs/heads/main",
         "workflow_run",
     ):
         raise ScanRejectionError(Rejection.CONTEXT)
+
+
+def dispatch(command: str, env: Mapping[str, str]) -> None:
+    require_trusted_main(env)
+    if command == "discover":
+        discover(env)
+        return
     number, head = env.get("PR_NUMBER", ""), env.get("PR_HEAD", "")
     if not re.fullmatch("[1-9][0-9]*", number) or not re.fullmatch("[0-9a-f]{40}", head):
         raise ScanRejectionError(Rejection.TARGET)
@@ -102,7 +119,7 @@ def dispatch(command: str, env: Mapping[str, str]) -> None:
 
 
 def main(argv: Sequence[str]) -> int:
-    if len(argv) != 1 or argv[0] not in {"fetch", "scan", "publish"}:
+    if len(argv) != 1 or argv[0] not in {"discover", "fetch", "scan", "publish"}:
         return 2
     return exit_status(lambda: dispatch(argv[0], os.environ))
 

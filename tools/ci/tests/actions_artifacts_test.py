@@ -64,6 +64,19 @@ class ArtifactIdentity(unittest.TestCase):
         for event in (RUN | {"event": "push"}, RUN | {"path": artifacts.MAIN_WORKFLOW}):
             self.assertIsNone(artifacts.requested("workflow_run", {"workflow_run": event}))
 
+    def test_only_the_visual_reader_can_opt_into_an_active_attempt(self) -> None:
+        active = RUN | {"status": "in_progress", "conclusion": None}
+        self.assertIsNone(artifacts.requested("workflow_run", {"workflow_run": active}))
+        with (
+            patch.object(github, "request", return_value=PULL),
+            patch.object(artifacts, "runs", return_value=[active]),
+            patch.object(artifacts, "find", return_value={"id": 1}),
+        ):
+            self.assertFalse(artifacts.current(PR, 1001, 1))
+            self.assertFalse(artifacts.current(PR, 1001, 1, success=True))
+            self.assertEqual(artifacts.current_attempt(PR, 1001, 1), active)
+            self.assertIsNone(artifacts.current_attempt(PR, 1001, 2))
+
     def test_only_exact_main_workflow_runs_can_supply_the_baseline(self) -> None:
         main = RUN | {
             "path": artifacts.MAIN_WORKFLOW,

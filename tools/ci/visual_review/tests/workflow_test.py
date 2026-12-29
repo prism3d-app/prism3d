@@ -7,9 +7,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from tools.ci import actions_artifacts
+from tools.ci import actions_artifacts, fork_semgrep
 from tools.ci.tests.site_workflow_test import selected
-from tools.ci.visual_review import __main__ as workflow
 from tools.ci.visual_review import actions, comment, github
 from tools.ci.visual_review.github import Document, MergeHead
 from tools.ci.visual_review.rules import Finding, Note, Reason, Review, Verdict, classify
@@ -39,6 +38,9 @@ RUN: Document = {
     "event": "pull_request",
     "conclusion": "success",
 }
+START = RUN | {"status": "in_progress", "conclusion": None}
+JOBS = f"actions/runs/{PR.run_id}/attempts/1/jobs?per_page=100"
+RENDER = {"name": "visual-report", "status": "completed", "conclusion": "success"}
 REPLY = {"user": {"login": "writer", "type": "User"}, "body": f"/visual intended {COLOR.key}"}
 ADVISORY = f"commits/{PR.merge}/check-runs?check_name=Visual%20review&filter=all&per_page=100"
 PUBLISHED = f"commits/{PR.merge}/check-runs?check_name=Visual%20review%20published&filter=all&per_page=100"
@@ -88,34 +90,20 @@ class Workflow(unittest.TestCase):
         self.writes.append((method, path, payload))
         return {}
 
-    def test_pr_activity_requests_review_without_checkout_or_token(self) -> None:
-        request = load(".github/workflows/visual-review-request.yml")
-        self.assertEqual(
-            request["on"],
-            {"pull_request": {"branches": ["main"], "types": ["opened", "reopened", "synchronize"]}},
-        )
-        job = request["jobs"]["request"]
-        self.assertEqual(request["permissions"], {})
-        self.assertNotIn("permissions", job)
-        self.assertNotIn("environment", job)
-        self.assertTrue(all("uses" not in step and "env" not in step for step in job["steps"]))
-        context = {"github.repository": REPO, "github.event.pull_request.head.repo.full_name": REPO}
-        fork = context | {"github.event.pull_request.head.repo.full_name": "fork/example"}
-        self.assertTrue(selected(job["if"], context))
-        self.assertTrue(selected(job["if"], fork))
-        self.assertFalse(selected(job["if"], context | {"github.repository": "fork/example"}))
-
     def test_trusted_checkouts_only_and_no_write_or_environment_access_during_lookup(self) -> None:
         config = load(".github/workflows/visual-review.yml")
         self.assertEqual(set(config["on"]), {"workflow_run", "workflow_dispatch"})
         repository = load(".github/workflows/ci.yml")
-        self.assertEqual(config["on"]["workflow_run"], {"workflows": [repository["name"]], "types": ["completed"]})
+        self.assertEqual(
+            config["on"]["workflow_run"], {"workflows": [repository["name"]], "types": ["in_progress", "completed"]}
+        )
         jobs = config["jobs"]
         for job in jobs.values():
             self.assertEqual(job["steps"][0]["with"], {"ref": "refs/heads/main", "persist-credentials": False})
         self.assertNotIn("environment", jobs["discover"])
         self.assertEqual(
-            jobs["discover"]["permissions"], {"actions": "read", "contents": "read", "pull-requests": "read"}
+            jobs["discover"]["permissions"],
+            {"actions": "read", "checks": "read", "contents": "read", "pull-requests": "read"},
         )
         self.assertEqual(jobs["publish"]["environment"], "main-coverage")
         self.assertEqual(
@@ -134,7 +122,7 @@ class Workflow(unittest.TestCase):
         with patch.dict(os.environ, GITHUB_REF="refs/pull/17/merge"), patch.object(sys, "argv", ["actions", "publish"]):
             with self.assertRaises(ToolError):
                 actions.main()
-            self.assertEqual(workflow.main(["discover"]), 1)
+            self.assertEqual(fork_semgrep.main(["discover"]), 1)
         self.assertEqual(self.writes, [])
 
     def test_main_can_publish_from_a_pr_run_or_manual_dispatch(self) -> None:
@@ -153,47 +141,148 @@ class Workflow(unittest.TestCase):
         self.assertFalse(selected(condition, context | {"github.ref": "refs/heads/change"}))
 
     def test_only_the_current_open_head_from_the_request_repository_is_selected(self) -> None:
-        event = {"workflow_run": RUN}
+        event = {"workflow_run": START}
         self.event.write_text(json.dumps(event))
-        self.assertEqual(workflow.main(["discover"]), 0)
+        self.assertEqual(fork_semgrep.main(["discover"]), 0)
         self.assertEqual(self.output.read_text().splitlines(), ["number=17", f"head={PR.head}"])
         for head in ({"sha": "0" * 40}, {"repo": {"full_name": "fork/example"}}, {"ref": "other"}):
             self.reads[PULLS] = [PULL | {"head": dict(PULL["head"], **head)}]
-            self.assertIsNone(github.discover("workflow_run", event))
+            self.assertIsNone(actions_artifacts.ci_head(START, status="in_progress"))
         self.reads[PULLS] = [PULL | {"state": "closed"}]
-        self.assertIsNone(github.discover("workflow_run", event))
+        self.assertIsNone(actions_artifacts.ci_head(START, status="in_progress"))
 
     def test_fork_head_requires_the_matching_repository_even_when_the_branch_and_sha_match(self) -> None:
         fork = PULL | {"head": PULL["head"] | {"repo": {"full_name": "external/prism3d"}}}
-        event = {"workflow_run": RUN | {"head_repository": {"full_name": "external/prism3d"}}}
+        event = START | {"head_repository": {"full_name": "external/prism3d"}}
         self.reads[PULLS] = [PULL, fork | {"number": 18}]
-        self.assertEqual(github.discover("workflow_run", event), (18, PR.head))
+        self.assertEqual(actions_artifacts.ci_head(event, status="in_progress"), github.PullHead(18, PR.head))
         self.reads[PULLS] = [PULL, fork | {"number": 18}, fork | {"number": 19}]
-        self.assertIsNone(github.discover("workflow_run", event))
+        self.assertIsNone(actions_artifacts.ci_head(event, status="in_progress"))
 
-    def test_fork_semgrep_discovery_ignores_failed_cancelled_or_non_pr_requests(self) -> None:
+    def test_fork_semgrep_discovery_only_accepts_a_starting_pr_ci_run(self) -> None:
         config = load(".github/workflows/semgrep-fork.yml")
-        request = load(".github/workflows/visual-review-request.yml")
-        self.assertEqual(config["on"]["workflow_run"], {"workflows": [request["name"]], "types": ["completed"]})
         lookup = step(config["jobs"]["discover"], step_id="lookup")
         for change in (
-            {"conclusion": "failure"},
-            {"conclusion": "cancelled"},
+            {"status": "completed"},
+            {"status": "queued"},
+            {"path": actions_artifacts.MAIN_WORKFLOW},
+            {"repository": {"full_name": "other/prism3d"}},
             {"event": "push"},
             {"head_repository": None},
         ):
-            self.event.write_text(json.dumps({"workflow_run": RUN | change}))
+            self.event.write_text(json.dumps({"workflow_run": START | change}))
             run(["bash", "-ec", lookup["run"]], capture=True)
             self.assertFalse(self.output.exists())
 
     def test_manual_refresh_selects_an_open_pr_and_rejects_other_inputs(self) -> None:
         event = {"inputs": {"pr_number": "17"}}
-        self.assertEqual(github.discover("workflow_dispatch", event), (17, PR.head))
+        self.assertEqual(github.manual_head(event), github.PullHead(17, PR.head))
         self.reads["pulls/17"] = PULL | {"state": "closed"}
         with self.assertRaises(ToolError):
-            github.discover("workflow_dispatch", event)
+            github.manual_head(event)
         with self.assertRaises(ToolError):
-            github.discover("workflow_dispatch", {"inputs": {"pr_number": "17/../18"}})
+            github.manual_head({"inputs": {"pr_number": "17/../18"}})
+
+    def start_ci(self) -> None:
+        self.event.write_text(json.dumps({"action": "in_progress", "workflow_run": START}))
+        self.reads[RUNS] = {"total_count": 1, "workflow_runs": [START]}
+        self.reads[JOBS] = {"total_count": 1, "jobs": [RENDER]}
+
+    def test_render_can_publish_while_the_rest_of_ci_is_running(self) -> None:
+        self.start_ci()
+        self.reads[JOBS] = {"total_count": 1, "jobs": [RENDER | {"status": "in_progress", "conclusion": None}]}
+
+        def finish(_seconds: int) -> None:
+            self.reads[JOBS] = {"total_count": 1, "jobs": [RENDER]}
+
+        with patch.object(actions, "sleep", side_effect=finish) as delay:
+            actions.discover()
+        delay.assert_called_once()
+        outputs = dict(line.split("=", 1) for line in self.output.read_text().splitlines())
+        with patch.dict(os.environ, PR_EARLY=outputs["early"]), patch.object(actions, "review", return_value=Review()):
+            actions.publish()
+        receipt = self.writes[-1][2]
+        self.assertEqual((receipt["name"], receipt["details_url"]), (github.PUBLISHED, PR.attempt_url))
+
+        # The completion event can arrive before or after the first writer releases its lock.
+        self.output.unlink()
+        self.reads[PUBLISHED] = {"check_runs": [receipt | {"app": {"slug": "github-actions"}}]}
+        self.reads[RUNS] = {"total_count": 1, "workflow_runs": [RUN]}
+        self.event.write_text(json.dumps({"action": "completed", "workflow_run": RUN}))
+        with patch.object(actions, "review") as review:
+            actions.discover()
+            actions.publish()
+            review.assert_not_called()
+        self.assertFalse(self.output.exists())
+        with patch.dict(os.environ, GITHUB_EVENT_NAME="workflow_dispatch"):
+            self.event.write_text(json.dumps({"inputs": {"pr_number": "17"}}))
+            actions.discover()
+        self.assertTrue(self.output.exists())
+
+    def test_an_older_receipt_cannot_suppress_a_new_attempt_or_a_different_pr(self) -> None:
+        check = {
+            "app": {"slug": "github-actions"},
+            "external_id": "visual-review-published-17",
+            "conclusion": "success",
+            "details_url": PR.attempt_url,
+        }
+        self.reads[PUBLISHED] = {"check_runs": [check]}
+        self.assertTrue(github.published(PR))
+        self.assertFalse(github.published(replace(PR, attempt=2)))
+        self.assertFalse(github.published(replace(PR, number=18)))
+        self.assertFalse(github.published(replace(PR, run_id=PR.run_id + 1)))
+        for change in ({"conclusion": "failure"}, {"app": {"slug": "other"}}):
+            self.reads[PUBLISHED] = {"check_runs": [check | change]}
+            self.assertFalse(github.published(PR))
+
+    def test_slow_or_failed_render_defers_to_completion_without_early_writes(self) -> None:
+        self.start_ci()
+        self.reads[JOBS] = {"total_count": 0, "jobs": []}
+        with patch.object(actions, "sleep") as delay:
+            actions.discover()
+        self.assertEqual(delay.call_count, 12)
+        for jobs in ([RENDER], [RENDER, RENDER]):
+            self.reads[JOBS] = {"total_count": 2, "jobs": jobs}
+            actions.discover()
+        for conclusion in ("failure", "cancelled"):
+            self.reads[JOBS] = {"total_count": 1, "jobs": [RENDER | {"conclusion": conclusion}]}
+            actions.discover()
+        self.assertFalse(self.output.exists())
+        self.event.write_text(json.dumps({"action": "completed", "workflow_run": RUN}))
+        self.reads[RUNS] = {"total_count": 1, "workflow_runs": [RUN]}
+        actions.discover()
+        self.assertTrue(self.output.exists())
+
+    def test_early_review_needs_current_evidence_and_never_reuses_a_previous_attempt(self) -> None:
+        self.start_ci()
+        self.reads[RECEIPT] = {"artifacts": []}
+        actions.discover()
+        self.assertFalse(self.output.exists())
+        self.reads[RECEIPT] = {"artifacts": [{"name": f"tested-merge-{PR.merge}", "expired": False}]}
+        self.reads[JOBS] = {"total_count": 1, "jobs": [RENDER | {"conclusion": "skipped"}]}
+        with (
+            patch.dict(os.environ, PR_EARLY="true"),
+            patch.object(actions, "review", return_value=Review(note=Note.REPORT)),
+        ):
+            actions.publish()
+        self.assertFalse(self.writes)
+        retry = START | {"run_attempt": 2}
+        self.reads[RUNS] = {"total_count": 1, "workflow_runs": [retry]}
+        self.event.write_text(json.dumps({"action": "in_progress", "workflow_run": retry}))
+        actions.discover()
+        self.assertFalse(self.output.exists())
+
+    def test_skipped_render_can_publish_only_the_verified_no_visual_change_result(self) -> None:
+        self.start_ci()
+        self.reads[JOBS] = {"total_count": 1, "jobs": [RENDER | {"conclusion": "skipped"}]}
+        actions.discover()
+        self.assertTrue(self.output.exists())
+        with (
+            patch.dict(os.environ, PR_EARLY="true"),
+            patch.object(actions, "review", return_value=Review(note=Note.SKIPPED)),
+        ):
+            actions.publish()
+        self.assertEqual(self.writes[-1][2]["name"], github.PUBLISHED)
 
     def test_visual_review_accepts_a_failed_ci_run_only_with_the_current_merge_receipt(self) -> None:
         failed = RUN | {"conclusion": "failure"}
@@ -206,7 +295,7 @@ class Workflow(unittest.TestCase):
         actions.discover()
         self.assertEqual(
             dict(line.split("=", 1) for line in self.output.read_text().splitlines()),
-            {"number": "17", "head": PR.head, "merge": PR.merge, "run": "123", "attempt": "1"},
+            {"number": "17", "head": PR.head, "merge": PR.merge, "run": "123", "attempt": "1", "early": "false"},
         )
 
     def test_incomplete_run_listing_does_not_authorize_publication(self) -> None:
