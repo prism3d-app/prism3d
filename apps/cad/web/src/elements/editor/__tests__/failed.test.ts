@@ -30,6 +30,16 @@ test.each<[Step, Failure, string]>([
   [cutting("s_cut", "s_base", "s_up/1"), { reason: "missing", field: "input.cut" }, "The body it needs is gone."],
   [round, { reason: "missing", field: "input.gone.0" }, "The part it needs is gone."],
   [round, { reason: "impossible", items: [] }, "Its shape can’t be made with these sizes."],
+  [
+    sketched("s_flat", "0 mm", "10 mm"),
+    { reason: "sketch-plane", field: "input.face", problem: "not-planar" },
+    "This sketch’s face is no longer flat.",
+  ],
+  [
+    sketched("s_flat", "0 mm", "10 mm"),
+    { reason: "sketch-plane", field: "input.face", problem: "degenerate" },
+    "This sketch’s plane can’t keep its direction on that face.",
+  ],
   [cut, { reason: "cut", outcome: "empty" }, "This cut would remove the whole body."],
   [
     cut,

@@ -3,7 +3,7 @@ import { find, referenceTo } from "../engine/find";
 import { type Model, type PartKind, type Picked, samePart, wholeBody } from "./parts";
 
 /** Its reference finds it in the next result. A part without one cannot be told from another there. */
-interface Chosen extends Picked {
+export interface Chosen extends Picked {
   readonly reference: PartReference | undefined;
 }
 
@@ -40,7 +40,7 @@ export class Selection {
   }
 
   /** In the order they were picked. */
-  get picked(): readonly Picked[] {
+  get picked(): readonly Chosen[] {
     return this.#chosen;
   }
 

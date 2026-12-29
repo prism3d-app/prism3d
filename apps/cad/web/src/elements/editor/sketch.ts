@@ -5,7 +5,8 @@ import type { Plane } from "../../engine/engine";
 import type { OpenDesign } from "../../open/open-design";
 import { readSketch, type SketchInput, sketchInputOf } from "../../sketch/sketch";
 import type { CadEditor } from "./editor";
-import { choosePlane, drawingMode, drawingStatus, sketchForm } from "./sketch-controls";
+import { choosePlane, confirmFace, drawingMode, drawingStatus } from "./sketch-controls";
+import { type FaceChoice, type FaceOutline, faceOutline, pickedFace, selectedFlatFace } from "./sketch-face";
 import {
   atPoint,
   byPoints,
@@ -16,36 +17,24 @@ import {
   sketchCommand,
   unitInput,
 } from "./sketch-input";
-import { sheetArea, sketchSheet } from "./sketch-sheet";
+import { sheetArea } from "./sketch-sheet";
+import { type Draft, drawWorkspace, placing } from "./sketch-workspace";
 import "./sketch.css";
 
-interface Draft {
-  readonly phase: "draw";
-  readonly base: DesignState;
-  readonly open: OpenDesign;
-  readonly input: SketchInput;
-  readonly step?: Step;
-  readonly area: ReturnType<typeof sheetArea>;
-  readonly first?: Corner | undefined;
-  readonly hover?: Corner | undefined;
-  readonly issue?: string | undefined;
-  readonly pending?: boolean;
-  readonly placed?: boolean;
-}
-
-type Mode = { readonly phase: "plane"; readonly plane: Plane } | Draft;
+type Mode =
+  | { readonly phase: "plane"; readonly plane: Plane; readonly faceUnavailable?: boolean }
+  | { readonly phase: "face"; readonly choice: FaceChoice; readonly open: OpenDesign; readonly base: DesignState }
+  | Draft;
 
 function available(design: OpenDesign | undefined): design is OpenDesign {
   return !!design && !design.editing?.readOnly && !design.shown.unavailable && !design.shown.stopped;
 }
 
-function validDraft({ open, base }: Draft, current: OpenDesign | undefined) {
+function validDraft({ open, base }: Pick<Draft, "open" | "base">, current: OpenDesign | undefined) {
   return open === current && available(open) && open.shown.state.number === base.number;
 }
 
 const sizeFocus = (shape: Shape) => (shape === "circle" ? "#cad-sketch-diameter" : "#cad-sketch-width");
-const resolve = ({ input, base: { design } }: Draft) => readSketch(unitInput(input, design.units), design);
-const placing = (draft: Draft) => draft.input.shape === "circle" && !draft.placed;
 
 /** Holds only the unfinished sketch. Finish issues the same command used by other design clients. */
 export class CadSketch {
@@ -58,6 +47,10 @@ export class CadSketch {
 
   get active() {
     return this.#mode !== undefined;
+  }
+
+  get coversModel() {
+    return this.active && this.#mode?.phase !== "face";
   }
 
   reset() {
@@ -74,8 +67,25 @@ export class CadSketch {
   }
 
   #start = () => {
-    if (!available(this.host.design) || !this.canStart()) return;
-    this.#show({ phase: "plane", plane: "xy" }, ".cad-editor-sketch-plane-choice");
+    const open = this.host.design;
+    if (!available(open) || !this.canStart()) return;
+    const choice = pickedFace(open);
+    if (choice) {
+      this.#show({ phase: "face", choice, open, base: open.shown.state }, ".cad-editor-sketch-use-face");
+      return;
+    }
+    this.#show(
+      { phase: "plane", plane: "xy", faceUnavailable: !!selectedFlatFace(open) },
+      ".cad-editor-sketch-plane-choice",
+    );
+  };
+
+  #useFace = () => {
+    const mode = this.#mode;
+    if (mode?.phase !== "face") return;
+    if (!validDraft(mode, this.host.design)) return this.cancel();
+    const { plane, face } = mode.choice;
+    this.#begin(mode.open, emptySketch("rectangle", plane, face), faceOutline(mode.choice));
   };
 
   edit = (step: Step) => {
@@ -102,12 +112,15 @@ export class CadSketch {
   #tool = (shape: Shape) => {
     const draft = this.#mode;
     if (draft?.phase !== "draw" || draft.step || draft.pending || draft.input.shape === shape) return;
-    const input = emptySketch(shape, draft.input.plane);
-    this.#begin(draft.open, input);
+    const input = emptySketch(shape, draft.input.plane, draft.input.face);
+    this.#begin(draft.open, input, draft.outline);
   };
 
-  #begin(open: OpenDesign, input: SketchInput) {
-    this.#show({ phase: "draw", base: open.shown.state, open, input, area: sheetArea() }, sizeFocus(input.shape));
+  #begin(open: OpenDesign, input: SketchInput, outline?: FaceOutline) {
+    this.#show(
+      { phase: "draw", base: open.shown.state, open, input, outline, area: outline?.area ?? sheetArea() },
+      sizeFocus(input.shape),
+    );
   }
 
   cancel = () => {
@@ -200,50 +213,36 @@ export class CadSketch {
       ?disabled=${!this.canStart()} @click=${this.#start}>Sketch</button>`;
   }
 
-  status = () => drawingStatus(this.#mode?.phase === "draw" ? this.#mode.input : undefined);
+  status = () =>
+    this.#mode?.phase === "face"
+      ? html`<p class="cad-editor-selection">Selected flat face · ${this.#mode.choice.label}</p>`
+      : drawingStatus(this.#mode?.phase === "draw" ? this.#mode.input : undefined);
 
-  #plane = (plane: Plane) => this.#show({ phase: "plane", plane });
+  #plane = (plane: Plane) => {
+    if (this.#mode?.phase === "plane") this.#show({ ...this.#mode, plane });
+  };
 
   render() {
     const mode = this.#mode;
     if (!mode) return nothing;
+    if (mode.phase === "face") return confirmFace(mode.choice.label, this.#useFace, this.cancel);
     if (mode.phase === "plane")
-      return html`<div class="cad-editor-sketch-workspace">${choosePlane(mode.plane, this.#plane, {
-        submit: this.#choose,
-        cancel: this.cancel,
-      })}</div>`;
-    const { input, first, hover, area } = mode;
-    const { design } = mode.base;
-    const units = design.units;
-    const current = resolve(mode);
-    const drawn = first && hover ? readSketch(byPoints(input, first, hover, units), design) : current;
-    const wantsPlacement = placing(mode);
-    return html`<div class="cad-editor-sketch-workspace">
-      ${sketchForm({
-        sketch: input,
-        units,
-        pickedCorner: !!first,
-        pending: !!mode.pending,
-        issue: mode.issue,
-        input: this.#input,
-        fit: () => this.#show({ ...mode, area: sheetArea(current) }),
-        canFit: !!current,
-        placing: wantsPlacement,
-        submit: this.#finish,
-        cancel: this.cancel,
-      })}
-      <div class="cad-editor-sketch-drawing">
-        ${sketchSheet({
-          area,
-          plane: input.plane,
-          shape: drawn,
-          corner: first,
-          pending: !!first || wantsPlacement,
-          sizeOnRelease: input.shape === "circle",
-          click: this.#corner,
-          move: this.#float,
-        })}
-      </div>
-    </div>`;
+      return html`<div class="cad-editor-sketch-workspace">${choosePlane(
+        mode.plane,
+        this.#plane,
+        {
+          submit: this.#choose,
+          cancel: this.cancel,
+        },
+        mode.faceUnavailable,
+      )}</div>`;
+    return drawWorkspace(mode, {
+      input: this.#input,
+      click: this.#corner,
+      move: this.#float,
+      finish: this.#finish,
+      cancel: this.cancel,
+      fit: (area) => this.#show({ ...mode, area }),
+    });
   }
 }

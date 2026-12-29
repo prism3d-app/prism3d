@@ -89,7 +89,7 @@ export class CadExtrude {
     const open = this.host.design;
     if (!available(open) || !this.canStart()) return;
     const base = open.shown.state;
-    const choices = base.design.steps.flatMap((step) => profile(step, base.design) ?? []);
+    const choices = base.design.steps.flatMap((step) => profile(step, open) ?? []);
     this.#show({ phase: "pick", open, base, choices, shown: choices[0] }, ".cad-editor-extrude-profile");
   };
 

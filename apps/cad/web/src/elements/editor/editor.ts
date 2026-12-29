@@ -59,9 +59,9 @@ export class CadEditor extends LitElement {
     changed: () => this.requestUpdate(),
     focus: this.#picking.focus,
     menu: (event, part) => {
-      if (!this.#repair.phase) this.#menu.fromList(event, part);
+      if (!this.sketching && !this.#repair.phase) this.#menu.fromList(event, part);
     },
-    allows: (part) => !this.#repair.phase || this.#repair.allows(part),
+    allows: (part) => !this.sketching && (!this.#repair.phase || this.#repair.allows(part)),
     pick: (part) => {
       if (!this.#repair.phase) return false;
       this.#repair.pick(part);
@@ -89,6 +89,9 @@ export class CadEditor extends LitElement {
 
   get extruding() {
     return this.#extrude.active;
+  }
+  get sketching() {
+    return this.#sketch.active;
   }
   get viewBodies() {
     return this.#extrude.viewBodies(this.drawing?.bodies ?? []);
@@ -146,7 +149,7 @@ export class CadEditor extends LitElement {
       event.preventDefault();
       return;
     }
-    if (this.#sketch.active || this.extruding || !isPanelShortcut(event)) return;
+    if (this.sketching || this.extruding || !isPanelShortcut(event)) return;
     event.preventDefault();
     this.#togglePanel();
   };
@@ -183,8 +186,7 @@ export class CadEditor extends LitElement {
     if (!design) return nothing;
     const { shown } = design;
     const isSlow = this.#slow.isSlow(shown.isBuilding);
-    const sketching = this.#sketch.active;
-    const modeling = sketching || this.extruding;
+    const modeling = this.sketching || this.extruding;
     return html`
       ${documentBar(design, () => this.runtime ?? runtimeFor(this.ownerDocument), {
         canSave: this.canSave,
@@ -194,7 +196,7 @@ export class CadEditor extends LitElement {
       })}
       ${editorTools(modeling ? undefined : hasPanel, this.#togglePanel, this.#modelTools())}
       <section class="cad-editor-view" aria-label="Design" aria-busy=${shown.isBuilding}>
-        <div ?hidden=${sketching}>
+        <div ?hidden=${this.#sketch.coversModel}>
           ${this.#viewport.render()}
           <div class="cad-editor-box-layer">${boxView(this.#picking.box)}</div>
           ${this.#inspection.renderHandle(this.#viewport.view)}
@@ -233,7 +235,7 @@ export class CadEditor extends LitElement {
       preview?.bodies.map(({ id }) => id),
     );
     return panel(design.shown, rows, this.#repair.phase ? this.#repair.offer?.step : undefined, (step) =>
-      this.extruding ? undefined : this.#stepAction(step),
+      this.extruding || this.sketching ? undefined : this.#stepAction(step),
     );
   }
 

@@ -2,10 +2,9 @@ import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, nothing, svg } from "lit";
 import type { Step, Units } from "../../design/design";
 import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
-import type { SketchShape } from "../../sketch/sketch";
 import { resultControl, targetControl } from "./cut-controls";
 import type { CutTarget } from "./extrude-draft";
-import { extrusionGuide, inside } from "./extrude-geometry";
+import { extrusionGuide, inside, type PreviewShape } from "./extrude-geometry";
 import type { ExtrudeHandle } from "./extrude-handle";
 import { tools } from "./sketch-input";
 import { sheetArea, sketchSheet } from "./sketch-sheet";
@@ -13,7 +12,7 @@ import "./extrude.css";
 
 export interface Choice {
   readonly step: Step;
-  readonly shape?: SketchShape | undefined;
+  readonly shape?: PreviewShape | undefined;
 }
 
 export function extrudeStatus(message: string) {
@@ -35,6 +34,7 @@ export function profileChoice(
       ${sketchSheet({
         area: sheetArea(shape),
         plane: shape.plane,
+        face: !!shape.frame,
         shape,
         corner: undefined,
         pending: false,
@@ -82,7 +82,7 @@ interface DepthOptions {
 
 export function depthPreview(
   view: ViewportView | undefined,
-  shape: SketchShape,
+  shape: PreviewShape,
   depth: number,
   handle: ExtrudeHandle,
   pending: boolean,

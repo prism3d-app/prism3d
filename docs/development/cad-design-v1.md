@@ -205,6 +205,16 @@ the circle's `rim` ID stay stable as they move or resize. Version 1 has the rect
 `shape` and can still be opened and edited. Both versions make closed profiles, not bodies.
 Finishing uses `step.add` or `step.change`; unfinished input stays on the page, not in history or the package.
 
+Version 3 accepts an optional `face`, a reference to a single earlier named planar face. With a face
+reference, `plane` specifies the stable world-axis orientation seed, not a plane to fall back to.
+At rebuild the frame uses the outward normal, the seed's first axis projected into the face, and
+the cross product for the second axis. Its origin is the world origin projected onto the face.
+Sketch coordinates live in this frame, so removing material from the same face does not move their
+origin tangentially. A missing, ambiguous, nonplanar, or degenerate support fails the step instead
+of moving it. Preview geometry uses the resolved frame from the current successful build; the
+frame itself and the face's drawing outline are not saved. Imported faces without persistent names
+are not eligible.
+
 The built-in `extrude` version 1 takes a `profile` step reference to an earlier closed sketch and a
 strictly positive length formula `distance`. It creates a new solid in the positive normal of the sketch
 plane, leaving earlier bodies untouched. Its ID is `<step>/1`; the start and end faces and each profile

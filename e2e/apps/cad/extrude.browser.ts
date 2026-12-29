@@ -76,6 +76,73 @@ test("exact extrusion previews, refuses zero, reopens and undoes a depth change"
   await expect(depth).toHaveValue("18 mm");
 });
 
+test("a sketch on a selected top face can be reopened and follows a change in the supporting solid", async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 1024, height: 720 });
+  await sketch(page);
+  await choose(page, "Rectangle");
+  const depth = page.getByLabel("Depth", { exact: true });
+  await depth.fill("18 mm");
+  await depth.press("Enter");
+  await ready(page);
+  await expect(page.getByText("1 body", { exact: true })).toBeVisible();
+  const steps = page.getByRole("complementary", { name: "Steps" });
+  await steps.getByRole("heading", { name: "Bodies" }).click();
+  await steps.getByRole("button", { name: "Expand Body 1", exact: true }).press("Enter");
+  const face = steps.getByRole("button", { name: "Top face", exact: true });
+  await face.press("Enter");
+  await expect(face).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Sketch", exact: true }).press("Enter");
+  const card = page.getByRole("region", { name: "Sketch on selected face" });
+  const use = card.getByRole("button", { name: "Use this face" });
+  await expect(use).toBeFocused();
+  await expect(page.getByLabel("3D model")).toBeVisible();
+  await use.press("Enter");
+  const canvas = page.getByRole("img", { name: "Face sketch canvas" });
+  await expect(canvas.locator(".cad-editor-sketch-face-outline")).toBeVisible();
+  await page.getByLabel("Corner U").fill("5 mm");
+  await page.getByLabel("Corner V").fill("5 mm");
+  await page.getByLabel("Width").fill("12 mm");
+  await page.getByLabel("Height").fill("8 mm");
+  await info.attach("Drawing square to the selected face", { body: await page.screenshot(), contentType: "image/png" });
+  await page.getByRole("button", { name: "Finish sketch" }).press("Enter");
+  const attached = steps.getByRole("button", { name: "Sketch 2", exact: true });
+  await attached.press("Enter");
+  await expect(canvas).toBeVisible();
+  await expect(page.getByLabel("Width")).toHaveValue("12 mm");
+  await page.getByLabel("Width").press("Escape");
+  await ready(page);
+  await page.getByRole("button", { name: "Extrude", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Sketch 2 · Rectangle" }).press("Enter");
+  await depth.fill("4 mm");
+  await depth.press("Enter");
+  await ready(page);
+  await expect(page.getByText("2 bodies", { exact: true })).toBeVisible();
+
+  const heights = () =>
+    page
+      .locator("viewport-view")
+      .evaluate((view: Element & { bodies?: readonly { geometry: { points: Float32Array } }[] }) => {
+        const mesh = view.bodies?.[1]?.geometry.points;
+        if (!mesh) return undefined;
+        let low = Infinity;
+        let high = -Infinity;
+        for (let at = 2; at < mesh.length; at += 3) {
+          const z = mesh[at] ?? 0;
+          low = Math.min(low, z);
+          high = Math.max(high, z);
+        }
+        return [low, high];
+      });
+  await expect.poll(heights).toEqual([18, 22]);
+  await steps.getByRole("button", { name: "Extrude 1", exact: true }).press("Enter");
+  await depth.fill("24 mm");
+  await depth.press("Enter");
+  await ready(page);
+  await expect.poll(heights).toEqual([24, 28]);
+});
+
 test("drag release extrudes a circle once, with no step while dragging", async ({ page }) => {
   await sketch(page, true);
   await choose(page, "Circle");

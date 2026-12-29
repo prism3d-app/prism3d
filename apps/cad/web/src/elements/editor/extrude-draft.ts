@@ -1,12 +1,14 @@
 import { type CutInput, type ExtrudeInput, extrusionInputOf } from "../../build/extrude";
-import type { Design, Step } from "../../design/design";
+import type { Step } from "../../design/design";
 import { evaluate } from "../../design/formula/evaluate";
 import { parameterValues } from "../../design/formula/parameters";
 import type { DesignState } from "../../design/history";
 import type { OpenDesign } from "../../open/open-design";
-import { readSketch, type SketchShape, sketchInputOf } from "../../sketch/sketch";
+import { readSketch, sketchInputOf } from "../../sketch/sketch";
 import { namedBodies } from "./bodies";
 import type { Choice } from "./extrude-controls";
+import type { PreviewShape } from "./extrude-geometry";
+import { sketchFrame } from "./sketch-face";
 import { withUnit } from "./sketch-input";
 
 export interface Editing {
@@ -23,7 +25,7 @@ export interface PickProfile extends Editing {
 export interface Depth extends Editing {
   readonly phase: "depth";
   readonly source: Step;
-  readonly shape: SketchShape;
+  readonly shape: PreviewShape;
   readonly step?: Step | undefined;
   readonly text: string;
   readonly target?: CutTarget | undefined;
@@ -57,9 +59,12 @@ export function available(open: OpenDesign | undefined): open is OpenDesign {
   return !!open && !open.editing?.readOnly && !open.shown.unavailable && !open.shown.stopped && !open.shown.isBuilding;
 }
 
-export function profile(step: Step, design: Design): Choice | undefined {
+export function profile(step: Step, open: OpenDesign): Choice | undefined {
   const input = sketchInputOf(step);
-  return input && { step, shape: step.enabled ? readSketch(input, design) : undefined };
+  if (!input) return undefined;
+  const frame = input.face && sketchFrame(open, step.id);
+  const shape = step.enabled && (!input.face || frame) ? readSketch(input, open.shown.state.design) : undefined;
+  return { step, shape: shape && frame ? { ...shape, frame } : shape };
 }
 
 export function existing(open: OpenDesign, step: Step): Depth | undefined {
@@ -67,7 +72,7 @@ export function existing(open: OpenDesign, step: Step): Depth | undefined {
   if (!input) return undefined;
   const base = open.shown.state;
   const source = base.design.steps.find(({ id }) => id === input.profile.step);
-  const shape = source && profile(source, base.design)?.shape;
+  const shape = source && profile(source, open)?.shape;
   if (!source || !shape) return undefined;
   const draft = { phase: "depth", open, base, source, shape, step, text: input.distance } as const;
   if (!("target" in input)) return draft;
