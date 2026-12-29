@@ -279,6 +279,7 @@ mod tests {
             session_key: Arc::new([0; 32]),
             public_url: "http://localhost".into(),
             providers: Arc::default(),
+            hosted_approvals: None,
             http: reqwest::Client::new(),
             login_index: None,
             web_index: None,

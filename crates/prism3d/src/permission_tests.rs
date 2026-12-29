@@ -92,6 +92,7 @@ fn workshop(pool: prism3d_host::HostPool) -> (Host, Uuid) {
         session_key: Arc::new([17; 32]),
         public_url: "http://localhost".into(),
         providers: Arc::new(providers),
+        hosted_approvals: None,
         http: reqwest::Client::new(),
         web_index: None,
         login_index: None,

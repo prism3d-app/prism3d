@@ -278,17 +278,34 @@ cancel and acknowledge, poll pacing, rate limits and idle retention cleanup.
 The store's cancel/acknowledge operations are not exposed through the poll
 route. A retrieved result is not evidence that remote revocation was checked.
 
-## Workshop completion remains local
+## Workshop completion for a returning member
 
-Before enabling a hosted sign-in route on the workshop, connect verified
-registration to the [trusted connection](workshop-connectivity.md#first-contact)
-and implement a single local completion transaction using the
-[session and enrollment contract](workshop-sessions.md). Do not reuse the
-direct callback's browser-wide state or its provider-only first setup.
-Even for an already-linked account, the Host must persist the pending intent,
-race cancellation against consumption, recheck the exact hosted link and
-current profile, and commit the result receipt and its session together. The
-current in-memory `finish` returns evidence before any such commit.
-Keep the first Admin's passkey and local setup/invitation authority in that
-transaction; existing-profile link management is separate
-([#1440](https://github.com/prism3d-app/prism3d/issues/1440)).
+`hosted_approval::workshop::ReturningApproval` records a local, expiring
+intent before contacting Identity. Its digest binds the exact request,
+issuer and origin, browser and tab proofs, and browser mode. Neither proof
+is persisted or sent to the broker. The process retains the operation; a
+Workshop restart abandons unfinished operations rather than restoring them.
+Expired rows are pruned on later starts, and snapshots exclude the intent
+and outcome rows.
+
+Only an active profile already linked to the exact hosted issuer, registered
+installation, and pairwise subject can sign in. Hosted links are separate
+from configured provider links; name and email are never used. The Host
+locks the profile then the exact link, refuses to silently switch a
+different signed-in profile, and commits one session and one completed
+outcome together. A conditional transition races cancellation against
+completion. A unique result ID prevents a second issue; a failed write
+leaves a valid pending operation retriable. Returned cookie attributes
+follow the explicit browser mode, and no hosted result establishes fresh
+local proof. On admission, the current link, active registration and
+current local grants must still match.
+
+The in-process API does not mount a sign-in route or enable production
+configuration. Before release, connect verified registration to the
+[trusted connection](workshop-connectivity.md#first-contact) and wire browser
+routes and authenticated machine start, cancellation and acknowledgement.
+Add linking as a separate [local operation](https://github.com/prism3d-app/prism3d/issues/1440).
+Apply the [session and enrollment contract](workshop-sessions.md) before
+enabling setup or invitations: recheck local authority and save any required
+passkey and the hosted link in the same transaction. Never reuse the direct
+callback's browser-wide state or its provider-only first setup.

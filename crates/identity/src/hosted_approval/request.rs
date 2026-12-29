@@ -334,6 +334,21 @@ impl PendingApproval {
             Err(ApprovalError::BrowserMismatch)
         }
     }
+
+    /// Bind a database intent to the opaque process-owned operation without
+    /// exposing either proof or resuming an unfinished request on restart.
+    pub(super) fn binding_digest(&self) -> [u8; PROOF_BYTES] {
+        Sha256::new()
+            .chain_update(b"prism3d:hosted-workshop-intent:v1")
+            .chain_update(self.request.id().uuid().as_bytes())
+            .chain_update(self.request.nonce().as_bytes())
+            .chain_update(self.request.started_at.unix_seconds().to_be_bytes())
+            .chain_update(self.request.expires_at().unix_seconds().to_be_bytes())
+            .chain_update(self.browser)
+            .chain_update(self.tab)
+            .finalize()
+            .into()
+    }
 }
 
 impl fmt::Debug for PendingApproval {

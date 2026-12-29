@@ -92,6 +92,7 @@ impl Fixture {
             session_key: Arc::new(KEY),
             public_url: "http://localhost".into(),
             providers: Arc::default(),
+            hosted_approvals: None,
             http: reqwest::Client::new(),
             web_index: None,
             login_index: None,

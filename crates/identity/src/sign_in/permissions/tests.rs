@@ -21,6 +21,7 @@ fn host(pool: &Pool) -> AppState {
         session_key: [9; 32].into(),
         public_url: "http://localhost".to_string(),
         providers: Default::default(),
+        hosted_approvals: None,
         http: reqwest::Client::new(),
         web_index: None,
         login_index: None,

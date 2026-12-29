@@ -8,6 +8,7 @@ use axum::http::{StatusCode, header};
 use axum::response::Response;
 use prism3d_host_db::Pool;
 
+use crate::hosted_approval::HostedApprovals;
 use crate::{Provider, cookie::SessionKey};
 
 /// Display identity only. Passkey scope always comes from the configured public origin.
@@ -37,6 +38,8 @@ pub struct AppState {
     pub session_key: Arc<SessionKey>,
     pub public_url: String,
     pub providers: Arc<Vec<Provider>>,
+    /// Set only from a trusted hosted registration; local deployments do not need Identity.
+    pub hosted_approvals: Option<Arc<HostedApprovals>>,
     pub http: reqwest::Client,
     /// Self-contained public entry. Never substitute the installed app manifest.
     pub login_index: Option<Arc<str>>,

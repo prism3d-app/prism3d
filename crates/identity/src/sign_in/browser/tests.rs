@@ -104,6 +104,7 @@ fn app_state(pool: &Pool) -> AppState {
         pool: pool.clone(),
         grant_fences: Default::default(),
         providers: Default::default(),
+        hosted_approvals: None,
         session_key: [7; 32].into(),
         public_url: ORIGIN.into(),
         http: reqwest::Client::new(),

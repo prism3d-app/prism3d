@@ -126,6 +126,7 @@ async fn workshop_and_standalone_mount_the_same_worker_under_local_sign_in() {
             session_key: Arc::new([7; 32]),
             public_url: "http://localhost".into(),
             providers: Arc::default(),
+            hosted_approvals: None,
             http: Client::new(),
             web_index: None,
             login_index: None,

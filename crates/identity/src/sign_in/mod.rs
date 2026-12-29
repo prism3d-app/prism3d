@@ -28,7 +28,7 @@ mod preset;
 mod provider;
 mod provider_file;
 mod relying_party;
-mod session;
+pub(crate) mod session;
 mod settings_api;
 mod token_fault;
 

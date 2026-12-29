@@ -12,14 +12,14 @@ use uuid::Uuid;
 
 use super::super::*;
 
-pub(super) const ISSUER: &str = "https://identity.invalid/";
+pub(in crate::hosted_approval) const ISSUER: &str = "https://identity.invalid/";
 pub(super) const ENDPOINT: &str = "https://identity.invalid/approvals/poll";
-pub(super) const HOME_SUBJECT: u128 = 101;
-pub(super) const CLUB_SUBJECT: u128 = 102;
-pub(super) const GITHUB_SUBJECT: u128 = 103;
+pub(in crate::hosted_approval) const HOME_SUBJECT: u128 = 101;
+pub(in crate::hosted_approval) const CLUB_SUBJECT: u128 = 102;
+pub(in crate::hosted_approval) const GITHUB_SUBJECT: u128 = 103;
 const BROKER_KEY_ID: &str = "identity-key";
 
-pub(super) fn time(seconds: u64) -> ServerTime {
+pub(in crate::hosted_approval) fn time(seconds: u64) -> ServerTime {
     ServerTime::from_unix_seconds(seconds)
 }
 
@@ -65,7 +65,7 @@ struct Registration {
     key: DecodingKey,
 }
 
-pub(super) struct Broker {
+pub(in crate::hosted_approval) struct Broker {
     endpoint: Url,
     signing: EncodingKey,
     public: DecodingKey,
@@ -82,17 +82,17 @@ struct Request {
 
 /// Synthetic provider results after the stand-in finishes its provider ceremony.
 #[derive(Clone, Copy)]
-pub(super) enum ProviderEvidence {
+pub(in crate::hosted_approval) enum ProviderEvidence {
     Google,
     GitHub,
 }
 
 impl Broker {
-    pub(super) fn new() -> Self {
+    pub(in crate::hosted_approval) fn new() -> Self {
         Self::at(Url::parse(ENDPOINT).expect("poll URL"))
     }
 
-    pub(super) fn at(endpoint: Url) -> Self {
+    pub(in crate::hosted_approval) fn at(endpoint: Url) -> Self {
         let (signing, public) = keys(1);
         Self {
             endpoint,
@@ -104,11 +104,11 @@ impl Broker {
         }
     }
 
-    fn issuer(&self) -> Url {
+    pub(in crate::hosted_approval) fn issuer(&self) -> Url {
         self.endpoint.join("/").expect("issuer URL")
     }
 
-    pub(super) fn workshop(&mut self, seed: u8, name: &str) -> HostedApprovals {
+    pub(in crate::hosted_approval) fn workshop(&mut self, seed: u8, name: &str) -> HostedApprovals {
         let origin = format!("https://{name}.invalid");
         let installation = InstallationId::from_uuid(Uuid::from_u128(u128::from(seed)));
         let (private, key) = keys(seed);
@@ -133,7 +133,7 @@ impl Broker {
         )
     }
 
-    pub(super) fn register(&mut self, request: &ApprovalRequest) {
+    pub(in crate::hosted_approval) fn register(&mut self, request: &ApprovalRequest) {
         assert!(self.registered.values().any(|registry| {
             registry.id == request.installation() && registry.origin == request.origin().as_str()
         }));
@@ -151,14 +151,22 @@ impl Broker {
         );
     }
 
-    pub(super) fn provider_return(&mut self, id: RequestId, evidence: ProviderEvidence) {
+    pub(in crate::hosted_approval) fn provider_return(
+        &mut self,
+        id: RequestId,
+        evidence: ProviderEvidence,
+    ) {
         self.requests
             .get_mut(&id)
             .expect("registered request")
             .evidence = Some(evidence);
     }
 
-    pub(super) fn confirm(&mut self, id: RequestId, issued: ServerTime) -> Value {
+    pub(in crate::hosted_approval) fn confirm(
+        &mut self,
+        id: RequestId,
+        issued: ServerTime,
+    ) -> Value {
         let registered = self.requests.get(&id).expect("registered request");
         assert!(
             registered.result.is_none(),
@@ -194,7 +202,7 @@ impl Broker {
         payload
     }
 
-    pub(super) fn sign(&self, payload: &Value) -> String {
+    pub(in crate::hosted_approval) fn sign(&self, payload: &Value) -> String {
         sign_with(
             payload,
             "prism3d-approval-result+jwt",

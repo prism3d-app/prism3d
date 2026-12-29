@@ -154,12 +154,12 @@ pub(super) async fn checked_access(
 
 /// Bind a cookie to the current deployment before checking its credential on
 /// either a read snapshot or the caller's existing write transaction.
-pub(super) struct PresentedSession<'a> {
+pub(crate) struct PresentedSession<'a> {
     pub session: Session,
     pub issuer: Option<&'a str>,
 }
 
-pub(super) async fn presented<'a>(
+pub(crate) async fn presented<'a>(
     state: &'a AppState,
     headers: &HeaderMap,
     db: Read<'_, '_>,
@@ -188,6 +188,16 @@ pub(super) async fn presented_for_secret<'a>(
             };
             Some(provider.issuer())
         }
+        Way::Hosted { registration, .. } => {
+            let Some(issuer) = state
+                .hosted_approvals
+                .as_ref()
+                .and_then(|trust| trust.issuer_for(registration, &state.public_url))
+            else {
+                return Ok(None);
+            };
+            Some(issuer)
+        }
         Way::Passkey(_) => None,
     };
     Ok(Some(PresentedSession { session, issuer }))
@@ -207,7 +217,8 @@ pub(super) async fn issue(
 ) -> Result<Issued, IssueError> {
     let now = Utc::now();
     let installation = installation_id(&state.session_key);
-    let issued = browser_sessions::issue(
+    issue_browser(
+        headers,
         tx,
         Proof {
             installation_id: installation,
@@ -223,7 +234,18 @@ pub(super) async fn issue(
         Mode::Personal,
         now,
     )
-    .await?;
+    .await
+}
+
+pub(crate) async fn issue_browser(
+    headers: &HeaderMap,
+    tx: &mut Transaction<'_>,
+    proof: Proof,
+    mode: Mode,
+    now: chrono::DateTime<Utc>,
+) -> Result<Issued, IssueError> {
+    let installation = proof.installation_id;
+    let issued = browser_sessions::issue(tx, proof, mode, now).await?;
     if let Some(previous) = presented_secret(headers) {
         browser_sessions::revoke_cookie(tx, installation, &previous, now).await?;
     }

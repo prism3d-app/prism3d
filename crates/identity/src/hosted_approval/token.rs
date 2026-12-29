@@ -120,6 +120,10 @@ impl BrokerTrust {
         &self.poll_endpoint
     }
 
+    pub(super) fn issuer(&self) -> &str {
+        self.issuer.as_str()
+    }
+
     pub(super) fn verify(
         &self,
         token: &str,

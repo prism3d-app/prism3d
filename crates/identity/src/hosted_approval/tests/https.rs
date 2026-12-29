@@ -19,6 +19,7 @@ pub(in crate::hosted_approval) mod tls;
 struct Issuer {
     endpoint: Url,
     broker: Arc<Mutex<Broker>>,
+    clock: fn() -> ServerTime,
 }
 
 async fn poll_broker(State(issuer): State<Issuer>, headers: HeaderMap, body: Bytes) -> Response {
@@ -39,7 +40,7 @@ async fn poll_broker(State(issuer): State<Issuer>, headers: HeaderMap, body: Byt
         .broker
         .lock()
         .unwrap()
-        .poll(issuer.endpoint, jwt, time(1003))
+        .poll(issuer.endpoint, jwt, (issuer.clock)())
     {
         PollReply::Pending => StatusCode::ACCEPTED.into_response(),
         PollReply::Denied => StatusCode::FORBIDDEN.into_response(),
@@ -93,7 +94,7 @@ impl Operation {
     }
 }
 
-fn endpoint(addr: SocketAddr) -> Url {
+pub(in crate::hosted_approval) fn endpoint(addr: SocketAddr) -> Url {
     Url::parse(&format!(
         "https://identity.invalid:{}/approvals/poll",
         addr.port()
@@ -107,6 +108,20 @@ async fn stub(poll: MethodRouter) -> (Operation, tls::Server) {
     let op = Operation::start(broker.workshop(2, "home"));
     let server = listener.serve(Router::new().route("/approvals/poll", poll));
     (op, server)
+}
+
+pub(in crate::hosted_approval) fn broker_router(
+    endpoint: Url,
+    broker: Arc<Mutex<Broker>>,
+    clock: fn() -> ServerTime,
+) -> Router {
+    Router::new()
+        .route("/approvals/poll", post(poll_broker))
+        .with_state(Issuer {
+            endpoint,
+            broker,
+            clock,
+        })
 }
 
 #[tokio::test]
@@ -124,12 +139,7 @@ async fn real_https_retries_return_the_same_approval_only_for_the_registered_wor
         broker.provider_return(op.pending.request().id(), provider);
     }
     let broker = Arc::new(Mutex::new(broker));
-    let route = Router::new()
-        .route("/approvals/poll", post(poll_broker))
-        .with_state(Issuer {
-            endpoint,
-            broker: broker.clone(),
-        });
+    let route = broker_router(endpoint, broker.clone(), || time(1003));
     let server = listener.serve(route);
     let client = server.client();
     assert!(home.retrieve(&client).await.unwrap().is_none());

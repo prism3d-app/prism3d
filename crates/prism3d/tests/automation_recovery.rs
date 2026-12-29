@@ -269,6 +269,7 @@ impl Release {
             session_key: Arc::new(*common::session_key()),
             public_url: "https://workshop.example".into(),
             providers: Arc::default(),
+            hosted_approvals: None,
             http: reqwest::Client::new(),
             web_index: None,
             login_index: None,

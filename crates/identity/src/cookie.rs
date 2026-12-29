@@ -75,6 +75,7 @@ impl Session {
 pub enum Way {
     Passkey(Uuid),
     Linked { provider: Uuid, link: Uuid },
+    Hosted { registration: Uuid, link: Uuid },
 }
 
 /// A code someone entered to make their profile, and the name they chose.
