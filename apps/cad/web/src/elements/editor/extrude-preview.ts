@@ -24,13 +24,14 @@ function cutIssue(reason: "empty" | "split" | "no-material" | "unavailable", nam
 async function draw(draft: Depth): Promise<Candidate> {
   if (!hasExtent(draft)) return unavailable;
   const input = inputOf(draft);
-  const { open, base, step, target } = draft;
-  if (!("target" in input) || !target) {
+  const { open, base, step } = draft;
+  if (!("target" in input)) {
     const bodies = bodiesOf(await open.previewExtrude(base.number, input));
     return bodies.length ? { bodies } : unavailable;
   }
   const packet = await open.previewCut(base.number, input, step?.id);
-  if (packet?.status === "refused") return { bodies: [], issue: cutIssue(packet.reason, target.name) };
+  if (packet?.status === "refused")
+    return { bodies: [], issue: cutIssue(packet.reason, draft.target?.name ?? "the chosen body") };
   const [original, ...removed] = bodiesOf(packet?.drawing);
   if (!original || !removed.length) return unavailable;
   return {
