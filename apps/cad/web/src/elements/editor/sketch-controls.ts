@@ -123,6 +123,12 @@ interface SketchForm extends FormActions {
   readonly placing: boolean;
 }
 
+function slotLength(shape: SizedInput["shape"], overallLength: number | undefined, units: Units) {
+  if (shape !== "slot") return nothing;
+  const value = overallLength === undefined ? "—" : sizeIn(overallLength, units);
+  return html`<p class="cad-editor-sketch-note">Overall length: <output aria-label="Overall length">${value}</output></p>`;
+}
+
 export function sketchForm({
   sketch,
   units,
@@ -169,12 +175,7 @@ export function sketchForm({
           </label>`,
         )}
       </div>
-      ${
-        sketch.shape === "slot"
-          ? html`<p class="cad-editor-sketch-note">Overall length:
-        <output aria-label="Overall length">${overallLength === undefined ? "—" : sizeIn(overallLength, units)}</output></p>`
-          : nothing
-      }
+      ${slotLength(sketch.shape, overallLength, units)}
       ${issue ? html`<p class="cad-editor-sketch-error" role="alert">${issue}</p>` : nothing}
       <div class="cad-editor-sketch-actions">
         <button type="submit" class="cad-editor-sketch-confirm" data-action="primary"

@@ -30,7 +30,7 @@ function segmentExtents(curve: Segment): readonly Corner[] {
 export function sheetArea(shape?: SketchShape): Area {
   if (!shape) return [-60, -50, 120, 100];
   const { x, y } = shape;
-  if (shape.shape === "line" || shape.shape === "path") {
+  if ("curves" in shape) {
     const points = shape.curves.flatMap(segmentExtents);
     const [u0, v0] = shape.curves[0]?.from ?? [x, y];
     const left = Math.min(u0, ...points.map(([u]) => u));
@@ -182,7 +182,7 @@ function drawSegment(curve: Segment, pending = false) {
 }
 
 function outline(shape: SketchShape, pending: boolean, marker: number) {
-  if (shape.shape === "line" || shape.shape === "path") return shape.curves.map((curve) => drawSegment(curve));
+  if ("curves" in shape) return shape.curves.map((curve) => drawSegment(curve, pending));
   const { x, y } = shape;
   if (shape.shape === "circle") {
     const r = shape.diameter / 2;

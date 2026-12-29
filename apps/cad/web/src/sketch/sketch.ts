@@ -2,11 +2,10 @@ import { buildStep, type InputOf } from "../build/build-step";
 import { StepFailure } from "../build/failure";
 import type { Design, Step } from "../design/design";
 import type { Input } from "../design/fields";
-import { evaluate } from "../design/formula/evaluate";
-import { parameterValues } from "../design/formula/parameters";
 import type { FaceReference } from "../design/references";
 import { readStepInput } from "../design/step-types";
-import type { Plane, Profile } from "../engine/engine";
+import type { Profile } from "../engine/engine";
+import { type CircleAt, circleProfile, readCircle } from "./circle";
 import { type LineAt, type LineShape, lineShape, readLine } from "./line";
 import { type PathAt, type PathShape, pathShape, readPath } from "./path";
 import { type RectangleInput, readRectangle, rectangleInputOf, rectangleProfile } from "./rectangle";
@@ -18,25 +17,26 @@ import {
   resolvedLineSegment,
   resolvedPathSegment,
 } from "./segments";
+import { invalidSlot, readSlot, type SlotAt, type SlotShape, slotProfile } from "./slot";
 
-type CircleAt<T> = {
-  readonly shape: "circle";
-  readonly plane: Plane;
-  readonly x: T;
-  readonly y: T;
-  readonly diameter: T;
-};
 interface FaceSupport {
   readonly face?: FaceReference;
 }
 export type SketchInput = FaceSupport &
-  ((RectangleInput & { readonly shape: "rectangle" }) | CircleAt<string> | LineAt<string> | PathAt<string>);
+  (
+    | (RectangleInput & { readonly shape: "rectangle" })
+    | CircleAt<string>
+    | LineAt<string>
+    | PathAt<string>
+    | SlotAt<string>
+  );
 export type SketchShape = FaceSupport &
   (
     | (NonNullable<ReturnType<typeof readRectangle>> & { readonly shape: "rectangle" })
     | CircleAt<number>
     | LineShape
     | PathShape
+    | SlotShape
   );
 
 const planes = ["xy", "xz", "yz"] as const;
@@ -53,23 +53,6 @@ function invalidSize(input: Input) {
           diameter: false,
         };
   return Object.entries(names).find(([key, required]) => Object.hasOwn(input, key) !== required)?.[0];
-}
-
-function circleFits({ x, y, diameter }: CircleAt<number>) {
-  const radius = diameter / 2;
-  return (
-    radius > 0 &&
-    [x, y].every(
-      (value) =>
-        [value - radius, value + radius].every(Number.isFinite) && value - radius < value && value + radius > value,
-    )
-  );
-}
-
-function circleProfile(circle: CircleAt<number>): Profile | undefined {
-  if (!circleFits(circle)) return undefined;
-  const { plane, x, y, diameter } = circle;
-  return { plane, offset: 0, curves: [{ kind: "circle", item: "rim", centre: [x, y], radius: diameter / 2 }] };
 }
 
 const fields = {
@@ -189,7 +172,34 @@ const pathSketchStep = buildStep({
   },
 });
 
-export const sketchSteps = [originSketchStep, sketchStep, connectedSketchStep, pathSketchStep] as const;
+const slotSketchStep = buildStep({
+  type: "sketch",
+  version: 6,
+  fields: {
+    ...pathFields,
+    shape: { kind: "choice", from: [...pathFields.shape.from, "slot"] },
+    spacing: size,
+    angle: { kind: "formula", of: "angle", optional: true },
+  },
+  invalidField(input) {
+    if (input["shape"] === "slot") return invalidSlot(input);
+    return ["spacing", "angle"].find((key) => Object.hasOwn(input, key)) ?? invalidSketch(input, true);
+  },
+  run(input, site) {
+    const { shape, plane, x, y, spacing, width, angle, face } = input;
+    const sketch =
+      shape === "slot"
+        ? spacing !== undefined &&
+          width !== undefined &&
+          angle !== undefined &&
+          slotProfile({ shape, plane, x, y, spacing, width, angle })
+        : currentProfile({ ...input, shape });
+    if (!sketch) throw new StepFailure({ reason: "impossible", items: [] });
+    return { sketch: face ? { ...sketch, ...site.frame(face, sketch.plane) } : sketch };
+  },
+});
+
+export const sketchSteps = [originSketchStep, sketchStep, connectedSketchStep, pathSketchStep, slotSketchStep] as const;
 
 /** Recognize all saved sketch versions without changing their formulas. */
 export function sketchInputOf(step: Step): SketchInput | undefined {
@@ -213,18 +223,11 @@ export function writeSketchInput({ face, ...input }: SketchInput, step?: Step): 
   return { ...saved, face: { ...named, ...(near && { near }), ...(place && { place }) } };
 }
 
-function readCircle(input: CircleAt<string> & FaceSupport, design: Design): SketchShape | undefined {
-  const parameters = parameterValues(design.parameters);
-  if (!parameters.ok) return undefined;
-  const values = [input.x, input.y, input.diameter].map((text) => evaluate(text, length.of, parameters.values));
-  const [x, y, diameter] = values;
-  if (!x?.ok || !y?.ok || !diameter?.ok) return undefined;
-  const circle = { ...input, x: x.value, y: y.value, diameter: diameter.value };
-  return circleFits(circle) ? circle : undefined;
-}
-
 export function readSketch(input: SketchInput, design: Design): SketchShape | undefined {
-  if (input.shape === "circle") return readCircle(input, design);
+  if (input.shape === "circle" || input.shape === "slot") {
+    const shape = input.shape === "circle" ? readCircle(input, design) : readSlot(input, design);
+    return shape && { ...shape, ...(input.face && { face: input.face }) };
+  }
   if (input.shape === "line" || input.shape === "path") {
     const chain = input.shape === "line" ? readLine(input, design) : readPath(input, design);
     return chain && { ...chain, ...(input.face && { face: input.face }) };

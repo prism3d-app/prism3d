@@ -112,7 +112,9 @@ test("pointer mapping shares the SVG scale and excludes letterboxed space", () =
   expect(pointOnSheet(viewport, area, 310, 120)).toEqual([10, 20]);
   expect(pointOnSheet(viewport, area, 60, 90)).toBeUndefined();
   expect(pointOnSheet({ ...viewport, height: 0 }, area, 290, 160)).toBeUndefined();
-  expect(byPoints(emptySketch("rectangle", "xz"), [10, 20], [-20, 4], "mm")).toEqual({
+  const rectangle = emptySketch("rectangle", "xz");
+  if (rectangle.shape !== "rectangle") throw new Error("Expected a rectangle draft");
+  expect(byPoints(rectangle, [10, 20], [-20, 4], "mm")).toEqual({
     shape: "rectangle",
     plane: "xz",
     x: "-20 mm",

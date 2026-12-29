@@ -37,15 +37,13 @@ function oddArcCrossings(arc: ArcCurve, point: Corner, pixelsPerMm: number) {
 }
 
 export function inside(shape: SketchShape, point: Corner, pixelsPerMm = 1) {
-  if (shape.shape === "line" || shape.shape === "path") {
-    return (
-      !shape.open &&
-      shape.curves.reduce((odd, curve) => {
-        const crossedOddTimes =
-          curve.kind === "arc" ? oddArcCrossings(curve, point, pixelsPerMm) : crossesRay(curve.from, curve.to, point);
-        return odd !== crossedOddTimes;
-      }, false)
-    );
+  if ("curves" in shape) {
+    if ("open" in shape && shape.open) return false;
+    return shape.curves.reduce((odd, curve) => {
+      const crossedOddTimes =
+        curve.kind === "arc" ? oddArcCrossings(curve, point, pixelsPerMm) : crossesRay(curve.from, curve.to, point);
+      return odd !== crossedOddTimes;
+    }, false);
   }
   const [x, y] = point;
   const dx = x - shape.x;
@@ -57,7 +55,8 @@ export function inside(shape: SketchShape, point: Corner, pixelsPerMm = 1) {
 const inRange = (length: number, limit: number) => length >= 0 && length <= limit;
 
 function center(shape: SketchShape): Corner {
-  if (shape.shape === "line" || shape.shape === "path") {
+  if ("curves" in shape) {
+    // Symmetric outlines such as slots balance these samples around their geometric center.
     const points = shape.curves.flatMap((curve) =>
       curve.kind === "arc" ? [curve.from, pointOnArc(curve, 0.5)] : [curve.from],
     );
@@ -68,7 +67,7 @@ function center(shape: SketchShape): Corner {
 }
 
 function outline(shape: SketchShape, pixelsPerMm: number): readonly Corner[] {
-  if (shape.shape === "line" || shape.shape === "path") {
+  if ("curves" in shape) {
     return shape.curves.flatMap((curve) =>
       curve.kind === "arc" ? [curve.from, ...arcInterior(curve, pixelsPerMm)] : [curve.from],
     );
@@ -136,6 +135,6 @@ function sideLines(
   upper: readonly string[],
 ) {
   if (shape.shape === "circle") return [];
-  if (shape.shape === "path") return shape.curves.map(({ from }) => placeSide(from));
+  if ("curves" in shape) return shape.curves.map(({ from }) => placeSide(from));
   return lower.map((point, index) => `${point} ${upper[index]}`);
 }
