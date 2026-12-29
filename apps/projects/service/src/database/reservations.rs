@@ -112,3 +112,27 @@ impl Pool {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_storage_location_stays_pinned_until_its_last_writer_releases_it() {
+        let reservations = Arc::new(Reservations::default());
+        let location = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        assert!(!reservations.pinned(location));
+        let first = reservations.pin(location);
+        let second = reservations.pin(location);
+        let unrelated = reservations.pin(other);
+
+        drop(first);
+        assert!(reservations.pinned(location));
+        drop(second);
+        assert!(!reservations.pinned(location));
+        assert!(reservations.pinned(other));
+        drop(unrelated);
+        assert!(!reservations.pinned(other));
+    }
+}
