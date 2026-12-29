@@ -112,6 +112,31 @@ class Performance(unittest.TestCase):
         self.assertEqual((sample.first, sample.retries, sample.gate, sample.required), ("failure", 1, None, None))
         self.assertEqual((sample.runner_seconds, sample.retry_seconds), (480, 180))
 
+    def test_failed_only_retries_do_not_charge_copied_executions_with_new_job_ids(self) -> None:
+        self.responses[RUNS] = {"workflow_runs": [RUN | {"run_attempt": 3}]}
+        self.responses["actions/runs/42/attempts/1"] = {"conclusion": "failure"}
+        changes = job(1, "changes", "01:08") | {"runner_id": 10}
+        build = job(3, "build", "02:00", 2) | {"runner_id": 20}
+        jobs = [
+            changes | {"id": 2, "run_attempt": 2},
+            build | {"id": 4, "run_attempt": 3},
+            changes,
+            build,
+            build | {"id": 5, "runner_id": 21},
+            build
+            | {"id": 6, "run_attempt": 3, "started_at": "2026-01-01T12:03:00Z", "completed_at": "2026-01-01T12:03:15Z"},
+        ]
+        self.responses[JOBS] = {"total_count": 6, "jobs": jobs}
+        (sample,) = performance.collect(1)
+        self.assertEqual((sample.runner_seconds, sample.retries, sample.retry_seconds), (8, 2, 135))
+
+    def test_copied_only_retry_costs_zero_but_missing_retry_data_is_unknown(self) -> None:
+        original = job(1, "changes", "01:08") | {"runner_id": 10}
+        copied = original | {"id": 2, "run_attempt": 2}
+        self.assertEqual(performance.retry_time([original], [copied]), 0)
+        self.assertIsNone(performance.retry_time([original], []))
+        self.assertEqual(performance.retry_time([], [copied, copied | {"id": 3}]), 16)
+
     def test_only_assigned_cancelled_jobs_consume_time_and_duplicate_ids_count_once(self) -> None:
         cancelled = job(7, "lint", "03:15") | {"conclusion": "cancelled", "runner_id": 23}
         self.responses[RUNS] = {"workflow_runs": [RUN | {"conclusion": "cancelled"}]}

@@ -695,8 +695,10 @@ the last required check. Only the latter counts toward ten minutes.
   integration lanes), broad/shared is mixed, multi-owner or shared, and other has no
   measured owner jobs. Job metadata cannot distinguish cold builds, snapshot hits or
   exact Main baseline waits; check the run logs separately.
-- Runner-minutes sum `started_at` to `completed_at` once per CI job ID, including
+- Runner-minutes sum `started_at` to `completed_at` once per CI job execution, including
   parallel jobs, failures and assigned cancellations. These are **not billed minutes**.
+  A failed-only retry can copy earlier jobs with new IDs. Count a matching runner ID,
+  job name, start and finish only in the earliest attempt that reports that execution.
   Other workflows are excluded. Retries are counted and timed separately in the
   original run's window. Compare totals alongside the measured run counts; incomplete
   listings (over 300 jobs or 100 artifacts/checks per lookup) are unavailable, not zero.

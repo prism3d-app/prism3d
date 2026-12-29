@@ -116,6 +116,23 @@ def runner_time(jobs: Sequence[Document]) -> int | None:
     return total
 
 
+def retry_time(initial: Sequence[Document], repeated: Sequence[Document]) -> int | None:
+    """Failed-only retries copy earlier executions under new job IDs, even across multiple attempts."""
+    if not repeated:
+        return None
+    first_attempt: dict[tuple[int, str, str | None, str | None], int] = {}
+    executed = []
+    for job in sorted([*initial, *repeated], key=lambda row: row["run_attempt"]):
+        attempt = job["run_attempt"]
+        if job.get("runner_id"):
+            key = (job["runner_id"], job["name"], job.get("started_at"), job.get("completed_at"))
+            if first_attempt.setdefault(key, attempt) < attempt:
+                continue
+        if attempt > 1:
+            executed.append(job)
+    return runner_time(executed) if executed else 0
+
+
 def completion(rows: Sequence[Document], name: str, created: datetime) -> int | None:
     matches = [row for row in rows if row["name"] == name]
     if len(matches) != 1 or matches[0]["conclusion"] != "success":
@@ -179,7 +196,15 @@ def measure(run: Document) -> Sample:
     gate = completion(initial, GATE, created) if first == "success" else None
     required = last_required(run_id, run["head_sha"], created, gate) if gate is not None else None
     return Sample(
-        run_id, created, first, retries, scope(initial), gate, required, runner_time(initial), runner_time(repeated)
+        run_id,
+        created,
+        first,
+        retries,
+        scope(initial),
+        gate,
+        required,
+        runner_time(initial),
+        retry_time(initial, repeated),
     )
 
 
