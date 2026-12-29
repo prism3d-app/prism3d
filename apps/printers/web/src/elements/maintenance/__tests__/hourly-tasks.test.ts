@@ -147,7 +147,7 @@ test("a refusal to schedule without print hours leaves the Admin’s draft in th
   expect(hours.valueAsNumber).toBe(18);
 });
 
-test("an interval accepts 9999 print hours but not a larger or fractional interval", async () => {
+test("an interval accepts up to 9999 print hours in whole or half-hour increments", async () => {
   const { screen } = mount(() => answer([], [], [printer]), { session: admin, printer: atlas.id });
   fireEvent.click(await screen.findByRole("button", { name: "Add task" }));
   const form = within(await screen.findByRole("form", { name: "Add task" }));
@@ -157,6 +157,8 @@ test("an interval accepts 9999 print hours but not a larger or fractional interv
   expect(hours.validity.rangeOverflow).toBe(true);
   fireEvent.input(hours, { target: { value: "3.25" } });
   expect(hours.validity.stepMismatch).toBe(true);
+  fireEvent.input(hours, { target: { value: "3.5" } });
+  expect(hours.validity.valid).toBe(true);
   fireEvent.input(hours, { target: { value: "9999" } });
   expect(hours.validity.valid).toBe(true);
 });

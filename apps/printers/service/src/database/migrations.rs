@@ -61,6 +61,7 @@ common_tables! {
     "printer_hours_jobs",
     "printer_hours_snapshots",
     "printer_maintenance",
+    "printer_maintenance_recommendations",
     "printer_maintenance_tasks",
     "printer_positions",
     "printer_power_assignments",

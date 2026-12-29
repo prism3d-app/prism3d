@@ -282,6 +282,7 @@ async fn machines_migrate_twice_without_host_or_production_schema() {
             "maintenance calendar",
             "printer hours",
             "maintenance hour schedules",
+            "recommended maintenance",
         ]
     );
     let tables: Vec<String> = match &db.pool {

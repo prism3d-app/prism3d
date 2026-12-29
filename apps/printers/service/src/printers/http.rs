@@ -158,6 +158,9 @@ async fn connect(
         .insert((&mut tx).into(), access, None)
         .await
         .map_err(internal("printer insert"))?;
+    super::maintenance::recommendations::seed(&mut tx, connection.id, model.id)
+        .await
+        .map_err(internal("seed printer maintenance recommendations"))?;
     if let Some(change) = camera {
         store::save_camera(&mut tx, connection.id, change).await?;
     }
@@ -307,6 +310,7 @@ async fn apply_edit(
         });
     }
     state.sessions.material_changed();
+    state.changes.invalidate_maintenance(id);
     let Some(revision) = restart_as else {
         return Ok(());
     };
@@ -330,16 +334,23 @@ async fn save(
 ) -> ApiResult<bool> {
     let reconnect = changes.reconnect;
     let camera = changes.camera.take();
+    let model = changes.model.id;
     if reconnect && changes.model.protocol == Protocol::PrusaLink {
         store::prusalink_match(&mut tx, changes.target.address, None, Some(id)).await?;
     }
-    let saved = store::update((&mut tx).into(), id, changes)
+    if !store::update((&mut tx).into(), id, changes)
         .await
-        .map_err(internal("printer update"))?;
-    if saved && let Some(change) = camera {
+        .map_err(internal("printer update"))?
+    {
+        return Ok(false);
+    }
+    super::maintenance::recommendations::seed(&mut tx, id, model)
+        .await
+        .map_err(internal("seed printer maintenance recommendations"))?;
+    if let Some(change) = camera {
         store::save_camera(&mut tx, id, change).await?;
     }
-    if saved && reconnect {
+    if reconnect {
         super::materials::retire(&mut tx, id)
             .await
             .map_err(internal("printer material history"))?;
@@ -350,7 +361,7 @@ async fn save(
         }
     }
     tx.commit().await.map_err(internal("printer update"))?;
-    Ok(saved)
+    Ok(true)
 }
 
 /// The session is stopped only once the row is gone, so a refused delete keeps it running.

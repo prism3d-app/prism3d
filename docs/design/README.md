@@ -120,7 +120,17 @@ and [Whichever comes first](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?
 Either interval can make a combined task due; Mark done restarts both. If a
 backdated completion has no known hours, say so. Only measured print time
 advances the hour interval; correcting or resetting the displayed meter is not
-printing. Manufacturer-recommended defaults are separate (#1324).
+printing.
+
+With [#1324](https://github.com/prism3d-app/prism3d/issues/1324), **Recommended tasks**
+shows the manufacturer defaults for the exact saved model. New and existing
+shared printers start with [verified defaults](../../apps/printers/service/src/printers/maintenance/recommendations/catalog-sources.md) on.
+Each task links to its published source, and a range shows both the original
+bounds and the midpoint Prism3D uses. The [range editor](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1687-584)
+preserves halves and uses the same schedule and completion workflow.
+An Admin can turn individual recommendations off or pause all of them
+without pausing custom tasks. Offer **Enter hours** when a recommended
+hour reminder lacks a meter. This is not an onboarding step or printer command.
 
 The [#1321](https://github.com/prism3d-app/prism3d/issues/1321) log remains available
 for standalone work, independent of a task’s schedule.
@@ -132,7 +142,7 @@ Allow backdating and optional free text for the part and note. Show the author a
 [confirmed removal](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1668-1233)
 only for the author and Admins. The [printer removal confirmation](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=488-196)
 says maintenance history is deleted, and removing a printer does not stop an active print.
-Omit print-hour, recommended-task and stock controls until their own issues. No maintenance
+Stock controls are separate. No maintenance
 view or action contacts equipment or blocks, delays or pauses a print.
 
 **Filament** contains **My spools** (`/filament/spools`), **Catalog** (`/filament/catalog`) and **Places** (`/filament/places`). Bare `/filament` opens My spools. Each section stores its own last address and scroll position for the verified visit, like Workspace. Spool labels and stock forms belong to My spools; forms do not become return addresses. The plate check belongs to All printers.

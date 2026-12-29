@@ -64,9 +64,9 @@ test("an offline shared printer keeps maintenance across visits without receivin
     await form.getByRole("button", { name: "Add task" }).click();
     const task = page.getByRole("region", { name: "Tasks" }).getByRole("article", { name: "Check desiccant" });
     await expect(task).toHaveAttribute("data-task-state", "due");
-    expect(ownerRows(machines, () => "select work, part from printer_maintenance_tasks")).toEqual([
-      { work: "Check desiccant", part: "AMS 2" },
-    ]);
+    expect(
+      ownerRows(machines, () => "select work, part from printer_maintenance_tasks where work = 'Check desiccant'"),
+    ).toEqual([{ work: "Check desiccant", part: "AMS 2" }]);
 
     await page.goto("/");
     const link = printer.getByRole("link", { name: "1 maintenance task due" });
@@ -147,3 +147,46 @@ async function exerciseOfflineHours(page: Page) {
   await expect(task).toHaveAttribute("data-task-state", "due");
   await expect(task.getByText("Print hours at the last completion are unavailable.", { exact: false })).toBeVisible();
 }
+
+test("a new printer starts with editable, sourced maintenance recommendations", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Add printer" }).first().click();
+  await page.getByRole("combobox", { name: "Model" }).click();
+  await page.getByRole("option", { name: /Snapmaker U1/ }).click();
+  await page.getByLabel("Printer name").fill("U1 maintenance defaults");
+  await page.getByLabel("Address").fill("127.0.0.1:9090");
+  await page.getByLabel("API key").fill("idle-token");
+  expect((await connectPrinter(page)).status()).toBe(201);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/printers/maintenance");
+  await page
+    .getByRole("navigation", { name: "History by printer" })
+    .getByRole("link", { name: "U1 maintenance defaults" })
+    .click();
+  const region = page.getByRole("region", { name: "Recommended tasks" });
+  await expect(region).toBeVisible();
+  const pogo = page.getByRole("region", { name: "Tasks" }).getByRole("article", { name: /pogo pins/i });
+  await expect(pogo).toHaveAttribute("data-task-recommendation", "default");
+  await expect(pogo).toContainText("4–6 months");
+  await expect(pogo.locator("[data-recommendation-source]")).toHaveAttribute(
+    "href",
+    /^https:\/\/wiki\.snapmaker\.com\//,
+  );
+
+  await pogo.getByRole("button", { name: /Change interval|Edit/ }).click();
+  const form = page.getByRole("form", { name: "Edit task" });
+  const interval = form.locator("[name=interval_count]");
+  await expect(interval).toHaveValue("5");
+  await interval.fill("5.5");
+  await form.getByRole("button", { name: "Save changes" }).click();
+  await expect(pogo).toHaveAttribute("data-task-recommendation", "changed");
+  await page.reload();
+  await expect(pogo).toHaveAttribute("data-task-recommendation", "changed");
+
+  await region.locator("[data-recommendations-manage]").click();
+  await region.getByRole("switch", { name: "Recommended tasks" }).click();
+  await expect(pogo).toHaveAttribute("data-task-state", "paused");
+  await page.reload();
+  await expect(pogo).toHaveAttribute("data-task-state", "paused");
+});

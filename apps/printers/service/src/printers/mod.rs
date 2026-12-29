@@ -57,6 +57,7 @@ pub use changes::Changes;
 pub use hardware::reported_hardware;
 pub use history::capture_names;
 pub(crate) use http::routes;
+pub(crate) use maintenance::recommendations::seed_existing as seed_maintenance_recommendations;
 pub use materials::{MaterialsPort, PlacementPort};
 pub use models::Model;
 pub(crate) use overlays::routes as overlay_routes;
