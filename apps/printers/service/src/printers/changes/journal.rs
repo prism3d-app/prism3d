@@ -23,6 +23,7 @@ pub(super) async fn watch(
     mut cursor: i64,
     mut nudges: broadcast::Receiver<Uuid>,
     mut samples: Option<broadcast::Receiver<(Uuid, Uuid)>>,
+    mut maintenance: broadcast::Receiver<Uuid>,
 ) {
     let mut ticks = tokio::time::interval(GATHER);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);
@@ -31,6 +32,7 @@ pub(super) async fn watch(
         tokio::select! {
             () = source.pool.close_event() => return,
             nudge = nudges.recv() => heap.add(nudge.map_or(Heard::Missed, Heard::Printer)),
+            result = maintenance.recv() => publish_maintenance(&changes, result),
             _ = ticks.tick() => {
                 if let Err(error) = gather(&source.pool, &mut cursor, &mut heap).await {
                     tracing::warn!(%error, "the printer change journal could not be read");
@@ -49,6 +51,13 @@ pub(super) async fn watch(
                 }
             }
         }
+    }
+}
+
+fn publish_maintenance(changes: &Changes, notice: Result<Uuid, broadcast::error::RecvError>) {
+    match notice {
+        Ok(printer) => changes.invalidate_maintenance(printer),
+        Err(_) => changes.send(Message::Reset),
     }
 }
 

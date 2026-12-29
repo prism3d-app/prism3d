@@ -86,6 +86,7 @@ impl Changes {
         sessions: Sessions,
     ) -> Result<Self, sqlx::Error> {
         let nudges = sessions.nudges();
+        let maintenance = sessions.maintenance_wakes();
         let mut changes = Self::default();
         let source = Source {
             pool: pool.clone(),
@@ -95,7 +96,14 @@ impl Changes {
         let cursor = journal::last_position(&source.pool).await?;
         let history = source.sessions.history().clone();
         let samples = history.observed().map(|owner| owner.subscribe());
-        let relay = journal::watch(source, changes.clone(), cursor, nudges, samples);
+        let relay = journal::watch(
+            source,
+            changes.clone(),
+            cursor,
+            nudges,
+            samples,
+            maintenance,
+        );
         let watch = tokio::spawn(async move {
             if let Some(owner) = history.observed() {
                 tokio::select! {

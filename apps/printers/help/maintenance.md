@@ -3,22 +3,32 @@ id: printers.maintenance
 title: Schedule and log printer maintenance
 ---
 
-Open **Printers → Maintenance** to see what is **Due**, what is **Coming up**, and what was **Recently done** across the workshop printers you can use. **Coming up** lists future reminders in date order. Choose **Group by → Printer** for this visit, or save your personal starting view in **Settings → Printers → Default maintenance view**. Open a printer to see all its tasks and its **History**. A due reminder also links there from that printer’s Cards or Compact view.
+Open **Printers → Maintenance** to see what is **Due**, what is **Coming up**, and what was **Recently done** across the workshop printers you can use. Choose **Group by → Printer** for this visit, or save your personal starting view in **Settings → Printers → Default maintenance view**. Open a printer to see its tasks, print hours and **History**. A due reminder also links there from that printer’s Cards or Compact view.
 
 Reminders and the log work while the printer is offline. They don’t send notifications, change printer status, or block, pause or delay a print. Personal Prusa Connect printers without a workshop connection do not have shared tasks or history.
 
 ## Schedule a task
 
 1. Open the printer’s Maintenance page and choose **Add task**. Only an Admin can manage tasks. Tasks are optional.
-2. Name the task and, if useful, name the part it applies to, such as *AMS 2*. Set how often it repeats in calendar days, weeks, months or years.
-3. If the work was already done, enter **Last done** to record it in History. Otherwise, the first countdown starts on the date you add the task, shown under the task.
+2. Name the task and, if useful, name the part it applies to, such as *AMS 2*. Choose **Calendar time**, **Print hours**, or **Whichever comes first**. An hour interval counts time printed by the whole printer, not just that part. A combined reminder becomes due when either interval is reached.
+3. If the task form offers **Last done**, enter it to record earlier work in History. Otherwise, the first countdown starts when you add the task.
 4. To change a task, choose **Edit** on the printer’s Tasks list. Turning a reminder off keeps its task and history; turning it back on uses the same baseline. **Remove task** removes the reminder but keeps completed work in History.
 
 Calendar reminders use UTC: **Mark done** uses today’s date in UTC, and reminders become due at midnight UTC on the due date. Month and year intervals use the same day of the month when it exists, or the last day of the target month otherwise. For example, one month from 31 January 2024 is 29 February 2024.
 
+## Enter or correct print hours
+
+The **Print hours** card shows where the number came from. Prism3D reads the total when the printer reports one; that number can reset. If a printer doesn’t report a total, an Admin can enter its starting hours. Prism3D adds the print time it can verify, including failed and canceled prints when their print time is known.
+
+Choose **Correct** to enter a different total. If the printer reports a number, you can also switch back to using it. Changing the displayed number does not count as printing or erase time already counted toward a task.
+
+Hours may be missing for prints made before the printer was added, while Prism3D wasn’t watching, or when the printer doesn’t report a usable print time. A total from observed jobs is not a lifetime total. If print time isn’t available, you can still use a calendar reminder.
+
 ## Complete a task
 
-Anyone who can use the printer can choose **Mark done**. It saves a History entry under your signed-in profile and starts the next countdown from the date the work was performed, not when you entered it. Choose **Add details** to enter an earlier date or a note, or **Undo** to remove the entry you just made. If you correct or remove an entry, the task uses the latest remaining date performed, or the date the task was added if there are no completions left.
+Anyone who can use the printer can choose **Mark done**. It saves a History entry under your signed-in profile and restarts both intervals on a combined task. Choose **Add details** to enter an earlier date or a note, or **Undo** to remove the entry you just made. If you correct or remove an entry, the task uses the latest remaining completion, or its starting point if there are no completions left.
+
+When you enter an earlier date, Prism3D uses the print-hour evidence for that date if it has it. If the hours at completion aren’t known, Maintenance says so instead of borrowing today’s hours. The calendar interval still works on a combined task, and the next completion with known hours restarts the hour interval.
 
 ## Add an entry
 

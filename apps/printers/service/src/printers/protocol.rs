@@ -13,6 +13,8 @@ use super::prusalink;
 use super::status::PrinterStatus;
 use crate::BambuTrust;
 
+mod hours;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Protocol {

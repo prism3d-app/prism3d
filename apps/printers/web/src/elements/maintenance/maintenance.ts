@@ -14,11 +14,23 @@ import {
   namesResource,
   type Printer,
   type ProfileId,
+  visibleProfiles,
   type WriteResult,
 } from "./api";
 import { editor } from "./editor-view";
-import { heading, messages, type Notice, type PageActions, readStatus, type View, work } from "./presentation";
+import {
+  heading,
+  type Notice,
+  noticeBanner,
+  type PageActions,
+  readStatus,
+  type View,
+  type ViewOptions,
+  work,
+} from "./presentation";
 import "./maintenance.css";
+
+const headingFocus = ".printers-maintenance-title[tabindex]";
 
 class Maintenance extends LitElement {
   private readonly log = new ResourceController<LogAnswer>(this);
@@ -31,7 +43,7 @@ class Maintenance extends LitElement {
   private session: Session | null = null;
   private pending: Change | undefined;
   private notice: Notice | undefined;
-  private focusNext = false;
+  private focusNext: string | undefined;
   private focusCompletion: string | undefined;
 
   constructor() {
@@ -74,7 +86,7 @@ class Maintenance extends LitElement {
       this.session = runtime.session;
       this.resetVisit();
     }
-    const ids = [...new Set(this.entries().map((entry) => entry.author_id))].sort();
+    const ids = visibleProfiles(this.data, this.selected);
     const key = JSON.stringify(ids);
     if (key !== this.profiles) {
       this.profiles = key;
@@ -94,10 +106,8 @@ class Maintenance extends LitElement {
       }
     }
     if (!this.focusNext) return;
-    this.focusNext = false;
-    (
-      this.querySelector<HTMLElement>(".printers-maintenance-title[tabindex]") ?? this.querySelector<HTMLElement>("h1")
-    )?.focus();
+    (this.querySelector<HTMLElement>(this.focusNext) ?? this.querySelector<HTMLElement>("h1"))?.focus();
+    this.focusNext = undefined;
   }
 
   private get selected() {
@@ -118,37 +128,32 @@ class Maintenance extends LitElement {
     return value?.status === "ready" && value.data.status === "ready" ? value.data.log : undefined;
   }
 
-  private entries() {
-    const entries = this.data?.entries ?? [];
-    const selected = this.selected;
-    return selected === null ? entries : entries.filter((entry) => entry.printer_id === selected);
-  }
-
   private href = (printer?: Printer) => appHref(maintenancePath(printer?.id), this.ownerDocument);
 
-  private author = (entry: Entry) => {
+  private profileName = (profile: ProfileId) => {
     const read = this.authors.value;
-    if (read?.status === "ready") {
-      const name = read.data.get(entry.author_id);
-      if (name) return name;
-    }
-    return entry.author_id === this.session?.access.profile ? "You" : "Unknown profile";
+    return (
+      (read?.status === "ready" ? read.data.get(profile) : undefined) ??
+      (profile === this.session?.access.profile ? "You" : undefined)
+    );
   };
 
   private resetVisit() {
     this.view = { kind: "log" };
     this.pending = undefined;
     this.notice = undefined;
-    this.focusNext = false;
+    this.focusNext = undefined;
     this.focusCompletion = undefined;
     this.groupChoice = undefined;
     this.receipts.clear();
   }
 
-  private show = (view: View, notice?: Notice) => {
+  private show = (view: View, { notice, focus = true }: ViewOptions = {}) => {
+    if (focus)
+      this.focusNext =
+        this.view.kind === "edit-hours" && view.kind === "log" ? "[data-maintenance-hours-edit]" : headingFocus;
     this.view = view;
     this.notice = notice;
-    this.focusNext = true;
     this.requestUpdate();
   };
 
@@ -179,18 +184,16 @@ class Maintenance extends LitElement {
   }
 
   private finishWrite(result: WriteResult) {
-    if (result === "failed" || result === "invalid") {
+    if (result === "failed" || result === "invalid" || result === "maintenance_hours_required") {
       this.notice = result;
+      this.focusNext = "[data-maintenance-notice]";
       this.requestUpdate();
       return;
     }
     const notice = result === "missing" || result === "forbidden" || result === "task_off" ? result : undefined;
-    if (this.view.kind === "log") {
-      this.notice = notice;
-      this.requestUpdate();
-    } else {
-      this.show({ kind: "log" }, notice);
-    }
+    if (this.view.kind !== "log") return this.show({ kind: "log" }, { notice });
+    this.notice = notice;
+    this.requestUpdate();
   }
 
   private get actions(): PageActions {
@@ -200,7 +203,8 @@ class Maintenance extends LitElement {
       href: this.href,
       show: this.show,
       write: this.write,
-      author: this.author,
+      author: (entry: Entry) => this.profileName(entry.author_id) ?? "Unknown profile",
+      profileName: this.profileName,
     };
   }
 
@@ -228,7 +232,7 @@ class Maintenance extends LitElement {
     }
     return html`
       ${title}
-      ${this.notice ? html`<p class="banner" role="alert" data-error=${this.notice}>${messages[this.notice]}</p>` : nothing}
+      ${this.notice ? noticeBanner(this.notice) : nothing}
       ${
         view.kind === "log"
           ? work(data, selected, {

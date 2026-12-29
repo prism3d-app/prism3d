@@ -154,19 +154,42 @@ pub(in crate::printers) async fn session_is_current(
     id: Uuid,
     revision: Uuid,
 ) -> sqlx::Result<bool> {
-    let current = Query::select()
+    query_pool!(
+        pool,
+        Query::select().expr(Expr::exists(current_session(id, revision))),
+        query_scalar_with,
+        fetch_one
+    )
+}
+
+/// Hold the same printer binding through a poll's evidence commit.
+pub(in crate::printers) async fn hold_session(
+    tx: &mut crate::database::Transaction<'_>,
+    id: Uuid,
+    revision: Uuid,
+) -> sqlx::Result<bool> {
+    let mut query = current_session(id, revision);
+    lock(&mut query, tx.engine(), sea_query::LockType::Share);
+    let current: Option<i32> = query_tx!(tx, query, query_scalar_with, fetch_optional)?;
+    Ok(current.is_some())
+}
+
+fn current_session(id: Uuid, revision: Uuid) -> SelectStatement {
+    Query::select()
         .expr(1)
         .from(PRINTERS)
         .and_where(Expr::col("id").eq(id))
         .and_where(Expr::col("connection_revision").eq(revision))
         .and_where(Expr::col("address").is_not_null())
-        .take();
-    query_pool!(
-        pool,
-        Query::select().expr(Expr::exists(current)),
-        query_scalar_with,
-        fetch_one
-    )
+        .take()
+}
+
+pub(in crate::printers) fn selected_ids(ids: impl IntoIterator<Item = Uuid>) -> SelectStatement {
+    Query::select()
+        .column("id")
+        .from(PRINTERS)
+        .and_where(Expr::col("id").is_in(ids))
+        .take()
 }
 
 #[cfg(test)]

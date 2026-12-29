@@ -1,4 +1,5 @@
-//! A schedule is a date computed from the log, not a second record of completed work.
+//! A schedule counts from the log, not a second record of completed work.
+mod schedule;
 mod store;
 
 use axum::Json;
@@ -6,15 +7,18 @@ use axum::Router;
 use axum::extract::{Extension, Path, State, rejection::JsonRejection};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::routing::{post, put};
-use chrono::{Datelike, Days, Months, NaiveDate, Utc};
-use serde::{Deserialize, Serialize};
+use chrono::{Datelike, NaiveDate, Utc};
+use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::app::AppState;
 use crate::error::{ApiError, ApiResult, internal, unread_body};
 use crate::permissions::{Access, Action};
 
-use super::{Draft, PART_LIMIT, WORK_LIMIT, check_displayed_access, checked_text, commit, write};
+use super::{
+    Draft, PART_LIMIT, WORK_LIMIT, check_displayed_access, checked_text, commit, meter, write,
+};
+use schedule::Unit;
 
 pub(super) use store::{ScheduledTask, tasks};
 
@@ -22,7 +26,6 @@ const TASKS: &str = "/api/printers/{id}/maintenance-tasks";
 const TASK: &str = "/api/printers/{id}/maintenance-tasks/{task}";
 const COMPLETE: &str = "/api/printers/{id}/maintenance-tasks/{task}/complete";
 const DUE: &str = "/api/printers/maintenance-due";
-const MAX_INTERVAL: i32 = 999;
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
@@ -55,61 +58,14 @@ pub(super) fn performed_date(date: NaiveDate, today: NaiveDate) -> ApiResult<()>
     Ok(())
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-enum Unit {
-    Days,
-    Weeks,
-    Months,
-    Years,
-}
-
-impl Unit {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Days => "days",
-            Self::Weeks => "weeks",
-            Self::Months => "months",
-            Self::Years => "years",
-        }
-    }
-
-    fn after(self, baseline: NaiveDate, count: i32) -> Option<NaiveDate> {
-        let count = u32::try_from(count).ok()?;
-        match self {
-            Self::Days => baseline.checked_add_days(Days::new(count.into())),
-            Self::Weeks => baseline.checked_add_days(Days::new(u64::from(count) * 7)),
-            Self::Months => baseline.checked_add_months(Months::new(count)),
-            Self::Years => baseline.checked_add_months(Months::new(count.checked_mul(12)?)),
-        }
-        .filter(|date| date.year() <= 9999)
-    }
-}
-
-impl TryFrom<String> for Unit {
-    type Error = std::io::Error;
-
-    fn try_from(unit: String) -> Result<Self, Self::Error> {
-        match unit.as_str() {
-            "days" => Ok(Self::Days),
-            "weeks" => Ok(Self::Weeks),
-            "months" => Ok(Self::Months),
-            "years" => Ok(Self::Years),
-            _ => Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "unknown calendar interval",
-            )),
-        }
-    }
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TaskDraft {
     work: String,
     part: Option<String>,
-    interval_count: i32,
-    interval_unit: Unit,
+    interval_count: Option<i32>,
+    interval_unit: Option<Unit>,
+    interval_hours: Option<i32>,
 }
 
 impl TaskDraft {
@@ -121,12 +77,7 @@ impl TaskDraft {
             },
         )?;
         self.part = checked_text(self.part, PART_LIMIT, "maintenance_part")?;
-        if !(1..=MAX_INTERVAL).contains(&self.interval_count) {
-            return Err(ApiError::CodedRefusal {
-                code: "maintenance_interval",
-                reason: "Enter a whole interval from 1 to 999.",
-            });
-        }
+        schedule::validate(self.interval_count, self.interval_unit, self.interval_hours)?;
         Ok(self)
     }
 }
@@ -160,7 +111,8 @@ async fn add(
         performed_date(last_done, date)?;
     }
     let id = Uuid::new_v4();
-    store::insert(&mut tx, printer, id, date, &task)
+    let progress = meter::task_start(&mut tx, printer, task.interval_hours.is_some()).await?;
+    store::insert(&mut tx, printer, id, date, progress, &task)
         .await
         .map_err(internal("create maintenance task"))?;
     if let Some(last_done) = last_done_on {
@@ -189,7 +141,12 @@ async fn edit(
     } = body.map_err(unread_body)?.0;
     let draft = draft.validate()?;
     let (mut tx, _, _grant) = write(&state, &headers, printer.into(), Action::Administer).await?;
-    store::edit(&mut tx, printer, task, draft, enabled).await?;
+    let progress = if draft.interval_hours.is_some() {
+        meter::task_start(&mut tx, printer, true).await?
+    } else {
+        None
+    };
+    store::edit(&mut tx, printer, task, draft, enabled, progress).await?;
     commit(tx, &state, printer.into(), StatusCode::NO_CONTENT).await
 }
 
@@ -218,6 +175,7 @@ async fn complete(
         },
     )
     .await?;
+    meter::lock(&mut tx, printer).await?;
     let description = store::active_description(&mut tx, printer, task).await?;
     let entry = record(&mut tx, printer, task, &actor, today(), description).await?;
     commit(tx, &state, printer.into(), StatusCode::CREATED).await?;
@@ -238,7 +196,12 @@ async fn record(
         part,
         note: None,
     };
-    super::store::add(tx, printer.into(), actor.profile(), draft, Some(task))
+    let print_progress = meter::completion(tx, printer, performed_on).await?;
+    let completion = super::store::Completion {
+        task,
+        print_progress,
+    };
+    super::store::add(tx, printer.into(), actor.profile(), draft, Some(completion))
         .await
         .map_err(internal("record maintenance completion"))
 }
@@ -254,26 +217,4 @@ async fn due(
         .map_err(internal("read due maintenance counts"))?;
     super::super::access::confirm(&state, &headers, &actor).await?;
     Ok(([(header::CACHE_CONTROL, "private, no-store")], Json(due)))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Unit;
-
-    #[test]
-    fn calendar_intervals_use_days_and_clamp_to_the_last_day_of_the_target_month() {
-        for (unit, count, baseline, expected) in [
-            (Unit::Days, 1, "2024-02-28", "2024-02-29"),
-            (Unit::Weeks, 1, "2024-02-26", "2024-03-04"),
-            (Unit::Months, 1, "2024-01-31", "2024-02-29"),
-            (Unit::Months, 1, "2025-01-31", "2025-02-28"),
-            (Unit::Months, 2, "2024-01-31", "2024-03-31"),
-            (Unit::Years, 1, "2024-02-29", "2025-02-28"),
-        ] {
-            assert_eq!(
-                unit.after(baseline.parse().unwrap(), count),
-                Some(expected.parse().unwrap())
-            );
-        }
-    }
 }

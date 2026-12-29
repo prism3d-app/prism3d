@@ -13,6 +13,7 @@ mod fans;
 mod finish_photo;
 mod hardware;
 mod history;
+pub(crate) mod hours;
 mod http;
 mod inputs;
 pub(crate) mod job_alerts;
