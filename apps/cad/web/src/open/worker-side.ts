@@ -1,5 +1,6 @@
 import type { Result } from "@prism3d/shared/cad/result";
 import type { BuildStep } from "../build/build-step";
+import { CUT_UNAVAILABLE } from "../build/cut-preview";
 import { type Design, EMPTY_DESIGN, randomId } from "../design/design";
 import type { StepTypes } from "../design/step-types";
 import type { discardSaved, keepDraft } from "../drafts/drafts";
@@ -7,6 +8,7 @@ import type { Engine } from "../engine/engine";
 import { type Files, type PackageContent, type ReadPackage, readPackage, writePackage } from "../package/package";
 import { DesignSession, type Snapshot } from "../session/session";
 import { followChanges } from "./changes";
+import { cutDrawing } from "./cut-preview";
 import { type Drawn, DrawPublication, drawnBody, standaloneDrawing } from "./drawing";
 import { Keeper, type Kept } from "./keeper";
 import type { FromWorker, Keeping, SeparateDrawing, Shown, ToWorker } from "./worker-messages";
@@ -73,6 +75,7 @@ export class WorkerSide {
     const session = this.#session;
     if (message.type === "measure") return this.#measure(message);
     if (message.type === "preview-extrude") return this.#previewExtrude(message);
+    if (message.type === "preview-cut") return this.#previewCut(message);
     if (message.type === "prepare-face-repair") return this.#prepareFaceRepair(message.id, message.seen);
     if (message.type === "replace-face") return this.#replaceFace(message);
     if (!session) throw new Error(`${message.type} came before a design was opened`);
@@ -110,6 +113,18 @@ export class WorkerSide {
       const body = this.#session?.previewExtrude(seen, input);
       return body && standaloneDrawing([body]);
     });
+  }
+
+  #previewCut({ id, seen, input, editing }: Extract<ToWorker, { type: "preview-cut" }>) {
+    const { send, onFault } = this.options;
+    try {
+      const result = this.#session?.previewCut(seen, input, editing);
+      const preview = result?.status === "ready" ? cutDrawing(result.bodies) : result;
+      send({ type: "cut-preview-drawn", id, preview });
+    } catch (error) {
+      onFault(error);
+      send({ type: "cut-preview-drawn", id, preview: CUT_UNAVAILABLE });
+    }
   }
 
   #sendDrawing(type: SeparateDrawing["type"], id: number, draw: () => Drawn | undefined) {

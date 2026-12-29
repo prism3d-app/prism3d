@@ -1,0 +1,86 @@
+import type { ResultBody } from "@prism3d/shared/cad/result";
+import type { Design, Step } from "../design/design";
+import { type Body, type Engine, EngineFailure, type Profile } from "../engine/engine";
+import {
+  type CutInput,
+  type CutRefusal,
+  cutRemainder,
+  extrusionDistance,
+  extrusionInputOf,
+  extrusionSolid,
+  previewStep,
+  readCutInput,
+} from "./extrude";
+import { NOTHING, type Shapes } from "./site";
+
+export type CutPreviewRefused = { readonly status: "refused"; readonly reason: CutRefusal | "unavailable" };
+export const CUT_UNAVAILABLE = { status: "refused", reason: "unavailable" } as const satisfies CutPreviewRefused;
+
+interface CutSite {
+  readonly input: CutInput;
+  readonly original: Body;
+  readonly profile: Profile;
+}
+
+function cutSite(input: CutInput, shapes: Shapes): CutSite | undefined {
+  const original = shapes.bodies.get(input.target.body);
+  const profile = shapes.sketches.get(input.profile.step);
+  return original && profile ? { input, original, profile } : undefined;
+}
+
+/** Keep only the geometry a reopened cut uses, even if an abandoned rebuild replaces its input layer. */
+export function cutSites(steps: readonly Step[], layers: readonly { readonly after: Shapes }[]) {
+  const sites = new Map<string, CutSite>();
+  const enabled = layers[Symbol.iterator]();
+  let before = NOTHING;
+  for (const step of steps) {
+    const input = extrusionInputOf(step);
+    const site = input && "target" in input && cutSite(input, before);
+    if (site) sites.set(step.id, site);
+    if (step.enabled) before = enabled.next().value?.after ?? NOTHING;
+  }
+  return sites;
+}
+
+export function cutPreviewSite(shown: Shapes, sites: ReadonlyMap<string, CutSite>, given: unknown, editing: unknown) {
+  const input = readCutInput(given);
+  if (!input) return undefined;
+  const site = editing === undefined ? cutSite(input, shown) : typeof editing === "string" && sites.get(editing);
+  if (!site || site.input.target.body !== input.target.body || site.input.profile.step !== input.profile.step)
+    return undefined;
+  return { ...site, input };
+}
+
+export function drawCut(
+  engine: Engine,
+  design: Design,
+  { input, original, profile }: CutSite,
+  tolerance: number,
+): { readonly status: "ready"; readonly bodies: readonly ResultBody[] } | CutPreviewRefused {
+  const distance = extrusionDistance(design, input);
+  if (distance === undefined) return CUT_UNAVAILABLE;
+  const step = previewStep(design);
+  const temporary: Body[] = [];
+  try {
+    const tool = extrusionSolid(engine, step, profile, distance);
+    temporary.push(tool);
+    const difference = engine.combine("cut", original, tool);
+    for (const body of difference) temporary.push(body);
+    const result = cutRemainder(engine, original, difference);
+    if (typeof result === "string") return { status: "refused", reason: result };
+
+    const removed = engine.combine("keep", original, tool);
+    for (const body of removed) temporary.push(body);
+    if (!removed.length) return CUT_UNAVAILABLE;
+    const bodies = [original, ...removed].map((body, at) => ({
+      id: `${step}/${at + 1}`,
+      mesh: engine.draw(body, tolerance).mesh,
+    }));
+    return { status: "ready", bodies };
+  } catch (error) {
+    if (!(error instanceof EngineFailure) || error.reason !== "impossible") throw error;
+    return CUT_UNAVAILABLE;
+  } finally {
+    for (const body of temporary) engine.release(body);
+  }
+}

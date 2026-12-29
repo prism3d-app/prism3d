@@ -1,24 +1,27 @@
 import type { ResultBody } from "@prism3d/shared/cad/result";
 import type { Design, Step } from "../design/design";
-import { readInput } from "../design/fields";
+import { type Fields, readInput } from "../design/fields";
 import { evaluate } from "../design/formula/evaluate";
 import { parameterValues } from "../design/formula/parameters";
 import { type Reference, readReference } from "../design/references";
 import { type Body, type Engine, EngineFailure, type Profile } from "../engine/engine";
 import { buildStep, type Site } from "./build-step";
-import { StepFailure } from "./failure";
+import { type Failure, StepFailure } from "./failure";
 
 export type ExtrudeInput = {
   readonly profile: Extract<Reference, { readonly kind: "step" }>;
   readonly distance: string;
 };
 
+export type CutInput = ExtrudeInput & { readonly target: Extract<Reference, { kind: "body" }> };
+
 const fields = {
   profile: { kind: "reference", to: ["step"] },
   distance: { kind: "formula", of: "length" },
 } as const;
+const targetFields = { ...fields, target: { kind: "reference", to: ["body"], optional: true } } as const;
 
-function solid(engine: Pick<Engine, "extrude">, step: string, profile: Profile, distance: number) {
+export function extrusionSolid(engine: Pick<Engine, "extrude">, step: string, profile: Profile, distance: number) {
   if (!(distance > 0)) throw new EngineFailure("impossible");
   return engine.extrude(step, profile, distance);
 }
@@ -28,70 +31,85 @@ export const extrudeStep = buildStep({
   version: 1,
   fields,
   run({ profile, distance }, site) {
-    return added(site, solid(site.engine, site.step, site.sketch(profile), distance));
+    return added(site, extrusionSolid(site.engine, site.step, site.sketch(profile), distance));
   },
 });
 
 const added = (site: Site, body: Body) => ({ bodies: new Map(site.bodies).set(`${site.step}/1`, body) });
 
-type Target = Extract<Reference, { readonly kind: "body" }>;
+export type CutRefusal = Extract<Failure, { reason: "cut" }>["outcome"];
 
-function cut(site: Site, target: Target, tool: Body) {
-  const original = site.body(target);
-  const [result, ...other] = site.engine.combine("cut", original, tool);
-  if (!result) throw new StepFailure({ reason: "cut", outcome: "empty" });
-  if (other.length) throw new StepFailure({ reason: "cut", outcome: "split" });
-  const before = site.engine.volume(original);
-  const removed = before - site.engine.volume(result);
+/** Commit and preview accept exactly the same difference, irrespective of how either uses it. */
+export function cutRemainder(
+  engine: Pick<Engine, "volume">,
+  original: Body,
+  [result, ...other]: readonly Body[],
+): Body | CutRefusal {
+  if (!result) return "empty";
+  if (other.length) return "split";
+  const before = engine.volume(original);
+  const removed = before - engine.volume(result);
   // Ignore roundoff in volume integration when the tool does not remove material.
-  if (!(removed > before * 1e-12)) throw new StepFailure({ reason: "cut", outcome: "no-material" });
+  return removed > before * 1e-12 ? result : "no-material";
+}
+
+function cut(site: Site, target: CutInput["target"], tool: Body) {
+  const original = site.body(target);
+  const result = cutRemainder(site.engine, original, site.engine.combine("cut", original, tool));
+  if (typeof result === "string") throw new StepFailure({ reason: "cut", outcome: result });
   return { bodies: new Map(site.bodies).set(target.body, result) };
 }
 
 export const targetExtrusionStep = buildStep({
   type: extrudeStep.type,
   version: 2,
-  fields: { ...fields, target: { kind: "reference", to: ["body"], optional: true } },
+  fields: targetFields,
   run({ profile, distance, target }, site) {
-    const body = solid(site.engine, site.step, site.sketch(profile), distance);
+    const body = extrusionSolid(site.engine, site.step, site.sketch(profile), distance);
     return target ? cut(site, target, body) : added(site, body);
   },
 });
 
-function readExtrudeInput(given: unknown): ExtrudeInput | undefined {
-  const read = readInput(fields, given);
+function readExtrusion(given: unknown, schema: Fields): ExtrudeInput | CutInput | undefined {
+  const read = readInput(schema, given);
   if (!read.ok) return undefined;
   const profile = readReference(read.value["profile"]);
   const distance = read.value["distance"];
-  return profile?.kind === "step" && typeof distance === "string" ? { profile, distance } : undefined;
+  if (profile?.kind !== "step" || typeof distance !== "string") return undefined;
+  const target = readReference(read.value["target"]);
+  return target?.kind === "body" ? { profile, distance, target } : { profile, distance };
+}
+
+export function readCutInput(given: unknown): CutInput | undefined {
+  const input = readExtrusion(given, targetFields);
+  return input && "target" in input ? input : undefined;
+}
+
+export function extrusionInputOf(step: Step): ExtrudeInput | CutInput | undefined {
+  if (step.type !== extrudeStep.type) return undefined;
+  if (step.version === extrudeStep.version) return readExtrusion(step.input, fields);
+  if (step.version === targetExtrusionStep.version) return readExtrusion(step.input, targetFields);
+  return undefined;
 }
 
 export function extrudeInputOf(step: Step): ExtrudeInput | undefined {
-  if (
-    step.type !== extrudeStep.type ||
-    (step.version !== extrudeStep.version && step.version !== targetExtrusionStep.version)
-  )
-    return undefined;
-  // The new-body editor must not reopen a cut as if it could replace it with a new solid.
-  return readExtrudeInput(step.input);
+  const input = extrusionInputOf(step);
+  return input && !("target" in input) ? input : undefined;
 }
 
 /** Independent of history and the committed scene, but stable for this design state. */
-function previewStep({ steps }: Design) {
+export function previewStep({ steps }: Design) {
   const taken = new Set(steps.map(({ id }) => id));
   let id = "s_preview";
   for (let suffix = 1; taken.has(id); suffix += 1) id = `s_preview${suffix}`;
   return id;
 }
 
-function resolveExtrusion(sketches: ReadonlyMap<string, Profile>, design: Design, given: unknown) {
-  const input = readExtrudeInput(given);
-  const profile = input && sketches.get(input.profile.step);
-  if (!input || !profile) return undefined;
+export function extrusionDistance(design: Design, input: ExtrudeInput) {
   const parameters = parameterValues(design.parameters);
   if (!parameters.ok) return undefined;
   const distance = evaluate(input.distance, fields.distance.of, parameters.values);
-  return distance.ok ? { profile, distance: distance.value } : undefined;
+  return distance.ok ? distance.value : undefined;
 }
 
 export function drawExtrusion(
@@ -101,11 +119,14 @@ export function drawExtrusion(
   given: unknown,
   tolerance: number,
 ): ResultBody | undefined {
-  const resolved = resolveExtrusion(sketches, design, given);
-  if (!resolved) return undefined;
+  const input = readExtrusion(given, fields);
+  const profile = input && sketches.get(input.profile.step);
+  if (!input || !profile) return undefined;
+  const distance = extrusionDistance(design, input);
+  if (distance === undefined) return undefined;
   const step = previewStep(design);
   try {
-    const body = solid(engine, step, resolved.profile, resolved.distance);
+    const body = extrusionSolid(engine, step, profile, distance);
     try {
       return { id: `${step}/1`, mesh: engine.draw(body, tolerance).mesh };
     } finally {

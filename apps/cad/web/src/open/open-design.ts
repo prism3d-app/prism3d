@@ -1,17 +1,20 @@
 import type { OpenSession } from "@prism3d/shared/runtime";
-import type { ExtrudeInput } from "../build/extrude";
+import type { CutInput, ExtrudeInput } from "../build/extrude";
 import type { FacePick } from "../build/face-repair";
 import type { Measurement, ViewPart } from "../build/measurement";
 import { type Design, EMPTY_DESIGN } from "../design/design";
-import { type Drawn, DrawStore } from "./drawing";
+import type { CutPreview } from "./cut-preview";
+import { DrawStore } from "./drawing";
 import { InLibrary } from "./in-library";
 import type { Place } from "./keeper";
 import { OpenWorker, type WorkerNote } from "./open-worker";
 import { keepDrawing, type Origin, opening, openingMessage, placeOf, reopening, workerFailed } from "./origin";
+import { askCurrent } from "./requests";
 import { nameOf, type SavedDesign } from "./saved-design";
 import { startWorker } from "./start-worker";
 import type { Answer, Refused, Shown } from "./worker-messages";
 
+export type { CutPreview } from "./cut-preview";
 export const CAD_ADDRESS = "/workspace/cad";
 
 /** The handle to one open design. Its worker holds the design and the engine, and runs until this is closed. */
@@ -50,7 +53,6 @@ export class OpenDesign implements OpenSession {
     return this.#name;
   }
 
-  /** The revision in Library that it was opened from or saved as. */
   get saved() {
     return this.#library.revision;
   }
@@ -116,19 +118,22 @@ export class OpenDesign implements OpenSession {
     return this.#readDrawing(seen, isCurrent, (worker) => worker.previewExtrude(seen, input));
   }
 
+  /** Separate mesh-only drawing: uncut target first, then the solids the cut would remove. */
+  previewCut(seen: number, input: CutInput, editing?: string): Promise<CutPreview | undefined> {
+    const isCurrent = () => !this.#shown.isBuilding && (editing !== undefined || this.#shown.view?.number === seen);
+    return this.#readDrawing(seen, isCurrent, (worker) => worker.previewCut(seen, input, editing));
+  }
+
   async replaceFace(seen: number, part: FacePick): Promise<Answer | undefined> {
     if (!this.shown.repair || !this.#canEdit(seen)) return undefined;
     return this.#forChange()?.change((id) => ({ type: "replace-face", id, seen, part }));
   }
 
-  undo = () => this.#step("undo");
-  redo = () => this.#step("redo");
+  undo = () => void this.#forChange()?.change((id) => ({ type: "undo", id }));
+  redo = () => void this.#forChange()?.change((id) => ({ type: "redo", id }));
 
-  async #readDrawing(seen: number, isCurrent: () => boolean, ask: (worker: OpenWorker) => Promise<Drawn | undefined>) {
-    const worker = this.#worker;
-    if (!worker || !this.#canEdit(seen) || !isCurrent()) return undefined;
-    const drawing = await ask(worker);
-    return worker === this.#worker && this.#canEdit(seen) && isCurrent() ? drawing : undefined;
+  #readDrawing<T>(seen: number, isCurrent: () => boolean, ask: (worker: OpenWorker) => Promise<T | undefined>) {
+    return askCurrent(() => (this.#canEdit(seen) && isCurrent() ? this.#worker : undefined), ask);
   }
 
   #canEdit(seen: number) {
@@ -140,10 +145,6 @@ export class OpenDesign implements OpenSession {
     this.#hasChanged = true;
     this.editing?.touch();
     return this.#worker;
-  }
-
-  #step(type: "undo" | "redo") {
-    void this.#forChange()?.change((id) => ({ type, id }));
   }
 
   /** Its `.cad` file as it is now, with its last shapes. Undefined when there cannot be one. */
@@ -236,7 +237,6 @@ export class OpenDesign implements OpenSession {
     this.#worker = undefined;
   }
 
-  /** The browser asks before the tab closes or loads again. */
   #warn = (event: Event) => this.isUnkept && event.preventDefault();
 
   #show(shown: Shown) {

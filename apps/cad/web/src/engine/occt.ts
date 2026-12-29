@@ -67,11 +67,27 @@ export class OcctEngine implements Engine {
       const options = { inputFaceHashes, hashUpperBound: HASHES };
       const history = this.#kernel.booleanOp(operations[how], [first], [second], options);
       const all = { shape: keep(history.result), names: followed(this.#kernel, inputs, history) };
-      return this.#kernel.getSubShapes(all.shape, "solid").map((solid) => {
-        const places = this.#kernel.subShapesIndexed(all.shape, solid, "face");
-        return this.#hold({ shape: solid, names: places.map((place) => all.names[place] ?? []) });
-      });
+      return this.#solids(all);
     });
+  }
+
+  #solids({ shape, names }: Named) {
+    const solids = this.#kernel.getSubShapes(shape, "solid");
+    const bodies: Body[] = [];
+    let claimed = 0;
+    try {
+      for (const solid of solids) {
+        const places = this.#kernel.subShapesIndexed(shape, solid, "face");
+        const named = { shape: solid, names: places.map((place) => names[place] ?? []) };
+        claimed += 1; // #hold takes ownership even when it refuses the shape.
+        bodies.push(this.#hold(named));
+      }
+      return bodies;
+    } catch (error) {
+      for (const body of bodies) this.release(body);
+      for (const solid of solids.slice(claimed)) this.#kernel.release(solid);
+      throw error;
+    }
   }
 
   round(step: string, body: Body, edges: readonly { item: string; edge: number }[], radius: number): Body {
@@ -198,16 +214,18 @@ export class OcctEngine implements Engine {
     return names.map((face) => (face.length ? face : [faceNameOf(step, "blend")]));
   }
 
-  #hold(named: Named): Body {
-    if (!this.#kernel.isSolid(named.shape) || !this.#kernel.isValid(named.shape)) {
-      this.#kernel.release(named.shape);
-      throw new EngineFailure("impossible");
+  #hold({ shape, names }: Named): Body {
+    try {
+      if (!this.#kernel.isSolid(shape) || !this.#kernel.isValid(shape)) throw new EngineFailure("impossible");
+      // A face without a name could never be found again, so it is a fault here and not in the design.
+      if (names.some((face) => !face.length)) throw new Error("The engine lost track of a face");
+      const body = { handle: shape };
+      this.#bodies.set(body, { shape, names });
+      return body;
+    } catch (error) {
+      this.#kernel.release(shape);
+      throw error;
     }
-    // A face without a name could never be found again, so it is a fault here and not in the design.
-    if (named.names.some((names) => !names.length)) throw new Error("The engine lost track of a face");
-    const body = { handle: named.shape };
-    this.#bodies.set(body, named);
-    return body;
   }
 
   #named(body: Body) {

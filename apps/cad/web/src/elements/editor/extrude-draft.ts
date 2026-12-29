@@ -1,10 +1,11 @@
-import { type ExtrudeInput, extrudeInputOf } from "../../build/extrude";
+import { type CutInput, type ExtrudeInput, extrusionInputOf } from "../../build/extrude";
 import type { Design, Step } from "../../design/design";
 import { evaluate } from "../../design/formula/evaluate";
 import { parameterValues } from "../../design/formula/parameters";
 import type { DesignState } from "../../design/history";
 import type { OpenDesign } from "../../open/open-design";
 import { readSketch, type SketchShape, sketchInputOf } from "../../sketch/sketch";
+import { namedBodies } from "./bodies";
 import type { Choice } from "./extrude-controls";
 import { withUnit } from "./sketch-input";
 
@@ -25,8 +26,31 @@ export interface Depth extends Editing {
   readonly shape: SketchShape;
   readonly step?: Step | undefined;
   readonly text: string;
+  readonly target?: CutTarget | undefined;
   readonly issue?: string | undefined;
   readonly committing?: boolean;
+}
+
+export type CutTarget = ReturnType<typeof namedBodies>[number];
+
+export interface PickTarget {
+  readonly phase: "target";
+  readonly draft: Depth;
+  readonly targets: readonly CutTarget[];
+  readonly pointed?: CutTarget | undefined;
+}
+
+export type Mode = PickProfile | PickTarget | Depth;
+
+export function statusOf(mode: Mode | undefined) {
+  if (mode?.phase === "pick") return "Select a closed profile to extrude";
+  if (mode?.phase === "target") return "Select the body to cut";
+  const result = mode?.target ? "Cut" : "Extrude";
+  return `${result} preview · ${mode?.step ? "Changes not saved" : "Not added yet"}`;
+}
+
+export function targetsOf(open: OpenDesign) {
+  return namedBodies(open.shown);
 }
 
 export function available(open: OpenDesign | undefined): open is OpenDesign {
@@ -39,17 +63,24 @@ export function profile(step: Step, design: Design): Choice | undefined {
 }
 
 export function existing(open: OpenDesign, step: Step): Depth | undefined {
-  const input = extrudeInputOf(step);
+  const input = extrusionInputOf(step);
   if (!input) return undefined;
   const base = open.shown.state;
   const source = base.design.steps.find(({ id }) => id === input.profile.step);
   const shape = source && profile(source, base.design)?.shape;
-  if (source && shape) return { phase: "depth", open, base, source, shape, step, text: input.distance };
-  return undefined;
+  if (!source || !shape) return undefined;
+  const draft = { phase: "depth", open, base, source, shape, step, text: input.distance } as const;
+  if (!("target" in input)) return draft;
+  const target = targetsOf(open).find(({ id }) => id === input.target.body);
+  return target && { ...draft, target };
 }
 
-export function inputOf({ source, text, base }: Depth): ExtrudeInput {
-  return { profile: { kind: "step", step: source.id }, distance: withUnit(text, base.design.units) };
+export function inputOf({ source, text, base, target }: Depth): ExtrudeInput | CutInput {
+  const input: ExtrudeInput = {
+    profile: { kind: "step", step: source.id },
+    distance: withUnit(text, base.design.units),
+  };
+  return target ? { ...input, target: { kind: "body", body: target.id } } : input;
 }
 
 export function depthOf(draft: Depth) {

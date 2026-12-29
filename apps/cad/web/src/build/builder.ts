@@ -6,6 +6,7 @@ import { sourcesOf } from "../design/references";
 import type { StepTypes } from "../design/step-types";
 import { type Body, type BodyDrawing, type Engine, EngineFailure, type Topology } from "../engine/engine";
 import type { BuildStep } from "./build-step";
+import { CUT_UNAVAILABLE, cutPreviewSite, cutSites, drawCut } from "./cut-preview";
 import { drawExtrusion } from "./extrude";
 import { FaceRepairSite } from "./face-repair";
 import { type Failure, StepFailure } from "./failure";
@@ -71,8 +72,9 @@ function failureOf(error: unknown): Failure {
 export class Builder {
   #layers: readonly Layer[] = [];
   #runs = 0;
-  #ready: readonly BuiltBody[] | undefined;
+  #ready: { readonly design: Design; readonly bodies: readonly BuiltBody[] } | undefined;
   #shown = NOTHING;
+  #shownCuts = cutSites([], []);
   /** Ownership passes here only for shown bodies whose creating layers were dropped. */
   readonly #detached = new Set<Body>();
   readonly #topologies = new WeakMap<Body, Topology>();
@@ -109,7 +111,7 @@ export class Builder {
       await pause();
       if (run !== this.#runs) return undefined;
     }
-    this.#ready = bodies;
+    this.#ready = { design, bodies };
     return { ok: true, bodies };
   }
 
@@ -121,7 +123,8 @@ export class Builder {
 
   /** A finished build isn't necessarily shown. Only publication replaces the retained solids. */
   show(bodies: readonly BuiltBody[]) {
-    if (bodies !== this.#ready) throw new Error("Only the latest completed build can be shown");
+    if (bodies !== this.#ready?.bodies) throw new Error("Only the latest completed build can be shown");
+    this.#shownCuts = cutSites(this.#ready.design.steps, this.#layers);
     this.#ready = undefined;
     for (const body of this.#detached) this.engine.release(body);
     this.#detached.clear();
@@ -134,6 +137,14 @@ export class Builder {
 
   previewExtrude(design: Design, input: unknown) {
     return drawExtrusion(this.engine, this.#shown.sketches, design, input, DRAWN_WITHIN);
+  }
+
+  previewCut(design: Design, input: unknown, editing: unknown, from: "shown" | "failed") {
+    const site =
+      from === "shown"
+        ? cutPreviewSite(this.#shown, this.#shownCuts, input, editing)
+        : cutPreviewSite(NOTHING, cutSites(design.steps, this.#layers), input, editing);
+    return site ? drawCut(this.engine, design, site, DRAWN_WITHIN) : CUT_UNAVAILABLE;
   }
 
   get #after() {
@@ -224,6 +235,7 @@ export class Builder {
   #dropFrom(at: number) {
     if (at >= this.#layers.length) return;
     const shown = new Set(this.#shown.bodies.values());
+    for (const { original } of this.#shownCuts.values()) shown.add(original);
     for (const { made } of this.#layers.slice(at)) {
       for (const body of made) {
         if (shown.has(body)) this.#detached.add(body);
