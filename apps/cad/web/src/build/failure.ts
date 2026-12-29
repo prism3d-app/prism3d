@@ -4,6 +4,8 @@ export type Failure =
   | { readonly reason: "source"; readonly step: string }
   /** What this field points at is gone, or could be several things. The person picks again. */
   | { readonly reason: "missing" | "ambiguous"; readonly field: string }
+  /** The first cut operation can only keep one solid and must remove material. */
+  | { readonly reason: "cut"; readonly outcome: "empty" | "split" | "no-material" }
   /** The shape cannot be made. The items are those at fault, when the engine knows. */
   | { readonly reason: "impossible"; readonly items: readonly string[] };
 

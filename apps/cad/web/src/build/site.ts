@@ -26,6 +26,7 @@ function noting(engine: Engine, topology: TopologyOf, made: Set<Body>): Modeling
     extrude: (...given) => note(engine.extrude(...given)),
     combine: (...given) => engine.combine(...given).map(note),
     round: (...given) => note(engine.round(...given)),
+    volume: (body) => engine.volume(body),
     topology,
   };
 }

@@ -23,7 +23,7 @@ export type InputOf<F extends Fields> = {
 };
 
 /** The engine calls a step can make. What it makes on the way is let go for it. */
-export type Modeling = Pick<Engine, "extrude" | "combine" | "round" | "topology">;
+export type Modeling = Pick<Engine, "extrude" | "combine" | "round" | "topology" | "volume">;
 
 /** What a step can see: what the steps before it left. Asking for something that is gone fails the step. */
 export interface Site {

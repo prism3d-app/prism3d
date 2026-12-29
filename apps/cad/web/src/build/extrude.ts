@@ -4,8 +4,9 @@ import { readInput } from "../design/fields";
 import { evaluate } from "../design/formula/evaluate";
 import { parameterValues } from "../design/formula/parameters";
 import { type Reference, readReference } from "../design/references";
-import { type Engine, EngineFailure, type Profile } from "../engine/engine";
-import { buildStep } from "./build-step";
+import { type Body, type Engine, EngineFailure, type Profile } from "../engine/engine";
+import { buildStep, type Site } from "./build-step";
+import { StepFailure } from "./failure";
 
 export type ExtrudeInput = {
   readonly profile: Extract<Reference, { readonly kind: "step" }>;
@@ -27,8 +28,33 @@ export const extrudeStep = buildStep({
   version: 1,
   fields,
   run({ profile, distance }, site) {
+    return added(site, solid(site.engine, site.step, site.sketch(profile), distance));
+  },
+});
+
+const added = (site: Site, body: Body) => ({ bodies: new Map(site.bodies).set(`${site.step}/1`, body) });
+
+type Target = Extract<Reference, { readonly kind: "body" }>;
+
+function cut(site: Site, target: Target, tool: Body) {
+  const original = site.body(target);
+  const [result, ...other] = site.engine.combine("cut", original, tool);
+  if (!result) throw new StepFailure({ reason: "cut", outcome: "empty" });
+  if (other.length) throw new StepFailure({ reason: "cut", outcome: "split" });
+  const before = site.engine.volume(original);
+  const removed = before - site.engine.volume(result);
+  // Ignore roundoff in volume integration when the tool does not remove material.
+  if (!(removed > before * 1e-12)) throw new StepFailure({ reason: "cut", outcome: "no-material" });
+  return { bodies: new Map(site.bodies).set(target.body, result) };
+}
+
+export const targetExtrusionStep = buildStep({
+  type: extrudeStep.type,
+  version: 2,
+  fields: { ...fields, target: { kind: "reference", to: ["body"], optional: true } },
+  run({ profile, distance, target }, site) {
     const body = solid(site.engine, site.step, site.sketch(profile), distance);
-    return { bodies: new Map(site.bodies).set(`${site.step}/1`, body) };
+    return target ? cut(site, target, body) : added(site, body);
   },
 });
 
@@ -41,7 +67,12 @@ function readExtrudeInput(given: unknown): ExtrudeInput | undefined {
 }
 
 export function extrudeInputOf(step: Step): ExtrudeInput | undefined {
-  if (step.type !== extrudeStep.type || step.version !== extrudeStep.version) return undefined;
+  if (
+    step.type !== extrudeStep.type ||
+    (step.version !== extrudeStep.version && step.version !== targetExtrusionStep.version)
+  )
+    return undefined;
+  // The new-body editor must not reopen a cut as if it could replace it with a new solid.
   return readExtrudeInput(step.input);
 }
 
