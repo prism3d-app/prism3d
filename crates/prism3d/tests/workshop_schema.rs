@@ -155,7 +155,23 @@ async fn assert_owner_schema(pool: &Pool, owners: [bool; 4]) {
     for (name, expected) in names.into_iter().zip(owners.into_iter().chain([false; 6])) {
         assert_eq!(machines::has_relation(pool, name).await, expected, "{name}");
     }
+    assert_eq!(
+        machines::has_relation(pool, "browser_sessions").await,
+        owners[0]
+    );
     assert!(!machines::has_column(pool, "jobs", "dispatch_review_id").await);
+    let latest = match owners {
+        [true, false, false, false] => Some(common::HOST_SCHEMA_VERSION),
+        [false, true, false, false] => Some(machines::SCHEMA_VERSION),
+        [false, false, true, false] => Some(6),
+        [false, false, false, true] => Some(1),
+        [false, false, false, false] => None,
+        _ => panic!("each database fixture expects at most one owner"),
+    };
+    assert_migration_history(pool, latest).await;
+}
+
+async fn assert_migration_history(pool: &Pool, latest: Option<u64>) {
     let histories: Vec<String> = machines_sql!(
         pool,
         |pg| sqlx::query_scalar(
@@ -172,30 +188,21 @@ async fn assert_owner_schema(pool: &Pool, owners: [bool; 4]) {
         .await
     )
     .unwrap();
-    if owners.into_iter().any(|installed| installed) {
-        assert_eq!(histories, ["_sqlx_migrations"]);
-        let versions: Vec<i64> = machines_sql!(
-            pool,
-            sqlx::query_scalar("select version from _sqlx_migrations order by version"),
-            fetch_all
-        )
-        .unwrap();
-        let [host, machines, filament, _] = owners;
-        assert_eq!(
-            versions,
-            if machines {
-                (1..=i64::try_from(machines::SCHEMA_VERSION).unwrap()).collect()
-            } else if filament {
-                vec![1, 2, 3, 4, 5, 6]
-            } else if host {
-                vec![1, 2, 3, 4]
-            } else {
-                vec![1]
-            }
-        );
-    } else {
+    let Some(latest) = latest else {
         assert!(histories.is_empty());
-    }
+        return;
+    };
+    assert_eq!(histories, ["_sqlx_migrations"]);
+    let versions: Vec<i64> = machines_sql!(
+        pool,
+        sqlx::query_scalar("select version from _sqlx_migrations order by version"),
+        fetch_all
+    )
+    .unwrap();
+    assert_eq!(
+        versions,
+        (1..=i64::try_from(latest).unwrap()).collect::<Vec<_>>()
+    );
 }
 
 #[tokio::test]
@@ -285,14 +292,15 @@ async fn migrate_provisions_fresh_sqlite_host_and_machines_without_preparing_sig
         .unwrap();
     assert!(prism3d_host::validate_local_database(&host).await.unwrap());
     let host = host.sqlite().expect("native SQLite Host");
-    let (profiles, codes, keys): (i64, i64, i64) = sqlx::query_as(
+    let (profiles, codes, keys, sessions): (i64, i64, i64, i64) = sqlx::query_as(
         "select (select count(*) from profiles), (select count(*) from join_codes),
-                (select count(*) from ai_settings_key_check)",
+                (select count(*) from ai_settings_key_check),
+                (select count(*) from browser_sessions)",
     )
     .fetch_one(host)
     .await
     .unwrap();
-    assert_eq!((profiles, codes, keys), (0, 0, 0));
+    assert_eq!((profiles, codes, keys, sessions), (0, 0, 0, 0));
 }
 
 #[tokio::test]

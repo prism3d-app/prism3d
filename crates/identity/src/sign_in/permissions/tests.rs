@@ -1,13 +1,15 @@
 use super::*;
 use crate::cookie::{Way, way_cookie};
 use crate::sign_in::{Target, admitted, authorize};
-use crate::{ForwardedIdentity, Product};
+use crate::{ForwardedIdentity, Product, Provider};
 use serde_json::json;
 use test_support::HostDatabase;
 
 const ADMIN: Uuid = Uuid::from_u128(10);
 const USER: Uuid = Uuid::from_u128(20);
 const PRINTER: Uuid = Uuid::from_u128(30);
+const PROVIDER: Uuid = Uuid::from_u128(40);
+const LINK: Uuid = Uuid::from_u128(50);
 
 fn host(pool: &Pool) -> AppState {
     AppState {
@@ -47,13 +49,37 @@ async fn signed_in(host: &AppState, profile: Uuid, role: &str) -> HeaderMap {
         ])
         .take();
     query_pool!(&host.pool, insert, query_with, execute).unwrap();
-    let cookie = way_cookie(&host.session_key, Way::Passkey(credential), profile, 0);
+    cookie_headers(&way_cookie(
+        &host.session_key,
+        Way::Passkey(credential),
+        profile,
+        0,
+    ))
+}
+
+fn cookie_headers(cookie: &str) -> HeaderMap {
     let mut headers = HeaderMap::new();
     headers.insert(
         header::COOKIE,
         format!("prism3d_session={cookie}").parse().unwrap(),
     );
     headers
+}
+
+fn provider(issuer: &str) -> Provider {
+    Provider {
+        id: PROVIDER,
+        name: "Fixture provider".into(),
+        protocol: "oidc".into(),
+        issuer_url: Some(issuer.into()),
+        authorize_url: None,
+        token_url: None,
+        user_url: None,
+        scope: None,
+        response_mode: "query".into(),
+        client_id: "fixture-client".into(),
+        client_secret: "fixture-secret".into(),
+    }
 }
 
 #[tokio::test]
@@ -96,6 +122,88 @@ async fn unreadable_authority_is_not_a_signed_out_or_admitted_session() {
         current(&host, &user).await,
         Err(sqlx::Error::PoolClosed)
     ));
+}
+
+#[tokio::test]
+async fn provider_cookies_use_the_same_binding_for_admission_and_write_rechecks() {
+    let database = HostDatabase::start().await;
+    let mut host = host(&database.pool);
+    let _local = signed_in(&host, USER, "user").await;
+    let issuer = "https://identity.workshop.example";
+    let link = Query::insert()
+        .into_table("profile_sign_ins")
+        .columns([
+            "issuer",
+            "subject",
+            "profile_id",
+            "provider_name",
+            "link_id",
+        ])
+        .values_panic([
+            issuer.into(),
+            "fixture-subject".into(),
+            USER.into(),
+            "Fixture provider".into(),
+            LINK.into(),
+        ])
+        .take();
+    query_pool!(&host.pool, link, query_with, execute).unwrap();
+    let headers = cookie_headers(&way_cookie(
+        &host.session_key,
+        Way::Linked {
+            provider: PROVIDER,
+            link: LINK,
+        },
+        USER,
+        0,
+    ));
+
+    for (providers, expected) in [
+        (vec![provider(issuer)], Ok(ForwardedIdentity::User(USER))),
+        (vec![], Err(StatusCode::UNAUTHORIZED)),
+        (
+            vec![provider("https://replacement.workshop.example")],
+            Err(StatusCode::UNAUTHORIZED),
+        ),
+    ] {
+        host.providers = providers.into();
+        assert_eq!(authorize(&host, &headers, Target::Profile).await, expected);
+        let mut tx = host.pool.begin().await.unwrap();
+        assert_eq!(
+            recheck(&host, &headers, &mut tx, Action::ViewWorkshop)
+                .await
+                .unwrap(),
+            expected.is_ok()
+        );
+        tx.rollback().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn read_only_admission_uses_the_committed_grant_without_waiting_for_a_writer() {
+    let database = HostDatabase::start().await;
+    let host = host(&database.pool);
+    let headers = signed_in(&host, USER, "user").await;
+    let mut writer = host.pool.begin().await.unwrap();
+    let suspend = Query::update()
+        .table("profiles")
+        .value("suspended", true)
+        .and_where(Expr::col("id").eq(USER))
+        .take();
+    prism3d_host_db::query_tx!(&mut writer, suspend, query_with, execute).unwrap();
+
+    let admitted = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        authorize(&host, &headers, Target::Profile),
+    )
+    .await
+    .expect("read admission does not wait on an uncommitted grant writer");
+    assert_eq!(admitted, Ok(ForwardedIdentity::User(USER)));
+    writer.commit().await.unwrap();
+    assert_eq!(
+        authorize(&host, &headers, Target::Profile).await,
+        Err(StatusCode::UNAUTHORIZED)
+    );
 }
 
 #[tokio::test]

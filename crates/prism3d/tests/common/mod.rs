@@ -21,6 +21,8 @@ use prism3d_identity::{Host, Product};
 use serde_json::Value;
 use sqlx::PgPool;
 
+pub const HOST_SCHEMA_VERSION: u64 = 5;
+
 /// Test clients and servers in one test binary must agree on the session key.
 pub fn session_key() -> &'static [u8; 32] {
     static KEY: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();

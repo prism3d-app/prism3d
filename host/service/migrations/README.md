@@ -29,8 +29,9 @@ at runtime, not copied into the database. The paired `0002_release_updates`
 migrations add the local release-check consent, its revision and the last
 successful comparison. No row means checks are off. The stored result is
 specific to a product and installed version; it is never a source of update
-authority. Opting out removes the row. Session cookies are not database
-records. Machines device configuration and grants to equipment, Filament
+authority. Opting out removes the row. The current release sign-in cookie
+does not yet use the browser session store described below. Machines device
+configuration and grants to equipment, Filament
 inventory and bindings, Projects data, and the Production queue are not in
 this image and remain independently migrated.
 
@@ -56,6 +57,13 @@ counts are preserved, including evidence above a caller's allocation. At
 either limit Host refuses new actions rather than forgetting old evidence.
 The Host image still has a 64 MiB export cap; the ledger cap does not bound
 the size of other settings. Do not reset the counter or delete receipts.
+
+`0005_browser_sessions` adds the Host's per-browser session store. Session
+secrets are never persisted, only their digests. The store is not yet wired
+to sign-in. Snapshot capture keeps the migration and schema but excludes all
+session rows: PostgreSQL does not export them, and the private SQLite copy
+is cleared and rebuilt before it is published. Restore therefore cannot
+revive a browser session from the image.
 
 ## Recovery handoff
 

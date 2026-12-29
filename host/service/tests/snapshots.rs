@@ -59,7 +59,7 @@ async fn a_lost_reply_reopens_the_original_build_and_verified_host_image_not_cur
             .requirements()
             .any(|r| r == ExternalRequirement::Data(id(11).into()))
     );
-    assert_eq!(image.image.schema_version, SchemaVersion(4));
+    assert_eq!(image.image.schema_version, SchemaVersion(5));
     let stale = client.grant(HandoffAction::Status);
     drop(client);
     fixture.set_profile_version(2).await;
@@ -81,6 +81,71 @@ async fn a_lost_reply_reopens_the_original_build_and_verified_host_image_not_cur
     fixture
         .assert_original_profile(&bytes, image.image.format)
         .await;
+}
+
+#[tokio::test]
+async fn workshop_images_keep_the_session_schema_but_exclude_live_browser_proof() {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use chrono::Utc;
+    use prism3d_identity::{browser_sessions, cookie::Way};
+
+    let fixture = Fixture::new().await;
+    fixture.set_profile_version(1).await;
+    let db = &fixture.db.pool;
+    let now = Utc::now();
+    let mut tx = db.begin().await.unwrap();
+    let issued = browser_sessions::issue(
+        &mut tx,
+        browser_sessions::Proof {
+            installation_id: id(1),
+            profile_id: id(42),
+            access_version: 1,
+            way: Way::Passkey(id(2)),
+            direct_proof_at: Some(now),
+        },
+        browser_sessions::Mode::Personal,
+        now,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let secret = URL_SAFE_NO_PAD.decode(issued.secret.to_cookie()).unwrap();
+    let digest = Sha256::digest(secret);
+
+    let client = fixture.connect();
+    let image = host_image(&ready(client.request().await.unwrap()));
+    let data = read(client.open(Artifact::Image(image)).await.unwrap()).await;
+    match image.image.format {
+        DatabaseFormat::SqliteOnlineBackup => {
+            let copy = tempfile::NamedTempFile::new().unwrap();
+            tokio::fs::write(copy.path(), &data).await.unwrap();
+            let copy = rusqlite::Connection::open(copy.path()).unwrap();
+            let count: i64 = copy
+                .query_row("select count(*) from browser_sessions", [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(count, 0);
+            assert!(
+                !data
+                    .windows(digest.len())
+                    .any(|bytes| bytes == digest.as_slice())
+            );
+        }
+        DatabaseFormat::PostgresExport => {
+            let text = std::str::from_utf8(&data).unwrap();
+            assert!(text.lines().all(|line| {
+                let (table, _): (String, serde_json::Value) = serde_json::from_str(line).unwrap();
+                table != "browser_sessions"
+            }));
+        }
+    }
+    assert!(
+        browser_sessions::current(db.into(), id(1), &issued.secret, now)
+            .await
+            .unwrap()
+            .is_some()
+    );
 }
 
 #[tokio::test]

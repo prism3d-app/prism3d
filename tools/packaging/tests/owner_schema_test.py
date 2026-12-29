@@ -95,16 +95,17 @@ class Schema(unittest.TestCase):
                 [Problem(Rule.SCHEMA, f"machines: missing ['{table}'], unexpected []")],
             )
 
-    def test_host_requires_the_snapshot_journal_and_notifications(self) -> None:
+    def test_host_requires_the_snapshot_journal_notifications_and_browser_sessions(self) -> None:
         checksum = "a" * 96
         old = f"1|t|{checksum}\n2|t|{checksum}\n"
         snapshots = old + f"3|t|{checksum}\n"
-        for history in (old, snapshots, snapshots + f"4|f|{checksum}\n"):
+        notifications = snapshots + f"4|t|{checksum}\n"
+        for history in (old, snapshots, snapshots + f"4|f|{checksum}\n", notifications):
             self.assertEqual(check_history("prism3d", history), [Problem(Rule.HISTORY, "prism3d")])
-        self.assertEqual(check_history("prism3d", snapshots + f"4|t|{checksum}\n"), [])
+        self.assertEqual(check_history("prism3d", notifications + f"5|t|{checksum}\n"), [])
 
-    def test_host_cannot_lose_notification_configuration_or_delivery_evidence(self) -> None:
-        for table in ("notification_destinations", "notification_ledger", "notification_receipts"):
+    def test_host_cannot_lose_notification_or_session_tables(self) -> None:
+        for table in ("notification_destinations", "notification_ledger", "notification_receipts", "browser_sessions"):
             actual = (OWNER_TABLES["prism3d"] | {HISTORY}) - {table}
             self.assertEqual(
                 check_schema("prism3d", "\n".join(actual)),

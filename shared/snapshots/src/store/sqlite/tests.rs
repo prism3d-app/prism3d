@@ -20,7 +20,7 @@ async fn sqlite_refuses_a_symlink_substituted_after_scratch_creation() {
     let other = tempfile::NamedTempFile::new().unwrap();
     symlink(other.path(), &files.scratch).unwrap();
 
-    let result = backup_database(&source, files.clone(), &["sample"]);
+    let result = backup_database(&source, files.clone(), &["sample"], &[]);
     assert!(
         matches!(
             result,

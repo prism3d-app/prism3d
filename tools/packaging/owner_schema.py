@@ -8,6 +8,7 @@ from tools.packaging.checks import Findings, Problem
 OWNER_TABLES = {
     "prism3d": {
         "profiles",
+        "browser_sessions",
         "home_assistant_connection",
         "release_updates",
         "installation_snapshots",
@@ -73,7 +74,7 @@ REMOVED = {
     "_project_migrations",
 }
 MIGRATION_COUNTS = {
-    "prism3d": 4,
+    "prism3d": 5,
     "machines": 17,
     "filament": 6,
     "projects": 10,

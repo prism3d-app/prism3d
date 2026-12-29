@@ -25,6 +25,7 @@ enum Pool {
 pub struct Database {
     pool: Pool,
     migrations: &'static Migrator,
+    without_rows: &'static [&'static str],
 }
 
 impl Database {
@@ -33,6 +34,7 @@ impl Database {
         Self {
             pool: Pool::Sqlite(pool.clone()),
             migrations,
+            without_rows: &[],
         }
     }
 
@@ -41,7 +43,16 @@ impl Database {
         Self {
             pool: Pool::Postgres(pool.clone()),
             migrations,
+            without_rows: &[],
         }
+    }
+
+    /// Keep these declared tables in the schema, but never export their rows.
+    /// Intended for expiring credentials and process authority, not owner data.
+    #[must_use]
+    pub fn without_rows(mut self, tables: &'static [&'static str]) -> Self {
+        self.without_rows = tables;
+        self
     }
 
     pub(super) async fn export(
@@ -49,15 +60,30 @@ impl Database {
         schema: &Schema,
         files: Files,
     ) -> Result<(DatabaseFormat, SchemaVersion, Vec<ObjectRef>), SnapshotError> {
+        if self
+            .without_rows
+            .iter()
+            .any(|table| !schema.tables.contains(table))
+        {
+            return Err(Error::Unsupported.snapshot());
+        }
         let scratch = files.start().await?;
         let (format, result) = match &self.pool {
             Pool::Postgres(pool) => (
                 DatabaseFormat::PostgresExport,
-                postgres::export(pool, self.migrations, schema, scratch, files.limit).await,
+                postgres::export(
+                    pool,
+                    self.migrations,
+                    schema,
+                    scratch,
+                    files.limit,
+                    self.without_rows,
+                )
+                .await,
             ),
             Pool::Sqlite(pool) => (
                 DatabaseFormat::SqliteOnlineBackup,
-                sqlite::export(pool, self.migrations, schema, files).await,
+                sqlite::export(pool, self.migrations, schema, files, self.without_rows).await,
             ),
         };
         let (version, objects) = result.map_err(Error::snapshot)?;

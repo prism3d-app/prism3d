@@ -1,0 +1,273 @@
+//! Persistence for independently revocable browser sessions. These records do
+//! not grant access by themselves: admission must recheck the exact sign-in
+//! method and the current workshop grant on its own Host executor.
+
+use std::fmt;
+
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use chrono::{DateTime, Duration, Utc};
+use prism3d_host_db::{Read, Transaction, query_read, query_tx};
+use sea_query::{Condition, Expr, ExprTrait, Query};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+use crate::cookie::Way;
+
+const TABLE: &str = "browser_sessions";
+const PERSONAL_LIFETIME: Duration = Duration::days(14);
+const SHARED_LIFETIME: Duration = Duration::hours(8);
+const SHARED_IDLE: Duration = Duration::minutes(15);
+const SECRET_BYTES: usize = 32;
+const COOKIE_CHARS: usize = (SECRET_BYTES * 8).div_ceil(6);
+
+/// Default to a shared browser unless the person chose to remember it.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
+pub enum Mode {
+    Personal,
+    #[default]
+    Shared,
+}
+
+impl Mode {
+    const fn stored(self) -> &'static str {
+        match self {
+            Self::Personal => "personal",
+            Self::Shared => "shared",
+        }
+    }
+
+    const fn lifetime(self) -> Duration {
+        match self {
+            Self::Personal => PERSONAL_LIFETIME,
+            Self::Shared => SHARED_LIFETIME,
+        }
+    }
+
+    fn idle_deadline(self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        match self {
+            Self::Personal => None,
+            Self::Shared => Some(now + SHARED_IDLE),
+        }
+    }
+}
+
+/// An opaque random bearer, distinct from the public management ID. The
+/// database keeps only a digest.
+pub struct Secret([u8; SECRET_BYTES]);
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
+        output.write_str("Secret([redacted])")
+    }
+}
+
+impl Secret {
+    /// Parse the canonical browser token, without accepting arbitrary input size.
+    #[must_use]
+    pub fn from_cookie(value: &str) -> Option<Self> {
+        if value.len() != COOKIE_CHARS {
+            return None;
+        }
+        let bytes = URL_SAFE_NO_PAD.decode(value).ok()?;
+        bytes.try_into().ok().map(Self)
+    }
+
+    /// Use only for the outgoing session cookie.
+    #[must_use]
+    pub fn to_cookie(&self) -> String {
+        URL_SAFE_NO_PAD.encode(self.0)
+    }
+
+    fn digest(&self) -> Vec<u8> {
+        Sha256::digest(self.0).to_vec()
+    }
+}
+
+/// Evidence already established by a Host sign-in transaction.
+pub struct Proof {
+    pub installation_id: Uuid,
+    pub profile_id: Uuid,
+    pub access_version: i64,
+    pub way: Way,
+    pub direct_proof_at: Option<DateTime<Utc>>,
+}
+
+/// Session status, without a bearer or bearer digest.
+#[derive(Debug, sqlx::FromRow)]
+pub struct Record {
+    pub id: Uuid,
+    pub profile_id: Uuid,
+    pub access_version: i64,
+    #[sqlx(json)]
+    pub way: Way,
+    pub mode: Mode,
+    pub absolute_deadline: DateTime<Utc>,
+    pub idle_deadline: Option<DateTime<Utc>>,
+    pub direct_proof_at: Option<DateTime<Utc>>,
+}
+
+/// The caller sets a cookie only after it commits the issue transaction.
+pub struct Issued {
+    pub record: Record,
+    pub secret: Secret,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum IssueError {
+    #[error("could not generate a browser session secret")]
+    Random(#[source] getrandom::Error),
+    #[error("could not encode the sign-in method")]
+    Method(#[from] serde_json::Error),
+    #[error("could not store the browser session")]
+    Storage(#[from] sqlx::Error),
+}
+
+/// Insert a browser session into the caller's sign-in transaction. The caller
+/// must establish local authority and pass server time, never a browser clock.
+///
+/// # Errors
+/// Returns a randomness, encoding or storage failure without issuing a cookie.
+pub async fn issue(
+    tx: &mut Transaction<'_>,
+    proof: Proof,
+    mode: Mode,
+    now: DateTime<Utc>,
+) -> Result<Issued, IssueError> {
+    let mut bytes = [0; SECRET_BYTES];
+    getrandom::fill(&mut bytes).map_err(IssueError::Random)?;
+    let secret = Secret(bytes);
+    let record = Record {
+        id: Uuid::new_v4(),
+        profile_id: proof.profile_id,
+        access_version: proof.access_version,
+        way: proof.way,
+        mode,
+        absolute_deadline: now + mode.lifetime(),
+        idle_deadline: mode.idle_deadline(now),
+        direct_proof_at: proof.direct_proof_at,
+    };
+    let insert = Query::insert()
+        .into_table(TABLE)
+        .columns([
+            "id",
+            "installation_id",
+            "profile_id",
+            "secret_digest",
+            "access_version",
+            "way",
+            "mode",
+            "created_at",
+            "last_activity_at",
+            "absolute_deadline",
+            "idle_deadline",
+            "direct_proof_at",
+        ])
+        .values_panic([
+            record.id.into(),
+            proof.installation_id.into(),
+            record.profile_id.into(),
+            secret.digest().into(),
+            record.access_version.into(),
+            serde_json::to_value(record.way)?.into(),
+            record.mode.stored().into(),
+            now.into(),
+            now.into(),
+            record.absolute_deadline.into(),
+            record.idle_deadline.into(),
+            record.direct_proof_at.into(),
+        ])
+        .take();
+    query_tx!(tx, insert, query_with, execute)?;
+    Ok(Issued { record, secret })
+}
+
+/// Look up a live record without counting the read as activity.
+///
+/// # Errors
+/// Returns storage failure rather than treating it as an absent record.
+pub async fn current(
+    db: Read<'_, '_>,
+    installation_id: Uuid,
+    secret: &Secret,
+    now: DateTime<Utc>,
+) -> sqlx::Result<Option<Record>> {
+    let select = Query::select()
+        .columns([
+            "id",
+            "profile_id",
+            "access_version",
+            "way",
+            "mode",
+            "absolute_deadline",
+            "idle_deadline",
+            "direct_proof_at",
+        ])
+        .from(TABLE)
+        .and_where(Expr::col("installation_id").eq(installation_id))
+        .and_where(Expr::col("secret_digest").eq(secret.digest()))
+        .cond_where(live_at(now))
+        .take();
+    query_read!(db, select, query_as_with, fetch_optional)
+}
+
+/// Record deliberate shared-browser activity after admission. Polling, reads
+/// and background work must not call this. An expired record never revives.
+///
+/// # Errors
+/// Returns storage failure; a stale or invalid session returns `false`.
+pub async fn extend_shared(
+    tx: &mut Transaction<'_>,
+    installation_id: Uuid,
+    secret: &Secret,
+    now: DateTime<Utc>,
+) -> sqlx::Result<bool> {
+    let update = Query::update()
+        .table(TABLE)
+        .value("last_activity_at", now)
+        .value("idle_deadline", now + SHARED_IDLE)
+        .and_where(Expr::col("installation_id").eq(installation_id))
+        .and_where(Expr::col("secret_digest").eq(secret.digest()))
+        .and_where(Expr::col("mode").eq(Mode::Shared.stored()))
+        .and_where(Expr::col("last_activity_at").lte(now))
+        .cond_where(live_at(now))
+        .take();
+    Ok(query_tx!(tx, update, query_with, execute)?.rows_affected() == 1)
+}
+
+/// End one browser, scoped to the already authorized profile and installation.
+/// Do not remove or modify the passkey or provider link.
+///
+/// # Errors
+/// Returns storage failure rather than claiming that sign-out took effect.
+pub async fn revoke(
+    tx: &mut Transaction<'_>,
+    installation_id: Uuid,
+    profile_id: Uuid,
+    session_id: Uuid,
+    now: DateTime<Utc>,
+) -> sqlx::Result<bool> {
+    let update = Query::update()
+        .table(TABLE)
+        .value("revoked_at", now)
+        .and_where(Expr::col("installation_id").eq(installation_id))
+        .and_where(Expr::col("profile_id").eq(profile_id))
+        .and_where(Expr::col("id").eq(session_id))
+        .and_where(Expr::col("revoked_at").is_null())
+        .take();
+    Ok(query_tx!(tx, update, query_with, execute)?.rows_affected() == 1)
+}
+
+fn live_at(now: DateTime<Utc>) -> Condition {
+    Condition::all()
+        .add(Expr::col("revoked_at").is_null())
+        .add(Expr::col("absolute_deadline").gt(now))
+        .add(
+            Condition::any()
+                .add(Expr::col("idle_deadline").is_null())
+                .add(Expr::col("idle_deadline").gt(now)),
+        )
+}
+
+#[cfg(test)]
+mod tests;
