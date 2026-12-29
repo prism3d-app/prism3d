@@ -3,8 +3,9 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { appHref } from "../app-path";
 import { approval, type CatalogFailure, type SignedCatalog } from "./catalog";
 import { compatible, type ExtensionManifest, type ExtensionPin, type ExtensionPolicy } from "./manifest";
+import { type ExtensionJob, invoke } from "./worker";
 
-export type { ExtensionManifest, ExtensionPin, ExtensionPolicy, SignedCatalog };
+export type { ExtensionJob, ExtensionManifest, ExtensionPin, ExtensionPolicy, SignedCatalog };
 
 type Failure = CatalogFailure | "incompatible" | "permission" | "integrity" | "cancelled";
 type Activation =
@@ -93,7 +94,7 @@ function authorize(entry: ExtensionManifest, policy: ExtensionPolicy): Failure |
 /** Only the trusted release constructs a store. Neither pins nor fetched bytes choose a key or URL. */
 export function bundledExtensions(publicKey: string, catalog: SignedCatalog) {
   const signed = { ...catalog };
-  return async function activate(
+  async function activate(
     selection: ExtensionPin,
     policy: ExtensionPolicy,
     source: Source,
@@ -116,5 +117,18 @@ export function bundledExtensions(publicKey: string, catalog: SignedCatalog) {
     } catch {
       return blocked(signal?.aborted ? "cancelled" : "unavailable");
     }
-  };
+  }
+
+  async function run(pin: ExtensionPin, policy: ExtensionPolicy, source: Source, job: ExtensionJob) {
+    const lifetime = job.runtime.sessionSignal;
+    if (!lifetime || job.access.aborted) return { status: "access-lost" } as const;
+    const signal = AbortSignal.any([lifetime, job.access, job.cancel]);
+    const result = await activate(pin, policy, source, signal);
+    if (lifetime.aborted || job.access.aborted) return { status: "access-lost" } as const;
+    if (job.cancel.aborted) return { status: "cancelled" } as const;
+    if (result.status === "blocked") return result;
+    return invoke(result.manifest, result.module, lifetime, job);
+  }
+
+  return Object.assign(activate, { run });
 }
