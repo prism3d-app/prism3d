@@ -52,11 +52,8 @@ test("Back keeps each decision and a successful import sends those choices befor
   const printer = select("Place for spools on a printer");
   await within(printer).findByRole("option", { name: "Dryer" });
   choose("Place for Cabinet", petgCabinet);
-  choose("Place for Attic", "new");
-  await shown.updateComplete;
   expect(button("Rename Attic").disabled).toBe(false);
   choose("Place for Attic", "");
-  choose("Place for Garage", "new");
   await shown.updateComplete;
   expect(screen.queryByRole("button", { name: "Rename Attic" })).toBeNull();
   click("Rename Garage");
@@ -236,7 +233,6 @@ test("equal-named reusable types are distinct options and the second survives Ba
 test("clearing a new place's name leaves the file's name", async () => {
   const { sent } = await mountImport();
   await toPlaces();
-  choose("Place for Garage", "new");
   fireEvent.click(await screen.findByRole("button", { name: "Rename Garage" }));
   await screen.findByRole("textbox", { name: "New name for Garage" });
   enter("New name for Garage", "Shed");
@@ -258,12 +254,44 @@ test("a refused place list can be retried; a new location can use existing stora
   await garage.findByRole("option", { name: "Dryer" });
   expect(garage.queryByRole("option", { name: "H3C AMS 1" })).toBeNull();
   choose("Place for Garage", dryer);
-  expect(screen.queryByRole("button", { name: "Rename Garage" })).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Rename Garage" }) === null).toBe(true));
   click("Next: check");
   await screen.findByRole("button", { name: "Import 12 spools" });
   click("Import 12 spools");
   await waitFor(() => expect(window.location.pathname).toBe("/filament/spools"));
-  expect(sent(importRequest)).toMatchObject({ places: { Garage: { place: dryer }, Attic: { not_placed: true } } });
+  expect(sent(importRequest)).toMatchObject({ places: { Garage: { place: dryer } } });
+});
+
+test("Places previews new and close names as new shelves, while unsafe names and printer spools start in Holding", async () => {
+  const locations = [
+    ...preview.places.locations,
+    {
+      kind: "new" as const,
+      text: "Holding",
+      create_name: null,
+      source_ids: ["e31"],
+    },
+  ];
+  const { sent } = await mountImport({
+    [previewRequest]: { body: { ...preview, places: { ...preview.places, locations } } },
+  });
+  await toPlaces();
+  expect(select("Place for Garage").value).toBe("new");
+  expect(select("Place for Cabinet").value).toBe("new");
+  expect(select("Place for Holding").value).toBe("");
+  expect(select("Place for spools on a printer").value).toBe("");
+  click("Rename Cabinet");
+  await screen.findByRole("textbox", { name: "New name for Cabinet" });
+  enter("New name for Cabinet", "Bulk storage");
+  choose("Place for Holding", "new");
+  await screen.findByRole("textbox", { name: "New name for Holding" });
+  enter("New name for Holding", "Spare boxes");
+  click("Next: check");
+  fireEvent.click(await screen.findByRole("button", { name: "Import 12 spools" }));
+  await waitFor(() => expect(window.location.pathname).toBe("/filament/spools"));
+  expect(sent(importRequest)).toMatchObject({
+    places: { Cabinet: { create: true, name: "Bulk storage" }, Holding: { create: true, name: "Spare boxes" } },
+  });
 });
 
 test("a failed place refresh keeps a selected destination visible and warns that it may be stale", async () => {

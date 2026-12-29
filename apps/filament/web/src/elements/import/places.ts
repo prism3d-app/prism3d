@@ -1,6 +1,16 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { counted } from "../../data/format";
-import { type Draft, type Location, type PlaceChoice, type PlaceRef, type Preview, put } from "../../data/import";
+import {
+  createdName,
+  type Draft,
+  type Location,
+  type PlaceChoice,
+  type PlaceRef,
+  type Preview,
+  placeChoice,
+  put,
+} from "../../data/import";
+import { stockLocations } from "../../data/import-tally";
 import { HOLDING } from "../../data/spools";
 import { capabilities } from "../../host";
 import { banner } from "../../ui";
@@ -23,7 +33,8 @@ export function placesStep(
   rename: Renaming,
   id: string,
 ) {
-  const { locations, not_placed: notPlaced } = preview.places;
+  const { not_placed: notPlaced } = preview.places;
+  const locations = stockLocations(preview, draft);
   const stored = locations.filter((location) => location.kind !== "on_printer");
   const printers = locations.filter((location) => location.kind === "on_printer");
   const toCheck = stored.filter((location) => location.kind === "close").length;
@@ -35,11 +46,11 @@ export function placesStep(
         <h2 class="filament-import-card-heading" id=${`${id}-places`}>Places</h2>
         <small class="filament-import-detail">${counted(stored.length, "place", "places")} · ${toCheck} to check</small>
       </div>
-      <small class="filament-import-detail">Exact matches keep their place. Other spools go to Holding unless you choose a place.</small>
+      <small class="filament-import-detail">Exact matches keep their place. Other usable names create a shelf unless you choose Holding or existing storage.</small>
       ${stored.map((location) =>
         placeRow({
           location,
-          choice: draft.places[location.text],
+          choice: placeChoice(location, draft.places),
           storage: storage.places,
           choose,
           rename,
@@ -79,7 +90,7 @@ function named(title: string, detail: string) {
 
 type PlaceRow = {
   readonly location: Location;
-  readonly choice: PlaceChoice | undefined;
+  readonly choice: PlaceChoice;
   readonly storage: readonly PlaceRef[];
   readonly choose: Choose;
   readonly rename: Renaming;
@@ -87,7 +98,7 @@ type PlaceRow = {
 
 function placeRow(row: PlaceRow) {
   const { location, storage } = row;
-  const spools = counted(location.spools, "spool", "spools");
+  const spools = counted(location.source_ids.length, "spool", "spools");
   if (location.kind === "yours")
     return html`
     <div class="filament-import-place">
@@ -98,17 +109,15 @@ function placeRow(row: PlaceRow) {
     const [only] = location.places;
     const near = only && location.places.length === 1 ? only.name : `${location.places.length} of yours`;
     const others = storage.filter((place) => !location.places.some((match) => match.code === place.code));
-    return html`<div class="filament-import-place">
-      ${named(location.text, `${spools} · close to ${near}`)}
-      ${placeSelect(row, [holding, ...options([...location.places, ...others]), create(location)])}
-    </div>`;
+    return choosePlace({ ...row, storage: [...location.places, ...others] }, `${spools} · close to ${near}`);
   }
-  return newPlace(row, spools);
+  const detail = location.create_name === null ? `${spools} · needs a different name to create a shelf` : spools;
+  return choosePlace(row, detail);
 }
 
 /** A select's value is a place code, "new" to create a place, or "" for Holding. */
-function selected(choice: PlaceChoice | undefined) {
-  if (!choice || "not_placed" in choice) return "";
+function selected(choice: PlaceChoice) {
+  if ("not_placed" in choice) return "";
   return "place" in choice ? choice.place : "new";
 }
 
@@ -129,25 +138,24 @@ const options = (places: readonly PlaceRef[]) =>
 
 const holding = html`<option value="">${HOLDING}</option>`;
 
-const create = (location: Location) => html`<option value="new">A new place, ${location.text}</option>`;
-
-function newName({ location, choice, choose }: PlaceRow, spools: string, editing: boolean) {
-  const name = choice && "create" in choice ? (choice.name ?? "") : "";
-  if (!editing) return named(name || location.text, spools);
+function newName({ location, choice, choose }: PlaceRow) {
+  const name = "create" in choice ? (choice.name ?? "") : "";
   return html`<input class="filament-import-field" aria-label=${`New name for ${location.text}`}
-    placeholder=${location.text} .value=${name} @input=${(event: Event) => {
+    placeholder=${location.create_name ?? "New place name"} .value=${name} @input=${(event: Event) => {
       const name = fieldValue(event);
-      choose(location.text, name ? { create: true, name } : { create: true });
+      choose(location.text, name.trim() ? { create: true, name } : { create: true });
     }} />`;
 }
 
-function newPlace(row: PlaceRow, spools: string) {
+function choosePlace(row: PlaceRow, detail: string) {
   const { location, choice, storage, rename } = row;
   const picked = selected(choice);
-  const editing = picked === "new" && rename.names.has(location.text);
+  const editing = picked === "new" && (rename.names.has(location.text) || location.create_name === null);
+  const name = createdName(location, choice) ?? location.create_name;
+  const create = html`<option value="new">${name ? `A new place, ${name}` : "Create a place…"}</option>`;
   return html`
     <div class="filament-import-place">
-      ${newName(row, spools, editing)}
+      ${editing ? newName(row) : named(location.text, detail)}
       ${
         picked === "new" && !editing
           ? html`
@@ -155,12 +163,12 @@ function newPlace(row: PlaceRow, spools: string) {
           @click=${() => rename.start(location.text)}>Rename</button>`
           : nothing
       }
-      ${placeSelect(row, [create(location), holding, ...options(storage)])}
+      ${placeSelect(row, [create, holding, ...options(storage)])}
     </div>`;
 }
 
 function onPrinters(printers: readonly Location[], storage: readonly PlaceRef[], draft: Draft, change: Change) {
-  const spools = printers.reduce((sum, location) => sum + location.spools, 0);
+  const spools = printers.reduce((sum, location) => sum + location.source_ids.length, 0);
   const names = printers.map((location) => location.text).join(", ");
   const note = capabilities().printers ? " · Prism3D never puts an imported spool in an AMS" : "";
   return html`<div class="filament-import-place">

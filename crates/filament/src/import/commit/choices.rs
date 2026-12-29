@@ -31,8 +31,7 @@ pub struct Choices {
     /// spool type of that weight, else on a new one named for it.
     #[serde(default)]
     pub refills: Vec<RefillChoice>,
-    /// Step 3, by the location's `text`. Left out, a location that is yours goes there and any
-    /// other goes to Holding unless `on_printer` applies.
+    /// Step 3, by the location's `text`. Left out, use its preview destination.
     #[serde(default)]
     pub places: BTreeMap<String, PlaceChoice>,
     /// Step 3: where spools of locations on a printer go. Left out, Holding.

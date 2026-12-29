@@ -373,7 +373,7 @@ fn locations_are_your_places_close_ones_new_ones_or_on_a_printer() {
     let seen: Vec<(&str, usize, &Placing)> = places
         .locations
         .iter()
-        .map(|l| (l.text.as_str(), l.spools, &l.placing))
+        .map(|l| (l.text.as_str(), l.source_ids.len(), &l.placing))
         .collect();
     let close = |p: &YourPlace| Placing::Close {
         places: vec![p.into()],
@@ -397,11 +397,19 @@ fn locations_are_your_places_close_ones_new_ones_or_on_a_printer() {
         ]
     );
     assert_eq!(places.not_placed, 2);
-    assert_eq!(places.printer_destination, None);
+    assert_eq!(places.locations[0].source_ids, ["a1", "a2"]);
+    assert_eq!(
+        places
+            .locations
+            .iter()
+            .filter_map(|l| l.create_name.as_deref())
+            .collect::<Vec<_>>(),
+        ["Cabinet Dry", "Rakc A", "Garage"]
+    );
     let summary = &preview.summary;
     assert_eq!(summary.places, 7);
     assert_eq!(summary.places_to_check, 2);
-    assert_eq!(summary.places_to_create, 1);
+    assert_eq!(summary.places_to_create, 3);
     assert_eq!(summary.places_on_printer, 3);
     assert_eq!(summary.not_placed, 2);
 }

@@ -655,7 +655,7 @@ const CHOSEN: &str = r##"[
 ]"##;
 
 #[tokio::test]
-async fn unmapped_locations_default_to_holding_not_the_busiest_shelf() {
+async fn named_locations_create_shelves_while_printer_and_blank_locations_go_to_holding() {
     let service = service().await;
     let (rack, _) = workshop(&service).await;
     check_import_locations(&service, &rack, "on_printer").await;
@@ -675,6 +675,7 @@ async fn check_import_locations(service: &Service, rack: &str, h3c_kind: &str) {
             "place": rack
         }))
         .await;
+    let too_long = "X".repeat(61);
     let file = file_of(&[
         moss("a", json!({ "location": "Shelf: Rack A" })),
         moss("b", json!({ "location": "Shelf: Rack" })),
@@ -682,21 +683,128 @@ async fn check_import_locations(service: &Service, rack: &str, h3c_kind: &str) {
         moss("d", json!({ "location": "Shelf: AMS 1" })),
         moss("h", json!({ "location": "Shelf: H3C" })),
         moss("e", json!({})),
+        moss("f", json!({ "location": too_long })),
+        moss("g", json!({ "location": "Holding" })),
     ]);
     let shown = preview(service, &file).await;
-    let locations = &shown["places"]["locations"];
-    assert_eq!(locations[0]["place"]["code"], rack);
-    assert_eq!(locations[3]["kind"], "on_printer", "AMS in the file");
-    assert_eq!(locations[4]["text"], "H3C");
-    assert_eq!(locations[4]["kind"], h3c_kind);
+    let standalone_name = h3c_kind == "new";
+    let created = if standalone_name { 3 } else { 2 };
+    check_location_preview(&shown, rack, h3c_kind, created);
 
     let (status, answer) = import(service, &file, json!({})).await;
     assert_eq!(status, 201, "{answer}");
-    assert_eq!(answer["places_created"], 0);
+    assert_eq!(answer["places_created"], created);
     let spools = spools(service).await;
-    assert_eq!(spools[1]["place"], "Rack A");
-    let held: Vec<&Value> = spools[2..].iter().map(|spool| &spool["place"]).collect();
-    assert_eq!(held, [&Value::Null; 5]);
+    let destinations: Vec<Value> = spools[1..].iter().map(|s| s["place"].clone()).collect();
+    let h3c = if standalone_name {
+        json!("H3C")
+    } else {
+        Value::Null
+    };
+    assert_eq!(
+        destinations,
+        [
+            json!("Rack A"),
+            json!("Rack"),
+            json!("Garage"),
+            Value::Null,
+            h3c,
+            Value::Null,
+            Value::Null,
+            Value::Null,
+        ]
+    );
+    assert_eq!(spools[2]["home"], "Rack");
+    assert_eq!(spools[3]["home"], "Garage");
+    let (status, again) = import(service, &file, json!({})).await;
+    assert_eq!(status, 201, "{again}");
+    assert_eq!(
+        (again["skipped"].as_u64(), again["places_created"].as_u64()),
+        (Some(8), Some(0))
+    );
+}
+
+fn check_location_preview(shown: &Value, rack: &str, h3c_kind: &str, created: u32) {
+    let locations = &shown["places"]["locations"];
+    assert_eq!(locations[0]["place"]["code"], rack);
+    assert_eq!(locations[1]["kind"], "close");
+    assert_eq!(locations[1]["create_name"], "Rack");
+    assert_eq!(locations[2]["create_name"], "Garage");
+    assert_eq!(locations[3]["kind"], "on_printer", "AMS in the file");
+    assert_eq!(locations[4]["text"], "H3C");
+    assert_eq!(locations[4]["kind"], h3c_kind);
+    assert_eq!(locations[5]["create_name"], Value::Null);
+    assert_eq!(locations[6]["create_name"], Value::Null);
+    assert_eq!(shown["summary"]["places_to_create"], created);
+}
+
+#[tokio::test]
+async fn a_conflicting_new_shelf_name_is_refused_without_overriding_the_existing_place() {
+    let service = service().await;
+    let rack = rack_a(&service).await;
+    let file = file_of(&[
+        moss("a", json!({ "location": "Shelf: Rakc A" })),
+        moss("b", json!({ "location": "Shelf: Garage" })),
+        moss("c", json!({ "location": "Shelf: Attic" })),
+    ]);
+    let before = stored(&service).await;
+    let conflict = json!({ "places": { "Garage": { "create": true, "name": "RACKA" } } });
+    let (status, body) = import(&service, &file, conflict).await;
+    assert_eq!(status, 422, "{body}");
+    assert_eq!(stored(&service).await, before);
+
+    let choices = json!({ "places": {
+        "Rakc A": { "place": rack },
+        "Garage": { "create": true, "name": "Spare shelf" },
+        "Attic": { "not_placed": true }
+    } });
+    let (status, added) = import(&service, &file, choices).await;
+    assert_eq!(status, 201, "{added}");
+    assert_eq!(added["places_created"], 1);
+    let spools = spools(&service).await;
+    let destinations: Vec<&Value> = spools.iter().map(|s| &s["place"]).collect();
+    assert_eq!(
+        destinations,
+        [&json!("Rack A"), &json!("Spare shelf"), &Value::Null]
+    );
+}
+
+#[tokio::test]
+async fn shelves_are_not_created_for_used_up_spools_or_spools_left_out_of_review() {
+    let service = service().await;
+    service
+        .add(json!({
+            "color_id": BASIC_RED, "starting_weight_grams": 1000, "bought_as": "spool"
+        }))
+        .await;
+    let file = file_of(&[
+        json!({ "short_code": "d1", "brand": "Bambu Lab", "material": "PLA", "material_type": "Basic",
+                "color": "Red (10200)", "remaining_grams": 1000, "location": "Shelf: Duplicate" }),
+        moss("skip", json!({ "location": "Shelf: Skipped" })),
+        moss(
+            "old",
+            json!({ "color": "Old", "location": "Shelf: Used up", "remaining_grams": 0 }),
+        ),
+        moss("keep", json!({ "color": "New", "location": "Shelf: Keep" })),
+    ]);
+    let shown = preview(&service, &file).await;
+    assert_eq!(
+        shown["places"]["locations"].as_array().map(Vec::len),
+        Some(3)
+    );
+    assert_eq!(shown["summary"]["places_to_create"], 3);
+    let moss = key(&shown, "skip");
+    let choices = json!({ "skip": ["d1"], "filaments": { moss: { "skip": true } } });
+    let (status, added) = import(&service, &file, choices).await;
+    assert_eq!(status, 201, "{added}");
+    assert_eq!(added["spools"], 2);
+    assert_eq!(added["places_created"], 1);
+    let spools = spools(&service).await;
+    assert_eq!(
+        (&spools[1]["place"], &spools[1]["archived"]),
+        (&Value::Null, &json!(true))
+    );
+    assert_eq!(spools[2]["place"], "Keep");
 }
 
 #[tokio::test]
@@ -717,7 +825,6 @@ async fn a_person_can_keep_a_match_custom_and_leave_spools_not_placed() {
         .await;
     assert_eq!(status, 201, "{reusable}");
     let shown = preview(&service, CHOSEN).await;
-    assert_eq!(shown["places"]["printer_destination"], Value::Null);
     let red = key(&shown, "m1");
 
     let new_without_weight = json!({ "refills": [{ "empty_grams": null, "name": "Loose" }] });
@@ -961,7 +1068,6 @@ async fn only_the_shelves_and_reusable_spools_a_spool_added_uses_are_added() {
     ]);
     let choices = json!({
         "used_up": false,
-        "places": { "Garage": { "create": true }, "Attic": { "create": true } },
     });
 
     let (status, added) = import(&service, &file, choices).await;
