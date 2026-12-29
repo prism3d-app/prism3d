@@ -49,7 +49,7 @@ class Lines(unittest.TestCase):
             Path("host/service/src/lib.rs"),
             Path("observations/service/src/lib.rs"),
             Path("apps/printers/service/src/preferences/store.rs"),
-            Path("apps/slicer/engine/src/lib.rs"),
+            Path("apps/slicer/service/src/lib.rs"),
             Path("storage/service/src/lib.rs"),
         ]
         with TemporaryDirectory() as directory:

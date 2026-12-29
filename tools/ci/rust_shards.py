@@ -36,7 +36,6 @@ GROUPS = {
     "slicer-service": {"slicer-orca": {"orca_sandbox"}},
 }
 REMAINDER = {"prism3d": "prism3d-workshop", "filament": "filament-core"}
-SLICER = ("slicer-engine", "slicer-service")
 # The Slicer library exercises memory accounting at the root of a private cgroup v2 namespace.
 LIBRARY_CELL = {"slicer-service": "slicer-orca"}
 
@@ -44,8 +43,8 @@ LIBRARY_CELL = {"slicer-service": "slicer-orca"}
 def scopes(lane: str) -> dict[str, tuple[str, ...]]:
     """Slicer jobs keep the shared coverage owner, but compile only the packages they exercise."""
     if lane == "shared":
-        common = tuple(name for name in rust.OWNER_PACKAGES[lane] if name not in SLICER)
-        return {"shared": common, **{name: (name,) for name in SLICER}}
+        common = tuple(name for name in rust.OWNER_PACKAGES[lane] if name != "slicer-service")
+        return {"shared": common, "slicer-service": ("slicer-service",)}
     return {lane: rust.LINT_PACKAGES[lane]}
 
 

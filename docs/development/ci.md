@@ -10,7 +10,7 @@ Each kind of code has one language and one place. Do not introduce another.
 
 | Code | Where | Language | Tests |
 | --- | --- | --- | --- |
-| Services and libraries | `crates/`, `host/service/`, `apps/*/service/`, `apps/slicer/engine/` | Rust ([guide](rust.md)) | `cargo test` |
+| Services and libraries | `crates/`, `host/service/`, `apps/*/service/` | Rust ([guide](rust.md)) | `cargo test` |
 | Web apps, static site, release entry points and Playwright scenarios | `apps/*/web/`, `site/`, `host/web/`, `shared/web/`, `e2e/` | TypeScript ([guide](typescript.md)) | `bun test`, Playwright |
 | Build, CI and release tooling that runs on a runner or a developer's machine | `tools/` | Python | `unittest` files named `*_test.py` in a `tests/` folder beside the code |
 | What runs or is read inside a container | `deploy/container/` | POSIX `sh` | A Python test under `tools/` that runs the script with stand-in commands |
@@ -1378,11 +1378,11 @@ inventory and locations separately from the core and API tests. Each group runs 
 new integration targets from Cargo metadata.
 Removing a named target requires updating the split.
 
-The shared owner has four jobs: shared infrastructure, `slicer-engine`, `slicer-service` and
+The shared owner has three jobs: shared infrastructure, `slicer-service` and
 `slicer-orca`. The last job runs the Slicer library tests and both native Orca proofs, including the Projects
 test binary, inside the same offline container. The library needs its private cgroup v2 memory
 counters, which the bare Actions runner lacks. These are execution boundaries, not new coverage flags: any shared selection
-still needs all four jobs. The LLVM merger derives the expected shard directories from
+still needs all three jobs. The LLVM merger derives the expected shard directories from
 the selected owners and rejects missing, empty or extra shard inputs.
 
 The [Orca runtime](orca-server-slicer.md#proof-before-enablement) has a separate BuildKit
@@ -1425,10 +1425,7 @@ sources alone. A second failure stops the step. Only after a successful download
 | Production | `production-service`; the same owner tests run with SQLite and PostgreSQL |
 | Host | `prism3d-host`, `prism3d-host-db`, identity, AI and Home Assistant; the same owner tests run with SQLite and PostgreSQL |
 | Storage | `prism3d-storage` with the registry feature, including both database engines |
-| Shared | Contracts, common HTTP and Home Assistant protocol, snapshots, Observations, Automations, Slicer engine and service, test support and benchmark targets |
-
-When the shared Rust lane runs on a PR, `slicer-engine` also links the
-[Slicer engine tests](slicer-engine.md#checks) for `wasm32-unknown-unknown` with the pinned Rust.
+| Shared | Contracts, common HTTP and Home Assistant protocol, snapshots, Observations, Automations, Slicer service, test support and benchmark targets |
 
 Only the LLVM mappings and execution profiles travel to the coverage task, which combines the
 selected lanes' counters before exporting LCOV. Actions runs all
@@ -1694,7 +1691,7 @@ The coverage gate evaluates each changed production file separately. A well-test
 
 [The file check](../../tools/ci/coverage/file_floors.py) uses the tested merge's first parent for both the diff and the LCOV baseline. Git-detected renames use the old production path for the baseline. Deleted and untouched files do not block the PR. [#574](https://github.com/prism3d-app/prism3d/issues/574) tracks existing files below 90%.
 
-The check covers Rust sources under `crates/*/src`, `shared/*/src`, `host/service/src`, `storage/service/src`, `observations/service/src`, `apps/*/service/src` and `apps/slicer/engine/src`, and TypeScript and TSX under the web source roots above. It respects `codecov.yml` exclusions and skips test modules and helpers, TypeScript declarations and web entry points exercised by Playwright. Missing head coverage for an eligible file fails the check.
+The check covers Rust sources under `crates/*/src`, `shared/*/src`, `host/service/src`, `storage/service/src`, `observations/service/src` and `apps/*/service/src`, and TypeScript and TSX under the web source roots above. It respects `codecov.yml` exclusions and skips test modules and helpers, TypeScript declarations and web entry points exercised by Playwright. Missing head coverage for an eligible file fails the check.
 
 For local preflight, compare the whole file's covered and executable lines in LCOV, not just the edited lines. At 95% or higher no baseline is needed. Otherwise, for a modified file, compare with the exact base's `main-coverage` artifact (`reports/<owner>.lcov`). Compare exact ratios, not rounded percentages.
 

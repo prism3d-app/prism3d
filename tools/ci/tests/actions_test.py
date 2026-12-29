@@ -238,18 +238,7 @@ class SharedCommands(unittest.TestCase):
                     self.assertEqual(commands[-2], ["bun", "run", "test:release-artifacts"])
                     self.assertEqual(commands[-1][-1], "tools.ci.lit_build")
 
-    def test_wasm_test_build_requires_successful_sysroot_installation(self) -> None:
-        with (
-            patch.dict(os.environ, GITHUB_EVENT_NAME="pull_request", RUNNER_TEMP="temp"),
-            patch.object(rust_shards, "test") as native,
-            patch.object(actions, "run") as run,
-        ):
-            run.side_effect = ToolError("missing sysroot")
-            with self.assertRaises(ToolError):
-                actions.rust_test("slicer-engine")
-            native.assert_not_called()
-            run.side_effect = None
-            actions.rust_test("slicer-engine")
-            self.assertEqual(run.call_args_list[-2].args[0], ["rustup", "target", "add", "wasm32-unknown-unknown"])
-            self.assertEqual(run.call_args.args[0][-3:], ["--tests", "--target", "wasm32-unknown-unknown"])
-            native.assert_called_once()
+    def test_slicer_service_dispatches_to_the_selected_rust_shard(self) -> None:
+        with patch.dict(os.environ, RUNNER_TEMP="temp"), patch.object(rust_shards, "test") as test:
+            actions.dispatch(["rust-test", "slicer-service"])
+            test.assert_called_once_with("slicer-service", Path("temp/rust"))

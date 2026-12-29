@@ -137,7 +137,7 @@ class FileFloors(unittest.TestCase):
         for new in (
             "apps/printers/service/src/camera_preferences/store.rs",
             "apps/projects/service/src/library/artifacts.rs",
-            "apps/slicer/engine/src/cut.rs",
+            "apps/slicer/service/src/worker.rs",
             "observations/service/src/store/mod.rs",
             "storage/service/src/lib.rs",
         ):

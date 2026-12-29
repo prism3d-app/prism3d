@@ -184,17 +184,17 @@ def app_change(path: str, owner: str) -> Selection | None:
 
 
 def slicer_change(path: str) -> Selection | None:
-    """The Workspace release links the server module, not the browser engine."""
+    """Workspace links the Slicer service; its integration needs the native Orca proof."""
     if path == "apps/projects/service/src/slicing.rs" or path.startswith("apps/projects/service/src/slicing/"):
         plan = service_change(path, "projects")
         return replace(plan, service=plan.service | {"shared"})
-    if path.startswith("apps/slicer/service/") and not tests_only(path):
-        return Selection(
-            service=frozenset({"shared", "projects"}), composed=COMPOSED_BACKENDS, standalone=frozenset({"projects"})
-        )
-    if path.startswith(("apps/slicer/engine/", "apps/slicer/service/")):
+    if not path.startswith("apps/slicer/service/"):
+        return None
+    if tests_only(path):
         return Selection(service=frozenset({"shared"}))
-    return None
+    return Selection(
+        service=frozenset({"shared", "projects"}), composed=COMPOSED_BACKENDS, standalone=frozenset({"projects"})
+    )
 
 
 def affected(path: str, consumers: Mapping[str, set[str]]) -> Selection | None:

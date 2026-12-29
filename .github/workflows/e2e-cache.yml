@@ -18,7 +18,6 @@ on:
       - host/service/**
       - host/web/**
       - apps/*/service/**
-      - apps/slicer/engine/Cargo.toml
       - apps/*/web/**
       - apps/*/help/**
       - storage/service/**

@@ -50,6 +50,8 @@ Isolation between apps comes from build checks, not from separate repositories.
 
 Some things may live elsewhere: the filament catalog, which is already separate ([ADR 0018](0018-published-filament-catalog.md)), the browser extension ([ADR 0024](0024-model-connectors.md)), a desktop helper, and the manifests a Home Assistant app repository needs.
 
+The experimental Rust slicer is an independent library, not an app or a workspace dependency. If it returns as a browser engine it must use the same [public SDK](0037-slicing-sdk.md) and qualification process as the upstream engines.
+
 The folders mirror the app map in [ADR 0010](0010-running-services.md), so a boundary is visible in the tree:
 
 ```

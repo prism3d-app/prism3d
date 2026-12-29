@@ -52,7 +52,6 @@ class ImpactTest(unittest.TestCase):
             "crates/home-assistant/src/observations.rs",
             "observations/service/Cargo.toml",
             "apps/automations/service/Cargo.toml",
-            "apps/slicer/engine/Cargo.toml",
             "apps/slicer/service/Cargo.toml",
             "storage/service/migrations/postgres/0001_local_locations.sql",
             "shared/http/src/lib.rs",
@@ -66,12 +65,15 @@ class ImpactTest(unittest.TestCase):
             "tools/release/package_alpha.py",
         )
 
+    def test_diffs_from_before_engine_extraction_include_the_deleted_manifest_but_not_its_sources(self) -> None:
+        self.assert_impact({"workshop", "filament"}, "apps/slicer/engine/Cargo.toml")
+        self.assert_impact(set(), "apps/slicer/engine/src/lib.rs", "apps/slicer/engine/tests/sections.rs")
+
     def test_no_product_links_the_observations_library_yet(self) -> None:
         self.assert_impact(
             set(),
             "observations/service/src/lib.rs",
             "apps/automations/service/src/lib.rs",
-            "apps/slicer/engine/src/lib.rs",
             "apps/slicer/service/examples/sandbox_smoke.rs",
             "apps/slicer/service/tests/jobs.rs",
             "observations/service/tests/history.rs",

@@ -33,7 +33,7 @@ SHARED_INPUTS = {
     "crates/contracts/Cargo.toml",
     "shared/contracts/Cargo.toml",
     "apps/automations/service/Cargo.toml",
-    "apps/slicer/engine/Cargo.toml",
+    "apps/slicer/engine/Cargo.toml",  # Older release tags copied this manifest into both builds.
     "apps/slicer/service/Cargo.toml",
     "observations/service/Cargo.toml",  # Only the manifest enters the Docker build until a product links it.
 }
@@ -181,7 +181,8 @@ def _service_without_publication(path: str) -> frozenset[str] | None:
     if path.startswith("apps/slicer/service/"):
         return frozenset() if _non_product(path) or path.startswith("apps/slicer/service/examples/") else WORKSHOP
     if path.startswith(("apps/automations/service/", "apps/slicer/engine/", "apps/slicer/web/")):
-        # The workspace needs the manifests, but no shipped binary links these libraries yet.
+        # Diffs from older release tags include the deleted engine tree.
+        # Only its manifest was a build input, classified above.
         return frozenset()
     return None
 

@@ -134,7 +134,6 @@ class PullRequestMerge(unittest.TestCase):
                         "prism3d-devices",
                         "prism3d-workshop",
                         "shared",
-                        "slicer-engine",
                         "slicer-orca",
                         "slicer-service",
                     ]

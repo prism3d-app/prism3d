@@ -256,14 +256,6 @@ class Changes(unittest.TestCase):
         self.assertEqual(result.composed, ENGINES)
         self.assertEqual(result.service, set())
 
-    def test_slicer_engine_has_no_service_or_browser_dependencies(self) -> None:
-        for path in ("src/cut.rs", "tests/sections.rs", "Cargo.toml"):
-            result = self.plan(f"apps/slicer/engine/{path}")
-            self.assertEqual(result.rust_lanes, {"shared"})
-            self.assertEqual(result.coverage, ["shared-service"])
-            self.assertEqual(result.browser, set())
-            self.assertEqual(result.sandboxes, [])
-
     def test_shared_and_workspace_inputs_select_their_language_consumers(self) -> None:
         for path in ("Cargo.lock", "crates/test-support/build.rs", "shared/snapshots/src/store.rs"):
             with self.subTest(path=path):
