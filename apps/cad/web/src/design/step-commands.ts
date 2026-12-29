@@ -73,6 +73,21 @@ function canUpgrade(old: Step, version: number, input: unknown, types: StepTypes
   return !!replacement && !replacement.fixedFirst;
 }
 
+function invalidStepChange(
+  old: Step,
+  types: StepTypes,
+  enabled: boolean | undefined,
+  version: number | undefined,
+  input: unknown,
+) {
+  if (types.find(old)?.fixedFirst) {
+    if (enabled === false) return "enabled";
+    if (input !== undefined) return "input";
+  }
+  if (version !== undefined && !canUpgrade(old, version, input, types)) return "version";
+  return undefined;
+}
+
 export const stepCommands = {
   "step.add": command(
     {
@@ -113,11 +128,8 @@ export const stepCommands = {
     (design, { step: id, name, enabled, input, version, allowBroken }, context) => {
       const old = find(design, id);
       if (!old) return missing;
-      if (context.types.find(old)?.fixedFirst) {
-        if (enabled === false) return invalid("enabled");
-        if (input !== undefined) return invalid("input");
-      }
-      if (version !== undefined && !canUpgrade(old, version, input, context.types)) return invalid("version");
+      const field = invalidStepChange(old, context.types, enabled, version, input);
+      if (field) return invalid(field);
       const step = { ...old, version: version ?? old.version, name: name ?? old.name, enabled: enabled ?? old.enabled };
       const named = { ...design, steps: replace(design.steps, step) };
       const after = input === undefined ? changed(named) : withInput(named, old, step, input, context);
