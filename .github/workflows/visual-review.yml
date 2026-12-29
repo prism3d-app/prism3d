@@ -3,7 +3,8 @@ name: Visual review
 on:
   workflow_run:
     workflows: [CI]
-    types: [in_progress, completed]
+    # CI can re-enter in_progress between jobs. requested fires only on the first attempt.
+    types: [requested, completed]
   workflow_dispatch:
     inputs:
       pr_number:

@@ -116,9 +116,16 @@ def current(pr: github.MergeHead, run_id: int, attempt: int, *, success: bool = 
     return bool(run and run["status"] == "completed" and (not success or run["conclusion"] == "success"))
 
 
-def ci_head(run: github.Document, *, status: str) -> github.PullHead | None:
+def ci_head(event: github.Document, *, early: bool = False) -> github.PullHead | None:
     """Only accept the exact open PR behind this repository's CI workflow."""
-    if not workflow_run(run, CI_WORKFLOW, "pull_request") or run["status"] != status:
+    run = event["workflow_run"]
+    if not workflow_run(run, CI_WORKFLOW, "pull_request"):
+        return None
+    # The requested event normally carries a queued run, not a running job.
+    if early:
+        if event.get("action") != "requested" or run["run_attempt"] != 1:
+            return None
+    elif run["status"] != "completed":
         return None
     if not (source := run.get("head_repository")):
         return None
@@ -128,12 +135,12 @@ def ci_head(run: github.Document, *, status: str) -> github.PullHead | None:
 
 
 def requested(
-    name: str, event: github.Document, *, status: str = "completed"
+    name: str, event: github.Document, *, early: bool = False
 ) -> tuple[github.PullHead, github.Document | None] | None:
     if name == "workflow_run":
         run = event["workflow_run"]
         # Discover failures too, so the visual reviewer can distinguish a failed render from a skip.
-        head = ci_head(run, status=status)
+        head = ci_head(event, early=early)
         return (head, run) if head else None
     if name == "workflow_dispatch":
         return github.manual_head(event), None

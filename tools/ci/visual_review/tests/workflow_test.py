@@ -38,7 +38,8 @@ RUN: Document = {
     "event": "pull_request",
     "conclusion": "success",
 }
-START = RUN | {"status": "in_progress", "conclusion": None}
+START = RUN | {"status": "queued", "conclusion": None}
+REQUEST = {"action": "requested", "workflow_run": START}
 JOBS = f"actions/runs/{PR.run_id}/attempts/1/jobs?per_page=100"
 RENDER = {"name": "visual-report", "status": "completed", "conclusion": "success"}
 REPLY = {"user": {"login": "writer", "type": "User"}, "body": f"/visual intended {COLOR.key}"}
@@ -95,7 +96,7 @@ class Workflow(unittest.TestCase):
         self.assertEqual(set(config["on"]), {"workflow_run", "workflow_dispatch"})
         repository = load(".github/workflows/ci.yml")
         self.assertEqual(
-            config["on"]["workflow_run"], {"workflows": [repository["name"]], "types": ["in_progress", "completed"]}
+            config["on"]["workflow_run"], {"workflows": [repository["name"]], "types": ["requested", "completed"]}
         )
         jobs = config["jobs"]
         for job in jobs.values():
@@ -141,36 +142,34 @@ class Workflow(unittest.TestCase):
         self.assertFalse(selected(condition, context | {"github.ref": "refs/heads/change"}))
 
     def test_only_the_current_open_head_from_the_request_repository_is_selected(self) -> None:
-        event = {"workflow_run": START}
-        self.event.write_text(json.dumps(event))
+        self.event.write_text(json.dumps(REQUEST))
         self.assertEqual(fork_semgrep.main(["discover"]), 0)
         self.assertEqual(self.output.read_text().splitlines(), ["number=17", f"head={PR.head}"])
         for head in ({"sha": "0" * 40}, {"repo": {"full_name": "fork/example"}}, {"ref": "other"}):
             self.reads[PULLS] = [PULL | {"head": dict(PULL["head"], **head)}]
-            self.assertIsNone(actions_artifacts.ci_head(START, status="in_progress"))
+            self.assertIsNone(actions_artifacts.ci_head(REQUEST, early=True))
         self.reads[PULLS] = [PULL | {"state": "closed"}]
-        self.assertIsNone(actions_artifacts.ci_head(START, status="in_progress"))
+        self.assertIsNone(actions_artifacts.ci_head(REQUEST, early=True))
 
     def test_fork_head_requires_the_matching_repository_even_when_the_branch_and_sha_match(self) -> None:
         fork = PULL | {"head": PULL["head"] | {"repo": {"full_name": "external/prism3d"}}}
-        event = START | {"head_repository": {"full_name": "external/prism3d"}}
+        event = REQUEST | {"workflow_run": START | {"head_repository": {"full_name": "external/prism3d"}}}
         self.reads[PULLS] = [PULL, fork | {"number": 18}]
-        self.assertEqual(actions_artifacts.ci_head(event, status="in_progress"), github.PullHead(18, PR.head))
+        self.assertEqual(actions_artifacts.ci_head(event, early=True), github.PullHead(18, PR.head))
         self.reads[PULLS] = [PULL, fork | {"number": 18}, fork | {"number": 19}]
-        self.assertIsNone(actions_artifacts.ci_head(event, status="in_progress"))
+        self.assertIsNone(actions_artifacts.ci_head(event, early=True))
 
     def test_fork_semgrep_discovery_only_accepts_a_starting_pr_ci_run(self) -> None:
         config = load(".github/workflows/semgrep-fork.yml")
         lookup = step(config["jobs"]["discover"], step_id="lookup")
         for change in (
-            {"status": "completed"},
-            {"status": "queued"},
+            {"run_attempt": 2},
             {"path": actions_artifacts.MAIN_WORKFLOW},
             {"repository": {"full_name": "other/prism3d"}},
             {"event": "push"},
             {"head_repository": None},
         ):
-            self.event.write_text(json.dumps({"workflow_run": START | change}))
+            self.event.write_text(json.dumps(REQUEST | {"workflow_run": START | change}))
             run(["bash", "-ec", lookup["run"]], capture=True)
             self.assertFalse(self.output.exists())
 
@@ -184,9 +183,18 @@ class Workflow(unittest.TestCase):
             github.manual_head({"inputs": {"pr_number": "17/../18"}})
 
     def start_ci(self) -> None:
-        self.event.write_text(json.dumps({"action": "in_progress", "workflow_run": START}))
-        self.reads[RUNS] = {"total_count": 1, "workflow_runs": [START]}
+        self.event.write_text(json.dumps(REQUEST))
+        self.reads[RUNS] = {"total_count": 1, "workflow_runs": [START | {"status": "in_progress"}]}
         self.reads[JOBS] = {"total_count": 1, "jobs": [RENDER]}
+
+    def test_repeated_progress_events_start_neither_scanner_nor_render_polling(self) -> None:
+        active = START | {"status": "in_progress"}
+        self.event.write_text(json.dumps({"action": "in_progress", "workflow_run": active}))
+        with patch.object(actions, "render_ready") as poll:
+            actions.discover()
+            poll.assert_not_called()
+        self.assertEqual(fork_semgrep.main(["discover"]), 0)
+        self.assertFalse(self.output.exists())
 
     def test_render_can_publish_while_the_rest_of_ci_is_running(self) -> None:
         self.start_ci()
@@ -274,7 +282,7 @@ class Workflow(unittest.TestCase):
         self.assertFalse(self.writes)
         retry = START | {"run_attempt": 2}
         self.reads[RUNS] = {"total_count": 1, "workflow_runs": [retry]}
-        self.event.write_text(json.dumps({"action": "in_progress", "workflow_run": retry}))
+        self.event.write_text(json.dumps(REQUEST | {"workflow_run": retry}))
         actions.discover()
         self.assertFalse(self.output.exists())
 

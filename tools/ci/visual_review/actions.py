@@ -57,14 +57,12 @@ def render_conclusion(run_id: int) -> str | None:
     return None
 
 
-def render_ready(run: github.Document) -> bool:
-    """Watch only the first attempt. Retries can retain artifacts from earlier attempts."""
-    if run["run_attempt"] != 1:
-        return False
+def render_ready(run_id: int) -> bool:
+    """Watch the initial render; the completion event handles retries and slow jobs."""
     for poll in range(1 + EARLY_WINDOW_SECONDS // POLL_SECONDS):
         if poll:
             sleep(POLL_SECONDS)
-        if conclusion := render_conclusion(run["id"]):
+        if conclusion := render_conclusion(run_id):
             return conclusion in ("success", "skipped")
     return False
 
@@ -79,14 +77,14 @@ def ready(pr: github.Target, *, early: bool) -> bool:
 
 
 def target(name: str, event: github.Document, *, early: bool) -> github.Target | None:
-    request = artifacts.requested(name, event, status="in_progress" if early else "completed")
+    request = artifacts.requested(name, event, early=early)
     if not request:
         return None
     head, requested = request
     run = requested or artifacts.latest(head)
     if not run:
         return None
-    if early and not render_ready(run):
+    if early and not render_ready(run["id"]):
         return None
     if merge := github.current_merge(head, settle=True):
         return github.Target(merge.number, merge.head, merge.merge, run["id"], run["run_attempt"])
@@ -96,7 +94,7 @@ def target(name: str, event: github.Document, *, early: bool) -> github.Target |
 def discover() -> None:
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     name = os.environ["GITHUB_EVENT_NAME"]
-    early = name == "workflow_run" and event.get("action") == "in_progress"
+    early = name == "workflow_run" and event.get("action") == "requested"
     pr = target(name, event, early=early)
     if pr and ready(pr, early=early):
         emit(

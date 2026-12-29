@@ -700,8 +700,9 @@ leave the default token read-only. Review the exact candidate, including workflo
 dependency changes, before approving it.
 
 The [trusted Semgrep workflow](../../.github/workflows/semgrep-fork.yml) runs from the default branch
-when **CI** starts for forks and requests triggered by `dependabot[bot]`, including same-repository
-updates. It does not wait for CI to pass or require a separate request workflow.
+when GitHub requests **CI** for forks and updates triggered by `dependabot[bot]`, including
+same-repository updates. The `requested` event fires once per new CI run, not on CI reruns
+or each time a job moves the workflow back to `in_progress`.
 It matches the request to an open PR using the source repository, branch and exact head. It fetches
 the upstream's public merge ref without credentials. The pinned scanner then gets the AppSec
 Platform token and reads the verified merge tree and lockfiles against the merge's first parent.
@@ -961,9 +962,10 @@ empty report. Treat PR output as untrusted data.
 
 #### Visual review
 
-The [reviewer](../../.github/workflows/visual-review.yml) starts alongside **CI**. On the first
-attempt its read-only job checks the `visual-report` job every 15 seconds for up to three
-minutes. A successful render or an intentional skip can be reviewed before the rest of CI
+The [reviewer](../../.github/workflows/visual-review.yml) starts once on **CI**'s `requested`
+event, not on repeated `in_progress` transitions. Its read-only job checks `visual-report`
+every 15 seconds for up to three minutes. A successful render or an intentional skip
+can be reviewed before the rest of CI
 finishes. Both jobs check out `refs/heads/main` without persisted credentials. Neither checks
 out or runs the PR.
 
