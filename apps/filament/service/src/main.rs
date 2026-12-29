@@ -26,28 +26,29 @@ async fn main() -> ExitCode {
         .init();
     // `filament-service check-catalog <folder>`: the image build checks the catalog it bundles.
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if let [command, folder] = args.as_slice()
-        && command == "check-catalog"
-    {
-        return match filament_service::check_catalog(std::path::Path::new(folder)) {
-            Ok(summary) => {
-                tracing::info!("{summary}");
-                ExitCode::SUCCESS
-            }
-            Err(message) => {
-                tracing::error!("{message}");
-                ExitCode::from(1)
-            }
-        };
+    match args.as_slice() {
+        [] => finish(
+            filament_service::run_from_env()
+                .await
+                .map_err(|error| error.to_string()),
+        ),
+        [command, folder] if command == "check-catalog" => finish(
+            filament_service::check_catalog(std::path::Path::new(folder))
+                .map(|summary| tracing::info!("{summary}"))
+                .map_err(|error| error.to_string()),
+        ),
+        [command] if command == "workshop-address" => {
+            finish(workshop_address().and_then(|output| answer(&output)))
+        }
+        _ => permissions(&args).await,
     }
-    if !args.is_empty() {
-        return permissions(&args).await;
+}
+
+fn workshop_address() -> Result<String, String> {
+    if std::env::var("FILAMENT_MODE").as_deref() != Ok("standalone") {
+        return Err("workshop-address is only for standalone Filament, not Supervisor ingress or bundled Filament".into());
     }
-    finish(
-        filament_service::run_from_env()
-            .await
-            .map_err(|error| error.to_string()),
-    )
+    prism3d_host::console_workshop_address().map_err(|error| error.to_string())
 }
 
 async fn permissions(args: &[String]) -> ExitCode {
