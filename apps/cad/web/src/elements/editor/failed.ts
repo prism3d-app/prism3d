@@ -10,6 +10,12 @@ function pointedAt({ input }: Step, field: string) {
   return isRecord(value) ? value["kind"] : "part";
 }
 
+const cutReasons = {
+  empty: "This cut would remove the whole body.",
+  split: "This cut would split the body. Change the profile or depth to leave one solid.",
+  "no-material": "This cut would not remove material from the chosen body.",
+} as const;
+
 function reasonOf(step: Step, failure: Failure): string {
   switch (failure.reason) {
     case "missing":
@@ -18,6 +24,8 @@ function reasonOf(step: Step, failure: Failure): string {
       return `CAD can’t tell which ${pointedAt(step, failure.field)} it needs.`;
     case "impossible":
       return "Its shape can’t be made with these sizes.";
+    case "cut":
+      return cutReasons[failure.outcome];
     case "source":
       return "A step it needs failed.";
   }

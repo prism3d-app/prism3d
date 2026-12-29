@@ -21,6 +21,7 @@ import { firstFailed } from "../failed";
 customElements.get("cad-editor") ?? customElements.define("cad-editor", element);
 
 const round = rounded("s_round", [leftEdge]);
+const cut = cutting("s_cut", "s_base", "s_up/1");
 
 test.each<[Step, Failure, string]>([
   [round, { reason: "missing", field: "input.edges.0" }, "The edge it needs is gone."],
@@ -29,6 +30,13 @@ test.each<[Step, Failure, string]>([
   [cutting("s_cut", "s_base", "s_up/1"), { reason: "missing", field: "input.cut" }, "The body it needs is gone."],
   [round, { reason: "missing", field: "input.gone.0" }, "The part it needs is gone."],
   [round, { reason: "impossible", items: [] }, "Its shape can’t be made with these sizes."],
+  [cut, { reason: "cut", outcome: "empty" }, "This cut would remove the whole body."],
+  [
+    cut,
+    { reason: "cut", outcome: "split" },
+    "This cut would split the body. Change the profile or depth to leave one solid.",
+  ],
+  [cut, { reason: "cut", outcome: "no-material" }, "This cut would not remove material from the chosen body."],
   [round, { reason: "source", step: "s_up" }, "A step it needs failed."],
 ])("it says why in plain words: %#", (step, failure, reason) => {
   const shown = { ...opening({ ...slotted, steps: [step] }), failures: new Map([[step.id, failure]]) };

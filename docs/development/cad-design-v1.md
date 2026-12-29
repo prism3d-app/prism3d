@@ -201,6 +201,14 @@ curve's side face keep their source names when the depth or profile dimensions c
 temporary geometry, not on history or the saved result. Releasing the depth handle or pressing Enter
 issues one `step.add` or `step.change`.
 
+Version 2 keeps those inputs and accepts an optional `target` body reference. Omit `target` to make a
+new body. With `target`, the extruded solid removes material from that one body, in the same positive
+plane direction. The result must be exactly one smaller solid. It keeps the target's ID and name;
+surviving faces keep their names, and newly exposed walls come from the extrusion that cut them.
+If nothing is removed, the whole body would disappear, or the body would split, the step fails and
+the last good result stays visible. This first slice never assigns IDs by the order the kernel returns
+pieces. Supporting split cuts later requires persistent piece identity before they can be referenced.
+
 **A step that is not available**, because its plugin is missing or its version is newer, keeps its data exactly as it was. The design opens to its last result, says what is missing, and can be viewed, exported from that result and downloaded. It cannot be changed until the step is available, because nothing after a change could be rebuilt.
 
 **A step that fails** stays in the design with its reason. The steps that need it fail too, and the last good result stays in view. A design with a failed step can still be saved.

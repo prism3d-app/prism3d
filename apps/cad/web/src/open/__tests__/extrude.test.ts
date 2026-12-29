@@ -235,6 +235,10 @@ test("a preview engine that runs out of memory leaves the committed design intac
 
 test("the extrusion reader accepts only its own version and fields", () => {
   expect(extrudeInputOf(SOLID)).toEqual({ ...INPUT, distance: "4 mm" });
-  expect(extrudeInputOf({ ...SOLID, version: 2 })).toBeUndefined();
+  expect(extrudeInputOf({ ...SOLID, version: 2 })).toEqual({ ...INPUT, distance: "4 mm" });
+  expect(extrudeInputOf({ ...SOLID, version: 3 })).toBeUndefined();
   expect(extrudeInputOf({ ...SOLID, input: { ...SOLID.input, cut: true } })).toBeUndefined();
+  expect(
+    extrudeInputOf({ ...SOLID, version: 2, input: { ...SOLID.input, target: { kind: "body", body: "s_base/1" } } }),
+  ).toBeUndefined();
 });
