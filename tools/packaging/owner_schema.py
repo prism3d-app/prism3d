@@ -9,6 +9,8 @@ OWNER_TABLES = {
     "prism3d": {
         "profiles",
         "browser_sessions",
+        "hosted_identity_links",
+        "hosted_approval_outcomes",
         "home_assistant_connection",
         "release_updates",
         "installation_snapshots",
@@ -75,7 +77,7 @@ REMOVED = {
     "_project_migrations",
 }
 MIGRATION_COUNTS = {
-    "prism3d": 5,
+    "prism3d": 6,
     "machines": 18,
     "filament": 6,
     "projects": 10,

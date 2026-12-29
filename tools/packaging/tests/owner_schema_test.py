@@ -97,17 +97,25 @@ class Schema(unittest.TestCase):
                 [Problem(Rule.SCHEMA, f"machines: missing ['{table}'], unexpected []")],
             )
 
-    def test_host_requires_the_snapshot_journal_notifications_and_browser_sessions(self) -> None:
+    def test_host_requires_all_migrations_through_hosted_sign_in(self) -> None:
         checksum = "a" * 96
-        old = f"1|t|{checksum}\n2|t|{checksum}\n"
-        snapshots = old + f"3|t|{checksum}\n"
-        notifications = snapshots + f"4|t|{checksum}\n"
-        for history in (old, snapshots, snapshots + f"4|f|{checksum}\n", notifications):
+        history = f"1|t|{checksum}\n2|t|{checksum}\n"
+        for version in range(3, 7):
             self.assertEqual(check_history("prism3d", history), [Problem(Rule.HISTORY, "prism3d")])
-        self.assertEqual(check_history("prism3d", notifications + f"5|t|{checksum}\n"), [])
+            failed = history + f"{version}|f|{checksum}\n"
+            self.assertEqual(check_history("prism3d", failed), [Problem(Rule.HISTORY, "prism3d")])
+            history += f"{version}|t|{checksum}\n"
+        self.assertEqual(check_history("prism3d", history), [])
 
-    def test_host_cannot_lose_notification_or_session_tables(self) -> None:
-        for table in ("notification_destinations", "notification_ledger", "notification_receipts", "browser_sessions"):
+    def test_host_requires_the_notification_and_sign_in_tables(self) -> None:
+        for table in (
+            "notification_destinations",
+            "notification_ledger",
+            "notification_receipts",
+            "browser_sessions",
+            "hosted_identity_links",
+            "hosted_approval_outcomes",
+        ):
             actual = (OWNER_TABLES["prism3d"] | {HISTORY}) - {table}
             self.assertEqual(
                 check_schema("prism3d", "\n".join(actual)),

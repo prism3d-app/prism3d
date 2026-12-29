@@ -8,7 +8,7 @@ pub(super) fn participant(pool: &HostPool, config: Config) -> Participant {
         HostPool::Sqlite(db) => Database::sqlite(db, &SQLITE_MIGRATOR),
         HostPool::Postgres(db) => Database::postgres(db, &POSTGRES_MIGRATOR),
     };
-    db.without_rows(&["browser_sessions"]).participant(
+    db.without_rows(TRANSIENT_TABLES).participant(
         config,
         Schema {
             module: Module::Host,
@@ -19,11 +19,15 @@ pub(super) fn participant(pool: &HostPool, config: Config) -> Participant {
     )
 }
 
+const TRANSIENT_TABLES: &[&str] = &["browser_sessions", "hosted_approval_outcomes"];
+
 const TABLES: &[&str] = &[
     "_sqlx_migrations",
     "login_attempts",
     "profiles",
     "profile_sign_ins",
+    "hosted_identity_links",
+    "hosted_approval_outcomes",
     "passkeys",
     "browser_sessions",
     "join_codes",

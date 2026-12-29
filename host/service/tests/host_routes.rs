@@ -112,7 +112,8 @@ async fn local_host_validation_requires_the_exact_sqlx_history() {
             "release updates",
             "installation snapshots",
             "notifications",
-            "browser sessions"
+            "browser sessions",
+            "hosted sign in"
         ]
     );
     support::fixture_query!(
