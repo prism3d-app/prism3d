@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { buffer } from "node:stream/consumers";
-import { test as base, expect, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import type { ViewportView } from "../../../../shared/web/src/viewport/surface";
 import { stockOrcaModels } from "../../../slicer-orca-model";
+import { offline, openOffline } from "./offline";
 
 function models() {
   const [stl, project] = stockOrcaModels();
@@ -35,29 +36,10 @@ export const status = (page: Page) => page.locator("output");
 export const file = (page: Page) => page.getByLabel("Local model");
 export const link = (page: Page) => page.getByRole("link", { name: "Download" });
 
-export const test = base.extend({
-  page: async ({ page, context, baseURL }, use) => {
-    const unexpected: string[] = [];
-    let loading = true;
-    context.on("request", (request) => {
-      const url = new URL(request.url());
-      if (request.method() === "GET" && !request.postDataBuffer() && url.origin === baseURL) {
-        // Chromium reports the in-memory worker script as a blob GET.
-        if (url.protocol === "blob:") return;
-        if (loading && !url.search && /^\/(?:assets\/index-[\w-]+\.(?:js|css))?$/.test(url.pathname)) return;
-      }
-      unexpected.push(`${request.method()} ${url.href}`);
-    });
-    page.on("websocket", (socket) => unexpected.push(socket.url()));
-    page.on("console", (message) => {
-      if (/Content Security Policy|connect-src/i.test(message.text())) unexpected.push(message.text());
-    });
-    await page.goto("/");
-    await expect(status(page)).toHaveText("Choose a model");
-    loading = false;
-    await context.setOffline(true);
+export const test = offline.extend({
+  page: async ({ page }, use) => {
+    await openOffline(page);
     await use(page);
-    expect(unexpected).toEqual([]);
   },
 });
 

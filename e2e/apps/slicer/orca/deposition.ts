@@ -34,11 +34,16 @@ export function deposition(bytes: Buffer, left: number) {
   expect(x[1]).toBeCloseTo(left + 9.79, 1);
   expect(y[0]).toBeCloseTo(27.21, 1);
   expect(y[1]).toBeCloseTo(34.79, 1);
+  const roles = lines.map(({ purpose, points, ends }) => ({
+    purpose,
+    segments: points.length / 6,
+    layers: Array.from(ends),
+  }));
   return {
     x,
     y,
     layers: heights.length,
-    segments: Object.fromEntries(lines.map(({ purpose, points }) => [purpose, points.length / 6])),
+    roles,
   };
 }
 
@@ -54,20 +59,26 @@ function checkLayer(layer: string, index: number) {
 
 export function motion(text: string) {
   const layers = text.split("\n;LAYER_CHANGE\n").slice(1);
-  expect(layers).toHaveLength(15);
+  if (layers.length !== 15) throw new Error("Expected 15 U1 layers");
   layers.forEach(checkLayer);
-  const moves = [];
   let feed = 0;
-  for (const line of layers.join("\n").split("\n")) {
-    const command = commandText(line.trim());
-    if (!command.startsWith("G1 ")) continue;
-    const block = readBlock(command);
-    if (typeof block === "string") throw new Error(`Invalid movement: ${command}`);
-    const { words } = block;
-    feed = words.get("F") ?? feed;
-    if (feed <= 0) throw new Error("Missing feed rate");
-    moves.push({ feed, extrusion: words.get("E") ?? 0 });
-  }
-  expect(moves.length).toBeGreaterThan(0);
-  return moves;
+  return layers.map((layer) => {
+    const moves = [];
+    for (const line of layer.split("\n")) {
+      const command = commandText(line.trim());
+      if (!command.startsWith("G1 ")) continue;
+      const block = readBlock(command);
+      if (typeof block === "string") throw new Error(`Invalid movement: ${command}`);
+      const { words } = block;
+      feed = words.get("F") ?? feed;
+      if (feed <= 0) throw new Error("Missing feed rate");
+      moves.push({
+        xyz: [words.get("X"), words.get("Y"), words.get("Z")],
+        feed,
+        extrusion: words.get("E") ?? 0,
+      });
+    }
+    expect(moves.length).toBeGreaterThan(0);
+    return moves;
+  });
 }

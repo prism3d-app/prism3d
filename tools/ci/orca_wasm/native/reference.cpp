@@ -1,5 +1,9 @@
 // A fixed native oracle, not a general file loader or CLI. Independent of
 // the browser's 3MF reader: apply the known build transform to the STL box.
+// Unlike wasm-ld, the ELF linker retains NSVGUtils in the static closure.
+#define NANOSVG_IMPLEMENTATION
+#include <nanosvg/nanosvg.h>
+
 #include "cli_config.hpp"
 #include "model_input.hpp"
 #include <libslic3r/Format/STL.hpp>

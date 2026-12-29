@@ -36,7 +36,7 @@ function effectiveSettings(lines: string[]) {
   expect(setting(lines, "printer_settings_id")).toBe(printer);
   expect(setting(lines, "print_settings_id")).toBe(process);
   expect(setting(lines, "filament_settings_id")).toBe(`"${material}"`);
-  expect(setting(lines, "curr_bed_type")).toBe(bed);
+  if (setting(lines, "curr_bed_type") !== bed) throw new Error("Wrong U1 bed");
   expect(setting(lines, "nozzle_diameter")).toBe("0.4,0.4,0.4,0.4");
   expect(setting(lines, "filament_map")).toBe("1");
   expect(setting(lines, "gcode_flavor")).toBe("klipper");

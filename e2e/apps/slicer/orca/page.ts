@@ -47,6 +47,7 @@ function finish(message: string) {
 }
 
 function preview(buffer: ArrayBuffer) {
+  if (ORCA_MEASURED) performance.mark("preview", { detail: buffer.byteLength });
   // Test the existing stock projection only on the pinned worker's output.
   // This fixture is not a server result and never registers an engine or saves a recipe.
   const result = parseToolpath(new Uint8Array(buffer), "server-orca-u1");
@@ -61,7 +62,21 @@ function preview(buffer: ArrayBuffer) {
   finish("Local slice complete");
 }
 
+function timing(data: unknown) {
+  if (!data || typeof data !== "object") return;
+  if (!("loadMs" in data && "sliceMs" in data && "heapBytes" in data)) return;
+  const { loadMs, sliceMs, heapBytes } = data;
+  if ([loadMs, sliceMs, heapBytes].every((n) => typeof n === "number" && Number.isFinite(n) && n >= 0)) {
+    return { loadMs, sliceMs, heapBytes };
+  }
+}
+
 function receive(data: unknown) {
+  const detail = ORCA_MEASURED && timing(data);
+  if (detail) {
+    performance.mark("engine", { detail });
+    return;
+  }
   if (typeof data === "number" && Number.isInteger(data) && data > progress.value && data < 100) {
     progress.value = data;
     status.value = `Slicing locally: ${data}%`;
@@ -105,7 +120,9 @@ picker.onchange = async () => {
   picker.disabled = true;
   status.value = "Checking model";
   const file = picker.files?.[0];
+  if (ORCA_MEASURED) performance.mark("checking");
   if (file) mesh = await checkedMesh(file);
+  if (ORCA_MEASURED) performance.mark("checked", { detail: mesh?.byteLength });
   finish(mesh ? "Model ready" : "Invalid or unsupported model");
 };
 slice.onclick = start;

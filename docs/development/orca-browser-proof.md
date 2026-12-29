@@ -114,6 +114,6 @@ Library parser. It neither consumes nor extends the [Store's `serial-v1`
 runtime](browser-extensions.md#running-a-verified-package). The production
 path still needs a separately reviewed host adapter, signed package,
 public SDK, typed warnings and diagnostics. Do not ship the inline worker.
-The [native comparison](https://github.com/prism3d-app/prism3d/issues/1590)
-and [resource and recovery measurements](https://github.com/prism3d-app/prism3d/issues/1591)
-are still required before a feasibility decision.
+The [same-source comparison](orca-u1-comparison.md) found differences in
+the paths and feed rates. See [resource and recovery measurements](orca-browser-limits.md)
+for browser limits. Do not enable this experimental engine.

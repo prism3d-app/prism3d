@@ -1,5 +1,7 @@
 /// <reference path="../../../../shared/web/node_modules/vite/client.d.ts" />
 
+declare const ORCA_MEASURED: boolean;
+
 declare module "virtual:stock-u1" {
   export const encoded: string;
   interface Engine {
