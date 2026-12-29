@@ -62,25 +62,28 @@ export function drawCut(
   const step = previewStep(design);
   const temporary: Body[] = [];
   try {
-    const tool = extrusionSolid(engine, step, profile, distance);
-    temporary.push(tool);
-    const difference = engine.combine("cut", original, tool);
-    for (const body of difference) temporary.push(body);
-    const result = cutRemainder(engine, original, difference);
-    if (typeof result === "string") return { status: "refused", reason: result };
-
-    const removed = engine.combine("keep", original, tool);
-    for (const body of removed) temporary.push(body);
-    if (!removed.length) return CUT_UNAVAILABLE;
-    const bodies = [original, ...removed].map((body, at) => ({
-      id: `${step}/${at + 1}`,
-      mesh: engine.draw(body, tolerance).mesh,
-    }));
-    return { status: "ready", bodies };
+    return drawRemoval(engine, original, extrusionSolid(engine, step, profile, distance), step, tolerance, temporary);
   } catch (error) {
     if (!(error instanceof EngineFailure) || error.reason !== "impossible") throw error;
     return CUT_UNAVAILABLE;
   } finally {
     for (const body of temporary) engine.release(body);
   }
+}
+
+function drawRemoval(engine: Engine, original: Body, tool: Body, step: string, tolerance: number, temporary: Body[]) {
+  temporary.push(tool);
+  const difference = engine.combine("cut", original, tool);
+  for (const body of difference) temporary.push(body);
+  const result = cutRemainder(engine, original, difference);
+  if (typeof result === "string") return { status: "refused", reason: result } as const;
+
+  const removed = engine.combine("keep", original, tool);
+  for (const body of removed) temporary.push(body);
+  if (!removed.length) return CUT_UNAVAILABLE;
+  const bodies = [original, ...removed].map((body, at) => ({
+    id: `${step}/${at + 1}`,
+    mesh: engine.draw(body, tolerance).mesh,
+  }));
+  return { status: "ready", bodies } as const;
 }

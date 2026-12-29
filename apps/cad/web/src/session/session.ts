@@ -58,20 +58,21 @@ export class DesignSession {
     if (this.#isClosed || seen !== this.#result.view?.number) return undefined;
     return this.#viewed?.builder?.measure(picks);
   }
-
   /** Never preview from a last good result belonging to a different design. */
   previewExtrude(seen: number, input: unknown) {
     const { number, design } = this.#history.state;
     if (this.#isClosed || seen !== number || seen !== this.#result.view?.number) return undefined;
     return this.#preview(() => this.#viewed?.builder?.previewExtrude(design, input));
   }
-
   previewCut(seen: number, input: unknown, editing: unknown) {
     const { number, design } = this.#history.state;
     if (this.#isClosed || seen !== number || this.#result.isBuilding) return undefined;
     if (seen === this.#result.view?.number)
       return this.#preview(() => this.#viewed?.builder?.previewCut(design, input, editing, "shown")) ?? CUT_UNAVAILABLE;
     // Only an edit to a failed cut can use the current failed build. The older view is never an input.
+    return this.#previewFailedCut(design, input, editing);
+  }
+  #previewFailedCut(design: Design, input: unknown, editing: unknown) {
     const builder = this.#failedBuilder;
     if (typeof editing !== "string" || !builder) return undefined;
     const reason = this.#result.failures.get(editing)?.reason;
@@ -87,7 +88,6 @@ export class DesignSession {
       return undefined;
     }
   }
-
   prepareFaceRepair(seen: number) {
     return this.#isClosed || seen !== this.#history.state.number ? undefined : this.#result.repairSite?.draw();
   }

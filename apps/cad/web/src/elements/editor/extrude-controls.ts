@@ -103,7 +103,15 @@ export function depthPreview(
       <polygon class="cad-editor-extrude-outline" data-preview points=${guide.top} />
     </svg>`
     }
-    ${handle.render(guide.handle, depth, canvas.clientWidth, canvas.clientHeight, pending, submit, cut)}
+    ${handle.render(
+      guide.handle,
+      depth,
+      canvas.clientWidth,
+      canvas.clientHeight,
+      pending,
+      submit,
+      cut ? "Drag to set depth; release to cut" : undefined,
+    )}
   `;
 }
 
