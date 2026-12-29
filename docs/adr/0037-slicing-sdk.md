@@ -10,7 +10,7 @@ How can another browser application slice a plate with the same engines as Prism
 
 ## Decision Drivers
 
-- OrcaSlicer, Bambu Studio and PrusaSlicer share Slic3r ancestry, but their C++ interfaces, profiles and toolpath behavior diverge.
+- OrcaSlicer, Snapmaker Orca, Bambu Studio and PrusaSlicer share Slic3r ancestry, but their C++ interfaces, profiles and toolpath behavior diverge.
 - A browser build, a profile update and an upstream release can change independently.
 - A successful compile is not evidence that an engine honors a printer profile or that we can redistribute it.
 
@@ -79,7 +79,7 @@ Before distribution, review the licenses of the actual engine, dependencies, glu
 - For each advertised engine, build and target, run differential tests in a real browser and against its same-source native reference. Use identical fixtures and effective profiles. Compare parsed layers, placement, extrusion, tools, material changes, settings effects and diagnostics, not just exit codes or file sizes. Document tolerances and any ignored nondeterministic metadata. Block unexplained differences.
 - Include independently known outcomes for transformed parts, paint, modifiers, unsupported settings and incompatible profiles. Measure load time, memory and slice time on representative plates. A native pass alone does not qualify a browser package.
 - Vary protocol, build and profile versions independently. Check incompatible requests fail before slicing and exact recipes identify a changed input. Rebuild from the source offer and check the shipped notices and artifact provenance.
-- Test two distributions on the same printer with overlapping version and preset names. Qualify each against its own native reference. Updating or withdrawing one must not change the other's recipes or approvals.
+- For Beta, test stock OrcaSlicer and Snapmaker Orca on the same U1 plate. Qualify each against its own native reference, not against the other distribution. Test overlapping version and preset names. Updating or withdrawing one must not change the other's recipes or approvals.
 - Review rejects imports from app internals, arbitrary package JavaScript, unpinned inputs or any test that contacts a printer.
 
 ## Pros and Cons of the Options
