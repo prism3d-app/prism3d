@@ -1,18 +1,15 @@
 import type { OpenSession } from "@prism3d/shared/runtime";
-import type { CutInput, ExtrudeInput } from "../build/extrude";
-import type { FacePick } from "../build/face-repair";
-import type { Measurement, ViewPart } from "../build/measurement";
 import { type Design, EMPTY_DESIGN } from "../design/design";
-import type { CutPreview } from "./cut-preview";
+import { DesignCommands } from "./design-commands";
 import { DrawStore } from "./drawing";
 import { InLibrary } from "./in-library";
 import type { Place } from "./keeper";
 import { OpenWorker, type WorkerNote } from "./open-worker";
-import { keepDrawing, type Origin, opening, openingMessage, placeOf, reopening, workerFailed } from "./origin";
-import { askCurrent } from "./requests";
+import * as sourceInfo from "./origin";
 import { nameOf, type SavedDesign } from "./saved-design";
 import { startWorker } from "./start-worker";
-import type { Answer, Refused, Shown } from "./worker-messages";
+import { StepOpening } from "./step-opening";
+import type { Refused, Shown } from "./worker-messages";
 
 export type { CutPreview } from "./cut-preview";
 export const CAD_ADDRESS = "/workspace/cad";
@@ -32,19 +29,31 @@ export class OpenDesign implements OpenSession {
   #hasChanged = false;
   #place: Place | undefined;
   readonly #opening = Promise.withResolvers<Refused | undefined>();
+  readonly #input: StepOpening;
+  readonly #commands = new DesignCommands({
+    worker: () => this.#worker,
+    shown: () => this.shown,
+    readOnly: () => this.#isClosed || Boolean(this.editing?.readOnly),
+    hasDrawing: () => !this.#isClosed && this.drawing.status === "ready",
+    changed: () => {
+      this.#hasChanged = true;
+      this.editing?.touch();
+    },
+  });
   /** Settles once there is a design to show, with why there is not when the file cannot be opened. */
   readonly opened = this.#opening.promise;
 
   constructor(
     name: string,
-    private readonly source: Design | Blob,
-    private readonly origin: Origin = {},
+    source: sourceInfo.DesignSource,
+    private readonly origin: sourceInfo.Origin = {},
     private readonly start = startWorker,
   ) {
-    this.#shown = opening(source instanceof Blob ? EMPTY_DESIGN : source);
+    this.#input = new StepOpening(source);
+    this.#shown = sourceInfo.opening(source instanceof Blob || "stepFile" in source ? EMPTY_DESIGN : source);
     this.#name = name;
     this.#library = new InLibrary(origin.saved, Boolean(origin.draft));
-    this.#place = placeOf(name, origin, !this.isOwnDesign);
+    this.#place = sourceInfo.placeOf(name, origin, !this.isOwnDesign);
     if (this.#place) globalThis.addEventListener("beforeunload", this.#warn);
     this.#open();
   }
@@ -62,11 +71,25 @@ export class OpenDesign implements OpenSession {
   }
 
   get isFromDevice() {
-    return this.source instanceof Blob && !this.origin.saved && !this.origin.draft;
+    const { source } = this.#input;
+    return (source instanceof Blob || "stepFile" in source) && !this.origin.saved && !this.origin.draft;
   }
 
   get isOwnDesign() {
     return !(this.isFromDevice || this.origin.saved || this.origin.draft?.isFromDevice);
+  }
+
+  get inspected() {
+    return this.#input.result;
+  }
+
+  /** This is the first point at which the import can write a CAD draft. */
+  acceptStep() {
+    if (!this.#worker || this.#isClosed || !this.#input.accept()) return false;
+    this.#hasChanged = true;
+    if (this.#place) this.#shown = { ...this.#shown, kept: "writing" };
+    this.#worker.send({ type: "open-step", place: this.#place });
+    return true;
   }
 
   /** Has changes that this browser could not keep, so they end with this design. */
@@ -95,57 +118,14 @@ export class OpenDesign implements OpenSession {
     return () => void this.#listeners.delete(listener);
   }
 
-  /** Undefined when the worker stopped or the design closed before it answered. */
-  async run(command: unknown) {
-    return this.#forChange()?.change((id) => ({ type: "run", id, command, seen: this.#shown.state.number }));
-  }
-
-  /** `seen` is the view number, not the number of a newer design being built. */
-  async measure(seen: number, picks: readonly ViewPart[]): Promise<Measurement | undefined> {
-    const isShown = () => this.#shown.view?.number === seen && this.drawing.status === "ready";
-    return this.#worker?.measure(seen, picks, () => !this.#isClosed && !this.#shown.stopped && isShown());
-  }
-
-  /** A separate drawing of the input to the failed step, not a change to the shown model. */
-  prepareFaceRepair(seen: number) {
-    const isCurrent = () => Boolean(this.shown.repair);
-    return this.#readDrawing(seen, isCurrent, (worker) => worker.prepareFaceRepair(seen));
-  }
-
-  /** A separate drawing with just the candidate body, from the current design state. */
-  previewExtrude(seen: number, input: ExtrudeInput) {
-    const isCurrent = () => this.#shown.view?.number === seen && !this.#shown.stopped;
-    return this.#readDrawing(seen, isCurrent, (worker) => worker.previewExtrude(seen, input));
-  }
-
-  /** Separate mesh-only drawing: uncut target first, then the solids the cut would remove. */
-  previewCut(seen: number, input: CutInput, editing?: string): Promise<CutPreview | undefined> {
-    const isCurrent = () => !this.#shown.isBuilding && (editing !== undefined || this.#shown.view?.number === seen);
-    return this.#readDrawing(seen, isCurrent, (worker) => worker.previewCut(seen, input, editing));
-  }
-
-  async replaceFace(seen: number, part: FacePick): Promise<Answer | undefined> {
-    if (!this.shown.repair || !this.#canEdit(seen)) return undefined;
-    return this.#forChange()?.change((id) => ({ type: "replace-face", id, seen, part }));
-  }
-
-  undo = () => void this.#forChange()?.change((id) => ({ type: "undo", id }));
-  redo = () => void this.#forChange()?.change((id) => ({ type: "redo", id }));
-
-  #readDrawing<T>(seen: number, isCurrent: () => boolean, ask: (worker: OpenWorker) => Promise<T | undefined>) {
-    return askCurrent(() => (this.#canEdit(seen) && isCurrent() ? this.#worker : undefined), ask);
-  }
-
-  #canEdit(seen: number) {
-    return !this.#isClosed && !this.editing?.readOnly && !this.#shown.unavailable && seen === this.#shown.state.number;
-  }
-
-  #forChange() {
-    if (!this.#worker || this.#isClosed || this.editing?.readOnly) return undefined;
-    this.#hasChanged = true;
-    this.editing?.touch();
-    return this.#worker;
-  }
+  run = this.#commands.run;
+  measure = this.#commands.measure;
+  prepareFaceRepair = this.#commands.prepareFaceRepair;
+  previewExtrude = this.#commands.previewExtrude;
+  previewCut = this.#commands.previewCut;
+  replaceFace = this.#commands.replaceFace;
+  undo = this.#commands.undo;
+  redo = this.#commands.redo;
 
   /** Its `.cad` file as it is now, with its last shapes. Undefined when there cannot be one. */
   pack() {
@@ -177,7 +157,7 @@ export class OpenDesign implements OpenSession {
   retry() {
     if (this.#isClosed) return;
     if (this.#worker) return this.#worker.send({ type: "retry" });
-    const next = reopening(this.#shown);
+    const next = sourceInfo.reopening(this.#shown);
     this.#library.restart(this.#shown.state.number, next.state.number);
     this.#show(next);
     this.#open(this.#shown.unavailable ? undefined : this.#shown.state.design);
@@ -187,6 +167,7 @@ export class OpenDesign implements OpenSession {
   close() {
     if (this.#isClosed) return;
     this.#isClosed = true;
+    this.#input.finish();
     this.drawing.clear();
     this.editing?.end();
     this.#listeners.clear();
@@ -196,40 +177,54 @@ export class OpenDesign implements OpenSession {
   }
 
   #open(design?: Design) {
-    const worker: OpenWorker = new OpenWorker(
-      this.start(),
-      (note) => worker === this.#worker && this.#receive(note),
-      () => worker === this.#worker && this.#fail("failed"),
-    );
-    this.#worker = worker;
-    worker.send(openingMessage(this.source, design, this.#shown, this.#place));
+    try {
+      const worker: OpenWorker = new OpenWorker(
+        this.start(),
+        (note) => worker === this.#worker && this.#receive(note),
+        () => worker === this.#worker && this.#fail("failed"),
+      );
+      this.#worker = worker;
+      worker.send(sourceInfo.openingMessage(this.#input.source, design, this.#shown, this.#place));
+    } catch (error) {
+      console.error(error);
+      this.#fail("failed");
+    }
   }
 
   #receive(message: WorkerNote) {
     if (message.type === "closed") return this.#end();
     if (this.#isClosed) return;
-    // The accompanying `shown` is sent immediately after this packet.
-    if (message.type === "drawn") return this.drawing.receive(message);
-    if (message.type === "shown") {
-      const { shown } = message;
-      if (this.#place && shown.draft) this.#place = { ...this.#place, id: shown.draft };
-      // While it is written again, changes that could not be kept are still only here.
-      const next: Shown = this.isAtRisk && shown.kept !== "kept" ? { ...shown, kept: "failed" } : shown;
-      this.#show(keepDrawing(next, this.#shown, this.drawing.bodies.length > 0));
-      this.#follow();
-      return this.#opening.resolve(undefined);
+    if (message.type === "step-inspected") {
+      if (this.#input.receive(message)) this.#shown = sourceInfo.opening(message.design);
+      return;
     }
+    if (message.type === "step-refused") {
+      this.#input.finish(message.reason);
+      return this.#end();
+    }
+    if (message.type === "drawn") return this.drawing.receive(message);
+    if (message.type === "shown") return this.#showWorker(message.shown);
     if (message.type === "changed") return this.#show({ ...this.#shown, ...message.change });
     if (message.type === "refused") return this.#fail(message.reason);
     if (message.type === "packed") return message.file && this.#library.packed(message.file, message.number);
     this.#tell();
   }
 
+  #showWorker(shown: Shown) {
+    if (this.#place && shown.draft) this.#place = { ...this.#place, id: shown.draft };
+    // While it is written again, changes that could not be kept are still only here.
+    const next: Shown = this.isAtRisk && shown.kept !== "kept" ? { ...shown, kept: "failed" } : shown;
+    this.#show(sourceInfo.keepDrawing(next, this.#shown, this.drawing.bodies.length > 0));
+    this.#follow();
+    this.#opening.resolve(undefined);
+  }
+
   #fail(reason: Refused) {
     this.#end();
     if (this.#isClosed) return;
-    this.#show(workerFailed(this.#shown));
+    this.#show(sourceInfo.workerFailed(this.#shown));
     this.#opening.resolve(reason);
+    this.#input.finish("failed");
   }
 
   #end() {

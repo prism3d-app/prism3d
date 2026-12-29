@@ -188,8 +188,14 @@ root, occurrence and solid order for those immutable bytes. Preserve that order 
 the reader; never infer identity from a body's size or position. Imported faces, edges and corners
 do not have persistent references yet. Semantic face names created by later modeling steps still work.
 Normal commands cannot replace the attachment, disable the import step, or move another step before it.
-They can rename or remove the step subject to the usual dependency checks. The worker path does not
-expose STEP in the CAD file chooser.
+They can rename or remove the step subject to the usual dependency checks.
+
+**From this device** sends `.step` and `.stp` files to a worker for inspection. The summary shows
+declared length units when they can be identified, bounds in millimetres and the number of placed
+solids. An unrecognized or mixed declaration is not treated as a manual scale change. Cancelling
+inspection discards the candidate. **Edit on top** starts a new design with those already-read
+solids and the original bytes; only then can the worker keep a draft. Save writes a `.cad` file
+without changing the STEP source.
 
 The built-in `sketch` version 2 has `plane` (`xy`, `xz`, or `yz`), `shape`, and the length formulas
 `x` and `y` along the plane's local axes. A `rectangle` uses `x` and `y` for its lower-left corner

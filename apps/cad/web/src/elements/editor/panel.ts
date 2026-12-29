@@ -1,6 +1,7 @@
 import { html, nothing, svg, type TemplateResult } from "lit";
 import type { Step } from "../../design/design";
 import type { Shown } from "../../open/worker-side";
+import { STEP_TYPES } from "../../step-types";
 import "./panel.css";
 
 interface Row {
@@ -80,6 +81,7 @@ export function panel(
                   row({
                     number: String(at + 1).padStart(2, "0"),
                     name: step.name,
+                    ...(STEP_TYPES.find(step)?.fixedFirst && { value: "Fixed original" }),
                     isFailed: failures.has(step.id),
                     isRepairing: step.id === repairing,
                     edit: edit?.(step),

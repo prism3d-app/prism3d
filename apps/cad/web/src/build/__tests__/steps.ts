@@ -131,6 +131,10 @@ export class OtherEngine implements Engine {
     return this.#bodies.size;
   }
 
+  inspectStep(...given: Parameters<Engine["inspectStep"]>) {
+    return real.inspectStep(...given);
+  }
+
   importStep(source: Uint8Array) {
     const read = real.importStep(source);
     if (read.status !== "ready") return read;

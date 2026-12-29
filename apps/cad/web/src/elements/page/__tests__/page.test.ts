@@ -4,11 +4,14 @@ import { fireEvent, screen, waitFor } from "@testing-library/dom";
 import { EMPTY_DESIGN } from "../../../design/design";
 import { freshStorage } from "../../../drafts/__tests__/fresh";
 import { type Draft, keepDraft, listDrafts } from "../../../drafts/drafts";
+import type { Engine } from "../../../engine/engine";
+import { OcctEngine } from "../../../engine/occt";
 import { FakeLibrary } from "../../../open/__tests__/library";
 import { LocalWorker } from "../../../open/__tests__/workers";
 import { OpenDesign } from "../../../open/open-design";
 import { settled } from "../../../open/settled";
 import { forged, saved } from "../../../package/__tests__/fixtures";
+import { fixture as stepFile } from "../../../step/__tests__/fixtures";
 import { element } from "../page";
 
 customElements.get("cad-page") ?? customElements.define("cad-page", element);
@@ -17,6 +20,7 @@ const { Worker } = globalThis;
 let workers: LocalWorker[] = [];
 let runtime: BrowserRuntime;
 let onStart: () => void;
+let startEngine: () => Promise<Engine>;
 let library: () => Promise<Response>;
 let place: (tag: string) => Promise<HTMLElement>;
 
@@ -35,10 +39,11 @@ beforeEach(() => {
   freshStorage();
   workers = [];
   onStart = () => undefined;
+  startEngine = () => Promise.reject(new Error("No engine"));
   place = async (tag) => standIn(tag);
   class Started extends LocalWorker {
     constructor() {
-      super();
+      super({ start: () => startEngine() });
       workers.push(this);
       onStart();
     }
@@ -127,12 +132,73 @@ test("Try again loads a screen that failed", async () => {
   log.mockRestore();
 });
 
-async function choose(name: string, content: Blob) {
+async function choose(name: string, content: Blob, key = "status") {
   const heading = await screen.findByRole("heading", { name: "cad-start" });
   const file = new File([content], name);
   heading.dispatchEvent(new CustomEvent("cad-file", { bubbles: true, detail: file }));
-  return () => Reflect.get(heading.parentElement ?? {}, "status");
+  return () => Reflect.get(heading.parentElement ?? {}, key);
 }
+
+async function chooseStep() {
+  const bytes = await stepFile("inch-block").bytes();
+  return choose("Gauge.STP", new Blob([bytes]), "stepImport");
+}
+
+async function solidEngine() {
+  const wasm = Bun.file(new URL(import.meta.resolve("occt-wasm/dist/occt-wasm.wasm")));
+  return OcctEngine.start(await wasm.arrayBuffer());
+}
+
+test("Edit on top hands the inspected STEP worker to the editor as its new design", async () => {
+  const page = visit();
+  startEngine = solidEngine;
+  const phase = await chooseStep();
+  expect(phase()).toEqual({ phase: "reading", name: "Gauge.STP" });
+  await waitFor(() => expect(phase()).toMatchObject({ phase: "inspected", inspection: { units: ["inch"] } }));
+  expect(runtime.openWork.sessions).toEqual([]);
+  page.dispatchEvent(new Event("cad-step-accept"));
+  await screen.findByRole("heading", { name: "cad-editor" });
+  const open = runtime.openWork.find((one) => one instanceof OpenDesign);
+  expect(open?.name).toBe("Gauge");
+  expect(open?.isOwnDesign).toBe(false);
+  expect(open?.isFromDevice).toBe(true);
+  expect(workers.map(({ isEnded }) => isEnded)).toEqual([false]);
+  if (!open) throw new Error("Expected the imported design");
+  await settled(open);
+});
+
+test("leaving CAD while the STEP engine starts dismisses the read and cancels its worker", async () => {
+  const pending = Promise.withResolvers<Engine>();
+  startEngine = () => pending.promise;
+  const page = visit();
+  const phase = await chooseStep();
+  expect(phase()).toEqual({ phase: "reading", name: "Gauge.STP" });
+  page.remove();
+  pending.resolve(await solidEngine());
+  await pending.promise;
+  expect(workers.map(({ isEnded }) => isEnded)).toEqual([true]);
+  expect(runtime.openWork.sessions).toEqual([]);
+});
+
+test("a profile change clears STEP inspection, including if the old action is delivered later", async () => {
+  const page = visit();
+  startEngine = solidEngine;
+  const phase = await chooseStep();
+  await waitFor(() => expect(phase()).toMatchObject({ phase: "inspected" }));
+  runtime.setSession({ epoch: 2, access: { ...maker, profile: "different-maker" } });
+  page.dispatchEvent(new Event("cad-step-accept"));
+  expect(phase()).toBeUndefined();
+  expect(workers.map(({ isEnded }) => isEnded)).toEqual([true]);
+  expect(runtime.openWork.sessions).toEqual([]);
+});
+
+test("an unavailable STEP engine offers a new choice without becoming open work", async () => {
+  visit();
+  const phase = await chooseStep();
+  await waitFor(() => expect(phase()).toEqual({ phase: "refused", name: "Gauge.STP", reason: "failed" }));
+  expect(workers.map(({ isEnded }) => isEnded)).toEqual([true]);
+  expect(runtime.openWork.sessions).toEqual([]);
+});
 
 test("a file from this device opens in the editor under its own name", async () => {
   visit();

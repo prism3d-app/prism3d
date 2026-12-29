@@ -1,5 +1,7 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { FILES } from "@prism3d/shared/cad";
+import { waitFor } from "@testing-library/dom";
+import { OcctKernel } from "occt-wasm";
 import { OtherEngine } from "../../build/__tests__/steps";
 import { type BuildStep, buildStep } from "../../build/build-step";
 import { Builder } from "../../build/builder";
@@ -7,9 +9,12 @@ import type { SingleCommand } from "../../design/apply";
 import { type Design, EMPTY_DESIGN, type Step } from "../../design/design";
 import { readDesign, writeDesign } from "../../design/document";
 import { StepTypes } from "../../design/step-types";
-import { discardSaved, keepDraft } from "../../drafts/drafts";
+import { freshStorage } from "../../drafts/__tests__/fresh";
+import { discardSaved, keepDraft, listDrafts, readDraft } from "../../drafts/drafts";
 import { referenceTo } from "../../engine/find";
 import { OcctEngine } from "../../engine/occt";
+import { LocalWorker } from "../../open/__tests__/workers";
+import { OpenDesign } from "../../open/open-design";
 import { type FromWorker, type Shown, WorkerSide } from "../../open/worker-side";
 import { digestOfDesign, forged, pyramid, saved } from "../../package/__tests__/fixtures";
 import { type PackageContent, readPackage } from "../../package/package";
@@ -49,7 +54,7 @@ const drill = buildStep({
   },
 });
 
-function worker(types = STEP_TYPES) {
+function worker(types = STEP_TYPES, onFault?: (error: unknown) => void) {
   const messages: FromWorker[] = [];
   const listeners = new Set<(entry: FromWorker) => void>();
   const fault = Promise.withResolvers<never>();
@@ -60,7 +65,7 @@ function worker(types = STEP_TYPES) {
     start: () => OcctEngine.start(wasm),
     keep: keepDraft,
     discard: discardSaved,
-    onFault: fault.reject,
+    onFault: onFault ?? fault.reject,
     send(message) {
       messages.push(message);
       for (const listen of listeners) listen(message);
@@ -125,37 +130,126 @@ function worker(types = STEP_TYPES) {
   };
 }
 
-test("a device STEP design writes the exact bytes and body IDs into a native package", async () => {
+test("inspection sees the placed solids, and editing packs their exact source without reading them again", async () => {
   const opened = worker();
   const source = fixture("assembly");
-  opened.side.receive({ type: "open-step", file: source });
-  const { state, view, failures } = await opened.shown();
-  const [step] = state.design.steps;
-  if (!step) throw new Error("The import is missing");
-  expect(state.design.steps).toEqual([{ ...fixed, id: step.id, name: "Imported STEP" }]);
-  expect(failures.size).toBe(0);
-  const packed = await readPackage(await opened.pack(), STEP_TYPES);
-  if (packed.status !== "ready") throw new Error(packed.status);
-  expect([...packed.files]).toEqual([[assemblyDigest, await source.bytes()]]);
-  expect(packed.design).toEqual(state.design);
-  const ids = [`${step.id}/1`, `${step.id}/2`];
-  expect(view?.bodies).toEqual(ids);
-  expect(packed.result?.bodies.map(({ id }) => id)).toEqual(ids);
-  opened.side.receive({ type: "close" });
+  opened.side.receive({ type: "inspect-step", file: source, name: "Sensor assembly.step" });
+  const before = await opened.when("step-inspected", () => true);
+  expect(before.inspection).toEqual({ units: ["mm"], sizeMm: [50, 20, 30], names: ["Block 1", "Block 2"] });
+  // With the reader unavailable after inspection, acceptance can only work from the solids already held.
+  const reader = spyOn(OcctKernel.prototype, "importXCAFFromSTEP").mockImplementation(() => {
+    throw new Error("The inspected STEP exchange must not be read again");
+  });
+  try {
+    opened.side.receive({ type: "open-step" });
+    const { state, view, failures } = await opened.shown();
+    const [step] = state.design.steps;
+    if (!step) throw new Error("The import is missing");
+    expect(state.design.steps).toEqual([{ ...fixed, id: step.id, name: "Sensor assembly.step" }]);
+    expect(failures.size).toBe(0);
+    const packed = await readPackage(await opened.pack(), STEP_TYPES);
+    if (packed.status !== "ready") throw new Error(packed.status);
+    expect([...packed.files]).toEqual([[assemblyDigest, await source.bytes()]]);
+    expect(packed.design).toEqual(before.design);
+    const ids: [string, string] = [`${step.id}/1`, `${step.id}/2`];
+    expect(state.design.bodies).toEqual([
+      { id: ids[0], name: "Block 1" },
+      { id: ids[1], name: "Block 2" },
+    ]);
+    expect(view?.bodies).toEqual(ids);
+    expect(packed.result?.bodies.map(({ id }) => id)).toEqual(ids);
+  } finally {
+    reader.mockRestore();
+    opened.side.receive({ type: "close" });
+  }
 });
 
-test("an unsafe STEP source is refused as a device import before a design opens", async () => {
+test("an externally referenced STEP is refused before a design opens", async () => {
   const opened = worker();
   const file = new Blob(["ISO-10303-21;\nREFERENCE;\nENDSEC;\nEND-ISO-10303-21;"]);
-  opened.side.receive({ type: "open-step", file });
-  expect(await opened.when("refused", () => true)).toEqual({ type: "refused", reason: "damaged" });
+  opened.side.receive({ type: "inspect-step", file, name: "External.step" });
+  expect(await opened.when("step-refused", () => true)).toEqual({ type: "step-refused", reason: "unsafe" });
   const source = fixture("assembly");
-  opened.side.receive({ type: "open-step", file: source });
+  opened.side.receive({ type: "inspect-step", file: source, name: "Sensor assembly.step" });
+  await opened.when("step-inspected", () => true);
+  opened.side.receive({ type: "open-step" });
   const { state, view } = await opened.shown();
   const step = state.design.steps[0];
   if (!step) throw new Error("The import is missing after retry");
   expect(view?.bodies).toEqual([`${step.id}/1`, `${step.id}/2`]);
   opened.side.receive({ type: "close" });
+});
+
+test("restoring an accepted STEP keeps the first step's ID and changes already made", async () => {
+  const opened = worker();
+  const design: Design = { ...imported, steps: [{ ...fixed, name: "Renamed original" }] };
+  opened.side.receive({ type: "restore-step", file: fixture("assembly"), design, number: 4 });
+  const restored = await opened.shown(4);
+  expect(restored.state).toEqual({ number: 4, design });
+  expect(restored.view?.bodies).toEqual(["s_assembly/1", "s_assembly/2"]);
+  opened.side.receive({ type: "close" });
+});
+
+test("a damaged STEP snapshot cannot restore the accepted design", async () => {
+  const opened = worker();
+  const file = new Blob(["not STEP"]);
+  opened.side.receive({ type: "restore-step", file, design: imported });
+  expect(await opened.when("refused", () => true)).toEqual({ type: "refused", reason: "damaged" });
+  opened.side.receive({ type: "close" });
+});
+
+test("an unexpected reader fault during recovery is not reported as a damaged STEP snapshot", async () => {
+  const failure = new Error("Reader fault");
+  class BrokenSnapshot extends Blob {
+    override arrayBuffer() {
+      return Promise.reject(failure);
+    }
+  }
+  const faults: unknown[] = [];
+  const opened = worker(STEP_TYPES, (error) => faults.push(error));
+  opened.side.receive({ type: "restore-step", file: new BrokenSnapshot(), design: imported });
+  expect(await opened.when("refused", () => true)).toEqual({ type: "refused", reason: "failed" });
+  expect(faults).toEqual([failure]);
+  opened.side.receive({ type: "close" });
+});
+
+test("an inspected STEP keeps no draft until accepted, and worker recovery never rereads the picker file", async () => {
+  freshStorage();
+  const received = await fixture("assembly").bytes();
+  let available = true;
+  class PickerFile extends Blob {
+    override arrayBuffer() {
+      if (!available) throw new DOMException("The file has been moved", "NotReadableError");
+      return super.arrayBuffer();
+    }
+  }
+  const file = new PickerFile([received]);
+  const workers: LocalWorker[] = [];
+  const open = new OpenDesign("Assembly", { stepFile: file, sourceName: "Assembly.step" }, { profile: "maker" }, () => {
+    const worker = new LocalWorker({ start: () => OcctEngine.start(wasm) });
+    workers.push(worker);
+    return worker;
+  });
+  try {
+    expect(await open.inspected).toMatchObject({ sizeMm: [50, 20, 30] });
+    expect(await listDrafts("maker")).toEqual([]);
+    expect(open.acceptStep()).toBe(true);
+    // Stop before the editor receives any messages from this worker.
+    available = false;
+    workers[0]?.break();
+    open.retry();
+    await waitFor(() => expect(open.shown).toMatchObject({ isBuilding: false, kept: "kept" }));
+    const [step] = open.shown.state.design.steps;
+    if (!step || !open.shown.draft) throw new Error("The accepted import was not recovered");
+    expect(open.shown.view?.bodies).toEqual([`${step.id}/1`, `${step.id}/2`]);
+    const draft = await readDraft(open.shown.draft, "maker");
+    if (!draft) throw new Error("The import was not kept");
+    const packaged = await readPackage(draft.file, STEP_TYPES);
+    if (packaged.status !== "ready") throw new Error(packaged.status);
+    expect([...packaged.files]).toEqual([[assemblyDigest, received]]);
+  } finally {
+    open.close();
+  }
 });
 
 test("a STEP design without a preview reopens on placed solids that can be cut by body ID", async () => {

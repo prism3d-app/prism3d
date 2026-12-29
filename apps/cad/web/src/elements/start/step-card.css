@@ -1,0 +1,37 @@
+cad-start[data-step-import] {
+  grid-template-rows: auto minmax(min-content, 1fr);
+  overflow-y: auto;
+}
+
+cad-start .cad-start-step-details {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  gap: var(--space-10) var(--space-16);
+  width: 100%;
+  margin: 0;
+  font: var(--type-body);
+}
+
+cad-start .cad-start-step-term,
+cad-start .cad-start-step-about {
+  color: var(--muted);
+}
+
+cad-start .cad-start-step-value {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+cad-start .cad-start-step-about {
+  width: 100%;
+  padding-block-start: var(--space-20);
+  border-block-start: 1px solid var(--line);
+  font: var(--type-body);
+}
+
+/* The same card is centered at both widths, with less vertical padding on the shorter desktop. */
+@media (max-height: 48rem) {
+  cad-start .cad-start-card[data-step-phase="inspected"] {
+    padding-block: var(--space-24);
+  }
+}

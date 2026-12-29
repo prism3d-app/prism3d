@@ -37,7 +37,8 @@ export class LocalWorker extends EventTarget implements DesignWorker {
 
   postMessage(message: ToWorker) {
     // The fake browser has its own kind of file, which Bun cannot copy.
-    const copy = message.type === "read" ? message : structuredClone(message);
+    const hasFile = message.type === "read" || message.type === "inspect-step" || message.type === "restore-step";
+    const copy = hasFile ? message : structuredClone(message);
     queueMicrotask(() => this.isEnded || this.#side.receive(copy));
   }
 
@@ -51,7 +52,8 @@ export class LocalWorker extends EventTarget implements DesignWorker {
   }
 
   #tell(message: FromWorker) {
-    const data = message.type === "packed" ? message : structuredClone(message);
+    const hasFile = message.type === "packed" || message.type === "step-inspected";
+    const data = hasFile ? message : structuredClone(message);
     queueMicrotask(() => this.isEnded || this.dispatchEvent(new MessageEvent("message", { data })));
   }
 }

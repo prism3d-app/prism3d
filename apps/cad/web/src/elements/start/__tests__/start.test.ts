@@ -27,7 +27,9 @@ function installed(placeElement: RuntimeOptions["placeElement"] = chooser) {
 
 const alone = new BrowserRuntime({ installed: [{ id: "cad", apiBase: "/api/cad/" }] });
 
-async function open(given: Partial<Pick<InstanceType<typeof element>, "status" | "isSupported" | "runtime">> = {}) {
+async function open(
+  given: Partial<Pick<InstanceType<typeof element>, "status" | "stepImport" | "isSupported" | "runtime">> = {},
+) {
   const start = Object.assign(new element(), { runtime: alone }, given);
   document.body.append(start);
   await start.updateComplete;
@@ -74,6 +76,60 @@ test("while a file opens nothing else can be started", async () => {
   expect(names(view)).toEqual([]);
   expect(document.activeElement?.localName).toBe("h2");
 });
+
+test("while STEP is being read, Escape asks to cancel and focus returns to the picker", async () => {
+  const { start, view } = await open({ stepImport: { phase: "reading", name: "Case.stp" } });
+  const asked: string[] = [];
+  start.addEventListener("cad-step-cancel", ({ type }) => asked.push(type));
+  const progress = view.getByRole("progressbar", { name: "Reading Case.stp" });
+  expect(progress.getAttribute("value")).toBeNull();
+  expect(names(view)).toEqual(["Cancel"]);
+  const heading = view.getByRole("heading", { level: 2 });
+  expect(document.activeElement).toBe(heading);
+  fireEvent.keyDown(heading, { key: "Tab" });
+  expect(asked).toEqual([]);
+  fireEvent.keyDown(heading, { key: "Escape" });
+  expect(asked).toEqual(["cad-step-cancel"]);
+  start.stepImport = undefined;
+  await start.updateComplete;
+  expect(document.activeElement).toBe(view.getByRole("button", { name: "From this device" }));
+});
+
+test.each([
+  { units: ["cm", "inch"], declared: "mixed", parts: ["Case", "Lid", "Latch", "Clip"] },
+  { units: [], declared: "unknown", parts: [null] },
+  { units: ["mm"], declared: "mm", parts: ["Case"] },
+])(
+  "STEP shows the measured size and $declared unit status before offering editing",
+  async ({ units, declared, parts }) => {
+    const inspection = { units, sizeMm: [25.4, 50.8, 76.2], names: parts } as const;
+    const { start, view } = await open({ stepImport: { phase: "inspected", name: "Case.stp", inspection } });
+    const primary = view.getByRole("button", { name: "Edit on top" });
+    expect(document.activeElement).toBe(primary);
+    expect(start.querySelector(`[data-step-units="${declared}"]`)?.localName).toBe("dd");
+    expect(start.querySelector("[data-step-size]")?.textContent).toBe("25.4 × 50.8 × 76.2 mm");
+    expect(start.querySelector("[data-step-parts]")?.getAttribute("data-step-parts")).toBe(String(parts.length));
+    const asked: string[] = [];
+    start.addEventListener("cad-step-accept", ({ type }) => asked.push(type));
+    fireEvent.click(primary);
+    expect(asked).toEqual(["cad-step-accept"]);
+  },
+);
+
+test.each(["damaged", "no-solids", "failed"] as const)(
+  "STEP refusal as %s offers recovery, not editing",
+  async (reason) => {
+    const { start, view } = await open({ stepImport: { phase: "refused", name: "Case.stp", reason } });
+    expect(view.getByRole("alert").getAttribute("data-error")).toBe(reason);
+    expect(view.queryByRole("button", { name: "Edit on top" })).toBeNull();
+    const choose = view.getByRole("button", { name: "Choose another file" });
+    expect(document.activeElement).toBe(choose);
+    const asked: string[] = [];
+    start.addEventListener("cad-step-cancel", ({ type }) => asked.push(type));
+    fireEvent.click(view.getByRole("button", { name: "Back to start" }));
+    expect(asked).toEqual(["cad-step-cancel"]);
+  },
+);
 
 test.each(["damaged", "not-a-design", "too-large", "failed"] as const)(
   "a file refused as %s says so and offers another",

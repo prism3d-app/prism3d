@@ -1,7 +1,8 @@
-import { readStepExchange } from "@prism3d/shared/cad/kernel";
 import { digestOf } from "@prism3d/shared/cad/result";
+import { isLabel } from "@prism3d/shared/cad/shape";
 import { buildStep } from "../build/build-step";
-import { EMPTY_DESIGN, randomId, type Step } from "../design/design";
+import { type Design, EMPTY_DESIGN, randomId, type Step } from "../design/design";
+import type { StepInspection } from "./inspection";
 
 const type = "import";
 const version = 1;
@@ -18,20 +19,19 @@ export const importStep = buildStep({
   },
 });
 
-/** Seed a new design with the original exchange bytes. Replay, not the saved preview, validates and owns the solids. */
-export async function stepDesign(file: Blob) {
-  const read = await readStepExchange(file, {}, ({ source }) => {
-    const digest = digestOf(source);
-    const step: Step = {
-      id: randomId("s"),
-      type,
-      version,
-      name: "Imported STEP",
-      enabled: true,
-      madeBy: "person",
-      input: { file: digest },
-    };
-    return { status: "ready" as const, design: { ...EMPTY_DESIGN, steps: [step] }, files: new Map([[digest, source]]) };
-  });
-  return read.status === "ready" ? read : ({ status: read.status === "capacity" ? "too-large" : "damaged" } as const);
+/** The first step owns the exact exchange bytes, not a drawing or a path to the source. */
+export function stepDesign(source: Uint8Array<ArrayBuffer>, name: string, { names }: StepInspection) {
+  const digest = digestOf(source);
+  const step: Step = {
+    id: randomId("s"),
+    type,
+    version,
+    name: isLabel(name) ? name : "Imported STEP",
+    enabled: true,
+    madeBy: "person",
+    input: { file: digest },
+  };
+  const bodies = names.flatMap((name, at) => (isLabel(name) ? [{ id: `${step.id}/${at + 1}`, name }] : []));
+  const design: Design = { ...EMPTY_DESIGN, steps: [step], bodies };
+  return { design, files: new Map([[digest, source]]) };
 }

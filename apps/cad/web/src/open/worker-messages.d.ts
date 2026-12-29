@@ -3,6 +3,7 @@ import type { Measurement, ViewPart } from "../build/measurement";
 import type { Design } from "../design/design";
 import type { Outcome } from "../design/refusal";
 import type { Snapshot } from "../session/session";
+import type { StepInspection, StepRefused } from "../step/inspection";
 import type { CutPreview } from "./cut-preview";
 import type { Drawn } from "./drawing";
 import type { Kept, Place } from "./keeper";
@@ -27,8 +28,11 @@ export interface Keeping {
 
 export type ToWorker =
   | ({ readonly type: "open"; readonly design: Design } & Keeping)
-  /** Start a new design on an immutable copy of a device STEP exchange. */
-  | ({ readonly type: "open-step"; readonly file: Blob } & Pick<Keeping, "place">)
+  | { readonly type: "inspect-step"; readonly file: Blob; readonly name: string }
+  /** Accept the exchange already held in this worker. */
+  | ({ readonly type: "open-step" } & Pick<Keeping, "place">)
+  /** A replacement worker must recover the source attachment, but keep the current design and step IDs. */
+  | ({ readonly type: "restore-step"; readonly file: Blob; readonly design: Design } & Keeping)
   /** A `.cad` file. It is copied only when it is read. `design` is what it has become since, when it was changed. */
   | ({ readonly type: "read"; readonly file: Blob; readonly design?: Design | undefined } & Keeping)
   | Change
@@ -76,9 +80,17 @@ export interface Shown extends Omit<Snapshot, "view"> {
 
 /** Why a file was not opened. `failed` is a fault of CAD and not of the file. */
 export type Refused = "damaged" | "not-a-design" | "too-large" | "failed";
+export type { StepRefused } from "../step/inspection";
 
 export type FromWorker =
   | { readonly type: "shown"; readonly shown: Shown }
+  | {
+      readonly type: "step-inspected";
+      readonly inspection: StepInspection;
+      readonly design: Design;
+      readonly source: Blob;
+    }
+  | { readonly type: "step-refused"; readonly reason: StepRefused }
   | Drawn
   /** Only this is different: the step that is being built, or that the design is no longer kept in this browser. */
   | { readonly type: "changed"; readonly change: Pick<Shown, "step"> | Pick<Shown, "kept"> }
