@@ -6,6 +6,7 @@ import sys
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from tools.ci import rust_shards, web_checks
 from tools.ci.changes import FULL, Selection, merge_selection
@@ -93,19 +94,64 @@ def job_results() -> dict[str, str]:
     return {key: job["result"] for key, job in json.loads(os.environ["JOBS"]).items()}
 
 
+# Two fetches including TERM grace periods take at most 230s of the five-minute step.
+APT_UPDATE_LIMIT = "45s"
+APT_DOWNLOAD_LIMIT = "60s"
+APT_KILL_GRACE = "5s"
+
+
+def apt_step(phase: str, command: Sequence[str]) -> None:
+    start = time.monotonic()
+    print(f"::group::apt-get {phase}", flush=True)
+    try:
+        run(["sudo", *command])
+    finally:
+        print(f"::endgroup::\napt-get {phase} took {time.monotonic() - start:.1f}s", flush=True)
+
+
+def fetch_packages(apt: Sequence[str], packages: Sequence[str]) -> None:
+    # Per-read timeouts alone never fire on a slow mirror that keeps sending bytes.
+    timeout = ["timeout", f"--kill-after={APT_KILL_GRACE}"]
+    fetch = [*apt, "-o", "Acquire::Retries=0", "-o", "Acquire::http::Timeout=30"]
+    apt_step("update", [*timeout, APT_UPDATE_LIMIT, *fetch, "update", "--error-on=any"])
+    apt_step("download", [*timeout, APT_DOWNLOAD_LIMIT, *fetch, "install", "--download-only", *packages])
+
+
+def ubuntu_archive(directory: Path) -> list[str]:
+    source = directory / "ubuntu.sources"
+    source.write_text(
+        "Types: deb\n"
+        "URIs: https://archive.ubuntu.com/ubuntu/\n"
+        "Suites: noble noble-updates noble-security\n"
+        "Components: main universe\n"
+        "Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n"
+    )
+    return [
+        "apt-get",
+        "-o",
+        f"Dir::Etc::sourcelist={source}",
+        "-o",
+        "Dir::Etc::sourceparts=-",
+        "-o",
+        "APT::Get::List-Cleanup=0",
+    ]
+
+
 def rust_native(cell: str = "") -> None:
     """Only printer tests and the shard running the camera suite need real codecs."""
     packages = ["build-essential", "pkg-config", "libssl-dev", "libseccomp-dev", "cmake"]
     if cell == "printers" or "camera" in rust_shards.GROUPS["prism3d"].get(cell, set()):
         packages.append("ffmpeg")
-    apt = ["sudo", "apt-get", "-o", "Acquire::Retries=2", "-o", "Acquire::http::Timeout=30"]
-    for args in (["update"], ["install", "-y", "--no-install-recommends", *packages]):
-        start = time.monotonic()
-        print(f"::group::apt-get {args[0]}", flush=True)
+    args = ["-y", "--no-install-recommends", *packages]
+    with TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as temp:
+        apt = ["apt-get"]
         try:
-            run([*apt, *args])
-        finally:
-            print(f"::endgroup::\napt-get {args[0]} took {time.monotonic() - start:.1f}s", flush=True)
+            fetch_packages(apt, args)
+        except ToolError as error:
+            print(f"::warning::Package fetch failed ({error}); switching to archive.ubuntu.com", flush=True)
+            apt = ubuntu_archive(Path(temp))
+            fetch_packages(apt, args)
+        apt_step("install", [*apt, "install", "--no-download", *args])
 
 
 def rust_checks() -> None:
