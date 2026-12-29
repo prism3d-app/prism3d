@@ -176,6 +176,12 @@ Steps run in order. A step may use only what earlier steps made. Turning a step 
 
 Cutting and joining are not types. A step that makes a solid says what to do with it: start a new body, join, cut, or keep the overlap.
 
+The STEP reader used by CAD and Slicer checks exchange files and visits placed solids in millimetres.
+CAD inspects native solid geometry and keeps the exact source bytes available for the existing `.cad`
+attachment mechanism. The result mesh is not the source model. Reopening an attachment and reading
+its solids does not recover feature history. Until an `import` step is registered, the reader is
+not exposed by the CAD editor and does not assign persistent body or face references.
+
 The built-in `sketch` version 2 has `plane` (`xy`, `xz`, or `yz`), `shape`, and the length formulas
 `x` and `y` along the plane's local axes. A `rectangle` uses `x` and `y` for its lower-left corner
 and has `width` and `height`. A `circle` uses them for its center and has `diameter`. Sizes are
