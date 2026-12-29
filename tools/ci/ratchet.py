@@ -58,7 +58,6 @@ RUST_ROOTS = (
     "observations/service",
     "storage/service",
     "apps/*/service",
-    "apps/slicer/engine",
     "shared/*",
 )
 LINE_LIMITS = (

@@ -161,13 +161,6 @@ def rust_checks() -> None:
         run([sys.executable, "-B", "-m", "tools.ci.ratchet", "clippy", "--owner", *owners])
 
 
-def rust_test(cell: str) -> None:
-    if cell == "slicer-engine" and os.environ["GITHUB_EVENT_NAME"] == "pull_request":
-        run(["rustup", "target", "add", "wasm32-unknown-unknown"])
-        run(["cargo", "build", "--locked", "-p", "slicer-engine", "--tests", "--target", "wasm32-unknown-unknown"])
-    rust_shards.test(cell, Path(os.environ["RUNNER_TEMP"]) / "rust")
-
-
 def receipt(name: str) -> None:
     # Names come from a selected matrix cell, not a path in the PR diff.
     if not name or not all(char in "abcdefghijklmnopqrstuvwxyz-" for char in name):
@@ -215,7 +208,7 @@ def dispatch(argv: Sequence[str]) -> None:
         case ["rust-snapshot"]:
             rust_shards.snapshot()
         case ["rust-test", cell]:
-            rust_test(cell)
+            rust_shards.test(cell, Path(os.environ["RUNNER_TEMP"]) / "rust")
         case ["rust-report"]:
             rust_shards.report(json.loads(os.environ["RUST_LANES"]), Path(os.environ["RUNNER_TEMP"]) / "rust")
         case ["pack"]:

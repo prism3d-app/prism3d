@@ -3,7 +3,7 @@ set -eu
 
 # Only manifests are present in this build stage. Cargo parses every workspace
 # member, including packages outside the selected binary's dependency graph.
-for crate in crates/* shared/* host/service apps/*/service apps/slicer/engine storage/service observations/service; do
+for crate in crates/* shared/* host/service apps/*/service storage/service observations/service; do
     mkdir "$crate/src"
     touch "$crate/src/lib.rs"
 done
@@ -22,7 +22,7 @@ cargo clean --release -p prism3d -p printer-service -p production-service -p aut
     -p filament -p filament-service -p project-service -p slicer-service -p prism3d-storage \
     -p prism3d-observations -p prism3d-contracts -p prism3d-snapshots -p test-support
 rm host/service/examples/projects_host.rs
-for crate in crates/* shared/* host/service apps/*/service apps/slicer/engine storage/service observations/service; do
+for crate in crates/* shared/* host/service apps/*/service storage/service observations/service; do
     rm -f "$crate/src/main.rs"
     echo 'compile_error!("missing service build input in Dockerfile");' > "$crate/src/lib.rs"
 done

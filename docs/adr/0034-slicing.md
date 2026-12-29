@@ -40,7 +40,7 @@ For settings:
 
 Chosen options: **slice in the browser by default**, using **existing engines compiled to WebAssembly** and **each slicer's own profiles**. This keeps a device file local without making people recreate their printer setup. Offer a native server job only when the person asks for one.
 
-**Beta Ready requires browser packages for OrcaSlicer, Bambu Studio and PrusaSlicer.** These are qualification targets, not a list of available builds. A native executable does not qualify its browser counterpart. Keep the [custom Rust engine](../development/slicer-engine.md) and its tests, but defer further development [until after beta](https://github.com/prism3d-app/prism3d/issues/1584).
+**Beta Ready requires browser packages for OrcaSlicer, Bambu Studio and PrusaSlicer.** These are qualification targets, not a list of available builds. A native executable does not qualify its browser counterpart. The [experimental Rust engine](https://github.com/prism3d-app/prism3d/issues/1584) and its tests live separately. Its development is deferred until after beta. No Prism3D build or test requires access to that repository.
 
 ### The app
 

@@ -1,11 +1,9 @@
-import os
 import unittest
 from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from tools.ci import actions
 from tools.ci import rust_owners as rust
 from tools.ci import rust_shards as shards
 from tools.ci.tests.rust_owners_test import write_inputs
@@ -108,21 +106,10 @@ class Shards(unittest.TestCase):
                 proof.reset_mock()
                 tests.reset_mock()
 
-    def test_engine_shard_adds_wasm_only_on_pull_requests(self) -> None:
-        with (
-            patch.dict(os.environ, RUNNER_TEMP="tmp", GITHUB_EVENT_NAME="pull_request"),
-            patch.object(actions, "run") as run,
-            patch.object(shards, "test") as test,
-        ):
-            actions.rust_test("slicer-engine")
-            test.assert_called_once_with("slicer-engine", Path("tmp/rust"))
-            self.assertEqual(run.call_args.args[0][-3:], ["--tests", "--target", "wasm32-unknown-unknown"])
-            run.reset_mock()
-            actions.rust_test("slicer-service")
-            with patch.dict(os.environ, GITHUB_EVENT_NAME="push"):
-                actions.rust_test("slicer-engine")
-            run.assert_not_called()
-            self.assertEqual(test.call_count, 3)
+    def test_shared_lane_keeps_service_and_native_orca_checks(self) -> None:
+        self.assertEqual(
+            shards.cells(["shared"]), {"shared": "shared", "slicer-service": "shared", "slicer-orca": "shared"}
+        )
 
     def test_printers_and_peer_targets_still_run_as_single_lanes(self) -> None:
         for lane in ("printers", "filament-machines", "projects-production"):
