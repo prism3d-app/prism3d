@@ -20,7 +20,14 @@ export const viewOf = ({ result, isCurrent }: Pick<Ready, "result" | "isCurrent"
   result && { number: isCurrent ? number : 0, bodies: result.bodies.map(({ id }) => id) };
 
 export function shown({ view, ...rest }: Snapshot, saved: Saved): Shown {
-  return { ...rest, ...saved, ...(view && { view: { number: view.number, bodies: view.bodies.map(({ id }) => id) } }) };
+  if (!view) return { ...rest, ...saved };
+  const { number, bodies, sketchFrames } = view;
+  return {
+    ...rest,
+    ...saved,
+    view: { number, bodies: bodies.map(({ id }) => id) },
+    ...(sketchFrames && { sketchFrames }),
+  };
 }
 
 export function newer(read: Extract<ReadPackage, { status: "newer" }>, number: number): Shown {

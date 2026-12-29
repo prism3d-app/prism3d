@@ -1,8 +1,9 @@
 import type { FileDigest } from "@prism3d/shared/cad";
 import { bodyStep } from "../design/design";
 import type { Leaf } from "../design/fields";
-import { type PartReference, type Reference, sameReference } from "../design/references";
-import type { Body, Engine, Profile, Topology } from "../engine/engine";
+import { type FaceReference, type PartReference, type Reference, sameReference } from "../design/references";
+import type { Body, Engine, FaceFrame, Plane, Profile, Topology } from "../engine/engine";
+import { faceFrame } from "../engine/face-frame";
 import { find } from "../engine/find";
 import type { Files } from "../package/package";
 import type { Made, Modeling, Site } from "./build-step";
@@ -15,6 +16,12 @@ export interface Shapes {
 }
 
 export const NOTHING: Shapes = { bodies: new Map(), sketches: new Map() };
+
+export function sketchFramesOf({ sketches }: Shapes) {
+  const frames = new Map<string, FaceFrame>();
+  for (const [id, { frame }] of sketches) if (frame) frames.set(id, frame);
+  return frames.size ? { sketchFrames: frames } : {};
+}
 
 type TopologyOf = (body: Body) => Topology;
 
@@ -75,6 +82,15 @@ export class StepSite implements Site {
     const found = find([...this.bodies.values()].map(this.topologyOf), reference);
     if (!found.ok) return this.#lost(found.reason, reference);
     return { body: ids[found.part.body] ?? "", index: found.part.index };
+  }
+
+  frame(reference: FaceReference, plane: Plane) {
+    const { body, index } = this.find(reference);
+    const flat = this.owner.flatFace(this.body({ kind: "body", body }), index);
+    if (!flat) throw new StepFailure({ reason: "sketch-plane", field: "input.face", problem: "not-planar" });
+    const frame = faceFrame(plane, flat.normal, flat.point);
+    if (!frame) throw new StepFailure({ reason: "sketch-plane", field: "input.face", problem: "degenerate" });
+    return frame;
   }
 
   /** What there is now, and the new bodies in it. Everything else the step made is let go. */

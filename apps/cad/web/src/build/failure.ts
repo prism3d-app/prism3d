@@ -1,4 +1,4 @@
-import type { StepImport } from "../engine/engine";
+import { EngineFailure, type StepImport } from "../engine/engine";
 
 /** Why a step made nothing. */
 export type Failure =
@@ -6,6 +6,8 @@ export type Failure =
   | { readonly reason: "source"; readonly step: string }
   /** What this field points at is gone, or could be several things. The person picks again. */
   | { readonly reason: "missing" | "ambiguous"; readonly field: string }
+  /** A sketch's named face is not flat, or its saved seed cannot orient the sketch on it. */
+  | { readonly reason: "sketch-plane"; readonly field: "input.face"; readonly problem: "not-planar" | "degenerate" }
   /** The first cut operation can only keep one solid and must remove material. */
   | { readonly reason: "cut"; readonly outcome: "empty" | "split" | "no-material" }
   | { readonly reason: "attachment"; readonly problem: "missing" | Exclude<StepImport["status"], "ready"> }
@@ -16,4 +18,12 @@ export class StepFailure extends Error {
   constructor(readonly failure: Failure) {
     super(failure.reason);
   }
+}
+
+/** An unexpected fault or a worker out of memory ends the build rather than failing one step. */
+export function failureOf(error: unknown): Failure {
+  if (error instanceof StepFailure) return error.failure;
+  if (error instanceof EngineFailure && error.reason === "impossible")
+    return { reason: "impossible", items: error.items };
+  throw error;
 }

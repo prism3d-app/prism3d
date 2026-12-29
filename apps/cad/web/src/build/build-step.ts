@@ -1,8 +1,8 @@
 import type { FileDigest } from "@prism3d/shared/cad";
 import type { Field, Fields, Input } from "../design/fields";
-import type { PartReference, Reference } from "../design/references";
+import type { FaceReference, PartReference, Reference } from "../design/references";
 import type { StepType } from "../design/step-types";
-import type { Body, Engine, Profile } from "../engine/engine";
+import type { Body, Engine, FaceFrame, Plane, Profile } from "../engine/engine";
 
 type ValueOf<F extends Field> = F extends { readonly kind: "formula" }
   ? number
@@ -38,6 +38,7 @@ export interface Site {
   sketch(reference: Extract<Reference, { readonly kind: "step" }>): Profile;
   /** The body that a face, edge or corner is on, and its place in that body's topology. */
   find(reference: PartReference): { readonly body: string; readonly index: number };
+  frame(reference: FaceReference, plane: Plane): FaceFrame;
 }
 
 export interface Made {

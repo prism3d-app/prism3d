@@ -1,28 +1,26 @@
 import { drawShape, type StepExchange, startKernel } from "@prism3d/shared/cad/kernel";
-import { BooleanOp, type OcctError, type OcctKernel, type ShapeHandle, type Vec3 } from "occt-wasm";
-import { type FaceName, faceNameOf } from "../design/names";
+import { BooleanOp, type OcctError, type OcctKernel, type ShapeHandle } from "occt-wasm";
 import {
   type Body,
   type BodyDrawing,
-  type Curve,
   type Engine,
   EngineFailure,
+  type FlatFace,
   type MeasurePart,
   type Point,
   type Profile,
   type Topology,
 } from "./engine";
-import { followed, groups, type Named, ownSolids, roundedNames } from "./history";
+import { extruded } from "./extrusion";
+import { followed, type Named, ownSolids, roundedNames } from "./history";
 import { formOf, linesOf, smoothEdges } from "./look";
 import { angleBetween, measured, radiusOf, sizeOf } from "./measure";
-import { directionOf, isClosed, middleOf, onPlane, SAME } from "./outline";
 import { edgePlaces, holders, type KeepShape, pickedShape, point, topologyOf, withShapes } from "./parts";
 import { PreparedStep } from "./prepared-step";
 
 /** History is asked for by hash. The answers used here are by place, so two equal hashes do no harm. */
 const HASHES = 2 ** 31 - 1;
 const operations = { join: BooleanOp.Fuse, cut: BooleanOp.Cut, keep: BooleanOp.Common };
-const distance = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
 /** The solid modeling engine. It runs in the design's worker, because one step can take a second. */
 export class OcctEngine implements Engine {
@@ -52,24 +50,7 @@ export class OcctEngine implements Engine {
   }
 
   extrude(step: string, profile: Profile, length: number): Body {
-    // The kernel would close the outline by itself and make a shape nobody drew. It never returns from a length of 0.
-    if (!isClosed(profile.curves) || !(Math.abs(length) > SAME)) throw new EngineFailure("impossible");
-    return this.#run((keep) => {
-      const kernel = this.#kernel;
-      const edges = profile.curves.map((curve) => keep(this.#edge(profile, curve)));
-      const face = keep(kernel.makeFace(keep(kernel.makeWire(edges))));
-      const { x, y, z } = directionOf(profile);
-      const hashes = kernel.subShapeHashes(face, "face", HASHES);
-      const history = kernel.extrudeWithHistory(face, x * length, y * length, z * length, hashes, HASHES);
-      const names: FaceName[][] = Array.from({ length: history.resultCounts[0] ?? 0 }, () => []);
-      const items = kernel.getSubShapes(face, "edge").map((edge) => this.#itemOf(profile, keep(edge)));
-      for (const place of history.firstShapeIndexed) names[place]?.push(faceNameOf(step, "start"));
-      for (const place of history.lastShapeIndexed) names[place]?.push(faceNameOf(step, "end"));
-      for (const { from, faces } of groups(history.edgeGeneratedIndexed)) {
-        for (const place of faces) names[place]?.push(faceNameOf(step, "side", items[from]));
-      }
-      return this.#hold({ shape: history.result, names });
-    });
+    return this.#run((keep) => this.#hold(extruded(this.#kernel, keep, HASHES, step, profile, length)));
   }
 
   combine(how: "join" | "cut" | "keep", body: Body, tool: Body): readonly Body[] {
@@ -134,6 +115,19 @@ export class OcctEngine implements Engine {
         },
         forms: kernel.getSubShapes(shape, "face").map((face) => formOf(kernel, keep(face))),
       };
+    });
+  }
+
+  flatFace(body: Body, index: number): FlatFace | undefined {
+    return this.#run((keep) => {
+      const face = this.#part({ body, kind: "face", index }, keep);
+      const kernel = this.#kernel;
+      // Avoid copying the data of a potentially large nonplanar surface.
+      if (face === undefined || kernel.surfaceType(face) !== "plane") return undefined;
+      const surface = kernel.surfaceData(face);
+      if (surface.kind !== "plane") return undefined;
+      // The normal is constant on a plane, even outside the face's trim. surfaceData's normal ignores orientation.
+      return { point: point(surface.location), normal: point(kernel.surfaceNormal(face, 0, 0)) };
     });
   }
 
@@ -232,19 +226,5 @@ export class OcctEngine implements Engine {
     const named = this.#bodies.get(body);
     if (!named) throw new Error("The body was released or belongs to another engine");
     return named;
-  }
-
-  #edge(profile: Profile, curve: Curve) {
-    if (curve.kind === "line")
-      return this.#kernel.makeLineEdge(onPlane(profile, curve.from), onPlane(profile, curve.to));
-    return this.#kernel.makeCircleEdge(onPlane(profile, curve.centre), directionOf(profile), curve.radius);
-  }
-
-  /** Joining curves into an outline can copy them, so each is known again by its middle. */
-  #itemOf(profile: Profile, edge: ShapeHandle) {
-    const middle = this.#kernel.getLinearCenterOfMass(edge);
-    const curve = profile.curves.find((other) => distance(onPlane(profile, middleOf(other)), middle) < SAME);
-    if (!curve) throw new Error("The engine lost track of a curve");
-    return curve.item;
   }
 }

@@ -4,15 +4,15 @@ import { evaluate, type Values } from "../design/formula/evaluate";
 import { parameterValues } from "../design/formula/parameters";
 import { sourcesOf } from "../design/references";
 import type { StepTypes } from "../design/step-types";
-import { type Body, type BodyDrawing, type Engine, EngineFailure, type Topology } from "../engine/engine";
+import type { Body, BodyDrawing, Engine, Topology } from "../engine/engine";
 import type { Files } from "../package/package";
 import type { BuildStep } from "./build-step";
 import { CUT_UNAVAILABLE, cutPreviewSite, cutSites, drawCut } from "./cut-preview";
 import { drawExtrusion } from "./extrude";
 import { FaceRepairSite } from "./face-repair";
-import { type Failure, StepFailure } from "./failure";
+import { type Failure, failureOf } from "./failure";
 import { measure } from "./measurement";
-import { NOTHING, type Shapes, StepSite } from "./site";
+import { NOTHING, type Shapes, StepSite, sketchFramesOf } from "./site";
 
 /** Plain data, so it can outlive the engine's body. */
 export interface BuiltBody {
@@ -57,13 +57,6 @@ function worthOf(formula: string, of: Parameters<typeof evaluate>[1], values: Va
   // Commands and the reader refuse a design like this.
   if (!result.ok) throw new Error(`A formula could not be worked out: ${result.problem.reason}`);
   return result.value;
-}
-
-function failureOf(error: unknown): Failure {
-  if (error instanceof StepFailure) return error.failure;
-  if (error instanceof EngineFailure && error.reason === "impossible")
-    return { reason: "impossible", items: error.items };
-  throw error;
 }
 
 /**
@@ -130,6 +123,7 @@ export class Builder {
     for (const body of this.#detached) this.engine.release(body);
     this.#detached.clear();
     this.#shown = this.#after;
+    return sketchFramesOf(this.#shown);
   }
 
   measure(picks: unknown) {
@@ -195,7 +189,9 @@ export class Builder {
     const at = this.#layers.findIndex(({ failure }) => failure !== undefined);
     const failure = this.#layers[at]?.failure;
     const job = jobs[at];
-    if (!job || (failure?.reason !== "missing" && failure?.reason !== "ambiguous")) return undefined;
+    if (!job || !failure) return undefined;
+    if (failure.reason !== "missing" && failure.reason !== "ambiguous" && failure.reason !== "sketch-plane")
+      return undefined;
     if (!faceLeaf(job.leaves, failure.field)) return undefined;
     const before = this.#layers[at - 1]?.after ?? NOTHING;
     const repair = new FaceRepairSite(

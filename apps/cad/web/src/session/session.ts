@@ -210,9 +210,9 @@ export class DesignSession {
   #built(number: number, design: Design, builder: Builder, built: Built) {
     this.#failedBuilder = built.ok ? undefined : builder;
     if (!built.ok) return this.#publish({ isBuilding: false, failures: built.failures, repairSite: built.repair });
-    builder.show(built.bodies);
+    const frames = builder.show(built.bodies);
     this.#viewed = { design, builder };
-    this.#publish({ isBuilding: false, view: { number, bodies: built.bodies }, failures: new Map() });
+    this.#publish({ isBuilding: false, view: { number, bodies: built.bodies, ...frames }, failures: new Map() });
   }
 
   #stop(error: unknown) {

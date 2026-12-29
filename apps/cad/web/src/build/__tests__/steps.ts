@@ -168,6 +168,10 @@ export class OtherEngine implements Engine {
       lines: { points: lines.points, edges: swapped(lines.edges), smooth: swapped(smooth) },
     };
   }
+  flatFace(body: Body, index: number) {
+    const part = this.#measurePart({ body, kind: "face", index });
+    return part === undefined ? undefined : real.flatFace(part.body, part.index);
+  }
   edgeLength(body: Body, edge: number) {
     const part = this.#measurePart({ body, kind: "edge", index: edge });
     return part === undefined ? undefined : real.edgeLength(part.body, part.index);

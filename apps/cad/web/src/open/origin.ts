@@ -72,7 +72,7 @@ export function reopening(shown: Shown): Shown {
 /** Until the replacement worker builds, the page may still be drawing its predecessor's result. */
 export function keepDrawing(next: Shown, prior: Shown, hasDrawing: boolean): Shown {
   if (!hasDrawing || prior.view?.number !== 0 || (next.view && next.view.number > 0)) return next;
-  return { ...next, view: prior.view };
+  return { ...next, view: prior.view, sketchFrames: prior.sketchFrames };
 }
 
 /** Where to keep its changes in this browser. */

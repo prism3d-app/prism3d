@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 import { waitFor } from "@testing-library/dom";
 import { OtherEngine } from "../../build/__tests__/steps";
 import type { CutInput } from "../../build/extrude";
-import { EMPTY_DESIGN, type Step } from "../../design/design";
+import { type Design, EMPTY_DESIGN, type Step } from "../../design/design";
 import { OpenDesign } from "../open-design";
 import { LocalWorker } from "./workers";
 
@@ -51,7 +51,7 @@ export const cut = (distance = "12 mm", target = body) => {
 export const view = (open: OpenDesign, number: number, bodies = [body]) =>
   waitFor(() => expect(open.shown).toMatchObject({ isBuilding: false, view: { number, bodies }, failures: new Map() }));
 export const newOpen = (
-  source: ReturnType<typeof designWith> | Blob,
+  source: Design | Blob,
   engine = new OtherEngine(),
   worker = new LocalWorker({ start: async () => engine }),
 ) => new OpenDesign("Cut test", source, { profile: "maker" }, () => worker);
