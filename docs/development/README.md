@@ -18,6 +18,21 @@ place it.
 
 The [bundled extension contract](browser-extensions.md) covers approval, package pins and offline verification.
 
+## Check whether a story is ready
+
+Before starting or resuming implementation, open the issue's **Blocked by** list on GitHub.
+From the terminal, pass the owning repository and issue number:
+
+```sh
+gh issue view 1215 -R prism3d-app/prism3d --json blockedBy \
+  --jq '[.blockedBy.nodes[] | select(.state == "OPEN") | {title, url}]'
+```
+
+If the list contains an open issue, work on the prerequisite or pick a different story. If
+the dependency is outdated or too broad for an independent slice, agree on the scope and
+fix the issue graph before coding. The parent issue's status rolls up progress; it doesn't
+grant permission to start a blocked story.
+
 ## Workshop permissions
 
 Every installation requires sign-in from first start. The [workshop permission contract](workshop-permissions.md) covers the two roles (`admin` and `user`), per-resource checks and independent integration grants. [Trusted addresses](workshop-connectivity.md), [new browser sessions and recovery](workshop-sessions.md) and [optional hosted sign-in](hosted-sign-in.md) describe further work in [#1414](https://github.com/prism3d-app/prism3d/issues/1414), not deployment instructions.
