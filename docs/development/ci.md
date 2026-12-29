@@ -700,7 +700,8 @@ leave the default token read-only. Review the exact candidate, including workflo
 dependency changes, before approving it.
 
 The [trusted Semgrep workflow](../../.github/workflows/semgrep-fork.yml) runs from the default branch
-for forks and requests triggered by `dependabot[bot]`, including same-repository updates.
+when **CI** starts for forks and requests triggered by `dependabot[bot]`, including same-repository
+updates. It does not wait for CI to pass or require a separate request workflow.
 It matches the request to an open PR using the source repository, branch and exact head. It fetches
 the upstream's public merge ref without credentials. The pinned scanner then gets the AppSec
 Platform token and reads the verified merge tree and lockfiles against the merge's first parent.
@@ -710,7 +711,8 @@ for the same open PR and head. Once that merge is identified, scan policy reject
 as failures on it. A checkout that cannot be verified does not get a check, and a failed or
 skipped scan cannot pass the gate.
 The direct `semgrep.yml` job skips these requests under a different name so its skip cannot
-satisfy `semgrep/ci`. To request a fresh trusted scan, rerun **Visual review request** for the current head.
+satisfy `semgrep/ci`. To retry a trusted scan, rerun **Semgrep fork and Dependabot review**
+for the current PR head.
 
 Verify a docs-only fork PR and a small UI fork PR from a non-member account. Check attribution,
 **CI passed**, `semgrep/ci` and **Visual review published** on the current PR. If GitHub changes
@@ -959,14 +961,23 @@ empty report. Treat PR output as untrusted data.
 
 #### Visual review
 
-The [reviewer](../../.github/workflows/visual-review.yml) starts when **CI** completes
-or by manual dispatch. Both jobs check out `refs/heads/main` without persisted credentials.
-Neither checks out or runs the PR.
+The [reviewer](../../.github/workflows/visual-review.yml) starts alongside **CI**. On the first
+attempt its read-only job checks the `visual-report` job every 15 seconds for up to three
+minutes. A successful render or an intentional skip can be reviewed before the rest of CI
+finishes. Both jobs check out `refs/heads/main` without persisted credentials. Neither checks
+out or runs the PR.
 
 The read-only job matches an open PR by source repository, branch and exact head, and
-requires the latest completed CI attempt to have the receipt for the current merge.
-Writers serialize per PR and recheck freshness before writing. A build, coverage or browser
-failure doesn't prevent review of a valid report, but a superseded run can't publish.
+requires the latest CI attempt to have the receipt for the current merge. Writers serialize
+per PR and recheck freshness before writing. A build, coverage or browser failure doesn't
+prevent review of a valid report, but a superseded run can't publish.
+
+CI completion triggers a fallback for slow or failed renders and for retries, which can
+reuse artifacts from a previous attempt. The **Visual review published** check links to
+the exact CI run and attempt. If that attempt already published on the current merge, the
+fallback skips the model and all writes. Manual dispatch still refreshes a completed run.
+The separate fork and Dependabot coverage publisher still requires successful CI.
+
 The writer keeps the `main`-only `main-coverage` environment for the optional model's OIDC subject.
 GitHub's workflow token reads Actions, contents and issues and writes pull requests
 and checks. As `github-actions[bot]`, it updates one marked conversation comment and one

@@ -101,30 +101,38 @@ def latest(pr: github.PullHead) -> github.Document | None:
     return max(candidates, key=lambda run: int(run["id"]), default=None)
 
 
-def current(pr: github.MergeHead, run_id: int, attempt: int, *, success: bool = False) -> bool:
+def current(
+    pr: github.MergeHead, run_id: int, attempt: int, *, success: bool = False, allow_running: bool = False
+) -> bool:
     if github.current_merge(pr, settle=True) != pr:
         return False
     run = latest(pr)
     return bool(
         run
-        and (run["id"], run["run_attempt"], run["status"]) == (run_id, attempt, "completed")
+        and (run["id"], run["run_attempt"]) == (run_id, attempt)
+        and (run["status"] == "completed" or (allow_running and not success and run["status"] == "in_progress"))
         and (not success or run["conclusion"] == "success")
         and find(run_id, f"tested-merge-{pr.merge}")
     )
+
+
+def ci_head(run: github.Document, *, status: str) -> github.PullHead | None:
+    """Only accept the exact open PR behind this repository's CI workflow."""
+    if not workflow_run(run, CI_WORKFLOW, "pull_request") or run["status"] != status:
+        return None
+    if not (source := run.get("head_repository")):
+        return None
+    head = run["head_sha"]
+    number = github.for_head(head, run["head_branch"], source["full_name"])
+    return github.PullHead(number, head) if number else None
 
 
 def requested(name: str, event: github.Document) -> tuple[github.PullHead, github.Document | None] | None:
     if name == "workflow_run":
         run = event["workflow_run"]
         # Discover failures too, so the visual reviewer can distinguish a failed render from a skip.
-        if not workflow_run(run, CI_WORKFLOW, "pull_request") or run["status"] != "completed":
-            return None
-        if not (fork := run.get("head_repository")):
-            return None
-        head = run["head_sha"]
-        number = github.for_head(head, run["head_branch"], fork["full_name"])
-        return (github.PullHead(number, head), run) if number else None
+        head = ci_head(run, status="completed")
+        return (head, run) if head else None
     if name == "workflow_dispatch":
-        target = github.discover(name, event)
-        return (github.PullHead(*target), None) if target else None
+        return github.manual_head(event), None
     raise ToolError("Unexpected Actions publication event")

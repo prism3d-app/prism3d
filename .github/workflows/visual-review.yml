@@ -3,7 +3,7 @@ name: Visual review
 on:
   workflow_run:
     workflows: [CI]
-    types: [completed]
+    types: [in_progress, completed]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -19,9 +19,10 @@ jobs:
       github.repository == 'prism3d-app/prism3d' &&
       github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 5
     permissions:
       actions: read
+      checks: read
       contents: read
       pull-requests: read
     outputs:
@@ -30,6 +31,7 @@ jobs:
       merge: ${{ steps.lookup.outputs.merge }}
       run: ${{ steps.lookup.outputs.run }}
       attempt: ${{ steps.lookup.outputs.attempt }}
+      early: ${{ steps.lookup.outputs.early }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,6 +71,7 @@ jobs:
           PR_MERGE: ${{ needs.discover.outputs.merge }}
           PR_RUN: ${{ needs.discover.outputs.run }}
           PR_ATTEMPT: ${{ needs.discover.outputs.attempt }}
+          PR_EARLY: ${{ needs.discover.outputs.early }}
           VISUAL_REVIEW_PROVIDER: ${{ vars.VISUAL_REVIEW_PROVIDER }}
           VISUAL_REVIEW_MODEL: ${{ vars.VISUAL_REVIEW_MODEL }}
           VISUAL_REVIEW_FEDERATION_RULE: ${{ vars.VISUAL_REVIEW_FEDERATION_RULE }}

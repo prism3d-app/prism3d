@@ -5,6 +5,7 @@ import os
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import sleep
 from zipfile import BadZipFile
 
 from tools.ci import REPOSITORY
@@ -14,6 +15,9 @@ from tools.ci.changes import visual_change
 from tools.ci.visual_review import comment, evidence, github, report
 from tools.ci.visual_review.rules import Note, Review
 from tools.process import ToolError, exit_status
+
+POLL_SECONDS = 15
+EARLY_WINDOW_SECONDS = 180
 
 
 def review(pr: github.Target, intended: dict[str, str]) -> Review:
@@ -42,33 +46,75 @@ def review(pr: github.Target, intended: dict[str, str]) -> Review:
         return Review(note=problem)
 
 
+def render_ready(run_id: int) -> bool:
+    """Watch only the first attempt. Retries can retain artifacts from earlier attempts."""
+    for poll in range(1 + EARLY_WINDOW_SECONDS // POLL_SECONDS):
+        if poll:
+            sleep(POLL_SECONDS)
+        jobs = github.request(f"actions/runs/{run_id}/attempts/1/jobs?per_page=100")
+        renders = [job for job in jobs["jobs"] if job["name"] == "visual-report"]
+        if jobs["total_count"] > len(jobs["jobs"]) or len(renders) > 1:
+            return False
+        if renders and renders[0]["status"] == "completed":
+            return renders[0]["conclusion"] in ("success", "skipped")
+    return False
+
+
+def ready(pr: github.Target, *, early: bool) -> bool:
+    merge = github.MergeHead(pr.number, pr.head, pr.merge)
+    if not artifacts.current(merge, pr.run_id, pr.attempt, allow_running=early):
+        return False
+    return os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch" or not github.published(pr)
+
+
 def discover() -> None:
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-    if request := artifacts.requested(os.environ["GITHUB_EVENT_NAME"], event):
+    name = os.environ["GITHUB_EVENT_NAME"]
+    early = name == "workflow_run" and event.get("action") == "in_progress"
+    if early:
+        run = event["workflow_run"]
+        head = artifacts.ci_head(run, status="in_progress")
+        if not head or run["run_attempt"] != 1 or not render_ready(run["id"]):
+            return
+    else:
+        request = artifacts.requested(name, event)
+        if not request:
+            return
         head, requested = request
-        merge = github.current_merge(head, settle=True)
         run = requested or artifacts.latest(head)
-        if merge and run and artifacts.current(merge, run["id"], run["run_attempt"]):
-            emit(
-                {
-                    "number": str(head.number),
-                    "head": head.head,
-                    "merge": merge.merge,
-                    "run": str(run["id"]),
-                    "attempt": str(run["run_attempt"]),
-                }
-            )
+    if not run or not (merge := github.current_merge(head, settle=True)):
+        return
+    pr = github.Target(merge.number, merge.head, merge.merge, run["id"], run["run_attempt"])
+    if ready(pr, early=early):
+        emit(
+            {
+                "number": str(pr.number),
+                "head": pr.head,
+                "merge": pr.merge,
+                "run": str(pr.run_id),
+                "attempt": str(pr.attempt),
+                "early": json.dumps(early),
+            }
+        )
 
 
 def publish() -> None:
-    merge = github.MergeHead(int(os.environ["PR_NUMBER"]), os.environ["PR_HEAD"], os.environ["PR_MERGE"])
-    run, attempt = int(os.environ["PR_RUN"]), int(os.environ["PR_ATTEMPT"])
-    if not artifacts.current(merge, run, attempt):
+    pr = github.Target(
+        int(os.environ["PR_NUMBER"]),
+        os.environ["PR_HEAD"],
+        os.environ["PR_MERGE"],
+        int(os.environ["PR_RUN"]),
+        int(os.environ["PR_ATTEMPT"]),
+    )
+    early = os.environ.get("PR_EARLY") == "true"
+    # The completion fallback might have queued while the early writer held the PR lock.
+    if not ready(pr, early=early):
         return
-    pr = github.Target(merge.number, merge.head, merge.merge, run)
     entries = github.comments(pr.number)
     result = review(pr, comment.intended(entries))
-    if artifacts.current(merge, run, attempt):
+    if early and result.note in (Note.REPORT, Note.MERGE):
+        return
+    if ready(pr, early=early):
         github.publish(pr, result, comment.body(pr, result), github.existing(entries))
 
 

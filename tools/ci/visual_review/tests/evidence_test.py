@@ -19,7 +19,7 @@ from tools.e2e.visual_report import write_report
 
 BASE = "a" * 40
 MERGE = "b" * 40
-PR = Target(17, "c" * 40, MERGE, 123)
+PR = Target(17, "c" * 40, MERGE, 123, 1)
 CONFIG = {
     "VISUAL_REVIEW_PROVIDER": "anthropic",
     "VISUAL_REVIEW_FEDERATION_RULE": "fdrl_fixture",
