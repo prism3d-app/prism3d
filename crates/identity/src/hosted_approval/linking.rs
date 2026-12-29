@@ -69,6 +69,14 @@ impl LinkApproval {
         self.pending.request()
     }
 
+    pub(crate) fn check_browser(
+        &self,
+        browser: &BrowserProof,
+        tab: &TabProof,
+    ) -> Result<(), ApprovalError> {
+        self.pending.check_browser(browser, tab)
+    }
+
     /// Prepare a poll only for the original browser and tab.
     ///
     /// # Errors
@@ -79,7 +87,7 @@ impl LinkApproval {
         browser: &BrowserProof,
         tab: &TabProof,
     ) -> Result<OutboundPoll, LinkError> {
-        self.pending.check_browser(browser, tab)?;
+        self.check_browser(browser, tab)?;
         Ok(self
             .client(host)?
             .poll(&self.pending, server_time(Utc::now()))?)

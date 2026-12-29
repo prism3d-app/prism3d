@@ -2,6 +2,7 @@
 //! Distinct public registrations share a disposable private loopback address.
 
 mod enrollment;
+mod settings;
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::Utc;
@@ -71,11 +72,16 @@ impl Site {
     }
 
     async fn begin(&self, tab: String, body: Value) -> Attempt {
-        let response = self.post("start", body).send().await.unwrap();
+        Attempt::started(self.post("start", body).send().await.unwrap(), tab).await
+    }
+}
+
+impl Attempt {
+    async fn started(response: Response, tab: String) -> Self {
         assert_eq!(response.status(), StatusCode::CREATED);
         let browser = cookie_pair(&response);
         let body: Value = response.json().await.unwrap();
-        Attempt {
+        Self {
             id: body["id"].clone(),
             tab,
             browser,
@@ -245,18 +251,7 @@ async fn complete(site: &Site, attempt: &Attempt, profile: Uuid, role: &str) {
 }
 
 async fn assert_session(site: &Site, response: Response, profile: Uuid, role: &str) {
-    let session = response
-        .headers()
-        .get_all(header::SET_COOKIE)
-        .iter()
-        .filter_map(|value| value.to_str().ok()?.split_once(';').map(|(pair, _)| pair))
-        .find(|pair| {
-            pair.split_once('=')
-                .is_some_and(|(name, _)| name == "prism3d_session")
-        })
-        .unwrap();
-    let mut headers = http::HeaderMap::new();
-    headers.insert(header::COOKIE, session.parse().unwrap());
+    let headers = session_headers(&response);
     assert_eq!(
         checked_session(&site.host, &headers)
             .await
@@ -285,6 +280,22 @@ async fn assert_session(site: &Site, response: Response, profile: Uuid, role: &s
         response.json::<Value>().await.unwrap()["next"],
         "/projects?from=sign-in"
     );
+}
+
+fn session_headers(response: &Response) -> http::HeaderMap {
+    let session = response
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok()?.split_once(';').map(|(pair, _)| pair))
+        .find(|pair| {
+            pair.split_once('=')
+                .is_some_and(|(name, _)| name == "prism3d_session")
+        })
+        .unwrap();
+    let mut headers = http::HeaderMap::new();
+    headers.insert(header::COOKIE, session.parse().unwrap());
+    headers
 }
 
 async fn working_broker() -> (Fixture, Running) {
@@ -328,6 +339,11 @@ async fn the_host_router_mounts_hosted_sign_in_only_when_configured() {
         )
         .await;
     }
+    status_only(
+        client.get(format!("{url}/api/session/hosted-links")),
+        StatusCode::NOT_FOUND,
+    )
+    .await;
     let response = client
         .post(format!("{url}/login/passkey/options"))
         .send()
@@ -622,10 +638,14 @@ async fn an_unavailable_broker_does_not_revoke_local_passkey_access() {
 }
 
 async fn local_passkey_session(host: &Host) -> http::HeaderMap {
+    passkey_session(host, "admin").await
+}
+
+async fn passkey_session(host: &Host, role: &str) -> http::HeaderMap {
     let pool = &host.pool;
     let profile = Uuid::new_v4();
     let passkey = Uuid::new_v4();
-    add_profile(pool, profile, "admin").await;
+    add_profile(pool, profile, role).await;
     let insert = Query::insert()
         .into_table("passkeys")
         .columns(["id", "profile_id", "credential_id", "credential", "label"])

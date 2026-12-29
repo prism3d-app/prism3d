@@ -120,6 +120,29 @@ issuers to the workshop.
 | Link | Require current personal session, fresh proof of this profile and online account, and matching local version. Attach only to this profile. Refuse conflicts without revealing the other profile. |
 | Unlink | Confirm the exact link and consequences, require both proofs and test another usable method first. Protect the last Admin. Revoke dependent sessions and pending requests, not unrelated workshops. Lost provider: use independent local recovery and a fresh local passkey to disable that link without taking over the hosted account. |
 
+### Personal link endpoints
+
+On a hosted-enabled Workshop, `GET /api/session/hosted-links` returns only the
+current profile's opaque local link IDs and an advisory `fresh_local_proof`
+flag. It does not contact Identity or return account names, provider
+identifiers, or subjects. Even an Admin cannot list another profile's links.
+
+The `start`, `poll`, and `cancel` POSTs beneath that path use the same
+same-origin action header, per-attempt browser cookie and tab proof as hosted
+sign-in, but cannot operate on sign-in or enrollment attempts. `start`
+requires a recent local passkey on a remembered browser; completion rechecks
+the exact session after Identity's explicit **Link online sign-in** approval.
+`poll` returns `202` while waiting and `{ "linked": "<local link ID>" }` on
+success. Success clears only the attempt cookie, not the current session.
+The initiating tab can cancel locally even after signing out or losing the
+connection to Identity.
+
+After confirming which link to remove, Settings can send
+`DELETE /api/session/hosted-links/{link}` with the same origin and action
+header. This requires a fresh local passkey session, but no connection to
+Identity. A missing or foreign link returns the same `404`. Success reports
+`{ "ended_browsers": <count> }` for this Workshop without setting a cookie.
+
 Identity can correlate online login times, installations, network addresses
 and linked provider accounts even with pairwise subjects. A compromised broker
 could impersonate a linked identity. Limit access to those records; do not
@@ -345,8 +368,9 @@ attaching the verified subject. The new link and consumption receipt commit
 together. A conflict never reveals who owns the other link, and linking
 never creates a profile, changes permissions or issues a browser cookie.
 
-This server operation is not published as a Settings action yet. The
-Settings handoff stays in [#1440](https://github.com/prism3d-app/prism3d/issues/1440).
+The visible Settings handoff stays in
+[#1440](https://github.com/prism3d-app/prism3d/issues/1440), following the
+approved design from [#1445](https://github.com/prism3d-app/prism3d/issues/1445).
 
 ### Disconnect an online sign-in method
 
