@@ -196,6 +196,15 @@ covers signed-out denial and User access changes. Keep Workshop admission and bo
 address checks, Machines slot conflicts and real printer stock synchronization in
 [combined E2E](https://github.com/prism3d-app/prism3d/issues/536).
 
+### Saved Stores
+
+The standalone [Filament](../../e2e/filament-stores.owner.browser.ts) and
+[Printers](../../e2e/printers-stores.owner.browser.ts) scenarios add, reopen, rename, and archive a
+saved store with the peer app absent. The [Workshop scenario](../../e2e/stores.spec.ts) opens the
+same directory from both apps and proves a member can read it but cannot write to it. An
+[isolated Settings suite](../../e2e/apps/settings/stores.browser.ts) exercises duplicate warnings
+and retry with a disposable response fixture. None of these tests visits a store.
+
 ### Real Projects owner
 
 Run [#773](https://github.com/prism3d-app/prism3d/issues/773) from the repository root. Both commands

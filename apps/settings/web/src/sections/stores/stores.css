@@ -1,0 +1,61 @@
+settings-page .settings-page-stores-panel {
+  display: block;
+  max-inline-size: 40.375rem;
+  margin-inline: auto;
+}
+
+settings-page .settings-page-stores-panel[data-standalone][data-view="list"] {
+  max-inline-size: 36.875rem;
+  margin-inline-start: 0;
+}
+
+settings-page .settings-page-stores-card {
+  gap: var(--space-16);
+}
+
+settings-page .settings-page-stores-list {
+  display: grid;
+  gap: var(--space-12);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+settings-page .settings-page-stores-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-12);
+  font: var(--type-body);
+}
+
+settings-page .settings-page-stores-homepage {
+  margin-block-start: var(--space-4);
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+settings-page .settings-page-stores-empty {
+  color: var(--ink);
+  font: var(--type-card-title);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+settings-page .settings-page-stores-similar {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-12);
+  border-radius: var(--radius-xl);
+  background: var(--sunken);
+}
+
+settings-page .settings-page-stores-similar-text {
+  margin: 0;
+  font: var(--type-body);
+}
+
+settings-page .settings-page-stores-error {
+  color: var(--danger);
+  font: var(--type-body);
+}

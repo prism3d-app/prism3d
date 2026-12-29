@@ -91,10 +91,10 @@ export class SettingsVisit extends LitElement {
     const context = this.sectionContext(active === "general", "general");
     const linking = bindingView(active, enabled);
     return html`<div ?hidden=${overlay}>
-      ${sections.settingsHeader(this.context.ingressPath, active, enabled)}
+      ${sections.settingsHeader(context, active, enabled, this.address.stores)}
       ${sections.categoryUnavailable(this.unavailableLabel(active))}
       ${sections.notifications(this.sectionContext(active === "notifications", "notifications"), this.address.category === "notifications")}
-      <div ?hidden=${!context.visible}>${sections.general(context, this.personalAccounts(context))}</div>
+      ${sections.generalPane(context, this.personalAccounts(context), this.address.stores)}
       ${ownerCategories.map((item) => this.ownerPane(item, active === item.id && !overlay && !linking))}
       ${sections.devices(this.sectionContext(active === "devices" || linking, "devices"), this.address.category === "devices", linking)}
       ${enabled.has("capture") ? sections.capture(this.sectionContext(active === "capture", "capture")) : nothing}
@@ -212,7 +212,10 @@ export class SettingsVisit extends LitElement {
     if (!view || !atSettings(view, this.context.ingressPath)) return;
     const next = readSettingsAddress(new URL(view.location.href), settingsRuntime(this).installed);
     this.restoreLink =
-      !next.target && (next.category !== this.address.category || next.overlays !== this.address.overlays);
+      !next.target &&
+      (next.category !== this.address.category ||
+        next.overlays !== this.address.overlays ||
+        (!next.stores && !!this.address.stores));
     this.address = next;
     normalizeSettingsAddress(view);
     this.focusAddress();

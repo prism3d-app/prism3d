@@ -17,6 +17,8 @@ export interface SettingsContext {
   readonly devices?: DeviceSettings;
   /** Only when Host mounts the private destination API. */
   readonly notifications?: boolean;
+  /** Only when Host mounts the local Stores directory. */
+  readonly stores?: boolean;
   /** Supplied only when the release mounts Host's capture administration routes. */
   readonly capture?: boolean;
   /** Only destinations routable and authorized for this visit, not service IDs. */
