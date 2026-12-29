@@ -440,14 +440,18 @@ test("an unavailable camera publication fails within the form without disabling 
   await closed(view);
 });
 
-test("PrusaLink discloses that Buddy3D is shared and saves the camera separately from the printer address", async () => {
+test("editing PrusaLink keeps the shared Camera URL controls and saves the URL separately from the printer address", async () => {
   const address = "printer.invalid";
   const camera = "rtsp://camera.invalid/live";
   const view = mount(editCamera({ ...local, model: prusa, address, camera: null }, { [edit]: () => status(204) }));
-  const group = within(await view.screen.findByRole("group", { name: "Camera" }));
-  // The saved addresses alone do not disclose the feed's workshop visibility.
-  expect(group.getByText(/This feed is shared with the workshop/)).toBeInstanceOf(HTMLParagraphElement);
+  const cameraFields = await view.screen.findByRole("group", { name: "Camera" });
+  const descriptionId = cameraFields.getAttribute("aria-describedby");
+  const description = descriptionId ? view.doc.getElementById(descriptionId) : null;
+  expect(description?.dataset["audience"]).toBe("workshop");
+  expect(description?.textContent?.trim()).not.toBe("");
+  const group = within(cameraFields);
   expect(group.getByRole("radio", { name: "Camera URL" })).toHaveProperty("checked", true);
+  expect(group.queryByRole("radio", { name: "Buddy3D camera" })).toBeNull();
   expect(group.getByRole("textbox", { name: "Camera URL (optional)" })).toHaveProperty("value", "");
   enter(view, "Camera URL (optional)", camera);
   await submit(view, "Save changes");

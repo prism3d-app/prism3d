@@ -1,7 +1,9 @@
 //! Reconcile a verified provider inventory and write its personal snapshots.
 
+use std::net::Ipv4Addr;
+
 use printer_service::database::{Transaction, expressions::lock};
-use printer_service::query_tx;
+use printer_service::{NewPrinter, NewPrusaLinkSession, SharedCamera, query_tx};
 use sea_query::{Expr, ExprTrait, Func, LockType, OnConflict, Order, Query};
 use uuid::Uuid;
 
@@ -185,6 +187,7 @@ impl<'a> Change<'a> {
         printer: &Printer,
         name: &str,
         location: Option<&str>,
+        buddy: Option<Ipv4Addr>,
     ) -> ApiResult<()> {
         let telemetry = telemetry_json(printer)?;
         let statement = Query::insert()
@@ -204,6 +207,8 @@ impl<'a> Change<'a> {
                 "verified_revision",
                 "telemetry",
                 "observed_at",
+                "buddy_camera_id",
+                "buddy_camera_ip",
             ])
             .values_panic([
                 self.profile.into(),
@@ -225,12 +230,23 @@ impl<'a> Change<'a> {
                 self.revision.into(),
                 telemetry.into(),
                 self.observed_at.into(),
+                buddy.map(|_| Uuid::new_v4()).into(),
+                buddy.map(|ip| ip.to_string()).into(),
             ])
             .on_conflict(OnConflict::new().do_nothing().to_owned())
             .take();
         let inserted = query_tx!(&mut self.tx, statement, query_with, execute)
             .map_err(internal("enroll Prusa printer"))?;
         current(inserted.rows_affected())
+    }
+
+    pub async fn insert_local(
+        &mut self,
+        printer: &NewPrinter<'_>,
+        hardware: [u8; 32],
+        camera: Option<SharedCamera>,
+    ) -> ApiResult<NewPrusaLinkSession> {
+        printer.insert_shared(&mut self.tx, hardware, camera).await
     }
 
     pub async fn refresh(&mut self, id: Uuid, printer: &Printer) -> ApiResult<()> {
@@ -278,6 +294,13 @@ impl<'a> Change<'a> {
             .commit()
             .await
             .map_err(internal("commit Prusa printer check"))
+    }
+
+    pub async fn rollback(self) -> ApiResult<()> {
+        self.tx
+            .rollback()
+            .await
+            .map_err(internal("roll back Prusa enrollment"))
     }
 }
 

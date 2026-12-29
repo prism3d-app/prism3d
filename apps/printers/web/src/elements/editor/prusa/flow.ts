@@ -1,24 +1,25 @@
 import type { ReadValue } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
+import type { PrinterModel } from "../../../fleet-data/printers";
 import type { EditorHost } from "../local";
 import { hostOwner, probe } from "../requests";
-import { banner, button, heading, type Problem } from "../view";
+import { answer, banner, button, heading, type Problem } from "../view";
 import { accountStatus, chooseAccount, signIn } from "./account-panels";
 import {
   type Accounts,
   advertised,
-  type Checks,
   type Connection,
   captureReturn,
   type Discovery,
+  enrollmentFailure,
   failure,
   readAccounts,
   stale,
   status,
 } from "./api";
 import { ReadbackError, runPrusa, type Task } from "./jobs";
-import type { Target } from "./results";
-import { type Review, reviewPrinters, unsavedReview } from "./review";
+import { revisedDiscovery, type Target } from "./results";
+import { added, type Review, reviewPrinters, unsavedReview } from "./review";
 import { AccountVisit } from "./visit";
 
 type Panel =
@@ -118,7 +119,7 @@ export class PrusaEditor {
     }
     if (this.panel.kind !== "manage") return;
     if (result.action === "enroll") {
-      if (this.panel.review?.kind === "confirm") this.panel.review = { ...this.panel.review, kind: "added" };
+      if (this.panel.review?.kind === "confirm") this.panel.review = added(this.panel.review);
       return;
     }
     const { account } = this.panel;
@@ -137,15 +138,15 @@ export class PrusaEditor {
   }
 
   private async refused(task: Task, signal: AbortSignal, error: unknown) {
+    const enrollment = task.action === "enroll" ? enrollmentFailure(error) : undefined;
     if (status(error, 401)) this.unavailable = "signed-out";
     else if (error instanceof ReadbackError) this.unavailable = "failed";
-    else if (status(error, 409)) await this.refreshConflict(task, signal, failure(error));
-    else if (status(error, 422) && (task.action === "test-printers" || task.action === "enroll"))
-      this.error = { code: "selection", message: "Check your printer selection, names and locations." };
-    else this.error = failure(error);
+    else if (status(error, 409) && (!enrollment || enrollment.code === "prusa_local_already_shared"))
+      await this.refreshConflict(task, signal, failure(error), enrollment);
+    else this.error = enrollment ?? failure(error, task.action);
   }
 
-  private async refreshConflict(task: Task, signal: AbortSignal, problem: Problem) {
+  private async refreshConflict(task: Task, signal: AbortSignal, problem: Problem, enrollment?: Problem) {
     try {
       const accounts = await probe(this.host.runtime, hostOwner, signal, readAccounts);
       if (signal.aborted) return;
@@ -153,7 +154,7 @@ export class PrusaEditor {
       const account = advertised(accounts, task.account?.id, task.account?.revision);
       if (account && (task.action === "test-printers" || task.action === "enroll")) {
         this.panel = { kind: "manage", account };
-        this.error = {
+        this.error = enrollment ?? {
           code: "printers_changed",
           message: "Printer access or availability changed. Check for printers again before adding them.",
         };
@@ -166,7 +167,7 @@ export class PrusaEditor {
     }
   }
 
-  render() {
+  render(models?: ReadValue<PrinterModel[]>) {
     const title = this.target ? `Link Prusa Connect to ${this.target.name}` : "Prusa · Prusa Connect";
     return html`${heading(
       "Printers",
@@ -175,17 +176,17 @@ export class PrusaEditor {
     )}
       <section class="printers-editor-panel printers-editor-flow" ?data-unsaved=${unsavedReview(this.panel)}>
         <h2 class="printers-editor-panel-title" tabindex="-1" data-pe-focus="prusa">${title}</h2>
-        ${banner(this.error)}${this.content()}
+        ${banner(this.error)}${this.content(models)}
       </section>`;
   }
 
-  private content() {
+  private content(models?: ReadValue<PrinterModel[]>) {
     const { host, latest, value } = this;
     const close = () => host.close();
     const override = host.runtime.session ? this.unavailable : "signed-out";
     const notice = accountStatus(value, latest, override, this.route, close, this.visit.refresh);
     if (notice || !latest) return notice;
-    if (this.panel.kind === "manage") return this.manage(this.panel);
+    if (this.panel.kind === "manage") return this.manage(this.panel, models);
     if (this.panel.kind === "sign-in") return this.signIn(latest, this.panel.account);
     if (!latest.connections.length) return this.signIn(latest);
     return chooseAccount(latest, this.choose, close);
@@ -208,7 +209,7 @@ export class PrusaEditor {
     });
   }
 
-  private manage(panel: Extract<Panel, { kind: "manage" }>) {
+  private manage(panel: Extract<Panel, { kind: "manage" }>, models?: ReadValue<PrinterModel[]>) {
     const { account, discovery, review } = panel;
     if (discovery?.printers.length && review)
       return reviewPrinters(review, {
@@ -218,13 +219,17 @@ export class PrusaEditor {
         discovery,
         busy: Boolean(this.busy),
         target: this.target,
+        setup:
+          !this.target && this.host.runtime.session?.access.role === "admin"
+            ? { models: answer(models)?.filter(({ protocol }) => protocol === "prusalink") ?? [] }
+            : undefined,
         close: () => this.host.close(),
         update: (next) => {
           panel.review = typeof next === "function" ? next(panel.review ?? review) : next;
           this.host.update();
         },
         revise: (checks) => {
-          panel.discovery = revise(discovery, checks);
+          panel.discovery = revisedDiscovery(discovery, checks);
           panel.review = { kind: "select", selected: new Set(checks.keys()) };
           this.host.update();
         },
@@ -238,13 +243,4 @@ export class PrusaEditor {
         ${!this.busy ? button("Retry printer check", () => void this.run({ action: "printers", account }), false, "primary") : nothing}
       </div>`;
   }
-}
-
-function revise(discovery: Discovery, checks: Checks): Discovery {
-  return {
-    ...discovery,
-    printers: discovery.printers.map((printer) =>
-      checks.get(printer)?.status === "already_added" ? { ...printer, already_added: true } : printer,
-    ),
-  };
 }

@@ -17,7 +17,7 @@ pub use connection::{Connection, connection, connections};
 pub(super) use connection::{hold_session, selected_ids, session_is_current};
 pub(super) use connection::{job_binding, manual_for};
 pub use creation::NewPrinter;
-pub(super) use creation::prusalink_match;
+pub(super) use creation::{lock_prusalink_setup, prusalink_match};
 pub(super) use observation::{record_mode, reset_modes};
 
 pub(super) use poll::record;

@@ -20,7 +20,7 @@ mod dialect;
 mod edit;
 pub(super) mod fleet;
 mod local;
-pub(super) use camera::PhotoTarget;
+pub(super) use camera::{PhotoTarget, buddy_address};
 pub(super) use consent::{Destination, cancel, require_target};
 pub(super) use edit::Edit;
 

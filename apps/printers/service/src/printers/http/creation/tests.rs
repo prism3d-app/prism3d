@@ -32,14 +32,26 @@ fn connection<'a>(address: &'a str) -> NewPrinter<'a> {
 
 #[test]
 fn shared_prusalink_rejects_malformed_setup_fields() {
-    for (model, key, name, location) in [
-        ("bambu-x1c", "fixture-key", "Fixture", None),
-        ("prusa-xl", "bad\nkey", "Fixture", None),
-        ("prusa-xl", "fixture-key", " ", None),
-        ("prusa-xl", "fixture-key", "Fixture", Some("Bench\t4")),
+    for (model, key, name, location, expected) in [
+        (
+            "bambu-x1c",
+            "fixture-key",
+            "Fixture",
+            None,
+            "prusalink_model",
+        ),
+        ("prusa-xl", "bad\nkey", "Fixture", None, "prusalink_token"),
+        ("prusa-xl", "fixture-key", " ", None, "prusalink_name"),
+        (
+            "prusa-xl",
+            "fixture-key",
+            "Fixture",
+            Some("Bench\t4"),
+            "prusalink_location",
+        ),
     ] {
         let result = NewPrinter::prusalink("http://127.0.0.1", key, model, name, location);
-        assert!(matches!(result, Err(ApiError::Refused(_))));
+        assert!(matches!(result, Err(ApiError::CodedRefusal { code, .. }) if code == expected));
     }
 }
 

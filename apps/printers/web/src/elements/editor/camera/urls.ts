@@ -1,6 +1,7 @@
 import { html, nothing } from "lit";
 import { keyed } from "lit/directives/keyed.js";
 import { live } from "lit/directives/live.js";
+import { buddyIp } from "../../../camera/buddy";
 import type { Printer } from "../../../fleet-data/printers";
 import type { EditorHost } from "../local";
 import { button, field, inputValue } from "../view";
@@ -15,8 +16,11 @@ export function snapshotWarning() {
   return html`<p class="printers-editor-hint">Changing the camera clears the saved snapshot URL.</p>`;
 }
 
+const invalidBuddyIp = "Enter the camera’s private IPv4 address, for example 192.168.1.72.";
+
 export class CameraUrls {
   private streamType: ReturnType<typeof addressType> = null;
+  private buddyAddress = "";
   private overrideFormat: Format | undefined;
   private forgetStream = false;
   private forgetStill = false;
@@ -36,6 +40,7 @@ export class CameraUrls {
     this.stream.reset();
     this.still.reset();
     this.streamType = null;
+    this.buddyAddress = "";
     this.overrideFormat = undefined;
     this.forgetStream = this.forgetStill = this.replacementStill = false;
   }
@@ -68,6 +73,30 @@ export class CameraUrls {
   private resetStill() {
     this.still.reset();
     this.forgetStill = this.replacementStill = false;
+  }
+
+  buddyFields() {
+    const ip = buddyIp(this.buddyAddress);
+    const invalid = this.buddyAddress !== "" && ip === null;
+    return html`${field(this.host.id, {
+      label: "Buddy3D camera IP",
+      name: "buddy_ip",
+      autocomplete: "off",
+      required: true,
+      placeholder: "192.168.1.72",
+      invalid,
+      hint: invalid
+        ? invalidBuddyIp
+        : "Use the camera’s own private IPv4 address, not the printer’s. Local RTSP is unencrypted.",
+      input: (input) => {
+        this.buddyAddress = input.value;
+        const ip = buddyIp(input.value);
+        input.setCustomValidity(input.value && !ip ? invalidBuddyIp : "");
+        this.editStream(ip ?? "");
+      },
+    })}
+    <input type="hidden" name="camera" .value=${ip ? `rtsp://${ip}/live` : ""}>
+    ${this.stream.render(ip ? { source: "url", camera_kind: "auto" } : undefined)}`;
   }
 
   streamFields(printer: Printer | undefined, builtIn: boolean, required: boolean, changed: boolean) {
