@@ -2,10 +2,11 @@ import type { Design } from "../design/design";
 import type { Input } from "../design/fields";
 import { evaluate } from "../design/formula/evaluate";
 import { parameterValues } from "../design/formula/parameters";
-import { arcCurve } from "../engine/arc";
+import { arcCurve, pointOnArc, radialPoint } from "../engine/arc";
 import type { ArcCurve, Flat, Plane, Profile } from "../engine/engine";
-import { type LineCurve, profileIssue } from "../engine/profile";
-import { lineEnd } from "./line";
+import { difference, length } from "../engine/flat";
+import { SAME } from "../engine/outline";
+import { type LineCurve, profileIssue, usableLine } from "../engine/profile";
 
 export type SlotAt<T> = {
   readonly shape: "slot";
@@ -31,18 +32,34 @@ export function invalidSlot(input: Input) {
   );
 }
 
+function keepsOffset(point: Flat, origin: Flat, size: number, degrees: number) {
+  const expected = radialPoint([0, 0], size, degrees);
+  return length(difference(difference(point, origin), expected)) <= SAME;
+}
+
+function cap(item: string, centre: Flat, radius: number, start: number) {
+  const arc = arcCurve(item, centre, radius, start, 180);
+  if (!arc) return undefined;
+  // A rounded endpoint or midpoint can still form an arc, but not the specified semicircle.
+  return [arc.from, pointOnArc(arc, 0.5), arc.to].every((point, index) =>
+    keepsOffset(point, centre, radius, start + index * 90),
+  )
+    ? arc
+    : undefined;
+}
+
 export function slotShape(input: SlotAt<number>): SlotShape | undefined {
   const { x, y, spacing, width, angle } = input;
   const overallLength = spacing + width;
-  if (!Number.isFinite(overallLength) || overallLength <= Math.max(spacing, width)) return undefined;
+  if (!(overallLength > Math.max(spacing, width)) || !Number.isFinite(overallLength)) return undefined;
 
   const first: Flat = [x, y];
   // Reduce the angle before quarter-turns are added, so they cannot disappear at a large angle.
   const axis = angle % 360;
-  const last = lineEnd(first, spacing, axis);
-  if (!last) return undefined;
-  const start = arcCurve("cap_start", first, width / 2, axis + 90, 180);
-  const end = arcCurve("cap_end", last, width / 2, axis - 90, 180);
+  const last = radialPoint(first, spacing, axis);
+  if (!usableLine(first, last) || !keepsOffset(last, first, spacing, axis)) return undefined;
+  const start = cap("cap_start", first, width / 2, axis + 90);
+  const end = cap("cap_end", last, width / 2, axis - 90);
   if (!start || !end) return undefined;
 
   // Both tangents use the authoritative end points from the caps, making a closed loop.

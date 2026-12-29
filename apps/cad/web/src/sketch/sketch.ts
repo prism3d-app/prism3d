@@ -30,14 +30,13 @@ export type SketchInput = FaceSupport &
     | PathAt<string>
     | SlotAt<string>
   );
-export type SketchShape = FaceSupport &
-  (
-    | (NonNullable<ReturnType<typeof readRectangle>> & { readonly shape: "rectangle" })
-    | CircleAt<number>
-    | LineShape
-    | PathShape
-    | SlotShape
-  );
+type ResolvedSketch =
+  | (NonNullable<ReturnType<typeof readRectangle>> & { readonly shape: "rectangle" })
+  | CircleAt<number>
+  | LineShape
+  | PathShape
+  | SlotShape;
+export type SketchShape = FaceSupport & ResolvedSketch;
 
 const planes = ["xy", "xz", "yz"] as const;
 const length = { kind: "formula", of: "length" } as const;
@@ -223,15 +222,26 @@ export function writeSketchInput({ face, ...input }: SketchInput, step?: Step): 
   return { ...saved, face: { ...named, ...(near && { near }), ...(place && { place }) } };
 }
 
+function resolvedSketch(input: SketchInput, design: Design): ResolvedSketch | undefined {
+  switch (input.shape) {
+    case "circle":
+      return readCircle(input, design);
+    case "slot":
+      return readSlot(input, design);
+    case "line":
+      return readLine(input, design);
+    case "path":
+      return readPath(input, design);
+    case "rectangle": {
+      const rectangle = readRectangle(input, design);
+      return rectangle && { ...rectangle, shape: input.shape };
+    }
+    default:
+      return input satisfies never;
+  }
+}
+
 export function readSketch(input: SketchInput, design: Design): SketchShape | undefined {
-  if (input.shape === "circle" || input.shape === "slot") {
-    const shape = input.shape === "circle" ? readCircle(input, design) : readSlot(input, design);
-    return shape && { ...shape, ...(input.face && { face: input.face }) };
-  }
-  if (input.shape === "line" || input.shape === "path") {
-    const chain = input.shape === "line" ? readLine(input, design) : readPath(input, design);
-    return chain && { ...chain, ...(input.face && { face: input.face }) };
-  }
-  const rectangle = readRectangle(input, design);
-  return rectangle && { ...input, ...rectangle };
+  const shape = resolvedSketch(input, design);
+  return shape && (input.face ? { ...shape, face: input.face } : shape);
 }

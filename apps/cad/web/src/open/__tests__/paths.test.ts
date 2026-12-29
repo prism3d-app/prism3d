@@ -75,7 +75,7 @@ test("a mixed path keeps formula sources and named sides when its exact solid is
     await view(copy, 1, [solid]);
     const step = copy.shown.state.design.steps[0];
     if (!step) throw new Error("Expected the reopened path");
-    expect(step).toEqual(saved(quarter));
+    expect(step).toEqual({ ...saved(quarter), version: 6 });
     expect(sketchInputOf(step)).toEqual(quarter);
 
     const measured = await copy.measure(1, [{ body: solid, kind: "body", index: 0 }]);
