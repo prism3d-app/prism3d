@@ -2,6 +2,7 @@ import type { InstalledApp } from "@prism3d/shared/runtime";
 import { followedLink } from "../../../../../../shared/web/src/links";
 import { settingsHref } from "../../../../../../shared/web/src/settings";
 import { settingsHelp } from "../../../manifest.json";
+import { readStoreView, type StoreView } from "../../sections/stores/address";
 
 export const ownerCategories = [
   { id: "printers", label: "Printers", section: "printers-settings" },
@@ -18,6 +19,13 @@ export const categories = [
 ] as const;
 export type Category = (typeof categories)[number]["id"];
 export type OwnerCategory = (typeof ownerCategories)[number];
+
+interface SettingsAddress {
+  readonly category: Category;
+  readonly overlays: boolean;
+  readonly target: string | undefined;
+  readonly stores?: StoreView;
+}
 
 export function bindingView(active: Category, enabled: ReadonlySet<Category>) {
   return (
@@ -47,7 +55,7 @@ function contributedCard(hash: string, installed: readonly InstalledApp[]) {
   return { category, overlays, target };
 }
 
-export function readSettingsAddress(url: URL, installed: readonly InstalledApp[] = []) {
+export function readSettingsAddress(url: URL, installed: readonly InstalledApp[] = []): SettingsAddress {
   const target = bookmark(url);
   if (!target && url.hash) {
     const card = contributedCard(url.hash, installed);
@@ -55,10 +63,12 @@ export function readSettingsAddress(url: URL, installed: readonly InstalledApp[]
   }
   // Shared category bookmarks use the category ID. Other shared cards resolve to General.
   const requested = target ?? url.searchParams.get("category");
+  const stores = !target && readStoreView(url.searchParams);
   return {
     category: categories.find(({ id }) => id === requested)?.id ?? "general",
     overlays: !target && url.searchParams.get("view") === "overlays",
     target,
+    ...(stores && { stores }),
   };
 }
 

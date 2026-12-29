@@ -40,6 +40,7 @@ pub mod source_configuration;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod storage;
 mod store;
+mod stores;
 pub mod tasmota;
 mod updates;
 
@@ -130,6 +131,7 @@ pub fn settings_routes(
             host.clone(),
             home_assistant,
         ))
+        .merge(stores::routes(host.clone()))
         .merge(updates::routes(host.clone()))
 }
 

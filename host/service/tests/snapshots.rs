@@ -61,7 +61,7 @@ async fn a_lost_reply_reopens_the_original_build_and_verified_host_image_not_cur
             .requirements()
             .any(|r| r == ExternalRequirement::Data(id(11).into()))
     );
-    assert_eq!(image.image.schema_version, SchemaVersion(7));
+    assert_eq!(image.image.schema_version, SchemaVersion(8));
     let stale = client.grant(HandoffAction::Status);
     drop(client);
     fixture.set_profile_version(2).await;
@@ -83,6 +83,73 @@ async fn a_lost_reply_reopens_the_original_build_and_verified_host_image_not_cur
     fixture
         .assert_original_profile(&bytes, image.image.format)
         .await;
+}
+
+#[tokio::test]
+async fn host_images_keep_saved_stores_after_archival() {
+    use prism3d_host::HostPool;
+    use serde_json::{Value, json};
+
+    let fixture = Fixture::new().await;
+    fixture.set_profile_version(1).await;
+    let insert = "insert into saved_stores (id, name, name_key, homepage, archived)
+                  values ($1, 'Archive Fixture', 'archivefixture', 'https://shop.invalid/', true)";
+    match &fixture.db.pool {
+        HostPool::Sqlite(pool) => sqlx::query(insert)
+            .bind(id(12))
+            .execute(pool)
+            .await
+            .unwrap()
+            .rows_affected(),
+        HostPool::Postgres(pool) => sqlx::query(insert)
+            .bind(id(12))
+            .execute(pool)
+            .await
+            .unwrap()
+            .rows_affected(),
+    };
+
+    let client = fixture.connect();
+    let image = host_image(&ready(client.request().await.unwrap()));
+    let data = read(client.open(Artifact::Image(image)).await.unwrap()).await;
+    match image.image.format {
+        DatabaseFormat::SqliteOnlineBackup => {
+            let copy = tempfile::NamedTempFile::new().unwrap();
+            tokio::fs::write(copy.path(), data).await.unwrap();
+            let copy = rusqlite::Connection::open(copy.path()).unwrap();
+            let row: (Vec<u8>, String, String, bool) = copy
+                .query_row(
+                    "select id, name, homepage, archived from saved_stores",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                )
+                .unwrap();
+            assert_eq!(
+                row,
+                (
+                    id(12).as_bytes().to_vec(),
+                    "Archive Fixture".into(),
+                    "https://shop.invalid/".into(),
+                    true
+                )
+            );
+        }
+        DatabaseFormat::PostgresExport => {
+            let (_, row) = std::str::from_utf8(&data)
+                .unwrap()
+                .lines()
+                .map(|line| serde_json::from_str::<(String, Value)>(line).unwrap())
+                .find(|(table, _)| table == "saved_stores")
+                .unwrap();
+            assert_eq!(
+                row,
+                json!({
+                    "id": id(12), "name": "Archive Fixture", "name_key": "archivefixture",
+                    "homepage": "https://shop.invalid/", "homepage_host": null, "archived": true,
+                })
+            );
+        }
+    }
 }
 
 #[tokio::test]

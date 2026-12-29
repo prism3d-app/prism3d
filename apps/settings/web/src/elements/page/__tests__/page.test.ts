@@ -21,6 +21,7 @@ const projects = { id: "projects", settingsSections: ["projects-settings", "proj
 const admin: Session = { epoch: 0, access: { role: "admin", profile: "ada", version: 0 } };
 const user: Session = { epoch: 0, access: { role: "user", profile: "grace", version: 0, printer_ids: [] } };
 const prefix = "/api/hassio_ingress/local-test";
+const savedStore = { id: "00000000-0000-4000-8000-000000000001", name: "Layer Supply", homepage: null };
 const placed: Array<{ owner: string; tag: string; element: DraftSection }> = [];
 let failedTag: string | undefined;
 
@@ -57,6 +58,7 @@ const runtime = new BrowserRuntime({
     ...[filament, projects].map(({ id }) => ({ id, apiBase: `/api/${id}/` })),
   ],
   fetch: async (path) => {
+    if (path === "/api/settings/stores") return Response.json([savedStore]);
     if (path === "/api/settings/notifications") return Response.json({ source_revision: null, destinations: [] });
     if (path === "/api/settings/capture") {
       return Response.json({
@@ -175,6 +177,84 @@ test("a failed panel placement leaves its card usable and a later placement can 
   fireEvent.click(control);
   await screen.findByRole("textbox", { name: "Example owner draft" });
   expect(placed.map(({ tag }) => tag)).toEqual(["help-panel"]);
+});
+
+test.each([
+  { session: admin, label: "Manage stores" },
+  { session: user, label: "View stores" },
+])(
+  "$label opens Stores from General and browser Back returns focus to the current category",
+  async ({ session, label }) => {
+    open("/settings", [filament, printers], { session, stores: true });
+    const entry = await screen.findByRole("region", { name: "Stores" });
+    const link = within(entry).getByRole("link", { name: label });
+    expect(link.getAttribute("href")).toBe("/settings?view=stores");
+    fireEvent.click(link);
+    await screen.findByRole("listitem", { name: savedStore.name });
+    expect(screen.queryByRole("link", { name: label })).toBeNull();
+    expect(location.search).toBe("?view=stores");
+
+    window.history.back();
+    await waitFor(() => {
+      const general = tabs().getByRole("link", { name: "General", current: "page" });
+      expect(document.activeElement === general).toBe(true);
+    });
+    expect(within(screen.getByRole("region", { name: "Stores" })).getByRole("link", { name: label })).toBe(link);
+  },
+);
+
+test.each([
+  ["/settings?view=stores&action=add", "Add store"],
+  [`/settings?view=stores&action=edit&store=${savedStore.id}`, "Edit store"],
+  [`/settings?view=stores&action=archive&store=${savedStore.id}`, `Archive ${savedStore.name}?`],
+] as const)("an Admin can open %s, return to the list, then return to the General bookmark", async (address, title) => {
+  open(address, [filament], { stores: true });
+  const editor = await screen.findByRole("region", { name: title });
+  expect(document.activeElement === editor).toBe(true);
+  const back = screen.getByRole("link", { name: "Stores" });
+  expect(back.getAttribute("href")).toBe("/settings?view=stores");
+  fireEvent.click(back);
+  await screen.findByRole("listitem", { name: savedStore.name });
+  const general = screen.getByRole("link", { name: "General", current: false });
+  expect(general.getAttribute("href")).toBe("/settings#stores");
+  fireEvent.click(general);
+  const manage = await screen.findByRole("link", { name: "Manage stores" });
+  await waitFor(() =>
+    expect(within(screen.getByRole("region", { name: "Stores" })).getByRole("link", { name: "Manage stores" })).toBe(
+      manage,
+    ),
+  );
+  expect(document.activeElement === screen.getByRole("region", { name: "Stores" })).toBe(true);
+  expect(location.hash).toBe("#stores");
+});
+
+test.each(["action=add", `action=edit&store=${savedStore.id}`, `action=archive&store=${savedStore.id}`])(
+  "a member cannot turn %s into a writable Stores screen",
+  async (action) => {
+    open(`/settings?view=stores&${action}`, [filament], { session: user, stores: true });
+    await screen.findByRole("listitem", { name: savedStore.name });
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add store" })).toBeNull();
+    expect(screen.getByRole("link", { name: "General", current: false }).getAttribute("href")).toBe("/settings#stores");
+  },
+);
+
+test("a malformed Admin editor address falls back to the directory", async () => {
+  open("/settings?view=stores&action=edit&store=invalid", [filament], { stores: true });
+  await screen.findByRole("listitem", { name: savedStore.name });
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: `Edit ${savedStore.name}` }).disabled).toBe(false);
+});
+
+test.each([
+  { session: admin, role: "Admin" },
+  { session: user, role: "member" },
+])("without the capability a Stores editor address leaves General visible for a $role", async ({ session }) => {
+  open("/settings?view=stores&action=add", [projects], { session, stores: false });
+  await screen.findByRole("region", { name: "Release updates" });
+  expect(screen.queryByRole("region", { name: "Stores" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Add store" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "General", current: false })).toBeNull();
 });
 
 test("only an installed owner's card declaration can select its category from Help", () => {

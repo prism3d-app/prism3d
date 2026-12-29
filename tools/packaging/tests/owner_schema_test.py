@@ -103,14 +103,14 @@ class Schema(unittest.TestCase):
     def test_host_requires_all_migrations_through_hosted_link_cutoffs(self) -> None:
         checksum = "a" * 96
         history = f"1|t|{checksum}\n2|t|{checksum}\n"
-        for version in range(3, 8):
+        for version in range(3, 9):
             self.assertEqual(check_history("prism3d", history), [Problem(Rule.HISTORY, "prism3d")])
             failed = history + f"{version}|f|{checksum}\n"
             self.assertEqual(check_history("prism3d", failed), [Problem(Rule.HISTORY, "prism3d")])
             history += f"{version}|t|{checksum}\n"
         self.assertEqual(check_history("prism3d", history), [])
 
-    def test_host_requires_the_notification_and_sign_in_tables(self) -> None:
+    def test_host_requires_the_notification_sign_in_and_store_tables(self) -> None:
         for table in (
             "notification_destinations",
             "notification_ledger",
@@ -119,6 +119,7 @@ class Schema(unittest.TestCase):
             "hosted_identity_links",
             "hosted_approval_outcomes",
             "hosted_link_cutoffs",
+            "saved_stores",
         ):
             actual = (OWNER_TABLES["prism3d"] | {HISTORY}) - {table}
             self.assertEqual(

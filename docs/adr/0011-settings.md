@@ -144,3 +144,14 @@ The current alpha provisions a bundled bucket and stores connections in Projects
 ~~Settings can connect an existing S3-compatible bucket for the whole workshop.~~
 
 Settings edits [multiple workshop storage locations](0029-managed-storage.md#locations-and-access) through Storage and the [default for new projects](0023-project-app.md#multiple-storage-locations) through Projects. A location must pass an access check before use. Changing the default neither moves existing projects nor changes who may read them.
+
+### Saved stores
+
+Host owns one [Stores directory](https://github.com/prism3d-app/prism3d/issues/1616)
+per installation. Full Workshop shares it across Printers and Filament.
+Standalone Printers and standalone Filament each serve the same Settings →
+General workflow from their own Host database without installing the peer app.
+Any signed-in profile may read it; only Admins may add, edit or archive entries.
+Homepages are optional HTTP(S) references and are never contacted to save an
+entry. The directory has no inventory foreign keys, and archiving does not
+rewrite existing seller text or purchase records.

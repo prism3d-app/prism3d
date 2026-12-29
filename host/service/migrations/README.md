@@ -73,7 +73,11 @@ profile is deleted. Host images keep hosted links with their profiles. They keep
 the approval outcome schema but exclude its rows on both engines, so a restored
 image does not carry forward pending, completed or cancelled requests.
 
-`0007_hosted_link_cutoffs` records a disconnect time against a digest of the
+`0007_saved_stores` adds the installation's Stores directory, including the
+archived rows. No app database references it. Host images retain the directory;
+normal reads exclude archived rows, and no restore action is exposed in Settings.
+
+`0008_hosted_link_cutoffs` records a disconnect time against a digest of the
 exact broker registration, issuer and subject. It stores no profile or Admin
 data. Host images keep the cutoff schema but exclude its rows on both engines.
 

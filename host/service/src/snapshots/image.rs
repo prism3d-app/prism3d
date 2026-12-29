@@ -47,4 +47,5 @@ const TABLES: &[&str] = &[
     "notification_destinations",
     "notification_ledger",
     "notification_receipts",
+    "saved_stores",
 ];

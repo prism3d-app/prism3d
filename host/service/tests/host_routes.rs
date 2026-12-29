@@ -5,6 +5,8 @@ mod notifications;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "host_routes/storage.rs"]
 mod storage;
+#[path = "host_routes/stores.rs"]
+mod stores;
 mod support;
 
 use std::path::Path;
@@ -113,7 +115,8 @@ async fn local_host_validation_requires_the_exact_sqlx_history() {
             "installation snapshots",
             "notifications",
             "browser sessions",
-            "hosted sign in"
+            "hosted sign in",
+            "saved stores",
         ]
     );
     support::fixture_query!(
