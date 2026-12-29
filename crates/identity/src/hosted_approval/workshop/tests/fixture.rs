@@ -237,6 +237,18 @@ pub(super) fn cookie(value: &str) -> HeaderMap {
     headers
 }
 
+pub(super) fn assert_cookie_attributes(value: &str, personal: bool) {
+    let attributes: Vec<_> = value.split("; ").skip(1).collect();
+    match (personal, attributes.as_slice()) {
+        (false, ["HttpOnly", "SameSite=Lax", "Path=/", "Secure"]) => (),
+        (true, ["HttpOnly", "SameSite=Lax", "Path=/", age, "Secure"]) => {
+            let seconds: u64 = age.strip_prefix("Max-Age=").unwrap().parse().unwrap();
+            assert!((14 * 24 * 60 * 60 - 60..=14 * 24 * 60 * 60).contains(&seconds));
+        }
+        _ => panic!("unexpected session attributes: {attributes:?}"),
+    }
+}
+
 pub(super) async fn rows(pool: &Pool, table: &'static str) -> i64 {
     let select = Query::select()
         .expr(Func::count(Expr::val(1)))

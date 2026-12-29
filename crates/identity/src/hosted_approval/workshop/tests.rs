@@ -58,9 +58,7 @@ async fn both_workshops_keep_their_own_profile_and_role_for_the_same_provider_ac
             .unwrap();
         assert_eq!(signed_in.acknowledgement().0, op.request().id());
         let cookie = signed_in.into_set_cookie();
-        assert!(cookie.contains("HttpOnly; SameSite=Lax; Path=/"));
-        assert!(cookie.contains("; Secure"));
-        assert_eq!(cookie.contains("Max-Age="), personal);
+        fixture::assert_cookie_attributes(&cookie, personal);
         let headers = fixture::cookie(&cookie);
         let session = checked_session(host, &headers).await.unwrap().unwrap();
         assert_eq!(session.profile_id, profile);
