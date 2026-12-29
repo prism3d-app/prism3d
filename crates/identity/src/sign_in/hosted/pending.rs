@@ -7,11 +7,12 @@ use chrono::Utc;
 use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
 use webauthn_rs::prelude::RegisterPublicKeyCredential;
 
-use super::error::{UNAVAILABLE, approval_error, completion_error, enrollment_error};
+use super::error::{UNAVAILABLE, approval_error, completion_error, enrollment_error, link_error};
 use super::{ApiError, ApiResult, NewMember, Started};
 use crate::Host;
 use crate::browser_sessions::Mode;
 use crate::hosted_approval::enrollment::{Enrollment, Signup};
+use crate::hosted_approval::linking::{LinkApproval, Linked};
 use crate::hosted_approval::workshop::{CompletedSignIn, ReturningApproval};
 use crate::hosted_approval::{
     ApprovalHttp, ApprovalRequest, BrowserProof, HostedApprovals, OutboundPoll, RequestId,
@@ -37,7 +38,14 @@ pub(super) struct Flow {
 #[derive(Clone)]
 pub(super) struct Slot {
     deadline: ServerTime,
+    pub(super) surface: Surface,
     record: Arc<Mutex<Record>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Surface {
+    SignIn,
+    Settings,
 }
 
 struct Record {
@@ -50,6 +58,7 @@ struct Record {
 pub(super) enum Progress {
     Waiting,
     Passkey(serde_json::Value),
+    Linked(Linked),
     SignedIn {
         signed_in: CompletedSignIn,
         next: String,
@@ -122,6 +131,7 @@ impl Flow {
             id,
             Slot {
                 deadline,
+                surface: operation.surface(),
                 record: Arc::new(Mutex::new(Record {
                     operation,
                     next,
@@ -166,11 +176,13 @@ impl Flow {
         let progress = record
             .accept(&self.host, &result, browser, tab, headers)
             .await?;
-        if let Progress::SignedIn { signed_in, .. } = &progress {
-            self.terminal(
-                record.operation.request().clone(),
-                Some(signed_in.acknowledgement().1),
-            );
+        let receipt = match &progress {
+            Progress::SignedIn { signed_in, .. } => Some(signed_in.acknowledgement().1),
+            Progress::Linked(link) => Some(link.result),
+            Progress::Waiting | Progress::Passkey(_) => None,
+        };
+        if let Some(receipt) = receipt {
+            self.terminal(record.operation.request().clone(), Some(receipt));
         }
         Ok(progress)
     }
@@ -248,7 +260,7 @@ impl Record {
         if self.next_poll > now {
             return Err(BUSY);
         }
-        let poll = self.operation.poll(host)?;
+        let poll = self.operation.poll(host, browser, tab)?;
         self.next_poll = now + POLL_GAP;
         Ok(poll)
     }
@@ -278,6 +290,11 @@ impl Record {
                     .map_err(enrollment_error)?;
                 Ok(Progress::Passkey(options))
             }
+            Operation::Link(link) => link
+                .complete(host, headers, reply, browser, tab)
+                .await
+                .map(Progress::Linked)
+                .map_err(link_error),
         }
     }
 }
@@ -285,6 +302,7 @@ impl Record {
 pub(super) enum Operation {
     Return(ReturningApproval),
     Enroll(Box<Enrollment>),
+    Link(Box<LinkApproval>),
 }
 
 impl Operation {
@@ -317,6 +335,14 @@ impl Operation {
         match self {
             Self::Return(op) => op.request(),
             Self::Enroll(op) => op.request(),
+            Self::Link(op) => op.request(),
+        }
+    }
+
+    fn surface(&self) -> Surface {
+        match self {
+            Self::Return(_) | Self::Enroll(_) => Surface::SignIn,
+            Self::Link(_) => Surface::Settings,
         }
     }
 
@@ -324,14 +350,16 @@ impl Operation {
         match self {
             Self::Return(op) => op.check_browser(browser, tab),
             Self::Enroll(op) => op.check_browser(browser, tab),
+            Self::Link(op) => op.check_browser(browser, tab),
         }
         .map_err(approval_error)
     }
 
-    fn poll(&self, host: &Host) -> ApiResult<OutboundPoll> {
+    fn poll(&self, host: &Host, browser: &BrowserProof, tab: &TabProof) -> ApiResult<OutboundPoll> {
         match self {
             Self::Return(op) => op.poll(host).map_err(completion_error),
             Self::Enroll(op) => op.poll(host).map_err(enrollment_error),
+            Self::Link(op) => op.poll(host, browser, tab).map_err(link_error),
         }
     }
 
@@ -350,6 +378,7 @@ impl Operation {
                 .cancel(host, browser, tab)
                 .await
                 .map_err(enrollment_error),
+            Self::Link(op) => op.cancel(host, browser, tab).await.map_err(link_error),
         }
     }
 }

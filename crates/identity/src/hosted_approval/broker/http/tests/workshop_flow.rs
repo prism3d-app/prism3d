@@ -2,6 +2,7 @@
 //! Distinct public registrations share a disposable private loopback address.
 
 mod enrollment;
+mod settings;
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::Utc;
@@ -71,11 +72,16 @@ impl Site {
     }
 
     async fn begin(&self, tab: String, body: Value) -> Attempt {
-        let response = self.post("start", body).send().await.unwrap();
+        Attempt::started(self.post("start", body).send().await.unwrap(), tab).await
+    }
+}
+
+impl Attempt {
+    async fn started(response: Response, tab: String) -> Self {
         assert_eq!(response.status(), StatusCode::CREATED);
         let browser = cookie_pair(&response);
         let body: Value = response.json().await.unwrap();
-        Attempt {
+        Self {
             id: body["id"].clone(),
             tab,
             browser,
@@ -328,6 +334,11 @@ async fn the_host_router_mounts_hosted_sign_in_only_when_configured() {
         )
         .await;
     }
+    status_only(
+        client.get(format!("{url}/api/session/hosted-links")),
+        StatusCode::NOT_FOUND,
+    )
+    .await;
     let response = client
         .post(format!("{url}/login/passkey/options"))
         .send()

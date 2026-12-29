@@ -5,6 +5,7 @@ use axum::http::StatusCode;
 use crate::error::ApiError;
 use crate::hosted_approval::ApprovalError;
 use crate::hosted_approval::enrollment::EnrollmentError;
+use crate::hosted_approval::linking::LinkError;
 use crate::hosted_approval::workshop::CompletionError;
 
 pub(super) const UNAVAILABLE: ApiError = ApiError::Status(StatusCode::SERVICE_UNAVAILABLE);
@@ -56,6 +57,21 @@ pub(super) fn hosted_refusal<E: Display>(stage: &'static str) -> impl FnOnce(E) 
     move |error| {
         tracing::warn!(%error, stage, "hosted sign-in unavailable");
         UNAVAILABLE
+    }
+}
+
+pub(super) fn link_error(error: LinkError) -> ApiError {
+    match error {
+        LinkError::Approval(error) => approval_error(error),
+        LinkError::NotConfigured | LinkError::Database(_) => hosted_refusal("personal link")(error),
+        LinkError::LocalProof => ApiError::CodedRefusal {
+            code: "local_proof",
+            reason: "Sign in again with your local passkey on a remembered browser.",
+        },
+        LinkError::Conflict => ApiError::CodedConflict {
+            code: "link_conflict",
+            reason: "This online sign-in could not be linked.",
+        },
     }
 }
 

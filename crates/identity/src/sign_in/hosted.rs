@@ -3,6 +3,7 @@
 
 mod error;
 mod pending;
+mod settings;
 
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -23,7 +24,7 @@ use crate::hosted_approval::enrollment::EnrollmentPurpose;
 use crate::hosted_approval::{BrowserProof, RequestId, TabProof};
 
 use error::hosted_refusal;
-use pending::{Flow, Operation, Slot};
+use pending::{Flow, Operation, Slot, Surface};
 
 const BROWSER_ACTION: &str = "x-prism3d-hosted-action";
 const DENIED: ApiError = ApiError::Status(StatusCode::FORBIDDEN);
@@ -54,6 +55,7 @@ fn router<S: Clone + Send + Sync + 'static>(flow: Flow) -> Router<S> {
         .route("/login/hosted/poll", post(poll))
         .route("/login/hosted/cancel", post(cancel))
         .route("/login/hosted/complete", post(complete))
+        .merge(settings::routes())
         .layer(DefaultBodyLimit::max(32 * 1024))
         .with_state(flow)
 }
@@ -137,15 +139,32 @@ async fn start(
     };
     let permit = flow.reserve().await?;
     let op = Operation::start(&flow.host, body.enrollment, mode, &browser, &tab).await?;
-    let request = op.request();
-    let started = flow.register(request, body.provider.hint()).await?;
+    register(
+        &flow,
+        op,
+        body.provider,
+        safe_next(body.next.as_deref()),
+        permit,
+        &encoded,
+    )
+    .await
+}
+
+async fn register(
+    flow: &Flow,
+    operation: Operation,
+    provider: Provider,
+    next: String,
+    permit: tokio::sync::OwnedSemaphorePermit,
+    browser_cookie: &str,
+) -> ApiResult<Response> {
+    let started = flow.register(operation.request(), provider.hint()).await?;
     let id = started.id;
-    flow.insert(op, safe_next(body.next.as_deref()), permit)
-        .await;
+    flow.insert(operation, next, permit).await;
     with_cookie(
         StatusCode::CREATED,
         Json(started),
-        cookie(id, Some(&encoded)),
+        cookie(id, Some(browser_cookie)),
     )
 }
 
@@ -161,9 +180,18 @@ async fn poll(
     headers: HeaderMap,
     Json(body): Json<Attempt>,
 ) -> ApiResult<Response> {
-    let (entry, browser, tab) = access(&flow, &headers, body.id, &body.tab_proof).await?;
-    match flow.poll(&entry, &browser, &tab, &headers).await {
-        Ok(result) => finish_response(&flow, body.id, result).await,
+    poll_on(&flow, &headers, body, Surface::SignIn).await
+}
+
+async fn poll_on(
+    flow: &Flow,
+    headers: &HeaderMap,
+    body: Attempt,
+    surface: Surface,
+) -> ApiResult<Response> {
+    let (entry, browser, tab) = access(flow, headers, body.id, &body.tab_proof, surface).await?;
+    match flow.poll(&entry, &browser, &tab, headers).await {
+        Ok(result) => finish_response(flow, body.id, result).await,
         Err(ApiError::Status(StatusCode::TOO_MANY_REQUESTS)) => {
             Ok((StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, "2")]).into_response())
         }
@@ -176,10 +204,18 @@ async fn cancel(
     headers: HeaderMap,
     Json(body): Json<Attempt>,
 ) -> ApiResult<Response> {
-    let (entry, browser, tab) = access(&flow, &headers, body.id, &body.tab_proof).await?;
+    cancel_on(&flow, &headers, body, Surface::SignIn).await
+}
+
+async fn cancel_on(
+    flow: &Flow,
+    headers: &HeaderMap,
+    body: Attempt,
+    surface: Surface,
+) -> ApiResult<Response> {
+    let (entry, browser, tab) = access(flow, headers, body.id, &body.tab_proof, surface).await?;
     flow.cancel(&entry, &browser, &tab).await?;
-    flow.remove(body.id).await;
-    with_cookie(StatusCode::NO_CONTENT, (), cookie(body.id, None))
+    finish_attempt(flow, body.id, StatusCode::NO_CONTENT, ()).await
 }
 
 #[derive(Deserialize)]
@@ -195,7 +231,8 @@ async fn complete(
     headers: HeaderMap,
     Json(body): Json<FinishEnrollment>,
 ) -> ApiResult<Response> {
-    let (entry, browser, tab) = access(&flow, &headers, body.id, &body.tab_proof).await?;
+    let (entry, browser, tab) =
+        access(&flow, &headers, body.id, &body.tab_proof, Surface::SignIn).await?;
     let result = flow
         .enroll(&entry, &browser, &tab, &headers, &body.credential)
         .await?;
@@ -213,13 +250,23 @@ async fn finish_response(
         Progress::Passkey(registration) => {
             Ok(Json(serde_json::json!({ "registration": registration })).into_response())
         }
+        Progress::Linked(link) => {
+            finish_attempt(
+                flow,
+                id,
+                StatusCode::OK,
+                Json(serde_json::json!({ "linked": link.link })),
+            )
+            .await
+        }
         Progress::SignedIn { signed_in, next } => {
-            flow.remove(id).await;
-            let mut response = with_cookie(
+            let mut response = finish_attempt(
+                flow,
+                id,
                 StatusCode::OK,
                 Json(serde_json::json!({ "next": next })),
-                cookie(id, None),
-            )?;
+            )
+            .await?;
             response.headers_mut().append(
                 header::SET_COOKIE,
                 cookie_header(signed_in.into_set_cookie())?,
@@ -229,17 +276,32 @@ async fn finish_response(
     }
 }
 
+async fn finish_attempt(
+    flow: &Flow,
+    id: RequestId,
+    status: StatusCode,
+    body: impl IntoResponse,
+) -> ApiResult<Response> {
+    flow.remove(id).await;
+    with_cookie(status, body, cookie(id, None))
+}
+
 async fn access(
     flow: &Flow,
     headers: &HeaderMap,
     id: RequestId,
     tab: &str,
+    surface: Surface,
 ) -> ApiResult<(Slot, BrowserProof, TabProof)> {
     require_action(&flow.host, headers)?;
     let secret = named_cookie(headers, &cookie_name(id)).ok_or(DENIED)?;
     let browser = BrowserProof::from_bytes(proof_bytes(&secret).ok_or(DENIED)?);
     let tab = tab_proof(tab)?;
-    Ok((flow.get(id).await?, browser, tab))
+    let slot = flow.get(id).await?;
+    if slot.surface != surface {
+        return Err(DENIED);
+    }
+    Ok((slot, browser, tab))
 }
 
 fn require_action(host: &Host, headers: &HeaderMap) -> ApiResult<()> {

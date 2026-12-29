@@ -120,6 +120,23 @@ issuers to the workshop.
 | Link | Require current personal session, fresh proof of this profile and online account, and matching local version. Attach only to this profile. Refuse conflicts without revealing the other profile. |
 | Unlink | Confirm the exact link and consequences, require both proofs and test another usable method first. Protect the last Admin. Revoke dependent sessions and pending requests, not unrelated workshops. Lost provider: use independent local recovery and a fresh local passkey to disable that link without taking over the hosted account. |
 
+### Personal link endpoints
+
+On a hosted-enabled Workshop, `GET /api/session/hosted-links` returns only the
+current profile's opaque local link IDs and an advisory `fresh_local_proof`
+flag. It does not contact Identity or return account names, provider
+identifiers, or subjects. Even an Admin cannot list another profile's links.
+
+The `start`, `poll`, and `cancel` POSTs beneath that path use the same
+same-origin action header, per-attempt browser cookie and tab proof as hosted
+sign-in, but cannot operate on sign-in or enrollment attempts. `start`
+requires a recent local passkey on a remembered browser; completion rechecks
+the exact session after Identity's explicit **Link online sign-in** approval.
+`poll` returns `202` while waiting and `{ "linked": "<local link ID>" }` on
+success. Success clears only the attempt cookie, not the current session.
+The initiating tab can cancel locally even after signing out or losing the
+connection to Identity.
+
 Identity can correlate online login times, installations, network addresses
 and linked provider accounts even with pairwise subjects. A compromised broker
 could impersonate a linked identity. Limit access to those records; do not

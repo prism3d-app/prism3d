@@ -1,0 +1,101 @@
+//! The current local profile's Identity links. An Admin is not entitled to
+//! inspect or change another member's connected identity.
+
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::Response;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use prism3d_host_db::query_pool;
+use sea_query::{Expr, ExprTrait, Order, Query};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use super::error::link_error;
+use super::pending::{Flow, Operation, Surface};
+use super::{
+    ApiResult, Attempt, Provider, cancel_on, new_browser, poll_on, register, require_action,
+    tab_proof,
+};
+use crate::error::{ApiError, internal};
+use crate::hosted_approval::linking::LinkApproval;
+use crate::sign_in::session;
+
+pub(super) fn routes() -> Router<Flow> {
+    Router::new()
+        .route("/api/session/hosted-links", get(list))
+        .route("/api/session/hosted-links/start", post(start))
+        .route("/api/session/hosted-links/poll", post(poll))
+        .route("/api/session/hosted-links/cancel", post(cancel))
+}
+
+#[derive(Serialize)]
+struct LinkList {
+    links: Vec<Uuid>,
+    fresh_local_proof: bool,
+}
+
+async fn list(State(flow): State<Flow>, headers: HeaderMap) -> ApiResult<Json<LinkList>> {
+    let caller = session::checked_session(&flow.host, &headers)
+        .await
+        .map_err(internal("list personal hosted links"))?
+        .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
+    let select = Query::select()
+        .column("id")
+        .from("hosted_identity_links")
+        .and_where(Expr::col("profile_id").eq(caller.profile_id))
+        .order_by("id", Order::Asc)
+        .take();
+    let links = query_pool!(&flow.host.pool, select, query_scalar_with, fetch_all)
+        .map_err(internal("list personal hosted links"))?;
+    Ok(Json(LinkList {
+        links,
+        fresh_local_proof: caller.recent() && matches!(caller.way, crate::cookie::Way::Passkey(_)),
+    }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LinkStart {
+    provider: Provider,
+    tab_proof: String,
+}
+
+async fn start(
+    State(flow): State<Flow>,
+    headers: HeaderMap,
+    Json(body): Json<LinkStart>,
+) -> ApiResult<Response> {
+    require_action(&flow.host, &headers)?;
+    let tab = tab_proof(&body.tab_proof)?;
+    let (browser, encoded) = new_browser()?;
+    let permit = flow.reserve().await?;
+    let op = LinkApproval::start(&flow.host, &headers, &browser, &tab)
+        .await
+        .map_err(link_error)?;
+    register(
+        &flow,
+        Operation::Link(Box::new(op)),
+        body.provider,
+        String::new(),
+        permit,
+        &encoded,
+    )
+    .await
+}
+
+async fn poll(
+    State(flow): State<Flow>,
+    headers: HeaderMap,
+    Json(body): Json<Attempt>,
+) -> ApiResult<Response> {
+    poll_on(&flow, &headers, body, Surface::Settings).await
+}
+
+async fn cancel(
+    State(flow): State<Flow>,
+    headers: HeaderMap,
+    Json(body): Json<Attempt>,
+) -> ApiResult<Response> {
+    cancel_on(&flow, &headers, body, Surface::Settings).await
+}
