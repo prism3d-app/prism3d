@@ -52,12 +52,11 @@ function run(request: Invocation, lifetime: AbortSignal, job: ExtensionJob): Pro
   });
 }
 
-function withinLimits(job: ExtensionJob, module: Blob) {
+export function withinLimits(job: ExtensionJob) {
   return (
     job.input instanceof Uint8Array &&
     job.input.byteLength > 0 &&
     job.input.byteLength <= MAX_IO_BYTES &&
-    module.size <= MAX_MODULE_BYTES &&
     Number.isSafeInteger(job.timeoutMs) &&
     job.timeoutMs > 0 &&
     job.timeoutMs <= MAX_RUNTIME_MS
@@ -68,19 +67,15 @@ export async function invoke(
   manifest: ExtensionManifest,
   module: Blob,
   lifetime: AbortSignal,
-  job: ExtensionJob,
+  job: ExtensionJob & { readonly input: Uint8Array<ArrayBuffer> },
 ): Promise<Outcome> {
-  if (lifetime.aborted || job.access.aborted) return { status: "access-lost" };
-  if (job.cancel.aborted) return { status: "cancelled" };
-  if (!withinLimits(job, module)) return { status: "limit" };
+  if (module.size > MAX_MODULE_BYTES) return { status: "limit" };
   const { runtime, permissions } = manifest;
   if (runtime !== "serial-v1" || !permissions.includes("input") || !permissions.includes("output")) {
     return { status: "refused" };
   }
   try {
-    // Copy only the chosen view; transferring the model's backing buffer would detach unrelated work.
-    const input = new Uint8Array(job.input).buffer;
-    return await run({ id: crypto.randomUUID(), input, module }, lifetime, job);
+    return await run({ id: crypto.randomUUID(), input: job.input.buffer, module }, lifetime, job);
   } catch {
     return { status: "failed" };
   }

@@ -39,7 +39,11 @@ export function reply(value: unknown, id: string): Execution {
   }
   if (fields(value, ["id", "status"]) && value["id"] === id) {
     const status = value["status"];
-    if (status === "trap" || status === "limit" || status === "refused") return { status };
+    if (failure(status)) return { status };
   }
   return { status: "invalid" };
+}
+
+function failure(value: unknown): value is "trap" | "limit" | "refused" {
+  return value === "trap" || value === "limit" || value === "refused";
 }

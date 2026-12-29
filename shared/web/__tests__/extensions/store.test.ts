@@ -270,6 +270,7 @@ test("a job transfers only the selected bytes and rejects a forged result", asyn
   const box = mailbox();
   const work = job();
   const result = installed()(work);
+  work.input.fill(0);
   const { worker, id, input } = await box.started;
   expect([...new Uint8Array(input)]).toEqual([3, 7]);
   expect(input).not.toBe(work.input.buffer);

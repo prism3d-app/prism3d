@@ -3,7 +3,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { appHref } from "../app-path";
 import { approval, type CatalogFailure, type SignedCatalog } from "./catalog";
 import { compatible, type ExtensionManifest, type ExtensionPin, type ExtensionPolicy } from "./manifest";
-import { type ExtensionJob, invoke } from "./worker";
+import { type ExtensionJob, invoke, withinLimits } from "./worker";
 
 export type { ExtensionJob, ExtensionManifest, ExtensionPin, ExtensionPolicy, SignedCatalog };
 
@@ -119,9 +119,12 @@ export function bundledExtensions(publicKey: string, catalog: SignedCatalog) {
     }
   }
 
-  async function run(pin: ExtensionPin, policy: ExtensionPolicy, source: Source, job: ExtensionJob) {
-    const lifetime = job.runtime.sessionSignal;
-    if (!lifetime || job.access.aborted) return { status: "access-lost" } as const;
+  async function run(pin: ExtensionPin, policy: ExtensionPolicy, source: Source, request: ExtensionJob) {
+    const lifetime = request.runtime.sessionSignal;
+    if (!lifetime || request.access.aborted) return { status: "access-lost" } as const;
+    if (!withinLimits(request)) return { status: "limit" } as const;
+    // Snapshot only the selected view before activation can yield. Never detach the model's buffer.
+    const job = { ...request, input: new Uint8Array(request.input) };
     const signal = AbortSignal.any([lifetime, job.access, job.cancel]);
     const result = await activate(pin, policy, source, signal);
     if (lifetime.aborted || job.access.aborted) return { status: "access-lost" } as const;

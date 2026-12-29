@@ -48,6 +48,11 @@ function serialInterface(module: WebAssembly.Module) {
   );
 }
 
+function output(memory: WebAssembly.Memory, length: unknown): Execution {
+  if (typeof length !== "number" || length <= 0 || length > MAX_IO_BYTES) return { status: "limit" };
+  return { status: "complete", output: memory.buffer.slice(0, length) };
+}
+
 /** Worker only. The guest gets no JS functions, handles or shared memory. */
 export async function execute(request: Invocation): Promise<Execution> {
   try {
@@ -59,9 +64,7 @@ export async function execute(request: Invocation): Promise<Execution> {
     const run = instance.exports["run"];
     if (typeof run !== "function") return { status: "refused" };
     new Uint8Array(memory.buffer).set(new Uint8Array(request.input));
-    const length: unknown = run(request.input.byteLength);
-    if (typeof length !== "number" || length <= 0 || length > MAX_IO_BYTES) return { status: "limit" };
-    return { status: "complete", output: memory.buffer.slice(0, length) };
+    return output(memory, run(request.input.byteLength));
   } catch (error) {
     return { status: error instanceof WebAssembly.RuntimeError ? "trap" : "refused" };
   }
