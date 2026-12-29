@@ -54,7 +54,7 @@ const drill = buildStep({
   },
 });
 
-function worker(types = STEP_TYPES) {
+function worker(types = STEP_TYPES, onFault?: (error: unknown) => void) {
   const messages: FromWorker[] = [];
   const listeners = new Set<(entry: FromWorker) => void>();
   const fault = Promise.withResolvers<never>();
@@ -65,7 +65,7 @@ function worker(types = STEP_TYPES) {
     start: () => OcctEngine.start(wasm),
     keep: keepDraft,
     discard: discardSaved,
-    onFault: fault.reject,
+    onFault: onFault ?? fault.reject,
     send(message) {
       messages.push(message);
       for (const listen of listeners) listen(message);
@@ -187,6 +187,29 @@ test("restoring an accepted STEP keeps the first step's ID and changes already m
   const restored = await opened.shown(4);
   expect(restored.state).toEqual({ number: 4, design });
   expect(restored.view?.bodies).toEqual(["s_assembly/1", "s_assembly/2"]);
+  opened.side.receive({ type: "close" });
+});
+
+test("a damaged STEP snapshot cannot restore the accepted design", async () => {
+  const opened = worker();
+  const file = new Blob(["not STEP"]);
+  opened.side.receive({ type: "restore-step", file, design: imported });
+  expect(await opened.when("refused", () => true)).toEqual({ type: "refused", reason: "damaged" });
+  opened.side.receive({ type: "close" });
+});
+
+test("an unexpected reader fault during recovery is not reported as a damaged STEP snapshot", async () => {
+  const failure = new Error("Reader fault");
+  class BrokenSnapshot extends Blob {
+    override arrayBuffer() {
+      return Promise.reject(failure);
+    }
+  }
+  const faults: unknown[] = [];
+  const opened = worker(STEP_TYPES, (error) => faults.push(error));
+  opened.side.receive({ type: "restore-step", file: new BrokenSnapshot(), design: imported });
+  expect(await opened.when("refused", () => true)).toEqual({ type: "refused", reason: "failed" });
+  expect(faults).toEqual([failure]);
   opened.side.receive({ type: "close" });
 });
 
