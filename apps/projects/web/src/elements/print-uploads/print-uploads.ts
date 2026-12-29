@@ -1,8 +1,8 @@
 import { type BrowserRuntime, ResourceController, runtimeFor, type Session } from "@prism3d/shared/runtime";
-import { html, LitElement, nothing, type PropertyValues } from "lit";
+import { html, LitElement, nothing } from "lit";
+import { PRINT_UPLOADS, printUploadId } from "../../../../../../shared/web/src/print-uploads";
 import { newId } from "../../screen/id";
 import { LibraryReadError } from "../../screen/library";
-import { type ReturnPoint, restoreReturnFocus, UPLOADS, uploadId } from "../../screen/navigation";
 import {
   type Attempt,
   type Change,
@@ -15,22 +15,18 @@ import {
   uploadsResource,
 } from "./api";
 import { failure, missing, type Send, uploadRows } from "./list";
+import { UploadNavigation } from "./navigation";
 import { confirmation, uploadBanner, uploadDetails } from "./views";
 import "./print-uploads.css";
 
 class ProjectsPrintUploads extends LitElement {
   static override properties = {
     runtime: { attribute: false },
-    path: { type: String },
-    arrived: { type: Boolean },
-    point: { attribute: false },
   };
   declare runtime: BrowserRuntime | undefined;
-  declare path: string | undefined;
-  declare arrived: boolean;
-  declare point: ReturnPoint | undefined;
 
   readonly #list = new ResourceController<PrintUploads>(this);
+  readonly #navigation = new UploadNavigation(this);
   readonly #visit = newId();
   #runtime: BrowserRuntime | undefined;
   #session: Session | null | undefined;
@@ -44,7 +40,7 @@ class ProjectsPrintUploads extends LitElement {
   #error: ChangeFailure | undefined;
   #recovered = false;
   #focus = false;
-  #restore = false;
+  #path: string | undefined;
 
   protected override createRenderRoot() {
     return this;
@@ -69,7 +65,7 @@ class ProjectsPrintUploads extends LitElement {
     super.disconnectedCallback();
   }
 
-  protected override willUpdate(changed: PropertyValues) {
+  protected override willUpdate() {
     const runtime = this.runtime ?? runtimeFor(this.ownerDocument);
     if (this.#runtime !== runtime) this.#bind(runtime);
     if (this.#session !== runtime.session) {
@@ -77,13 +73,14 @@ class ProjectsPrintUploads extends LitElement {
       this.#answer = undefined;
       this.#send = undefined;
       this.#scope = undefined;
+      this.#navigation.forget();
     }
-    if (changed.has("path") || changed.has("arrived")) {
+    if (this.#path !== this.#navigation.path) {
+      this.#path = this.#navigation.path;
       this.#asking = false;
       this.#error = undefined;
       this.#recovered = false;
-      this.#restore = Boolean(this.point);
-      this.#focus = this.arrived && !this.point;
+      this.#focus = this.#navigation.arrived;
     }
     this.#accept();
   }
@@ -93,22 +90,17 @@ class ProjectsPrintUploads extends LitElement {
     if (value?.status !== "ready") return;
     const { scope } = value.data;
     if (this.#send && this.#send.attempt.scope !== scope) this.#send = undefined;
-    if (this.#scope !== scope) {
-      this.dispatchEvent(new CustomEvent("projects-scope", { detail: scope, bubbles: true }));
-      this.#scope = scope;
-    }
+    if (this.#scope !== undefined && this.#scope !== scope) this.#navigation.forget();
+    this.#scope = scope;
     this.#answer = value.data;
   }
 
   protected override updated() {
-    if (this.#hidden || this.#list.value?.status !== "ready") return;
-    if (this.#restore) {
-      this.#restore = false;
-      restoreReturnFocus(this, this.point);
-    } else if (this.#focus) {
-      this.#focus = false;
+    if (!this.#focus || this.#hidden || this.#list.value?.status !== "ready") return;
+    this.#focus = false;
+    const point = this.#navigation.point;
+    if (!point || !this.#navigation.restore(point))
       this.querySelector<HTMLElement>(".projects-print-uploads-title")?.focus();
-    }
   }
 
   #bind(runtime: BrowserRuntime) {
@@ -176,7 +168,7 @@ class ProjectsPrintUploads extends LitElement {
   }
 
   #finishChange(id: string, change: Change, error?: ChangeFailure) {
-    if (id !== uploadId(this.path ?? "")) return;
+    if (id !== printUploadId(this.#navigation.path)) return;
     if (this.#asking) this.#ask(false);
     this.#error = error;
     this.#recovered = !error && "discarded" in change && !change.discarded;
@@ -192,10 +184,12 @@ class ProjectsPrintUploads extends LitElement {
 
   protected override render() {
     const view = this.#list.value;
+    const { path } = this.#navigation;
+    const page = this.ownerDocument;
     if (view?.status === "not-installed") return uploadBanner("Projects is not installed.");
-    if (view?.status === "signed-out") return failure(true, this.#retry, this.path);
+    if (view?.status === "signed-out") return failure(true, this.#retry, path, page);
     if (view?.status === "failed")
-      return failure(view.error instanceof LibraryReadError && view.error.status === 401, this.#retry, this.path);
+      return failure(view.error instanceof LibraryReadError && view.error.status === 401, this.#retry, path, page);
     return html`<div class="uploads-content" ?hidden=${this.#hidden || view?.status !== "ready"}>
       ${this.#answer ? this.#screen(this.#answer) : nothing}
     </div>${view?.status === "ready" ? nothing : html`<p role="status">Loading print uploads…</p>`}`;
@@ -204,25 +198,28 @@ class ProjectsPrintUploads extends LitElement {
   #retry = () => this.#list.retry();
 
   #screen({ uploads }: PrintUploads) {
-    const path = this.path ?? UPLOADS;
-    if (path === UPLOADS)
-      return uploadRows(uploads, this.#send, {
+    const { path } = this.#navigation;
+    const page = this.ownerDocument;
+    if (path === PRINT_UPLOADS) {
+      const picker = {
         select: this.#pick,
         choose: () => this.querySelector<HTMLInputElement>("input[type=file]")?.click(),
         retry: () => {
           if (this.#send) void this.#sendFile(this.#send.attempt);
         },
-      });
-    const upload = uploads.find(({ id }) => id === uploadId(path));
-    if (!upload) return missing();
+      };
+      return uploadRows(uploads, this.#send, picker, page);
+    }
+    const upload = uploads.find(({ id }) => id === printUploadId(path));
+    if (!upload) return missing(page);
     const actions = {
       busy: this.#working,
       change: (change: Change) => void this.#change(upload.id, change),
       ask: this.#ask,
     };
     return this.#asking && upload.state === "unused"
-      ? confirmation(upload, actions)
-      : uploadDetails(upload, actions, this.#error, this.#recovered);
+      ? confirmation(upload, actions, page)
+      : uploadDetails(upload, actions, this.#error, this.#recovered, page);
   }
 }
 

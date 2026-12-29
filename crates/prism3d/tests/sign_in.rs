@@ -929,7 +929,6 @@ async fn login_and_overlay_never_serve_the_private_release_document() {
             "Library requires sign-in",
         ),
         ("/workspace/designs?add=clip", "Sign in to the workshop."),
-        ("/workspace/uploads", "Workspace requires sign-in"),
         ("/workspace/cad", "CAD requires sign-in"),
         ("/projects/", "Sign in to the workshop."),
     ] {
@@ -1095,29 +1094,36 @@ async fn private_workshop_content_is_absent_from_public_login_and_denied_assets(
     );
 }
 
-// The proxy sends a signed-out browser opening a filament page here, with the page's path and
-// query as typed (deploy/charts/prism3d/Caddyfile). Sign-in must come back to the same search.
+// An ingress can prefix a signed-out bookmark with /login/return. The login flow
+// must preserve the path and query the browser supplied.
 #[tokio::test]
 async fn a_page_opened_signed_out_returns_after_sign_in_with_its_search() {
     let db = common::database().await;
     let Workshop { app, provider, .. } = signed_in_bare_workshop(&db).await;
 
-    let page = format!(
-        "{}/login/return/filament/catalog?q=bambu+basic&material=PLA",
-        app.url
-    );
-    let sent = fetch(page, None).await;
-    assert_eq!(sent.status(), 303);
-    assert_eq!(
-        location(&sent),
-        "/login?next=%2Ffilament%2Fcatalog%3Fq%3Dbambu%2Bbasic%26material%3DPLA"
-    );
+    for (bookmark, login) in [
+        (
+            "/filament/catalog?q=bambu+basic&material=PLA",
+            "/login?next=%2Ffilament%2Fcatalog%3Fq%3Dbambu%2Bbasic%26material%3DPLA",
+        ),
+        (
+            "/printers/queue/uploads/d4464fe5-f670-41c5-a3a0-becd71e938ff?from=saved+link&view=files%23notes",
+            "/login?next=%2Fprinters%2Fqueue%2Fuploads%2Fd4464fe5-f670-41c5-a3a0-becd71e938ff%3Ffrom%3Dsaved%2Blink%26view%3Dfiles%2523notes",
+        ),
+    ] {
+        let sent = fetch(format!("{}/login/return{bookmark}", app.url), None).await;
+        assert_eq!(sent.status(), 303);
+        assert_eq!(location(&sent), login);
 
-    let login = fetch(format!("{}{}", app.url, location(&sent)), None).await;
-    assert_eq!(
-        address(&location(&login)),
-        start_of(provider, "/filament/catalog?q=bambu+basic&material=PLA")
-    );
+        let login = fetch(format!("{}{}", app.url, location(&sent)), None).await;
+        let start = location(&login);
+        assert_eq!(address(&start), start_of(provider, bookmark));
+        let started = fetch(format!("{}{start}", app.url), None).await;
+        let signed_in = finish(&app, &started).await;
+        assert_eq!(signed_in.status(), 303);
+        assert_eq!(location(&signed_in), bookmark);
+        assert!(signed_in.headers().contains_key("set-cookie"));
+    }
 
     let plain = fetch(format!("{}/login/return/filament", app.url), None).await;
     assert_eq!(location(&plain), "/login?next=%2Ffilament");

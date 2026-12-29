@@ -4,19 +4,26 @@ import { expectPrintQueue } from "./production-placeholder";
 import { groupLink } from "./shell-navigation";
 import { signIn } from "./sign-in";
 
-test("Print queue has no controls and its Help points to the installed print monitor guide", async ({ page }) => {
+test("Print queue Help links the private uploads and print monitor guides", async ({ page }) => {
   await signIn(page);
   const check = await onlyAppOrigin(page);
   const sidebar = page.getByRole("complementary");
   await (await groupLink(sidebar, "Printers", "Print queue")).click();
   await expectPrintQueue(page);
   await sidebar.getByRole("link", { name: "Help", exact: true }).click();
-  await page.getByRole("region", { name: "Print queue" }).locator('a[href="/help/production/availability"]').click();
+  const help = page.getByRole("region", { name: "Print queue" });
+  const uploadHelp = "/help/production/print-uploads";
+  await expect(help.locator(`a[href="${uploadHelp}"]`)).toBeVisible();
+  await help.locator('a[href="/help/production/availability"]').click();
   const article = page.getByRole("article");
-  await expect(article.getByRole("link")).toHaveAttribute("href", "/help/printers/monitor");
-  await article.getByRole("link").click();
+  await expect(article.locator(`a[href="${uploadHelp}"]`)).toBeVisible();
+  await article.locator('a[href="/help/printers/monitor"]').click();
   await expect(page).toHaveURL("/help/printers/monitor");
   await expect(article.getByRole("figure")).toBeVisible();
+  await page.goBack();
+  await article.locator(`a[href="${uploadHelp}"]`).click();
+  await expect(page).toHaveURL(uploadHelp);
+  await expect(article.getByRole("heading", { name: "Keep or recover a print upload" })).toBeVisible();
   check();
 });
 

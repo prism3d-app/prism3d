@@ -1,5 +1,6 @@
 import { html, nothing } from "lit";
-import { LIBRARY, projectLink, UPLOADS } from "../../screen/navigation";
+import { appHref } from "../../../../../../shared/web/src/app-path";
+import { PRINT_QUEUE, PRINT_UPLOADS } from "../../../../../../shared/web/src/print-uploads";
 import { banner } from "../../screen/ui";
 import type { Change, ChangeFailure, KeptReason, PrintUpload } from "./api";
 import { keptReason, onDay, recoverableUntil, soon, status } from "./status";
@@ -8,12 +9,15 @@ export const listTitle = "Your print uploads";
 export const detailTitle = "Print upload";
 const discardTitle = "Discard this upload?";
 
-export function frame(view: "list" | "detail", title: string, content: unknown) {
+export function uploadLink(path: string, label: string, page: Document) {
+  return html`<a class="link-chip" href=${appHref(path, page)} data-upload-path=${path}>${label}</a>`;
+}
+
+export function frame(view: "list" | "detail", title: string, content: unknown, page: Document) {
   return html`<div class="projects-print-uploads-frame">
     <nav aria-label="Breadcrumb" class="projects-print-uploads-trail">
-      ${projectLink(LIBRARY, "Library")}
-      <span aria-hidden="true">/</span>
-      ${view === "list" ? html`<span aria-current="page" tabindex="-1">Print uploads</span>` : projectLink(UPLOADS, "Print uploads")}
+      ${view === "list" ? uploadLink(PRINT_QUEUE, "Print queue", page) : uploadLink(PRINT_UPLOADS, "Print uploads", page)}
+      <span class="projects-print-uploads-current" aria-current="page">${view === "list" ? "Print uploads" : "Upload details"}</span>
     </nav>
     <h1 class="projects-print-uploads-title" tabindex="-1">${title}</h1>
     <div class="projects-print-uploads-panels">${content}</div>
@@ -38,6 +42,7 @@ export function uploadDetails(
   actions: Actions,
   error: ChangeFailure | undefined,
   recovered: boolean,
+  page: Document,
 ) {
   const sha = upload.original.sha256;
   return frame(
@@ -50,10 +55,11 @@ export function uploadDetails(
       ${error ? uploadBanner(error.message, error.code) : nothing}
       ${detailBody(upload, actions, recovered)}
     </section>${note(upload)}`,
+    page,
   );
 }
 
-export function confirmation(upload: PrintUpload, { ask, change, busy }: Actions) {
+export function confirmation(upload: PrintUpload, { ask, change, busy }: Actions, page: Document) {
   return frame(
     "detail",
     discardTitle,
@@ -68,6 +74,7 @@ export function confirmation(upload: PrintUpload, { ask, change, busy }: Actions
       </div>
     </section>
     ${aside("No print needs it", "This upload isn't waiting on any printer, so discarding it doesn't affect a print.")}`,
+    page,
   );
 }
 

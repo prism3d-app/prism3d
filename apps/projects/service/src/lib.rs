@@ -220,7 +220,6 @@ pub async fn start_database(
 
 fn web_routes(root: &std::path::Path) -> Router {
     let index = ServeFile::new(root.join("index.html"));
-    let detail = get(detail_page).with_state(index.clone());
     // Mark only documents for the proxy to replace with the installed release
     // shell. The assets and API keep their own namespaced addresses.
     Router::new()
@@ -228,12 +227,13 @@ fn web_routes(root: &std::path::Path) -> Router {
         .route_service("/workspace/library", index.clone())
         .route_service("/workspace/discover", index.clone())
         .route_service("/workspace/library/import", index.clone())
-        .route("/workspace/library/projects/{id}", detail.clone())
+        .route(
+            "/workspace/library/projects/{id}",
+            get(detail_page).with_state(index.clone()),
+        )
         // Both editors ship with Workspace. Opening a device file needs only the document.
         .route_service("/workspace/cad", index.clone())
-        .route_service("/workspace/slicer", index.clone())
-        .route_service("/workspace/uploads", index)
-        .route("/workspace/uploads/{id}", detail)
+        .route_service("/workspace/slicer", index)
         .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(
             axum::http::HeaderName::from_static("x-prism3d-document"),
             HeaderValue::from_static("projects"),

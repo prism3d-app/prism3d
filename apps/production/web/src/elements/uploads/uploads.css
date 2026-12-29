@@ -1,0 +1,8 @@
+production-uploads {
+  display: block;
+  min-width: 0;
+}
+
+production-uploads > h1 {
+  font: var(--type-page-title);
+}

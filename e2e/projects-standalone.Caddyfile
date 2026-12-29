@@ -10,7 +10,7 @@
         # Only document reads may redirect to sign-in. Never forward a write through a login redirect.
         @pages {
                 method GET HEAD
-                path_regexp ^/workspace(/(library|discover|library/import|library/projects/[^/]+|cad|slicer|uploads(/[^/]+)?))?$
+                path_regexp ^/workspace(/(library|discover|library/import|library/projects/[^/]+|cad|slicer))?$
         }
         handle @pages {
                 route {

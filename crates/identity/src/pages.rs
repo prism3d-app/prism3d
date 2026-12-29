@@ -7,7 +7,7 @@ use crate::Product;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Reason {
     Filament,
-    Workspace,
+    PrintQueue,
     Library,
     Cad,
     Slicer,
@@ -26,11 +26,11 @@ impl Reason {
             | "/workspace/library"
             | "/workspace/discover"
             | "/workspace/library/import" => Self::Library,
-            "/workspace/uploads" => Self::Workspace,
+            "/printers/queue" | "/printers/queue/uploads" => Self::PrintQueue,
             "/workspace/cad" => Self::Cad,
             "/workspace/slicer" => Self::Slicer,
             _ if detail(path, "/workspace/library/projects/") => Self::Library,
-            _ if detail(path, "/workspace/uploads/") => Self::Workspace,
+            _ if upload_detail(path) => Self::PrintQueue,
             _ => Self::Workshop,
         }
     }
@@ -39,7 +39,7 @@ impl Reason {
     fn intro(self) -> &'static str {
         match self {
             Self::Filament => "Sign in to Filament.",
-            Self::Workspace => "Workspace requires sign-in.",
+            Self::PrintQueue => "Print queue requires sign-in.",
             Self::Library => "Library requires sign-in.",
             Self::Cad => "CAD requires sign-in.",
             Self::Slicer => "Slicer requires sign-in.",
@@ -51,6 +51,12 @@ impl Reason {
 fn detail(path: &str, prefix: &str) -> bool {
     path.strip_prefix(prefix)
         .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+}
+
+fn upload_detail(path: &str) -> bool {
+    path.strip_prefix("/printers/queue/uploads/")
+        .and_then(|id| urlencoding::decode(id).ok())
+        .is_some_and(|id| Uuid::parse_str(&id).is_ok())
 }
 
 /// The web app replaces the initial content of #root. A failed script download
@@ -160,7 +166,7 @@ mod tests {
             "/workspace",
             "/workspace/discover",
             "/workspace/library",
-            "/workspace/uploads",
+            "/printers/queue/uploads",
             "/",
         ] {
             assert_eq!(Reason::of(next, Product::Filament), Reason::Filament);
@@ -185,14 +191,15 @@ mod tests {
     }
 
     #[test]
-    fn names_the_workspace_for_uploads() {
+    fn names_the_print_queue_for_its_overview_and_upload_bookmarks() {
         for next in [
-            "/workspace/uploads",
-            "/workspace/uploads/d4464fe5-f670-41c5-a3a0-becd71e938ff",
+            "/printers/queue",
+            "/printers/queue/uploads?from=bookmark",
+            "/printers/queue/uploads/d4464fe5-f670-41c5-a3a0-becd71e938f%66?from=bookmark",
         ] {
             assert_eq!(
                 Reason::of(next, Product::Prism3D),
-                Reason::Workspace,
+                Reason::PrintQueue,
                 "{next}"
             );
         }
@@ -220,7 +227,12 @@ mod tests {
             "/workspace/designs?add=clip",
             "/workspace/slicer/more",
             "/workspace/library/projects/",
-            "/workspace/uploads/one/more",
+            "/workspace/uploads",
+            "/workspace/uploads/d4464fe5-f670-41c5-a3a0-becd71e938ff",
+            "/printers/queue/uploads/",
+            "/printers/queue/uploads/not-a-uuid",
+            "/printers/queue/uploads/d4464fe5-f670-41c5-a3a0-becd71e938ff/extra",
+            "/printers/queue/uploads-more",
         ] {
             assert_eq!(
                 Reason::of(next, Product::Prism3D),

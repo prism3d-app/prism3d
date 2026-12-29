@@ -2,3 +2,35 @@ production-page {
   display: grid;
   gap: var(--space-16);
 }
+
+production-page .production-page-heading,
+production-page .production-page-card {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-12);
+}
+
+production-page .production-page-title,
+production-page .production-page-label,
+production-page .production-page-card-title,
+production-page .production-page-note {
+  margin: 0;
+}
+
+production-page .production-page-label {
+  color: var(--muted);
+  font: var(--type-label);
+  text-transform: uppercase;
+}
+
+production-page .production-page-title {
+  font: var(--type-page-title);
+}
+
+production-page .production-page-card-title {
+  font: var(--type-card-title);
+}
+
+production-page .production-page-note {
+  color: var(--muted);
+}

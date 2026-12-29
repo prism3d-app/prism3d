@@ -1,13 +1,14 @@
 import { afterEach, expect, test } from "bun:test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import { saysMissing } from "../../../../../../../shared/web/__tests__/missing";
+import { PRINT_QUEUE, PRINT_UPLOADS } from "../../../../../../../shared/web/src/print-uploads";
 import { cleanupProjectsFixture, projectsFixture } from "../../../screen/__tests__/fixture";
 import { element } from "../print-uploads";
 
 afterEach(cleanupProjectsFixture);
 
 const path = "/api/projects/artifacts";
-const listPath = "/workspace/uploads";
+const listPath = PRINT_UPLOADS;
 const read = `GET ${path}`;
 const storage = "GET /api/projects/storage/destinations";
 const workshop = { id: "workshop", name: "Workshop Library", kind: "bundled", is_default: true, available: true };
@@ -45,8 +46,8 @@ function open(reply: { status?: number; body?: unknown }, address = `${listPath}
     },
     { path: address },
   );
-  const view = api.mount("projects-print-uploads", element, { path: address });
-  return { ...api, view };
+  api.mount("projects-print-uploads", element);
+  return api;
 }
 
 test("each upload shows when it expires, and a return identifies the original row", async () => {
@@ -55,21 +56,21 @@ test("each upload shows when it expires, and a return identifies the original ro
     id: "two",
     original: { ...bracket.original, file_name: "b.gcode" },
   };
-  const { view } = open(list(bracket, pinned, { ...discarded, id: "three" }), listPath);
+  open(list(bracket, pinned, { ...discarded, id: "three" }), listPath);
   await heading("Your print uploads");
   const trail = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
-  expect(trail.getByRole("link").getAttribute("href")).toBe("/workspace/library");
+  expect(trail.getByRole("link").getAttribute("href")).toBe(PRINT_QUEUE);
   expect(screen.getByText(`Not used yet · Removed automatically on ${shown(28)}`)).toBeInstanceOf(HTMLElement);
   expect(screen.getByText("A print may have started · Kept")).toBeInstanceOf(HTMLElement);
   expect(screen.getByText(`Discarded · Recoverable until ${shown(5)}`)).toBeInstanceOf(HTMLElement);
   const row = screen.getByRole("link", { name: "b.gcode" });
   expect(row.getAttribute("href")).toBe(`${listPath}/two`);
-  view.arrived = true;
-  view.path = `${listPath}/two`;
+  fireEvent.click(row);
+  expect(location.pathname).toBe(`${listPath}/two`);
   expect(await heading("Print upload")).toBe(document.activeElement as HTMLElement);
   expect(trail.getByRole("link", { name: "Print uploads" }).getAttribute("href")).toBe(listPath);
-  view.point = { trigger: `${listPath}/two`, top: 0 };
-  view.path = listPath;
+  window.history.replaceState(null, "", listPath);
+  window.dispatchEvent(new PopStateEvent("popstate"));
   await heading("Your print uploads");
   expect(document.activeElement).toBe(screen.getByRole("link", { name: "b.gcode" }));
 });
@@ -155,8 +156,25 @@ test("missing or another profile's upload does not reveal the filename", async (
   open(list());
   await screen.findByRole("heading", { name: "This upload isn't available" });
   expect(saysMissing()).toBe(true);
-  expect(screen.getByRole("link", { name: "Back to Print uploads" }).getAttribute("href")).toBe("/workspace/uploads");
+  expect(screen.getByRole("link", { name: "Back to Print uploads" }).getAttribute("href")).toBe(listPath);
   expect(screen.queryByRole("button", { name: "Recover" })).toBeNull();
+  fireEvent.click(screen.getByRole("link", { name: "Back to Print uploads" }));
+  expect(location.pathname).toBe(listPath);
+  expect(await heading("Your print uploads")).toBe(document.activeElement as HTMLElement);
+});
+
+test("the upload address and breadcrumb stay beneath the Workshop's ingress prefix", async () => {
+  const prefix = "/api/hassio_ingress/fixture";
+  const api = projectsFixture({ [`GET ${prefix}${path}`]: list(bracket) }, { path: listPath, ingressPath: prefix });
+  api.mount("projects-print-uploads", element);
+  const row = await screen.findByRole("link", { name: bracket.original.file_name });
+  expect(row.getAttribute("href")).toBe(`${prefix}${listPath}/${id}`);
+  fireEvent.click(row);
+  expect(location.pathname).toBe(`${prefix}${listPath}/${id}`);
+  await heading("Print upload");
+  fireEvent.click(screen.getByRole("link", { name: "Print uploads" }));
+  await heading("Your print uploads");
+  expect(document.activeElement).toBe(screen.getByRole("link", { name: bracket.original.file_name }));
 });
 
 test("a retry can distinguish signed-out access from an unavailable list", async () => {

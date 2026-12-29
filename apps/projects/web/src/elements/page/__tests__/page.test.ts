@@ -25,8 +25,6 @@ test.each([
   ["/workspace/library/import/", "projects-import-project", "Library"],
   ["/workspace/library/projects/part%2F1", "projects-project-detail", "Library"],
   ["/workspace/discover", "projects-discover", "Discover"],
-  ["/workspace/uploads", "projects-print-uploads", "Print uploads"],
-  ["/workspace/uploads/abc", "projects-print-uploads", "Print uploads"],
 ])("places exactly one own element for %s without loading its data", async (path, tag, destination) => {
   const placements: string[][] = [];
   const api = projectsFixture(
@@ -193,7 +191,8 @@ test.each([
   ["/workspace/cad", false, false],
   ["/workspace/slicer", false, false],
   ["/workspace/designs", false, false],
-  ["/workspace/uploads/abc/unrecognized", false, false],
+  ["/workspace/uploads", false, false],
+  ["/printers/queue/uploads", true, false],
   ["/", false, false],
   ["/", true, true],
 ])("a move to %s with standalone=%s mounts Library=%s", async (path, standalone, library) => {
@@ -201,7 +200,7 @@ test.each([
   const api = projectsFixture(
     {},
     {
-      path: "/workspace/uploads",
+      path: "/workspace/discover",
       placeElement: async (_, tag) => {
         placed.push(tag);
         return fakeModule(tag);
@@ -209,7 +208,7 @@ test.each([
     },
   );
   api.mount("projects-page", element, { standalone });
-  await screen.findByRole("heading", { name: "projects-print-uploads" });
+  await screen.findByRole("heading", { name: "projects-discover" });
   const title = document.title;
   window.history.pushState(null, "", path);
   window.dispatchEvent(new PopStateEvent("popstate"));
@@ -217,7 +216,7 @@ test.each([
     await screen.findByRole("heading", { name: "projects-library" });
     return;
   }
-  expect(placed).toEqual(["projects-print-uploads"]);
+  expect(placed).toEqual(["projects-discover"]);
   expect(document.title).toBe(title);
 });
 

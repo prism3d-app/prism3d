@@ -57,9 +57,12 @@ impl WorkshopProfile {
             routes = crate::admission::private_routes(host.clone(), documents);
         }
         if matches!(self, Self::WithWorkflow) {
+            let queue = get(production::page);
             routes = routes.merge(
                 Router::new()
-                    .route("/printers/queue", get(production::page))
+                    .route("/printers/queue", queue.clone())
+                    .route("/printers/queue/uploads", queue.clone())
+                    .route("/printers/queue/uploads/{id}", queue)
                     .with_state(host.clone()),
             );
         }
