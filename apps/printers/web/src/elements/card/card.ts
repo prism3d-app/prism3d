@@ -15,7 +15,7 @@ import type { FleetLayout } from "../../settings/preferences";
 import { cameraHeader, cameraReturn, cardCamera } from "./camera-view";
 import { accessMessage, type CardMenuView, cardHeader, disclosure, menu, viewOnly } from "./card-menu";
 import { ConnectionPill } from "./connection-pill";
-import { cardFacts } from "./facts";
+import { cardFacts, maintenanceLink } from "./facts";
 import { prusaSources } from "./prusa-summary";
 import { cardControls, cardJob, confirmRemove, expandedReadings, prusaDetails, prusaSnapshot } from "./sections";
 import { u1Connection } from "./u1-connection";
@@ -39,6 +39,7 @@ class PrintersCard extends LitElement {
     interval: { attribute: false },
     maxFps: { attribute: false },
     printTotal: { attribute: false },
+    maintenanceCount: { attribute: false },
   };
   declare printerId: string | undefined;
   declare printer: FleetPrinter | undefined;
@@ -52,6 +53,7 @@ class PrintersCard extends LitElement {
   declare interval: number;
   declare maxFps: number | null;
   declare printTotal: string | undefined;
+  declare maintenanceCount: number;
   private readonly readingsId = `printers-readings-${++instances}`;
   private readonly record = new ResourceController<Printer[]>(this);
   private readonly session = new ResourceController<Session>(this);
@@ -71,6 +73,7 @@ class PrintersCard extends LitElement {
     this.playback = "live";
     this.interval = 10;
     this.maxFps = 0;
+    this.maintenanceCount = 0;
   }
 
   protected override createRenderRoot() {
@@ -163,6 +166,7 @@ class PrintersCard extends LitElement {
     return html`<article class="card printers-card-box ${tone}" aria-label=${row.name}
       @printers-readings-edit=${this.editReading} @printers-prusa-close=${() => this.setPrivate()}>
       ${this.header(row, local, admin)}
+      ${maintenanceLink(this, local?.id, this.maintenanceCount, this.layout !== "cameras")}
       ${prusaSources(this.link, this.connectionPill)}
       ${u1Connection(local, this.expanded, this.connectionPill)}
       ${this.cameraOpen && row.camera ? cardCamera(this, row, this.link, this, local, operable) : nothing}

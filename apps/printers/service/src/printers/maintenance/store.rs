@@ -6,12 +6,12 @@ use sea_query::{Expr, ExprTrait, LockType, Order, Query};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::Draft;
+use super::{Draft, calendar};
 use crate::database::{Pool, Transaction, expressions::lock, query_tx};
 use crate::error::{ApiError, ApiResult, internal};
 use crate::permissions::Access;
 
-const LOG: &str = "printer_maintenance";
+pub(super) const LOG: &str = "printer_maintenance";
 
 #[derive(Clone, Copy, Deserialize, Serialize, sqlx::Type)]
 #[serde(transparent)]
@@ -36,6 +36,7 @@ struct Entry {
     work: String,
     part: Option<String>,
     note: Option<String>,
+    task_id: Option<Uuid>,
     #[sqlx(skip)]
     can_correct: bool,
 }
@@ -44,6 +45,8 @@ struct Entry {
 pub(super) struct Log {
     printers: Vec<Printer>,
     entries: Vec<Entry>,
+    tasks: Vec<calendar::ScheduledTask>,
+    today: NaiveDate,
 }
 
 fn can_correct(actor: &Access, author: Uuid) -> bool {
@@ -63,13 +66,18 @@ fn scope(actor: &Access) -> Expr {
     }
 }
 
-pub(super) async fn list(pool: &Pool, actor: &Access) -> sqlx::Result<Log> {
-    let mut tx = pool.read().await?;
-    let visible = Query::select()
+pub(super) fn visible_printers(actor: &Access) -> sea_query::SelectStatement {
+    Query::select()
         .from("printers")
         .and_where(Expr::col("address").is_not_null())
         .and_where(scope(actor))
-        .take();
+        .take()
+}
+
+pub(super) async fn list(pool: &Pool, actor: &Access) -> sqlx::Result<Log> {
+    let mut tx = pool.read().await?;
+    let mut visible = visible_printers(actor);
+    let today = calendar::today();
     let registry = visible
         .clone()
         .columns(["id", "name", "model", "location"])
@@ -87,14 +95,16 @@ pub(super) async fn list(pool: &Pool, actor: &Access) -> sqlx::Result<Log> {
             "work",
             "part",
             "note",
+            "task_id",
         ])
         .from(LOG)
-        .and_where(Expr::col("printer_id").in_subquery(visible.clone().column("id").take()))
+        .and_where(Expr::col("printer_id").in_subquery(visible.column("id").take()))
         .order_by("performed_on", Order::Desc)
         .order_by("logged_at", Order::Desc)
         .order_by("id", Order::Desc)
         .take();
     let mut entries: Vec<Entry> = query_tx!(&mut tx, log, query_as_with, fetch_all)?;
+    let tasks = calendar::tasks(&mut tx, actor).await?;
     tx.commit().await?;
     for printer in &mut printers {
         printer.model = printer
@@ -106,7 +116,12 @@ pub(super) async fn list(pool: &Pool, actor: &Access) -> sqlx::Result<Log> {
     for entry in &mut entries {
         entry.can_correct = can_correct(actor, entry.author_id);
     }
-    Ok(Log { printers, entries })
+    Ok(Log {
+        printers,
+        entries,
+        tasks,
+        today,
+    })
 }
 
 pub(super) async fn lock_printer(tx: &mut Transaction<'_>, printer: MachineId) -> ApiResult<()> {
@@ -129,19 +144,20 @@ pub(super) async fn require_editor(
     printer: MachineId,
     entry: EntryId,
     actor: &Access,
-) -> ApiResult<()> {
+) -> ApiResult<Option<Uuid>> {
     let mut selected = Query::select()
-        .column("author_id")
+        .columns(["author_id", "task_id"])
         .from(LOG)
         .and_where(Expr::col("printer_id").eq(Uuid::from(printer)))
         .and_where(Expr::col("id").eq(entry.0))
         .take();
     lock(&mut selected, tx.engine(), LockType::Update);
-    let author: Uuid = query_tx!(tx, selected, query_scalar_with, fetch_optional)
-        .map_err(internal("lock printer maintenance entry"))?
-        .ok_or(ApiError::Status(StatusCode::NOT_FOUND))?;
+    let (author, task): (Uuid, Option<Uuid>) =
+        query_tx!(tx, selected, query_as_with, fetch_optional)
+            .map_err(internal("lock printer maintenance entry"))?
+            .ok_or(ApiError::Status(StatusCode::NOT_FOUND))?;
     can_correct(actor, author)
-        .then_some(())
+        .then_some(task)
         .ok_or(ApiError::Status(StatusCode::FORBIDDEN))
 }
 
@@ -150,7 +166,9 @@ pub(super) async fn add(
     printer: MachineId,
     author: ProfileId,
     draft: Draft,
-) -> sqlx::Result<()> {
+    task: Option<Uuid>,
+) -> sqlx::Result<EntryId> {
+    let id = Uuid::new_v4();
     let insert = Query::insert()
         .into_table(LOG)
         .columns([
@@ -161,18 +179,20 @@ pub(super) async fn add(
             "work",
             "part",
             "note",
+            "task_id",
         ])
         .values_panic([
-            Uuid::new_v4().into(),
+            id.into(),
             Uuid::from(printer).into(),
             Uuid::from(author).into(),
             draft.performed_on.into(),
             draft.work.into(),
             draft.part.into(),
             draft.note.into(),
+            task.into(),
         ])
         .take();
-    query_tx!(tx, insert, query_with, execute).map(drop)
+    query_tx!(tx, insert, query_with, execute).map(|_| EntryId(id))
 }
 
 pub(super) async fn correct(

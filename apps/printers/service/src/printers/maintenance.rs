@@ -1,4 +1,5 @@
 //! A workshop record, independent of printer sessions and device state.
+mod calendar;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -34,16 +35,18 @@ pub(super) fn routes() -> Router<AppState> {
         .route(LOG, get(list))
         .route(PRINTER_LOG, axum::routing::post(add))
         .route(ENTRY, put(correct).delete(remove))
+        .merge(calendar::routes())
         .layer(DefaultBodyLimit::max(BODY_LIMIT_BYTES))
 }
 
 pub(super) fn user_route(method: &Method, route: &str) -> bool {
-    matches!(
-        (method, route),
-        (&Method::GET | &Method::HEAD, LOG)
-            | (&Method::POST, PRINTER_LOG)
-            | (&Method::PUT | &Method::DELETE, ENTRY)
-    )
+    calendar::user_route(method, route)
+        || matches!(
+            (method, route),
+            (&Method::GET | &Method::HEAD, LOG)
+                | (&Method::POST, PRINTER_LOG)
+                | (&Method::PUT | &Method::DELETE, ENTRY)
+        )
 }
 
 async fn list(
@@ -117,11 +120,11 @@ async fn add(
 ) -> ApiResult<StatusCode> {
     let draft = body.map_err(unread_body)?.0.validate()?;
     let printer = printer.into();
-    let (mut tx, actor, _grant) = write(&state, &headers, printer).await?;
-    store::add(&mut tx, printer, actor.profile(), draft)
+    let (mut tx, actor, _grant) = log_write(&state, &headers, printer).await?;
+    store::add(&mut tx, printer, actor.profile(), draft, None)
         .await
         .map_err(internal("add printer maintenance entry"))?;
-    commit(tx, StatusCode::CREATED).await
+    commit(tx, &state, printer, StatusCode::CREATED).await
 }
 
 async fn correct(
@@ -132,12 +135,17 @@ async fn correct(
 ) -> ApiResult<StatusCode> {
     let draft = body.map_err(unread_body)?.0.validate()?;
     let printer = printer.into();
-    let (mut tx, actor, _grant) = write(&state, &headers, printer).await?;
-    store::require_editor(&mut tx, printer, entry, &actor).await?;
+    let (mut tx, actor, _grant) = log_write(&state, &headers, printer).await?;
+    if store::require_editor(&mut tx, printer, entry, &actor)
+        .await?
+        .is_some()
+    {
+        calendar::performed_date(draft.performed_on, calendar::today())?;
+    }
     store::correct(&mut tx, entry, draft)
         .await
         .map_err(internal("correct printer maintenance entry"))?;
-    commit(tx, StatusCode::NO_CONTENT).await
+    commit(tx, &state, printer, StatusCode::NO_CONTENT).await
 }
 
 async fn remove(
@@ -146,23 +154,32 @@ async fn remove(
     headers: HeaderMap,
 ) -> ApiResult<StatusCode> {
     let printer = printer.into();
-    let (mut tx, actor, _grant) = write(&state, &headers, printer).await?;
+    let (mut tx, actor, _grant) = log_write(&state, &headers, printer).await?;
     store::require_editor(&mut tx, printer, entry, &actor).await?;
     store::remove(&mut tx, entry)
         .await
         .map_err(internal("remove printer maintenance entry"))?;
-    commit(tx, StatusCode::NO_CONTENT).await
+    commit(tx, &state, printer, StatusCode::NO_CONTENT).await
+}
+
+async fn log_write(
+    state: &AppState,
+    headers: &HeaderMap,
+    printer: MachineId,
+) -> ApiResult<(Transaction<'static>, Access, GrantHold)> {
+    // Assign uses the saved printer grant without assuming the machine is idle or online.
+    write(state, headers, printer, Action::Assign { machine: printer }).await
 }
 
 async fn write(
     state: &AppState,
     headers: &HeaderMap,
     printer: MachineId,
+    action: Action,
 ) -> ApiResult<(Transaction<'static>, Access, GrantHold)> {
     let session = state.current_session(headers).await?;
-    // Assign uses the saved printer grant without assuming the machine is idle or online.
     let (actor, grant) = session
-        .hold(Action::Assign { machine: printer })
+        .hold(action)
         .await
         .map_err(internal("authorize printer maintenance"))?
         .ok_or(ApiError::Status(StatusCode::FORBIDDEN))?;
@@ -190,9 +207,15 @@ fn check_displayed_access(headers: &HeaderMap, actor: &Access) -> ApiResult<()> 
     Ok(())
 }
 
-async fn commit(tx: Transaction<'_>, status: StatusCode) -> ApiResult<StatusCode> {
+async fn commit(
+    tx: Transaction<'_>,
+    state: &AppState,
+    printer: MachineId,
+    status: StatusCode,
+) -> ApiResult<StatusCode> {
     tx.commit()
         .await
         .map_err(internal("commit printer maintenance change"))?;
+    state.changes.invalidate_maintenance(printer.into());
     Ok(status)
 }

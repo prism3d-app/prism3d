@@ -2,6 +2,7 @@ import { ResourceController, runtimeFor, type Session } from "@prism3d/shared/ru
 import { html, LitElement } from "lit";
 import { type FleetView, fleetResults } from "../../fleet-data/fleet";
 import type { FleetPrinter } from "../../fleet-data/fleet-printer";
+import { DueReminders, maintenanceDue } from "../../fleet-data/maintenance";
 import type { Printer, PrinterModel } from "../../fleet-data/printers";
 import type { PrusaPrinter } from "../../fleet-data/prusa-fleet";
 import { combineFleet } from "../../fleet-data/prusa-links";
@@ -30,6 +31,7 @@ let instances = 0;
 class PrintersFleet extends LitElement {
   private readonly searchId = `printers-search-${++instances}`;
   private readonly fleet = new ResourceController<Printer[]>(this);
+  private readonly due = new DueReminders(this);
   private readonly historyFocus = new HistoryFocus(this);
   private readonly models = new ResourceController<PrinterModel[]>(this);
   private readonly viewPreference = new ResourceController<FleetPreference | null>(this);
@@ -73,6 +75,7 @@ class PrintersFleet extends LitElement {
   override connectedCallback() {
     super.connectedCallback();
     this.fleet.use(this.runtime, printersResource);
+    this.due.use(this.runtime, maintenanceDue);
     this.models.use(this.runtime, modelsResource);
     this.viewPreference.use(this.runtime, fleetPreference);
     this.cameras.connect(this.runtime);
@@ -213,17 +216,13 @@ class PrintersFleet extends LitElement {
     if (!this.session) return html`<p role="status">Checking workshop access…</p>`;
     const filters = this.visit.filters;
     const layout = this.layout;
-    const { results, hidden, playback, maxFps, interval, floating } = cameraPlacement(
-      fleet,
-      fleetResults(fleet, filters),
-      links,
-      layout,
-      this.visit,
-      this.cameraPreference.value,
-    );
+    const filtered = fleetResults(fleet, filters);
+    const placement = cameraPlacement(fleet, filtered, links, layout, this.visit, this.cameraPreference.value);
     const access = this.session.access;
+    const { results, hidden, maxFps, floating } = placement;
     const cloudAvailable = this.personal.value?.status === "ready" && this.personal.value.data !== null;
     const loading = !fleet.length && (!answer(this.fleet.value) || this.personal.value?.status === "loading");
+    const cards = { host: this, visit: this.visit, layout, links, access, cloudAvailable, due: this.due.counts };
     return html`${fleetHeading(this, access.role === "admin", this.fleet.value, this.add)}
       ${fleetNotices({
         fleet: this.fleet.value,
@@ -238,7 +237,7 @@ class PrintersFleet extends LitElement {
       ${statusFilters(fleet, filters.status, results.searching, this.change)}
       ${toolbar({ id: this.searchId, hasPrinters: fleet.length > 0, view: filters, results, layout, hidden, change: this.change, selectLayout: this.selectLayout })}
       ${fleetCards(
-        { host: this, visit: this.visit, results, layout, links, access, cloudAvailable, playback, interval, maxFps },
+        { ...cards, ...placement },
         { hasPrinters: fleet.length > 0, loading, hidden, change: this.change, add: this.add },
       )}
       ${floatingCamera(this, floating, maxFps, this.cameras.focusFloating)}`;

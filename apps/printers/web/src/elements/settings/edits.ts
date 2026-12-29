@@ -3,7 +3,7 @@ import { html, nothing } from "lit";
 import { ReadbackFailed, SettingUnavailable } from "../../settings/preferences";
 import { available, banner } from "../../settings/view";
 
-type Key = "fleet" | "camera" | "policy";
+type Key = "fleet" | "maintenance" | "camera" | "policy";
 type Feedback = { code: string; text: string };
 type Edit = { pending?: boolean; verify?: boolean; feedback?: Feedback };
 
@@ -29,12 +29,12 @@ type Owner = {
 
 /** Tracks the local state of one editor per resource, not another copy of its saved value. */
 export class PreferenceEdits {
-  private byKey: Record<Key, Edit> = { fleet: {}, camera: {}, policy: {} };
+  private byKey: Record<Key, Edit> = { fleet: {}, maintenance: {}, camera: {}, policy: {} };
 
   constructor(private readonly owner: Owner) {}
 
   reset() {
-    this.byKey = { fleet: {}, camera: {}, policy: {} };
+    this.byKey = { fleet: {}, maintenance: {}, camera: {}, policy: {} };
   }
 
   state(key: Key) {

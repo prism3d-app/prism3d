@@ -146,7 +146,10 @@ async fn an_empty_printer_grant_revokes_an_open_maintenance_session() {
     );
     let cookie = login(&app, &mut key).await;
     let editor = Editor::open(&app, &cookie).await;
-    assert_eq!(editor.list().await, json!({"printers":[],"entries":[]}));
+    let empty = editor.list().await;
+    assert_eq!(empty["printers"], json!([]));
+    assert_eq!(empty["entries"], json!([]));
+    assert_eq!(empty["tasks"], json!([]));
     assert_eq!(
         editor.change(Method::POST, &path, "Revoked printer").await,
         403
@@ -246,4 +249,145 @@ async fn a_stale_tab_cannot_log_as_the_account_now_signed_in() {
         Editor::open(&app, &ada).await.list().await["entries"],
         json!([])
     );
+}
+
+#[tokio::test]
+async fn assigned_users_can_complete_calendar_tasks_but_cannot_manage_them_or_see_other_reminders()
+{
+    let db = common::database().await;
+    let (app, _, ada) = ada_in(&db).await;
+    let (_, mut key, grace) = grace_joins(&app, &ada).await;
+    let assigned = registered_printer(&db.pool).await;
+    let unassigned = registered_printer(&db.pool).await;
+    let grace: Uuid = grace.parse().unwrap();
+    permissions::change(
+        &app.host,
+        &headers(&ada),
+        grace,
+        0,
+        Grant::User(Some(vec![assigned])),
+    )
+    .await
+    .unwrap();
+    let cookie = login(&app, &mut key).await;
+    let admin = Editor::open(&app, &ada).await;
+    let user = Editor::open(&app, &cookie).await;
+    let draft = json!({"work":"Check desiccant","interval_count":1,"interval_unit":"months"});
+    let make = json!({"task":draft,"last_done_on":"2024-01-31"});
+
+    for printer in [assigned, unassigned] {
+        assert_eq!(
+            admin
+                .request(Method::POST, &format!("{printer}/maintenance-tasks"))
+                .json(&make)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            201
+        );
+    }
+    let full = admin.list().await;
+    let own = user.list().await;
+    let tasks = own["tasks"].as_array().unwrap();
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0]["printer_id"], json!(assigned));
+    let task = tasks[0]["id"].as_str().unwrap();
+    let own_path = format!("{assigned}/maintenance-tasks/{task}");
+    let hidden = full["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|task| task["printer_id"] == json!(unassigned))
+        .unwrap();
+    let hidden_path = format!(
+        "{unassigned}/maintenance-tasks/{}",
+        hidden["id"].as_str().unwrap()
+    );
+    assert_eq!(
+        user.request(Method::GET, "maintenance-due")
+            .send()
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap(),
+        json!({"counts": {(assigned.to_string()): 1}})
+    );
+
+    assert_eq!(
+        user.request(Method::POST, &format!("{assigned}/maintenance-tasks"))
+            .json(&make)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    assert_eq!(
+        user.request(Method::PUT, &own_path)
+            .json(&json!({"task":draft,"enabled":false}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    assert_eq!(
+        user.request(Method::DELETE, &own_path)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    assert_eq!(
+        user.request(Method::POST, &format!("{hidden_path}/complete"))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    assert_eq!(
+        user.request(
+            Method::POST,
+            &format!("{unassigned}/maintenance-tasks/{task}/complete")
+        )
+        .send()
+        .await
+        .unwrap()
+        .status(),
+        403
+    );
+    assert_eq!(
+        admin
+            .request(
+                Method::POST,
+                &format!("{unassigned}/maintenance-tasks/{task}/complete")
+            )
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+
+    let result = user
+        .request(Method::POST, &format!("{own_path}/complete"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(result.status(), 201);
+    let id: Uuid = result.json().await.unwrap();
+    let log = user.list().await;
+    assert_eq!(log["entries"][0]["id"], json!(id));
+    assert_eq!(log["entries"][0]["author_id"], json!(grace));
+    assert_eq!(log["entries"][0]["performed_on"], log["today"]);
+    assert_eq!(
+        user.change(Method::DELETE, &format!("{assigned}/maintenance/{id}"), "")
+            .await,
+        204
+    );
+    assert_eq!(user.list().await["tasks"][0]["due_on"], "2024-02-29");
 }

@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { type BrowserRuntime, installRuntime, type Session } from "@prism3d/shared/runtime";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
-import type { Entry, Log } from "../api";
+import { maintenancePreference } from "../../../settings/preferences";
+import type { Entry, Log, Task } from "../api";
 import { element } from "../maintenance";
 
 const user: Session = { epoch: 1, access: { profile: "grace", role: "user", version: 2, printer_ids: ["atlas"] } };
@@ -15,8 +16,23 @@ const entry: Entry = {
   logged_at: "2024-12-20T10:00:00Z",
   part: null,
   note: null,
+  task_id: null,
   can_correct: true,
 };
+
+const calendarTask: Task = {
+  id: "desiccant",
+  printer_id: atlas.id,
+  work: "Check desiccant",
+  part: "AMS 2",
+  interval_count: 1,
+  interval_unit: "months",
+  created_on: "2024-01-31",
+  last_done_on: null,
+  due_on: "2024-02-29",
+  enabled: true,
+};
+const mockToday = "2024-03-01";
 
 let dispose: (() => Promise<void>) | undefined;
 
@@ -59,8 +75,8 @@ function mount(fetch: (url: string, init: RequestInit) => Response | Promise<Res
   return { node, screen: within(node), runtime };
 }
 
-function answer(entries: readonly Entry[]) {
-  const log: Log = { printers: [atlas], entries };
+function answer(entries: readonly Entry[], tasks: readonly Task[] = []) {
+  const log: Log = { printers: [atlas], entries, tasks, today: mockToday };
   return Response.json(log);
 }
 
@@ -105,7 +121,9 @@ test("a User can see another person's record without a correction action", async
 test("retrying a failed history read can show that no printers are available", async () => {
   let available = false;
   const { screen } = mount(() =>
-    available ? Response.json({ printers: [], entries: [] }) : new Response(null, { status: 503 }),
+    available
+      ? Response.json({ printers: [], entries: [], tasks: [], today: mockToday })
+      : new Response(null, { status: 503 }),
   );
   expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("load_failed");
   available = true;
@@ -113,6 +131,83 @@ test("retrying a failed history read can show that no printers are available", a
   await waitFor(() => expect(screen.getByRole("status").getAttribute("data-result")).toBe("empty-fleet"));
   expect(screen.queryByRole("button", { name: "Add entry" })).toBeNull();
   expect(screen.queryByRole("navigation", { name: "History by printer" })).toBeNull();
+});
+
+test("visit grouping starts from the verified default, without saving a temporary selection", async () => {
+  const { node, screen } = mount((url, init) => {
+    if (url === "/api/printers/maintenance-preference") {
+      expect(init.method ?? "GET").toBe("GET");
+      return Response.json({ default_group: "printer", profile_scope: user.access.profile });
+    }
+    return answer([], [calendarTask]);
+  });
+  const printer = await screen.findByRole("button", { name: "Printer", pressed: true });
+  expect(printer.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "What’s due" }));
+  expect(await screen.findByRole("region", { name: "Due" })).not.toBeNull();
+
+  const host = node.parentElement;
+  node.remove();
+  host?.append(node);
+  await screen.findByRole("button", { name: "Printer", pressed: true });
+  expect(screen.getByRole("region", { name: atlas.name })).not.toBeNull();
+});
+
+test("a late saved preference does not replace the visit's explicit selection", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const { node, screen, runtime } = mount((url) => {
+    if (url === "/api/printers/maintenance-preference") return pending.promise;
+    return answer([], [calendarTask]);
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "What’s due" }));
+  const observed = Promise.withResolvers<void>();
+  const read = runtime.watch(maintenancePreference, (value) => {
+    if (value.status === "ready" && value.data?.group === "printer") observed.resolve();
+  });
+  try {
+    pending.resolve(Response.json({ default_group: "printer", profile_scope: user.access.profile }));
+    await observed.promise;
+    await node.updateComplete;
+    expect(screen.getByRole("button", { name: "What’s due" }).getAttribute("aria-pressed")).toBe("true");
+  } finally {
+    read.unsubscribe();
+  }
+});
+
+test("a one-click completion exposes Add details and Undo against the same entry", async () => {
+  let completed = false;
+  const recorded = {
+    ...entry,
+    work: calendarTask.work,
+    part: calendarTask.part,
+    task_id: calendarTask.id,
+    performed_on: mockToday,
+  };
+  const { screen } = mount((url, init) => {
+    if (url === "/api/printers/atlas/maintenance-tasks/desiccant/complete" && init.method === "POST") {
+      completed = true;
+      return Response.json(recorded.id, { status: 201 });
+    }
+    if (url === "/api/printers/atlas/maintenance/cleaned" && init.method === "DELETE") {
+      completed = false;
+      return new Response(null, { status: 204 });
+    }
+    return completed
+      ? answer([recorded], [{ ...calendarTask, last_done_on: mockToday, due_on: "2024-04-01" }])
+      : answer([], [calendarTask]);
+  });
+  const due = within(await screen.findByRole("region", { name: "Due" }));
+  const task = within(due.getByRole("article", { name: calendarTask.work }));
+  expect(task.queryByRole("button", { name: "Edit task: Check desiccant · AMS 2" })).toBeNull();
+  fireEvent.click(task.getByRole("button", { name: "Mark done" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Add details" }));
+  const details = within(await screen.findByRole("form", { name: "Add details" }));
+  expect(details.getByLabelText<HTMLInputElement>("Date").value).toBe(mockToday);
+  fireEvent.click(details.getByRole("button", { name: "Cancel" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+  expect(
+    await within(await screen.findByRole("region", { name: "Due" })).findByRole("button", { name: "Mark done" }),
+  ).not.toBeNull();
 });
 
 test("an access change during correction hides the old history rather than resending the edit", async () => {

@@ -5,6 +5,10 @@ use sqlx::migrate::{MigrateError, Migrator};
 use super::Pool;
 
 #[cfg(test)]
+#[path = "migrations/calendar_tests.rs"]
+mod calendar_tests;
+
+#[cfg(test)]
 #[path = "migrations/job_alerts_tests.rs"]
 mod job_alerts_tests;
 
@@ -55,6 +59,7 @@ common_tables! {
     "printer_change_outbox",
     "printer_history_bindings",
     "printer_maintenance",
+    "printer_maintenance_tasks",
     "printer_positions",
     "printer_power_assignments",
     "printer_power_bindings",

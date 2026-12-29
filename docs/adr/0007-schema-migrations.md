@@ -135,3 +135,15 @@ free-text part and note, and the verified Host profile ID. The author
 reference is not a foreign key to Host, and correction never changes it.
 Deleting a printer cascades its maintenance entries in the same Machines
 transaction; the job retention rule above is unchanged.
+
+**[#1536](https://github.com/prism3d-app/prism3d/issues/1536):** Machines also
+owns recurring calendar maintenance tasks and the profile's default
+maintenance grouping. Tasks belong to configured shared printers. The optional
+task ID on a log entry connects completion and schedule in the same database
+transaction. The next due date is derived from the latest performed date still
+in the log, or from the task's creation date when none remain. There is no
+separate due-date or counter to update. Removing a task clears the association
+without changing the entry's text, dates or attribution. Removing a printer
+deletes its tasks and log. The grouping preference uses the existing
+`machine_profile_preferences` table and the verified Host profile, not browser
+storage.

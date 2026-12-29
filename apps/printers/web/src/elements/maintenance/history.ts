@@ -8,6 +8,7 @@ interface Links {
   readonly author: (entry: Entry) => string;
   readonly add: () => void;
   readonly correct: (entry: Entry) => void;
+  readonly busy: boolean;
 }
 
 export function logHeading(
@@ -36,7 +37,7 @@ export function history(
   return html`<section class="printers-maintenance-card" aria-label=${selected ? "Printer history" : "Recent work"}>
     <header class="printers-maintenance-heading">
       <h2 class="printers-maintenance-title" tabindex="-1">${selected ? "History" : "Recently done"}</h2>
-      ${printers.length > 0 ? html`<button type="button" data-action="secondary" @click=${links.add}>Add entry</button>` : nothing}
+      ${selected ? html`<button type="button" data-action="secondary" ?disabled=${links.busy} @click=${links.add}>Add entry</button>` : nothing}
     </header>
     ${
       entries.length
@@ -65,7 +66,9 @@ function row(entry: Entry, printer: Printer | undefined, links: Links) {
       </div>
       ${
         entry.can_correct
-          ? html`<button type="button" data-action="text" @click=${() => links.correct(entry)}>Correct</button>`
+          ? html`<div class="printers-maintenance-actions">
+              <button type="button" data-action="text" ?disabled=${links.busy} @click=${() => links.correct(entry)}>Correct</button>
+            </div>`
           : nothing
       }
     </article>

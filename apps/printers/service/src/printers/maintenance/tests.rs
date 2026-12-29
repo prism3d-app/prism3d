@@ -1,6 +1,6 @@
 use std::sync::{Arc, atomic::Ordering};
 
-use reqwest::{Client, StatusCode};
+use reqwest::{Client, Method, StatusCode};
 use sea_query::{Expr, Query};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -50,25 +50,37 @@ impl Fixture {
     }
 
     async fn list(&self) -> Value {
-        let response = self
-            .client
-            .get(self.path("/maintenance"))
-            .header(IF_ACCESS, format!("{}:0", Uuid::nil()))
-            .send()
-            .await
-            .unwrap();
+        let response = self.send(Method::GET, "/maintenance", None).await;
         assert_eq!(response.status(), StatusCode::OK);
         response.json().await.unwrap()
     }
 
     async fn add(&self, printer: Uuid, draft: Value) -> reqwest::Response {
-        self.client
-            .post(self.path(&format!("/{printer}/maintenance")))
-            .header(IF_ACCESS, format!("{}:0", Uuid::nil()))
-            .json(&draft)
-            .send()
-            .await
-            .unwrap()
+        self.send(
+            Method::POST,
+            &format!("/{printer}/maintenance"),
+            Some(draft),
+        )
+        .await
+    }
+
+    async fn send(&self, method: Method, path: &str, body: Option<Value>) -> reqwest::Response {
+        let request = self
+            .client
+            .request(method, self.path(path))
+            .header(IF_ACCESS, format!("{}:0", Uuid::nil()));
+        let request = if let Some(body) = body {
+            request.json(&body)
+        } else {
+            request
+        };
+        request.send().await.unwrap()
+    }
+
+    async fn due(&self) -> Value {
+        let response = self.send(Method::GET, "/maintenance-due", None).await;
+        assert_eq!(response.status(), 200);
+        response.json().await.unwrap()
     }
 }
 
@@ -209,6 +221,7 @@ async fn printer_removal_cascades_to_maintenance_but_keeps_print_jobs() {
         .values_panic([job.into(), printer.into(), "Atlas".into()])
         .take();
     query_pool!(&fixture.db.pool, insert, query_with, execute).unwrap();
+    create_task(&fixture, printer, Some("2024-01-31")).await;
     assert_eq!(
         fixture
             .add(printer, draft("Cleaned", "2024-12-12"))
@@ -229,6 +242,13 @@ async fn printer_removal_cascades_to_maintenance_but_keeps_print_jobs() {
     let count = Query::select()
         .expr(Expr::cust("count(*)"))
         .from("printer_maintenance")
+        .take();
+    let remaining: i64 =
+        query_pool!(&fixture.db.pool, count, query_scalar_with, fetch_one).unwrap();
+    assert_eq!(remaining, 0);
+    let count = Query::select()
+        .expr(Expr::cust("count(*)"))
+        .from("printer_maintenance_tasks")
         .take();
     let remaining: i64 =
         query_pool!(&fixture.db.pool, count, query_scalar_with, fetch_one).unwrap();
@@ -271,4 +291,199 @@ async fn anonymous_requests_cannot_read_or_write_the_log() {
             .status(),
         401
     );
+}
+
+fn calendar_draft(work: &str, count: i32) -> Value {
+    json!({"work": work, "part": "AMS 2", "interval_unit": "months", "interval_count": count})
+}
+
+async fn create_task(fixture: &Fixture, printer: Uuid, last: Option<&str>) -> Value {
+    let path = format!("/{printer}/maintenance-tasks");
+    let response = fixture
+        .send(
+            Method::POST,
+            &path,
+            Some(json!({
+                "task": calendar_draft("Check desiccant", 1), "last_done_on": last,
+            })),
+        )
+        .await;
+    assert_eq!(response.status(), 201);
+    fixture.list().await["tasks"][0].clone()
+}
+
+#[tokio::test]
+async fn a_new_task_uses_its_added_date_until_work_is_recorded_and_undo_restores_that_date() {
+    let fixture = Fixture::offline().await;
+    let printer = printer(&fixture.db.pool, 1).await;
+    let new = create_task(&fixture, printer, None).await;
+    let list = fixture.list().await;
+    assert_eq!(new["created_on"], list["today"]);
+    assert_eq!(new["last_done_on"], Value::Null);
+    assert_eq!(list["entries"], json!([]));
+    let id = new["id"].as_str().unwrap();
+    let complete = fixture
+        .send(
+            Method::POST,
+            &format!("/{printer}/maintenance-tasks/{id}/complete"),
+            None,
+        )
+        .await;
+    assert_eq!(complete.status(), 201);
+    let entry: Uuid = complete.json().await.unwrap();
+    let done = fixture.list().await;
+    assert_eq!(done["tasks"][0]["last_done_on"], done["today"]);
+    assert_eq!(done["entries"][0]["id"], json!(entry));
+    assert_eq!(done["entries"][0]["task_id"], json!(id));
+    assert_eq!(done["entries"][0]["author_id"], json!(Uuid::nil()));
+    assert_eq!(done["entries"][0]["part"], "AMS 2");
+    assert_eq!(
+        fixture
+            .send(
+                Method::DELETE,
+                &format!("/{printer}/maintenance/{entry}"),
+                None
+            )
+            .await
+            .status(),
+        204
+    );
+    let undone = fixture.list().await;
+    assert_eq!(undone["tasks"][0], new);
+    assert_eq!(undone["entries"], json!([]));
+}
+
+#[tokio::test]
+async fn corrections_use_the_latest_performed_date_and_undo_restores_the_previous_schedule() {
+    let fixture = Fixture::offline().await;
+    let printer = printer(&fixture.db.pool, 1).await;
+    let task = create_task(&fixture, printer, Some("2024-01-31")).await;
+    let id = task["id"].as_str().unwrap();
+    let previous = fixture.list().await["entries"][0].clone();
+    assert_eq!(task["due_on"], "2024-02-29");
+    assert_eq!(
+        fixture.due().await,
+        json!({"counts": { (printer.to_string()): 1 }})
+    );
+
+    let complete = fixture
+        .send(
+            Method::POST,
+            &format!("/{printer}/maintenance-tasks/{id}/complete"),
+            None,
+        )
+        .await;
+    assert_eq!(complete.status(), 201);
+    let entry: Uuid = complete.json().await.unwrap();
+    assert_eq!(fixture.due().await, json!({"counts": {}}));
+
+    let entry_path = format!("/{printer}/maintenance/{entry}");
+    for (performed_on, expected) in [("2024-01-29", "2024-02-29"), ("2024-03-31", "2024-04-30")] {
+        let corrected = fixture.send(Method::PUT, &entry_path, Some(json!({
+            "work": "Check desiccant", "part": "AMS 2", "note": "Repacked", "performed_on": performed_on,
+        }))).await;
+        assert_eq!(corrected.status(), 204);
+        assert_eq!(fixture.list().await["tasks"][0]["due_on"], expected);
+    }
+    assert_eq!(
+        fixture
+            .send(Method::DELETE, &entry_path, None)
+            .await
+            .status(),
+        204
+    );
+    let log = fixture.list().await;
+    assert_eq!(log["entries"], json!([previous]));
+    assert_eq!(log["tasks"][0]["due_on"], "2024-02-29");
+}
+
+#[tokio::test]
+async fn turning_off_and_removing_a_task_preserve_its_offline_history() {
+    let fixture = Fixture::offline().await;
+    let printer = printer(&fixture.db.pool, 1).await;
+    let task = create_task(&fixture, printer, Some("2024-01-31")).await;
+    let path = format!(
+        "/{printer}/maintenance-tasks/{}",
+        task["id"].as_str().unwrap()
+    );
+    for (enabled, count) in [(false, 0), (true, 1)] {
+        assert_eq!(
+            fixture
+                .send(
+                    Method::PUT,
+                    &path,
+                    Some(json!({
+                        "enabled": enabled, "task": calendar_draft("Renew desiccant", 2),
+                    }))
+                )
+                .await
+                .status(),
+            204
+        );
+        let list = fixture.list().await;
+        assert_eq!(list["tasks"][0]["enabled"], enabled);
+        assert_eq!(list["tasks"][0]["due_on"], "2024-03-31");
+        let expected = if count == 0 {
+            json!({})
+        } else {
+            json!({(printer.to_string()): count})
+        };
+        assert_eq!(fixture.due().await["counts"], expected);
+        if !enabled {
+            let refused = fixture
+                .send(Method::POST, &format!("{path}/complete"), None)
+                .await;
+            assert_eq!(refused.status(), 422);
+            assert_eq!(
+                refused.json::<Value>().await.unwrap()["code"],
+                "maintenance_task_off"
+            );
+        }
+    }
+    assert_eq!(
+        fixture.send(Method::DELETE, &path, None).await.status(),
+        204
+    );
+    let after = fixture.list().await;
+    assert_eq!(after["tasks"], json!([]));
+    assert_eq!(after["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(after["entries"][0]["work"], "Check desiccant");
+    assert_eq!(after["entries"][0]["author_id"], json!(Uuid::nil()));
+    assert_eq!(after["entries"][0]["task_id"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_task_with_rejected_initial_history_does_not_partially_save() {
+    let fixture = Fixture::offline().await;
+    let printer = printer(&fixture.db.pool, 1).await;
+    // Model a database refusal after the task insert, not a draft-validation refusal.
+    match &fixture.db.pool {
+        Pool::Postgres(pool) => sqlx::raw_sql(
+            "alter table printer_maintenance add constraint reject_part check (part is null)",
+        )
+        .execute(pool)
+        .await
+        .map(drop),
+        Pool::Sqlite(pool) => sqlx::raw_sql(
+            "create trigger reject_part before insert on printer_maintenance
+                when NEW.part is not null begin select raise(abort, 'reject part'); end",
+        )
+        .execute(pool)
+        .await
+        .map(drop),
+    }
+    .unwrap();
+    let response = fixture
+        .send(
+            Method::POST,
+            &format!("/{printer}/maintenance-tasks"),
+            Some(json!({
+                "task": calendar_draft("Check desiccant", 1), "last_done_on": "2024-01-31",
+            })),
+        )
+        .await;
+    assert_eq!(response.status(), 500);
+    let log = fixture.list().await;
+    assert_eq!(log["tasks"], json!([]));
+    assert_eq!(log["entries"], json!([]));
 }

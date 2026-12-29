@@ -105,14 +105,14 @@ function fields(draft: Draft) {
     </label>`;
 }
 
-function submit(save: Actions["save"]) {
+export function submit(save: Actions["save"]) {
   return (event: SubmitEvent) => {
     event.preventDefault();
     if (event.currentTarget instanceof HTMLFormElement) save(event.currentTarget);
   };
 }
 
-function saveActions(label: string, cancel: Actions["cancel"], remove?: EditActions["remove"]) {
+export function saveActions(label: string, cancel: Actions["cancel"], remove?: EditActions["remove"]) {
   return html`<div class="printers-maintenance-actions">
     <button data-action="primary">${label}</button>
     <button type="button" data-action="secondary" @click=${cancel}>Cancel</button>

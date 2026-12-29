@@ -85,10 +85,31 @@ The [Bambu fault workflow](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?n
 
 **Printers** contains **All printers** (`/`), [**Print queue**](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1157-3659) (`/printers/queue`, workflow-enabled Workshop only), [**Maintenance**](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1509-967995) (`/printers/maintenance`), [**Parts & supplies**](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1509-968516) (`/printers/parts`) and **Timelapses** (`/printers/timelapses`, Admin only). Print queue and Parts & supplies show coming-soon cards to signed-in people. The Production module owns the queue; it owns no printer connection.
 
-In [#1321](https://github.com/prism3d-app/prism3d/issues/1321), **Maintenance** shows
-recently completed work across the accessible workshop printers, with printer links to
-[History](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1687-2330)
-(`?printer={id}`). Include printer links even for machines without an entry yet.
+With [#1536](https://github.com/prism3d-app/prism3d/issues/1536), **Maintenance**
+shows **Due**, **Coming up** and **Recently done** across accessible shared printers
+on [desktop](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1509-967995)
+and [phone](https://www.figma.com/proto/E9YEKj0NUFqlP2XJBoXli2/Prism3D?page-id=488-138&node-id=1509-968341).
+**Coming up** shows all future reminders in date order. **Group by** switches between
+**What's due** and [**Printer**](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1667-15869)
+for this visit only. [**Default maintenance view**](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=579-6882)
+in **Settings → Printers** is personal and starts on **What's due**.
+
+Each printer opens its own Tasks and History (`?printer={id}`), even when it has no
+entries. Admins can [add](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1669-214),
+edit, turn off or remove tasks; removing a task keeps completed work. A task can name
+a part in free text. Count from the latest performed date, or show the date the task
+was added when there are no completions. Calendar calculations use UTC dates and clamp
+month and year intervals to the last day of a short target month.
+[**Mark done**](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1687-926)
+records work in one click for anyone with access to that printer, with **Undo** and
+**Add details** on the resulting row. Allow an earlier date and an optional note.
+On [Cards](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1670-241996)
+and Compact, a quiet link opens that printer’s Maintenance only while a task is due.
+Do not use fault colors, change the printer’s status or add a sidebar count. There
+are no notifications.
+
+The [#1321](https://github.com/prism3d-app/prism3d/issues/1321) log remains available
+for standalone work, independent of a task’s schedule.
 Use the same [Add entry](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1687-1960)
 page in Full and [standalone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1687-4944),
 stacked on [phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1706-758495).
@@ -97,8 +118,8 @@ Allow backdating and optional free text for the part and note. Show the author a
 [confirmed removal](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1668-1233)
 only for the author and Admins. The [printer removal confirmation](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=488-196)
 says maintenance history is deleted, and removing a printer does not stop an active print.
-Omit task, due, print-hour and stock controls until their own issues. No maintenance view or
-log action contacts equipment.
+Omit print-hour, recommended-task and stock controls until their own issues. No maintenance
+view or action contacts equipment or blocks, delays or pauses a print.
 
 **Filament** contains **My spools** (`/filament/spools`), **Catalog** (`/filament/catalog`) and **Places** (`/filament/places`). Bare `/filament` opens My spools. Each section stores its own last address and scroll position for the verified visit, like Workspace. Spool labels and stock forms belong to My spools; forms do not become return addresses. The plate check belongs to All printers.
 

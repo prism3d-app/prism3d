@@ -77,6 +77,17 @@ fn events(message: Message, access: &Access) -> Vec<Event> {
     match message {
         Message::Changed { printers, sampled } => printer_events(printers, sampled, access),
         Message::Filament => vec![Event::default().event("filament").data("{}")],
+        Message::Maintenance(printer) => {
+            if let Access::User {
+                printer_ids: Some(ids),
+                ..
+            } = access
+                && !ids.contains(&printer)
+            {
+                return Vec::new();
+            }
+            vec![Event::default().event("maintenance").data("{}")]
+        }
         Message::Reset => vec![Event::default().event("reset").data("{}")],
     }
 }

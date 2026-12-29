@@ -1,10 +1,13 @@
 import { ResourceController, runtimeFor, type Session } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
 import { appHref } from "../../../../../../shared/web/src/app-path";
+import { CalendarRefresh } from "../../fleet-data/calendar-refresh";
+import { maintenancePath } from "../../fleet-data/maintenance";
+import { type MaintenanceGroup, type MaintenancePreference, maintenancePreference } from "../../settings/preferences";
 import {
   type Change,
+  type ChangeResult,
   changeLog,
-  type Draft,
   type Entry,
   type LogAnswer,
   logResource,
@@ -13,33 +16,31 @@ import {
   type ProfileId,
   type WriteResult,
 } from "./api";
-import { addForm, collect, editForm, removal } from "./editor";
-import { history, logHeading, printerLinks } from "./history";
+import { editor } from "./editor-view";
+import { heading, messages, type Notice, type PageActions, readStatus, type View, work } from "./presentation";
 import "./maintenance.css";
-
-type View =
-  | { readonly kind: "log" }
-  | { readonly kind: "add" }
-  | { readonly kind: "correct" | "remove"; readonly entry: Entry; readonly draft: Draft };
-
-const logPath = "/printers/maintenance";
-const messages = {
-  failed: "The change could not be saved. Try again.",
-  invalid: "Check the date and text fields, then try again.",
-  missing: "That printer or entry is no longer available.",
-  forbidden: "You no longer have permission to make that change.",
-} as const;
-type Notice = keyof typeof messages;
 
 class Maintenance extends LitElement {
   private readonly log = new ResourceController<LogAnswer>(this);
   private readonly authors = new ResourceController<ReadonlyMap<ProfileId, string>>(this);
+  private readonly preference = new ResourceController<MaintenancePreference | null>(this);
   private profiles: string | undefined;
   private view: View = { kind: "log" };
+  private groupChoice: MaintenanceGroup | undefined;
+  private readonly receipts = new Map<string, string>();
   private session: Session | null = null;
   private pending: Change | undefined;
   private notice: Notice | undefined;
   private focusNext = false;
+  private focusCompletion: string | undefined;
+
+  constructor() {
+    super();
+    new CalendarRefresh(this, () => {
+      this.receipts.clear();
+      this.log.retry();
+    });
+  }
 
   protected override createRenderRoot() {
     return this;
@@ -47,13 +48,25 @@ class Maintenance extends LitElement {
 
   override connectedCallback() {
     super.connectedCallback();
-    this.log.use(runtimeFor(this.ownerDocument), logResource);
+    const runtime = runtimeFor(this.ownerDocument);
+    this.log.use(runtime, logResource);
+    this.preference.use(runtime, maintenancePreference);
+    this.ownerDocument.defaultView?.addEventListener("pageshow", this.restoreVisit);
   }
 
   override disconnectedCallback() {
+    this.ownerDocument.defaultView?.removeEventListener("pageshow", this.restoreVisit);
     this.resetVisit();
     super.disconnectedCallback();
   }
+
+  private restoreVisit = (event: PageTransitionEvent) => {
+    if (!event.persisted) return;
+    this.resetVisit();
+    this.log.retry();
+    this.preference.retry();
+    this.requestUpdate();
+  };
 
   protected override willUpdate() {
     const runtime = runtimeFor(this.ownerDocument);
@@ -61,8 +74,7 @@ class Maintenance extends LitElement {
       this.session = runtime.session;
       this.resetVisit();
     }
-    const entries = this.entries();
-    const ids = [...new Set(entries.map((entry) => entry.author_id))].sort();
+    const ids = [...new Set(this.entries().map((entry) => entry.author_id))].sort();
     const key = JSON.stringify(ids);
     if (key !== this.profiles) {
       this.profiles = key;
@@ -71,6 +83,16 @@ class Maintenance extends LitElement {
   }
 
   protected override updated() {
+    if (this.focusCompletion) {
+      const entry = this.focusCompletion;
+      const button = Array.from(this.querySelectorAll<HTMLButtonElement>("[data-maintenance-completion]")).find(
+        (button) => button.dataset["maintenanceCompletion"] === entry,
+      );
+      if (button) {
+        this.focusCompletion = undefined;
+        button.focus();
+      }
+    }
     if (!this.focusNext) return;
     this.focusNext = false;
     (
@@ -80,6 +102,15 @@ class Maintenance extends LitElement {
 
   private get selected() {
     return new URLSearchParams(this.ownerDocument.location.search).get("printer");
+  }
+
+  private get group(): MaintenanceGroup {
+    if (this.groupChoice) return this.groupChoice;
+    const read = this.preference.value;
+    if (read?.status === "ready" && read.data && read.data.profileScope === this.session?.access.profile) {
+      return read.data.group;
+    }
+    return "due";
   }
 
   private get data() {
@@ -93,8 +124,7 @@ class Maintenance extends LitElement {
     return selected === null ? entries : entries.filter((entry) => entry.printer_id === selected);
   }
 
-  private href = (printer?: Printer) =>
-    appHref(printer ? `${logPath}?printer=${encodeURIComponent(printer.id)}` : logPath, this.ownerDocument);
+  private href = (printer?: Printer) => appHref(maintenancePath(printer?.id), this.ownerDocument);
 
   private author = (entry: Entry) => {
     const read = this.authors.value;
@@ -110,16 +140,19 @@ class Maintenance extends LitElement {
     this.pending = undefined;
     this.notice = undefined;
     this.focusNext = false;
+    this.focusCompletion = undefined;
+    this.groupChoice = undefined;
+    this.receipts.clear();
   }
 
-  private show(view: View, notice?: Notice) {
+  private show = (view: View, notice?: Notice) => {
     this.view = view;
     this.notice = notice;
     this.focusNext = true;
     this.requestUpdate();
-  }
+  };
 
-  private async write(change: Change) {
+  private write = async (change: Change) => {
     if (this.pending) return;
     this.pending = change;
     this.notice = undefined;
@@ -129,107 +162,81 @@ class Maintenance extends LitElement {
       .catch((): WriteResult => "failed");
     if (!this.isConnected || this.pending !== change) return;
     this.pending = undefined;
+    this.trackCompletion(change, result);
+    this.finishWrite(typeof result === "string" ? result : "saved");
+  };
+
+  private trackCompletion(change: Change, result: ChangeResult) {
+    if (typeof result !== "string" && change.kind === "complete") {
+      this.receipts.set(change.task.id, result.entry);
+      this.focusCompletion = result.entry;
+    }
+    if (result === "saved" && change.kind === "remove") this.removeReceipt(change.entry);
+  }
+
+  private removeReceipt({ id, task_id }: Entry) {
+    if (task_id && this.receipts.get(task_id) === id) this.receipts.delete(task_id);
+  }
+
+  private finishWrite(result: WriteResult) {
     if (result === "failed" || result === "invalid") {
       this.notice = result;
       this.requestUpdate();
       return;
     }
-    this.show({ kind: "log" }, result === "missing" || result === "forbidden" ? result : undefined);
+    const notice = result === "missing" || result === "forbidden" || result === "task_off" ? result : undefined;
+    if (this.view.kind === "log") {
+      this.notice = notice;
+      this.requestUpdate();
+    } else {
+      this.show({ kind: "log" }, notice);
+    }
   }
 
-  private heading(selected?: Printer) {
-    if (this.view.kind !== "log") {
-      const back = html`<button class="link" type="button" ?disabled=${this.pending !== undefined}
-          @click=${() => this.show({ kind: "log" })}>‹ ${selected?.name ?? "Maintenance"}</button>`;
-      return logHeading("Maintenance", true, undefined, back);
-    }
-    const back = this.selected === null ? nothing : html`<a class="link-chip" href=${this.href()}>‹ Maintenance</a>`;
-    const description = selected
-      ? [selected.model, selected.location].filter(Boolean).join(" · ")
-      : "See what was done across your printers.";
-    return logHeading(selected?.name ?? "Maintenance", selected !== undefined, description, back);
+  private get actions(): PageActions {
+    return {
+      busy: this.pending !== undefined,
+      admin: this.session?.access.role === "admin",
+      href: this.href,
+      show: this.show,
+      write: this.write,
+      author: this.author,
+    };
   }
 
-  private status() {
-    const read = this.log.value;
-    if (!read || read.status === "loading") return html`<p role="status">Loading maintenance history…</p>`;
-    if (read.status === "ready" && read.data.status === "maintenance_access_changed") {
-      return html`<p class="banner" role="alert" data-error="maintenance_access_changed">
-        Your printer access changed.
-        <button type="button" data-action="secondary" @click=${() => this.ownerDocument.defaultView?.location.reload()}>
-          Reload
-        </button>
-      </p>`;
-    }
-    if (read.status === "failed") {
-      return html`<p class="banner" role="alert" data-error="load_failed">
-        Could not load maintenance history.
-        <button type="button" data-action="secondary" @click=${() => this.log.retry()}>Try again</button>
-      </p>`;
-    }
-    return html`<p class="banner" role="alert" data-error="no_access">Maintenance history is not available to this session.</p>`;
-  }
-
-  private editor(selected?: Printer) {
-    const data = this.data;
-    const view = this.view;
-    if (!data || view.kind === "log") return nothing;
-    const cancel = () => this.show({ kind: "log" });
-    const busy = this.pending !== undefined;
-    if (view.kind === "add") {
-      return addForm(data.printers, selected?.id, {
-        busy,
-        cancel,
-        save: (form) => {
-          const choice = new FormData(form).get("printer");
-          const printer = data.printers.find(({ id }) => id === choice);
-          if (printer) void this.write({ kind: "add", printer: printer.id, draft: collect(form) });
-        },
-      });
-    }
-    const entry = data.entries.find(({ id }) => id === view.entry.id);
-    const printer = data.printers.find(({ id }) => id === entry?.printer_id);
-    if (!entry?.can_correct || !printer) return html`<p role="alert" class="banner">${messages.missing}</p>`;
-    const author = this.author(entry);
-    return view.kind === "remove"
-      ? removal(
-          entry,
-          printer,
-          author,
-          { busy, cancel: () => this.show({ ...view, kind: "correct" }) },
-          () => void this.write({ kind: "remove", entry }),
-        )
-      : editForm(entry, view.draft, printer, author, {
-          busy,
-          cancel,
-          save: (form) => void this.write({ kind: "correct", entry, draft: collect(form) }),
-          remove: (form) => this.show({ kind: "remove", entry, draft: collect(form) }),
-        });
-  }
+  private selectGroup = (group: MaintenanceGroup) => {
+    this.groupChoice = group;
+    this.requestUpdate();
+  };
 
   protected override render() {
     const data = this.data;
-    if (!data) return html`${this.heading()}${this.status()}`;
-    const selected = data.printers.find(({ id }) => id === this.selected);
-    if (!selected && this.selected !== null) {
-      return html`${this.heading()}<p role="status" data-result="printer-unavailable">This printer is not available.</p>`;
+    const selected = data?.printers.find(({ id }) => id === this.selected);
+    const addressed = this.selected !== null;
+    const view = this.view;
+    const actions = this.actions;
+    const title = heading(selected, addressed, view.kind !== "log", actions);
+    if (!data) {
+      return html`${title}${readStatus(
+        this.log.value,
+        () => this.log.retry(),
+        () => this.ownerDocument.defaultView?.location.reload(),
+      )}`;
     }
-    const editing = this.view.kind !== "log";
+    if (!selected && addressed) {
+      return html`${title}<p role="status" data-result="printer-unavailable">This printer is not available.</p>`;
+    }
     return html`
-      ${this.heading(selected)}
+      ${title}
       ${this.notice ? html`<p class="banner" role="alert" data-error=${this.notice}>${messages[this.notice]}</p>` : nothing}
       ${
-        editing
-          ? this.editor(selected)
-          : html`
-              ${history(this.entries(), data.printers, selected, {
-                href: this.href,
-                author: this.author,
-                add: () => this.show({ kind: "add" }),
-                correct: (entry) => this.show({ kind: "correct", entry, draft: entry }),
-              })}
-              ${selected ? nothing : printerLinks(data.printers, this.href)}
-            `
+        view.kind === "log"
+          ? work(data, selected, {
+              ...actions,
+              receipts: this.receipts,
+              grouping: { group: this.group, select: this.selectGroup },
+            })
+          : editor(data, view, selected, actions)
       }`;
   }
 }

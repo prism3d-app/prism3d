@@ -90,6 +90,28 @@ test("Settings changes the profile default; the Printers page only changes this 
   }
 });
 
+test("the Maintenance default saves and reloads independently of the Fleet layout", async ({ page }) => {
+  const path = "/api/printers/maintenance-preference";
+  const original = await (await page.request.get(path)).json();
+  expect(original.default_group).toBe("due");
+  const fleet = await (await page.request.get("/api/printers/display-preference")).json();
+  await page.goto("/settings?category=printers");
+  const card = page.getByRole("region", { name: "Fleet display" });
+  const group = card.getByRole("combobox", { name: "Default maintenance view" });
+  await expect(group).toHaveValue("due");
+  const changed = saving(page, path);
+  await group.selectOption("printer");
+  expect((await changed).status()).toBe(204);
+  try {
+    await page.reload();
+    await expect(group).toHaveValue("printer");
+    expect(await (await page.request.get(path)).json()).toEqual({ ...original, default_group: "printer" });
+    expect(await (await page.request.get("/api/printers/display-preference")).json()).toEqual(fleet);
+  } finally {
+    expect((await page.request.put(path, { data: original })).status()).toBe(204);
+  }
+});
+
 test("an Admin's workshop recording threshold survives a stale edit and reload", async ({ page }) => {
   const path = "/api/printers/recording-policy";
   const previous = await (await page.request.get(path)).json();
