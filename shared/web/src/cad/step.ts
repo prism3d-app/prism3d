@@ -92,13 +92,16 @@ class Assembly {
     if (depth > this.#left.depth || --this.#left.occurrences < 0) throw new RangeError();
     const target = this.doc.getReferredLabel(label);
     const matrix = target === null ? parent : compose(parent, this.doc.getLocation(label));
-    const prototype = target ?? label;
+    this.#visitPrototype(target ?? label, target === null ? undefined : label, matrix, depth);
+  }
+
+  #visitPrototype(prototype: LabelTag, instance: LabelTag | undefined, matrix: number[], depth: number) {
     const { isAssembly, name, shapeHandle } = this.doc.getLabelInfo(prototype);
     try {
       if (isAssembly) {
         for (const child of this.doc.getChildren(prototype)) this.visit(child, matrix, depth + 1);
       } else {
-        const part = partName(target === null ? "" : this.#instanceName(label), name);
+        const part = partName(instance === undefined ? "" : this.#instanceName(instance), name);
         if (shapeHandle === null) throw new InvalidSolid(part, this.count + 1);
         this.#part(shapeHandle, matrix, part);
       }

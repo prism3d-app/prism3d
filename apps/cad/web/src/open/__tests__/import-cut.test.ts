@@ -5,13 +5,12 @@ import { waitFor } from "@testing-library/dom";
 import { EMPTY_DESIGN, type Step } from "../../design/design";
 import { OcctEngine } from "../../engine/occt";
 import { readPackage, writePackage } from "../../package/package";
+import { fixture } from "../../step/__tests__/fixtures";
 import { STEP_TYPES } from "../../step-types";
 import { OpenDesign } from "../open-design";
 import { LocalWorker } from "./workers";
 
-const attachment = Bun.file(
-  new URL("../../../../../slicer/web/src/open/__tests__/fixtures/step/assembly.step", import.meta.url),
-);
+const attachment = fixture("assembly");
 const wasm = Bun.file(fileURLToPath(import.meta.resolve("occt-wasm/dist/occt-wasm.wasm")));
 const original = "s_source";
 const first = `${original}/1`;

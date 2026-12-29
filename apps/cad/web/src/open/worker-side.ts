@@ -168,14 +168,7 @@ export class WorkerSide {
   async #read(message: Extract<ToWorker, { type: "read" | "open-step" }>) {
     const { types, send, onFault } = this.options;
     try {
-      if (message.type === "open-step") {
-        const seed = await stepDesign(message.file);
-        if (this.#closed) return;
-        if (seed.status === "ready")
-          this.#open(seed.design, { place: message.place, files: seed.files, isChanged: true });
-        else send({ type: "refused", reason: seed.status });
-        return;
-      }
+      if (message.type === "open-step") return await this.#readStep(message);
       const read = await readPackage(message.file, types);
       if (this.#closed) return;
       if (read.status === "ready") this.#openRead(read, message);
@@ -186,6 +179,13 @@ export class WorkerSide {
       onFault(error);
       send({ type: "refused", reason: "failed" });
     }
+  }
+
+  async #readStep({ file, place }: Extract<ToWorker, { type: "open-step" }>) {
+    const seed = await stepDesign(file);
+    if (this.#closed) return;
+    if (seed.status !== "ready") return this.options.send({ type: "refused", reason: seed.status });
+    this.#open(seed.design, { place, files: seed.files, isChanged: true });
   }
 
   #openRead(read: Ready, { design: changed, place, isChanged, number = 1 }: Extract<ToWorker, { type: "read" }>) {
