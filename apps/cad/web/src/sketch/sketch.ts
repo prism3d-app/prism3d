@@ -91,7 +91,7 @@ export const sketchStep = buildStep({
   fields: { ...fields, face: { kind: "reference", to: ["face"], optional: true } },
   run(input, site) {
     const sketch = sketchProfile(input);
-    return { sketch: input.face ? { ...sketch, frame: site.frame(input.face, sketch.plane) } : sketch };
+    return { sketch: input.face ? { ...sketch, ...site.frame(input.face, sketch.plane) } : sketch };
   },
 });
 

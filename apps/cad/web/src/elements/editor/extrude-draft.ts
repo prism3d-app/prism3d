@@ -29,6 +29,7 @@ export interface Depth extends Editing {
   readonly step?: Step | undefined;
   readonly text: string;
   readonly target?: CutTarget | undefined;
+  readonly reverse?: boolean | undefined;
   readonly issue?: string | undefined;
   readonly committing?: boolean;
 }
@@ -77,15 +78,22 @@ export function existing(open: OpenDesign, step: Step): Depth | undefined {
   const draft = { phase: "depth", open, base, source, shape, step, text: input.distance } as const;
   if (!("target" in input)) return draft;
   const target = targetsOf(open).find(({ id }) => id === input.target.body);
-  return target && { ...draft, target };
+  return target && { ...draft, target, reverse: input.reverse };
 }
 
-export function inputOf({ source, text, base, target }: Depth): ExtrudeInput | CutInput {
+/** A new cut into its support goes inward. Reopened cuts use only their stored direction. */
+export function reverseCut({ step, target, shape, reverse }: Depth) {
+  return target !== undefined && (step ? reverse === true : shape.frame?.support === target.id);
+}
+
+export function inputOf(draft: Depth): ExtrudeInput | CutInput {
+  const { source, text, base, target } = draft;
   const input: ExtrudeInput = {
     profile: { kind: "step", step: source.id },
     distance: withUnit(text, base.design.units),
   };
-  return target ? { ...input, target: { kind: "body", body: target.id } } : input;
+  if (!target) return input;
+  return { ...input, target: { kind: "body", body: target.id }, ...(reverseCut(draft) && { reverse: true }) };
 }
 
 export function depthOf(draft: Depth) {

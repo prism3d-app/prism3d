@@ -28,6 +28,13 @@ export type InputOf<F extends Fields> = {
 /** The engine calls a step can make. What it makes on the way is let go for it. */
 export type Modeling = Pick<Engine, "extrude" | "combine" | "round" | "topology" | "volume">;
 
+export interface SketchFrame extends FaceFrame {
+  /** The body that owns the selected face at this sketch's place in history. */
+  readonly support: string;
+}
+
+export type BuiltSketch = Profile & { readonly support?: string };
+
 /** What a step can see: what the steps before it left. Asking for something that is gone fails the step. */
 export interface Site {
   readonly step: string;
@@ -38,13 +45,13 @@ export interface Site {
   sketch(reference: Extract<Reference, { readonly kind: "step" }>): Profile;
   /** The body that a face, edge or corner is on, and its place in that body's topology. */
   find(reference: PartReference): { readonly body: string; readonly index: number };
-  frame(reference: FaceReference, plane: Plane): FaceFrame;
+  frame(reference: FaceReference, plane: Plane): { readonly frame: FaceFrame; readonly support: string };
 }
 
 export interface Made {
   /** Every body there is after this step. A new one is named after the step: `s_52de/1`. */
   readonly bodies?: ReadonlyMap<string, Body>;
-  readonly sketch?: Profile;
+  readonly sketch?: BuiltSketch;
 }
 
 /** A step type with how to build it. */

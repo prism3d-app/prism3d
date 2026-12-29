@@ -1,10 +1,10 @@
 import { beforeEach, expect, test } from "bun:test";
 import { waitFor } from "@testing-library/dom";
+import type { SketchFrame } from "../../build/build-step";
 import type { CutInput, ExtrudeInput } from "../../build/extrude";
 import { EMPTY_DESIGN, type Step } from "../../design/design";
 import type { FaceReference } from "../../design/references";
 import { freshStorage } from "../../drafts/__tests__/fresh";
-import type { FaceFrame } from "../../engine/engine";
 import { type SketchInput, sketchInputOf, writeSketchInput } from "../../sketch/sketch";
 import { DrawStore } from "../drawing";
 import { body, newOpen, plate, profile, view } from "./cut-fixture";
@@ -27,11 +27,12 @@ const pad: ExtrudeInput = { profile: { kind: "step", step: patch.id }, distance:
 const padId = "s_pad1/1";
 const addPatch = { type: "step.add", step: patch.type, id: patch.id, name: patch.name, input: patch.input };
 const addPad = { type: "step.add", step: "extrude", id: "s_pad1", name: "Pad", input: pad };
-const topFrame = (z: number): FaceFrame => ({
+const topFrame = (z: number): SketchFrame => ({
   origin: [0, 0, z],
   right: [1, 0, 0],
   up: [0, 1, 0],
   normal: [0, 0, 1],
+  support: body,
 });
 const change = (step: Step, input: Step["input"]) => ({ type: "step.change", step: step.id, input });
 
@@ -83,6 +84,7 @@ test("a circle on a bottom face uses its outward normal instead of the origin pl
       right: [1, 0, 0],
       up: [0, -1, 0],
       normal: [0, 0, -1],
+      support: body,
     });
     const points = opened.drawing.bodies.find(({ id }) => String(id) === padId)?.geometry.points;
     expect(bounds(points, 2)).toEqual([-3, 0]);

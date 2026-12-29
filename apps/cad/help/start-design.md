@@ -39,7 +39,7 @@ Start a sketch on a base plane, then choose **Circle** in the drawing tools. Pic
 
 Select one flat face on a native body or an imported STEP solid, either in the model or from **Bodies**. Choose **Sketch → Use this face**. CAD turns the drawing square to the face and shows its outline as a guide. Draw a rectangle or circle using the face-local **U** and **V** coordinates.
 
-If CAD can't uniquely identify a face, it won’t offer it as a sketch plane. A saved sketch stays on the identified face when the body is rebuilt. If CAD can no longer find that face, it leaves the last good result in view instead of moving the sketch. You can use the sketch to make a new body outward from the face. To cut inward from a selected face, use an existing base-plane sketch for now.
+If CAD can't uniquely identify a face, it won’t offer it as a sketch plane. A saved sketch stays on the identified face when the body is rebuilt. If CAD can no longer find that face, it leaves the last good result in view instead of moving the sketch. You can make a new body outward from the face or cut inward into the body you drew on.
 
 ## Extrude a sketch
 
@@ -52,8 +52,8 @@ This tool makes a new body in one direction from the sketch plane. A depth must 
 ### Cut a body
 
 1. Choose **Extrude** and select a closed sketch. Under **Result**, choose **Cut**, then select the body to cut in the card or on the model. CAD asks even when there is only one body.
-2. Drag the arrow or type a positive **Depth**. The target turns see-through and red shows the material that would be removed. Release or press Enter to cut, or press Esc to leave the model unchanged.
-3. Reopen the cut step to change its depth; the target stays the same. **Undo** brings the material back in one action.
+2. Drag the arrow or type a positive **Depth**. If you sketched on a face and chose that same body, the new cut goes inward from the face. The target turns see-through and red shows the material that would be removed. Release or press Enter to cut, or press Esc to leave the model unchanged.
+3. Reopen the cut step to change its depth; the target and direction stay the same. **Undo** brings the material back in one action.
 
 The cut keeps the body's name. If it misses the body, only touches it, would remove it entirely, or would split it into several bodies, change the sketch, depth, or target and try again.
 

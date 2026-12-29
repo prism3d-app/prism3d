@@ -8,6 +8,7 @@ import { EMPTY_DESIGN, type Step } from "../../../design/design";
 import { LocalWorker } from "../../../open/__tests__/workers";
 import { OpenDesign } from "../../../open/open-design";
 import { element } from "../editor";
+import { type Depth, inputOf, profile, targetsOf } from "../extrude-draft";
 import { extrusionGuide } from "../extrude-geometry";
 import { ExtrudeHandle } from "../extrude-handle";
 
@@ -168,6 +169,34 @@ function circleAt(x: number): Step {
   };
 }
 
+test("only a new cut on its own support defaults inward; saved cuts keep their direction", async () => {
+  const circle = circleAt(10);
+  const attached: Step = {
+    ...circle,
+    version: 3,
+    input: { ...circle.input, face: { kind: "face", face: "s_plate/end" } },
+  };
+  // The supporting face was picked on the plate, not on this other solid which extends above it.
+  const other = { ...plate, id: "s_other", name: "Other", input: { ...plate.input, distance: "30 mm" } };
+  const { open } = await start([rectangle, plate, attached, other]);
+  try {
+    const shape = profile(attached, open)?.shape;
+    const [support, different] = targetsOf(open);
+    if (!shape?.frame || !support || !different) throw new Error("Missing resolved face and targets");
+    const draft: Depth = { phase: "depth", open, base: open.shown.state, source: attached, shape, text: "4 mm" };
+    const pointed = { ...draft, target: support };
+    expect(inputOf(pointed)).toMatchObject({ distance: "4 mm", reverse: true, target: { body: "s_plate/1" } });
+    expect(inputOf({ ...draft, target: different })).not.toHaveProperty("reverse");
+    expect(inputOf(draft)).not.toHaveProperty("reverse");
+    const prev = { ...plate, version: 2, id: "s_saved" };
+    expect(inputOf({ ...pointed, step: prev })).not.toHaveProperty("reverse");
+    const savedReverse = { ...prev, version: 3 };
+    expect(inputOf({ ...pointed, step: savedReverse, reverse: true })).toMatchObject({ reverse: true });
+  } finally {
+    open.close();
+  }
+});
+
 test("Cut explicitly picks its only body, previews removed material, and reopening fixes the result and target", async () => {
   const { editor, open, press, needs, fill, depth, submit, view } = await start([rectangle, plate, circleAt(10)]);
   try {
@@ -295,6 +324,18 @@ test("the preview arrow follows the plane normal and supports a view straight do
   });
   expect(plain.handle).toEqual({ x: 2, y: -5, dx: 0, dy: -1, rate: 1 });
   expect(plain.base.split(" ")).toHaveLength(64);
+  const inward = extrusionGuide(
+    shape,
+    5,
+    {
+      place: ([x, y, z]) => [x, y, z],
+      under: () => [0, 0, 0],
+      scale: 1,
+      toward: [0, 0, 1],
+    },
+    true,
+  );
+  expect(inward.handle).toEqual({ x: 2, y: 5, dx: 0, dy: 1, rate: 1 });
   const edgeOn = extrusionGuide({ shape: "rectangle", plane: "xy", x, y, width: 4, height: 5 }, 5, {
     place: ([x, y, z]) => [x, y, z],
     under: () => [0, 0, 0],

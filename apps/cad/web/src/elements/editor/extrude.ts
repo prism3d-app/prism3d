@@ -233,7 +233,7 @@ export class CadExtrude {
         },
       );
     return html`
-      ${depthPreview(view, mode.shape, depthOf(mode) ?? 0, this.#handle, !!mode.committing, this.#commit, !!mode.target)}
+      ${depthPreview(view, mode, this.#handle, this.#commit)}
       ${depthControls({
         depth: mode.text,
         units: mode.base.design.units,
