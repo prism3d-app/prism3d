@@ -226,8 +226,9 @@ Version 4 keeps the version 3 rectangle and circle fields and adds `shape: "line
 length formulas locate the first point on the same plane or face frame. `segments` is one to 128
 ordered `{ id, length, angle }` entries. Each entry starts at the previous endpoint and advances
 by a positive length at the given angle, in degrees counterclockwise from the first sketch axis.
-The optional `close` field is the ID of a separate final line back to the first point. Without it,
-the chain remains open even if an endpoint happens to coincide with the first point. IDs are
+The optional `close` field explicitly closes the chain and supplies the ID of the final line if
+the endpoints need to be joined. Without it, the chain remains open even when its endpoints
+already meet. IDs are
 unique to the sketch, use 1–32 lowercase letters, digits or underscores, and stay unchanged when
 the sketch is saved, reopened or continued. They name the corresponding side faces on extrusion.
 Editing a version 1, 2 or 3 sketch keeps its original version.

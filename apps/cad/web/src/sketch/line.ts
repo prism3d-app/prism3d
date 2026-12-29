@@ -2,6 +2,7 @@ import type { Design } from "../design/design";
 import { evaluate } from "../design/formula/evaluate";
 import { parameterValues } from "../design/formula/parameters";
 import type { Flat, Plane, Profile } from "../engine/engine";
+import { SAME } from "../engine/outline";
 import { type LineCurve, usableLine } from "../engine/profile";
 
 export type LineSegment<T> = { readonly id: string; readonly length: T; readonly angle: T };
@@ -13,7 +14,7 @@ export type LineAt<T> = {
   readonly x: T;
   readonly y: T;
   readonly segments: readonly LineSegment<T>[];
-  /** ID of a separate line to the start, created only by an explicit close. */
+  /** Explicitly close the chain. This is the ID of the closing line if one is needed. */
   readonly close?: string;
 };
 
@@ -49,8 +50,10 @@ export function lineShape({ shape, plane, x, y, segments, close }: LineAt<number
     curves.push({ kind: "line", item: id, from, to });
     from = to;
   }
-  // Keep even an invalid closing edge so the solid eligibility rule can explain the problem.
-  if (close !== undefined) curves.push({ kind: "line", item: close, from, to: start });
+  // Exact length and angle can already bring the last point back to the start. Explicitly closing
+  // that chain must not add a zero-length edge; retain the ID for a future rebuild that needs it.
+  if (close !== undefined && Math.hypot(from[0] - x, from[1] - y) >= SAME)
+    curves.push({ kind: "line", item: close, from, to: start });
   return { shape, plane, x, y, curves, ...(close === undefined && { open: true }) };
 }
 

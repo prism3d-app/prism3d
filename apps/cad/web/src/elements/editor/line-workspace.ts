@@ -106,7 +106,7 @@ function lineHint(draft: LineDraft) {
   if (draft.pending) return "Finishing sketch…";
   if (!draft.input.x) return "Pick the start point. On the canvas, use the arrow keys, then Enter.";
   if (canExtend(draft)) return "Pick the next point, or type a length and angle.";
-  return draft.input.close ? "The last line joins the endpoints." : "This chain has reached the line limit.";
+  return draft.input.close ? "The outline is closed." : "This chain has reached the line limit.";
 }
 
 function lineCard(draft: LineDraft, actions: Actions, line: ReturnType<typeof lineIn>, preview: boolean) {

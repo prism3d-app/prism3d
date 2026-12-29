@@ -85,11 +85,25 @@ test("a closed chain on a named face previews and cuts inward without changing t
   }
 });
 
+const meeting = [leg, upright, line("back", "6 mm", "180 deg"), line("down", "4 mm", "-90 deg")];
+
+test("an explicit close accepts a chain whose exact endpoint already meets its start", async () => {
+  const opened = newOpen({ ...EMPTY_DESIGN, steps: [saved({ ...openChain, segments: meeting, close: "join" })] });
+  try {
+    await view(opened, 1, []);
+    expect(await opened.run(raise(extrude))).toEqual({ ok: true, value: ["s_raise"] });
+    await view(opened, 2, ["s_raise/1"]);
+    const measurement = await opened.measure(2, [{ body: "s_raise/1", kind: "body", index: 0 }]);
+    expect(measurement).toMatchObject({ kind: "body", volumeMm3: 72 });
+    const names = opened.drawing.selection.models[0]?.parts?.topology.faces.flatMap(({ names }) => names);
+    expect(names).not.toContain("s_raise/side/join");
+  } finally {
+    opened.close();
+  }
+});
+
 const boundaryCases = [
-  [
-    "ends that meet without a close action",
-    { segments: [leg, upright, line("back", "6 mm", "180 deg"), line("down", "4 mm", "-90 deg")] },
-  ],
+  ["ends that meet without a close action", { segments: meeting }],
   [
     "a crossing closure",
     {
