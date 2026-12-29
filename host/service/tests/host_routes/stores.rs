@@ -395,6 +395,10 @@ async fn unusable_names_and_non_web_or_credentialed_homepages_do_not_write() {
             fields("Store", Some("fixture.invalid")),
             "store_homepage_invalid",
         ),
+        (
+            fields("Store", Some("https://[broken")),
+            "store_homepage_invalid",
+        ),
     ] {
         let response = create(&server, FIRST, input, None).await;
         assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);

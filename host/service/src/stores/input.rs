@@ -78,7 +78,9 @@ fn parse_homepage(value: &str) -> Result<Url, ApiError> {
     if !valid_homepage_input(value) {
         return Err(INVALID_HOMEPAGE);
     }
-    let url = Url::parse(value).map_err(|_| INVALID_HOMEPAGE)?;
+    let Ok(url) = Url::parse(value) else {
+        return Err(INVALID_HOMEPAGE);
+    };
     if !url.has_host()
         || !url.username().is_empty()
         || url.password().is_some()
