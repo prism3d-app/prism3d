@@ -109,3 +109,33 @@ test("Copy uses the displayed unit, and a refused copy leaves the value availabl
     controller.dispose();
   }
 });
+
+test("clicking a face and then its edge keeps both feature picks and allows copying a single feature reading", async () => {
+  const { view, controller, toggle, click, panel } = measuring();
+  const write = spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  try {
+    fireEvent.click(toggle);
+    const tools = view.tools;
+    if (!tools) throw new Error("Measure controls were not placed");
+    const kind = within(tools).getByRole("combobox", { name: "Measure pick type" });
+    fireEvent.change(kind, { target: { value: "face" } });
+    click(4, 4);
+    expect(panel().getByText("72.00 mm²")).toBeTruthy();
+    fireEvent.click(panel().getByRole("button", { name: "Copy area" }));
+    await waitFor(() => expect(write).toHaveBeenCalledWith("72.00 mm²"));
+    fireEvent.change(kind, { target: { value: "edge" } });
+    click(0.1, 4);
+    expect(panel().getByText("Planar face 1")).toBeTruthy();
+    expect(panel().getByText("Mesh edge 2")).toBeTruthy();
+    expect(panel().getByText("0.00 mm")).toBeTruthy();
+    expect(view.marks.strokes).toHaveLength(2);
+    controller.show([body]);
+    fireEvent.click(toggle);
+    expect((within(tools).getByRole("combobox", { name: "Measure pick type" }) as HTMLSelectElement).value).toBe(
+      "point",
+    );
+  } finally {
+    write.mockRestore();
+    controller.dispose();
+  }
+});
