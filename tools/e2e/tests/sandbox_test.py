@@ -168,6 +168,34 @@ class Building(unittest.TestCase):
                 Sandbox("composed", None).build()
             run.assert_not_called()
 
+    def test_orca_editor_requires_a_local_image_project_before_running_any_commands(self) -> None:
+        for name in ("orca-workspace", "orca-workshop"):
+            with self.subTest(suite=name), patch.dict("os.environ", clear=True), patch("tools.e2e.sandbox.run") as run:
+                self.assertEqual(main([name]), 1)
+                run.assert_not_called()
+
+    def test_orca_editor_reuses_matching_release_images_and_adds_only_the_proof_overlay(self) -> None:
+        source = "prism3d-e2e-images-orca-local"
+        for name, normal in (("orca-workspace", "projects"), ("orca-workshop", "composed")):
+            with (
+                self.subTest(suite=name),
+                patch.dict("os.environ", {COMPOSED_IMAGE_PROJECT: source}, clear=True),
+                patch("tools.e2e.sandbox.run") as run,
+            ):
+                sandbox = Sandbox(name, None)
+                self.assertEqual(sandbox.suite.files, (*SUITES[normal].files, "e2e/slicer-orca.compose.yaml"))
+                self.assertEqual(sandbox.suite.setup_code, SUITES[normal].setup_code)
+                self.assertEqual(sandbox.suite.config, "slicer-orca.config.ts")
+                self.assertEqual(sandbox.env["SLICER_SCRATCH_MIB"], "256")
+                sandbox.build()
+                self.assertEqual(
+                    [call.args[0] for call in run.call_args_list],
+                    [
+                        ["docker", "tag", "--", f"{source}-{service}", f"{sandbox.project}-{service}"]
+                        for service in SUITES[normal].prebuilt_services
+                    ],
+                )
+
 
 class SetupCode(unittest.TestCase):
     def test_a_restarted_service_replaces_its_code(self) -> None:

@@ -264,6 +264,35 @@ unrecognized command in the model section. It does not interpret firmware
 macros or rewrite the download. The generic Library G-code preview remains
 strict, regardless of what a file calls itself.
 
+### Packaged editor check
+
+Run the same [browser scenario](../../e2e/slicer-orca.release.ts) in
+standalone Workspace and bundled Workshop. It uses the packaged Host and
+Projects, confirms an upload in the editor, and runs the real Orca worker
+for an STL and a plain 3MF. It compares the downloaded G-code to the
+job's recorded checksum and checks that the preview draws the model, not
+the startup purge. A missing native profile fails the test instead of
+falling back to a mock.
+
+Build a local Projects candidate from the current release and the qualified
+pinned Orca runtime and stock profiles above. The disposable sandboxes
+require a new `prism3d-e2e-images-*` build project containing `<project>-projects`
+for that candidate, plus the matching `<project>-identity-host` for Workspace
+and `<project>-prism3d`, `<project>-workshop-schema` and `<project>-mocks`
+for Workshop. Do not use a remote tag as the test image. With `images` set
+to that unique local build project, run:
+
+```sh
+PRISM3D_E2E_COMPOSED_IMAGE_PROJECT="$images" python3 -B -m tools.e2e.sandbox orca-workspace
+PRISM3D_E2E_COMPOSED_IMAGE_PROJECT="$images" python3 -B -m tools.e2e.sandbox orca-workshop
+```
+
+The proof overlay makes the Projects root read-only and keeps `/run/slicer`
+private and size-limited. The runner creates fresh databases and a new
+loopback endpoint each time, cleans up its own containers, and leaves
+the source image tags for the person who built them. The ordinary browser
+sandboxes still use the standard Projects image.
+
 [#1161]: https://github.com/prism3d-app/prism3d/issues/1161
 [source]: https://github.com/OrcaSlicer/OrcaSlicer/tree/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/resources/profiles
 [checksums]: ../../apps/slicer/service/src/orca/stock/u1.sha256
