@@ -114,3 +114,69 @@ async fn issue_after_use(
     change.commit().await?;
     Ok(Some(issued))
 }
+
+#[cfg(test)]
+mod tests {
+    use prism3d_host_db::query_pool;
+    use sea_query::{Expr, Func, Query};
+    use serde_json::json;
+    use test_support::HostDatabase;
+
+    use super::*;
+    use crate::Product;
+
+    #[tokio::test]
+    async fn a_credential_gone_before_commit_cannot_issue_a_session() {
+        let db = HostDatabase::start().await;
+        let state = AppState {
+            product: Product::Prism3D,
+            pool: db.pool.clone(),
+            grant_fences: Default::default(),
+            session_key: [1; 32].into(),
+            public_url: "https://workshop.invalid".into(),
+            providers: Default::default(),
+            hosted_approvals: None,
+            http: reqwest::Client::new(),
+            login_index: None,
+            web_index: None,
+        };
+        let profile = Uuid::from_u128(1);
+        let insert = Query::insert()
+            .into_table("profiles")
+            .columns(["id", "name"])
+            .values_panic([profile.into(), "Returning member".into()])
+            .take();
+        let pool = &state.pool;
+        query_pool!(pool, insert, query_with, execute).unwrap();
+
+        // Model the transaction boundary after WebAuthn verification: the
+        // profile remains but the credential is no longer in local storage.
+        let result = serde_json::from_value(json!({
+            "cred_id": "AQ",
+            "needs_update": true,
+            "user_verified": true,
+            "backup_state": false,
+            "backup_eligible": false,
+            "counter": 1,
+            "extensions": {}
+        }))
+        .unwrap();
+        let issued = issue_after_use(
+            &state,
+            &HeaderMap::new(),
+            Uuid::from_u128(2),
+            profile,
+            &result,
+            Mode::Personal,
+        )
+        .await
+        .unwrap();
+        assert!(issued.is_none());
+        let select = Query::select()
+            .expr(Func::count(Expr::val(1)))
+            .from("browser_sessions")
+            .take();
+        let count: i64 = query_pool!(pool, select, query_scalar_with, fetch_one).unwrap();
+        assert_eq!(count, 0);
+    }
+}

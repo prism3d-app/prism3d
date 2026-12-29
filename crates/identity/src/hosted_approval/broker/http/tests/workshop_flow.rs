@@ -13,8 +13,10 @@ use tokio::task::JoinHandle;
 use super::*;
 use crate::browser_sessions::{self, Mode, Proof, installation_id};
 use crate::cookie::Way;
-use crate::sign_in::{Target, authorize, checked_session};
+use crate::sign_in::{self, Target, authorize, checked_session};
 use crate::{Host, Product};
+
+const ACTION: &str = "x-prism3d-hosted-action";
 
 struct Site {
     host: Host,
@@ -38,12 +40,8 @@ impl Site {
             login_index: None,
             web_index: None,
         };
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        let app = crate::sign_in::hosted_fixture_routes(host.clone(), running.server.client());
-        let listener = tokio::spawn(async move {
-            axum::serve(listener, app).await.unwrap();
-        });
+        let app = sign_in::hosted_fixture_routes(host.clone(), running.server.client());
+        let (url, listener) = serve(app).await;
         Self {
             host,
             url,
@@ -55,7 +53,7 @@ impl Site {
     fn post(&self, path: &str, body: Value) -> reqwest::RequestBuilder {
         Client::new()
             .post(format!("{}/login/hosted/{path}", self.url))
-            .header("X-Prism3D-Hosted-Action", "browser")
+            .header(ACTION, "browser")
             .header(header::ORIGIN, &self.host.public_url)
             .json(&body)
     }
@@ -87,6 +85,15 @@ impl Site {
             },
         }
     }
+}
+
+async fn serve(app: axum::Router) -> (String, JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let task = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    (url, task)
 }
 
 impl Drop for Site {
@@ -278,6 +285,244 @@ async fn working_broker() -> (Fixture, Running) {
     (fixture, running)
 }
 
+async fn status_only(request: reqwest::RequestBuilder, expected: StatusCode) {
+    let response = request.send().await.unwrap();
+    assert_eq!(response.status(), expected);
+    assert_eq!(response.headers().get(header::SET_COOKIE), None);
+    assert!(response.bytes().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn the_host_router_mounts_hosted_sign_in_only_when_configured() {
+    let (_fixture, running) = working_broker().await;
+    let site = Site::new(&running, 2, HOME_ORIGIN).await;
+    let mut host = site.host.clone();
+    let (url, server) = serve(sign_in::routes(host.clone())).await;
+    let client = Client::new();
+    let start = |url: &str| {
+        client
+            .post(format!("{url}/login/hosted/start"))
+            .header(ACTION, "browser")
+            .header(header::ORIGIN, HOME_ORIGIN)
+            .json(&json!({"provider":"google","tab_proof":"short","remember":false}))
+    };
+    // A configured route rejects the invalid input locally, without contacting Identity.
+    status_only(start(&url), StatusCode::BAD_REQUEST).await;
+    server.abort();
+
+    host.hosted_approvals = None;
+    let (url, server) = serve(sign_in::routes(host)).await;
+    for path in ["start", "poll", "cancel", "complete"] {
+        status_only(
+            client.post(format!("{url}/login/hosted/{path}")),
+            StatusCode::NOT_FOUND,
+        )
+        .await;
+    }
+    let response = client
+        .post(format!("{url}/login/passkey/options"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.json::<Value>().await.unwrap()["publicKey"]["rpId"],
+        "home.workshop.invalid"
+    );
+    server.abort();
+}
+
+#[tokio::test]
+async fn hosted_start_requires_the_exact_origin_and_one_explicit_action() {
+    let (_fixture, running) = working_broker().await;
+    let site = Site::new(&running, 2, HOME_ORIGIN).await;
+    let request = || {
+        Client::new()
+            .post(format!("{}/login/hosted/start", site.url))
+            .json(&json!({"provider":"google","tab_proof":tab(5),"remember":false}))
+    };
+    let same_origin = || request().header(header::ORIGIN, HOME_ORIGIN);
+    let action = || request().header(ACTION, "browser");
+    for denied in [
+        same_origin(),
+        same_origin().header(ACTION, "other"),
+        same_origin()
+            .header(ACTION, "browser")
+            .header(ACTION, "browser"),
+        action(),
+        action().header(header::ORIGIN, CLUB_ORIGIN),
+        action().header(header::ORIGIN, format!("{HOME_ORIGIN}:8443")),
+        action()
+            .header(header::ORIGIN, HOME_ORIGIN)
+            .header(header::ORIGIN, HOME_ORIGIN),
+    ] {
+        status_only(denied, StatusCode::FORBIDDEN).await;
+    }
+}
+
+#[tokio::test]
+async fn pending_enrollment_rejects_invalid_proofs_and_can_be_cancelled_without_broker_access() {
+    let (_fixture, running) = working_broker().await;
+    let site = Site::new(&running, 2, HOME_ORIGIN).await;
+    let code = crate::profiles::setup_code(&site.host.pool)
+        .await
+        .unwrap()
+        .unwrap();
+    let attempt = site
+        .begin(
+            tab(5),
+            json!({
+                "provider": "github", "tab_proof": tab(5), "remember": false,
+                "enrollment": {"purpose":"setup", "code":code, "name":"New member"}
+            }),
+        )
+        .await;
+    let poll = || site.post("poll", json!({"id":attempt.id,"tab_proof":attempt.tab}));
+    let cookie = attempt.browser.split_once('=').unwrap().0;
+    for invalid in [
+        poll(),
+        poll().header(header::COOKIE, format!("{cookie}=short")),
+        poll().header(header::COOKIE, format!("{cookie}={}", "!".repeat(43))),
+        poll().header(header::COOKIE, format!("{cookie}={}", tab(6))),
+        attempt.post(&site, "poll", &tab(6)),
+    ] {
+        status_only(invalid, StatusCode::FORBIDDEN).await;
+    }
+    status_only(
+        attempt.post(&site, "poll", "short"),
+        StatusCode::BAD_REQUEST,
+    )
+    .await;
+
+    status_only(
+        attempt.post(&site, "poll", &attempt.tab),
+        StatusCode::ACCEPTED,
+    )
+    .await;
+    let complete = site
+        .post(
+            "complete",
+            json!({
+                "id":attempt.id, "tab_proof":attempt.tab,
+                "credential":{
+                    "id":"", "rawId":"", "type":"public-key",
+                    "response":{"attestationObject":"","clientDataJSON":""}
+                }
+            }),
+        )
+        .header(header::COOKIE, &attempt.browser);
+    status_only(complete, StatusCode::FORBIDDEN).await;
+
+    running.server.stop().await;
+    let cancelled = attempt
+        .post(&site, "cancel", &attempt.tab)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(cancelled.status(), StatusCode::NO_CONTENT);
+    assert_eq!(cookie_pair(&cancelled), format!("{cookie}="));
+    status_only(attempt.post(&site, "poll", &attempt.tab), StatusCode::GONE).await;
+    assert!(
+        crate::profiles::good_code(&site.host.pool, &code)
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[tokio::test]
+async fn an_existing_local_session_cannot_start_or_be_replaced_by_another_profile() {
+    let (fixture, running) = working_broker().await;
+    let site = Site::new(&running, 2, HOME_ORIGIN).await;
+    let returning = linked(&site, 2, "user", "google", &running, &fixture).await;
+    let attempt = site.start("google", 5).await;
+    let session = local_passkey_session(&site.host).await;
+    let local_profile = checked_session(&site.host, &session)
+        .await
+        .unwrap()
+        .unwrap()
+        .profile_id;
+    assert_ne!(local_profile, returning);
+
+    status_only(
+        site.post(
+            "start",
+            json!({"provider":"google","tab_proof":tab(6),"remember":true}),
+        )
+        .header(header::COOKIE, &session[header::COOKIE]),
+        StatusCode::FORBIDDEN,
+    )
+    .await;
+    confirm(&attempt.link, "google", &running, &fixture).await;
+    status_only(
+        site.post("poll", json!({"id":attempt.id,"tab_proof":attempt.tab}))
+            .header(
+                header::COOKIE,
+                format!(
+                    "{}; {}",
+                    attempt.browser,
+                    session[header::COOKIE].to_str().unwrap()
+                ),
+            ),
+        StatusCode::FORBIDDEN,
+    )
+    .await;
+    assert_eq!(
+        checked_session(&site.host, &session)
+            .await
+            .unwrap()
+            .unwrap()
+            .profile_id,
+        local_profile
+    );
+}
+
+#[tokio::test]
+async fn a_passkey_lookup_failure_reports_unavailable_without_a_session() {
+    let (_fixture, running) = working_broker().await;
+    let site = Site::new(&running, 2, HOME_ORIGIN).await;
+    let (url, server) = serve(sign_in::routes(site.host.clone())).await;
+    let client = Client::new();
+    let options = client
+        .post(format!("{url}/login/passkey/options"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(options.status(), StatusCode::OK);
+    let ceremony = cookie_pair(&options);
+    // Keep ceremony storage online while making only credential lookup fail.
+    let fault = "alter table passkeys rename to unavailable_passkeys";
+    match &site.host.pool {
+        Pool::Sqlite(pool) => sqlx::query(fault).execute(pool).await.map(|_| ()),
+        Pool::Postgres(pool) => sqlx::query(fault).execute(pool).await.map(|_| ()),
+    }
+    .unwrap();
+    let answer = json!({
+        "id": "AQ", "rawId": "AQ", "type": "public-key",
+        "response": {
+            "userHandle": URL_SAFE_NO_PAD.encode(Uuid::from_u128(1).as_bytes()),
+            "authenticatorData": "", "clientDataJSON": "", "signature": ""
+        }
+    });
+    let request = || client.post(format!("{url}/login/passkey")).json(&answer);
+    let denied = request().send().await.unwrap();
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    assert_eq!(denied.headers().get(header::SET_COOKIE), None);
+    assert_eq!(denied.json::<Value>().await.unwrap()["error"], "denied");
+    let response = request()
+        .header(header::COOKIE, ceremony)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(response.headers().get(header::SET_COOKIE), None);
+    assert_eq!(
+        response.json::<Value>().await.unwrap()["error"],
+        "unavailable"
+    );
+    server.abort();
+}
+
 #[tokio::test]
 async fn each_workshop_http_flow_uses_its_own_profile_and_tab() {
     let (fixture, running) = working_broker().await;
@@ -337,16 +582,21 @@ async fn an_unavailable_broker_does_not_revoke_local_passkey_access() {
     let (_fixture, running) = working_broker().await;
     let site = Site::new(&running, 2, HOME_ORIGIN).await;
     let session = local_passkey_session(&site.host).await;
+    let pending = site.start("google", 5).await;
     running.server.stop().await;
-    let response = site
-        .post(
+    status_only(
+        site.post(
             "start",
             json!({"provider":"google","tab_proof":tab(6),"remember":false}),
-        )
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        ),
+        StatusCode::SERVICE_UNAVAILABLE,
+    )
+    .await;
+    status_only(
+        pending.post(&site, "poll", &pending.tab),
+        StatusCode::SERVICE_UNAVAILABLE,
+    )
+    .await;
     assert!(
         checked_session(&site.host, &session)
             .await
