@@ -99,6 +99,31 @@ before the first outbound request, independently of hosted sign-in:
 
 ## Acceptance evidence
 
+The local [`WorkshopCertificate`](../../host/service/src/managed_certificate.rs)
+slot is the boundary between issuance and activation. It accepts only a trusted
+chain for the registered name with the matching local private key. A refused
+renewal keeps the prior certificate; a now-invalid certificate cannot be
+selected. The disposable issuer tests exercise this boundary, including a real
+in-memory TLS handshake. The local
+[`ManagedHttps`](../../host/service/src/managed_certificate/issuance.rs) issuance
+flow starts disabled. After opt-in with a registered name, it generates the TLS
+key locally and sends only a signed certificate request for that name to its
+issuer adapter. The fixture verifies the request, signs it and exercises
+activation, issuer failure, timeouts and expiry.
+
+On Unix the manager stores opt-in, the hostname, the TLS key and the validated
+chain in one owner-only enrollment file under a trusted installation directory.
+Keep this directory off shared storage and out of workshop snapshots. One
+manager holds the directory lock. It validates and writes a replacement before
+activating it; a process interrupted before the atomic rename leaves the last
+committed record in place. On restart it validates the saved chain again without
+contacting an issuer. An expired chain cannot be served, but enrollment is
+retained so renewal can recover it with the same key. Opt-out removes the local
+record; retiring a registration and switching to a replacement access path are
+separate operations.
+
+This path does not register DNS names, run ACME or switch a release's listener.
+
 The [#1415 trial](https://github.com/prism3d-app/prism3d/issues/1415#issuecomment-8150540622)
 verified origin restrictions in Chromium and separate TLS/name failures with
 fixtures, not provisioning. [DNS-01](https://letsencrypt.org/docs/challenge-types/#dns-01-challenge)
