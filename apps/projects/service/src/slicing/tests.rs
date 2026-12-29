@@ -12,6 +12,7 @@ use slicer_service::VerifiedInput;
 use std::os::unix::fs::PermissionsExt;
 use tokio::sync::Notify;
 
+mod device_save;
 mod machines;
 #[cfg(target_os = "linux")]
 mod orca;
@@ -264,6 +265,21 @@ async fn create_project(api: &Router) -> Value {
     serde_json::from_slice(&bytes).unwrap()
 }
 
+async fn library_source(api: &Router, project: &Value) -> Value {
+    let path = format!(
+        "/api/projects/library/{}/files",
+        project["id"].as_str().unwrap()
+    );
+    let (status, bytes) = request(api, send(&path).body(Body::empty()).unwrap()).await;
+    assert_eq!(status, StatusCode::OK);
+    let history: Value = serde_json::from_slice(&bytes).unwrap();
+    json!({"library": {
+        "project": project["id"],
+        "file": history["files"][0]["id"],
+        "revision": project["revision_id"],
+    }})
+}
+
 fn tool() -> (Arc<Controlled>, Engines) {
     let engine = Arc::new(Controlled {
         started: Notify::new(),
@@ -290,14 +306,7 @@ async fn exact_revision_and_profile_limit_download_and_explicit_save() {
     let api = &f.api;
     wait_for(api, "installed").await;
     let project = create_project(api).await;
-    let files = format!(
-        "/api/projects/library/{}/files",
-        project["id"].as_str().unwrap()
-    );
-    let (status, bytes) = request(api, send(&files).body(Body::empty()).unwrap()).await;
-    assert_eq!(status, StatusCode::OK);
-    let history: Value = serde_json::from_slice(&bytes).unwrap();
-    let source = json!({"library":{"project":project["id"],"file":history["files"][0]["id"],"revision":project["revision_id"]}});
+    let source = library_source(api, &project).await;
     let mut stale = source.clone();
     stale["library"]["file"] = json!(Uuid::new_v4());
     assert_eq!(

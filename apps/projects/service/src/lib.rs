@@ -38,8 +38,9 @@ use uuid::Uuid;
 pub use config::Config;
 pub use database::{Database, Engine, Pool};
 pub use library::{
-    Cleanup, LooseInput, ManagedStorage, ManagedStorageBindError, PROJECTS_OWNER, ServerSlice,
-    SliceLibrary, SliceSave, SliceSource, accounting,
+    Cleanup, DeviceSliceSave, DeviceSliceSaved, LooseInput, ManagedStorage,
+    ManagedStorageBindError, PROJECTS_OWNER, ServerSlice, SliceLibrary, SliceSave, SliceSource,
+    accounting,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use library::{ProjectTierOutcome, ProjectTierStatus, ProjectTierStep, ProjectTiering};

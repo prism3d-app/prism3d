@@ -320,6 +320,7 @@ async fn publish(
     let store::CreatedProject {
         project,
         revision_id,
+        ..
     } = store::insert(&mut tx, profile.0, input, location).await?;
     super::credit::record(&mut tx, revision_id, method, None, staged.embedded.as_ref()).await?;
     cleanup::stored(&mut tx, leftovers).await?;
