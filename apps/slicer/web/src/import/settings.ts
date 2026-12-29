@@ -65,7 +65,7 @@ function entriesOf(bytes: Uint8Array, format: "json" | "ini") {
   }
 }
 
-function profile(bytes: Uint8Array, path: string, format: "json" | "ini", warnings: Warning[]) {
+function profileValues(bytes: Uint8Array, path: string, format: "json" | "ini", warnings: Warning[]) {
   const values = new Map<string, Setting | readonly Setting[]>();
   const entries = entriesOf(bytes, format);
   if (!entries) {
@@ -79,13 +79,28 @@ function profile(bytes: Uint8Array, path: string, format: "json" | "ini", warnin
   return values;
 }
 
+/** Prefer the Bambu/Orca file for each role, but account for every recognized project part. */
+export function projectParts({ metadata }: Model, warnings: Warning[]) {
+  const json = metadata.get("metadata/project_settings.config");
+  const ini = metadata.get("metadata/slic3r_pe.config");
+  const model = metadata.get("metadata/model_settings.config");
+  const prusaModel = metadata.get("metadata/slic3r_pe_model.config");
+  const unsupported = metadata.get("metadata/prusaslicer3_project.json");
+  for (const skipped of [json && ini, model && prusaModel, unsupported]) {
+    if (skipped) warnings.push({ kind: "settings", path: skipped.path, key: null });
+  }
+  const profile = json ? { ...json, format: "json" as const } : ini && { ...ini, format: "ini" as const };
+  const table = model ?? prusaModel;
+  return { profile, table, isSlicerProject: [profile, table, unsupported].some(Boolean) };
+}
+
+export type ProjectParts = ReturnType<typeof projectParts>;
+
 /** Read settings as inert source data. They are neither an active profile nor commands to execute. */
-export function settings(model: Model, warnings: Warning[]): { values: Settings; bed: Bed | null } {
-  const config = model.metadata.get("metadata/project_settings.config");
-  const part = config ?? model.metadata.get("metadata/slic3r_pe.config");
-  if (!part) return { values: new Map(), bed: null };
-  const { path, bytes } = part;
-  const values = profile(bytes, path, config ? "json" : "ini", warnings);
+export function settings(profile: ProjectParts["profile"], warnings: Warning[]): { values: Settings; bed: Bed | null } {
+  if (!profile) return { values: new Map(), bed: null };
+  const { path, bytes, format } = profile;
+  const values = profileValues(bytes, path, format, warnings);
   const key = values.has("printable_area") ? "printable_area" : "bed_shape";
   const bed = bedShape(values.get(key));
   if (!bed && values.has(key)) warnings.push({ kind: "settings", path, key });

@@ -64,7 +64,7 @@ test("a STEP solid opens on its own plate with the isolated publication's kernel
   await openStep(page);
 });
 
-test("a two-plate 3MF lists unsupported paint and marks only the affected plate's part", async ({ page }) => {
+test("a two-plate 3MF lists skipped settings but marks only the part with unsupported paint", async ({ page }) => {
   const mesh = (id: number, name: string, paint: string) => `<object id="${id}" name="${name}"><mesh>
     <vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices>
     <triangles><triangle v1="0" v2="1" v3="2" ${paint}/></triangles></mesh></object>`;
@@ -82,11 +82,13 @@ test("a two-plate 3MF lists unsupported paint and marks only the affected plate'
     "Metadata/project_settings.config": strToU8(
       JSON.stringify({ printable_area: ["0x0", "200x0", "200x100", "0x100"] }),
     ),
+    "Metadata/Slic3r_PE.config": strToU8("layer_height = 0.3"),
   });
   await page
     .getByLabel("Device file")
     .setInputFiles({ name: "Kit.3mf", mimeType: "model/3mf", buffer: Buffer.from(bytes) });
   const alert = page.getByRole("alert");
+  await expect(alert.locator('[data-notice="settings"]')).toBeVisible();
   await expect(alert.locator('[data-notice="paint"]')).toBeVisible();
   await expect(page.getByRole("listitem").getByText("Frame")).toBeVisible();
   const mark = page.getByRole("img", { name: "Warning" });

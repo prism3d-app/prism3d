@@ -329,6 +329,41 @@ test("PrusaSlicer INI retains the authored bed and values, not guessed placement
   expect(other.warnings).toEqual([{ kind: "layout", plates: [1] }]);
 });
 
+test("a shadowed Prusa profile cannot split a JSON project's build across inferred beds", async () => {
+  const path = "Metadata/Slic3r_PE.CONFIG";
+  const project = await opened(item(1, 10, 10) + item(2, 250, 10), {
+    [path]: "layer_height = 0.3",
+    [projectSettings]: profile,
+  });
+  expect(project.settings.get("layer_height")).toBe("0.16");
+  expect(project.plates.map((p) => p.items.map((entry) => entry.id))).toEqual([[1, 2]]);
+  expect(project.plates[0]?.outside).toEqual([1]);
+  expect(project.warnings).toEqual([
+    { kind: "settings", path, key: null },
+    { kind: "layout", plates: [1] },
+  ]);
+});
+
+test("a second object table is listed without replacing the selected parts or plate assignments", async () => {
+  const path = "Metadata/Slic3r_PE_model.config";
+  const project = await opened(item(1, 10, 10), {
+    [modelSettings]: `<config><object id="1"><metadata key="name" value="Clip"/></object>${plate(1, instance(1, 0))}</config>`,
+    [path]: '<config><object id="1"><metadata key="name" value="Bracket"/></object></config>',
+  });
+  expect(project.objects.get(1)?.name).toBe("Clip");
+  expect(project.plates[0]?.name).toBe("Kit 1");
+  expect(project.warnings).toEqual([{ kind: "settings", path, key: null }]);
+});
+
+test("an unsupported PrusaSlicer 3 project reports its settings file and keeps the original placement", async () => {
+  const path = "Metadata/PrusaSlicer3_project.json";
+  const project = await opened(item(1, 14, 27), { [path]: '{"layer_height":0.12}' }, "PrusaSlicer-3.0.0");
+  expect(project.isSlicerProject).toBe(true);
+  expect(project.settings.size).toBe(0);
+  expect(project.plates[0]?.items[0]?.matrix.slice(9)).toEqual([14, 27, 0]);
+  expect(project.warnings).toEqual([{ kind: "settings", path, key: null }]);
+});
+
 test("invalid or ambiguous references report the offending table without losing any model", async () => {
   for (const record of [
     "<notconfig/>",

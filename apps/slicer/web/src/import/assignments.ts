@@ -1,7 +1,7 @@
 import { ArchiveError } from "@prism3d/shared/archive";
 import { type QualifiedTag, xmlReader } from "@prism3d/shared/model-xml";
 import type { BuildItem } from "@prism3d/shared/three-mf";
-import type { Model, Warning } from "./settings";
+import type { Model, ProjectParts, Warning } from "./settings";
 import { addRegion, id, type ObjectRecord, type ObjectSettings, objects } from "./volumes";
 
 type Fields = Map<string, string>;
@@ -126,10 +126,8 @@ function assign(model: Model, list: readonly Membership[], path: string, copies:
   };
 }
 
-export function assignments(model: Model, warnings: Warning[]) {
+export function assignments(model: Model, part: ProjectParts["table"], warnings: Warning[]) {
   let details = new Map<number, ObjectSettings>();
-  const part =
-    model.metadata.get("metadata/model_settings.config") ?? model.metadata.get("metadata/slic3r_pe_model.config");
   if (!part) return { listed: null, objects: details };
   const { reader, list, records } = modelSettings(part.path);
   try {

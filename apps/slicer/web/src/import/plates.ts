@@ -3,7 +3,7 @@ import { type ReadThreeMf, readThreeMf } from "@prism3d/shared/three-mf";
 import { assignments } from "./assignments";
 import { locatePlates, type Plate, prusaPlates, singlePlate } from "./layout";
 import { type Painting, painting } from "./paint";
-import { type Bed, type Model, type Settings, settings, type Warning } from "./settings";
+import { type Bed, type Model, projectParts, type Settings, settings, type Warning } from "./settings";
 import type { ObjectSettings } from "./volumes";
 
 export interface Project {
@@ -21,25 +21,16 @@ export interface Project {
 
 type Opened = Project | { readonly status: "sliced" } | Exclude<ReadThreeMf, { status: "ready" }>;
 
-function isProject(model: Model) {
-  return [
-    "project_settings.config",
-    "model_settings.config",
-    "slic3r_pe.config",
-    "slic3r_pe_model.config",
-    "prusaslicer3_project.json",
-  ].some((file) => model.metadata.has(`metadata/${file}`));
-}
-
 function layout(
   model: Model,
   bed: Bed | null,
+  inferPrusaBeds: boolean,
   application: string | null,
   listed: ReturnType<typeof assignments>["listed"],
 ) {
   if (!listed) {
     const first = singlePlate(model.items, bed);
-    if (bed && first.outside.length && model.metadata.has("metadata/slic3r_pe.config")) {
+    if (bed && first.outside.length && inferPrusaBeds) {
       return prusaPlates(model.items, bed, application) ?? [first];
     }
     return [first];
@@ -54,11 +45,12 @@ function layout(
 
 function project(source: Model): Project {
   const warnings: Warning[] = [];
-  const { values, bed } = settings(source, warnings);
+  const parts = projectParts(source, warnings);
+  const { values, bed } = settings(parts.profile, warnings);
   const application = source.documents.get(source.model)?.metadata.get("Application") ?? null;
-  const { listed, objects } = assignments(source, warnings);
+  const { listed, objects } = assignments(source, parts.table, warnings);
   const paint = painting(source, warnings);
-  const plates = layout(source, bed, application, listed);
+  const plates = layout(source, bed, parts.profile?.format === "ini", application, listed);
   const unknown = plates.filter(({ origin }) => !origin).map(({ number }) => number);
   if (unknown.length) warnings.push({ kind: "layout", plates: unknown });
   for (const document of source.documents.values()) {
@@ -68,7 +60,7 @@ function project(source: Model): Project {
     status: "ready",
     source,
     application,
-    isSlicerProject: isProject(source),
+    isSlicerProject: parts.isSlicerProject,
     bed,
     settings: values,
     objects,
