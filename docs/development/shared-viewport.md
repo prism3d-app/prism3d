@@ -96,13 +96,15 @@ motion, collapse and keyboard behavior. An accepted file can still contain a pla
 to draw; its part list and imported settings remain usable.
 
 Slicer's **Measure** uses the same card as CAD but not the solid-geometry query. It intersects the
-clicked sight line with the visible triangles of the active plate, applying each occurrence's
-draw transform and taking the frontmost hit. It reports approximate straight-line distance between
-two hit points and, when both triangles define planes, the smaller angle between those planes.
-It does not report whole-face distances or infer diameters from triangle edges. The picker scans
-only on a click, with a 100,000-triangle limit across visible occurrences. A plate or geometry
-change discards the picks; toolpaths have no Measure control. The measurement never changes the
-open file or its placements.
+clicked sight line with visible triangles on the active plate, applying the draw transform for each
+occurrence and taking the frontmost hit. Point mode measures clicked locations; Edge picks a visible
+boundary or crease segment; Face groups adjacent coplanar triangles, keeping the actual trimmed patch
+and its holes. Mixed picks measure the shortest distance between their finite primitives, not between
+their clicks or infinite supporting planes. Two edges or two faces also give the smaller angle. All
+values are mesh-derived; Measure does not infer diameter from an arbitrary triangle edge. Work is
+triggered by a click, with the existing 100,000-triangle limit across visible occurrences and a separate
+pair-work limit for shortest distances. A plate or geometry change discards the picks; toolpaths have
+no Measure control. The measurement never changes the open file or its placements.
 
 ## Opening from Library
 
@@ -187,7 +189,7 @@ lockfile, start the server from the repository root and leave it running for the
 docker run --rm --init --platform linux/amd64 --name prism3d-toolpath-browser \
   --shm-size=1gb -p 127.0.0.1::3000 \
   -v "$PWD/e2e/node_modules:/suite/node_modules:ro" -w /suite \
-  mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5 \
+  "$(yq -r '.services.chromium.image' e2e/screenshots.yaml)" \
   node node_modules/playwright/cli.js run-server --host 0.0.0.0 --port 3000
 ```
 

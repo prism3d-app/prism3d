@@ -724,8 +724,6 @@ async fn serves_only_canonical_workspace_documents_and_the_existing_project_asse
         "/workspace/library/projects/d4464fe5-f670-41c5-a3a0-becd71e938ff?from=bookmark",
         "/workspace/cad",
         "/workspace/slicer?from=bookmark",
-        "/workspace/uploads",
-        "/workspace/uploads/d4464fe5-f670-41c5-a3a0-becd71e938ff",
     ] {
         let response = get(path).await.unwrap();
         assert_eq!(response.status(), 200, "{path}");
@@ -767,7 +765,10 @@ async fn serves_only_canonical_workspace_documents_and_the_existing_project_asse
         "/workspace/library/projects",
         "/workspace/library/projects/not-a-uuid",
         "/workspace/library/projects/d4464fe5-f670-41c5-a3a0-becd71e938ff/extra",
-        "/workspace/uploads/does-not-exist",
+        "/workspace/uploads",
+        "/workspace/uploads/d4464fe5-f670-41c5-a3a0-becd71e938ff",
+        "/printers/queue/uploads",
+        "/printers/queue/uploads/d4464fe5-f670-41c5-a3a0-becd71e938ff",
     ] {
         assert_eq!(get(path).await.unwrap().status(), 404, "{path}");
     }

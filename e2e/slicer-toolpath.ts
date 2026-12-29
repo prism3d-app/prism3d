@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { buffer } from "node:stream/consumers";
 import { expect, type Locator, type Page, type Route, type TestInfo } from "@playwright/test";
 import type { ViewportView } from "../shared/web/src/viewport/surface";
-import { importClip, originalLink } from "./projects-owner-files";
+import { download, importClip, originalLink } from "./projects-owner-files";
 
 const title = "Layer preview fixture";
 const name = "Frame.gcode";
@@ -131,4 +132,7 @@ export async function previewEarlierToolpath(page: Page, info: TestInfo, dark: b
   await expect(page.getByText(`${title} / Sliced revision 1`)).toBeVisible();
   await page.unroute(href, hold);
   await inspectPath(page, href, info);
+  const original = await download(page, "Download");
+  expect(original.suggestedFilename()).toBe(name);
+  expect(await buffer(await original.createReadStream())).toEqual(Buffer.from(framePath()));
 }

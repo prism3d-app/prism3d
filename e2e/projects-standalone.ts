@@ -17,17 +17,18 @@ const discover = "/workspace/discover";
 const intake = "/workspace/library/import";
 const settings = "/settings?category=projects";
 
-async function openUploadHelp(page: Page) {
+async function openImportHelp(page: Page) {
   const help = page.getByRole("link", { name: "Help", exact: true });
   await help.click();
   await expect(page).toHaveURL("/help");
   await expect(page.getByRole("heading", { name: "Help", level: 1 })).toBeVisible();
   await expect(page.getByRole("main").getByRole("region")).toHaveCount(5);
   await expect(help).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("region", { name: "Print queue" })).toHaveCount(0);
   const topics = page.getByRole("region", { name: "Library" }).getByRole("listitem");
+  await expect(topics.locator('a[href="/help/projects/print-uploads"]')).toHaveCount(0);
   await topics.locator('a[href="/help/projects/import"]').click();
-  await page.getByRole("article").locator('a[href="/help/projects/print-uploads"]').click();
-  await expect(page).toHaveURL("/help/projects/print-uploads");
+  await expect(page).toHaveURL("/help/projects/import");
   await expect(page.getByRole("article")).toBeVisible();
 }
 
@@ -108,7 +109,14 @@ async function enterWorkspace(page: Page) {
     "help",
     "settings",
   ]);
-  expect((await page.request.get("/printers/queue", { maxRedirects: 0 })).status()).toBe(404);
+  for (const path of [
+    "/printers/queue",
+    "/printers/queue/uploads",
+    "/printers/queue/uploads/a-plate",
+    "/workspace/uploads",
+  ]) {
+    expect((await page.request.get(path, { maxRedirects: 0 })).status(), path).toBe(404);
+  }
   return nav;
 }
 
@@ -122,7 +130,7 @@ test("standalone Projects uses verified identity, the release frame and its own 
   await expect(page).toHaveURL("/workspace/slicer");
   await openStep(page);
   await page.getByRole("button", { name: "Open…" }).click();
-  await openUploadHelp(page);
+  await openImportHelp(page);
   await (await workspaceLink(nav, "Library")).click();
   await page.getByRole("main").getByRole("link", { name: "Add to Library", exact: true }).click();
   await expect(page).toHaveURL(intake);
@@ -138,12 +146,9 @@ test("standalone Projects uses verified identity, the release frame and its own 
   await expect(page.getByRole("heading", { name: "Discover", level: 1, exact: true })).toBeVisible();
   await expect(await workspaceLink(nav, "Discover")).toHaveAttribute("aria-current", "page");
   await page.getByRole("link", { name: "Help", exact: true }).click();
-  await expect(page).toHaveURL("/help/projects/print-uploads");
+  await expect(page).toHaveURL("/help/projects/import");
   same();
 
-  await page.goto("/workspace/uploads?from=bookmark");
-  await expect(page.getByRole("heading", { name: "Your print uploads" })).toBeVisible();
-  await expect(nav.getByRole("link", { name: "Library", exact: true })).toHaveAttribute("aria-current", "page");
   await page.goto(`${library}?from=bookmark`);
   await expect(page.getByRole("heading", { name: "Library", level: 1, exact: true })).toBeVisible();
   await expect(await workspaceLink(nav, "Library")).toHaveAttribute("aria-current", "page");

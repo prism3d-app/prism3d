@@ -47,6 +47,7 @@ const publications: Readonly<Record<string, () => Promise<unknown>>> = {
   "@prism3d/filament/spool": () => import("../../../../apps/filament/web/src/elements/spool/spool"),
   "@prism3d/automations/page": () => import("../../../../apps/automations/web/src/elements/page/page"),
   "@prism3d/production/page": () => import("../../../../apps/production/web/src/elements/page/page"),
+  "@prism3d/production/uploads": () => import("../../../../apps/production/web/src/elements/uploads/uploads"),
   "@prism3d/help/page": () => import("../../../../apps/help/web/src/elements/page/page"),
   "@prism3d/help/panel": () => import("../../../../apps/help/web/src/elements/panel/panel"),
   "@prism3d/settings/page": () => import("../../../../apps/settings/web/src/elements/page/page"),
@@ -60,6 +61,8 @@ const publications: Readonly<Record<string, () => Promise<unknown>>> = {
   "@prism3d/cad/start": () => import("../../../../apps/cad/web/src/elements/start/start"),
   "@prism3d/slicer/page": () => import("../../../../apps/slicer/web/src/elements/page/page"),
   "@prism3d/projects/page": () => import("../../../../apps/projects/web/src/elements/page/page"),
+  "@prism3d/projects/print-uploads": () =>
+    import("../../../../apps/projects/web/src/elements/print-uploads/print-uploads"),
   "@prism3d/projects/library": () => import("../../../../apps/projects/web/src/elements/library/library"),
   "@prism3d/projects/settings": () => import("../../../../apps/projects/web/src/elements/settings/settings"),
   "@prism3d/projects/connected-account": () =>

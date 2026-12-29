@@ -23,6 +23,7 @@ use prism3d_host::{
     admission, bundle_routes, help_documents, host_routes, read_settings_key, settings_routes,
     supervisor_settings_routes,
 };
+use prism3d_identity::Host;
 use prism3d_identity::cookie::Way;
 use prism3d_identity::ingress::Ingress;
 use prism3d_identity::sign_in::Target;
@@ -299,6 +300,8 @@ async fn absent_apps_do_not_serve_their_documents() {
         "/filament",
         "/projects",
         "/printers/queue",
+        "/printers/queue/uploads",
+        "/printers/queue/uploads/d4464fe5-f670-41c5-a3a0-becd71e938ff",
         "/printers/maintenance",
         "/printers/parts",
         "/printers/timelapses",
@@ -339,6 +342,8 @@ async fn the_workshop_does_not_serve_retired_workspace_paths_or_uninstalled_edit
     for path in [
         "/workspace/cad",
         "/workspace/slicer",
+        "/workspace/uploads",
+        "/workspace/uploads/d4464fe5-f670-41c5-a3a0-becd71e938ff",
         "/library",
         "/library/import",
         "/projects",
@@ -652,20 +657,129 @@ async fn the_workshop_document_routes_follow_the_selected_profile() {
         } else {
             assert_eq!(response.status(), StatusCode::NOT_FOUND);
         }
+        for path in [
+            "/printers/queue",
+            "/printers/queue/uploads",
+            "/printers/queue/uploads/d4464fe5-f670-41c5-a3a0-becd71e938ff",
+        ] {
+            assert_eq!(
+                server.get(path).await.status(),
+                StatusCode::NOT_FOUND,
+                "{path}"
+            );
+            assert_eq!(
+                server.get_as_user(path).await.status(),
+                StatusCode::NOT_FOUND,
+                "{path}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn queue_and_upload_documents_require_the_same_current_signed_in_profile() {
+    let database = database().await;
+    user(&database.pool, &[]).await;
+    let host = host(&database.pool).await;
+    let index = host.web_index.as_deref().unwrap().to_owned();
+    let server = workflow_server(host).await;
+    let bookmarks = [
+        (
+            "/printers/queue?from=bookmark",
+            "/login?next=%2Fprinters%2Fqueue%3Ffrom%3Dbookmark",
+        ),
+        (
+            "/printers/queue/uploads",
+            "/login?next=%2Fprinters%2Fqueue%2Fuploads",
+        ),
+        (
+            "/printers/queue/uploads/d4464fe5-f670-41c5-a3a0-becd71e938f%66?from=saved+link&view=files%23notes",
+            "/login?next=%2Fprinters%2Fqueue%2Fuploads%2Fd4464fe5-f670-41c5-a3a0-becd71e938f%2566%3Ffrom%3Dsaved%2Blink%26view%3Dfiles%2523notes",
+        ),
+    ];
+    let request = |path, version| {
+        server
+            .client
+            .get(format!("{}{path}", server.origin))
+            .headers(session_headers(Way::Passkey(PASSKEY), version))
+            .send()
+    };
+    for (path, login) in bookmarks {
+        let signed_out = server.get(path).await;
+        assert_eq!(signed_out.status(), StatusCode::SEE_OTHER, "{path}");
+        assert_eq!(signed_out.headers()[header::LOCATION], login, "{path}");
+
+        let signed_in = request(path, VERSION).await.unwrap();
+        assert_eq!(signed_in.status(), StatusCode::OK, "{path}");
+        assert_eq!(signed_in.headers()["x-prism3d-document"], "host", "{path}");
         assert_eq!(
-            server.get_as_user("/printers/queue").await.status(),
-            StatusCode::NOT_FOUND,
+            signed_in.headers()[header::CACHE_CONTROL],
+            "private, no-store",
+            "{path}"
+        );
+        assert_eq!(signed_in.text().await.unwrap(), index, "{path}");
+
+        let revoked = request(path, VERSION + 1).await.unwrap();
+        assert_eq!(revoked.status(), StatusCode::SEE_OTHER, "{path}");
+        assert_eq!(revoked.headers()[header::LOCATION], login, "{path}");
+    }
+
+    support::close(&database.pool).await;
+    for (path, _) in bookmarks {
+        assert_eq!(
+            request(path, VERSION).await.unwrap().status(),
+            StatusCode::SERVICE_UNAVAILABLE,
+            "{path}"
         );
     }
 }
 
 #[tokio::test]
-async fn production_requires_a_current_signed_in_profile() {
+async fn the_workflow_does_not_redirect_unknown_upload_paths_to_sign_in() {
     let database = database().await;
     user(&database.pool, &[]).await;
-    let host = host(&database.pool).await;
-    let index = host.web_index.as_deref().unwrap().to_owned();
-    let server = Server::start(bundle_routes(
+    let server = workflow_server(host(&database.pool).await).await;
+    for path in [
+        "/workspace/uploads",
+        "/workspace/uploads/d4464fe5-f670-41c5-a3a0-becd71e938ff",
+        "/printers/queue/uploads/",
+        "/printers/queue/uploads/not-a-uuid",
+        "/printers/queue/uploads/d4464fe5-f670-41c5-a3a0-becd71e938ff%2Fextra",
+        "/printers/queue/uploads/d4464fe5-f670-41c5-a3a0-becd71e938ff/extra",
+        "/printers/queue/uploads-more",
+    ] {
+        for response in [server.get(path).await, server.get_as_user(path).await] {
+            assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+            assert!(!response.headers().contains_key(header::LOCATION), "{path}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn upload_documents_admit_head_but_not_writes() {
+    let database = database().await;
+    user(&database.pool, &[]).await;
+    let server = workflow_server(host(&database.pool).await).await;
+    let url = format!(
+        "{}/printers/queue/uploads/d4464fe5-f670-41c5-a3a0-becd71e938ff",
+        server.origin
+    );
+    let head = server
+        .client
+        .head(&url)
+        .headers(session_headers(Way::Passkey(PASSKEY), VERSION))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(head.status(), StatusCode::OK);
+    assert!(head.bytes().await.unwrap().is_empty());
+    let write = server.client.post(url).send().await.unwrap();
+    assert_eq!(write.status(), StatusCode::METHOD_NOT_ALLOWED);
+    assert!(!write.headers().contains_key(header::LOCATION));
+}
+
+async fn workflow_server(host: Host) -> Server {
+    Server::start(bundle_routes(
         host,
         Path::new("no-web-build"),
         Some((
@@ -674,41 +788,7 @@ async fn production_requires_a_current_signed_in_profile() {
         )),
         Router::new(),
     ))
-    .await;
-
-    let signed_out = server.get("/printers/queue?from=bookmark").await;
-    assert_eq!(signed_out.status(), StatusCode::SEE_OTHER);
-    assert_eq!(
-        signed_out.headers()[header::LOCATION],
-        "/login?next=%2Fprinters%2Fqueue%3Ffrom%3Dbookmark"
-    );
-    let request = |version| {
-        server
-            .client
-            .get(format!("{}/printers/queue", server.origin))
-            .headers(session_headers(Way::Passkey(PASSKEY), version))
-            .send()
-    };
-    let signed_in = request(VERSION).await.unwrap();
-    assert_eq!(signed_in.status(), StatusCode::OK);
-    assert_eq!(
-        signed_in.headers()[header::CACHE_CONTROL],
-        "private, no-store"
-    );
-    assert_eq!(signed_in.text().await.unwrap(), index);
-
-    let revoked = request(VERSION + 1).await.unwrap();
-    assert_eq!(revoked.status(), StatusCode::SEE_OTHER);
-    assert_eq!(
-        revoked.headers()[header::LOCATION],
-        "/login?next=%2Fprinters%2Fqueue"
-    );
-
-    support::close(&database.pool).await;
-    assert_eq!(
-        request(VERSION).await.unwrap().status(),
-        StatusCode::SERVICE_UNAVAILABLE
-    );
+    .await
 }
 
 #[tokio::test]

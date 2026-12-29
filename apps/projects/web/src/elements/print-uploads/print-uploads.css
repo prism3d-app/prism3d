@@ -60,7 +60,11 @@ projects-print-uploads .projects-print-uploads-trail {
 }
 
 projects-print-uploads .projects-print-uploads-trail {
+  gap: var(--space-12);
   color: var(--muted);
+}
+
+projects-print-uploads .projects-print-uploads-current {
   font: var(--type-label);
   letter-spacing: 0.04em;
   text-transform: uppercase;

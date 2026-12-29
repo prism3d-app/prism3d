@@ -9,7 +9,7 @@ const toggle = (page: Page) => view(page).getByRole("button", { name: "Measure",
 const card = (page: Page) => view(page).getByRole("region", { name: "Measure" });
 const picks = (page: Page) => card(page).locator(".viewport-view-measure-part");
 
-/** Two 3MF plates share the same mesh. The first has a horizontal and a sloping triangle. */
+/** Two 3MF plates share a mesh with a two-triangle flat face and one sloping triangle. */
 function plates() {
   const vertices = [
     [0, 0, 0],
@@ -17,9 +17,10 @@ function plates() {
     [0, 12, 0],
     [24, 0, 0],
     [12, 12, 12],
+    [12, 12, 0],
   ].map(([x, y, z]) => `<vertex x="${x}" y="${y}" z="${z}"/>`);
   const mesh = `<mesh><vertices>${vertices.join("")}</vertices><triangles>
-    <triangle v1="0" v2="1" v3="2"/><triangle v1="1" v2="3" v3="4"/>
+    <triangle v1="0" v2="1" v3="2"/><triangle v1="1" v2="5" v3="2"/><triangle v1="1" v2="3" v3="4"/>
     </triangles></mesh>`;
   const plate = (id: number) => `<plate><metadata key="plater_id" value="${id}"/>
     <model_instance><metadata key="object_id" value="${id}"/><metadata key="instance_id" value="0"/></model_instance></plate>`;
@@ -131,4 +132,41 @@ test("clear, Escape, and switching plates discard temporary picks", async ({ pag
   await view(page).getByRole("button", { name: "Close Measure" }).click();
   await expect(toggle(page)).toBeFocused();
   await expect(card(page)).toHaveCount(0);
+});
+
+test("face and edge modes measure mesh features, not tessellation diagonals or click locations", async ({
+  page,
+  context,
+}, info) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await toggle(page).click();
+  const kind = view(page).getByRole("combobox", { name: "Measure pick type" });
+
+  await kind.selectOption("face");
+  await clickLocation(page, [24, 26, 4]);
+  await expect(card(page).getByText("576.00 mm²", { exact: true })).toBeVisible();
+  await info.attach("Measured planar face", { body: await page.screenshot(), contentType: "image/png" });
+  await clickLocation(page, [24, 50, 7]);
+  await expect(card(page).getByText("Shortest distance", { exact: true })).toBeVisible();
+  await expect(card(page).getByText("0.00 mm", { exact: true })).toBeVisible();
+  await expect(card(page).getByText("26.57°", { exact: true })).toBeVisible();
+
+  await expect(card(page).getByText(/Approximate/)).toBeVisible();
+  await view(page).getByRole("button", { name: "Clear measured points" }).click();
+  await kind.selectOption("edge");
+  await clickLocation(page, [18, 32, 4]);
+  await expect(picks(page)).toHaveCount(0);
+  await expect(card(page).getByText(/No visible mesh edge/)).toBeVisible();
+  await clickLocation(page, [18, 20.5, 4]);
+  await expect(card(page).getByText("24.00 mm", { exact: true })).toBeVisible();
+  await info.attach("Measured mesh edge", { body: await page.screenshot(), contentType: "image/png" });
+  await card(page).getByRole("button", { name: "Copy length" }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("24.00 mm");
+
+  await kind.selectOption("face");
+  await clickLocation(page, [24, 50, 7]);
+  await expect(card(page).getByText("Shortest distance", { exact: true })).toBeVisible();
+  await expect(card(page).getByText("24.00 mm", { exact: true })).toBeVisible();
+  await expect(card(page).getByText("Plane angle", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Plate 01" })).toHaveAttribute("aria-pressed", "true");
 });

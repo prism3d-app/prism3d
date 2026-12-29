@@ -27,9 +27,10 @@ scripts that initiate pairing, or automatic redirect. No LAN session traffic the
 Supply the trusted link to other people directly, e.g. in an invitation.
 
 The Compose discovery listener and startup `workshop_origin` field provide
-directions and the configured address. The field is not a TLS readiness result;
-the browser still verifies the origin. The console QR and managed provisioning
-are not part of this entry path yet.
+directions and the configured address. The operator's `workshop-address`
+command shows the same origin and an address-only QR for off-host HTTPS.
+Neither the field nor the QR is a TLS readiness result; the browser still
+verifies the origin. Managed provisioning is not part of this entry path yet.
 
 The browser must verify the certificate chain, time and exact host. Require
 the configured origin on authentication requests; never construct it from a

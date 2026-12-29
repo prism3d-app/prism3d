@@ -29,7 +29,7 @@ test.each([
   "/workspace/discover?source=search",
   "/workspace/library/import?source=listing",
   "/workspace/library/projects/part%201?from=bookmark",
-  "/workspace/uploads/first-fit",
+  "/printers/queue/uploads/d4464fe5-f670-41c5-a3a0-becd71e938ff",
   "/workspace/cad",
   "/workspace/slicer",
 ])("a protected destination at %s preserves the exact local return", async (next) => {
@@ -38,6 +38,15 @@ test.each([
   expect(screen.queryByRole("link", { name: "Back to workshop" })).toBeNull();
   expect(providerUrl(link).searchParams.get("next")).toBe(next);
   expect(element.shadowRoot).toBeNull();
+});
+
+test.each([
+  "/printers/queue",
+  "/printers/queue/uploads",
+  "/printers/queue/uploads/d4464fe5-f670-41c5-a3a0-becd71e938ff",
+])("names Print queue for its protected page %s", async (next) => {
+  open(`?next=${encodeURIComponent(next)}`, { providers: [provider, other] });
+  await screen.findByText("Sign in to continue to Print queue.");
 });
 
 test.each(["?view=files", "?view=files#revision-in-next"])(

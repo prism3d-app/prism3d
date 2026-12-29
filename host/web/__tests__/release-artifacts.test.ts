@@ -198,8 +198,6 @@ test("bundled Projects uses the same release manifest as the workshop", async ()
       "/workspace/discover",
       "/workspace/library/import",
       "/workspace/library/projects/{id}",
-      "/workspace/uploads",
-      "/workspace/uploads/{id}",
     ]),
   );
 });
@@ -207,7 +205,11 @@ test("bundled Projects uses the same release manifest as the workshop", async ()
 test("only workflow-enabled documents map the Print queue publication", async () => {
   const workshop = await readDocument("workshop", "/", "with-workflow.html");
   const production = readAppBuild("production").manifest;
-  expect(production.routes).toEqual([{ path: "/printers/queue", element: "production-page" }]);
+  expect(production.routes).toEqual([
+    { path: "/printers/queue", element: "production-page" },
+    { path: "/printers/queue/uploads", element: "production-uploads", returns: false },
+    { path: "/printers/queue/uploads/{id}", element: "production-uploads", returns: false },
+  ]);
   expectOwnerAssets(workshop, "production", "/");
   expect(workshop.manifest.apps.map(({ id }) => id)).toEqual([
     "printers",

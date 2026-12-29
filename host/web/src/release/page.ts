@@ -65,7 +65,7 @@ export function takeFocus(main: HTMLElement) {
   main.focus({ preventScroll: true });
 }
 
-const addressFollowers = new Set(["filament-inventory", "projects-page", "settings-page"]);
+const addressFollowers = new Set(["filament-inventory", "projects-page", "production-uploads", "settings-page"]);
 
 /** These pages handle Back and Forward within their own section. */
 export const followsAddress = (tag: string | undefined) => tag !== undefined && addressFollowers.has(tag);
