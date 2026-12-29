@@ -46,13 +46,8 @@ export class OcctEngine implements Engine {
   importStep(step: string, source: Uint8Array) {
     const read = this.#prepared.take(source);
     if (read.status !== "ready") return read;
-    try {
-      const bodies = namedStepSolids(this.#kernel, step, read.solids).map((solid) => this.#own(solid));
-      return { status: read.status, bodies };
-    } catch (error) {
-      for (const shape of read.solids) this.#kernel.release(shape);
-      throw error;
-    }
+    const bodies = namedStepSolids(this.#kernel, step, read.solids).map((solid) => this.#own(solid));
+    return { status: read.status, bodies };
   }
 
   extrude(step: string, profile: Profile, length: number): Body {

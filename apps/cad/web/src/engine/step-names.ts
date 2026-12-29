@@ -12,15 +12,20 @@ interface Budget {
   bytes: number;
 }
 
-/** `import` v1 uses the existing placed solid order, but never the kernel's face order as an identity. */
+/** `import` v1 keeps placed solid order, not kernel face order. Releases the transferred solids on failure. */
 export function namedStepSolids(kernel: FaceReader, step: string, solids: readonly ShapeHandle[]): Named[] {
   const budget = { faces: FACE_LIMIT, bytes: BYTE_LIMIT };
-  return solids.map((shape, at) => ({
-    shape,
-    names: namesOf(step, at + 1, signaturesOf(kernel, shape, budget)),
-    // A signature can fail or repeat, and boolean history can omit a face.
-    allowsUnnamed: true,
-  }));
+  try {
+    return solids.map((shape, at) => ({
+      shape,
+      names: namesOf(step, at + 1, signaturesOf(kernel, shape, budget)),
+      // A signature can fail or repeat, and boolean history can omit a face.
+      allowsUnnamed: true,
+    }));
+  } catch (error) {
+    for (const solid of solids) kernel.release(solid);
+    throw error;
+  }
 }
 
 function namesOf(step: string, body: number, keys: readonly string[]): Named["names"] {

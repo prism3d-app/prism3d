@@ -62,3 +62,12 @@ test("serialization and counting limits leave usable solids without names and re
   expect(namedStepSolids(bigFace.kernel, "s_imported", [body, other]).map(({ names }) => names)).toEqual([[], []]);
   expect(bigFace.released).toEqual([11]);
 });
+
+test("an unexpected serialization fault releases both the temporary faces and the transferred solids", () => {
+  const fault = new Error("Unexpected serialization fault");
+  const broken = reader([11, 12], () => {
+    throw fault;
+  });
+  expect(() => namedStepSolids(broken.kernel, "s_imported", [body, other])).toThrow(fault);
+  expect(broken.released).toEqual([11, 12, body, other]);
+});
