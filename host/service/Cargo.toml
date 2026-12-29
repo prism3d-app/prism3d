@@ -8,6 +8,7 @@ description = "Prism3D host configuration, sign-in and shell composition."
 
 [features]
 power-fixture = ["prism3d-home-assistant/power-fixture"]
+notification-fixture = []
 
 [dependencies]
 axum = "0.8"

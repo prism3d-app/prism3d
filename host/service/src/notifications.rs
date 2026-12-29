@@ -2,6 +2,7 @@
 //! contacting a provider. No retry on cancellation, crash or ambiguous failure.
 
 mod attachment;
+pub mod automation;
 mod ntfy;
 mod settings;
 mod store;
@@ -48,8 +49,14 @@ pub async fn checked_settings_key(
 /// Host port for one caller. The Supervisor supplies its runtime connection
 /// only in the App; it is never stored in a destination.
 pub struct Delivery {
-    pool: Pool,
     access: Access,
+    sender: Sender,
+}
+
+/// One implementation of claims and wire delivery, independent of the
+/// capability that admitted an attempt.
+struct Sender {
+    pool: Pool,
     key: Option<Arc<SettingsKey>>,
     supervisor: Option<Ingress>,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -58,19 +65,31 @@ pub struct Delivery {
 
 #[derive(Clone, Copy)]
 struct Attempt {
-    caller: &'static str,
+    caller: Scope,
     action: ActionId,
     destination: Destination,
 }
 
+#[derive(Clone, Copy)]
+enum Scope {
+    Text(Caller),
+    Automations,
+}
+
+impl Scope {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Text(Caller::Machines) => "machines",
+            Self::Text(Caller::Storage) => "storage",
+            Self::Automations => "automations",
+        }
+    }
+}
+
 impl Attempt {
     fn new(caller: Caller, action: ActionId, destination: Destination) -> Self {
-        let caller = match caller {
-            Caller::Machines => "machines",
-            Caller::Storage => "storage",
-        };
         Self {
-            caller,
+            caller: Scope::Text(caller),
             action,
             destination,
         }
@@ -113,19 +132,27 @@ impl Delivery {
         supervisor: Option<Ingress>,
     ) -> Self {
         Self {
-            pool,
             access,
-            key,
-            supervisor,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            warning_claims: None,
+            sender: Sender::new(pool, key, supervisor),
         }
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn for_warnings(mut self, claims: prism3d_storage::registry::WarningClaims) -> Self {
-        self.warning_claims = Some(claims);
+        self.sender.warning_claims = Some(claims);
         self
+    }
+}
+
+impl Sender {
+    fn new(pool: Pool, key: Option<Arc<SettingsKey>>, supervisor: Option<Ingress>) -> Self {
+        Self {
+            pool,
+            key,
+            supervisor,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            warning_claims: None,
+        }
     }
 
     async fn commit_claim(&self, tx: Transaction<'static>, _action: ActionId) -> Result<(), Error> {
@@ -260,7 +287,9 @@ impl Notifications for Delivery {
     fn destinations<'a>(&'a self, grant: &'a Grant) -> Operation<'a, Vec<Destination>> {
         Box::pin(async move {
             self.access.authorize(grant)?;
-            let rows = store::enabled(&self.pool).await.map_err(unavailable)?;
+            let rows = store::enabled(&self.sender.pool)
+                .await
+                .map_err(unavailable)?;
             Ok(rows
                 .into_iter()
                 .map(|(id, revision)| Destination {
@@ -281,7 +310,8 @@ impl Notifications for Delivery {
         Box::pin(async move {
             let caller = self.access.authorize(grant)?;
             let attempt = Attempt::new(caller, action, destination);
-            self.attempt(attempt, message(caller, content)?, Photo::Off)
+            self.sender
+                .attempt(attempt, message(caller, content)?, Photo::Off)
                 .await
         })
     }
@@ -295,7 +325,7 @@ impl Notifications for Delivery {
         Box::pin(async move {
             let caller = self.access.authorize(grant)?;
             Attempt::new(caller, action, destination)
-                .receipt(&self.pool)
+                .receipt(&self.sender.pool)
                 .await
         })
     }
@@ -307,10 +337,12 @@ impl Attachments for Delivery {
             if self.access.authorize(grant)? != Caller::Machines {
                 return Err(Error::Forbidden);
             }
-            let Some(key) = self.key.as_deref() else {
+            let Some(key) = self.sender.key.as_deref() else {
                 return Ok(Vec::new());
             };
-            let rows = store::enabled_ntfy(&self.pool).await.map_err(unavailable)?;
+            let rows = store::enabled_ntfy(&self.sender.pool)
+                .await
+                .map_err(unavailable)?;
             Ok(rows
                 .into_iter()
                 .filter(|(id, _, sealed)| {
@@ -338,7 +370,8 @@ impl Attachments for Delivery {
                 return Err(Error::Forbidden);
             }
             let attempt = Attempt::new(caller, action, destination);
-            self.attempt(attempt, message(caller, Content::Printer(text))?, photo)
+            self.sender
+                .attempt(attempt, message(caller, Content::Printer(text))?, photo)
                 .await
         })
     }

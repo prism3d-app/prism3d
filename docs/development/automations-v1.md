@@ -27,12 +27,18 @@ retry an ordinary read.
 
 Supply the same local Host audience as the caller, independently verified
 Host and owner histories, and the registered owners' actual gates and
-notification sources. `Delivery::admin` supplies request-local checks for
-historical references and enabled destinations. `Delivery::bind` receives
-the exact background grant and must return a fenced notification port.
-Neither may detach a task that can act after its grant is released.
-Only give the API `Runtime::rules()`. Keep the supervision, snapshot and
-receipt methods private to the release.
+notification sources. Use `NotificationDelivery::Host` with the same local
+Host and deployment settings key as Settings. The lineage witness must
+independently identify and fence that physical Host mount; neither the
+Automations mount nor a value read from Host SQL is this proof. Both histories
+must belong to the same installation. `Delivery::admin` reuses the held Host
+transaction to check the enabled destination for save or preview. Local Admins
+may see opaque historical destination references even after removal; the
+input owners still check resource references independently. `Delivery::bind`
+retains the original grant and the destination configuration fence through
+the attempt. No provider call holds a Host database writer or can continue
+in a detached task. Only give the API `Runtime::rules()`. Keep supervision,
+snapshot and receipt methods private to the release.
 
 Await `Runtime::run(shutdown)` once. Startup catches up from the durable
 checkpoints. The three subscriptions forward only wake-ups, not series,
@@ -94,6 +100,12 @@ implements [Access](../../apps/automations/service/src/ports.rs):
   one notification port to this rule, caller scope and configured destination
   ID **and revision**. It accepts an action UUID and typed evidence only.
   No template, URL, arbitrary service, switch or start command is accepted.
+  Host renders fixed text for an observed job outcome, completed drying
+  session or measured reading, without any resource name, identifier,
+  reading value, attachment or condition payload. Provider acceptance is
+  `Delivered`; known provider non-delivery is `Failed`. A definite refusal
+  such as a full Host ledger also records a rule problem. A timeout or
+  unverifiable delivery result leaves the attempt `Uncertain`.
 
 ## Background authorization
 
@@ -338,12 +350,17 @@ transaction as the relevant change, under the same progress token.
   the gap before explicitly enabling another revision at the current tail.
   Disabling is still possible. Re-enabling does not bypass a full attempt
   journal. Legacy excess is not permission to discard unresolved evidence.
+  This is the Automations journal limit, checked before a new action marker.
+  A separate Host ledger refusal stops the rule with the same bounded problem
+  after the input and action marker are durable. It settles that action as
+  known not sent and never replays the input.
 
 ## Checking uncertain actions
 
 With workers stopped and exclusive custody, use the release handle's
-[`reconcile_receipts`](../../apps/automations/service/src/recovery.rs)
-with a read-only Host `Receipts` adapter. Start at `None`, follow `next`
+[`reconcile_receipts`](../../crates/prism3d/src/automations.rs).
+It uses the separate read-only Host `Receipts` adapter registered at open.
+Start at `None`, follow `next`
 until absent and count unresolved attempts **across all pages**. Each page
 checks at most 16 attempts, with five seconds per lookup. A Host refusal
 or timeout counts as unresolved and appears in `lookup_errors` with the
@@ -394,8 +411,9 @@ the [condition cases](../../crates/prism3d/tests/automation_readings/conditions.
 as part of the same suites:
 `cargo test --locked -p prism3d --test automation_readings --test automation_jobs --test automation_drying --test automation_recovery`
 with `MACHINES_TEST_ENGINE=sqlite` and again with `MACHINES_TEST_ENGINE=postgres`.
-[#602](https://github.com/prism3d-app/prism3d/issues/602) connects Host
-delivery and the corresponding receipt adapter.
+The [shared delivery release tests](../../crates/prism3d/tests/automation_readings/delivery.rs)
+exercise the Host Settings, notification and receipt adapters against loopback ntfy.
+Standalone Filament does not need Machines or Home Assistant to send.
 Installed combinations, coordinated registration and external recovery still need
 [#478](https://github.com/prism3d-app/prism3d/issues/478).
 

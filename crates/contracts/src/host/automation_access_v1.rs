@@ -1,6 +1,8 @@
 //! Host authorization for one registered Automations owner. A durable
 //! reference is neither a caller nor a permission to send.
 
+use std::{any::Any, sync::Arc};
+
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -32,6 +34,7 @@ pub struct Authority {
 pub struct Grant(Binding);
 
 /// Verifier kept by Host. Bind again on restart, never restore either half.
+#[derive(Clone)]
 pub struct Verifier(Binding);
 
 /// Create one pair for the release's Automations registration.
@@ -48,6 +51,44 @@ impl Verifier {
     pub fn authorize(&self, grant: &Grant) -> Result<(), Error> {
         self.0
             .matches(&grant.0)
+            .then_some(())
+            .ok_or(Error::Forbidden)
+    }
+
+    /// Retain a Host-owned interactive fence for another operation of this
+    /// same registration. The guard remains opaque to the consumer.
+    pub fn attest_admin(&self, mut hold: AdminHold) -> AdminHold {
+        hold.registration = Some(self.0.clone());
+        hold
+    }
+
+    /// Reuse the interactive fence without acquiring another Host writer.
+    /// # Errors
+    /// Refuses an unbound or foreign hold, or a different guard type.
+    pub fn admin_guard<'a, T: Any>(&self, hold: &'a AdminHold) -> Result<&'a T, Error> {
+        self.verify(hold.registration.as_ref())?;
+        hold.guard.downcast_ref().ok_or(Error::Forbidden)
+    }
+
+    /// Attest a hold only after verifying the original enabling grant.
+    pub fn attest_run(&self, mut hold: RunHold) -> RunHold {
+        hold.registration = Some(self.0.clone());
+        hold
+    }
+
+    /// Retain the original grant fence in a port scoped to this run.
+    /// # Errors
+    /// Refuses an unbound hold or one issued for a different registration.
+    pub fn hold_run(&self, hold: &RunHold) -> Result<RunFence, Error> {
+        self.verify(hold.registration.as_ref())?;
+        Ok(RunFence {
+            _guard: hold.guard.clone(),
+        })
+    }
+
+    fn verify(&self, registration: Option<&Binding>) -> Result<(), Error> {
+        registration
+            .is_some_and(|binding| self.0.matches(binding))
             .then_some(())
             .ok_or(Error::Forbidden)
     }
@@ -68,7 +109,8 @@ fn record(profile: Profile, version: GrantRevision, id: RuleId, revision: Revisi
 pub struct AdminHold {
     profile: Profile,
     version: GrantRevision,
-    _guard: Box<dyn Send + Sync>,
+    guard: Box<dyn Any + Send + Sync>,
+    registration: Option<Binding>,
 }
 
 impl AdminHold {
@@ -81,7 +123,8 @@ impl AdminHold {
         Self {
             profile,
             version,
-            _guard: Box::new(guard),
+            guard: Box::new(guard),
+            registration: None,
         }
     }
 
@@ -104,7 +147,14 @@ impl AdminHold {
 pub struct RunHold {
     profile: Profile,
     status: Status,
-    _guard: Box<dyn Send + Sync>,
+    guard: Arc<dyn Send + Sync>,
+    registration: Option<Binding>,
+}
+
+/// Original grant exclusion, without a way to start another run.
+#[must_use]
+pub struct RunFence {
+    _guard: Arc<dyn Send + Sync>,
 }
 
 impl RunHold {
@@ -126,7 +176,8 @@ impl RunHold {
         Ok(Self {
             profile: saved.profile,
             status,
-            _guard: Box::new(guard),
+            guard: Arc::new(guard),
+            registration: None,
         })
     }
 

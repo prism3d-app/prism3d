@@ -79,7 +79,7 @@ async fn run(
     let (listener, router, staging) = project_service::start_database(database, bind, config)
         .await
         .map_err(|error| error.to_string())?;
-    let (router, slicer) = slicing.mount(router, staging.slices(), slicer_service::Engines::new());
+    let (router, slicer) = slicing.mount_release(router, staging.slices());
     let (stop, stopping) = tokio::sync::oneshot::channel();
     let cleanup = staging.cleanup.clone();
     let cleanup = tokio::spawn(cleanup.run(project_service::Cleanup::START_DELAY, stopping));

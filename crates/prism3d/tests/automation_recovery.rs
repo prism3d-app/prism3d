@@ -6,19 +6,21 @@ use std::{future::pending, sync::Arc, time::Duration};
 
 use automations_service::{
     ReceiptPage, StartError,
-    ports::{Admission, Custody, Mount, MountGeneration, Notification, Receipts},
+    ports::{Admission, Custody, Mount, MountGeneration},
 };
 use chrono::{DateTime, Utc};
 use prism3d::automations::{
-    Database, Delivery, Deployment, Installation, OpenError, References, Registration, Runtime,
+    Database, Deployment, Installation, NotificationDelivery, OpenError, Registration, Runtime,
 };
 use prism3d_contracts::{
-    automations_v1::{ActionId, Destination, Error, Operation, OutcomeOfDelivery, Problem},
-    host::automation_access_v1::{AdminHold, RunHold},
+    automations_v1::{Error, Problem},
     snapshot_owner_v2::{Action, Module, Owner},
     snapshots_v1::{DatabaseFormat, History, OwnerVersion, Product, SchemaVersion, SnapshotKey},
 };
-use prism3d_host::{Host, LocalIdentity};
+use prism3d_host::{
+    Host, LocalIdentity,
+    notifications::automation::{HistoryHold, Lineage},
+};
 use prism3d_snapshots::Config;
 use tempfile::TempDir;
 use test_support::{HostDatabase, Postgres};
@@ -79,6 +81,31 @@ async fn unavailable_or_stale_mount_cannot_initialize_a_store() {
 }
 
 #[tokio::test]
+async fn unverifiable_host_history_does_not_register_an_automation_owner() {
+    let release = Release::new(Product::Filament).await;
+    let store = Store::sqlite();
+    let history = original().history;
+    for host in [
+        History {
+            installation: Uuid::from_u128(51).into(),
+            ..history
+        },
+        History {
+            timeline: Uuid::nil().into(),
+            ..history
+        },
+    ] {
+        assert!(matches!(
+            release
+                .open_with_host_history(&store, original(), host)
+                .await,
+            Err(OpenError::Registration(Error::Dependency(Problem::Gap)))
+        ));
+        store.assert_uninitialized().await;
+    }
+}
+
+#[tokio::test]
 async fn an_empty_v2_restore_cannot_resume_after_a_clean_receipt_scan() {
     for store in Store::both().await {
         let release = Release::new(Product::Workshop).await;
@@ -104,7 +131,7 @@ async fn an_empty_v2_restore_cannot_resume_after_a_clean_receipt_scan() {
         *release.witness.approval.write().await = (replacement(), Admission::Recovery);
         let mut reader = release.open(&restored, replacement()).await.unwrap();
         assert_eq!(
-            reader.reconcile_receipts(&NoDelivery, None).await,
+            reader.reconcile_receipts(None).await,
             Ok(ReceiptPage {
                 settled: 0,
                 unresolved: 0,
@@ -212,21 +239,11 @@ impl Deployment for Witness {
     }
 }
 
-struct NoDelivery;
+struct HostWitness(History);
 
-impl Delivery for NoDelivery {
-    fn admin(&self, _: &AdminHold) -> Result<Box<dyn References>, Error> {
-        panic!("no interactive requests")
-    }
-
-    fn bind<'a>(&'a self, _: &'a RunHold) -> Operation<'a, Box<dyn Notification>> {
-        panic!("an empty installation has no destinations")
-    }
-}
-
-impl Receipts for NoDelivery {
-    fn receipt(&self, _: ActionId, _: Destination) -> Operation<'_, Option<OutcomeOfDelivery>> {
-        panic!("an empty installation has no attempts")
+impl Lineage for HostWitness {
+    fn hold(&self) -> Result<HistoryHold, Error> {
+        Ok(HistoryHold::new(self.0, ()))
     }
 }
 
@@ -275,6 +292,23 @@ impl Release {
     }
 
     async fn open(&self, store: &Store, mount: Mount) -> Result<Runtime, OpenError> {
+        self.open_with_host_history(
+            store,
+            mount,
+            History {
+                timeline: Uuid::from_u128(6).into(),
+                ..original().history
+            },
+        )
+        .await
+    }
+
+    async fn open_with_host_history(
+        &self,
+        store: &Store,
+        mount: Mount,
+        host_history: History,
+    ) -> Result<Runtime, OpenError> {
         let file;
         let database = match store {
             Store::Sqlite(dir) => {
@@ -287,10 +321,7 @@ impl Release {
             .installation
             .open(|| Registration {
                 identity: self.identity.clone(),
-                host_history: History {
-                    timeline: Uuid::from_u128(6).into(),
-                    ..original().history
-                },
+                host_history,
                 deployment: self.witness.clone(),
                 mount,
                 database,
@@ -299,7 +330,10 @@ impl Release {
                     directory: self.staging.path().canonicalize().unwrap(),
                     requirements: vec![],
                 },
-                delivery: Arc::new(NoDelivery),
+                delivery: NotificationDelivery::Host {
+                    key: None,
+                    lineage: Arc::new(HostWitness(host_history)),
+                },
                 machines: None,
                 filament: None,
                 capture: None,

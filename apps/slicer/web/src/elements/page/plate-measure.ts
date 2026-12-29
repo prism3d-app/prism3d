@@ -2,9 +2,18 @@ import type { ViewBody, ViewportClick } from "@prism3d/shared/viewport";
 import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, render } from "lit";
 import { type MeasureValue, measurePanel } from "../../../../../../shared/web/src/viewport/measure-panel";
-import type { MeasurePick } from "../../measure/feature-reading";
 import { surfacePicker } from "../../measure/surface";
-import { measureMarks, measureValues, type PickKind, type Picks, pickNames, pickNote } from "./measure-presentation";
+import {
+  appendPick,
+  isPickKind,
+  measureMarks,
+  measureValues,
+  type Pick,
+  type PickKind,
+  type Picks,
+  pickNames,
+  pickNote,
+} from "./measure-presentation";
 
 const NO_PICKS: Picks = [];
 
@@ -66,7 +75,10 @@ export class PlateMeasure {
   #changeKind = ({ currentTarget }: Event) => {
     if (!(currentTarget instanceof HTMLSelectElement)) return;
     const kind = currentTarget.value;
-    if (kind === "point" || kind === "edge" || kind === "face") this.#kind = kind;
+    if (!isPickKind(kind) || kind === this.#kind) return;
+    const wasRim = this.#kind === "rim";
+    this.#kind = kind;
+    if (kind === "rim" || wasRim) return this.#setPicks(NO_PICKS);
     if (this.#measuring?.miss) this.#measuring = { ...this.#measuring, miss: false };
     this.#draw();
   };
@@ -76,8 +88,8 @@ export class PlateMeasure {
     this.view.querySelector("canvas")?.focus();
   };
 
-  #setPicks(picks: Picks | undefined) {
-    this.#measuring = picks && { picks, values: measureValues(picks), miss: false };
+  #setPicks(picks: Picks | undefined, miss = false) {
+    this.#measuring = picks && { picks, values: measureValues(picks), miss };
     this.view.marks = measureMarks(picks);
     this.#draw();
   }
@@ -91,7 +103,8 @@ export class PlateMeasure {
       return;
     }
     const pick = this.#findPick(this.#picker, sight, detail);
-    if (pick) this.#setPicks(measuring.picks.length === 1 ? [measuring.picks[0], pick] : [pick]);
+    if (pick) this.#setPicks(appendPick(measuring.picks, pick));
+    else if (this.#kind === "rim") this.#setPicks(NO_PICKS, true);
     else {
       this.#measuring = { ...measuring, miss: true };
       this.#draw();
@@ -102,7 +115,8 @@ export class PlateMeasure {
     picker: Extract<ReturnType<typeof surfacePicker>, { status: "ready" }>,
     sight: NonNullable<ViewportView["sight"]>,
     detail: ViewportClick,
-  ): MeasurePick | null {
+  ): Pick | null {
+    if (this.#kind === "rim") return picker.pickRim(sight, detail);
     if (this.#kind !== "point") return picker.pickFeature(sight, detail, this.#kind);
     const point = picker.pick(sight, detail);
     return point && { kind: "point", ...point };
@@ -147,6 +161,7 @@ export class PlateMeasure {
                 <option value="point">Point</option>
                 <option value="edge">Edge</option>
                 <option value="face">Face</option>
+                <option value="rim">Rim</option>
               </select>`
             : ""
         }`,

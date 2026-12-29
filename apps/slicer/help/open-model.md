@@ -47,8 +47,9 @@ Choose **Measure** next to **Views** and choose what to pick:
 - **Point** picks the clicked location on the model. Two points give their straight-line distance and, if both triangles define reliable planes, the smaller angle between those planes.
 - **Edge** picks a nearby visible boundary or crease, not a diagonal inside a flat face. One mesh edge gives its segment length.
 - **Face** picks a connected planar patch of the mesh. One face gives its area, excluding holes.
+- **Rim** measures one circular outline at a time. Click the flat surface just beside a hole or round outer edge. Slicer highlights the whole rim and shows its approximate diameter. If the outline is incomplete, too coarse, or not circular enough, Slicer shows **Diameter unavailable**.
 
-Change the pick type between clicks to measure between different kinds of part. For edge and face picks, the distance uses the closest locations on the selected parts, not where you clicked. Two edges or two faces also give the smaller angle between them. A large face pair may not have a shortest-distance reading.
+Change between Point, Edge, and Face between clicks to measure between different kinds of part. For edge and face picks, the distance uses the closest locations on the selected parts, not where you clicked. Two edges or two faces also give the smaller angle between them. A large face pair may not have a shortest-distance reading.
 
 Readings are **Approximate** because they use the mesh rather than the original solid geometry. **Copy** includes the unit. Click again to start a new pair, **Clear** to remove the picks, or **Close** or Escape to leave Measure. Changing plates or opening another file clears the picks and closes the card. Measure never changes parts, their positions or the file. It is not available in toolpath preview or on some dense meshes.
 

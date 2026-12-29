@@ -230,9 +230,14 @@ impl Automations {
         if let Journal::Start(mut run) = attempt {
             let delivery = run.delivery.as_mut().ok_or(Error::Store)?;
             let send = lease.destination.send(delivery.action, run.evaluation.fact);
-            delivery.outcome = timeout(SEND_LIMIT, send)
-                .await
-                .unwrap_or(OutcomeOfDelivery::Uncertain);
+            delivery.outcome = match timeout(SEND_LIMIT, send).await {
+                Ok(Ok(outcome)) => outcome,
+                Ok(Err(problem)) => {
+                    row.state.stop(problem);
+                    OutcomeOfDelivery::Failed
+                }
+                Err(_) => OutcomeOfDelivery::Uncertain,
+            };
             *row.state.history.back_mut().ok_or(Error::Store)? = run;
             self.store.commit(row, &[], Journal::Finish(run)).await?;
         }

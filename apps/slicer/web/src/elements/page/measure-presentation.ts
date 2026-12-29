@@ -1,15 +1,28 @@
 import { type Marks, NO_MARKS, type Stroke } from "@prism3d/shared/viewport";
 import type { MeasureValue } from "../../../../../../shared/web/src/viewport/measure-panel";
 import { type MeasurePick, readFeatures } from "../../measure/feature-reading";
+import type { RimFeature } from "../../measure/surface";
 
-export type PickKind = MeasurePick["kind"];
-export type Picks = readonly [] | readonly [MeasurePick] | readonly [MeasurePick, MeasurePick];
+export type Pick = MeasurePick | RimFeature;
+export type PickKind = Pick["kind"];
+export type Picks = readonly [] | readonly [Pick] | readonly [MeasurePick, MeasurePick];
 
-export const pickNames = { point: "Point", edge: "Mesh edge", face: "Planar face" } as const;
+export const pickNames = { point: "Point", edge: "Mesh edge", face: "Planar face", rim: "Circular rim" } as const;
+export const isPickKind = (value: string): value is PickKind => Object.hasOwn(pickNames, value);
+
+/** A rim is measured alone, while point, edge and face picks may form a mixed pair. */
+export function appendPick(picks: Picks, pick: Pick): Picks {
+  const [first] = picks;
+  if (picks.length !== 1 || !first || first.kind === "rim" || pick.kind === "rim") return [pick];
+  return [first, pick];
+}
 
 const units = { length: " mm", area: " mm²", angle: "°", distance: " mm" } as const;
 
 export function measureValues(picks: Picks): readonly MeasureValue[] {
+  const [first, second] = picks;
+  if (first?.kind === "rim") return [{ label: "Diameter", text: `${first.diameterMm.toFixed(2)} mm` }];
+  const features = first ? (second ? [first, second] : [first]) : [];
   const points = picks.every(({ kind }) => kind === "point");
   const labels = {
     length: "Length",
@@ -17,7 +30,7 @@ export function measureValues(picks: Picks): readonly MeasureValue[] {
     distance: points ? "Point distance" : "Shortest distance",
     angle: picks[0]?.kind === "edge" ? "Edge angle" : "Plane angle",
   };
-  return readFeatures(picks).map(({ kind, value }) => ({
+  return readFeatures(features).map(({ kind, value }) => ({
     label: labels[kind],
     text: `${value.toFixed(2)}${units[kind]}`,
   }));
@@ -25,7 +38,7 @@ export function measureValues(picks: Picks): readonly MeasureValue[] {
 
 const blue = [0.1, 0.63, 0.92] as const;
 
-function mark(pick: MeasurePick): Stroke {
+function mark(pick: Pick): Stroke {
   if (pick.kind === "point")
     return { points: new Float32Array([...pick.position, ...pick.position]), color: blue, width: 9 };
   const lines = pick.kind === "edge" ? [pick.ends] : pick.outline;
@@ -57,7 +70,14 @@ function resultNote(picks: Picks, target: string, values: readonly MeasureValue[
   return notes.join(" ");
 }
 
+function rimNote(picks: Picks, miss: boolean) {
+  if (miss) return "Diameter unavailable. Pick near a complete circular rim on a flat face.";
+  if (!picks.length) return "Click the flat face near a circular rim.";
+  return "Approximate — fitted to the complete mesh rim. Click near another rim to measure it.";
+}
+
 export function pickNote(picks: Picks, kind: PickKind, miss: boolean, values: readonly MeasureValue[]) {
+  if (kind === "rim") return rimNote(picks, miss);
   const prefix = miss ? misses[kind] : "";
   const target = targets[kind];
   if (!values.length && picks.length < 2) {

@@ -5,7 +5,7 @@ use super::*;
 use chrono::TimeDelta;
 use prism3d::automations::{
     Assignments, Capture, Database as RulesDatabase, Delivery, Deployment, Filament, Installation,
-    Machines, References, Registration, Runtime,
+    Machines, NotificationDelivery, References, Registration, Runtime,
 };
 use prism3d_contracts::{
     automations_v1::{Decision, Evidence, FactId, Machine, Outcome, Skip},
@@ -18,6 +18,8 @@ use tokio::sync::OwnedRwLockReadGuard;
 
 #[path = "conditions.rs"]
 mod conditions;
+#[path = "delivery.rs"]
+mod delivery;
 #[path = "outages.rs"]
 mod outages;
 #[path = "../automation_jobs/records.rs"]
@@ -106,11 +108,7 @@ struct SendTo {
 }
 
 impl Notification for SendTo {
-    fn send(
-        &self,
-        action: ActionId,
-        fact: Fact,
-    ) -> Pin<Box<dyn Future<Output = OutcomeOfDelivery> + Send + '_>> {
+    fn send(&self, action: ActionId, fact: Fact) -> automations_service::ports::SendOutcome<'_> {
         self.mail.send(action, fact)
     }
 }
@@ -206,7 +204,7 @@ impl Site {
                         directory: w.files.path().canonicalize().unwrap(),
                         requirements: vec![],
                     },
-                    delivery: self.delivery.clone(),
+                    delivery: NotificationDelivery::Supplied(self.delivery.clone()),
                     machines: Some(Machines {
                         database: &self.machines.pool,
                         sessions: &self.sessions,
@@ -303,8 +301,12 @@ async fn one_startup_recovers_all_three_feeds_without_replaying_on_restart() {
     .unwrap();
     tokio::time::resume();
     drop(runtime);
-    let restarted = site.open(&installation).await;
+    let mut restarted = site.open(&installation).await;
     restarted.reconcile().await.unwrap();
+    assert_eq!(
+        restarted.reconcile_receipts(None).await,
+        Err(Problem::Unavailable.into())
+    );
     for (key, fact) in [(JOB, 51), (DRYING, 52), (RULE, 1001)] {
         let runs = restarted.rules().history(&w.other, key).await.unwrap();
         assert_eq!(runs.len(), 1);

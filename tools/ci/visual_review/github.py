@@ -81,31 +81,20 @@ def current_head(number: int) -> str | None:
     return str(pr["head"]["sha"]) if eligible(pr) else None
 
 
-def discover(name: str, event: Document) -> tuple[int, str] | None:
-    """Identify the current PR from the unprivileged signal, or a maintainer's retry."""
-    if name == "workflow_run":
-        run = event["workflow_run"]
-        if (run["event"], run["conclusion"]) != ("pull_request", "success") or not run["head_repository"]:
-            return None
-        head = run["head_sha"]
-        if number := for_head(head, run["head_branch"], run["head_repository"]["full_name"]):
-            return number, head
-        return None
-    if name == "workflow_dispatch":
-        raw = event["inputs"]["pr_number"]
-        if not re.fullmatch("[1-9][0-9]*", raw):
-            raise ToolError("Enter a pull request number")
-        number = int(raw)
-        if head := current_head(number):
-            return number, head
-        raise ToolError("Expected an open PR to main")
-    raise ToolError("Unexpected PR review workflow event")
-
-
 @dataclass(frozen=True)
 class PullHead:
     number: int
     head: str
+
+
+def manual_head(event: Document) -> PullHead:
+    raw = event["inputs"]["pr_number"]
+    if not re.fullmatch("[1-9][0-9]*", raw):
+        raise ToolError("Enter a pull request number")
+    number = int(raw)
+    if head := current_head(number):
+        return PullHead(number, head)
+    raise ToolError("Expected an open PR to main")
 
 
 @dataclass(frozen=True)
@@ -150,6 +139,13 @@ def current_merge(pr: PullHead, *, settle: bool = False) -> MergeHead | None:
 @dataclass(frozen=True)
 class Target(MergeHead):
     run_id: int
+    attempt: int
+
+    @property
+    def receipt_summary(self) -> str:
+        # GitHub replaces details_url with the Actions check URL. The summary survives a round trip.
+        url = f"https://github.com/{REPOSITORY}/actions/runs/{self.run_id}/attempts/{self.attempt}"
+        return f"Published the advisory Visual review check and PR comment for [this CI attempt]({url})."
 
 
 def linked(pr: Target) -> Document:
@@ -192,21 +188,38 @@ def existing(entries: list[Document]) -> int | None:
     return None
 
 
-def publish_check(pr: MergeHead, name: str, conclusion: str, title: str, summary: str) -> None:
-    check_id = f"{name.lower().replace(' ', '-')}-{pr.number}"
+def check_id(pr: MergeHead, name: str) -> str:
+    return f"{name.lower().replace(' ', '-')}-{pr.number}"
+
+
+def find_check(pr: MergeHead, name: str) -> Document | None:
     runs = request(f"commits/{pr.merge}/check-runs?check_name={quote(name)}&filter=all&per_page=100")
-    payload = {
+    checks: list[Document] = runs["check_runs"]
+    for check in checks:
+        if check["app"]["slug"] == "github-actions" and check["external_id"] == check_id(pr, name):
+            return check
+    return None
+
+
+def published(pr: Target) -> bool:
+    check = find_check(pr, PUBLISHED)
+    return bool(
+        check and check.get("conclusion") == "success" and check.get("output", {}).get("summary") == pr.receipt_summary
+    )
+
+
+def publish_check(pr: MergeHead, name: str, conclusion: str, title: str, summary: str) -> None:
+    payload: Document = {
         "name": name,
-        "external_id": check_id,
+        "external_id": check_id(pr, name),
         "status": "completed",
         "conclusion": conclusion,
         "output": {"title": title, "summary": summary},
     }
-    for check in runs["check_runs"]:
-        if check["app"]["slug"] == "github-actions" and check["external_id"] == check_id:
-            send(f"check-runs/{int(check['id'])}", "PATCH", payload)
-            return
-    send("check-runs", "POST", payload | {"head_sha": pr.merge})
+    if check := find_check(pr, name):
+        send(f"check-runs/{int(check['id'])}", "PATCH", payload)
+    else:
+        send("check-runs", "POST", payload | {"head_sha": pr.merge})
 
 
 def publish(pr: Target, review: Review, body: str, comment: int | None) -> bool:
@@ -221,5 +234,5 @@ def publish(pr: Target, review: Review, body: str, comment: int | None) -> bool:
         send(f"issues/{pr.number}/comments", "POST", message)
     if current_merge(pr) != merge:
         return False
-    publish_check(pr, PUBLISHED, "success", PUBLISHED, "See the advisory Visual review check and PR comment.")
+    publish_check(pr, PUBLISHED, "success", PUBLISHED, pr.receipt_summary)
     return True

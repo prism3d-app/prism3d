@@ -55,6 +55,7 @@
         "memoryLimit": { "type": "string", "pattern": "^[1-9][0-9]*(Mi|Gi)$" },
         "slicerScratchMiB": { "type": "integer", "minimum": 256, "maximum": 4096 },
         "slicer": { "type": "boolean" },
+        "slicerOrca": { "type": "boolean" },
         "enabled": { "type": "boolean" },
         "image": { "type": "string" },
         "storageSize": { "type": "string", "minLength": 1 },

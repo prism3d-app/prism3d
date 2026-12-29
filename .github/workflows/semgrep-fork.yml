@@ -2,8 +2,8 @@ name: Semgrep fork and Dependabot review
 
 on:
   workflow_run:
-    workflows: [Visual review request]
-    types: [completed]
+    workflows: [CI]
+    types: [in_progress]
 
 permissions: {}
 
@@ -30,7 +30,7 @@ jobs:
       - id: lookup
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 -B -m tools.ci.visual_review discover
+        run: python3 -B -m tools.ci.fork_semgrep discover
 
   scan:
     needs: discover
