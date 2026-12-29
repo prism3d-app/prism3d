@@ -106,6 +106,24 @@ test.each([
   });
 });
 
+test.each([user, { role: "admin", profile: "ada", version: 0 } as const])(
+  "Filament ingress does not offer the local Stores directory to $role",
+  async (access) => {
+    ingress();
+    fakeApi({ [`GET ${prefix}${path}`]: { body: access } });
+    await inComposition(releaseFixture(["filament", "help", "settings"]), async () => {
+      await open("/settings?view=stores&action=add", "filament");
+      const page = (await placed("settings-page")) as HTMLElement & { settingsContext: SettingsContext };
+      expect(page.settingsContext.stores).toBe(false);
+      expect(page.settingsContext.ingressPath).toBe(prefix);
+      expect(page.settingsContext.session?.access).toEqual(access);
+      await within(page).findByRole("region", { name: "Release updates" });
+      expect(within(page).queryByRole("region", { name: "Stores" })).toBeNull();
+      expect(within(page).queryByRole("region", { name: "Add store" })).toBeNull();
+    });
+  },
+);
+
 test.each([
   ["prism3d", "CAD", "cad-page", "/workspace/cad", "CAD · Prism3D", undefined],
   [
