@@ -315,64 +315,43 @@ async fn assigned_users_can_complete_calendar_tasks_but_cannot_manage_them_or_se
         json!({"counts": {(assigned.to_string()): 1}})
     );
 
-    assert_eq!(
-        user.request(Method::POST, &format!("{assigned}/maintenance-tasks"))
-            .json(&make)
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        403
-    );
-    assert_eq!(
-        user.request(Method::PUT, &own_path)
-            .json(&json!({"task":draft,"enabled":false}))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        403
-    );
-    assert_eq!(
-        user.request(Method::DELETE, &own_path)
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        403
-    );
-    assert_eq!(
-        user.request(Method::POST, &format!("{hidden_path}/complete"))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        403
-    );
-    assert_eq!(
-        user.request(
-            Method::POST,
-            &format!("{unassigned}/maintenance-tasks/{task}/complete")
-        )
-        .send()
-        .await
-        .unwrap()
-        .status(),
-        403
-    );
+    let mismatched = format!("{unassigned}/maintenance-tasks/{task}/complete");
+    assert_calendar_refusals(&admin, &user, &own_path, &hidden_path, &mismatched, &make).await;
+
+    assert_calendar_completion_and_undo(&user, assigned, &own_path).await;
+}
+
+async fn assert_calendar_refusals(
+    admin: &Editor<'_>,
+    user: &Editor<'_>,
+    own_path: &str,
+    hidden_path: &str,
+    mismatched: &str,
+    make: &Value,
+) {
+    let (tasks, _) = own_path.rsplit_once('/').unwrap();
+    for request in [
+        user.request(Method::POST, tasks).json(make),
+        user.request(Method::PUT, own_path)
+            .json(&json!({"task":make["task"],"enabled":false})),
+        user.request(Method::DELETE, own_path),
+        user.request(Method::POST, &format!("{hidden_path}/complete")),
+        user.request(Method::POST, mismatched),
+    ] {
+        assert_eq!(request.send().await.unwrap().status(), 403);
+    }
     assert_eq!(
         admin
-            .request(
-                Method::POST,
-                &format!("{unassigned}/maintenance-tasks/{task}/complete")
-            )
+            .request(Method::POST, mismatched)
             .send()
             .await
             .unwrap()
             .status(),
         404
     );
+}
 
+async fn assert_calendar_completion_and_undo(user: &Editor<'_>, assigned: Uuid, own_path: &str) {
     let result = user
         .request(Method::POST, &format!("{own_path}/complete"))
         .send()
@@ -382,7 +361,7 @@ async fn assigned_users_can_complete_calendar_tasks_but_cannot_manage_them_or_se
     let id: Uuid = result.json().await.unwrap();
     let log = user.list().await;
     assert_eq!(log["entries"][0]["id"], json!(id));
-    assert_eq!(log["entries"][0]["author_id"], json!(grace));
+    assert_eq!(log["entries"][0]["author_id"], json!(user.profile));
     assert_eq!(log["entries"][0]["performed_on"], log["today"]);
     assert_eq!(
         user.change(Method::DELETE, &format!("{assigned}/maintenance/{id}"), "")

@@ -487,3 +487,41 @@ async fn a_task_with_rejected_initial_history_does_not_partially_save() {
     assert_eq!(log["tasks"], json!([]));
     assert_eq!(log["entries"], json!([]));
 }
+
+#[tokio::test]
+async fn invalid_calendar_drafts_are_refused_without_creating_work_or_a_reminder() {
+    let fixture = Fixture::offline().await;
+    let printer = printer(&fixture.db.pool, 1).await;
+    let path = format!("/{printer}/maintenance-tasks");
+    for (task, last_done_on, code) in [
+        (calendar_draft(" ", 1), None, "maintenance_work"),
+        (
+            calendar_draft("Invalid interval", 0),
+            None,
+            "maintenance_interval",
+        ),
+        (
+            calendar_draft("Invalid interval", 1000),
+            None,
+            "maintenance_interval",
+        ),
+        (
+            calendar_draft("Future work", 1),
+            Some("9999-12-31"),
+            "maintenance_date",
+        ),
+    ] {
+        let refused = fixture
+            .send(
+                Method::POST,
+                &path,
+                Some(json!({ "task": task, "last_done_on": last_done_on })),
+            )
+            .await;
+        assert_eq!(refused.status(), 422);
+        assert_eq!(refused.json::<Value>().await.unwrap()["code"], code);
+    }
+    let log = fixture.list().await;
+    assert_eq!(log["tasks"], json!([]));
+    assert_eq!(log["entries"], json!([]));
+}

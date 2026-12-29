@@ -1,7 +1,7 @@
 //! `GET /api/printers/events`: the workshop's change stream (ADR 0020). Each changed printer comes
 //! as a `printer` event with the printer as the list shows it, a printer no longer saved as
 //! `removed`, new samples as `sampled`, Filament invalidations as `filament`,
-//! and missed printer changes as `reset`.
+//! maintenance invalidations as `maintenance`, and missed printer changes as `reset`.
 
 use std::convert::Infallible;
 use std::time::Duration;
@@ -121,9 +121,27 @@ mod tests {
     use futures::StreamExt;
     use tokio::sync::broadcast;
     use tokio::time::Instant;
+    use uuid::Uuid;
 
-    use super::Message;
-    use super::messages;
+    use super::{Access, Message, events, messages};
+
+    #[test]
+    fn maintenance_invalidations_only_reach_people_with_printer_access() {
+        let changed = Uuid::from_u128(1);
+        let other = Uuid::from_u128(2);
+        let user = |printer_ids| Access::User {
+            profile: Uuid::from_u128(3),
+            version: 1,
+            printer_ids,
+        };
+        assert!(events(Message::Maintenance(changed), &user(Some(vec![other]))).is_empty());
+        assert!(events(Message::Maintenance(changed), &user(Some(vec![]))).is_empty());
+        assert_eq!(
+            events(Message::Maintenance(changed), &user(Some(vec![changed]))).len(),
+            1
+        );
+        assert_eq!(events(Message::Maintenance(changed), &user(None)).len(), 1);
+    }
 
     #[tokio::test]
     async fn a_stream_past_its_end_sends_nothing_more_though_messages_wait() {

@@ -165,7 +165,12 @@ async fn add(
         .map_err(internal("create maintenance task"))?;
     if let Some(last_done) = last_done_on {
         record(
-            &mut tx, printer, id, &actor, last_done, task.work, task.part,
+            &mut tx,
+            printer,
+            id,
+            &actor,
+            last_done,
+            (task.work, task.part),
         )
         .await?;
     }
@@ -213,8 +218,8 @@ async fn complete(
         },
     )
     .await?;
-    let (work, part) = store::active_description(&mut tx, printer, task).await?;
-    let entry = record(&mut tx, printer, task, &actor, today(), work, part).await?;
+    let description = store::active_description(&mut tx, printer, task).await?;
+    let entry = record(&mut tx, printer, task, &actor, today(), description).await?;
     commit(tx, &state, printer.into(), StatusCode::CREATED).await?;
     Ok((StatusCode::CREATED, Json(entry)))
 }
@@ -225,8 +230,7 @@ async fn record(
     task: Uuid,
     actor: &Access,
     performed_on: NaiveDate,
-    work: String,
-    part: Option<String>,
+    (work, part): (String, Option<String>),
 ) -> ApiResult<super::store::EntryId> {
     let draft = Draft {
         work,
