@@ -1,0 +1,23 @@
+name: CI Rust coverage cache
+description: Restore instrumented dependencies, or check for an existing snapshot before seeding on main.
+inputs:
+  snapshot:
+    description: Look up the key without restoring it and save a new snapshot on a trusted main miss.
+    default: "false"
+outputs:
+  cache-hit:
+    description: Whether the exact snapshot already exists.
+    value: ${{ steps.deps.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - id: deps
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        shared-key: rust-coverage
+        workspaces: . -> target/llvm-cov-target
+        cache-bin: false
+        lookup-only: ${{ inputs.snapshot }}
+        save-if: >-
+          ${{ inputs.snapshot == 'true' && github.repository == 'prism3d-app/prism3d'
+          && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}

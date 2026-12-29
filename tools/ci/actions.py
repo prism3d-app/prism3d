@@ -1,8 +1,9 @@
-"""Select, run and verify the GitHub Actions repository checks."""
+"""Set up runners and select, run and verify the GitHub Actions repository checks."""
 
 import json
 import os
 import sys
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -92,6 +93,21 @@ def job_results() -> dict[str, str]:
     return {key: job["result"] for key, job in json.loads(os.environ["JOBS"]).items()}
 
 
+def rust_native(cell: str = "") -> None:
+    """Only printer tests and the shard running the camera suite need real codecs."""
+    packages = ["build-essential", "pkg-config", "libssl-dev", "libseccomp-dev", "cmake"]
+    if cell == "printers" or "camera" in rust_shards.GROUPS["prism3d"].get(cell, set()):
+        packages.append("ffmpeg")
+    apt = ["sudo", "apt-get", "-o", "Acquire::Retries=2", "-o", "Acquire::http::Timeout=30"]
+    for args in (["update"], ["install", "-y", "--no-install-recommends", *packages]):
+        start = time.monotonic()
+        print(f"::group::apt-get {args[0]}", flush=True)
+        try:
+            run([*apt, *args])
+        finally:
+            print(f"::endgroup::\napt-get {args[0]} took {time.monotonic() - start:.1f}s", flush=True)
+
+
 def rust_checks() -> None:
     owners = json.loads(os.environ["RUST_LINT"])
     if owners:
@@ -146,6 +162,10 @@ def dispatch(argv: Sequence[str]) -> None:
     match argv:
         case ["select"]:
             selection()
+        case ["rust-native"]:
+            rust_native()
+        case ["rust-native", cell]:
+            rust_native(cell)
         case ["rust-snapshot"]:
             rust_shards.snapshot()
         case ["rust-test", cell]:

@@ -93,6 +93,25 @@ class Gate(unittest.TestCase):
 
 
 class SharedCommands(unittest.TestCase):
+    def test_only_the_printer_and_camera_cells_install_codecs(self) -> None:
+        for cell in ("printers", "prism3d-devices", "prism3d-workshop", "production", ""):
+            with self.subTest(cell=cell), patch.object(actions, "run") as run:
+                actions.dispatch(["rust-native", cell] if cell else ["rust-native"])
+                update, install = [call.args[0] for call in run.call_args_list]
+                self.assertEqual(update[:2], ["sudo", "apt-get"])
+                self.assertEqual(update[-1], "update")
+                self.assertIn("install", install)
+                self.assertIn("cmake", install)
+                self.assertEqual("ffmpeg" in install, cell in {"printers", "prism3d-devices"})
+
+    def test_native_setup_stops_on_a_failed_refresh_or_install(self) -> None:
+        for failed in (1, 2):
+            with self.subTest(failed=failed), patch.object(actions, "run") as run:
+                run.side_effect = [None] * (failed - 1) + [ToolError("apt failed")]
+                with self.assertRaises(ToolError):
+                    actions.dispatch(["rust-native", "production"])
+                self.assertEqual(run.call_count, failed)
+
     def test_actions_unittest_command_does_not_run_a_reporter(self) -> None:
         steps = selected_steps("scripts", {"python"}, False)
         self.assertEqual(steps[-1].command.split(maxsplit=4)[:4], ["python3", "-B", "-m", "unittest"])

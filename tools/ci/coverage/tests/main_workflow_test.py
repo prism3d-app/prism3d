@@ -56,11 +56,14 @@ class MainCoverageWorkflow(unittest.TestCase):
         self.assertNotIn("needs", snapshot)
         for name in ("CARGO_PROFILE_TEST_DEBUG", "CARGO_INCREMENTAL"):
             self.assertEqual(snapshot["env"][name], rust["env"][name])
-        action = load(".github/actions/ci-rust/action.yml")
+        lookup = step(snapshot, step_id="deps")
+        action = load(lookup["uses"] + "/action.yml")
+        (restore,) = [s for s in rust["steps"] if s.get("uses") == lookup["uses"]]
+        self.assertNotIn("snapshot", restore.get("with", {}))
         cache = step(action["runs"], step_id="deps")["with"]
         guard = cache["save-if"].removeprefix("${{ ").removesuffix(" }}")
         context = {
-            "inputs.snapshot": snapshot["steps"][-1]["with"]["snapshot"],
+            "inputs.snapshot": lookup["with"]["snapshot"],
             "github.event_name": "push",
             "github.repository": REPOSITORY,
             "github.ref": "refs/heads/main",
@@ -75,6 +78,21 @@ class MainCoverageWorkflow(unittest.TestCase):
         ):
             with self.subTest(key=key, value=value):
                 self.assertFalse(selected(guard, context | {key: value}))
+
+    def test_rust_setup_deadlines_do_not_limit_compilation_or_tests(self) -> None:
+        rust = load(self.measurement["uses"])["jobs"]["rust"]
+        snapshot = load(".github/workflows/main-coverage.yml")["jobs"]["snapshot"]
+        for job, cache, native in (
+            (rust, "Restore instrumented Rust dependencies", "Install native packages"),
+            (snapshot, "Look up the Rust dependency snapshot", "Install native build packages"),
+        ):
+            for name in ("Install Rust and coverage tools", cache, native):
+                with self.subTest(name=name):
+                    setup = step(job, name=name)
+                    self.assertEqual(setup["timeout-minutes"], 5)
+                    self.assertNotIn("continue-on-error", setup)
+        self.assertNotIn("timeout-minutes", step(snapshot, name="Build the dependency snapshot on a miss"))
+        self.assertEqual(rust["timeout-minutes"], 60)
 
     def keep_reports(self) -> Path:
         runner = self.root / "collector"

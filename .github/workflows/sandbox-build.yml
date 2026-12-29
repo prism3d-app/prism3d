@@ -25,10 +25,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Set up the payload builder
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        timeout-minutes: 5
         with:
           cache-binary: false
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - name: Build ${{ inputs.component }} payload
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        # Cold Rust builds compile the workspace. Only the web bundle has a short budget.
+        timeout-minutes: ${{ inputs.component == 'web' && 10 || 60 }}
         env:
           DOCKER_BUILD_RECORD_UPLOAD: "false"
         with:

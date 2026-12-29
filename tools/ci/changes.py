@@ -51,6 +51,7 @@ WORKFLOW_CANARY = (
     ".github/workflows/ci.yml",
     ".github/workflows/measure-coverage.yml",
     ".github/actions/ci-rust/*",
+    ".github/actions/ci-rust-cache/*",
     "tools/ci/actions.py",
     "tools/ci/changes.py",
     "tools/ci/check_inputs.py",

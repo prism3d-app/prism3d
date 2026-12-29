@@ -70,13 +70,17 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - uses: ./.github/actions/ci-rust
+      - name: Install Rust for tooling tests
+        uses: ./.github/actions/ci-rust
+        timeout-minutes: 5
         if: matrix.job == 'scripts' && contains(fromJSON(env.CHECKS), 'python')
       - uses: ./.github/actions/ci-bun
+        timeout-minutes: 5
         if: >-
           (matrix.job == 'lint' && needs.changes.outputs.lint-bun == 'true') ||
           (matrix.job == 'package' && contains(fromJSON(env.CHECKS), 'workshop-discovery'))
       - run: bun install --frozen-lockfile
+        timeout-minutes: 5
         if: matrix.job == 'lint' && needs.changes.outputs.lint-bun == 'true'
       - run: python3 -B -m tools.ci.checks "$JOB"
 
@@ -92,10 +96,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/ci-rust
-        with:
-          build: "true"
+      - name: Install Rust
+        uses: ./.github/actions/ci-rust
+        timeout-minutes: 5
       - run: rustup component add rustfmt clippy
+        timeout-minutes: 5
+      - name: Install native build packages
+        timeout-minutes: 5
+        run: python3 -B -m tools.ci.actions rust-native
       - run: python3 -B -m tools.ci.actions rust-checks
 
   measured:
@@ -185,8 +193,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/ci-bun
+        timeout-minutes: 5
       - run: bun install --frozen-lockfile
+        timeout-minutes: 5
       - name: Install ${{ matrix.engine }}
+        timeout-minutes: 10
         working-directory: e2e
         run: |
           bun install --frozen-lockfile
@@ -317,8 +328,11 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - uses: ./.github/actions/ci-bun
+        timeout-minutes: 5
       - run: bun install --frozen-lockfile
+        timeout-minutes: 5
       - name: Install Chromium
+        timeout-minutes: 10
         working-directory: e2e
         run: |
           bun install --frozen-lockfile
