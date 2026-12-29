@@ -120,15 +120,24 @@ export function serverPanel(
   if (!slice || selected === undefined) return nothing;
   const screen = slice.screen;
   const foreground = slice.foreground;
-  const target = slice.selectedResult;
   const hasOtherOperation = foreground.status !== "idle" && foreground.number !== selected;
   if (screen.status === "idle" && !hasOtherOperation && download === nothing) return nothing;
   return html`<section class="slicer-page-server-panel" aria-label="Server slicing" aria-live="polite">
     ${hasOtherOperation ? slicePanel(slice, foreground) : nothing}
     ${slicePanel(slice, screen)}
-    ${target ? selectedResult(target, screen) : resultUnavailable(selected, slice.resultStatus(selected))}
-    ${resultActions(slice, target, download)}
+    ${resultPanel(slice, selected, screen, download)}
   </section>`;
+}
+
+function resultPanel(
+  slice: ServerSlice,
+  selected: number,
+  screen: ServerSlice["screen"],
+  download: TemplateResult | typeof nothing,
+) {
+  const target = slice.selectedResult;
+  const details = target ? selectedResult(target, screen) : resultUnavailable(selected, slice.resultStatus(selected));
+  return html`${details}${resultActions(slice, target, download)}`;
 }
 
 function resultActions(
