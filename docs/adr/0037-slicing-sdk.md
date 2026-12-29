@@ -10,7 +10,7 @@ How can another browser application slice a plate with the same engines as Prism
 
 ## Decision Drivers
 
-- OrcaSlicer, Snapmaker Orca, Bambu Studio and PrusaSlicer share Slic3r ancestry, but their C++ interfaces, profiles and toolpath behavior diverge.
+- OrcaSlicer, Snapmaker Orca, ELEGOO Slicer, Bambu Studio and PrusaSlicer share Slic3r ancestry, but their C++ interfaces, profiles and toolpath behavior diverge.
 - A browser build, a profile update and an upstream release can change independently.
 - A successful compile is not evidence that an engine honors a printer profile or that we can redistribute it.
 
@@ -80,6 +80,7 @@ Before distribution, review the licenses of the actual engine, dependencies, glu
 - Include independently known outcomes for transformed parts, paint, modifiers, unsupported settings and incompatible profiles. Measure load time, memory and slice time on representative plates. A native pass alone does not qualify a browser package.
 - Vary protocol, build and profile versions independently. Check incompatible requests fail before slicing and exact recipes identify a changed input. Rebuild from the source offer and check the shipped notices and artifact provenance.
 - For Beta, test stock OrcaSlicer and Snapmaker Orca on the same U1 plate. Qualify each against its own native reference, not against the other distribution. Test overlapping version and preset names. Updating or withdrawing one must not change the other's recipes or approvals.
+- Qualify ELEGOO Slicer on Centauri Carbon and Centauri Carbon 2 against the matching ELEGOO release. Check bed selection and wipe positions on both printers, plus multicolor tool mapping, flushing and estimates on Carbon 2.
 - Review rejects imports from app internals, arbitrary package JavaScript, unpinned inputs or any test that contacts a printer.
 
 ## Pros and Cons of the Options
