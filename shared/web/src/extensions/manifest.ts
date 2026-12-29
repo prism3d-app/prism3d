@@ -99,6 +99,10 @@ function permission(value: unknown): value is Permission {
   return value === "input" || value === "output" || value === "progress";
 }
 
+function requestedPermissions(value: unknown): value is readonly Permission[] {
+  return list(value, permission) && new Set(value).size === value.length;
+}
+
 export function manifest(value: unknown): value is ExtensionManifest {
   if (
     !fields(value, ["id", "version", "publisher", "kind", "runtime", "host", "protocol", "permissions", "artifacts"])
@@ -111,8 +115,7 @@ export function manifest(value: unknown): value is ExtensionManifest {
     publisher === "prism3d" &&
     range(host) &&
     range(protocol) &&
-    list(permissions, permission) &&
-    new Set(permissions).size === permissions.length &&
+    requestedPermissions(permissions) &&
     list(artifacts, artifact) &&
     complete(artifacts)
   );
