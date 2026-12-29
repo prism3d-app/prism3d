@@ -140,7 +140,7 @@ export class CadSketch {
     if (this.#mode.phase === "line") this.#line.cancel();
     else if (this.#mode.phase === "path") this.#path.cancel();
     else if (this.#mode.phase === "draw" && this.#mode.first) {
-      this.#show({ ...this.#mode, first: undefined, hover: undefined });
+      this.#show({ ...this.#mode, first: undefined, slotEnd: undefined, hover: undefined });
     } else this.cancel();
     return true;
   }
@@ -168,13 +168,16 @@ export class CadSketch {
   async #finishSize(draft: Draft) {
     const input = unitInput(draft.input, draft.base.design.units);
     if (!readSketch(input, draft.base.design)) {
-      const size = input.shape === "circle" ? "a diameter" : "a width and height";
-      this.#show({ ...draft, issue: `Enter valid coordinates and ${size} greater than zero.` });
+      const issue =
+        input.shape === "slot"
+          ? "Enter valid coordinates and angle, and a center spacing and width greater than zero."
+          : `Enter valid coordinates and ${input.shape === "circle" ? "a diameter" : "a width and height"} greater than zero.`;
+      this.#show({ ...draft, issue });
       return;
     }
     if (placing(draft)) {
       this.#show(
-        { ...draft, input, first: undefined, hover: undefined, placed: true, issue: undefined },
+        { ...draft, input, first: undefined, slotEnd: undefined, hover: undefined, placed: true, issue: undefined },
         ".cad-editor-sketch-confirm",
       );
       return;
