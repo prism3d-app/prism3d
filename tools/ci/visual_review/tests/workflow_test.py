@@ -95,10 +95,9 @@ class Workflow(unittest.TestCase):
         config = load(".github/workflows/visual-review.yml")
         self.assertEqual(set(config["on"]), {"workflow_run", "workflow_dispatch"})
         repository = load(".github/workflows/ci.yml")
-        attribution = load(".github/workflows/attribution.yml")
         self.assertEqual(
             config["on"]["workflow_run"],
-            {"workflows": [repository["name"], attribution["name"]], "types": ["requested", "completed"]},
+            {"workflows": [repository["name"]], "types": ["requested", "completed"]},
         )
         jobs = config["jobs"]
         for job in jobs.values():
@@ -134,7 +133,6 @@ class Workflow(unittest.TestCase):
             "github.repository": REPO,
             "github.ref": "refs/heads/main",
             "github.event_name": "workflow_run",
-            "github.event.workflow_run.name": "CI",
             "github.event.workflow_run.head_repository.full_name": REPO,
         }
         condition = " ".join(guard.split())
@@ -142,7 +140,6 @@ class Workflow(unittest.TestCase):
         fork = context | {"github.event.workflow_run.head_repository.full_name": "fork/example"}
         self.assertTrue(selected(condition, fork))
         self.assertTrue(selected(condition, fork | {"github.event_name": "workflow_dispatch"}))
-        self.assertFalse(selected(condition, fork | {"github.event.workflow_run.name": "Attribution"}))
         self.assertFalse(selected(condition, context | {"github.ref": "refs/heads/change"}))
 
     def test_only_the_current_open_head_from_the_request_repository_is_selected(self) -> None:

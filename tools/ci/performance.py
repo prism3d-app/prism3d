@@ -10,11 +10,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
-from tools.ci import REPOSITORY, actions_artifacts, fork_semgrep, merge_gate, rust_owners, rust_shards
-from tools.ci.visual_review import github
+from tools.ci import REPOSITORY, actions_artifacts, fork_semgrep, rust_owners, rust_shards
 from tools.ci.visual_review.github import Document
 from tools.process import ToolError, output
 
+GATE = "CI verified"
+ATTRIBUTION = "Check PR and commit attribution"
 TARGET_SECONDS = 600
 
 
@@ -143,34 +144,19 @@ def checks(sha: str) -> list[Document]:
     return [row for row in rows if row["app"]["slug"] == "github-actions"]
 
 
-def gate_time(run_id: int, head: str, merge: str, created: datetime, published: Sequence[Document]) -> int | None:
-    receipts = [row for row in published if row["name"] == merge_gate.CHECK]
-    gate = completion(receipts, merge_gate.CHECK, created)
-    if gate is None:
-        return None
-    # Edits and retries can replace a previous result on the same tested merge.
-    identity = re.fullmatch(r"ci-passed-([1-9]\d*)", receipts[0].get("external_id") or "")
-    if not identity:
-        return None
-    target = github.Target(int(identity[1]), head, merge, run_id, 1)
-    if receipts[0].get("output", {}).get("summary") != merge_gate.summary(target):
-        return None
-    return gate
-
-
-def required_times(run_id: int, head: str, created: datetime) -> tuple[int | None, int | None]:
+def last_required(run_id: int, head: str, created: datetime, gate: int) -> int | None:
     artifacts = listing(f"actions/runs/{run_id}/artifacts", "artifacts")
     merges = [a["name"].removeprefix("tested-merge-") for a in artifacts if a["name"].startswith("tested-merge-")]
     if len(merges) != 1 or not actions_artifacts.SHA.fullmatch(merges[0]):
-        return None, None
-    merge = merges[0]
-    published = checks(merge)
-    gate = gate_time(run_id, head, merge, created, published)
-    if gate is None:
-        return None, None
+        return None
+    siblings = checks(head)
+    attribution = completion(siblings, ATTRIBUTION, created)
     # Direct scans report on the head. Trusted fork scans publish on the merge.
-    semgrep = completion(checks(head) + published, fork_semgrep.CHECK, created)
-    return gate, max(gate, semgrep) if semgrep is not None else None
+    scans = [row for row in siblings if row["name"] == fork_semgrep.CHECK]
+    semgrep = completion(scans or checks(merges[0]), fork_semgrep.CHECK, created)
+    if attribution is None or semgrep is None:
+        return None
+    return max(gate, attribution, semgrep)
 
 
 def measure(run: Document) -> Sample:
@@ -187,9 +173,8 @@ def measure(run: Document) -> Sample:
     active = [job for job in jobs if job["conclusion"] != "skipped"]
     initial = [job for job in active if job["run_attempt"] == 1]
     repeated = [job for job in active if 1 < job["run_attempt"] <= retries + 1]
-    gate = required = None
-    if first == "success" and completion(initial, merge_gate.WORKLOAD, created) is not None:
-        gate, required = required_times(run_id, run["head_sha"], created)
+    gate = completion(initial, GATE, created) if first == "success" else None
+    required = last_required(run_id, run["head_sha"], created, gate) if gate is not None else None
     return Sample(
         run_id,
         created,
@@ -264,11 +249,11 @@ def report(samples: Sequence[Sample], window: int) -> None:
     windows = {"Recent": samples[:window], "Previous": samples[window:]}
     print("## CI performance · completed PR runs\n")
     print("Successful first attempts from creation, P50 / P90 (m:ss, nearest rank). — = unavailable.\n")
-    print("| Created (UTC) | CI passed | Last required | ≤10 min | Missing last / successes |")
+    print("| Created (UTC) | CI verified | Last required | ≤10 min | Missing last / successes |")
     print("|---|---|---|---|---|")
     for label, runs in windows.items():
         latency_row(label, runs)
-    print("\nLast required includes the tested merge's aggregate CI passed check and semgrep/ci.\n")
+    print("\nLast required includes CI verified, attribution and semgrep/ci. Publication is advisory.\n")
     by_scope(windows)
     print("\nCI runner-minutes: summed job durations, not billing (measured runs / eligible runs).\n")
     print("| Window | Runs | Failed first | Cancelled first | Other/unknown first | First min | Retries | Retry min |")

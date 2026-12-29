@@ -317,7 +317,7 @@ jobs:
           overwrite: true
 
   gate:
-    name: CI workload
+    name: CI verified
     needs:
       - changes
       - tooling

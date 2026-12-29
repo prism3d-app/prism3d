@@ -85,19 +85,19 @@ def runs(workflow: str, event: str, sha: str, *, branch: str = "") -> list[githu
     return [run for run in result["workflow_runs"] if workflow_run(run, workflow, event) and run["head_sha"] == sha]
 
 
-def pr_run(pr: github.PullHead, run: github.Document, pull: github.Document, workflow: str = CI_WORKFLOW) -> bool:
+def pr_run(pr: github.PullHead, run: github.Document, pull: github.Document) -> bool:
     source: dict[str, Any] = run.get("head_repository") or {}
     return (
-        workflow_run(run, workflow, "pull_request")
+        workflow_run(run, CI_WORKFLOW, "pull_request")
         and github.matching_head(pr, pull)
         and (run["head_sha"], run["head_branch"], source.get("full_name"))
         == (pr.head, pull["head"]["ref"], pull["head"]["repo"]["full_name"])
     )
 
 
-def latest(pr: github.PullHead, workflow: str = CI_WORKFLOW) -> github.Document | None:
+def latest(pr: github.PullHead) -> github.Document | None:
     pull = github.request(f"pulls/{pr.number}")
-    candidates = [run for run in runs(workflow, "pull_request", pr.head) if pr_run(pr, run, pull, workflow)]
+    candidates = [run for run in runs(CI_WORKFLOW, "pull_request", pr.head) if pr_run(pr, run, pull)]
     return max(candidates, key=lambda run: int(run["id"]), default=None)
 
 
@@ -127,10 +127,6 @@ def ci_head(event: github.Document, *, early: bool = False) -> github.PullHead |
             return None
     elif run["status"] != "completed":
         return None
-    return pull_head(run)
-
-
-def pull_head(run: github.Document) -> github.PullHead | None:
     if not (source := run.get("head_repository")):
         return None
     head = run["head_sha"]
