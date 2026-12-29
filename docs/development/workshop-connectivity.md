@@ -104,7 +104,14 @@ slot is the boundary between issuance and activation. It accepts only a trusted
 chain for the registered name with the matching local private key. A refused
 renewal keeps the prior certificate; a now-invalid certificate cannot be
 selected. The disposable issuer tests exercise this boundary, including a real
-in-memory TLS handshake. They do not register DNS names, run ACME, persist a
+in-memory TLS handshake. The local
+[`ManagedHttps`](../../host/service/src/managed_certificate/issuance.rs) issuance
+flow starts disabled. After opt-in with a registered name, it generates the TLS
+key locally and sends only a signed certificate request for that name to its
+issuer adapter. The fixture verifies the request, signs it and exercises
+activation, issuer failure, timeouts and expiry. Opt-out clears local state;
+retiring a registration and switching to a replacement access path are separate
+operations. This path does not register DNS names, run ACME, persist a key or
 certificate across restart, or switch a release's listener.
 
 The [#1415 trial](https://github.com/prism3d-app/prism3d/issues/1415#issuecomment-8150540622)

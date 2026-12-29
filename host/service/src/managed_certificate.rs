@@ -1,5 +1,7 @@
 //! Validate an issued certificate before making it available for managed workshop HTTPS.
-//! DNS registration, issuance, persistent custody and listener activation are separate.
+//! DNS registration, persistent custody and listener activation are separate.
+
+mod issuance;
 
 use std::sync::Arc;
 
@@ -8,6 +10,8 @@ use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, DnsName, PrivateKeyDer, ServerName, UnixTime};
 use rustls::sign::CertifiedKey;
 use rustls::{Error, RootCertStore};
+
+pub use issuance::{EnrollmentError, IssuanceError, ManagedHttps};
 
 /// The active local certificate for one installation's registered DNS name.
 ///

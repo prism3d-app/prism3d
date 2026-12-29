@@ -28,6 +28,7 @@ prism3d-home-assistant = { path = "../../crates/home-assistant" }
 prism3d-identity = { path = "../../crates/identity" }
 prism3d-snapshots.workspace = true
 qrcode = { version = "0.15.0", default-features = false }
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots"] }
 rumqttc = { version = "=0.25.1", default-features = false, features = ["use-rustls-no-provider"] }
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
@@ -54,7 +55,7 @@ axum = { version = "0.8", features = ["ws"] }
 bytes = "1"
 hkdf = "0.13"
 prism3d-identity = { path = "../../crates/identity", features = ["ingress-fixture"] }
-rcgen = "0.14"
+rcgen = { version = "0.14", default-features = false, features = ["x509-parser"] }
 rqrr = "0.11"
 rusqlite = { version = "0.43", features = ["bundled", "backup", "serialize"] }
 tempfile = "3"
