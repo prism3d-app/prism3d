@@ -1,11 +1,11 @@
 import type { Sight, Vector } from "@prism3d/shared/viewport";
-import type { FaceFrame } from "../../engine/engine";
+import type { SketchFrame } from "../../build/build-step";
 import { directionOf, onPlane } from "../../engine/outline";
 import { along } from "../../section/plane";
 import type { SketchShape } from "../../sketch/sketch";
 import type { Corner } from "./sketch-input";
 
-export type PreviewShape = SketchShape & { readonly frame?: FaceFrame | undefined };
+export type PreviewShape = SketchShape & { readonly frame?: SketchFrame | undefined };
 
 export function inside(shape: SketchShape, [x, y]: Corner) {
   const dx = x - shape.x;
@@ -37,10 +37,10 @@ function outline(shape: SketchShape): readonly Corner[] {
   });
 }
 
-export function extrusionGuide(shape: PreviewShape, distance: number, sight: Sight) {
+export function extrusionGuide(shape: PreviewShape, distance: number, sight: Sight, reverse = false) {
   const plane = { plane: shape.plane, offset: 0, ...(shape.frame && { frame: shape.frame }) };
   const direction = directionOf(plane);
-  const axis: Vector = [direction.x, direction.y, direction.z];
+  const axis: Vector = reverse ? [-direction.x, -direction.y, -direction.z] : [direction.x, direction.y, direction.z];
   const base = (point: Corner): Vector => {
     const { x, y, z } = onPlane(plane, point);
     return [x, y, z];

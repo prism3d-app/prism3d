@@ -1,14 +1,14 @@
+import type { SketchFrame } from "../build/build-step";
 import type { BuiltBody } from "../build/builder";
 import type { FaceRepair } from "../build/face-repair";
 import type { Failure } from "../build/failure";
 import type { DesignState } from "../design/history";
-import type { FaceFrame } from "../engine/engine";
 
 export interface View {
   /** The state it was built from. It is older than the design while that builds, and when a step fails. */
   readonly number: number;
   readonly bodies: readonly BuiltBody[];
-  readonly sketchFrames?: ReadonlyMap<string, FaceFrame>;
+  readonly sketchFrames?: ReadonlyMap<string, SketchFrame>;
 }
 
 export interface Snapshot {

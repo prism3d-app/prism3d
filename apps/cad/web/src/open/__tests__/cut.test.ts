@@ -42,7 +42,7 @@ test("a cut preserves the target name and solid ID through undo, redo and native
     reopened = copy;
     await view(copy, 1);
     expect(await volume(copy, 1)).toBeCloseTo(5500, 6);
-    expect(copy.shown.state.design.steps[3]).toMatchObject({ id: "s_cutout", version: 2, input: cut().input });
+    expect(copy.shown.state.design.steps[3]).toMatchObject({ id: "s_cutout", version: 3, input: cut().input });
   } finally {
     reopened?.close();
     open.close();
@@ -83,6 +83,22 @@ test("a cut never substitutes the only visible body for a missing target", async
       expect(open.shown.failures.get("s_cutout")).toEqual({ reason: "missing", field: "input.target" }),
     );
     expect(await volume(open, 1)).toBeCloseTo(6000, 6);
+  } finally {
+    open.close();
+  }
+});
+
+test.each([[true], [false]])("a new body rejects reverse: %s without a cut target", async (reverse) => {
+  const open = newOpen(designWith(profile("s_outline", 10, 5, 10, 5)));
+  try {
+    await view(open, 1);
+    const command = cut();
+    const { profile, distance } = command.input;
+    expect(await open.run({ ...command, input: { profile, distance, reverse } })).toEqual({
+      ok: false,
+      refusal: { code: "invalid", field: "input.reverse" },
+    });
+    expect(open.shown.canUndo).toBe(false);
   } finally {
     open.close();
   }

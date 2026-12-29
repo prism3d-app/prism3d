@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
 import type * as Runtime from "../../../shared/web/src/runtime";
+import type { ViewportView } from "../../../shared/web/src/viewport/surface";
 import { signIn, unsaved } from "./unsaved";
 
 type Fixture = "assembly" | "inch-block" | "open-surface";
@@ -50,7 +51,7 @@ for (const [width, height] of [
   });
 }
 
-test("a sketch on an imported STEP face reopens from the browser draft", async ({ page }) => {
+test("a STEP face sketch reopens from a draft and cuts inward on its supporting solid", async ({ page }) => {
   await signIn(page, "maker");
   await choose(page, await file("assembly", "Sensor assembly.step"));
   await edit(page).press("Enter");
@@ -84,7 +85,31 @@ test("a sketch on an imported STEP face reopens from the browser draft", async (
   await page.getByLabel("Width").press("Escape");
   await page.getByRole("button", { name: "Extrude", exact: true }).press("Enter");
   await page.getByRole("button", { name: "Sketch 1 · Rectangle" }).press("Enter");
-  await expect(page.getByLabel("Depth", { exact: true })).toBeFocused();
+  const depth = page.getByLabel("Depth", { exact: true });
+  await expect(depth).toBeFocused();
+  await page.getByRole("button", { name: "Cut", exact: true }).press("Enter");
+  const targets = page.getByRole("region", { name: "Choose the body to cut" });
+  await targets.getByRole("button", { name: "Block 2", exact: true }).press("Enter");
+  // Check the actual red intersection: the picked support is at Z=30 and no material exists above it.
+  const removedZ = () =>
+    page.locator("viewport-view").evaluate((view: ViewportView) => {
+      const points = view.bodies.find(({ color }) => color?.[0] === 0.95)?.geometry.points;
+      if (!points?.length) return undefined;
+      const z = points.filter((_, index) => index % 3 === 2);
+      return [Math.min(...z), Math.max(...z)];
+    });
+  await depth.fill("8 mm");
+  await expect.poll(removedZ).toEqual([22, 30]);
+  await depth.press("Enter");
+  const cut = steps.getByRole("button", { name: "Extrude 1", exact: true });
+  await expect(cut).toBeVisible();
+  await expect(editor(page)).toHaveAttribute("aria-busy", "false");
+  await cut.press("Enter");
+  await expect(depth).toHaveValue("8 mm");
+  await depth.fill("5 mm");
+  await expect.poll(removedZ).toEqual([25, 30]);
+  await depth.press("Enter");
+  await expect(depth).toHaveCount(0);
 });
 
 test("an inch STEP keeps its declared units and reports physical bounds in millimeters", async ({ page }) => {

@@ -1,9 +1,9 @@
 import type { ResultBody } from "@prism3d/shared/cad/result";
 import type { Design, Step } from "../design/design";
-import { type Fields, readInput } from "../design/fields";
 import { evaluate } from "../design/formula/evaluate";
 import { parameterValues } from "../design/formula/parameters";
 import { type Reference, readReference } from "../design/references";
+import { readStepInput, type StepType } from "../design/step-types";
 import { type Body, type Engine, EngineFailure, type Profile } from "../engine/engine";
 import { buildStep, type Site } from "./build-step";
 import { type Failure, StepFailure } from "./failure";
@@ -13,29 +13,28 @@ export type ExtrudeInput = {
   readonly distance: string;
 };
 
-export type CutInput = ExtrudeInput & { readonly target: Extract<Reference, { kind: "body" }> };
+export type CutInput = ExtrudeInput & {
+  readonly target: Extract<Reference, { kind: "body" }>;
+  readonly reverse?: boolean;
+};
 
 const fields = {
   profile: { kind: "reference", to: ["step"] },
   distance: { kind: "formula", of: "length" },
 } as const;
 const targetFields = { ...fields, target: { kind: "reference", to: ["body"], optional: true } } as const;
+const directionFields = { ...targetFields, reverse: { kind: "flag", optional: true } } as const;
 
-export function extrusionSolid(engine: Pick<Engine, "extrude">, step: string, profile: Profile, distance: number) {
+export function extrusionSolid(
+  engine: Pick<Engine, "extrude">,
+  step: string,
+  profile: Profile,
+  distance: number,
+  reverse = false,
+) {
   if (!(distance > 0)) throw new EngineFailure("impossible");
-  return engine.extrude(step, profile, distance);
+  return engine.extrude(step, profile, reverse ? -distance : distance);
 }
-
-export const extrudeStep = buildStep({
-  type: "extrude",
-  version: 1,
-  fields,
-  run({ profile, distance }, site) {
-    return added(site, extrusionSolid(site.engine, site.step, site.sketch(profile), distance));
-  },
-});
-
-const added = (site: Site, body: Body) => ({ bodies: new Map(site.bodies).set(`${site.step}/1`, body) });
 
 export type CutRefusal = Extract<Failure, { reason: "cut" }>["outcome"];
 
@@ -60,36 +59,73 @@ function cut(site: Site, target: CutInput["target"], tool: Body) {
   return { bodies: new Map(site.bodies).set(target.body, result) };
 }
 
-export const targetExtrusionStep = buildStep({
+function runExtrusion(
+  site: Site,
+  profile: ExtrudeInput["profile"],
+  distance: number,
+  target?: CutInput["target"],
+  reverse?: boolean,
+) {
+  const body = extrusionSolid(site.engine, site.step, site.sketch(profile), distance, reverse);
+  return target ? cut(site, target, body) : { bodies: new Map(site.bodies).set(`${site.step}/1`, body) };
+}
+
+export const extrudeStep = buildStep({
+  type: "extrude",
+  version: 1,
+  fields,
+  run({ profile, distance }, site) {
+    return runExtrusion(site, profile, distance);
+  },
+});
+
+const targetExtrusionStep = buildStep({
   type: extrudeStep.type,
   version: 2,
   fields: targetFields,
   run({ profile, distance, target }, site) {
-    const body = extrusionSolid(site.engine, site.step, site.sketch(profile), distance);
-    return target ? cut(site, target, body) : added(site, body);
+    return runExtrusion(site, profile, distance, target);
   },
 });
 
-function readExtrusion(given: unknown, schema: Fields): ExtrudeInput | CutInput | undefined {
-  const read = readInput(schema, given);
+const directionalExtrusionStep = buildStep({
+  type: extrudeStep.type,
+  version: 3,
+  fields: directionFields,
+  invalidField: ({ reverse, target }) => (reverse !== undefined && target === undefined ? "reverse" : undefined),
+  run({ profile, distance, target, reverse }, site) {
+    return runExtrusion(site, profile, distance, target, reverse);
+  },
+});
+
+export const extrusionSteps = [extrudeStep, targetExtrusionStep, directionalExtrusionStep] as const;
+
+function readExtrusion(given: unknown, schema: StepType): ExtrudeInput | CutInput | undefined {
+  const read = readStepInput(schema, given);
   if (!read.ok) return undefined;
   const profile = readReference(read.value["profile"]);
   const distance = read.value["distance"];
   if (profile?.kind !== "step" || typeof distance !== "string") return undefined;
   const target = readReference(read.value["target"]);
-  return target?.kind === "body" ? { profile, distance, target } : { profile, distance };
+  if (target?.kind !== "body") return { profile, distance };
+  const reverse = read.value["reverse"];
+  return typeof reverse === "boolean" ? { profile, distance, target, reverse } : { profile, distance, target };
 }
 
-export function readCutInput(given: unknown): CutInput | undefined {
-  const input = readExtrusion(given, targetFields);
+function extrusionType(version: number) {
+  return extrusionSteps.find((type) => type.version === version);
+}
+
+export function readCutInput(given: unknown, version = directionalExtrusionStep.version): CutInput | undefined {
+  const type = extrusionType(version);
+  const input = type && readExtrusion(given, type);
   return input && "target" in input ? input : undefined;
 }
 
 export function extrusionInputOf(step: Step): ExtrudeInput | CutInput | undefined {
   if (step.type !== extrudeStep.type) return undefined;
-  if (step.version === extrudeStep.version) return readExtrusion(step.input, fields);
-  if (step.version === targetExtrusionStep.version) return readExtrusion(step.input, targetFields);
-  return undefined;
+  const type = extrusionType(step.version);
+  return type && readExtrusion(step.input, type);
 }
 
 export function extrudeInputOf(step: Step): ExtrudeInput | undefined {
@@ -119,7 +155,7 @@ export function drawExtrusion(
   given: unknown,
   tolerance: number,
 ): ResultBody | undefined {
-  const input = readExtrusion(given, fields);
+  const input = readExtrusion(given, extrudeStep);
   const profile = input && sketches.get(input.profile.step);
   if (!input || !profile) return undefined;
   const distance = extrusionDistance(design, input);

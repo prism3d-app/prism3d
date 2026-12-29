@@ -2,24 +2,24 @@ import type { FileDigest } from "@prism3d/shared/cad";
 import { bodyStep } from "../design/design";
 import type { Leaf } from "../design/fields";
 import { type FaceReference, type PartReference, type Reference, sameReference } from "../design/references";
-import type { Body, Engine, FaceFrame, Plane, Profile, Topology } from "../engine/engine";
+import type { Body, Engine, Plane, Topology } from "../engine/engine";
 import { faceFrame } from "../engine/face-frame";
 import { find } from "../engine/find";
 import type { Files } from "../package/package";
-import type { Made, Modeling, Site } from "./build-step";
+import type { BuiltSketch, Made, Modeling, Site, SketchFrame } from "./build-step";
 import { StepFailure } from "./failure";
 
 /** What there is after a step. */
 export interface Shapes {
   readonly bodies: ReadonlyMap<string, Body>;
-  readonly sketches: ReadonlyMap<string, Profile>;
+  readonly sketches: ReadonlyMap<string, BuiltSketch>;
 }
 
 export const NOTHING: Shapes = { bodies: new Map(), sketches: new Map() };
 
 export function sketchFramesOf({ sketches }: Shapes) {
-  const frames = new Map<string, FaceFrame>();
-  for (const [id, { frame }] of sketches) if (frame) frames.set(id, frame);
+  const frames = new Map<string, SketchFrame>();
+  for (const [id, { frame, support }] of sketches) if (frame && support) frames.set(id, { ...frame, support });
   return frames.size ? { sketchFrames: frames } : {};
 }
 
@@ -90,7 +90,7 @@ export class StepSite implements Site {
     if (!flat) throw new StepFailure({ reason: "sketch-plane", field: "input.face", problem: "not-planar" });
     const frame = faceFrame(plane, flat.normal, flat.point);
     if (!frame) throw new StepFailure({ reason: "sketch-plane", field: "input.face", problem: "degenerate" });
-    return frame;
+    return { frame, support: body };
   }
 
   /** What there is now, and the new bodies in it. Everything else the step made is let go. */

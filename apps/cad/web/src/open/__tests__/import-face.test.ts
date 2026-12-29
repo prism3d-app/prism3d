@@ -49,7 +49,13 @@ async function sourceOnly(open: OpenDesign, original: Blob) {
   return withoutDrawing;
 }
 
-test("a sketch on the second STEP occurrence reopens from the original bytes alone", async () => {
+async function measureBody(open: OpenDesign, body: string) {
+  const measured = await open.measure(open.shown.state.number, [{ body, kind: "body", index: 0 }]);
+  if (measured?.kind !== "body") throw new Error("No rebuilt solid");
+  return measured;
+}
+
+test("a sketch, its outward pad and its inward Cut on the second STEP occurrence replay from source bytes", async () => {
   const original = fixture("assembly");
   const opened = new OpenDesign("Assembly", { stepFile: original, sourceName: "Assembly.step" }, {}, start);
   let reopened: OpenDesign | undefined;
@@ -74,17 +80,25 @@ test("a sketch on the second STEP occurrence reopens from the original bytes alo
       value: ["s_face"],
     });
     await built(opened, 2);
-    expect(opened.shown.sketchFrames?.get("s_face")?.origin).toEqual([0, 0, 30]);
+    const [untouched, support] = opened.shown.view?.bodies ?? [];
+    if (!untouched || !support) throw new Error("Missing STEP assembly bodies");
+    expect(opened.shown.sketchFrames?.get("s_face")).toMatchObject({ origin: [0, 0, 30], support });
+    const extrusion = { profile: { kind: "step", step: "s_face" }, distance: "8 mm" } as const;
     expect(
       await opened.run({
         type: "step.add",
         id: "s_pad1",
         step: "extrude",
         name: "Pad",
-        input: { profile: { kind: "step", step: "s_face" }, distance: "8 mm" },
+        input: extrusion,
       }),
     ).toEqual({ ok: true, value: ["s_pad1"] });
     await built(opened, 3);
+    const cut = { ...extrusion, target: { kind: "body", body: support }, reverse: true } as const;
+    expect(
+      await opened.run({ type: "step.add", id: "s_cut1", step: "extrude", name: "Blind cut", input: cut }),
+    ).toEqual({ ok: true, value: ["s_cut1"] });
+    await built(opened, 4);
 
     reopened = new OpenDesign("Assembly", await sourceOnly(opened, original), {}, start);
     await built(reopened, 1);
@@ -93,10 +107,11 @@ test("a sketch on the second STEP occurrence reopens from the original bytes alo
     if (!found.ok || found.part.body !== 1) throw new Error("Support did not resolve to the second occurrence");
     expect(after[1]?.faces[found.part.index]?.centre).toEqual([45, 10, 30]);
     expect(reopened.shown.sketchFrames).toEqual(opened.shown.sketchFrames);
-    const measured = await reopened.measure(1, [{ body: "s_pad1/1", kind: "body", index: 0 }]);
-    if (measured?.kind !== "body") throw new Error("No rebuilt pad");
-    expect(measured.sizeMm).toEqual([4, 4, 8]);
-    expect(measured.volumeMm3).toBeCloseTo(32 * Math.PI, 6);
+    const pad = await measureBody(reopened, "s_pad1/1");
+    expect(pad.sizeMm).toEqual([4, 4, 8]);
+    expect(pad.volumeMm3).toBeCloseTo(32 * Math.PI, 6);
+    expect((await measureBody(reopened, untouched)).volumeMm3).toBeCloseTo(6000, 6);
+    expect((await measureBody(reopened, support)).volumeMm3).toBeCloseTo(6000 - 32 * Math.PI, 6);
   } finally {
     reopened?.close();
     opened.close();

@@ -1,8 +1,8 @@
+import type { SketchFrame } from "../build/build-step";
 import type { FacePick } from "../build/face-repair";
 import type { Measurement, ViewPart } from "../build/measurement";
 import type { Design } from "../design/design";
 import type { Outcome } from "../design/refusal";
-import type { FaceFrame } from "../engine/engine";
 import type { Snapshot } from "../session/session";
 import type { StepInspection, StepRefused } from "../step/inspection";
 import type { CutPreview } from "./cut-preview";
@@ -67,7 +67,7 @@ export interface Shown extends Omit<Snapshot, "view"> {
    */
   readonly view?: { readonly number: number; readonly bodies: readonly string[] } | undefined;
   /** Resolved during the build of `view.number`, at each face-backed sketch's own place in history. */
-  readonly sketchFrames?: ReadonlyMap<string, FaceFrame> | undefined;
+  readonly sketchFrames?: ReadonlyMap<string, SketchFrame> | undefined;
   /**
    * Set when the design can be viewed but not changed: the steps this version cannot run. Empty when the whole file has
    * a newer format, and then `state` has nothing of the design.

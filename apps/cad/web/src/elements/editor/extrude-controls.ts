@@ -3,7 +3,7 @@ import { html, nothing, svg } from "lit";
 import type { Step, Units } from "../../design/design";
 import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
 import { resultControl, targetControl } from "./cut-controls";
-import type { CutTarget } from "./extrude-draft";
+import { type CutTarget, type Depth, depthOf, reverseCut } from "./extrude-draft";
 import { extrusionGuide, inside, type PreviewShape } from "./extrude-geometry";
 import type { ExtrudeHandle } from "./extrude-handle";
 import { tools } from "./sketch-input";
@@ -80,19 +80,13 @@ interface DepthOptions {
   readonly result: (cut: boolean) => void;
 }
 
-export function depthPreview(
-  view: ViewportView | undefined,
-  shape: PreviewShape,
-  depth: number,
-  handle: ExtrudeHandle,
-  pending: boolean,
-  submit: () => void,
-  cut: boolean,
-) {
+export function depthPreview(view: ViewportView | undefined, draft: Depth, handle: ExtrudeHandle, submit: () => void) {
   const canvas = view?.querySelector("canvas");
   const sight = view?.sight;
   if (!canvas || !sight) return nothing;
-  const guide = extrusionGuide(shape, depth, sight);
+  const depth = depthOf(draft) ?? 0;
+  const cut = !!draft.target;
+  const guide = extrusionGuide(draft.shape, depth, sight, reverseCut(draft));
   return html`
     ${
       cut
@@ -108,7 +102,7 @@ export function depthPreview(
       depth,
       canvas.clientWidth,
       canvas.clientHeight,
-      pending,
+      !!draft.committing,
       submit,
       cut ? "Drag to set depth; release to cut" : undefined,
     )}
