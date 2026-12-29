@@ -1,0 +1,62 @@
+printers-parts .printers-parts-invoice-layout,
+printers-parts .printers-parts-invoice-stack {
+  display: grid;
+  gap: var(--space-16);
+  align-content: start;
+}
+
+printers-parts .printers-parts-invoice-layout:has(> :nth-child(2)) {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  align-items: start;
+}
+
+printers-parts .printers-parts-invoice-entry {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-12);
+  border-radius: var(--radius-lg);
+  background: var(--sunken);
+}
+
+printers-parts .printers-parts-invoice-option {
+  text-align: start;
+}
+
+printers-parts .printers-parts-invoice-option[aria-pressed="true"] {
+  background: var(--surface);
+  outline: 1px solid var(--field);
+}
+
+printers-parts .printers-parts-invoice-facts {
+  display: grid;
+  gap: var(--space-12);
+  margin: 0;
+}
+
+printers-parts .printers-parts-invoice-fact {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-12);
+}
+
+printers-parts .printers-parts-invoice-value {
+  margin: 0;
+}
+
+printers-parts .printers-parts-invoice-link {
+  color: var(--accent);
+  padding: var(--space-6) 0;
+}
+
+printers-parts .printers-parts-invoice-link:focus-visible,
+printers-parts .printers-parts-invoice-option:focus-visible {
+  outline: var(--space-2) solid var(--accent);
+  outline-offset: var(--space-2);
+}
+
+@container (max-width: 46rem) {
+  printers-parts .printers-parts-invoice-layout:has(> :nth-child(2)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

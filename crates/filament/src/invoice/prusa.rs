@@ -21,18 +21,54 @@ use crate::spool::BoughtAs;
 /// The maker of Prusament, as the catalog names it.
 const BRAND: &str = "Prusament";
 
-/// The receipt in a PDF's `lines`, when Global-e made it for a Prusa order.
+/// The Filament reader recognizes Prusa's receipt through its item names.
 pub fn from_pdf(lines: &[String]) -> Option<Invoice> {
-    if !lines.iter().any(|line| line.starts_with("Global-e")) {
+    if !is_global_e(lines) {
         return None;
     }
+    from_global_e(lines, |_, items| {
+        items
+            .iter()
+            .any(|line| line.name.to_lowercase().contains("prusa"))
+    })
+}
+
+/// The purchase reader needs the merchant named even when the table has no branded items.
+pub fn from_purchase_pdf(lines: &[String]) -> Option<Invoice> {
+    from_global_e(lines, |header, _| {
+        is_global_e(header) && has_prusa_merchant(header)
+    })
+}
+
+fn is_global_e(lines: &[String]) -> bool {
+    lines.iter().any(|line| line.starts_with("Global-e"))
+}
+
+/// Only a labeled merchant field before the items identifies the store, not the billing
+/// name, the order number, or the description of something Prusa made.
+fn has_prusa_merchant(header: &[String]) -> bool {
+    header.iter().enumerate().any(|(at, line)| {
+        let Some(merchant) = line.strip_prefix("Merchant:") else {
+            return false;
+        };
+        let merchant = merchant.trim();
+        let merchant = if merchant.is_empty() {
+            header.get(at + 1).map_or("", String::as_str)
+        } else {
+            merchant
+        };
+        merchant == Vendor::Prusa.name()
+    })
+}
+
+fn from_global_e(
+    lines: &[String],
+    identifies_prusa: impl FnOnce(&[String], &[Line]) -> bool,
+) -> Option<Invoice> {
     let start = lines.iter().position(|line| line == "Item subtotal")? + 1;
     let end = start + lines[start..].iter().position(|line| ends_items(line))?;
     let items = items(&lines[start..end])?;
-    if !items
-        .iter()
-        .any(|line| line.name.to_lowercase().contains("prusa"))
-    {
+    if !identifies_prusa(&lines[..start], &items) {
         return None;
     }
     Some(Invoice {

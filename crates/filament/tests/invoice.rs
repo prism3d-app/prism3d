@@ -12,6 +12,7 @@ use filament::invoice::Reading;
 use filament::invoice::Refusal;
 use filament::invoice::Vendor;
 use filament::invoice::read;
+use filament::invoice::read_purchase_pdf;
 use filament::invoice::review;
 use filament::spool::BoughtAs;
 use rust_decimal::Decimal;
@@ -366,6 +367,130 @@ fn a_bambu_lab_invoice_pdf_reads_every_line_with_its_total_after_discount() {
 }
 
 #[test]
+fn a_reseller_invoice_does_not_inherit_the_brand_of_its_parts() {
+    let file = pdf_of(&[
+        "Nozzle for Bambulab",
+        "SKU: EXAMPLE-NOZZLE",
+        "1",
+        "$14.99",
+        "INVOICE",
+        "Example supply shop",
+        "Order Number: example-01",
+    ]);
+    assert_eq!(read_purchase_pdf(&file), Ok(None));
+}
+
+#[test]
+fn a_parts_only_bambu_purchase_keeps_skus_variants_counts_and_subtotals() {
+    let file = pdf_of(&[
+        "Hardened Steel Nozzle",
+        "SKU: EXAMPLE-",
+        "NOZZLE",
+        "Variant: 0.4 mm /",
+        "Hardened steel",
+        "3",
+        "$14.99",
+        "$5.46",
+        "$2.37",
+        "$39.51",
+        "Wiper Assembly",
+        "SKU: EXAMPLE-WIPER",
+        "2",
+        "$3.99",
+        "$0.48",
+        "$7.98",
+        "INVOICE",
+        "Bambu Lab US",
+        "BAMBULAB USA INC",
+        "Order Number: us000000000000000002",
+        "Invoice Date: 2026-12-15",
+        "Items Subtotal",
+        "$47.49",
+        "Grand total",
+        "$50.34",
+    ]);
+    let purchase = read_purchase_pdf(&file).expect("read").expect("Bambu PDF");
+    assert_eq!(purchase.vendor, Some(Vendor::BambuLab));
+    assert_eq!(
+        purchase.order_number.as_deref(),
+        Some("us000000000000000002")
+    );
+    assert_eq!(purchase.invoice_date, NaiveDate::from_ymd_opt(2026, 12, 15));
+    assert_eq!(purchase.currency.as_deref(), Some("USD"));
+    let [nozzle, wiper] = purchase.lines.as_slice() else {
+        panic!("two parts: {:?}", purchase.lines);
+    };
+    assert_eq!(nozzle.name, "Hardened Steel Nozzle");
+    assert_eq!(nozzle.sku.as_deref(), Some("EXAMPLE-NOZZLE"));
+    assert_eq!(nozzle.detail.as_deref(), Some("0.4 mm / Hardened steel"));
+    assert_eq!((nozzle.quantity, nozzle.total), (3, money("39.51")));
+    assert_eq!(nozzle.filament, None);
+    assert_eq!(wiper.name, "Wiper Assembly");
+    assert_eq!(wiper.sku.as_deref(), Some("EXAMPLE-WIPER"));
+    assert_eq!(wiper.detail, None);
+    assert_eq!((wiper.quantity, wiper.total), (2, money("7.98")));
+    assert_eq!(wiper.filament, None);
+}
+
+#[test]
+fn a_mixed_bambu_purchase_keeps_parts_alongside_labeled_filament() {
+    let purchase = read_purchase_pdf(&pdf_of(PDF_RUNS))
+        .expect("read")
+        .expect("Bambu PDF");
+    assert_eq!(purchase.vendor, Some(Vendor::BambuLab));
+    let [red, titan, nozzle, gift] = purchase.lines.as_slice() else {
+        panic!("four lines: {:?}", purchase.lines);
+    };
+    assert_eq!(nozzle.sku.as_deref(), Some("FAP014"));
+    assert_eq!(nozzle.detail.as_deref(), Some("0.4mm"));
+    assert_eq!((nozzle.quantity, nozzle.total), (1, money("14.99")));
+    assert_eq!(nozzle.filament, None);
+    assert_eq!(red.sku.as_deref(), Some("A00-R0-1.75-1000-SPLFREE"));
+    assert_eq!(red.detail.as_deref(), Some("Red (10200) / Refill / 1kg"));
+    assert_eq!((red.quantity, red.total), (3, money("39.97")));
+    let red_filament = red.filament.as_ref().expect("filament");
+    assert_eq!(
+        (
+            red_filament.product.as_str(),
+            red_filament.code.as_deref(),
+            red_filament.bought_as,
+        ),
+        ("PLA Basic", Some("10200"), BoughtAs::Refill)
+    );
+    assert_eq!(
+        titan
+            .filament
+            .as_ref()
+            .and_then(|line| line.color.as_deref()),
+        Some("Titan Gray")
+    );
+    assert_eq!((gift.gift, gift.total), (true, Decimal::ZERO));
+}
+
+#[test]
+fn the_purchase_reader_refuses_non_pdf_and_broken_pdf_inputs() {
+    assert_eq!(read_purchase_pdf(EMAIL), Err(Refusal::NotSupported));
+    assert_eq!(
+        read_purchase_pdf(b"\x89PNG\r\n\x1a\n"),
+        Err(Refusal::NotSupported)
+    );
+    assert_eq!(
+        read_purchase_pdf(b"%PDF-1.7 not really"),
+        Err(Refusal::Unreadable)
+    );
+    assert_eq!(read_purchase_pdf(&pdf_of(&[])), Ok(None));
+}
+
+#[test]
+fn the_purchase_reader_applies_the_16_mib_bound_before_opening_the_pdf() {
+    let mut file = vec![b' '; 16 * 1024 * 1024];
+    assert_eq!(read_purchase_pdf(&file), Err(Refusal::NotSupported));
+    file.push(b' ');
+    file[..5].copy_from_slice(b"%PDF-");
+    assert_eq!(read_purchase_pdf(&file), Err(Refusal::TooLarge));
+}
+
+#[test]
 fn a_bambu_lab_order_email_reads_the_same_lines_and_the_day_it_was_sent() {
     let invoice = invoice(EMAIL);
     assert_eq!(invoice.vendor, Some(Vendor::BambuLab));
@@ -618,6 +743,81 @@ const GLOBAL_E_RUNS: &[&str] = &[
     "Total",
     "$ 235.35",
 ];
+
+#[test]
+fn a_parts_only_global_e_purchase_with_prusa_as_merchant_reads_as_prusa() {
+    // This is a synthetic redacted receipt. The merchant field is explicit; the order ID
+    // and item names do not identify the store.
+    let file = pdf_of(&[
+        "Receipt",
+        "Sold By",
+        "Global-e NL B.V",
+        "Merchant:",
+        "Prusa Research",
+        "US",
+        "Order Information",
+        "Order #",
+        "GE10000000002NL",
+        "Order date",
+        "3 March 2026",
+        "Ordered Items",
+        "Description",
+        "Qty",
+        "Unit price",
+        "Item subtotal",
+        "Nozzle",
+        "0.4 mm",
+        "2",
+        "$ 9.99",
+        "$ 19.98",
+        "Smooth Steel Sheet",
+        "1",
+        "$ 29.99",
+        "$ 29.99",
+        "Items Total",
+        "$ 49.97",
+    ]);
+    let purchase = read_purchase_pdf(&file).expect("read").expect("Prusa PDF");
+    assert_eq!(purchase.vendor, Some(Vendor::Prusa));
+    assert_eq!(purchase.seller, "Prusa Research");
+    assert_eq!(purchase.order_number.as_deref(), Some("GE10000000002NL"));
+    assert_eq!(purchase.order_date, NaiveDate::from_ymd_opt(2026, 3, 3));
+    assert_eq!(purchase.currency.as_deref(), Some("USD"));
+    let [nozzle, sheet] = purchase.lines.as_slice() else {
+        panic!("two parts: {:?}", purchase.lines);
+    };
+    assert_eq!(nozzle.name, "Nozzle 0.4 mm");
+    assert_eq!((nozzle.quantity, nozzle.total), (2, money("19.98")));
+    assert_eq!(nozzle.sku, None);
+    assert_eq!(nozzle.filament, None);
+    assert_eq!(sheet.name, "Smooth Steel Sheet");
+    assert_eq!((sheet.quantity, sheet.total), (1, money("29.99")));
+    assert_eq!(sheet.filament, None);
+}
+
+#[test]
+fn a_prusa_product_does_not_identify_the_merchant_of_a_global_e_purchase() {
+    let file = pdf_of(GLOBAL_E_RUNS);
+    assert_eq!(read_purchase_pdf(&file), Ok(None));
+    assert_eq!(invoice(&file).vendor, Some(Vendor::Prusa));
+}
+
+#[test]
+fn a_prusa_merchant_field_has_to_be_outside_the_items_table() {
+    let mut runs = GLOBAL_E_RUNS.to_vec();
+    let first_item = runs
+        .iter()
+        .position(|run| *run == "Prusament PETG Color Bundle 3+1 FREE")
+        .expect("first item");
+    runs[first_item] = "Merchant: Prusa Research";
+    assert_eq!(read_purchase_pdf(&pdf_of(&runs)), Ok(None));
+
+    runs.insert(1, "Merchant: Prusa Research");
+    let file = pdf_of(&runs);
+    let purchase = read_purchase_pdf(&file).expect("read").expect("Prusa PDF");
+    assert_eq!(purchase.vendor, Some(Vendor::Prusa));
+    assert_eq!(purchase.lines[0].name, "Merchant: Prusa Research");
+}
 
 #[test]
 fn a_prusa_receipt_from_global_e_reads_its_order_and_names_prusa_research_as_seller() {

@@ -139,7 +139,7 @@ pub enum FileKind {
 pub enum Refusal {
     /// Larger than [`MAX_FILE`].
     TooLarge,
-    /// Not a PDF, an image or a saved email.
+    /// Not a file type the reader accepts.
     NotSupported,
     /// A PDF that does not open, such as a locked or broken one.
     Unreadable,
@@ -179,6 +179,26 @@ pub fn read(file: &[u8]) -> Result<Reading, Refusal> {
     }
     let email = document::email(file).ok_or(Refusal::NotSupported)?;
     Ok(from_email(&email))
+}
+
+/// Reads the purchase lines of a supported vendor's PDF, without catalog matching or AI.
+///
+/// Returns `Ok(None)` when the PDF opens but does not identify a supported purchase.
+/// The seller must be identified in the header, not in the description of something it sold.
+///
+/// # Errors
+///
+/// Returns [`Refusal::TooLarge`] above 16 MiB, [`Refusal::NotSupported`] for non-PDF input, and
+/// [`Refusal::Unreadable`] if the PDF cannot be opened or exceeds the extraction limits.
+pub fn read_purchase_pdf(file: &[u8]) -> Result<Option<Invoice>, Refusal> {
+    if file.len() > MAX_FILE {
+        return Err(Refusal::TooLarge);
+    }
+    if !document::is_pdf(file) {
+        return Err(Refusal::NotSupported);
+    }
+    let lines = pdf_text::lines(file)?;
+    Ok(bambu::from_purchase_pdf(&lines).or_else(|| prusa::from_purchase_pdf(&lines)))
 }
 
 /// The invoice in `email`'s body, or else in the first attached PDF that has one.

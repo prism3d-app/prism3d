@@ -1,5 +1,6 @@
 //! Shared workshop stock. Nothing here depends on a connected printer or store.
 mod input;
+mod invoice;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -28,15 +29,17 @@ pub(super) fn routes() -> Router<AppState> {
         .route(ITEM, get(detail).put(edit))
         .route(STOCK, post(adjust))
         .layer(DefaultBodyLimit::max(16 * 1024))
+        .merge(invoice::routes())
 }
 
 pub(super) fn user_route(method: &Method, route: &str) -> bool {
-    matches!(
-        (method, route),
-        (&Method::GET | &Method::HEAD | &Method::POST, LIST)
-            | (&Method::GET | &Method::HEAD | &Method::PUT, ITEM)
-            | (&Method::POST, STOCK)
-    )
+    invoice::user_route(method, route)
+        || matches!(
+            (method, route),
+            (&Method::GET | &Method::HEAD | &Method::POST, LIST)
+                | (&Method::GET | &Method::HEAD | &Method::PUT, ITEM)
+                | (&Method::POST, STOCK)
+        )
 }
 
 type PrivateJson<T> = ([(header::HeaderName, &'static str); 1], Json<T>);

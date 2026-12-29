@@ -1,4 +1,4 @@
-import { newSettingsId } from "../../new-id";
+import { newId } from "../../../../../../shared/web/src/new-id";
 import {
   type Cell,
   type Edit,
@@ -28,7 +28,7 @@ export const modes = {
 export type Mode = keyof typeof modes;
 
 export function newProfile(name: string, schedule: readonly Cell[]): Profile {
-  return { id: newSettingsId(), name, schedule };
+  return { id: newId(), name, schedule };
 }
 
 export function validName(name: string) {

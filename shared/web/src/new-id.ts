@@ -1,5 +1,5 @@
 /** Allocate a UUID even when a local installation is served over plain HTTP. */
-export function newSettingsId() {
+export function newId() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
   bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;

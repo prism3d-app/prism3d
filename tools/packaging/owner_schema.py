@@ -29,6 +29,8 @@ OWNER_TABLES = {
         "printer_maintenance_recommendations",
         "printer_maintenance_tasks",
         "printer_part_movements",
+        "printer_part_order_lines",
+        "printer_part_orders",
         "printer_parts",
         "printer_power_assignments",
         "jobs",
@@ -82,7 +84,7 @@ REMOVED = {
 }
 MIGRATION_COUNTS = {
     "prism3d": 8,
-    "machines": 19,
+    "machines": 20,
     "filament": 6,
     "projects": 10,
     "production": 1,

@@ -13,6 +13,19 @@ use super::super::quantity;
 use super::currency;
 use super::filament;
 
+/// Require the seller in the invoice header, not a reseller's product name.
+pub fn from_purchase_pdf(lines: &[String]) -> Option<Invoice> {
+    let header = lines.iter().position(|line| line == "INVOICE")?;
+    lines[header + 1..]
+        .iter()
+        .any(|line| {
+            line.eq_ignore_ascii_case("BAMBULAB USA INC")
+                || line.eq_ignore_ascii_case("us.store.bambulab.com")
+        })
+        .then(|| from_pdf(lines))
+        .flatten()
+}
+
 /// The invoice in a PDF's `lines`, when it is Bambu Lab's.
 pub fn from_pdf(lines: &[String]) -> Option<Invoice> {
     if !lines

@@ -64,6 +64,8 @@ common_tables! {
     "printer_maintenance_recommendations",
     "printer_maintenance_tasks",
     "printer_part_movements",
+    "printer_part_order_lines",
+    "printer_part_orders",
     "printer_parts",
     "printer_positions",
     "printer_power_assignments",

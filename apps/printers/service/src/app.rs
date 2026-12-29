@@ -62,6 +62,7 @@ pub(crate) struct AppState {
     pub(crate) sessions: Sessions,
     pub(crate) cameras: Cameras,
     pub(crate) filaments: Arc<Catalog>,
+    pub(crate) parts_invoice_readers: Arc<tokio::sync::Semaphore>,
     pub(crate) changes: Changes,
 }
 
@@ -102,6 +103,7 @@ impl Runtime {
             sessions,
             cameras: equipment.cameras,
             filaments: equipment.filaments,
+            parts_invoice_readers: Arc::new(tokio::sync::Semaphore::new(2)),
             changes,
         }))
     }

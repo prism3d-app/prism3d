@@ -3,9 +3,11 @@ import { html, LitElement } from "lit";
 import { type Change, changeInventory, PartsResources, readyData } from "./api";
 import { fieldValue, previewStock, readDetails, wholeCount } from "./form-data";
 import { detailsForm, type FitKind, type FormError, type FormState, formBlocked, stockForm } from "./forms";
+import { InvoiceWorkflow } from "./invoice-workflow";
 import { heading, inventoryList, itemScreen, readStatus, savedMessage } from "./presentation";
 import type { Inventory, Item, ItemId, StockKind } from "./wire";
 import "./parts.css";
+import "./invoice.css";
 
 type FormView =
   | { readonly kind: "add" }
@@ -16,6 +18,13 @@ type View =
 
 class Parts extends LitElement {
   private readonly resources = new PartsResources(this);
+  private readonly invoices = new InvoiceWorkflow(
+    this,
+    (selector) => {
+      this.focusNext = selector;
+    },
+    () => this.show({ kind: "add" }),
+  );
   private session: Session | null = null;
   private view: View = { kind: "list" };
   private onlyReorder = false;
@@ -59,6 +68,7 @@ class Parts extends LitElement {
   }
 
   private resetVisit() {
+    this.invoices.reset();
     this.view = { kind: "list" };
     this.onlyReorder = false;
     this.focusNext = undefined;
@@ -214,11 +224,13 @@ class Parts extends LitElement {
   protected override render() {
     const read = this.resources.inventory.value;
     const inventory = readyData(read);
+    const invoice = this.invoices.render(inventory?.items ?? []);
+    if (invoice) return invoice;
     const status = readStatus(read, "inventory", () => this.resources.inventory.retry());
     if (!inventory) return html`${heading()}${status}`;
     if (this.view.kind === "add") return this.renderForm(this.view, inventory);
     if (this.view.kind !== "list") return this.renderItem(inventory);
-    return html`${heading()}${status}${inventoryList(inventory, {
+    return html`${heading()}${status}${this.invoices.notice}${inventoryList(inventory, {
       onlyReorder: this.onlyReorder,
       setFilter: (onlyReorder) => {
         this.onlyReorder = onlyReorder;
@@ -226,6 +238,8 @@ class Parts extends LitElement {
       },
       open: this.open,
       add: () => this.show({ kind: "add" }),
+      upload: this.invoices.openInvoice,
+      orders: this.invoices.openOrders,
     })}`;
   }
 }

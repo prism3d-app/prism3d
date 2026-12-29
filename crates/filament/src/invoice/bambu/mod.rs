@@ -6,7 +6,7 @@ mod email;
 mod pdf;
 
 pub use email::from_email;
-pub use pdf::from_pdf;
+pub use pdf::{from_pdf, from_purchase_pdf};
 
 use super::Filament;
 use super::money;
