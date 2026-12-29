@@ -82,16 +82,17 @@ function pathCard(draft: PathDraft, actions: Actions, shape: ReturnType<typeof r
       ${canPlace(draft) && input.x ? placement(draft, actions) : nothing}
       ${draft.issue ? html`<p role="alert" class="cad-editor-sketch-error">${draft.issue}</p>` : nothing}
       ${arcEdits(draft, actions)}
-      <div class="cad-editor-sketch-actions">
-        ${closing ? html`<button type="button" data-action="secondary" @click=${actions.close}>Close with a line</button>` : nothing}
-        ${
-          input.segments.length
-            ? html`<button type="button" class="cad-editor-sketch-confirm" data-action="primary"
-          ?disabled=${draft.pending || !!draft.edit} @click=${actions.finish}>Finish sketch</button>`
-            : nothing
-        }
-      </div>
+      ${finishControls(draft, actions, closing)}
     </form>`;
+}
+
+function finishControls(draft: PathDraft, actions: Actions, closing: boolean) {
+  if (!draft.input.segments.length) return nothing;
+  return html`<div class="cad-editor-sketch-actions">
+    ${closing ? html`<button type="button" data-action="secondary" @click=${actions.close}>Close with a line</button>` : nothing}
+    <button type="button" class="cad-editor-sketch-confirm" data-action="primary"
+      ?disabled=${draft.pending || !!draft.edit} @click=${actions.finish}>Finish sketch</button>
+  </div>`;
 }
 
 function pathCanvas(draft: PathDraft, actions: Actions, shape: ReturnType<typeof resolved>, closing: boolean) {

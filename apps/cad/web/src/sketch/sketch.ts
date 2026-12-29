@@ -201,6 +201,7 @@ export function sketchInputOf(step: Step): SketchInput | undefined {
   const type = sketchSteps.find(({ version }) => version === step.version);
   if (!type) return undefined;
   const read = readStepInput(type, step.input);
+  // The versioned fields and its invalidField check establish the shape's required fields.
   return read.ok ? (read.value as Input & SketchInput) : undefined;
 }
 
@@ -224,13 +225,9 @@ function readCircle(input: CircleAt<string> & FaceSupport, design: Design): Sket
 
 export function readSketch(input: SketchInput, design: Design): SketchShape | undefined {
   if (input.shape === "circle") return readCircle(input, design);
-  if (input.shape === "line") {
-    const line = readLine(input, design);
-    return line && { ...line, ...(input.face && { face: input.face }) };
-  }
-  if (input.shape === "path") {
-    const path = readPath(input, design);
-    return path && { ...path, ...(input.face && { face: input.face }) };
+  if (input.shape === "line" || input.shape === "path") {
+    const chain = input.shape === "line" ? readLine(input, design) : readPath(input, design);
+    return chain && { ...chain, ...(input.face && { face: input.face }) };
   }
   const rectangle = readRectangle(input, design);
   return rectangle && { ...input, ...rectangle };

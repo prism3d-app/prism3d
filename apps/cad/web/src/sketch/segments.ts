@@ -50,15 +50,19 @@ export function invalidSegments(segments: unknown, close: unknown, shape?: "line
   if (!Array.isArray(segments)) return "segments";
   const ids = new Set<string>();
   for (const [index, segment] of segments.entries()) {
-    if (!isRecord(segment)) return `segments.${index}.id`;
-    const id: unknown = segment["id"];
-    if (typeof id !== "string" || ids.has(id)) return `segments.${index}.id`;
-    ids.add(id);
-    const field = shape && wrongFields(segment, shape);
+    const field = invalidSegment(segment, ids, shape);
     if (field) return `segments.${index}.${field}`;
   }
   if (typeof close === "string" && ids.has(close)) return "close";
   return undefined;
+}
+
+function invalidSegment(segment: unknown, ids: Set<string>, shape: "line" | "path" | undefined) {
+  if (!isRecord(segment)) return "id";
+  const id: unknown = segment["id"];
+  if (typeof id !== "string" || ids.has(id)) return "id";
+  ids.add(id);
+  return shape && wrongFields(segment, shape);
 }
 
 type EvaluatedSegment = InputOf<typeof pathItem>;

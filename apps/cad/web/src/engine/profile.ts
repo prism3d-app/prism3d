@@ -19,12 +19,15 @@ export function profileIssue({ curves, open }: Pick<Profile, "curves" | "open">)
   const first = curves[0];
   if (!first) return "degenerate";
   if (first.kind === "circle") return circleIssue(first, curves.length);
-  if (curves.length < 2 || !curves.every((curve) => curve.kind !== "circle")) return "degenerate";
-  if (curves.some((curve) => !(curve.kind === "arc" ? usableArc(curve) : usableLine(curve.from, curve.to))))
-    return "degenerate";
+  if (curves.length < 2 || !curves.every(usableTrim)) return "degenerate";
   if (curves.some(({ from }, index) => length(difference(from, (curves.at(index - 1) ?? first).to)) >= SAME))
     return "open";
   return contactIssue(curves) ?? areaIssue(curves, first.from);
+}
+
+function usableTrim(curve: Curve): curve is TrimmedCurve {
+  if (curve.kind === "circle") return false;
+  return curve.kind === "arc" ? usableArc(curve) : usableLine(curve.from, curve.to);
 }
 
 function circleIssue({ centre, radius }: Extract<Curve, { kind: "circle" }>, count: number): ProfileIssue | undefined {

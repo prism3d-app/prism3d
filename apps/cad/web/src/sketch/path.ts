@@ -5,9 +5,8 @@ import { arcCurve, radialPoint } from "../engine/arc";
 import type { ArcCurve, Flat, Plane, Profile } from "../engine/engine";
 import { SAME } from "../engine/outline";
 import { type LineCurve, usableLine } from "../engine/profile";
-import { lineEnd, MAX_LINE_SEGMENTS } from "./line";
+import { type LineSegment, lineEnd, MAX_LINE_SEGMENTS } from "./line";
 
-type LineSegment<T> = { readonly kind: "line"; readonly id: string; readonly length: T; readonly angle: T };
 type ArcSegment<T> = {
   readonly kind: "arc";
   readonly id: string;
@@ -15,7 +14,7 @@ type ArcSegment<T> = {
   readonly start: T;
   readonly sweep: T;
 };
-export type PathSegment<T> = LineSegment<T> | ArcSegment<T>;
+export type PathSegment<T> = (LineSegment<T> & { readonly kind: "line" }) | ArcSegment<T>;
 
 export type PathAt<T> = {
   readonly shape: "path";
@@ -64,14 +63,20 @@ export function pathShape({ shape, plane, x, y, segments, close }: PathAt<number
     previous = curve;
   }
 
-  const start = curves[0]?.from;
   if (close === undefined) return { shape, plane, x, y, curves, open: true };
-  if (!start || !previous) return undefined;
-  if (gap(previous.to, start) >= SAME) {
-    if (!usableLine(previous.to, start)) return undefined;
-    curves.push({ kind: "line", item: close, from: previous.to, to: start });
-  }
-  return { shape, plane, x, y, curves };
+  return finishLoop(curves, close) ? { shape, plane, x, y, curves } : undefined;
+}
+
+function finishLoop(curves: PathCurve[], item: string) {
+  const first = curves[0];
+  const last = curves.at(-1);
+  if (!first || !last) return false;
+  const { to: from } = last;
+  const { from: to } = first;
+  if (gap(from, to) < SAME) return true;
+  if (!usableLine(from, to)) return false;
+  curves.push({ kind: "line", item, from, to });
+  return true;
 }
 
 function readSegment(segment: PathSegment<string>, values: Values): PathSegment<number> | undefined {

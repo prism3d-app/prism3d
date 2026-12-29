@@ -50,10 +50,11 @@ export function inside(shape: SketchShape, point: Corner, pixelsPerMm = 1) {
   const [x, y] = point;
   const dx = x - shape.x;
   const dy = y - shape.y;
-  return shape.shape === "circle"
-    ? Math.hypot(dx, dy) <= shape.diameter / 2
-    : dx >= 0 && dy >= 0 && dx <= shape.width && dy <= shape.height;
+  if (shape.shape === "circle") return Math.hypot(dx, dy) <= shape.diameter / 2;
+  return inRange(dx, shape.width) && inRange(dy, shape.height);
 }
+
+const inRange = (length: number, limit: number) => length >= 0 && length <= limit;
 
 function center(shape: SketchShape): Corner {
   if (shape.shape === "line" || shape.shape === "path") {

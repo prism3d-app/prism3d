@@ -17,6 +17,9 @@ export const pathStart = ".cad-editor-sketch-sheet";
 export const pathFinish = ".cad-editor-sketch-confirm";
 export const pathField = ({ tool }: PathDraft) => (tool === "arc" ? "#cad-path-radius" : "#cad-path-length");
 
+const hasPendingPlacement = (draft: PathDraft) =>
+  draft.edit || draft.radial || draft.hover || draft.issue || Object.keys(draft.fields).length;
+
 export function pathActions(
   current: () => PathDraft | undefined,
   show: (draft: PathDraft, focus?: string) => void,
@@ -85,8 +88,7 @@ export function pathActions(
     cancel() {
       const draft = current();
       if (!draft || draft.pending) return;
-      const pending = draft.edit || draft.radial || draft.hover || draft.issue || Object.keys(draft.fields).length;
-      if (pending) show(resetPath(draft), canPlace(draft) ? pathField(draft) : pathFinish);
+      if (hasPendingPlacement(draft)) show(resetPath(draft), canPlace(draft) ? pathField(draft) : pathFinish);
       else if (!draft.input.segments.length && draft.input.x)
         show(resetPath(draft, { ...draft.input, x: "", y: "" }), pathStart);
       else leave();

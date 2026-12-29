@@ -32,23 +32,27 @@ function linesContact(a: LineCurve, b: LineCurve, join: Flat | undefined): Profi
   if (join) {
     const [prior, next] = join === a.to ? [a, b] : [b, a];
     // Adjacent lines can meet, but cannot double back over one another.
-    if (dot(direction(prior), direction(next)) < 0 && (onLine(side(prior, next.to)) || onLine(side(next, prior.from))))
-      return "degenerate";
-    return undefined;
+    return doublesBack(prior, next) ? "degenerate" : undefined;
   }
+  return linesIntersect(a, b) ? "crossing" : undefined;
+}
+
+function doublesBack(prior: LineCurve, next: LineCurve) {
+  return dot(direction(prior), direction(next)) < 0 && (onLine(side(prior, next.to)) || onLine(side(next, prior.from)));
+}
+
+function linesIntersect(a: LineCurve, b: LineCurve) {
   const first = side(a, b.from);
   const last = side(a, b.to);
   const start = side(b, a.from);
   const end = side(b, a.to);
-  if (
+  return (
     (oppositeSigns(first, last) && oppositeSigns(start, end)) ||
     onSegment(a, b.from, first) ||
     onSegment(a, b.to, last) ||
     onSegment(b, a.from, start) ||
     onSegment(b, a.to, end)
-  )
-    return "crossing";
-  return undefined;
+  );
 }
 
 function lineArcHits(line: LineCurve, arc: ArcCurve, join: Flat | undefined): Flat[] {
@@ -108,11 +112,7 @@ function overlaps(a: ArcCurve, b: ArcCurve) {
 function arcsContact(a: ArcCurve, b: ArcCurve, joins: readonly Flat[]): ProfileIssue | undefined {
   const delta = difference(b.centre, a.centre);
   const span = length(delta);
-  if (span <= SAME && Math.abs(a.radius - b.radius) <= SAME) {
-    if (overlaps(a, b) || overlaps(b, a)) return "degenerate";
-    const ends = [a.from, a.to].filter((point) => reachesArc(b, point));
-    return unexpected(ends, joins) ? "crossing" : undefined;
-  }
+  if (span <= SAME && Math.abs(a.radius - b.radius) <= SAME) return sameCircleContact(a, b, joins);
   if (joins.length === 2 || span === 0) return undefined;
   const ends = [
     ...[a.from, a.to].filter((point) => onArc(b, point)),
@@ -123,18 +123,24 @@ function arcsContact(a: ArcCurve, b: ArcCurve, joins: readonly Flat[]): ProfileI
   return unexpected(hits, joins) ? "crossing" : undefined;
 }
 
+function sameCircleContact(a: ArcCurve, b: ArcCurve, joins: readonly Flat[]): ProfileIssue | undefined {
+  if (overlaps(a, b) || overlaps(b, a)) return "degenerate";
+  const ends = [a.from, a.to].filter((point) => reachesArc(b, point));
+  return unexpected(ends, joins) ? "crossing" : undefined;
+}
+
+function mixedContact(line: LineCurve, arc: ArcCurve, joins: readonly Flat[]): ProfileIssue | undefined {
+  // A line and a circle can only meet twice. In a two-edge loop both hits are already the joins.
+  if (joins.length === 2) return undefined;
+  return unexpected(lineArcHits(line, arc, joins[0]), joins) ? "crossing" : undefined;
+}
+
 /** Neighbours can meet at their common endpoints, nowhere else. */
 export function contactBetween(
   a: LineCurve | ArcCurve,
   b: LineCurve | ArcCurve,
   joins: readonly Flat[],
 ): ProfileIssue | undefined {
-  if (a.kind === "line" && b.kind === "line") return linesContact(a, b, joins[0]);
-  if (a.kind === "arc" && b.kind === "arc") return arcsContact(a, b, joins);
-  // A line and a circle can only meet twice. In a two-edge loop both hits are already the joins.
-  if (joins.length === 2) return undefined;
-  const [line, arc] = a.kind === "line" ? [a, b] : [b, a];
-  if (line.kind === "line" && arc.kind === "arc" && unexpected(lineArcHits(line, arc, joins[0]), joins))
-    return "crossing";
-  return undefined;
+  if (a.kind === "line") return b.kind === "line" ? linesContact(a, b, joins[0]) : mixedContact(a, b, joins);
+  return b.kind === "arc" ? arcsContact(a, b, joins) : mixedContact(b, a, joins);
 }

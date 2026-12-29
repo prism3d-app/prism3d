@@ -2,7 +2,7 @@ import type { Step } from "../../design/design";
 import type { OpenDesign } from "../../open/open-design";
 import { readSketch, type SketchInput } from "../../sketch/sketch";
 import { finishFocus, lineSizeFocus, lineStartFocus } from "./line-actions";
-import { blankLineFields, canExtend, emptyLine, type LineDraft } from "./line-draft";
+import { blankLineFields, canExtend, emptyLine, type LineDraft, lineIn } from "./line-draft";
 import { pathField, pathFinish, pathStart } from "./path-actions";
 import { convertLine, emptyPath, type PathDraft, resetPath } from "./path-draft";
 import type { FaceOutline } from "./sketch-face";
@@ -13,10 +13,19 @@ import type { Draft } from "./sketch-workspace";
 export type Drawing = Draft | LineDraft | PathDraft;
 type Placed = { readonly mode: Drawing; readonly focus: string };
 
-export function drawing(open: OpenDesign, input: SketchInput, outline?: FaceOutline, step?: Step): Placed {
+function drawingBase(open: OpenDesign, input: SketchInput, outline?: FaceOutline, step?: Step) {
   const base = open.shown.state;
   const shape = step ? readSketch(input, base.design) : undefined;
-  const shared = { base, open, outline, ...(step && { step }), area: outline?.area ?? sheetArea(shape) };
+  return { base, open, outline, ...(step && { step }), area: outline?.area ?? sheetArea(shape) };
+}
+
+function linePlacement(mode: LineDraft): Placed {
+  if (!mode.step) return { mode, focus: lineStartFocus };
+  return { mode, focus: canExtend(mode) && lineIn(mode) ? lineSizeFocus : finishFocus };
+}
+
+export function drawing(open: OpenDesign, input: SketchInput, outline?: FaceOutline, step?: Step): Placed {
+  const shared = drawingBase(open, input, outline, step);
   if (input.shape === "path") {
     return {
       mode: { ...shared, phase: "path", input, tool: "arc", fields: {} },
@@ -24,8 +33,7 @@ export function drawing(open: OpenDesign, input: SketchInput, outline?: FaceOutl
     };
   }
   if (input.shape === "line") {
-    const mode: LineDraft = { ...shared, phase: "line", input, fields: blankLineFields };
-    return { mode, focus: !step ? lineStartFocus : canExtend(mode) && shape ? lineSizeFocus : finishFocus };
+    return linePlacement({ ...shared, phase: "line", input, fields: blankLineFields });
   }
   const focus = input.shape === "circle" ? "#cad-sketch-diameter" : "#cad-sketch-width";
   return { mode: { ...shared, phase: "draw", input, placed: !!step }, focus };
@@ -34,12 +42,16 @@ export function drawing(open: OpenDesign, input: SketchInput, outline?: FaceOutl
 const all: readonly Shape[] = ["rectangle", "circle", "line", "path"];
 const pathTools: readonly Shape[] = ["line", "path"];
 
+function canConvertLine({ input, step }: LineDraft) {
+  // Only the current format can save an open line chain as a mixed path.
+  return !input.close && (!step || step.version >= 5);
+}
+
 export function drawingTools(draft: Drawing | undefined): readonly Shape[] {
   if (!draft) return [];
   if (draft.phase === "path") return draft.input.close ? [] : pathTools;
   if (draft.phase === "line" && draft.input.segments.length) {
-    // Only the current format can save an open line chain as a mixed path.
-    return !draft.input.close && (!draft.step || draft.step.version >= 5) ? pathTools : [];
+    return canConvertLine(draft) ? pathTools : [];
   }
   return draft.step ? [] : all;
 }
@@ -62,12 +74,10 @@ export function changeTool(draft: Drawing, shape: Shape): Placed | undefined {
       focus: "#cad-path-radius",
     };
   }
-  const { plane, face } = draft.input;
-  const input =
-    shape === "path"
-      ? emptyPath(plane, face)
-      : shape === "line"
-        ? emptyLine(plane, face)
-        : emptySketch(shape, plane, face);
-  return drawing(draft.open, input, draft.outline);
+  return drawing(draft.open, newSketch(shape, draft.input), draft.outline);
+}
+
+function newSketch(shape: Shape, { plane, face }: SketchInput) {
+  if (shape === "path") return emptyPath(plane, face);
+  return shape === "line" ? emptyLine(plane, face) : emptySketch(shape, plane, face);
 }

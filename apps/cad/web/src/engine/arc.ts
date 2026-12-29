@@ -54,6 +54,11 @@ export function usableArc(arc: ArcCurve) {
   const { centre, from, to, start, sweep, radius } = arc;
   if (!(Number.isFinite(radius) && radius > 0 && Number.isFinite(start) && partial(sweep, FULL_TURN))) return false;
   if (![centre, from, to].every(finite) || !onSupport(arc)) return false;
+  return usableBend(arc);
+}
+
+function usableBend(arc: ArcCurve) {
+  const { from, to, sweep } = arc;
   const chord = difference(to, from);
   const span = length(chord);
   if (!(Number.isFinite(span) && span > SAME)) return false;
