@@ -1,8 +1,8 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
+import { type Details, type Item, MAX_COUNT, type Model, type StockKind } from "../../fleet-data/parts-wire";
 import type { WriteFailure } from "./api";
 import { type DetailsInput, type StockPreview, stockLabels, TEXT_LIMITS } from "./form-data";
-import { type Details, type Item, MAX_COUNT, type Model, type StockKind } from "./wire";
 
 export type FitKind = Details["compatibility"]["kind"];
 type DetailsError = Exclude<DetailsInput["status"], "ready">;

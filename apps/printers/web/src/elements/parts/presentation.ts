@@ -1,8 +1,9 @@
 import type { ReadValue } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
-import { type Change, type ReadAnswer, readyData } from "./api";
-import type { Details, Inventory, Item, ItemDetail, ItemId, Model, Movement, ProfileId } from "./wire";
+import { type ReadAnswer, readyData } from "../../fleet-data/parts";
+import type * as Part from "../../fleet-data/parts-wire";
+import type { Change } from "./api";
 
 const title = "Parts & supplies";
 const description = "Spares and supplies for looking after your printers.";
@@ -50,7 +51,7 @@ export function readStatus<T>(read: ReadValue<ReadAnswer<T>> | undefined, noun: 
   return html`<p class="banner" role="alert" data-error="no_access">Parts &amp; supplies is not available to this session.</p>`;
 }
 
-export function fitLabel(compatibility: Details["compatibility"], models: readonly Model[]) {
+export function fitLabel(compatibility: Part.Details["compatibility"], models: readonly Part.Model[]) {
   switch (compatibility.kind) {
     case "unknown":
       return "Fit not recorded";
@@ -65,14 +66,14 @@ export function fitLabel(compatibility: Details["compatibility"], models: readon
   }
 }
 
-export function needsReorder(item: Item) {
+export function needsReorder(item: Part.Item) {
   return item.reorder_level !== null && item.on_hand <= item.reorder_level;
 }
 
 interface ListActions {
   readonly onlyReorder: boolean;
   readonly setFilter: (onlyReorder: boolean) => void;
-  readonly open: (id: ItemId) => void;
+  readonly open: (id: Part.ItemId) => void;
   readonly add: () => void;
   readonly upload: () => void;
   readonly orders: () => void;
@@ -86,7 +87,7 @@ function listActions(actions: ListActions) {
   </div>`;
 }
 
-export function inventoryList({ items, models }: Inventory, actions: ListActions) {
+export function inventoryList({ items, models }: Part.Inventory, actions: ListActions) {
   if (items.length === 0) {
     return html`<section class="printers-parts-card printers-parts-narrow" aria-label="Inventory">
       <h2 class="printers-parts-title">No items yet</h2>
@@ -123,7 +124,7 @@ export function inventoryList({ items, models }: Inventory, actions: ListActions
     </section>`;
 }
 
-function itemRow(item: Item, models: readonly Model[], open: ListActions["open"]) {
+function itemRow(item: Part.Item, models: readonly Part.Model[], open: ListActions["open"]) {
   return html`<li>
     <button type="button" class="printers-parts-row" @click=${() => open(item.id)}>
       <span class="printers-parts-item-label">
@@ -138,7 +139,7 @@ function itemRow(item: Item, models: readonly Model[], open: ListActions["open"]
 }
 
 interface DetailActions {
-  readonly author: (id: ProfileId) => string;
+  readonly author: (id: Part.ProfileId) => string;
   readonly disabled: boolean;
   readonly edit: () => void;
   readonly stock: () => void;
@@ -146,12 +147,12 @@ interface DetailActions {
 
 interface ItemScreen {
   readonly name: string;
-  readonly read: ReadValue<ReadAnswer<ItemDetail>> | undefined;
-  readonly models: readonly Model[];
+  readonly read: ReadValue<ReadAnswer<Part.ItemDetail>> | undefined;
+  readonly models: readonly Part.Model[];
   readonly receipt: string | undefined;
   readonly back: () => void;
   readonly retry: () => void;
-  readonly actions: (item: Item, fresh: boolean) => DetailActions;
+  readonly actions: (item: Part.Item, fresh: boolean) => DetailActions;
 }
 
 export function itemScreen({ name, read, models, receipt, back, retry, actions }: ItemScreen) {
@@ -163,8 +164,8 @@ export function itemScreen({ name, read, models, receipt, back, retry, actions }
 }
 
 function itemDetail(
-  { item, history }: ItemDetail,
-  models: readonly Model[],
+  { item, history }: Part.ItemDetail,
+  models: readonly Part.Model[],
   receipt: string | undefined,
   actions: DetailActions,
 ) {
@@ -186,7 +187,7 @@ function itemDetail(
   </div>`;
 }
 
-function details(item: Item, models: readonly Model[]) {
+function details(item: Part.Item, models: readonly Part.Model[]) {
   const rows = [
     ["Fits", item.compatibility.kind === "unknown" ? "Not recorded" : fitLabel(item.compatibility, models)],
     ["Shelf or bin", item.location ?? "Not recorded"],
@@ -204,7 +205,7 @@ function details(item: Item, models: readonly Model[]) {
   </section>`;
 }
 
-function movementLabel({ kind, previous_count, on_hand }: Movement) {
+function movementLabel({ kind, previous_count, on_hand }: Part.Movement) {
   switch (kind) {
     case "opening":
       return `Added with ${on_hand}`;
@@ -223,7 +224,7 @@ function movementLabel({ kind, previous_count, on_hand }: Movement) {
 
 const logTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
-function recentChanges(history: readonly Movement[], author: DetailActions["author"]) {
+function recentChanges(history: readonly Part.Movement[], author: DetailActions["author"]) {
   return html`<section class="printers-parts-card" aria-label="Recent changes">
     <h2 class="printers-parts-title">Recent changes</h2>
     ${

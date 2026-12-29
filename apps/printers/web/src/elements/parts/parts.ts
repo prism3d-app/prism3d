@@ -1,11 +1,12 @@
 import { runtimeFor, type Session } from "@prism3d/shared/runtime";
 import { html, LitElement } from "lit";
-import { type Change, changeInventory, PartsResources, readyData } from "./api";
+import { readyData } from "../../fleet-data/parts";
+import type { Inventory, Item, ItemId, StockKind } from "../../fleet-data/parts-wire";
+import { type Change, changeInventory, PartsResources } from "./api";
 import { fieldValue, previewStock, readDetails, wholeCount } from "./form-data";
 import { detailsForm, type FitKind, type FormError, type FormState, formBlocked, stockForm } from "./forms";
 import { InvoiceWorkflow } from "./invoice-workflow";
 import { heading, inventoryList, itemScreen, readStatus, savedMessage } from "./presentation";
-import type { Inventory, Item, ItemId, StockKind } from "./wire";
 import "./parts.css";
 import "./invoice.css";
 

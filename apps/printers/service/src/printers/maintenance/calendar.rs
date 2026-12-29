@@ -222,6 +222,7 @@ async fn record(
         performed_on,
         part,
         note: None,
+        stock_part_id: None,
     };
     let print_progress = meter::completion(tx, printer, performed_on).await?;
     let completion = super::store::Completion {

@@ -1,5 +1,6 @@
 import { html, nothing } from "lit";
 import type { Draft, Entry, Printer, PrinterId } from "./api";
+import { partUseText } from "./part-use";
 
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
 const logged = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -60,6 +61,7 @@ export function editForm(entry: Entry, draft: Draft, printer: Printer, author: s
       <time datetime=${entry.logged_at}>${logged.format(new Date(entry.logged_at))}</time></p>
     <fieldset class="printers-maintenance-fields" ?disabled=${actions.busy}>
       ${fields(draft)}
+      ${entry.part_used ? html`<p class="printers-maintenance-muted">${partUseText(entry.part_used)}</p>` : nothing}
       ${saveActions("Save changes", actions.cancel, actions.remove)}
     </fieldset>
   </form>`;
@@ -76,6 +78,7 @@ export function removal(
     <h2 class="printers-maintenance-title" tabindex="-1">Remove this entry?</h2>
     <p class="printers-maintenance-muted">${entry.work} · ${printer.name} · ${performed(entry.performed_on)} · ${author}</p>
     <p class="printers-maintenance-muted">This permanently removes the entry from the printer’s maintenance history.</p>
+    ${entry.part_used?.deducted ? html`<p class="printers-maintenance-muted">This returns one unit to Parts & supplies.</p>` : nothing}
     <div class="printers-maintenance-actions">
       <button type="button" data-action="primary" ?disabled=${actions.busy} @click=${remove}>Remove entry</button>
       <button type="button" data-action="secondary" ?disabled=${actions.busy} @click=${actions.cancel}>Cancel</button>

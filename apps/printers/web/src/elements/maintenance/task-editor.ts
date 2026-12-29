@@ -1,6 +1,7 @@
 import { html, nothing } from "lit";
 import type { Draft, Entry, Task, TaskDraft } from "./api";
 import { performed, saveActions, submit } from "./editor";
+import { partUsed, type StockPicker } from "./part-use";
 import { intervalChoice, recommendationSummary, sourceLink } from "./recommendations";
 import { type RepeatChoice, repeatFields } from "./task-schedule";
 import { calendarInterval, calendarUnit, hourInterval } from "./wire";
@@ -120,9 +121,10 @@ export function removeTask(task: Task, busy: boolean, cancel: () => void, confir
   </section>`;
 }
 
-export function detailsForm(entry: Entry, today: string, actions: Actions) {
-  return html`<form class="printers-maintenance-card printers-maintenance-form" aria-label="Add details" @submit=${submit(actions.save)}>
-    <h2 class="printers-maintenance-title" tabindex="-1">Add details</h2>
+export function detailsForm(entry: Entry, today: string, actions: Actions, stock: StockPicker) {
+  const heading = entry.part_used ? "Change details" : "Add details";
+  return html`<form class="printers-maintenance-card printers-maintenance-form" aria-label=${heading} @submit=${submit(actions.save)}>
+    <h2 class="printers-maintenance-title" tabindex="-1">${heading}</h2>
     <p class="printers-maintenance-muted">${entry.work}${entry.part ? ` · ${entry.part}` : ""} · ${performed(entry.performed_on)}</p>
     <fieldset class="printers-maintenance-fields" ?disabled=${actions.busy}>
       <div class="text-field">
@@ -134,6 +136,7 @@ export function detailsForm(entry: Entry, today: string, actions: Actions) {
       <label class="text-field">Note (optional)
         <textarea class="printers-maintenance-input" rows="2" name="note" maxlength="2000" .value=${entry.note ?? ""}></textarea>
       </label>
+      ${partUsed(entry, stock)}
       ${saveActions("Save changes", actions.cancel)}
     </fieldset>
   </form>`;

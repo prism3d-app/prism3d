@@ -10,7 +10,7 @@ const PART_NUMBER_CHARS: usize = 120;
 #[derive(Serialize, Deserialize)]
 pub(super) struct Details {
     pub(super) name: String,
-    unit: Option<String>,
+    pub(super) unit: Option<String>,
     pub(super) part_number: Option<String>,
     location: Option<String>,
     pub(super) seller: Option<String>,
@@ -164,6 +164,16 @@ impl Adjustment {
             kind: Change::Receipt,
             quantity,
             note: None,
+        }
+        .validate()
+    }
+
+    pub(super) fn maintenance(revision: i32, kind: Change, note: &str) -> ApiResult<Self> {
+        Self {
+            revision,
+            kind,
+            quantity: 1,
+            note: Some(note.to_owned()),
         }
         .validate()
     }

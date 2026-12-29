@@ -1,8 +1,8 @@
 import { afterEach, expect } from "bun:test";
 import { installRuntime, type Session } from "@prism3d/shared/runtime";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
+import type { Inventory, Item, ItemDetail, Movement } from "../../../fleet-data/parts-wire";
 import { element } from "../parts";
-import type { Inventory, Item, ItemDetail, Movement } from "../wire";
 
 export const listUrl = "/api/printers/parts";
 export const itemUrl = `${listUrl}/nozzle`;

@@ -38,6 +38,7 @@ export const entry: Entry = {
   part: null,
   note: null,
   task_id: null,
+  part_used: null,
   can_correct: true,
 };
 export const calendarTask: Task = {

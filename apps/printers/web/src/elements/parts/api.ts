@@ -1,14 +1,15 @@
-import {
-  type BrowserRuntime,
-  type DataOwner,
-  type Mutation,
-  type ReadValue,
-  type RequestContext,
-  type Resource,
-  ResourceController,
-} from "@prism3d/shared/runtime";
+import { type BrowserRuntime, type Mutation, type Resource, ResourceController } from "@prism3d/shared/runtime";
 import type { ReactiveControllerHost } from "lit";
 import * as z from "zod/mini";
+import {
+  detailsKey,
+  inventoryKey,
+  inventoryResource,
+  owner,
+  type ReadAnswer,
+  readParts,
+  readyData,
+} from "../../fleet-data/parts";
 import {
   createdSchema,
   type Details,
@@ -16,25 +17,12 @@ import {
   type Inventory,
   type ItemDetail,
   type ItemId,
-  listSchema,
   type ProfileId,
   type StockKind,
-} from "./wire";
+} from "../../fleet-data/parts-wire";
 
-// Manual inventory uses explicit refreshes, not the fleet's printer event stream.
-export const owner: DataOwner = { id: "printers" };
-export const inventoryKey = ["parts"] as const;
-export const detailsKey = ["part-detail"] as const;
 const detailKey = (id: ItemId) => [...detailsKey, id] as const;
 const itemPath = (id: ItemId) => `parts/${encodeURIComponent(id)}`;
-
-export type ReadAnswer<T> =
-  { readonly status: "ready"; readonly data: T } | { readonly status: "no_access" | "missing" };
-
-export function readyData<T>(read: ReadValue<ReadAnswer<T>> | undefined) {
-  const data = read?.status === "ready" || read?.status === "failed" ? read.data : undefined;
-  return data?.status === "ready" ? data.data : undefined;
-}
 
 /** Detail and author lookups follow the open item, not forms or list filters. */
 export class PartsResources {
@@ -73,25 +61,6 @@ export class PartsResources {
     return (names?.status === "ready" ? names.data.get(id) : undefined) ?? (id === viewer ? "You" : "Unknown profile");
   }
 }
-
-export async function readParts<T>(
-  { request }: RequestContext,
-  path: string,
-  schema: z.ZodMiniType<T>,
-): Promise<ReadAnswer<T>> {
-  const response = await request(path);
-  if (response.status === 401 || response.status === 403) return { status: "no_access" };
-  if (response.status === 404) return { status: "missing" };
-  if (!response.ok) throw new Error("Parts inventory could not be read.");
-  return { status: "ready", data: schema.parse(await response.json()) };
-}
-
-export const inventoryResource: Resource<ReadAnswer<Inventory>> = {
-  owner,
-  key: inventoryKey,
-  staleTime: 0,
-  read: (context) => readParts(context, "parts", listSchema),
-};
 
 export function itemResource(id: ItemId): Resource<ReadAnswer<ItemDetail>> {
   return {

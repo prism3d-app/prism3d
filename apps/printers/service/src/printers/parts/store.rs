@@ -1,3 +1,4 @@
+pub(super) mod maintenance;
 pub(super) mod orders;
 
 use axum::http::StatusCode;

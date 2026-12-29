@@ -1,5 +1,6 @@
 import type { ReadValue } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
+import type { Item } from "../../fleet-data/parts-wire";
 import type { MaintenanceGroup } from "../../settings/preferences";
 import type { Change, Draft, Entry, HoursDraft, Log, LogAnswer, Printer, ProfileId, Task, TaskDraft } from "./api";
 import { history, logHeading, printerLinks } from "./history";
@@ -11,7 +12,7 @@ import { dueSections, printerTasks, type TaskActions } from "./tasks";
 export type EntryEditor =
   | { readonly kind: "add" }
   | { readonly kind: "correct" | "remove"; readonly entry: Entry; readonly draft: Draft }
-  | { readonly kind: "details"; readonly entry: Entry };
+  | { readonly kind: "details"; readonly entry: Entry; readonly stockPart?: string };
 export type TaskEditor =
   | { readonly kind: "add-task"; readonly repeat: RepeatMode }
   | {
@@ -51,6 +52,7 @@ export interface PageActions {
   readonly write: (change: Change) => Promise<void>;
   readonly author: (entry: Entry) => string;
   readonly profileName: (profile: ProfileId) => string | undefined;
+  readonly stock: readonly Item[] | undefined;
 }
 
 export function heading(selected: Printer | undefined, addressed: boolean, editing: boolean, actions: PageActions) {

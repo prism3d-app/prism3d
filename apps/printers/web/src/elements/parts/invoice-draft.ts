@@ -1,3 +1,4 @@
+import type { Item } from "../../fleet-data/parts-wire";
 import { TEXT_LIMITS, wholeCount } from "./form-data";
 import type { ConfirmAnswer, InvoiceError, ReceiptAnswer } from "./invoice-api";
 import type {
@@ -9,7 +10,6 @@ import type {
   Order,
   ReceiptSelection,
 } from "./invoice-wire";
-import type { Item } from "./wire";
 
 type Decision = ItemChoice | { readonly kind: "undecided" } | { readonly kind: "skip" };
 export interface ReviewDraft {

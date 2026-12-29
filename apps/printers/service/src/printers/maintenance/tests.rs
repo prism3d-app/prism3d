@@ -13,6 +13,7 @@ use crate::test_database::Database;
 
 mod hours;
 mod recommendations;
+mod stock;
 
 struct Fixture {
     db: Database,

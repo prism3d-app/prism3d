@@ -27,6 +27,12 @@ export async function openSpare(page: Page, name: string) {
   await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
 }
 
+export async function partCounts(page: Page, id: string) {
+  const stock = await page.request.get(`/api${inventory}/${id}`);
+  expect(stock.status()).toBe(200);
+  return (await stock.json()).item;
+}
+
 export function spareRow(page: Page, name: string) {
   return page
     .getByRole("region", { name: "Inventory" })

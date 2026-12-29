@@ -117,6 +117,11 @@ month and year intervals to the last day of a short target month.
 [**Mark done**](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1687-926)
 records work in one click for anyone with access to that printer, with **Undo** and
 **Add details** on the resulting row. Allow an earlier date and an optional note.
+In [Add details](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1687-1062),
+**Part used** defaults to **None**. Selecting an item explicitly records one unit used.
+At zero stock, explain that the [saved entry](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1687-1196)
+names the item without deducting or returning a unit. Never infer stock use from the task
+name or the free-text part of the printer.
 On [Cards](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1670-241996)
 and Compact, a quiet link opens that printer’s Maintenance only while a task is due.
 Do not use fault colors, change the printer’s status or add a sidebar count. There
@@ -156,7 +161,7 @@ Allow backdating and optional free text for the part and note. Show the author a
 [confirmed removal](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1668-1233)
 only for the author and Admins. The [printer removal confirmation](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=488-196)
 says maintenance history is deleted, and removing a printer does not stop an active print.
-Stock controls are separate. No maintenance
+Manual stock controls stay in Parts & supplies. No maintenance
 view or action contacts equipment or blocks, delays or pauses a print.
 
 **Filament** contains **My spools** (`/filament/spools`), **Catalog** (`/filament/catalog`) and **Places** (`/filament/places`). Bare `/filament` opens My spools. Each section stores its own last address and scroll position for the verified visit, like Workspace. Spool labels and stock forms belong to My spools; forms do not become return addresses. The plate check belongs to All printers.

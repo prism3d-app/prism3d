@@ -1,6 +1,7 @@
 import type { Mutation, RequestContext, Resource } from "@prism3d/shared/runtime";
 import * as z from "zod/mini";
 import { maintenanceAccess } from "../../fleet-data/maintenance";
+import { detailsKey, inventoryKey } from "../../fleet-data/parts";
 import { maintenanceDueKey, maintenanceLogKey, printersOwner } from "../../fleet-data/resources";
 import { type Draft, type Entry, type Log, logSchema, type Task, type TaskDraft } from "./wire";
 
@@ -60,7 +61,7 @@ export type Change =
   | { readonly kind: "set-hours"; readonly printer: PrinterId; readonly draft: HoursDraft }
   | { readonly kind: "set-recommendations"; readonly printer: PrinterId; readonly enabled: boolean }
   | { readonly kind: "add"; readonly printer: PrinterId; readonly draft: Draft }
-  | { readonly kind: "correct"; readonly entry: Entry; readonly draft: Draft }
+  | { readonly kind: "correct"; readonly entry: Entry; readonly draft: Draft; readonly stockPartId?: string }
   | { readonly kind: "remove"; readonly entry: Entry }
   | {
       readonly kind: "add-task";
@@ -82,7 +83,7 @@ function endpoint(change: Change): Write {
     case "add":
       return [`${encodeURIComponent(change.printer)}/maintenance`, "POST", change.draft];
     case "correct":
-      return [entryPath(change.entry), "PUT", change.draft];
+      return [entryPath(change.entry), "PUT", { ...change.draft, stock_part_id: change.stockPartId }];
     case "remove":
       return [entryPath(change.entry), "DELETE"];
     case "add-task":
@@ -140,9 +141,12 @@ export const changeLog: Mutation<Change, ChangeResult> = {
     if (response.ok) return change.kind === "complete" ? { entry: z.string().parse(await response.json()) } : "saved";
     return refusal(response, change);
   },
-  effects(result, _input, cache) {
+  effects(result, change, cache) {
     if (typeof result !== "string" || result === "saved" || result === "missing" || result === "task_off") {
       cache.invalidate(logResource.key, maintenanceDueKey);
+    }
+    if (result === "saved" && (change.kind === "remove" || (change.kind === "correct" && change.stockPartId))) {
+      cache.invalidate(inventoryKey, detailsKey);
     }
     if (result === "signed_out" || result === "maintenance_access_changed") {
       cache.replace(logResource, { status: result });

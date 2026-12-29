@@ -2,6 +2,7 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import { expect } from "@playwright/test";
 import { machines, ownerRows } from "./owner-database";
 import { test } from "./owner-session";
+import { addSpare, partCounts } from "./printers-parts-flow";
 import { connectPrinter, printerProtocol } from "./printers-protocol";
 
 async function offlinePrinter(page: Page, request: APIRequestContext) {
@@ -80,42 +81,68 @@ test("an offline shared printer keeps maintenance across visits without receivin
     await expect(page.getByRole("heading", { name: "Maintenance fixture", level: 1 })).toBeVisible();
   });
 
-  await test.step("a completion can be undone or backdated on a phone", async () => {
-    const task = page.getByRole("region", { name: "Tasks" }).getByRole("article", { name: "Check desiccant" });
-    const mark = task.getByRole("button", { name: "Mark done" });
-    await mark.click();
-    await expect(task).toHaveAttribute("data-task-state", "scheduled");
-    await task.getByRole("button", { name: "Undo" }).click();
-    await expect(task).toHaveAttribute("data-task-state", "due");
-    expect(ownerRows(machines, () => "select performed_on from printer_maintenance where task_id is not null")).toEqual(
-      [{ performed_on: "2024-01-31" }],
-    );
+  await test.step("a completion can be undone or backdated on a phone", () => exerciseCompletion(page));
 
-    await mark.click();
-    await task.getByRole("button", { name: "Add details" }).click();
-    const details = page.getByRole("form", { name: "Add details" });
-    await details.getByLabel("Date").fill("2024-03-31");
-    await details.getByLabel("Note (optional)").fill("Refilled offline.");
-    await details.getByRole("button", { name: "Save changes" }).click();
-    await expect(task).toHaveAttribute("data-task-state", "due");
-    await page.reload();
-    await expect(task).toHaveAttribute("data-task-state", "due");
-    expect(
-      ownerRows(
-        machines,
-        () => "select performed_on, note from printer_maintenance where note is not null order by performed_on",
-      ),
-    ).toEqual([
-      { performed_on: "2024-03-31", note: "Refilled offline." },
-      { performed_on: "2024-12-12", note: "Let it cool first." },
-    ]);
-  });
+  await test.step("explicit stock use and undo change only the selected spare", () => exercisePartUse(page));
 
   await test.step("Admin hours and a combined reminder work while the printer is offline", () =>
     exerciseOfflineHours(page));
 
   expect(await (await request.get(`${protocol}/fixtures/maintenance/commands`)).json()).toEqual({ commands: 0 });
 });
+
+async function exerciseCompletion(page: Page) {
+  const task = page.getByRole("region", { name: "Tasks" }).getByRole("article", { name: "Check desiccant" });
+  const mark = task.getByRole("button", { name: "Mark done" });
+  await mark.click();
+  await expect(task).toHaveAttribute("data-task-state", "scheduled");
+  await task.getByRole("button", { name: "Undo" }).click();
+  await expect(task).toHaveAttribute("data-task-state", "due");
+  expect(ownerRows(machines, () => "select performed_on from printer_maintenance where task_id is not null")).toEqual([
+    { performed_on: "2024-01-31" },
+  ]);
+
+  await mark.click();
+  await task.getByRole("button", { name: "Add details" }).click();
+  const details = page.getByRole("form", { name: "Add details" });
+  await details.getByLabel("Date").fill("2024-03-31");
+  await details.getByLabel("Note (optional)").fill("Refilled offline.");
+  await details.getByRole("button", { name: "Save changes" }).click();
+  await expect(task).toHaveAttribute("data-task-state", "due");
+  await page.reload();
+  await expect(task).toHaveAttribute("data-task-state", "due");
+  expect(
+    ownerRows(
+      machines,
+      () => "select performed_on, note from printer_maintenance where note is not null order by performed_on",
+    ),
+  ).toEqual([
+    { performed_on: "2024-03-31", note: "Refilled offline." },
+    { performed_on: "2024-12-12", note: "Let it cool first." },
+  ]);
+}
+
+async function exercisePartUse(page: Page) {
+  const maintenance = page.url();
+  const name = "Maintenance desiccant";
+  const part = await addSpare(page, name);
+  await page.goto(maintenance);
+  const task = page.getByRole("region", { name: "Tasks" }).getByRole("article", { name: "Check desiccant" });
+  await task.getByRole("button", { name: "Mark done" }).click();
+  await task.getByRole("button", { name: "Add details" }).click();
+  expect(await partCounts(page, part)).toMatchObject({ on_hand: 2 });
+
+  const details = page.getByRole("form", { name: "Add details" });
+  await details.getByRole("combobox", { name: "Part used (optional)" }).selectOption(part);
+  await details.getByRole("button", { name: "Save changes" }).click();
+  const history = page.getByRole("region", { name: "Printer history" });
+  await expect(history.getByText(`Used ${name}`, { exact: true })).toBeVisible();
+  expect(await partCounts(page, part)).toMatchObject({ on_hand: 1 });
+
+  await task.getByRole("button", { name: "Undo" }).click();
+  await expect(history.getByText(`Used ${name}`, { exact: true })).toHaveCount(0);
+  expect(await partCounts(page, part)).toMatchObject({ on_hand: 2 });
+}
 
 async function exerciseOfflineHours(page: Page) {
   const meter = page.getByRole("region", { name: "Print hours" });

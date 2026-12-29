@@ -18,6 +18,7 @@ import {
   type WriteResult,
 } from "./api";
 import { editor } from "./editor-view";
+import { StockChoices } from "./part-use";
 import {
   heading,
   type Notice,
@@ -30,12 +31,11 @@ import {
 } from "./presentation";
 import "./maintenance.css";
 
-const headingFocus = ".printers-maintenance-title[tabindex]";
-
 class Maintenance extends LitElement {
   private readonly log = new ResourceController<LogAnswer>(this);
   private readonly authors = new ResourceController<ReadonlyMap<ProfileId, string>>(this);
   private readonly preference = new ResourceController<MaintenancePreference | null>(this);
+  private readonly stock = new StockChoices(this);
   private profiles: string | undefined;
   private view: View = { kind: "log" };
   private groupChoice: MaintenanceGroup | undefined;
@@ -86,6 +86,7 @@ class Maintenance extends LitElement {
       this.session = runtime.session;
       this.resetVisit();
     }
+    this.stock.show(runtime, this.view.kind === "details" ? this.view.entry : undefined);
     const ids = visibleProfiles(this.data, this.selected);
     const key = JSON.stringify(ids);
     if (key !== this.profiles) {
@@ -151,7 +152,9 @@ class Maintenance extends LitElement {
   private show = (view: View, { notice, focus = true }: ViewOptions = {}) => {
     if (focus)
       this.focusNext =
-        this.view.kind === "edit-hours" && view.kind === "log" ? "[data-maintenance-hours-edit]" : headingFocus;
+        this.view.kind === "edit-hours" && view.kind === "log"
+          ? "[data-maintenance-hours-edit]"
+          : ".printers-maintenance-title[tabindex]";
     this.view = view;
     this.notice = notice;
     this.requestUpdate();
@@ -176,11 +179,10 @@ class Maintenance extends LitElement {
       this.receipts.set(change.task.id, result.entry);
       this.focusCompletion = result.entry;
     }
-    if (result === "saved" && change.kind === "remove") this.removeReceipt(change.entry);
-  }
-
-  private removeReceipt({ id, task_id }: Entry) {
-    if (task_id && this.receipts.get(task_id) === id) this.receipts.delete(task_id);
+    if (result === "saved" && change.kind === "remove") {
+      const { id, task_id } = change.entry;
+      if (task_id && this.receipts.get(task_id) === id) this.receipts.delete(task_id);
+    }
   }
 
   private finishWrite(result: WriteResult) {
@@ -191,9 +193,7 @@ class Maintenance extends LitElement {
       return;
     }
     const notice = result === "missing" || result === "forbidden" || result === "task_off" ? result : undefined;
-    if (this.view.kind !== "log") return this.show({ kind: "log" }, { notice });
-    this.notice = notice;
-    this.requestUpdate();
+    this.show({ kind: "log" }, { notice, focus: this.view.kind !== "log" });
   }
 
   private get actions(): PageActions {
@@ -205,6 +205,7 @@ class Maintenance extends LitElement {
       write: this.write,
       author: (entry: Entry) => this.profileName(entry.author_id) ?? "Unknown profile",
       profileName: this.profileName,
+      stock: this.stock.items,
     };
   }
 
