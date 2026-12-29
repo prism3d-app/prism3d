@@ -57,7 +57,7 @@ async fn offered_u1(api: &Router) -> Value {
     assert_eq!(
         profile,
         json!({
-            "server":"orca_slicer", "version":version,
+            "server":"orca_slicer", "version":version, "preview":"orca_u1_deposition",
             "target":{"maker":"other","model":"Snapmaker U1","nozzle_microns":400},
             "settings":{"slicer":"orca_slicer","profiles":{
                 "printer":MACHINE,"process":PROCESS,"filaments":[FILAMENT],"overrides":{}

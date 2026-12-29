@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 mod engine;
-pub use engine::{Engine, Invocation, Read, Report, Stream};
+pub use engine::{CuratedProfile, Engine, Invocation, Preview, Read, Report, Stream};
 
 /// Version of the plate interface, independent of each slicer build.
 pub const VERSION: u16 = 2;

@@ -478,6 +478,10 @@ async fn library_does_not_wait_for_the_engine_probe() {
         wait_for(&f.api, "installed").await["installed"],
         json!(["prusa_slicer"])
     );
+    // Registration alone does not make an adapter's settings an editor offer.
+    let (status, body) = request(&f.api, send(PROFILES).body(Body::empty()).unwrap()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), json!([]));
 }
 
 #[tokio::test]
