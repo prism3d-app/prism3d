@@ -222,7 +222,7 @@ impl State {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "power-fixture"))]
 impl Connection {
     pub(super) fn loopback(port: u16, mac: &str, password: Option<String>) -> Self {
         let valid = Self::new(Ipv4Addr::new(192, 168, 1, 10), mac, password).unwrap();
