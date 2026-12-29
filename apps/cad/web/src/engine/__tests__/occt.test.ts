@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { arcCurve } from "../arc";
 import { type Body, type Curve, EngineFailure, type Plane } from "../engine";
 import { circle, engine, rectangle } from "./model";
 
@@ -21,6 +22,37 @@ describe("extruding", () => {
       "s_post/start",
     ]);
   });
+
+  test.each([[180], [-270]])(
+    "extrudes an exact %s-degree arc and chord and keeps both side names on rebuild",
+    (sweep) => {
+      const arc = arcCurve("bend", [4, 9], 5, 0, sweep);
+      if (!arc) throw new Error("Expected a usable arc");
+      const chord: Curve = { kind: "line", item: "chord", from: arc.to, to: arc.from };
+      const area = sweep === 180 ? (25 * Math.PI) / 2 : (25 * (1.5 * Math.PI + 1)) / 2;
+      const solids = [
+        { body: engine.extrude("s_segment", { plane: "xy", offset: 0, curves: [arc, chord] }, 4), depth: 4 },
+        { body: engine.extrude("s_segment", { plane: "xz", offset: 2, curves: [chord, arc] }, -7), depth: 7 },
+      ];
+      for (const { body, depth } of solids) {
+        expect(engine.volume(body)).toBeCloseTo(area * depth, 6);
+        expect(namesOf(body)).toEqual([
+          "s_segment/end",
+          "s_segment/side/bend",
+          "s_segment/side/chord",
+          "s_segment/start",
+        ]);
+        const { faces } = engine.topology(body);
+        const bend = faces.findIndex(({ names }) => names.includes("s_segment/side/bend"));
+        const flat = faces.findIndex(({ names }) => names.includes("s_segment/side/chord"));
+        expect(engine.radius({ body, kind: "face", index: bend })).toBeCloseTo(5, 8);
+        expect(engine.faceArea({ body, kind: "face", index: flat })).toBeCloseTo(
+          depth * (sweep === 180 ? 10 : 5 * Math.SQRT2),
+          8,
+        );
+      }
+    },
+  );
 
   const middles: readonly [Plane, readonly number[]][] = [
     ["xy", [5, 10, 6]],

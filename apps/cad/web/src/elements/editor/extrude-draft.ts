@@ -67,7 +67,7 @@ export function profile(step: Step, open: OpenDesign): Choice | undefined {
   const input = sketchInputOf(step);
   if (!input) return undefined;
   const shape = step.enabled ? profileShape(input, step.id, open) : undefined;
-  const issue = shape?.shape === "line" ? profileIssue(shape) : undefined;
+  const issue = shape?.shape === "line" || shape?.shape === "path" ? profileIssue(shape) : undefined;
   return issue ? { step, issue } : { step, shape };
 }
 

@@ -49,8 +49,8 @@ export function profileChoice(
         corner: undefined,
         pending: false,
         sizeOnRelease: false,
-        click: (point) => {
-          if (inside(shape, point)) choose(shown);
+        click: (point, pixelsPerMm) => {
+          if (inside(shape, point, pixelsPerMm)) choose(shown);
         },
         move: () => undefined,
       })}
