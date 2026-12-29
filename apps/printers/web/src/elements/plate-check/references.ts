@@ -3,8 +3,7 @@ import { type Calibration, maxReferences, type Reference } from "./model";
 import { photo } from "./photo";
 
 type ReferenceDialog =
-  | { readonly kind: "view" | "remove"; readonly reference: Reference; readonly opener: HTMLButtonElement }
-  | undefined;
+  { readonly kind: "view" | "remove"; readonly reference: Reference; readonly opener: HTMLButtonElement } | undefined;
 
 export class References implements ReactiveController {
   private selection: ReferenceDialog;

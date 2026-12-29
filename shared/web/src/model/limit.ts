@@ -4,14 +4,7 @@ import { ArchiveError } from "../archive";
 export const FACE_VALUE_LENGTH = 2 * 1024 * 1024;
 
 export type ModelLimit =
-  | "file"
-  | "paint"
-  | "metadata"
-  | "points"
-  | "triangles"
-  | "instances"
-  | "objects"
-  | "annotations";
+  "file" | "paint" | "metadata" | "points" | "triangles" | "instances" | "objects" | "annotations";
 
 export class LimitError extends ArchiveError {
   constructor(

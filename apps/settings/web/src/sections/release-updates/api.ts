@@ -99,8 +99,7 @@ export const releases: Resource<ReleaseSettings> = {
 
 export type Action = "enable" | "disable" | "check";
 export type Outcome =
-  | { readonly kind: "saved"; readonly data: ReleaseSettings }
-  | { readonly kind: "denied" | "failed" };
+  { readonly kind: "saved"; readonly data: ReleaseSettings } | { readonly kind: "denied" | "failed" };
 
 export const changeReleases: Mutation<Action, Outcome> = {
   owner: host,

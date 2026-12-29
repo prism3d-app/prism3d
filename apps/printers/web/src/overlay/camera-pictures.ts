@@ -9,8 +9,7 @@ import {
 } from "./camera-browser";
 
 type PictureSource =
-  | { readonly url: URL }
-  | { readonly connect: () => CameraSocket; readonly mode: "capped-jpeg" | "continuous-jpeg" };
+  { readonly url: URL } | { readonly connect: () => CameraSocket; readonly mode: "capped-jpeg" | "continuous-jpeg" };
 
 function relayFailure<Failure extends string>(data: unknown, failure: RelayFailure<Failure> | undefined) {
   if (!failure) return "unreachable";

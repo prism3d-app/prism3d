@@ -98,8 +98,7 @@ export type BoughtAs = "spool" | "cardboard" | "refill";
 
 /** What the filament sits on now. A refill has none until it is put on a reusable spool. */
 export type Holder =
-  | { kind: "own"; empty_grams: number }
-  | { kind: "reusable"; id: string; name: string; empty_grams: number };
+  { kind: "own"; empty_grams: number } | { kind: "reusable"; id: string; name: string; empty_grams: number };
 
 export type EventKind =
   | "added"

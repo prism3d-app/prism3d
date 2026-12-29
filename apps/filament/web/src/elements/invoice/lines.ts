@@ -7,8 +7,7 @@ import { swatch } from "../../swatch";
 import { button, fields, twoDigits } from "./templates";
 
 export type Screen =
-  | { kind: "match" | "counts" | "line-kind" | "bundle-count"; at: number }
-  | { kind: "color"; at: number; spot: number };
+  { kind: "match" | "counts" | "line-kind" | "bundle-count"; at: number } | { kind: "color"; at: number; spot: number };
 
 type LineProps = { at: number; line: InvoiceLine; currency: string | null; onScreen: (screen: Screen) => void };
 type Action = [string, "match" | "counts" | "line-kind", string];

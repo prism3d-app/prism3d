@@ -3,8 +3,7 @@ export type Check<T> = (value: unknown) => value is T;
 type Shape = Readonly<Record<string, Check<unknown>>>;
 type Values<S extends Shape> = { readonly [K in keyof S]: S[K] extends Check<infer T> ? T : never };
 type Read<S extends Shape> =
-  | { readonly ok: true; readonly value: Values<S> }
-  | { readonly ok: false; readonly field: string };
+  { readonly ok: true; readonly value: Values<S> } | { readonly ok: false; readonly field: string };
 
 export const FORMAT = "prism3d.design";
 export const VERSION = 1;

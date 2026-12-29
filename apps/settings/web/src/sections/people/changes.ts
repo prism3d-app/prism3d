@@ -5,9 +5,7 @@ import { type NewInvite, newInvite, type PersonalCode, personalCode, type Roster
 export type Target = "profile" | "invite" | "passkey";
 
 type IssueChange =
-  | { readonly kind: "invite" }
-  | { readonly kind: "device" }
-  | { readonly kind: "recovery"; readonly id: string };
+  { readonly kind: "invite" } | { readonly kind: "device" } | { readonly kind: "recovery"; readonly id: string };
 
 export type Change =
   | IssueChange

@@ -29,8 +29,7 @@ export type StorageDraft =
     };
 
 type Feedback =
-  | { kind: "saved"; action: StorageUpdate["action"] }
-  | { kind: "failed" | "conflict"; code: string; message: string };
+  { kind: "saved"; action: StorageUpdate["action"] } | { kind: "failed" | "conflict"; code: string; message: string };
 
 async function settle(result: Promise<Feedback | undefined>, failure: Feedback) {
   try {

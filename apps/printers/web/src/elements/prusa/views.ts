@@ -9,8 +9,7 @@ import { captureAge, type PrivateSnapshot } from "./snapshot";
 
 export type PrivateAction = "edit" | "remove" | "refresh";
 export type Feedback =
-  | { readonly state: "idle" | "busy" }
-  | { readonly state: "failed"; readonly action: PrivateAction };
+  { readonly state: "idle" | "busy" } | { readonly state: "failed"; readonly action: PrivateAction };
 
 function notice(feedback: Feedback) {
   return feedback.state === "failed"

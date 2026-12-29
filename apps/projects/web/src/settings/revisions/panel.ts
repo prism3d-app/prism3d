@@ -10,8 +10,7 @@ const loadPolicyEditor = () => import("./editor");
 
 let nextPanel = 0;
 type Module =
-  | { readonly status: "closed" | "loading" | "failed" }
-  | { readonly status: "loaded"; readonly editor: PolicyEditor };
+  { readonly status: "closed" | "loading" | "failed" } | { readonly status: "loaded"; readonly editor: PolicyEditor };
 
 export class RevisionPolicies implements ReactiveController {
   private readonly id = `projects-revisions-${++nextPanel}`;

@@ -85,8 +85,7 @@ export type ProxyChange =
   | { readonly kind: "serve" }
   | { readonly kind: "remove"; readonly ids: readonly string[] };
 export type TokenChange =
-  | { readonly kind: "save"; readonly secret: string; readonly clientId: string }
-  | { readonly kind: "forget" };
+  { readonly kind: "save"; readonly secret: string; readonly clientId: string } | { readonly kind: "forget" };
 
 export type Notice = { readonly code: string; readonly message: string };
 type Outcome =
