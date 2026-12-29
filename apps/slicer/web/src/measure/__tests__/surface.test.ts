@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { bodyId, type Sight, type ViewBody } from "@prism3d/shared/viewport";
-import { surfacePicker, surfaceReading } from "../surface";
+import { readFeatures } from "../feature-reading";
+import { type SurfacePoint, surfacePicker } from "../surface";
 
 const top: Sight = {
   scale: 1,
@@ -19,6 +20,7 @@ const triangle = (id: string, points: readonly number[]): ViewBody => ({
   id: bodyId(id),
   geometry: { points: new Float32Array(points) },
 });
+const point = (surface: SurfacePoint) => ({ kind: "point" as const, ...surface });
 
 test("3MF occurrence transforms apply to clicked locations and to triangle planes", () => {
   const model: ViewBody = {
@@ -41,8 +43,11 @@ test("3MF occurrence transforms apply to clicked locations and to triangle plane
   expect(a?.position).toEqual([24, 26, 4]);
   expect(b?.position).toEqual([24, 50, 7]);
   if (!a || !b) throw new Error("Expected two clicked surface points");
-  expect(surfaceReading(a, b).distanceMm).toBeCloseTo(24.186773, 5);
-  expect(surfaceReading(a, b).planeAngleDegrees).toBeCloseTo(26.565051, 5);
+  const [distance, angle] = readFeatures([point(a), point(b)]);
+  expect(distance?.kind).toBe("distance");
+  expect(distance?.value).toBeCloseTo(24.186773, 5);
+  expect(angle?.kind).toBe("angle");
+  expect(angle?.value).toBeCloseTo(26.565051, 5);
 });
 
 test("the frontmost intersected triangle wins, even behind the target plane and inside another mesh's bounds", () => {
@@ -70,7 +75,7 @@ test("a nearly collinear triangle still yields a clicked point but no reliable p
   expect(a?.position).toEqual([2, 2e-10, 1]);
   expect(a?.normal).toBeNull();
   if (!a || !b) throw new Error("Expected two clicked surface points");
-  expect(surfaceReading(a, b)).toEqual({ distanceMm: Math.hypot(4, 1.9999999998), planeAngleDegrees: null });
+  expect(readFeatures([point(a), point(b)])).toEqual([{ kind: "distance", value: Math.hypot(4, 1.9999999998) }]);
 });
 
 test("an over-budget visible plate is unavailable rather than measuring a partial set of instances", () => {

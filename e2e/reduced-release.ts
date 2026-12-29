@@ -81,6 +81,8 @@ test("the reduced Workshop omits Print queue and keeps the destinations it insta
     expect((await page.request.get("/api/projects/health", { maxRedirects: 0 })).status()).toBe(404);
   }
   expect(omittedRequests).toEqual([]);
-  expect((await page.request.get("/printers/queue", { maxRedirects: 0 })).status()).toBe(404);
+  for (const path of ["/printers/queue", "/printers/queue/uploads", "/printers/queue/uploads/a-plate"]) {
+    expect((await page.request.get(path, { maxRedirects: 0 })).status(), path).toBe(404);
+  }
   expect((await page.request.get("/api/production/queue", { maxRedirects: 0 })).status()).toBe(404);
 });

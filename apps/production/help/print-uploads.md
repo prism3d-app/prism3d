@@ -1,9 +1,9 @@
 ---
-id: projects.print-uploads
+id: production.print-uploads
 title: Keep or recover a print upload
 ---
 
-Print uploads are private and aren't listed in Library. Open an existing upload bookmark or visit `/workspace/uploads` on your installation. Only the profile that uploaded a file can see it. Uploading doesn't start a print or add anything to Library.
+In the full workshop with Print queue enabled, open **Printers → Print queue → Your print uploads** and choose **Open Print uploads**. Only the profile that uploaded a file can see it. Uploading doesn't add a job, start a print or add anything to Library.
 
 1. Choose **Upload a file**. Selecting a `.gcode`, `.bgcode` or sliced `.3mf` starts the upload to the default storage location.
 2. Look for the filename in **Uploads**. Open it to check the removal date or see why the file is being kept.
@@ -20,4 +20,4 @@ If **Discard** isn't available, check the reason shown. You can unpin a pinned f
 
 Choose **Discard** and confirm to set an unused upload aside for removal. To undo it, open the file in **Print uploads** and choose **Recover** within **7 days**. Recovery starts a new 30-day period. Pin the file if you want to keep it longer.
 
-After removal, you can't recover the file here. If a bookmark no longer opens, check you're using the profile that uploaded it. If the file was removed, upload it again from your own copy.
+After removal, you can't recover the file here. Open the list from **Print queue** if you have a bookmark from the old Workspace address. If the upload is missing, check you're using the profile that uploaded it. If the file was removed, upload it again from your own copy.

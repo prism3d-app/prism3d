@@ -18,6 +18,14 @@ verify the answer, the request fails rather than returning an empty or partial
 queue. The viewer's original session is checked again before disclosing the
 page. The reads grant no rights to write or start.
 
+## Private uploads
+
+In a workflow-enabled Workshop, Production owns `/printers/queue/uploads` and its detail
+addresses. The Print queue page links to them, and Production places the Projects upload
+component. It continues to use `/api/projects/artifacts` with the current profile. No
+artifact data enters the Production queue and no upload schedules or starts a job.
+Standalone Workspace does not publish either address.
+
 ## Owner configuration
 
 An explicitly enabled `WORKFLOW_PROFILE=with_workflow` with Projects installed

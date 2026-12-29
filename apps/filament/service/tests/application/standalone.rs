@@ -21,6 +21,32 @@ use serde_json::{Value, json};
 use super::migrations::relation_exists;
 use crate::support::{self, OwnerDatabase};
 
+#[test]
+fn only_standalone_filament_offers_a_local_workshop_address() {
+    let directory = tempfile::tempdir().unwrap();
+    let origin = "http://localhost:18080";
+    for (mode, expected) in [("standalone", 0), ("home-assistant", 1), ("bundled", 1)] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_filament-service"));
+        command
+            .env_clear()
+            .env("PRISM3D_PUBLIC_URL", origin)
+            .env("FILAMENT_MODE", mode)
+            .current_dir(directory.path())
+            .arg("workshop-address");
+        // Coverage output belongs to the runner, not the disposable installation.
+        if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
+            command.env("LLVM_PROFILE_FILE", profile);
+        }
+        let output = command.output().unwrap();
+        assert_eq!(output.status.code(), Some(expected));
+        if expected == 0 {
+            let text = String::from_utf8(output.stdout).unwrap();
+            assert_eq!(text.lines().next(), Some(origin));
+        }
+        assert_eq!(directory.path().read_dir().unwrap().count(), 0);
+    }
+}
+
 #[tokio::test]
 async fn standalone_requires_its_own_valid_key_and_provider_file_before_connecting() {
     let run =

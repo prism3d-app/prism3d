@@ -19,7 +19,7 @@ Drop completed files or use **Choose files**. You can review the selection on yo
 - A ZIP must contain design files, not another ZIP. To leave out a file, choose **Remove ZIP** and select the files separately. Library keeps the individual designs, not the ZIP.
 - If you have **Choose from Inbox**, you can select a completed 3MF already on the server. The original stays in the Inbox. If it changes before you save, refresh the list and select it again.
 
-For a print file such as `.gcode` that doesn't belong to a project, use [Print uploads](help:projects.print-uploads).
+Standalone Workspace doesn't have a print upload area. You can still save sliced files to a project or download them to your device.
 
 ## Review and save
 
