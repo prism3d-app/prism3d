@@ -1,6 +1,7 @@
 import "@fontsource-variable/figtree";
 import "../../../../shared/web/foundation-tokens.css";
 import "../../../../shared/web/appearance-canvas.css";
+import "../../../../shared/web/checkbox.css";
 import "../../../../shared/web/chip.css";
 import { startAppearance } from "../../../../shared/web/src/appearance";
 import { mountSignIn } from "./mount";

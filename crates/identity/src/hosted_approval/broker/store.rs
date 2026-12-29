@@ -117,16 +117,8 @@ pub(super) async fn register(
     request: &RegistrationRequest<'_>,
     now: ServerTime,
 ) -> Result<StoredRequestId, BrokerStoreError> {
+    validate_registration(workshop, request, now)?;
     let ends = request.expires_at;
-    if request.installation != workshop.installation
-        || request.origin != workshop.origin.as_str()
-        || request.binding.request_id.uuid().is_nil()
-        || request.binding.nonce.is_nil()
-        || ends <= now
-        || ends > now.after(APPROVAL_WINDOW)
-    {
-        return Err(BrokerStoreError::Unavailable);
-    }
     let key = workshop.request_key(request.binding.request_id);
     expire_ceremonies(tx, now).await?;
     let query = Query::insert()
@@ -167,6 +159,20 @@ pub(super) async fn register(
     } else {
         Err(BrokerStoreError::Unavailable)
     }
+}
+
+fn validate_registration(
+    workshop: &RegisteredWorkshop,
+    request: &RegistrationRequest<'_>,
+    now: ServerTime,
+) -> Result<(), BrokerStoreError> {
+    let valid = request.installation == workshop.installation
+        && request.origin == workshop.origin.as_str()
+        && !request.binding.request_id.uuid().is_nil()
+        && !request.binding.nonce.is_nil()
+        && request.expires_at > now
+        && request.expires_at <= now.after(APPROVAL_WINDOW);
+    valid.then_some(()).ok_or(BrokerStoreError::Unavailable)
 }
 
 pub(super) async fn find(

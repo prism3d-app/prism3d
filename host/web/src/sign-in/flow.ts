@@ -14,6 +14,7 @@ export type SignInChoice = {
 export type SignInChoices = {
   /** The workshop's address. Passkeys and providers work only there. */
   address?: string;
+  hosted?: boolean;
   passkeys: boolean;
   providers: SignInChoice[];
   setup: boolean;
@@ -48,7 +49,9 @@ export function signInStart(id: string, next: string): string {
 }
 
 export function shouldSkipSignIn(choices: SignInChoices, error: string | null, stay: boolean): boolean {
-  return !choices.passkeys && choices.providers.length === 1 && !choices.setup && error === null && !stay;
+  return (
+    !choices.hosted && !choices.passkeys && choices.providers.length === 1 && !choices.setup && error === null && !stay
+  );
 }
 
 /** Why a workshop at this address offers no passkeys. */
