@@ -1,11 +1,11 @@
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
-import { html, nothing } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
 import type { OpenDesign } from "../../open/open-design";
 import { downloadHref } from "../../open/saved-design";
 
 interface Actions {
   readonly canSave: boolean;
-  readonly sketching: boolean;
+  readonly modeling: boolean;
   readonly open: () => void;
   readonly save: () => void;
 }
@@ -36,7 +36,7 @@ function changes(design: OpenDesign, busy: boolean) {
     <p class="cad-editor-note" role="status">${status(design)}</p>`;
 }
 
-function last(design: OpenDesign, runtime: () => BrowserRuntime, { canSave, sketching, save }: Actions) {
+function last(design: OpenDesign, runtime: () => BrowserRuntime, { canSave, modeling, save }: Actions) {
   if (design.shown.unavailable) return nothing;
   const { saved, editing } = design;
   if (editing?.readOnly && saved) {
@@ -44,7 +44,7 @@ function last(design: OpenDesign, runtime: () => BrowserRuntime, { canSave, sket
     return href ? html`<a class="cad-editor-download" href=${href} download=${saved.fileName}>Download</a>` : nothing;
   }
   if (!canSave) return nothing;
-  return html`<button type="button" data-action="primary" ?disabled=${design.isSaved || sketching} @click=${save}>
+  return html`<button type="button" data-action="primary" ?disabled=${design.isSaved || modeling} @click=${save}>
     ${saved ? "Save revision" : "Save"}
   </button>`;
 }
@@ -58,8 +58,19 @@ export function documentBar(design: OpenDesign, runtime: () => BrowserRuntime, a
         <p class="cad-editor-name">${design.name}</p>
         <p class="cad-editor-note">${origin(design)}</p>
       </div>
-      ${changes(design, actions.sketching)}
-      <button type="button" data-action="secondary" ?disabled=${actions.sketching} @click=${actions.open}>Open…</button>
+      ${changes(design, actions.modeling)}
+      <button type="button" data-action="secondary" ?disabled=${actions.modeling} @click=${actions.open}>Open…</button>
       ${last(design, runtime, actions)}
     </header>`;
+}
+
+export function editorTools(
+  hasPanel: boolean | undefined,
+  togglePanel: () => void,
+  tools: readonly (TemplateResult | symbol)[],
+) {
+  return html`<div class="cad-editor-tools" role="toolbar" aria-label="Tools">
+    ${hasPanel === undefined ? nothing : html`<button type="button" class="chip" @click=${togglePanel}>${hasPanel ? "Hide steps" : "Show steps"}</button>`}
+    ${tools}
+  </div>`;
 }

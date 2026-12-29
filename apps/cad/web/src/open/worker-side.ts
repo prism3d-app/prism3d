@@ -7,9 +7,9 @@ import type { Engine } from "../engine/engine";
 import { type Files, type PackageContent, type ReadPackage, readPackage, writePackage } from "../package/package";
 import { DesignSession, type Snapshot } from "../session/session";
 import { followChanges } from "./changes";
-import { DrawPublication, drawnBody, standaloneDrawing } from "./drawing";
+import { type Drawn, DrawPublication, drawnBody, standaloneDrawing } from "./drawing";
 import { Keeper, type Kept } from "./keeper";
-import type { FromWorker, Keeping, Shown, ToWorker } from "./worker-messages";
+import type { FromWorker, Keeping, SeparateDrawing, Shown, ToWorker } from "./worker-messages";
 
 export type { FromWorker, Refused, Shown, ToWorker } from "./worker-messages";
 
@@ -72,6 +72,7 @@ export class WorkerSide {
     if (message.type === "pause") return this.#session?.pause();
     const session = this.#session;
     if (message.type === "measure") return this.#measure(message);
+    if (message.type === "preview-extrude") return this.#previewExtrude(message);
     if (message.type === "prepare-face-repair") return this.#prepareFaceRepair(message.id, message.seen);
     if (message.type === "replace-face") return this.#replaceFace(message);
     if (!session) throw new Error(`${message.type} came before a design was opened`);
@@ -98,13 +99,26 @@ export class WorkerSide {
   }
 
   #prepareFaceRepair(id: number, seen: number) {
+    this.#sendDrawing("face-repair-drawn", id, () => {
+      const bodies = this.#session?.prepareFaceRepair(seen);
+      return bodies && standaloneDrawing(bodies.map(drawnBody));
+    });
+  }
+
+  #previewExtrude({ id, seen, input }: Extract<ToWorker, { type: "preview-extrude" }>) {
+    this.#sendDrawing("extrude-preview-drawn", id, () => {
+      const body = this.#session?.previewExtrude(seen, input);
+      return body && standaloneDrawing([body]);
+    });
+  }
+
+  #sendDrawing(type: SeparateDrawing["type"], id: number, draw: () => Drawn | undefined) {
     const { send, onFault } = this.options;
     try {
-      const bodies = this.#session?.prepareFaceRepair(seen);
-      send({ type: "face-repair-drawn", id, drawing: bodies && standaloneDrawing(bodies) });
+      send({ type, id, drawing: draw() });
     } catch (error) {
       onFault(error);
-      send({ type: "face-repair-drawn", id, drawing: { type: "drawn", status: "unavailable" } });
+      send({ type, id, drawing: { type: "drawn", status: "unavailable" } });
     }
   }
 

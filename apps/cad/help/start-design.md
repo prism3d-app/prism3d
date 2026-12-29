@@ -13,7 +13,7 @@ On a computer, sign in and choose **Workspace → CAD**. You can also bookmark `
 
 To open an earlier saved version, find it in the project's [revision history](help:projects.revisions) and choose **Open in CAD** on that row. Browser **Back** returns to the same revision. If another design is open, CAD asks you to close it before opening the selected save.
 
-CAD can open a design, show its saved model, list its sizes, steps and bodies, and save it to Library. You can draw rectangles and circles as sketches; turning a sketch into a solid is not available yet.
+CAD can open a design, show its saved model, list its sizes, steps and bodies, and save it to Library. You can draw rectangles and circles and extrude them into new bodies.
 
 ## Draw a rectangle
 
@@ -26,6 +26,14 @@ Choose the sketch's name in **Steps** to reopen it and change its position or si
 ## Draw a circle
 
 Start a sketch on a base plane, then choose **Circle** in the drawing tools. Pick the center and then a point on the rim, or type the center coordinates and an exact **Diameter**. Choose **Place circle** when entering values, then **Finish sketch** to add the closed outline to **Steps**. Reopen it to change the diameter without moving the center, or change the center without resizing it.
+
+## Extrude a sketch
+
+1. Choose **Extrude**, then click inside a closed sketch or choose its name in the Extrude card.
+2. Drag the arrow to preview a depth and release to create a **New body**. Or type an exact **Depth** such as `18 mm` and press Enter. Esc cancels without changing the design.
+3. To change the depth later, reopen the **Extrude** step from **Steps**. **Undo** restores the previous result in one action.
+
+This tool makes a new body in one direction from the sketch plane. A depth must be greater than zero. If the sketch can't make a closed outline, edit the sketch before extruding it.
 
 ## Look around a model
 

@@ -1,0 +1,101 @@
+import { expect, type Page, test } from "@playwright/test";
+import { userSession } from "../session";
+
+async function sketch(page: Page, circle = false) {
+  await userSession(page);
+  await page.goto("/workspace/cad");
+  await page.getByRole("button", { name: "Blank design" }).click();
+  await ready(page);
+  await page.getByRole("button", { name: "Sketch", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Start sketch" }).press("Enter");
+  if (circle) {
+    await page.getByRole("button", { name: "Circle", exact: true }).press("Enter");
+    await page.getByLabel("Diameter").fill("24");
+    await page.getByRole("button", { name: "Place circle" }).press("Enter");
+  } else {
+    await page.getByLabel("Width").fill("48");
+    await page.getByLabel("Height").fill("28");
+  }
+  await page.getByRole("button", { name: "Finish sketch" }).press("Enter");
+  await expect(page.getByRole("button", { name: "Sketch 1", exact: true })).toBeVisible();
+  await ready(page);
+}
+
+async function ready(page: Page) {
+  await expect(page.getByRole("region", { name: "Design", exact: true })).toHaveAttribute("aria-busy", "false");
+}
+
+async function choose(page: Page, name: "Rectangle" | "Circle") {
+  await page.getByRole("button", { name: "Extrude", exact: true }).press("Enter");
+  const profile = page.getByRole("button", { name: `Sketch 1 · ${name}` });
+  await expect(profile).toBeFocused();
+  await profile.press("Enter");
+  await expect(page.getByLabel("Depth", { exact: true })).toBeFocused();
+}
+
+test("exact extrusion previews, refuses zero, reopens and undoes a depth change", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1024, height: 720 });
+  await sketch(page);
+  await choose(page, "Rectangle");
+  const depth = page.getByLabel("Depth", { exact: true });
+  const step = page.getByRole("button", { name: "Extrude 1", exact: true });
+  await expect(depth).toHaveValue("10 mm");
+  await expect(step).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Extrusion depth handle" })).toBeVisible();
+  const fitWidth = () =>
+    page
+      .locator("polygon.cad-editor-extrude-outline[data-preview]")
+      .evaluate((outline) => outline.getBoundingClientRect().width);
+  await expect.poll(fitWidth).toBeGreaterThan(160);
+  await info.attach("Extrude preview, small desktop", { body: await page.screenshot(), contentType: "image/png" });
+  await depth.fill("0 mm");
+  await depth.press("Enter");
+  await expect(page.getByRole("alert")).toContainText("greater than zero");
+  await expect(step).toHaveCount(0);
+  await depth.fill("18");
+  await depth.press("Enter");
+  await expect(step).toBeVisible();
+  await ready(page);
+  await expect(page.getByText("1 body", { exact: true })).toBeVisible();
+
+  await step.press("Enter");
+  await expect(depth).toHaveValue("18 mm");
+  await depth.fill("24 mm");
+  await depth.press("Escape");
+  await expect(depth).toHaveCount(0);
+  await step.press("Enter");
+  await expect(depth).toHaveValue("18 mm");
+  await depth.fill("24 mm");
+  await depth.press("Enter");
+  await expect(depth).toHaveCount(0);
+  await ready(page);
+  await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
+  await expect(page.getByRole("button", { name: "Redo", exact: true })).toBeEnabled();
+  await ready(page);
+  await step.press("Enter");
+  await expect(depth).toHaveValue("18 mm");
+});
+
+test("drag release extrudes a circle once, with no step while dragging", async ({ page }) => {
+  await sketch(page, true);
+  await choose(page, "Circle");
+  const arrow = page.getByRole("button", { name: "Extrusion depth handle" });
+  await expect(arrow).toBeVisible();
+  const candidateCount = () =>
+    page.locator("viewport-view").evaluate((view: Element & { bodies?: readonly unknown[] }) => view.bodies?.length);
+  await expect.poll(candidateCount).toBe(1);
+  const box = await arrow.boundingBox();
+  if (!box) throw new Error("Missing extrusion handle");
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y - 35, { steps: 4 });
+  const depth = page.getByLabel("Depth", { exact: true });
+  await expect.poll(async () => Number.parseFloat(await depth.inputValue())).toBeGreaterThan(10);
+  await expect(page.getByRole("button", { name: "Extrude 1", exact: true })).toHaveCount(0);
+  await page.mouse.up();
+  await expect(page.getByRole("button", { name: "Extrude 1", exact: true })).toBeVisible();
+  await ready(page);
+  await expect(page.getByText("1 body", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Extrude 2", exact: true })).toHaveCount(0);
+});

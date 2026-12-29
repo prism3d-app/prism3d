@@ -34,6 +34,7 @@ export type ToWorker =
   | { readonly type: "retry" }
   /** A query against the view's number, which need not be the current design number. */
   | { readonly type: "measure"; readonly id: number; readonly seen: number; readonly picks: readonly ViewPart[] }
+  | { readonly type: "preview-extrude"; readonly id: number; readonly seen: number; readonly input: unknown }
   | { readonly type: "prepare-face-repair"; readonly id: number; readonly seen: number }
   | { readonly type: "replace-face"; readonly id: number; readonly seen: number; readonly part: FacePick }
   /** Answered with `packed`, once what is building is built. */
@@ -77,6 +78,15 @@ export type FromWorker =
   | { readonly type: "packed"; readonly id: number; readonly number: number; readonly file?: Blob | undefined }
   | { readonly type: "measured"; readonly id: number; readonly measurement: Measurement | undefined }
   /** A separate draw packet, never part of the published drawing stream. */
-  | { readonly type: "face-repair-drawn"; readonly id: number; readonly drawing?: Drawn | undefined }
+  | SeparateDrawing<"face-repair-drawn">
+  | SeparateDrawing<"extrude-preview-drawn">
   /** An undo or redo has no outcome. */
   | { readonly type: "answer"; readonly id: number; readonly outcome?: Answer | undefined };
+
+type DrawingReply = "face-repair-drawn" | "extrude-preview-drawn";
+
+export interface SeparateDrawing<Type extends DrawingReply = DrawingReply> {
+  readonly type: Type;
+  readonly id: number;
+  readonly drawing: Drawn | undefined;
+}

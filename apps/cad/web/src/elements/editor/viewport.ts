@@ -16,6 +16,7 @@ export class CadViewport implements ReactiveController {
   #observer: ResizeObserver | undefined;
   #failed = false;
   #hasFit = false;
+  #previewFit = false;
 
   constructor(
     private readonly host: CadEditor,
@@ -57,11 +58,11 @@ export class CadViewport implements ReactiveController {
         // The release loader registered the constructor for this exact publication.
         this.#view = placed as ViewportView;
         this.#view.label = "3D model";
-        this.#view.tools = this.inspection.tools;
         const region = this.host.querySelector(".cad-editor-view");
         this.#observer = new ResizeObserver(() => {
           this.#insets();
           this.inspection.reframe();
+          if (this.host.extruding) this.host.requestUpdate();
         });
         if (region) this.#observer.observe(region);
         this.host.requestUpdate();
@@ -77,20 +78,36 @@ export class CadViewport implements ReactiveController {
 
   #insets() {
     if (!this.#view) return;
-    const panel = this.host.querySelector<HTMLElement>(".cad-editor-panel");
+    const panel =
+      this.host.querySelector<HTMLElement>(".cad-editor-extrude-card") ??
+      this.host.querySelector<HTMLElement>(".cad-editor-panel");
     const left = panel ? panel.offsetLeft + panel.offsetWidth : 0;
     if (this.#view.insets.left !== left) this.#view.insets = { left };
   }
 
   #update(view: ViewportView, design: OpenDesign) {
     this.#insets();
-    view.bodies = (this.host.drawing ?? design.drawing).bodies;
-    view.boxSelection = !this.repair.phase && !this.measure.active;
-    view.partContext = !this.repair.phase;
+    const { extruding } = this.host;
+    view.bodies = this.host.viewBodies;
+    view.tools = extruding ? undefined : this.inspection.tools;
+    view.boxSelection = !extruding && !this.repair.phase && !this.measure.active;
+    view.partContext = !extruding && !this.repair.phase;
     view.appearance = this.inspection.appearance;
     view.toolPanel = this.measure.panel;
-    if (this.#hasFit || !view.bodies.length) return;
-    this.#hasFit = true;
+    if (this.#needsFit(view, extruding)) this.#fit(view, design);
+  }
+
+  #needsFit(view: ViewportView, extruding: boolean) {
+    if (!extruding) this.#previewFit = false;
+    if (!view.bodies.length || (extruding ? this.#previewFit : this.#hasFit)) return false;
+    if (extruding) {
+      if (view.bodies.every((body) => this.host.drawing?.bodies.includes(body))) return false;
+      this.#previewFit = true;
+    } else this.#hasFit = true;
+    return true;
+  }
+
+  #fit(view: ViewportView, design: OpenDesign) {
     // Fit once for a newly opened design, not again on a rebuild, undo, or progress update.
     void view.updateComplete.then(
       () => {

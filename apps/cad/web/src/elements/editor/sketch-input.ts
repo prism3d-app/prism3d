@@ -8,7 +8,8 @@ export type Shape = SketchInput["shape"];
 export type Field = "x" | "y" | "width" | "height" | "diameter";
 
 const bareNumber = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
-const withUnit = (text: string, units: Units) => (bareNumber.test(text.trim()) ? `${text.trim()} ${units}` : text);
+export const withUnit = (text: string, units: Units) =>
+  bareNumber.test(text.trim()) ? `${text.trim()} ${units}` : text;
 
 export const tools = { rectangle: "Rectangle", circle: "Circle" } as const;
 
@@ -33,7 +34,7 @@ export function unitInput(input: SketchInput, units: Units): SketchInput {
     : { ...input, ...at, width: withUnit(input.width, units), height: withUnit(input.height, units) };
 }
 
-function sizeIn(mm: number, units: Units) {
+export function sizeIn(mm: number, units: Units) {
   return `${Number((mm / (unit(units)?.value ?? 1)).toFixed(4))} ${units}`;
 }
 

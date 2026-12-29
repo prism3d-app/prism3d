@@ -24,13 +24,16 @@ const planes: Readonly<Record<Plane, readonly [Point, Point, Point]>> = {
 };
 
 /** The way an outline is extruded. */
-export function directionOf({ plane }: Profile): Vec3 {
+export function directionOf({ plane }: Pick<Profile, "plane">): Vec3 {
   const [x, y, z] = planes[plane][2];
   return { x, y, z };
 }
 
 /** A place on the profile's plane, in space. */
-export function onPlane({ plane, offset }: Profile, [right, up]: readonly [number, number]): Vec3 {
+export function onPlane(
+  { plane, offset }: Pick<Profile, "plane" | "offset">,
+  [right, up]: readonly [number, number],
+): Vec3 {
   const [u, v, w] = planes[plane];
   const at = (axis: 0 | 1 | 2) => u[axis] * right + v[axis] * up + w[axis] * offset;
   return { x: at(0), y: at(1), z: at(2) };

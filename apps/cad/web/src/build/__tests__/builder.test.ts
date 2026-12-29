@@ -119,7 +119,7 @@ describe("a step that fails", () => {
   test("points at the field when a step, a sketch or a body is not there", async () => {
     expect(await failures(without(slotted, "s_line"))).toEqual({ s_slot: { reason: "missing", field: "input.from" } });
     expect(await failures(withSteps(raised("s_more", "s_plate", "5 mm")))).toEqual({
-      s_more: { reason: "missing", field: "input.from" },
+      s_more: { reason: "missing", field: "input.profile" },
     });
     expect(await failures(withSteps(cutting("s_more", "s_line", "s_plate/2")))).toEqual({
       s_more: { reason: "missing", field: "input.cut" },
@@ -150,6 +150,21 @@ describe("what the engine holds", () => {
     expect(engine.held).toBe(2);
     await build({ ...slotted, steps: [] });
     expect(engine.held).toBe(0);
+  });
+
+  test("preview releases its temporary body without changing the retained solid", async () => {
+    const { engine, builder, build } = setUp();
+    const { built } = await build(slotted);
+    if (!built.ok) throw new Error("Expected a solid to show");
+    builder.show(built.bodies);
+    const input = { profile: { kind: "step", step: "s_base" }, distance: "width / 2" };
+    const candidate = builder.previewExtrude(slotted, input);
+    expect(candidate?.id).toBe("s_preview/1");
+    expect(engine.held).toBe(2);
+    expect(builder.measure([{ body: "s_plate/1", kind: "body", index: 0 }])).toMatchObject({
+      kind: "body",
+      sizeMm: [40, 20, 10],
+    });
   });
 });
 

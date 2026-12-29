@@ -1,0 +1,65 @@
+import type { Sight, Vector } from "@prism3d/shared/viewport";
+import { directionOf, onPlane } from "../../engine/outline";
+import { along } from "../../section/plane";
+import type { SketchShape } from "../../sketch/sketch";
+import type { Corner } from "./sketch-input";
+
+export function inside(shape: SketchShape, [x, y]: Corner) {
+  const dx = x - shape.x;
+  const dy = y - shape.y;
+  return shape.shape === "circle"
+    ? Math.hypot(dx, dy) <= shape.diameter / 2
+    : dx >= 0 && dy >= 0 && dx <= shape.width && dy <= shape.height;
+}
+
+function center(shape: SketchShape): Corner {
+  return shape.shape === "circle" ? [shape.x, shape.y] : [shape.x + shape.width / 2, shape.y + shape.height / 2];
+}
+
+function outline(shape: SketchShape): readonly Corner[] {
+  const { x, y } = shape;
+  if (shape.shape === "rectangle") {
+    const { width: w, height: h } = shape;
+    return [
+      [x, y],
+      [x + w, y],
+      [x + w, y + h],
+      [x, y + h],
+    ];
+  }
+  const r = shape.diameter / 2;
+  return Array.from({ length: 64 }, (_, i) => {
+    const at = (i * Math.PI) / 32;
+    return [x + r * Math.cos(at), y + r * Math.sin(at)];
+  });
+}
+
+export function extrusionGuide(shape: SketchShape, distance: number, sight: Sight) {
+  const plane = { plane: shape.plane, offset: 0 };
+  const direction = directionOf(plane);
+  const axis: Vector = [direction.x, direction.y, direction.z];
+  const base = (point: Corner): Vector => {
+    const { x, y, z } = onPlane(plane, point);
+    return [x, y, z];
+  };
+  const place = (point: Vector) => sight.place(point).slice(0, 2).join(",");
+  const points = outline(shape).map(base);
+  const lower = points.map(place);
+  const upper = points.map((point) => place(along(point, axis, distance)));
+  const start = base(center(shape));
+  const tip = along(start, axis, distance);
+  const [x, y] = sight.place(tip);
+  const [a, b] = sight.place(along(tip, axis, 1));
+  const span = Math.hypot(a - x, b - y);
+  // A view looking along the normal hides it. Let an upward drag still increase depth.
+  const handle =
+    span < 0.16 * sight.scale
+      ? { x, y, dx: 0, dy: -1, rate: 1 / sight.scale }
+      : { x, y, dx: (a - x) / span, dy: (b - y) / span, rate: 1 / span };
+  return {
+    base: lower.join(" "),
+    top: upper.join(" "),
+    sides: shape.shape === "rectangle" ? lower.map((point, index) => `${point} ${upper[index]}`) : [],
+    handle,
+  };
+}

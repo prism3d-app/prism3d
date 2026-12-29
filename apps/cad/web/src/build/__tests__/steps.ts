@@ -4,6 +4,7 @@ import { StepTypes } from "../../design/step-types";
 import { engine as real, rectangle } from "../../engine/__tests__/model";
 import type { Body, Edge, Engine, MeasurePart, Topology } from "../../engine/engine";
 import { type BuildStep, buildStep, type Site } from "../build-step";
+import { extrudeStep } from "../extrude";
 
 /** Stand-ins with real shapes. The features that add real steps own theirs. */
 const sketch = buildStep({
@@ -26,17 +27,17 @@ function cut(site: Site, target: string, tool: Body) {
   return { bodies };
 }
 
-const extrude = buildStep({
-  type: "extrude",
+const slot = buildStep({
+  type: "slot",
   version: 1,
   fields: {
     from: { kind: "reference", to: ["step"] },
     height: { kind: "formula", of: "length" },
-    cut: { kind: "reference", to: ["body"], optional: true },
+    cut: { kind: "reference", to: ["body"] },
   },
   run: ({ from, height, cut: target }, site) => {
     const tool = site.engine.extrude(site.step, site.sketch(from), height);
-    return target ? cut(site, target.body, tool) : { bodies: new Map(site.bodies).set(`${site.step}/1`, tool) };
+    return cut(site, target.body, tool);
   },
 });
 
@@ -58,7 +59,7 @@ const round = buildStep({
   },
 });
 
-export const kinds: readonly BuildStep[] = [sketch, extrude, round];
+export const kinds: readonly BuildStep[] = [sketch, extrudeStep, slot, round];
 export const types = new StepTypes(kinds);
 
 const step = (id: string, type: string, input: Step["input"]): Step => ({
@@ -71,10 +72,10 @@ const step = (id: string, type: string, input: Step["input"]): Step => ({
   input,
 });
 export const sketched = (id: string, x: string, width: string, z = "0 mm") => step(id, "sketch", { x, width, z });
-export const raised = (id: string, from: string, height: string) =>
-  step(id, "extrude", { from: { kind: "step", step: from }, height });
+export const raised = (id: string, profile: string, distance: string) =>
+  step(id, "extrude", { profile: { kind: "step", step: profile }, distance });
 export const cutting = (id: string, from: string, body: string, height = "20 mm") =>
-  step(id, "extrude", { from: { kind: "step", step: from }, height, cut: { kind: "body", body } });
+  step(id, "slot", { from: { kind: "step", step: from }, height, cut: { kind: "body", body } });
 export const rounded = (id: string, edges: readonly PartReference[], radius = "1 mm") =>
   step(id, "round", { edges: edges as unknown as readonly Json[], radius });
 

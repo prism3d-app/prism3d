@@ -6,6 +6,7 @@ import { sourcesOf } from "../design/references";
 import type { StepTypes } from "../design/step-types";
 import { type Body, type BodyDrawing, type Engine, EngineFailure, type Topology } from "../engine/engine";
 import type { BuildStep } from "./build-step";
+import { drawExtrusion } from "./extrude";
 import { FaceRepairSite } from "./face-repair";
 import { type Failure, StepFailure } from "./failure";
 import { measure } from "./measurement";
@@ -71,7 +72,7 @@ export class Builder {
   #layers: readonly Layer[] = [];
   #runs = 0;
   #ready: readonly BuiltBody[] | undefined;
-  #shown = NOTHING.bodies;
+  #shown = NOTHING;
   /** Ownership passes here only for shown bodies whose creating layers were dropped. */
   readonly #detached = new Set<Body>();
   readonly #topologies = new WeakMap<Body, Topology>();
@@ -124,11 +125,15 @@ export class Builder {
     this.#ready = undefined;
     for (const body of this.#detached) this.engine.release(body);
     this.#detached.clear();
-    this.#shown = this.#after.bodies;
+    this.#shown = this.#after;
   }
 
   measure(picks: unknown) {
-    return measure(this.engine, this.#shown, (body) => this.#topologyOf(body), picks);
+    return measure(this.engine, this.#shown.bodies, (body) => this.#topologyOf(body), picks);
+  }
+
+  previewExtrude(design: Design, input: unknown) {
+    return drawExtrusion(this.engine, this.#shown.sketches, design, input, DRAWN_WITHIN);
   }
 
   get #after() {
@@ -218,7 +223,7 @@ export class Builder {
 
   #dropFrom(at: number) {
     if (at >= this.#layers.length) return;
-    const shown = new Set(this.#shown.values());
+    const shown = new Set(this.#shown.bodies.values());
     for (const { made } of this.#layers.slice(at)) {
       for (const body of made) {
         if (shown.has(body)) this.#detached.add(body);

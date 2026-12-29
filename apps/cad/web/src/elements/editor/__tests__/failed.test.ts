@@ -25,7 +25,7 @@ const round = rounded("s_round", [leftEdge]);
 test.each<[Step, Failure, string]>([
   [round, { reason: "missing", field: "input.edges.0" }, "The edge it needs is gone."],
   [round, { reason: "ambiguous", field: "input.edges.0" }, "CAD can’t tell which edge it needs."],
-  [raised("s_up", "s_base", "1 mm"), { reason: "missing", field: "input.from" }, "The step it needs is gone."],
+  [raised("s_up", "s_base", "1 mm"), { reason: "missing", field: "input.profile" }, "The step it needs is gone."],
   [cutting("s_cut", "s_base", "s_up/1"), { reason: "missing", field: "input.cut" }, "The body it needs is gone."],
   [round, { reason: "missing", field: "input.gone.0" }, "The part it needs is gone."],
   [round, { reason: "impossible", items: [] }, "Its shape can’t be made with these sizes."],

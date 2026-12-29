@@ -3,7 +3,7 @@ import type { Draft } from "../drafts/drafts";
 import type { Editing } from "./editing";
 import type { Place } from "./keeper";
 import type { SavedDesign } from "./saved-design";
-import type { Shown } from "./worker-side";
+import type { Shown, ToWorker } from "./worker-side";
 
 /** Where the design comes from, and who to keep it for. */
 export interface Origin {
@@ -26,6 +26,17 @@ export const opening = (design: Design): Shown => ({
   isPaused: false,
   failures: new Map(),
 });
+
+export function openingMessage(
+  source: Design | Blob,
+  design: Design | undefined,
+  shown: Shown,
+  place?: Place,
+): ToWorker {
+  const keeping = { place, isChanged: shown.kept !== undefined, number: shown.state.number };
+  if (source instanceof Blob) return { type: "read", file: source, design, ...keeping };
+  return { type: "open", design: design ?? source, ...keeping };
+}
 
 /** After a worker fault an outstanding write may not have reached the browser. */
 export function workerFailed(shown: Shown): Shown {

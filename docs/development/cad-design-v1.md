@@ -129,8 +129,12 @@ A mesh is its points and then its triangles, with no header. A point is x, y and
     { "id": "p_7f3a", "name": "wall", "kind": "length", "value": "2 mm", "note": "Case walls" }
   ],
   "steps": [
-    { "id": "s_19bc", "type": "sketch", "version": 1, "name": "Base", "enabled": true, "madeBy": "person", "input": {} },
-    { "id": "s_52de", "type": "extrude", "version": 1, "name": "Body", "enabled": true, "madeBy": "agent", "input": {} }
+    { "id": "s_19bc", "type": "sketch", "version": 1, "name": "Base", "enabled": true, "madeBy": "person", "input": {
+      "plane": "xy", "x": "0 mm", "y": "0 mm", "width": "48 mm", "height": "28 mm"
+    } },
+    { "id": "s_52de", "type": "extrude", "version": 1, "name": "Body", "enabled": true, "madeBy": "agent", "input": {
+      "profile": { "kind": "step", "step": "s_19bc" }, "distance": "wall * 5"
+    } }
   ],
   "bodies": [{ "id": "s_52de/1", "name": "Lid" }]
 }
@@ -189,6 +193,13 @@ positive lengths; the step must produce a noncollapsed outline. The rectangle's 
 the circle's `rim` ID stay stable as they move or resize. Version 1 has the rectangle fields without
 `shape` and can still be opened and edited. Both versions make closed profiles, not bodies.
 Finishing uses `step.add` or `step.change`; unfinished input stays on the page, not in history or the package.
+
+The built-in `extrude` version 1 takes a `profile` step reference to an earlier closed sketch and a
+strictly positive length formula `distance`. It creates a new solid in the positive normal of the sketch
+plane, leaving earlier bodies untouched. Its ID is `<step>/1`; the start and end faces and each profile
+curve's side face keep their source names when the depth or profile dimensions change. A preview runs on
+temporary geometry, not on history or the saved result. Releasing the depth handle or pressing Enter
+issues one `step.add` or `step.change`.
 
 **A step that is not available**, because its plugin is missing or its version is newer, keeps its data exactly as it was. The design opens to its last result, says what is missing, and can be viewed, exported from that result and downloaded. It cannot be changed until the step is available, because nothing after a change could be rebuilt.
 
