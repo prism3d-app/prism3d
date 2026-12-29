@@ -49,6 +49,7 @@ impl Bundle {
             session_key: Arc::new([11; 32]),
             public_url: "https://workshop.example".into(),
             providers: Arc::default(),
+            hosted_approvals: None,
             http: Client::new(),
             web_index: None,
             login_index: None,

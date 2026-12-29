@@ -262,6 +262,7 @@ impl LocalSignIn {
             session_key: Arc::new(self.session_key),
             public_url,
             providers: Arc::new(self.providers),
+            hosted_approvals: None,
             http,
             web_index,
             login_index: None,

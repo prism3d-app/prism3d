@@ -199,6 +199,7 @@ pub async fn serve_with_bindings(
             url.replace("127.0.0.1", "localhost")
         },
         providers: Arc::new(options.providers),
+        hosted_approvals: None,
         http: reqwest::Client::new(),
         login_index: None,
         web_index: options.workshop_index.map(Into::into),

@@ -102,6 +102,7 @@ impl Workshop {
             session_key: Arc::new([7; 32]),
             public_url: "http://localhost".into(),
             providers: Arc::new(vec![]),
+            hosted_approvals: None,
             http: reqwest::Client::new(),
             web_index: None,
             login_index: None,

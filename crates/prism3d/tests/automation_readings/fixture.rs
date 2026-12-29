@@ -252,6 +252,7 @@ async fn sign_in(host: &HostDatabase) -> (Host, LocalIdentity, Caller, Uuid, Cal
         session_key: Arc::new(*common::session_key()),
         public_url: "https://workshop.example".into(),
         providers: Arc::new(vec![provider]),
+        hosted_approvals: None,
         http: reqwest::Client::new(),
         web_index: None,
         login_index: None,

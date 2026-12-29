@@ -216,6 +216,7 @@ async fn disabling_an_ordered_detector_does_not_release_its_channels_to_the_work
         session_key: Arc::new([7; 32]),
         public_url: "http://localhost".into(),
         providers: Arc::default(),
+        hosted_approvals: None,
         http: reqwest::Client::new(),
         web_index: None,
         login_index: None,

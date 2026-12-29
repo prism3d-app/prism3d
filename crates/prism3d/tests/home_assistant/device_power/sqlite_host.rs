@@ -48,6 +48,7 @@ impl Local {
             session_key: Arc::new(*common::session_key()),
             public_url: "http://localhost".into(),
             providers: Arc::new(vec![]),
+            hosted_approvals: None,
             http: reqwest::Client::new(),
             web_index: None,
             login_index: None,
