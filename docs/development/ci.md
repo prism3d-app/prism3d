@@ -1365,10 +1365,11 @@ an unassigned package fails planning instead of disappearing. The lint job check
 packages and their production budgets. It runs in parallel so a service's tests do not wait for lint.
 
 On both Main and PRs, [Actions](../../tools/ci/rust_shards.py) divides the selected owners into
-parallel jobs. The `prism3d` harness has three groups: printer protocols and controls, devices
-and automation, and the remaining Workshop tests. Filament separates inventory and locations
-from the core and API tests. Each group runs on **both** database engines without
-exchanging binaries. The remaining group includes new integration targets from Cargo metadata.
+parallel jobs. The `prism3d` harness has three groups: printer protocols, controls and
+history; devices and automation; and the remaining Workshop tests. Filament runs imports,
+inventory and locations separately from the core and API tests. Each group runs on
+**both** database engines without exchanging binaries. The remaining group includes
+new integration targets from Cargo metadata.
 Removing a named target requires updating the split.
 
 The shared owner has four jobs: shared infrastructure, `slicer-engine`, `slicer-service` and
