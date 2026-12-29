@@ -3,6 +3,7 @@
 //! short cookie, and the second checks what the browser's passkey signed. These routes are open,
 //! because they are how a caller gets a session.
 
+use crate::browser_sessions::{IssueError, Issued};
 use crate::cookie_headers::{CEREMONY_COOKIE, ceremony_cookie};
 use axum::Json;
 use axum::Router;
@@ -19,6 +20,7 @@ use serde::Serialize;
 use serde_json::json;
 use uuid::Uuid;
 use webauthn_rs::Webauthn;
+use webauthn_rs::prelude::AuthenticationResult;
 use webauthn_rs::prelude::CredentialID;
 use webauthn_rs::prelude::DiscoverableAuthentication;
 use webauthn_rs::prelude::Passkey;
@@ -29,14 +31,12 @@ use webauthn_rs::prelude::RegisterPublicKeyCredential;
 use super::cookie::Way;
 use super::cookie::open_brief;
 use super::cookie::seal_brief;
-use super::cookie::way_cookie;
 use super::passkey_store;
 use super::profiles;
 use super::provider::consume_login_state;
 use super::relying_party::available;
 use super::relying_party::relying_party;
-use super::session::named_cookie;
-use super::session::set_session;
+use super::session::{self, named_cookie, set_session};
 use crate::app::AppState;
 
 pub fn routes() -> Router<AppState> {
@@ -110,11 +110,35 @@ async fn sign_in(
         return refused(StatusCode::FORBIDDEN, "denied");
     };
     let id = stored.id;
-    match passkey_store::used(&state.pool, id, profile, &result).await {
-        Ok(Some(version)) => signed_in(&state, Way::Passkey(id), profile, version),
+    match issue_after_use(&state, &headers, id, profile, &result).await {
+        Ok(Some(issued)) => signed_in(&state, &issued),
         Ok(None) => refused(StatusCode::FORBIDDEN, "denied"),
         Err(error) => failed("passkey use", &error),
     }
+}
+
+async fn issue_after_use(
+    state: &AppState,
+    headers: &HeaderMap,
+    id: Uuid,
+    profile: Uuid,
+    result: &AuthenticationResult,
+) -> Result<Option<Issued>, IssueError> {
+    let mut change = state.pool.begin().await?;
+    let Some(version) = passkey_store::used(&mut change, id, profile, result).await? else {
+        return Ok(None);
+    };
+    let issued = session::issue(
+        state,
+        headers,
+        &mut change,
+        Way::Passkey(id),
+        profile,
+        version,
+    )
+    .await?;
+    change.commit().await?;
+    Ok(Some(issued))
 }
 
 #[derive(Deserialize)]
@@ -235,12 +259,11 @@ pub(super) async fn made<T>(
 /// first, or saving failed.
 pub(super) fn saved(
     state: &AppState,
-    saved: Result<Option<(Uuid, i64)>, sqlx::Error>,
-    profile: Uuid,
+    saved: Result<Option<Issued>, IssueError>,
     what: &'static str,
 ) -> Response {
     match saved {
-        Ok(Some((id, version))) => signed_in(state, Way::Passkey(id), profile, version),
+        Ok(Some(issued)) => signed_in(state, &issued),
         Ok(None) => refused(StatusCode::CONFLICT, "code"),
         Err(error) => failed(what, &error),
     }
@@ -262,27 +285,25 @@ async fn join(
         _ => None,
     })
     .await?;
-    let (code, name, profile) = made.asked;
-    let result = make_profile(&state, code, profile, &name, &made.passkey, &made.label).await;
-    Ok(saved(&state, result, profile, "passkey join"))
+    let result = make_profile(&state, &headers, made).await;
+    Ok(saved(&state, result, "passkey join"))
 }
 
 /// Uses up the code to make the profile with its first passkey. None when the code went first.
 async fn make_profile(
     state: &AppState,
-    code: Uuid,
-    profile: Uuid,
-    name: &str,
-    passkey: &Passkey,
-    label: &str,
-) -> Result<Option<(Uuid, i64)>, sqlx::Error> {
+    headers: &HeaderMap,
+    made: Made<(Uuid, String, Uuid)>,
+) -> Result<Option<Issued>, IssueError> {
+    let (code, name, profile) = made.asked;
     let mut change = state.pool.begin().await?;
-    if !profiles::join(&mut change, code, profile, name).await? {
+    if !profiles::join(&mut change, code, profile, &name).await? {
         return Ok(None);
     }
-    let id = passkey_store::add(&mut change, profile, passkey, label).await?;
+    let id = passkey_store::add(&mut change, profile, &made.passkey, &made.label).await?;
+    let issued = session::issue(state, headers, &mut change, Way::Passkey(id), profile, 0).await?;
     change.commit().await?;
-    Ok(Some((id, 0)))
+    Ok(Some(issued))
 }
 
 /// Registration options asking for a passkey the browser can find by itself, since sign-in asks
@@ -311,12 +332,11 @@ fn begun(state: &AppState, ceremony: &Ceremony, options: impl IntoResponse) -> R
     with_cookies(options.into_response(), &[cookie])
 }
 
-pub(super) fn signed_in(state: &AppState, way: Way, profile: Uuid, version: i64) -> Response {
-    let session = way_cookie(&state.session_key, way, profile, version);
+fn signed_in(state: &AppState, issued: &Issued) -> Response {
     let done = ceremony_cookie(None, &state.public_url);
     with_cookies(
         StatusCode::NO_CONTENT.into_response(),
-        &[set_session(&session, &state.public_url), done],
+        &[set_session(issued, &state.public_url), done],
     )
 }
 

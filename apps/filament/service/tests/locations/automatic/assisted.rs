@@ -141,7 +141,7 @@ impl Dryer {
 async fn standalone_user_can_finish_early_without_home_assistant_but_not_after_sign_out() {
     let (service, person) = support::local::with_user().await;
     let dryer = Dryer::without_ha(service).await;
-    let user = person.client(0);
+    let user = person.client(0).await;
     let signed_out = Client::new();
     let first = dryer.spool(None).await;
     let second = dryer.spool(None).await;

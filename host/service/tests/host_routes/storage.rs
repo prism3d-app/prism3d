@@ -4,14 +4,11 @@ use prism3d_host::{
     HostPool, LocalIdentity,
     storage::{Mount, MountError, ingress_routes, local_routes},
 };
-use prism3d_identity::cookie::Way;
 use reqwest::{RequestBuilder, header};
 use serde_json::{Value, json};
 
 use super::Server;
-use crate::support::{
-    PASSKEY, VERSION, close, database, fixture_query, host, session_headers, user,
-};
+use crate::support::{close, database, fixture_query, host, user};
 
 const ADMIN: &str = "/api/storage/admin";
 
@@ -24,19 +21,27 @@ async fn local(pool: &HostPool, mount: Option<Mount>) -> Server {
         "update profiles set workshop_role='admin',printer_ids=null"
     )
     .unwrap();
-    Server::start(local_routes(Arc::new(identity), mount)).await
+    Server::start(local_routes(Arc::new(identity), mount))
+        .await
+        .with_session(pool)
+        .await
 }
 
 fn request(server: &Server, method: reqwest::Method) -> RequestBuilder {
     server
         .client
         .request(method, format!("{}{ADMIN}", server.origin))
-        .headers(session_headers(Way::Passkey(PASSKEY), VERSION))
+        .headers(server.session())
 }
 
 #[tokio::test]
 async fn storage_never_uses_a_session_cookie_or_role_headers_on_the_supervisor_gate() {
-    let server = Server::start(ingress_routes(None)).await;
+    let browser = test_support::HostDatabase::start_sqlite().await;
+    user(&browser.pool, &[]).await;
+    let server = Server::start(ingress_routes(None))
+        .await
+        .with_session(&browser.pool)
+        .await;
     for method in [reqwest::Method::GET, reqwest::Method::PUT] {
         let response = request(&server, method)
             .header("x-prism3d-role", "admin")

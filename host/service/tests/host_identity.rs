@@ -12,11 +12,12 @@ use prism3d_contracts::host::identity_v1::{
 };
 use prism3d_host::{HostPool, HostTransaction, LocalIdentity};
 use prism3d_identity::cookie::Way;
-use prism3d_identity::sign_in::permissions::{self, Access};
+use prism3d_identity::sign_in::{checked_session, permissions::Access};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use support::{
-    PASSKEY, PROFILE, VERSION, close, database, fixture_query, host, session_headers, user,
+    PASSKEY, PROFILE, VERSION, close, config, cookie_headers, database, fixture_query, host,
+    session_headers, user,
 };
 use uuid::Uuid;
 
@@ -28,7 +29,7 @@ async fn sqlite_admission_reads_the_committed_grant_without_waiting_for_a_writer
     let pool = &database.pool;
     user(pool, &[PRINTER]).await;
     let identity = LocalIdentity::new(host(pool).await);
-    let headers = session_headers(Way::Passkey(PASSKEY), VERSION);
+    let headers = session_headers(pool, Way::Passkey(PASSKEY), VERSION).await;
     let caller = verified_caller(&identity, &headers).await;
 
     let HostTransaction::Sqlite(mut writer, _) = pool.begin().await.unwrap() else {
@@ -93,7 +94,8 @@ async fn caller_from_another_issuer_never_enters_the_registered_audience() {
     let other = LocalIdentity::new(host);
     let (issuer, _) = bind_caller_audience();
     let unverified = issuer.issue(PROFILE);
-    let foreign = verified_caller(&other, &session_headers(Way::Passkey(PASSKEY), VERSION)).await;
+    let headers = session_headers(&database.pool, Way::Passkey(PASSKEY), VERSION).await;
+    let foreign = verified_caller(&other, &headers).await;
     for caller in [&unverified, &foreign] {
         assert_eq!(
             identity.admit(caller, AdmissionTarget::Inventory).await,
@@ -118,7 +120,7 @@ async fn filament_client_admission_requires_a_current_verified_admin() {
     let database = database().await;
     user(&database.pool, &[]).await;
     let identity = LocalIdentity::new(host(&database.pool).await);
-    let headers = session_headers(Way::Passkey(PASSKEY), VERSION);
+    let headers = session_headers(&database.pool, Way::Passkey(PASSKEY), VERSION).await;
     let user = verified_caller(&identity, &headers).await;
     assert_eq!(
         identity.admit(&user, AdmissionTarget::Profile).await,
@@ -140,7 +142,7 @@ async fn filament_client_admission_requires_a_current_verified_admin() {
         VERSION + 1, PROFILE,
     )
     .unwrap();
-    let headers = session_headers(Way::Passkey(PASSKEY), VERSION + 1);
+    let headers = session_headers(&database.pool, Way::Passkey(PASSKEY), VERSION + 1).await;
     let admin = verified_caller(&identity, &headers).await;
     assert_eq!(
         identity
@@ -177,7 +179,8 @@ async fn a_grant_hold_requires_a_nonempty_set_of_permitted_actions() {
     let database = database().await;
     user(&database.pool, &[]).await;
     let identity = LocalIdentity::new(host(&database.pool).await);
-    let caller = verified_caller(&identity, &session_headers(Way::Passkey(PASSKEY), VERSION)).await;
+    let headers = session_headers(&database.pool, Way::Passkey(PASSKEY), VERSION).await;
+    let caller = verified_caller(&identity, &headers).await;
     for actions in [&[][..], &[Action::ViewWorkshop, Action::Administer][..]] {
         assert!(
             identity
@@ -199,7 +202,7 @@ async fn a_removed_passkey_revokes_the_caller_and_http_access() {
     let database = database().await;
     user(&database.pool, &[PRINTER]).await;
     let identity = LocalIdentity::new(host(&database.pool).await);
-    let headers = session_headers(Way::Passkey(PASSKEY), VERSION);
+    let headers = session_headers(&database.pool, Way::Passkey(PASSKEY), VERSION).await;
     let caller = verified_caller(&identity, &headers).await;
 
     fixture_query!(
@@ -244,7 +247,7 @@ async fn permission_checks_resolve_printer_scope_and_reject_old_grant_versions()
     let database = database().await;
     user(&database.pool, &[PRINTER]).await;
     let identity = LocalIdentity::new(host(&database.pool).await);
-    let headers = session_headers(Way::Passkey(PASSKEY), VERSION);
+    let headers = session_headers(&database.pool, Way::Passkey(PASSKEY), VERSION).await;
     let caller = verified_caller(&identity, &headers).await;
     let permitted = Action::Operate {
         machine: PRINTER.into(),
@@ -273,7 +276,7 @@ async fn permission_checks_resolve_printer_scope_and_reject_old_grant_versions()
         identity.authorize(&caller, permitted).await,
         Err(IdentityError::NotAdmitted)
     );
-    let new_headers = session_headers(Way::Passkey(PASSKEY), VERSION + 1);
+    let new_headers = session_headers(&database.pool, Way::Passkey(PASSKEY), VERSION + 1).await;
     let caller = verified_caller(&identity, &new_headers).await;
     assert_eq!(
         identity.authorize(&caller, permitted).await,
@@ -286,7 +289,7 @@ async fn scoped_users_can_work_on_their_own_requests_but_not_administer_the_work
     let database = database().await;
     user(&database.pool, &[PRINTER]).await;
     let identity = LocalIdentity::new(host(&database.pool).await);
-    let headers = session_headers(Way::Passkey(PASSKEY), VERSION);
+    let headers = session_headers(&database.pool, Way::Passkey(PASSKEY), VERSION).await;
     let caller = verified_caller(&identity, &headers).await;
     let own = PROFILE.into();
     let other = Uuid::from_u128(12).into();
@@ -332,7 +335,7 @@ async fn an_unavailable_database_prevents_verification_even_for_an_existing_call
     let database = database().await;
     user(&database.pool, &[]).await;
     let identity = LocalIdentity::new(host(&database.pool).await);
-    let headers = session_headers(Way::Passkey(PASSKEY), VERSION);
+    let headers = session_headers(&database.pool, Way::Passkey(PASSKEY), VERSION).await;
     let caller = verified_caller(&identity, &headers).await;
     close(&database.pool).await;
     assert_eq!(
@@ -350,9 +353,16 @@ async fn an_already_expired_session_is_refused_even_when_the_grant_cannot_be_loc
     let database = database().await;
     user(&database.pool, &[PRINTER]).await;
     let identity = LocalIdentity::new(host(&database.pool).await);
-    let headers = session_headers(Way::Passkey(PASSKEY), VERSION);
-    let mut session = identity.legacy_session(&headers).await.unwrap();
-    session.exp = 0;
+    let cookie = test_support::browser_cookie_at(
+        &database.pool,
+        &config().session_key,
+        Way::Passkey(PASSKEY),
+        PROFILE,
+        VERSION,
+        chrono::Utc::now() - chrono::TimeDelta::days(15),
+    )
+    .await;
+    let headers = cookie_headers(&cookie);
 
     let mut tx = if let Some(pg) = database.pool.postgres() {
         // PostgreSQL refuses grant row locks in a read-only transaction.
@@ -368,11 +378,11 @@ async fn an_already_expired_session_is_refused_even_when_the_grant_cannot_be_loc
             .unwrap();
         tx
     };
-    assert_eq!(
-        permissions::hold_grant(&mut tx, &session, permissions::Action::ViewWorkshop)
+    assert!(
+        !identity
+            .recheck(&headers, &mut tx, Action::ViewWorkshop)
             .await
-            .unwrap(),
-        None
+            .unwrap()
     );
 }
 
@@ -397,11 +407,12 @@ async fn bundle_recheck_uses_the_callers_sole_database_connection() {
                 .unwrap(),
         )
     };
-    let identity = LocalIdentity::new(host(&pool).await);
-    let headers = session_headers(Way::Passkey(PASSKEY), VERSION);
+    let host = host(&pool).await;
+    let identity = LocalIdentity::new(host.clone());
+    let headers = session_headers(&pool, Way::Passkey(PASSKEY), VERSION).await;
     let caller = verified_caller(&identity, &headers).await;
-    let legacy = identity.legacy_session(&headers).await.unwrap();
-    assert_eq!((legacy.profile_id, legacy.version), (PROFILE, VERSION));
+    let session = checked_session(&host, &headers).await.unwrap().unwrap();
+    assert_eq!((session.profile_id, session.version), (PROFILE, VERSION));
     let action = Action::Assign {
         machine: PRINTER.into(),
     };
@@ -443,7 +454,8 @@ async fn a_client_write_holds_the_admin_grant_until_the_owner_finishes() {
     let database = database().await;
     let pool = &database.pool;
     let identity = administrator(pool).await;
-    let caller = verified_caller(&identity, &session_headers(Way::Passkey(PASSKEY), VERSION)).await;
+    let headers = session_headers(pool, Way::Passkey(PASSKEY), VERSION).await;
+    let caller = verified_caller(&identity, &headers).await;
     let guard = identity
         .hold_filament_administration(&caller)
         .await
@@ -505,7 +517,8 @@ async fn client_administration_refuses_an_unverifiable_credential_until_it_retur
     let database = database().await;
     let pool = &database.pool;
     let identity = administrator(pool).await;
-    let caller = verified_caller(&identity, &session_headers(Way::Passkey(PASSKEY), VERSION)).await;
+    let headers = session_headers(pool, Way::Passkey(PASSKEY), VERSION).await;
+    let caller = verified_caller(&identity, &headers).await;
     fixture_query!(
         execute,
         pool,

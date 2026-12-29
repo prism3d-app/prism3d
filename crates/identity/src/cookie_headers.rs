@@ -1,8 +1,10 @@
 //! Reading browser cookies and setting the host's login and session cookies.
 
+use chrono::Utc;
 use http::{HeaderMap, header};
 
-use crate::cookie::{LOGIN_SECONDS, SESSION_SECONDS};
+use crate::browser_sessions::{Issued, Mode};
+use crate::cookie::LOGIN_SECONDS;
 
 pub const SESSION_COOKIE: &str = "prism3d_session";
 pub const LOGIN_COOKIE: &str = "prism3d_login";
@@ -36,9 +38,18 @@ pub fn set_login(value: &str, public_url: &str) -> String {
     format!("{LOGIN_COOKIE}={value}; HttpOnly; Path=/; Max-Age={LOGIN_SECONDS}{same_site}")
 }
 
-pub fn set_session(value: &str, public_url: &str) -> String {
+pub(crate) fn set_session(issued: &Issued, public_url: &str) -> String {
+    let max_age = match issued.record.mode {
+        Mode::Personal => Some((issued.record.deadline() - Utc::now()).num_seconds().max(0)),
+        Mode::Shared => None,
+    };
+    session_header(&issued.secret.to_cookie(), public_url, max_age)
+}
+
+fn session_header(value: &str, public_url: &str, max_age: Option<i64>) -> String {
+    let age = max_age.map_or_else(String::new, |seconds| format!("; Max-Age={seconds}"));
     format!(
-        "{SESSION_COOKIE}={value}; HttpOnly; SameSite=Lax; Path=/; Max-Age={SESSION_SECONDS}{}",
+        "{SESSION_COOKIE}={value}; HttpOnly; SameSite=Lax; Path=/{age}{}",
         secure(public_url)
     )
 }
@@ -147,10 +158,14 @@ mod tests {
         );
         for (origin, suffix) in [(https, "; Secure"), (http, "")] {
             assert_eq!(
-                set_session("abc", origin),
+                session_header("abc", origin, Some(1209600)),
                 format!(
                     "prism3d_session=abc; HttpOnly; SameSite=Lax; Path=/; Max-Age=1209600{suffix}"
                 )
+            );
+            assert_eq!(
+                session_header("abc", origin, None),
+                format!("prism3d_session=abc; HttpOnly; SameSite=Lax; Path=/{suffix}")
             );
             assert_eq!(
                 clear_session(origin),

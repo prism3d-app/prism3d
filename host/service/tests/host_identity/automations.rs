@@ -8,6 +8,7 @@ use prism3d_contracts::{
     snapshots_v1::History,
 };
 use prism3d_host::LocalAutomationPermissions;
+use prism3d_identity::sign_in::permissions;
 
 fn history() -> History {
     History {
@@ -53,7 +54,7 @@ async fn only_a_current_admin_of_the_registered_audience_can_enable_rules() {
     let identity = LocalIdentity::new(local.clone());
     let (grant, port) = bind(&identity, history());
     let (foreign, _) = automation_access_v1::bind();
-    let headers = session_headers(Way::Passkey(PASSKEY), VERSION);
+    let headers = session_headers(&db.pool, Way::Passkey(PASSKEY), VERSION).await;
     let user = verified_caller(&identity, &headers).await;
     assert_eq!(
         port.administer(&grant, &user).await.err(),
@@ -62,7 +63,7 @@ async fn only_a_current_admin_of_the_registered_audience_can_enable_rules() {
     fixture_query!(execute, &db.pool,
         "update profiles set workshop_role='admin', printer_ids=null, access_version=$1 where id=$2",
         VERSION + 1, PROFILE).unwrap();
-    let headers = session_headers(Way::Passkey(PASSKEY), VERSION + 1);
+    let headers = session_headers(&db.pool, Way::Passkey(PASSKEY), VERSION + 1).await;
     let other = verified_caller(&LocalIdentity::new(local), &headers).await;
     let admin = verified_caller(&identity, &headers).await;
     for caller in [&user, &other] {
@@ -92,7 +93,8 @@ async fn a_missing_suspended_or_demoted_profile_cannot_supply_a_background_grant
     let identity = administrator(&db.pool).await;
     let (grant, port) = bind(&identity, history());
     let state = status();
-    let caller = verified_caller(&identity, &session_headers(Way::Passkey(PASSKEY), VERSION)).await;
+    let headers = session_headers(&db.pool, Way::Passkey(PASSKEY), VERSION).await;
+    let caller = verified_caller(&identity, &headers).await;
     let saved = port
         .administer(&grant, &caller)
         .await
@@ -119,7 +121,8 @@ async fn restart_uses_the_exact_enablement_never_a_browser_session_or_another_hi
     let identity = administrator(&db.pool).await;
     let (old, port) = bind(&identity, history());
     let state = status();
-    let caller = verified_caller(&identity, &session_headers(Way::Passkey(PASSKEY), VERSION)).await;
+    let headers = session_headers(&db.pool, Way::Passkey(PASSKEY), VERSION).await;
+    let caller = verified_caller(&identity, &headers).await;
     let saved = port
         .administer(&old, &caller)
         .await
@@ -201,7 +204,7 @@ async fn grant_changes_wait_for_delivery_without_reserving_the_host_writer() {
     let identity = LocalIdentity::new(local.clone());
     let (grant, port) = bind(&identity, history());
     let state = status();
-    let headers = session_headers(Way::Passkey(PASSKEY), VERSION);
+    let headers = session_headers(&db.pool, Way::Passkey(PASSKEY), VERSION).await;
     let caller = verified_caller(&identity, &headers).await;
     let saved = port
         .administer(&grant, &caller)
@@ -240,7 +243,7 @@ async fn grant_changes_wait_for_delivery_without_reserving_the_host_writer() {
     );
     let current = verified_caller(
         &identity,
-        &session_headers(Way::Passkey(PASSKEY), VERSION + 1),
+        &session_headers(&db.pool, Way::Passkey(PASSKEY), VERSION + 1).await,
     )
     .await;
     let renewed = port

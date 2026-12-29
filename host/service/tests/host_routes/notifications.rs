@@ -8,14 +8,13 @@ use prism3d_host::{
     HomeAssistantMonitor, HostPool, Reach, SettingsKey, checked_settings_key,
     notifications::Delivery, settings_routes,
 };
-use prism3d_identity::cookie::Way;
 use reqwest::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use uuid::Uuid;
 
 use super::Server;
-use crate::support::{PASSKEY, VERSION, database, fixture_query, host, session_headers, user};
+use crate::support::{database, fixture_query, host, user};
 
 const PATH: &str = "/api/settings/notifications";
 
@@ -23,7 +22,7 @@ fn request(server: &Server, method: Method) -> reqwest::RequestBuilder {
     server
         .client
         .request(method, format!("{}{PATH}", server.origin))
-        .headers(session_headers(Way::Passkey(PASSKEY), VERSION))
+        .headers(server.session())
 }
 
 async fn settings(pool: &HostPool, key: Option<SettingsKey>) -> Server {
@@ -38,6 +37,8 @@ async fn settings(pool: &HostPool, key: Option<SettingsKey>) -> Server {
         Reach::default(),
         monitor,
     ))
+    .await
+    .with_session(pool)
     .await
 }
 

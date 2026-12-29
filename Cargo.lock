@@ -8173,8 +8173,10 @@ dependencies = [
 name = "test-support"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "flate2",
  "prism3d-host-db",
+ "prism3d-identity",
  "rcgen",
  "rusqlite",
  "sha2 0.11.3",
@@ -8182,6 +8184,7 @@ dependencies = [
  "tempfile",
  "testcontainers",
  "tokio",
+ "uuid",
  "zip",
 ]
 

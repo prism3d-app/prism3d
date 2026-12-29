@@ -2,9 +2,7 @@
 //! and subject, and only a one-time code makes a new profile.
 
 use prism3d_host_db::{Engine, Pool, Read, Transaction, query_pool, query_read, query_tx};
-use sea_query::{
-    Expr, ExprTrait, JoinType, LockType, Order, PostgresQueryBuilder, Query, SelectStatement,
-};
+use sea_query::{Expr, ExprTrait, LockType, Order, PostgresQueryBuilder, Query, SelectStatement};
 use sea_query_sqlx::SqlxBinder;
 use sha2::Digest;
 use sqlx::AssertSqlSafe;
@@ -150,26 +148,31 @@ pub(crate) async fn revoke_codes(db: &mut Transaction<'_>, profile: Uuid) -> sql
 }
 
 pub async fn linked_session(
-    pool: &Pool,
+    tx: &mut Transaction<'_>,
     profile: Uuid,
     issuer: &str,
     subject: &str,
-) -> Result<(Uuid, i64), sqlx::Error> {
-    let select = Query::select()
-        .columns([("s", "link_id"), ("p", "access_version")])
-        .from_as("profiles", "p")
-        .join_as(
-            JoinType::InnerJoin,
-            "profile_sign_ins",
-            "s",
-            Expr::col(("s", "profile_id")).eq(Expr::col(("p", "id"))),
-        )
-        .and_where(Expr::col(("p", "id")).eq(profile))
-        .and_where(Expr::col(("p", "suspended")).not())
-        .and_where(Expr::col(("s", "issuer")).eq(issuer))
-        .and_where(Expr::col(("s", "subject")).eq(subject))
+) -> Result<Option<(Uuid, i64)>, sqlx::Error> {
+    let mut grant = Query::select()
+        .column("access_version")
+        .from("profiles")
+        .and_where(Expr::col("id").eq(profile))
+        .and_where(Expr::col("suspended").not())
         .take();
-    query_pool!(pool, select, query_as_with, fetch_one)
+    lock(&mut grant, tx.engine(), LockType::Share);
+    let Some(version) = query_tx!(tx, grant, query_scalar_with, fetch_optional)? else {
+        return Ok(None);
+    };
+    let mut link = Query::select()
+        .column("link_id")
+        .from("profile_sign_ins")
+        .and_where(Expr::col("profile_id").eq(profile))
+        .and_where(Expr::col("issuer").eq(issuer))
+        .and_where(Expr::col("subject").eq(subject))
+        .take();
+    lock(&mut link, tx.engine(), LockType::Share);
+    let link = query_tx!(tx, link, query_scalar_with, fetch_optional)?;
+    Ok(link.map(|link| (link, version)))
 }
 
 /// A provider identity the sign-in host has already verified, with the code and
@@ -199,25 +202,26 @@ pub enum Admission {
 
 /// Finds the profile an identity is linked to, or uses up the code it brought to make one. Two
 /// arrivals of one identity take turns, so the second finds the first's link.
-pub async fn admit(pool: &Pool, arrival: &Arrival<'_>) -> Result<Admission, sqlx::Error> {
-    let mut change = pool.begin().await?;
-    lock_arrival(&mut change, arrival).await?;
+pub async fn admit(
+    change: &mut Transaction<'_>,
+    arrival: &Arrival<'_>,
+) -> Result<Admission, sqlx::Error> {
+    lock_arrival(change, arrival).await?;
     let select = Query::select()
         .column("profile_id")
         .from("profile_sign_ins")
         .and_where(Expr::col("issuer").eq(arrival.issuer))
         .and_where(Expr::col("subject").eq(arrival.subject))
         .take();
-    let linked: Option<Uuid> = query_tx!(&mut change, select, query_scalar_with, fetch_optional)?;
+    let linked: Option<Uuid> = query_tx!(change, select, query_scalar_with, fetch_optional)?;
     if let Some(profile) = linked {
-        change.commit().await?;
         return Ok(Admission::Linked(profile));
     }
     let Some(code) = arrival.code else {
         return Ok(Admission::Unknown);
     };
     let profile = Uuid::new_v4();
-    if !join(&mut change, code, profile, arrival.name).await? {
+    if !join(change, code, profile, arrival.name).await? {
         return Ok(Admission::CodeGone);
     }
     let insert = Query::insert()
@@ -237,8 +241,7 @@ pub async fn admit(pool: &Pool, arrival: &Arrival<'_>) -> Result<Admission, sqlx
             Expr::val(Uuid::new_v4()),
         ])
         .take();
-    query_tx!(&mut change, insert, query_with, execute)?;
-    change.commit().await?;
+    query_tx!(change, insert, query_with, execute)?;
     Ok(Admission::Joined(profile))
 }
 

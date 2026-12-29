@@ -20,7 +20,7 @@ async fn sqlite_assignment_reads_the_last_committed_grant_while_a_writer_is_held
     user(pool, &[machine]).await;
     let identity = LocalIdentity::new(host(pool).await);
     let (grant, access) = bind_production_access();
-    let headers = session_headers(Way::Passkey(PASSKEY), VERSION);
+    let headers = session_headers(pool, Way::Passkey(PASSKEY), VERSION).await;
     let (caller, _) = identity.verified_session(&headers).await.unwrap().unwrap();
     let port = LocalProductionSubmitters::new(identity, access, Uuid::from_u128(9));
     let recorded = port.capture_submitter(&grant, &caller).await.unwrap();
@@ -54,7 +54,7 @@ async fn recorded_submitter_requires_its_registration_and_exact_grant_history() 
     let (grant, access) = bind_production_access();
     let (foreign_grant, _) = bind_production_access();
     let port = LocalProductionSubmitters::new(identity.clone(), access, Uuid::from_u128(9));
-    let headers = session_headers(Way::Passkey(PASSKEY), VERSION);
+    let headers = session_headers(&database.pool, Way::Passkey(PASSKEY), VERSION).await;
     let (caller, _) = identity.verified_session(&headers).await.unwrap().unwrap();
     let (foreign, _) = LocalIdentity::new(host)
         .verified_session(&headers)
@@ -128,7 +128,7 @@ async fn a_host_behind_its_peer_does_not_reinstate_recorded_authority() {
     let (grant, access) = bind_production_access();
     let port = LocalProductionSubmitters::new(identity.clone(), access, history);
     let caller_for = async |version| {
-        let headers = session_headers(Way::Passkey(PASSKEY), version);
+        let headers = session_headers(&current.pool, Way::Passkey(PASSKEY), version).await;
         identity
             .verified_session(&headers)
             .await

@@ -352,7 +352,12 @@ async fn app_uses_verified_ingress_and_the_supervisor_socket_without_local_crede
     )
     .await
     .unwrap();
-    let unsigned = Server::start(routes.clone()).await;
+    let browser = test_support::HostDatabase::start_sqlite().await;
+    crate::support::user(&browser.pool, &[]).await;
+    let unsigned = Server::start(routes.clone())
+        .await
+        .with_session(&browser.pool)
+        .await;
     assert_eq!(
         request(&unsigned, Method::GET)
             .header("x-prism3d-role", "admin")
@@ -363,7 +368,10 @@ async fn app_uses_verified_ingress_and_the_supervisor_socket_without_local_crede
         401
     );
     let verified = verified_admin(&ingress).await;
-    let server = Server::start(routes.layer(Extension(verified))).await;
+    let server = Server::start(routes.layer(Extension(verified)))
+        .await
+        .with_session(&browser.pool)
+        .await;
     let stale = request(&server, Method::GET)
         .header("x-filament-if-profile", Uuid::nil().to_string())
         .send()

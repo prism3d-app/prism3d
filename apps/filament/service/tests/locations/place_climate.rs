@@ -99,7 +99,7 @@ async fn standalone_only_allows_a_local_admin_to_change_bindings() {
     assert_eq!(status, 200, "{saved}");
     let revision = saved["revision"].as_str().unwrap();
     let url = service.url(&format!("{CLIMATE}/{shelf}?revision={revision}"));
-    let user = user.client(0);
+    let user = user.client(0).await;
     let forged = support::workshop_client("admin");
     for (client, denied) in [(&user, 403), (&forged, 401)] {
         for edit in [client.put(&url).json(&sensor), client.delete(&url)] {
@@ -133,7 +133,7 @@ async fn standalone_withholds_active_bindings_until_the_host_can_prove_the_curre
         .execute(&service.host_pool)
         .await
         .expect("make Host lookup unavailable");
-    let client = user.client(0);
+    let client = user.client(0).await;
     let read = || client.get(service.url(CLIMATE)).send();
     let response = read().await.expect("request a user's bindings");
     assert_eq!(response.status(), 503);
@@ -185,6 +185,7 @@ async fn a_local_edit_or_unlink_cannot_outlive_the_admin_passkey() -> sqlx::Resu
         assert_eq!(service.fetch(CLIMATE).await.status(), 401);
         let current: Value = user
             .client(0)
+            .await
             .get(service.url(CLIMATE))
             .send()
             .await

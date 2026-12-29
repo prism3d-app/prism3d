@@ -19,25 +19,27 @@ use uuid::Uuid;
 
 use super::cookie::Join;
 use super::cookie::LoginState;
+use super::cookie::Way;
 use super::cookie::login_state;
 use super::cookie::open_login_state;
 use super::cookie::random_token;
 use super::cookie::safe_next;
-use super::cookie::session_cookie;
 use super::flow;
+use super::logout::logout;
 use super::profiles;
 use super::profiles::Admission;
 use super::profiles::Arrival;
 use super::provider::configured;
 use super::provider::consume_login_state;
+use super::session;
 use super::session::LOGIN_COOKIE;
 use super::session::admitted;
-use super::session::clear_session;
 use super::session::named_cookie;
 use super::session::set_login;
 use super::session::set_session;
 use crate::app::AppState;
 use crate::app::see_other;
+use crate::browser_sessions::Issued;
 use crate::error::ApiResult;
 use crate::error::internal;
 use crate::pages::login_page;
@@ -298,29 +300,31 @@ async fn finish(state: AppState, headers: &HeaderMap, params: CallbackParams) ->
     let Ok(identity) = flow::exchange(&state.http, provider, &grant, &login.nonce).await else {
         return denied();
     };
-    let profile = match profile_for(&state, provider, &identity.subject, login.join.as_ref()).await
+    let issued = match provider_session(
+        &state,
+        headers,
+        provider,
+        &identity.subject,
+        login.join.as_ref(),
+    )
+    .await
     {
-        Ok(profile) => profile,
+        Ok(issued) => issued,
         Err(kind) => return see_other(&login_error(kind, &login.next), None),
     };
-    let Ok((link, version)) =
-        profiles::linked_session(&state.pool, profile, provider.issuer(), &identity.subject).await
-    else {
-        return denied();
-    };
-    let cookie = session_cookie(&state.session_key, provider.id, link, profile, version);
     let next = safe_next(Some(&login.next));
-    see_other(&next, Some(set_session(&cookie, &state.public_url)))
+    see_other(&next, Some(set_session(&issued, &state.public_url)))
 }
 
-/// The profile an identity is linked to, or a new one made with the code it brought. An identity
-/// already linked signs in as itself and leaves the code unused.
-async fn profile_for(
+/// Commit the verified link or enrollment and its session together. A linked
+/// identity signs in as itself and leaves any code it brought unused.
+async fn provider_session(
     state: &AppState,
+    headers: &HeaderMap,
     provider: &super::provider::Provider,
     subject: &str,
     join: Option<&Join>,
-) -> Result<Uuid, &'static str> {
+) -> Result<Issued, &'static str> {
     let arrival = Arrival {
         issuer: provider.issuer(),
         subject,
@@ -328,19 +332,33 @@ async fn profile_for(
         code: join.map(|join| join.code),
         name: join.map_or("", |join| join.name.as_str()),
     };
-    match profiles::admit(&state.pool, &arrival).await {
-        Ok(Admission::Linked(profile) | Admission::Joined(profile)) => Ok(profile),
-        Ok(Admission::Unknown) => Err("unknown"),
-        Ok(Admission::CodeGone) => Err("code"),
-        Err(error) => {
-            tracing::warn!(?error, "sign-in lookup failed");
-            Err("unavailable")
-        }
-    }
+    let mut tx = state.pool.begin().await.map_err(session_failed)?;
+    let profile = match profiles::admit(&mut tx, &arrival)
+        .await
+        .map_err(session_failed)?
+    {
+        Admission::Linked(profile) | Admission::Joined(profile) => profile,
+        Admission::Unknown => return Err("unknown"),
+        Admission::CodeGone => return Err("code"),
+    };
+    let (link, version) = profiles::linked_session(&mut tx, profile, provider.issuer(), subject)
+        .await
+        .map_err(session_failed)?
+        .ok_or("denied")?;
+    let way = Way::Linked {
+        provider: provider.id,
+        link,
+    };
+    let issued = session::issue(state, headers, &mut tx, way, profile, version)
+        .await
+        .map_err(session_failed)?;
+    tx.commit().await.map_err(session_failed)?;
+    Ok(issued)
 }
 
-async fn logout(State(state): State<AppState>) -> Response {
-    see_other("/login?stay=1", Some(clear_session(&state.public_url)))
+fn session_failed(error: impl std::fmt::Display) -> &'static str {
+    tracing::warn!(%error, "could not commit provider sign-in");
+    "unavailable"
 }
 
 fn login_error(kind: &str, next: &str) -> String {

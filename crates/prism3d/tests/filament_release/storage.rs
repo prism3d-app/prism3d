@@ -44,12 +44,19 @@ impl Release {
         .execute(&host)
         .await
         .unwrap();
-        let cookie = way_cookie(&[81; 32], Way::Passkey(passkey), PROFILE, 0);
+        let cookie = test_support::browser_cookie(
+            &HostPool::Sqlite(host.clone()),
+            &[81; 32],
+            Way::Passkey(passkey),
+            PROFILE,
+            0,
+        )
+        .await;
         Self {
             child,
             client,
             url: format!("http://{addr}/api/storage/admin"),
-            session: format!("prism3d_session={cookie}"),
+            session: format!("{SESSION_COOKIE}={cookie}"),
             host,
         }
     }
