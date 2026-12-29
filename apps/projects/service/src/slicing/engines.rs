@@ -14,6 +14,15 @@ const ORCA_RUNTIME: &str = "/opt/prism3d/orca";
 const DEFAULT_SCRATCH_MIB: u32 = 1024;
 
 #[cfg(target_os = "linux")]
+#[derive(Debug, Eq, PartialEq, thiserror::Error)]
+enum OrcaConfiguration {
+    #[error("use enabled or disabled for PRISM3D_SLICER_ORCA")]
+    Engine,
+    #[error("SLICER_SCRATCH_MIB must be an integer")]
+    Scratch,
+}
+
+#[cfg(target_os = "linux")]
 pub(super) async fn installed() -> Engines {
     let setting = std::env::var_os("PRISM3D_SLICER_ORCA");
     let scratch = std::env::var_os("SLICER_SCRATCH_MIB");
@@ -34,12 +43,10 @@ pub(super) async fn installed() -> Engines {
 fn orca_scratch(
     setting: Option<&OsStr>,
     scratch: Option<&OsStr>,
-) -> Result<Option<u32>, &'static str> {
+) -> Result<Option<u32>, OrcaConfiguration> {
     match setting {
         Some(value) if value == "disabled" => return Ok(None),
-        Some(value) if value != "enabled" => {
-            return Err("use enabled or disabled for PRISM3D_SLICER_ORCA");
-        }
+        Some(value) if value != "enabled" => return Err(OrcaConfiguration::Engine),
         _ => {}
     }
     let Some(scratch) = scratch else {
@@ -49,7 +56,7 @@ fn orca_scratch(
         .to_str()
         .and_then(|value| value.parse().ok())
         .map(Some)
-        .ok_or("SLICER_SCRATCH_MIB must be an integer")
+        .ok_or(OrcaConfiguration::Scratch)
 }
 
 #[cfg(target_os = "linux")]
@@ -62,8 +69,8 @@ pub(super) async fn load_orca(
     let scratch_mib = match orca_scratch(setting, scratch) {
         Ok(Some(size)) => size,
         Ok(None) => return engines,
-        Err(reason) => {
-            tracing::warn!(reason, "OrcaSlicer is unavailable");
+        Err(error) => {
+            tracing::warn!(%error, "OrcaSlicer is unavailable");
             return engines;
         }
     };
@@ -108,11 +115,11 @@ mod tests {
         );
         assert_eq!(
             orca_scratch(Some("true".as_ref()), None),
-            Err("use enabled or disabled for PRISM3D_SLICER_ORCA")
+            Err(OrcaConfiguration::Engine)
         );
         assert_eq!(
             orca_scratch(None, Some("1g".as_ref())),
-            Err("SLICER_SCRATCH_MIB must be an integer")
+            Err(OrcaConfiguration::Scratch)
         );
     }
 
