@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use chrono::{DateTime, TimeDelta, Utc};
 use prism3d_contracts::slicer_v2::{
-    Encoding, Failure, Maker, PlateId, Progress, Settings, Summary, Target,
+    CuratedProfile, Encoding, Failure, Maker, PlateId, Progress, Settings, Summary, Target,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -155,8 +155,8 @@ impl Printer {
 pub(crate) struct Profile {
     pub server: Server,
     pub version: String,
-    pub target: Target,
-    pub settings: Settings,
+    #[serde(flatten)]
+    pub curated: CuratedProfile,
 }
 
 /// Metadata for an exact request. The selected engine must match the settings tag.

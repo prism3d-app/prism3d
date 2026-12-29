@@ -82,15 +82,15 @@ fn admitted_profiles(
     engine
         .curated_profiles()
         .into_iter()
-        .filter_map(move |(target, settings)| {
-            if server.validate(&settings).is_ok()
-                && let Availability::Available { version } = engine.availability(&target, &settings)
+        .filter_map(move |curated| {
+            if server.validate(&curated.settings).is_ok()
+                && let Availability::Available { version } =
+                    engine.availability(&curated.target, &curated.settings)
             {
                 Some(Profile {
                     server,
                     version,
-                    target,
-                    settings,
+                    curated,
                 })
             } else {
                 None

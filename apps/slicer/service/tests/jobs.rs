@@ -13,9 +13,9 @@ use prism3d_contracts::storage::objects_v1::{self, ByteStream, bind_owner};
 use prism3d_contracts::{
     host::identity_v1::{Caller, CallerAudience, bind_caller_audience},
     slicer_v2::{
-        Availability, Encoding, Engine, Estimates, Failure, Format, Invocation, Level, Maker,
-        Message, Output, Plate, PlateId, Profiles, Progress, Read, Report, Settings, Stream,
-        Summary, Target, Unavailable,
+        Availability, CuratedProfile, Encoding, Engine, Estimates, Failure, Format, Invocation,
+        Level, Maker, Message, Output, Plate, PlateId, Profiles, Progress, Read, Report, Settings,
+        Stream, Summary, Target, Unavailable,
     },
 };
 use prism3d_storage::registry::LocalRegistry;
@@ -160,9 +160,13 @@ impl Engine<VerifiedInput> for Tool {
         }
     }
 
-    fn curated_profiles(&self) -> Vec<(Target, Settings)> {
+    fn curated_profiles(&self) -> Vec<CuratedProfile> {
         let plan = request();
-        vec![(plan.printer.target, plan.settings)]
+        vec![CuratedProfile {
+            target: plan.printer.target,
+            settings: plan.settings,
+            preview: None,
+        }]
     }
 
     fn slice<'a>(&'a self, plate: Plate<VerifiedInput>, report: Report<'a>) -> Invocation<'a> {

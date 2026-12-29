@@ -2,6 +2,8 @@
 
 use std::{future::Future, pin::Pin};
 
+use serde::Serialize;
+
 use super::{Availability, Failure, Output, Plate, Progress, Settings, Target, Unavailable};
 
 impl Availability {
@@ -38,13 +40,32 @@ pub type Report<'a> = &'a (dyn Fn(Progress) + Send + Sync);
 /// Dropping the invocation cancels the work, including any child process.
 pub type Invocation<'a> = Pin<Box<dyn Future<Output = Result<Output, Failure>> + Send + 'a>>;
 
+/// An exact native selection the adapter has curated for discovery.
+#[derive(Serialize)]
+pub struct CuratedProfile {
+    /// Exact maker, model and nozzle.
+    pub target: Target,
+    /// Exact native settings for the target.
+    pub settings: Settings,
+    /// A verified engine-specific preview projection, if one is known.
+    pub preview: Option<Preview>,
+}
+
+/// A projection of finished toolpath bytes the editor can display for a verified selection.
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Preview {
+    /// Deposition projection for the reviewed stock OrcaSlicer Snapmaker U1 tuple.
+    OrcaU1Deposition,
+}
+
 /// An engine adapter never chooses another engine or uploads on failure.
 pub trait Engine<I: Stream>: Send + Sync {
     /// Check this exact model and native settings against the installed build.
     fn availability(&self, target: &Target, settings: &Settings) -> Availability;
 
     /// Exact profile selections curated for discovery, not every tuple the adapter can run.
-    fn curated_profiles(&self) -> Vec<(Target, Settings)> {
+    fn curated_profiles(&self) -> Vec<CuratedProfile> {
         Vec::new()
     }
 

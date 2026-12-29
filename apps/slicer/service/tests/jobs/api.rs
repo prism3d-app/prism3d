@@ -139,12 +139,25 @@ async fn curated_profiles_are_offered_only_while_the_exact_selection_is_availabl
     assert_eq!(
         json_response(api(&f), get(), StatusCode::OK).await,
         json!([{
-            "server":"prusa_slicer", "version":"1",
+            "server":"prusa_slicer", "version":"1", "preview":null,
             "target":{"maker":"prusa","model":"Core","nozzle_microns":400},
             "settings":{"slicer":"prusa_slicer","profiles":{
                 "printer":"Core","process":"Fine","filaments":["PLA"],"overrides":{}
             }}
         }])
+    );
+}
+
+#[tokio::test]
+async fn a_submitter_cannot_choose_a_preview_projection() {
+    let f = Fixture::new(false).await;
+    let mut request = json!(request());
+    request["preview"] = json!("orca_u1_deposition");
+    let plan = json!({"request":request,"plates":[{"id":FIRST,"encoding":"stl","input_bytes":1,"checksum":checksum(&[4])}]});
+    let upload = multipart(&plan.to_string(), &[&FIRST.0.to_string()]);
+    assert_eq!(
+        json_response(api(&f), upload, StatusCode::UNPROCESSABLE_ENTITY).await,
+        json!({"code":"invalid"})
     );
 }
 
