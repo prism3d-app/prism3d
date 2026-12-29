@@ -194,7 +194,7 @@ Record the extensions and exact versions used by a saved plate and slice. A plat
 
 [ADR 0008](0008-frontend-composition.md) covers the worker and shared elements. [ADR 0036](0036-extension-store.md) governs package approval and execution. [ADR 0037](0037-slicing-sdk.md) defines what a slicing engine must accept and return.
 
-The [Slicer app](https://github.com/prism3d-app/prism3d/issues/1128) consumes the [engine packages](https://github.com/prism3d-app/prism3d-slicer/issues/5). The [OrcaSlicer browser trial](https://github.com/prism3d-app/prism3d-slicer/issues/14) demonstrated local slicing but did not qualify the build against the [stock U1 reference](../development/orca-u1-qualification.md). It did not test the manufacturer's fork.
+The [Slicer app](https://github.com/prism3d-app/prism3d/issues/1128) consumes the [headless platform](https://github.com/prism3d-app/prism3d-slicer/issues/4) through the public SDK. Its [browser integration](https://github.com/prism3d-app/prism3d/issues/1174) must be exercised with the real packages for [Beta acceptance](https://github.com/prism3d-app/prism3d-slicer/issues/5). The [OrcaSlicer browser trial](https://github.com/prism3d-app/prism3d-slicer/issues/14) demonstrated local slicing but did not qualify the build against the [stock U1 reference](../development/orca-u1-qualification.md). It did not test the manufacturer's fork.
 
 ## Amendments
 

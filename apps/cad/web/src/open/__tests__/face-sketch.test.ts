@@ -192,7 +192,7 @@ test.each([
   }
 });
 
-test.each([1, 2])("a v%i origin sketch keeps its old schema when edited and packed", async (version) => {
+test.each([1, 2, 3])("a v%i origin sketch keeps its old schema when edited and packed", async (version) => {
   const legacyFields = { plane: "yz", x: "3 mm", y: "0 mm", width: "5 mm", height: "7 mm" };
   const legacy: Step = {
     ...patch,

@@ -76,9 +76,9 @@ For [prism3d-slicer#14](https://github.com/prism3d-app/prism3d-slicer/issues/14)
 **no-go for enabling this engine**. The [resource trials](orca-browser-limits.md)
 also found a 60-second timeout for a 201,684-byte mesh at both tested layer
 heights and unavailable 3D rendering in the Firefox container. Browser
-execution is possible, but the [engine epic](https://github.com/prism3d-app/prism3d-slicer/issues/5)
-and [SDK](https://github.com/prism3d-app/prism3d-slicer/issues/4) must not
-advertise a qualified U1 target on this evidence.
+execution is possible, but the [headless platform](https://github.com/prism3d-app/prism3d-slicer/issues/4)
+must not advertise a qualified U1 target on this evidence. The trial does
+not satisfy [Beta acceptance](https://github.com/prism3d-app/prism3d-slicer/issues/5).
 
 Both builds select Textured PEI (55 °C), retain four 0.4 mm nozzles and
 one Generic PLA filament, select tool 0, and use relative extrusion. The

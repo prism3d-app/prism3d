@@ -4,14 +4,14 @@ import type { Units } from "../../design/design";
 import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
 import type { Plane } from "../../engine/engine";
 import type { SketchInput } from "../../sketch/sketch";
-import { type Field, type Shape, tools } from "./sketch-input";
+import { type Field, type Shape, type SizedInput, tools } from "./sketch-input";
 import { planeAxes, planes } from "./sketch-sheet";
 
 const fields = { rectangle: ["x", "y", "width", "height"], circle: ["x", "y", "diameter"] } as const;
 
 export function drawTools(active: Shape, choose: (shape: Shape) => void, pending: boolean) {
   return html`<div class="cad-editor-sketch-actions" role="group" aria-label="Draw tools">
-    ${(["rectangle", "circle"] as const).map(
+    ${(["rectangle", "circle", "line"] as const).map(
       (shape) => html`
       <button type="button" class="chip cad-editor-sketch-plane-choice" aria-pressed=${shape === active}
         ?disabled=${pending} @click=${() => choose(shape)}>${tools[shape]}</button>`,
@@ -37,7 +37,7 @@ export function drawingStatus(input?: SketchInput) {
   return html`<p class="cad-editor-selection">${message}</p>`;
 }
 
-function drawingHint(input: SketchInput, pickedPoint: boolean) {
+function drawingHint(input: SizedInput, pickedPoint: boolean) {
   if (input.shape === "circle")
     return pickedPoint
       ? "Pick a point on the circle or type its diameter."
@@ -94,7 +94,7 @@ export function choosePlane(
 }
 
 interface SketchForm extends FormActions {
-  readonly sketch: SketchInput;
+  readonly sketch: SizedInput;
   readonly units: Units;
   readonly pickedCorner: boolean;
   readonly pending: boolean;

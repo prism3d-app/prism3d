@@ -12,13 +12,15 @@ type ValueOf<F extends Field> = F extends { readonly kind: "formula" }
       ? C
       : F extends { readonly kind: "attachment" }
         ? FileDigest
-        : F extends { readonly kind: "flag" }
-          ? boolean
-          : F extends { readonly kind: "list"; readonly of: infer Item extends Field }
-            ? readonly ValueOf<Item>[]
-            : F extends { readonly kind: "group"; readonly fields: infer Inner extends Fields }
-              ? InputOf<Inner>
-              : never;
+        : F extends { readonly kind: "item" }
+          ? string
+          : F extends { readonly kind: "flag" }
+            ? boolean
+            : F extends { readonly kind: "list"; readonly of: infer Item extends Field }
+              ? readonly ValueOf<Item>[]
+              : F extends { readonly kind: "group"; readonly fields: infer Inner extends Fields }
+                ? InputOf<Inner>
+                : never;
 
 /** An input with its formulas worked out, in millimetres and degrees. */
 export type InputOf<F extends Fields> = {

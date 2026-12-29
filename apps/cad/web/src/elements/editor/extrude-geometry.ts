@@ -8,6 +8,13 @@ import type { Corner } from "./sketch-input";
 export type PreviewShape = SketchShape & { readonly frame?: SketchFrame | undefined };
 
 export function inside(shape: SketchShape, [x, y]: Corner) {
+  if (shape.shape === "line") {
+    // A ray to the right toggles once per crossing; the half-open interval counts a vertex only once.
+    return shape.curves.reduce((inArea, { from: [ax, ay], to: [bx, by] }) => {
+      if (ay > y === by > y) return inArea;
+      return x < ax + ((bx - ax) * (y - ay)) / (by - ay) ? !inArea : inArea;
+    }, false);
+  }
   const dx = x - shape.x;
   const dy = y - shape.y;
   return shape.shape === "circle"
@@ -16,10 +23,15 @@ export function inside(shape: SketchShape, [x, y]: Corner) {
 }
 
 function center(shape: SketchShape): Corner {
+  if (shape.shape === "line") {
+    const count = shape.curves.length || 1;
+    return shape.curves.reduce<Corner>(([x, y], { from }) => [x + from[0] / count, y + from[1] / count], [0, 0]);
+  }
   return shape.shape === "circle" ? [shape.x, shape.y] : [shape.x + shape.width / 2, shape.y + shape.height / 2];
 }
 
 function outline(shape: SketchShape): readonly Corner[] {
+  if (shape.shape === "line") return shape.curves.map(({ from }) => from);
   const { x, y } = shape;
   if (shape.shape === "rectangle") {
     const { width: w, height: h } = shape;
@@ -62,7 +74,7 @@ export function extrusionGuide(shape: PreviewShape, distance: number, sight: Sig
   return {
     base: lower.join(" "),
     top: upper.join(" "),
-    sides: shape.shape === "rectangle" ? lower.map((point, index) => `${point} ${upper[index]}`) : [],
+    sides: shape.shape !== "circle" ? lower.map((point, index) => `${point} ${upper[index]}`) : [],
     handle,
   };
 }

@@ -5,40 +5,47 @@ import type { Plane } from "../../engine/engine";
 import type { OpenDesign } from "../../open/open-design";
 import { readSketch, type SketchInput, sketchInputOf } from "../../sketch/sketch";
 import type { CadEditor } from "./editor";
+import { finishFocus, lineActions, lineSizeFocus, lineStartFocus } from "./line-actions";
+import { blankLineFields, canExtend, emptyLine, type LineDraft, lineIn } from "./line-draft";
+import { lineWorkspace } from "./line-workspace";
 import { choosePlane, confirmFace, drawingMode, drawingStatus } from "./sketch-controls";
 import { type FaceChoice, type FaceOutline, faceOutline, pickedFace, selectedFlatFace } from "./sketch-face";
-import {
-  atPoint,
-  byPoints,
-  type Corner,
-  emptySketch,
-  type Field,
-  type Shape,
-  sketchCommand,
-  unitInput,
-} from "./sketch-input";
+import { emptySketch, type Shape, type SizedInput, sketchCommand, unitInput } from "./sketch-input";
 import { sheetArea } from "./sketch-sheet";
-import { type Draft, drawWorkspace, placing } from "./sketch-workspace";
+import { type Draft, drawWorkspace, placing, type SketchDraft, sizedActions } from "./sketch-workspace";
 import "./sketch.css";
 
 type Mode =
   | { readonly phase: "plane"; readonly plane: Plane; readonly faceUnavailable?: boolean }
   | { readonly phase: "face"; readonly choice: FaceChoice; readonly open: OpenDesign; readonly base: DesignState }
-  | Draft;
+  | Draft
+  | LineDraft;
 
 function available(design: OpenDesign | undefined): design is OpenDesign {
   return !!design && !design.editing?.readOnly && !design.shown.unavailable && !design.shown.stopped;
 }
 
-function validDraft({ open, base }: Pick<Draft, "open" | "base">, current: OpenDesign | undefined) {
+function validDraft({ open, base }: Pick<SketchDraft, "open" | "base">, current: OpenDesign | undefined) {
   return open === current && available(open) && open.shown.state.number === base.number;
 }
 
-const sizeFocus = (shape: Shape) => (shape === "circle" ? "#cad-sketch-diameter" : "#cad-sketch-width");
+const sizeFocus = (shape: SizedInput["shape"]) => (shape === "circle" ? "#cad-sketch-diameter" : "#cad-sketch-width");
+const canSwitchTool = (draft: Draft | LineDraft) =>
+  !draft.step && !(draft.phase === "line" && draft.input.segments.length);
 
 /** Holds only the unfinished sketch. Finish issues the same command used by other design clients. */
 export class CadSketch {
   #mode: Mode | undefined;
+  readonly #line = lineActions(
+    () => (this.#mode?.phase === "line" ? this.#mode : undefined),
+    (draft, focus) => this.#show(draft, focus),
+    () => this.#finish(),
+    () => this.cancel(),
+  );
+  readonly #sizing = sizedActions(
+    () => (this.#mode?.phase === "draw" ? this.#mode : undefined),
+    (draft, focus) => this.#show(draft, focus),
+  );
 
   constructor(
     private readonly host: CadEditor,
@@ -53,6 +60,11 @@ export class CadSketch {
     return this.active && this.#mode?.phase !== "face";
   }
 
+  get #drawing() {
+    const mode = this.#mode;
+    return mode && "input" in mode ? mode : undefined;
+  }
+
   reset() {
     this.#mode = undefined;
   }
@@ -62,7 +74,7 @@ export class CadSketch {
     this.host.requestUpdate();
     if (focus)
       void this.host.updateComplete.then(() => {
-        if (this.#mode === mode) this.host.querySelector<HTMLElement>(focus)?.focus();
+        if (this.#mode === mode) this.host.querySelector<HTMLElement | SVGElement>(focus)?.focus();
       });
   }
 
@@ -92,11 +104,7 @@ export class CadSketch {
     const input = sketchInputOf(step);
     const open = this.host.design;
     if (!input || !available(open) || !this.canStart()) return;
-    const base = open.shown.state;
-    this.#show(
-      { phase: "draw", base, open, step, input, placed: true, area: sheetArea(readSketch(input, base.design)) },
-      sizeFocus(input.shape),
-    );
+    this.#begin(open, input, undefined, step);
   };
 
   canEdit = (step: Step) => !!sketchInputOf(step) && available(this.host.design) && this.canStart();
@@ -110,74 +118,58 @@ export class CadSketch {
   };
 
   #tool = (shape: Shape) => {
-    const draft = this.#mode;
-    if (draft?.phase !== "draw" || draft.step || draft.pending || draft.input.shape === shape) return;
-    const input = emptySketch(shape, draft.input.plane, draft.input.face);
+    const draft = this.#drawing;
+    if (!draft || !canSwitchTool(draft) || draft.pending || draft.input.shape === shape) return;
+    const { plane, face } = draft.input;
+    const input = shape === "line" ? emptyLine(plane, face) : emptySketch(shape, plane, face);
     this.#begin(draft.open, input, draft.outline);
   };
 
-  #begin(open: OpenDesign, input: SketchInput, outline?: FaceOutline) {
-    this.#show(
-      { phase: "draw", base: open.shown.state, open, input, outline, area: outline?.area ?? sheetArea() },
-      sizeFocus(input.shape),
-    );
+  #begin(open: OpenDesign, input: SketchInput, outline?: FaceOutline, step?: Step) {
+    const base = open.shown.state;
+    const shape = step ? readSketch(input, base.design) : undefined;
+    const shared = { base, open, outline, ...(step && { step }), area: outline?.area ?? sheetArea(shape) };
+    if (input.shape === "line") {
+      const draft: LineDraft = { ...shared, phase: "line", input, fields: blankLineFields };
+      this.#show(draft, !step ? lineStartFocus : canExtend(draft) && shape ? lineSizeFocus : finishFocus);
+    } else this.#show({ ...shared, phase: "draw", input, placed: !!step }, sizeFocus(input.shape));
   }
 
   cancel = () => {
-    if (this.#mode?.phase === "draw" && this.#mode.pending) return;
+    if (this.#drawing?.pending) return;
     this.#show(undefined, ".cad-sketch-start");
   };
 
   escape(event: KeyboardEvent) {
     if (!this.#mode || event.key !== "Escape") return false;
-    if (this.#mode.phase === "draw" && this.#mode.first) {
+    if (this.#mode.phase === "line") this.#line.cancel();
+    else if (this.#mode.phase === "draw" && this.#mode.first) {
       this.#show({ ...this.#mode, first: undefined, hover: undefined });
     } else this.cancel();
     return true;
   }
 
-  #corner = (point: Corner) => {
-    const draft = this.#mode;
-    if (draft?.phase !== "draw" || draft.pending) return;
-    const { first, input } = draft;
-    const { units } = draft.base.design;
-    if (!first) {
-      this.#show({ ...draft, input: atPoint(input, point, units), first: point, placed: false });
-      return;
-    }
-    const sized = byPoints(input, first, point, units);
-    if (!readSketch(sized, draft.base.design)) return;
-    this.#show(
-      { ...draft, input: sized, first: undefined, hover: undefined, issue: undefined, placed: true },
-      sized.shape === "circle" ? ".cad-editor-sketch-confirm" : undefined,
-    );
-  };
-
-  #float = (point: Corner | undefined) => {
-    const draft = this.#mode;
-    if (draft?.phase === "draw" && draft.first) this.#show({ ...draft, hover: point });
-  };
-
-  #input = (field: Field, value: string) => {
-    const draft = this.#mode;
-    if (draft?.phase !== "draw") return;
-    this.#show({
-      ...draft,
-      input: { ...draft.input, [field]: value },
-      first: undefined,
-      hover: undefined,
-      issue: undefined,
-    });
-  };
-
-  #finish = async (event: SubmitEvent) => {
-    event.preventDefault();
-    const draft = this.#mode;
-    if (draft?.phase !== "draw" || draft.pending) return;
+  #finish = async (event?: SubmitEvent) => {
+    event?.preventDefault();
+    const draft = this.#drawing;
+    if (!draft || draft.pending) return;
     if (!validDraft(draft, this.host.design)) {
       this.#show({ ...draft, issue: "The design changed or became read only. Cancel and reopen the sketch." });
       return;
     }
+    return draft.phase === "line" ? this.#finishLine(draft) : this.#finishSize(draft);
+  };
+
+  async #finishLine(draft: LineDraft) {
+    if (!draft.input.segments.length) return;
+    if (!lineIn(draft)) {
+      this.#show({ ...draft, issue: "This chain no longer has usable segment lengths." });
+      return;
+    }
+    await this.#commit(draft, draft.input);
+  }
+
+  async #finishSize(draft: Draft) {
     const input = unitInput(draft.input, draft.base.design.units);
     if (!readSketch(input, draft.base.design)) {
       const size = input.shape === "circle" ? "a diameter" : "a width and height";
@@ -192,9 +184,9 @@ export class CadSketch {
       return;
     }
     await this.#commit(draft, input);
-  };
+  }
 
-  async #commit(draft: Draft, input: SketchInput) {
+  async #commit(draft: Draft | LineDraft, input: SketchInput) {
     const pending = { ...draft, pending: true };
     this.#show(pending);
     const answer = await draft.open.run(sketchCommand(input, draft.base.design, draft.step));
@@ -205,8 +197,9 @@ export class CadSketch {
 
   tool() {
     if (this.#mode) {
-      const draft = this.#mode.phase === "draw" ? this.#mode : undefined;
-      return drawingMode(draft?.input.shape, draft?.step ? undefined : this.#tool, !!draft?.pending, this.cancel);
+      const draft = this.#drawing;
+      const canSwitch = draft && canSwitchTool(draft);
+      return drawingMode(draft?.input.shape, canSwitch ? this.#tool : undefined, !!draft?.pending, this.cancel);
     }
     if (!available(this.host.design)) return nothing;
     return html`<button type="button" class="chip cad-sketch-start"
@@ -216,7 +209,7 @@ export class CadSketch {
   status = () =>
     this.#mode?.phase === "face"
       ? html`<p class="cad-editor-selection">Selected flat face · ${this.#mode.choice.label}</p>`
-      : drawingStatus(this.#mode?.phase === "draw" ? this.#mode.input : undefined);
+      : drawingStatus(this.#drawing?.input);
 
   #plane = (plane: Plane) => {
     if (this.#mode?.phase === "plane") this.#show({ ...this.#mode, plane });
@@ -236,10 +229,9 @@ export class CadSketch {
         },
         mode.faceUnavailable,
       )}</div>`;
+    if (mode.phase === "line") return lineWorkspace(mode, this.#line);
     return drawWorkspace(mode, {
-      input: this.#input,
-      click: this.#corner,
-      move: this.#float,
+      ...this.#sizing,
       finish: this.#finish,
       cancel: this.cancel,
       fit: (area) => this.#show({ ...mode, area }),

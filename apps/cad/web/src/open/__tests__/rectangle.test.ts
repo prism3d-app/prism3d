@@ -47,7 +47,7 @@ test("the worker saves and reopens a rectangle's formula sources without creatin
         view: { number: 1, bodies: [] },
         state: {
           design: {
-            steps: [{ id: ID, type: "sketch", version: 3, name: "Rectangle", enabled: true, input: INPUT }],
+            steps: [{ id: ID, type: "sketch", version: 4, name: "Rectangle", enabled: true, input: INPUT }],
           },
         },
       }),
@@ -124,7 +124,7 @@ test("a reopened extrusion retains both formula inputs and rebuilds a true circu
       }),
     );
     const [sketch, extrude] = reading.shown.state.design.steps;
-    expect(sketch).toMatchObject({ version: 3, input: CIRCLE });
+    expect(sketch).toMatchObject({ version: 4, input: CIRCLE });
     if (!extrude) throw new Error("Expected a saved extrusion");
     expect(extrude).toMatchObject({ id: "s_solid", type: "extrude", version: 4 });
     expect(extrudeInputOf(extrude)).toEqual(EXTRUDE);

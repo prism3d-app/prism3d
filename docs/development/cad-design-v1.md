@@ -222,6 +222,22 @@ of moving it. Preview geometry uses the resolved frame from the current successf
 frame itself and the face's drawing outline are not saved. Imported faces without persistent names
 are not eligible.
 
+Version 4 keeps the version 3 rectangle and circle fields and adds `shape: "line"`. Its `x` and `y`
+length formulas locate the first point on the same plane or face frame. `segments` is one to 128
+ordered `{ id, length, angle }` entries. Each entry starts at the previous endpoint and advances
+by a positive length at the given angle, in degrees counterclockwise from the first sketch axis.
+The optional `close` field explicitly closes the chain and supplies the ID of the final line if
+the endpoints need to be joined. Without it, the chain remains open even when its endpoints
+already meet. IDs are
+unique to the sketch, use 1–32 lowercase letters, digits or underscores, and stay unchanged when
+the sketch is saved, reopened or continued. They name the corresponding side faces on extrusion.
+Editing a version 1, 2 or 3 sketch keeps its original version.
+
+A line step can store an open or unusable outline without making a body. Individual lines must
+have finite, noncollapsed geometry. Preview and rebuild (including Cut) use the same solid
+eligibility rule: a line profile must be a simple closed loop, with no nonadjacent contact or
+intersection, retracing, or collapsed area. The kernel is not asked to fix or close a chain.
+
 The built-in `extrude` version 1 takes a `profile` step reference to an earlier closed sketch and a
 strictly positive length formula `distance`. It creates a new solid in the positive normal of the sketch
 plane, leaving earlier bodies untouched. Its ID is `<step>/1`; the start and end faces and each profile

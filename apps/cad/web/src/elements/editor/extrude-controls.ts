@@ -2,10 +2,12 @@ import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, nothing, svg } from "lit";
 import type { Step, Units } from "../../design/design";
 import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
+import type { ProfileIssue } from "../../engine/profile";
 import { resultControl, targetControl } from "./cut-controls";
 import { type CutTarget, type Depth, depthOf, reverseCut } from "./extrude-draft";
 import { extrusionGuide, inside, type PreviewShape } from "./extrude-geometry";
 import type { ExtrudeHandle } from "./extrude-handle";
+import { outlineIssues } from "./line-workspace";
 import { tools } from "./sketch-input";
 import { sheetArea, sketchSheet } from "./sketch-sheet";
 import "./extrude.css";
@@ -13,6 +15,7 @@ import "./extrude.css";
 export interface Choice {
   readonly step: Step;
   readonly shape?: PreviewShape | undefined;
+  readonly issue?: ProfileIssue;
 }
 
 export function extrudeStatus(message: string) {
@@ -57,15 +60,17 @@ export function profileChoice(
           ${choice.step.name}${choice.shape ? ` · ${tools[choice.shape.shape]}` : ""}
         </button>`,
       )}
-      ${
-        shown && !shape
-          ? html`<p class="cad-editor-inspection-error" role="alert">
-        ${shown.step.enabled ? "This sketch does not have a usable closed outline." : "This sketch is disabled."}</p>
-        ${shown.step.enabled ? html`<button type="button" data-action="secondary" @click=${() => edit(shown.step)}>Edit sketch</button>` : nothing}`
-          : nothing
-      }
+      ${unusableProfile(shown, edit)}
       <p class="cad-editor-inspection-note">Enter selects the focused profile · Esc cancels</p>
     </section>`;
+}
+
+function unusableProfile(shown: Choice | undefined, edit: (step: Step) => void) {
+  if (!shown || shown.shape) return nothing;
+  const { step, issue } = shown;
+  const reason = issue ? outlineIssues[issue] : "This sketch does not have a usable closed outline.";
+  return html`<p class="cad-editor-inspection-error" role="alert">${step.enabled ? reason : "This sketch is disabled."}</p>
+    ${step.enabled ? html`<button type="button" data-action="secondary" @click=${() => edit(step)}>Edit sketch</button>` : nothing}`;
 }
 
 interface DepthOptions {

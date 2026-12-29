@@ -13,12 +13,10 @@ const wasm = Bun.file(fileURLToPath(import.meta.resolve("occt-wasm/dist/occt-was
 const start = () => new LocalWorker({ start: async () => OcctEngine.start(await wasm.arrayBuffer()) });
 
 async function built(open: OpenDesign, number: number) {
-  await waitFor(() =>
-    expect(open.shown).toMatchObject({
-      isBuilding: false,
-      failures: new Map(),
-      view: { number },
-    }),
+  await waitFor(
+    () => expect(open.shown).toMatchObject({ isBuilding: false, failures: new Map(), view: { number } }),
+    // A source-only reopen converts a real STEP assembly and replays the exact kernel operations.
+    { timeout: 5_000 },
   );
 }
 
