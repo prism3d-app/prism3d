@@ -1,4 +1,4 @@
-import { isRecord } from "@prism3d/shared/cad/shape";
+import { isRecord, isText, oneOf, readShape } from "@prism3d/shared/cad/shape";
 
 export type Server = "orca_slicer" | "bambu_studio" | "prusa_slicer";
 export type Maker = "other" | "bambu_lab" | "prusa";
@@ -11,6 +11,7 @@ export type Checksum = readonly number[];
 export interface Profile {
   readonly server: Server;
   readonly version: string;
+  readonly preview: "orca_u1_deposition" | null;
   readonly target: { readonly maker: Maker; readonly model: string; readonly nozzle_microns: number };
   readonly settings: {
     readonly slicer: Server;
@@ -39,7 +40,7 @@ export interface ResultFile {
   readonly messages: readonly Notice[];
 }
 
-type State =
+export type JobState =
   | { readonly status: "waiting" }
   | { readonly status: "running"; readonly progress: number }
   | { readonly status: "sliced"; readonly result: ResultFile }
@@ -51,7 +52,7 @@ export interface Job {
   readonly attempt: string;
   readonly server: Server;
   readonly version: string;
-  readonly state: State;
+  readonly state: JobState;
 }
 
 export function jobInProgress(job: Job) {
@@ -64,13 +65,10 @@ export const serverName: Readonly<Record<Server, string>> = {
   prusa_slicer: "PrusaSlicer",
 };
 
-function server(value: unknown): value is Server {
-  return value === "orca_slicer" || value === "bambu_studio" || value === "prusa_slicer";
-}
-
-function maker(value: unknown): value is Maker {
-  return value === "other" || value === "bambu_lab" || value === "prusa";
-}
+const server = oneOf("orca_slicer", "bambu_studio", "prusa_slicer");
+const maker = oneOf("other", "bambu_lab", "prusa");
+const resultFormat = oneOf("gcode", "bgcode", "sliced_three_mf");
+const level = oneOf("note", "warning");
 
 function integer(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -90,25 +88,25 @@ function target(value: unknown): value is Profile["target"] {
   return maker(brand) && text(model) && integer(nozzle) && nozzle > 0;
 }
 
+function filaments(value: unknown): value is readonly string[] {
+  return Array.isArray(value) && value.length >= 1 && value.length <= 16 && value.every(text);
+}
+
+function overrides(value: unknown): value is Readonly<Record<string, string>> {
+  return isRecord(value) && Object.values(value).every(isText);
+}
+
+const nativeShape = { printer: text, process: text, filaments, overrides };
+
 function settings(value: unknown, selected: Server): value is Profile["settings"] {
-  if (!isRecord(value) || value["slicer"] !== selected || !isRecord(value["profiles"])) return false;
-  const { printer, process, filaments, overrides } = value["profiles"];
-  return (
-    text(printer) &&
-    text(process) &&
-    Array.isArray(filaments) &&
-    filaments.length >= 1 &&
-    filaments.length <= 16 &&
-    filaments.every(text) &&
-    isRecord(overrides) &&
-    Object.values(overrides).every((item) => typeof item === "string")
-  );
+  return isRecord(value) && value["slicer"] === selected && readShape(value["profiles"], nativeShape).ok;
 }
 
 function profile(value: unknown): value is Profile {
   if (!isRecord(value)) return false;
-  const { server: selected, version, target: printer, settings: native } = value;
-  return server(selected) && text(version) && target(printer) && settings(native, selected);
+  const { server: selected, version, preview, target: printer, settings: native } = value;
+  const projection = preview === null || (selected === "orca_slicer" && preview === "orca_u1_deposition");
+  return projection && server(selected) && text(version) && target(printer) && settings(native, selected);
 }
 
 export function readProfiles(value: unknown): readonly Profile[] | undefined {
@@ -116,50 +114,56 @@ export function readProfiles(value: unknown): readonly Profile[] | undefined {
 }
 
 function notice(value: unknown): value is Notice {
-  return (
-    isRecord(value) && (value["level"] === "note" || value["level"] === "warning") && typeof value["text"] === "string"
-  );
+  return isRecord(value) && level(value["level"]) && isText(value["text"]);
+}
+
+function digest(value: unknown): value is Checksum {
+  return Array.isArray(value) && value.length === 32 && value.every((byte: unknown) => integer(byte) && byte <= 255);
+}
+
+function notices(value: unknown): value is readonly Notice[] {
+  return Array.isArray(value) && value.every(notice);
 }
 
 function resultFile(value: unknown): ResultFile | undefined {
   if (!isRecord(value) || !isRecord(value["summary"])) return;
   const { checksum, size } = value;
   const { format, messages } = value["summary"];
-  if (
-    !integer(size) ||
-    size === 0 ||
-    !Array.isArray(checksum) ||
-    checksum.length !== 32 ||
-    !checksum.every((byte: unknown) => integer(byte) && byte <= 255) ||
-    (format !== "gcode" && format !== "bgcode" && format !== "sliced_three_mf") ||
-    !Array.isArray(messages) ||
-    !messages.every(notice)
-  ) {
-    return;
-  }
-  return { size, checksum, format, messages };
+  if (!integer(size) || size === 0 || !digest(checksum)) return;
+  if (resultFormat(format) && notices(messages)) return { size, checksum, format, messages };
 }
 
-function state(value: unknown): State | undefined {
-  if (value === "waiting" || value === "cancelled") return { status: value };
-  if (value === "edited" || value === "superseded" || value === "slice_again") return { status: "unavailable" };
+const passive = oneOf("waiting", "cancelled");
+const absent = oneOf("edited", "superseded", "slice_again");
+
+function failure(value: unknown): string | undefined {
+  if (isText(value)) return value;
+  return isRecord(value) ? "unavailable" : undefined;
+}
+
+function state(value: unknown): JobState | undefined {
+  if (passive(value)) return { status: value };
+  if (absent(value)) return { status: "unavailable" };
   if (!isRecord(value)) return;
   const { running, sliced, failed } = value;
   if (integer(running) && running <= 100) return { status: "running", progress: running };
-  if (typeof failed === "string" || isRecord(failed)) {
-    return { status: "failed", reason: typeof failed === "string" ? failed : "unavailable" };
-  }
+  const reason = failure(failed);
+  if (reason) return { status: "failed", reason };
   const result = resultFile(sliced);
   return result && { status: "sliced", result };
+}
+
+function plateState(plates: unknown, id: PlateId) {
+  if (!Array.isArray(plates)) return undefined;
+  const reply: unknown = plates.find((item: unknown) => isRecord(item) && item["id"] === id);
+  return isRecord(reply) ? state(reply["state"]) : undefined;
 }
 
 export function readJob(value: unknown, id: JobId, plate: PlateId): Job | undefined {
   if (!isRecord(value)) return;
   const { request, attempt, server: selected, version, plates } = value;
   if (!isRecord(request) || request["id"] !== id || !uuid(attempt) || !server(selected) || !text(version)) return;
-  const reply: unknown =
-    Array.isArray(plates) && plates.find((item: unknown) => isRecord(item) && item["id"] === plate);
-  const status = isRecord(reply) ? state(reply["state"]) : undefined;
+  const status = plateState(plates, plate);
   return status && { id, attempt, server: selected, version, state: status };
 }
 

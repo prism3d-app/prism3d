@@ -133,15 +133,17 @@ export class WorkerSide {
 
   constructor(private readonly send: (message: FromWorker) => void) {}
 
+  async #open({ name, file, kernelBase }: Extract<ToWorker, { type: "open" }>) {
+    const result = await readModel(name, file, kernelBase);
+    if (result.status !== "ready") return this.send({ type: "opened", result });
+    const { model } = result;
+    const source = model.format === "3mf" || model.format === "stl" ? file : null;
+    this.#opened = { name, file: source, model, marked: markedItems(model) };
+    this.send({ type: "opened", result: summary(model) });
+  }
+
   async receive(message: ToWorker) {
-    if (message.type === "open") {
-      const result = await readModel(message.name, message.file, message.kernelBase);
-      if (result.status !== "ready") return this.send({ type: "opened", result });
-      const { model } = result;
-      const file = model.format === "3mf" || model.format === "stl" ? message.file : null;
-      this.#opened = { name: message.name, file, model, marked: markedItems(model) };
-      return this.send({ type: "opened", result: summary(model) });
-    }
+    if (message.type === "open") return this.#open(message);
     if (!this.#opened) throw new Error("No model is open");
     const { name, model, file, marked } = this.#opened;
     if (message.type === "preview") return this.#preview(model, message);

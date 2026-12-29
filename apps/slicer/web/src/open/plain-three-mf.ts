@@ -34,17 +34,20 @@ const descriptiveMetadata = new Set([
   "Application",
 ]);
 
-function plainTag({ local, uri, attributes: fields }: QualifiedTag) {
-  const allowed = attributes.get(local);
-  if (uri !== CORE || !allowed) return false;
-  if (local === "metadata" && !descriptiveMetadata.has(fields["name"]?.value ?? "")) return false;
-  if (local === "object" && (fields["type"]?.value ?? "model") !== "model") return false;
-  return Object.values(fields).every(
-    (field) =>
-      field.uri === XMLNS ||
-      (field.uri === "" && allowed.includes(field.local)) ||
-      (local === "model" && field.uri === XML && field.local === "lang"),
-  );
+function plainAttributes(tag: QualifiedTag, allowed: readonly string[]) {
+  return Object.values(tag.attributes).every(({ uri, local }) => {
+    if (uri === XMLNS) return true;
+    if (uri === XML) return tag.local === "model" && local === "lang";
+    return uri === "" && allowed.includes(local);
+  });
+}
+
+function plainTag(tag: QualifiedTag) {
+  const allowed = attributes.get(tag.local);
+  if (tag.uri !== CORE || !allowed || !plainAttributes(tag, allowed)) return false;
+  if (tag.local === "metadata") return descriptiveMetadata.has(tag.attributes["name"]?.value ?? "");
+  if (tag.local === "object") return (tag.attributes["type"]?.value ?? "model") === "model";
+  return true;
 }
 
 /** The display parser deliberately ignores some source attributes. Audit the bounded XML before reusing its meshes. */

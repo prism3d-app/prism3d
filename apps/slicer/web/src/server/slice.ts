@@ -1,20 +1,13 @@
 import type { BrowserRuntime, Session } from "@prism3d/shared/runtime";
 import type { OpenModel } from "../open/open-model";
-import { cancel, downloadPath, type JobAddress, profiles, submit } from "./api";
+import { cancel, downloadPath, profiles, submit } from "./api";
 import { Choices } from "./choices";
 import { JobWatch } from "./job-watch";
 import { ServerPreview } from "./preview";
-import { type Job, jobInProgress, newId, type Profile, type Source } from "./wire";
+import { type Active, cancellation, confirmation, type Draft, needsStatus, type Screen } from "./state";
+import { type Job, jobInProgress, newId, type Source } from "./wire";
 
 type Watch = { unsubscribe(): void };
-type Draft = { readonly number: number; readonly profile: Profile };
-type Active = Draft & { readonly address: JobAddress };
-type Screen =
-  | { readonly status: "idle" }
-  | ({ readonly status: "confirm" } & Draft)
-  | ({ readonly status: "preparing" } & Draft)
-  | ({ readonly status: "tracking"; readonly job?: Job; readonly offline?: true } & Active)
-  | { readonly status: "failed"; readonly number: number; readonly code: string };
 const sessions = new WeakMap<OpenModel, ServerSlice>();
 
 export function serverSliceFor(runtime: BrowserRuntime, model: OpenModel) {
@@ -59,11 +52,7 @@ export class ServerSlice {
 
   get busy() {
     const screen = this.screen;
-    return (
-      screen.status === "confirm" ||
-      screen.status === "preparing" ||
-      (screen.status === "tracking" && (!screen.job || jobInProgress(screen.job)))
-    );
+    return screen.status === "confirm" || screen.status === "preparing" || needsStatus(screen);
   }
 
   get download() {
@@ -142,8 +131,8 @@ export class ServerSlice {
   }
 
   async start(number: number) {
-    const screen = this.#screen;
-    if (screen.status !== "confirm" || screen.number !== number || !this.#sameSession()) return;
+    const screen = confirmation(this.#screen, number);
+    if (!screen || !this.#sameSession()) return;
     if (!this.choices.entries.includes(screen.profile)) return this.#fail(number, "profile_changed");
     const operation = new AbortController();
     this.#operation = operation;
@@ -204,7 +193,7 @@ export class ServerSlice {
 
   #resumePolling() {
     const screen = this.#screen;
-    if (screen.status !== "tracking" || (screen.job && !jobInProgress(screen.job))) return;
+    if (!needsStatus(screen)) return;
     this.#poll.watch(this.runtime, screen.address, (update) => {
       const latest = this.#screen;
       if (!this.#sameSession() || latest.status !== "tracking" || latest.address !== screen.address) return;
@@ -220,13 +209,14 @@ export class ServerSlice {
 
   async cancel() {
     const screen = this.#screen;
-    if (screen.status !== "tracking" || !screen.job || !jobInProgress(screen.job) || this.#cancelling) return;
+    if (screen.status !== "tracking" || this.#cancelling || !this.#sameSession()) return;
+    const active = cancellation(screen);
+    if (!active) return;
     this.#cancelling = true;
     this.#changed();
     try {
-      const answer = await this.runtime.mutate(cancel, { ...screen.address, attempt: screen.job.attempt });
-      const now = this.#screen;
-      if (answer.status === "job" && this.#sameSession() && now === screen) this.#received(screen, answer.job);
+      const answer = await this.runtime.mutate(cancel, active);
+      if (answer.status === "job" && this.#screen === screen) this.#received(screen, answer.job);
     } catch {
       // Polling can still tell whether the cancellation took effect.
     } finally {

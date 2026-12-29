@@ -60,6 +60,16 @@ function parsePreview(file: Blob, signal: AbortSignal, stockOrca: boolean): Prom
   });
 }
 
+function stockProjection(job: Job, profile: Profile) {
+  return job.server === profile.server && job.version === profile.version && profile.preview === "orca_u1_deposition";
+}
+
+function readOrRefuse(file: Blob | "unavailable" | "toolpath-large", signal: AbortSignal, stockOrca: boolean) {
+  if (typeof file !== "string") return parsePreview(file, signal, stockOrca);
+  const result: PreviewResult = { status: file === "unavailable" ? "failed" : file };
+  return result;
+}
+
 export class ServerPreview {
   #read: AbortController | undefined;
   result: { readonly status: "opening" } | PreviewResult | undefined;
@@ -78,16 +88,7 @@ export class ServerPreview {
     const session = this.runtime.session;
     this.changed();
     const file = await readPreviewFile(this.runtime, previewFile(address, job.state.result), read.signal);
-    const stockOrca =
-      job.server === "orca_slicer" &&
-      job.version === profile.version &&
-      job.version.startsWith("2.5.5+") &&
-      profile.target.model === "Snapmaker U1" &&
-      profile.target.nozzle_microns === 400;
-    const preview =
-      typeof file === "string"
-        ? ({ status: file === "unavailable" ? "failed" : file } satisfies PreviewResult)
-        : await parsePreview(file, read.signal, stockOrca);
+    const preview = await readOrRefuse(file, read.signal, stockProjection(job, profile));
     if (this.#read !== read || this.runtime.session !== session) return;
     this.#read = undefined;
     this.result = preview;

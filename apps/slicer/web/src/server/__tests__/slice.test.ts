@@ -7,12 +7,33 @@ import type { Profile } from "../wire";
 const offer: Profile = {
   server: "orca_slicer",
   version: "fixture+one",
+  preview: null,
   target: { maker: "other", model: "Example", nozzle_microns: 400 },
   settings: {
     slicer: "orca_slicer",
     profiles: { printer: "Example", process: "Standard", filaments: ["PLA"], overrides: {} },
   },
 };
+
+const attempt = "28b3e739-0500-4c58-adb5-79e6a128a469";
+const jobsPath = "/workshop/api/slicer/jobs";
+
+function posted(init: RequestInit): { readonly id: string; readonly plate: string } {
+  const plan = init.body instanceof FormData ? init.body.get("plan") : null;
+  if (typeof plan !== "string") throw new Error("The browser didn't post a plate");
+  const value = JSON.parse(plan);
+  return { id: String(value.request.id), plate: String(value.plates[0].id) };
+}
+
+function status({ id, plate }: ReturnType<typeof posted>, state: unknown) {
+  return Response.json({
+    request: { id },
+    attempt,
+    server: offer.server,
+    version: offer.version,
+    plates: [{ id: plate, state }],
+  });
+}
 
 function fixture(
   request: FetchApi,
@@ -80,26 +101,16 @@ test("a session change while preparing cannot send the previous session's plate"
 });
 
 test("a lost submission response looks up the exact job without uploading again", async () => {
-  let submitted: { readonly id: string; readonly plate: string } | undefined;
-  const attempt = "28b3e739-0500-4c58-adb5-79e6a128a469";
+  let submitted: ReturnType<typeof posted> | undefined;
   const requests: string[] = [];
   const { slice } = fixture(async (url, init) => {
     requests.push(url);
     if (init.method === "POST" && init.body instanceof FormData) {
-      const part = init.body.get("plan");
-      if (typeof part !== "string") throw new Error("Missing plan");
-      const plan = JSON.parse(part);
-      submitted = { id: String(plan.request.id), plate: String(plan.plates[0].id) };
+      submitted = posted(init);
       throw new Error("Connection dropped");
     }
     if (!submitted) throw new Error("Never submitted an ID");
-    return Response.json({
-      request: { id: submitted.id },
-      attempt,
-      server: offer.server,
-      version: offer.version,
-      plates: [{ id: submitted.plate, state: "cancelled" }],
-    });
+    return status(submitted, "cancelled");
   });
   try {
     await waitFor(() => expect(slice.choices.selected).toEqual(offer));
@@ -107,6 +118,79 @@ test("a lost submission response looks up the exact job without uploading again"
     await slice.start(1);
     await waitFor(() => expect(slice.screen).toMatchObject({ job: { state: { status: "cancelled" } } }));
     expect(requests).toEqual(["/workshop/api/slicer/jobs", `/workshop/api/slicer/jobs/${submitted?.id}`]);
+  } finally {
+    slice.detach();
+  }
+});
+
+test("the cancellation names the observed attempt and never submits another plate", async () => {
+  const poll = Promise.withResolvers<Response>();
+  let job: ReturnType<typeof posted> | undefined;
+  const { slice } = fixture(async (url, init) => {
+    if (url === jobsPath) {
+      job = posted(init);
+      return status(job, { running: 55 });
+    }
+    if (!job) throw new Error("No submitted job");
+    expect(url).toBe(`${jobsPath}/${job.id}`);
+    if (init.method !== "POST") return poll.promise;
+    if (typeof init.body !== "string") throw new Error("The cancellation needs the observed attempt");
+    expect(JSON.parse(init.body)).toEqual({ attempt, change: "cancel" });
+    return status(job, "cancelled");
+  });
+  try {
+    await waitFor(() => expect(slice.choices.selected).toEqual(offer));
+    slice.confirm(1);
+    await slice.start(1);
+    expect(slice.screen).toMatchObject({ job: { state: { status: "running", progress: 55 } } });
+    await slice.cancel();
+    expect(slice.screen).toMatchObject({ job: { state: { status: "cancelled" } } });
+    expect(slice.busy).toBe(false);
+  } finally {
+    slice.detach();
+    poll.resolve(new Response(null, { status: 500 }));
+  }
+});
+
+test("a rejected upload reports the server code without opening a status poll", async () => {
+  const methods: (string | undefined)[] = [];
+  const { slice } = fixture(async (_, init) => {
+    methods.push(init.method);
+    return Response.json({ code: "no_space" }, { status: 507 });
+  });
+  try {
+    await waitFor(() => expect(slice.choices.selected).toEqual(offer));
+    slice.confirm(1);
+    await slice.start(1);
+    expect(slice.screen).toEqual({ status: "failed", number: 1, code: "no_space" });
+    expect(methods).toEqual(["POST"]);
+  } finally {
+    slice.detach();
+  }
+});
+
+test("returning to the same browser copy reconnects to the existing job after a status outage", async () => {
+  let job: ReturnType<typeof posted> | undefined;
+  let first = true;
+  const { slice } = fixture(async (url, init) => {
+    if (url === jobsPath) {
+      job = posted(init);
+      return status(job, "waiting");
+    }
+    if (!job) throw new Error("No submitted job");
+    expect(url).toBe(`${jobsPath}/${job.id}`);
+    if (!first) return status(job, { running: 80 });
+    first = false;
+    throw new Error("The server wasn't reachable");
+  });
+  try {
+    await waitFor(() => expect(slice.choices.selected).toEqual(offer));
+    slice.confirm(1);
+    await slice.start(1);
+    await waitFor(() => expect(slice.screen).toMatchObject({ offline: true }));
+    slice.detach();
+    slice.attach(() => undefined);
+    await waitFor(() => expect(slice.screen).toMatchObject({ job: { state: { status: "running", progress: 80 } } }));
   } finally {
     slice.detach();
   }

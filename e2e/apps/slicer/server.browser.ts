@@ -8,7 +8,7 @@ const settings = {
   slicer: "prusa_slicer",
   profiles: { printer: "Test Model (0.4 nozzle)", process: "Standard", filaments: ["PLA"], overrides: {} },
 };
-const offer = { server: "prusa_slicer", version: "fixture+v1", target, settings };
+const offer = { server: "prusa_slicer", version: "fixture+v1", preview: null, target, settings };
 const attempt = "28b3e739-0500-4c58-adb5-79e6a128a469";
 const paths = "/api/slicer/jobs";
 const output = framePath();

@@ -1,24 +1,22 @@
 import { html, nothing } from "lit";
 import type { ServerSlice } from "../../server/slice";
-import { serverName } from "../../server/wire";
+import { type JobState, serverName } from "../../server/wire";
 
 export const plateLabel = (number: number) => `Plate ${String(number).padStart(2, "0")}`;
 
-function label(slice: ServerSlice, number: number) {
-  const screen = slice.screen;
-  if (screen.status === "idle" || screen.status === "confirm" || screen.number !== number) return "Not sliced";
-  if (screen.status === "preparing") return "Preparing";
-  if (screen.status === "failed") return "Not sliced";
-  const state = screen.job?.state;
-  if (state?.status === "running") return `Slicing · ${state.progress}%`;
-  if (state?.status === "sliced") return "Sliced";
-  if (state?.status === "cancelled") return "Canceled";
-  if (state?.status === "failed" || state?.status === "unavailable") return "Not sliced";
-  return "Waiting on the server";
+function placedStatus(state: JobState) {
+  if (state.status === "running") return `Slicing · ${state.progress}%`;
+  if (state.status === "sliced") return "Sliced";
+  if (state.status === "cancelled") return "Canceled";
+  return state.status === "waiting" ? "Waiting on the server" : "Not sliced";
 }
 
 export function sliceStatus(slice: ServerSlice | undefined, number: number) {
-  return slice ? label(slice, number) : "Not sliced";
+  const screen = slice?.screen;
+  if (!screen || screen.status === "idle" || screen.number !== number) return "Not sliced";
+  if (screen.status === "preparing") return "Preparing";
+  if (screen.status !== "tracking") return "Not sliced";
+  return screen.job ? placedStatus(screen.job.state) : "Waiting on the server";
 }
 
 export function serverChoice(slice: ServerSlice) {
