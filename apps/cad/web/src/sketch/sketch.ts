@@ -105,7 +105,7 @@ export function sketchInputOf(step: Step): SketchInput | undefined {
   const type = [originSketchStep, sketchStep].find(({ version }) => version === step.version);
   if (!type) return undefined;
   const read = readStepInput(type, step.input);
-  return read.ok ? (read.value as SketchInput) : undefined;
+  return read.ok ? (read.value as Input & SketchInput) : undefined;
 }
 
 export function writeSketchInput({ face, ...input }: SketchInput, step?: Step): Input {
