@@ -75,6 +75,40 @@ Do not substitute another build, upload input or disable other apps. On
 is not permission to instantiate on the page. Execution requires the isolated
 worker boundary; no browser package enables a native adapter.
 
+## Running a verified package
+
+Use `await activate.run(pin, policy, source, job)` rather than passing a
+previously verified blob back for execution. Each job repeats activation
+before opening its own disposable module worker. Supply the host `runtime`
+(`BrowserRuntime`), the selected `input` view (`Uint8Array`), `timeoutMs` and
+two abort signals: `cancel` for this invocation, `access` for the caller's
+permission to use the selected inputs and package. Abort `access` immediately
+on withdrawal. Logout and changes to verified session permissions independently
+invalidate the runtime lifetime. No session or abort reason crosses the worker
+boundary. Keep the model worker separate and ignore results for stale edits.
+
+`serial-v1` is a deliberately small reference adapter, not the slicing SDK.
+It requires the `input` and `output` grants. It exposes **no host functions**,
+including progress callbacks. Its only import is `host.memory`, an unshared
+wasm32 page fixed at 64 KiB. The only export is `run(i32) -> i32`. It receives
+the input length and returns the complete output length. Both start at byte
+zero and must fit in 1–32,768 bytes. Only the selected input view is copied;
+package data, application handles and ambient resources are not mapped.
+The worker accepts a module up to 1 MiB with just that one function type,
+imports, functions, exports, code and optional custom sections. No start,
+tables, private memories or GC types. A host deadline of 1–5,000 ms includes
+worker startup and compilation. A timed-out, trapped, invalid or interrupted
+job returns no partial bytes. Even a `complete` output is untrusted; the app
+must validate its own protocol and provenance.
+
+Do not loosen this adapter to fit a toolchain. A real engine needs a separate
+reviewed host runtime identity, pinned to its exact glue and build. Review the
+behavior of each import: for example a private in-memory filesystem and a
+synthetic environment are not general filesystem or process access. No
+dynamic scripts, unrestricted WASI, post-processing commands or network
+fallback. Qualify resource limits and exercise the same refusal and recovery
+cases before enabling a new runtime.
+
 Run `python3 -m tools.ci.web_owners run shared coverage/web/shared` and
 `bun run --cwd apps/slicer/web build`, then in `e2e/` run
-`PRISM3D_BROWSER_APP=slicer bunx playwright test -c apps.config.ts extensions.browser.ts`.
+`PRISM3D_BROWSER_APP=slicer bunx playwright test -c apps.config.ts extensions.browser.ts extension-worker.browser.ts`.

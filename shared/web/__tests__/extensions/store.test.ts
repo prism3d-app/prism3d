@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { bundledExtensions } from "../../src/extensions/store";
+import { bundledExtensions, type ExtensionJob } from "../../src/extensions/store";
+import { BrowserRuntime } from "../../src/runtime/runtime";
 import { bundle, palette, pinFor, registry, slicing } from "./fixtures";
+import { serial } from "./modules";
 
 const engine = bundle();
 const other = bundle(palette);
@@ -200,4 +202,116 @@ test("aborted activation and unavailable storage release no module", async () =>
   expect(await activate(pin, slicing, "release", AbortSignal.abort())).toEqual(blocked("cancelled"));
   replace(globalThis, "caches", undefined);
   expect(await activate(pin, slicing, "cache")).toEqual(blocked("unavailable"));
+});
+
+function job(): ExtensionJob {
+  const runtime = new BrowserRuntime({ installed: [] });
+  runtime.setSession({ epoch: 1, access: { role: "admin", profile: "fixture", version: 1 } });
+  return {
+    runtime,
+    input: new Uint8Array([9, 3, 7, 6]).subarray(1, 3),
+    timeoutMs: 5000,
+    access: new AbortController().signal,
+    cancel: new AbortController().signal,
+  };
+}
+
+function installed(policy = slicing) {
+  const item = bundle(policy, serial());
+  release.set(path(item.pin.sha256), item.bytes);
+  const store = bundledExtensions(publicKey, signed([item.manifest]));
+  return (work: ExtensionJob) => store.run(item.pin, policy, "release", work);
+}
+
+test("a job requires a live session and fresh package approval, not a previous successful activation", async () => {
+  const work = job();
+  const run = installed();
+  expect(await run({ ...work, cancel: AbortSignal.abort() })).toEqual({ status: "cancelled" });
+  expect(await run({ ...work, access: AbortSignal.abort() })).toEqual({ status: "access-lost" });
+  expect(await run({ ...work, input: new Uint8Array(32769) })).toEqual({ status: "limit" });
+  expect(await run({ ...work, timeoutMs: 5001 })).toEqual({ status: "limit" });
+  release.clear();
+  expect(await run(work)).toEqual(blocked("unavailable"));
+  work.runtime.setSession(null);
+  expect(await run(work)).toEqual({ status: "access-lost" });
+});
+
+test("a signed request without output permission cannot use the serial adapter", async () => {
+  const run = installed({ ...palette, permissions: ["input"] });
+  expect(await run(job())).toEqual({ status: "refused" });
+});
+
+test("logout during verification prevents dispatch", async () => {
+  const work = job();
+  const result = installed()(work);
+  work.runtime.setSession(null);
+  expect(await result).toEqual({ status: "access-lost" });
+});
+
+function mailbox() {
+  const started = Promise.withResolvers<{ worker: Inbox; id: string; input: ArrayBuffer }>();
+  const stopped = Promise.withResolvers<void>();
+  class Inbox extends EventTarget {
+    postMessage({ id, input }: { id: string; input: ArrayBuffer }) {
+      started.resolve({ worker: this, id, input });
+    }
+    terminate() {
+      stopped.resolve();
+    }
+    answer(data: unknown) {
+      this.dispatchEvent(new MessageEvent("message", { data }));
+    }
+  }
+  replace(globalThis, "Worker", Inbox);
+  return { started: started.promise, stopped: stopped.promise };
+}
+
+test("a job transfers only the selected bytes and rejects a forged result", async () => {
+  const box = mailbox();
+  const work = job();
+  const result = installed()(work);
+  work.input.fill(0);
+  const { worker, id, input } = await box.started;
+  expect([...new Uint8Array(input)]).toEqual([3, 7]);
+  expect(input).not.toBe(work.input.buffer);
+  worker.answer({ id: "wrong", status: "complete", output: input });
+  await box.stopped;
+  worker.answer({ id, status: "complete", output: input });
+  expect(await result).toEqual({ status: "invalid" });
+});
+
+for (const stop of ["cancel", "access", "logout", "permission", "error", "messageerror"] as const) {
+  test(`${stop} terminates the worker and discards late output`, async () => {
+    const work = job();
+    const cancel = new AbortController();
+    const access = new AbortController();
+    const box = mailbox();
+    const result = installed()({ ...work, cancel: cancel.signal, access: access.signal });
+    const { worker, id, input } = await box.started;
+    if (stop === "logout") work.runtime.setSession(null);
+    if (stop === "permission") {
+      work.runtime.setSession({ epoch: 1, access: { role: "user", profile: "fixture", version: 2, printer_ids: [] } });
+    }
+    if (stop === "cancel") cancel.abort();
+    if (stop === "access") access.abort();
+    if (stop === "error" || stop === "messageerror") worker.dispatchEvent(new Event(stop));
+    await box.stopped;
+    worker.answer({ id, status: "complete", output: input });
+    const failure = stop === "error" || stop === "messageerror" ? "failed" : "access-lost";
+    expect(await result).toEqual({ status: stop === "cancel" ? "cancelled" : failure });
+  });
+}
+
+test("a startup or transfer failure releases no output", async () => {
+  const run = installed();
+  replace(globalThis, "Worker", undefined);
+  expect(await run(job())).toEqual({ status: "failed" });
+  class Broken extends EventTarget {
+    postMessage() {
+      throw new Error("Transfer failed");
+    }
+    terminate() {}
+  }
+  replace(globalThis, "Worker", Broken);
+  expect(await run(job())).toEqual({ status: "failed" });
 });

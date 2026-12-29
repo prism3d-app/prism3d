@@ -58,6 +58,11 @@ export class BrowserRuntime {
     return this.#lifetime?.session ?? null;
   }
 
+  /** Local work tied to verified access must stop on logout or any permission change. */
+  get sessionSignal() {
+    return this.#lifetime?.abort.signal ?? null;
+  }
+
   /** The release selects these publications, independently of network availability. */
   get installed() {
     return this.options.installed;
