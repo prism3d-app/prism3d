@@ -1,5 +1,7 @@
 import { html, nothing } from "lit";
-import type { SectionContext } from "../../../../../../shared/web/src/settings";
+import { type SectionContext, settingsHref } from "../../../../../../shared/web/src/settings";
+import { type StoreView, storeHref, storeList } from "../../sections/stores/address";
+import { storesEntry } from "../../sections/stores/view";
 import { type Category, categories, categoryHref } from "./address";
 import "../../sections/ai-providers/section";
 import "../../sections/capture/section";
@@ -14,6 +16,7 @@ import "../../sections/release-updates/section";
 import "../../sections/release-updates/release-updates.css";
 import "../../sections/sign-in/sign-in";
 import "../../sections/sign-in/sign-in.css";
+import "../../sections/stores/section";
 
 export function sharedCategories(context: Pick<SectionContext, "session" | "capture" | "notifications" | "devices">) {
   const shared: Category[] = ["general", "storage"];
@@ -49,7 +52,32 @@ export function notifications(context: SectionContext, requested: boolean) {
   return html`<settings-notifications ?hidden=${!context.visible} .settings=${context}></settings-notifications>`;
 }
 
-export function general(context: SectionContext, privateAccounts: HTMLElement | undefined) {
+export function generalPane(
+  context: SectionContext,
+  privateAccounts: HTMLElement | undefined,
+  view: StoreView | undefined,
+) {
+  const stores = storeView(context, view);
+  const visible = context.visible && !stores;
+  return html`<div ?hidden=${!visible}>${general({ ...context, visible }, privateAccounts)}</div>
+    ${
+      stores
+        ? html`<settings-stores class="settings-page-stores-panel" .settings=${context} .view=${stores}
+      data-view=${stores.kind} ?data-standalone=${singleStoreApp(context)}></settings-stores>`
+        : nothing
+    }`;
+}
+
+function storeView(context: SectionContext, view: StoreView | undefined) {
+  if (!context.visible || !context.stores || !view) return null;
+  return context.session.access.role === "admin" ? view : storeList;
+}
+
+function singleStoreApp(context: SectionContext) {
+  return context.installed.filter(({ id }) => id === "printers" || id === "filament").length === 1;
+}
+
+function general(context: SectionContext, privateAccounts: HTMLElement | undefined) {
   const ingress = Boolean(context.ingressPath);
   const admin = context.session.access.role === "admin";
   const localAdmin = !ingress && admin;
@@ -60,6 +88,7 @@ export function general(context: SectionContext, privateAccounts: HTMLElement | 
       ${privateAccounts ?? nothing}
       ${network(context, localAdmin)}
       <settings-release-updates .settings=${context}></settings-release-updates>
+      ${context.stores ? storesEntry(context) : nothing}
     </div>
     ${roleNote(context, ingress || admin)}
   `;
@@ -102,15 +131,29 @@ export function categoryUnavailable(label: string | undefined) {
     : nothing;
 }
 
-export function settingsHeader(ingressPath: string, active: Category, visible: ReadonlySet<Category>) {
+function storesBack(context: SectionContext, view: StoreView | undefined) {
+  const stores = storeView(context, view);
+  if (!stores) return nothing;
+  const list = stores.kind === "list";
+  const href = list ? settingsHref(context.ingressPath, "/settings#stores") : storeHref(context.ingressPath, storeList);
+  return html`<a class="link-chip" href=${href}><span aria-hidden="true">‹</span> ${list ? "General" : "Stores"}</a>`;
+}
+
+export function settingsHeader(
+  context: SectionContext,
+  active: Category,
+  visible: ReadonlySet<Category>,
+  view: StoreView | undefined,
+) {
   return html`
     <header class="heading settings-page-header">
       <div><h1 class="settings-page-title">Settings</h1></div>
+      ${storesBack(context, view)}
     </header>
     <nav class="settings-page-categories" aria-label="Settings categories">
       ${categories.map(({ id, label }) =>
         visible.has(id)
-          ? html`<a class="settings-page-category" href=${categoryHref(ingressPath, id)}
+          ? html`<a class="settings-page-category" href=${categoryHref(context.ingressPath, id)}
               aria-current=${active === id ? "page" : nothing}>${label}</a>`
           : nothing,
       )}

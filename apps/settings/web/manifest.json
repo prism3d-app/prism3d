@@ -11,6 +11,7 @@
     "settings.connected-accounts",
     "settings.network",
     "settings.release-updates",
+    "settings.stores",
     "settings.notifications",
     "settings.capture",
     "settings.storage"
@@ -25,6 +26,7 @@
     "connected-accounts": "settings.connected-accounts",
     "network": "settings.network",
     "release-updates": "settings.release-updates",
+    "stores": "settings.stores",
     "notifications": "settings.notifications",
     "capture": "settings.capture",
     "storage": "settings.storage"
