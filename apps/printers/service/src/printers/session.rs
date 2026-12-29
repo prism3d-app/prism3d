@@ -30,7 +30,7 @@ use super::positions::Positions;
 use super::protocol::Live;
 use super::status::PrinterStatus;
 use super::store;
-use crate::BambuTrust;
+use crate::{BambuTrust, Catalog};
 use commands::Command;
 pub use commands::SendError;
 use materials::MaterialStatus;
@@ -47,6 +47,7 @@ pub struct Sessions {
     finish_photos: Pictures,
     alert_photos: super::job_alerts::photo::Photos,
     cameras: Option<Cameras>,
+    filaments: Arc<Catalog>,
     photo_every: Duration,
     bambu_trust: BambuTrust,
     bambu_files: Option<u16>,
@@ -77,6 +78,7 @@ impl Sessions {
             finish_photos: Pictures::announcing(nudges.clone()),
             alert_photos: Default::default(),
             cameras: None,
+            filaments: Arc::default(),
             photo_every: finish_photo::EVERY,
             bambu_trust: BambuTrust::default(),
             bambu_files: None,
@@ -96,6 +98,11 @@ impl Sessions {
     /// The printers whose plate image or finish photo changes, as they change.
     pub(crate) fn nudges(&self) -> broadcast::Receiver<Uuid> {
         self.nudges.subscribe()
+    }
+
+    pub(crate) fn with_filaments(mut self, filaments: Arc<Catalog>) -> Self {
+        self.filaments = filaments;
+        self
     }
 
     /// These sessions, taking finish photos through `cameras`. Without, they take none.
@@ -242,6 +249,7 @@ impl Sessions {
             finish_photos: self.finish_photos.clone(),
             alert_photos: self.alert_photos.clone(),
             cameras: self.cameras.clone(),
+            filaments: self.filaments.clone(),
             finish: Finish::new(self.photo_every),
             positions: Positions::default(),
             drying: Drying::default(),
@@ -283,6 +291,7 @@ struct Session {
     finish_photos: Pictures,
     alert_photos: super::job_alerts::photo::Photos,
     cameras: Option<Cameras>,
+    filaments: Arc<Catalog>,
     finish: Finish,
     positions: Positions,
     drying: Drying,

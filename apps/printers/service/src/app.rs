@@ -80,10 +80,13 @@ impl Runtime {
     ) -> Result<Self, sqlx::Error> {
         crate::ClipStorage::bind(&ports.pool, clips.as_deref()).await?;
         printers::seed_maintenance_recommendations(&ports.pool).await?;
+        let sessions = equipment
+            .sessions
+            .with_filaments(equipment.filaments.clone());
         let changes = Changes::start(
             ports.pool.clone(),
             equipment.filaments.clone(),
-            equipment.sessions.clone(),
+            sessions.clone(),
         )
         .await?;
         Ok(Self(AppState {
@@ -96,7 +99,7 @@ impl Runtime {
             identity: ports.identity,
             source_configuration: ports.source_configuration,
             power_provider: ports.power_provider,
-            sessions: equipment.sessions,
+            sessions,
             cameras: equipment.cameras,
             filaments: equipment.filaments,
             changes,
