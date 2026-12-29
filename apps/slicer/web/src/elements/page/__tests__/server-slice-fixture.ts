@@ -1,9 +1,11 @@
-import { afterEach, expect } from "bun:test";
+import { expect } from "bun:test";
 import { createHash } from "node:crypto";
 import { isRecord } from "@prism3d/shared/cad/shape";
+import { revisionOriginal, type SavedRevision } from "@prism3d/shared/library";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
 import { fireEvent, screen } from "@testing-library/dom";
 import { fakeApi, resetFakeApi } from "../../../../../../../shared/web/__tests__/fake-api";
+import { ModelReader } from "../../../open/open-model";
 import type { PreparedPlate } from "../../../open/prepared-plate";
 import type { FromWorker, ToWorker } from "../../../open/worker-side";
 import type { Format, Profile } from "../../../server/wire";
@@ -64,23 +66,25 @@ export function sliced(format: Format = "gcode") {
   };
 }
 
-const { Worker } = globalThis;
-let mounted: { readonly page: SlicerPage; readonly runtime: BrowserRuntime } | undefined;
+let mounted:
+  | { readonly page: SlicerPage; readonly runtime: BrowserRuntime; readonly resetWorker: () => void }
+  | undefined;
 
-afterEach(() => {
+export function resetServerSlice() {
   mounted?.page.remove();
   mounted?.runtime.setSession(null);
   mounted?.runtime.openWork.end();
+  mounted?.resetWorker();
   mounted = undefined;
-  Object.assign(globalThis, { Worker });
   resetFakeApi();
-});
+}
 
 export const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 export const button = (name: string) => screen.getByRole("button", { name });
 export const slice = () => button("Slice");
 
 function useWorkers() {
+  const { Worker } = globalThis;
   const requested = Promise.withResolvers<number>();
   const prepared = Promise.withResolvers<PreparedPlate>();
   const modelReplies = (message: Exclude<ToWorker, { type: "prepare-plate" }>): FromWorker => {
@@ -133,6 +137,7 @@ function useWorkers() {
   }
   Object.assign(globalThis, { Worker: ControlledWorker });
   return {
+    resetWorker: () => Object.assign(globalThis, { Worker }),
     requested: requested.promise,
     prepare: (result: PreparedPlate = { status: "ready", file: new Blob([preparedBytes]), encoding: "stl" }) =>
       prepared.resolve(result),
@@ -154,7 +159,7 @@ function readPlan(body: unknown) {
   return { address: { id: plan["request"]["id"], plate: plate["id"] }, plan, form: body };
 }
 
-export async function open(offers: readonly Profile[] = [offer]) {
+export async function open(offers: readonly Profile[] = [offer], saved?: SavedRevision) {
   const worker = useWorkers();
   const submitted = Promise.withResolvers<ReturnType<typeof readPlan>>();
   const uploadReply = Promise.withResolvers<ReturnType<typeof job> | { status: number; body: unknown }>();
@@ -167,17 +172,26 @@ export async function open(offers: readonly Profile[] = [offer]) {
   });
   const runtime = new BrowserRuntime({
     ingressPath: "/workshop",
-    installed: [{ id: "slicer", apiBase: "/api/slicer/" }],
+    installed: [
+      { id: "slicer", apiBase: "/api/slicer/" },
+      ...(saved ? [{ id: "projects", apiBase: "/api/projects/" }] : []),
+    ],
   });
   runtime.setSession({ epoch: 1, access: { role: "admin", profile: "maker", version: 1 } });
   const page = new SlicerPage();
-  mounted = { page, runtime };
+  mounted = { page, runtime, resetWorker: worker.resetWorker };
   page.runtime = runtime;
   document.body.append(page);
   await page.updateComplete;
-  const source = new File(["original multi-plate model"], "Enclosure.3mf");
-  fireEvent.change(screen.getByLabelText("Device file"), { target: { files: [source] } });
-  await settle();
+  if (saved) {
+    http.route(`GET /workshop/api/projects/${revisionOriginal(saved)}`, { body: new Blob(["original Library model"]) });
+    await new ModelReader(runtime.openWork).openLibrary(runtime, saved).opened;
+    await page.updateComplete;
+  } else {
+    const source = new File(["original multi-plate model"], "Enclosure.3mf");
+    fireEvent.change(screen.getByLabelText("Device file"), { target: { files: [source] } });
+    await settle();
+  }
   expect(screen.getByRole("region", { name: "Plates and parts" })).toBeInstanceOf(HTMLElement);
   return {
     http,
@@ -188,7 +202,7 @@ export async function open(offers: readonly Profile[] = [offer]) {
     submitted: submitted.promise,
     uploads: () => http.sent("POST", jobs),
     async submit() {
-      fireEvent.click(slice());
+      fireEvent.click(await screen.findByRole("button", { name: "Slice" }));
       await page.updateComplete;
       fireEvent.click(button("Slice on your Prism3D server"));
       worker.prepare();

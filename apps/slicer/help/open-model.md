@@ -61,6 +61,12 @@ Change between Point, Edge, and Face between clicks to measure between different
 
 Readings are **Approximate** because they use the mesh rather than the original solid geometry. **Copy** includes the unit. Click again to start a new pair, **Clear** to remove the picks, or **Close** or Escape to leave Measure. Changing plates or opening another file clears the picks and closes the card. Measure never changes parts, their positions or the file. It is not available in toolpath preview or on some dense meshes.
 
+## Save a sliced plate to Library
+
+When a plate opened from Library finishes slicing on the server, choose **Save sliced file**. Check the source revision, plate and slicer settings, then choose **Save revision**. This saves the result in the source project without changing the original file or earlier slices. **Open in Library** takes you to the exact saved revision.
+
+Use **Download** if you only want the G-code on your device. Download does not save anything to Library. For results from models opened from your device, use Download.
+
 ## Return or start over
 
 A file stays open while you visit other sections in this tab. Choose its name in the sidebar to return. **Open…** closes the browser copy so you can choose another file. Reloading or closing the tab, signing out or changing profile also closes it.
