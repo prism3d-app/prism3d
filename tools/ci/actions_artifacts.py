@@ -101,19 +101,19 @@ def latest(pr: github.PullHead) -> github.Document | None:
     return max(candidates, key=lambda run: int(run["id"]), default=None)
 
 
-def current(
-    pr: github.MergeHead, run_id: int, attempt: int, *, success: bool = False, allow_running: bool = False
-) -> bool:
+def current_attempt(pr: github.MergeHead, run_id: int, attempt: int) -> github.Document | None:
+    """Bind evidence to the latest attempt and GitHub's current test merge."""
     if github.current_merge(pr, settle=True) != pr:
-        return False
+        return None
     run = latest(pr)
-    return bool(
-        run
-        and (run["id"], run["run_attempt"]) == (run_id, attempt)
-        and (run["status"] == "completed" or (allow_running and not success and run["status"] == "in_progress"))
-        and (not success or run["conclusion"] == "success")
-        and find(run_id, f"tested-merge-{pr.merge}")
-    )
+    if not run or (run["id"], run["run_attempt"]) != (run_id, attempt):
+        return None
+    return run if find(run_id, f"tested-merge-{pr.merge}") else None
+
+
+def current(pr: github.MergeHead, run_id: int, attempt: int, *, success: bool = False) -> bool:
+    run = current_attempt(pr, run_id, attempt)
+    return bool(run and run["status"] == "completed" and (not success or run["conclusion"] == "success"))
 
 
 def ci_head(run: github.Document, *, status: str) -> github.PullHead | None:
@@ -127,11 +127,13 @@ def ci_head(run: github.Document, *, status: str) -> github.PullHead | None:
     return github.PullHead(number, head) if number else None
 
 
-def requested(name: str, event: github.Document) -> tuple[github.PullHead, github.Document | None] | None:
+def requested(
+    name: str, event: github.Document, *, status: str = "completed"
+) -> tuple[github.PullHead, github.Document | None] | None:
     if name == "workflow_run":
         run = event["workflow_run"]
         # Discover failures too, so the visual reviewer can distinguish a failed render from a skip.
-        head = ci_head(run, status="completed")
+        head = ci_head(run, status=status)
         return (head, run) if head else None
     if name == "workflow_dispatch":
         return github.manual_head(event), None

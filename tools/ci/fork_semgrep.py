@@ -81,19 +81,27 @@ def publish(pr: MergeHead, result: str) -> None:
     github.publish_check(pr, CHECK, conclusion, CHECK, summary)
 
 
-def dispatch(command: str, env: Mapping[str, str]) -> None:
+def discover(env: Mapping[str, str]) -> None:
+    event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())
+    if pr := artifacts.ci_head(event["workflow_run"], status="in_progress"):
+        with Path(env["GITHUB_OUTPUT"]).open("a") as outputs:
+            print(f"number={pr.number}", file=outputs)
+            print(f"head={pr.head}", file=outputs)
+
+
+def require_trusted_main(env: Mapping[str, str]) -> None:
     if (env.get("GITHUB_REPOSITORY"), env.get("GITHUB_REF"), env.get("GITHUB_EVENT_NAME")) != (
         REPOSITORY,
         "refs/heads/main",
         "workflow_run",
     ):
         raise ScanRejectionError(Rejection.CONTEXT)
+
+
+def dispatch(command: str, env: Mapping[str, str]) -> None:
+    require_trusted_main(env)
     if command == "discover":
-        event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())
-        if pr := artifacts.ci_head(event["workflow_run"], status="in_progress"):
-            with Path(env["GITHUB_OUTPUT"]).open("a") as outputs:
-                print(f"number={pr.number}", file=outputs)
-                print(f"head={pr.head}", file=outputs)
+        discover(env)
         return
     number, head = env.get("PR_NUMBER", ""), env.get("PR_HEAD", "")
     if not re.fullmatch("[1-9][0-9]*", number) or not re.fullmatch("[0-9a-f]{40}", head):

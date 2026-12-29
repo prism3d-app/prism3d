@@ -73,9 +73,9 @@ class ArtifactIdentity(unittest.TestCase):
             patch.object(artifacts, "find", return_value={"id": 1}),
         ):
             self.assertFalse(artifacts.current(PR, 1001, 1))
-            self.assertFalse(artifacts.current(PR, 1001, 1, success=True, allow_running=True))
-            self.assertTrue(artifacts.current(PR, 1001, 1, allow_running=True))
-            self.assertFalse(artifacts.current(PR, 1001, 2, allow_running=True))
+            self.assertFalse(artifacts.current(PR, 1001, 1, success=True))
+            self.assertEqual(artifacts.current_attempt(PR, 1001, 1), active)
+            self.assertIsNone(artifacts.current_attempt(PR, 1001, 2))
 
     def test_only_exact_main_workflow_runs_can_supply_the_baseline(self) -> None:
         main = RUN | {

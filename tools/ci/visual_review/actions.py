@@ -62,30 +62,34 @@ def render_ready(run_id: int) -> bool:
 
 def ready(pr: github.Target, *, early: bool) -> bool:
     merge = github.MergeHead(pr.number, pr.head, pr.merge)
-    if not artifacts.current(merge, pr.run_id, pr.attempt, allow_running=early):
+    run = artifacts.current_attempt(merge, pr.run_id, pr.attempt)
+    allowed = {"in_progress", "completed"} if early else {"completed"}
+    if not run or run["status"] not in allowed:
         return False
     return os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch" or not github.published(pr)
+
+
+def target(name: str, event: github.Document, *, early: bool) -> github.Target | None:
+    request = artifacts.requested(name, event, status="in_progress" if early else "completed")
+    if not request:
+        return None
+    head, requested = request
+    run = requested or artifacts.latest(head)
+    if not run:
+        return None
+    if early and (run["run_attempt"] != 1 or not render_ready(run["id"])):
+        return None
+    if merge := github.current_merge(head, settle=True):
+        return github.Target(merge.number, merge.head, merge.merge, run["id"], run["run_attempt"])
+    return None
 
 
 def discover() -> None:
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     name = os.environ["GITHUB_EVENT_NAME"]
     early = name == "workflow_run" and event.get("action") == "in_progress"
-    if early:
-        run = event["workflow_run"]
-        head = artifacts.ci_head(run, status="in_progress")
-        if not head or run["run_attempt"] != 1 or not render_ready(run["id"]):
-            return
-    else:
-        request = artifacts.requested(name, event)
-        if not request:
-            return
-        head, requested = request
-        run = requested or artifacts.latest(head)
-    if not run or not (merge := github.current_merge(head, settle=True)):
-        return
-    pr = github.Target(merge.number, merge.head, merge.merge, run["id"], run["run_attempt"])
-    if ready(pr, early=early):
+    pr = target(name, event, early=early)
+    if pr and ready(pr, early=early):
         emit(
             {
                 "number": str(pr.number),
