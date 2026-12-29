@@ -1,4 +1,4 @@
-import { type Details, MAX_COUNT, type StockKind } from "./wire";
+import { type Details, MAX_COUNT, type StockKind } from "../../fleet-data/parts-wire";
 
 export const TEXT_LIMITS = {
   name: 160,

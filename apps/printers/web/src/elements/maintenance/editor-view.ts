@@ -41,11 +41,28 @@ function editEntry(data: Log, view: Exclude<EntryEditor, { kind: "add" }>, actio
   const printer = data.printers.find(({ id }) => id === entry?.printer_id);
   if (!entry?.can_correct || !printer) return unavailable;
   if (view.kind === "details") {
-    return detailsForm(entry, data.today, {
-      busy,
-      cancel,
-      save: (form) => void write({ kind: "correct", entry, draft: detailsDraft(form, entry) }),
-    });
+    return detailsForm(
+      entry,
+      data.today,
+      {
+        busy,
+        cancel,
+        save: (form) => {
+          const stockPartId = new FormData(form).get("stock_part_id");
+          void write({
+            kind: "correct",
+            entry,
+            draft: detailsDraft(form, entry),
+            ...(typeof stockPartId === "string" && stockPartId ? { stockPartId } : {}),
+          });
+        },
+      },
+      {
+        items: actions.stock,
+        part: view.stockPart,
+        choose: (stockPart) => show({ ...view, stockPart }, { focus: false }),
+      },
+    );
   }
   const author = actions.author(entry);
   return view.kind === "remove"

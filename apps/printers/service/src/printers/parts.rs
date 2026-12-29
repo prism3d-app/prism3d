@@ -18,6 +18,7 @@ use crate::error::{ApiError, ApiResult, internal, unread_body};
 use crate::permissions::{Access, Action, GrantHold};
 
 use self::input::{Adjustment, NewItem, Revision};
+pub(super) use store::maintenance::{PartUse, record_use, restore_use};
 
 const LIST: &str = "/api/printers/parts";
 const ITEM: &str = "/api/printers/parts/{id}";

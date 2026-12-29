@@ -384,12 +384,51 @@ async fn assert_completion_and_undo(user: &Editor<'_>, assigned: Uuid, own_path:
     assert_eq!(log["entries"][0]["author_id"], json!(user.profile));
     assert_eq!(log["entries"][0]["performed_on"], log["today"]);
     assert_eq!(log["tasks"][0]["print_seconds_remaining"], 43_200);
-    assert_eq!(
-        user.change(Method::DELETE, &format!("{assigned}/maintenance/{id}"), "")
-            .await,
-        204
-    );
+    let entry = format!("{assigned}/maintenance/{id}");
+    let part = record_stock_use(user, &entry, log["today"].as_str().unwrap()).await;
+    assert_eq!(user.change(Method::DELETE, &entry, "").await, 204);
+    assert_eq!(on_hand(user, part).await, 2);
     let log = user.list().await;
     assert_eq!(log["tasks"][0]["due_on"], "2024-02-29");
     assert_eq!(log["tasks"][0]["print_seconds_remaining"], Value::Null);
+}
+
+async fn record_stock_use(editor: &Editor<'_>, path: &str, performed_on: &str) -> Uuid {
+    let created = editor
+        .request(Method::POST, "parts")
+        .json(&json!({"name": "Lubricant oil", "unit": "bottle", "on_hand": 2}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let created: Value = created.json().await.unwrap();
+    let part: Uuid = serde_json::from_value(created["id"].clone()).unwrap();
+    let corrected = editor
+        .request(Method::PUT, path)
+        .json(&json!({
+            "work": "Check desiccant", "performed_on": performed_on, "stock_part_id": part,
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(corrected.status(), StatusCode::NO_CONTENT);
+    assert_eq!(
+        editor.list().await["entries"][0]["part_used"],
+        json!({
+            "part_id": part, "name": "Lubricant oil", "unit": "bottle", "deducted": true,
+        })
+    );
+    assert_eq!(on_hand(editor, part).await, 1);
+    part
+}
+
+async fn on_hand(editor: &Editor<'_>, part: Uuid) -> i64 {
+    let response = editor
+        .request(Method::GET, &format!("parts/{part}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let stock: Value = response.json().await.unwrap();
+    stock["item"]["on_hand"].as_i64().unwrap()
 }

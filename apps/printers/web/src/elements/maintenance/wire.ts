@@ -39,6 +39,12 @@ const entryFields = {
   part: z.nullable(z.string()),
   note: z.nullable(z.string()),
 };
+const partUse = z.object({
+  part_id: z.string(),
+  name: z.string(),
+  unit: z.nullable(z.string()),
+  deducted: z.boolean(),
+});
 const entry = z.object({
   ...entryFields,
   id: z.string(),
@@ -46,6 +52,7 @@ const entry = z.object({
   author_id: z.string(),
   logged_at: z.iso.datetime({ offset: true }),
   task_id: z.nullable(z.string()),
+  part_used: z.nullable(partUse),
   can_correct: z.boolean(),
 });
 const taskFields = {
@@ -87,6 +94,7 @@ export const logSchema = z.object({
 export type Printer = Readonly<z.infer<typeof printer>>;
 export type PrintHours = Readonly<z.infer<typeof printHours>>;
 export type Entry = Readonly<z.infer<typeof entry>>;
+export type PartUse = Readonly<z.infer<typeof partUse>>;
 export type Draft = Pick<Entry, keyof typeof entryFields>;
 export type Task = Readonly<z.infer<typeof task>>;
 export type TaskDraft = Pick<Task, keyof typeof taskFields>;

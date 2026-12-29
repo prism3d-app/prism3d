@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
-import type { Item } from "../wire";
+import type { Item } from "../../../fleet-data/parts-wire";
 import {
   admin,
   detail,

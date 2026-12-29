@@ -1,6 +1,7 @@
 import { ResourceController, runtimeFor } from "@prism3d/shared/runtime";
 import { html, type LitElement, nothing } from "lit";
 import { newId } from "../../../../../../shared/web/src/new-id";
+import type { Item } from "../../fleet-data/parts-wire";
 import { confirmInvoice, InvoiceRequests, ordersResource, receiveOrder, reviewInvoice } from "./invoice-api";
 import { orderReceipt, ordersPage, purchaseArrivals, savingPage } from "./invoice-arrivals";
 import {
@@ -21,7 +22,6 @@ import {
 import { invoiceIntake } from "./invoice-intake";
 import { invoiceReviewPage } from "./invoice-review";
 import type { LineIndex } from "./invoice-wire";
-import type { Item } from "./wire";
 
 /** Owns invoice files and order UI for one Parts & supplies visit. */
 export class InvoiceWorkflow {

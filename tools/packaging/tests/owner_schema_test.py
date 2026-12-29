@@ -55,7 +55,7 @@ class Schema(unittest.TestCase):
             with self.subTest(actual=actual):
                 self.assertEqual(check_history("production", actual), [Problem(Rule.HISTORY, "production")])
 
-    def test_machines_requires_all_migrations_through_part_purchase_orders(self) -> None:
+    def test_machines_requires_all_migrations_through_maintenance_part_use(self) -> None:
         checksum = "a" * 96
         old = "".join(f"{version}|t|{checksum}\n" for version in range(1, 10))
         jobs = old + f"10|t|{checksum}\n"
@@ -76,7 +76,9 @@ class Schema(unittest.TestCase):
             self.assertEqual(check_history("machines", history), [Problem(Rule.HISTORY, "machines")])
         inventory = recommendations + f"19|t|{checksum}\n"
         self.assertEqual(check_history("machines", inventory), [Problem(Rule.HISTORY, "machines")])
-        self.assertEqual(check_history("machines", inventory + f"20|t|{checksum}\n"), [])
+        orders = inventory + f"20|t|{checksum}\n"
+        self.assertEqual(check_history("machines", orders), [Problem(Rule.HISTORY, "machines")])
+        self.assertEqual(check_history("machines", orders + f"21|t|{checksum}\n"), [])
 
     def test_machines_requires_the_history_power_and_job_alert_tables(self) -> None:
         for table in (

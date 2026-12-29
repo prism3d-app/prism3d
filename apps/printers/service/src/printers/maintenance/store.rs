@@ -13,6 +13,7 @@ use crate::database::{Pool, Transaction, expressions::lock, query_tx};
 use crate::error::{ApiError, ApiResult, internal};
 use crate::permissions::Access;
 use crate::printers::hours::HoursStore;
+use crate::printers::parts::PartUse;
 
 pub(super) const LOG: &str = "printer_maintenance";
 
@@ -46,6 +47,8 @@ struct Entry {
     part: Option<String>,
     note: Option<String>,
     task_id: Option<Uuid>,
+    #[sqlx(json(nullable))]
+    part_used: Option<PartUse>,
     #[sqlx(skip)]
     can_correct: bool,
 }
@@ -105,6 +108,7 @@ pub(super) async fn list(pool: &Pool, actor: &Access) -> sqlx::Result<Log> {
             "part",
             "note",
             "task_id",
+            "part_used",
         ])
         .from(LOG)
         .and_where(Expr::col("printer_id").in_subquery(visible.column("id").take()))
@@ -164,25 +168,33 @@ pub(super) async fn lock_printer(tx: &mut Transaction<'_>, printer: MachineId) -
         .ok_or(ApiError::Status(StatusCode::NOT_FOUND))
 }
 
+#[derive(sqlx::FromRow)]
+pub(super) struct LockedEntry {
+    author_id: Uuid,
+    pub(super) task_id: Option<Uuid>,
+    pub(super) performed_on: NaiveDate,
+    #[sqlx(json(nullable))]
+    pub(super) part_used: Option<PartUse>,
+}
+
 pub(super) async fn require_editor(
     tx: &mut Transaction<'_>,
     printer: MachineId,
     entry: EntryId,
     actor: &Access,
-) -> ApiResult<(Option<Uuid>, NaiveDate)> {
+) -> ApiResult<LockedEntry> {
     let mut selected = Query::select()
-        .columns(["author_id", "task_id", "performed_on"])
+        .columns(["author_id", "task_id", "performed_on", "part_used"])
         .from(LOG)
         .and_where(Expr::col("printer_id").eq(Uuid::from(printer)))
         .and_where(Expr::col("id").eq(entry.0))
         .take();
     lock(&mut selected, tx.engine(), LockType::Update);
-    let (author, task, performed_on): (Uuid, Option<Uuid>, NaiveDate) =
-        query_tx!(tx, selected, query_as_with, fetch_optional)
-            .map_err(internal("lock printer maintenance entry"))?
-            .ok_or(ApiError::Status(StatusCode::NOT_FOUND))?;
-    can_correct(actor, author)
-        .then_some((task, performed_on))
+    let row: LockedEntry = query_tx!(tx, selected, query_as_with, fetch_optional)
+        .map_err(internal("lock printer maintenance entry"))?
+        .ok_or(ApiError::Status(StatusCode::NOT_FOUND))?;
+    can_correct(actor, row.author_id)
+        .then_some(row)
         .ok_or(ApiError::Status(StatusCode::FORBIDDEN))
 }
 
@@ -241,6 +253,7 @@ pub(super) async fn correct(
     entry: EntryId,
     draft: Draft,
     progress: ProgressChange,
+    part_used: Option<PartUse>,
 ) -> sqlx::Result<()> {
     let mut update = Query::update()
         .table(LOG)
@@ -252,6 +265,9 @@ pub(super) async fn correct(
         .take();
     if let ProgressChange::Replace(progress) = progress {
         update.value("print_progress", progress);
+    }
+    if let Some(part_used) = part_used {
+        update.value("part_used", crate::postgres::json(part_used)?);
     }
     query_tx!(tx, update, query_with, execute).map(drop)
 }

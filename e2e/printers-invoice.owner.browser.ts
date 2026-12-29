@@ -1,13 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { test } from "./owner-session";
-import {
-  invoiceApi,
-  nozzleName,
-  openInvoiceReview,
-  openOrders,
-  partCounts,
-  seedInvoicePart,
-} from "./printer-parts-invoice-flow";
+import { invoiceApi, nozzleName, openInvoiceReview, openOrders, seedInvoicePart } from "./printer-parts-invoice-flow";
+import { partCounts } from "./printers-parts-flow";
 
 const order = "us-standalone-parts-fixture";
 const grease = "Lubricant Grease 3-pack";

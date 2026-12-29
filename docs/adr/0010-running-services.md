@@ -86,6 +86,12 @@ FDM printing is the only process in scope. Keep machine availability and job out
 
 The host, Storage, Observations, Machines, Filament, Projects, Slicer, Production and Automations each own a database and a [published contract](0021-public-filament-api.md). Settings owns no database. Each owner defaults to SQLite and can opt into Postgres independently. Sharing a process does not permit sharing a schema, database connection, transaction, query, migration or foreign key. Store external IDs and handle missing records after a restore ([ADR 0007](0007-schema-migrations.md)).
 
+Machines owns both the printer maintenance log and Parts & supplies. Recording
+explicit stock use on a completion writes the item name, unit and whether a unit
+was deducted in the same transaction as the inventory movement. Removing the
+completion reverses only a deduction it actually made. No printer command or
+cross-owner write is involved.
+
 The read-only [filament catalog](0018-published-filament-catalog.md) is not an app database. Managed file bytes are separate from the domain records that reference them. A standalone release can use Storage without installing Projects.
 
 ### Events between apps

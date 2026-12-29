@@ -1,11 +1,11 @@
 import { html, nothing } from "lit";
 import { live } from "lit/directives/live.js";
 import { repeat } from "lit/directives/repeat.js";
+import type { Item } from "../../fleet-data/parts-wire";
 import { TEXT_LIMITS, wholeCount } from "./form-data";
 import { itemName, type ReviewDraft, type ReviewEditor, summarizeReview } from "./invoice-draft";
 import { action, countField, facts, invoicePage, onValue, textAction } from "./invoice-ui";
 import type { InvoiceReview, LineIndex } from "./invoice-wire";
-import type { Item } from "./wire";
 
 interface ReviewActions {
   readonly back: () => void;

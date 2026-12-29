@@ -2,6 +2,7 @@ import { html, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import type { Entry, Log, Printer, Task } from "./api";
 import { performed } from "./editor";
+import { partUseText } from "./part-use";
 import { hasRange, intervalChoice, recommendationSummary, sourceLink } from "./recommendations";
 import { dateReminder, hoursReminder, intervalLabel } from "./task-schedule";
 
@@ -46,7 +47,7 @@ function completionActions(entry: Entry, actions: Pick<TaskActions, "busy" | "de
   return html`
     <button type="button" data-action="text" ?disabled=${actions.busy} @click=${() => actions.undo(entry)}>Undo</button>
     <button type="button" data-action="secondary" data-maintenance-completion=${entry.id} ?disabled=${actions.busy}
-      @click=${() => actions.details(entry)}>Add details</button>`;
+      @click=${() => actions.details(entry)}>${entry.part_used ? "Change details" : "Add details"}</button>`;
 }
 
 function taskState(task: Task) {
@@ -90,6 +91,7 @@ function taskSummary(task: Task, today: string, receipt: Entry | undefined, stat
   return html`<p class="printers-maintenance-muted">
     ${receipt ? html`Done ${performed(receipt.performed_on)} · ` : nothing}
     ${reminder !== nothing ? html`${reminder} · ` : nothing}${intervalLabel(task)}
+    ${receipt?.part_used ? ` · ${partUseText(receipt.part_used)}` : nothing}
   </p>`;
 }
 

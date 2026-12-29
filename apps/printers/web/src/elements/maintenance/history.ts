@@ -2,6 +2,7 @@ import { html, nothing, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import type { Entry, Printer } from "./api";
 import { performed } from "./editor";
+import { partUseText } from "./part-use";
 
 interface Links {
   readonly href: (printer: Printer) => string;
@@ -66,6 +67,7 @@ function row(entry: Entry, printer: Printer | undefined, links: Links) {
       <div class="printers-maintenance-caption">
         <h3 class="printers-maintenance-work">${entry.work}${entry.part ? ` · ${entry.part}` : ""}</h3>
         <p class="printers-maintenance-muted">${performed(entry.performed_on)} · <span>${links.author(entry)}</span></p>
+        ${entry.part_used ? html`<p class="printers-maintenance-muted">${partUseText(entry.part_used)}</p>` : nothing}
         ${entry.note ? html`<p class="printers-maintenance-note">${entry.note}</p>` : nothing}
         ${printer ? html`<a class="link-chip" href=${links.href(printer)}>${printer.name}</a>` : nothing}
       </div>

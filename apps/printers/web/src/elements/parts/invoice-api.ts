@@ -1,6 +1,7 @@
 import type { BrowserRuntime, Mutation, Resource, Session, WriteEffects } from "@prism3d/shared/runtime";
 import * as z from "zod/mini";
-import { detailsKey, inventoryKey, owner, type ReadAnswer, readParts } from "./api";
+import { detailsKey, inventoryKey, owner, type ReadAnswer, readParts } from "../../fleet-data/parts";
+import { createdSchema } from "../../fleet-data/parts-wire";
 import {
   type InvoiceReview,
   type InvoiceSelection,
@@ -12,7 +13,6 @@ import {
   type ReceiptSelection,
   repeatRefusal,
 } from "./invoice-wire";
-import { createdSchema } from "./wire";
 
 const ordersKey = ["parts-orders"] as const;
 const invoicesPath = "parts/invoices";

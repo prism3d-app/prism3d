@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { joinWorkshop } from "./owner-passkey";
-import { openInvoiceReview, openOrders, partCounts, seedInvoicePart } from "./printer-parts-invoice-flow";
+import { openInvoiceReview, openOrders, seedInvoicePart } from "./printer-parts-invoice-flow";
+import { partCounts } from "./printers-parts-flow";
 import { signIn } from "./sign-in";
 
 test("a Workshop User can cancel a mixed invoice or confirm it without receiving stock", async ({ page, browser }) => {

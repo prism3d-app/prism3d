@@ -84,7 +84,7 @@ REMOVED = {
 }
 MIGRATION_COUNTS = {
     "prism3d": 9,
-    "machines": 20,
+    "machines": 21,
     "filament": 6,
     "projects": 10,
     "production": 1,

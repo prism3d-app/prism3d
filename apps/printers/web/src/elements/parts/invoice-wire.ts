@@ -1,5 +1,5 @@
 import * as z from "zod/mini";
-import type { ItemId } from "./wire";
+import type { ItemId } from "../../fleet-data/parts-wire";
 
 export type OrderId = string;
 export type ConfirmationId = string;

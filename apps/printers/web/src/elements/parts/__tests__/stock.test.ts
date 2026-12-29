@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
-import type { Movement, StockKind } from "../wire";
+import type { Movement, StockKind } from "../../../fleet-data/parts-wire";
 import { detail, input, itemUrl, list, listUrl, missing, mount, nozzle, openForm, openItem, opening } from "./fixture";
 
 const stockUrl = `${itemUrl}/stock`;

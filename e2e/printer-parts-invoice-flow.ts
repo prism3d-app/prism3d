@@ -34,12 +34,6 @@ export async function openInvoiceReview(page: Page, order: string) {
   await expect(page.getByRole("heading", { name: "Review purchase", exact: true })).toBeVisible();
 }
 
-export async function partCounts(page: Page, id: string) {
-  const stock = await page.request.get(`/api${parts}/${id}`);
-  expect(stock.status()).toBe(200);
-  return (await stock.json()).item;
-}
-
 export async function openOrders(page: Page) {
   const reply = await page.request.get(`${invoiceApi}/orders`);
   expect(reply.status()).toBe(200);

@@ -285,6 +285,7 @@ async fn machines_migrate_twice_without_host_or_production_schema() {
             "recommended maintenance",
             "parts inventory",
             "part purchase orders",
+            "maintenance part use",
         ]
     );
     let tables: Vec<String> = match &db.pool {
