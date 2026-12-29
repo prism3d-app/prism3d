@@ -672,6 +672,37 @@ narrow web, service, and broad/shared changes. Record cold builds, snapshot hits
 the exact Main baseline, failures and retries separately. Check total runner minutes as well
 as wall time before adding more parallel jobs.
 
+Open the [CI performance](../../.github/workflows/ci-performance.yml) job summary
+on Mondays (09:23 UTC) or run it on demand. Locally, with `gh` signed in:
+
+```sh
+python3 -B -m tools.ci.performance
+```
+
+This reads GitHub metadata only. It compares the newest 20 completed `ci.yml` PR runs
+by creation time with the preceding 20 (`--window 5` for a smaller sample, maximum 30
+per window). A new push is a new observation, not a retry. The tables show nearest-rank
+P50/P90 for successful first attempts, with separate sample sizes for the CI gate and
+the last required check. Only the latter counts toward ten minutes.
+
+- Match **Visual review published** to attempt one using the run's `tested-merge-<sha>`
+  artifact name and the check's CI attempt link. Include attribution and `semgrep/ci`
+  on the head (trusted fork scans publish on the merge). Missing, ambiguous or overwritten
+  evidence leaves the last time unknown, never inferred from the gate or workflow end.
+  The merge artifact is retained for seven days.
+- Compare like workloads using measured jobs, not file names. Narrow web is one web
+  owner, service is Rust only with at most one service owner (including its shards and
+  integration lanes), broad/shared is mixed, multi-owner or shared, and other has no
+  measured owner jobs. Job metadata cannot distinguish cold builds, snapshot hits or
+  exact Main baseline waits; check the run logs separately.
+- Runner-minutes sum `started_at` to `completed_at` once per CI job execution, including
+  parallel jobs, failures and assigned cancellations. These are **not billed minutes**.
+  A failed-only retry can copy earlier jobs with new IDs. Count a matching runner ID,
+  job name, start and finish only in the earliest attempt that reports that execution.
+  Other workflows are excluded. Retries are counted and timed separately in the
+  original run's window. Compare totals alongside the measured run counts; incomplete
+  listings (over 300 jobs or 100 artifacts/checks per lookup) are unavailable, not zero.
+
 The [historical full run](https://github.com/prism3d-app/prism3d/actions/runs/51803016425)
 took 13:27 including synchronous publication. Even with a dependency cache, `prism3d` took
 10:32 and Filament 8:57. Those are measurements of the old workflow, not a prediction for
