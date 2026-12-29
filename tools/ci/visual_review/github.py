@@ -142,8 +142,10 @@ class Target(MergeHead):
     attempt: int
 
     @property
-    def attempt_url(self) -> str:
-        return f"https://github.com/{REPOSITORY}/actions/runs/{self.run_id}/attempts/{self.attempt}"
+    def receipt_summary(self) -> str:
+        # GitHub replaces details_url with the Actions check URL. The summary survives a round trip.
+        url = f"https://github.com/{REPOSITORY}/actions/runs/{self.run_id}/attempts/{self.attempt}"
+        return f"Published the advisory Visual review check and PR comment for [this CI attempt]({url})."
 
 
 def linked(pr: Target) -> Document:
@@ -201,12 +203,12 @@ def find_check(pr: MergeHead, name: str) -> Document | None:
 
 def published(pr: Target) -> bool:
     check = find_check(pr, PUBLISHED)
-    return bool(check and check.get("conclusion") == "success" and check.get("details_url") == pr.attempt_url)
+    return bool(
+        check and check.get("conclusion") == "success" and check.get("output", {}).get("summary") == pr.receipt_summary
+    )
 
 
-def publish_check(
-    pr: MergeHead, name: str, conclusion: str, title: str, summary: str, *, details_url: str | None = None
-) -> None:
+def publish_check(pr: MergeHead, name: str, conclusion: str, title: str, summary: str) -> None:
     payload: Document = {
         "name": name,
         "external_id": check_id(pr, name),
@@ -214,8 +216,6 @@ def publish_check(
         "conclusion": conclusion,
         "output": {"title": title, "summary": summary},
     }
-    if details_url:
-        payload["details_url"] = details_url
     if check := find_check(pr, name):
         send(f"check-runs/{int(check['id'])}", "PATCH", payload)
     else:
@@ -234,12 +234,5 @@ def publish(pr: Target, review: Review, body: str, comment: int | None) -> bool:
         send(f"issues/{pr.number}/comments", "POST", message)
     if current_merge(pr) != merge:
         return False
-    publish_check(
-        pr,
-        PUBLISHED,
-        "success",
-        PUBLISHED,
-        "See the advisory Visual review check and PR comment.",
-        details_url=pr.attempt_url,
-    )
+    publish_check(pr, PUBLISHED, "success", PUBLISHED, pr.receipt_summary)
     return True
