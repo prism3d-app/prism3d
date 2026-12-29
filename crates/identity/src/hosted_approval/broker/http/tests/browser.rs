@@ -228,3 +228,35 @@ async fn provider_starts_are_bounded_per_request_without_blocking_other_requests
     assert_eq!(peer.status(), StatusCode::SEE_OTHER);
     assert!(op.poll(&running.server.client()).await.unwrap().is_none());
 }
+
+#[tokio::test]
+async fn malformed_browser_inputs_return_no_parser_data_or_approval() {
+    let fixture = Fixture::new().await;
+    let running = fixture.start(tls::Loopback::bind().await).await;
+    let op = running.begin(2, HOME_ORIGIN, 1300).await;
+    let callback = op.browser_start("github", &running, &fixture).await;
+    let client = running.client();
+    let mut invalid = callback.url.clone();
+    invalid.set_query(Some("state=not-a-uuid&code=discard-this-query-value"));
+    let rejected = client.get(invalid).send().await.unwrap();
+    assert_eq!(rejected.status(), StatusCode::FORBIDDEN);
+    assert_eq!(rejected.bytes().await.unwrap().len(), 0);
+
+    let review = callback.review(&running).await;
+    let origin = running.origin().origin().ascii_serialization();
+    let rejected = client
+        .post(review.clone())
+        .header(header::ORIGIN, &origin)
+        .header(header::COOKIE, &callback.cookie)
+        .form(&[("unexpected", "discard-this-form-value")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rejected.status(), StatusCode::FORBIDDEN);
+    assert_eq!(rejected.bytes().await.unwrap().len(), 0);
+    assert!(op.poll(&running.server.client()).await.unwrap().is_none());
+    let approved = callback
+        .confirm(&running, review, &origin, &op.link.comparison_code)
+        .await;
+    assert_eq!(approved.status(), StatusCode::OK);
+}

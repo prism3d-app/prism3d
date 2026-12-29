@@ -98,7 +98,8 @@ async fn callback(
     {
         return Err(denied());
     }
-    let Query(query) = Query::<Callback>::try_from_uri(uri).map_err(|_| denied())?;
+    let Query(query) = Query::<Callback>::try_from_uri(uri)
+        .map_err(|error| malformed_browser_input("callback", error.status()))?;
     let attempt = browser_attempt(query.state, &headers)?;
     let challenge = broker
         .store
@@ -172,7 +173,8 @@ pub(super) async fn confirm(
 ) -> ApiResult {
     broker.require_origin(&headers)?;
     let attempt = browser_attempt(id, &headers)?;
-    let Form(form) = form.map_err(|_| denied())?;
+    let Form(form) =
+        form.map_err(|error| malformed_browser_input("confirmation", error.status()))?;
     broker.context(handle).await?;
     broker
         .store
@@ -189,6 +191,12 @@ pub(super) async fn confirm(
         [(header::SET_COOKIE, browser_cookie(id, None))],
         Html("<!doctype html><meta charset=utf-8><title>Approved</title><p>Return to the Workshop tab.</p>"),
     ).into_response())
+}
+
+fn malformed_browser_input(stage: &'static str, status: http::StatusCode) -> ApiError {
+    // Extractor messages may quote callback queries or form values.
+    tracing::debug!(stage, %status, "malformed hosted approval input");
+    denied()
 }
 
 fn summary(context: &Context) -> ApiResult<String> {
