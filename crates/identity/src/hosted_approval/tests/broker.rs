@@ -23,7 +23,7 @@ pub(super) fn time(seconds: u64) -> ServerTime {
     ServerTime::from_unix_seconds(seconds)
 }
 
-fn keys(seed: u8) -> (EncodingKey, DecodingKey) {
+pub(in crate::hosted_approval) fn keys(seed: u8) -> (EncodingKey, DecodingKey) {
     // Fixed, disposable test keys constructed with the library, not deployment credentials.
     let key = SecretKey::from_slice(&[seed; 32]).expect("fixture key");
     let private = key.to_pkcs8_der().expect("PKCS#8");

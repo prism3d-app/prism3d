@@ -18,9 +18,9 @@ use super::{ApprovalError, PollAssertion, TrustError};
 /// This profile has separate signing keys and types for each direction.
 const ALGORITHM: Algorithm = Algorithm::ES256;
 const POLL_TYPE: &str = "prism3d-installation-poll+jwt";
-const RESULT_TYPE: &str = "prism3d-approval-result+jwt";
+pub(super) const RESULT_TYPE: &str = "prism3d-approval-result+jwt";
 /// Use fresh authentication for each attempt; no assertion is valid beyond its request.
-const POLL_LIFETIME: Duration = Duration::from_secs(30);
+pub(super) const POLL_LIFETIME: Duration = Duration::from_secs(30);
 /// Fixed claims and a P-256 signature fit comfortably in this compact-token limit.
 pub(super) const MAX_ASSERTION_BYTES: usize = 4096;
 /// A key label is an opaque bounded selector, not a URL.
@@ -134,7 +134,7 @@ impl BrokerTrust {
     }
 }
 
-fn trusted_url(url: &Url) -> bool {
+pub(super) fn trusted_url(url: &Url) -> bool {
     url.scheme() == "https"
         && matches!(url.host(), Some(url::Host::Domain(_)))
         && url.username().is_empty()
@@ -143,7 +143,7 @@ fn trusted_url(url: &Url) -> bool {
         && url.fragment().is_none()
 }
 
-fn valid_key_id(id: &str) -> bool {
+pub(super) fn valid_key_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= MAX_KEY_ID_BYTES
         && id
@@ -151,7 +151,7 @@ fn valid_key_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
 }
 
-fn assertion_header(kind: &str, key_id: &str) -> Header {
+pub(super) fn assertion_header(kind: &str, key_id: &str) -> Header {
     let mut header = Header::new(ALGORITHM);
     header.typ = Some(kind.to_owned());
     header.kid = Some(key_id.to_owned());
@@ -193,7 +193,7 @@ struct PollClaims<'a> {
     jti: Uuid,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ResultClaims {
     pub iss: String,
@@ -206,5 +206,6 @@ pub(super) struct ResultClaims {
     pub iat: ServerTime,
     pub exp: ServerTime,
     pub jti: ResultId,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub auth_time: Option<ServerTime>,
 }

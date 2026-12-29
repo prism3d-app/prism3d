@@ -216,15 +216,34 @@ Contract tests use two disposable registrations and stand-in Google/GitHub
 evidence. They exercise signed outbound polls and results over loopback TLS,
 redirect refusal, bounded replies, explicit confirmation, wrong-installation
 denial, retries, local cancellation and two tabs. They do not exercise actual
-upstream provider ceremonies or durable broker/Host storage. The broker needs
-its own data owner, separate from the Workshop database, to atomically retain
-pending requests, verifier key references, client replay markers, and the
-single signed result through acknowledgement, cancellation or expiry. Define
-broker registration, key refresh, poll pacing, and acknowledgement and
-remote-cancellation operations there. A Host cancellation must race consumption
-in the same store as the local completion. A retrieved result is not evidence
-that remote revocation was checked. Fixture trust must not become a deployment
-mode.
+upstream provider ceremonies.
+
+### Broker durability
+
+The `hosted_approval::broker` store has its own schema and refuses a Workshop
+database. The SQLite implementation proves restart safety locally; it does not
+choose the production database engine or configure a deployable service. A
+caller must already have verified the registration and client proof, or the
+provider and explicit hosted confirmation. The store rechecks ownership and
+expiry after acquiring the writer transaction, then:
+
+- Registers an exact request once. A retry cannot change the binding or
+  deadline.
+- Persists one signed result after confirmation. Polling with a fresh client
+  assertion retrieves the same stored result until it expires or terminates.
+- Records each valid client assertion's unique ID through its acceptance
+  window, including authenticated requests that get no approval back.
+- Serializes cancellation and acknowledgement. A matching fresh retry of the
+  winning terminal action is harmless. Acknowledgement names the result;
+  neither terminal outcome can yield the signed reply again.
+
+The first store retains request tombstones and refuses expired requests; a
+production broker still needs request retention/cleanup, registration and key
+rotation, rate limits, and routes around these authenticated operations. It
+does not check upstream registrations or user accounts itself. The Workshop
+still must race its own cancellation against local consumption in the same
+transaction as admission. A retrieved result is not evidence that remote
+revocation was checked. Fixture trust must not become a deployment mode.
 
 Before enabling a hosted sign-in route on the workshop, connect verified
 registration to the [trusted connection](workshop-connectivity.md#first-contact)

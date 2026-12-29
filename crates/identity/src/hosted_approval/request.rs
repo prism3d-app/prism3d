@@ -11,7 +11,7 @@ use super::token::ResultClaims;
 use super::{ApprovalError, TrustError};
 
 /// A ceremony may last five minutes, or less if another local deadline comes first.
-const APPROVAL_WINDOW: Duration = Duration::from_secs(5 * 60);
+pub(super) const APPROVAL_WINDOW: Duration = Duration::from_secs(5 * 60);
 /// The independently random byte count for each browser or tab proof.
 const PROOF_BYTES: usize = 32;
 
@@ -26,6 +26,10 @@ impl InstallationId {
     pub fn from_uuid(id: Uuid) -> Self {
         Self(id)
     }
+
+    pub(super) fn uuid(self) -> Uuid {
+        self.0
+    }
 }
 
 impl fmt::Display for InstallationId {
@@ -39,6 +43,14 @@ impl fmt::Display for InstallationId {
 #[serde(transparent)]
 pub struct RequestId(Uuid);
 
+impl RequestId {
+    /// Return the UUID carried on the approval exchange and in the broker store.
+    #[must_use]
+    pub fn uuid(self) -> Uuid {
+        self.0
+    }
+}
+
 /// A single result identifier assigned by the broker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -48,6 +60,14 @@ pub struct ResultId(pub(super) Uuid);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct PairwiseSubject(pub(super) Uuid);
+
+impl PairwiseSubject {
+    /// Use the broker's opaque mapping for the account and installation.
+    #[must_use]
+    pub fn from_uuid(id: Uuid) -> Self {
+        Self(id)
+    }
+}
 
 /// Server time represented as integer seconds since the Unix epoch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -177,6 +197,10 @@ impl ApprovalRequest {
     #[must_use]
     pub fn expires_at(&self) -> ServerTime {
         self.expires_at
+    }
+
+    pub(super) fn nonce(&self) -> Uuid {
+        self.nonce
     }
 
     pub(super) fn time_left(&self, now: ServerTime) -> Duration {

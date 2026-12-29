@@ -3,6 +3,7 @@
 //! This exchange stops at verified evidence. It is not a configured provider,
 //! session credential or workshop admission decision.
 
+pub mod broker;
 mod request;
 mod token;
 mod transport;

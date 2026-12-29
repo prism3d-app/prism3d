@@ -1,4 +1,4 @@
-mod broker;
+pub(super) mod broker;
 mod https;
 mod trust;
 
