@@ -100,6 +100,13 @@ def orca_editor(suite: Suite) -> Suite:
 ORCA_EDITOR = {"orca-workspace": orca_editor(PROJECTS), "orca-workshop": orca_editor(COMPOSED)}
 SUITES = {
     "bundled": BUNDLED,
+    # Only the pinned browser container. Playwright serves the static proof on loopback.
+    "orca-browser": Suite(
+        files=("e2e/screenshots.yaml",),
+        ports=("PRISM3D_CAPTURE_PORT", "PRISM3D_BROWSER_APP_PORT"),
+        environment={**REMOTE_CHROMIUM, "PRISM3D_E2E_NODE_MODULES": str(E2E / "node_modules")},
+        config="apps/slicer/orca/proof.config.ts",
+    ),
     "discovery": Suite(
         files=("deploy/compose/discovery.yaml",),
         ports=("PRISM3D_DISCOVERY_PORT",),

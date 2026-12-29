@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>OrcaSlicer 2.5.5 · Local worker proof</title>
+    <style>
+      body { font: 1rem system-ui; margin: 2rem; color: var(--ink); background: var(--surface); }
+      slicer-page { display: grid; height: 65vh; }
+      output { display: block; margin: 1rem 0; }
+    </style>
+  </head>
+  <body>
+    <h1>Stock U1 · Local experiment</h1>
+    <p>OrcaSlicer 2.5.5 · 0.4 mm · 0.20 Standard · Generic PLA · Textured PEI</p>
+    <p>One plain 3MF or binary STL fixture. Not qualified for printing.</p>
+    <input type="file" accept=".stl,.3mf" aria-label="Local model">
+    <button id="slice" disabled>Slice locally</button>
+    <button id="cancel" disabled>Cancel</button>
+    <progress aria-label="Slice progress" value="0" max="100"></progress>
+    <a download="u1-proof.gcode" hidden>Download</a>
+    <output>Loading local proof</output>
+    <slicer-page></slicer-page>
+    <script type="module" src="./page.ts"></script>
+  </body>
+</html>
