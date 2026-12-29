@@ -4,6 +4,7 @@ import type { Design } from "../design/design";
 import type { Outcome } from "../design/refusal";
 import type { Snapshot } from "../session/session";
 import type { StepInspection, StepRefused } from "../step/inspection";
+import type { CutPreview } from "./cut-preview";
 import type { Drawn } from "./drawing";
 import type { Kept, Place } from "./keeper";
 import type { SavedDesign } from "./saved-design";
@@ -41,6 +42,13 @@ export type ToWorker =
   /** A query against the view's number, which need not be the current design number. */
   | { readonly type: "measure"; readonly id: number; readonly seen: number; readonly picks: readonly ViewPart[] }
   | { readonly type: "preview-extrude"; readonly id: number; readonly seen: number; readonly input: unknown }
+  | {
+      readonly type: "preview-cut";
+      readonly id: number;
+      readonly seen: number;
+      readonly input: unknown;
+      readonly editing?: unknown;
+    }
   | { readonly type: "prepare-face-repair"; readonly id: number; readonly seen: number }
   | { readonly type: "replace-face"; readonly id: number; readonly seen: number; readonly part: FacePick }
   /** Answered with `packed`, once what is building is built. */
@@ -94,6 +102,7 @@ export type FromWorker =
   /** A separate draw packet, never part of the published drawing stream. */
   | SeparateDrawing<"face-repair-drawn">
   | SeparateDrawing<"extrude-preview-drawn">
+  | { readonly type: "cut-preview-drawn"; readonly id: number; readonly preview: CutPreview | undefined }
   /** An undo or redo has no outcome. */
   | { readonly type: "answer"; readonly id: number; readonly outcome?: Answer | undefined };
 

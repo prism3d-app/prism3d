@@ -58,7 +58,7 @@ export type RefillWeight = {
 
 export type PlaceRef = { code: string; name: string; kind: string };
 
-export type Location = { text: string; spools: number } & (
+export type Location = { text: string; source_ids: string[]; create_name: string | null } & (
   | { kind: "yours"; place: PlaceRef }
   | { kind: "close"; places: PlaceRef[] }
   | { kind: "new" }
@@ -80,7 +80,7 @@ export type Preview = {
   filaments: ImportFilament[];
   differences: { filament: string; values: Differing[] }[];
   refills: RefillWeight[];
-  places: { locations: Location[]; printer_destination: PlaceRef | null; not_placed: number };
+  places: { locations: Location[]; not_placed: number };
   already_here: { source_id: string; code: string; reason: "imported" | "tag" }[];
   /** Spools like ones you added by hand: your codes, each with the weight it shares. */
   likely_duplicates: Duplicate[];
@@ -89,8 +89,6 @@ export type Preview = {
     matched_spools: number;
     to_match_filaments: number;
     to_match_spools: number;
-    places_to_check: number;
-    places_to_create: number;
     already_here: number;
   };
 };
@@ -117,25 +115,39 @@ export type Draft = {
 
 export type Added = { spools: number; codes: string[] };
 
-/** Keep exact matches. Never create a shelf or guess where a printer's spools went. */
+/** Leave location choices to the server's preview until the person changes one. */
 export function draftOf(preview: Preview): Draft {
   const refills = weighed(preview).map((refill): [string, RefillChoice] => [
     `${refill.empty_grams}`,
     presetRefill(refill.reusable_spools),
   ]);
-  const places = preview.places.locations
-    .filter((location) => location.kind === "new" || location.kind === "close")
-    .map((location): [string, PlaceChoice] => [location.text, { not_placed: true }]);
   return {
     currency: preview.file.prices.currency ?? "USD",
     usedUp: true,
     filaments: keyed([]),
     differences: keyed([]),
     refills: keyed(refills),
-    places: keyed(places),
+    places: keyed([]),
     onPrinter: "",
     skip: [],
   };
+}
+
+/** The selected destination, including the server's preset if not overridden. */
+export function placeChoice(location: Location, places: Readonly<Draft["places"]>): PlaceChoice {
+  return (
+    places[location.text] ??
+    (location.kind === "yours"
+      ? { place: location.place.code }
+      : location.create_name === null
+        ? { not_placed: true }
+        : { create: true })
+  );
+}
+
+/** The name in the review, not the file's text when it could not be used. */
+export function createdName(location: Location, choice: PlaceChoice): string | null {
+  return "create" in choice ? choice.name?.trim() || location.create_name : null;
 }
 
 /**
@@ -156,7 +168,6 @@ export const weighed = (preview: Preview) =>
 
 /** The import's body: the file again, with the choices that differ from the preview's presets. */
 export function importBody(source: ImportSource, file: string, preview: Preview, draft: Draft) {
-  const onPrinter = preview.places.locations.some((location) => location.kind === "on_printer");
   return {
     source,
     file,
@@ -166,7 +177,7 @@ export function importBody(source: ImportSource, file: string, preview: Preview,
     differences: chosenValues(preview, draft.differences),
     refills: refillChoices(preview, draft.refills),
     places: draft.places,
-    ...(onPrinter ? { on_printer: draft.onPrinter ? { place: draft.onPrinter } : { not_placed: true } } : {}),
+    ...(draft.onPrinter ? { on_printer: { place: draft.onPrinter } } : {}),
     ...(draft.skip.length > 0 ? { skip: draft.skip } : {}),
   };
 }

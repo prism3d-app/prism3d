@@ -7,6 +7,13 @@ Use one inventory entry per physical roll. Two rolls of the same color get diffe
 
 If you have a purchase document, **Add from invoice** can save typing. Check [when invoice reading sends data to an AI provider](help:filament.invoice-models) before selecting a file.
 
+## Import spools from a file
+
+On a wide screen, open **Filament → My spools → Import spools** to bring in a Spoolman or 3D Filament Profiles export.
+Under **Places**, exact matches keep their existing shelf, cabinet or dryer. Other usable names, even ones close to an existing place, start set to create a new shelf. You can rename it or choose **Holding** or an existing storage place instead.
+
+Spools with no location or listed on a printer start in **Holding**. You can choose storage for the printer spools, but import never assigns them to a printer. **Check and import** shows how many shelves the import will create. Skipped spools and spools that come in used up don't create shelves.
+
 ## Start from the catalog
 
 1. Open **Filament → Catalog**. In **Search the catalog**, enter the brand and product name.

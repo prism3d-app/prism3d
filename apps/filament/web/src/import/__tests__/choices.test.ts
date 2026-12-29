@@ -2,14 +2,14 @@ import { expect, test } from "bun:test";
 import { swatchFill } from "../../data/format";
 import { draftOf, filamentName, importBody, type Preview, put, swatchOf } from "../../data/import";
 import { refillOf, typeLabels } from "../../data/import-refills";
-import { importing, tiles } from "../../data/import-tally";
+import { importing, placeCounts, tiles } from "../../data/import-tally";
 import { moss, noChoices, preview, red } from "./sample";
 
-test("unmapped locations go to Holding rather than creating shelves or using the suggested printer destination", () => {
+test("unchanged destination defaults are left to the service", () => {
   expect(importBody("filament_profiles", "", preview, draftOf(preview))).toMatchObject({
-    places: { Cabinet: { not_placed: true }, Garage: { not_placed: true }, Attic: { not_placed: true } },
-    on_printer: { not_placed: true },
+    places: {},
   });
+  expect(importBody("filament_profiles", "", preview, draftOf(preview))).not.toHaveProperty("on_printer");
 });
 
 test("exact places and prices with currencies need no choices", () => {
@@ -32,15 +32,16 @@ test("exact places and prices with currencies need no choices", () => {
 
 test("a location named __proto__ can be kept in Holding or mapped like any other location", () => {
   const places: Preview["places"] = {
-    locations: [{ text: "__proto__", spools: 1, kind: "new" }],
-    printer_destination: null,
+    locations: [{ text: "__proto__", source_ids: ["red1"], create_name: "__proto__", kind: "new" }],
     not_placed: 0,
   };
   const sample = { ...noChoices, places };
   const draft = draftOf(sample);
-  expect(JSON.stringify(importBody("spoolman", "[]", sample, draft).places)).toBe('{"__proto__":{"not_placed":true}}');
-  const changed = { ...draft, places: put(draft.places, "__proto__", { create: true }) };
-  expect(JSON.stringify(importBody("spoolman", "[]", sample, changed).places)).toBe('{"__proto__":{"create":true}}');
+  expect(importBody("spoolman", "[]", sample, draft).places).toEqual({});
+  const changed = { ...draft, places: put(draft.places, "__proto__", { not_placed: true }) };
+  expect(Object.entries(importBody("spoolman", "[]", sample, changed).places)).toEqual([
+    ["__proto__", { not_placed: true }],
+  ]);
 });
 
 test("a refill weight left unnamed is left to the import, and a new name is trimmed", () => {
@@ -74,6 +75,17 @@ test("the last step counts catalog matches and shelf creation after choices", ()
     places: { Garage: { create: true } },
   } satisfies ReturnType<typeof draftOf>;
   expect(tiles(preview, draft).map((tile) => tile.count)).toEqual([2, 6, 4, 2]);
+});
+
+test("review counts the shelves still needed after duplicate skips, filament skips and shared renames", () => {
+  const draft = draftOf(preview);
+  expect(placeCounts(preview, draft)).toEqual({ count: 4, close: 1, creating: 3 });
+  const places = {
+    Cabinet: { create: true, name: "New shelf" },
+    Garage: { create: true, name: " newSHELF " },
+  } as const;
+  expect(placeCounts(preview, { ...draft, places, skip: ["e21"] })).toEqual({ count: 3, close: 1, creating: 1 });
+  expect(placeCounts(preview, { ...draft, filaments: { oak: "skip" } })).toEqual({ count: 3, close: 1, creating: 2 });
 });
 
 test("a filament's swatch shows its one color or each of its colors", () => {

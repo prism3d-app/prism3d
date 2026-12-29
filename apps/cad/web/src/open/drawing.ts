@@ -129,6 +129,14 @@ function checkedBodies(rows: readonly unknown[], prior: readonly Received[]) {
   return [...next.values()];
 }
 
+export function isStandaloneMeshDrawing(value: unknown): value is Extract<Drawn, { status: "ready" }> {
+  if (!isRecord(value) || value["type"] !== "drawn" || value["status"] !== "ready") return false;
+  const rows: unknown = value["bodies"];
+  if (!Array.isArray(rows)) return false;
+  const bodies = checkedBodies(rows, []);
+  return bodies?.every(({ parts }) => parts === undefined) ?? false;
+}
+
 /** The viewport's draw data stay separate from frequently updated design metadata. */
 export class DrawStore {
   /** What the person picked in the view. It lasts as long as the design is open. */

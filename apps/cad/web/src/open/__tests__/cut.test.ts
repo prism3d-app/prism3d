@@ -1,60 +1,11 @@
 import { beforeEach, expect, test } from "bun:test";
 import { waitFor } from "@testing-library/dom";
 import { OtherEngine } from "../../build/__tests__/steps";
-import { EMPTY_DESIGN, type Step } from "../../design/design";
 import { freshStorage } from "../../drafts/__tests__/fresh";
-import { OpenDesign } from "../open-design";
-import { LocalWorker } from "./workers";
+import type { OpenDesign } from "../open-design";
+import { body, cut, designWith, newOpen, plate, profile, view } from "./cut-fixture";
 
 beforeEach(freshStorage);
-
-function profile(id: string, x: number, y: number, width: number, height: number): Step {
-  return {
-    id,
-    type: "sketch",
-    version: 2,
-    name: id,
-    enabled: true,
-    madeBy: "person",
-    input: {
-      shape: "rectangle",
-      plane: "xy",
-      x: `${x} mm`,
-      y: `${y} mm`,
-      width: `${width} mm`,
-      height: `${height} mm`,
-    },
-  };
-}
-
-const body = "s_plate/1";
-const plate: Step = {
-  id: "s_plate",
-  type: "extrude",
-  version: 1,
-  name: "Plate",
-  enabled: true,
-  madeBy: "person",
-  input: { profile: { kind: "step", step: "s_base" }, distance: "10 mm" },
-};
-const designWith = (outline: Step) => ({
-  ...EMPTY_DESIGN,
-  steps: [profile("s_base", 0, 0, 30, 20), plate, outline],
-  bodies: [{ id: body, name: "Original plate" }],
-});
-const cut = (distance = "12 mm", target = body) => ({
-  type: "step.add",
-  step: "extrude",
-  id: "s_cutout",
-  name: "Cutout",
-  input: { profile: { kind: "step", step: "s_outline" }, distance, target: { kind: "body", body: target } },
-});
-const view = (open: OpenDesign, number: number) =>
-  waitFor(() =>
-    expect(open.shown).toMatchObject({ isBuilding: false, view: { number, bodies: [body] }, failures: new Map() }),
-  );
-const newOpen = (source: ReturnType<typeof designWith> | Blob, engine = new OtherEngine()) =>
-  new OpenDesign("Cut test", source, { profile: "maker" }, () => new LocalWorker({ start: async () => engine }));
 
 async function volume(open: OpenDesign, number: number) {
   const measure = await open.measure(number, [{ body, kind: "body", index: 0 }]);

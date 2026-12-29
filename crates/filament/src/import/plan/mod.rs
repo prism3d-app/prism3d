@@ -6,10 +6,12 @@
 //! Spools already in Prism3D are listed in [`Preview::already_here`] and left out of the
 //! filaments, values that differ, refills and places. The file's own counts include them.
 
+mod aliases;
 mod differ;
 mod filaments;
 mod file;
 mod here;
+mod names;
 mod places;
 mod refills;
 
@@ -40,6 +42,7 @@ pub use places::Placing;
 pub use refills::RefillWeight;
 
 pub(crate) use filaments::squashed;
+pub(crate) use places::new_name;
 
 use super::ImportedSpool;
 use super::Source;
@@ -194,7 +197,11 @@ fn summary(
         to_match_spools: spools(&to_match),
         places: places.locations.len(),
         places_to_check: count(|placing| matches!(placing, Placing::Close { .. })),
-        places_to_create: count(|placing| matches!(placing, Placing::New)),
+        places_to_create: places
+            .locations
+            .iter()
+            .filter(|location| location.create_name.is_some())
+            .count(),
         places_on_printer: count(|placing| matches!(placing, Placing::OnPrinter)),
         not_placed: places.not_placed,
         already_here,

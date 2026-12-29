@@ -10,7 +10,8 @@
 //!   compares them (case, punctuation and grey/gray ignored), are the same in another order, hold
 //!   the location's or are held by them, or differ only by one-letter near misses ("Rakc A" for
 //!   "Rack A");
-//! - **new** otherwise: a place the person can choose to create.
+//! - **new** otherwise. New and close locations default to a shelf with the file's name if
+//!   that name can be used. Near matches are suggestions, not destinations.
 
 use serde::Serialize;
 use uuid::Uuid;
@@ -22,14 +23,14 @@ use crate::catalog::matching::Words;
 use crate::catalog::matching::words;
 use crate::catalog::suggest::covers;
 use crate::import::ImportedSpool;
+use crate::import::commit::finished;
+use crate::place::check_name;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Places {
-    /// Each location, in the order the file first names it.
+    /// Locations of spools that can be placed, in file order.
     pub locations: Vec<Location>,
-    /// Kept in the preview for existing clients. Null means Holding.
-    pub printer_destination: Option<PlaceRef>,
-    /// Spools with no location in the file.
+    /// Spools that can be placed but have no location in the file.
     pub not_placed: usize,
 }
 
@@ -37,7 +38,9 @@ pub struct Places {
 pub struct Location {
     /// As the file first writes it.
     pub text: String,
-    pub spools: usize,
+    pub source_ids: Vec<String>,
+    /// The default new shelf name. Without one, use an exact match or Holding.
+    pub create_name: Option<String>,
     #[serde(flatten)]
     pub placing: Placing,
 }
@@ -78,27 +81,58 @@ fn storage(place: &YourPlace) -> bool {
 
 pub(super) fn places(spools: &[&ImportedSpool], yours: &Yours) -> Places {
     let mut locations: Vec<Location> = Vec::new();
-    for text in spools.iter().filter_map(|spool| spool.location.as_deref()) {
+    let mut not_placed = 0;
+    for spool in spools.iter().filter(|spool| !finished(spool)) {
+        let Some(text) = spool.location.as_deref() else {
+            not_placed += 1;
+            continue;
+        };
         match locations
             .iter_mut()
             .find(|known| squashed(Some(&known.text)) == squashed(Some(text)))
         {
-            Some(known) => known.spools += 1,
-            None => locations.push(Location {
-                text: text.to_string(),
-                spools: 1,
-                placing: placing(text, yours),
-            }),
+            Some(known) => known.source_ids.push(spool.source_id.clone()),
+            None => {
+                let placing = placing(text, yours);
+                let create_name = match &placing {
+                    Placing::Close { .. } | Placing::New => new_name(text, yours).ok(),
+                    Placing::Yours { .. } | Placing::OnPrinter => None,
+                };
+                locations.push(Location {
+                    text: text.to_string(),
+                    source_ids: vec![spool.source_id.clone()],
+                    create_name,
+                    placing,
+                });
+            }
         }
     }
     Places {
         locations,
-        printer_destination: None,
-        not_placed: spools
-            .iter()
-            .filter(|spool| spool.location.is_none())
-            .count(),
+        not_placed,
     }
+}
+
+/// An imported shelf must not look like Holding or another place of the same name.
+pub(crate) fn new_name(text: &str, yours: &Yours) -> Result<String, String> {
+    let name = check_name(text)?;
+    let key = squashed(Some(&name));
+    if key == "holding" || name.chars().any(char::is_control) {
+        return Err("Choose a different name for the new place.".to_string());
+    }
+    let taken = yours
+        .places
+        .iter()
+        .map(|place| place.name.as_str())
+        .chain(yours.printers.iter().map(String::as_str))
+        .any(|known| squashed(Some(known)) == key);
+    if taken {
+        return Err(
+            "That name is already in use. Choose the existing storage place or another name."
+                .to_string(),
+        );
+    }
+    Ok(name)
 }
 
 fn placing(text: &str, yours: &Yours) -> Placing {

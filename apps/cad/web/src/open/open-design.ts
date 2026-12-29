@@ -11,6 +11,7 @@ import { startWorker } from "./start-worker";
 import { StepOpening } from "./step-opening";
 import type { Refused, Shown } from "./worker-messages";
 
+export type { CutPreview } from "./cut-preview";
 export const CAD_ADDRESS = "/workspace/cad";
 
 /** The handle to one open design. Its worker holds the design and the engine, and runs until this is closed. */
@@ -61,7 +62,6 @@ export class OpenDesign implements OpenSession {
     return this.#name;
   }
 
-  /** The revision in Library that it was opened from or saved as. */
   get saved() {
     return this.#library.revision;
   }
@@ -122,6 +122,7 @@ export class OpenDesign implements OpenSession {
   measure = this.#commands.measure;
   prepareFaceRepair = this.#commands.prepareFaceRepair;
   previewExtrude = this.#commands.previewExtrude;
+  previewCut = this.#commands.previewCut;
   replaceFace = this.#commands.replaceFace;
   undo = this.#commands.undo;
   redo = this.#commands.redo;
@@ -231,7 +232,6 @@ export class OpenDesign implements OpenSession {
     this.#worker = undefined;
   }
 
-  /** The browser asks before the tab closes or loads again. */
   #warn = (event: Event) => this.isUnkept && event.preventDefault();
 
   #show(shown: Shown) {

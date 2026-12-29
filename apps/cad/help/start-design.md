@@ -43,6 +43,14 @@ Start a sketch on a base plane, then choose **Circle** in the drawing tools. Pic
 
 This tool makes a new body in one direction from the sketch plane. A depth must be greater than zero. If the sketch can't make a closed outline, edit the sketch before extruding it.
 
+### Cut a body
+
+1. Choose **Extrude** and select a closed sketch. Under **Result**, choose **Cut**, then select the body to cut in the card or on the model. CAD asks even when there is only one body.
+2. Drag the arrow or type a positive **Depth**. The target turns see-through and red shows the material that would be removed. Release or press Enter to cut, or press Esc to leave the model unchanged.
+3. Reopen the cut step to change its depth; the target stays the same. **Undo** brings the material back in one action.
+
+The cut keeps the body's name. If it misses the body, only touches it, would remove it entirely, or would split it into several bodies, change the sketch, depth, or target and try again.
+
 ## Look around a model
 
 Moving the camera never changes a body or the design.

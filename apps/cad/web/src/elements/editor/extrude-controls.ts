@@ -3,6 +3,8 @@ import { html, nothing, svg } from "lit";
 import type { Step, Units } from "../../design/design";
 import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
 import type { SketchShape } from "../../sketch/sketch";
+import { resultControl, targetControl } from "./cut-controls";
+import type { CutTarget } from "./extrude-draft";
 import { extrusionGuide, inside } from "./extrude-geometry";
 import type { ExtrudeHandle } from "./extrude-handle";
 import { tools } from "./sketch-input";
@@ -14,12 +16,7 @@ export interface Choice {
   readonly shape?: SketchShape | undefined;
 }
 
-export function extrudeStatus(picking: boolean, editing: boolean) {
-  const message = picking
-    ? "Select a closed profile to extrude"
-    : editing
-      ? "Extrude preview · Changes not saved"
-      : "Extrude preview · Not added yet";
+export function extrudeStatus(message: string) {
   return html`<p class="cad-editor-selection">${message}</p>`;
 }
 
@@ -75,10 +72,12 @@ interface DepthOptions {
   readonly depth: string;
   readonly units: Units;
   readonly editing?: string | undefined;
+  readonly target?: CutTarget | undefined;
   readonly issue?: string | undefined;
   readonly pending: boolean;
   readonly move: (depth: string) => void;
   readonly submit: () => void;
+  readonly result: (cut: boolean) => void;
 }
 
 export function depthPreview(
@@ -88,28 +87,42 @@ export function depthPreview(
   handle: ExtrudeHandle,
   pending: boolean,
   submit: () => void,
+  cut: boolean,
 ) {
   const canvas = view?.querySelector("canvas");
   const sight = view?.sight;
   if (!canvas || !sight) return nothing;
   const guide = extrusionGuide(shape, depth, sight);
   return html`
-    ${svg`<svg class="cad-editor-extrude-guide" aria-hidden="true">
+    ${
+      cut
+        ? nothing
+        : svg`<svg class="cad-editor-extrude-guide" aria-hidden="true">
       <polygon class="cad-editor-extrude-outline" points=${guide.base} />
       ${guide.sides.map((points) => svg`<polyline class="cad-editor-extrude-outline" data-preview points=${points} />`)}
       <polygon class="cad-editor-extrude-outline" data-preview points=${guide.top} />
-    </svg>`}
-    ${handle.render(guide.handle, depth, canvas.clientWidth, canvas.clientHeight, pending, submit)}
+    </svg>`
+    }
+    ${handle.render(
+      guide.handle,
+      depth,
+      canvas.clientWidth,
+      canvas.clientHeight,
+      pending,
+      submit,
+      cut ? "Drag to set depth; release to cut" : undefined,
+    )}
   `;
 }
 
-export function depthControls({ depth, units, editing, issue, pending, move, submit }: DepthOptions) {
+export function depthControls({ depth, units, editing, issue, pending, target, move, submit, result }: DepthOptions) {
   return html`
     <form class="cad-editor-extrude-card" aria-label="Extrude" @submit=${(event: SubmitEvent) => {
       event.preventDefault();
       submit();
     }}>
       <h2 class="cad-editor-inspection-title">${editing ?? "Extrude"}</h2>
+      ${resultControl(target, !!editing, pending, result)}
       <div class="cad-editor-extrude-fields">
         <label class="cad-editor-inspection-field">Depth
           <input id="cad-extrude-depth" class="cad-editor-inspection-input" type="text" autocomplete="off"
@@ -118,9 +131,10 @@ export function depthControls({ depth, units, editing, issue, pending, move, sub
               if (event.currentTarget instanceof HTMLInputElement) move(event.currentTarget.value);
             }}>
         </label>
-        <div class="cad-editor-inspection-field"><span class="cad-editor-inspection-note">Result</span><span>New body</span></div>
+        ${targetControl(target, !!editing, pending, () => result(true))}
       </div>
       ${issue ? html`<p class="cad-editor-inspection-error" role="alert">${issue}</p>` : nothing}
-      <p class="cad-editor-inspection-note">Drag the arrow or type a depth. Releasing or pressing Enter ${editing ? "updates" : "adds"} the step. Esc cancels.</p>
+      <p class="cad-editor-inspection-note">${target ? "Red shows what is removed." : "Drag the arrow or type a depth."}
+        Releasing or pressing Enter ${editing ? "updates" : "adds"} the step. Esc cancels.</p>
     </form>`;
 }

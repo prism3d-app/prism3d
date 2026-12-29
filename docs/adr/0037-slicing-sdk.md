@@ -46,7 +46,7 @@ Keep four identities separate in manifests and result recipes:
 | Identity | What it identifies |
 | --- | --- |
 | Protocol version | The requests, responses and capability semantics the host and adapter understand |
-| Engine version | The upstream slicer release and exact source commit |
+| Engine version | Stable distribution ID, official source repository, upstream release and exact source commit |
 | Build version | The particular adapter, patches, dependencies, toolchain, flags and target, with the artifact digest |
 | Profile version | The exact native catalog and inherited preset contents, with their digests |
 
@@ -56,9 +56,11 @@ Version the SDK and engine packages independently of Prism3D. A compatible engin
 
 ### Building the adapters
 
+Treat a manufacturer-maintained slicer fork as an independent upstream engine. Stock OrcaSlicer and Snapmaker Orca can share adapter code but have separate release streams, catalog compatibility, package identities and qualification. Family membership is descriptive only. A data-only preset pack can target a compatible engine without creating another engine. Neither a shared printer nor matching preset names establish compatibility.
+
 Share a **Slic3r adapter toolkit** for common work such as packing meshes, resolving profile resources and collecting diagnostics. Keep the calls into each upstream tree, setting semantics and output handling in that engine's adapter. Compile it against that specific source revision. Do not impose a universal C++ ABI, require another engine to descend from Slic3r or expose replaceable internal algorithms as part of the plate protocol.
 
-Fetch official upstream source at a full commit SHA. [Pin and verify](../development/ci.md#dependency-pinning) all inputs, including submodules, dependencies, toolchains and profile resources. Keep recipes and minimal reviewed build-time patches in the SDK repository, not vendored source trees, rewritten slicing algorithms, maintained forks or opaque third-party binaries. Explain each patch and when it can be removed. Exclude desktop UI, networking plugins, device integrations and host-side post-processing. If a required behavior cannot be preserved, mark it unsupported rather than quietly changing the profile.
+Fetch each distribution's official source at a full commit SHA. [Pin and verify](../development/ci.md#dependency-pinning) all inputs, including submodules, dependencies, toolchains and profile resources. Keep recipes and minimal reviewed build-time patches in the SDK repository. Do not maintain a Prism3D fork of the slicer, vendor source trees, rewrite slicing algorithms or use opaque third-party binaries. Explain each patch and when it can be removed. Exclude desktop UI, networking plugins, device integrations and host-side post-processing. If a required behavior cannot be preserved, mark it unsupported rather than quietly changing the profile.
 
 Build a native reference from the same pinned upstream source and profiles as the WebAssembly target. Record any target-specific patches and flags. The reference is a test oracle, not a requirement to install a server executor or permission to run one. Existing native CLI isolation tests establish a different property and stay in place.
 
@@ -77,6 +79,7 @@ Before distribution, review the licenses of the actual engine, dependencies, glu
 - For each advertised engine, build and target, run differential tests in a real browser and against its same-source native reference. Use identical fixtures and effective profiles. Compare parsed layers, placement, extrusion, tools, material changes, settings effects and diagnostics, not just exit codes or file sizes. Document tolerances and any ignored nondeterministic metadata. Block unexplained differences.
 - Include independently known outcomes for transformed parts, paint, modifiers, unsupported settings and incompatible profiles. Measure load time, memory and slice time on representative plates. A native pass alone does not qualify a browser package.
 - Vary protocol, build and profile versions independently. Check incompatible requests fail before slicing and exact recipes identify a changed input. Rebuild from the source offer and check the shipped notices and artifact provenance.
+- Test two distributions on the same printer with overlapping version and preset names. Qualify each against its own native reference. Updating or withdrawing one must not change the other's recipes or approvals.
 - Review rejects imports from app internals, arbitrary package JavaScript, unpinned inputs or any test that contacts a printer.
 
 ## Pros and Cons of the Options
@@ -105,7 +108,7 @@ Before distribution, review the licenses of the actual engine, dependencies, glu
 
 [ADR 0034](0034-slicing.md) owns the editor and execution choices. [ADR 0002](0002-agpl.md) records Prism3D's license. The [native OrcaSlicer proof](../development/orca-server-slicer.md#proof-before-enablement) illustrates why runtime isolation and printer profile qualification are separate checks.
 
-The [SDK epic](https://github.com/prism3d-app/prism3d/issues/1581) tracks this contract. The existing [Slicer v2 Rust interface](../development/module-contracts.md#slicer-v2) is an in-process contract, not the SDK's public wire format.
+The [SDK epic](https://github.com/prism3d-app/prism3d-slicer/issues/4) tracks this contract. The existing [Slicer v2 Rust interface](../development/module-contracts.md#slicer-v2) is an in-process contract, not the SDK's public wire format.
 
 ## Amendments
 

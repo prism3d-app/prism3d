@@ -1,16 +1,15 @@
-import type { BuildStep } from "../build/build-step";
 import { Builder, type Built } from "../build/builder";
+import { CUT_UNAVAILABLE } from "../build/cut-preview";
 import type { FaceRepairSite } from "../build/face-repair";
 import type { Context } from "../design/change";
-import type { Design, NewId } from "../design/design";
+import type { Design } from "../design/design";
 import { faceLeaf, replaceFaceInput } from "../design/fields";
 import { DesignHistory } from "../design/history";
 import type { PartReference } from "../design/references";
 import { invalid, refuse } from "../design/refusal";
-import type { StepTypes } from "../design/step-types";
-import { type Engine, EngineFailure } from "../engine/engine";
+import { EngineFailure } from "../engine/engine";
 import { type Part, referenceTo } from "../engine/find";
-import type { Files } from "../package/package";
+import type { SessionOptions } from "./options";
 import type { Snapshot } from "./snapshot";
 
 export type { Snapshot, View } from "./snapshot";
@@ -19,25 +18,13 @@ type Result = Pick<Snapshot, "isBuilding" | "isPaused" | "view" | "failures" | "
   readonly repairSite?: FaceRepairSite | undefined;
 };
 
-export interface SessionOptions {
-  readonly design: Design;
-  readonly files?: Files | undefined;
-  readonly number?: number | undefined;
-  readonly types: StepTypes<BuildStep>;
-  readonly newId: NewId;
-  readonly start: () => Promise<Engine>;
-  /** Hears of each step before it is built. */
-  readonly onStep?: (step: string) => void;
-  /** For the log. The snapshot says what the person needs to know. */
-  readonly onFault: (error: unknown) => void;
-}
-
 /** One open design: it takes commands, and builds the newest state. It lasts until the design is closed. */
 export class DesignSession {
   readonly #history: DesignHistory;
   readonly #options: SessionOptions;
   readonly #listeners = new Set<() => void>();
   #builder: Promise<Builder> | undefined;
+  #failedBuilder: Builder | undefined;
   #result: Result = { isBuilding: false, isPaused: false, failures: new Map() };
   #viewed: { readonly design: Design; readonly builder?: Builder } | undefined;
   #snapshot: Snapshot;
@@ -71,20 +58,36 @@ export class DesignSession {
     if (this.#isClosed || seen !== this.#result.view?.number) return undefined;
     return this.#viewed?.builder?.measure(picks);
   }
-
   /** Never preview from a last good result belonging to a different design. */
   previewExtrude(seen: number, input: unknown) {
     const { number, design } = this.#history.state;
     if (this.#isClosed || seen !== number || seen !== this.#result.view?.number) return undefined;
+    return this.#preview(() => this.#viewed?.builder?.previewExtrude(design, input));
+  }
+  previewCut(seen: number, input: unknown, editing: unknown) {
+    const { number, design } = this.#history.state;
+    if (this.#isClosed || seen !== number || this.#result.isBuilding) return undefined;
+    if (seen === this.#result.view?.number)
+      return this.#preview(() => this.#viewed?.builder?.previewCut(design, input, editing, "shown")) ?? CUT_UNAVAILABLE;
+    // Only an edit to a failed cut can use the current failed build. The older view is never an input.
+    return this.#previewFailedCut(design, input, editing);
+  }
+  #previewFailedCut(design: Design, input: unknown, editing: unknown) {
+    const builder = this.#failedBuilder;
+    if (typeof editing !== "string" || !builder) return undefined;
+    const reason = this.#result.failures.get(editing)?.reason;
+    if (reason !== "cut" && reason !== "impossible") return CUT_UNAVAILABLE;
+    return this.#preview(() => builder.previewCut(design, input, editing, "failed")) ?? CUT_UNAVAILABLE;
+  }
+  #preview<T>(read: () => T): T | undefined {
     try {
-      return this.#viewed?.builder?.previewExtrude(design, input);
+      return read();
     } catch (error) {
       this.#forgetEngine();
       this.#stop(error);
       return undefined;
     }
   }
-
   prepareFaceRepair(seen: number) {
     return this.#isClosed || seen !== this.#history.state.number ? undefined : this.#result.repairSite?.draw();
   }
@@ -147,6 +150,7 @@ export class DesignSession {
 
   #rebuild(reuseView = true) {
     if (this.#isClosed) return;
+    this.#failedBuilder = undefined;
     const { number, design } = this.#history.state;
     // It opens to the result in its file, and no command can change it.
     if (this.#options.types.unavailable(design.steps).length) return;
@@ -199,10 +203,12 @@ export class DesignSession {
 
   #forgetEngine() {
     this.#builder = undefined;
+    this.#failedBuilder = undefined;
     if (this.#viewed) this.#viewed = { design: this.#viewed.design }; // Keep the drawing, not its solids.
   }
 
   #built(number: number, design: Design, builder: Builder, built: Built) {
+    this.#failedBuilder = built.ok ? undefined : builder;
     if (!built.ok) return this.#publish({ isBuilding: false, failures: built.failures, repairSite: built.repair });
     builder.show(built.bodies);
     this.#viewed = { design, builder };
@@ -226,7 +232,6 @@ export class DesignSession {
     const { repairSite, ...result } = this.#result;
     return { state, canUndo, canRedo, ...result, repair: repairSite?.target };
   }
-
   /** A listener that throws is not a fault in the engine, and the others still hear. */
   #tell(listener: () => void) {
     try {

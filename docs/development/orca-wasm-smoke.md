@@ -61,9 +61,9 @@ only the two runtime files. Its default command kills Node after
 the serial scheduler tests user cancellation.
 
 The [separate browser experiment](orca-browser-proof.md) tests translated
-3MF, local preview/download, privacy and cancellation. [Same-source comparison](https://github.com/prism3d-app/prism3d/issues/1590)
-and [browser limits](https://github.com/prism3d-app/prism3d/issues/1591)
-remain unproven. Do not use the smoke to claim full settings, placement,
+3MF, local preview/download, privacy and cancellation. See the
+[same-source comparison](orca-u1-comparison.md) and
+[browser limits](orca-browser-limits.md). Do not use the smoke to claim full settings, placement,
 tool-change, firmware or safety equivalence. See [ADR 0037](../adr/0037-slicing-sdk.md).
 
 ## Build identity and runtime boundary

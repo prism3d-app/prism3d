@@ -1,11 +1,12 @@
-import type { ExtrudeInput } from "../build/extrude";
+import type { CutInput, ExtrudeInput } from "../build/extrude";
 import { type Measurement, readMeasurement, type ViewPart } from "../build/measurement";
+import { type CutPreview, readCutPreview } from "./cut-preview";
 import type { Drawn } from "./drawing";
 import { LAST_WRITE, Requests } from "./requests";
 import type { DesignWorker } from "./start-worker";
 import type { Answer, FromWorker, SeparateDrawing, ToWorker } from "./worker-messages";
 
-export type WorkerNote = Exclude<FromWorker, SeparateDrawing | { type: "measured" }>;
+export type WorkerNote = Exclude<FromWorker, SeparateDrawing | { type: "measured" | "cut-preview-drawn" }>;
 type ChangeRequest = Extract<ToWorker, { type: "run" | "undo" | "redo" | "replace-face" }>;
 
 /** Request replies belong to one worker, not to the next one that opens the design. */
@@ -14,6 +15,7 @@ export class OpenWorker {
   readonly #files = new Requests<Blob>();
   readonly #repairs = new Requests<Drawn>();
   readonly #previews = new Requests<Drawn>();
+  readonly #cutPreviews = new Requests<CutPreview>();
   readonly #measurements = new Requests<Measurement>();
   #lastWrite: ReturnType<typeof setTimeout> | undefined;
 
@@ -25,6 +27,7 @@ export class OpenWorker {
     worker.addEventListener("message", ({ data }: MessageEvent<FromWorker>) => {
       if (data.type === "face-repair-drawn") return this.#repairs.answer(data.id, data.drawing);
       if (data.type === "extrude-preview-drawn") return this.#previews.answer(data.id, data.drawing);
+      if (data.type === "cut-preview-drawn") return this.#cutPreviews.answer(data.id, readCutPreview(data.preview));
       if (data.type === "measured") return this.#measurements.answer(data.id, readMeasurement(data.measurement));
       if (data.type === "packed") this.#files.answer(data.id, data.file);
       if (data.type === "answer") this.#changes.answer(data.id, data.outcome);
@@ -55,6 +58,17 @@ export class OpenWorker {
     return this.#previews.ask((id) => this.send({ type: "preview-extrude", id, seen, input }));
   }
 
+  async previewCut(seen: number, input: CutInput, editing?: string) {
+    this.#cutPreviews.drop();
+    try {
+      return await this.#cutPreviews.ask((id) => this.send({ type: "preview-cut", id, seen, input, editing }));
+    } catch {
+      // A request that could not be posted cannot answer.
+      this.#cutPreviews.drop();
+      return undefined;
+    }
+  }
+
   async measure(seen: number, picks: readonly ViewPart[], isShown: () => boolean) {
     this.#measurements.drop();
     if (!isShown()) return undefined;
@@ -79,6 +93,7 @@ export class OpenWorker {
     this.#files.drop();
     this.#repairs.drop();
     this.#previews.drop();
+    this.#cutPreviews.drop();
     this.#measurements.drop();
   }
 

@@ -12,7 +12,7 @@ import {
   type Profile,
   type Topology,
 } from "./engine";
-import { followed, groups, type Named, roundedNames } from "./history";
+import { followed, groups, type Named, ownSolids, roundedNames } from "./history";
 import { formOf, linesOf, smoothEdges } from "./look";
 import { angleBetween, measured, radiusOf, sizeOf } from "./measure";
 import { directionOf, isClosed, middleOf, onPlane, SAME } from "./outline";
@@ -22,7 +22,6 @@ import { PreparedStep } from "./prepared-step";
 /** History is asked for by hash. The answers used here are by place, so two equal hashes do no harm. */
 const HASHES = 2 ** 31 - 1;
 const operations = { join: BooleanOp.Fuse, cut: BooleanOp.Cut, keep: BooleanOp.Common };
-
 const distance = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
 /** The solid modeling engine. It runs in the design's worker, because one step can take a second. */
@@ -82,10 +81,12 @@ export class OcctEngine implements Engine {
       const history = this.#kernel.booleanOp(operations[how], [first], [second], options);
       const all = { shape: keep(history.result), names: followed(this.#kernel, inputs, history) };
       const allowsUnnamed = inputs.some((input) => input.allowsUnnamed);
-      return this.#kernel.getSubShapes(all.shape, "solid").map((solid) => {
-        const places = this.#kernel.subShapesIndexed(all.shape, solid, "face");
-        return this.#hold({ shape: solid, names: places.map((place) => all.names[place] ?? []), allowsUnnamed });
-      });
+      return ownSolids(
+        this.#kernel,
+        { ...all, allowsUnnamed },
+        (named) => this.#hold(named),
+        (solid) => this.release(solid),
+      );
     });
   }
 
@@ -212,9 +213,8 @@ export class OcctEngine implements Engine {
     try {
       if (!this.#kernel.isSolid(named.shape) || !this.#kernel.isValid(named.shape))
         throw new EngineFailure("impossible");
-      if (!named.allowsUnnamed && named.names.some((names) => !names.length)) {
+      if (!named.allowsUnnamed && named.names.some((names) => !names.length))
         throw new Error("The engine lost track of a face");
-      }
       return this.#own(named);
     } catch (error) {
       this.#kernel.release(named.shape);

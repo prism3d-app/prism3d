@@ -1,0 +1,288 @@
+import { beforeEach, expect, test } from "bun:test";
+import type { Mesh } from "@prism3d/shared/cad/result";
+import { isRecord } from "@prism3d/shared/cad/shape";
+import { waitFor } from "@testing-library/dom";
+import { OtherEngine } from "../../build/__tests__/steps";
+import { extrudeInputOf, extrusionInputOf } from "../../build/extrude";
+import type { Failure } from "../../build/failure";
+import { freshStorage } from "../../drafts/__tests__/fresh";
+import { type Body, EngineFailure } from "../../engine/engine";
+import { readPackage } from "../../package/package";
+import { STEP_TYPES } from "../../step-types";
+import { readCutPreview } from "../cut-preview";
+import type { CutPreview, OpenDesign } from "../open-design";
+import { body, cut, designWith, newOpen, plate, profile, view } from "./cut-fixture";
+import { LocalWorker } from "./workers";
+
+beforeEach(freshStorage);
+
+const outline = profile("s_outline", 10, 5, 10, 5);
+const input = cut().input;
+const savedCut = { ...plate, id: "s_cutout", version: 2, input };
+const unavailable: CutPreview = { status: "refused", reason: "unavailable" };
+
+test("only a self-contained cut packet with the target and removed solids can be shown", () => {
+  expect(readCutPreview({ status: "ready", drawing: { type: "drawn", status: "ready", bodies: [] } })).toEqual(
+    unavailable,
+  );
+  expect(readCutPreview({ status: "refused", reason: "other-target" })).toEqual(unavailable);
+  expect(
+    readCutPreview({ status: "ready", drawing: { type: "drawn", status: "ready", bodies: [{ id: "s_other/1" }] } }),
+  ).toEqual(unavailable);
+});
+
+async function packed(open: OpenDesign) {
+  const file = await open.pack();
+  if (!file) throw new Error("Expected a native package");
+  return file;
+}
+
+function meshes(preview: CutPreview | undefined) {
+  if (preview?.status !== "ready" || preview.drawing.status !== "ready") throw new Error("Expected a preview drawing");
+  return preview.drawing.bodies.map(({ id, mesh, parts }) => {
+    if (!mesh) throw new Error("Expected a self-contained mesh");
+    expect(parts).toBeUndefined();
+    return { id, mesh };
+  });
+}
+
+/** Volume of a closed triangle mesh from its signed tetrahedra with the origin. */
+function meshVolume({ points, triangles }: Mesh) {
+  const point = (at: number) => {
+    const start = (triangles[at] ?? Number.NaN) * 3;
+    return [points[start] ?? NaN, points[start + 1] ?? NaN, points[start + 2] ?? NaN] as const;
+  };
+  let sum = 0;
+  for (let at = 0; at < triangles.length; at += 3) {
+    const [ax, ay, az] = point(at);
+    const [bx, by, bz] = point(at + 1);
+    const [cx, cy, cz] = point(at + 2);
+    sum += ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
+  }
+  return Math.abs(sum / 6);
+}
+
+test("preview draws the explicitly targeted uncut solid, then only the volume that overlaps it", async () => {
+  const source = designWith(profile("s_outline", 25, 4, 10, 5));
+  source.steps.push({ ...plate, id: "s_preview", input: { ...plate.input, distance: "5 mm" } });
+  const engine = new OtherEngine();
+  const open = newOpen(source, engine);
+  try {
+    await view(open, 1, [body, "s_preview/1"]);
+    const shown = open.shown;
+    const drawing = open.drawing.bodies;
+    const before = await readPackage(await packed(open), STEP_TYPES);
+    const selected = cut("12 mm", "s_preview/1").input;
+    const preview = meshes(await open.previewCut(1, selected));
+    expect(preview.map(({ id }) => id)).toEqual(["s_preview1/1", "s_preview1/2"]);
+    expect(preview.map(({ mesh }) => meshVolume(mesh))).toEqual([expect.closeTo(3000, 6), expect.closeTo(125, 6)]);
+    expect(meshes(await open.previewCut(1, selected))).toEqual(preview);
+    expect(engine.held).toBe(2);
+    expect(open.shown).toBe(shown);
+    expect(open.drawing.bodies).toBe(drawing);
+    expect(await readPackage(await packed(open), STEP_TYPES)).toEqual(before);
+  } finally {
+    open.close();
+  }
+});
+
+test("a connected remainder can preview more than one removed solid", async () => {
+  const source = designWith(profile("s_outline", 12, 2, 6, 16));
+  source.steps.push(savedCut, profile("s_slot", 0, 7, 30, 5));
+  const engine = new OtherEngine();
+  const open = newOpen(source, engine);
+  try {
+    await view(open, 1);
+    const result = await open.previewCut(1, { ...input, profile: { kind: "step", step: "s_slot" }, distance: "3 mm" });
+    expect(meshes(result).map(({ mesh }) => meshVolume(mesh))).toEqual([
+      expect.closeTo(5040, 6),
+      expect.closeTo(180, 6),
+      expect.closeTo(180, 6),
+    ]);
+    expect(engine.held).toBe(2);
+  } finally {
+    open.close();
+  }
+});
+
+test.each([
+  ["split", profile("s_outline", 12, -5, 6, 30)],
+  ["empty", profile("s_outline", -5, -5, 40, 30)],
+  ["no-material", profile("s_outline", 30, 0, 5, 20)],
+] as const)("a refused %s preview does not commit or retain any cut solids", async (reason, tool) => {
+  const engine = new OtherEngine();
+  const open = newOpen(designWith(tool), engine);
+  try {
+    await view(open, 1);
+    const shown = open.shown;
+    const drawing = open.drawing.bodies;
+    expect(await open.previewCut(1, input)).toEqual({ status: "refused", reason });
+    expect(open.shown).toBe(shown);
+    expect(open.drawing.bodies).toBe(drawing);
+    expect(engine.held).toBe(1);
+  } finally {
+    open.close();
+  }
+});
+
+test("reopening a native file previews the cut against its pre-cut geometry", async () => {
+  const source = designWith(outline);
+  source.steps.push(savedCut);
+  const open = newOpen(source);
+  let reopened: OpenDesign | undefined;
+  try {
+    await view(open, 1);
+    reopened = newOpen(await packed(open));
+    await view(reopened, 1);
+    const saved = reopened.shown.state.design.steps.find(({ id }) => id === savedCut.id);
+    if (!saved) throw new Error("Expected the saved Cut step");
+    expect(extrusionInputOf(saved)).toEqual(input);
+    expect(extrudeInputOf(saved)).toBeUndefined();
+    expect(await reopened.previewCut(1, input)).toEqual({ status: "refused", reason: "no-material" });
+    const edited = await reopened.previewCut(1, { ...input, distance: "4 mm" }, saved.id);
+    expect(meshes(edited).map(({ mesh }) => meshVolume(mesh))).toEqual([
+      expect.closeTo(6000, 6),
+      expect.closeTo(200, 6),
+    ]);
+  } finally {
+    reopened?.close();
+    open.close();
+  }
+});
+
+test("reopening a cut never substitutes a different step, an available sketch, or an overlapping target", async () => {
+  const source = designWith(outline);
+  source.steps.push({ ...plate, id: "s_twin" }, savedCut, profile("s_later", 10, 5, 10, 5));
+  const open = newOpen(source);
+  try {
+    await view(open, 1, [body, "s_twin/1"]);
+    expect(await open.previewCut(1, input, plate.id)).toEqual(unavailable);
+    expect(await open.previewCut(1, cut("4 mm", "s_twin/1").input, savedCut.id)).toEqual(unavailable);
+    for (const step of ["s_base", "s_later"]) {
+      expect(await open.previewCut(1, { ...input, profile: { kind: "step", step } }, savedCut.id)).toEqual(unavailable);
+    }
+    expect(await open.previewCut(1, cut("4 mm", "s_plate/2").input)).toEqual(unavailable);
+  } finally {
+    open.close();
+  }
+});
+
+test("undo after a failed rebuild restores the shown cut's original input", async () => {
+  const source = designWith(outline);
+  source.steps.push(savedCut);
+  const open = newOpen(source);
+  try {
+    await view(open, 1);
+    await open.run({ type: "step.change", step: plate.id, input: { ...plate.input, distance: "0 mm" } });
+    await waitFor(() => expect(open.shown.failures.get(plate.id)).toEqual({ reason: "impossible", items: [] }));
+    expect(await open.previewCut(1, input, savedCut.id)).toBeUndefined();
+    expect(await open.previewCut(2, input, savedCut.id)).toEqual(unavailable);
+    open.undo();
+    await view(open, 3);
+    const preview = await open.previewCut(3, input, savedCut.id);
+    expect(meshes(preview).map(({ mesh }) => meshVolume(mesh))).toEqual([
+      expect.closeTo(6000, 6),
+      expect.closeTo(500, 6),
+    ]);
+  } finally {
+    open.close();
+  }
+});
+
+test("a saved failed cut previews from the current build prefix, not the older packed result", async () => {
+  const open = newOpen(designWith(profile("s_outline", -5, -5, 40, 30)));
+  const empty: Failure = { reason: "cut", outcome: "empty" };
+  let reopened: OpenDesign | undefined;
+  try {
+    await view(open, 1);
+    await open.run(cut());
+    await waitFor(() => expect(open.shown.failures.get(savedCut.id)).toEqual(empty));
+    await open.run({ type: "step.change", step: plate.id, input: { ...plate.input, distance: "8 mm" } });
+    const copy = newOpen(await packed(open));
+    reopened = copy;
+    await waitFor(() => expect(copy.shown.failures.get(savedCut.id)).toEqual(empty));
+    expect(copy.shown.view?.number).toBe(0);
+    const shown = copy.shown;
+    const edited = await copy.previewCut(1, { ...input, distance: "4 mm" }, savedCut.id);
+    expect(meshes(edited).map(({ mesh }) => meshVolume(mesh))).toEqual([
+      expect.closeTo(4800, 6),
+      expect.closeTo(2400, 6),
+    ]);
+    expect(copy.shown).toBe(shown);
+  } finally {
+    reopened?.close();
+    open.close();
+  }
+});
+
+function holdReply(worker: LocalWorker) {
+  const held = Promise.withResolvers<() => void>();
+  function delay(event: Event) {
+    if (!(event instanceof MessageEvent)) return;
+    const data: unknown = event.data;
+    if (!isRecord(data) || data["type"] !== "cut-preview-drawn") return;
+    event.stopImmediatePropagation();
+    worker.removeEventListener("message", delay);
+    held.resolve(() => worker.dispatchEvent(new MessageEvent("message", { data })));
+  }
+  worker.addEventListener("message", delay);
+  return held.promise;
+}
+
+test.each(["new state", "new preview", "close", "worker failure"])(
+  "a reply held across %s is discarded",
+  async (next) => {
+    const engine = new OtherEngine();
+    const worker = new LocalWorker({ start: async () => engine });
+    const reply = holdReply(worker);
+    const open = newOpen(designWith(outline), engine, worker);
+    try {
+      await view(open, 1);
+      const pending = open.previewCut(1, input);
+      const deliver = await reply;
+      expect(engine.held).toBe(1); // Nothing owned by the reply is still in the engine.
+      if (next === "close") open.close();
+      if (next === "worker failure") worker.break();
+      if (next === "new state") {
+        await open.run({ type: "step.change", step: plate.id, input: { ...plate.input, distance: "8 mm" } });
+        await view(open, 2);
+      }
+      if (next === "new preview") {
+        const updated = await open.previewCut(1, { ...input, distance: "2 mm" });
+        expect(meshes(updated).map(({ mesh }) => meshVolume(mesh))).toEqual([
+          expect.closeTo(6000, 6),
+          expect.closeTo(100, 6),
+        ]);
+      }
+      deliver();
+      expect(await pending).toBeUndefined();
+    } finally {
+      open.close();
+    }
+  },
+);
+
+test("a failed draw releases the tool, difference and intersection and permits another preview", async () => {
+  class DrawFault extends OtherEngine {
+    refuse = false;
+    override draw(solid: Body, tolerance: number) {
+      if (this.refuse) throw new EngineFailure("impossible");
+      return super.draw(solid, tolerance);
+    }
+  }
+  const engine = new DrawFault();
+  const open = newOpen(designWith(outline), engine);
+  try {
+    await view(open, 1);
+    engine.refuse = true;
+    expect(await open.previewCut(1, input)).toEqual(unavailable);
+    expect(engine.held).toBe(1);
+    engine.refuse = false;
+    expect(meshes(await open.previewCut(1, input)).map(({ mesh }) => meshVolume(mesh))).toEqual([
+      expect.closeTo(6000, 6),
+      expect.closeTo(500, 6),
+    ]);
+  } finally {
+    open.close();
+  }
+});

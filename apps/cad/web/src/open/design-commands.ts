@@ -1,8 +1,8 @@
-import type { ExtrudeInput } from "../build/extrude";
+import type { CutInput, ExtrudeInput } from "../build/extrude";
 import type { FacePick } from "../build/face-repair";
 import type { ViewPart } from "../build/measurement";
-import type { Drawn } from "./drawing";
 import type { OpenWorker } from "./open-worker";
+import { askCurrent } from "./requests";
 import type { Shown } from "./worker-messages";
 
 interface Site {
@@ -47,6 +47,17 @@ export class DesignCommands {
       (worker) => worker.previewExtrude(seen, input),
     );
 
+  /** Separate mesh-only drawing: uncut target first, then the solids the cut would remove. */
+  previewCut = (seen: number, input: CutInput, editing?: string) =>
+    this.#readDrawing(
+      seen,
+      () => {
+        const shown = this.site.shown();
+        return !shown.isBuilding && (editing !== undefined || shown.view?.number === seen);
+      },
+      (worker) => worker.previewCut(seen, input, editing),
+    );
+
   replaceFace = async (seen: number, part: FacePick) => {
     if (!this.site.shown().repair || !this.#canEdit(seen)) return undefined;
     return this.#forChange()?.change((id) => ({ type: "replace-face", id, seen, part }));
@@ -55,11 +66,8 @@ export class DesignCommands {
   undo = () => this.#step("undo");
   redo = () => this.#step("redo");
 
-  async #readDrawing(seen: number, isCurrent: () => boolean, ask: (worker: OpenWorker) => Promise<Drawn | undefined>) {
-    const worker = this.site.worker();
-    if (!worker || !this.#canEdit(seen) || !isCurrent()) return undefined;
-    const drawing = await ask(worker);
-    return worker === this.site.worker() && this.#canEdit(seen) && isCurrent() ? drawing : undefined;
+  #readDrawing<T>(seen: number, isCurrent: () => boolean, ask: (worker: OpenWorker) => Promise<T | undefined>) {
+    return askCurrent(() => (this.#canEdit(seen) && isCurrent() ? this.site.worker() : undefined), ask);
   }
 
   #canEdit(seen: number) {

@@ -362,6 +362,29 @@ test("see-through composites surfaces without writing depth, leaves edges solid,
   }
 });
 
+test("a single translucent body leaves other colored bodies opaque and does not reupload their geometry", () => {
+  const { canvas, gl, paint, dispose } = display();
+  const view = new Viewport(canvas);
+  const marked = { ...body, id: bodyId("marked"), color: red };
+  const states: (number | undefined)[] = [];
+  gl.drawElements.mockImplementation(() => {
+    states.push(gl.uniform1f.mock.calls.findLast(([name]) => name === "opacity")?.[1]);
+  });
+  try {
+    expect(view.setBodies([{ ...body, translucent: true }, marked])).toBe("ready");
+    paint();
+    expect(states.splice(0)).toEqual([1, 0.22]);
+    expect(gl.bufferData).toHaveBeenCalledTimes(2);
+    expect(view.setBodies([body, marked])).toBe("ready");
+    paint();
+    expect(states).toEqual([1, 1]);
+    expect(gl.bufferData).toHaveBeenCalledTimes(2);
+  } finally {
+    view.dispose();
+    dispose();
+  }
+});
+
 test("lines and tints are drawn over the bodies, and only what is new is uploaded", () => {
   const { canvas, gl, paint, dispose } = display();
   const view = new Viewport(canvas);
