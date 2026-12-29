@@ -36,6 +36,8 @@ export async function openSettings(
           });
         case "/api/people":
           return route.fulfill({ json: { you: "fixture", people: [], invites: [] } });
+        case "/api/session/hosted-links":
+          return route.fulfill({ status: 404 });
         case "/api/identity-providers":
           if (role === "admin") return route.fulfill({ json: [] });
           break;

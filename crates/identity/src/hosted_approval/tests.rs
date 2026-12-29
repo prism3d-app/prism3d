@@ -294,6 +294,30 @@ async fn a_signed_result_cannot_substitute_request_nonce_origin_or_purpose() {
 }
 
 #[tokio::test]
+async fn a_signed_result_requires_a_supported_provider() {
+    let mut fixture = Fixture::new();
+    let mut pending = fixture.home_approval(ApprovalPurpose::SignIn);
+    let mut missing = fixture.home_result(&pending);
+    let mut unsupported = missing.clone();
+    unsupported["provider"] = json!("other");
+    missing.as_object_mut().unwrap().remove("provider");
+    let host = &fixture.home.host;
+    for claims in [missing, unsupported] {
+        let result = delivered(host, &pending, fixture.broker.sign(&claims)).await;
+        assert!(matches!(
+            host.finish(
+                &mut pending,
+                result,
+                &fixture.browser,
+                &fixture.tab,
+                time(1004)
+            ),
+            Err(ApprovalError::Unverified(_))
+        ));
+    }
+}
+
+#[tokio::test]
 async fn only_the_pinned_issuer_and_exact_signing_key_can_supply_a_result() {
     let mut fixture = Fixture::new();
     let mut pending = fixture.home_approval(ApprovalPurpose::SignIn);

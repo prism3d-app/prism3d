@@ -72,8 +72,10 @@ device grant. All messages use authenticated HTTPS.
    using fresh client authentication. Respect retry intervals and back off on
    errors without extending expiry. The signed, short-lived result contains
    the fixed issuer, installation audience, installation-specific subject,
-   request ID, nonce, origin, action, issued/expiry times, unique result ID
-   and authentication time when verified. No browser relay of that assertion.
+   verified provider kind (`google` or `github`), request ID, nonce, origin,
+   action, issued/expiry times, unique result ID and authentication time when
+   verified. The provider kind labels a local link; it does not grant access
+   or identify the upstream account. No browser relay of that assertion.
    Verify all fields and signature before use. Refuse unknown, expired,
    cancelled or mismatched results. Polling alone never creates a local session.
 5. **Finish locally.** Require the initiating browser and tab proofs, check
