@@ -1,4 +1,4 @@
-import type { ViewportBox, ViewportClick, ViewportPoint } from "@prism3d/shared/viewport";
+import { NO_MARKS, type ViewportBox, type ViewportClick, type ViewportPoint } from "@prism3d/shared/viewport";
 import type { ViewportView } from "@prism3d/shared/viewport-view";
 import type { ReactiveController } from "lit";
 import type { InspectionAppearance } from "../../section/appearance";
@@ -89,6 +89,13 @@ export class Picking implements ReactiveController {
 
   hostUpdated() {
     const view = this.host.querySelector<ViewportView>("viewport-view") ?? undefined;
+    if (this.host.extruding) {
+      if (view && this.#marked.view) {
+        view.marks = NO_MARKS;
+        this.#marked = {};
+      }
+      return;
+    }
     const selection = this.#selection;
     if (!view || !selection) return;
     const { models, picked, wanted } = selection;
@@ -163,6 +170,7 @@ export class Picking implements ReactiveController {
   };
 
   #click = ({ detail }: CustomEvent<ViewportClick>) => {
+    if (this.host.extruding) return;
     const part = this.#partAt(detail);
     if (this.repair.phase) {
       this.repair.pick(part);
@@ -191,7 +199,7 @@ export class Picking implements ReactiveController {
   };
 
   #context = (event: CustomEvent<ViewportPoint>) => {
-    if (this.repair.phase) return;
+    if (this.repair.phase || this.host.extruding) return;
     const view = this.#view;
     const selection = this.#selection;
     const canvas = view?.querySelector("canvas");
@@ -206,7 +214,7 @@ export class Picking implements ReactiveController {
   };
 
   #key = (event: KeyboardEvent) => {
-    if (!isClear(event)) return;
+    if (this.host.extruding || !isClear(event)) return;
     if (this.menu.close() || this.repair.cancel() || this.inspection.escape()) return event.preventDefault();
     const selection = this.#selection;
     if (!selection) return;

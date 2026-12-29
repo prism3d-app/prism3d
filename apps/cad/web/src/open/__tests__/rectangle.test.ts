@@ -1,15 +1,13 @@
 import { beforeEach, expect, test } from "bun:test";
 import { waitFor } from "@testing-library/dom";
-import { types as fixtureTypes, raised } from "../../build/__tests__/steps";
+import { type ExtrudeInput, extrudeInputOf } from "../../build/extrude";
 import { type Design, EMPTY_DESIGN } from "../../design/design";
-import { readStepInput, StepTypes } from "../../design/step-types";
+import { readStepInput } from "../../design/step-types";
 import { freshStorage } from "../../drafts/__tests__/fresh";
 import { engine } from "../../engine/__tests__/model";
-import { rectangleStep } from "../../sketch/rectangle";
 import { sketchStep } from "../../sketch/sketch";
-import { STEP_TYPES } from "../../step-types";
 import { OpenDesign } from "../open-design";
-import { type Given, LocalWorker } from "./workers";
+import { LocalWorker } from "./workers";
 
 beforeEach(freshStorage);
 
@@ -21,13 +19,8 @@ const DESIGN: Design = {
 const INPUT = { shape: "rectangle", plane: "xz", x: "-3 mm", y: "1 in", width: "side * 2", height: "8 mm" };
 const CIRCLE = { shape: "circle", plane: "yz", x: "2 mm", y: "1 in", diameter: "side" };
 
-const open = (source: Design | Blob = DESIGN, given: Given = {}) =>
-  new OpenDesign(
-    "Bracket",
-    source,
-    { profile: "maker" },
-    () => new LocalWorker({ start: async () => engine, ...given }),
-  );
+const open = (source: Design | Blob = DESIGN) =>
+  new OpenDesign("Bracket", source, { profile: "maker" }, () => new LocalWorker({ start: async () => engine }));
 
 const add = (width = INPUT.width) => ({
   type: "step.add",
@@ -85,54 +78,57 @@ test("the worker refuses a unitless width but keeps an impossible rectangle unti
   }
 });
 
-test("a later step can extrude the worker's resolved rectangle on its chosen plane", async () => {
-  const sketch = STEP_TYPES.latest("sketch");
-  const extrude = fixtureTypes.latest("extrude");
-  if (!sketch || !extrude) throw new Error("Expected sketch and test extrusion types");
-  const raisedStep = raised("s_solid", ID, "5 mm");
-  const opened = open(DESIGN, { types: new StepTypes([sketch, extrude]) });
+const EXTRUDE: ExtrudeInput = { profile: { kind: "step", step: ID }, distance: "side / 4" };
+const raise = {
+  type: "step.add",
+  step: "extrude",
+  id: "s_solid",
+  name: "Solid",
+  input: EXTRUDE,
+};
+
+test("a later step extrudes the worker's resolved rectangle in its plane's positive normal direction", async () => {
+  const opened = open();
   try {
     expect(await opened.run(add())).toEqual({ ok: true, value: [ID] });
-    expect(
-      await opened.run({
-        type: "step.add",
-        step: raisedStep.type,
-        id: raisedStep.id,
-        name: "Solid",
-        input: raisedStep.input,
-      }),
-    ).toEqual({ ok: true, value: ["s_solid"] });
+    expect(await opened.run(raise)).toEqual({ ok: true, value: ["s_solid"] });
     await waitFor(() => expect(opened.shown.view).toEqual({ number: 3, bodies: ["s_solid/1"] }));
     const measured = await opened.measure(3, [{ body: "s_solid/1", kind: "body", index: 0 }]);
     if (measured?.kind !== "body") throw new Error("Expected a solid measurement");
     expect(measured.sizeMm[0]).toBeCloseTo(40, 6);
     expect(measured.sizeMm[1]).toBeCloseTo(5, 6);
     expect(measured.sizeMm[2]).toBeCloseTo(8, 6);
+    const ys = opened.drawing.bodies[0]?.geometry.points.filter((_, at) => at % 3 === 1) ?? [];
+    expect([Math.min(...ys), Math.max(...ys)]).toEqual([-5, 0]);
   } finally {
     opened.close();
   }
 });
 
-test("a circle saves formula text, reopens, and is a true circular profile for later steps", async () => {
-  const extrude = fixtureTypes.latest("extrude");
-  if (!extrude) throw new Error("Expected the extrusion fixture");
-  const given = { types: new StepTypes([rectangleStep, sketchStep, extrude]) };
-  const opened = open(DESIGN, given);
+test("a reopened extrusion retains both formula inputs and rebuilds a true circular body", async () => {
+  const opened = open();
   let restored: OpenDesign | undefined;
   try {
     expect(await opened.run({ ...add(), name: "Circle", input: CIRCLE })).toEqual({ ok: true, value: [ID] });
+    expect(await opened.run(raise)).toEqual({ ok: true, value: ["s_solid"] });
     const file = await opened.pack();
-    if (!file) throw new Error("Expected a sketch package");
-    restored = open(file, given);
-    expect(await restored.opened).toBeUndefined();
-    expect(restored.shown.state.design.steps[0]).toMatchObject({ version: 2, input: CIRCLE });
-    const step = raised("s_solid", ID, "5 mm");
-    expect(
-      await restored.run({ type: "step.add", step: step.type, id: step.id, name: step.name, input: step.input }),
-    ).toMatchObject({ ok: true });
-    const design = restored;
-    await waitFor(() => expect(design.shown.view?.bodies).toEqual(["s_solid/1"]));
-    const measured = await design.measure(design.shown.state.number, [{ body: "s_solid/1", kind: "body", index: 0 }]);
+    if (!file) throw new Error("Expected a package");
+    const reading = open(file);
+    restored = reading;
+    expect(await reading.opened).toBeUndefined();
+    await waitFor(() =>
+      expect(reading.shown).toMatchObject({
+        isBuilding: false,
+        view: { number: 1, bodies: ["s_solid/1"] },
+        failures: new Map(),
+      }),
+    );
+    const [sketch, extrude] = reading.shown.state.design.steps;
+    expect(sketch).toMatchObject({ version: 2, input: CIRCLE });
+    if (!extrude) throw new Error("Expected a saved extrusion");
+    expect(extrude).toMatchObject({ id: "s_solid", type: "extrude", version: 1 });
+    expect(extrudeInputOf(extrude)).toEqual(EXTRUDE);
+    const measured = await reading.measure(1, [{ body: "s_solid/1", kind: "body", index: 0 }]);
     if (measured?.kind !== "body") throw new Error("Expected a body");
     expect(measured.sizeMm[0]).toBeCloseTo(5, 6);
     expect(measured.sizeMm[1]).toBeCloseTo(20, 6);

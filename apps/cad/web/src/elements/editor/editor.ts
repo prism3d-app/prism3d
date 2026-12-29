@@ -4,6 +4,7 @@ import type { OpenDesign } from "../../open/open-design";
 import type { PartKind } from "../../select/parts";
 import { BodyTree } from "./bodies";
 import { documentBar } from "./document-bar";
+import { CadExtrude } from "./extrude";
 import { FaceRepair } from "./face-repair";
 import { CadInspection } from "./inspection";
 import { CadMeasure } from "./measure";
@@ -45,9 +46,11 @@ export class CadEditor extends LitElement {
   readonly #repair = new FaceRepair(this);
   readonly #inspection = new CadInspection(this);
   readonly #measure = new CadMeasure(this, () => !this.#repair.phase && !this.#inspection.section);
-  readonly #sketch = new CadSketch(
+  readonly #sketch: CadSketch = new CadSketch(this, () => !this.#extrude.active && this.#canModel());
+  readonly #extrude: CadExtrude = new CadExtrude(
     this,
-    () => !this.#repair.phase && !this.#inspection.section && !this.#measure.active,
+    () => !this.#sketch.active && this.#canModel(),
+    this.#sketch.edit,
   );
   readonly #viewport = new CadViewport(this, this.#inspection, this.#repair, this.#measure);
   readonly #menu = new PartMenu(this, this.#inspection);
@@ -84,6 +87,16 @@ export class CadEditor extends LitElement {
     return this.#repair.drawing ?? this.design?.drawing;
   }
 
+  get extruding() {
+    return this.#extrude.active;
+  }
+  get viewBodies() {
+    return this.#extrude.viewBodies(this.drawing?.bodies ?? []);
+  }
+  #canModel() {
+    return !this.#repair.phase && !this.#inspection.section && !this.#measure.active;
+  }
+
   override connectedCallback() {
     super.connectedCallback();
     this.ownerDocument.addEventListener("keydown", this.#key);
@@ -102,6 +115,7 @@ export class CadEditor extends LitElement {
   protected override willUpdate(changed: PropertyValues) {
     if (changed.has("design") && this.isConnected) {
       this.#sketch.reset();
+      this.#extrude.reset();
       this.#bodies.clear();
       this.#menu.close(false);
       this.#inspection.reset();
@@ -128,11 +142,11 @@ export class CadEditor extends LitElement {
 
   #key = (event: KeyboardEvent) => {
     if (event.defaultPrevented) return;
-    if (this.#sketch.escape(event)) {
+    if (this.#sketch.escape(event) || this.#extrude.escape(event)) {
       event.preventDefault();
       return;
     }
-    if (this.#sketch.active || !isPanelShortcut(event)) return;
+    if (this.#sketch.active || this.extruding || !isPanelShortcut(event)) return;
     event.preventDefault();
     this.#togglePanel();
   };
@@ -170,35 +184,38 @@ export class CadEditor extends LitElement {
     const { shown } = design;
     const isSlow = this.#slow.isSlow(shown.isBuilding);
     const sketching = this.#sketch.active;
+    const modeling = sketching || this.extruding;
     return html`
       ${documentBar(design, () => this.runtime ?? runtimeFor(this.ownerDocument), {
         canSave: this.canSave,
-        sketching,
+        modeling,
         open: this.#close,
         save: this.#save,
       })}
       <div class="cad-editor-tools" role="toolbar" aria-label="Tools">
         ${
-          sketching
+          modeling
             ? nothing
             : html`
           <button type="button" class="chip" @click=${this.#togglePanel}>${hasPanel ? "Hide steps" : "Show steps"}</button>`
         }
-        ${this.#sketch.tool()}
-        ${sketching ? nothing : this.#measure.tool()}
+        ${this.extruding ? nothing : this.#sketch.tool()}
+        ${sketching ? nothing : this.#extrude.tool()}
+        ${modeling ? nothing : this.#measure.tool()}
       </div>
       <section class="cad-editor-view" aria-label="Design" aria-busy=${shown.isBuilding}>
         <div ?hidden=${sketching}>
           ${this.#viewport.render()}
           <div class="cad-editor-box-layer">${boxView(this.#picking.box)}</div>
           ${this.#inspection.renderHandle(this.#viewport.view)}
-          ${hasPanel ? this.#panel(design) : nothing} ${messages(design, isSlow, this.#edit, this.#repair)}
+          ${hasPanel || this.extruding ? this.#panel(design) : nothing}
+          ${this.extruding ? this.#extrude.render(this.#viewport.view) : messages(design, isSlow, this.#edit, this.#repair)}
           ${this.#menu.render()}
         </div>
         ${this.#sketch.render()}
       </section>
       <footer class="cad-editor-status">
-        ${sketching ? this.#sketch.status() : selectionStatus(design, isSlow, this.#picking, this.#inspection, this.#repair)}
+        ${sketching ? this.#sketch.status() : this.extruding ? this.#extrude.status() : selectionStatus(design, isSlow, this.#picking, this.#inspection, this.#repair)}
         <p class="cad-editor-note cad-editor-shortcut">
           <kbd class="cad-editor-key">Shift+H</kbd> ${hasPanel ? "Hide panels" : "Show panels"}
         </p>
@@ -214,8 +231,14 @@ export class CadEditor extends LitElement {
       preview?.bodies.map(({ id }) => id),
     );
     return panel(design.shown, rows, this.#repair.phase ? this.#repair.offer?.step : undefined, (step) =>
-      this.#sketch.canEdit(step) ? () => this.#sketch.edit(step) : undefined,
+      this.extruding ? undefined : this.#stepAction(step),
     );
+  }
+
+  #stepAction(step: Parameters<CadSketch["canEdit"]>[0]) {
+    if (this.#sketch.canEdit(step)) return () => this.#sketch.edit(step);
+    if (this.#extrude.canEdit(step)) return () => this.#extrude.edit(step);
+    return undefined;
   }
 }
 

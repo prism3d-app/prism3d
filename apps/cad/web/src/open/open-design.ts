@@ -1,4 +1,5 @@
 import type { OpenSession } from "@prism3d/shared/runtime";
+import type { ExtrudeInput } from "../build/extrude";
 import type { FacePick } from "../build/face-repair";
 import type { Measurement, ViewPart } from "../build/measurement";
 import { type Design, EMPTY_DESIGN } from "../design/design";
@@ -6,10 +7,10 @@ import { type Drawn, DrawStore } from "./drawing";
 import { InLibrary } from "./in-library";
 import type { Place } from "./keeper";
 import { OpenWorker, type WorkerNote } from "./open-worker";
-import { keepDrawing, type Origin, opening, placeOf, reopening, workerFailed } from "./origin";
+import { keepDrawing, type Origin, opening, openingMessage, placeOf, reopening, workerFailed } from "./origin";
 import { nameOf, type SavedDesign } from "./saved-design";
 import { startWorker } from "./start-worker";
-import type { Answer, Refused, Shown, ToWorker } from "./worker-messages";
+import type { Answer, Refused, Shown } from "./worker-messages";
 
 export const CAD_ADDRESS = "/workspace/cad";
 
@@ -27,13 +28,10 @@ export class OpenDesign implements OpenSession {
   #isClosed = false;
   #hasChanged = false;
   #place: Place | undefined;
-  #settle: (refused: Refused | undefined) => void = () => undefined;
+  readonly #opening = Promise.withResolvers<Refused | undefined>();
   /** Settles once there is a design to show, with why there is not when the file cannot be opened. */
-  readonly opened = new Promise<Refused | undefined>((resolve) => {
-    this.#settle = resolve;
-  });
+  readonly opened = this.#opening.promise;
 
-  /** `source` is the design to start with, or a `.cad` file to read it from. */
   constructor(
     name: string,
     private readonly source: Design | Blob,
@@ -107,24 +105,34 @@ export class OpenDesign implements OpenSession {
   }
 
   /** A separate drawing of the input to the failed step, not a change to the shown model. */
-  async prepareFaceRepair(seen: number): Promise<Drawn | undefined> {
-    const worker = this.#worker;
-    if (!worker || !this.#canRepair(seen)) return undefined;
-    const drawing = await worker.prepareFaceRepair(seen);
-    return worker === this.#worker && this.#canRepair(seen) ? drawing : undefined;
+  prepareFaceRepair(seen: number) {
+    const isCurrent = () => Boolean(this.shown.repair);
+    return this.#readDrawing(seen, isCurrent, (worker) => worker.prepareFaceRepair(seen));
+  }
+
+  /** A separate drawing with just the candidate body, from the current design state. */
+  previewExtrude(seen: number, input: ExtrudeInput) {
+    const isCurrent = () => this.#shown.view?.number === seen && !this.#shown.stopped;
+    return this.#readDrawing(seen, isCurrent, (worker) => worker.previewExtrude(seen, input));
   }
 
   async replaceFace(seen: number, part: FacePick): Promise<Answer | undefined> {
-    if (!this.#canRepair(seen)) return undefined;
+    if (!this.shown.repair || !this.#canEdit(seen)) return undefined;
     return this.#forChange()?.change((id) => ({ type: "replace-face", id, seen, part }));
   }
 
   undo = () => this.#step("undo");
-
   redo = () => this.#step("redo");
 
-  #canRepair(seen: number) {
-    return this.shown.repair && !this.#shown.unavailable && seen === this.#shown.state.number;
+  async #readDrawing(seen: number, isCurrent: () => boolean, ask: (worker: OpenWorker) => Promise<Drawn | undefined>) {
+    const worker = this.#worker;
+    if (!worker || !this.#canEdit(seen) || !isCurrent()) return undefined;
+    const drawing = await ask(worker);
+    return worker === this.#worker && this.#canEdit(seen) && isCurrent() ? drawing : undefined;
+  }
+
+  #canEdit(seen: number) {
+    return !this.#isClosed && !this.editing?.readOnly && !this.#shown.unavailable && seen === this.#shown.state.number;
   }
 
   #forChange() {
@@ -148,7 +156,7 @@ export class OpenDesign implements OpenSession {
     const number = this.#library.save(saved, file);
     this.#name = nameOf(saved.fileName);
     this.#place &&= { ...this.#place, name: this.#name, saved };
-    this.#send({ type: "saved", number, name: this.#name, revision: saved });
+    this.#worker?.send({ type: "saved", number, name: this.#name, revision: saved });
     this.#follow();
     this.#tell();
   }
@@ -161,13 +169,13 @@ export class OpenDesign implements OpenSession {
   pause() {
     if (!this.#shown.isBuilding) return;
     this.#show({ ...this.#shown, isBuilding: false, isPaused: true });
-    this.#send({ type: "pause" });
+    this.#worker?.send({ type: "pause" });
   }
 
   /** Build again after a pause, or after the engine stopped. When the worker itself is gone, another one opens the design as it was. */
   retry() {
     if (this.#isClosed) return;
-    if (this.#worker) return this.#send({ type: "retry" });
+    if (this.#worker) return this.#worker.send({ type: "retry" });
     const next = reopening(this.#shown);
     this.#library.restart(this.#shown.state.number, next.state.number);
     this.#show(next);
@@ -193,13 +201,8 @@ export class OpenDesign implements OpenSession {
       () => worker === this.#worker && this.#fail("failed"),
     );
     this.#worker = worker;
-    const { source } = this;
-    const keeping = { place: this.#place, isChanged: this.#shown.kept !== undefined, number: this.#shown.state.number };
-    if (source instanceof Blob) this.#send({ type: "read", file: source, design, ...keeping });
-    else this.#send({ type: "open", design: design ?? source, ...keeping });
+    worker.send(openingMessage(this.source, design, this.#shown, this.#place));
   }
-
-  #send = (message: ToWorker) => this.#worker?.send(message);
 
   #receive(message: WorkerNote) {
     if (message.type === "closed") return this.#end();
@@ -213,14 +216,11 @@ export class OpenDesign implements OpenSession {
       const next: Shown = this.isAtRisk && shown.kept !== "kept" ? { ...shown, kept: "failed" } : shown;
       this.#show(keepDrawing(next, this.#shown, this.drawing.bodies.length > 0));
       this.#follow();
-      return this.#settle(undefined);
+      return this.#opening.resolve(undefined);
     }
     if (message.type === "changed") return this.#show({ ...this.#shown, ...message.change });
     if (message.type === "refused") return this.#fail(message.reason);
-    if (message.type === "packed") {
-      if (message.file) this.#library.packed(message.file, message.number);
-      return;
-    }
+    if (message.type === "packed") return message.file && this.#library.packed(message.file, message.number);
     this.#tell();
   }
 
@@ -228,7 +228,7 @@ export class OpenDesign implements OpenSession {
     this.#end();
     if (this.#isClosed) return;
     this.#show(workerFailed(this.#shown));
-    this.#settle(reason);
+    this.#opening.resolve(reason);
   }
 
   #end() {

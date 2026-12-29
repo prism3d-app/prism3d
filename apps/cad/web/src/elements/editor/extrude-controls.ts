@@ -1,0 +1,125 @@
+import type { ViewportView } from "@prism3d/shared/viewport-view";
+import { html, nothing, svg } from "lit";
+import type { Step, Units } from "../../design/design";
+import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
+import type { SketchShape } from "../../sketch/sketch";
+import { extrusionGuide, inside } from "./extrude-geometry";
+import type { ExtrudeHandle } from "./extrude-handle";
+import { tools } from "./sketch-input";
+import { sheetArea, sketchSheet } from "./sketch-sheet";
+import "./extrude.css";
+
+export interface Choice {
+  readonly step: Step;
+  readonly shape?: SketchShape | undefined;
+}
+
+export function extrudeStatus(picking: boolean, editing: boolean) {
+  const message = picking
+    ? "Select a closed profile to extrude"
+    : editing
+      ? "Extrude preview · Changes not saved"
+      : "Extrude preview · Not added yet";
+  return html`<p class="cad-editor-selection">${message}</p>`;
+}
+
+export function profileChoice(
+  choices: readonly Choice[],
+  shown: Choice | undefined,
+  pointTo: (choice: Choice) => void,
+  choose: (choice: Choice) => void,
+  edit: (step: Step) => void,
+) {
+  const shape = shown?.shape;
+  return html`
+    ${
+      shape
+        ? html`<div class="cad-editor-extrude-sheet">
+      ${sketchSheet({
+        area: sheetArea(shape),
+        plane: shape.plane,
+        shape,
+        corner: undefined,
+        pending: false,
+        sizeOnRelease: false,
+        click: (point) => {
+          if (inside(shape, point)) choose(shown);
+        },
+        move: () => undefined,
+      })}
+    </div>`
+        : nothing
+    }
+    <section class="cad-editor-extrude-card" aria-label="Choose an extrusion profile">
+      <h2 class="cad-editor-inspection-title">Extrude</h2>
+      <p>${choices.length ? "Choose the area inside a closed sketch." : "No closed sketch selected. Make a sketch first."}</p>
+      ${choices.map(
+        (choice) => html`
+        <button class="chip cad-editor-extrude-profile" type="button" @focus=${() => pointTo(choice)}
+          @pointerenter=${() => pointTo(choice)} @click=${() => choose(choice)}>
+          ${choice.step.name}${choice.shape ? ` · ${tools[choice.shape.shape]}` : ""}
+        </button>`,
+      )}
+      ${
+        shown && !shape
+          ? html`<p class="cad-editor-inspection-error" role="alert">
+        ${shown.step.enabled ? "This sketch does not have a usable closed outline." : "This sketch is disabled."}</p>
+        ${shown.step.enabled ? html`<button type="button" data-action="secondary" @click=${() => edit(shown.step)}>Edit sketch</button>` : nothing}`
+          : nothing
+      }
+      <p class="cad-editor-inspection-note">Enter selects the focused profile · Esc cancels</p>
+    </section>`;
+}
+
+interface DepthOptions {
+  readonly depth: string;
+  readonly units: Units;
+  readonly editing?: string | undefined;
+  readonly issue?: string | undefined;
+  readonly pending: boolean;
+  readonly move: (depth: string) => void;
+  readonly submit: () => void;
+}
+
+export function depthPreview(
+  view: ViewportView | undefined,
+  shape: SketchShape,
+  depth: number,
+  handle: ExtrudeHandle,
+  pending: boolean,
+  submit: () => void,
+) {
+  const canvas = view?.querySelector("canvas");
+  const sight = view?.sight;
+  if (!canvas || !sight) return nothing;
+  const guide = extrusionGuide(shape, depth, sight);
+  return html`
+    ${svg`<svg class="cad-editor-extrude-guide" aria-hidden="true">
+      <polygon class="cad-editor-extrude-outline" points=${guide.base} />
+      <polygon class="cad-editor-extrude-outline" data-preview points=${guide.top} />
+    </svg>`}
+    ${handle.render(guide.handle, depth, canvas.clientWidth, canvas.clientHeight, pending, submit)}
+  `;
+}
+
+export function depthControls({ depth, units, editing, issue, pending, move, submit }: DepthOptions) {
+  return html`
+    <form class="cad-editor-extrude-card" aria-label="Extrude" @submit=${(event: SubmitEvent) => {
+      event.preventDefault();
+      submit();
+    }}>
+      <h2 class="cad-editor-inspection-title">${editing ?? "Extrude"}</h2>
+      <div class="cad-editor-extrude-fields">
+        <label class="cad-editor-inspection-field">Depth
+          <input id="cad-extrude-depth" class="cad-editor-inspection-input" type="text" autocomplete="off"
+            maxlength=${MAX_FORMULA_LENGTH} placeholder=${units} .value=${depth} ?disabled=${pending}
+            aria-invalid=${Boolean(issue)} @input=${(event: Event) => {
+              if (event.currentTarget instanceof HTMLInputElement) move(event.currentTarget.value);
+            }}>
+        </label>
+        <div class="cad-editor-inspection-field"><span class="cad-editor-inspection-note">Result</span><span>New body</span></div>
+      </div>
+      ${issue ? html`<p class="cad-editor-inspection-error" role="alert">${issue}</p>` : nothing}
+      <p class="cad-editor-inspection-note">Drag the arrow or type a depth. Releasing or pressing Enter ${editing ? "updates" : "adds"} the step. Esc cancels.</p>
+    </form>`;
+}

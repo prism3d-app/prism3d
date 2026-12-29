@@ -1,39 +1,18 @@
 import type { BuildStep } from "../build/build-step";
-import { Builder, type Built, type BuiltBody } from "../build/builder";
-import type { FaceRepair, FaceRepairSite } from "../build/face-repair";
-import type { Failure } from "../build/failure";
+import { Builder, type Built } from "../build/builder";
+import type { FaceRepairSite } from "../build/face-repair";
 import type { Context } from "../design/change";
 import type { Design, NewId } from "../design/design";
 import { faceLeaf, replaceFaceInput } from "../design/fields";
-import { DesignHistory, type DesignState } from "../design/history";
+import { DesignHistory } from "../design/history";
 import type { PartReference } from "../design/references";
 import { invalid, refuse } from "../design/refusal";
 import type { StepTypes } from "../design/step-types";
 import { type Engine, EngineFailure } from "../engine/engine";
 import { type Part, referenceTo } from "../engine/find";
+import type { Snapshot } from "./snapshot";
 
-export interface View {
-  /** The state it was built from. It is older than the design while that builds, and when a step fails. */
-  readonly number: number;
-  readonly bodies: readonly BuiltBody[];
-}
-
-export interface Snapshot {
-  readonly state: DesignState;
-  readonly canUndo: boolean;
-  readonly canRedo: boolean;
-  readonly isBuilding: boolean;
-  /** The person stopped building. The view stays as it is until `retry`, or until the design is what it shows again. */
-  readonly isPaused: boolean;
-  /** The last result in which every step worked. */
-  readonly view?: View | undefined;
-  /** The steps that failed in the newest result, and why. */
-  readonly failures: ReadonlyMap<string, Failure>;
-  /** The first failed step's repairable face, for this snapshot's design number only. */
-  readonly repair?: FaceRepair | undefined;
-  /** The engine ran out of memory, could not start or broke. The design is safe, and a change or `retry` starts it. */
-  readonly stopped?: "memory" | "fault" | undefined;
-}
+export type { Snapshot, View } from "./snapshot";
 
 type Result = Pick<Snapshot, "isBuilding" | "isPaused" | "view" | "failures" | "stopped"> & {
   readonly repairSite?: FaceRepairSite | undefined;
@@ -91,6 +70,19 @@ export class DesignSession {
     return this.#viewed?.builder?.measure(picks);
   }
 
+  /** Never preview from a last good result belonging to a different design. */
+  previewExtrude(seen: number, input: unknown) {
+    const { number, design } = this.#history.state;
+    if (this.#isClosed || seen !== number || seen !== this.#result.view?.number) return undefined;
+    try {
+      return this.#viewed?.builder?.previewExtrude(design, input);
+    } catch (error) {
+      this.#forgetEngine();
+      this.#stop(error);
+      return undefined;
+    }
+  }
+
   prepareFaceRepair(seen: number) {
     return this.#isClosed || seen !== this.#history.state.number ? undefined : this.#result.repairSite?.draw();
   }
@@ -132,7 +124,7 @@ export class DesignSession {
   retry() {
     if (!this.#result.stopped && !this.#result.isPaused) return;
     this.#result = { ...this.#result, isPaused: false };
-    this.#rebuild();
+    this.#rebuild(false);
   }
 
   /** What a command should say to point at something in view, or undefined when it could not be found again. */
@@ -151,12 +143,12 @@ export class DesignSession {
     this.#listeners.clear();
   }
 
-  #rebuild() {
+  #rebuild(reuseView = true) {
     if (this.#isClosed) return;
     const { number, design } = this.#history.state;
     // It opens to the result in its file, and no command can change it.
     if (this.#options.types.unavailable(design.steps).length) return;
-    if (this.#showAgain(number, design)) return;
+    if (reuseView && this.#showAgain(number, design)) return;
     if (this.#result.isPaused) return this.#publish({});
     this.#publish({ isBuilding: true, stopped: undefined });
     void this.#build(number, design);
