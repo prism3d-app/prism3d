@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { Blob as NativeBlob } from "node:buffer";
 import { fileURLToPath } from "node:url";
 import { startKernel } from "@prism3d/shared/cad/kernel";
@@ -13,7 +13,7 @@ import { type ToWorker, WorkerSide } from "../worker-side";
 const wasm = await Bun.file(fileURLToPath(import.meta.resolve("occt-wasm/dist/occt-wasm.wasm"))).arrayBuffer();
 const start = () => startKernel(wasm);
 
-// Generate the exchange file, then load it in a fresh kernel, just as for a file from another program.
+// Round-trips let us construct specific edge cases; the CADProps fixtures below exercise independent exports.
 async function exported(fill: (kernel: OcctKernel, doc: XCAFDocument) => void, unit: "mm" | "inch" = "mm") {
   using kernel = await start();
   using doc = kernel.createXCAFDocument();
@@ -33,6 +33,40 @@ function bounds(points: Float32Array) {
   const z = points.filter((_, at) => at % 3 === 2);
   return [Math.min(...x), Math.min(...y), Math.min(...z), Math.max(...x), Math.max(...y), Math.max(...z)];
 }
+
+function stepFixture(name: string) {
+  return Bun.file(new URL(`./fixtures/step/${name}.step`, import.meta.url));
+}
+
+describe("public CADProps STEP fixtures", () => {
+  test("one closed inch solid opens at its physical size in millimetres", async () => {
+    const model = await ready(stepFixture("inch-block"));
+    expect(model.bodies).toHaveLength(1);
+    expect(model.warnings).toEqual([]);
+    const [body] = model.bodies;
+    if (!body) throw new Error("Missing block");
+    const actual = bounds(body.mesh.points);
+    for (const [axis, expected] of [0, 0, 0, 25.4, 50.8, 76.2].entries()) {
+      expect(actual[axis]).toBeCloseTo(expected, 4);
+    }
+  });
+
+  test("two occurrences keep their separate placements in one file group", async () => {
+    const model = await ready(stepFixture("assembly"));
+    expect(model.group).toBe("file");
+    expect(model.bodies).toHaveLength(2);
+    expect(model.bodies.map((body) => bounds(body.mesh.points))).toEqual(
+      expect.arrayContaining([
+        [0, 0, 0, 10, 20, 30],
+        [40, 0, 0, 50, 20, 30],
+      ]),
+    );
+  });
+
+  test("a valid face-only file is refused as having no solids", async () => {
+    expect(await readStep(stepFixture("open-surface"), start)).toEqual({ status: "no-solids" });
+  });
+});
 
 test("an assembled case and lid arrive as named solids, with the lid still on top", async () => {
   const file = await exported((kernel, doc) => {

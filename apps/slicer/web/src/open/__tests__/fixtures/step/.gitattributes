@@ -1,0 +1,2 @@
+# Keep the published bytes, including exporter line padding, so the source hashes still match.
+*.step -text whitespace=-blank-at-eol
