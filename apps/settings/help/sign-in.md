@@ -13,4 +13,14 @@ On a new installation, [set up the first Admin](help:help.first-sign-in). After 
 
 Use your passkey at the [workshop address](help:help.https-address) or the provider you used to join. An Admin can check the list in **Settings → General → Sign-in**. Only the person running the installation can [configure providers](help:help.sign-in-providers). If you’ve lost your way in, [regain access](help:help.regain-access) instead of joining again.
 
+### Sign in through Prism3D Identity
+
+If your workshop offers Google or GitHub through Prism3D Identity, keep the original Workshop tab open. Open Prism3D Identity from the sign-in card, check that it shows the right Workshop address and action, then confirm the code from the original tab. Return to that tab to finish. Never enter a workshop invite or setup code on the Identity or provider site.
+
+Using Google or GitHub does not grant access by itself. An existing member must use the online account already linked to their Workshop profile. If you're joining with an invitation or setting up a new Workshop, enter the local code in the Workshop tab and create the passkey it asks for after confirmation.
+
+Check **Remember this browser** only on a browser you trust. An unremembered session ends after 15 minutes idle and can last at most eight hours. Use the sidebar's **Sign out** when finished; closing a tab is not sign-out. If Prism3D Identity is unavailable, return to the Workshop and use a local passkey.
+
+To change who can sign in, or to manage passkeys and recovery, sign in again with your local passkey on a remembered browser. An online approval isn’t a substitute for that fresh local proof.
+
 If you open Filament through the Home Assistant sidebar, Home Assistant verifies your account instead. Connecting a workshop to Home Assistant for sensor readings doesn’t change how you sign in.

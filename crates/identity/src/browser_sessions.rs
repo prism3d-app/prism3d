@@ -8,7 +8,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Duration, Utc};
 use prism3d_host_db::{Read, Transaction, query_read, query_tx};
 use sea_query::{Condition, Expr, ExprTrait, LockType, Query, SelectStatement, UpdateStatement};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -39,7 +39,7 @@ pub fn installation_id(key: &SessionKey) -> Uuid {
 }
 
 /// Default to a shared browser unless the person chose to remember it.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, sqlx::Type)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize, sqlx::Type)]
 #[serde(rename_all = "lowercase")]
 #[sqlx(type_name = "text", rename_all = "lowercase")]
 pub enum Mode {

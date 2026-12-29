@@ -2,12 +2,18 @@ use std::env::VarError;
 use std::error::Error;
 use std::net::SocketAddr;
 
-use super::{BundleConfig, HostDatabaseConfig, StartupError};
+use prism3d_identity::{Product, profiles};
+
+use super::{
+    BundleConfig, HostDatabaseConfig, LocalConfig, StartupError, prepare_local, read_settings_key,
+};
+
+const SESSION_KEY: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
 fn deployment(name: &str) -> Result<String, VarError> {
     match name {
         "DATABASE_URL" => Ok("postgres://localhost/workshop".into()),
-        "PRISM3D_SESSION_KEY" => Ok("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".into()),
+        "PRISM3D_SESSION_KEY" => Ok(SESSION_KEY.into()),
         "PRISM3D_PUBLIC_URL" => Ok("http://localhost".into()),
         _ => Err(VarError::NotPresent),
     }
@@ -98,7 +104,50 @@ async fn the_identity_host_uses_the_packaged_release_without_requiring_a_databas
         .into_host(pool.into(), root.path(), "with-workflow.html")
         .expect("identity host");
     assert_eq!(host.web_index.as_deref(), Some(index));
+    assert!(host.hosted_approvals.is_none());
 }
+
+#[test]
+fn standalone_key_replacement_requires_an_explicit_settings_key_file() {
+    let lookup = |name: &str| (name == "PRISM3D_SETTINGS_KEY_REPLACE").then(|| "true".into());
+    assert!(matches!(
+        read_settings_key(lookup),
+        Err(StartupError::SettingsKeyFile(_))
+    ));
+}
+
+#[tokio::test]
+async fn standalone_startup_enables_local_enrollment_without_hosted_approvals_or_a_settings_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = crate::HostPool::connect(None, &dir.path().join("host.sqlite3"))
+        .await
+        .unwrap();
+    crate::migrate(&pool).await.unwrap();
+    let config = LocalConfig::read(|name| deployment(name).ok()).unwrap();
+    let prepared = prepare_local(
+        config,
+        pool,
+        Product::Workspace,
+        "http://localhost".into(),
+        None,
+    )
+    .await
+    .unwrap();
+
+    assert!(prepared.settings_key.is_none());
+    assert!(prepared.identity.hosted_approvals.is_none());
+    assert!(prepared.identity.providers.is_empty());
+    let setup = prepared.setup_code.expect("fresh Host offers enrollment");
+    let enrollment = profiles::good_code(&prepared.identity.pool, &setup)
+        .await
+        .unwrap();
+    assert!(
+        enrollment.is_some(),
+        "the issued code is usable for enrollment"
+    );
+}
+
+mod hosted;
 
 #[tokio::test]
 async fn an_invalid_host_opt_in_never_opens_the_sqlite_file() {

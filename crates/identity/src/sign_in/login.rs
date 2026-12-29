@@ -81,7 +81,8 @@ async fn login(
         Err(error) => return internal("profiles")(error).into_response(),
     };
     let passkeys = super::relying_party::relying_party(&state).is_some();
-    if let Some(start) = straight_to(providers, &query, setup || passkeys, &next) {
+    let other_choice = setup || passkeys || state.hosted_approvals.is_some();
+    if let Some(start) = straight_to(providers, &query, other_choice, &next) {
         return see_other(&start, None);
     }
     if let Some(index) = &state.login_index {
@@ -153,6 +154,8 @@ struct SignInChoices {
     /// True when browsers offer passkeys at the workshop's address.
     passkeys: bool,
     providers: Vec<SignInChoice>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    hosted: bool,
     /// True while no profile exists: the first person enters the setup code from the log.
     setup: bool,
 }
@@ -179,6 +182,7 @@ async fn sign_in_choices(State(state): State<AppState>) -> ApiResult<Json<SignIn
         address: state.public_url.trim_end_matches('/').to_string(),
         passkeys: super::relying_party::relying_party(&state).is_some(),
         providers,
+        hosted: state.hosted_approvals.is_some(),
         setup,
     }))
 }

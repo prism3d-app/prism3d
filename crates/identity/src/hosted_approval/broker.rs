@@ -17,8 +17,7 @@ use url::Url;
 use uuid::Uuid;
 
 use super::token::{
-    MAX_ASSERTION_BYTES, POLL_LIFETIME, RESULT_TYPE, ResultClaims, assertion_header, trusted_url,
-    valid_key_id,
+    MAX_ASSERTION_BYTES, RESULT_TYPE, ResultClaims, assertion_header, trusted_url, valid_key_id,
 };
 use super::{
     ApprovalPurpose, ApprovalRequest, InstallationId, PairwiseSubject, RequestId, ResultId,
@@ -42,7 +41,18 @@ impl RegisteredWorkshop {
             origin,
         }
     }
+
+    fn request_key(&self, request: RequestId) -> StoredRequestId {
+        // A caller-chosen wire ID must not collide with (or reveal) another registration's row.
+        let namespace = Uuid::new_v5(&self.installation.uuid(), self.origin.as_str().as_bytes());
+        StoredRequestId(Uuid::new_v5(&namespace, request.uuid().as_bytes()))
+    }
 }
+
+/// Private database key shared by a request and its hosted ceremonies.
+#[derive(Clone, Copy, sqlx::Type)]
+#[sqlx(transparent)]
+struct StoredRequestId(Uuid);
 
 /// The operation allowed by the authenticated assertion's exact endpoint audience.
 #[derive(Clone, Copy)]
@@ -57,7 +67,13 @@ pub struct BrokerAttempt<'a> {
     workshop: &'a RegisteredWorkshop,
     request: RequestId,
     action: BrokerAction,
-    assertion_id: Uuid,
+    assertion: AssertionUse,
+}
+
+/// A one-use receipt shared by every operation under the same registration.
+#[derive(Clone, Copy)]
+struct AssertionUse {
+    id: Uuid,
     expires_at: ServerTime,
 }
 
@@ -76,8 +92,10 @@ impl<'a> BrokerAttempt<'a> {
             workshop,
             request,
             action,
-            assertion_id,
-            expires_at,
+            assertion: AssertionUse {
+                id: assertion_id,
+                expires_at,
+            },
         }
     }
 }
@@ -204,7 +222,7 @@ impl BrokerStore {
         clock: impl FnOnce() -> ServerTime,
     ) -> Result<(), BrokerStoreError> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        store::register(&mut tx, workshop, request, clock()).await?;
+        store::register(&mut tx, workshop, &request.into(), clock()).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -221,14 +239,15 @@ impl BrokerStore {
     ) -> Result<ResultId, BrokerStoreError> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let now = clock();
-        let row = store::find(&mut tx, identity.workshop, identity.request, now)
+        let key = identity.workshop.request_key(identity.request);
+        let row = store::find(&mut tx, identity.workshop, key, now)
             .await?
             .ok_or(BrokerStoreError::Unavailable)?;
         if row.state != store::State::Pending {
             return Err(BrokerStoreError::Unavailable);
         }
         let (result, assertion) = confirmed_result(&identity, signer, &row, now)?;
-        store::confirm(&mut tx, identity.request, result, assertion).await?;
+        store::confirm(&mut tx, key, result, assertion).await?;
         tx.commit().await?;
         Ok(result)
     }
@@ -245,22 +264,10 @@ impl BrokerStore {
     ) -> Result<BrokerOutcome, BrokerStoreError> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let now = clock();
-        check_attempt(&attempt, now)?;
-        store::claim(&mut tx, &attempt, now).await?;
+        store::claim(&mut tx, attempt.workshop, attempt.assertion, now).await?;
         let outcome = store::act(&mut tx, &attempt, now).await?;
         tx.commit().await?;
         outcome.ok_or(BrokerStoreError::Unavailable)
-    }
-}
-
-fn check_attempt(attempt: &BrokerAttempt<'_>, now: ServerTime) -> Result<(), BrokerStoreError> {
-    if attempt.assertion_id.is_nil()
-        || attempt.expires_at <= now
-        || attempt.expires_at > now.after(POLL_LIFETIME)
-    {
-        Err(BrokerStoreError::InvalidAssertion)
-    } else {
-        Ok(())
     }
 }
 
@@ -290,8 +297,31 @@ fn confirmed_result(
     Ok((result_id, signer.sign(&claims)?))
 }
 
+struct RegistrationRequest<'a> {
+    installation: InstallationId,
+    origin: &'a str,
+    binding: Binding,
+    expires_at: ServerTime,
+}
+
+impl<'a> From<&'a ApprovalRequest> for RegistrationRequest<'a> {
+    fn from(request: &'a ApprovalRequest) -> Self {
+        Self {
+            installation: request.installation(),
+            origin: request.origin().as_str(),
+            binding: Binding {
+                request_id: request.id(),
+                nonce: request.nonce(),
+                purpose: request.purpose(),
+            },
+            expires_at: request.expires_at(),
+        }
+    }
+}
+
 #[derive(PartialEq, Eq, Serialize, Deserialize)]
 struct Binding {
+    request_id: RequestId,
     nonce: Uuid,
     purpose: ApprovalPurpose,
 }

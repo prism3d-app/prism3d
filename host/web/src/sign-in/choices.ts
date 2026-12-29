@@ -14,14 +14,19 @@ export async function readChoices(signal: AbortSignal): Promise<SignInChoices | 
 
 function isChoices(value: unknown): value is SignInChoices {
   if (!isObject(value)) return false;
-  const { address, passkeys, setup, providers } = value;
+  const { address, hosted, passkeys, setup, providers } = value;
   return (
-    (!("address" in value) || typeof address === "string") &&
+    optionalChoice(address, "string") &&
+    optionalChoice(hosted, "boolean") &&
     typeof passkeys === "boolean" &&
     typeof setup === "boolean" &&
     Array.isArray(providers) &&
     providers.every(isProvider)
   );
+}
+
+function optionalChoice(value: unknown, kind: "boolean" | "string") {
+  return value === undefined || typeof value === kind;
 }
 
 function isProvider(value: unknown): value is SignInChoice {

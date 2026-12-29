@@ -15,6 +15,7 @@ use crate::{Host, cookie, device_codes, profiles};
 mod browser;
 mod devices;
 mod flow;
+mod hosted;
 mod jwks;
 mod login;
 mod logout;
@@ -37,12 +38,17 @@ pub use cookie::code_challenge;
 pub use cookie::random_token;
 pub use cookie::safe_next;
 pub use jwks::{Jwks, decoding_key, select_key};
+pub(crate) use passkey_store::add as add_passkey;
+#[cfg(test)]
+pub(crate) use passkey_store::by_credential as stored_passkey;
+pub(crate) use passkeys::registration_options;
 pub use profiles::setup_code;
 pub use provider::Provider;
 pub use provider::public_origin;
 pub use provider_file::Secrets;
 pub use provider_file::read_providers;
 pub use provider_file::read_providers_file;
+pub(crate) use relying_party::relying_party;
 pub use session::{
     Target, admit_access, admitted, authorize, authorize_session, checked_session, current_profile,
     current_session,
@@ -84,6 +90,20 @@ fn configured_issuer(engine: Engine, issuers: &[String]) -> Expr {
 /// Only the local sign-in host mounts these routes. People and Settings also
 /// check the actor's authority for the requested action.
 pub fn routes(host: Host) -> Router {
+    let exchange = hosted::routes(&host);
+    routes_with_exchange(host, exchange)
+}
+
+#[cfg(test)]
+pub(crate) fn hosted_fixture_routes(
+    host: Host,
+    http: crate::hosted_approval::ApprovalHttp,
+) -> Router {
+    let exchange = hosted::fixture_routes(host.clone(), http);
+    routes_with_exchange(host, exchange)
+}
+
+fn routes_with_exchange(host: Host, exchange: Router<Host>) -> Router {
     let protected = settings_api::routes()
         .merge(people::routes())
         .merge(permissions::access_routes())
@@ -94,6 +114,7 @@ pub fn routes(host: Host) -> Router {
         ));
     login::routes()
         .merge(passkeys::routes())
+        .merge(exchange)
         .merge(session::routes())
         .merge(browser::routes())
         .merge(protected)

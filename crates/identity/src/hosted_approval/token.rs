@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 use uuid::Uuid;
 
+use super::broker::http::POLL_PATH;
 use super::request::{
     ApprovalPurpose, ApprovalRequest, InstallationId, PairwiseSubject, RequestId, ResultId,
     ServerTime,
@@ -17,14 +18,48 @@ use super::{ApprovalError, PollAssertion, TrustError};
 
 /// This profile has separate signing keys and types for each direction.
 const ALGORITHM: Algorithm = Algorithm::ES256;
-pub(super) const POLL_TYPE: &str = "prism3d-installation-poll+jwt";
+pub(super) const START_PATH: &str = "/approvals/start";
 pub(super) const RESULT_TYPE: &str = "prism3d-approval-result+jwt";
 /// Use fresh authentication for each attempt; no assertion is valid beyond its request.
-pub(super) const POLL_LIFETIME: Duration = Duration::from_secs(30);
+pub(super) const ASSERTION_LIFETIME: Duration = Duration::from_secs(30);
 /// Fixed claims and a P-256 signature fit comfortably in this compact-token limit.
 pub(super) const MAX_ASSERTION_BYTES: usize = 4096;
 /// A key label is an opaque bounded selector, not a URL.
 const MAX_KEY_ID_BYTES: usize = 128;
+
+#[derive(Clone, Copy)]
+pub(super) enum InstallationOperation {
+    Start,
+    Poll,
+    Cancel,
+    Acknowledge,
+}
+
+impl InstallationOperation {
+    pub(super) fn path(self) -> &'static str {
+        match self {
+            Self::Start => START_PATH,
+            Self::Poll => POLL_PATH,
+            Self::Cancel => "/approvals/cancel",
+            Self::Acknowledge => "/approvals/acknowledge",
+        }
+    }
+
+    pub(super) fn endpoint(self, broker: &Url) -> Url {
+        let mut endpoint = broker.clone();
+        endpoint.set_path(self.path());
+        endpoint
+    }
+
+    pub(super) fn jwt_type(self) -> &'static str {
+        match self {
+            Self::Start => "prism3d-installation-start+jwt",
+            Self::Poll => "prism3d-installation-poll+jwt",
+            Self::Cancel => "prism3d-installation-cancel+jwt",
+            Self::Acknowledge => "prism3d-installation-acknowledge+jwt",
+        }
+    }
+}
 
 /// Locally held key for outbound installation authentication; never a TLS or session key.
 pub struct InstallationKey {
@@ -50,17 +85,29 @@ impl InstallationKey {
         endpoint: &Url,
         now: ServerTime,
     ) -> Result<PollAssertion, ApprovalError> {
-        let claims = PollClaims {
+        self.assertion(InstallationOperation::Poll, request, endpoint, now, None)
+    }
+
+    pub(super) fn assertion(
+        &self,
+        operation: InstallationOperation,
+        request: &ApprovalRequest,
+        endpoint: &Url,
+        now: ServerTime,
+        input: Option<InstallationInput>,
+    ) -> Result<PollAssertion, ApprovalError> {
+        let claims = InstallationClaims {
             iss: request.installation(),
             sub: request.installation(),
             aud: endpoint.as_str().to_owned(),
             request_id: request.id(),
             iat: now,
-            exp: request.expires_at().min(now.after(POLL_LIFETIME)),
+            exp: request.expires_at().min(now.after(ASSERTION_LIFETIME)),
             jti: Uuid::new_v4(),
+            input,
         };
         jsonwebtoken::encode(
-            &assertion_header(POLL_TYPE, &self.key_id),
+            &assertion_header(operation.jwt_type(), &self.key_id),
             &claims,
             &self.key,
         )
@@ -188,7 +235,7 @@ pub(super) fn token_policy(issuer: &str, audience: impl ToString) -> Validation 
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct PollClaims {
+pub(super) struct InstallationClaims {
     pub iss: InstallationId,
     pub sub: InstallationId,
     pub aud: String,
@@ -196,6 +243,33 @@ pub(super) struct PollClaims {
     pub iat: ServerTime,
     pub exp: ServerTime,
     pub jti: Uuid,
+    #[serde(
+        default,
+        deserialize_with = "present_input",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub input: Option<InstallationInput>,
+}
+
+// Poll and cancel have no operation input, not even a null field.
+fn present_input<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<InstallationInput>, D::Error> {
+    InstallationInput::deserialize(deserializer).map(Some)
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum InstallationInput {
+    Start {
+        origin: String,
+        purpose: ApprovalPurpose,
+        nonce: Uuid,
+        expires_at: ServerTime,
+    },
+    Acknowledge {
+        result_id: ResultId,
+    },
 }
 
 #[derive(Deserialize, Serialize)]
