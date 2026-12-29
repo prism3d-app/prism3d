@@ -5586,6 +5586,7 @@ dependencies = [
  "httparse",
  "jpeg-decoder",
  "jpeg-encoder",
+ "p256",
  "prism3d-ai",
  "prism3d-contracts",
  "prism3d-home-assistant",

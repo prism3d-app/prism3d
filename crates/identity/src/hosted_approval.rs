@@ -4,6 +4,7 @@
 //! applies local authority; a broker approval is never itself a session.
 
 pub mod broker;
+pub mod deployment;
 mod request;
 mod token;
 mod transport;

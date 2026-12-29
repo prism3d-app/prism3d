@@ -25,7 +25,8 @@ use providers::Providers;
 
 pub use installation::InstallationRegistration;
 
-const POLL_PATH: &str = "/approvals/poll";
+/// The fixed Workshop poll endpoint path on the broker's configured origin.
+pub const POLL_PATH: &str = "/approvals/poll";
 const SHOW_PATH: &str = "/approvals/show";
 const START_PATH: &str = "/approvals/start";
 const CONFIRM_PATH: &str = "/approvals/confirm";

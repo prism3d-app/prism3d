@@ -58,6 +58,7 @@ prism3d-storage = { path = "../../storage/service" }
 axum = { version = "0.8", features = ["ws"] }
 bytes = "1"
 hkdf = "0.13"
+p256 = { version = "=0.14.0", default-features = false, features = ["arithmetic", "pem"] }
 prism3d-identity = { path = "../../crates/identity", features = ["ingress-fixture"] }
 rcgen = { version = "0.14", default-features = false, features = ["x509-parser"] }
 rqrr = "0.11"

@@ -12,6 +12,10 @@ use std::time::Duration;
 use prism3d_ai::SettingsKey;
 use prism3d_host_db::Pool;
 use prism3d_identity::cookie::{SessionKey, decode_key};
+use prism3d_identity::hosted_approval::{
+    HostedApprovals,
+    deployment::{WorkshopRegistrationError, workshop_registration},
+};
 use prism3d_identity::{
     Host, Product, Provider, Secrets, public_origin, read_providers_file, sign_in,
 };
@@ -40,6 +44,10 @@ pub enum StartupError {
     SessionKey,
     #[error("PRISM3D_PUBLIC_URL must be an https origin, or http on localhost")]
     PublicUrl,
+    #[error("PRISM3D_HOSTED_APPROVALS_FILE must name a Workshop registration file")]
+    HostedApprovalsPath,
+    #[error("PRISM3D_HOSTED_APPROVALS_FILE: {0}")]
+    HostedApprovals(#[from] WorkshopRegistrationError),
     #[error("PRISM3D_BIND must be an ip:port address")]
     Bind(#[from] AddrParseError),
     // These existing readers supply a deployment diagnostic rather than a typed cause.
@@ -79,6 +87,14 @@ impl BundleConfig {
             .ok()
             .and_then(|url| public_origin(&url))
             .ok_or(StartupError::PublicUrl)?;
+        let hosted_approvals = match lookup("PRISM3D_HOSTED_APPROVALS_FILE") {
+            Err(env::VarError::NotPresent) => None,
+            Err(env::VarError::NotUnicode(_)) => return Err(StartupError::HostedApprovalsPath),
+            Ok(path) => Some(Arc::new(workshop_registration(
+                Path::new(&path),
+                &public_url,
+            )?)),
+        };
         let bind = match lookup("PRISM3D_BIND") {
             Ok(value) => value.parse()?,
             Err(_) => SocketAddr::from(([0, 0, 0, 0], 8080)),
@@ -98,6 +114,7 @@ impl BundleConfig {
                 sign_in: LocalSignIn {
                     session_key,
                     providers,
+                    hosted_approvals,
                 },
                 public_url,
             },
@@ -226,6 +243,7 @@ pub async fn prepare_local(
     let sign_in = LocalSignIn {
         session_key: config.session_key,
         providers: config.providers,
+        hosted_approvals: None,
     };
     let setup_code = sign_in.prepare(&pool, &public_url).await?;
     Ok(PreparedLocal {
@@ -238,6 +256,7 @@ pub async fn prepare_local(
 struct LocalSignIn {
     session_key: SessionKey,
     providers: Vec<Provider>,
+    hosted_approvals: Option<Arc<HostedApprovals>>,
 }
 
 impl LocalSignIn {
@@ -262,7 +281,7 @@ impl LocalSignIn {
             session_key: Arc::new(self.session_key),
             public_url,
             providers: Arc::new(self.providers),
-            hosted_approvals: None,
+            hosted_approvals: self.hosted_approvals,
             http,
             web_index,
             login_index: None,

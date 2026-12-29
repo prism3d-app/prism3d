@@ -98,7 +98,10 @@ async fn the_identity_host_uses_the_packaged_release_without_requiring_a_databas
         .into_host(pool.into(), root.path(), "with-workflow.html")
         .expect("identity host");
     assert_eq!(host.web_index.as_deref(), Some(index));
+    assert!(host.hosted_approvals.is_none());
 }
+
+mod hosted;
 
 #[tokio::test]
 async fn an_invalid_host_opt_in_never_opens_the_sqlite_file() {
