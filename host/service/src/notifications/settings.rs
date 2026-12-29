@@ -214,7 +214,7 @@ async fn apply(
                 .try_write_owned()
         })
         .transpose()
-        .map_err(|_| CHANGED)?;
+        .or(Err(CHANGED))?;
     let tx = &mut admin.tx;
     let changed = match edit {
         Edit::Add {

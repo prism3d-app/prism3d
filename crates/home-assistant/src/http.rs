@@ -243,7 +243,7 @@ fn notification_edit(app: &AppState) -> ApiResult<tokio::sync::OwnedRwLockWriteG
     app.grant_fences
         .notification_configuration()
         .try_write_owned()
-        .map_err(|_| CONNECTION_CHANGED)
+        .or(Err(CONNECTION_CHANGED))
 }
 
 async fn verify_recheck(
