@@ -9,6 +9,8 @@ export default defineConfig({
   testMatch: "worker.proof.ts",
   forbidOnly: true,
   workers: 1,
+  // Allow navigation and two attempts. Each worker still has its own 60 s deadline.
+  timeout: 150_000,
   use: { baseURL: origin, serviceWorkers: "block" },
   webServer: {
     command: `${vite} build && ${vite} preview --port ${port}`,
