@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 mod engine;
+pub mod publication;
 pub use engine::{CuratedProfile, Engine, Invocation, Preview, Read, Report, Stream};
 
 /// Version of the plate interface, independent of each slicer build.

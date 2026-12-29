@@ -4,13 +4,19 @@ use std::{future::Future, pin::Pin};
 
 use axum::extract::Multipart;
 use chrono::{DateTime, Utc};
-use prism3d_contracts::{host::identity_v1::Caller, slicer_v2::PlateId};
+use prism3d_contracts::{
+    host::identity_v1::Caller,
+    slicer_v2::{
+        PlateId,
+        publication::{Item, LibraryBatch, SavedBatch},
+    },
+};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    Error,
-    model::{Job, Printer, ProjectId, RevisionId, Source},
+    Download, Error, Jobs,
+    model::{Job, JobId, Printer, ProjectId, RevisionId, Source},
 };
 
 /// An owner operation. A dependency that cannot verify access must return an error.
@@ -39,6 +45,8 @@ impl Hold {
 pub enum Scope<'a> {
     /// Discover curated profiles without accessing any connected printer or file.
     Profiles,
+    /// Verify the receipt owner before any access to temporary results.
+    Publish,
     Preferences(&'a Printer),
     Configure(&'a Printer),
     File(Source),
@@ -63,6 +71,71 @@ pub struct DeviceSaved {
     pub project_id: ProjectId,
     pub source_revision_id: RevisionId,
     pub revision_id: RevisionId,
+}
+
+/// One batch intent. Projects owns parsing and spooling the device original.
+pub enum Batch {
+    Library(LibraryBatch),
+    Device(Multipart),
+}
+
+/// Batch routes do not accept outputs of the other source kind.
+pub enum BatchSource {
+    Library,
+    Device,
+}
+
+/// Private results and the guards that keep their access and bytes available.
+pub struct Selected {
+    pub job: Job,
+    pub output: Download,
+    _hold: Hold,
+}
+
+/// One admitted request; Projects can resolve its durable receipt before
+/// asking for any temporary result.
+pub struct Selection<'a> {
+    pub(crate) jobs: &'a Jobs,
+    pub(crate) caller: &'a Caller,
+    pub(crate) hold: Hold,
+}
+
+impl Selection<'_> {
+    /// Read the exact complete results for a new publication.
+    /// # Errors
+    /// Refuses missing, inaccessible, or mismatched sources or outputs.
+    pub async fn read(&self, items: &[Item], kind: BatchSource) -> Result<Vec<Selected>, Error> {
+        let mut selected = Vec::with_capacity(items.len());
+        let mut source = None;
+        for item in items {
+            let (hold, job, output) = self
+                .jobs
+                .output(self.caller, JobId(item.job), item.plate)
+                .await?;
+            hold.verify(self.hold.owner)?;
+            let exact = job.request.source;
+            if !matches!(
+                (&kind, exact),
+                (BatchSource::Library, Source::Library { .. })
+                    | (BatchSource::Device, Source::Device(_))
+            ) || *source.get_or_insert(exact) != exact
+            {
+                return Err(Error::Invalid);
+            }
+            selected.push(Selected {
+                job,
+                output,
+                _hold: hold,
+            });
+        }
+        Ok(selected)
+    }
+
+    /// The admitted receipt owner, independent of the requested destination.
+    #[must_use]
+    pub fn owner(&self) -> Owner {
+        self.hold.owner
+    }
 }
 
 /// Workspace supplies trusted request admission and Library operations.
@@ -102,4 +175,13 @@ pub trait Access: Send + Sync {
         output: crate::Download,
         upload: Multipart,
     ) -> Operation<'a, DeviceSaved>;
+
+    /// Publish a batch or replay the permanent receipt of that exact intent.
+    /// # Errors
+    /// Refuse invalid selections, access, storage or receipt conflicts.
+    fn save_batch<'a>(
+        &'a self,
+        selection: Selection<'a>,
+        intent: Batch,
+    ) -> Operation<'a, SavedBatch>;
 }

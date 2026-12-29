@@ -145,6 +145,14 @@ impl Access for Host {
     ) -> Operation<'a, slicer_service::ports::DeviceSaved> {
         Box::pin(async { Err(Error::Forbidden) })
     }
+
+    fn save_batch<'a>(
+        &'a self,
+        _: slicer_service::ports::Selection<'a>,
+        _: slicer_service::ports::Batch,
+    ) -> Operation<'a, prism3d_contracts::slicer_v2::publication::SavedBatch> {
+        Box::pin(async { Err(Error::Forbidden) })
+    }
 }
 
 // This adapter is linked only by the integration test binary. A blocked slice

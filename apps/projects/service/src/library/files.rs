@@ -247,7 +247,8 @@ async fn publish_file(
 
 mod slices;
 pub use slices::{
-    DeviceSliceSave, DeviceSliceSaved, ServerSlice, SliceLibrary, SliceSave, SliceSource,
+    DeviceSliceSave, DeviceSliceSaved, PreparedSliceBatch, ServerSlice, SliceBatchOutput,
+    SliceLibrary, SliceSave, SliceSource,
 };
 
 pub(super) fn slice_routes() -> Router<Library> {

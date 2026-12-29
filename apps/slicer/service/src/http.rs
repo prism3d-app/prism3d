@@ -53,7 +53,12 @@ pub fn routes(jobs: Arc<Jobs>) -> Router {
         .route("/jobs/{job}/{plate}/download", get(download))
         .route("/results/download", archive::route())
         .route("/jobs/{job}/{plate}/save", post(save::library))
+        .route("/results/save", post(save::library_batch))
         .layer(DefaultBodyLimit::max(METADATA))
+        .route(
+            "/results/save-device",
+            post(save::device_batch).layer(DefaultBodyLimit::max(model::INPUT_BYTES + METADATA)),
+        )
         .route(
             "/jobs/{job}/{plate}/save-device",
             post(save::device).layer(DefaultBodyLimit::max(model::INPUT_BYTES + METADATA)),
