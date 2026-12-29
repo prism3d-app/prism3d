@@ -568,13 +568,20 @@ async fn timeout_preserves_one_unresolved_action_and_revocation_prevents_the_nex
         result = &mut pass => panic!("delivery did not start: {result:?}"),
         call = provider.receive() => call,
     };
-    // Do not acknowledge. The rule's deadline is shorter than the provider's.
-    assert_eq!(
-        timeout(Duration::from_secs(7), &mut pass).await,
-        Ok(Ok(None))
-    );
+    // Cross the rule's five-second deadline, not the Host sender's longer
+    // deadline. Resume time before database settlement.
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_millis(5_001)).await;
+    let progress = futures::poll!(&mut pass);
+    tokio::time::resume();
+    // Even a successful response now must not settle the expired attempt.
+    let _late_reply = call.reply.send(ack());
+    let result = match progress {
+        std::task::Poll::Ready(result) => result,
+        std::task::Poll::Pending => timeout(WAIT, &mut pass).await.unwrap(),
+    };
+    assert_eq!(result, Ok(None));
     drop(pass);
-    drop(call);
     drop(runtime);
     let mut runtime = release.open().await;
     runtime.reconcile().await.unwrap();

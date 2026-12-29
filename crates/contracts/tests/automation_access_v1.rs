@@ -13,9 +13,9 @@ use uuid::Uuid;
 fn only_the_attesting_host_can_reuse_a_permission_fence() {
     let (_, host) = bind();
     let (_, foreign) = bind();
-    let profile = Profile(Uuid::new_v4());
-    let grant = GrantRevision(Uuid::new_v4());
-    let resource = Uuid::new_v4();
+    let profile = Profile(Uuid::from_u128(1));
+    let grant = GrantRevision(Uuid::from_u128(2));
+    let resource = Uuid::from_u128(3);
     let guard = Arc::new(());
     let admin = AdminHold::from_guard(profile, grant, guard.clone());
     assert_eq!(host.admin_guard::<Arc<()>>(&admin), Err(Error::Forbidden));
@@ -30,8 +30,8 @@ fn only_the_attesting_host_can_reuse_a_permission_fence() {
         Err(Error::Forbidden)
     );
     let status = Status {
-        id: RuleId(Uuid::new_v4()),
-        revision: Revision(Uuid::new_v4()),
+        id: RuleId(Uuid::from_u128(4)),
+        revision: Revision(Uuid::from_u128(5)),
         rule: Rule {
             mode: Mode::Enabled,
             trigger: Trigger::DryingCompleted {
@@ -39,8 +39,8 @@ fn only_the_attesting_host_can_reuse_a_permission_fence() {
             },
             condition: None,
             notify: Destination {
-                id: DestinationId(Uuid::new_v4()),
-                revision: DestinationRevision(Uuid::new_v4()),
+                id: DestinationId(Uuid::from_u128(6)),
+                revision: DestinationRevision(Uuid::from_u128(7)),
             },
         },
         problem: None,
