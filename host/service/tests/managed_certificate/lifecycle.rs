@@ -261,8 +261,10 @@ async fn an_expired_certificate_cannot_restore_enrollment_for_a_different_name()
     drop(managed);
 
     let record = path.join("enrollment.json");
-    let stored = std::fs::read_to_string(&record).unwrap();
-    std::fs::write(&record, stored.replace(NAME, "other.workshop.example")).unwrap();
+    let stored = tokio::fs::read_to_string(&record).await.unwrap();
+    tokio::fs::write(&record, stored.replace(NAME, "other.workshop.example"))
+        .await
+        .unwrap();
     assert!(matches!(
         ManagedHttps::open(&path, trusted.roots, april(21)),
         Err(RestoreError::Certificate(Error::InvalidCertificate(

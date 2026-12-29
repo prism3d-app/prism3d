@@ -91,11 +91,38 @@ fn restore_rejects_unprotected_oversized_and_incomplete_records() {
     store
         .replace(|file| file.write_all(br#"{"name":"test.example","key":"corrupt-no-chain"}"#))
         .unwrap();
-    assert!(matches!(store.load(), Err(StoreError::Malformed)));
+    assert!(matches!(
+        store.load(),
+        Err(StoreError::MalformedJson { line: 1, column }) if column > 0
+    ));
+    store
+        .replace(|file| file.write_all(br#"{"name":"not a name","key":"AQID","chain":[]}"#))
+        .unwrap();
+    assert!(matches!(store.load(), Err(StoreError::Name(_))));
     store
         .replace(|file| file.write_all(br#"{"name":"test.example","key":"AQID","chain":[]}"#))
         .unwrap();
     assert!(matches!(store.load(), Err(StoreError::Key(_))));
+}
+
+#[test]
+fn corrupt_key_encoding_reports_only_safe_diagnostics() {
+    assert!(matches!(
+        decode("!AAA".into()),
+        Err(StoreError::EncodingSymbol(0))
+    ));
+    assert!(matches!(
+        decode("/x==".into()),
+        Err(StoreError::EncodingSymbol(1))
+    ));
+    assert!(matches!(
+        decode("A".into()),
+        Err(StoreError::EncodingLength(1))
+    ));
+    assert!(matches!(
+        decode("AA".into()),
+        Err(StoreError::EncodingPadding)
+    ));
 }
 
 #[test]

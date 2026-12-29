@@ -5,9 +5,9 @@ use std::io::{self, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use base64::{Engine as _, engine::general_purpose::STANDARD};
+use base64::{DecodeError, Engine as _, engine::general_purpose::STANDARD};
 use rcgen::KeyPair;
-use rustls::pki_types::{CertificateDer, DnsName};
+use rustls::pki_types::{CertificateDer, DnsName, InvalidDnsNameError};
 use serde::{Deserialize, Serialize};
 
 const RECORD: &str = "enrollment.json";
@@ -23,8 +23,16 @@ pub enum StoreError {
     NotPrivate,
     #[error("managed HTTPS enrollment exceeds the storage limit")]
     TooLarge,
-    #[error("managed HTTPS enrollment is malformed")]
-    Malformed,
+    #[error("managed HTTPS enrollment JSON is malformed at line {line}, column {column}")]
+    MalformedJson { line: usize, column: usize },
+    #[error("the stored workshop DNS name is invalid")]
+    Name(#[from] InvalidDnsNameError),
+    #[error("managed HTTPS enrollment contains an invalid base64 symbol at offset {0}")]
+    EncodingSymbol(usize),
+    #[error("managed HTTPS enrollment contains an invalid base64 length ({0})")]
+    EncodingLength(usize),
+    #[error("managed HTTPS enrollment contains invalid base64 padding")]
+    EncodingPadding,
     #[error("the stored TLS key could not be loaded")]
     Key(#[source] rcgen::Error),
     #[error("could not encode managed HTTPS enrollment")]
@@ -94,10 +102,14 @@ impl Store {
         if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_RECORD_BYTES {
             return Err(StoreError::TooLarge);
         }
-        // A serde error can echo input; never expose bytes from the secret record.
-        let record: Record = serde_json::from_slice(&bytes).map_err(|_| StoreError::Malformed)?;
+        // Keep the location, not the parser message, which can echo the secret input.
+        let record: Record =
+            serde_json::from_slice(&bytes).map_err(|error| StoreError::MalformedJson {
+                line: error.line(),
+                column: error.column(),
+            })?;
+        let name = DnsName::try_from(record.name)?;
         let key = KeyPair::try_from(decode(record.key)?.as_slice()).map_err(StoreError::Key)?;
-        let name = DnsName::try_from(record.name).map_err(|_| StoreError::Malformed)?;
         let chain = record
             .chain
             .into_iter()
@@ -146,7 +158,14 @@ impl Store {
 }
 
 fn decode(value: String) -> Result<Vec<u8>, StoreError> {
-    STANDARD.decode(value).map_err(|_| StoreError::Malformed)
+    // Decode errors can carry the offending key byte. Keep only the error kind and position.
+    STANDARD.decode(value).map_err(|error| match error {
+        DecodeError::InvalidByte(offset, _) | DecodeError::InvalidLastSymbol { offset, .. } => {
+            StoreError::EncodingSymbol(offset)
+        }
+        DecodeError::InvalidLength(length) => StoreError::EncodingLength(length),
+        DecodeError::InvalidPadding => StoreError::EncodingPadding,
+    })
 }
 
 #[cfg(test)]
