@@ -12,7 +12,7 @@ test("if one shape cannot be claimed, release both the already owned and not-yet
   const released: number[] = [];
   const kernel = {
     getSubShapes: () => [one, two, three],
-    subShapesIndexed: () => new Uint32Array([0]),
+    subShapesIndexed: () => [0],
     release: (shape: ShapeHandle) => {
       released.push(shape);
     },
