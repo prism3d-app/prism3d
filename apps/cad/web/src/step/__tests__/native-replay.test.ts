@@ -263,8 +263,9 @@ test("a STEP design without a preview reopens on placed solids that can be cut b
   const initial = opened.take("drawn");
   const original = initial.status === "ready" && initial.bodies[1]?.parts?.topology;
   if (!original) throw new Error("The placed occurrence was not drawn");
+  const beforeNames = original.faces.flatMap(({ names }) => names);
   for (const kind of ["face", "edge", "corner"] as const) {
-    expect(referenceTo([original], kind, { body: 0, index: 0 })).toBeUndefined();
+    expect(referenceTo([original], kind, { body: 0, index: 0 })?.kind).toBe(kind);
   }
 
   const input = { target: { kind: "body", body: "s_assembly/2" } };
@@ -281,11 +282,12 @@ test("a STEP design without a preview reopens on placed solids that can be cut b
   const drawn = opened.take("drawn");
   const topology = drawn.status === "ready" && drawn.bodies[1]?.parts?.topology;
   if (!topology) throw new Error("The cut was not drawn");
+  expect(topology.faces.flatMap(({ names }) => names)).toEqual(expect.arrayContaining(beforeNames));
   const wall = topology.faces.findIndex(({ names }) => names.includes("s_drill/side/rim"));
   expect(referenceTo([topology], "face", { body: 0, index: wall })).toEqual({ kind: "face", face: "s_drill/side/rim" });
   const rim = topology.edges.findIndex(({ faces }) => faces.includes(wall));
   expect(rim).toBeGreaterThanOrEqual(0);
-  expect(referenceTo([topology], "edge", { body: 0, index: rim })).toBeUndefined();
+  expect(referenceTo([topology], "edge", { body: 0, index: rim })?.kind).toBe("edge");
   opened.side.receive({ type: "close" });
 });
 

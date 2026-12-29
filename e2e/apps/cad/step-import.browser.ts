@@ -50,6 +50,43 @@ for (const [width, height] of [
   });
 }
 
+test("a sketch on an imported STEP face reopens from the browser draft", async ({ page }) => {
+  await signIn(page, "maker");
+  await choose(page, await file("assembly", "Sensor assembly.step"));
+  await edit(page).press("Enter");
+  await expect(editor(page)).toHaveAttribute("aria-busy", "false");
+  const steps = page.getByRole("complementary", { name: "Steps" });
+  await steps.getByRole("heading", { name: "Bodies" }).click();
+  await steps.getByRole("button", { name: "Expand Block 2", exact: true }).press("Enter");
+  await steps.getByRole("button", { name: "Top face", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Sketch", exact: true }).press("Enter");
+  const face = page.getByRole("region", { name: "Sketch on selected face" });
+  await expect(face.getByText("Top face, Block 2")).toBeVisible();
+  await face.getByRole("button", { name: "Use this face" }).press("Enter");
+  const sheet = page.getByRole("img", { name: "Face sketch canvas" });
+  await expect(sheet.locator(".cad-editor-sketch-face-outline")).toBeVisible();
+  await page.getByLabel("Corner U").fill("42 mm");
+  await page.getByLabel("Corner V").fill("5 mm");
+  await page.getByLabel("Width").fill("6 mm");
+  await page.getByLabel("Height").fill("10 mm");
+  await page.getByRole("button", { name: "Finish sketch" }).press("Enter");
+  const sketch = steps.getByRole("button", { name: "Sketch 1", exact: true });
+  await expect(sketch).toBeVisible();
+  await page.getByRole("button", { name: "Open…" }).click();
+  const draft = unsaved(page).getByRole("button", { name: "Open Sensor assembly", exact: true });
+  await expect(draft).toBeVisible();
+  await page.reload();
+  await draft.press("Enter");
+  await expect(editor(page)).toHaveAttribute("aria-busy", "false");
+  await sketch.press("Enter");
+  await expect(sheet).toBeVisible();
+  await expect(page.getByLabel("Corner U")).toHaveValue("42 mm");
+  await page.getByLabel("Width").press("Escape");
+  await page.getByRole("button", { name: "Extrude", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Sketch 1 · Rectangle" }).press("Enter");
+  await expect(page.getByLabel("Depth", { exact: true })).toBeFocused();
+});
+
 test("an inch STEP keeps its declared units and reports physical bounds in millimeters", async ({ page }) => {
   await signIn(page, "maker");
   await choose(page, await file("inch-block", "Gauge.STP"));

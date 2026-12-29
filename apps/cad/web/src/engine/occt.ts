@@ -17,6 +17,7 @@ import { formOf, linesOf, smoothEdges } from "./look";
 import { angleBetween, measured, radiusOf, sizeOf } from "./measure";
 import { edgePlaces, holders, type KeepShape, pickedShape, point, topologyOf, withShapes } from "./parts";
 import { PreparedStep } from "./prepared-step";
+import { namedStepSolids } from "./step-names";
 
 /** History is asked for by hash. The answers used here are by place, so two equal hashes do no harm. */
 const HASHES = 2 ** 31 - 1;
@@ -42,10 +43,10 @@ export class OcctEngine implements Engine {
     return this.#prepared.inspect(exchange);
   }
 
-  importStep(source: Uint8Array) {
+  importStep(step: string, source: Uint8Array) {
     const read = this.#prepared.take(source);
     if (read.status !== "ready") return read;
-    const bodies = read.solids.map((shape) => this.#own({ shape, names: [], allowsUnnamed: true }));
+    const bodies = namedStepSolids(this.#kernel, step, read.solids).map((solid) => this.#own(solid));
     return { status: read.status, bodies };
   }
 

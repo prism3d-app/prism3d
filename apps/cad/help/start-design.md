@@ -37,9 +37,9 @@ Start a sketch on a base plane, then choose **Circle** in the drawing tools. Pic
 
 ## Draw on a flat face
 
-Select one flat face on a CAD body, either in the model or from **Bodies**. Choose **Sketch → Use this face**. CAD turns the drawing square to the face and shows its outline as a guide. Draw a rectangle or circle using the face-local **U** and **V** coordinates.
+Select one flat face on a native body or an imported STEP solid, either in the model or from **Bodies**. Choose **Sketch → Use this face**. CAD turns the drawing square to the face and shows its outline as a guide. Draw a rectangle or circle using the face-local **U** and **V** coordinates.
 
-The sketch stays on the named face when the body is rebuilt. If CAD can no longer identify that face, it leaves the last good result in view instead of moving the sketch. You can use the sketch to make a new body outward from the face. Choosing an inward direction and sketching directly on an imported face aren’t supported in this slice.
+If CAD can't uniquely identify a face, it won’t offer it as a sketch plane. A saved sketch stays on the identified face when the body is rebuilt. If CAD can no longer find that face, it leaves the last good result in view instead of moving the sketch. You can use the sketch to make a new body outward from the face. To cut inward from a selected face, use an existing base-plane sketch for now.
 
 ## Extrude a sketch
 
