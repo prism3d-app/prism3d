@@ -1,4 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
+import { BrowserRuntime } from "@prism3d/shared/runtime";
+import { ViewportView } from "@prism3d/shared/viewport-view";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { render } from "lit";
 import { OtherEngine } from "../../../build/__tests__/steps";
@@ -10,6 +12,7 @@ import { extrusionGuide } from "../extrude-geometry";
 import { ExtrudeHandle } from "../extrude-handle";
 
 customElements.get("cad-editor") ?? customElements.define("cad-editor", element);
+customElements.get("viewport-view") ?? customElements.define("viewport-view", ViewportView);
 
 afterEach(() => document.body.replaceChildren());
 
@@ -24,13 +27,15 @@ const rectangle: Step = {
 };
 
 async function start(steps: readonly Step[] = [rectangle]) {
+  const view = new ViewportView();
+  const runtime = new BrowserRuntime({ installed: [{ id: "host", apiBase: "/api/" }], placeElement: async () => view });
   const open = new OpenDesign(
     "Fixture",
     { ...EMPTY_DESIGN, steps },
     {},
     () => new LocalWorker({ start: async () => new OtherEngine() }),
   );
-  const editor = Object.assign(new element(), { design: open });
+  const editor = Object.assign(new element(), { design: open, runtime });
   document.body.append(editor);
   const needs = within(editor);
   const press = async (name: string | RegExp) => {
@@ -42,9 +47,15 @@ async function start(steps: readonly Step[] = [rectangle]) {
   const submit = () => fireEvent.submit(needs.getByRole("form", { name: "Extrude", hidden: true }));
   await open.opened;
   await waitFor(() => expect(open.shown.isBuilding).toBe(false));
+  const canvas = await waitFor(() => {
+    const node = view.querySelector("canvas");
+    if (!node) throw new Error("Missing viewport canvas");
+    return node;
+  });
+  Object.defineProperties(canvas, { clientWidth: { value: 900 }, clientHeight: { value: 600 } });
   await editor.updateComplete;
   await press("Extrude");
-  return { editor, open, needs, press, fill, depth, submit };
+  return { editor, open, needs, press, fill, depth, submit, view };
 }
 
 test("an exact depth stays in the preview until one validated command is sent", async () => {
@@ -133,6 +144,36 @@ test("a worker refusal keeps the pending depth for correction", async () => {
     await waitFor(() => expect(needs.getByText(/still here/)).toBeTruthy());
     expect(depth().value).toBe("8 mm");
     expect(open.shown.state.design.steps).toHaveLength(1);
+  } finally {
+    open.close();
+  }
+});
+
+test("the circle preview handle sizes the candidate and pointer cancel restores the exact depth", async () => {
+  const circle = { ...rectangle, input: { shape: "circle", plane: "xy", x: "0 mm", y: "0 mm", diameter: "12 mm" } };
+  const { editor, open, needs, view, fill, depth } = await start([circle]);
+  try {
+    const sheet = needs.getByRole("img", { name: "XY sketch canvas", hidden: true });
+    sheet.getBoundingClientRect = () => new DOMRect(0, 0, 270, 270);
+    fireEvent.click(sheet, { clientX: 135, clientY: 135 });
+    await waitFor(() => expect(view.bodies).toHaveLength(1));
+    fill("3 cm / 2");
+    await editor.updateComplete;
+    const arrow = needs.getByRole("button", { name: "Extrusion depth handle", hidden: true });
+    spyOn(arrow, "setPointerCapture").mockImplementation(() => undefined);
+    const at = { clientX: 50, clientY: 60, pointerId: 1, button: 0 };
+    fireEvent.pointerDown(arrow, at);
+    fireEvent.pointerMove(arrow, { ...at, clientY: 40 });
+    await editor.updateComplete;
+    expect(depth().value).not.toBe("3 cm / 2");
+    expect(open.shown.state.design.steps).toHaveLength(1);
+    fireEvent.pointerCancel(arrow, at);
+    await editor.updateComplete;
+    expect(depth().value).toBe("3 cm / 2");
+    fireEvent.pointerDown(arrow, at);
+    fireEvent.pointerUp(arrow, { ...at, clientY: 30 });
+    await waitFor(() => expect(open.shown.state.design.steps).toHaveLength(2));
+    expect(Number.parseFloat(String(open.shown.state.design.steps[1]?.input["distance"]))).toBeGreaterThan(15);
   } finally {
     open.close();
   }
