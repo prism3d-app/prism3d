@@ -137,3 +137,35 @@ test("all selected results publish as one save and yield one exact link for each
     close();
   }
 });
+
+test("an unreadable slice history must be retried instead of silently creating a new branch", async () => {
+  const plate = target(1);
+  const http = fakeApi({ [`GET ${history}`]: { status: 503, body: {} } });
+  const { dialog, close } = open(plate);
+  try {
+    await dialog.findByRole("alert");
+    expect(dialog.getByRole("button", { name: "Save revision" }).hasAttribute("disabled")).toBe(true);
+    http.route(`GET ${history}`, { body: { previous: [] } });
+    fireEvent.click(dialog.getByRole("button", { name: "Try again" }));
+    await waitFor(() =>
+      expect(dialog.getByRole("button", { name: "Save revision" }).hasAttribute("disabled")).toBe(false),
+    );
+    expect(http.sent("POST", save)).toHaveLength(0);
+  } finally {
+    close();
+  }
+});
+
+test("an incomplete job identity cannot start a Library save", () => {
+  const { inputChecksum: _digest, ...plate } = target(1);
+  const http = fakeApi();
+  const { dialog, close } = open(plate);
+  try {
+    expect(dialog.getByRole("alert")).toBeInstanceOf(HTMLElement);
+    expect(dialog.getByRole("button", { name: "Save revision" }).hasAttribute("disabled")).toBe(true);
+    expect(dialog.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(http.sent("POST", save)).toHaveLength(0);
+  } finally {
+    close();
+  }
+});

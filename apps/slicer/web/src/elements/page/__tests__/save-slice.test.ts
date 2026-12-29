@@ -50,6 +50,14 @@ async function confirmDialog() {
   return screen.findByRole("dialog", { name: saveAction });
 }
 
+function saveButton(dialog: HTMLElement) {
+  return waitFor(() => {
+    const button = within(dialog).getByRole("button", { name: "Save revision" });
+    expect(button.hasAttribute("disabled")).toBe(false);
+    return button;
+  });
+}
+
 test("only a result from Library offers the source-project save", async () => {
   const { http } = await result();
   expect(screen.queryByRole("button", { name: saveAction })).toBeNull();
@@ -77,11 +85,7 @@ test("confirmation saves the checked result once and links directly to its exact
   const reply = Promise.withResolvers<{ body: typeof receipt }>();
   http.route(`POST ${url}`, () => reply.promise);
   const dialog = await confirmDialog();
-  const confirm = await waitFor(() => {
-    const button = within(dialog).getByRole("button", { name: "Save revision" });
-    if (button.hasAttribute("disabled")) throw new Error("Checking saved history");
-    return button;
-  });
+  const confirm = await saveButton(dialog);
   fireEvent.click(confirm);
   fireEvent.click(confirm);
   await waitFor(() => expect(http.sent("POST", url)).toHaveLength(1));
@@ -114,7 +118,7 @@ test.each([
   const { http, url, receipt } = await result(source);
   http.route(`POST ${url}`, response);
   const dialog = await confirmDialog();
-  fireEvent.click(await within(dialog).findByRole("button", { name: "Save revision" }));
+  fireEvent.click(await saveButton(dialog));
   expect((await within(dialog).findByRole("alert")).getAttribute("data-error")).toBe(error);
   fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(screen.getByRole("link", { name: "Download" }).getAttribute("download")).toBe("Plate-1.gcode");
@@ -133,7 +137,7 @@ test("a session change closes a pending save dialog without exposing a late Libr
   const reply = Promise.withResolvers<{ body: typeof receipt }>();
   http.route(`POST ${url}`, () => reply.promise);
   const dialog = await confirmDialog();
-  fireEvent.click(await within(dialog).findByRole("button", { name: "Save revision" }));
+  fireEvent.click(await saveButton(dialog));
   await waitFor(() => expect(http.sent("POST", url)).toHaveLength(1));
   runtime.setSession(null);
   reply.resolve({ body: receipt });

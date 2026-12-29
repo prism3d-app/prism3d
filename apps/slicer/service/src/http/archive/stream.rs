@@ -95,7 +95,7 @@ impl Block {
     fn lock(&self) -> io::Result<MutexGuard<'_, Vec<u8>>> {
         self.0
             .lock()
-            .map_err(|_| io::Error::other("ZIP block lock poisoned"))
+            .map_err(|poisoned| io::Error::other(poisoned.to_string()))
     }
 }
 

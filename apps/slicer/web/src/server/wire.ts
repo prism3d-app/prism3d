@@ -33,11 +33,23 @@ interface Notice {
   readonly text: string;
 }
 
+interface Material {
+  readonly total_milligrams: number | null;
+  readonly support_milligrams: number | null;
+  readonly purge_milligrams: number | null;
+}
+
+interface Estimates {
+  readonly print_seconds: number | null;
+  readonly filaments: readonly Material[];
+}
+
 export interface ResultFile {
   readonly checksum: Checksum;
   readonly size: number;
   readonly format: Format;
   readonly messages: readonly Notice[];
+  readonly estimates?: Estimates;
 }
 
 export type JobState =
@@ -52,6 +64,8 @@ export interface Job {
   readonly attempt: string;
   readonly server: Server;
   readonly version: string;
+  readonly inputChecksum?: Checksum;
+  readonly expiresAt?: number;
   readonly state: JobState;
 }
 
@@ -125,12 +139,33 @@ function notices(value: unknown): value is readonly Notice[] {
   return Array.isArray(value) && value.every(notice);
 }
 
+const optionalInteger = (value: unknown): value is number | null => value === null || integer(value);
+
+function material(value: unknown): value is Material {
+  return (
+    isRecord(value) &&
+    optionalInteger(value["total_milligrams"]) &&
+    optionalInteger(value["support_milligrams"]) &&
+    optionalInteger(value["purge_milligrams"])
+  );
+}
+
+function estimates(value: unknown): value is Estimates {
+  return (
+    isRecord(value) &&
+    optionalInteger(value["print_seconds"]) &&
+    Array.isArray(value["filaments"]) &&
+    value["filaments"].every(material)
+  );
+}
+
 function resultFile(value: unknown): ResultFile | undefined {
   if (!isRecord(value) || !isRecord(value["summary"])) return;
   const { checksum, size } = value;
-  const { format, messages } = value["summary"];
-  if (!integer(size) || size === 0 || !digest(checksum)) return;
-  return resultFormat(format) && notices(messages) ? { size, checksum, format, messages } : undefined;
+  const { format, messages, estimates: metrics } = value["summary"];
+  if (!integer(size) || size === 0 || !digest(checksum) || !resultFormat(format) || !notices(messages)) return;
+  if (metrics !== undefined && !estimates(metrics)) return;
+  return { size, checksum, format, messages, ...(metrics && { estimates: metrics }) };
 }
 
 const passive = oneOf("waiting", "cancelled");
@@ -153,18 +188,34 @@ function state(value: unknown): JobState | undefined {
   return result && { status: "sliced", result };
 }
 
-function plateState(plates: unknown, id: PlateId) {
+function matchingPlate(plates: unknown, id: PlateId) {
   if (!Array.isArray(plates)) return undefined;
-  const reply: unknown = plates.find((item: unknown) => isRecord(item) && item["id"] === id);
-  return isRecord(reply) ? state(reply["state"]) : undefined;
+  const matches: readonly unknown[] = plates.filter((item: unknown) => isRecord(item) && item["id"] === id);
+  return matches.length === 1 && isRecord(matches[0]) ? matches[0] : undefined;
 }
 
 export function readJob(value: unknown, id: JobId, plate: PlateId): Job | undefined {
   if (!isRecord(value)) return;
-  const { request, attempt, server: selected, version, plates } = value;
+  const { request, attempt, server: selected, version, plates, expires } = value;
   if (!isRecord(request) || request["id"] !== id || !uuid(attempt) || !server(selected) || !text(version)) return;
-  const status = plateState(plates, plate);
-  return status && { id, attempt, server: selected, version, state: status };
+  const found = matchingPlate(plates, plate);
+  if (!found) return;
+  const { checksum, state: wireState } = found;
+  if (checksum !== undefined && !digest(checksum)) return;
+  const expiresAt = typeof expires === "string" ? Date.parse(expires) : undefined;
+  if (expires !== undefined && expires !== null && !Number.isFinite(expiresAt)) return;
+  const status = state(wireState);
+  return (
+    status && {
+      id,
+      attempt,
+      server: selected,
+      version,
+      state: status,
+      ...(checksum && { inputChecksum: checksum }),
+      ...(expiresAt !== undefined && { expiresAt }),
+    }
+  );
 }
 
 /** UUID v4 also works on the plain-HTTP Workshop origin. */

@@ -7,7 +7,7 @@ import { fireEvent, screen } from "@testing-library/dom";
 import { fakeApi, resetFakeApi } from "../../../../../../../shared/web/__tests__/fake-api";
 import { ModelReader } from "../../../open/open-model";
 import type { PreparedPlate } from "../../../open/prepared-plate";
-import type { FromWorker, ToWorker } from "../../../open/worker-side";
+import type { FromWorker, Ready, ToWorker } from "../../../open/worker-side";
 import type { Format, Profile } from "../../../server/wire";
 import { parseToolpath } from "../../../toolpath/parse";
 import { SlicerPage } from "../page";
@@ -41,7 +41,7 @@ export function job({ id, plate }: Address, state: unknown, profile = offer) {
       attempt,
       server: profile.server,
       version: profile.version,
-      plates: [{ id: plate, state }],
+      plates: [{ id: plate, state, checksum: sha256(preparedBytes) }],
     },
   };
 }
@@ -50,13 +50,17 @@ export function sha256(bytes: string) {
   return [...createHash("sha256").update(bytes).digest()];
 }
 
-export function sliced(format: Format = "gcode") {
+export function sliced(format: Format = "gcode", bytes = toolpath) {
   return {
     sliced: {
-      size: new TextEncoder().encode(toolpath).length,
-      checksum: sha256(toolpath),
+      size: new TextEncoder().encode(bytes).length,
+      checksum: sha256(bytes),
       summary: {
         format,
+        estimates: {
+          print_seconds: 3_600,
+          filaments: [{ total_milligrams: 12_500, support_milligrams: null, purge_milligrams: null }],
+        },
         messages: [
           { level: "note", text: "fixture note" },
           { level: "warning", text: "fixture warning" },
@@ -82,8 +86,17 @@ export function resetServerSlice() {
 export const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 export const button = (name: string) => screen.getByRole("button", { name });
 export const slice = () => button("Slice");
+export function showSettings() {
+  const toggle = screen.queryByRole("button", { name: "Show settings" });
+  if (toggle) fireEvent.click(toggle);
+}
 
-function useWorkers() {
+const twoPlates: Ready["plates"] = [
+  { number: 1, name: "Housing", items: 0, outside: 0 },
+  { number: 2, name: "Lid", items: 0, outside: 0 },
+];
+
+function useWorkers(plates = twoPlates) {
   const { Worker } = globalThis;
   const requested = Promise.withResolvers<number>();
   const prepared = Promise.withResolvers<PreparedPlate>();
@@ -104,10 +117,7 @@ function useWorkers() {
         status: "ready",
         format: "3mf",
         warnings: 0,
-        plates: [
-          { number: 1, name: "Housing", items: 0, outside: 0 },
-          { number: 2, name: "Lid", items: 0, outside: 0 },
-        ],
+        plates,
       },
     };
   };
@@ -144,7 +154,7 @@ function useWorkers() {
   };
 }
 
-function readPlan(body: unknown) {
+export function readPlan(body: unknown) {
   if (!(body instanceof FormData)) throw new Error("Expected a multipart upload");
   const field = body.get("plan");
   if (typeof field !== "string") throw new Error("Missing multipart plan");
@@ -159,8 +169,13 @@ function readPlan(body: unknown) {
   return { address: { id: plan["request"]["id"], plate: plate["id"] }, plan, form: body };
 }
 
-export async function open(offers: readonly Profile[] = [offer], saved?: SavedRevision, projects = Boolean(saved)) {
-  const worker = useWorkers();
+export async function open(
+  offers: readonly Profile[] = [offer],
+  saved?: SavedRevision,
+  projects = Boolean(saved),
+  plates = twoPlates,
+) {
+  const worker = useWorkers(plates);
   const submitted = Promise.withResolvers<ReturnType<typeof readPlan>>();
   const uploadReply = Promise.withResolvers<ReturnType<typeof job> | { status: number; body: unknown }>();
   const http = fakeApi({

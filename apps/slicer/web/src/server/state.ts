@@ -11,6 +11,9 @@ export type Screen =
   | Tracking
   | { readonly status: "failed"; readonly number: number; readonly code: string };
 
+export const idle: Screen = { status: "idle" };
+export type TerminalScreen = Exclude<Screen, { status: "idle" | "confirm" | "preparing" }>;
+
 export function confirmation(screen: Screen, number: number) {
   return screen.status === "confirm" && screen.number === number ? screen : undefined;
 }

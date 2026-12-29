@@ -1,33 +1,14 @@
 import type { SavedRevision } from "@prism3d/shared/library";
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import type { JobAddress } from "./api";
+import type { CompletedSlice } from "./results";
 import { type Destination, failed, type Item, type Receipt, type SaveInput, saveSlice } from "./save-api";
 import type { ServerSlice } from "./slice";
-import { type Checksum, newId, type Profile, type ResultFile, type Server } from "./wire";
+import { newId } from "./wire";
 
 export type { Destination, SavedSlice } from "./save-api";
 
-export interface SliceSaveTarget extends JobAddress {
-  readonly number: number;
-  readonly server: Server;
-  readonly version: string;
-  readonly profile: Profile;
-  readonly inputChecksum?: Checksum;
-  readonly result?: ResultFile;
-}
-
-export function saveTarget(slice: ServerSlice | undefined): SliceSaveTarget | undefined {
-  const screen = slice?.screen;
-  if (screen?.status !== "tracking" || screen.job?.state.status !== "sliced") return undefined;
-  return {
-    ...screen.address,
-    number: screen.number,
-    profile: screen.profile,
-    server: screen.job.server,
-    version: screen.job.version,
-    result: screen.job.state.result,
-  };
-}
+export type SliceSaveTarget = CompletedSlice;
 
 // Projects validates 255 UTF-8 bytes including the longest sliced extension, ".bgcode".
 const NAME_BYTES = 248;

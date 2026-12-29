@@ -1,13 +1,7 @@
 import type { SavedRevision } from "@prism3d/shared/library";
 import type { ReadValue } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
-import {
-  type PreviousSlice,
-  previousVersionWarning,
-  readEstimates,
-  sliceDifferences,
-  sliceHistory,
-} from "../../server/comparison";
+import { type PreviousSlice, previousVersionWarning, sliceDifferences, sliceHistory } from "../../server/comparison";
 import type { SavePlate, SliceSaveTarget } from "../../server/save";
 import type { ServerSlice } from "../../server/slice";
 import { plateLabel } from "./server-slice";
@@ -49,8 +43,8 @@ export class SliceReview {
     for (const row of this.#rows) {
       const resource = sliceHistory(this.source, row.target);
       if (!resource) {
-        // A legacy/partial status projection can still save; never infer a parent.
-        row.replies = { status: "ready", data: [] };
+        // An incomplete status response cannot prove a comparison or a new branch.
+        row.replies = { status: "failed", data: undefined, error: new Error("Missing prepared plate digest") };
         continue;
       }
       row.watch = this.slice.runtime.watch(resource, (replies) => {
@@ -77,9 +71,7 @@ export class SliceReview {
     const old = active && prior(active);
     if (!active || !old) return undefined;
     const { target } = active;
-    const estimates =
-      target.result && "estimates" in target.result ? readEstimates(target.result.estimates) : undefined;
-    const differences = sliceDifferences(old.recipe, target, estimates);
+    const differences = sliceDifferences(old.recipe, target, target.result.estimates);
     const warning = previousVersionWarning(old.recipe, this.slice.choices.entries);
     return html`
       <h2 class="slicer-page-save-title">Compare slices</h2>
@@ -115,6 +107,8 @@ export class SliceReview {
     if (!replies || replies.status === "loading")
       return html`<p role="status">Checking earlier slices for ${label}…</p>`;
     if (replies.status !== "ready") {
+      if (!row.watch)
+        return html`<p role="alert">Could not identify the prepared result for ${label}. Slice it again.</p>`;
       return html`<p role="alert">Could not check earlier slices for ${label}.</p>
         <button type="button" data-action="secondary" autofocus @click=${() => row.watch?.retry()}>Try again</button>`;
     }

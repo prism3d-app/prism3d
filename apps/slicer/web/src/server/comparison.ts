@@ -105,7 +105,7 @@ export function sliceHistory(
   source: SavedRevision,
   plate: SliceSaveTarget,
 ): Resource<readonly PreviousSlice[]> | undefined {
-  if (!plate.inputChecksum || !plate.result) return undefined;
+  if (!plate.inputChecksum) return undefined;
   const input_sha256 = hexDigest(plate.inputChecksum);
   const args = { input_sha256, number: String(plate.number), format: plate.result.format };
   const { projectId, revisionId } = source;
@@ -174,11 +174,7 @@ export function sliceDifferences(before: Recipe, after: SliceSaveTarget, estimat
         after: grams(estimates?.filaments[i]?.total_milligrams),
       }),
     ),
-    {
-      label: "SHA-256",
-      before: hexDigest(before.output_sha256),
-      after: after.result ? hexDigest(after.result.checksum) : "Not reported",
-    },
+    { label: "SHA-256", before: hexDigest(before.output_sha256), after: hexDigest(after.result.checksum) },
   ];
 }
 

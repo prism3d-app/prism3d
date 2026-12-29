@@ -20,6 +20,7 @@ const JOB_POLL_MS = 1_000;
 // Library and the editor can open while the optional server worker is still verifying its runtime.
 const CATALOG_POLL_MS = 10_000;
 const jsonHeaders = { "content-type": "application/json" };
+export const RESULT_GROUP_LIMIT = 16;
 
 type Refusal = { readonly status: "refused"; readonly code: string };
 type ReadJob = { readonly status: "job"; readonly job: Job } | Refusal;
@@ -76,6 +77,12 @@ function jobPath(id: JobId) {
 
 export function downloadPath({ id, plate }: JobAddress) {
   return `${jobPath(id)}/${encodeURIComponent(plate)}/download`;
+}
+
+export function archiveDownloadPath(plates: readonly (JobAddress & { readonly number: number })[]) {
+  const items = new URLSearchParams();
+  for (const { number, id, plate } of plates) items.append("item", `${number}:${id}:${plate}`);
+  return `results/download?${items}`;
 }
 
 export const submit: Mutation<Submission, ReadJob> = {
