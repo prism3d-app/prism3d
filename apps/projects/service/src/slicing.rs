@@ -166,10 +166,7 @@ impl Setup {
                 status.send_replace(Service::Down(reason));
                 None
             }
-            _ => Some(tokio::spawn(async move {
-                // Verify the package in the optional worker, not on Library's startup path.
-                self.supervise(access, engines.await, status).await;
-            })),
+            _ => Some(tokio::spawn(self.supervise(access, engines, status))),
         };
         (router.merge(routes), task)
     }
@@ -177,9 +174,11 @@ impl Setup {
     async fn supervise(
         self,
         access: Arc<Workspace>,
-        engines: Engines,
+        engines: impl Future<Output = Engines>,
         status: watch::Sender<Service>,
     ) {
+        // Verify the package once in the optional worker, before starting its retry loop.
+        let engines = engines.await;
         let mut delay = FIRST_RETRY;
         loop {
             let started = Instant::now();

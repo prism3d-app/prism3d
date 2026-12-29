@@ -448,9 +448,10 @@ async fn library_works_when_slicer_is_omitted_or_the_package_cannot_isolate() {
 
 #[tokio::test]
 async fn library_does_not_wait_for_the_engine_probe() {
+    let (finish, probe) = tokio::sync::oneshot::channel();
     let f = workspace_with(
         Selection::Sqlite("slicer.sqlite3".into()),
-        std::future::pending(),
+        async move { probe.await.unwrap() },
         None,
         |_| (),
         None,
@@ -463,6 +464,13 @@ async fn library_does_not_wait_for_the_engine_probe() {
         json!({"state":"unavailable","reason":"starting"})
     );
     create_project(&f.api).await;
+
+    let (_, engines) = tool();
+    finish.send(engines).ok().expect("probe is still running");
+    assert_eq!(
+        wait_for(&f.api, "installed").await["installed"],
+        json!(["prusa_slicer"])
+    );
 }
 
 #[tokio::test]
