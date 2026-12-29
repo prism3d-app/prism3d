@@ -1,5 +1,5 @@
 import { type BrowserRuntime, type OpenSession, ResourceController, runtimeFor } from "@prism3d/shared/runtime";
-import { html, LitElement, nothing } from "lit";
+import { LitElement, nothing } from "lit";
 import { RevisionHandoff } from "../../../../../../shared/web/src/revision-handoff";
 import { ScreenSize } from "../../../../../../shared/web/src/screen-size";
 import { EMPTY_DESIGN } from "../../design/design";
@@ -12,7 +12,7 @@ import { settled } from "../../open/settled";
 import { Confirm, closing, discarding, resuming } from "./confirm";
 import { type Changes, changesTo, interrupted } from "./resume";
 import { SaveDialog } from "./save-dialog";
-import { cadScreen } from "./screen";
+import { cadScreen, failedScreen, focusScreenHeading } from "./screen";
 import { StepImport } from "./step-import";
 import { tooNarrow } from "./too-narrow";
 import "./page.css";
@@ -39,7 +39,7 @@ export class CadPage extends LitElement {
   readonly #saving = new SaveDialog(this, () => {
     this.#nameWindow();
     // The Save button had the focus, and it is gone.
-    void this.#focusHeading();
+    void focusScreenHeading(this, this.#screen);
   });
   readonly #size = new ScreenSize(this, () => this.#fit());
 
@@ -218,7 +218,7 @@ export class CadPage extends LitElement {
     this.#openHandoff();
     this.requestUpdate();
     await this.updateComplete;
-    if (hadFocus) await this.#focusHeading();
+    if (hadFocus) await focusScreenHeading(this, screen);
     this.#resumeSaving();
     await this.#offerInterrupted(screen);
   };
@@ -229,12 +229,6 @@ export class CadPage extends LitElement {
     if (changes && this.#screen === screen && !this.#stepImport.active) this.#offer(changes);
   }
 
-  /** What had the focus is gone, so a screen reader would otherwise start again from the top of the document. */
-  async #focusHeading() {
-    if (this.#screen instanceof LitElement) await this.#screen.updateComplete;
-    this.querySelector<HTMLElement>("h1")?.focus();
-  }
-
   protected override render() {
     if (!this.#runtime.session) return nothing;
     if (this.#size.isPhone) return tooNarrow(this.ownerDocument);
@@ -243,21 +237,7 @@ export class CadPage extends LitElement {
     }
     if (this.#screen) return this.#screen;
     if (this.#loading !== "failed") return nothing;
-    return html`
-      <section class="cad-page-failed" role="alert">
-        <h1 class="cad-page-title" tabindex="-1">CAD could not be loaded</h1>
-        <button type="button" data-action="primary" @click=${this.#show}>Try again</button>
-      </section>`;
-  }
-}
-
-declare global {
-  interface HTMLElementEventMap {
-    "cad-file": CustomEvent<File>;
-    "cad-saved": CustomEvent<SavedDesign>;
-    "cad-edit": CustomEvent<SavedDesign | undefined>;
-    "cad-draft": CustomEvent<Draft>;
-    "cad-discard": CustomEvent<Draft>;
+    return failedScreen(this.#show);
   }
 }
 

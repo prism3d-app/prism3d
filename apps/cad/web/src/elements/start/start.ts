@@ -7,7 +7,7 @@ import { downloadHref, type FileStatus, profileOf, type SavedDesign } from "../.
 import { canRunCad } from "../../open/support";
 import type { StepImportState } from "../page/step-import";
 import picture from "./case-and-lid.svg?url&no-inline";
-import { importCard } from "./step-card";
+import { focusImport, importCard, stepKey } from "./step-card";
 import { followDrafts, unsavedList } from "./unsaved";
 import "./start.css";
 
@@ -93,11 +93,7 @@ export class CadStart extends LitElement {
   protected override updated(changed: PropertyValues<this>) {
     if (changed.has("chooser") && !this.chooser && !this.status) return this.#fromLibraryButton?.focus();
     if (changed.has("drafts")) this.#focusAfterDiscard();
-    if (changed.has("stepImport")) {
-      const step = this.stepImport;
-      const selector = step?.phase === "reading" ? "h2" : step ? '[data-action="primary"]' : "[data-from-device]";
-      if (step || changed.get("stepImport")) this.querySelector<HTMLElement>(selector)?.focus();
-    }
+    if (changed.has("stepImport")) focusImport(this, this.stepImport, changed.get("stepImport"));
     if (!changed.has("status") || !this.status) return;
     this.querySelector<HTMLElement>(this.status.reason ? "button" : "h2")?.focus();
   }
@@ -118,14 +114,6 @@ export class CadStart extends LitElement {
   #blank = () => this.dispatchEvent(new CustomEvent("cad-blank", { bubbles: true }));
 
   #choose = () => this.querySelector("input")?.click();
-
-  #cancelStep = () => this.dispatchEvent(new Event("cad-step-cancel", { bubbles: true }));
-  #acceptStep = () => this.dispatchEvent(new Event("cad-step-accept", { bubbles: true }));
-  #stepKey = (event: KeyboardEvent) => {
-    if (!this.stepImport || event.key !== "Escape") return;
-    event.preventDefault();
-    this.#cancelStep();
-  };
 
   #chosen = ({ currentTarget: input }: Event) => {
     if (!(input instanceof HTMLInputElement)) return;
@@ -239,7 +227,7 @@ export class CadStart extends LitElement {
     const { status, chooser } = this;
     if (!this.isSupported) return this.#unsupported();
     if (chooser) return this.#library(chooser);
-    if (this.stepImport) return importCard(this.stepImport, this.#cancelStep, this.#acceptStep, this.#choose);
+    if (this.stepImport) return importCard(this.stepImport, this.#choose);
     if (!status) return this.#choices();
     return status.reason ? this.#refused(status, status.reason) : this.#opening(status);
   }
@@ -248,7 +236,7 @@ export class CadStart extends LitElement {
     return html`
       <header class="cad-start-bar"><h1 class="cad-start-app" tabindex="-1">CAD</h1></header>
       <section class="cad-start-card" ?data-library=${Boolean(this.chooser)} data-step-phase=${this.stepImport?.phase ?? nothing}
-        aria-labelledby=${this.chooser ? nothing : "cad-start-title"} @keydown=${this.#stepKey}>
+        aria-labelledby=${this.chooser ? nothing : "cad-start-title"} @keydown=${this.stepImport ? stepKey : nothing}>
         ${this.#content()}
         ${
           this.isSupported
@@ -256,12 +244,6 @@ export class CadStart extends LitElement {
             : nothing
         }
       </section>`;
-  }
-}
-
-declare global {
-  interface HTMLElementEventMap {
-    "projects-file-chosen": CustomEvent<SavedDesign>;
   }
 }
 

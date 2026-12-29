@@ -54,7 +54,26 @@ function details({ units, sizeMm, names }: StepInspection) {
     </dl>`;
 }
 
-export function importCard(step: StepImportState, cancel: () => void, accept: () => void, choose: () => void) {
+function action(type: "cad-step-cancel" | "cad-step-accept") {
+  return (event: Event) => event.currentTarget?.dispatchEvent(new Event(type, { bubbles: true }));
+}
+
+const cancel = action("cad-step-cancel");
+const accept = action("cad-step-accept");
+
+export function stepKey(event: KeyboardEvent) {
+  if (event.key !== "Escape") return;
+  event.preventDefault();
+  cancel(event);
+}
+
+export function focusImport(host: HTMLElement, step: StepImportState | undefined, previous: unknown) {
+  if (!step && !previous) return;
+  const selector = step?.phase === "reading" ? "h2" : step ? '[data-action="primary"]' : "[data-from-device]";
+  host.querySelector<HTMLElement>(selector)?.focus();
+}
+
+export function importCard(step: StepImportState, choose: () => void) {
   const title = (label: string) => html`<h2 class="cad-start-title" id="cad-start-title" tabindex="-1">${label}</h2>`;
   const back = (label: string) =>
     html`<button type="button" data-action="secondary" @click=${cancel}>${label}</button>`;

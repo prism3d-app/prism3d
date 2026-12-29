@@ -161,7 +161,7 @@ test("Edit on top hands the inspected STEP worker to the editor as its new desig
   const open = runtime.openWork.find((one) => one instanceof OpenDesign);
   expect(open?.name).toBe("Gauge");
   expect(open?.isOwnDesign).toBe(false);
-  expect(open?.isFromDevice).toBe(false);
+  expect(open?.isFromDevice).toBe(true);
   expect(workers.map(({ isEnded }) => isEnded)).toEqual([false]);
   if (!open) throw new Error("Expected the imported design");
   await settled(open);

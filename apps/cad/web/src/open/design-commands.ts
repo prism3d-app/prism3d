@@ -1,0 +1,80 @@
+import type { ExtrudeInput } from "../build/extrude";
+import type { FacePick } from "../build/face-repair";
+import type { ViewPart } from "../build/measurement";
+import type { Drawn } from "./drawing";
+import type { OpenWorker } from "./open-worker";
+import type { Shown } from "./worker-messages";
+
+interface Site {
+  readonly worker: () => OpenWorker | undefined;
+  readonly shown: () => Shown;
+  readonly readOnly: () => boolean;
+  readonly hasDrawing: () => boolean;
+  readonly changed: () => void;
+}
+
+/** Commands and transient reads are valid only for the open worker and the state the sender saw. */
+export class DesignCommands {
+  constructor(private readonly site: Site) {}
+
+  run = async (command: unknown) => {
+    const seen = this.site.shown().state.number;
+    return this.#forChange()?.change((id) => ({ type: "run", id, command, seen }));
+  };
+
+  measure = async (seen: number, picks: readonly ViewPart[]) =>
+    this.site.worker()?.measure(seen, picks, () => this.#isShown(seen));
+
+  #isShown(seen: number) {
+    const shown = this.site.shown();
+    return !shown.stopped && shown.view?.number === seen && this.site.hasDrawing();
+  }
+
+  prepareFaceRepair = (seen: number) =>
+    this.#readDrawing(
+      seen,
+      () => Boolean(this.site.shown().repair),
+      (worker) => worker.prepareFaceRepair(seen),
+    );
+
+  previewExtrude = (seen: number, input: ExtrudeInput) =>
+    this.#readDrawing(
+      seen,
+      () => {
+        const shown = this.site.shown();
+        return shown.view?.number === seen && !shown.stopped;
+      },
+      (worker) => worker.previewExtrude(seen, input),
+    );
+
+  replaceFace = async (seen: number, part: FacePick) => {
+    if (!this.site.shown().repair || !this.#canEdit(seen)) return undefined;
+    return this.#forChange()?.change((id) => ({ type: "replace-face", id, seen, part }));
+  };
+
+  undo = () => this.#step("undo");
+  redo = () => this.#step("redo");
+
+  async #readDrawing(seen: number, isCurrent: () => boolean, ask: (worker: OpenWorker) => Promise<Drawn | undefined>) {
+    const worker = this.site.worker();
+    if (!worker || !this.#canEdit(seen) || !isCurrent()) return undefined;
+    const drawing = await ask(worker);
+    return worker === this.site.worker() && this.#canEdit(seen) && isCurrent() ? drawing : undefined;
+  }
+
+  #canEdit(seen: number) {
+    const shown = this.site.shown();
+    return !this.site.readOnly() && !shown.unavailable && seen === shown.state.number;
+  }
+
+  #forChange() {
+    const worker = this.site.worker();
+    if (!worker || this.site.readOnly()) return undefined;
+    this.site.changed();
+    return worker;
+  }
+
+  #step(type: "undo" | "redo") {
+    void this.#forChange()?.change((id) => ({ type, id }));
+  }
+}
