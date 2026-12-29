@@ -4,7 +4,7 @@ import type { Design, Step } from "../design/design";
 import type { Input } from "../design/fields";
 import { evaluate } from "../design/formula/evaluate";
 import { parameterValues } from "../design/formula/parameters";
-import { type FaceReference, readReference } from "../design/references";
+import type { FaceReference } from "../design/references";
 import { readStepInput } from "../design/step-types";
 import type { Plane, Profile } from "../engine/engine";
 import { type RectangleInput, readRectangle, rectangleInputOf, rectangleProfile } from "./rectangle";
@@ -105,15 +105,7 @@ export function sketchInputOf(step: Step): SketchInput | undefined {
   const type = [originSketchStep, sketchStep].find(({ version }) => version === step.version);
   if (!type) return undefined;
   const read = readStepInput(type, step.input);
-  if (!read.ok) return undefined;
-  const { shape, x, y, width, height, diameter, face } = read.value;
-  const plane = planes.find((plane) => plane === read.value["plane"]);
-  if (!plane || typeof x !== "string" || typeof y !== "string") return undefined;
-  const reference = readReference(face);
-  const support = reference?.kind === "face" ? { face: reference } : {};
-  if (shape === "rectangle" && typeof width === "string" && typeof height === "string")
-    return { ...support, shape, plane, x, y, width, height };
-  return shape === "circle" && typeof diameter === "string" ? { ...support, shape, plane, x, y, diameter } : undefined;
+  return read.ok ? (read.value as SketchInput) : undefined;
 }
 
 export function writeSketchInput({ face, ...input }: SketchInput, step?: Step): Input {
@@ -124,11 +116,7 @@ export function writeSketchInput({ face, ...input }: SketchInput, step?: Step): 
   return { ...saved, face: { ...named, ...(near && { near }), ...(place && { place }) } };
 }
 
-export function readSketch(input: SketchInput, design: Design): SketchShape | undefined {
-  if (input.shape === "rectangle") {
-    const rectangle = readRectangle(input, design);
-    return rectangle && { ...rectangle, shape: "rectangle", ...(input.face && { face: input.face }) };
-  }
+function readCircle(input: CircleAt<string> & FaceSupport, design: Design): SketchShape | undefined {
   const parameters = parameterValues(design.parameters);
   if (!parameters.ok) return undefined;
   const values = [input.x, input.y, input.diameter].map((text) => evaluate(text, length.of, parameters.values));
@@ -136,4 +124,10 @@ export function readSketch(input: SketchInput, design: Design): SketchShape | un
   if (!x?.ok || !y?.ok || !diameter?.ok) return undefined;
   const circle = { ...input, x: x.value, y: y.value, diameter: diameter.value };
   return circleFits(circle) ? circle : undefined;
+}
+
+export function readSketch(input: SketchInput, design: Design): SketchShape | undefined {
+  if (input.shape === "circle") return readCircle(input, design);
+  const rectangle = readRectangle(input, design);
+  return rectangle && { ...input, ...rectangle };
 }

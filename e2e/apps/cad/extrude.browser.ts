@@ -118,7 +118,7 @@ test("a sketch on a selected top face can be reopened and follows a change in th
   await depth.fill("4 mm");
   await depth.press("Enter");
   await ready(page);
-  await expect(page.getByText("2 bodies", { exact: true })).toBeVisible();
+  await expect(steps.getByRole("button", { name: "Body 2", exact: true })).toBeVisible();
 
   const heights = () =>
     page
