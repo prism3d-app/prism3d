@@ -51,6 +51,7 @@ pub(crate) fn routes(sessions: &super::Sessions) -> Router<AppState> {
         .route("/api/printers", get(list).post(connect))
         .route("/api/printers/bambu-check", post(bambu_setup::add_check))
         .route("/api/printers/events", get(events::stream))
+        .merge(super::maintenance::routes())
         .merge(super::recording::routes())
         .merge(super::overlays::admin_routes())
         .merge(super::timelapses::routes())

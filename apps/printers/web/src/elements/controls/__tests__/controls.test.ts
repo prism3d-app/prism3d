@@ -202,6 +202,18 @@ test("remove confirmation starts on Cancel, restores the supplied menu trigger, 
   expect(view.sent(removal)).toHaveLength(1);
 });
 
+test("the printer removal confirmation describes loss of its maintenance history", async () => {
+  const view = mount(printer());
+  await view.card.updateComplete;
+  view.card.confirmRemove();
+  const dialog = await view.screen.findByRole("alertdialog", { name: "Remove U1?" });
+  const described = dialog.getAttribute("aria-describedby")?.split(" ") ?? [];
+  const warning = described
+    .map((id) => view.doc.getElementById(id))
+    .find((part) => part?.dataset["consequence"] === "maintenance-deleted");
+  expect(Boolean(warning?.textContent?.trim())).toBe(true);
+});
+
 test("remove sends one delete while pending and closes when the service confirms", async () => {
   const pending = Promise.withResolvers<Response>();
   const view = mount(printer(), { [removal]: () => pending.promise });

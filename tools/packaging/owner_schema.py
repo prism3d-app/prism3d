@@ -18,6 +18,7 @@ OWNER_TABLES = {
     "machines": {
         "printers",
         "printer_history_bindings",
+        "printer_maintenance",
         "printer_power_assignments",
         "jobs",
         "job_alert_policy",
@@ -70,7 +71,7 @@ REMOVED = {
 }
 MIGRATION_COUNTS = {
     "prism3d": 4,
-    "machines": 13,
+    "machines": 14,
     "filament": 6,
     "projects": 10,
     "production": 1,

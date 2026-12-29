@@ -1,4 +1,118 @@
 printers-maintenance {
   display: grid;
   gap: var(--space-16);
+  overflow-wrap: anywhere;
+}
+
+printers-maintenance .printers-maintenance-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  flex-wrap: wrap;
+  gap: var(--space-12);
+}
+
+printers-maintenance .printers-maintenance-caption {
+  display: grid;
+  gap: var(--space-6);
+}
+
+printers-maintenance .printers-maintenance-muted {
+  color: var(--muted);
+  font: var(--type-body);
+  margin: 0;
+}
+
+printers-maintenance .printers-maintenance-eyebrow {
+  color: var(--muted);
+  font: var(--type-label);
+  text-transform: uppercase;
+}
+
+printers-maintenance .printers-maintenance-card {
+  display: grid;
+  gap: var(--space-12);
+  padding: var(--space-20);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+}
+
+printers-maintenance .printers-maintenance-title {
+  font: var(--type-card-title);
+}
+
+printers-maintenance .printers-maintenance-form {
+  width: min(100%, 40rem);
+  max-width: none;
+}
+
+printers-maintenance .printers-maintenance-fields {
+  display: grid;
+  gap: var(--space-12);
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+}
+
+printers-maintenance .printers-maintenance-hint {
+  color: var(--muted);
+  font: var(--type-secondary);
+  margin: 0;
+}
+
+printers-maintenance textarea.printers-maintenance-input {
+  resize: vertical;
+}
+
+printers-maintenance .printers-maintenance-input:enabled {
+  color: var(--ink);
+}
+
+printers-maintenance .printers-maintenance-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  align-items: center;
+}
+
+printers-maintenance .printers-maintenance-entries {
+  display: grid;
+  gap: var(--space-12);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+printers-maintenance .printers-maintenance-entry {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  padding: var(--space-12);
+  border-radius: var(--radius-lg);
+  background: var(--sunken);
+}
+
+printers-maintenance .printers-maintenance-work {
+  color: var(--ink);
+  font: var(--type-body-strong);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+printers-maintenance .printers-maintenance-note {
+  white-space: pre-wrap;
+}
+
+@media (max-width: 40rem) {
+  printers-maintenance .printers-maintenance-heading {
+    flex-direction: column;
+  }
+
+  printers-maintenance .printers-maintenance-card {
+    padding: var(--space-16);
+  }
 }

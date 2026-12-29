@@ -8,7 +8,8 @@ If a print has paused, look under **Needs attention** instead. Choose **All prin
 
 If the fleet is empty, an Admin can [connect a printer](help:printers.connect).
 
-**Maintenance** and **Parts & supplies** are coming soon. Admins can open **Timelapses** from the same Printers group.
+Use [Maintenance](help:printers.maintenance) to see work recorded on a printer, even while it is offline.
+**Parts & supplies** is coming soon. Admins can open **Timelapses** from the same Printers group.
 
 ## Search by name or model
 

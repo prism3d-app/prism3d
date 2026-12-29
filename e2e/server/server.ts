@@ -29,6 +29,7 @@ const printers: Record<string, { job: string; light: boolean; file?: string; fan
   "idle-token": { job: "standby", light: false },
   "slice-fixture": { job: "standby", light: false },
   "layer-fixture": { job: "standby", light: false, file: "Vase.gcode" },
+  "maintenance-fixture": { job: "printing", light: false, file: "maintenance-fixture.gcode" },
   "long-job-token": {
     job: "printing",
     light: false,
@@ -42,13 +43,21 @@ const printers: Record<string, { job: string; light: boolean; file?: string; fan
 };
 
 let layer = 0;
+let maintenanceOffline = false;
+let maintenanceCommands = 0;
 
 function printerFor(request: Request) {
-  return printers[request.headers.get("x-api-key") ?? ""];
+  const key = request.headers.get("x-api-key") ?? "";
+  return key === "maintenance-fixture" && maintenanceOffline ? undefined : printers[key];
 }
 
 const handlers = [
   http.get("/health", () => HttpResponse.text("ok")),
+  http.post("/fixtures/maintenance/offline", () => {
+    maintenanceOffline = true;
+    return HttpResponse.json({ offline: true });
+  }),
+  http.get("/fixtures/maintenance/commands", () => HttpResponse.json({ commands: maintenanceCommands })),
   http.post("/fixtures/layer/:number", ({ params }) => {
     layer = Number(params.number);
     printers["layer-fixture"].job = layer === 0 ? "standby" : layer > 4 ? "complete" : "printing";
@@ -93,6 +102,7 @@ const handlers = [
     return HttpResponse.json({ id_token: idToken, access_token: "access" });
   }),
   http.post("/printer/print/:action", ({ request, params }) => {
+    if (request.headers.get("x-api-key") === "maintenance-fixture") maintenanceCommands++;
     const printer = printerFor(request);
     if (!printer) return new HttpResponse(null, { status: 401 });
     const next: Record<string, string> = { pause: "paused", resume: "printing", cancel: "cancelled" };
@@ -102,6 +112,7 @@ const handlers = [
     return HttpResponse.json({ result: "ok" });
   }),
   http.post("/printer/gcode/script", ({ request }) => {
+    if (request.headers.get("x-api-key") === "maintenance-fixture") maintenanceCommands++;
     const printer = printerFor(request);
     if (!printer) return new HttpResponse(null, { status: 401 });
     const script = new URL(request.url).searchParams.get("script") ?? "";

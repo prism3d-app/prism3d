@@ -18,6 +18,7 @@ mod inputs;
 pub(crate) mod job_alerts;
 mod job_records;
 mod jobs;
+mod maintenance;
 mod materials;
 mod models;
 mod moonraker;

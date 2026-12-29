@@ -50,7 +50,7 @@ pub(crate) async fn authorize(
         ),
         _ => false,
     };
-    if !allowed && !actor.is_admin() {
+    if !allowed && !actor.is_admin() && !super::maintenance::user_route(request.method(), route) {
         return Err(ApiError::Status(StatusCode::FORBIDDEN));
     }
     request.extensions_mut().insert(actor);

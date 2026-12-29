@@ -65,6 +65,18 @@ impl Access {
     pub(crate) fn is_admin(&self) -> bool {
         matches!(self, Self::Admin { .. })
     }
+
+    pub(crate) fn profile(&self) -> ProfileId {
+        match self {
+            Self::User { profile, .. } | Self::Admin { profile, .. } => (*profile).into(),
+        }
+    }
+
+    pub(crate) fn version(&self) -> i64 {
+        match self {
+            Self::User { version, .. } | Self::Admin { version, .. } => *version,
+        }
+    }
 }
 
 /// A single login proof carried to the session task, not a cached grant.

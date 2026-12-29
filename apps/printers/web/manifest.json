@@ -3,6 +3,7 @@
   "label": "Printers",
   "help": [
     "printers.fleet",
+    "printers.maintenance",
     "printers.connect",
     "printers.monitor",
     "printers.supported",

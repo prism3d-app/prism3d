@@ -9,7 +9,7 @@ pub const SQLITE_PATH: &str = "PRISM3D_MACHINES_SQLITE_PATH";
 pub const SQLITE_FILE: &str = "machines.sqlite3";
 
 /// Expected in both the workshop migration history and the snapshot manifest.
-pub const SCHEMA_VERSION: u64 = 13;
+pub const SCHEMA_VERSION: u64 = 14;
 
 enum Storage {
     Postgres(test_support::Postgres),

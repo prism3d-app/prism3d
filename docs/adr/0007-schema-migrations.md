@@ -127,3 +127,11 @@ each database. Settings owns none; Storage and Observations use their own
 settings when registered, not provisioned early. #626 and #627 are still the
 SQLite ports. No migration or startup path copies or uses earlier alpha
 databases.
+
+**[#1321](https://github.com/prism3d-app/prism3d/issues/1321):** Machines owns
+the maintenance log of each configured shared printer in both releases. An
+entry stores a performed calendar date, logged timestamp, work, optional
+free-text part and note, and the verified Host profile ID. The author
+reference is not a foreign key to Host, and correction never changes it.
+Deleting a printer cascades its maintenance entries in the same Machines
+transaction; the job retention rule above is unchanged.

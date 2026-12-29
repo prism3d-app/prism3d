@@ -54,6 +54,7 @@ common_tables! {
     "print_recording_policy",
     "printer_change_outbox",
     "printer_history_bindings",
+    "printer_maintenance",
     "printer_positions",
     "printer_power_assignments",
     "printer_power_bindings",
