@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { fireEvent, screen, within } from "@testing-library/dom";
+import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import { ModelReader } from "../../../open/open-model";
 import { serverSliceFor } from "../../../server/open-slice";
 import {
@@ -162,7 +162,7 @@ test("the chooser offers the selected original file or a ZIP of only completed p
   const single = dialog().getByRole("link", { name: /^Download Plate 01 · Housing/ });
   expect(single.getAttribute("href")).toBe(downloadUrl(plate1));
   expect(single.getAttribute("download")).toBe("Plate-1.3mf");
-  expect(dialog().getByText(/2 of 3 plates have current results/).textContent).toContain("aren’t included");
+  expect(page.querySelector("[data-download-omitted]")?.getAttribute("data-download-omitted")).toBe("1");
   const archive = dialog().getByRole("link", { name: /^Download all 2 completed plates/ });
   const url = new URL(archive.getAttribute("href") ?? "", "http://localhost");
   expect(url.pathname).toBe("/workshop/api/slicer/results/download");
@@ -178,9 +178,7 @@ test("the chooser offers the selected original file or a ZIP of only completed p
   select("Plate 03 Foot");
   await page.updateComplete;
   select("Download");
-  expect(dialog().getByText("The selected plate has no current result.").textContent).toBe(
-    "The selected plate has no current result.",
-  );
+  expect(page.querySelector("[data-download-unavailable]") !== null).toBe(true);
   expect(dialog().getAllByRole("link")).toHaveLength(1);
 });
 
@@ -203,7 +201,7 @@ test("a different profile removes only current eligibility; returning to the exa
   expect(screen.queryByRole("link", { name: "Download" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Preview" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Save to Library…" })).toBeNull();
-  expect(screen.getByText(/sliced with a different profile/).textContent).toContain("slice again");
+  expect(page.querySelector("[data-result-status]")?.getAttribute("data-result-status")).toBe("stale");
   fireEvent.change(profiles, { target: { value: "0" } });
   await page.updateComplete;
   expect(direct().getAttribute("href")).toBe(downloadUrl(address));
@@ -214,7 +212,7 @@ test("a past server deadline removes the exact result from preview, save and dow
   const address = await fixture.submit();
   const { body } = job(address, sliced());
   fixture.uploadReply.resolve({ status: 200, body: { ...body, expires: "2000-01-01T00:00:00Z" } });
-  expect((await screen.findByText(/result has expired. Slice again/)).textContent).toContain("make a new result");
+  await waitFor(() => expect(fixture.page.querySelector("[data-result-status=expired]") !== null).toBe(true));
   expect(controller(fixture).completed()).toEqual([]);
   expect(screen.queryByRole("button", { name: "Preview" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Save to Library…" })).toBeNull();
@@ -233,7 +231,7 @@ test("a set beyond the streaming ZIP entry cap offers exact individual downloads
     await nextSlice(fixture, sliced());
   }
   select("Download");
-  expect(dialog().getByText(/up to 16 plates. Download the plates individually/).textContent).toContain("ZIP");
+  expect(fixture.page.querySelector("[data-download-limit]")?.getAttribute("data-download-limit")).toBe("16");
   expect(dialog().queryByRole("link", { name: /download all/i })).toBeNull();
   expect(dialog().getAllByRole("link")).toHaveLength(17);
   expect(

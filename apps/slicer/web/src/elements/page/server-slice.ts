@@ -137,10 +137,10 @@ function selectedResult(target: CompletedSlice, screen: ServerSlice["screen"]) {
 
 function resultUnavailable(number: number, status: ReturnType<ServerSlice["resultStatus"]>) {
   if (status === "stale") {
-    return html`<p>${plateLabel(number)} was sliced with a different profile. Return to that profile or slice again.</p>`;
+    return html`<p data-result-status=${status}>${plateLabel(number)} was sliced with a different profile. Return to that profile or slice again.</p>`;
   }
   if (status === "expired") {
-    return html`<p>${plateLabel(number)}’s result has expired. Slice again to make a new result.</p>`;
+    return html`<p data-result-status=${status}>${plateLabel(number)}’s result has expired. Slice again to make a new result.</p>`;
   }
   return nothing;
 }

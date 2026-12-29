@@ -150,17 +150,17 @@ export class DownloadSliceDialog {
       <p class="slicer-page-caption">Choose a download. This won’t create a Library revision.</p>
       ${
         omitted > 0
-          ? html`<p class="slicer-page-caption">${completed.length} of ${context.plates.length} plates have current results.
+          ? html`<p class="slicer-page-caption" data-download-omitted=${omitted}>${completed.length} of ${context.plates.length} plates have current results.
           Incomplete, stale and expired results aren’t included.</p>`
           : nothing
       }
-      ${current ? individual(current) : html`<p>The selected plate has no current result.</p>`}
+      ${current ? individual(current) : html`<p data-download-unavailable>The selected plate has no current result.</p>`}
       ${
         completed.length <= RESULT_GROUP_LIMIT
           ? html`${this.#archive(selection)}
             <p class="slicer-page-caption">If the ZIP is unavailable, return to the model and download each plate separately.</p>`
           : html`
-        <p>A ZIP can contain up to ${RESULT_GROUP_LIMIT} plates. Download the plates individually:</p>
+        <p data-download-limit=${RESULT_GROUP_LIMIT}>A ZIP can contain up to ${RESULT_GROUP_LIMIT} plates. Download the plates individually:</p>
         ${completed.filter((target) => target !== current).map(individual)}`
       }
       <div class="slicer-page-download-actions">
