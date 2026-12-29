@@ -93,6 +93,25 @@ def invalidate(merge: github.MergeHead) -> None:
         github.publish_check(merge, CHECK, "failure", CHECK, Blocker.EVIDENCE)
 
 
+def publish(pr: github.Target, conclusion: str, rows: Sequence[Document]) -> None:
+    merge = github.MergeHead(pr.number, pr.head, pr.merge)
+    published = github.published(pr)
+    checked = attributed(pr)
+    if not artifacts.current(merge, pr.run_id, pr.attempt):
+        invalidate(merge)
+        return
+    # An edit does not change either SHA. Check the live description too, even on a
+    # rerun of an earlier attribution event whose payload contains the old body.
+    pull = github.request(f"pulls/{pr.number}")
+    if not github.matching_head(pr, pull) or pull["merge_commit_sha"] != pr.merge:
+        return
+    problem = blocker(conclusion, rows, attribution.has_credit(pull["body"] or ""), checked, published)
+    if problem:
+        github.publish_check(merge, CHECK, "failure", problem, f"{problem} [CI attempt]({pr.attempt_url})")
+    else:
+        github.publish_check(merge, CHECK, "success", CHECK, summary(pr))
+
+
 def refresh(head: github.PullHead) -> None:
     # Events can queue out of order. Reconcile the latest pair under the writer lock,
     # never the success or failure carried by the event that woke this job.
@@ -108,21 +127,7 @@ def refresh(head: github.PullHead) -> None:
     if any(job["name"] == CHECK for job in rows):
         return
     pr = github.Target(head.number, head.head, merge.merge, run["id"], run["run_attempt"])
-    published = github.published(pr)
-    if not artifacts.current(merge, pr.run_id, pr.attempt):
-        invalidate(merge)
-        return
-    checked = attributed(head)
-    # An edit does not change either SHA. Check the live description too, even on a
-    # rerun of an earlier attribution event whose payload contains the old body.
-    pull = github.request(f"pulls/{head.number}")
-    if not github.matching_head(head, pull) or pull["merge_commit_sha"] != merge.merge:
-        return
-    problem = blocker(run["conclusion"], rows, attribution.has_credit(pull["body"] or ""), checked, published)
-    if problem:
-        github.publish_check(merge, CHECK, "failure", problem, f"{problem} [CI attempt]({pr.attempt_url})")
-    else:
-        github.publish_check(merge, CHECK, "success", CHECK, summary(pr))
+    publish(pr, run["conclusion"], rows)
 
 
 def reconcile() -> None:
