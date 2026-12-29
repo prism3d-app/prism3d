@@ -176,6 +176,13 @@ test("the chooser offers the selected original file or a ZIP of only completed p
   expect(uploads()).toHaveLength(2);
 
   select("Download");
+  const individual = dialog().getByRole("link", { name: /^Download Plate 01 · Housing/ });
+  individual.addEventListener("click", (event) => event.preventDefault(), { once: true });
+  fireEvent.click(individual);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(document.activeElement).toBe(openDownload);
+
+  select("Download");
   const download = dialog().getByRole("link", { name: /^Download all 2 completed plates/ });
   // The browser handles the attachment; this component test observes the dialog closing.
   download.addEventListener("click", (event) => event.preventDefault(), { once: true });
