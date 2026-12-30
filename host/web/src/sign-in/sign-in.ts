@@ -200,25 +200,20 @@ class SignIn extends LitElement {
 
   private joinForm(choices: SignInChoices) {
     const visit = this.choices;
+    const invite = visit.kind === "invite" ? visit.invite : null;
     return joinForm(choices, {
       next: this.next,
       busy: this.busy,
       error: this.join.error,
-      invite: visit.kind === "invite" ? visit.invite : null,
+      invite,
       submit: (event) => {
-        if (this.busy || this.choices !== visit) event.preventDefault();
-        else this.submitJoin(event, choices.setup ? "setup" : "join");
+        if (this.busy || this.choices !== visit || (invite && !invite.joinCode)) event.preventDefault();
+        else this.submitJoin(event, choices.setup ? "setup" : "join", invite);
       },
     });
   }
 
-  private submitJoin(event: SubmitEvent, purpose: "setup" | "join") {
-    const choices = this.choices;
-    const invite = choices.kind === "invite" ? choices.invite : null;
-    if (invite && !invite.joinCode) {
-      event.preventDefault();
-      return;
-    }
+  private submitJoin(event: SubmitEvent, purpose: "setup" | "join", invite: Invite | null) {
     const input = localJoin(event, invite);
     if (!input) return;
     const { provider, code, name } = input;
