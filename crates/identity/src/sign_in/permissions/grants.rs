@@ -110,6 +110,9 @@ pub(super) async fn assign(
         Assignment::Admin { suspended, .. } => !suspended,
         Assignment::User { .. } => false,
     };
+    // Match the reviewed version before reporting a last-Admin refusal.
+    // The write rolls back if no other usable Admin remains.
+    save(&mut tx, target, assignment).await?;
     if !active_admin
         && !can_remove(
             &mut tx,
@@ -121,7 +124,7 @@ pub(super) async fn assign(
     {
         return Err(Error::LastAdmin);
     }
-    save(&mut tx, target, assignment).await?;
+    revoke_codes(&mut tx, target).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -148,6 +151,5 @@ async fn save(db: &mut Transaction<'_>, target: Uuid, assignment: Assignment) ->
     if changed.rows_affected() != 1 {
         return Err(Error::Conflict);
     }
-    revoke_codes(db, target).await?;
     Ok(())
 }

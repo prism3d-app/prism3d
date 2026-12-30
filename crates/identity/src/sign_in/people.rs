@@ -358,20 +358,14 @@ async fn remove_profile(
         return Err(ApiError::Status(StatusCode::NOT_FOUND));
     };
     if version != review.version {
-        return Err(ApiError::CodedStatus {
-            status: StatusCode::CONFLICT,
-            code: "stale_access",
-        });
+        return Err(permissions::STALE_ACCESS);
     }
     let passkeys = super::relying_party::relying_party(&state).is_some();
     if !permissions::can_remove(&mut change, id, passkeys, &issuers(&state.providers))
         .await
         .map_err(failed)?
     {
-        return Err(ApiError::CodedStatus {
-            status: StatusCode::CONFLICT,
-            code: "last_admin",
-        });
+        return Err(permissions::LAST_ADMIN);
     }
     let delete = Query::delete()
         .from_table("profiles")
