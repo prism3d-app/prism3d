@@ -1,10 +1,17 @@
+import type { SlicePin } from "@prism3d/extensions/slicer";
+import type { EngineSource } from "@prism3d/slicer-sdk";
+import type { EngineDescription } from "@prism3d/slicer-sdk/protocol";
 import type { QueryKey } from "@tanstack/query-core";
 import type { Session } from "./session";
 
-/** One exact selection and target. No package, profile contents or permission to execute. */
-export interface BrowserBuild {
+/** A reference to one exact SDK selection, not authority to execute it. */
+export interface BrowserSelection {
+  readonly distributionId: string;
   readonly key: string;
   readonly slots: number;
+}
+
+export interface BrowserBuild extends Pick<BrowserSelection, "key" | "slots"> {
   readonly printer: string;
   readonly nozzleMicrons: number;
   readonly approved: boolean;
@@ -16,6 +23,14 @@ export interface BrowserDistribution {
   readonly name: string;
   readonly allowed: boolean;
   readonly builds: readonly BrowserBuild[];
+}
+
+/** Trusted host binding. Keep the asset readers lazy and revoke lifetime on loss of the grant. */
+export interface BrowserSliceGrant {
+  readonly engine: EngineDescription;
+  readonly lifetime: AbortSignal;
+  readonly timeoutMs: number;
+  readonly source: (pin: SlicePin) => EngineSource;
 }
 
 /** The runtime prepends the owner ID. A change key matches that key and its descendants. */

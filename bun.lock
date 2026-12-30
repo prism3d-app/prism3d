@@ -117,9 +117,9 @@
     "apps/slicer/web": {
       "name": "@prism3d/slicer",
       "dependencies": {
-        "@prism3d/extensions": "github:prism3d-app/prism3d-extensions#b9fc6577a0f282d4cdd323e4928ddd48243ebe28",
+        "@prism3d/extensions": "catalog:",
         "@prism3d/shared": "workspace:*",
-        "@prism3d/slicer-sdk": "github:prism3d-app/prism3d-slicer#e85d72cebc9bd317c36d6416f77ed0ec5f41a9cd",
+        "@prism3d/slicer-sdk": "catalog:",
         "lit": "3.3.3",
         "occt-wasm": "catalog:",
       },
@@ -153,6 +153,8 @@
       },
       "devDependencies": {
         "@happy-dom/global-registrator": "21.0.4",
+        "@prism3d/extensions": "catalog:",
+        "@prism3d/slicer-sdk": "catalog:",
         "@types/hast": "3.0.5",
         "@types/mdast": "4.0.4",
         "lightningcss": "1.33.0",
@@ -185,6 +187,8 @@
     "domutils": "4.1.2",
   },
   "catalog": {
+    "@prism3d/extensions": "github:prism3d-app/prism3d-extensions#b9fc6577a0f282d4cdd323e4928ddd48243ebe28",
+    "@prism3d/slicer-sdk": "github:prism3d-app/prism3d-slicer#e85d72cebc9bd317c36d6416f77ed0ec5f41a9cd",
     "occt-wasm": "5.29.0",
   },
   "packages": {

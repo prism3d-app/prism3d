@@ -9,20 +9,19 @@ test("reattaching to an open model can preview its local slice until sign-out, w
   });
   const result = await page.evaluate(async () => {
     const path = "/slicer/local-jobs.ts";
-    const { localJobsFor, twoPlates, textEntry, LocalPreview, BrowserRuntime }: typeof import("./local-jobs") =
-      await import(path);
-    const runtime = new BrowserRuntime({ installed: [] });
-    runtime.setSession({ epoch: 1, access: { role: "user", profile: "fixture", version: 1, printer_ids: [] } });
+    const { localJobsFor, twoPlates, textEntry, LocalPreview, testHost }: typeof import("./local-jobs") = await import(
+      path
+    );
     const model = await twoPlates();
-    runtime.openWork.hold(model);
     const { entry, options } = await textEntry();
-    const job = { ...options, lifetime: runtime.sessionSignal };
+    const choices = testHost(model, options);
+    const { runtime } = choices;
     model.plans.select(1, entry.selection);
     model.plans.select(2, entry.selection);
     const jobs = localJobsFor(model);
     const changes: string[] = [];
     const detach = jobs.subscribe(() => changes.push(jobs.state(1).status));
-    const pending = jobs.start(1, entry, job);
+    const pending = jobs.start(1, choices);
     detach();
     await pending;
     const attached = localJobsFor(model);
@@ -30,9 +29,9 @@ test("reattaching to an open model can preview its local slice until sign-out, w
     if (!complete) throw new Error(attached.state(1).status);
     const preview = new LocalPreview(model.plans, () => {});
     await preview.open(1, complete);
-    await attached.start(2, entry, { ...job, availability: () => undefined });
+    await attached.start(2, { status: "unavailable" });
     const refused = attached.state(2);
-    await attached.start(2, entry, job);
+    await attached.start(2, choices);
     const retry = attached.state(2);
     model.plans.edit(2, { materials: [0], layerHeights: [] });
     const edited = attached.state(2);
