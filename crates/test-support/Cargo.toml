@@ -19,7 +19,7 @@ tempfile = "3"
 testcontainers = { version = "0.29.2", features = ["http_wait_plain"] }
 tokio = { version = "1.54.1", features = ["macros", "rt", "sync", "time"] }
 uuid = "1"
-zip = { version = "=9.10.0", default-features = false }
+zip = { version = "=9.10.1", default-features = false }
 
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["macros", "process", "rt"] }
