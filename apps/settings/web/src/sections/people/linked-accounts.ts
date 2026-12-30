@@ -37,6 +37,7 @@ function unread(error: Error) {
 export function accountList(value: ReadValue<Accounts | null> | undefined, allowLink = false) {
   if (value?.status === "failed") return unread(value.error);
   if (value?.status !== "ready" || !value.data) return nothing;
+  if (value.refreshing) return html`<progress aria-label="Updating linked accounts"></progress>`;
   return html`<section class="settings-page-linked-accounts" aria-labelledby="settings-linked-accounts-title">
     <h3 class="settings-page-linked-accounts-heading" id="settings-linked-accounts-title">Linked accounts</h3>
     ${

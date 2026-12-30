@@ -126,6 +126,35 @@ test("confirmation keeps the tab proof private and uses only the verified provid
   ]);
 });
 
+test.each([true, false])(
+  "a pending refresh never presents the old accounts as the link result (success: %s)",
+  async (success) => {
+    const next = Promise.withResolvers<Response>();
+    let linked = false;
+    open({
+      [path]: () =>
+        linked ? next.promise : Response.json({ links: [{ id: "old", provider: "github" }], fresh_local_proof: true }),
+      [`${path}/poll`]: () => {
+        linked = true;
+        return Response.json({ linked: "new" });
+      },
+    });
+    await review();
+    await advance(2000);
+    expect(screen.getByRole("status").dataset["code"]).toBe("linked");
+    expect(screen.queryByRole("list", { name: "Linked accounts" })).toBeNull();
+    expect(screen.getByRole("progressbar", { name: "Updating linked accounts" })).toBeInstanceOf(HTMLProgressElement);
+    next.resolve(
+      success ? Response.json({ links: [{ id: "new", provider: "google" }], fresh_local_proof: true }) : status(503),
+    );
+    await setImmediate();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    if (success) expect(screen.getByRole("listitem", { name: "Google" })).toBeInstanceOf(HTMLLIElement);
+    else expect(screen.getByRole("alert").dataset["code"]).toBe("linked_accounts_unread");
+    expect(screen.queryByRole("listitem", { name: "GitHub" })).toBeNull();
+  },
+);
+
 test("waiting obeys Retry-After and cancelling uses the initiating tab proof", async () => {
   const attempts: Record<string, unknown>[] = [];
   let cancellation: unknown;

@@ -32,6 +32,7 @@ export const linkedAccounts: Resource<Accounts | null> = {
   owner: host,
   key: ["hosted-links"],
   oneVisit: true,
+  reportRefreshing: true,
   async read({ request, session }) {
     const response = await request(PATH, { headers: { "X-Filament-If-Profile": session.access.profile } });
     if (response.status === 404) return null;
