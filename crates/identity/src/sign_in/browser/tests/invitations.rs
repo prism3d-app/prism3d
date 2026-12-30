@@ -115,7 +115,7 @@ async fn preview_checks_origin_expiry_purpose_and_withdrawal_without_revealing_p
     let device: Value = device.json().await.unwrap();
     let expire = Query::update()
         .table("join_codes")
-        .value("expires_at", Utc::now() - Duration::seconds(1))
+        .value("expires_at", DateTime::<Utc>::UNIX_EPOCH)
         .and_where(Expr::col("kind").eq("invite"))
         .take();
     query_pool!(&workshop.host.pool, expire, query_with, execute).unwrap();

@@ -34,6 +34,7 @@ async fn provider_form_return_rechecks_the_browser_before_redeeming_an_invitatio
         assert_eq!(location(&large), "/login?error=unavailable");
         assert!(!large.headers().contains_key("set-cookie"));
         let redirect = post("good-code").await.unwrap();
+        assert_eq!(redirect.status(), StatusCode::SEE_OTHER);
         assert_eq!(location(&redirect), "/login/invite/return");
         let binding = header_cookie(redirect.headers(), "prism3d_invite_return");
         let mut cookies = format!("{browser}; {binding}");
@@ -107,6 +108,50 @@ async fn a_provider_invitation_never_replaces_a_session_started_in_another_tab()
     let list = people(&app, Some(&admin)).await;
     assert_eq!(list["people"].as_array().unwrap().len(), 1);
     assert_eq!(list["invites"][0]["id"], invite["id"]);
+}
+
+#[tokio::test]
+async fn provider_join_ignores_an_old_browser_cookie_after_a_grant_change() {
+    let db = common::database().await;
+    let Workshop { app, provider, .. } = workshop_with(&db, Options::default()).await;
+    let admin = admin_cookie(&app, provider).await;
+    let (stale, _, profile) = passkey_support::grace_joins(&app, &admin).await;
+    let (status, _) = passkey_support::call(
+        &app,
+        &admin,
+        reqwest::Method::PUT,
+        &format!("/api/people/{profile}/access"),
+        Some(serde_json::json!({"role":"user","version":0,"suspended":false,"printer_ids":[]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(who(&app, Some(stale.clone())).await, None);
+
+    let invite = create_invite(&app, &admin).await;
+    let start = common::client()
+        .post(format!("{}/login/join", app.url))
+        .header("origin", &app.state.public_url)
+        .header("cookie", &stale)
+        .form(&[
+            ("provider", provider.to_string()),
+            ("name", "Kai".into()),
+            ("code", invite["code"].as_str().unwrap().to_owned()),
+        ])
+        .send()
+        .await
+        .unwrap();
+    let (state, browser) = authorize(&start).await;
+    let callback = format!("{}/login/callback?code=good-code&state={state}", app.url);
+    let done = fetch(callback, Some(&format!("{browser}; {stale}"))).await;
+    assert_eq!(location(&done), "/");
+    assert_eq!(
+        who(&app, Some(session_of(&done))).await.as_deref(),
+        Some("Kai")
+    );
+    assert_eq!(
+        people(&app, Some(&admin)).await["invites"],
+        serde_json::json!([])
+    );
 }
 
 #[tokio::test]

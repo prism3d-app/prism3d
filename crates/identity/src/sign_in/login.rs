@@ -16,6 +16,7 @@ use super::cookie::{
 };
 use super::flow;
 use super::logout::logout;
+use super::permissions::{self, Action};
 use super::profiles::{self, Admission, Arrival};
 use super::provider::{configured, consume_login_state};
 use super::session::{self, LOGIN_COOKIE, admitted, named_cookie, set_login, set_session};
@@ -350,10 +351,9 @@ async fn provider_session(
     };
     let mut tx = state.pool.begin().await.map_err(session_failed)?;
     if join.is_some()
-        && session::presented(state, headers, (&mut tx).into())
+        && permissions::recheck(state, headers, &mut tx, Action::ViewWorkshop)
             .await
             .map_err(session_failed)?
-            .is_some()
     {
         return Err("signed_in");
     }

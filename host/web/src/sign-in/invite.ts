@@ -34,7 +34,13 @@ type State =
   | { kind: "ready"; choices: SignInChoices };
 
 export function trustedWorkshop(address: string | undefined, here: URL | Location) {
-  if (address !== here.origin) return false;
+  // Reject non-origin components before URL parsing can normalize them away.
+  if (!address || !/^https?:\/\/[^/\\@?#\s]+\/?$/.test(address)) return false;
+  try {
+    if (new URL(address).origin !== here.origin) return false;
+  } catch {
+    return false;
+  }
   if (here.protocol === "https:") return true;
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(here.hostname);
   return here.protocol === "http:" && local;

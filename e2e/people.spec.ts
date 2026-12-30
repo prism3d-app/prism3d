@@ -4,8 +4,28 @@ import { expectUnauthorized, holdsPasskeys, signIn } from "./sign-in";
 
 const peoplePath = "/api/people";
 const invitesPath = `${peoplePath}/invites`;
-type InviteRef = { id: string };
-type Roster = { you: string | null; people: unknown[]; invites: InviteRef[] };
+
+function inviteId(value: unknown) {
+  if (!value || typeof value !== "object" || !("id" in value) || typeof value.id !== "string" || !value.id)
+    throw new Error("Missing invitation ID");
+  return value.id;
+}
+
+function issuedInvite(value: unknown) {
+  const id = inviteId(value);
+  if (!value || typeof value !== "object" || !("link" in value) || !("code" in value))
+    throw new Error("Incomplete invitation");
+  const { link, code } = value;
+  if (typeof link !== "string" || !link || typeof code !== "string" || !code)
+    throw new Error("Invalid invitation details");
+  return { id, link, code };
+}
+
+function invitationIds(value: unknown) {
+  if (!value || typeof value !== "object" || !("invites" in value) || !Array.isArray(value.invites))
+    throw new Error("Missing invitation list");
+  return value.invites.map(inviteId);
+}
 
 test("the person who set the workshop up invites someone, then withdraws the invite", async ({ page }) => {
   await signIn(page);
@@ -27,7 +47,7 @@ test("the person who set the workshop up invites someone, then withdraws the inv
   // Reproduce an invite made by another browser since this one loaded the roster.
   const other = await page.request.post(invitesPath);
   expect(other.status()).toBe(201);
-  const { id: otherId } = (await other.json()) as InviteRef;
+  const otherId = inviteId(await other.json());
   try {
     const create = people.getByRole("button", { name: "Create invite code" });
     const [made, refreshed] = await Promise.all([
@@ -37,9 +57,9 @@ test("the person who set the workshop up invites someone, then withdraws the inv
     ]);
     expect(made.status()).toBe(201);
     expect(refreshed.status()).toBe(200);
-    const { id } = (await made.json()) as InviteRef;
-    const { invites } = (await refreshed.json()) as Roster;
-    expect(invites).toContainEqual(expect.objectContaining({ id: otherId }));
+    const id = inviteId(await made.json());
+    const invites = invitationIds(await refreshed.json());
+    expect(invites).toContain(otherId);
 
     const shown = people.getByRole("status");
     const code = shown.locator("code");
@@ -51,7 +71,7 @@ test("the person who set the workshop up invites someone, then withdraws the inv
     await expect(create).toBeFocused();
 
     // The rows hide the one-time code and can look identical. Use this page's roster order, not the workshop's total.
-    const row = invites.findIndex((invite) => invite.id === id);
+    const row = invites.indexOf(id);
     expect(row).toBeGreaterThanOrEqual(0);
     const open = people.getByRole("article").filter({ hasText: "Invite code" });
     await expect(open).toHaveCount(invites.length);
@@ -63,9 +83,9 @@ test("the person who set the workshop up invites someone, then withdraws the inv
     await expect(shown).toHaveCount(0);
     const remaining = await page.request.get(peoplePath);
     expect(remaining.status()).toBe(200);
-    const { invites: left } = (await remaining.json()) as Roster;
-    expect(left.some((invite) => invite.id === otherId)).toBe(true);
-    expect(left.some((invite) => invite.id === id)).toBe(false);
+    const left = invitationIds(await remaining.json());
+    expect(left).toContain(otherId);
+    expect(left).not.toContain(id);
   } finally {
     await page.request.delete(`${invitesPath}/${otherId}`);
   }
@@ -86,9 +106,9 @@ async function issueLink(page: Page) {
   await people.getByRole("button", { name: "Create invite code" }).click();
   const response = await created;
   expect(response.status()).toBe(201);
-  const { id, link, code } = await response.json();
+  const { id, link, code } = issuedInvite(await response.json());
   // Do not include a working link or code in assertion diagnostics.
-  expect(typeof link === "string" && link === `${new URL(page.url()).origin}${landing}#${code}`).toBe(true);
+  expect(link === `${new URL(page.url()).origin}${landing}#${code}`).toBe(true);
   for (const [name, value] of [
     ["Copy link", link],
     ["Copy code", code],
@@ -100,14 +120,13 @@ async function issueLink(page: Page) {
   }
   await people.getByRole("button", { name: "Done", exact: true }).click();
   await expect(people.locator('[data-code="invite"]')).toHaveCount(0);
-  return { id, link, code } as { id: string; link: string; code: string };
+  return { id, link, code };
 }
 
 async function pending(page: Page, id: string) {
   const response = await page.request.get(peoplePath);
   expect(response.status()).toBe(200);
-  const { invites } = (await response.json()) as Roster;
-  return invites.some((invite) => invite.id === id);
+  return invitationIds(await response.json()).includes(id);
 }
 
 async function openInvitation(page: Page, link: string) {
@@ -225,7 +244,7 @@ test("demoting the inviter while the recipient creates a passkey cancels enrollm
     await expect(inviter).toHaveURL("/settings");
     const created = await inviter.request.post(invitesPath);
     expect(created.status()).toBe(201);
-    const { link, id } = await created.json();
+    const { link, id } = issuedInvite(await created.json());
     await expectInterruptedJoin(browser, link, async () => {
       const demoted = await page.request.put(path, {
         data: { role: "user", suspended: false, printer_ids: [], version: version + 1 },
