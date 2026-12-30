@@ -5616,6 +5616,7 @@ dependencies = [
  "p256",
  "prism3d-host-db",
  "prism3d-http",
+ "qrcode",
  "rand_chacha 0.10.0",
  "rcgen",
  "reqwest 0.12.28",

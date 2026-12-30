@@ -1,6 +1,7 @@
 //! Local POST protocol. The reviewing browser never receives requester
 //! proofs; the requester never receives the review handle or approving key.
 
+mod qr;
 mod reviews;
 
 use axum::extract::{DefaultBodyLimit, State, rejection::JsonRejection};
@@ -139,6 +140,7 @@ async fn start(
     let packet = json!({
         "id": started.id, "code": started.code, "expires_at": started.expires_at,
         "origin": site.origin, "purpose": start.purpose,
+        "qr": qr::review_code(&site.origin, &started.code),
     });
     let mut response = (StatusCode::CREATED, Json(packet)).into_response();
     let fields = response.headers_mut();

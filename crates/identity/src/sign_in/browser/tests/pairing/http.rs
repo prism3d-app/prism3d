@@ -38,6 +38,12 @@ impl Browser {
         let packet: Value = started.json().await.unwrap();
         assert_eq!(packet["purpose"], "session");
         assert_eq!(packet["origin"], ORIGIN);
+        let qr = url::Url::parse(packet["qr"]["url"].as_str().unwrap()).unwrap();
+        let code = packet["code"].as_str().unwrap();
+        assert_eq!(qr.origin().ascii_serialization(), ORIGIN);
+        assert_eq!(qr.path(), "/settings");
+        assert_eq!(qr.query(), Some("view=approve-browser"));
+        assert!(qr.fragment() == Some(format!("pairing={code}").as_str()));
         Self {
             cookie,
             attempt: json!({"id": packet["id"], "tab_proof": tab, "purpose": "session"}),

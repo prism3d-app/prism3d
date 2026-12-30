@@ -7,6 +7,24 @@ Check that you're at the right installation and using the original account. Try 
 
 ## While you can still sign in
 
+On the new browser at the same [workshop address](help:help.https-address),
+choose **Approve from another browser**. **Sign in this time only** doesn't
+remember the browser or give it permission to approve another browser. Use
+**Add a passkey** for a personal browser you trust.
+
+On a personal browser that's already signed in, scan the QR code or open
+**Settings → General → Your sign-in → Approve a browser** and enter the
+matching code. Check the address, action and code on both browsers before
+choosing **Approve with your passkey**. Scanning or entering a code alone
+doesn't grant access. On one phone, use the typed code in the other browser.
+
+Return to the original tab within five minutes. For **Add a passkey**, finish
+the browser's prompt there. If you already have a synced passkey, use ordinary
+passkey sign-in instead. If anything doesn't match, deny the request. You can
+also cancel on the browser that started it and make a new request.
+
+### Use a device or recovery code
+
 Within five minutes of signing in with your passkey on a remembered browser, open **Settings → General → Your sign-in**. Only you can make these codes. Each is shown once.
 
 - **Add a device** gives you ten minutes to enroll another passkey. It leaves the old keys working.

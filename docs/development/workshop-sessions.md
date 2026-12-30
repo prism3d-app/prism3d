@@ -199,7 +199,11 @@ The Host responds with `private, no-store`. No online service participates.
 
 1. `/login/pairing/start` takes `purpose` (`session` or `passkey`) and
    `tab_proof` (32 random bytes, unpadded base64url). The 201 response
-   gives `id`, `purpose`, `origin`, `code` and `expires_at`. Keep the
+   gives `id`, `purpose`, `origin`, `code`, `expires_at` and the locally
+   rendered `qr` (`url`, `size` and `path`). The URL names only
+   `/settings?view=approve-browser` at the verified origin and carries
+   the matching code in a fragment. Settings removes the fragment before
+   looking up the request; opening the review never approves it. Keep the
    original tab open. The Host sets a separate five-minute HttpOnly,
    SameSite=Strict proof cookie for this ID, Secure on HTTPS. Starting in
    a second tab doesn't replace the first tab's proof.
