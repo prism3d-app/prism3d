@@ -72,6 +72,26 @@ async function pathColors(canvas: Locator) {
   }, screenshot.toString("base64"));
 }
 
+async function inspectLineFilters(page: Page, canvas: Locator) {
+  const outer = page.getByRole("checkbox", { name: "Outer wall" });
+  await expect(outer).toBeInViewport();
+  await expect(outer).toBeChecked();
+  await outer.press("Space");
+  await expect(outer).not.toBeChecked();
+  const filtered = await pathColors(canvas);
+  // The compass overlaps the canvas, so measure the same camera with no toolpath drawn.
+  const top = page.getByRole("checkbox", { name: "Top surface" });
+  await top.press("Space");
+  await expect(top).not.toBeChecked();
+  const background = await pathColors(canvas);
+  expect(filtered.orange).toBe(background.orange);
+  expect(filtered.purple).toBeGreaterThan(background.purple + 10);
+  await page.getByRole("button", { name: "Show all" }).press("Enter");
+  await expect(outer).toBeChecked();
+  await expect(top).toBeChecked();
+  expect((await pathColors(canvas)).orange).toBeGreaterThan(background.orange + 30);
+}
+
 async function inspectPath(page: Page, revisionHref: string, info: TestInfo) {
   const view = page.locator("slicer-page viewport-view");
   const canvas = view.locator("canvas");
@@ -89,6 +109,7 @@ async function inspectPath(page: Page, revisionHref: string, info: TestInfo) {
   const all = await pathColors(canvas);
   expect(all.orange).toBeGreaterThan(30);
   expect(all.purple).toBeGreaterThan(10);
+  await inspectLineFilters(page, canvas);
   const capture = info.outputPath("slicer-saved-toolpath.png");
   await page.screenshot({ path: capture });
   await info.attach("Saved G-code in Slicer", { path: capture, contentType: "image/png" });

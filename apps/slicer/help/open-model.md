@@ -38,6 +38,8 @@ Watch progress on the plate. **Cancel** stops a waiting or running job. When the
 
 Choose a **Preview only** G-code revision from Library. **Back to Library** stops the open. With the preview open, use **Layer** to show deposited lines up through that layer. You can use the arrow keys or Home and End on the slider. The **Line type** key shows recognized purposes; unlabeled lines are shown as **Unclassified**. Orbiting, panning or fitting the view doesn't change the layer.
 
+In **Results → Line type**, clear a checkbox to hide that type of line. Select **Show all** to restore all line types at the current layer. These controls only change what you see; **Download** still retrieves the original file.
+
 Previewing does not start a print, connect to a printer or change the saved file. Use **Download** to retrieve the same original when you still have access. If 3D is unavailable, you can still read the layer information and download the file.
 
 Preview supports some planar, single-extruder text G-code files, not every slicer or printer dialect. It shows deposited straight lines, not travel or seams. Arcs, machine-specific commands, binary G-code and toolpaths inside a 3MF cannot be previewed here. The preview also has size limits (including 16 MiB and 250,000 deposited lines). A preview is not a check that the file can be printed safely.

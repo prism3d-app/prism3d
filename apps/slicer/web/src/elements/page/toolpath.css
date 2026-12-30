@@ -88,6 +88,7 @@ slicer-page .slicer-page-path-key {
   list-style: none;
 }
 
+slicer-page .slicer-page-path-key-header,
 slicer-page .slicer-page-path-type,
 slicer-page .slicer-page-path-status {
   display: flex;
