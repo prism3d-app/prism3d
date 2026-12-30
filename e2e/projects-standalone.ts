@@ -10,7 +10,7 @@ import { expectLogin, expectUnauthorized } from "./sign-in";
 import { checkStandaloneTarget } from "./slice-target";
 import { openEarlierFromLibrary } from "./slicer-library";
 import { openStep } from "./slicer-page";
-import { previewEarlierToolpath } from "./slicer-toolpath";
+import { previewEarlierToolpath, previewFromDevice } from "./slicer-toolpath";
 
 const library = "/workspace/library";
 const discover = "/workspace/discover";
@@ -191,6 +191,8 @@ test("standalone Workspace uses verified identity, its own brand and Settings se
   // Seeding this fixture deliberately visits two documents, outside the shell's same-page check.
   await openEarlierFromLibrary(page, browserName, info);
   await previewEarlierToolpath(page, info, false);
+  await page.getByRole("button", { name: "Open…", exact: true }).click();
+  await previewFromDevice(page, false);
 });
 
 async function underPrefix(page: Page) {

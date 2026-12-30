@@ -437,6 +437,59 @@ function select(file?: File) {
   fireEvent.change(input, { target: { files: file ? [file] : [] } });
 }
 
+test.each([false, true])(
+  "cancel a device toolpath and ignore its late result, Library installed: %s",
+  async (library) => {
+    if (library) runtime = new BrowserRuntime({ installed: [{ id: "projects", apiBase: "/api/projects/" }] });
+    await visit();
+    const file = new File([twoLayers], "Frame.gcode");
+    select(file);
+    const opening = await screen.findByRole("button", { name: "Back to files" });
+    expect(worker.message).toBe(file);
+    expect(document.activeElement).toBe(opening);
+    if (library) fireEvent.keyDown(opening, { key: "Escape" });
+    else fireEvent.click(opening);
+    worker.dispatchEvent(new MessageEvent("message", { data: parseToolpath(new TextEncoder().encode(twoLayers)) }));
+    await waitFor(() => expect(document.activeElement).toBe(button("From this device")));
+    expect(worker.ended).toBe(true);
+    expect(screen.queryByRole("region", { name: "Toolpath preview" })).toBeNull();
+  },
+);
+
+test.each([
+  "toolpath-invalid",
+  "toolpath-unreadable",
+  "toolpath-empty",
+  "toolpath-unsupported",
+  "toolpath-large",
+] as const)("a device preview refusal %s focuses replacement, not a download or retry", async (status) => {
+  await visit();
+  select(new File([twoLayers], "Frame.gcode"));
+  await screen.findByRole("button", { name: "Back to files" });
+  worker.dispatchEvent(new MessageEvent("message", { data: { status } }));
+  expect((await screen.findByRole("alert")).dataset["error"]).toBe(status);
+  const replace = button("Open another file");
+  expect(document.activeElement).toBe(replace);
+  expect(screen.queryByRole("link", { name: "Download" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+test("a device worker fault retries the same local file", async () => {
+  await visit();
+  const file = new File([twoLayers], "Frame.gcode");
+  select(file);
+  await screen.findByRole("button", { name: "Back to files" });
+  const previous = worker;
+  previous.dispatchEvent(new Event("error"));
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  expect(document.activeElement).toBe(retry);
+  fireEvent.click(retry);
+  await screen.findByRole("button", { name: "Back to files" });
+  expect(previous.ended).toBe(true);
+  expect(worker).not.toBe(previous);
+  expect(worker.message).toBe(file);
+});
+
 test("choosing a device file immediately offers Cancel, even before the first worker message", async () => {
   const page = await visit();
   expect(button("From this device").hasAttribute("disabled")).toBe(false);

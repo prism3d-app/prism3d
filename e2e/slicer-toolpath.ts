@@ -7,6 +7,46 @@ import { download, importClip, originalLink } from "./projects-owner-files";
 const title = "Layer preview fixture";
 const name = "Frame.gcode";
 
+/** Check the installed user's file picker, exact local geometry, and return inside either shell. */
+export async function previewFromDevice(page: Page, tablet: boolean) {
+  const device = page.getByRole("button", { name: "From this device", exact: true });
+  await expect(device).toBeVisible();
+  const unexpected: string[] = [];
+  const inspect = (request: { method(): string; url(): string }) => {
+    const url = new URL(request.url());
+    if (request.method() !== "GET" || url.pathname.startsWith("/api/")) unexpected.push(url.pathname);
+  };
+  page.on("request", inspect);
+  try {
+    const opening = page.waitForEvent("filechooser");
+    await device.click();
+    await (await opening).setFiles({ name, mimeType: "application/octet-stream", buffer: Buffer.from(framePath()) });
+    const replace = page.getByRole("button", { name: "Open…", exact: true });
+    await expect(replace).toBeFocused();
+    const preview = page.getByRole("region", { name: "Toolpath preview" });
+    const results = page.getByRole("complementary", { name: "Results" });
+    if (tablet) {
+      await expect(results).toHaveCount(0);
+      await page.getByRole("button", { name: "Results", exact: true }).press("Enter");
+    }
+    await expect(results.getByRole("checkbox", { name: "Outer wall" })).toBeInViewport();
+    const slider = preview.getByRole("slider", { name: "Layer" });
+    await slider.press("Home");
+    await expect(slider).toHaveValue("1");
+    const view = preview.locator("viewport-view");
+    await expect(view.locator("canvas")).toBeVisible();
+    expect(await view.evaluate((element: ViewportView) => element.bodies[0]?.geometry.points[3])).toBe(40);
+    await expect(page.getByRole("button", { name: /Back to Library|Slice|Print now|Save/ })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /Download/ })).toHaveCount(0);
+    await replace.press("Enter");
+    await expect(device).toBeFocused();
+    await expect(preview).toHaveCount(0);
+    expect(unexpected).toEqual([]);
+  } finally {
+    page.off("request", inspect);
+  }
+}
+
 // An original two-layer fixture. The separate, purple upper stroke is visible from above.
 export function framePath(right = 40) {
   return `G21

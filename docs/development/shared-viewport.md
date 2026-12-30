@@ -123,7 +123,7 @@ is cancelled, and gives the exact bytes to the existing model worker. Neither de
 original falls back to a different revision or to a rebuilt archive. This path doesn't upload,
 acquire an edit lock or change the project.
 
-### Saved toolpath preview
+### Toolpath preview
 
 The first increment of [#1163](https://github.com/prism3d-app/prism3d/issues/1163) opens one loose
 `.gcode` Library revision in bundled Slicer and standalone Projects. Its
@@ -134,7 +134,16 @@ original GET is the only file read; no settings, printer, queue, engine, or job 
 Projects' upload scanner identifies plausible sliced files for storage. It is not a modal parser
 and a file passing that check does not imply it can be previewed.
 
-The original response is capped while receiving it, even without a trustworthy length header.
+For [#1138](https://github.com/prism3d-app/prism3d/issues/1138), a device text `.gcode` file
+opens in that same read-only viewer. The caller passes the selected `File` directly to the
+toolpath worker; no Projects API, writeable handle, upload or storage is involved. The device copy
+never gets a revision label or a download action. **Back to files** ends the open,
+terminates the worker and returns focus to **From this device**. A source which disappears
+before it is read differs from one containing invalid G-code; both allow selecting another copy.
+Supported suffixes for the two paths are the same. Binary G-code and sliced-only 3MF
+still do not open in preview.
+
+The Library response is capped while receiving it, even without a trustworthy length header.
 A dedicated one-shot module worker reads UTF-8 input with ceilings of 16 MiB, 64 KiB per line,
 750,000 lines, 250,000 deposited segments and 2,500 deposited layers. A session change, Cancel,
 or replacement aborts the fetch or terminates the worker. Only one bounded draw packet is
@@ -172,7 +181,7 @@ within each batch's slice for the layer; it does not rescan the toolpath while s
 
 BGCODE, toolpaths inside 3MF, ranges with a lower handle, printing, time and
 filament estimates, alternate color modes, travel and seam visibility, stale-slice
-tracking, device open, and browser-engine or server-job sources are follow-ups.
+tracking, and browser-engine or additional server-job sources are follow-ups.
 
 ## Browser evidence
 
@@ -190,6 +199,9 @@ installed-editor case in `sh e2e/run-projects-standalone.sh`. The packaged cases
 revision while opening an earlier one and check both decoded positions and pixels. The
 isolated toolpath cases include refusal, cancellation, no WebGL, and 30,000 and 210,000
 segments. Their timing attachments measure browser frame callbacks, not presentation time.
+The isolated file scenarios use the actual device picker and worker at laptop and tablet widths,
+check refusal and replacement, and ensure opening makes no API request. Installed Workspace
+and Workshop also exercise the device preview alongside the authorized Library flow.
 
 If the host sandbox cannot launch Chromium, use the digest-pinned Chromium from
 [`e2e/screenshots.yaml`](../../e2e/screenshots.yaml) as a separate Playwright server. Use a

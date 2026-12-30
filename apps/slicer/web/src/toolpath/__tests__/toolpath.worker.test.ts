@@ -50,6 +50,10 @@ test("the one-shot worker transfers only the bounded draw packet and classifies 
       first.ordinals.buffer,
     ]);
     expect(await read(new Oversized())).toEqual({ result: { status: "toolpath-large" }, transfer: [] });
+    expect(await read(new Unreadable(new DOMException("file moved", "NotReadableError")))).toEqual({
+      result: { status: "toolpath-unreadable" },
+      transfer: [],
+    });
     expect(await read(new Unreadable(new RangeError("allocation refused")))).toEqual({
       result: { status: "capacity" },
       transfer: [],

@@ -35,10 +35,10 @@ export function sources(device: () => void, library: (() => void) | undefined) {
     <section class="slicer-page-card" aria-label="Open in Slicer">
       <img class="slicer-page-picture" src=${picture} alt="" width="218" height="139">
       <h2 class="slicer-page-title">Open in Slicer</h2>
-      <p class="slicer-page-note slicer-page-intro">Open a 3MF with its plates, or start a new plate with an STL, STEP or CAD part.${library ? " Preview supported G-code from Library." : ""}</p>
+      <p class="slicer-page-note slicer-page-intro">Open a 3MF with its plates, start a new plate with an STL, STEP or CAD part, or preview a supported G-code file.</p>
       <div class="slicer-page-actions">
         ${library ? html`<button type="button" data-action="primary" data-from-library @click=${library}>From Library</button>` : nothing}
-        <button type="button" data-action="secondary" @click=${device}>From this device</button>
+        <button type="button" data-action="secondary" data-from-device @click=${device}>From this device</button>
       </div>
     </section>`;
 }
