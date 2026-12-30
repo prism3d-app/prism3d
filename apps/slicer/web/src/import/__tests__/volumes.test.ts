@@ -22,7 +22,7 @@ const assembled = `${mesh(1, first)}${mesh(2, first + second)}
     <component objectid="1"/>
   </components></object>`;
 const volumes = mesh(3, first + collapsed + second);
-const omitted = { kind: "collapsed", path: "3D/build.model", object: 3, count: 1 };
+const omitted = { kind: "collapsed", path: "3D/build.model", object: 3, count: 1 } as const;
 const bam = "Metadata/model_settings.config";
 const prusa = "Metadata/Slic3r_PE_model.config";
 const plate = (number: number, copy: number) => `<plate>

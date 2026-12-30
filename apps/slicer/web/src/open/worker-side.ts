@@ -82,7 +82,7 @@ function markedItems(model: Model) {
   return new Set(model.format === "stl" && model.warnings.length ? [0] : []);
 }
 
-function markedBuildItems({ source, warnings }: Project) {
+function warningTargets(warnings: Project["warnings"]) {
   // A mesh warning belongs to a particular document and leaf, not necessarily the build object.
   const meshes = new Set<string>();
   const modifiers = new Set<number>();
@@ -90,6 +90,11 @@ function markedBuildItems({ source, warnings }: Project) {
     if (row.kind === "paint" || row.kind === "collapsed") meshes.add(`${row.path}:${row.object}`);
     if (row.kind === "modifier" && row.object !== null) modifiers.add(row.object);
   }
+  return { meshes, modifiers };
+}
+
+function markedBuildItems({ source, warnings }: Project) {
+  const { meshes, modifiers } = warningTargets(warnings);
   const marked = new Set<number>();
   for (const item of source.items) {
     if (

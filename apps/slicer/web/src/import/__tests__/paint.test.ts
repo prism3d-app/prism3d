@@ -5,6 +5,7 @@ import { readPlates } from "../plates";
 const core = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02";
 const prusa = "http://schemas.slic3r.org/3mf/2017/06";
 const path = "3D/Plate.model";
+const omitted = { kind: "collapsed", path, object: 7, count: 1 } as const;
 const types = `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>
 </Types>`;
@@ -38,7 +39,7 @@ test.each([
       `${color}="0C" ${seam}="4"`,
       `${color}="DC" ${supports}="4" ${seam}="8"`,
     ]);
-    expect(project.warnings).toEqual([]);
+    expect(project.warnings).toEqual([omitted]);
     expect(project.paint.size).toBe(1);
     const mesh = project.source.items[1]?.parts[0]?.mesh;
     if (!mesh) throw new Error("Missing copy");
@@ -71,7 +72,7 @@ test("split edges, nested branch order, unpainted areas and Prusa extended slots
     ['slic3rpe:mmu_segmentation="048A"', 'slic3rpe:mmu_segmentation="480C4381"', 'slic3rpe:mmu_segmentation="21EC"'],
     '<metadata name="slic3rpe:MmPaintingVersion">2</metadata>',
   );
-  expect(project.warnings).toEqual([]);
+  expect(project.warnings).toEqual([omitted]);
   const events: number[][] = [];
   for (const layers of project.paint.values()) {
     for (const layer of layers)
@@ -137,7 +138,7 @@ test("Bambu Studio and OrcaSlicer slots 1 through 32 stay distinct, including on
     "1FCEC1",
   ];
   const project = await paint(codes.map((code) => `paint_color="${code}"`));
-  expect(project.warnings).toEqual([]);
+  expect(project.warnings).toEqual([omitted]);
   const states: number[] = [];
   const splits: number[] = [];
   for (const layers of project.paint.values()) {
@@ -160,13 +161,13 @@ test("Bambu Studio and OrcaSlicer slots 1 through 32 stay distinct, including on
 
 test("a slot above 32 or repeated continuation digits cannot consume the next face", async () => {
   const project = await paint(['paint_color="0FFC"', `paint_color="${"F".repeat(100_000)}C"`, 'paint_color="EFC"']);
-  expect(project.warnings).toEqual([{ kind: "paint", path, object: 7, attribute: "paint_color", count: 2 }]);
+  expect(project.warnings).toEqual([{ kind: "paint", path, object: 7, attribute: "paint_color", count: 2 }, omitted]);
   expect([...project.paint.values()][0]?.[0]?.count).toBe(1);
 });
 
 test("an empty attribute leaves the face unpainted without losing adjacent paint", async () => {
   const project = await paint(['paint_color="" paint_seam=""', 'paint_color="8"']);
-  expect(project.warnings).toEqual([]);
+  expect(project.warnings).toEqual([omitted]);
   expect([...project.paint.values()][0]?.map((layer) => [layer.kind, layer.count])).toEqual([["filament", 1]]);
 });
 
@@ -175,13 +176,14 @@ test("Prusa version 1 does not reinterpret unrecognised slots as Bambu continuat
   expect(project.paint.size).toBe(0);
   expect(project.warnings).toEqual([
     { kind: "paint", path, object: 7, attribute: "slic3rpe:mmu_segmentation", count: 2 },
+    omitted,
   ]);
 });
 
 test("a damaged paint tree never leaks a partial split; other faces still have their paint", async () => {
   const attributes = ["4", "1", "0GC", "84", "8D", "40", "8", "C", "FC", "G"].map((code) => `paint_color="${code}"`);
   const project = await paint(attributes);
-  expect(project.warnings).toEqual([{ kind: "paint", path, object: 7, attribute: "paint_color", count: 8 }]);
+  expect(project.warnings).toEqual([{ kind: "paint", path, object: 7, attribute: "paint_color", count: 8 }, omitted]);
   const faces: number[][] = [];
   for (const layers of project.paint.values()) {
     for (const layer of layers)
@@ -211,6 +213,7 @@ test("unknown extensions, unknown paint versions and impossible support states a
     { kind: "paint", path, object: 7, attribute: "slic3rpe:mmu_segmentation", count: 1 },
     { kind: "feature", path, feature: "triangle:paint_modifier" },
     { kind: "feature", path, feature: "triangle:q:custom_seam" },
+    omitted,
   ]);
 });
 
@@ -233,7 +236,7 @@ test("rebinding a prefix within a mesh keeps the valid supports separate from an
       });
   }
   expect(states).toEqual([[0, 1]]);
-  expect(project.warnings).toEqual([{ kind: "feature", path, feature: "triangle:p:custom_supports" }]);
+  expect(project.warnings).toEqual([{ kind: "feature", path, feature: "triangle:p:custom_supports" }, omitted]);
 });
 
 test("a version metadata name uses the namespace bound at that element, not the prefix spelling", async () => {
@@ -241,7 +244,7 @@ test("a version metadata name uses the namespace bound at that element, not the 
     ['p:mmu_segmentation="21EC"'],
     `<metadata xmlns:alternate="${prusa}" name="alternate:MmPaintingVersion">2</metadata>`,
   );
-  expect(project.warnings).toEqual([]);
+  expect(project.warnings).toEqual([omitted]);
   expect([...project.paint.values()][0]?.[0]?.count).toBe(1);
 });
 
@@ -249,7 +252,7 @@ test("deeply nested paint is read without recursion or a retained tree for each 
   const depth = 70_000;
   const code = "4".repeat(depth + 1) + "1".repeat(depth);
   const project = await paint([`paint_color="${code}"`]);
-  expect(project.warnings).toEqual([]);
+  expect(project.warnings).toEqual([omitted]);
   let splits = 0;
   let leaves = 0;
   for (const layers of project.paint.values()) {
