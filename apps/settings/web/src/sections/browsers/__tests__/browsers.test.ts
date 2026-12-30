@@ -203,15 +203,16 @@ test("a changed list requires another review and never signs out an unseen brows
 });
 
 test("a fresh-proof refusal leaves the list intact without displaying an untrusted server error", async () => {
+  const untrusted = "fixture-provider-internal-diagnostic";
   const section = mount(
     fixture(
       () => Response.json(list),
-      async () => Response.json({ error: "private" }, { status: 403 }),
+      async () => Response.json({ error: untrusted }, { status: 403 }),
     ),
   );
   await signOutOne();
   expect((await screen.findByRole("alert")).dataset["code"]).toBe("fresh_sign_in");
-  expect(section.textContent).not.toContain("private");
+  expect(section.textContent).not.toContain(untrusted);
   expect(screen.getAllByRole("listitem")).toHaveLength(3);
   expect(screen.queryByRole("status")).toBeNull();
 });
