@@ -182,6 +182,43 @@ async fn no_returning_session_survives_a_concurrent_grant_edit() {
     }
 }
 
+#[tokio::test]
+async fn a_later_edit_prunes_expired_cutoffs_and_records_every_current_identity() {
+    let world = Fixture::start().await;
+    let admin = other_admin(&world).await;
+    world.link_github().await;
+    change(&world.home, &admin, HOME_PROFILE, 0, Grant::Admin)
+        .await
+        .unwrap();
+    let pool = &world.home.pool;
+    let expire = Query::update()
+        .table("hosted_link_cutoffs")
+        .value("revoked_at", Utc::now() - Duration::hours(1))
+        .take();
+    query_pool!(pool, expire, query_with, execute).unwrap();
+
+    // More than one write batch, including a partial final batch.
+    let issuer = configured(&world.home).unwrap().broker.issuer();
+    let mut links = Query::insert()
+        .into_table("hosted_identity_links")
+        .columns(["id", "registration_id", "issuer", "subject", "profile_id"])
+        .take();
+    for _ in 0..257 {
+        links.values_panic([
+            Uuid::new_v4().into(),
+            Uuid::from_u128(2).into(),
+            issuer.into(),
+            Uuid::new_v4().into(),
+            OTHER_PROFILE.into(),
+        ]);
+    }
+    query_pool!(pool, links, query_with, execute).unwrap();
+    change(&world.home, &admin, OTHER_PROFILE, 0, Grant::Admin)
+        .await
+        .unwrap();
+    assert_eq!(rows(pool, "hosted_link_cutoffs").await, 257);
+}
+
 async fn remove(world: &Fixture, admin: &HeaderMap) -> StatusCode {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
