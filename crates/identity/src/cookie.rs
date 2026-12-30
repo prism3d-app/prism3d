@@ -90,6 +90,9 @@ pub enum Way {
 pub struct Join {
     pub code: Uuid,
     pub name: String,
+    /// Captured before redirect. A competing setup must not turn this into
+    /// an ordinary sign-in for an account that has since been linked.
+    pub setup: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -163,7 +166,12 @@ pub(crate) fn open_brief_with_expiry<T: for<'a> Deserialize<'a>>(
     sealed: &str,
 ) -> Option<(T, u64)> {
     let brief: Brief<T> = open(key, sealed)?;
-    (brief.exp > now()).then_some((brief.value, brief.exp))
+    brief_is_live(brief.exp).then_some((brief.value, brief.exp))
+}
+
+/// Recheck the original deadline after waiting for a transaction or lock.
+pub(crate) fn brief_is_live(expiry: u64) -> bool {
+    now() < expiry
 }
 
 #[cfg(test)]

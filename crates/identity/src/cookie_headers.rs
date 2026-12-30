@@ -9,6 +9,7 @@ use crate::cookie::LOGIN_SECONDS;
 pub const SESSION_COOKIE: &str = "prism3d_session";
 pub const LOGIN_COOKIE: &str = "prism3d_login";
 pub const CEREMONY_COOKIE: &str = "prism3d_passkey";
+pub const SETUP_COOKIE: &str = "prism3d_setup";
 
 pub fn named_cookie(headers: &HeaderMap, cookie_name: &str) -> Option<String> {
     let mut found = None;
@@ -63,9 +64,17 @@ pub fn clear_session(public_url: &str) -> String {
 
 /// Passkey state is scoped to the ceremony endpoints, including when it is cleared.
 pub fn ceremony_cookie(value: Option<&str>, public_url: &str) -> String {
+    passkey_state(CEREMONY_COOKIE, "/login/passkey", value, public_url)
+}
+
+pub(crate) fn setup_cookie(value: Option<&str>, public_url: &str) -> String {
+    passkey_state(SETUP_COOKIE, "/login/passkey/setup", value, public_url)
+}
+
+fn passkey_state(name: &str, path: &str, value: Option<&str>, public_url: &str) -> String {
     let age = if value.is_some() { LOGIN_SECONDS } else { 0 };
     format!(
-        "{CEREMONY_COOKIE}={}; HttpOnly; SameSite=Strict; Path=/login/passkey; Max-Age={age}{}",
+        "{name}={}; HttpOnly; SameSite=Strict; Path={path}; Max-Age={age}{}",
         value.unwrap_or_default(),
         secure(public_url)
     )
@@ -85,7 +94,7 @@ mod tests {
 
     #[test]
     fn credentials_must_be_unique_even_across_cookie_headers() {
-        for name in [SESSION_COOKIE, LOGIN_COOKIE, CEREMONY_COOKIE] {
+        for name in [SESSION_COOKIE, LOGIN_COOKIE, CEREMONY_COOKIE, SETUP_COOKIE] {
             let mut headers = HeaderMap::new();
             headers.insert(
                 header::COOKIE,
@@ -133,6 +142,13 @@ mod tests {
             ("http://localhost:8080", ""),
         ] {
             for (value, age) in [(Some("abc"), 300), (None, 0)] {
+                assert_eq!(
+                    setup_cookie(value, origin),
+                    format!(
+                        "prism3d_setup={}; HttpOnly; SameSite=Strict; Path=/login/passkey/setup; Max-Age={age}{suffix}",
+                        value.unwrap_or_default()
+                    )
+                );
                 assert_eq!(
                     ceremony_cookie(value, origin),
                     format!(

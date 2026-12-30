@@ -40,7 +40,9 @@ async function mount(designValue: Design = EMPTY_DESIGN) {
     fireEvent.click(found);
     await editor.updateComplete;
   };
-  const form = (name: string) => needs.queryByRole("form", { name, hidden: true });
+  // During a build the old form can still be mounted. Compare a scalar so
+  // Bun doesn't format the entire editor DOM on each unsuccessful attempt.
+  const hasForm = (name: string) => needs.queryByRole("form", { name, hidden: true }) !== null;
   const submit = async (name = "Mirror") => {
     fireEvent.submit(needs.getByRole("form", { name, hidden: true }));
     await editor.updateComplete;
@@ -90,7 +92,7 @@ async function mount(designValue: Design = EMPTY_DESIGN) {
     needs,
     button,
     press,
-    form,
+    hasForm,
     submit,
     type,
     options,
@@ -114,7 +116,7 @@ test("an open chain is mirrored across a line picked on the canvas and joined to
     editor,
     needs,
     press,
-    form,
+    hasForm,
     submit,
     options,
     chosen,
@@ -129,8 +131,8 @@ test("an open chain is mirrored across a line picked on the canvas and joined to
   try {
     await press("Outline");
     await press("Mirror");
-    expect(form("Mirror")).not.toBeNull();
-    expect(form("Line")).toBeNull();
+    expect(hasForm("Mirror")).toBe(true);
+    expect(hasForm("Line")).toBe(false);
     expect(document.activeElement?.id).toBe("cad-mirror-line");
     expect(options("Mirror line")).toEqual(["X axis", "Y axis", "Construction line 1", "Segment 1", "Segment 2"]);
     // Across the X axis to start with, as a sketch of its own. The mirror is drawn, and nothing has changed.
@@ -172,15 +174,15 @@ test("an open chain is mirrored across a line picked on the canvas and joined to
 
     fireEvent.keyDown(needs.getByLabelText("Mirror line"), { key: "Escape" });
     await editor.updateComplete;
-    expect(form("Mirror")).toBeNull();
-    expect(form("Line")).not.toBeNull();
+    expect(hasForm("Mirror")).toBe(false);
+    expect(hasForm("Line")).toBe(true);
     expect(editor.querySelectorAll("line[data-segment]")).toHaveLength(2);
 
     await press("Mirror");
     await choose("Mirror line", "Construction line 1");
     await choose("Result", "Join to this chain");
     await submit();
-    expect(form("Line")).not.toBeNull();
+    expect(hasForm("Line")).toBe(true);
     await waitFor(() => expect(document.activeElement).toBe(editor.querySelector(".cad-sketch-mirror")));
     expect(ends('line[data-segment="mirror_line_2"]')).toEqual(["10 -6 16 -6"]);
     expect(ends('line[data-segment="mirror_line_1"]')).toEqual(["16 -6 16 0"]);
@@ -197,7 +199,7 @@ test("an open chain is mirrored across a line picked on the canvas and joined to
       ],
     };
     await waitFor(() => expect(steps()[0]?.input).toEqual(joined));
-    await waitFor(() => expect(form("Line")).toBeNull());
+    await waitFor(() => expect(hasForm("Line")).toBe(false));
     // The saved chain opens again with all four segments.
     await press("Outline");
     expect(editor.querySelectorAll("line[data-segment]")).toHaveLength(4);
@@ -239,7 +241,9 @@ test("a chain whose start is on the mirror has its image written before it", {
 });
 
 test("a saved rectangle has no ends to join, and its image is added as a new sketch", { timeout: 15_000 }, async () => {
-  const { design, needs, press, form, submit, options, choose, preview, disabled, steps } = await mount(sketch(plate));
+  const { design, needs, press, hasForm, submit, options, choose, preview, disabled, steps } = await mount(
+    sketch(plate),
+  );
   try {
     await press("Outline");
     await press("Mirror");
@@ -251,7 +255,7 @@ test("a saved rectangle has no ends to join, and its image is added as a new ske
     const run = spyOn(design, "run");
     await submit();
     await waitFor(() => expect(steps()).toHaveLength(2));
-    await waitFor(() => expect(form("Mirror")).toBeNull());
+    await waitFor(() => expect(hasForm("Mirror")).toBe(false));
     expect(run).toHaveBeenCalledTimes(1);
     expect(steps()[0]?.input).toEqual(plate);
     expect(steps()[1]).toMatchObject({
@@ -334,7 +338,7 @@ test("a chain with both ends on the mirror closes with its image, Bézier curve 
 test("a new circle is mirrored into a second sketch that keeps its diameter formula", {
   timeout: 15_000,
 }, async () => {
-  const { design, press, form, submit, type, choose, rings, steps } = await mount({
+  const { design, press, hasForm, submit, type, choose, rings, steps } = await mount({
     ...EMPTY_DESIGN,
     parameters: [span],
   });
@@ -351,7 +355,7 @@ test("a new circle is mirrored into a second sketch that keeps its diameter form
     const run = spyOn(design, "run");
     await submit();
     await waitFor(() => expect(steps()).toHaveLength(2));
-    await waitFor(() => expect(form("Mirror")).toBeNull());
+    await waitFor(() => expect(hasForm("Mirror")).toBe(false));
     expect(run).toHaveBeenCalledTimes(2);
     // The image keeps the diameter's formula. Only its centre is a new number.
     expect(steps().map(({ name, input }) => [name, input["x"], input["diameter"]])).toEqual([
@@ -381,7 +385,7 @@ test("a saved chain of lines is not joined to an image with rounded corners", { 
 test("a mirror image that cannot be saved says so, and a changed design is not mirrored", {
   timeout: 15_000,
 }, async () => {
-  const { design, needs, press, form, submit, type, steps } = await mount();
+  const { design, needs, press, hasForm, submit, type, steps } = await mount();
   try {
     await press("Sketch");
     await press("XY");
@@ -394,7 +398,7 @@ test("a mirror image that cannot be saved says so, and a changed design is not m
     await waitFor(() =>
       needs.getByText("CAD couldn’t save this sketch, so the mirror image wasn’t added. Your changes are still here."),
     );
-    expect(form("Mirror")).not.toBeNull();
+    expect(hasForm("Mirror")).toBe(true);
     expect(steps()).toHaveLength(0);
     run.mockRestore();
     await design.run({ type: "parameter.add", name: "gap", kind: "length", value: "12 mm" });

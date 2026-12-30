@@ -2,10 +2,9 @@
 
 use chrono::{DateTime, Utc};
 use prism3d_host_db::{Engine, Pool, Transaction, query_pool, query_tx};
-use sea_query::{Expr, ExprTrait, JoinType, LockType, Query};
+use sea_query::{Expr, ExprTrait, LockType, Query};
 use uuid::Uuid;
 
-use super::matching_code;
 use crate::database::lock;
 
 #[derive(Clone, Copy)]
@@ -50,8 +49,43 @@ impl SignupCode {
         profile: Uuid,
         name: &str,
     ) -> sqlx::Result<bool> {
-        join_with_kind(tx, self.id, Some(self.kind), profile, name).await
+        let expected = Expr::col("kind").eq(self.kind.as_str());
+        join_with_kind(tx, self.id, Some(expected), profile, name).await
     }
+}
+
+pub(super) fn joinable() -> sea_query::SelectStatement {
+    Query::select()
+        .from("join_codes")
+        .and_where(
+            Expr::col("id").in_subquery(
+                Query::select()
+                    .column("id")
+                    .from("workshop_joinable_codes")
+                    .take(),
+            ),
+        )
+        .take()
+}
+
+/// Only the Host classifies the submitted code. Preserve its purpose across
+/// the provider round trip, even if another browser consumes the code.
+pub(crate) async fn provider_code(pool: &Pool, code: &str) -> sqlx::Result<Option<(Uuid, bool)>> {
+    let select = super::matching_code(code)
+        .column("id")
+        .expr(Expr::col("kind").eq("setup"))
+        .take();
+    query_pool!(pool, select, query_as_with, fetch_optional)
+}
+
+pub(crate) async fn current_setup(pool: &Pool, code: Uuid) -> sqlx::Result<bool> {
+    let select = joinable()
+        .column("id")
+        .and_where(Expr::col("id").eq(code))
+        .and_where(Expr::col("kind").eq("setup"))
+        .take();
+    let live: Option<Uuid> = query_pool!(pool, select, query_scalar_with, fetch_optional)?;
+    Ok(live.is_some())
 }
 
 /// Validate the exact kind of code before offering hosted enrollment.
@@ -60,14 +94,9 @@ pub(crate) async fn signup_code(
     code: &str,
     kind: SignupKind,
 ) -> sqlx::Result<Option<SignupCode>> {
-    let select = matching_code(code)
-        .columns([("join_codes", "id"), ("join_codes", "expires_at")])
-        .join(
-            JoinType::InnerJoin,
-            "join_codes",
-            Expr::col(("join_codes", "id")).eq(Expr::col(("workshop_joinable_codes", "id"))),
-        )
-        .and_where(Expr::col(("join_codes", "kind")).eq(kind.as_str()))
+    let select = super::matching_code(code)
+        .columns(["id", "expires_at"])
+        .and_where(Expr::col("kind").eq(kind.as_str()))
         .take();
     let row: Option<(Uuid, Option<DateTime<Utc>>)> =
         query_pool!(pool, select, query_as_with, fetch_optional)?;
@@ -92,10 +121,10 @@ pub async fn join(
     join_with_kind(tx, code, None, id, name).await
 }
 
-async fn join_with_kind(
+pub(super) async fn join_with_kind(
     tx: &mut Transaction<'_>,
     code: Uuid,
-    expected: Option<SignupKind>,
+    expected: Option<Expr>,
     id: Uuid,
     name: &str,
 ) -> sqlx::Result<bool> {
@@ -105,7 +134,7 @@ async fn join_with_kind(
     let delete = Query::delete()
         .from_table("join_codes")
         .and_where(Expr::col("id").eq(code))
-        .and_where_option(expected.map(|kind| Expr::col("kind").eq(kind.as_str())))
+        .and_where_option(expected)
         .and_where(
             Expr::col("id").in_subquery(
                 Query::select()

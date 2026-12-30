@@ -1,5 +1,5 @@
 import { html, LitElement, nothing } from "lit";
-import { atAnotherAddress, intro, problem } from "./card";
+import { addForm, atAnotherAddress, codeInput, intro, problem, setupUnavailable } from "./card";
 import { Ceremony } from "./ceremony";
 import { readChoices } from "./choices";
 import { elsewhere, joinError, noPasskeys, type SignInChoices, safeNext, shouldSkipSignIn, signInStart } from "./flow";
@@ -7,10 +7,15 @@ import { HostedSignIn } from "./hosted";
 import { hostedMethods, hostedProvider, hostedStatus, isWorkshopSignup } from "./hosted-card";
 import { addPasskey, joinWithPasskey, signInWithPasskey } from "./passkey";
 import { type Product, signInProduct } from "./product";
+import { canMakePasskey, ProviderSetup } from "./provider-setup";
 import { hasChoices, rememberInput, returningMethods } from "./returning-card";
 import "./sign-in.css";
 
-type Choices = { kind: "loading" } | { kind: "failed" } | { kind: "ready"; data: SignInChoices };
+type Choices =
+  | { kind: "loading" | "failed" | "unsupported" }
+  | { kind: "address"; there: string }
+  | { kind: "provider"; setup: ProviderSetup }
+  | { kind: "ready"; data: SignInChoices };
 
 class SignIn extends LitElement {
   static override properties = { product: { type: String } };
@@ -33,6 +38,17 @@ class SignIn extends LitElement {
 
   override connectedCallback() {
     super.connectedCallback();
+    this.open();
+    window.addEventListener("pagehide", this.clearPage);
+    window.addEventListener("pageshow", this.restore);
+  }
+
+  private readonly restore = (event: PageTransitionEvent) => {
+    if (event.persisted) this.open();
+  };
+
+  private open() {
+    this.read?.abort();
     const params = new URLSearchParams(window.location.search);
     this.next = safeNext(params.get("next"));
     // Browsers can inherit the original fragment across a redirect. Never forward it.
@@ -41,17 +57,19 @@ class SignIn extends LitElement {
     this.choices = { kind: "loading" };
     this.requestUpdate();
     this.read = new AbortController();
-    void this.load(this.read.signal, params.has("stay"));
-    window.addEventListener("pagehide", this.clearPage);
+    void this.load(this.read.signal, params);
   }
 
   override disconnectedCallback() {
     this.read?.abort();
     window.removeEventListener("pagehide", this.clearPage);
+    window.removeEventListener("pageshow", this.restore);
     super.disconnectedCallback();
   }
 
   private readonly clearPage = () => {
+    this.read?.abort();
+    this.choices = { kind: "loading" };
     this.hosted.reset();
     this.signIn.reset();
     this.join.reset();
@@ -65,6 +83,7 @@ class SignIn extends LitElement {
   };
 
   protected override updated() {
+    if (this.choices.kind === "provider") this.querySelector<HTMLElement>("[data-setup-focus]")?.focus();
     const stage = this.hosted.view.kind;
     if (stage === this.lastHostedView) return;
     this.lastHostedView = stage;
@@ -72,50 +91,58 @@ class SignIn extends LitElement {
     if (stage === "notice") this.hostedTrigger?.focus();
   }
 
-  private async load(signal: AbortSignal, stay: boolean) {
+  private async load(signal: AbortSignal, params: URLSearchParams) {
     const data = await readChoices(signal);
     if (signal.aborted) return;
     if (data && signInProduct(this.product) !== "workshop") delete data.hosted;
     const only = data?.providers[0];
-    if (data && only && shouldSkipSignIn(data, this.queryError, stay)) {
+    if (data && only && shouldSkipSignIn(data, this.queryError, params.has("stay"))) {
       window.location.assign(signInStart(only.id, this.next));
       return;
     }
-    this.choices = data ? { kind: "ready", data } : { kind: "failed" };
+    this.choices = data ? this.forBrowser(data, signal, params) : { kind: "failed" };
     this.requestUpdate();
   }
 
+  private forBrowser(data: SignInChoices, signal: AbortSignal, params: URLSearchParams): Choices {
+    const there = elsewhere(data.address, window.location);
+    if (there) return { kind: "address", there };
+    if (!data.setup) return { kind: "ready", data };
+    if (!data.passkeys || !canMakePasskey()) return { kind: "unsupported" };
+    if (!params.has("setup")) return { kind: "ready", data };
+    const setup = new ProviderSetup(this, signal, this.next);
+    setup.start(params);
+    return { kind: "provider", setup };
+  }
+
   protected override render() {
-    const data = this.choices.kind === "ready" ? this.choices.data : null;
-    const there = elsewhere(data?.address, window.location);
-    const product = signInProduct(this.product);
+    return html`<main class="gate-card">${this.card(signInProduct(this.product))}</main>`;
+  }
+
+  private card(product: Product) {
+    const choices = this.choices;
+    if (choices.kind === "address") return atAnotherAddress(product, choices.there);
+    if (choices.kind === "unsupported") return setupUnavailable(product);
+    if (choices.kind === "provider") return choices.setup.render(product);
+    const data = choices.kind === "ready" ? choices.data : null;
     return html`
-      <main class="gate-card">
-        ${
-          there
-            ? atAnotherAddress(product, there)
-            : html`
-              ${intro(product, data?.setup ?? false, data?.passkeys ?? true, this.next)}
-              ${problem(this.queryError)}
-              ${
-                this.choices.kind === "failed"
-                  ? html`<p class="banner" role="alert" data-error="choices-unavailable">The ways to sign in could not be read.</p>`
-                  : nothing
-              }
-              ${data?.hosted ? hostedStatus(this.hosted) : nothing}
-              ${data ? this.renderChoices(data) : nothing}
-            `
-        }
-      </main>
+      ${intro(product, data?.setup ?? false, data?.passkeys ?? true, this.next)}
+      ${problem(this.queryError)}
+      ${
+        choices.kind === "failed"
+          ? html`<p class="banner" role="alert" data-error="choices-unavailable">The ways to sign in could not be read.</p>`
+          : nothing
+      }
+      ${data?.hosted ? hostedStatus(this.hosted) : nothing}
+      ${data ? this.renderChoices(data) : nothing}
     `;
   }
 
   private renderChoices(choices: SignInChoices) {
-    const { passkeys, setup } = choices;
+    if (choices.setup) return this.joinForm(choices);
+    const { passkeys } = choices;
     const why = passkeys ? nothing : html`<p class="no-passkeys">${noPasskeys}</p>`;
     if (!hasChoices(choices)) return why;
-    // While setup is due, anyone signing in without a code would only be refused.
-    if (setup) return html`${why}${this.joinForm(choices)}`;
     return html`
       ${why}
       ${returningMethods(choices, {
@@ -130,7 +157,7 @@ class SignIn extends LitElement {
         <summary>Have an invite code?</summary>
         ${this.joinForm(choices)}
       </details>
-      ${passkeys ? html`<details class="join"><summary>Adding a device?</summary>${this.addForm()}</details>` : nothing}
+      ${passkeys ? html`<details class="join"><summary>Adding a device?</summary>${addForm(this.add.error, this.busy, this.submitAdd)}</details>` : nothing}
     `;
   }
 
@@ -157,12 +184,14 @@ class SignIn extends LitElement {
   }
 
   private joinForm({ setup, passkeys, providers, hosted }: SignInChoices) {
-    const verb = setup ? "Set up" : "Join";
+    const [purpose, verb, label] = setup
+      ? (["setup", "Set up", "Setup code"] as const)
+      : (["join", "Join", "Invite code"] as const);
     return html`
-      <form class="join-form" method="post" action="/login/join" autocomplete="off" @submit=${this.submitJoin}>
+      <form class="join-form" method="post" action="/login/join" autocomplete="off" @submit=${(event: SubmitEvent) => this.submitJoin(event, purpose)}>
         ${problem(this.join.error)}
         <input type="hidden" name="next" .value=${this.next} />
-        ${codeInput(setup ? "Setup code" : "Invite code")}
+        ${codeInput(label)}
         <label>Your name <input name="name" required maxlength="60" autocomplete="off" /></label>
         <div class="continues">
           ${
@@ -180,7 +209,7 @@ class SignIn extends LitElement {
     `;
   }
 
-  private submitJoin(event: SubmitEvent) {
+  private submitJoin(event: SubmitEvent, purpose: "setup" | "join") {
     const { currentTarget, submitter } = event;
     if (this.busy) {
       event.preventDefault();
@@ -194,37 +223,11 @@ class SignIn extends LitElement {
     const code = String(form.get("code") ?? "");
     const name = String(form.get("name") ?? "");
     if (provider) {
-      this.startHostedEnrollment(provider, submitter, code, name);
+      this.hostedTrigger = submitter;
+      void this.hosted.start({ provider, remember: false, next: this.next, enrollment: { purpose, code, name } });
       return;
     }
     void this.join.run(this.next, (signal) => joinWithPasskey(code, name, undefined, signal));
-  }
-
-  private startHostedEnrollment(
-    provider: NonNullable<ReturnType<typeof hostedProvider>>,
-    trigger: HTMLElement | null,
-    code: string,
-    name: string,
-  ) {
-    this.hostedTrigger = trigger;
-    const purpose = this.choices.kind === "ready" && this.choices.data.setup ? "setup" : "join";
-    void this.hosted.start({ provider, remember: false, next: this.next, enrollment: { purpose, code, name } });
-  }
-
-  private addForm() {
-    return html`
-      <form class="join-form" @submit=${this.submitAdd}>
-        ${problem(this.add.error)}
-        <p>
-          Enter your Add a device code or your saved personal recovery code. Recovery replaces your old passkeys and signs
-          out your other sessions.
-        </p>
-        ${codeInput("Device or recovery code")}
-        <div class="continues">
-          <button type="submit" class="continue primary" ?disabled=${this.busy}>Add a passkey</button>
-        </div>
-      </form>
-    `;
   }
 
   private submitAdd(event: SubmitEvent) {
@@ -233,10 +236,6 @@ class SignIn extends LitElement {
     const code = String(new FormData(event.currentTarget).get("code") ?? "");
     void this.add.run(this.next, (signal) => addPasskey(code, undefined, signal));
   }
-}
-
-function codeInput(label: "Setup code" | "Invite code" | "Device or recovery code") {
-  return html`<label>${label} <input name="code" required autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX" /></label>`;
 }
 
 /** Only local sign-in documents place this tag, outside the authenticated frame. */

@@ -3,10 +3,13 @@ import { fireEvent, screen, waitFor } from "@testing-library/dom";
 import { fakeApi, resetFakeApi } from "../../../../../shared/web/__tests__/fake-api";
 import { Ceremony } from "../ceremony";
 import { mountSignIn } from "../mount";
+import { passkeyBrowser, resetPasskeyBrowser } from "./passkey-browser";
 
 afterEach(resetFakeApi);
+afterEach(resetPasskeyBrowser);
 
 function open(setup = false) {
+  if (setup) passkeyBrowser();
   const api = fakeApi({
     "GET /api/sign-in": { body: { passkeys: true, providers: [], setup } },
   });

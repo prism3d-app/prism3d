@@ -49,12 +49,15 @@ async function publicDocument(page: "login" | "overlay", product: Product) {
     throw new Error(`${page} must be self-contained`);
   }
   const icon = readFileSync(resolve(import.meta.dirname, "../../shared/web/favicon.svg")).toString("base64");
+  // A no-referrer document also sends Origin: null on native form POSTs.
+  // Keep the exact origin for local enrollment, never a referrer to a provider.
+  const referrer = overlay ? "no-referrer" : "same-origin";
   return `<!doctype html>
 <html lang="en" ${overlay ? "data-overlay" : `data-product="${product}"`}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="referrer" content="no-referrer">
+  <meta name="referrer" content="${referrer}">
   <link rel="icon" href="data:image/svg+xml;base64,${icon}">
   <title>${overlay ? "Overlay" : "Sign in"} · ${products[product].name}</title>
   <style>:root{font-family:var(--font)}body{margin:0}*{box-sizing:border-box}${String(style.source).replace(/<\/style/gi, "<\\/style")}</style>

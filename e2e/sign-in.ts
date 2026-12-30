@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { type APIRequestContext, expect, type Page } from "@playwright/test";
+import { type APIRequestContext, expect, type Locator, type Page } from "@playwright/test";
 
 /**
  * The setup code the server printed when it started with no profile (ADR 0004), read from its
@@ -40,15 +40,93 @@ export async function expectLogin(page: Page, path: string) {
   await expect(page.getByRole("navigation", { includeHidden: true })).toHaveCount(0);
 }
 
-/** Sets up the first Admin against the sandbox issuer, without assuming any apps are installed. */
-export async function setUpWorkshop(page: Page, code: string) {
+/** Each page gets its own authenticator. Keep it across navigations, never in shared storage state. */
+export async function holdsPasskeys(page: Page) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("WebAuthn.enable");
+  const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
+    options: {
+      protocol: "ctap2",
+      transport: "internal",
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+  return { cdp, authenticatorId };
+}
+
+/** Keep the one-time code out of locator diagnostics and failed-test snapshots. */
+export async function submitWithCode(submit: Locator, code: string) {
+  await expect(submit).toBeEnabled();
+  await submit.evaluate((button: HTMLButtonElement, value) => {
+    const field = button.form?.elements.namedItem("code");
+    if (!(field instanceof HTMLInputElement)) throw new Error("Missing enrollment code");
+    field.value = value;
+    try {
+      button.click();
+    } finally {
+      field.value = "";
+    }
+  }, code);
+}
+
+async function expectSetupPending(page: Page) {
+  expect((await page.context().cookies()).some(({ name }) => name === "prism3d_session")).toBe(false);
+  await expectUnauthorized(page.request, ["/api/session/permissions", "/api/people"]);
+  const choices = await page.request.get("/api/sign-in", { maxRedirects: 0 });
+  expect(choices.status()).toBe(200);
+  expect(await choices.json()).toMatchObject({ setup: true, passkeys: true });
+}
+
+type CheckPendingSetup = (device: Awaited<ReturnType<typeof holdsPasskeys>>, makePasskey: Locator) => Promise<void>;
+
+/** Only the composed release exercises cancellation before accepting the prompt. */
+export async function setUpWorkshop(page: Page, code: string, checkPending?: CheckPendingSetup) {
   await expectUnauthorized(page.request, ["/api/session/permissions", "/api/people", "/api/identity-providers"]);
   await expectLogin(page, "/");
   await expect(page.getByRole("heading", { name: "Set up this workshop" })).toBeVisible();
-  await page.getByRole("textbox", { name: "Setup code" }).fill(code);
+  const device = await holdsPasskeys(page);
+  const origin = new URL(page.url()).origin;
+  await expect(page.getByRole("textbox", { name: "Setup code" })).toBeVisible();
   await page.getByRole("textbox", { name: "Your name" }).fill("Ada");
-  await page.getByRole("button", { name: "Set up with Sandbox" }).click();
+  const submitted = page.waitForRequest(
+    (request) => request.method() === "POST" && request.url() === `${origin}/login/join`,
+  );
+  await submitWithCode(page.getByRole("button", { name: "Set up with Sandbox" }), code);
+  expect(await (await submitted).headerValue("origin")).toBe(origin);
+
+  await expect(page.getByRole("heading", { name: "Add a passkey on this browser" })).toBeVisible();
+  const pending = new URL(page.url());
+  expect(pending.origin).toBe(origin);
+  expect(pending.pathname).toBe("/login");
+  expect(pending.hash).toBe("");
+  expect([...pending.searchParams.keys()].sort()).toEqual(["next", "setup"]);
+  expect(pending.searchParams.get("next")).toBe("/");
+  const setup = pending.searchParams.get("setup");
+  if (!setup || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(setup)) {
+    throw new Error("Expected a setup UUID after the provider redirect");
+  }
+  const makePasskey = page.getByRole("button", { name: "Make a passkey", exact: true });
+  await expect(makePasskey).toBeEnabled();
+  await expectSetupPending(page);
+  if (checkPending) {
+    await checkPending(device, makePasskey);
+    await expect(page).toHaveURL(pending.href);
+    await expectSetupPending(page);
+  }
+  await makePasskey.click();
+  await expect(page).toHaveURL("/");
   await expect(page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
+  const roster = await page.request.get("/api/people");
+  expect(roster.status()).toBe(200);
+  const { you, people }: { you: unknown; people: unknown } = await roster.json();
+  if (typeof you !== "string") throw new Error("Missing first Admin profile");
+  expect(people).toMatchObject([
+    { id: you, name: "Ada", workshop_role: "admin", sign_ins: ["Sandbox"], passkeys: [{ id: expect.any(String) }] },
+  ]);
+  return you;
 }
 
 /** Signs in as Ada through the sandbox issuer, which global setup linked to her, and opens the workshop. */

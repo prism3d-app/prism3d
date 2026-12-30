@@ -3,31 +3,16 @@ import { setImmediate } from "node:timers/promises";
 import { fireEvent, screen } from "@testing-library/dom";
 import { fakeApi, resetFakeApi } from "../../../../../shared/web/__tests__/fake-api";
 import { mountSignIn } from "../mount";
-
-const registration = {
-  publicKey: {
-    challenge: "AAEC",
-    rp: { id: "localhost", name: "Prism3D" },
-    user: { id: "CQ", name: "Ada", displayName: "Ada" },
-    pubKeyCredParams: [{ type: "public-key", alg: -7 }],
-  },
-};
-const buffer = (...values: number[]) => new Uint8Array(values).buffer;
-const attestation = {
-  id: "AQI",
-  rawId: buffer(1, 2),
-  type: "public-key",
-  response: { attestationObject: buffer(7), clientDataJSON: buffer(8), getTransports: () => ["internal"] },
-  getClientExtensionResults: () => ({}),
-};
+import { attestation, passkeyBrowser, registration, resetPasskeyBrowser } from "./passkey-browser";
 
 afterEach(() => {
   jest.useRealTimers();
-  Reflect.deleteProperty(navigator, "credentials");
+  resetPasskeyBrowser();
   resetFakeApi();
 });
 
 function open(purpose: "setup" | "join") {
+  passkeyBrowser();
   jest.useFakeTimers();
   history.replaceState(null, "", "/login?next=/settings");
   const api = fakeApi({
@@ -75,7 +60,7 @@ test.each(["setup", "join"] as const)(
       expect(options.publicKey?.user.id).toEqual(new Uint8Array([9]));
       return attestation;
     });
-    Object.defineProperty(navigator, "credentials", { configurable: true, value: { create } });
+    passkeyBrowser(create);
     await enroll(purpose);
     const [start] = api.sent("POST", "/login/hosted/start");
     expect(start?.body).toEqual({
@@ -122,7 +107,7 @@ test("cancelling enrollment aborts the passkey prompt and ignores an attestation
   const api = open("setup");
   const credential = Promise.withResolvers<typeof attestation>();
   const create = mock((_options: CredentialCreationOptions) => credential.promise);
-  Object.defineProperty(navigator, "credentials", { configurable: true, value: { create } });
+  passkeyBrowser(create);
   await enroll("setup");
   screen.getByRole("button", { name: "Add a passkey" }).click();
   screen.getByRole("button", { name: "Cancel online sign-in" }).click();
@@ -159,7 +144,7 @@ test("closing the passkey prompt permits an explicit retry without repeating pro
   const create = mock(async () => null).mockImplementationOnce(async () => {
     throw new DOMException("", "NotAllowedError");
   });
-  Object.defineProperty(navigator, "credentials", { configurable: true, value: { create } });
+  passkeyBrowser(create);
   await enroll("setup");
   screen.getByRole("button", { name: "Add a passkey" }).click();
   expect((await screen.findByRole("alert")).dataset["error"]).toBe("cancelled");
@@ -175,7 +160,7 @@ test("closing the passkey prompt permits an explicit retry without repeating pro
 test("the Host can refuse completion even after provider approval and passkey creation", async () => {
   const api = open("join");
   api.route("POST /login/hosted/complete", { status: 403 });
-  Object.defineProperty(navigator, "credentials", { configurable: true, value: { create: async () => attestation } });
+  passkeyBrowser(async () => attestation);
   await enroll("join");
   screen
     .getAllByRole<HTMLButtonElement>("button", { name: "Add a passkey" })

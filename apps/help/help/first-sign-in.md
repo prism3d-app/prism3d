@@ -41,11 +41,11 @@ Until a profile exists, each start replaces the code. If you lost it, restart th
 
 ## Create the first profile
 
-1. Enter **Setup code** and **Your name**. Choose **Set up with a passkey** and follow the browser prompt, or use a [configured provider](help:help.sign-in-providers).
+1. On your own computer or phone, enter **Setup code** and **Your name**. Choose **Set up with a passkey** and follow the browser prompt. If you choose a [configured provider](help:help.sign-in-providers) instead, confirm your account, then choose **Make a passkey** back in the workshop. Setup isn't complete until you make this local passkey. It lets you sign in even when the provider is offline.
 2. Check that you can open **Settings → General → People** as Admin. Save a [personal recovery code](help:help.regain-access) and test a fresh sign-in before closing your first session.
 3. Check [Workshop sign-in](help:settings.sign-in) in a signed-out window. Open a bookmark to a workshop page. You should see sign-in before any workshop data.
 
-If the code fails, check the installation and newest log entry. Once setup succeeds, restarting won't issue another setup code. If you expected existing profiles but see setup, stop and [check the restored data](help:help.backups) before continuing.
+Cancelling the prompt doesn't use the code. Try again, or open the [workshop address](help:help.https-address) in a browser that supports passkeys and start over. If the code fails, check the installation and newest log entry. Once setup succeeds, restarting won't issue another setup code. If you expected existing profiles but see setup, stop and [check the restored data](help:help.backups) before continuing.
 
 ## Invite people and check permissions
 

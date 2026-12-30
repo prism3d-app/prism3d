@@ -91,6 +91,21 @@ direct proof. Verify any required passkey **in the same enrollment** before
 consuming the code. Cancellation must not leave a partial provider link.
 Keep at least one direct-proof method. Offer a personal backup after setup or joining.
 
+### Configured provider setup
+
+The Host binds the code purpose before the provider redirect. For first setup,
+the verified callback returns to `/login` with a correlation ID, not a session.
+Only a short-lived HttpOnly cookie scoped to `/login/passkey/setup` carries the
+sealed confirmation. The ID alone cannot request registration options. A new
+prompt can replace the single-use WebAuthn challenge without extending the
+five-minute confirmation. Both POSTs require the configured origin.
+
+The Host rechecks the live startup code and requires the matching confirmation
+and registration before committing. An existing provider link cannot turn
+this flow into a returning sign-in. The session uses the local passkey, so
+removing the provider later does not invalidate that session. This does not
+change invitation or operator recovery redemption.
+
 ## Pairing
 
 ```mermaid

@@ -19,6 +19,13 @@ the Projects contribution in Settings.
 The sandbox supplies an identity issuer, a printer and Home Assistant on its own network,
 not replacements for any Prism3D owner.
 
+On the full release, first Admin setup returns from Sandbox at phone width. Before
+making a passkey and again after cancelling, the browser must still be signed out
+and the Host must retain the startup code without a profile, link, key or session.
+The same page retries with a verified virtual passkey, signs out and returns as
+the same Admin with the issuer blocked. Only the session is shared with later
+scenarios. The reduced releases enroll directly after the provider redirect.
+
 The access scenarios enroll a User through a real Host invite with a virtual passkey
 in a separate browser context. They compare the Admin and User controls, reload a saved
 Printers fleet preference and a Projects Discover community, and check the owning APIs for

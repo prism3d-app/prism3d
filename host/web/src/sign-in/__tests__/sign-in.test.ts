@@ -4,8 +4,10 @@ import { fakeApi, resetFakeApi } from "../../../../../shared/web/__tests__/fake-
 import type { SignInChoices } from "../flow";
 import { mountSignIn } from "../mount";
 import type { Product } from "../product";
+import { passkeyBrowser, resetPasskeyBrowser } from "./passkey-browser";
 
 afterEach(resetFakeApi);
+afterEach(resetPasskeyBrowser);
 
 const provider = { id: "workshop", name: "Workshop" };
 const other = { id: "forge", name: "Forge" };
@@ -129,7 +131,8 @@ test.each([
 ] as const)(
   "uses the native provider setup form for %s without asking for a password",
   async (product, title, next) => {
-    const { api } = open(`?next=${next}`, { setup: true }, product);
+    passkeyBrowser();
+    const { api } = open(`?next=${next}`, { setup: true, passkeys: true }, product);
     await screen.findByRole("heading", { name: title });
     const setup = screen.getByRole("button", { name: "Set up with Workshop" });
     if (!(setup instanceof HTMLButtonElement) || !setup.form) throw new Error("Expected the provider setup form");
@@ -141,11 +144,12 @@ test.each([
     expect([setup.name, setup.value]).toEqual(["provider", "workshop"]);
     expect(within(form).getByRole("textbox", { name: "Setup code" })).toBeInstanceOf(HTMLInputElement);
     expect(within(form).getByRole("textbox", { name: "Your name" })).toBeInstanceOf(HTMLInputElement);
-    expect(screen.queryByRole("button", { name: /passkey/ })).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Set up with a passkey" }).disabled).toBe(false);
     expect(screen.queryByRole("link", { name: "Back to workshop" })).toBeNull();
     expect(fireEvent(form, new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: setup }))).toBe(
       true,
     );
+    expect(api.sent("POST", "/login/passkey/setup/options")).toEqual([]);
     expect(api.navigations()).toEqual([]);
   },
 );

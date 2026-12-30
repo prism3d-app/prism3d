@@ -159,7 +159,7 @@ test("an end is trimmed from the list and the other from the canvas, each shown 
         ],
       }),
     );
-    await waitFor(() => expect(form("Line")).toBeNull());
+    await waitFor(() => expect(form("Line") === null).toBe(true));
     design.undo();
     await waitFor(() => expect(saved()).toEqual(corner));
   } finally {
@@ -202,7 +202,7 @@ test("an arc is carried on round its circle from one end and cut back from the o
   expect(offered()).toEqual([]);
   await press("Done");
   await press("Finish sketch");
-  await waitFor(() => expect(form("Center arc")).toBeNull());
+  await waitFor(() => expect(form("Center arc") === null).toBe(true));
   const across = (Math.atan2(3, 4) * 180) / Math.PI;
   expect(arc()).toMatchObject({ kind: "arc", id: "arc_1", radius: "5 mm" });
   expect(degreesOf(arc()["start"])).toBeCloseTo(across, 9);

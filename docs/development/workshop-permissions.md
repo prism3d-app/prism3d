@@ -217,14 +217,16 @@ The wider requirements also cover future sessions, subscriptions and dispatch:
 ## First startup
 
 On a fresh local installation, `prism3d-identity` issues a startup code. Redeem it
-with a passkey or a configured provider to create the first Admin. No nomination,
+with a verified local passkey to create the first Admin. A configured provider
+can also be linked during setup, but cannot replace the passkey. No nomination,
 upgrade or automatic deletion of earlier alpha data. Never enter setup because a
 query failed, a provider went offline, the roster is inaccessible or no Admin can
 sign in. Do not substitute an empty Host database beside existing owners.
 
-The proposed [setup and invitation transitions](workshop-sessions.md#setup-and-invitations)
-go further: require a local passkey even after provider verification and commit the
-installation's initialized state, first Admin, passkey and code consumption together.
+The [setup transaction](workshop-sessions.md#setup-and-invitations) saves the
+first Admin, passkey, optional provider link and browser session together with
+code consumption. The current Host checks the roster; it does not yet store
+the independent initialized marker in the target design.
 
 ## Recovery
 
