@@ -27,7 +27,7 @@ async function visit(ingress: string) {
   const permissions = `GET ${ingress}/api/session/permissions`;
   const api = fakeApi({ [permissions]: { body: user } });
   const runtime = new BrowserRuntime({ installed: [] });
-  ({ dispose } = trackAccess(runtime, { show() {}, failed() {}, replaced() {} }));
+  ({ dispose } = trackAccess(runtime, { show() {}, checking() {}, failed() {}, replaced() {} }));
   await settle();
   const design = {
     name: "Spool holder",
@@ -69,10 +69,13 @@ test.each(hosts.flatMap(([host, ingress]) => [401, 403].map((status) => [host, s
   },
 );
 
-test("another profile ends open work before the page reloads", async () => {
+test.each([
+  { ...user, profile: "grace" },
+  { role: "admin", profile: "ada", version: 1 },
+])("a changed grant or profile ends open work before the page reloads: %o", async (access) => {
   const { design, answer, held } = await visit("");
   using reload = spyOn(location, "reload").mockImplementation(() => expect(design.close).toHaveBeenCalledTimes(1));
-  await answer({ body: { ...user, profile: "grace" } });
+  await answer({ body: access });
   expect(reload).toHaveBeenCalledTimes(1);
   expect(held()).toEqual([]);
 });

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { focusManager } from "@tanstack/query-core";
-import { fixture, machines, reader, record, required, settle } from "./fixture";
+import { alice, fixture, machines, reader, record, required, settle } from "./fixture";
 
 test("first open, rapid notices, reset and reconnect replace pending reads with no cached answer", async () => {
   const { runtime, http, streams, streamAt } = fixture();
@@ -121,6 +121,36 @@ test("with no change stream, the first reader after a gap keeps the answer on sc
   (await http.at(1)).reply({ name: "Changed elsewhere" });
   await revisited.ready("Changed elsewhere");
   expect(streams).toHaveLength(0);
+});
+
+test("a restored visit cannot reuse the same profile's cached read, pending reply or reconnect", async () => {
+  const pending = new Set<() => void>();
+  const { runtime, http, streams, streamAt } = fixture({
+    retryStream(reconnect) {
+      pending.add(reconnect);
+      return () => pending.delete(reconnect);
+    },
+  });
+  const shown = reader(runtime, record("red"));
+  (await http.at(0)).reply({ name: "Prior" });
+  await shown.ready("Prior");
+  streamAt().change(["red"]);
+  const late = await http.at(1);
+  streamAt().readyState = 2;
+  streamAt().emit("error");
+  const reconnect = required([...pending][0]);
+  runtime.setSession(null);
+  expect(pending.size).toBe(0);
+  expect(late.init.signal?.aborted).toBe(true);
+  expect(shown.values.at(-1)).toEqual({ status: "signed-out" });
+  runtime.setSession(alice);
+  reconnect();
+  late.reply({ name: "Too late" });
+  await settle();
+  expect(streams).toHaveLength(2);
+  expect(shown.values.at(-1)).toEqual({ status: "loading" });
+  (await http.at(2)).reply({ name: "Fresh" });
+  await shown.ready("Fresh");
 });
 
 test("a terminal EventSource error schedules a replacement only for its live owner", async () => {

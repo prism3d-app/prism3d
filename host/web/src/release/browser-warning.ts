@@ -1,5 +1,5 @@
 import { html, nothing, render } from "lit";
-import { leaveSignedOut } from "../../../../shared/web/src/unsaved";
+import { submitSignOut } from "../sign-out";
 import type { BrowserWarning, WarningActions } from "./browser-session";
 
 export function showBrowserWarning(
@@ -25,7 +25,7 @@ export function showBrowserWarning(
       </p>
       ${warning.failed ? html`<p role="alert">Could not extend your session. Try again before it ends.</p>` : nothing}
       <div class="browser-warning-actions">
-        <form action="/logout" method="post" @submit=${() => leaveSignedOut()}>
+        <form action="/logout" method="post" @submit=${submitSignOut}>
           <button type="submit" data-action="secondary">Sign out now</button>
         </form>
         ${

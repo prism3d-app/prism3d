@@ -1,8 +1,10 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
+import { waitFor } from "@testing-library/dom";
 import { fakeApi, resetFakeApi } from "../../../../shared/web/__tests__/fake-api";
 import { releaseFetch } from "../release/transport";
 import { type FailureStatus, trackAccess } from "../release-access";
+import { announceSignOut } from "../sign-out";
 
 const user = { role: "user", profile: "ada", version: 0, printer_ids: null } as const;
 const prefix = "/api/hassio_ingress/opaque";
@@ -29,6 +31,7 @@ function guard() {
   let refresh = () => {};
   const tracked = trackAccess(runtime, {
     show() {},
+    checking() {},
     replaced() {},
     failed(status, retry) {
       failed.push(status);
@@ -48,6 +51,79 @@ test("Settings requires a verified profile and preserves the category without fr
   expect(failed).toEqual([401]);
   expect(runtime.session).toBeNull();
   expect(api.navigations()).toEqual(["/login?next=%2Fsettings%3Fcategory%3Dfilament"]);
+});
+
+test("another tab's sign-out clears the visit before navigation and wins over a pending check", async () => {
+  window.history.replaceState(null, "", "/settings#private");
+  const path = `GET ${permissions}`;
+  const api = fakeApi({ [path]: { body: user } });
+  const { runtime } = guard();
+  await settle();
+  const visit = runtime.sessionSignal;
+  expect(visit?.aborted).toBe(false);
+  const pending = Promise.withResolvers<{ body: typeof user }>();
+  api.route(path, () => pending.promise);
+  window.dispatchEvent(new Event("focus"));
+  const sender = new BroadcastChannel("prism3d:sign-out");
+  try {
+    sender.postMessage({ profile: "other" });
+    sender.postMessage("signed-out");
+    await waitFor(() => expect(api.navigations()).toEqual(["/login?next=%2Fsettings&stay=1"]));
+    expect(visit?.aborted).toBe(true);
+    pending.resolve({ body: user });
+    window.dispatchEvent(new Event("focus"));
+    await settle();
+    expect(runtime.session).toBeNull();
+    expect(api.sent("GET", permissions)).toHaveLength(2);
+  } finally {
+    sender.close();
+  }
+});
+
+test("only the Host's logout landing announces a fixed signal, never a bookmark or credential", () => {
+  using post = spyOn(BroadcastChannel.prototype, "postMessage").mockImplementation(() => {});
+  for (const address of ["/login", "/login?next=%2Fsettings&stay=1", "/login?error=session-ended"]) {
+    history.replaceState(null, "", address);
+    announceSignOut();
+  }
+  expect(post).not.toHaveBeenCalled();
+  history.replaceState(null, "", "/login?stay=1");
+  announceSignOut();
+  expect(post.mock.calls).toEqual([["signed-out"]]);
+});
+
+test("without a message channel a focus check still detects sign-out", async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
+  if (!descriptor) throw new Error("Missing browser channel fixture");
+  Object.defineProperty(globalThis, "BroadcastChannel", { configurable: true, value: undefined });
+  try {
+    const path = `GET ${permissions}`;
+    const api = fakeApi({ [path]: { body: user } });
+    const { runtime } = guard();
+    await settle();
+    expect(runtime.session?.access).toEqual(user);
+    api.route(path, { status: 401 });
+    window.dispatchEvent(new Event("focus"));
+    await settle();
+    expect(runtime.session).toBeNull();
+    expect(api.navigations()).toEqual(["/login?next=%2F"]);
+  } finally {
+    Object.defineProperty(globalThis, "BroadcastChannel", descriptor);
+  }
+});
+
+test("a persisted return without a hide cancels the previous visit even if access is denied", async () => {
+  const path = `GET ${permissions}`;
+  const api = fakeApi({ [path]: { body: user } });
+  const { runtime, failed } = guard();
+  await settle();
+  const old = runtime.sessionSignal;
+  api.route(path, { status: 401 });
+  window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+  expect(old?.aborted).toBe(true);
+  await settle();
+  expect(failed).toEqual([401]);
+  expect(api.navigations()).toEqual(["/login?next=%2F"]);
 });
 
 test.each(["GET", "POST", "DELETE"])(
