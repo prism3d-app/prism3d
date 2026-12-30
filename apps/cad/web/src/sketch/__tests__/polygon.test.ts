@@ -4,7 +4,7 @@ import { readStepInput } from "../../design/step-types";
 import { profileIssue } from "../../engine/profile";
 import { STEP_TYPES } from "../../step-types";
 import { type PolygonAt, polygonShape } from "../polygon";
-import { readSketch } from "../sketch";
+import { readSketch, sketchInputOf } from "../sketch";
 
 const square: PolygonAt<number> = { shape: "polygon", plane: "xy", x: 2, y: -3, sides: 4, radius: 6, angle: -90 };
 const formulas: PolygonAt<string> = {
@@ -75,11 +75,31 @@ test.each([
   expect(readSketch({ ...formulas, ...change }, design)).toBeUndefined();
 });
 
-test.each([1, 2, 3, 4, 5, 6, 7])("sketch version %i does not allow polygons", (version) => {
-  const schema = STEP_TYPES.find({ type: "sketch", version });
+const origin = { plane: "xy", x: " 2 mm - 1 mm ", y: "3 mm" } as const;
+const centre = { x: 1, y: 3 };
+const rectangle = { ...origin, width: "2 * 3 mm", height: "4 mm" };
+const circle = { ...origin, shape: "circle", diameter: "2 * 3 mm" };
+const line = { id: "lead", length: "2 * 3 mm", angle: "180 deg / 2" };
+const arc = { kind: "arc", id: "rim", radius: "2 * 3 mm", start: "0 deg", sweep: "180 deg / 2" };
+const slots = { ...origin, shape: "slot", spacing: "2 * 3 mm", width: "4 mm", angle: "-180 deg / 2" };
+
+test.each([
+  [1, rectangle, { shape: "rectangle", width: 6, height: 4 }],
+  [2, { ...rectangle, shape: "rectangle" }, { shape: "rectangle", width: 6, height: 4 }],
+  [3, circle, { shape: "circle", diameter: 6 }],
+  [4, { ...origin, shape: "line", segments: [line] }, { shape: "line", curves: [{ item: "lead", to: [1, 9] }] }],
+  [5, { ...origin, shape: "path", segments: [arc] }, { shape: "path", curves: [{ item: "rim", radius: 6 }] }],
+  [6, slots, { shape: "slot", spacing: 6, angle: -90 }],
+  [7, { ...rectangle, shape: "rectangle" }, { shape: "rectangle", width: 6, height: 4 }],
+] as const)("sketch v%i replays its original formulas but not polygons", (version, input, geometry) => {
+  const type = "sketch";
+  const schema = STEP_TYPES.find({ type, version });
   if (!schema) throw new Error("Expected a registered sketch schema");
-  const { shape, plane, x, y } = formulas;
-  expect(readStepInput(schema, { shape, plane, x, y })).toEqual({ ok: false, field: "input.shape" });
+  expect(readStepInput(schema, { ...origin, shape: "polygon" })).toEqual({ ok: false, field: "input.shape" });
+  const saved = sketchInputOf({ type, version, input, id: "s_saved", name: "Saved", madeBy: "person", enabled: true });
+  if (!saved) throw new Error("Expected the original sketch input");
+  expect(saved).toMatchObject(input);
+  expect(readSketch(saved, design)).toMatchObject({ ...centre, ...geometry });
 });
 
 test("sketch v8 accepts the polygon formulas without evaluating or rewriting them", () => {
