@@ -91,7 +91,11 @@ export async function setUpWorkshop(page: Page, code: string, checkPending?: Che
   const origin = new URL(page.url()).origin;
   await expect(page.getByRole("textbox", { name: "Setup code" })).toBeVisible();
   await page.getByRole("textbox", { name: "Your name" }).fill("Ada");
+  const submitted = page.waitForRequest(
+    (request) => request.method() === "POST" && request.url() === `${origin}/login/join`,
+  );
   await submitWithCode(page.getByRole("button", { name: "Set up with Sandbox" }), code);
+  expect(await (await submitted).headerValue("origin")).toBe(origin);
 
   await expect(page.getByRole("heading", { name: "Add a passkey on this browser" })).toBeVisible();
   const pending = new URL(page.url());
