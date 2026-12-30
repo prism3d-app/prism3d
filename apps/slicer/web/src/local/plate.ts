@@ -131,19 +131,34 @@ function interrupted({ lifetime }: LocalJob) {
 
 type Reply = Awaited<ReturnType<Client["request"]>>;
 
-function accept(response: Reply, current: () => boolean, access: AbortSignal, options: LocalJob) {
+interface Origin {
+  readonly plans: PlatePlans;
+  readonly plate: number;
+  readonly current: () => boolean;
+  readonly signal: AbortSignal;
+}
+
+export type LocalSlice = Extract<ReturnType<typeof accept>, { status: "complete" }>;
+
+function accept(response: Reply, { plans, plate, current, signal }: Origin, options: LocalJob) {
   if (response.op !== "slice") throw new Error("Unexpected SDK operation");
   try {
     if (!current()) return refused("stale");
-    if (access.aborted) return interrupted(options);
+    if (signal.aborted) return interrupted(options);
     const { result, estimates, file } = response;
-    return {
+    const complete = Object.freeze({
       status: "complete",
       result,
       estimates,
       file: file.download(),
-      current: () => !access.aborted && current(),
-    } as const;
+      signal,
+      // A copy with another Blob is not the SDK completion, even if its recipe matches.
+      belongsTo(owner: PlatePlans, number: number): boolean {
+        return this === complete && owner === plans && number === plate;
+      },
+      current: () => !signal.aborted && current(),
+    });
+    return complete;
   } finally {
     response.file.dispose();
   }
@@ -169,7 +184,7 @@ async function execute(plans: PlatePlans, plate: number, candidate: Candidate, o
   const { slice, job } = prepared.checked;
   try {
     const response = await client.request(slice, onEvent ? { ...job, onEvent } : job);
-    return accept(response, prepared.current, access, options);
+    return accept(response, { plans, plate, current: prepared.current, signal: job.signal }, options);
   } catch (error) {
     if (!prepared.current()) return refused("stale");
     if (access.aborted) return interrupted(options);
