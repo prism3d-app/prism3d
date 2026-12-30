@@ -186,7 +186,7 @@ class SignIn extends LitElement {
   private joinForm({ setup, passkeys, providers, hosted }: SignInChoices) {
     const verb = setup ? "Set up" : "Join";
     return html`
-      <form class="join-form" method="post" action="/login/join" autocomplete="off" @submit=${this.submitJoin}>
+      <form class="join-form" method="post" action="/login/join" autocomplete="off" @submit=${(event: SubmitEvent) => this.submitJoin(event, setup ? "setup" : "join")}>
         ${problem(this.join.error)}
         <input type="hidden" name="next" .value=${this.next} />
         ${codeInput(setup ? "Setup code" : "Invite code")}
@@ -207,7 +207,7 @@ class SignIn extends LitElement {
     `;
   }
 
-  private submitJoin(event: SubmitEvent) {
+  private submitJoin(event: SubmitEvent, purpose: "setup" | "join") {
     const { currentTarget, submitter } = event;
     if (this.busy) {
       event.preventDefault();
@@ -221,21 +221,11 @@ class SignIn extends LitElement {
     const code = String(form.get("code") ?? "");
     const name = String(form.get("name") ?? "");
     if (provider) {
-      this.startHostedEnrollment(provider, submitter, code, name);
+      this.hostedTrigger = submitter;
+      void this.hosted.start({ provider, remember: false, next: this.next, enrollment: { purpose, code, name } });
       return;
     }
     void this.join.run(this.next, (signal) => joinWithPasskey(code, name, undefined, signal));
-  }
-
-  private startHostedEnrollment(
-    provider: NonNullable<ReturnType<typeof hostedProvider>>,
-    trigger: HTMLElement | null,
-    code: string,
-    name: string,
-  ) {
-    this.hostedTrigger = trigger;
-    const purpose = this.choices.kind === "ready" && this.choices.data.setup ? "setup" : "join";
-    void this.hosted.start({ provider, remember: false, next: this.next, enrollment: { purpose, code, name } });
   }
 
   private submitAdd(event: SubmitEvent) {

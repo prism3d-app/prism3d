@@ -38,9 +38,15 @@ impl Pending {
         let proof = header_cookie(callback.headers(), "prism3d_setup");
         assert_eq!(callback.headers().get_all("set-cookie").iter().count(), 1);
         let (_, _, attrs) = set_cookie(callback.headers()["set-cookie"].to_str().unwrap());
-        assert!(attrs.contains(&"HttpOnly"));
-        assert!(attrs.contains(&"SameSite=Strict"));
-        assert!(attrs.contains(&"Path=/login/passkey/setup"));
+        assert_eq!(
+            attrs,
+            [
+                "HttpOnly",
+                "SameSite=Strict",
+                "Path=/login/passkey/setup",
+                "Max-Age=300"
+            ]
+        );
         Self { id, proof }
     }
 
