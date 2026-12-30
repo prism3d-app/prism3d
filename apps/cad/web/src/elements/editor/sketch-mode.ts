@@ -91,15 +91,22 @@ function retargetPath(draft: PathDraft, tool: PathTool): Placed {
   return { mode, focus: draft.input.x ? pathField(mode) : pathStart };
 }
 
+/** A chain already being drawn carries on with the new kind of segment. */
+function continued(draft: Drawing, tool: PathTool): Placed | undefined {
+  if (draft.phase === "path") return retargetPath(draft, tool);
+  if (draft.phase !== "line" || tool === "line" || !draft.input.segments.length) return undefined;
+  const mode = { ...draft, phase: "path", input: convertLine(draft.input), tool, fields: {} } as const;
+  return { mode, focus: pathField(mode) };
+}
+
+const allowed = (draft: Drawing, shape: Tool) =>
+  !draft.pending && activeTool(draft) !== shape && drawingTools(draft).includes(shape);
+
 export function changeTool(draft: Drawing, shape: Tool): Placed | undefined {
-  if (draft.pending || activeTool(draft) === shape || !drawingTools(draft).includes(shape)) return undefined;
+  if (!allowed(draft, shape)) return undefined;
   const tool = addsSegment(shape) ? segmentTools[shape] : undefined;
-  if (draft.phase === "path" && tool) return retargetPath(draft, tool);
-  if (draft.phase === "line" && tool && tool !== "line" && draft.input.segments.length) {
-    const mode = { ...draft, phase: "path", input: convertLine(draft.input), tool, fields: {} } as const;
-    return { mode, focus: pathField(mode) };
-  }
-  return drawing(draft.open, newSketch(shape, draft.input), draft.outline, undefined, tool);
+  const chain = tool && continued(draft, tool);
+  return chain ?? drawing(draft.open, newSketch(shape, draft.input), draft.outline, undefined, tool);
 }
 
 function newSketch(shape: Tool, { plane, face }: SketchInput) {
