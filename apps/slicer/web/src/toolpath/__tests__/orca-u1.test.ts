@@ -15,6 +15,7 @@ test("the server draws the stock plan's measured wall endpoints, never the purge
       purpose: "outer",
       points: new Float32Array([42.6, 34.6, 0.25, 33.4, 34.6, 0.25, 42.79, 34.79, 0.45, 33.21, 34.79, 0.45]),
       ends: new Uint32Array([1, 2]),
+      ordinals: new Uint32Array([1, 2]),
     },
   ]);
 });

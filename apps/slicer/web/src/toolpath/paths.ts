@@ -6,18 +6,23 @@ const LAYER_EPSILON_MM = 0.000001;
 
 class PurposeLines {
   #points = new Float32Array(0);
+  #ordinals = new Uint32Array(0);
   readonly #ends = new Uint32Array(TOOLPATH_LAYERS);
   #count = 0;
 
-  add([from, to]: Segment) {
+  add([from, to]: Segment, ordinal: number) {
     const start = this.#count * SEGMENT_FLOATS;
     if (start === this.#points.length) {
       const points = new Float32Array(Math.min(TOOLPATH_SEGMENTS * SEGMENT_FLOATS, Math.max(384, start * 2)));
       points.set(this.#points);
       this.#points = points;
+      const ordinals = new Uint32Array(points.length / SEGMENT_FLOATS);
+      ordinals.set(this.#ordinals);
+      this.#ordinals = ordinals;
     }
     this.#points.set(from, start);
     this.#points.set(to, start + 3);
+    this.#ordinals[this.#count] = ordinal;
     this.#count++;
   }
 
@@ -31,6 +36,7 @@ class PurposeLines {
       purpose,
       points: this.#points.slice(0, this.#count * SEGMENT_FLOATS),
       ends: this.#ends.slice(0, layers),
+      ordinals: this.#ordinals.slice(0, this.#count),
     };
   }
 }
@@ -53,8 +59,8 @@ export class Paths {
       if (prior !== undefined) this.#endLayer();
       this.#heights.push(z);
     } else if (z < prior - LAYER_EPSILON_MM) return "toolpath-unsupported";
-    this.#lines.get(purpose)?.add(segment);
     this.#segments++;
+    this.#lines.get(purpose)?.add(segment, this.#segments);
     return undefined;
   }
 

@@ -39,6 +39,8 @@ export interface DrawLines {
   readonly points: Float32Array<ArrayBuffer>;
   /** Number of segments to draw at each layer, including earlier layers. */
   readonly ends: Uint32Array<ArrayBuffer>;
+  /** One-based file order of each deposited move, across all purposes and layers. */
+  readonly ordinals: Uint32Array<ArrayBuffer>;
 }
 
 export interface Toolpath {

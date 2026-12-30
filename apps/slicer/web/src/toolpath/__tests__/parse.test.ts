@@ -43,6 +43,39 @@ M84`;
   ]);
 });
 
+test("move order stays global across interleaved purposes, excluding travel between layers", () => {
+  const result = parseToolpath(
+    encode(`${relative}
+;TYPE:Outer wall
+G1 X30 E1
+;TYPE:Top surface
+G1 Y30 E1
+;TYPE:Outer wall
+G1 X20 E1
+G0 Z0.4
+G0 X10 Y20
+;TYPE:Top surface
+G1 X25 E1
+;TYPE:Outer wall
+G1 Y25 E1`),
+  );
+  if (result.status !== "toolpath") throw new Error(result.status);
+  expect(result.path.lines).toEqual([
+    {
+      purpose: "outer",
+      points: new Float32Array([10, 20, 0.2, 30, 20, 0.2, 30, 30, 0.2, 20, 30, 0.2, 25, 20, 0.4, 25, 25, 0.4]),
+      ends: new Uint32Array([2, 3]),
+      ordinals: new Uint32Array([1, 3, 5]),
+    },
+    {
+      purpose: "top",
+      points: new Float32Array([30, 20, 0.2, 30, 30, 0.2, 10, 20, 0.4, 25, 20, 0.4]),
+      ends: new Uint32Array([1, 2]),
+      ordinals: new Uint32Array([2, 4]),
+    },
+  ]);
+});
+
 test("restates extrusion mode after switching axes, and draws only the restart after paying back E", () => {
   const text = "g28 x\nG90\nM83\nG0 X10 Y20 Z1\nG1 E-2\nG91\nM83\nG1 X12 E3\nG1 Z0.24\nG1 Y8 E1";
   const parsed = parseToolpath(encode(text));

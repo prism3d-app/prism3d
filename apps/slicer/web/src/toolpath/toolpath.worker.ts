@@ -35,7 +35,10 @@ self.addEventListener(
     }
     const buffers =
       result.status === "toolpath"
-        ? [result.path.heights.buffer, ...result.path.lines.flatMap(({ points, ends }) => [points.buffer, ends.buffer])]
+        ? [
+            result.path.heights.buffer,
+            ...result.path.lines.flatMap(({ points, ends, ordinals }) => [points.buffer, ends.buffer, ordinals.buffer]),
+          ]
         : [];
     self.postMessage(result, { transfer: buffers });
   },

@@ -7,6 +7,7 @@ import {
   type Toolpath,
   type ToolpathResult,
 } from "./format";
+import { validMoveOrder } from "./move-order";
 
 type WorkerResult = ToolpathResult | { readonly status: "failed" };
 
@@ -32,8 +33,22 @@ function validEnds(ends: Uint32Array, layers: number, count: number) {
 
 function drawLines(value: unknown, layers: number): value is DrawLines {
   if (!fields(value) || !PURPOSES.some((purpose) => purpose === value["purpose"])) return false;
-  const { points, ends } = value;
-  return points instanceof Float32Array && ends instanceof Uint32Array && validSegments(points, ends, layers);
+  const { points, ends, ordinals } = value;
+  return (
+    points instanceof Float32Array &&
+    ends instanceof Uint32Array &&
+    validSegments(points, ends, layers) &&
+    validOrdinals(ordinals, points.length / 6)
+  );
+}
+
+function validOrdinals(value: unknown, count: number) {
+  return (
+    value instanceof Uint32Array &&
+    value.buffer instanceof ArrayBuffer &&
+    value.length === count &&
+    value.buffer.byteLength === value.byteLength
+  );
 }
 
 function layerHeights(value: unknown): value is Float64Array<ArrayBuffer> {
@@ -57,7 +72,7 @@ function buffers(lines: readonly unknown[], length: number) {
     if (segments > TOOLPATH_SEGMENTS) return;
     parsed.push(line);
   }
-  return parsed;
+  return validMoveOrder(parsed, length, segments) ? parsed : undefined;
 }
 
 function parsePath(path: unknown): Toolpath | undefined {
