@@ -108,7 +108,7 @@ test("the preview shows the exact sliced revision and layer selection reuses the
   );
   await waitFor(() => expect(worker.toolpathFile).toBeInstanceOf(Blob));
   worker.dispatchEvent(new MessageEvent("message", { data: parseToolpath(new TextEncoder().encode(twoLayers)) }));
-  const slider = await screen.findByRole("slider", { name: "Layer" });
+  const slider = await screen.findByRole("slider", { name: "Last layer" });
   await waitFor(() => expect(view.isConnected).toBe(true));
   expect(screen.getByText("Bench / Sliced revision 2")).toBeDefined();
   expect(screen.getByRole("link", { name: "Download" }).getAttribute("href")).toBe(
@@ -121,7 +121,10 @@ test("the preview shows the exact sliced revision and layer selection reuses the
   const camera = view.camera;
   fireEvent.input(slider, { target: { value: "1" } });
   await page.updateComplete;
-  expect(view.bodies.map(({ linePrefix }) => linePrefix)).toEqual([1, 0]);
+  expect(view.bodies.map(({ lineRange }) => lineRange)).toEqual([
+    [0, 1],
+    [0, 0],
+  ]);
   expect(view.bodies[1]?.geometry).toBe(geometry);
   expect(view.camera).toBe(camera);
   expect(slider.getAttribute("aria-valuetext")).toBe("Layer 1 of 2, Z 0.20 mm");
@@ -144,11 +147,17 @@ test("line filters hide only selected batches and Show all keeps the current lay
   const bodies = view.bodies;
   fireEvent.click(outer);
   await page.updateComplete;
-  expect(view.bodies.map(({ linePrefix }) => linePrefix)).toEqual([0, 1]);
-  const slider = screen.getByRole("slider", { name: "Layer" });
+  expect(view.bodies.map(({ lineRange }) => lineRange)).toEqual([
+    [0, 0],
+    [0, 1],
+  ]);
+  const slider = screen.getByRole("slider", { name: "Last layer" });
   fireEvent.input(slider, { target: { value: "1" } });
   await page.updateComplete;
-  expect(view.bodies.map(({ linePrefix }) => linePrefix)).toEqual([0, 0]);
+  expect(view.bodies.map(({ lineRange }) => lineRange)).toEqual([
+    [0, 0],
+    [0, 0],
+  ]);
   fireEvent.click(button("Hide results"));
   await page.updateComplete;
   fireEvent.click(button("Results"));
@@ -157,7 +166,10 @@ test("line filters hide only selected batches and Show all keeps the current lay
   fireEvent.click(button("Show all"));
   await page.updateComplete;
   expect(screen.getByRole("checkbox", { name: "Outer wall" })).toHaveProperty("checked", true);
-  expect(view.bodies.map(({ linePrefix }) => linePrefix)).toEqual([1, 0]);
+  expect(view.bodies.map(({ lineRange }) => lineRange)).toEqual([
+    [0, 1],
+    [0, 0],
+  ]);
   expect(view.bodies.every((body, index) => body.geometry === bodies[index]?.geometry)).toBe(true);
   expect(view.camera).toBe(camera);
 });
@@ -192,7 +204,7 @@ test("viewport publication failure leaves a one-layer preview and the file actio
   worker.dispatchEvent(new MessageEvent("message", { data: parseToolpath(new TextEncoder().encode(single)) }));
   expect(await screen.findByText("3D preview is unavailable.")).toBeDefined();
   expect(screen.getByText("Layer 1 of 1 · Z 0.20 mm")).toBeDefined();
-  expect(screen.queryByRole("slider", { name: "Layer" })).toBeNull();
+  expect(screen.queryByRole("group", { name: "Layer range" })).toBeNull();
   expect(screen.getByRole("slider", { name: "Deposited move" })).toHaveProperty("disabled", true);
   expect(screen.getByRole("link", { name: "Download" })).toBeDefined();
 });
@@ -207,11 +219,11 @@ test("move stepping follows file order within the layer even when a type is hidd
   await waitFor(() => expect(worker.toolpathFile).toBeInstanceOf(Blob));
   worker.dispatchEvent(new MessageEvent("message", { data: parseToolpath(new TextEncoder().encode(gcode)) }));
   const move = await screen.findByRole("slider", { name: "Deposited move" });
-  const layer = screen.getByRole("slider", { name: "Layer" });
+  const layer = screen.getByRole("slider", { name: "Last layer" });
   await waitFor(() => expect(view.isConnected).toBe(true));
   const bodies = view.bodies;
   const camera = view.camera;
-  const prefixes = () => view.bodies.map(({ linePrefix }) => linePrefix);
+  const prefixes = () => view.bodies.map(({ lineRange }) => lineRange?.[1]);
   expect(move.getAttribute("max")).toBe("3");
   expect(move).toHaveProperty("value", "3");
   expect(prefixes()).toEqual([2, 2]);
@@ -238,6 +250,85 @@ test("move stepping follows file order within the layer even when a type is hidd
   expect(view.camera).toBe(camera);
 });
 
+test("a layer range clips every batch without renumbering moves, reallocating geometry, or moving the camera", async () => {
+  const gcode = `${twoLayers.split("G0 Z0.4")[0]}G0 Y3
+G1 X18 E1
+G0 Z0.4
+;TYPE:Top surface
+G1 Y12 E1
+G0 X22
+G1 X24 E1
+G0 Z0.6
+G1 Y15 E1
+G0 X26
+G1 X28 E1`;
+  const view = new ViewportView();
+  const { page } = await toolpathPage(
+    () => view,
+    async () => new Response(gcode),
+  );
+  await waitFor(() => expect(worker.toolpathFile).toBeInstanceOf(Blob));
+  worker.dispatchEvent(new MessageEvent("message", { data: parseToolpath(new TextEncoder().encode(gcode)) }));
+  const first = await screen.findByRole("slider", { name: "First layer" });
+  const last = screen.getByRole("slider", { name: "Last layer" });
+  const move = screen.getByRole("slider", { name: "Deposited move" });
+  await waitFor(() => expect(view.isConnected).toBe(true));
+  const geometry = view.bodies.map((body) => body.geometry);
+  const camera = view.camera;
+  const ranges = () => view.bodies.map(({ lineRange }) => lineRange);
+  const selectValue = async (input: HTMLElement, value: number) => {
+    fireEvent.input(input, { target: { value: String(value) } });
+    await page.updateComplete;
+  };
+  expect(ranges()).toEqual([
+    [0, 2],
+    [0, 4],
+    [0, 3],
+  ]);
+  await selectValue(move, 1);
+  await selectValue(first, 2);
+  expect(move).toHaveProperty("value", "1");
+  expect(screen.getByText("Layers 2–3 · Z 0.60 mm")).toBeDefined();
+  expect(ranges()).toEqual([
+    [2, 2],
+    [0, 3],
+    [1, 2],
+  ]);
+  fireEvent.click(button("2–3: show last layer only"));
+  await page.updateComplete;
+  expect(ranges()).toEqual([
+    [2, 2],
+    [2, 3],
+    [2, 2],
+  ]);
+  await selectValue(last, 1);
+  expect(last).toHaveProperty("value", "3");
+  expect(move).toHaveProperty("value", "1");
+  fireEvent.click(button("Single layer: show layers from the start"));
+  await page.updateComplete;
+  await selectValue(last, 2);
+  await selectValue(first, 3);
+  expect(first).toHaveProperty("value", "2");
+  expect(move).toHaveProperty("value", "2");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Travel" }));
+  await page.updateComplete;
+  expect(ranges()).toEqual([
+    [2, 2],
+    [0, 2],
+    [1, 1],
+  ]);
+  fireEvent.click(button("Show all"));
+  await page.updateComplete;
+  expect(ranges()).toEqual([
+    [2, 2],
+    [0, 2],
+    [1, 2],
+  ]);
+  expect(view.bodies.map((body) => body.geometry)).toEqual(geometry);
+  expect(view.bodies.every((body, index) => body.geometry === geometry[index])).toBe(true);
+  expect(view.camera).toBe(camera);
+});
+
 test("travel respects layer and move cutoffs and Show all leaves deposition numbers unchanged", async () => {
   const path = `${twoLayers}G0 X8\nG1 X18 E1\nG0 Y10\nG1 Y8 E1\n`;
   const view = new ViewportView();
@@ -250,7 +341,7 @@ test("travel respects layer and move cutoffs and Show all leaves deposition numb
   const travel = await screen.findByRole("checkbox", { name: "Travel" });
   const move = screen.getByRole("slider", { name: "Deposited move" });
   await waitFor(() => expect(view.isConnected).toBe(true));
-  const count = () => view.bodies.find(({ id }) => id === "path:travel")?.linePrefix;
+  const count = () => view.bodies.find(({ id }) => id === "path:travel")?.lineRange?.[1];
   expect(count()).toBe(2);
   for (const step of [1, 2, 3, 2, 1, 3]) {
     fireEvent.input(move, { target: { value: String(step) } });
@@ -264,7 +355,7 @@ test("travel respects layer and move cutoffs and Show all leaves deposition numb
   await page.updateComplete;
   expect(count()).toBe(2);
   expect(move).toHaveProperty("value", "3");
-  fireEvent.input(screen.getByRole("slider", { name: "Layer" }), { target: { value: "1" } });
+  fireEvent.input(screen.getByRole("slider", { name: "Last layer" }), { target: { value: "1" } });
   await page.updateComplete;
   expect(count()).toBe(0);
 });
@@ -292,7 +383,7 @@ test.each([
     const notice = "Travel omitted: exceeds preview limits.";
     expect(screen.queryByRole("checkbox", { name: "Travel" })).toBeNull();
     expect(screen.getByText(notice).isConnected).toBe(true);
-    expect(view.bodies.map(({ linePrefix }) => linePrefix)).toEqual([...counts]);
+    expect(view.bodies.map(({ lineRange }) => lineRange?.[1])).toEqual([...counts]);
 
     const first = worker;
     fireEvent.click(button("Open…"));
@@ -308,7 +399,7 @@ test.each([
     answer(replacement);
     expect(await screen.findByRole("checkbox", { name: "Travel" })).toHaveProperty("checked", true);
     expect(screen.queryByText(notice)).toBeNull();
-    await waitFor(() => expect(view.bodies.map(({ linePrefix }) => linePrefix)).toEqual([1, 2, 1]));
+    await waitFor(() => expect(view.bodies.map(({ lineRange }) => lineRange?.[1])).toEqual([1, 2, 1]));
   },
 );
 

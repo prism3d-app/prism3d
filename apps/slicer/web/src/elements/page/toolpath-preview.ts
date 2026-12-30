@@ -5,6 +5,7 @@ import { html, nothing } from "lit";
 import { live } from "lit/directives/live.js";
 import type { DrawLines, Purpose, Toolpath, Travel } from "../../toolpath/format";
 import { countThrough, layerEnd, prefixThrough } from "../../toolpath/move-order";
+import { LayerRange } from "./layer-range";
 import "./toolpath.css";
 
 type LineType = Purpose | "travel";
@@ -44,7 +45,7 @@ export class ToolpathPreview {
   readonly #travel;
   readonly #types: readonly LineType[];
   readonly #hidden = new Set<LineType>();
-  #layer;
+  readonly #layers;
   #move: number | null = null;
   #view: ViewportView | undefined;
   #failed = false;
@@ -62,7 +63,7 @@ export class ToolpathPreview {
     const purposes: LineType[] = path.lines.map(({ purpose }) => purpose);
     if (this.#travel) purposes.push("travel");
     this.#types = purposes;
-    this.#layer = path.heights.length;
+    this.#layers = new LayerRange(path.heights);
     this.#results = options.showResults ?? true;
   }
 
@@ -84,37 +85,36 @@ export class ToolpathPreview {
 
   #drawSelection() {
     if (!this.#view) return;
-    const layer = this.#layer - 1;
+    const layer = this.#layers.last - 1;
+    const prior = this.#layers.first - 2;
     const ordinal = this.#move === null ? null : layerEnd(this.path.lines, layer - 1) + this.#move;
     // Keep every buffer attached so hiding a line type cannot change Fit or need another upload.
     const bodies: ViewBody[] = this.#batches.map(({ body, line }) => ({
       ...body,
-      linePrefix: this.#prefix(line, layer, ordinal),
+      lineRange: this.#lineRange(line, prior, layer, ordinal),
     }));
-    const travel = this.#travelPrefix(layer, ordinal);
+    const travel = this.#travelRange(prior, layer, ordinal);
     if (travel) bodies.push(travel);
     this.#view.bodies = bodies;
   }
 
-  #travelPrefix(layer: number, ordinal: number | null): ViewBody | undefined {
+  #travelRange(prior: number, layer: number, ordinal: number | null): ViewBody | undefined {
     if (!this.#travel) return;
     const limit = ordinal ?? layerEnd(this.path.lines, layer);
     const { body, before } = this.#travel;
-    return { ...body, linePrefix: this.#hidden.has("travel") ? 0 : countThrough(before, limit) };
+    const start = countThrough(before, layerEnd(this.path.lines, prior));
+    return { ...body, lineRange: [start, this.#hidden.has("travel") ? start : countThrough(before, limit)] };
   }
 
-  #prefix(line: DrawLines, layer: number, ordinal: number | null) {
-    if (this.#hidden.has(line.purpose)) return 0;
-    return ordinal === null ? (line.ends[layer] ?? 0) : prefixThrough(line, layer, ordinal);
-  }
-
-  #navigate(event: Event, update: () => void) {
-    const layer = rangeValue(event, this.path.heights.length);
-    if (layer === undefined || layer === this.#layer) return;
-    this.#layer = layer;
-    this.#move = null;
-    this.#drawSelection();
-    update();
+  #lineRange(
+    line: DrawLines,
+    prior: number,
+    layer: number,
+    ordinal: number | null,
+  ): NonNullable<ViewBody["lineRange"]> {
+    const start = line.ends[prior] ?? 0;
+    if (this.#hidden.has(line.purpose)) return [start, start];
+    return [start, ordinal === null ? (line.ends[layer] ?? 0) : prefixThrough(line, layer, ordinal)];
   }
 
   #step(event: Event, count: number, update: () => void) {
@@ -127,13 +127,14 @@ export class ToolpathPreview {
 
   #moves(update: () => void) {
     const lines = this.path.lines;
-    const count = layerEnd(lines, this.#layer - 1) - layerEnd(lines, this.#layer - 2);
+    const layer = this.#layers.last;
+    const count = layerEnd(lines, layer - 1) - layerEnd(lines, layer - 2);
     const move = this.#move ?? count;
     return html`<label class="slicer-page-path-moves">
       <span>Move ${move} / ${count}</span>
       <input class="slicer-page-path-move-slider" type="range" min="1" max=${count}
         .value=${live(String(move))} ?disabled=${count === 1}
-        aria-label="Deposited move" aria-valuetext=${`${move} of ${count} deposited moves in layer ${this.#layer}`}
+        aria-label="Deposited move" aria-valuetext=${`${move} of ${count} deposited moves in layer ${layer}`}
         @input=${(event: Event) => this.#step(event, count, update)}>
     </label>`;
   }
@@ -172,12 +173,13 @@ export class ToolpathPreview {
   }
 
   render(update: () => void) {
-    const total = this.path.heights.length;
-    const height = `${this.path.heights[this.#layer - 1]?.toFixed(2)} mm`;
-    const layer = `Layer ${this.#layer} of ${total}`;
     return html`<section class="slicer-page-path-preview" aria-label="Toolpath preview">
       <div class="slicer-page-tools slicer-page-path-tools">
         <span>Color by <strong>Line type</strong></span>
+        ${this.#layers.button(() => {
+          this.#drawSelection();
+          update();
+        })}
         <button type="button" class="chip" aria-expanded=${this.#results} @click=${() => {
           this.#results = !this.#results;
           update();
@@ -188,20 +190,14 @@ export class ToolpathPreview {
           ${this.#view ?? html`<p class="slicer-page-path-view-note" role="status">${this.#failed ? "3D preview is unavailable." : "Loading 3D view…"}</p>`}
           ${this.#moves(update)}
         </div>
-        ${
-          total > 1
-            ? html`<label class="slicer-page-path-layers">
-          <span>Layer</span>
-          <span class="slicer-page-path-end" aria-hidden="true">${total}</span>
-          <input class="slicer-page-path-slider" type="range" min="1" max=${total} .value=${String(this.#layer)} aria-label="Layer"
-            aria-valuetext=${`${layer}, Z ${height}`} @input=${(event: Event) => this.#navigate(event, update)}>
-          <span class="slicer-page-path-end" aria-hidden="true">1</span>
-        </label>`
-            : nothing
-        }
+        ${this.#layers.render((bound) => {
+          if (bound === "last") this.#move = null;
+          this.#drawSelection();
+          update();
+        })}
         ${this.#results ? this.#legend(update) : nothing}
       </div>
-      <footer class="slicer-page-status slicer-page-path-status"><span>${layer} · Z ${height}</span><span>Preview only</span></footer>
+      <footer class="slicer-page-status slicer-page-path-status"><span>${this.#layers.label} · Z ${this.#layers.height}</span><span>Preview only</span></footer>
     </section>`;
   }
 }

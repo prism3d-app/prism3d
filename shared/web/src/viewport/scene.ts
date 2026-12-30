@@ -68,19 +68,21 @@ function modelMatrix(transform: typeof IDENTITY) {
   return matrix.every(Number.isFinite) ? matrix.subarray(0, 9) : null;
 }
 
-function validPrefix({ geometry, linePrefix }: ViewBody) {
+function boundedLineRange(lineRange: NonNullable<ViewBody["lineRange"]>, segments: number) {
+  if (!Array.isArray(lineRange) || lineRange.length !== 2) return false;
+  const [start, end] = lineRange;
+  return Number.isInteger(start) && Number.isInteger(end) && 0 <= start && start <= end && end <= segments;
+}
+
+function validLineRange({ geometry, lineRange }: ViewBody) {
   return (
-    linePrefix === undefined ||
-    (geometry.lines === true &&
-      Number.isInteger(linePrefix) &&
-      linePrefix >= 0 &&
-      linePrefix <= geometry.points.length / 6)
+    lineRange === undefined || (geometry.lines === true && boundedLineRange(lineRange, geometry.points.length / 6))
   );
 }
 
 function validBodies(bodies: readonly ViewBody[]) {
   const ids = new Set(bodies.map(({ id }) => id));
-  return ids.size === bodies.length && bodies.every((body) => body.id.length > 0 && validPrefix(body));
+  return ids.size === bodies.length && bodies.every((body) => body.id.length > 0 && validLineRange(body));
 }
 
 const tintable = (bodies: readonly ViewBody[]) =>

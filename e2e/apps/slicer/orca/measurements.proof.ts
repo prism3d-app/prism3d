@@ -122,7 +122,7 @@ async function complete(page: Page, count: number) {
     expect(heights.slice(0, 2)).toEqual([25, 35]);
     expect(heights).toHaveLength(count);
   }
-  await expect(page.getByRole("slider", { name: "Layer" })).toHaveValue(String(count));
+  await expect(page.getByRole("slider", { name: "Last layer" })).toHaveValue(String(count));
   await expect(page.locator("a[download]")).toBeVisible();
   await expect.poll(() => page.workers().length).toBe(1);
 }
@@ -219,7 +219,7 @@ test("a silently terminated worker times out; the retained mesh slices again", a
   // Playwright's clock doesn't collect performance marks. Check recovery
   // without reporting this artificial deadline as elapsed time.
   await page.locator("#slice").click();
-  await expect(page.getByRole("slider", { name: "Layer" })).toHaveValue(String(layers), { timeout: 60_000 });
+  await expect(page.getByRole("slider", { name: "Last layer" })).toHaveValue(String(layers), { timeout: 60_000 });
   await expect(page.locator("a[download]")).toBeVisible();
 });
 

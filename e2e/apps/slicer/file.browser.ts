@@ -262,7 +262,7 @@ for (const [body, failure] of [
     await expect(page.getByRole("link", { name: /Download/ })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Open another file" })).toBeFocused();
     await choose(page, "Frame.gcode", framePath(), "Open another file");
-    await expect(page.getByRole("slider", { name: "Layer" })).toHaveValue("2");
+    await expect(page.getByRole("slider", { name: "Last layer" })).toHaveValue("2");
     await expect(page.getByRole("button", { name: "Open…" })).toBeFocused();
     await expect(page.getByRole("alert")).toHaveCount(0);
   });

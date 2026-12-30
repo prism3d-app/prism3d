@@ -94,12 +94,10 @@ export class Renderer {
     this.#material(body.matrix, subtract(body.transform?.[3] ?? ZERO, target), color, !!body.geometry.lines);
     gl.bindVertexArray(buffer.array);
     if (buffer.indices) gl.drawElements(gl.TRIANGLES, buffer.count, gl.UNSIGNED_INT, 0);
-    else
-      gl.drawArrays(
-        body.geometry.lines ? gl.LINES : gl.TRIANGLES,
-        0,
-        body.linePrefix === undefined ? buffer.count : body.linePrefix * 2,
-      );
+    else if (body.lineRange) {
+      const [start, end] = body.lineRange;
+      gl.drawArrays(gl.LINES, start * 2, (end - start) * 2);
+    } else gl.drawArrays(body.geometry.lines ? gl.LINES : gl.TRIANGLES, 0, buffer.count);
   }
 
   #tint({ geometry, first, count, color, opacity }: Tint, target: Vector) {

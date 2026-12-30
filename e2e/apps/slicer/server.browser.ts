@@ -177,8 +177,8 @@ test("a confirmed slice uploads one checked plate, reports progress and previews
   const link = page.getByRole("link", { name: "Download" });
   await expect(link).toHaveAttribute("download", "Plate-1.gcode");
   await page.getByRole("button", { name: "Preview", exact: true }).click();
-  await expect(page.getByRole("slider", { name: "Layer" })).toHaveValue("2");
-  await expect(page.getByRole("slider", { name: "Layer" })).toHaveAttribute(
+  await expect(page.getByRole("slider", { name: "Last layer" })).toHaveValue("2");
+  await expect(page.getByRole("slider", { name: "Last layer" })).toHaveAttribute(
     "aria-valuetext",
     "Layer 2 of 2, Z 0.45 mm",
   );

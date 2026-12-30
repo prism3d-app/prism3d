@@ -30,7 +30,7 @@ export async function previewFromDevice(page: Page, tablet: boolean) {
       await page.getByRole("button", { name: "Results", exact: true }).press("Enter");
     }
     await expect(results.getByRole("checkbox", { name: "Outer wall" })).toBeInViewport();
-    const slider = preview.getByRole("slider", { name: "Layer" });
+    const slider = preview.getByRole("slider", { name: "Last layer" });
     await slider.press("Home");
     await expect(slider).toHaveValue("1");
     const view = preview.locator("viewport-view");
@@ -137,7 +137,7 @@ async function inspectLineFilters(page: Page, canvas: Locator) {
 async function inspectPath(page: Page, revisionHref: string, info: TestInfo) {
   const view = page.locator("slicer-page viewport-view");
   const canvas = view.locator("canvas");
-  const slider = page.getByRole("slider", { name: "Layer" });
+  const slider = page.getByRole("slider", { name: "Last layer" });
   await expect(page.getByRole("link", { name: "Download", exact: true })).toHaveAttribute("href", revisionHref);
   await expect(page.getByRole("heading", { name: "Preview only", exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Plates and parts" })).toHaveCount(0);
@@ -153,13 +153,16 @@ async function inspectPath(page: Page, revisionHref: string, info: TestInfo) {
   expect(all.orange).toBeGreaterThan(30);
   expect(all.purple).toBeGreaterThan(10);
   await inspectLineFilters(page, canvas);
+  await inspectRange(page, view, canvas);
   const capture = info.outputPath("slicer-saved-toolpath.png");
   await page.screenshot({ path: capture });
   await info.attach("Saved G-code in Slicer", { path: capture, contentType: "image/png" });
   await slider.press("Home");
   await expect(slider).toHaveAttribute("aria-valuetext", "Layer 1 of 2, Z 0.20 mm");
-  expect(await view.evaluate((element: ViewportView) => element.bodies.map(({ linePrefix }) => linePrefix))).toEqual([
-    4, 0, 0,
+  expect(await drawRanges(view)).toEqual([
+    [0, 4],
+    [0, 0],
+    [0, 0],
   ]);
   expect(await view.evaluate((element: ViewportView) => element.camera)).toEqual(camera);
   const lower = await pathColors(canvas);
@@ -169,10 +172,37 @@ async function inspectPath(page: Page, revisionHref: string, info: TestInfo) {
   await expect(slider).toHaveValue("1");
 }
 
+function drawRanges(view: Locator) {
+  return view.evaluate((element: ViewportView) => element.bodies.map(({ lineRange }) => lineRange));
+}
+
+async function inspectRange(page: Page, view: Locator, canvas: Locator) {
+  const first = page.getByRole("slider", { name: "First layer" });
+  const last = page.getByRole("slider", { name: "Last layer" });
+  const full = await pathColors(canvas);
+  await first.press("End");
+  await expect(first).toHaveValue("2");
+  await last.press("Home");
+  await expect(last).toHaveValue("2");
+  expect(await drawRanges(view)).toEqual([
+    [4, 4],
+    [0, 2],
+    [0, 1],
+  ]);
+  const upper = await pathColors(canvas);
+  expect(full.orange).toBeGreaterThan(upper.orange + 30);
+  expect(upper.purple).toBeGreaterThan(10);
+  // Click the lower handle's part of the shared track to restore the first layer.
+  const track = await first.boundingBox();
+  if (!track) throw new Error("Missing lower layer control");
+  await page.mouse.click(track.x + track.width / 2, track.y + track.height - 1);
+  await expect(first).toHaveValue("1");
+}
+
 async function inspectMoves(page: Page, view: Locator) {
   const move = page.getByRole("slider", { name: "Deposited move" });
   const travel = page.getByRole("checkbox", { name: "Travel", exact: true });
-  const counts = () => view.evaluate((element: ViewportView) => element.bodies.map(({ linePrefix }) => linePrefix));
+  const counts = async () => (await drawRanges(view)).map((range) => range?.[1]);
   await expect(move).toBeInViewport();
   const controls = await page.getByRole("group", { name: "Camera controls" }).boundingBox();
   const slider = await move.boundingBox();

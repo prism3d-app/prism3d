@@ -94,7 +94,7 @@ test("context loss leaves the camera and model alone, and restoration uploads ex
   }
 });
 
-test("a segment prefix changes what draws without moving the camera or reuploading the line buffer", () => {
+test("a segment interval changes draw offset and count without moving the camera or reuploading", () => {
   const { canvas, paint, gl, dispose } = display();
   const view = new Viewport(canvas);
   const line: ViewBody = {
@@ -107,14 +107,34 @@ test("a segment prefix changes what draws without moving the camera or reuploadi
     paint();
     const camera = view.camera;
     expect(gl.drawArrays).toHaveBeenLastCalledWith(gl.LINES, 0, 4);
-    for (const count of [0, 1, 2]) {
-      expect(view.setBodies([{ ...line, linePrefix: count }])).toBe("ready");
+    for (const lineRange of [
+      [0, 1],
+      [1, 2],
+      [2, 2],
+      [0, 2],
+    ] as const) {
+      expect(view.setBodies([{ ...line, lineRange }])).toBe("ready");
       paint();
-      expect(gl.drawArrays).toHaveBeenLastCalledWith(gl.LINES, 0, count * 2);
+      expect(gl.drawArrays).toHaveBeenLastCalledWith(gl.LINES, lineRange[0] * 2, (lineRange[1] - lineRange[0]) * 2);
     }
-    for (const linePrefix of [3, -1, 0.5, NaN]) expect(view.setBodies([{ ...line, linePrefix }])).toBe("invalid");
-    expect(view.setBodies([{ ...body, linePrefix: 1 }])).toBe("invalid");
+    for (const lineRange of [
+      [0, 3],
+      [-1, 2],
+      [0.5, 1],
+      [0, NaN],
+      [2, 1],
+    ] as const) {
+      expect(view.setBodies([{ ...line, lineRange }])).toBe("invalid");
+    }
+    for (const lineRange of [null, [1], [0, 1, 2]] as unknown as NonNullable<ViewBody["lineRange"]>[]) {
+      expect(view.setBodies([{ ...line, lineRange }])).toBe("invalid");
+    }
+    expect(view.setBodies([{ ...body, lineRange: [0, 1] }])).toBe("invalid");
+    paint();
+    expect(gl.drawArrays).toHaveBeenLastCalledWith(gl.LINES, 0, 4);
     expect(view.camera).toBe(camera);
+    view.fit();
+    expect(view.camera).toEqual(camera);
     expect(gl.bufferData).toHaveBeenCalledTimes(1);
   } finally {
     view.dispose();
