@@ -123,6 +123,19 @@ fn native_list(endpoints: &Endpoints, kind: Kind) -> String {
     }
 }
 
+/// Both invoice reading and CAD use the same Chat Completions destination.
+pub(super) fn completions_url(
+    endpoints: &Endpoints,
+    kind: Kind,
+    address: Option<(&str, bool)>,
+) -> Result<(String, bool), Failure> {
+    if kind == Kind::Xai {
+        return Ok((format!("{}/chat/completions", endpoints.xai), true));
+    }
+    let (address, confirmed) = address.ok_or(Failure::Unreachable)?;
+    Ok((format!("{address}/chat/completions"), confirmed))
+}
+
 /// Each provider's way of sending a key, each marked sensitive so it is never logged.
 pub(super) fn headers(kind: Kind, key: Option<&str>) -> Result<HeaderMap, Failure> {
     let mut headers = HeaderMap::new();

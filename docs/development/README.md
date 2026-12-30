@@ -1182,6 +1182,9 @@ Existing printer position reports gain their percentages on the next successful 
 
 ## AI provider
 
+The [CAD turn protocol](cad-turns.md) uses the same Host credentials and network checks.
+The agent UI is separate from this API.
+
 The sign-in host mounts `prism3d-ai` at `/api/ai/*`: `prism3d` in the bundle, `filament-service` in a [self-hosted installation](../../deploy/alpha/filament-standalone.md#optional-settings-key-for-ai-providers) or under [Supervisor ingress](workshop-permissions.md#home-assistant-app). AI settings live in the Host database, not the Filament database. Each installation uses its own profiles and settings key. A fresh Host does not copy connections or preferences. Only the workshop checks Prusa grants when replacing its key.
 
 Use **General → AI providers** for connections and **Filament → Invoice reading** for model choices. Users and Admins can manage their own connections and choose models from those or a shared local service. Only Admins can add, change or remove shared services. Vendor parsers run before any model. Leaving the import for Settings discards the file; choose it again after setup.

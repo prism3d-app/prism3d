@@ -3,12 +3,15 @@
 mod production;
 
 use std::path::Path;
+use std::sync::Arc;
 
 use axum::http::{HeaderName, HeaderValue};
 use axum::{Router, routing::get};
 use prism3d_identity::Host;
 use tower_http::services::ServeFile;
 use tower_http::set_header::SetResponseHeaderLayer;
+
+use crate::{HomeAssistantMonitor, Reach, SettingsKey};
 
 #[derive(Clone, Copy)]
 pub enum WorkshopProfile {
@@ -40,6 +43,24 @@ impl WorkshopProfile {
             Self::WithoutWorkflow => "index.html",
             Self::WithWorkflow => "with-workflow.html",
             Self::WithoutProjects => "without-projects.html",
+        }
+    }
+
+    /// Only a Workshop with Workspace installed offers CAD agent turns.
+    /// Standalone Filament uses the shared settings routes alone.
+    pub fn settings_routes(
+        self,
+        host: &Host,
+        key: Option<Arc<SettingsKey>>,
+        reach: Reach,
+        monitor: HomeAssistantMonitor,
+    ) -> Router {
+        let settings = crate::settings_routes(host, key.clone(), reach.clone(), monitor);
+        match self {
+            Self::WithoutProjects => settings,
+            Self::WithoutWorkflow | Self::WithWorkflow => {
+                settings.merge(prism3d_ai::cad_routes(host.clone(), key, reach))
+            }
         }
     }
 

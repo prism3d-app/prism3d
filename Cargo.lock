@@ -5463,6 +5463,7 @@ dependencies = [
  "base64 0.23.1",
  "chrono",
  "filament",
+ "futures-util",
  "getrandom 0.4.4",
  "jsonwebtoken",
  "prism3d-host-db",

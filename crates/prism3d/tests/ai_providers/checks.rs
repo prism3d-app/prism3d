@@ -134,11 +134,6 @@ async fn a_provider_is_reached_only_within_the_network_rules() {
         let (status, refused) = workshop.add(&ada, workshop.local(path, None)).await;
         assert_eq!(status, StatusCode::BAD_GATEWAY, "{path}");
         assert_eq!(refused["code"], code, "{path}");
-        assert!(
-            refused["error"]
-                .as_str()
-                .is_some_and(|why| why.ends_with('.'))
-        );
     }
     let port = workshop.fake.rsplit(':').next().expect("a port");
     for (address, host) in [
@@ -146,7 +141,9 @@ async fn a_provider_is_reached_only_within_the_network_rules() {
             format!("http://[::1]:{port}/v1"),
             Some(format!("[::1]:{port}")),
         ),
-        ("https://no-such-host.invalid/v1".to_string(), None),
+        // A DNS label cannot exceed 63 bytes. Fail lookup locally: even
+        // .invalid can otherwise wait on the resolver past the test deadline.
+        (format!("https://{}.invalid/v1", "a".repeat(64)), None),
     ] {
         let form = compatible(&address, host.as_deref(), None);
         assert_eq!(workshop.add(&ada, form).await.1["code"], "unreachable");

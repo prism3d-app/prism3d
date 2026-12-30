@@ -15,7 +15,7 @@ use url::Url;
 
 use super::provider::private_ip;
 
-mod events;
+pub(super) mod events;
 mod unreached;
 
 const MOST_REDIRECTS: usize = 3;
