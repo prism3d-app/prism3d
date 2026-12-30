@@ -226,6 +226,7 @@ async fn renewal_requires_same_origin_and_a_single_explicit_action_header() {
 async fn stale_cookies_cannot_restore_access_or_extend_a_session() {
     let workshop = Workshop::start().await;
     let expired = workshop.issue(Mode::Shared, Duration::minutes(16)).await;
+    let remembered = workshop.issue(Mode::Personal, Duration::days(15)).await;
     let revoked = workshop.issue(Mode::Shared, Duration::minutes(1)).await;
     let signed_out = workshop
         .request(Method::POST, "/logout", &revoked)
@@ -234,16 +235,16 @@ async fn stale_cookies_cannot_restore_access_or_extend_a_session() {
         .await
         .unwrap();
     assert_eq!(signed_out.status(), StatusCode::SEE_OTHER);
-    for issued in [&expired, &revoked] {
-        assert_eq!(
-            workshop
-                .request(Method::GET, ROUTE, issued)
+    for issued in [&expired, &remembered, &revoked] {
+        for path in [ROUTE, "/api/session/permissions", "/api/session/profile"] {
+            let reply = workshop
+                .request(Method::GET, path, issued)
                 .send()
                 .await
-                .unwrap()
-                .status(),
-            StatusCode::UNAUTHORIZED
-        );
+                .unwrap();
+            assert_eq!(reply.status(), StatusCode::UNAUTHORIZED, "{path}");
+            assert!(!reply.headers().contains_key(header::SET_COOKIE));
+        }
         assert_eq!(
             workshop.extend(issued).send().await.unwrap().status(),
             StatusCode::UNAUTHORIZED

@@ -1,23 +1,47 @@
 import { html, nothing } from "lit";
 import { isPrintUploads, PRINT_QUEUE } from "../../../../shared/web/src/print-uploads";
-import { signInError } from "./flow";
+import { type SignInChoices, signInError } from "./flow";
 import { type Product, products } from "./product";
 
-export function intro(product: Product, setup: boolean, passkeys: boolean, next: string) {
+function guidance(product: Product, data: SignInChoices | null) {
   const { name, installation, admin } = products[product];
+  if (!data) return nothing;
+  if (data.setup) {
+    return html`<p>
+      You’re at <strong>${location.origin}</strong>. Check it matches the address in the server console.
+      Enter the setup code from the console, choose a name, and make a passkey on your own computer or phone.
+      This first profile becomes ${admin}.
+    </p>`;
+  }
+  if (data.passkeys && !data.hosted && data.providers.length === 0) {
+    return html`<p>Use the passkey you made for ${installation}.</p>`;
+  }
+  return html`<p>Use ${data.passkeys ? "a passkey or " : ""}an account ${installation} already accepts. ${name} does not keep a password.</p>`;
+}
+
+export function intro(product: Product, data: SignInChoices | null, next: string) {
+  const { name, installation } = products[product];
   const destination = product === "filament" ? null : profileDestination(next, product);
   return html`
     <p class="brand-name">${name}</p>
-    <h1>${setup ? `Set up ${installation}` : "Sign in"}</h1>
-    <p>
-      ${
-        setup
-          ? `Enter the setup code printed in the server's log, choose the name people here will see, and make a passkey on this device. This first profile becomes ${admin}.`
-          : `Use ${passkeys ? "a passkey or " : ""}an account ${installation} already accepts. ${name} does not keep a password.`
-      }
-    </p>
+    <h1>${data?.setup ? `Set up ${installation}` : "Sign in"}</h1>
+    ${guidance(product, data)}
     ${destination ? html`<p>Sign in to continue to ${destination}.</p>` : nothing}
   `;
+}
+
+export function sessionNotice(data: SignInChoices | null, error: string | null) {
+  if (!data) return nothing;
+  if (data.setup) return problem(error);
+  if (error === "session-ended") {
+    return html`<div class="setup-notice" role="status" data-session="session-ended"><p>${signInError(error)}</p></div>`;
+  }
+  if (location.search === "?stay=1") {
+    return html`<div class="setup-notice" role="status" data-session="signed-out">
+      <p>You’re signed out of this browser. Your passkeys and your other browsers are not affected.</p>
+    </div>`;
+  }
+  return problem(error);
 }
 
 /** This names the protected destination, but does not rewrite the original return path. */
