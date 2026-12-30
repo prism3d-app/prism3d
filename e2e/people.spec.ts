@@ -219,6 +219,8 @@ test("demoting the inviter while the recipient creates a passkey cancels enrollm
     const promoted = await page.request.put(path, { data: { role: "admin", suspended: false, version } });
     expect(promoted.status()).toBe(204);
     await inviter.goto("/login?next=/settings");
+    // Even an Admin cannot issue invitations from a shared session.
+    await inviter.getByRole("checkbox", { name: "Remember this browser for 14 days" }).check();
     await inviter.getByRole("button", { name: "Sign in with a passkey" }).click();
     await expect(inviter).toHaveURL("/settings");
     const created = await inviter.request.post(invitesPath);
