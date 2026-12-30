@@ -13,7 +13,11 @@ export function listenForFailure(worker: ModelWorker, failed: () => void) {
   worker.addEventListener("messageerror", failed);
 }
 
-export function readToolpath(worker: ModelWorker, file: Blob, show: (result: ReturnType<typeof toolpathAnswer>) => void) {
+export function readToolpath(
+  worker: ModelWorker,
+  file: Blob,
+  show: (result: ReturnType<typeof toolpathAnswer>) => void,
+) {
   worker.addEventListener("message", ({ data }: MessageEvent<unknown>) => show(toolpathAnswer(data)));
   worker.postMessage(file);
 }
