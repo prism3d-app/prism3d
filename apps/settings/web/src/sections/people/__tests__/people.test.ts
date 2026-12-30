@@ -439,6 +439,34 @@ test("a device code requires fresh sign-in when the API refuses it", async () =>
   expect(screen.queryByRole("status")).toBeNull();
 });
 
+test.each(["Rename", "Remove"] as const)("a refused passkey %s explains how to get fresh proof", async (action) => {
+  const writes: (string | undefined)[] = [];
+  mountPersonal(
+    settings(async (url, init) => {
+      if (url === ownPath) return list();
+      if (url === "/api/people/passkeys/key2") {
+        writes.push(init.method);
+        return status(403);
+      }
+      return status(404);
+    }),
+  );
+  const phone = within(await screen.findByRole("listitem", { name: "Phone" }));
+  fireEvent.click(phone.getByRole("button", { name: action }));
+  if (action === "Rename") {
+    await screen.findByRole("textbox", { name: "Passkey name" });
+    enter("Passkey name", "Travel key");
+    await submit("Save");
+  } else {
+    const question = within(await screen.findByRole("alertdialog", { name: "Remove Phone?" }));
+    fireEvent.click(question.getByRole("button", { name: "Remove" }));
+  }
+  const reason = await screen.findByRole("alert");
+  expect(reason.dataset["code"]).toBe("fresh_sign_in");
+  expect(reason.textContent).toContain("Remember this browser");
+  expect(writes).toEqual([action === "Rename" ? "PATCH" : "DELETE"]);
+});
+
 test("a device code from the caller's profile is shown once and is not returned by the roster", async () => {
   const code = "DEVICE-FIXTURE";
   const people = mountPersonal(
