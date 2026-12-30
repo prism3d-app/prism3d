@@ -653,9 +653,9 @@ test("a Printers-only release clears the private account visit when leaving the 
   expect(screen.getAllByRole("region", { name: "Connected accounts" })).toHaveLength(1);
   expect(placed.map(({ tag }) => tag)).toEqual(["printers-connected-account"]);
   expect(placed[0]?.element.settings?.returnUrl.searchParams.get("prusa")).toBe("connected");
-  window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+  window.dispatchEvent(Object.assign(new PageTransitionEvent("pagehide"), { persisted: true }));
   await waitFor(() => expect(oldEditor.isConnected).toBe(false));
-  window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  window.dispatchEvent(Object.assign(new PageTransitionEvent("pageshow"), { persisted: true }));
   await screen.findByRole("textbox", { name: "Example owner draft" });
   expect(placed.at(-1)?.element.settings?.returnUrl.searchParams.has("prusa")).toBe(false);
 });

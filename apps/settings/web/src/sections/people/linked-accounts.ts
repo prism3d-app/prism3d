@@ -27,14 +27,15 @@ function choice(accounts: Accounts, provider: HostedProvider) {
   </a>`;
 }
 
+function unread(error: Error) {
+  if (error instanceof SettingsReadError && (error.status === 401 || error.status === 403)) return nothing;
+  return html`<p class="banner settings-page-linked-accounts" role="alert" data-code="linked_accounts_unread">
+    Your linked sign-in accounts could not be read.
+  </p>`;
+}
+
 export function accountList(value: ReadValue<Accounts | null> | undefined, allowLink = false) {
-  if (value?.status === "failed") {
-    const error = value.error;
-    if (error instanceof SettingsReadError && (error.status === 401 || error.status === 403)) return nothing;
-    return html`<p class="banner settings-page-linked-accounts" role="alert" data-code="linked_accounts_unread">
-      Your linked sign-in accounts could not be read.
-    </p>`;
-  }
+  if (value?.status === "failed") return unread(value.error);
   if (value?.status !== "ready" || !value.data) return nothing;
   return html`<section class="settings-page-linked-accounts" aria-labelledby="settings-linked-accounts-title">
     <h3 class="settings-page-linked-accounts-heading" id="settings-linked-accounts-title">Linked accounts</h3>
