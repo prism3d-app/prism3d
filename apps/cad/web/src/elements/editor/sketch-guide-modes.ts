@@ -12,13 +12,17 @@ import { offsetWorkspace } from "./offset-workspace";
 import { projectionActions } from "./projection-actions";
 import type { ProjectionDraft } from "./projection-draft";
 import { projectionWorkspace } from "./projection-workspace";
+import { type RelationDraft, relationActions } from "./relation-actions";
+import { relationWorkspace } from "./relation-workspace";
 import type { Drawing } from "./sketch-mode";
+import type { Draft } from "./sketch-workspace";
 import { trimActions } from "./trim-actions";
 import type { TrimDraft } from "./trim-draft";
 import { trimWorkspace } from "./trim-workspace";
 
 /** A mode over the open sketch that changes its guides, its ends or its outline, and then goes back to it. */
-export type GuideDraft = ConstructionDraft | ProjectionDraft | TrimDraft | OffsetDraft | MirrorDraft | DimensionDraft;
+export type GuideDraft =
+  ConstructionDraft | ProjectionDraft | TrimDraft | OffsetDraft | MirrorDraft | DimensionDraft | RelationDraft;
 type Phased = { readonly phase: string };
 
 export function guideModes(
@@ -37,7 +41,9 @@ export function guideModes(
   const offset = offsetActions(of("offset"), show);
   const mirror = mirrorActions(of("mirror"), show);
   const dimension = dimensionActions(of("dimension"), show);
+  const relations = relationActions(of("relations"), show);
   const leave = {
+    relations: relations.cancel,
     dimension: dimension.cancel,
     construction: construction.cancel,
     projection: projection.done,
@@ -53,13 +59,14 @@ export function guideModes(
       return true;
     },
     /** The mode's workspace, or nothing for any other mode. */
-    render(mode: Phased | GuideDraft) {
-      if (mode.phase === "dimension" && "targets" in mode) return dimensionWorkspace(mode, dimension);
-      if (mode.phase === "construction") return constructionWorkspace(mode as ConstructionDraft, construction);
-      if (mode.phase === "projection") return projectionWorkspace(mode as ProjectionDraft, projection);
-      if (mode.phase === "offset") return offsetWorkspace(mode as OffsetDraft, offset);
-      if (mode.phase === "mirror") return mirrorWorkspace(mode as MirrorDraft, mirror);
-      return mode.phase === "trim" ? trimWorkspace(mode as TrimDraft, trim) : undefined;
+    render(mode: Draft | GuideDraft) {
+      if (mode.phase === "relations") return relationWorkspace(mode, relations);
+      if (mode.phase === "dimension") return dimensionWorkspace(mode, dimension);
+      if (mode.phase === "construction") return constructionWorkspace(mode, construction);
+      if (mode.phase === "projection") return projectionWorkspace(mode, projection);
+      if (mode.phase === "offset") return offsetWorkspace(mode, offset);
+      if (mode.phase === "mirror") return mirrorWorkspace(mode, mirror);
+      return mode.phase === "trim" ? trimWorkspace(mode, trim) : undefined;
     },
   };
 }

@@ -13,6 +13,7 @@ export function editedSize(input: SizedInput, field: Field, value: string): Size
 }
 
 function drive(input: Rectangle, field: "width" | "height", value: string): Rectangle {
+  if (input.equalSides) return { ...input, width: value, height: value, driving: input.equalSides };
   const { driving, ...rest } = input;
   const other = field === "width" ? "height" : "width";
   const keep = driving === other || driving === "both";
@@ -77,8 +78,9 @@ export function translated({ input, base: { design } }: Draft, delta: Corner) {
 export function definition(input: Rectangle) {
   const { driving, anchor } = input;
   if (!anchor && !movable(input)) return "formula";
-  if (!anchor) return driving === "both" ? "translate" : "free";
-  return driving === "both" ? "defined" : "resize";
+  const sized = driving === "both" || (input.equalSides && driving === input.equalSides);
+  if (!anchor) return sized ? "translate" : "free";
+  return sized ? "defined" : "resize";
 }
 
 export function freedom(input: Rectangle) {

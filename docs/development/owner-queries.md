@@ -66,6 +66,7 @@ the transaction gap or drop a predicate to fit the portable API.
 | Filament `spoolman::addresses::store::followed::remove_postgres_old` | `DELETE USING` consults the current, present device and compares against the networks in its `inet[]`. Keep entries for departed devices. |
 | Filament `trusted_proxies::store::trust_serve` | Expand ordered network candidates into one exclusion-aware insert and return only added proxies. |
 | Host Identity `profiles::lock_join_codes` | A table lock serializes code rotation and enrollment even when there is no existing code to lock. |
+| Host Identity `hosted_approval::links::lock_subjects` | Lock the profile first. PostgreSQL then takes transaction advisory locks in key order for the exact hosted identities, including absent links. SQLite already holds the writer reservation. |
 | Host Identity `sign_in::passkey_store::hold_for_use` | One query combines `FOR SHARE` of the profile and `FOR UPDATE` of the passkey; SeaQuery supports one row-lock clause. |
 | Host `prism3d_host_db::Transaction::limit_source_wait` | `SET LOCAL statement_timeout` bounds server-side source and credential lock waits without changing the transaction lifetime. |
 | Host `source_configuration::store::acquire` | A read-committed transaction with a server-side statement timeout and a `FOR SHARE` lock holds the verified source until its consumer finishes. |

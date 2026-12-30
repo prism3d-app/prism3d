@@ -2,14 +2,13 @@
 //! upstream provider is required or implied.
 
 use axum::http::HeaderMap;
-use chrono::Utc;
 use prism3d_host_db::{Transaction, query_tx};
 use sea_query::{Expr, ExprTrait, Query};
 use thiserror::Error;
 use uuid::Uuid;
 
 use super::linking::{LinkError, hold_owner, presented_passkey};
-use super::links::{Identity, lock_profile, prune_cutoffs};
+use super::links::{Identity, lock_profile, record_cutoffs};
 use crate::Host;
 use crate::browser_sessions::{self, IssueError};
 use crate::cookie::Way;
@@ -43,10 +42,7 @@ pub async fn disconnect(
     lock_profile(&mut tx, owner.profile_id).await?;
     hold_owner(&mut tx, &owner).await?;
     let identity = owned_identity(&mut tx, owner.profile_id, link).await?;
-    prune_cutoffs(&mut tx, Utc::now()).await?;
-    identity.lock(&mut tx).await?;
-    let now = Utc::now();
-    identity.record_cutoff(&mut tx, now).await?;
+    let now = record_cutoffs(&mut tx, std::slice::from_ref(&identity)).await?;
     let ended_browsers = browser_sessions::revoke_method(
         &mut tx,
         owner.profile_id,

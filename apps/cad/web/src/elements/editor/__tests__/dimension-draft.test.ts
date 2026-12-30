@@ -3,6 +3,7 @@ import { type Design, EMPTY_DESIGN } from "../../../design/design";
 import { LocalWorker } from "../../../open/__tests__/workers";
 import { OpenDesign } from "../../../open/open-design";
 import { dimensionTargets, nearestDimension, resizeDimension } from "../dimension-draft";
+import { blankLineFields, type LineDraft } from "../line-draft";
 import type { PathDraft } from "../path-draft";
 import type { Drawing } from "../sketch-mode";
 import type { Draft, SketchDraft } from "../sketch-workspace";
@@ -28,6 +29,14 @@ const circle = {
 } satisfies Draft;
 const floor = { kind: "line", id: "floor", length: "10 mm", angle: "0 deg" } as const;
 const wall = { ...floor, id: "wall", angle: "90 deg" };
+const base = { id: "base", length: "span", angle: "0 deg", axis: "horizontal" } as const;
+const rise = { id: "rise", length: "10 mm", angle: "90 deg" };
+const line: LineDraft = {
+  ...sheet,
+  phase: "line",
+  fields: blankLineFields,
+  input: { ...origin, shape: "line", segments: [base, rise] },
+};
 const bend = { kind: "arc", id: "bend", radius: "5 mm", start: "-90 deg", sweep: "90 deg" } as const;
 const end = { ...bend, id: "end", radius: "span / 6", start: "0 deg" };
 const path: PathDraft = {
@@ -119,19 +128,77 @@ test("invalid or incompatible lengths leave the circle available for a new link"
   expect(resizeDimension(rectangle, rim, "12")).toBeUndefined();
 });
 
-test("only authored arcs have radius targets, and each pick is limited to its sweep", () => {
-  const arcs = dimensionTargets(path);
-  expect(arcs.map(({ curve, field, source, mm }) => [curve.item, field, source, mm])).toEqual([
+test("a rounded line picks only the visible edge but edits its full length in design units", () => {
+  const input = { ...line.input, rounds: [{ id: "corner", after: "base", radius: "3 mm" }] };
+  const draft: LineDraft = { ...line, input, base: { number: 1, design: { ...design, units: "in" } }, hover: [20, 10] };
+  const targets = dimensionTargets(draft);
+  expect(targets.map(({ label, field, source, mm }) => [label, field, source, mm])).toEqual([
+    ["Line 1", "length", "span", 12],
+    ["Line 2", "length", "10 mm", 10],
+  ]);
+  expect(nearestDimension(targets, [12, 0], 10)).toBeUndefined();
+  const edge = nearestDimension(targets, [4, 0], 10);
+  if (!edge) throw new Error("Expected a straight edge");
+  expect(edge.curve).toMatchObject({ from: [0, 0], to: [9, 0] });
+  for (const value of ["turn", "span +", "-1", "0", "3 mm"]) {
+    expect(resizeDimension(draft, edge, value)).toBeUndefined();
+  }
+  const changed = resizeDimension(draft, edge, " 1 ");
+  if (changed?.phase !== "line") throw new Error("Expected a resized line");
+  expect(changed.hover).toBeUndefined();
+  expect(changed.input).toEqual({ ...input, segments: [{ ...base, driving: "length", length: "1 in" }, rise] });
+  expect(target(changed, "rise").curve).toMatchObject({ from: [25.4, 3], to: [25.4, 10] });
+  expect(draft.input.segments[0]?.length).toBe("span");
+});
+
+test("a generated closing line cannot be picked and a resize cannot cross the base", () => {
+  const back = { id: "back", length: "6 mm", angle: "180 deg" };
+  const drop = { id: "drop", length: "4 mm", angle: "-90 deg" };
+  const input = { ...line.input, close: "join", segments: [base, rise, back, drop] };
+  const draft = { ...line, input };
+  expect(nearestDimension(dimensionTargets(draft), [3, 3], 10)).toBeUndefined();
+  const edge = target(draft, "drop");
+  expect(resizeDimension(draft, edge, "11")).toBeUndefined();
+  const fixed = resizeDimension(draft, edge, "6");
+  if (!fixed) throw new Error("Expected a usable loop");
+  expect(target(fixed, "drop").curve).toMatchObject({ from: [6, 10], to: [6, 4] });
+});
+
+test("rounded path picks retain full lengths and only authored arcs have radius targets", () => {
+  const targets = dimensionTargets(path);
+  expect(targets.map(({ curve, field, source, mm }) => [curve.item, field, source, mm])).toEqual([
+    ["floor", "length", "10 mm", 10],
+    ["wall", "length", "10 mm", 10],
     ["bend", "radius", "5 mm", 5],
     ["end", "radius", "span / 6", 2],
   ]);
-  expect(nearestDimension(arcs, [5, 15], 10)).toBeUndefined();
-  const picked = nearestDimension(arcs, [13, 17], 10);
+  expect(nearestDimension(targets, [10, 0], 10)).toBeUndefined();
+  expect(nearestDimension(targets, [5, 15], 10)).toBeUndefined();
+  const picked = nearestDimension(targets, [13, 17], 10);
   if (!picked) throw new Error("Expected the second arc");
   expect(resizeDimension(path, picked, "turn")).toBeUndefined();
   expect(resizeDimension(path, picked, "span / 4")?.input).toEqual({
     ...path.input,
     segments: [floor, wall, bend, { ...end, radius: "span / 4" }],
+  });
+});
+
+test("a mixed path numbers lines by position and keeps a driving angle when linking and replacing length", () => {
+  const slant = { ...wall, angle: "turn * 2", driving: "angle" } as const;
+  const input = { ...origin, shape: "path", segments: [floor, bend, slant] } as const;
+  const draft: PathDraft = { ...path, input, hover: [8, 6], fields: { radius: "" } };
+  const edge = target(draft, "wall");
+  expect(edge.label).toBe("Line 3");
+  const linked = resizeDimension(draft, edge, "span / 2");
+  if (linked?.phase !== "path") throw new Error("Expected a linked path");
+  expect(linked.hover).toBeUndefined();
+  const driven = { ...slant, driving: "both", length: "span / 2" } as const;
+  expect(linked.input.segments).toEqual([floor, bend, driven]);
+  const linkedEdge = target(linked, "wall");
+  expect(linkedEdge.mm).toBeCloseTo(6);
+  expect(resizeDimension(linked, linkedEdge, "2 cm")?.input).toEqual({
+    ...input,
+    segments: [floor, bend, { ...driven, length: "2 cm" }],
   });
 });
 
@@ -175,8 +242,16 @@ test("unfinished or invalid geometry cannot be resized even with a previously pi
   expect(dimensionTargets({ ...path, edit: "bend" })).toEqual([]);
   expect(dimensionTargets({ ...path, fields: { length: "4" } })).toEqual([]);
   expect(dimensionTargets({ ...path, radial: true })).toEqual([]);
-  expect(dimensionTargets({ ...path, hover: [2, 3] })).toEqual([]);
   expect(dimensionTargets({ ...path, issue: "Unplaced segment" })).toEqual([]);
+  const edge = target(line, "rise");
+  for (const fields of [
+    { length: "4", angle: "" },
+    { length: "", angle: "turn" },
+  ]) {
+    const placing = { ...line, fields, hover: [2, 3] } as const;
+    expect(dimensionTargets(placing)).toEqual([]);
+    expect(resizeDimension(placing, edge, "8")).toBeUndefined();
+  }
 });
 
 test("a slot’s derived semicircles and straight sides have no editable dimension", () => {

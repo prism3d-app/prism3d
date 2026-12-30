@@ -77,9 +77,10 @@ image does not carry forward pending, completed or cancelled requests.
 archived rows. No app database references it. Host images retain the directory;
 normal reads exclude archived rows, and no restore action is exposed in Settings.
 
-`0008_hosted_link_cutoffs` records a disconnect time against a digest of the
-exact broker registration, issuer and subject. It stores no profile or Admin
-data. Host images keep the cutoff schema but exclude its rows on both engines.
+`0008_hosted_link_cutoffs` records when a disconnect, grant change, recovery
+or removal retired earlier approvals. It keys the time by a digest of the exact
+broker registration, issuer and subject, without storing profile or Admin data.
+Host images keep the cutoff schema but exclude its rows on both engines.
 
 `0009_hosted_link_provider` stores the verified Google or GitHub label on a
 local link. Existing links keep their access and start without a label; the

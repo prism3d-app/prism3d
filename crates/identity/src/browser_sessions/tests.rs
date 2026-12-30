@@ -237,14 +237,15 @@ async fn shared_activity_extends_only_idle_never_the_eight_hour_absolute_limit()
 
 #[tokio::test]
 async fn a_storage_failure_is_not_an_absent_session() {
-    let db = fixture().await.pool;
-    let issued = new_session(&db, Mode::Personal).await;
-    match &db {
+    let database = fixture().await;
+    let db = &database.pool;
+    let issued = new_session(db, Mode::Personal).await;
+    match db {
         Pool::Postgres(db) => db.close().await,
         Pool::Sqlite(db) => db.close().await,
     }
     assert!(matches!(
-        current((&db).into(), INSTALLATION, &issued.secret, start_time()).await,
+        current(db.into(), INSTALLATION, &issued.secret, start_time()).await,
         Err(sqlx::Error::PoolClosed)
     ));
 }

@@ -212,7 +212,7 @@ fn host(broker: &mut Broker, pool: &Pool, registration: u8, name: &str) -> Host 
     }
 }
 
-async fn seed_profile(pool: &Pool, profile: Uuid, role: &str) {
+pub(super) async fn seed_profile(pool: &Pool, profile: Uuid, role: &str) {
     let insert = Query::insert()
         .into_table("profiles")
         .columns(["id", "name", "workshop_role"])
@@ -221,7 +221,7 @@ async fn seed_profile(pool: &Pool, profile: Uuid, role: &str) {
     query_pool!(pool, insert, query_with, execute).unwrap();
 }
 
-async fn link(host: &Host, registration: u128, subject: u128, profile: Uuid) {
+pub(super) async fn link(host: &Host, registration: u128, subject: u128, profile: Uuid) {
     let issuer = configured(host).unwrap().broker.issuer();
     let insert = Query::insert()
         .into_table("hosted_identity_links")

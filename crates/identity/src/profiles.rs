@@ -139,7 +139,9 @@ pub(crate) fn locked_roster(engine: Engine) -> SelectStatement {
     select
 }
 
-pub(crate) async fn revoke_codes(db: &mut Transaction<'_>, profile: Uuid) -> sqlx::Result<()> {
+/// Retire outstanding requests by or for a locked profile in the same
+/// transaction as a grant rotation or deletion, before links disappear.
+pub(crate) async fn retire_grant(db: &mut Transaction<'_>, profile: Uuid) -> sqlx::Result<()> {
     let delete = Query::delete()
         .from_table("join_codes")
         .and_where(
@@ -149,7 +151,7 @@ pub(crate) async fn revoke_codes(db: &mut Transaction<'_>, profile: Uuid) -> sql
         )
         .take();
     query_tx!(db, delete, query_with, execute)?;
-    Ok(())
+    crate::hosted_approval::retire_profile_approvals(db, profile).await
 }
 
 pub async fn linked_session(

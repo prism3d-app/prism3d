@@ -1,12 +1,11 @@
 import { html, nothing } from "lit";
 import { live } from "lit/directives/live.js";
-import type { Design, Parameter } from "../../design/design";
-import { parameterValues } from "../../design/formula/parameters";
 import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
 import { readSketch } from "../../sketch/sketch";
 import { guidesOf } from "./construction-guides";
 import { type DimensionActions, type DimensionDraft, dimensionStart } from "./dimension-actions";
-import { dimensionTargets, resizeDimension } from "./dimension-draft";
+import { type DimensionTarget, resizeDimension } from "./dimension-draft";
+import { namedSizes } from "./named-size";
 import { finished, outlineOf } from "./offset-draft";
 import { areaWith } from "./projection-pick";
 import { projectedOf } from "./projection-source";
@@ -16,10 +15,13 @@ import { sizeIn } from "./sketch-input";
 import type { Drawing } from "./sketch-mode";
 import { sketchSheet } from "./sketch-sheet";
 
-const labels = { width: "Width", height: "Height", radius: "Radius", diameter: "Diameter" };
+const labels = { width: "Width", height: "Height", radius: "Radius", diameter: "Diameter", length: "Length" };
 
-export function dimensionTool(draft: Drawing, open: (mode: DimensionDraft, focus: string) => void) {
-  const targets = dimensionTargets(draft);
+export function dimensionTool(
+  draft: Drawing,
+  targets: readonly DimensionTarget[],
+  open: (mode: DimensionDraft, focus: string) => void,
+) {
   const [selected] = targets;
   if (!selected) return nothing;
   const start = () => open({ phase: "dimension", draft, targets, selected, stage: { kind: "select" } }, dimensionStart);
@@ -43,30 +45,11 @@ function geometry({ draft, targets, selected }: DimensionDraft, actions: Dimensi
     </div>`;
 }
 
-function namedSize({ name, kind }: Parameter, mm: number, design: Design, actions: DimensionActions) {
-  const value = kind === "length" ? sizeIn(mm, design.units) : kind === "angle" ? "angle" : "unitless";
-  return html`<button type="button" class="cad-editor-dimension-link" data-action="secondary"
-    ?disabled=${kind !== "length" || !(mm > 0)} @click=${() => actions.use(name)}>${name} · ${value}</button>`;
-}
-
-function links(design: Design, actions: DimensionActions) {
-  const worked = parameterValues(design.parameters);
-  return html`
-    <h2 class="cad-editor-sketch-title">Choose a named size</h2>
-    <p class="cad-editor-sketch-note">Only positive lengths can drive this dimension.</p>
-    <div class="cad-editor-sketch-actions">
-      ${design.parameters.map((parameter) => {
-        const mm = worked.ok ? worked.values.get(parameter.name)?.value : undefined;
-        return namedSize(parameter, mm ?? 0, design, actions);
-      })}
-    </div>`;
-}
-
 function controls(mode: DimensionDraft, actions: DimensionActions) {
   const { selected, stage, draft } = mode;
   if (stage.kind === "select") return geometry(mode, actions);
   const { design } = draft.base;
-  if (stage.kind === "link") return links(design, actions);
+  if (stage.kind === "link") return namedSizes(design, actions.use, "length");
   const change = ({ currentTarget }: Event) => {
     if (currentTarget instanceof HTMLInputElement) actions.input(currentTarget.value);
   };
@@ -96,15 +79,19 @@ function previewOf({ stage, selected, draft }: DimensionDraft) {
   return resizeDimension(draft, selected, stage.value);
 }
 
-function canvas(mode: DimensionDraft, actions: DimensionActions) {
-  const { draft, selected } = mode;
-  // Keep the original geometry visible if the text is only part of a formula.
-  const preview = previewOf(mode);
+export function dimensionCanvas(
+  draft: Drawing,
+  preview: Drawing | undefined,
+  items: readonly string[],
+  click: DimensionActions["click"],
+) {
   const input = finished(preview ?? draft);
   const { design } = draft.base;
   const shape = readSketch(input, design);
   const curves = (shape && outlineOf(shape)) ?? [];
-  const curve = curves.find(({ item }) => item === selected.curve.item);
+  const chosen = curves
+    .filter(({ item }) => items.includes(item))
+    .map((curve) => ({ curve, state: "chosen" }) as const);
   return sketchSheet({
     area: areaWith(draft.area, curves),
     plane: input.plane,
@@ -117,11 +104,11 @@ function canvas(mode: DimensionDraft, actions: DimensionActions) {
         ? { units: design.units, anchored: !!input.anchor, label: freedom(input), ...dimensionNames(input, design) }
         : undefined,
     construction: guidesOf(draft),
-    projected: [...projectedOf(draft), ...(curve ? [{ curve, state: "chosen" } as const] : [])],
+    projected: [...projectedOf(draft), ...chosen],
     corner: undefined,
     pending: !!preview,
     sizeOnRelease: false,
-    click: actions.click,
+    click,
     move: () => {},
   });
 }
@@ -136,6 +123,6 @@ export function dimensionWorkspace(mode: DimensionDraft, actions: DimensionActio
         </button>
       </div>
     </form>
-    <div class="cad-editor-sketch-drawing">${canvas(mode, actions)}</div>
+    <div class="cad-editor-sketch-drawing">${dimensionCanvas(mode.draft, previewOf(mode), [mode.selected.curve.item], actions.click)}</div>
   </div>`;
 }

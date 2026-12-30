@@ -70,7 +70,7 @@ test("a curve keeps its formulas and its named wall when the exact solid is rebu
     await view(copy, 1, [solid]);
     const step = copy.shown.state.design.steps[0];
     if (!step) throw new Error("Expected the reopened path");
-    expect(step).toEqual(saved(leaf, 14));
+    expect(step).toEqual(saved(leaf, 15));
     expect(sketchInputOf(step)).toEqual(leaf);
     const measured = await copy.measure(1, [{ body: solid, kind: "body", index: 0 }]);
     if (measured?.kind !== "body") throw new Error("Expected a rebuilt body");
