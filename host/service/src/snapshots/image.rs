@@ -21,6 +21,8 @@ pub(super) fn participant(pool: &HostPool, config: Config) -> Participant {
 
 const TRANSIENT_TABLES: &[&str] = &[
     "browser_sessions",
+    "browser_pairings",
+    "browser_pairing_limits",
     "hosted_approval_outcomes",
     "hosted_link_cutoffs",
 ];
@@ -36,6 +38,8 @@ const TABLES: &[&str] = &[
     "hosted_link_cutoffs",
     "passkeys",
     "browser_sessions",
+    "browser_pairings",
+    "browser_pairing_limits",
     "join_codes",
     "ai_providers",
     "ai_settings_key_check",

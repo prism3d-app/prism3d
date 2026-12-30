@@ -10,6 +10,8 @@ OWNER_TABLES = {
         "profiles",
         "workshop_initialization",
         "browser_sessions",
+        "browser_pairings",
+        "browser_pairing_limits",
         "hosted_identity_links",
         "hosted_approval_outcomes",
         "hosted_link_cutoffs",
@@ -84,7 +86,7 @@ REMOVED = {
     "_project_migrations",
 }
 MIGRATION_COUNTS = {
-    "prism3d": 10,
+    "prism3d": 11,
     "machines": 21,
     "filament": 6,
     "projects": 10,

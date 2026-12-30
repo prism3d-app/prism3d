@@ -118,10 +118,10 @@ class Schema(unittest.TestCase):
                 [Problem(Rule.SCHEMA, f"machines: missing ['{table}'], unexpected []")],
             )
 
-    def test_host_requires_all_migrations_through_workshop_initialization(self) -> None:
+    def test_host_requires_all_migrations_through_browser_pairing(self) -> None:
         checksum = "a" * 96
         history = f"1|t|{checksum}\n2|t|{checksum}\n"
-        for version in range(3, 11):
+        for version in range(3, 12):
             self.assertEqual(check_history("prism3d", history), [Problem(Rule.HISTORY, "prism3d")])
             failed = history + f"{version}|f|{checksum}\n"
             self.assertEqual(check_history("prism3d", failed), [Problem(Rule.HISTORY, "prism3d")])
@@ -135,6 +135,8 @@ class Schema(unittest.TestCase):
             "notification_ledger",
             "notification_receipts",
             "browser_sessions",
+            "browser_pairings",
+            "browser_pairing_limits",
             "hosted_identity_links",
             "hosted_approval_outcomes",
             "hosted_link_cutoffs",

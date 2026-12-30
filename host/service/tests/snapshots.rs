@@ -8,6 +8,8 @@ mod fixture;
 mod hosted_sign_in;
 #[path = "snapshots/initialization.rs"]
 mod initialization;
+#[path = "snapshots/pairing.rs"]
+mod pairing;
 
 use fixture::*;
 use prism3d_contracts::snapshots_v1::*;
