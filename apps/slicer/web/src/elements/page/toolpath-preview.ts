@@ -102,7 +102,8 @@ export class ToolpathPreview {
     const move = this.#move ?? count;
     return html`<label class="slicer-page-path-moves">
       <span>Move ${move} / ${count}</span>
-      <input type="range" min="1" max=${count} .value=${live(String(move))} ?disabled=${count === 1}
+      <input class="slicer-page-path-move-slider" type="range" min="1" max=${count}
+        .value=${live(String(move))} ?disabled=${count === 1}
         aria-label="Deposited move" aria-valuetext=${`${move} of ${count} deposited moves in layer ${this.#layer}`}
         @input=${(event: Event) => this.#step(event, count, update)}>
     </label>`;

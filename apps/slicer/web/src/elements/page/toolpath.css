@@ -41,7 +41,7 @@ slicer-page .slicer-page-path-moves {
   font: var(--type-secondary);
 }
 
-slicer-page .slicer-page-path-moves > input {
+slicer-page .slicer-page-path-move-slider {
   width: 100%;
   min-width: 0;
   margin: 0;
