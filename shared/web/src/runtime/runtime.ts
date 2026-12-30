@@ -2,6 +2,7 @@ import { hashKey, QueryClient } from "@tanstack/query-core";
 import type { HelpPublication } from "../help/publication";
 import { AppAddresses, apiUrl, type InstalledApi } from "./addresses";
 import {
+  type BrowserDistribution,
   type FetchApi,
   type Mutation,
   type ReadValue,
@@ -26,6 +27,8 @@ export interface RuntimeOptions {
   readonly fetch?: FetchApi;
   readonly openChanges?: OpenChanges;
   readonly retryStream?: RetryStream;
+  /** Current host summaries by distribution ID. A failed read returns undefined, not the last good set. */
+  readonly browserEngines?: (session: Session) => ReadonlyMap<string, BrowserDistribution> | undefined;
   /** The document host looks up tags in installed, built publications. */
   readonly placeElement?: (owner: string, tag: string) => Promise<HTMLElement>;
 }
@@ -66,6 +69,12 @@ export class BrowserRuntime {
   /** The release selects these publications, independently of network availability. */
   get installed() {
     return this.options.installed;
+  }
+
+  get browserEngines(): ReadonlyMap<string, BrowserDistribution> | undefined {
+    const session = this.session;
+    if (!session || !this.apiBase("slicer")) return undefined;
+    return this.options.browserEngines ? this.options.browserEngines(session) : new Map();
   }
 
   apiBase(owner: string) {
