@@ -1,6 +1,7 @@
 use serde_json::{Value, json};
 
-use super::{Call, Completions, Tool, Update, Usage};
+use super::{Call, Completions, Update, Usage};
+use crate::ai::cad::Tool;
 
 fn chunk(delta: Value, finish: Option<&str>) -> String {
     json!({"choices":[{"index":0, "delta":delta, "finish_reason":finish}]}).to_string()
@@ -79,6 +80,7 @@ fn fragmented_call_waits_for_both_finish_and_terminator_across_a_usage_trailer()
         stream.accept("[DONE]"),
         Ok(Some(Update::Done {
             call: Some(Call {
+                continuation: None,
                 id: "call_7".into(),
                 name: Tool::Measure,
                 arguments: [
@@ -109,6 +111,7 @@ fn a_complete_call_can_arrive_with_its_finish_and_without_usage_or_text() {
             stream.accept("[DONE]"),
             Ok(Some(Update::Done {
                 call: Some(Call {
+                    continuation: None,
                     id: "call_7".into(),
                     name: tool,
                     arguments: Default::default()

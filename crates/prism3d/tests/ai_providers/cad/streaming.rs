@@ -50,6 +50,22 @@ async fn refusals_hide_provider_messages_and_credentials_and_retry_only_on_an_ex
 }
 
 #[tokio::test]
+async fn gemini_http_400_distinguishes_invalid_keys_from_other_refusals() {
+    let db = common::database().await;
+    let (workshop, admin, chat) = local(&db).await;
+    let (status, saved) = workshop
+        .add(&admin, json!({"kind":"gemini","key":KEY}))
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    for (model, code) in [("bad-key", "key_refused"), ("bad-request", "refused")] {
+        let mut request = turn(&saved);
+        request["model"] = json!(model);
+        assert_eq!(workshop.events(&admin, &request).await, [error(code)]);
+    }
+    assert!(chat.requests().is_empty());
+}
+
+#[tokio::test]
 async fn a_content_filter_finish_withholds_the_proposed_call() {
     let db = common::database().await;
     let (workshop, admin, chat) = local(&db).await;

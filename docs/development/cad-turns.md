@@ -5,9 +5,8 @@ It never executes a tool. The [CAD session](../adr/0033-browser-cad.md#working-w
 owns the design, conversation, edit lock and decision to ask again. The Host does not save
 the request, reply or conversation. A provider's retention policy is separate.
 
-This is the Workshop API for a release with Workspace installed. It currently speaks
-Chat Completions to xAI and OpenAI-compatible services. Other provider protocols,
-standalone Workspace wiring and the CAD panel are separate tasks under
+This is the Workshop API for a release with Workspace installed.
+Standalone Workspace wiring and the CAD panel are separate tasks under
 [#1228](https://github.com/prism3d-app/prism3d/issues/1228) and
 [#1229](https://github.com/prism3d-app/prism3d/issues/1229).
 
@@ -47,8 +46,10 @@ each (compact JSON for objects). Model IDs are at most 200 bytes.
 
 Before streaming, expect HTTP 401 for a lost session, 404 for an unavailable or
 another person's connection, 409 `provider_changed` for a stale selection, 413 for
-an oversized body, 415 for the wrong media type or 422 `invalid_turn` or
-`unsupported_provider`. Key access follows the normal Host settings-key rules.
+an oversized body, 415 for the wrong media type or 422 `invalid_turn` for invalid
+history or continuation. Key access follows the normal
+Host settings-key rules. A refused ChatGPT refresh can return 502 `sign_in_again`
+before streaming. No model receives the turn if the refresh or authorization fails.
 
 The response is a private, non-cacheable `text/event-stream`. Read the POST response
 as a stream, not a reconnecting EventSource. Each data field holds one JSON object:
@@ -68,6 +69,8 @@ state and command arguments in the browser before acting. No server operation,
 project management, slicing, printing or settings tool is available.
 
 An `error` event instead of `done` carries a `code`, never the upstream error body.
+Even after HTTP 200, `sign_in_again` can mean that ChatGPT rejected an expired
+access token. End the turn and ask the person to reconnect in Settings.
 `usage_limit`, `key_refused`, `refused`, `unsupported_tools`, `unsupported_images`
 and `unsupported_streaming` let the person correct the request or choose another
 model. A connection failure, `timeout`, broken response or EOF without `done`
@@ -81,3 +84,31 @@ and provider revision after resolving the destination, before releasing each upd
 and at one-second intervals during upstream or downstream waits. The five-minute
 timeout and 8 MiB response limit apply to the whole upstream turn, not each chunk.
 Cancellation is not a promise of a refund.
+
+## Native tool history
+
+| Connection | Streaming protocol | End of turn |
+| --- | --- | --- |
+| OpenAI API or ChatGPT sign-in | Responses, `store: false` | `response.completed` with a completed response |
+| Anthropic | Messages | `message_stop` after the stop reason and complete content blocks |
+| Gemini | `streamGenerateContent?alt=sse` | `STOP` on a complete candidate |
+| xAI or OpenAI-compatible | Chat Completions | Matching finish reason followed by `[DONE]` |
+
+Anthropic can send several `message_delta` events. Keep the latest cumulative
+count for each field, not their sum. Repeated explicit stop reasons must agree.
+A conflicting reason, refusal or limit discards the proposal even if the tool
+arguments were already complete.
+
+For a call that needs private provider state, `done.call` includes an opaque
+`continuation`. Return it unchanged on that `tool` message with the original ID
+and name. It allows the provider to recognize its own earlier work, such as a
+Gemini thought signature or an encrypted Responses reasoning item. It is not an
+access grant. The Host seals at most 256 KiB of this material with the existing
+settings key, scoped to the caller, connection, revision, model, call ID and
+tool name. It never returns the unsealed state to CAD.
+
+Do not display, log, share or transfer these tokens to another model. When
+changing models or continuing another person's shared conversation, start a
+new provider history using the visible conversation and completed work as
+context. Do not replay the other model's native tool records. An invalid token
+rejects the turn instead of silently dropping required state.

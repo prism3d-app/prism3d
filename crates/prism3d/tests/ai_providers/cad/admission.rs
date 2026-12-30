@@ -1,7 +1,6 @@
 //! Invalid or unauthorized turns must fail before the provider sees the design.
 
 use super::*;
-use crate::anthropic;
 
 impl Workshop {
     async fn rejected(&self, cookie: &str, request: &Value, status: StatusCode) -> Value {
@@ -14,7 +13,7 @@ impl Workshop {
         serde_json::from_slice(&body).expect("JSON refusal")
     }
 
-    async fn invalid(&self, cookie: &str, request: &Value) {
+    pub(super) async fn invalid(&self, cookie: &str, request: &Value) {
         let refusal = self
             .rejected(cookie, request, StatusCode::UNPROCESSABLE_ENTITY)
             .await;
@@ -75,19 +74,6 @@ async fn a_stale_selection_must_be_refreshed_before_the_provider_sees_a_turn() {
         workshop.events(&admin, &turn(&updated)).await,
         expected_text()
     );
-}
-
-#[tokio::test]
-async fn a_connected_but_unsupported_kind_does_not_fall_back_to_a_shared_provider() {
-    let db = common::database().await;
-    let (workshop, admin, chat) = local(&db).await;
-    let (status, other) = workshop.add(&admin, anthropic(Some(KEY))).await;
-    assert_eq!(status, StatusCode::CREATED);
-    let refusal = workshop
-        .rejected(&admin, &turn(&other), StatusCode::UNPROCESSABLE_ENTITY)
-        .await;
-    assert_eq!(refusal["code"], "unsupported_provider");
-    assert!(chat.requests().is_empty());
 }
 
 #[tokio::test]

@@ -23,6 +23,7 @@ sea-query-sqlx = { workspace = true, features = ["sqlx-postgres", "sqlx-sqlite",
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sqlx = { version = "0.9.1", features = ["runtime-tokio", "postgres", "sqlite", "uuid", "chrono"] }
+thiserror = "2"
 tokio = { version = "1.54.1", features = ["macros", "net", "rt", "sync", "time"] }
 tracing = "0.1.44"
 url = "2"

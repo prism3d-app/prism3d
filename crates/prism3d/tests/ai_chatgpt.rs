@@ -182,6 +182,8 @@ fn settings_key() -> Option<prism3d::SettingsKey> {
     prism3d::SettingsKey::from_hex(&"ab".repeat(32))
 }
 
+#[path = "ai_chatgpt/cad.rs"]
+mod cad;
 #[path = "ai_chatgpt/connect.rs"]
 mod connect;
 #[path = "ai_chatgpt/read.rs"]

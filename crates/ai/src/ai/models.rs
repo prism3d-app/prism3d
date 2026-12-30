@@ -123,17 +123,43 @@ fn native_list(endpoints: &Endpoints, kind: Kind) -> String {
     }
 }
 
-/// Both invoice reading and CAD use the same Chat Completions destination.
-pub(super) fn completions_url(
+/// Both CAD and invoice reading use the same providers. Only Gemini
+/// selects a different URL for streaming; all other APIs use the body.
+pub(super) fn inference_url(
     endpoints: &Endpoints,
     kind: Kind,
     address: Option<(&str, bool)>,
+    model: &str,
+    stream_gemini: bool,
 ) -> Result<(String, bool), Failure> {
-    if kind == Kind::Xai {
-        return Ok((format!("{}/chat/completions", endpoints.xai), true));
+    match kind {
+        Kind::Anthropic => Ok((format!("{}/messages", endpoints.anthropic), true)),
+        Kind::Openai | Kind::Chatgpt => Ok((format!("{}/responses", endpoints.openai), true)),
+        Kind::Gemini => Ok((gemini_url(&endpoints.gemini, model, stream_gemini)?, true)),
+        Kind::Xai => Ok((format!("{}/chat/completions", endpoints.xai), true)),
+        Kind::OpenaiCompatible => {
+            let (address, confirmed) = address.ok_or(Failure::Unreachable)?;
+            Ok((format!("{address}/chat/completions"), confirmed))
+        }
     }
-    let (address, confirmed) = address.ok_or(Failure::Unreachable)?;
-    Ok((format!("{address}/chat/completions"), confirmed))
+}
+
+/// A provider-supplied model ID must remain one path segment.
+fn gemini_url(base: &str, model: &str, streaming: bool) -> Result<String, Failure> {
+    let mut url = url::Url::parse(base).map_err(|_not_an_address| Failure::Unreachable)?;
+    let method = if streaming {
+        "streamGenerateContent"
+    } else {
+        "generateContent"
+    };
+    url.path_segments_mut()
+        .map_err(|()| Failure::Unreachable)?
+        .push("models")
+        .push(&format!("{model}:{method}"));
+    if streaming {
+        url.query_pairs_mut().append_pair("alt", "sse");
+    }
+    Ok(url.into())
 }
 
 /// Each provider's way of sending a key, each marked sensitive so it is never logged.

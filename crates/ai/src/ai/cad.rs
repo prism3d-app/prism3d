@@ -1,9 +1,13 @@
 //! A single, stateless model turn. Only the browser can apply a proposal
 //! to its current CAD session (ADR 0033).
 
+mod anthropic;
 mod completions;
+mod continuation;
+mod gemini;
 mod input;
 mod provider;
+mod responses;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,14 +27,17 @@ use tokio::time::{Instant, timeout_at};
 use uuid::Uuid;
 
 use super::http::no_store;
+use super::provider::Kind;
 use super::reach::{Failure, READING_TIMES, events::Events};
 use super::store::{self, Saved};
 use crate::app::{AppState, Identity, SignedIn};
 use crate::error::{ApiError, ApiResult, internal};
 use crate::{Host, Reach, SettingsKey};
 use completions::Completions;
+use completions::unique_json;
 use input::Turn;
 
+const INVALID: &str = "unreadable_answer";
 // Bound the whole exchange, including base64 pictures, separately from
 // individual text, argument and tool result fields.
 const MAX_BODY: usize = 8 * 1024 * 1024;
@@ -53,6 +60,28 @@ struct Call {
     id: String,
     name: Tool,
     arguments: Map<String, Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    continuation: Option<String>,
+}
+
+fn call(id: String, name: String, arguments: &str) -> Result<Call, &'static str> {
+    parse_call(id, name, arguments).map_err(responses::Error::code)
+}
+
+fn parse_call(id: String, name: String, arguments: &str) -> Result<Call, responses::Error> {
+    if !valid_id(&id) || arguments.len() > MAX_FIELD {
+        return Err(responses::Error::Invalid);
+    }
+    let name = Tool::deserialize(Value::String(name))?;
+    let Value::Object(arguments) = unique_json(arguments)? else {
+        return Err(responses::Error::Invalid);
+    };
+    Ok(Call {
+        id,
+        name,
+        arguments,
+        continuation: None,
+    })
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -95,7 +124,7 @@ pub fn cad_routes(host: Host, settings_key: Option<Arc<SettingsKey>>, ai_reach: 
         })
 }
 
-const INVALID: ApiError = ApiError::CodedRefusal {
+const INVALID_TURN: ApiError = ApiError::CodedRefusal {
     code: "invalid_turn",
     reason: "Check the model, conversation and pictures before asking again.",
 };
@@ -109,19 +138,20 @@ async fn turn(
         status @ (StatusCode::PAYLOAD_TOO_LARGE | StatusCode::UNSUPPORTED_MEDIA_TYPE) => {
             ApiError::Status(status)
         }
-        _ => INVALID,
+        _ => INVALID_TURN,
     })?;
     if !turn.valid() {
-        return Err(INVALID);
+        return Err(INVALID_TURN);
     }
     let access = Access {
         caller,
         state,
         provider: turn.provider,
         revision: turn.revision,
+        model: turn.model.clone(),
     };
     let selected = access.selected().await?;
-    let request = provider::prepare(&access.state, &selected, &turn)?;
+    let request = provider::prepare(&access, &selected, &turn).await?;
     let deadline = Instant::now() + access.state.ai_reach.timeout * READING_TIMES;
     let reply = Reply::start(access, request, deadline);
     Ok(Sse::new(stream::unfold(Some(reply), send)).into_response())
@@ -132,6 +162,7 @@ struct Access {
     caller: SignedIn,
     provider: Uuid,
     revision: DateTime<Utc>,
+    model: String,
 }
 
 impl Access {
@@ -210,8 +241,9 @@ async fn run(
 ) -> Result<Update, &'static str> {
     let read = async {
         let events = request.open(&access).await?;
+        let kind = request.kind;
         drop(request);
-        receive(events, sender).await
+        receive(events, sender, kind, &access).await
     };
     tokio::pin!(read);
     let monitor = async {
@@ -228,17 +260,76 @@ async fn run(
     }
 }
 
-async fn receive(mut events: Events, sender: mpsc::Sender<String>) -> Result<Update, &'static str> {
-    let mut parser = Completions::default();
+async fn receive(
+    mut events: Events,
+    sender: mpsc::Sender<String>,
+    kind: Kind,
+    access: &Access,
+) -> Result<Update, &'static str> {
+    let mut parser = Parser::new(kind);
     loop {
-        let data = events.next().await.map_err(Failure::code)?;
-        match parser.accept(&data)? {
+        match parser
+            .next(&mut events)
+            .await
+            .map_err(|code| provider::plan_code(kind, code))?
+        {
             Some(Update::Text { text }) => {
                 sender.send(text).await.map_err(|_closed| "cancelled")?
             }
-            Some(finished) => return Ok(finished),
+            Some(finished) => return parser.finish(finished, access),
             None => {}
         }
+    }
+}
+
+enum Parser {
+    Completions(Completions),
+    Responses(responses::Responses),
+    Anthropic(anthropic::Anthropic),
+    Gemini(gemini::Gemini),
+}
+
+impl Parser {
+    fn new(kind: Kind) -> Self {
+        match kind {
+            Kind::Xai | Kind::OpenaiCompatible => Self::Completions(Completions::default()),
+            Kind::Chatgpt | Kind::Openai => Self::Responses(responses::Responses::default()),
+            Kind::Anthropic => Self::Anthropic(anthropic::Anthropic::default()),
+            Kind::Gemini => Self::Gemini(gemini::Gemini::default()),
+        }
+    }
+
+    async fn next(&mut self, events: &mut Events) -> Result<Option<Update>, &'static str> {
+        // Gemini can send the final text and stop signal in a single part.
+        if let Self::Gemini(parser) = self
+            && let Some(done) = parser.pending()
+        {
+            return Ok(Some(done));
+        }
+        let data = events.next().await.map_err(Failure::code)?;
+        match self {
+            Self::Completions(parser) => parser.accept(&data),
+            Self::Responses(parser) => parser.accept(&data).map_err(responses::Error::code),
+            Self::Anthropic(parser) => parser.accept(&data),
+            Self::Gemini(parser) => parser.accept(&data),
+        }
+    }
+
+    fn finish(&mut self, mut update: Update, access: &Access) -> Result<Update, &'static str> {
+        let private = match self {
+            Self::Completions(_) => None,
+            Self::Responses(parser) => parser.continuation(),
+            Self::Anthropic(parser) => parser.continuation(),
+            Self::Gemini(parser) => parser.continuation(),
+        };
+        if let Update::Done {
+            call: Some(call), ..
+        } = &mut update
+            && let Some(data) = private
+        {
+            call.continuation = Some(access.seal(call, &data)?);
+        }
+        Ok(update)
     }
 }
 

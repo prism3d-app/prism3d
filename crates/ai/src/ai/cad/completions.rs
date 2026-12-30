@@ -5,9 +5,7 @@ use serde::Deserialize;
 use serde::de::{DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
 
-use super::{Call, MAX_FIELD, Tool, Update, Usage, valid_id};
-
-const INVALID: &str = "unreadable_answer";
+use super::{Call, INVALID, MAX_FIELD, Update, Usage, valid_id};
 
 /// One xAI or OpenAI-compatible stream, without a copy of delivered text.
 #[derive(Default)]
@@ -145,21 +143,15 @@ impl Proposal {
     }
 
     fn complete(self) -> Result<Call, &'static str> {
-        let name = Tool::deserialize(Value::String(self.name)).map_err(|_unknown_tool| INVALID)?;
-        let mut json = serde_json::Deserializer::from_str(&self.arguments);
-        let Value::Object(arguments) = Argument
-            .deserialize(&mut json)
-            .map_err(|_bad_json| INVALID)?
-        else {
-            return Err(INVALID);
-        };
-        json.end().map_err(|_extra_data| INVALID)?;
-        Ok(Call {
-            id: self.id.ok_or(INVALID)?,
-            name,
-            arguments,
-        })
+        super::call(self.id.ok_or(INVALID)?, self.name, &self.arguments)
     }
+}
+
+pub(super) fn unique_json(data: &str) -> serde_json::Result<Value> {
+    let mut json = serde_json::Deserializer::from_str(data);
+    let value = Argument.deserialize(&mut json)?;
+    json.end()?;
+    Ok(value)
 }
 
 fn append(field: &mut String, fragment: &str) -> Result<(), &'static str> {
