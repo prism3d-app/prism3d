@@ -1,10 +1,7 @@
-import { Blob as NativeBlob } from "node:buffer";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import type { ExtensionManifest } from "@prism3d/extensions";
-import { isolatedSlicer, type SlicePin } from "@prism3d/extensions/slicer";
-import { isRecord } from "@prism3d/shared/cad/shape";
-import type { EngineChannel } from "@prism3d/slicer-sdk";
-import { type EngineDescription, prepareRecipe } from "@prism3d/slicer-sdk/protocol";
+import type { SlicePin } from "@prism3d/extensions/slicer";
+import type { EngineDescription } from "@prism3d/slicer-sdk/protocol";
 
 const encoder = new TextEncoder();
 const hash = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
@@ -101,24 +98,9 @@ export function fixture(engine: EngineDescription, id: string, percent: number) 
   return { manifest, pin, bytes, engine: { ...engine, selection } };
 }
 
-type Fixture = ReturnType<typeof fixture>;
-const restore: (() => void)[] = [];
-function replace(target: object, key: string, value: unknown) {
-  const original = Object.getOwnPropertyDescriptor(target, key);
-  Object.defineProperty(target, key, { configurable: true, value });
-  restore.push(() => {
-    if (original) Object.defineProperty(target, key, original);
-    else Reflect.deleteProperty(target, key);
-  });
-}
+export type Fixture = ReturnType<typeof fixture>;
 
-// Bun scopes hooks to the importing test file, but caches this helper across files.
-export function restoreRegistry() {
-  while (restore.length) restore.pop()?.();
-  localStorage.clear();
-}
-
-export function registry(fixtures: readonly Fixture[]) {
+export function approve(fixtures: readonly Fixture[]) {
   const keys = generateKeyPairSync("ed25519");
   const { x } = keys.publicKey.export({ format: "jwk" });
   if (!x) throw new Error("Missing test public key");
@@ -126,75 +108,5 @@ export function registry(fixtures: readonly Fixture[]) {
   const approved = fixtures.map((item) => item.manifest);
   const payload = JSON.stringify({ schema: 1, sequence: 1, expiresAt: 4102444800000, approved, revoked: [] });
   const signature = sign(null, Buffer.from(payload), keys.privateKey).toString("hex");
-  const reads: string[] = [];
-  localStorage.clear();
-  // Happy DOM storage/delivery doubles. Verification, SDK, module worker and Wasm are real.
-  replace(globalThis, "Blob", NativeBlob);
-  replace(navigator, "locks", { request: (_key: string, _options: unknown, use: () => unknown) => use() });
-  replace(globalThis, "caches", { open: async () => ({ put: async () => {} }) });
-  replace(globalThis, "fetch", async (url: URL) => {
-    reads.push(url.pathname);
-    const item = fixtures.find(({ pin }) => url.pathname === `/fixture/${pin.sha256}.bin`);
-    return item ? new Response(item.bytes.slice()) : new Response(null, { status: 404 });
-  });
-  function channel(item: Fixture, selection: SlicePin, lifetime: AbortSignal, qualified: SlicePin | null) {
-    const run = isolatedSlicer(
-      publicKey,
-      { payload, signature },
-      {
-        assetBase: "/fixture/",
-        lifetime,
-        grant: item.pin,
-        qualified,
-        limits: { inputBytes: 36, scratchBytes: 36, outputBytes: 36 },
-      },
-    );
-    return new EchoChannel(item, (job) => run(selection, "release", job));
-  }
-  return { channel, reads };
-}
-
-type Run = ReturnType<typeof isolatedSlicer>;
-
-// Test-only host binding. No executable glue, key or synthetic approval in the application.
-class EchoChannel extends EventTarget implements EngineChannel {
-  readonly #stop = new AbortController();
-  constructor(
-    private readonly item: Fixture,
-    private readonly run: (job: Parameters<Run>[2]) => ReturnType<Run>,
-  ) {
-    super();
-  }
-  terminate() {
-    this.#stop.abort();
-  }
-  postMessage({ control, meshes }: { control: string; meshes: ArrayBuffer[] }) {
-    const message: unknown = JSON.parse(control);
-    const [mesh] = meshes;
-    if (!isRecord(message) || !mesh || meshes.length !== 1) throw new Error("Expected one mesh");
-    const recipe = prepareRecipe(message["recipe"], this.item.engine.selection);
-    const send = (reply: object, output?: ArrayBuffer) => {
-      const control = JSON.stringify({ protocol: 1, id: message["id"], ...reply });
-      const data = output ? { control, output } : { control };
-      this.dispatchEvent(new MessageEvent("message", { data }));
-    };
-    const { signal } = this.#stop;
-    this.run({
-      access: signal,
-      cancel: signal,
-      input: new Uint8Array(mesh),
-      timeoutMs: 5000,
-      progress: (percent) => send({ op: "progress", percent }),
-    })
-      .then((reply) => {
-        if (reply.status !== "complete") {
-          const code = reply.status === "blocked" ? reply.reason : reply.status;
-          return send({ op: "failed", code, message: code });
-        }
-        const output = { bytes: reply.output.byteLength, sha256: hash(new Uint8Array(reply.output)) };
-        const estimates = { grams: null, seconds: null };
-        send({ op: "complete", result: { recipe, output }, estimates }, reply.output);
-      })
-      .catch(() => this.dispatchEvent(new Event("error")));
-  }
+  return { publicKey, approval: { payload, signature } };
 }

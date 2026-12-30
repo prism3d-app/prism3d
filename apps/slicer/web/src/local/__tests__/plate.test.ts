@@ -2,8 +2,9 @@ import { afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { PlatePlans, type Selection } from "../../open/plate-plans";
 import { describeLocal, type LocalJob } from "../plate";
+import { registry, restoreRegistry } from "./bun-registry";
 import { catalog, description, job } from "./metadata";
-import { fixture, registry, restoreRegistry } from "./signed";
+import { fixture } from "./signed";
 
 afterEach(restoreRegistry);
 

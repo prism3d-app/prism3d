@@ -3,8 +3,9 @@ import { Blob as NativeBlob } from "node:buffer";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
 import { ModelReader } from "../../open/open-model";
 import { describeLocal, type LocalJob } from "../plate";
+import { registry, restoreRegistry } from "./bun-registry";
 import { available, catalog, description } from "./metadata";
-import { fixture, registry, restoreRegistry } from "./signed";
+import { fixture } from "./signed";
 
 afterEach(restoreRegistry);
 
