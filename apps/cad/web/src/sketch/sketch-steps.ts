@@ -5,6 +5,7 @@ import type { Profile } from "../engine/engine";
 import { circleProfile } from "./circle";
 import { type LineShape, lineShape } from "./line";
 import { type PathShape, pathShape } from "./path";
+import { invalidPolygon, polygonShape } from "./polygon";
 import { rectangleProfile } from "./rectangle";
 import { type CornerRound, ROUND_SKETCH_VERSION, roundedCurves } from "./round";
 import { invalidRounds, roundsField } from "./round-input";
@@ -197,12 +198,41 @@ const slotSketchStep = buildStep({
   run: buildSlotSketch,
 });
 
+const roundFields = { ...slotFields, rounds: roundsField } as const;
+const invalidRoundSketch = (input: Input) => invalidSlotSketch(input) ?? invalidRounds(input);
 const roundSketchStep = buildStep({
   type: "sketch",
   version: ROUND_SKETCH_VERSION,
-  fields: { ...slotFields, rounds: roundsField },
-  invalidField: (input) => invalidSlotSketch(input) ?? invalidRounds(input),
+  fields: roundFields,
+  invalidField: invalidRoundSketch,
   run: buildSlotSketch,
+});
+
+const polygonSketchStep = buildStep({
+  type: "sketch",
+  version: 8,
+  fields: {
+    ...roundFields,
+    shape: { kind: "choice", from: [...roundFields.shape.from, "polygon"] },
+    sides: { kind: "formula", of: "number", optional: true },
+    radius: size,
+  },
+  invalidField(input) {
+    if (input["shape"] === "polygon") return invalidPolygon(input);
+    return ["sides", "radius"].find((key) => Object.hasOwn(input, key)) ?? invalidRoundSketch(input);
+  },
+  run(input, site) {
+    const { shape, plane, x, y, sides, radius, angle, face } = input;
+    if (shape !== "polygon") return buildSlotSketch({ ...input, shape }, site);
+    const polygon =
+      sides !== undefined &&
+      radius !== undefined &&
+      angle !== undefined &&
+      polygonShape({ shape, plane, x, y, sides, radius, angle });
+    if (!polygon) throw new StepFailure({ reason: "impossible", items: [] });
+    const sketch = { plane, offset: 0, curves: polygon.curves };
+    return { sketch: face ? { ...sketch, ...site.frame(face, plane) } : sketch };
+  },
 });
 
 export const sketchSteps = [
@@ -212,4 +242,5 @@ export const sketchSteps = [
   pathSketchStep,
   slotSketchStep,
   roundSketchStep,
+  polygonSketchStep,
 ] as const;
