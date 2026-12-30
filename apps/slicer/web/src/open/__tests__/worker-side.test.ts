@@ -6,20 +6,21 @@ import { type FromWorker, type ToWorker, WorkerSide } from "../worker-side";
 
 const core = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02";
 const path = "3D/Plate.model";
-const resource = `<object id="7" name="Block"><mesh><vertices>
+const mesh = (id: number, faces: string) => `<object id="${id}" name="Block"><mesh><vertices>
   <vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/>
-  </vertices><triangles><triangle v1="0" v2="1" v3="2" paint_color="4" paint_seam="C"/></triangles></mesh></object>`;
+  </vertices><triangles>${faces}</triangles></mesh></object>`;
+const resource = mesh(7, '<triangle v1="0" v2="1" v3="2" paint_color="4" paint_seam="C"/>');
 const settings = "Metadata/project_settings.config";
 const unsupported = "z".repeat(500);
 
-function archive(items: number) {
-  const build = '<item objectid="7" printable="0"/>'.repeat(items);
+function archive(items: number, resources = resource, extraItems = "") {
+  const build = '<item objectid="7" printable="0"/>'.repeat(items) + extraItems;
   const files: Record<string, string> = {
     "[Content_Types].xml": `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
       <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>`,
     "_rels/.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
       <Relationship Id="start" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" Target="/${path}"/></Relationships>`,
-    [path]: `<model xmlns="${core}"><resources>${resource}<unknown/></resources><build>${build}</build></model>`,
+    [path]: `<model xmlns="${core}"><resources>${resources}<unknown/></resources><build>${build}</build></model>`,
     [settings]: JSON.stringify({ [unsupported]: {}, layer_height: "0.2" }),
   };
   if (!items) files["Metadata/plate_1.gcode"] = "G1 X0";
@@ -53,6 +54,37 @@ test("only plate counts cross the worker boundary on opening, including a large 
     session.close();
   }
 }, 20_000);
+
+test("one omitted mesh face marks every assembly using it but not its intact sibling", async () => {
+  const face = '<triangle v1="0" v2="1" v3="2"/>';
+  const intact = mesh(8, face);
+  const damaged = mesh(9, `${face}<triangle v1="0" v2="0" v3="1"/>`);
+  const assembly = `<object id="7"><components><component objectid="8"/><component objectid="9"/></components></object>`;
+  const file = await archive(2, intact + damaged + assembly, '<item objectid="8"/>');
+  const replies: FromWorker[] = [];
+  const side = new WorkerSide((reply) => replies.push(reply));
+  await side.receive({ type: "open", name: "kit.3mf", file });
+  await side.receive({ type: "warnings", id: 1, offset: 0 });
+  await side.receive({ type: "items", id: 2, plate: 1, offset: 0 });
+  expect(replies[1]).toEqual({
+    type: "warnings",
+    id: 1,
+    rows: [
+      { kind: "settings", key: "z".repeat(256), path: settings },
+      { kind: "collapsed", path, object: 9, count: 1 },
+      { kind: "feature", path, feature: "unknown" },
+    ],
+  });
+  expect(replies[2]).toEqual({
+    type: "items",
+    id: 2,
+    rows: [
+      { index: 0, name: null, printable: false, warning: true },
+      { index: 1, name: null, printable: false, warning: true },
+      { index: 2, name: "Block", printable: true },
+    ],
+  });
+});
 
 test("the plate projection shares repeated geometry and does not clone raw 3MF paint", async () => {
   const replies: FromWorker[] = [];

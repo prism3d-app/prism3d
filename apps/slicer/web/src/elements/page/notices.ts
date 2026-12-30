@@ -41,8 +41,10 @@ function description(row: Notice) {
       return `Couldn’t read modifier settings${row.object === null ? "" : ` for object ${row.object}`}.`;
     case "paint":
       return `Object ${row.object} in ${row.path}: couldn’t read ${row.attribute} on ${row.count} ${row.count === 1 ? "face" : "faces"}.`;
-    case "collapsed":
-      return `${row.count === 1 ? "1 collapsed triangle was" : `${row.count} collapsed triangles were`} left out.`;
+    case "collapsed": {
+      const message = `${row.count === 1 ? "1 collapsed triangle was" : `${row.count} collapsed triangles were`} left out.`;
+      return "path" in row ? html`Object ${row.object} in <bdi>${row.path}</bdi>: ${message}` : message;
+    }
     case "stl-attributes":
       return "STL triangle attributes were left out.";
     default:

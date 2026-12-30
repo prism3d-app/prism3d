@@ -511,7 +511,7 @@ test("unsupported items stay identifiable as the next page of notices arrives", 
   worker.finish({
     status: "ready",
     format: "3mf",
-    warnings: 5,
+    warnings: 6,
     plates: [{ number: 1, name: "Base", items: 0, outside: 0 }],
   });
   await page.updateComplete;
@@ -525,15 +525,19 @@ test("unsupported items stay identifiable as the next page of notices arrives", 
       { kind: "modifier", object: 42 },
       { kind: "layout", plates: [1] },
       { kind: "paint", path: "model", object: 42, attribute: "paint_seam", count: 3 },
+      { kind: "collapsed", path: "3D/Frame.model", object: 17, count: 1 },
     ],
   });
   fireEvent.click(await screen.findByRole("button", { name: "Show more items" }));
   const next = worker.message;
   if (next?.type !== "warnings") throw new Error("Missing next page");
-  expect(next.offset).toBe(4);
+  expect(next.offset).toBe(5);
   worker.reply({ type: "warnings", id: next.id, rows: [{ kind: "feature", path: "model", feature: "texture" }] });
   await waitFor(() => expect(screen.queryByRole("button", { name: "Show more items" })).toBeNull());
-  await waitFor(() => expect(noticeKinds("alert")).toEqual(["settings", "modifier", "layout", "paint", "feature"]));
+  await waitFor(() =>
+    expect(noticeKinds("alert")).toEqual(["settings", "modifier", "layout", "paint", "collapsed", "feature"]),
+  );
+  expect(within(screen.getByRole("alert")).getByText("3D/Frame.model").hidden).toBe(false);
 });
 
 function noticeKinds(role: string) {
