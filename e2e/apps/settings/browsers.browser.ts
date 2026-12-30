@@ -105,7 +105,9 @@ test("an outdated all-browsers review closes and restores focus before a new con
   await page.route("**/api/session/browsers/revoke", (route) => {
     sent.push(route.request().postDataJSON());
     others = sent.length === 1 ? [other] : [];
-    return route.fulfill({ status: sent.length === 1 ? 409 : 204 });
+    return sent.length === 1
+      ? route.fulfill({ status: 409, json: { code: "browser_list_changed" } })
+      : route.fulfill({ status: 204 });
   });
   const unexpected = await openProfile(page);
   await page.getByRole("link", { name: /2 other browsers/ }).click();

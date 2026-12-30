@@ -182,7 +182,7 @@ test("a changed list requires another review and never signs out an unseen brows
         requests.push(JSON.parse(String(body)));
         if (requests.length === 1) {
           active = { current, others: [newSession] };
-          return status(409);
+          return Response.json({ code: "browser_list_changed" }, { status: 409 });
         }
         active = { current, others: [] };
         return status(204);
@@ -207,7 +207,7 @@ test("a fresh-proof refusal leaves the list intact without displaying an untrust
   const section = mount(
     fixture(
       () => Response.json(list),
-      async () => Response.json({ error: untrusted }, { status: 403 }),
+      async () => Response.json({ code: "fresh_sign_in", error: untrusted }, { status: 403 }),
     ),
   );
   await signOutOne();
@@ -215,6 +215,18 @@ test("a fresh-proof refusal leaves the list intact without displaying an untrust
   expect(section.textContent).not.toContain(untrusted);
   expect(screen.getAllByRole("listitem")).toHaveLength(3);
   expect(screen.queryByRole("status")).toBeNull();
+});
+
+test("a rejected action is not mistaken for expired passkey proof", async () => {
+  mount(
+    fixture(
+      () => Response.json(list),
+      async () => Response.json({ code: "invalid_action" }, { status: 403 }),
+    ),
+  );
+  await signOutOne();
+  expect((await screen.findByRole("alert")).dataset["code"]).toBe("unconfirmed");
+  await screen.findByRole("listitem", { name: synced.label });
 });
 
 test("a lost reply refreshes instead of replaying the write or claiming success", async () => {

@@ -12,7 +12,7 @@ use sea_query::{Expr, ExprTrait};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{ACTION_HEADER, FORBIDDEN, SIGNED_OUT};
+use super::ACTION_HEADER;
 use crate::app::AppState;
 use crate::browser_sessions::{Mode, management};
 use crate::cookie::{Session, Way};
@@ -20,7 +20,18 @@ use crate::error::{ApiError, ApiResult};
 use crate::profiles::locked_roster;
 use crate::sign_in::{origin, passkey_store, permissions, session};
 
-const CHANGED: ApiError = ApiError::Status(StatusCode::CONFLICT);
+const CHANGED: ApiError = ApiError::CodedStatus {
+    status: StatusCode::CONFLICT,
+    code: "browser_list_changed",
+};
+const SIGNED_OUT: ApiError = ApiError::CodedStatus {
+    status: StatusCode::UNAUTHORIZED,
+    code: "signed_out",
+};
+const FRESH_SIGN_IN: ApiError = ApiError::CodedStatus {
+    status: StatusCode::FORBIDDEN,
+    code: "fresh_sign_in",
+};
 
 #[derive(Serialize)]
 pub(super) struct Browsers {
@@ -147,7 +158,10 @@ pub(super) async fn revoke(
     if !origin::same_origin(&state.public_url, &headers)
         || !origin::header_is(&headers, ACTION_HEADER, "sign-out-others")
     {
-        return Err(FORBIDDEN);
+        return Err(ApiError::CodedStatus {
+            status: StatusCode::FORBIDDEN,
+            code: "invalid_action",
+        });
     }
     let mut tx = state.pool.begin_fence().await.map_err(failed)?;
     let caller = session::presented(&state, &headers, (&mut tx).into())
@@ -156,7 +170,7 @@ pub(super) async fn revoke(
         .ok_or(SIGNED_OUT)?
         .session;
     if !caller.recent() || !matches!(caller.way, Way::Passkey(_)) {
-        return Err(FORBIDDEN);
+        return Err(FRESH_SIGN_IN);
     }
     // Serialize opposing sign-outs before holding either browser. Otherwise
     // each could hold its own session while waiting to update the other.
@@ -179,7 +193,7 @@ pub(super) async fn revoke(
         return Err(CHANGED);
     }
     if !caller.recent() {
-        return Err(FORBIDDEN);
+        return Err(FRESH_SIGN_IN);
     }
     tx.commit().await.map_err(failed)?;
     Ok(StatusCode::NO_CONTENT)

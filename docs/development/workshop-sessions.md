@@ -202,7 +202,9 @@ Send the reviewed `current` ID and either `scope: "one"` with `id`, or
 `scope: "all"` with `ids` naming the complete set of other sessions shown.
 The Host locks the profile before the credential and session, rechecks the
 selection and commits the revocations together. A stale selection returns
-409: reload the list and ask again. A 204 changes neither the current cookie
+409 `browser_list_changed`: reload the list and ask again. A 401 `signed_out`
+ends the visit. Only 403 `fresh_sign_in` asks for renewed proof; a refused
+origin or action returns 403 `invalid_action`. A 204 changes neither the current cookie
 nor any passkey or provider link. Only sidebar Sign out ends this browser.
 
 Settings → General → **Your sign-in** uses `GET /api/people?scope=self`.

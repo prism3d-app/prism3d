@@ -28,7 +28,16 @@ impl Workshop {
             .await
             .unwrap();
         assert!(!reply.headers().contains_key(header::SET_COOKIE));
-        reply.status()
+        let status = reply.status();
+        let expected = match status {
+            StatusCode::UNAUTHORIZED => "signed_out",
+            StatusCode::FORBIDDEN => "fresh_sign_in",
+            StatusCode::CONFLICT => "browser_list_changed",
+            StatusCode::NO_CONTENT => return status,
+            unexpected => panic!("unexpected sign-out status: {unexpected}"),
+        };
+        assert_eq!(reply.json::<Value>().await.unwrap()["code"], expected);
+        status
     }
 
     async fn other_person(&self) -> Issued {
@@ -187,6 +196,7 @@ async fn ending_one_or_all_other_sessions_keeps_the_cookie_and_synced_passkey() 
             .await
             .unwrap();
         assert_eq!(reply.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(reply.json::<Value>().await.unwrap()["code"], "signed_out");
     }
     assert_eq!(workshop.status(&owner).await, before);
     assert_eq!(workshop.browsers(&owner).await["others"], json!([]));
@@ -258,9 +268,11 @@ async fn ending_other_browsers_needs_a_fresh_personal_passkey_and_same_origin_ac
             .header(header::ORIGIN, ORIGIN)
             .header(ACTION_HEADER, EXTEND),
     ] {
+        let reply = attempt.send().await.unwrap();
+        assert_eq!(reply.status(), StatusCode::FORBIDDEN);
         assert_eq!(
-            attempt.send().await.unwrap().status(),
-            StatusCode::FORBIDDEN
+            reply.json::<Value>().await.unwrap()["code"],
+            "invalid_action"
         );
     }
     assert_eq!(workshop.status(&stale).await["mode"], "personal");

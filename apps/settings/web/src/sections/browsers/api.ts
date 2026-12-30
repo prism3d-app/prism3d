@@ -68,6 +68,16 @@ export interface Review {
 
 export type Outcome = "signed_out_one" | "signed_out_all" | "lost" | "fresh_sign_in" | "changed" | "unconfirmed";
 
+async function refusal(response: Response | null): Promise<Outcome> {
+  if (!response) return "unconfirmed";
+  if (response.status === 401) return "lost";
+  const body = await json(response);
+  if (!record(body)) return "unconfirmed";
+  if (response.status === 403 && body["code"] === "fresh_sign_in") return "fresh_sign_in";
+  if (response.status === 409 && body["code"] === "browser_list_changed") return "changed";
+  return "unconfirmed";
+}
+
 export const revoke: Mutation<Review, Outcome> = {
   owner: host,
   record: () => browsers.key,
@@ -85,10 +95,7 @@ export const revoke: Mutation<Review, Outcome> = {
       body: JSON.stringify(body),
     }).catch(() => null);
     if (response?.status === 204) return target.scope === "one" ? "signed_out_one" : "signed_out_all";
-    if (response?.status === 401) return "lost";
-    if (response?.status === 403) return "fresh_sign_in";
-    if (response?.status === 409) return "changed";
-    return "unconfirmed";
+    return refusal(response);
   },
   effects(outcome, _review, cache) {
     if (outcome !== "lost" && outcome !== "fresh_sign_in") cache.invalidate(browsers.key);
