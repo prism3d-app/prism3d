@@ -58,7 +58,7 @@ function bodyChoices(all: readonly ExportBody[], chosen: ReadonlySet<string>, ch
   const every = all.every(({ id }) => chosen.has(id));
   return html`
     <fieldset class="cad-editor-export-group">
-      <legend class="cad-editor-export-label">Bodies</legend>
+      <legend class="cad-editor-export-label cad-editor-export-legend">Bodies</legend>
       <div class="cad-editor-export-row">
         <label class="checkbox"><input type="checkbox" .checked=${live(every)}
           @change=${() => set(every ? [] : all.map(({ id }) => id))} />All bodies</label>

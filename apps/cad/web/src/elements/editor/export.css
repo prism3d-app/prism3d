@@ -103,6 +103,11 @@ cad-editor .cad-editor-export-label {
   font: var(--type-body-strong);
 }
 
+/* A legend takes no part in its group's grid, so it keeps the gap itself. */
+cad-editor .cad-editor-export-legend {
+  margin-block-end: var(--space-8);
+}
+
 cad-editor .cad-editor-export-row {
   display: flex;
   flex-wrap: wrap;
