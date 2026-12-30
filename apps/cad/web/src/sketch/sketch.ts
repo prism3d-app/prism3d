@@ -1,14 +1,18 @@
-import { buildStep, type InputOf } from "../build/build-step";
+import { buildStep, type InputOf, type Site } from "../build/build-step";
 import { StepFailure } from "../build/failure";
 import type { Design, Step } from "../design/design";
 import type { Input } from "../design/fields";
+import { parameterValues } from "../design/formula/parameters";
 import type { FaceReference } from "../design/references";
 import { readStepInput } from "../design/step-types";
-import type { Profile } from "../engine/engine";
+import type { ArcCurve, Profile } from "../engine/engine";
+import type { LineCurve } from "../engine/profile";
 import { type CircleAt, circleProfile, readCircle } from "./circle";
 import { type LineAt, type LineShape, lineShape, readLine } from "./line";
 import { type PathAt, type PathShape, pathShape, readPath } from "./path";
 import { type RectangleInput, readRectangle, rectangleInputOf, rectangleProfile } from "./rectangle";
+import { type CornerRound, ROUND_SKETCH_VERSION, readRounds, roundedCurves } from "./round";
+import { invalidRounds, roundsField } from "./round-input";
 import {
   closeField,
   invalidSegments,
@@ -22,20 +26,15 @@ import { invalidSlot, readSlot, type SlotAt, type SlotShape, slotProfile } from 
 interface FaceSupport {
   readonly face?: FaceReference;
 }
+type RectangleSketch = RectangleInput & {
+  readonly shape: "rectangle";
+  readonly rounds?: readonly CornerRound<string>[];
+};
 export type SketchInput = FaceSupport &
-  (
-    | (RectangleInput & { readonly shape: "rectangle" })
-    | CircleAt<string>
-    | LineAt<string>
-    | PathAt<string>
-    | SlotAt<string>
-  );
-type ResolvedSketch =
-  | (NonNullable<ReturnType<typeof readRectangle>> & { readonly shape: "rectangle" })
-  | CircleAt<number>
-  | LineShape
-  | PathShape
-  | SlotShape;
+  (RectangleSketch | CircleAt<string> | LineAt<string> | PathAt<string> | SlotAt<string>);
+type SharpRectangle = NonNullable<ReturnType<typeof readRectangle>> & { readonly shape: "rectangle" };
+type RoundedRectangle = SharpRectangle & { readonly curves: readonly (LineCurve | ArcCurve)[] };
+type ResolvedSketch = SharpRectangle | RoundedRectangle | CircleAt<number> | LineShape | PathShape | SlotShape;
 export type SketchShape = FaceSupport & ResolvedSketch;
 
 const planes = ["xy", "xz", "yz"] as const;
@@ -171,34 +170,68 @@ const pathSketchStep = buildStep({
   },
 });
 
+const slotFields = {
+  ...pathFields,
+  shape: { kind: "choice", from: [...pathFields.shape.from, "slot"] },
+  spacing: size,
+  angle: { kind: "formula", of: "angle", optional: true },
+} as const;
+
+function invalidSlotSketch(input: Input) {
+  if (input["shape"] === "slot") return invalidSlot(input);
+  return ["spacing", "angle"].find((key) => Object.hasOwn(input, key)) ?? invalidSketch(input, true);
+}
+
+function slotSketchProfile(input: InputOf<typeof slotFields>) {
+  const { shape, plane, x, y, spacing, width, angle } = input;
+  if (shape !== "slot") return currentProfile({ ...input, shape });
+  if (spacing !== undefined && width !== undefined && angle !== undefined)
+    return slotProfile({ shape, plane, x, y, spacing, width, angle });
+  return undefined;
+}
+
+function buildSlotSketch(
+  input: InputOf<typeof slotFields> & { readonly rounds?: readonly CornerRound<number>[] | undefined },
+  site: Site,
+) {
+  const { face, rounds } = input;
+  const profile = slotSketchProfile(input);
+  const sketch = profile && roundProfile(profile, rounds);
+  if (!sketch) throw new StepFailure({ reason: "impossible", items: [] });
+  return { sketch: face ? { ...sketch, ...site.frame(face, sketch.plane) } : sketch };
+}
+
+function roundProfile(profile: Profile, rounds: readonly CornerRound<number>[] | undefined) {
+  if (!rounds?.length) return profile;
+  if (!profile.curves.every((curve) => curve.kind !== "circle")) return undefined;
+  const curves = roundedCurves(profile.curves, profile.open === true, rounds);
+  return curves && { ...profile, curves };
+}
+
 const slotSketchStep = buildStep({
   type: "sketch",
   version: 6,
-  fields: {
-    ...pathFields,
-    shape: { kind: "choice", from: [...pathFields.shape.from, "slot"] },
-    spacing: size,
-    angle: { kind: "formula", of: "angle", optional: true },
-  },
-  invalidField(input) {
-    if (input["shape"] === "slot") return invalidSlot(input);
-    return ["spacing", "angle"].find((key) => Object.hasOwn(input, key)) ?? invalidSketch(input, true);
-  },
-  run(input, site) {
-    const { shape, plane, x, y, spacing, width, angle, face } = input;
-    const sketch =
-      shape === "slot"
-        ? spacing !== undefined &&
-          width !== undefined &&
-          angle !== undefined &&
-          slotProfile({ shape, plane, x, y, spacing, width, angle })
-        : currentProfile({ ...input, shape });
-    if (!sketch) throw new StepFailure({ reason: "impossible", items: [] });
-    return { sketch: face ? { ...sketch, ...site.frame(face, sketch.plane) } : sketch };
-  },
+  fields: slotFields,
+  invalidField: invalidSlotSketch,
+  run: buildSlotSketch,
 });
 
-export const sketchSteps = [originSketchStep, sketchStep, connectedSketchStep, pathSketchStep, slotSketchStep] as const;
+const roundSketchStep = buildStep({
+  type: "sketch",
+  version: ROUND_SKETCH_VERSION,
+  fields: { ...slotFields, rounds: roundsField },
+  invalidField: (input) => invalidSlotSketch(input) ?? invalidRounds(input),
+  run: buildSlotSketch,
+});
+
+export const sketchSteps = [
+  originSketchStep,
+  sketchStep,
+  connectedSketchStep,
+  pathSketchStep,
+  slotSketchStep,
+  roundSketchStep,
+] as const;
 
 /** Recognize all saved sketch versions without changing their formulas. */
 export function sketchInputOf(step: Step): SketchInput | undefined {
@@ -222,6 +255,19 @@ export function writeSketchInput({ face, ...input }: SketchInput, step?: Step): 
   return { ...saved, face: { ...named, ...(near && { near }), ...(place && { place }) } };
 }
 
+function resolvedRectangle(input: RectangleSketch, design: Design): SharpRectangle | RoundedRectangle | undefined {
+  const rectangle = readRectangle(input, design);
+  if (!rectangle) return undefined;
+  const shape: SharpRectangle = { ...rectangle, shape: "rectangle" };
+  if (!input.rounds?.length) return shape;
+  const profile = rectangleProfile(rectangle);
+  const parameters = parameterValues(design.parameters);
+  if (!profile || !parameters.ok) return undefined;
+  const rounds = readRounds(input.rounds, parameters.values);
+  const curves = rounds && roundedCurves(profile.curves, false, rounds);
+  return curves && { ...shape, curves };
+}
+
 function resolvedSketch(input: SketchInput, design: Design): ResolvedSketch | undefined {
   switch (input.shape) {
     case "circle":
@@ -232,10 +278,8 @@ function resolvedSketch(input: SketchInput, design: Design): ResolvedSketch | un
       return readLine(input, design);
     case "path":
       return readPath(input, design);
-    case "rectangle": {
-      const rectangle = readRectangle(input, design);
-      return rectangle && { ...rectangle, shape: input.shape };
-    }
+    case "rectangle":
+      return resolvedRectangle(input, design);
     default:
       return input satisfies never;
   }
