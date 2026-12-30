@@ -78,11 +78,11 @@ COMPOSED_IMAGE_PROJECT = "PRISM3D_E2E_COMPOSED_IMAGE_PROJECT"
 REDUCED = replace(COMPOSED, config="reduced-release.config.ts", setup_code=None)
 PROJECTS = Suite(
     files=("e2e/projects-standalone.yaml",),
-    ports=("PROJECTS_E2E_PORT",),
+    ports=("PROJECTS_E2E_PORT", "PROJECTS_E2E_MOCKS_PORT"),
     secrets=("PROJECTS_E2E_SESSION_KEY",),
     setup_code=("PROJECTS_SETUP_CODE", "identity-host"),
     config="projects-standalone.config.ts",
-    prebuilt_services=("identity-host", "projects"),
+    prebuilt_services=("identity-host", "projects", "workspace-provider"),
     postgres_overlay="e2e/projects-postgres.yaml",
 )
 

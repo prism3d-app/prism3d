@@ -25,9 +25,16 @@ mod tests;
 /// Settings' AI routes: the workshop's provider connections and each person's model choices. No
 /// reply is cached.
 pub(crate) fn routes() -> axum::Router<crate::app::AppState> {
-    http::routes()
-        .merge(chatgpt::routes())
+    connections()
         .merge(choices::routes())
         .merge(reading::routes())
         .layer(axum::middleware::map_response(http::no_store))
+}
+
+pub(crate) fn workspace_connections() -> axum::Router<crate::app::AppState> {
+    connections().layer(axum::middleware::map_response(http::no_store))
+}
+
+fn connections() -> axum::Router<crate::app::AppState> {
+    http::routes().merge(chatgpt::routes())
 }

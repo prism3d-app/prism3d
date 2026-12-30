@@ -17,13 +17,28 @@ test("registers the General anchor in light DOM and shows loading before the emp
   expect(f.availability).toEqual([true]);
 });
 
-test("does not request or expose providers when invoice AI is unavailable", async () => {
-  const f = fixture({ invoiceAi: false });
+test("does not request or expose providers when the release has no provider settings", async () => {
+  const f = fixture({ aiProviders: false, invoiceAi: false });
   f.mount();
   await f.element.updateComplete;
   expect(f.ui.queryByRole("region", { name: "AI providers" })).toBeNull();
   expect(f.calls).toEqual([]);
   expect(f.availability).toEqual([false]);
+});
+
+test("Workspace can manage providers without exposing invoice or agent-panel instructions", async () => {
+  const f = fixture({ aiProviders: true, invoiceAi: false });
+  f.listed([anthropic]);
+  f.mount();
+  const entry = await f.ui.findByRole("button", { name: /^Anthropic/ });
+  click(entry);
+  const region = await f.ui.findByRole("region", { name: "AI providers" });
+  expect(region.textContent).not.toMatch(/invoice|agent panel|settings → filament/i); // allow-text-assert: Workspace does not advertise omitted workflows
+  click(within(region).getByRole("button", { name: "Remove provider" }));
+  const dialog = await f.ui.findByRole("alertdialog");
+  expect(dialog.querySelector("[data-warning]")?.getAttribute("data-warning")).toBe("delete_saved_key");
+  expect(dialog.textContent).not.toMatch(/invoice|agent/i); // allow-text-assert: removal copy must not promise omitted workflows
+  expect(f.unexpected).toEqual([]);
 });
 
 test("an invalid or failed list can be read again", async () => {

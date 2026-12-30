@@ -80,6 +80,7 @@ export function fixture(reply: Reply, options: Partial<SectionContext> = {}, run
     ingressPath,
     standaloneFilament: false,
     climate: false,
+    aiProviders: false,
     invoiceAi: false,
     visible: true,
     reportAvailable: () => {},

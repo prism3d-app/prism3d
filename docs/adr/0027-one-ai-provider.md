@@ -132,4 +132,6 @@ The installation's host and client IDs do not identify an owner. Completion, rep
 
 Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
 
-None.
+~~None.~~
+
+- **Standalone Workspace:** extend “In Filament by Prism3D the host does the same, and the Settings app shows the same AI providers section” to Workspace. The Workspace Host serves the same provider connections, model listing and CAD turns, using its own verified sessions and settings key. Library does not store provider credentials and Workspace does not mount invoice-model choices or invoice reading. The disposable composition proves this path; [#500](https://github.com/prism3d-app/prism3d/issues/500) owns standalone distribution and Home Assistant ingress. The Settings interface does not point to the CAD Agent panel before [#1229](https://github.com/prism3d-app/prism3d/issues/1229) ships.

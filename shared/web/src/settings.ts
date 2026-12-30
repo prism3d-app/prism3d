@@ -27,6 +27,9 @@ export interface SettingsContext {
     readonly automations?: "/automations";
   };
   readonly climate: boolean;
+  /** The release's Host offers provider connection settings. */
+  readonly aiProviders: boolean;
+  /** The release also offers invoice-model preferences. */
   readonly invoiceAi: boolean;
 }
 

@@ -72,6 +72,7 @@ export function fixture(overrides: Partial<Settings> = {}, installed = true) {
     ingressPath: "",
     standaloneFilament: false,
     climate: false,
+    aiProviders: true,
     invoiceAi: true,
     visible: true,
     returnUrl: new URL("https://workshop.invalid/settings"),

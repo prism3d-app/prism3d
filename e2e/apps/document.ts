@@ -78,6 +78,7 @@ function prepareScreen(screen: HTMLElement, session: Runtime.Session | null) {
       ingressPath: "",
       standaloneFilament: false,
       climate: false,
+      aiProviders: false,
       invoiceAi: false,
       returnUrl: new URL(location.href),
       reportAvailable: () => {},
@@ -103,6 +104,7 @@ function prepareScreen(screen: HTMLElement, session: Runtime.Session | null) {
       capture: query.has("capture"),
       stores: !ingressPath,
       ...(query.has("devices") && { devices: deviceFixture(query) }),
+      aiProviders: query.has("ai-providers") || query.has("invoice-ai"),
       invoiceAi: query.has("invoice-ai"),
     };
   }

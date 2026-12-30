@@ -9,6 +9,17 @@ services:
       PRISM3D_BIND: 0.0.0.0:8080
       PRISM3D_PUBLIC_URL: http://localhost:${PROJECTS_E2E_PORT:-18085}
       PRISM3D_SESSION_KEY: ${PROJECTS_E2E_SESSION_KEY:?Use run-projects-standalone.sh}
+      PRISM3D_SETTINGS_KEY_FILE: /var/lib/projects-host/database/fixture-settings.key
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        umask 077
+        if [ ! -f "$$PRISM3D_SETTINGS_KEY_FILE" ]; then
+          od -An -v -tx1 -N32 /dev/urandom | tr -d ' \n' > "$$PRISM3D_SETTINGS_KEY_FILE"
+        fi
+        exec projects-host
+    ports: ["127.0.0.1:${PROJECTS_E2E_MOCKS_PORT:-18086}:9090"]
     volumes:
       - identity_database:/var/lib/projects-host/database
     healthcheck:
@@ -16,6 +27,18 @@ services:
       interval: 1s
       timeout: 3s
       retries: 30
+
+  workspace-provider:
+    build: ./server
+    network_mode: service:identity-host
+    depends_on:
+      identity-host:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:9090/health').then(r => process.exit(r.ok ? 0 : 1))"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
 
   projects:
     container_name: ${COMPOSE_PROJECT_NAME}-projects-1

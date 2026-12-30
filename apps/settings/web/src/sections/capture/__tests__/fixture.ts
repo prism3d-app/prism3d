@@ -73,6 +73,7 @@ export function open(body: unknown = empty, fields: Partial<SectionContext> = {}
     capture: true,
     standaloneFilament: false,
     climate: false,
+    aiProviders: false,
     invoiceAi: false,
     returnUrl: new URL(location.href),
     reportAvailable() {},

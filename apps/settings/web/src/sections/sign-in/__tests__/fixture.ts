@@ -53,6 +53,7 @@ export function settings(
     ingressPath: "",
     standaloneFilament: false,
     climate: false,
+    aiProviders: false,
     invoiceAi: false,
     visible: true,
     returnUrl: new URL("http://localhost/settings"),

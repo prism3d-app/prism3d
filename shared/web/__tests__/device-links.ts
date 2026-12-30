@@ -38,6 +38,7 @@ export function bindingTest(element: DeviceBindings, owner: Owner, initial?: Can
       ingressPath: "",
       standaloneFilament: false,
       climate: false,
+      aiProviders: false,
       invoiceAi: false,
       returnUrl: new URL(location.href),
       navigate() {},

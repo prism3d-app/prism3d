@@ -99,6 +99,7 @@ export function mount(session = admin, locationReply?: Promise<Response>) {
     ingressPath,
     standaloneFilament: false,
     climate: false,
+    aiProviders: false,
     invoiceAi: false,
     visible: true,
     returnUrl: new URL(`${ingressPath}/settings?category=projects`, "http://localhost"),
