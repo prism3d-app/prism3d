@@ -3,9 +3,6 @@ import type { Step } from "../../design/design";
 import type { DesignState } from "../../design/history";
 import type { OpenDesign } from "../../open/open-design";
 import { readSketch, type SketchInput, sketchInputOf } from "../../sketch/sketch";
-import { constructionActions } from "./construction-actions";
-import type { ConstructionDraft } from "./construction-draft";
-import { constructionWorkspace } from "./construction-workspace";
 import type { CadEditor } from "./editor";
 import { lineActions } from "./line-actions";
 import { lineWorkspace } from "./line-workspace";
@@ -13,14 +10,12 @@ import { pathActions } from "./path-actions";
 import { pathWorkspace } from "./path-workspace";
 import { newPlane, type PlaneDraft, planeActions } from "./plane-draft";
 import { planeWorkspace } from "./plane-workspace";
-import { projectionActions } from "./projection-actions";
-import type { ProjectionDraft } from "./projection-draft";
-import { projectionWorkspace } from "./projection-workspace";
 import { roundActions } from "./round-actions";
 import type { RoundDraft } from "./round-draft";
 import { roundWorkspace } from "./round-workspace";
 import { confirmFace, drawingStatus } from "./sketch-controls";
 import { type FaceChoice, type FaceOutline, faceOutline, pickedFace, selectedFlatFace } from "./sketch-face";
+import { type GuideDraft, guideModes } from "./sketch-guide-modes";
 import { emptySketch, sizingIssue, sketchCommand, type Tool, unitInput } from "./sketch-input";
 import { available, changeTool, type Drawing, drawing, sketchToolRow, subModes, validDraft } from "./sketch-mode";
 import { type Draft, drawWorkspace, placing, sizedActions } from "./sketch-workspace";
@@ -31,8 +26,7 @@ type Mode =
   | { readonly phase: "face"; readonly choice: FaceChoice; readonly open: OpenDesign; readonly base: DesignState }
   | Drawing
   | RoundDraft
-  | ConstructionDraft
-  | ProjectionDraft;
+  | GuideDraft;
 
 /** Holds only the unfinished sketch. Finish issues the same command used by other design clients. */
 export class CadSketch {
@@ -58,12 +52,8 @@ export class CadSketch {
     (draft, focus) => this.#show(draft, focus),
   );
 
-  readonly #construction = constructionActions(
-    () => (this.#mode?.phase === "construction" ? this.#mode : undefined),
-    (mode, focus) => this.#show(mode, focus),
-  );
-  readonly #projection = projectionActions(
-    () => (this.#mode?.phase === "projection" ? this.#mode : undefined),
+  readonly #guides = guideModes(
+    () => this.#mode,
     (mode, focus) => this.#show(mode, focus),
   );
   readonly #placing = planeActions(() => (this.#mode?.phase === "plane" ? this.#mode : undefined), {
@@ -150,12 +140,11 @@ export class CadSketch {
 
   escape(event: KeyboardEvent) {
     if (!this.#mode || event.key !== "Escape") return false;
+    if (this.#guides.escape(this.#mode)) return true;
     if (this.#mode.phase === "line") this.#line.cancel();
     else if (this.#mode.phase === "path") this.#path.cancel();
     else if (this.#mode.phase === "round") this.#round.cancel();
     else if (this.#mode.phase === "plane") this.#placing.cancel();
-    else if (this.#mode.phase === "construction") this.#construction.cancel();
-    else if (this.#mode.phase === "projection") this.#projection.done();
     else if (this.#mode.phase === "draw" && this.#mode.first) {
       this.#show({ ...this.#mode, first: undefined, slotEnd: undefined, hover: undefined });
     } else this.cancel();
@@ -237,8 +226,8 @@ export class CadSketch {
     if (mode.phase === "line") return lineWorkspace(mode, this.#line);
     if (mode.phase === "path") return pathWorkspace(mode, this.#path);
     if (mode.phase === "round") return roundWorkspace(mode, this.#round);
-    if (mode.phase === "construction") return constructionWorkspace(mode, this.#construction);
-    if (mode.phase === "projection") return projectionWorkspace(mode, this.#projection);
+    const guide = this.#guides.render(mode);
+    if (guide || mode.phase !== "draw") return guide ?? nothing;
     return drawWorkspace(mode, {
       ...this.#sizing,
       finish: this.#finish,

@@ -24,7 +24,7 @@ function choice(mode: ProjectionDraft, choose: ProjectionActions["choose"]) {
   };
   return html`<label class="cad-editor-inspection-field">Model edge
     <select class="cad-editor-inspection-input" id="cad-projection-edge" @change=${change}>
-      ${edges.map(({ label }, at) => html`<option ?selected=${at === mode.chosen}>${label}</option>`)}
+      ${edges.map(({ label }, at) => html`<option .selected=${at === mode.chosen}>${label}</option>`)}
     </select>
   </label>`;
 }
