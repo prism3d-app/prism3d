@@ -307,19 +307,17 @@ async fn a_private_socket_and_snapshot_share_one_live_feed_until_access_ends() {
     assert!(bytes.starts_with(b"\xff\xd8\xff"));
 
     let mut limited = websocket(&base, "?fps=2").await;
+    expect_jpeg(&mut limited).await;
     // Drain every authorized fragment and its sampled JPEG before advancing
     // by one key-frame interval. Cross the end of the ten-frame clip.
-    for pass in 0..3 {
-        if pass > 0 {
-            permits.add_permits(5);
-            for _ in 0..5 {
-                assert!(
-                    matches!(read_message(&mut socket).await, Message::Binary(data) if &data[4..8] == b"moof")
-                );
-            }
+    for _ in 0..2 {
+        permits.add_permits(5);
+        for _ in 0..5 {
+            assert!(
+                matches!(read_message(&mut socket).await, Message::Binary(data) if &data[4..8] == b"moof")
+            );
         }
-        let picture = read_message(&mut limited).await;
-        assert!(matches!(picture, Message::Binary(data) if data.starts_with(b"\xff\xd8\xff")));
+        expect_jpeg(&mut limited).await;
     }
 
     reject_changed_snapshot(&cameras, id, &url, true).await;
@@ -348,6 +346,11 @@ async fn a_private_socket_and_snapshot_share_one_live_feed_until_access_ends() {
     .expect("revoked socket and RTSP feed closed without lingering");
     assert!(started.elapsed() < RECHECK);
     server.abort();
+}
+
+async fn expect_jpeg(socket: &mut Socket) {
+    let picture = read_message(socket).await;
+    assert!(matches!(picture, Message::Binary(data) if data.starts_with(b"\xff\xd8\xff")));
 }
 
 async fn read_message(socket: &mut Socket) -> Message {
