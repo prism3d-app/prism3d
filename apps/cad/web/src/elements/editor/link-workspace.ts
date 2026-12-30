@@ -109,12 +109,18 @@ function sheet(
   });
 }
 
-export function linkWorkspace(mode: LinkDraft, actions: LinkActions) {
+function selection(mode: LinkDraft) {
   const { pair } = mode;
   const moving = pair ? movingOptions(mode, pair.kind) : [];
   const fixed = pair ? fixedOptions(mode, pair.kind, pair.moving) : [];
   const preview = previewLink(mode);
   const issue = mode.issue ?? (typeof preview === "string" ? preview : undefined);
+  return { moving, fixed, preview, issue };
+}
+
+export function linkWorkspace(mode: LinkDraft, actions: LinkActions) {
+  const { pair } = mode;
+  const { moving, fixed, preview, issue } = selection(mode);
   return html`<div class="cad-editor-sketch-workspace">
     <form class="cad-editor-sketch-card" aria-label="Other constraints" @submit=${actions.submit}>
       <h2 class="cad-editor-sketch-title">Other constraints</h2>
