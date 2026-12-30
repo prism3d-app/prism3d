@@ -56,6 +56,21 @@ the previous endpoint. You can finish an open sketch, or choose **Close with a l
 profile for Extrude or Cut. Reopen the sketch in **Steps**, choose **Edit arc**, and update its
 values before finishing the sketch again.
 
+## Draw a Bézier curve
+
+Choose **Bézier curve** for a smooth freeform edge. Pick the start, then the first handle, the
+second handle, and the end. The curve leaves the start toward the first handle and arrives at
+the end from the second handle; it does not pass through the handles. The canvas shows both
+handles while you place the curve. From the keyboard, enter the **Start X** and **Start Y**, then
+the exact X and Y of each handle and of the end, and choose **Place curve**. You can mix picked
+and typed positions.
+
+A curve continues an open chain from the previous endpoint, like **Line** and **Center arc**, and
+**Close with a line** closes the outline for Extrude or Cut. CAD keeps the curve exact. It does
+not turn it into short lines. A curve that loops or crosses the rest of the outline can stay in
+an open sketch, but CAD will not close it or make a solid from it. Reopen the sketch in **Steps**,
+choose **Edit curve**, and move its handles or end before finishing the sketch again.
+
 ## Round a sketch corner
 
 With a rectangle or a chain open in the sketch editor, choose **Round corner**. Pick where two

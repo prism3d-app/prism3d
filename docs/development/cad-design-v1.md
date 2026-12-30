@@ -272,6 +272,16 @@ counterclockwise from the first sketch axis, and `sides` evaluates to an integer
 The edges form one closed regular outline. Edge IDs follow the vertex order and are stable
 when center, radius, or orientation changes; changing the count adds or removes ordinal edges.
 
+Version 9 adds `kind: "bezier"` to the segments of a `path` and keeps the other inputs. A cubic
+Bézier segment starts where the chain is and has six length formulas: `startHandleX`,
+`startHandleY`, `endHandleX`, `endHandleY`, `endX` and `endY`. They are positions in the sketch
+plane, not offsets, so later line and arc segments follow a moved end. A path that starts with a
+curve uses `x`, `y` as its start. The curve is built and extruded as an exact cubic and its side
+face keeps the segment ID; only drawings and previews sample it. A closed outline refuses a curve
+that loops, has a cusp, crosses or touches another segment away from their shared ends, or leaves
+a join back along its neighbour. Curve ends cannot be rounded. Adding a curve to an older path
+updates that step to version 9 in the same `step.change`, as rounding does for version 7.
+
 The built-in `extrude` version 1 takes a `profile` step reference to an earlier closed sketch and a
 strictly positive length formula `distance`. It creates a new solid in the positive normal of the sketch
 plane, leaving earlier bodies untouched. Its ID is `<step>/1`; the start and end faces and each profile

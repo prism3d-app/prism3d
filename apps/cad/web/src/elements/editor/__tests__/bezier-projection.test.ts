@@ -57,7 +57,12 @@ test("a point is inside only under the curve, and the preview follows it at the 
   expect(inside(leaf, [0.5, 6], 20)).toBe(false);
   expect(inside(leaf, [1.5, 1], 20)).toBe(true);
   expect(inside({ ...leaf, open: true }, [5, 5], 20)).toBe(false);
-  const sight = (scale: number): Sight => ({ scale, place: ([x, y, z]) => [x * scale, -y * scale, z] }) as Sight;
+  const sight = (scale: number): Sight => ({
+    scale,
+    place: ([x, y, z]) => [x * scale, -y * scale, z],
+    under: () => [0, 0, 0],
+    toward: [0, 0, 1],
+  });
   const coarse = extrusionGuide(leaf, 4, sight(1)).base.split(" ");
   const fine = extrusionGuide(leaf, 4, sight(40)).base.split(" ");
   expect(coarse.length).toBeLessThan(fine.length);

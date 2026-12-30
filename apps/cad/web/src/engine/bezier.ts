@@ -64,9 +64,10 @@ const AREA_WEIGHTS = [
 
 /** Signed area swept from the origin along the curve, doubled for the polygon area sum. */
 export function twiceBezierArea(curve: BezierCurve, origin: Flat) {
-  const [a, b, c, d] = controlPoints(curve).map((point) => difference(point, origin)) as unknown as ControlPoints;
+  const [a, b, c, d] = controlPoints(curve);
+  const points = [a, b, c, d].map((point) => difference(point, origin));
   const legs = [difference(b, a), difference(c, b), difference(d, c)];
-  return [a, b, c, d].reduce(
+  return points.reduce(
     (sum, point, at) =>
       sum + legs.reduce((part, leg, to) => part + (AREA_WEIGHTS[at]?.[to] ?? 0) * cross(point, leg), 0),
     0,
