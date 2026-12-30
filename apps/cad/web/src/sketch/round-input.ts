@@ -30,7 +30,10 @@ export function invalidRounds(input: Input) {
   const { shape, rounds } = input;
   if (!Array.isArray(rounds)) return undefined;
   if (shape !== "line" && shape !== "path" && shape !== "rectangle") return "rounds";
-  const ids = savedIds(input);
+  return invalidRoundIds(rounds, savedIds(input));
+}
+
+function invalidRoundIds(rounds: readonly unknown[], ids: Set<string>) {
   const corners = new Set<string>();
   for (const [index, round] of rounds.entries()) {
     if (!isRecord(round)) return `rounds.${index}.id`;
