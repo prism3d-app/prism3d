@@ -38,8 +38,8 @@ export const startAt = (input: LineInput, [x, y]: Corner): LineInput => ({
   y: `${decimal.format(y)} mm`,
 });
 
-export function nextLineId({ segments }: LineInput) {
-  const used = new Set(segments.map(({ id }) => id));
+export function nextLineId({ segments, rounds = [] }: LineInput) {
+  const used = new Set([...segments, ...rounds].map(({ id }) => id));
   let number = segments.length + 1;
   while (used.has(`line_${number}`)) number++;
   return `line_${number}`;

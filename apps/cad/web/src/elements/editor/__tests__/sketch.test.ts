@@ -5,12 +5,32 @@ import { EMPTY_DESIGN } from "../../../design/design";
 import { LocalWorker } from "../../../open/__tests__/workers";
 import { OpenDesign } from "../../../open/open-design";
 import { element } from "../editor";
+import { nextLineId } from "../line-draft";
+import { nextId } from "../path-draft";
 import { byPoints, emptySketch } from "../sketch-input";
 import { pointOnSheet, sheetArea } from "../sketch-sheet";
 
 customElements.get("cad-editor") ?? customElements.define("cad-editor", element);
 
 afterEach(() => document.body.replaceChildren());
+
+test("continuing a rounded chain reserves the round ID even if a client used a segment-style name", () => {
+  const anchor = { plane: "xy", x: "0 mm", y: "0 mm" } as const;
+  const segments = [
+    { id: "lead", length: "10 mm", angle: "0 deg" },
+    { id: "turn", length: "10 mm", angle: "90 deg" },
+  ];
+  const round = { after: "lead", radius: "2 mm" };
+  expect(nextLineId({ ...anchor, shape: "line", segments, rounds: [{ ...round, id: "line_3" }] })).toBe("line_4");
+  expect(
+    nextId({
+      ...anchor,
+      shape: "path",
+      segments: segments.map((segment) => ({ ...segment, kind: "line" })),
+      rounds: [{ ...round, id: "segment_3" }],
+    }),
+  ).toBe("segment_4");
+});
 
 async function mount(designValue = EMPTY_DESIGN, origin: ConstructorParameters<typeof OpenDesign>[2] = {}) {
   const design = new OpenDesign(
