@@ -184,7 +184,7 @@ registering the passkey. A cancelled or denied row is never reopened.
 
 Fixed one-minute windows allow 60 starts per installation and five per browser,
 120 code lookups per installation and ten per profile, and 90 authenticated
-polls per request. Unknown codes count too. Limit successful lookups to five
+status or registration-options reads per request. Unknown codes count too. Limit successful lookups to five
 per challenge over its lifetime. Cancellation needs no polling budget. Keep
 only digests for codes, bindings and counter keys. New starts prune expired
 requests; counter writes prune expired windows. Neither table's rows belong

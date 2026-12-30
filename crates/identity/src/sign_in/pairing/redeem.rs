@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 use webauthn_rs::prelude::{Passkey, PasskeyRegistration, RegisterPublicKeyCredential};
 
-use super::{Error, Pairing, Purpose, Requester, Session, State, store};
+use super::{Error, Pairing, Purpose, Requester, Session, State, limits, store};
 use crate::browser_sessions::{Issued, Mode, Proof};
 use crate::cookie::{Way, open_brief, seal_brief};
 use crate::sign_in::{passkey_store, registration_options, relying_party, session};
@@ -53,6 +53,9 @@ impl Pairing<'_> {
         let approval = self
             .approved(&mut tx, requester, id, Purpose::Passkey)
             .await?;
+        if !limits::poll(&mut tx, id).await? {
+            return Err(Error::Limited);
+        }
         let profile = approval.session.profile_id;
         let keys = passkey_store::read_credential_ids((&mut tx).into(), profile).await?;
         let party = relying_party(self.host).ok_or(Error::FreshProof)?;
@@ -129,7 +132,14 @@ impl Pairing<'_> {
                     return Err(Error::FreshProof);
                 }
                 let key =
-                    passkey_store::add(&mut tx, owner.profile_id, &new.passkey, "Passkey").await?;
+                    match passkey_store::add(&mut tx, owner.profile_id, &new.passkey, "Passkey")
+                        .await
+                    {
+                        Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
+                            return Err(Error::FreshProof);
+                        }
+                        inserted => inserted?,
+                    };
                 session::issue(
                     self.host,
                     self.headers,

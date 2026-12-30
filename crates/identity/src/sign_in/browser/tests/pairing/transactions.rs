@@ -6,6 +6,28 @@ use serde_json::json;
 
 use super::*;
 
+fn remember_secure_cookies(headers: &HeaderMap, cookies: &mut Vec<String>) {
+    for value in headers.get_all(header::SET_COOKIE) {
+        let mut parts = value.to_str().unwrap().split("; ");
+        let cookie = parts.next().unwrap();
+        let (name, _) = cookie.split_once('=').unwrap();
+        assert!(name.starts_with("__Host-"));
+        let flags: Vec<_> = parts.collect();
+        for required in [
+            "HttpOnly",
+            "SameSite=Strict",
+            "Secure",
+            "Path=/",
+            "Max-Age=300",
+        ] {
+            assert!(flags.contains(&required));
+        }
+        assert!(!flags.iter().any(|flag| flag.starts_with("Domain=")));
+        cookies.retain(|old| !old.starts_with(name));
+        cookies.push(cookie.to_owned());
+    }
+}
+
 #[tokio::test]
 async fn https_starts_keep_separate_host_only_proofs_but_share_the_browser_limit() {
     let mut world = Workshop::start().await;
@@ -27,25 +49,7 @@ async fn https_starts_keep_separate_host_only_proofs_but_share_the_browser_limit
         let mut body = json!({"purpose":"session","tab_proof":URL_SAFE_NO_PAD.encode([tab;32])});
         let response = post("start", &body, &cookies).send().await.unwrap();
         assert_eq!(response.status(), StatusCode::CREATED);
-        for value in response.headers().get_all(header::SET_COOKIE) {
-            let mut parts = value.to_str().unwrap().split("; ");
-            let cookie = parts.next().unwrap();
-            let (name, _) = cookie.split_once('=').unwrap();
-            assert!(name.starts_with("__Host-"));
-            let flags: Vec<_> = parts.collect();
-            for required in [
-                "HttpOnly",
-                "SameSite=Strict",
-                "Secure",
-                "Path=/",
-                "Max-Age=300",
-            ] {
-                assert!(flags.contains(&required));
-            }
-            assert!(!flags.iter().any(|flag| flag.starts_with("Domain=")));
-            cookies.retain(|old| !old.starts_with(name));
-            cookies.push(cookie.to_owned());
-        }
+        remember_secure_cookies(response.headers(), &mut cookies);
         let packet: Value = response.json().await.unwrap();
         assert_eq!(packet["origin"], "https://workshop.invalid");
         body["id"] = packet["id"].clone();
@@ -194,6 +198,45 @@ async fn registration_cannot_switch_requests_or_tabs_after_options() {
             .unwrap()
             .is_none()
     );
+}
+
+#[tokio::test]
+async fn an_existing_credential_cannot_be_enrolled_again_or_spend_the_approval() {
+    let pair = Approved::new(Purpose::Passkey).await;
+    let reply = pair.post("options", &pair.attempt).send().await.unwrap();
+    let options: Value = reply.json().await.unwrap();
+    let mut duplicate = Authenticator::new(ORIGIN);
+    duplicate.credential_id = PASSKEY.as_bytes().to_vec();
+    let mut body = pair.attempt.clone();
+    body["credential"] = duplicate.create(&options);
+    body["ceremony"] = options["ceremony"].clone();
+    pair.refused(&body, StatusCode::FORBIDDEN).await;
+    let guest = headers(None);
+    let site = Pairing::new(&pair.world.host, &guest).unwrap();
+    assert_eq!(
+        site.status(&pair.device, pair.request, Purpose::Passkey)
+            .await
+            .unwrap(),
+        State::Approved
+    );
+}
+
+#[tokio::test]
+async fn options_cannot_bypass_the_request_read_budget() {
+    let pair = Approved::new(Purpose::Passkey).await;
+    let guest = headers(None);
+    let site = Pairing::new(&pair.world.host, &guest).unwrap();
+    for _ in 0..90 {
+        site.status(&pair.device, pair.request, Purpose::Passkey)
+            .await
+            .unwrap();
+    }
+    let reply = pair.post("options", &pair.attempt).send().await.unwrap();
+    assert_eq!(reply.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(!reply.headers().contains_key(header::SET_COOKIE));
+    site.cancel(&pair.device, pair.request, Purpose::Passkey)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
