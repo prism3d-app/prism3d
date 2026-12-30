@@ -13,6 +13,23 @@ The four deployed browser apps have owner suites.
 | Bundled scenarios name cross-app outcomes | The ledger maps moved browser cases and remaining release crossings. Real persistence, printed assets and owner-contained media checks run against disposable standalone owners. | Retain package-specific auth, actual inter-owner transitions, shared telemetry and ingress evidence. |
 | Testing guide and review rules | [Testing](testing.md#isolated-app-and-bundled-browser-tests) and [local commands](ci.md#temporary-local-only-e2e). | Local-fast and packaged validation are separate. |
 
+## Authorized CAD operation fixture
+
+The [isolated CAD browser suite](../../e2e/apps/cad/authorized-operation.browser.ts)
+serves a disposable signed package on the test origin and exercises the actual CAD SDK and
+Extension Store worker. Only the requested fixture is fetched, and the worker returns one complete
+named output. A newer signed registry withdrawal stops an active worker without returning its bytes.
+The [CAD owner tests](../../apps/cad/web/src/operations/__tests__/authorized.test.ts)
+also check exact recipe bytes, independent qualification, cancellation and retry, revision changes,
+and rejection before adoption.
+
+The [host binding](../../apps/cad/web/src/operations/authorized.ts) follows the
+[CAD execution boundary](https://github.com/prism3d-app/prism3d-architecture/blob/main/docs/diagrams/cad-execution.md).
+The page supplies trusted policy and a revision/purpose lifetime; the worker gets bounded bytes and
+invocation tags, not document authority. The browser verifier uses origin storage, so the control
+binding stays on the trusted page. The existing editor does not use this path yet. This fixture is not
+an installed Workspace or Workshop proof, a manufacture check, or approval for a geometry engine.
+
 ## Bare-host contract
 
 The [#550](https://github.com/prism3d-app/prism3d/issues/550) fixture's checks now use shipped publications:
@@ -237,6 +254,7 @@ matches the newly registered drive's ID and name against the Storage catalog.
 | Ideas and saved links | [Project starts](../../e2e/projects-start.owner.browser.ts) check a title without a file, an idempotent retry after a lost response, cancel before file transfer and phone intake into the same project with its reference credit intact. |
 | History and storage | [Import](../../e2e/projects-import.owner.browser.ts) checks branch parents, exact downloads, recorded inputs, previews and snapshot export/restore. [Storage](../../e2e/projects-storage.owner.browser.ts) changes the default, moves the same project, downloads it after reload and captures manual and automatic external edits. |
 | Saved references | [Library history](../../e2e/projects-import.owner.browser.ts) checks exact earlier downloads, file branches and snapshots. The project detail tests verify the revision and snapshot links and that an unavailable reference cannot resolve to a different save. |
+| Workspace CAD provider access | [Provider check](../../e2e/projects-cad-provider.owner.browser.ts) uses the same disposable model service as Workshop. It connects the shared service in Settings, verifies personal and shared turn access, aborts a browser stream, suspends a member mid-turn, and checks there are no invoice routes. |
 
 This proves browser reload, not process restart. Keep bundled sign-in, profile switching, Settings
 navigation and real cross-app file handoffs in the [release suite](#crossings-that-need-a-release).

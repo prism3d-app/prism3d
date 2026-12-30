@@ -1,4 +1,5 @@
 import type { SavedRevision } from "@prism3d/shared/library";
+import type { BrowserSelection } from "@prism3d/shared/runtime";
 import { newId } from "../server/wire";
 import {
   CONTROL_BYTES,
@@ -13,11 +14,7 @@ import {
 } from "./plate-input";
 
 /** A host reference to an exact SDK selection (protocol, distribution, build, target, format and profile pins). */
-export interface Selection {
-  readonly distributionId: string;
-  readonly key: string;
-  readonly slots: number;
-}
+export type Selection = BrowserSelection;
 
 interface Plan {
   readonly revision: number;

@@ -103,6 +103,28 @@ test("a confirmed preference gates first use and disabling a cached engine block
   await close();
 });
 
+test("only an explicit eligible start resolves a host grant, and revocation clears the result", async ({ page }) => {
+  const profile = "ab123456-1234-4567-8901-123456789abc";
+  const selected = {
+    profile_scope: profile,
+    revision: "abc12345-1234-4567-8901-123456789abc",
+    enabled: ["one", "two"],
+  };
+  await page.route(preferencePath, (route) => route.fulfill({ json: selected }));
+  const { host, loads, close } = await prepare(page, profile);
+  await expect.poll(() => host.evaluate((plate) => plate.enabled())).toEqual(["one", "two"]);
+  expect(await host.evaluate((plate) => plate.settings())).toHaveLength(2);
+  await host.evaluate((plate) => plate.policy("denied"));
+  expect(await host.evaluate((plate) => plate.start("one"))).toMatchObject({ reason: "policy", action: "settings" });
+  expect(await host.evaluate((plate) => [plate.resolutions, plate.profiles])).toEqual([[], []]);
+  expect(loads).toEqual([]);
+  expect(await host.evaluate((plate) => plate.start("two"))).toBe("two");
+  expect(await host.evaluate((plate) => [plate.resolutions, plate.profiles])).toEqual([["two"], ["two", "two"]]);
+  expect(loads).toEqual(["two"]);
+  expect(await host.evaluate((plate) => plate.revoke())).toEqual({ status: "idle" });
+  await close();
+});
+
 test("current host policy and metadata gate a cached choice without changing the preference", async ({ page }) => {
   const profile = "ab123456-1234-4567-8901-123456789abc";
   const selected = { profile_scope: profile, revision: "abc12345-1234-4567-8901-123456789abc", enabled: ["one"] };

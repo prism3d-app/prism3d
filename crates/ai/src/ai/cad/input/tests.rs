@@ -67,7 +67,7 @@ fn admission_fields_stay_local_and_the_model_gets_one_stream_with_usage() {
 }
 
 #[test]
-fn only_three_client_functions_are_offered_with_bounded_object_schemas() {
+fn only_three_client_functions_are_offered_with_closed_object_schemas() {
     let sent = body(&request(json!([user()])));
     let tools = sent["tools"].as_array().unwrap();
     assert_eq!(tools.len(), 3);
@@ -79,6 +79,12 @@ fn only_three_client_functions_are_offered_with_bounded_object_schemas() {
             false
         );
     }
+}
+
+#[test]
+fn client_function_parameters_are_bounded() {
+    let sent = body(&request(json!([user()])));
+    let tools = sent["tools"].as_array().unwrap();
     let schema = |name: &str| {
         let tool = tools
             .iter()

@@ -3,6 +3,8 @@ import type { HelpPublication } from "../help/publication";
 import { AppAddresses, apiUrl, type InstalledApi } from "./addresses";
 import {
   type BrowserDistribution,
+  type BrowserSelection,
+  type BrowserSliceGrant,
   type FetchApi,
   type Mutation,
   type ReadValue,
@@ -29,6 +31,8 @@ export interface RuntimeOptions {
   readonly retryStream?: RetryStream;
   /** Current host summaries by distribution ID. A failed read returns undefined, not the last good set. */
   readonly browserEngines?: (session: Session) => ReadonlyMap<string, BrowserDistribution> | undefined;
+  /** Resolve one exact selection on explicit use. No package or profile fetch during resolution. */
+  readonly browserSlice?: (session: Session, selected: BrowserSelection) => BrowserSliceGrant | undefined;
   /** The document host looks up tags in installed, built publications. */
   readonly placeElement?: (owner: string, tag: string) => Promise<HTMLElement>;
 }
@@ -75,6 +79,12 @@ export class BrowserRuntime {
     const session = this.session;
     if (!session || !this.apiBase("slicer")) return undefined;
     return this.options.browserEngines ? this.options.browserEngines(session) : new Map();
+  }
+
+  resolveBrowserSlice(selected: BrowserSelection) {
+    const session = this.session;
+    if (!session || !this.apiBase("slicer")) return;
+    return this.options.browserSlice?.(session, selected);
   }
 
   apiBase(owner: string) {

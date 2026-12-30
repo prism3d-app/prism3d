@@ -79,7 +79,12 @@ class Files(unittest.TestCase):
     def test_standalone_overlays_and_image_tags_preserve_existing_local_suites(self) -> None:
         for name, overlay, services, config in (
             ("standalone", "deploy/compose/filament.postgres.yaml", ["filament"], "standalone.config.ts"),
-            ("projects", "e2e/projects-postgres.yaml", ["identity-host", "projects"], "projects-standalone.config.ts"),
+            (
+                "projects",
+                "e2e/projects-postgres.yaml",
+                ["identity-host", "projects", "workspace-provider"],
+                "projects-standalone.config.ts",
+            ),
         ):
             for engine in ("sqlite", "postgres"):
                 source = "prism3d-e2e-images-987-1"

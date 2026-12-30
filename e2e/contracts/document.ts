@@ -52,6 +52,7 @@ export async function prepareDocument(
       ...(new URLSearchParams(location.search).get("category") === "devices" && {
         devices: simulatedDevices().devices,
       }),
+      aiProviders: false,
       invoiceAi: false,
     };
     const page = await runtime.place("settings", "settings-page");

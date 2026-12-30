@@ -83,6 +83,7 @@ export function mountStorage(read: Answer, write: Answer = () => new Response(nu
     ingressPath: ingress,
     standaloneFilament: false,
     climate: false,
+    aiProviders: false,
     invoiceAi: false,
     visible: true,
     returnUrl: new URL(`${ingress}/settings?category=projects`, "http://localhost"),

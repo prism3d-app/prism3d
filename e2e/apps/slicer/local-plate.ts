@@ -5,6 +5,7 @@ import { type EngineChoices, watchBrowserEngines } from "../../../apps/slicer/we
 import { type EchoEngine, echoChannel } from "../../../apps/slicer/web/src/local/__tests__/echo-channel";
 import { available, catalog } from "../../../apps/slicer/web/src/local/__tests__/metadata";
 import type { approve } from "../../../apps/slicer/web/src/local/__tests__/signed";
+import { localJobsFor } from "../../../apps/slicer/web/src/local/jobs";
 import { describeLocal } from "../../../apps/slicer/web/src/local/plate";
 import { ModelReader } from "../../../apps/slicer/web/src/open/open-model";
 import { BrowserRuntime } from "./extension-store";
@@ -31,13 +32,11 @@ interface RunOptions {
   readonly source?: "release" | "cache";
 }
 
-export async function openPlate(
-  engines: readonly EchoEngine[],
-  authority: ReturnType<typeof approve>,
-  profile?: string,
-) {
-  const entries = await Promise.all(engines.map(describe));
+function fixtureHost(entries: readonly Awaited<ReturnType<typeof describe>>[], authority: ReturnType<typeof approve>) {
   const picker = available(...entries.map((entry) => entry.selection));
+  const resolutions: string[] = [];
+  const profiles: string[] = [];
+  const grant = new AbortController();
   let policy: Policy = "allowed";
   const runtime = new BrowserRuntime({
     installed: [{ id: "slicer", apiBase: "/api/slicer/" }],
@@ -48,7 +47,44 @@ export async function openPlate(
       if (first && policy === "denied") distributions.set("one", { ...first, allowed: false });
       return distributions;
     },
+    browserSlice(_, selected) {
+      resolutions.push(selected.distributionId);
+      const entry = entries.find(({ selection }) => selection.key === selected.key);
+      if (!entry) return;
+      const channel = echoChannel(authority.publicKey, authority.approval);
+      return {
+        engine: entry.item.engine,
+        lifetime: grant.signal,
+        timeoutMs: 5000,
+        source: (pin) => ({
+          async profiles(resolved) {
+            profiles.push(resolved.distribution.id);
+            return { ...catalog, distributionId: entry.selection.distributionId };
+          },
+          worker: async () => channel(entry.item, pin, grant.signal, entry.item.pin),
+        }),
+      };
+    },
   });
+  return {
+    runtime,
+    picker,
+    resolutions,
+    profiles,
+    grant,
+    setPolicy(value: Policy) {
+      policy = value;
+    },
+  };
+}
+
+export async function openPlate(
+  engines: readonly EchoEngine[],
+  authority: ReturnType<typeof approve>,
+  profile?: string,
+) {
+  const entries = await Promise.all(engines.map(describe));
+  const { runtime, picker, resolutions, profiles, grant, setPolicy } = fixtureHost(entries, authority);
   runtime.setSession({
     epoch: 1,
     access: { role: "user", profile: profile ?? "fixture", version: 1, printer_ids: [] },
@@ -66,12 +102,21 @@ export async function openPlate(
   const reader = new ModelReader(runtime.openWork);
   const model = reader.open("part.stl", new File([triangle], "part.stl"));
   await model.opened;
-  const profiles: string[] = [];
+  const jobs = localJobsFor(model);
   return {
     profiles,
-    policy(value: Policy) {
-      policy = value;
+    resolutions,
+    async start(id: string) {
+      const entry = entries.find(({ selection }) => selection.distributionId === id);
+      if (!entry || !model.plans.select(1, entry.selection)) throw new Error("No selection");
+      await jobs.start(1, choices);
+      return jobs.completed(1)?.result.recipe.selection.distribution.id ?? jobs.state(1);
     },
+    revoke() {
+      grant.abort();
+      return jobs.state(1);
+    },
+    policy: setPolicy,
     settings() {
       const current = availability();
       return current && browserSettings(current);
@@ -99,7 +144,7 @@ export async function openPlate(
         source: (pin) => ({
           async profiles(selected) {
             profiles.push(selected.distribution.id);
-            if (stop === "withdraw") policy = "denied";
+            if (stop === "withdraw") setPolicy("denied");
             return { ...catalog, distributionId: id };
           },
           worker: async () => channel(entry.item, pin, lifetime, entry.item.pin),
