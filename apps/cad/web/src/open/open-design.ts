@@ -124,6 +124,8 @@ export class OpenDesign implements OpenSession {
 
   run = this.#commands.run;
   measure = this.#commands.measure;
+  /** A file of bodies in view, in another format. */
+  export = this.#commands.export;
   prepareFaceRepair = this.#commands.prepareFaceRepair;
   previewExtrude = this.#commands.previewExtrude;
   previewCut = this.#commands.previewCut;
@@ -132,9 +134,7 @@ export class OpenDesign implements OpenSession {
   redo = this.#commands.redo;
 
   /** Its `.cad` file as it is now, with its last shapes. Undefined when there cannot be one. */
-  pack() {
-    return this.#worker?.pack() ?? Promise.resolve(undefined);
-  }
+  pack = () => this.#worker?.pack() ?? Promise.resolve(undefined);
 
   /** `file` is in Library now as that revision. Changes since it was packed stay unsaved. */
   setSaved(saved: SavedDesign, file: Blob) {

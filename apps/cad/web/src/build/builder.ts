@@ -5,6 +5,7 @@ import { parameterValues } from "../design/formula/parameters";
 import { sourcesOf } from "../design/references";
 import type { StepTypes } from "../design/step-types";
 import type { Body, BodyDrawing, Engine, Topology } from "../engine/engine";
+import { writeExport } from "../export/write";
 import type { Files } from "../package/package";
 import type { BuildStep } from "./build-step";
 import { CUT_UNAVAILABLE, cutPreviewSite, cutSites, drawCut } from "./cut-preview";
@@ -129,6 +130,10 @@ export class Builder {
   measure(picks: unknown) {
     return measure(this.engine, this.#shown.bodies, (body) => this.#topologyOf(body), picks);
   }
+
+  /** A file of solids in view. */
+  write = (...given: Parameters<typeof writeExport> extends [unknown, unknown, ...infer Rest] ? Rest : never) =>
+    writeExport(this.engine, this.#shown.bodies, ...given);
 
   previewExtrude(design: Design, input: unknown) {
     return drawExtrusion(this.engine, this.#shown.sketches, design, input, DRAWN_WITHIN);
