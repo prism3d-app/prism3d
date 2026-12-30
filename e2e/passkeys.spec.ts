@@ -19,6 +19,34 @@ async function holdsPasskeys(page: Page) {
   });
 }
 
+async function extendSharedSignIn(page: Page) {
+  const endpoint = "/api/session/browser";
+  // Bring forward only the warning displayed by the browser. The actual renewal
+  // still has to succeed through the bundled proxy against a real Host session.
+  await page.route(`**${endpoint}`, async (route) => {
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    const timing = await response.json();
+    expect(timing.mode).toBe("shared");
+    const now = Date.parse(response.headers()["date"] ?? "");
+    await route.fulfill({ response, json: { ...timing, idle_deadline: new Date(now + 90_000).toISOString() } });
+  });
+  await page.reload();
+  const warning = page.getByRole("heading", { name: "Still there?" });
+  await expect(warning).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(warning).toBeVisible();
+  const renewed = page.waitForResponse((response) => new URL(response.url()).pathname === `${endpoint}/extend`);
+  await page.getByRole("button", { name: "Stay signed in" }).click();
+  const outcome = await renewed;
+  expect(outcome.status()).toBe(200);
+  expect(outcome.headers()["set-cookie"]).toBeUndefined();
+  await expect(warning).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Release updates" })).toBeVisible();
+  await page.unroute(`**${endpoint}`);
+  await page.setViewportSize({ width: 1280, height: 800 });
+}
+
 test("someone invited joins with a passkey, then signs in with it again", async ({ page, browser }) => {
   await signIn(page);
   await page.goto("/settings");
@@ -42,10 +70,13 @@ test("someone invited joins with a passkey, then signs in with it again", async 
   await grace.goto("about:blank");
   await context.clearCookies();
   await grace.goto("/login?next=/settings");
+  await expect(grace.getByRole("checkbox", { name: "Remember this browser for 14 days" })).not.toBeChecked();
   await grace.getByRole("button", { name: "Sign in with a passkey" }).click();
   await expect(grace).toHaveURL("/settings");
   await expect(grace.getByRole("heading", { name: "Release updates" })).toBeVisible();
   await expect(assistant(grace)).toHaveCount(0);
+  expect((await context.cookies()).find(({ name }) => name === "prism3d_session")?.expires).toBe(-1);
+  await test.step("extend a shared session explicitly without changing its cookie", () => extendSharedSignIn(grace));
 
   // The bundled Projects service accepts the same Prism3D passkey session, without a second login.
   const projects = await grace.request.get("/api/projects/health", {
@@ -59,9 +90,13 @@ test("someone invited joins with a passkey, then signs in with it again", async 
   await grace.goto("about:blank");
   await context.clearCookies();
   await grace.goto("/login?next=//example.com/");
+  await grace.getByRole("checkbox", { name: "Remember this browser for 14 days" }).check();
   await grace.getByRole("button", { name: "Sign in with a passkey" }).click();
   await expect(grace.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
   expect(new URL(grace.url()).host).toBe(new URL(test.info().project.use.baseURL ?? "").host);
+  expect((await context.cookies()).find(({ name }) => name === "prism3d_session")?.expires).toBeGreaterThan(
+    Date.now() / 1000,
+  );
   await context.close();
 });
 

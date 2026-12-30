@@ -23,6 +23,7 @@ export type SignInChoices = {
 const failed = "Sign-in did not finish. Nothing was saved. Try again.";
 
 const messages: Record<string, string> = {
+  "session-ended": "This shared browser session ended. Sign in again to return to the page you were on.",
   denied: failed,
   unavailable: failed,
   unknown: "That account or passkey is not part of this workshop yet. Enter an invite code from someone in it.",

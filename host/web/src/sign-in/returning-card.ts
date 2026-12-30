@@ -16,8 +16,24 @@ export function hasChoices({ passkeys, hosted, providers, setup }: SignInChoices
   return passkeys || providers.length > 0 || (hosted && !setup);
 }
 
-export function returningMethods({ hosted, passkeys, providers }: SignInChoices, actions: Actions) {
+export function rememberInput(card: HTMLElement) {
+  return card.querySelector<HTMLInputElement>("input[name='remember']");
+}
+
+function rememberBrowser(disabled: boolean) {
   return html`
+    <label class="checkbox">
+      <input type="checkbox" name="remember" autocomplete="off" aria-describedby="remember-browser-hint" ?disabled=${disabled} />
+      Remember this browser for 14 days
+    </label>
+    <p id="remember-browser-hint">Leave off on a shared computer.</p>
+  `;
+}
+
+export function returningMethods({ hosted, passkeys, providers }: SignInChoices, actions: Actions) {
+  const browserChoice = passkeys || hosted === true;
+  return html`
+    ${browserChoice ? rememberBrowser(actions.busy) : nothing}
     <div class="continues">
       ${
         passkeys
@@ -30,15 +46,20 @@ export function returningMethods({ hosted, passkeys, providers }: SignInChoices,
           : nothing
       }
       ${hosted ? hostedMethods("Continue", actions.busy, actions.hosted) : nothing}
-      ${directMethods(providers, hosted === true, actions)}
+      ${directMethods(providers, hosted === true, browserChoice, actions)}
     </div>
   `;
 }
 
-function directMethods(providers: SignInChoices["providers"], hosted: boolean, actions: Actions) {
+function directMethods(
+  providers: SignInChoices["providers"],
+  hosted: boolean,
+  browserChoice: boolean,
+  actions: Actions,
+) {
   return html`
     ${
-      hosted && providers.length > 0
+      browserChoice && providers.length > 0
         ? html`<p>The browser choice does not apply to workshop-configured providers.</p>`
         : nothing
     }

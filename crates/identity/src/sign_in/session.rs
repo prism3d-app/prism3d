@@ -229,8 +229,8 @@ pub(super) async fn issue(
             // prove a fresh, interactive authentication.
             direct_proof_at: matches!(way, Way::Passkey(_)).then_some(now),
         },
-        // Keep the release's existing remembered-cookie behavior until the
-        // browser mode selection is available on the sign-in screen.
+        // Enrollment and directly configured providers do not use the
+        // returning passkey or hosted sign-in browser choice.
         Mode::Personal,
         now,
     )

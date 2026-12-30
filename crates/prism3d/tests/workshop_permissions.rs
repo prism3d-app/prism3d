@@ -56,7 +56,13 @@ fn id(value: &Value) -> Uuid {
 
 async fn login(app: &common::App, key: &mut Authenticator) -> String {
     let mut browser = Browser::new(app);
-    assert_eq!(browser.sign_in(key).await, StatusCode::NO_CONTENT);
+    assert_eq!(
+        browser
+            .return_with(key, &json!({"remember": true}))
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
     browser.session().unwrap()
 }
 

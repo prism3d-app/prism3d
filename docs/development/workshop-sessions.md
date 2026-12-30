@@ -173,8 +173,12 @@ does not renew the idle deadline. The store takes an existing Host transaction
 for mutations and does not grant access on its own. Host snapshot tests verify
 that session rows are not exported. Release sign-in issues an opaque cookie
 after committing the session. The Host refuses the old sealed session format,
-so browsers signed in before the cutover need to sign in again. The release
-still uses remembered sessions until the browser mode choice is implemented.
+so browsers signed in before the cutover need to sign in again. Returning
+passkey and hosted sign-in issue a shared session unless the caller explicitly
+opts in to remembering the browser. The passkey options request binds that
+choice to the ceremony. Setup, enrollment and directly configured providers
+do not use the returning sign-in checkbox. Shared sessions cannot change
+membership or manage credentials, even when the profile has the Admin role.
 
 The local Host exposes `GET /api/session/browser` for the current browser's
 mode and deadlines, with no identifiers or bearer. It is a read and never
@@ -183,8 +187,11 @@ origin and the non-simple `X-Prism3D-Session-Action: stay-signed-in` header.
 It rechecks the current grant and credential and locks the same session before
 advancing idle time. It cannot extend a personal browser, revive an expired
 or revoked session, or move the absolute deadline. The API changes neither
-cookie nor direct-proof time. This is the server contract for a future
-deliberate **Stay signed in** action, not a poll or a release UI change.
+cookie nor direct-proof time. The signed-in shell reads that window and uses
+the Host response's `Date` header to schedule a warning. Only the explicit
+**Stay signed in** button sends the renewal request. When idle reaches the
+absolute limit, the shell offers sign-out but no renewal. A local countdown
+does not authorize anything; the Host still decides whether to deny access.
 
 Admission rechecks the stored session, current grant and exact sign-in method.
 Cookie-based write rechecks apply the same configured-provider and issuer

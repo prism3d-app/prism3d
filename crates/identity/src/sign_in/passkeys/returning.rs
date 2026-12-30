@@ -17,7 +17,8 @@ use crate::sign_in::{passkey_store, relying_party::relying_party, session};
 
 #[derive(Deserialize)]
 pub(super) struct Options {
-    remember: Option<bool>,
+    #[serde(default)]
+    remember: bool,
 }
 
 pub(super) async fn options(
@@ -27,10 +28,7 @@ pub(super) async fn options(
     let Some(party) = relying_party(&state) else {
         return refused(StatusCode::NOT_FOUND, "unavailable");
     };
-    let remember = body
-        .and_then(|Json(body)| body.remember)
-        .unwrap_or_else(|| state.hosted_approvals.is_none());
-    let mode = if remember {
+    let mode = if body.is_some_and(|Json(body)| body.remember) {
         Mode::Personal
     } else {
         Mode::Shared
