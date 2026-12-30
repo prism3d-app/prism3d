@@ -22,7 +22,7 @@ export async function openRelease(root: HTMLElement, product: Product) {
   try {
     runtime = await releaseRuntime();
   } catch {
-    shell.unavailable("This page");
+    shell.notice.unavailable("This page");
     return () => root.replaceChildren();
   }
   const guard = trackAccess(runtime, shell.view(runtime));
@@ -38,12 +38,10 @@ class ReleaseShell {
   readonly #main: HTMLElement;
   readonly #manifest;
   readonly #listeners = new AbortController();
-  readonly #notice: ShellNotice;
+  readonly notice: ShellNotice;
   readonly #last: LastPages;
   readonly #scroll: ScrollMemory;
   readonly #unsaved: UnsavedChanges;
-  /** The selected destination, kept while access is unverified. */
-  #current = "";
   #opened: { readonly route: ReleaseRoute | undefined; readonly address: string } | undefined;
   #session: { readonly access: Access; readonly runtime: BrowserRuntime } | undefined;
   #verified = false;
@@ -58,11 +56,11 @@ class ReleaseShell {
     const document = root.ownerDocument;
     this.#manifest = readReleaseManifest(document);
     this.#main = document.createElement("main");
-    this.#notice = new ShellNotice(this.#main);
+    this.notice = new ShellNotice(this.#main);
     this.#main.addEventListener("projects-destination", this.#select);
     this.#frame.product = product;
     this.#frame.append(this.#main);
-    this.#notice.status("Checking workshop access…");
+    this.notice.status("Checking workshop access…");
     root.replaceChildren(this.#frame);
     const { signal } = this.#listeners;
     this.#last = new LastPages(this.#manifest, signal, () => this.#verified);
@@ -82,8 +80,12 @@ class ReleaseShell {
     showOpenWork(this.#frame, runtime.openWork, this.#manifest, this.#listeners.signal);
     return {
       show: (access: Access) => this.#show(access, runtime),
+      checking: () => {
+        this.#forget();
+        this.notice.status("Checking workshop access…");
+      },
       failed: (status: FailureStatus, retry: () => void) => this.#failed(status, retry, runtime),
-      warning: this.#notice.warning,
+      warning: this.notice.warning,
       replaced: () => {
         this.#forget();
         this.root.replaceChildren();
@@ -91,25 +93,20 @@ class ReleaseShell {
     };
   }
 
-  unavailable(label: string) {
-    this.#notice.unavailable(label);
-  }
-
   #show(access: Access, runtime: BrowserRuntime) {
     this.#session = { access, runtime };
     this.#verified = true;
     if (this.#page) this.#attach(this.#page);
     else if (!this.#placing) this.#open(releaseRoute(this.#manifest, appPath(), access), runtime);
-    this.#frame.current = this.#current;
+    this.#frame.current = this.#opened?.route?.label ?? "";
     this.#frame.accessRole = access.role;
   }
 
   #open(route: ReleaseRoute | undefined, runtime: BrowserRuntime) {
     this.#opened = { route, address: pageAddress() };
     this.#last.remember();
-    this.#current = route?.label ?? "";
     this.#frame.navigationPath = appPath();
-    if (!route) return this.unavailable("This page");
+    if (!route) return this.notice.unavailable("This page");
     document.title = pageTitle(route, this.product);
     void this.#place(route, runtime);
   }
@@ -166,15 +163,15 @@ class ReleaseShell {
   };
 
   #failed(status: FailureStatus, retry: () => void, runtime: BrowserRuntime) {
-    this.#verified = false;
-    this.#frame.current = null;
-    this.#frame.accessRole = null;
     const ingress = isIngress();
     if (status !== 503) this.#forget();
-    else if (!ingress) this.#suspend(runtime);
-    else this.#discard();
+    else {
+      this.#unverified();
+      if (ingress) this.#discard();
+      else this.#suspend(runtime);
+    }
     const message = this.root.ownerDocument.createElement("div");
-    this.#notice.replace(message);
+    this.notice.replace(message);
     showAccessFailure(message, status, retry, ingress && this.product === "filament");
   }
 
@@ -203,11 +200,11 @@ class ReleaseShell {
   async #place(route: ReleaseRoute, runtime: BrowserRuntime) {
     const placing = Symbol(route.tag);
     this.#placing = placing;
-    this.#notice.status(`Loading ${route.label}…`);
+    this.notice.status(`Loading ${route.label}…`);
     const page = await placePublished(route.owner, route.tag).catch(() => undefined);
     if (this.#placing !== placing) return;
     if (!page) {
-      this.unavailable(route.label);
+      this.notice.unavailable(route.label);
       return;
     }
     const { product } = this;
@@ -221,7 +218,7 @@ class ReleaseShell {
       page.active = true;
       page.style.removeProperty("display");
     }
-    this.#notice.clear();
+    this.notice.clear();
     if (page.parentElement !== this.#main) this.#main.append(page);
   }
 
@@ -232,13 +229,18 @@ class ReleaseShell {
     const route = releaseRoute(this.#manifest, path, this.#session.access);
     this.#opened = { route, address: pageAddress() };
     if (route) document.title = pageTitle(route, this.product);
-    this.#current = route?.label ?? "";
-    this.#frame.current = this.#current;
+    this.#frame.current = route?.label ?? "";
     this.#frame.navigationPath = path;
   };
 
-  #forget = () => {
+  #unverified() {
     this.#verified = false;
+    this.#frame.current = null;
+    this.#frame.accessRole = null;
+  }
+
+  #forget = () => {
+    this.#unverified();
     this.#session = undefined;
     this.#discard();
     this.#last.forget();

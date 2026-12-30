@@ -153,7 +153,10 @@ async fn serve(state: AppState, mut socket: WebSocket, rate: Rate, options: Opti
     };
     let relay = async {
         let viewer = media.map(|source| rate.apply(state.cameras.watch(&source)));
-        http::relay(socket, viewer).await;
+        http::relay(socket, viewer, || async {
+            matches!(current(&state, &secret, &grant).await, Ok(true))
+        })
+        .await;
     };
     tokio::pin!(relay);
     // Don't poll the relay while revalidating, even if the client is slow.
@@ -175,7 +178,7 @@ async fn serve(state: AppState, mut socket: WebSocket, rate: Rate, options: Opti
 }
 
 async fn current(state: &AppState, secret: &str, grant: &Video) -> ApiResult<bool> {
-    let active = overlays::video(state, secret).await?;
     let key = video_key(state, grant.printer, grant.id).await?;
+    let active = overlays::video(state, secret).await?;
     Ok(active.id == grant.id && key.is_some_and(|k| grant.key == k))
 }

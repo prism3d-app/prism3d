@@ -4,8 +4,10 @@ import { fakeApi, resetFakeApi } from "../../../../../shared/web/__tests__/fake-
 import type { SignInChoices } from "../flow";
 import { mountSignIn } from "../mount";
 import type { Product } from "../product";
+import { passkeyBrowser, resetPasskeyBrowser } from "./passkey-browser";
 
 afterEach(resetFakeApi);
+afterEach(resetPasskeyBrowser);
 
 const provider = { id: "workshop", name: "Workshop" };
 const other = { id: "forge", name: "Forge" };
@@ -95,6 +97,33 @@ test("the only usable provider receives the requested return path without an int
   );
 });
 
+test("local setup shows the current origin without the return path or any credential", async () => {
+  passkeyBrowser();
+  open("?next=%2Fsettings", { providers: [], passkeys: true, setup: true, address: location.origin });
+  await screen.findByRole("button", { name: "Set up with a passkey" });
+  expect(screen.getByText(location.origin).textContent).toBe(location.origin);
+});
+
+test.each([
+  ["?stay=1", "signed-out"],
+  ["?next=%2Fsettings&error=session-ended", "session-ended"],
+] as const)("the local return card explains %s without asking for a profile", async (query, reason) => {
+  open(query, { providers: [], passkeys: true });
+  await screen.findByRole("button", { name: "Sign in with a passkey" });
+  const notice = screen.getByRole("status");
+  expect(notice.dataset["session"]).toBe(reason);
+  expect(notice.textContent?.trim().length).toBeGreaterThan(0);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByText("Have an invite code?").closest("details")?.open).toBe(false);
+  expect(screen.getByText("Adding a device?").closest("details")?.open).toBe(false);
+});
+
+test("staying on the login page is not by itself a sign-out confirmation", async () => {
+  open("?stay=1&next=%2Fsettings", { providers: [], passkeys: true });
+  await screen.findByRole("button", { name: "Sign in with a passkey" });
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
 test.each([
   ["?error=denied", "denied", false],
   ["?error=unknown", "unknown", true],
@@ -129,7 +158,8 @@ test.each([
 ] as const)(
   "uses the native provider setup form for %s without asking for a password",
   async (product, title, next) => {
-    const { api } = open(`?next=${next}`, { setup: true }, product);
+    passkeyBrowser();
+    const { api } = open(`?next=${next}`, { setup: true, passkeys: true }, product);
     await screen.findByRole("heading", { name: title });
     const setup = screen.getByRole("button", { name: "Set up with Workshop" });
     if (!(setup instanceof HTMLButtonElement) || !setup.form) throw new Error("Expected the provider setup form");
@@ -141,11 +171,12 @@ test.each([
     expect([setup.name, setup.value]).toEqual(["provider", "workshop"]);
     expect(within(form).getByRole("textbox", { name: "Setup code" })).toBeInstanceOf(HTMLInputElement);
     expect(within(form).getByRole("textbox", { name: "Your name" })).toBeInstanceOf(HTMLInputElement);
-    expect(screen.queryByRole("button", { name: /passkey/ })).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Set up with a passkey" }).disabled).toBe(false);
     expect(screen.queryByRole("link", { name: "Back to workshop" })).toBeNull();
     expect(fireEvent(form, new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: setup }))).toBe(
       true,
     );
+    expect(api.sent("POST", "/login/passkey/setup/options")).toEqual([]);
     expect(api.navigations()).toEqual([]);
   },
 );

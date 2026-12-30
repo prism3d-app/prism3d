@@ -12,7 +12,7 @@ use crate::database::lock;
 
 mod signup;
 pub use signup::join;
-pub(crate) use signup::{SignupCode, SignupKind, signup_code};
+pub(crate) use signup::{SignupCode, SignupKind, current_setup, provider_code, signup_code};
 
 /// The spool codes' alphabet: capitals and digits without 0, O, 1, I and L.
 const ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -63,8 +63,8 @@ pub fn profile_name(name: &str) -> Option<String> {
     (length > 0 && length <= NAME_LIMIT).then(|| name.to_string())
 }
 
-/// While no profile exists, replaces any setup code with a new one and returns it, to be printed
-/// in the log. Once a profile exists, removes any setup code and returns `None`.
+/// Rotate the startup code until initial enrollment commits. Never regenerate
+/// it on an initialized Host, even if the entire roster is later lost.
 pub async fn setup_code(pool: &Pool) -> Result<Option<String>, sqlx::Error> {
     let mut change = pool.begin().await?;
     lock_join_codes(&mut change).await?;
@@ -73,7 +73,7 @@ pub async fn setup_code(pool: &Pool) -> Result<Option<String>, sqlx::Error> {
         .and_where(Expr::col("kind").eq("setup"))
         .take();
     query_tx!(&mut change, delete, query_with, execute)?;
-    if any_profiles((&mut change).into()).await? {
+    if initialized((&mut change).into()).await? {
         change.commit().await?;
         return Ok(None);
     }
@@ -111,22 +111,20 @@ pub async fn good_code(pool: &Pool, code: &str) -> Result<Option<Uuid>, sqlx::Er
 
 fn matching_code(code: &str) -> SelectStatement {
     // Enrollment rechecks this decision when consuming the code.
-    Query::select()
-        .from("workshop_joinable_codes")
-        .and_where(Expr::col(("workshop_joinable_codes", "code_hash")).eq(code_hash(code)))
+    signup::joinable()
+        .and_where(Expr::col("code_hash").eq(code_hash(code)))
         .take()
 }
 
-/// True while no profile exists, so the next person in needs the setup code.
-pub async fn nobody(pool: &Pool) -> Result<bool, sqlx::Error> {
-    Ok(!any_profiles(pool.into()).await?)
+/// Only a positively identified fresh Host offers setup.
+pub(crate) async fn setup_due(pool: &Pool) -> sqlx::Result<bool> {
+    Ok(!initialized(pool.into()).await?)
 }
 
-pub(crate) async fn any_profiles(db: Read<'_, '_>) -> sqlx::Result<bool> {
+pub(crate) async fn initialized(db: Read<'_, '_>) -> sqlx::Result<bool> {
     let select = Query::select()
-        .expr(Expr::exists(
-            Query::select().expr(Expr::val(1)).from("profiles").take(),
-        ))
+        .column("initialized")
+        .from("workshop_local_state")
         .take();
     query_read!(db, select, query_scalar_with, fetch_one)
 }
@@ -207,12 +205,22 @@ pub enum Admission {
     CodeGone,
 }
 
-/// Finds the profile an identity is linked to, or uses up the code it brought to make one. Two
-/// arrivals of one identity take turns, so the second finds the first's link.
+/// A provider alone can return, accept an invitation or redeem an operator
+/// recovery code. Initial setup needs a verified local passkey as well.
 pub async fn admit(
     change: &mut Transaction<'_>,
     arrival: &Arrival<'_>,
 ) -> Result<Admission, sqlx::Error> {
+    admit_provider(change, arrival, None).await
+}
+
+/// The passkey ceremony allocated its own profile ID before the prompt.
+/// Only a new setup can claim it; never add a key to an existing link.
+pub(crate) async fn admit_provider(
+    change: &mut Transaction<'_>,
+    arrival: &Arrival<'_>,
+    setup_profile: Option<Uuid>,
+) -> sqlx::Result<Admission> {
     lock_arrival(change, arrival).await?;
     let select = Query::select()
         .column("profile_id")
@@ -227,8 +235,13 @@ pub async fn admit(
     let Some(code) = arrival.code else {
         return Ok(Admission::Unknown);
     };
-    let profile = Uuid::new_v4();
-    if !join(change, code, profile, arrival.name).await? {
+    let profile = setup_profile.unwrap_or_else(Uuid::new_v4);
+    let expected = if setup_profile.is_some() {
+        Expr::col("kind").eq("setup")
+    } else {
+        Expr::col("kind").is_in(["invite", "admin_recovery"])
+    };
+    if !signup::join_with_kind(change, code, Some(expected), profile, arrival.name).await? {
         return Ok(Admission::CodeGone);
     }
     let insert = Query::insert()

@@ -1,5 +1,7 @@
 //! Host enrollment and persistence without starting an installed app.
 
+#[path = "enrollment/initialization.rs"]
+mod initialization;
 #[path = "support/database.rs"]
 mod support;
 
@@ -55,8 +57,58 @@ async fn enroll(pool: &HostPool, subject: &str, code: Uuid) -> sqlx::Result<Uuid
     Ok(id)
 }
 
+// Exercise the Host store's code-consumption boundary. The HTTP tests
+// separately use a software authenticator for the WebAuthn exchange.
+async fn initial_profile(pool: &HostPool, subject: &str, code: Uuid) -> sqlx::Result<Option<Uuid>> {
+    let mut change = pool.begin().await?;
+    let id = Uuid::new_v4();
+    if !profiles::join(&mut change, code, id, subject).await? {
+        return Ok(None);
+    }
+    let key = Query::insert()
+        .into_table("passkeys")
+        .columns(["id", "profile_id", "credential_id", "credential", "label"])
+        .values_panic([
+            Uuid::new_v4().into(),
+            id.into(),
+            id.as_bytes().to_vec().into(),
+            serde_json::json!({}).into(),
+            "Device".into(),
+        ])
+        .take();
+    query_tx!(&mut change, key, query_with, execute)?;
+    let verified = arrival(subject, None);
+    let link = Query::insert()
+        .into_table("profile_sign_ins")
+        .columns([
+            "issuer",
+            "subject",
+            "profile_id",
+            "provider_name",
+            "link_id",
+        ])
+        .values_panic([
+            verified.issuer.into(),
+            subject.into(),
+            id.into(),
+            verified.provider_name.into(),
+            Uuid::new_v4().into(),
+        ])
+        .take();
+    query_tx!(&mut change, link, query_with, execute)?;
+    change.commit().await?;
+    Ok(Some(id))
+}
+
+async fn ada(pool: &HostPool) -> sqlx::Result<Uuid> {
+    Ok(initial_profile(pool, "Ada", setup(pool).await?)
+        .await?
+        .unwrap())
+}
+
 #[tokio::test]
-async fn setup_has_one_winner_even_with_two_verified_accounts() -> sqlx::Result<()> {
+async fn a_provider_alone_cannot_redeem_setup_and_only_one_registration_can_win() -> sqlx::Result<()>
+{
     let database = database().await;
     let pool = &database.pool;
     let code = setup(pool).await?;
@@ -68,13 +120,15 @@ async fn setup_has_one_winner_even_with_two_verified_accounts() -> sqlx::Result<
         admit(pool, &arrival("Ada", None)).await?,
         Admission::Unknown
     );
-    let ada = arrival("Ada", Some(code));
-    let grace = arrival("Grace", Some(code));
-    let (first, second) = tokio::try_join!(admit(pool, &ada), admit(pool, &grace))?;
-    assert!(matches!(
-        (first, second),
-        (Admission::Joined(_), Admission::CodeGone) | (Admission::CodeGone, Admission::Joined(_))
-    ));
+    assert_eq!(
+        admit(pool, &arrival("Ada", Some(code))).await?,
+        Admission::CodeGone
+    );
+    let (first, second) = tokio::try_join!(
+        initial_profile(pool, "Ada", code),
+        initial_profile(pool, "Grace", code)
+    )?;
+    assert_ne!(first.is_some(), second.is_some());
     let roles: Vec<String> = fixture_query!(
         pool,
         query_scalar,
@@ -120,7 +174,7 @@ async fn role(pool: &HostPool, profile: Uuid) -> sqlx::Result<String> {
 async fn invitation_rechecks_issuer_and_only_creates_a_user() -> sqlx::Result<()> {
     let database = database().await;
     let pool = &database.pool;
-    let admin = enroll(pool, "Ada", setup(pool).await?).await?;
+    let admin = ada(pool).await?;
     let first = profiles::new_code();
     let pending = profiles::new_code();
     let valid = Utc::now() + Duration::days(7);
@@ -155,7 +209,7 @@ async fn invitation_rechecks_issuer_and_only_creates_a_user() -> sqlx::Result<()
 async fn admin_recovery_does_not_take_over_an_identity() -> sqlx::Result<()> {
     let database = database().await;
     let pool = &database.pool;
-    let original = enroll(pool, "Ada", setup(pool).await?).await?;
+    let original = ada(pool).await?;
     let ada = arrival("Ada", None);
     let link = linked_session(pool, original, ada.issuer, ada.subject).await?;
     let old = bootstrap::recovery_code(pool).await.unwrap();
@@ -200,7 +254,7 @@ async fn device_codes_are_short_lived_owner_only_and_single_use() -> sqlx::Resul
 
     let database = database().await;
     let pool = &database.pool;
-    let owner = enroll(pool, "Ada", setup(pool).await?).await?;
+    let owner = ada(pool).await?;
     let mut tx = lock_owner(pool, owner).await?;
     let first = device_codes::make(&mut tx, Device, owner).await?;
     let second = device_codes::make(&mut tx, Device, owner).await?;
@@ -254,7 +308,7 @@ async fn device_codes_are_short_lived_owner_only_and_single_use() -> sqlx::Resul
 async fn personal_recovery_rolls_back_with_failed_enrollment() -> sqlx::Result<()> {
     let database = database().await;
     let pool = &database.pool;
-    let owner = enroll(pool, "Ada", setup(pool).await?).await?;
+    let owner = ada(pool).await?;
     let mut tx = lock_owner(pool, owner).await?;
     let backup = device_codes::make(&mut tx, device_codes::Kind::Recovery, owner).await?;
     tx.commit().await?;
@@ -331,7 +385,7 @@ async fn joinable(pool: &HostPool) -> sqlx::Result<Vec<String>> {
 async fn grants_and_credentials_survive_restart_not_removal() -> sqlx::Result<()> {
     let database = database().await;
     let pool = &database.pool;
-    let profile = enroll(pool, "Ada", setup(pool).await?).await?;
+    let profile = ada(pool).await?;
     let ada = arrival("Ada", None);
     let (link, _) = linked_session(pool, profile, ada.issuer, ada.subject).await?;
     let mut tx = lock_owner(pool, profile).await?;
@@ -343,16 +397,6 @@ async fn grants_and_credentials_survive_restart_not_removal() -> sqlx::Result<()
         "update profiles set access_version=3 where id=$1",
         profile
     )?;
-    fixture_query!(
-        execute,
-        pool,
-        "insert into passkeys(id,profile_id,credential_id,credential,label)
-         values($1,$2,$3,'{}','Device')",
-        Uuid::new_v4(),
-        profile,
-        &[1_u8][..],
-    )?;
-
     close(pool).await;
     let path = database.sqlite_path().unwrap_or_default();
     let reopened = HostPool::connect_existing(database.postgres_url(), &path).await?;

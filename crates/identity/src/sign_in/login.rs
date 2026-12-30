@@ -1,42 +1,22 @@
 //! Signing in: the login screen, the redirect to a provider, the callback, and signing out.
 //! These routes are open, because they are how a caller gets a session.
 
-use axum::Json;
-use axum::Router;
-use axum::extract::Form;
-use axum::extract::OriginalUri;
-use axum::extract::Query;
-use axum::extract::State;
+use axum::extract::{Form, OriginalUri, Query, State};
 use axum::http::HeaderMap;
-use axum::response::Html;
-use axum::response::IntoResponse;
-use axum::response::Response;
-use axum::routing::get;
-use axum::routing::post;
-use serde::Deserialize;
-use serde::Serialize;
+use axum::response::{Html, IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::cookie::Join;
-use super::cookie::LoginState;
-use super::cookie::Way;
-use super::cookie::login_state;
-use super::cookie::open_login_state;
-use super::cookie::random_token;
-use super::cookie::safe_next;
+use super::cookie::{
+    Join, LoginState, Way, login_state, open_login_state, random_token, safe_next,
+};
 use super::flow;
 use super::logout::logout;
-use super::profiles;
-use super::profiles::Admission;
-use super::profiles::Arrival;
-use super::provider::configured;
-use super::provider::consume_login_state;
-use super::session;
-use super::session::LOGIN_COOKIE;
-use super::session::admitted;
-use super::session::named_cookie;
-use super::session::set_login;
-use super::session::set_session;
+use super::profiles::{self, Admission, Arrival};
+use super::provider::{configured, consume_login_state};
+use super::session::{self, LOGIN_COOKIE, admitted, named_cookie, set_login, set_session};
 use crate::app::AppState;
 use crate::app::see_other;
 use crate::browser_sessions::Issued;
@@ -76,9 +56,9 @@ async fn login(
         Err(status) => return status.into_response(),
     }
     let providers = state.providers.as_slice();
-    let setup = match profiles::nobody(&state.pool).await {
+    let setup = match profiles::setup_due(&state.pool).await {
         Ok(setup) => setup,
-        Err(error) => return internal("profiles")(error).into_response(),
+        Err(error) => return internal("workshop initialization")(error).into_response(),
     };
     let passkeys = super::relying_party::relying_party(&state).is_some();
     let other_choice = setup || passkeys || state.hosted_approvals.is_some();
@@ -156,7 +136,7 @@ struct SignInChoices {
     providers: Vec<SignInChoice>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     hosted: bool,
-    /// True while no profile exists: the first person enters the setup code from the log.
+    /// True only until the first enrollment commits.
     setup: bool,
 }
 
@@ -167,9 +147,9 @@ struct SignInChoice {
 }
 
 async fn sign_in_choices(State(state): State<AppState>) -> ApiResult<Json<SignInChoices>> {
-    let setup = profiles::nobody(&state.pool)
+    let setup = profiles::setup_due(&state.pool)
         .await
-        .map_err(internal("profiles"))?;
+        .map_err(internal("workshop initialization"))?;
     let providers = state
         .providers
         .iter()
@@ -206,19 +186,35 @@ struct JoinForm {
     next: Option<String>,
 }
 
-/// Someone new enters a code and the name they chose, then signs in with a provider. The code is
-/// checked now and used up when the provider answers.
-async fn join(State(state): State<AppState>, Form(form): Form<JoinForm>) -> Response {
+/// Bind the purpose before leaving for the provider. Setup also requires a
+/// local passkey, so never start it at an origin that cannot register one.
+async fn join(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Form(form): Form<JoinForm>,
+) -> Response {
     let next = safe_next(form.next.as_deref());
     let Some(name) = profiles::profile_name(&form.name) else {
         return see_other(&login_error("name", &next), None);
     };
-    let code = match profiles::good_code(&state.pool, &form.code).await {
+    let (code, setup) = match profiles::provider_code(&state.pool, &form.code).await {
         Ok(Some(code)) => code,
         Ok(None) => return see_other(&login_error("code", &next), None),
         Err(error) => return internal("join code")(error).into_response(),
     };
-    begin(&state, form.provider, &next, Some(Join { code, name })).await
+    if setup
+        && (!super::origin::same_origin(&state.public_url, &headers)
+            || super::relying_party(&state).is_none())
+    {
+        return see_other(&login_error("address", &next), None);
+    }
+    begin(
+        &state,
+        form.provider,
+        &next,
+        Some(Join { code, name, setup }),
+    )
+    .await
 }
 
 /// Sends the browser to the provider with a fresh state, nonce, and PKCE verifier.
@@ -304,6 +300,17 @@ async fn finish(state: AppState, headers: &HeaderMap, params: CallbackParams) ->
     let Ok(identity) = flow::exchange(&state.http, provider, &grant, &login.nonce).await else {
         return denied();
     };
+    if let Some(join) = login.join.as_ref().filter(|join| join.setup) {
+        return super::passkeys::setup::confirmed(
+            &state,
+            join,
+            provider,
+            identity.subject,
+            &login.next,
+        )
+        .await
+        .unwrap_or_else(|kind| see_other(&login_error(kind, &login.next), None));
+    }
     let issued = match provider_session(
         &state,
         headers,

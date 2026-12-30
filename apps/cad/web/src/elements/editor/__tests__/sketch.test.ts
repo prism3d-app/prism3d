@@ -15,10 +15,6 @@ customElements.get("cad-editor") ?? customElements.define("cad-editor", element)
 
 afterEach(() => document.body.replaceChildren());
 
-function waitForSketchClose(editor: HTMLElement) {
-  return waitFor(() => expect(within(editor).queryAllByRole("form", { hidden: true }).length).toBe(0));
-}
-
 test("continuing a rounded chain reserves the round ID even if a client used a segment-style name", () => {
   const anchor = { plane: "xy", x: "0 mm", y: "0 mm" } as const;
   const segments = [
@@ -36,6 +32,11 @@ test("continuing a rounded chain reserves the round ID even if a client used a s
     }),
   ).toBe("segment_4");
 });
+
+// While the worker finishes, report presence rather than formatting the whole DOM on retry.
+function waitForSketchClose(editor: Element) {
+  return waitFor(() => expect(editor.querySelector(".cad-editor-sketch-card") === null).toBe(true));
+}
 
 async function mount(designValue = EMPTY_DESIGN, origin: ConstructorParameters<typeof OpenDesign>[2] = {}) {
   const design = new OpenDesign(

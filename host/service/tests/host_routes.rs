@@ -119,6 +119,7 @@ async fn local_host_validation_requires_the_exact_sqlx_history() {
             "saved stores",
             "hosted link cutoffs",
             "hosted link provider",
+            "workshop initialization",
         ]
     );
     support::fixture_query!(

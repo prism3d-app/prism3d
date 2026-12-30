@@ -216,6 +216,25 @@ function installedStores(profile?: string) {
   });
 }
 
+/** Check the durable marker together with code consumption, not just the public setup flag. */
+export function verifyFirstAdminSetup(stage: "pending" | "complete") {
+  const { project, backend } = composedSandbox();
+  const read = backend === "postgres" ? postgres : sqlite;
+  const query = `select
+    (select case when initialized then 1 else 0 end from workshop_initialization) as initialized,
+    (select count(*) from join_codes where kind = 'setup') as codes,
+    (select count(*) from profiles) as profiles,
+    (select count(*) from profile_sign_ins) as links,
+    (select count(*) from passkeys) as passkeys,
+    (select count(*) from browser_sessions) as sessions`;
+  const rows: unknown = JSON.parse(read(project, hosts.printers, query));
+  expect(rows, `First Admin setup: ${stage}`).toEqual([
+    stage === "pending"
+      ? { initialized: 0, codes: 1, profiles: 0, links: 0, passkeys: 0, sessions: 0 }
+      : { initialized: 1, codes: 0, profiles: 1, links: 1, passkeys: 1, sessions: 1 },
+  ]);
+}
+
 /** Check each native store, not just a health endpoint or the migration container's exit code. */
 export function verifyWorkshopDatabases(profile?: string) {
   const { project, backend } = profile === undefined ? composedSandbox() : reducedSandbox(profile);

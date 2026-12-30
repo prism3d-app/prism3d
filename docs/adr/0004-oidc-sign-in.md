@@ -59,7 +59,7 @@ Chosen option: "Passkeys on local profiles, joined with a one-time code, with pr
 - A signed-in person links a configured provider to their own profile by signing in with it, and can unlink one while the profile keeps another way in.
 
 **Codes:**
-- While no profile exists, the service prints a setup code in its log at start, such as `Setup code: 7KQM-2RX9-TB4H`. The first person enters it with the name they chose and makes a passkey, or signs in with a configured provider. That makes the first profile. The code works once, and never after a profile exists.
+- Until first setup commits, the service prints a setup code in its log at start, such as `Setup code: 7KQM-2RX9-TB4H`. The first person enters it with the name they chose and makes a local passkey, even if they first confirm a configured provider account. The Host records initialization with that profile. A setup code never works again, even if the roster later becomes empty.
 - A signed-in person can create an invite code. Whoever enters it gets a new profile the same way. An invite code works once, ends after seven days, and can be withdrawn before then.
 - A signed-in person can create a recovery code for someone else's profile, for when that person has lost every passkey. Entering it makes a new passkey on that profile, so their name and history stay. A recovery code works once and ends after one day.
 - Removing a profile withdraws the invite and recovery codes it made, and any code made for it.
@@ -231,7 +231,7 @@ Keep local passkeys and direct providers. Add [browser approval](../development/
 
 ~~Map verified administrators to Admin and regular users to Member.~~
 
-[#1429](https://github.com/prism3d-app/prism3d/issues/1429) implements the admission and role rules of [Private from first start](#private-from-first-start). Sign-in is unconditional. There is no policy setting, API or separate open-workshop check. A fresh SQLite or PostgreSQL installation starts private. Local setup requires the startup code and a passkey or configured provider; it creates the first **Admin**. Invitations create **Users**. Never nominate an existing profile, import an earlier alpha or interpret a failed lookup as permission to set up.
+[#1429](https://github.com/prism3d-app/prism3d/issues/1429) implements the admission and role rules of [Private from first start](#private-from-first-start). Sign-in is unconditional. There is no policy setting, API or separate open-workshop check. A fresh SQLite or PostgreSQL installation starts private. As specified in [ADR 0035](0035-workshop-and-creator-identities.md#passwordless-workshop-access), the first **Admin** needs the startup code and a verified local passkey. A provider link is optional. Invitations create **Users**. Never nominate an existing profile, import an earlier alpha or interpret a failed lookup as permission to set up.
 
 Only the local setup, sign-in, invitation and recovery flows and non-sensitive probes are public to visitors. A protected page returns through sign-in to a validated local destination. Never replay a write. Reject unauthenticated API, asset, media and stream requests without workshop data. Verify the profile and current [workshop permissions](../development/workshop-permissions.md) on the server. A User can monitor shared printers; operation, resource ownership and administration are separate checks.
 

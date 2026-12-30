@@ -37,15 +37,17 @@ kubectl -n inventory exec -it deployment/filament-inventory -c filament -- filam
 
 Scanning only opens the address. It does not sign you in or transfer the setup code. Compare the address shown by your browser with the one in the terminal. If the certificate is not trusted, stop before entering a code. The command prints no QR for an address that can only be used on the server.
 
-Until a profile exists, each start replaces the code. If you lost it, restart the sign-in service when it's safe. Don't share logs, codes or screenshots.
+Until first setup finishes, each start replaces the code. If you lost it, restart the sign-in service when it's safe. Don't share logs, codes or screenshots.
 
 ## Create the first profile
 
-1. Enter **Setup code** and **Your name**. Choose **Set up with a passkey** and follow the browser prompt, or use a [configured provider](help:help.sign-in-providers).
+1. On your own computer or phone, enter **Setup code** and **Your name**. Choose **Set up with a passkey** and follow the browser prompt. If you choose a [configured provider](help:help.sign-in-providers) instead, confirm your account, then choose **Make a passkey** back in the workshop. Setup isn't complete until you make this local passkey. It lets you sign in even when the provider is offline.
 2. Check that you can open **Settings → General → People** as Admin. Save a [personal recovery code](help:help.regain-access) and test a fresh sign-in before closing your first session.
 3. Check [Workshop sign-in](help:settings.sign-in) in a signed-out window. Open a bookmark to a workshop page. You should see sign-in before any workshop data.
 
-If the code fails, check the installation and newest log entry. Once setup succeeds, restarting won't issue another setup code. If you expected existing profiles but see setup, stop and [check the restored data](help:help.backups) before continuing.
+Cancelling the prompt doesn't use the code. Try again, or open the [workshop address](help:help.https-address) in a browser that supports passkeys and start over. If the code fails, check the installation and newest log entry.
+
+Once setup succeeds, restarting won't issue another setup code, even if no profiles remain. If [no Admin can sign in](help:help.regain-access), use the recovery instructions instead. If you expected existing profiles but see setup, stop and [check the restored data](help:help.backups) before continuing.
 
 ## Invite people and check permissions
 

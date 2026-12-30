@@ -15,7 +15,13 @@ Use your passkey at the [workshop address](help:help.https-address) or the provi
 
 For returning sign-in with a passkey or Prism3D Identity, check **Remember this browser for 14 days** only on a browser you trust. If you leave it unchecked, the session ends after 15 minutes of inactivity and lasts at most eight hours. Use the sidebar’s **Sign out** when you finish; closing a tab is not sign-out. The checkbox does not apply to providers configured directly by the workshop.
 
-The Workshop warns you two minutes before a shared session ends. Choose **Stay signed in** to reset the inactivity timer. This cannot extend the eight-hour limit. Save your work before the session ends.
+The Workshop warns you two minutes before a shared session ends. Choose **Stay signed in** to reset the inactivity timer. This cannot extend the eight-hour limit. Save your work before the session ends. If your session ends while a page is open, sign in again to return to that page. You don't need to enter your name or another setup code.
+
+**Sign out** ends the visit in other tabs using this browser too. It leaves your
+passkeys and sessions in other browsers alone. Save work in
+all tabs first. If you use Back or Forward to return to a workshop page, the
+workshop checks your access before showing it again. If it can't check, choose
+**Retry** when the connection returns. Unsaved edits may be gone.
 
 CAD edits on a shared browser are only in the open tab. Save to Library to keep them; they won’t be offered as drafts when you sign in again.
 

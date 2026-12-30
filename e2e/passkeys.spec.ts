@@ -1,24 +1,7 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { suspendUser } from "./owner-passkey";
 import { assistant, connection } from "./place-sensors";
-import { expectUnauthorized, signIn } from "./sign-in";
-
-/** Gives the browser a place to keep passkeys, as a phone or password manager would, that says yes at once. */
-async function holdsPasskeys(page: Page) {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("WebAuthn.enable");
-  const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
-    options: {
-      protocol: "ctap2",
-      transport: "internal",
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  });
-  return { cdp, authenticatorId };
-}
+import { expectUnauthorized, holdsPasskeys, signIn } from "./sign-in";
 
 async function extendSharedSignIn(page: Page) {
   const endpoint = "/api/session/browser";

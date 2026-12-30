@@ -37,7 +37,7 @@ pub async fn roster(pool: &Pool) -> Result<Vec<Profile>, Error> {
 pub async fn recovery_code(pool: &Pool) -> Result<String, Error> {
     let mut tx = pool.begin().await?;
     lock_join_codes(&mut tx).await?;
-    if !crate::profiles::any_profiles((&mut tx).into()).await? {
+    if !crate::profiles::initialized((&mut tx).into()).await? {
         return Err(Error::Conflict);
     }
     let delete = Query::delete()

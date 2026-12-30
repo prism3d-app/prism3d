@@ -83,7 +83,7 @@ export async function createPasskey(
   publicKey: PublicKeyCredentialCreationOptions,
   credentials: Prompt = navigator.credentials,
   signal?: AbortSignal,
-): Promise<{ kind: "created"; credential: Json } | { kind: "refused"; error: string }> {
+): Promise<{ kind: "created"; credential: Json } | { kind: "refused"; error: ReturnType<typeof refusal> }> {
   const credential = await ask(() =>
     credentials.create({
       ...(signal ? { signal } : {}),
@@ -199,19 +199,26 @@ export function attestationJson(credential: PublicKeyCredential): Json {
   };
 }
 
-async function postJson(path: string, body: unknown, signal?: AbortSignal): Promise<{ ok: boolean; body: Json }> {
+export async function postJson(
+  path: string,
+  body: unknown,
+  signal?: AbortSignal,
+): Promise<{ ok: boolean; status: number; body: Json }> {
   try {
     const response = await fetch(path, {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/json" },
       body: JSON.stringify(body),
+      mode: "same-origin",
       credentials: "same-origin",
+      redirect: "error",
+      cache: "no-store",
       ...(signal ? { signal } : {}),
     });
     const parsed: unknown = response.status === 204 ? null : await response.json().catch(() => null);
-    return { ok: response.ok, body: isJson(parsed) ? parsed : {} };
+    return { ok: response.ok, status: response.status, body: isJson(parsed) ? parsed : {} };
   } catch {
-    return { ok: false, body: { error: "unavailable" } };
+    return { ok: false, status: 0, body: { error: "unavailable" } };
   }
 }
 

@@ -2,6 +2,9 @@
 use super::*;
 use crate::machines_sql;
 
+#[path = "timelapse_library/access.rs"]
+mod access;
+
 const VIDEO: &[u8] = b"0123456789";
 
 fn endpoint(app: &App) -> String {

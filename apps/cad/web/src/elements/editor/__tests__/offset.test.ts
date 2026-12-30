@@ -9,7 +9,6 @@ import { OpenDesign } from "../../../open/open-design";
 import type { SketchInput } from "../../../sketch/sketch";
 import { element } from "../editor";
 import { chainInput, shapeAfter } from "../offset-input";
-import { closedForm } from "./closed-form";
 
 customElements.get("cad-editor") ?? customElements.define("cad-editor", element);
 
@@ -150,7 +149,7 @@ test("a saved rectangle is previewed outside and inside, and applying adds a new
     const run = spyOn(design, "run");
     await submit();
     await waitFor(() => expect(steps()).toHaveLength(2));
-    await closedForm(form, "Offset");
+    await waitFor(() => expect(form("Offset") === null).toBe(true));
     // The rectangle had no changes to save, so the only command is the one that adds the offset.
     expect(run).toHaveBeenCalledTimes(1);
     expect(steps()[0]?.input).toEqual(plate);
@@ -218,7 +217,7 @@ test("a new circle is replaced by its offset, then kept while another offset is 
     const run = spyOn(design, "run");
     await submit();
     await waitFor(() => expect(steps()).toHaveLength(2));
-    await closedForm(form, "Offset");
+    await waitFor(() => expect(form("Offset") === null).toBe(true));
     expect(run).toHaveBeenCalledTimes(2);
     expect(steps().map(({ name, input }) => [name, input["shape"], input["diameter"]])).toEqual([
       ["Sketch 1", "circle", "18 mm"],

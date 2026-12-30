@@ -83,6 +83,24 @@ test("the shell warns at two minutes and only an explicit action extends idle ti
   expect(api.navigations()).toEqual([]);
 });
 
+test("Sign out now submits while the warning is connected and immediately clears the visit", async () => {
+  fakeApi({
+    [`GET ${permissions}`]: access(),
+    [`GET ${browser}`]: () => windowEnding(minute),
+  });
+  const root = await open();
+  const button = screen.getByRole<HTMLButtonElement>("button", { name: "Sign out now" });
+  const form = button.form;
+  if (!form) throw new Error("Missing sign-out form");
+  using submit = spyOn(HTMLFormElement.prototype, "submit").mockImplementation(() =>
+    expect(form.isConnected).toBe(true),
+  );
+  expect(form.dispatchEvent(new SubmitEvent("submit", { cancelable: true, submitter: button }))).toBe(false);
+  expect(submit).toHaveBeenCalledTimes(1);
+  expect(form.isConnected).toBe(false);
+  expect(root.querySelector("settings-page")).toBeNull();
+});
+
 test("the eight-hour warning cannot renew and dismissing it doesn't prevent sign-out", async () => {
   const api = fakeApi({
     [`GET ${permissions}`]: access(),

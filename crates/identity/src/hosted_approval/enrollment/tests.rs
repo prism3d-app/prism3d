@@ -78,6 +78,9 @@ async fn setup_commits_the_first_admin_passkey_link_session_and_receipt() {
         world.complete(&mut setup, &passkey).await,
         Err(EnrollmentError::Approval(ApprovalError::Ended))
     ));
+    let remove = Query::delete().from_table("profiles").take();
+    query_pool!(&world.host.pool, remove, query_with, execute).unwrap();
+    assert!(!profiles::setup_due(&world.host.pool).await.unwrap());
 }
 
 #[tokio::test]

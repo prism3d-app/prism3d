@@ -7,7 +7,6 @@ import { OpenDesign } from "../../../open/open-design";
 import { MAX_CONSTRUCTION_LINES } from "../../../sketch/construction";
 import { pickPoint, placeLine, startConstruction } from "../construction-draft";
 import { element } from "../editor";
-import { closedForm } from "./closed-form";
 
 customElements.get("cad-editor") ?? customElements.define("cad-editor", element);
 
@@ -119,7 +118,7 @@ test("picked and typed construction lines preview, stay through a tool change, a
         },
       }),
     );
-    await closedForm(form, "Rectangle");
+    await waitFor(() => expect(form("Rectangle") === null).toBe(true));
     expect(design.drawing.bodies).toHaveLength(0);
   } finally {
     design.close();
@@ -172,7 +171,7 @@ test("a reopened sketch edits and removes its construction lines, and Escape kee
     expect(guides()).toEqual(["construction_1 5 2 9 -6"]);
     await submit("Rectangle");
     await waitFor(() => expect(first(design)?.input).toMatchObject({ construction: [{ ...axis, endX: "9 mm" }] }));
-    await closedForm(form, "Rectangle");
+    await waitFor(() => expect(form("Rectangle") === null).toBe(true));
     await waitFor(() => expect(design.shown.isBuilding).toBe(false));
 
     await press("Sketch 1");
@@ -207,7 +206,7 @@ test("an earlier sketch upgrades when it saves a construction line, and undo res
     await press("Done");
     await submit("Rectangle");
     await waitFor(() => expect(first(design)).toEqual(guided));
-    await closedForm(form, "Rectangle");
+    await waitFor(() => expect(form("Rectangle") === null).toBe(true));
     design.undo();
     await waitFor(() => expect(first(design)).toEqual(early));
   } finally {

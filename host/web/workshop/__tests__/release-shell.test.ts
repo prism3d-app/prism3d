@@ -215,6 +215,36 @@ test("a short local outage pauses the open Filament page and restores the same o
   expect(screen.queryByText(/Could not verify/)).toBeNull();
 });
 
+test("history cannot display a private page or its navigation before a fresh access check", async () => {
+  const api = fakeApi({ [permissions]: { body: user } });
+  await open("/settings");
+  const page = await placed("settings-page");
+  const runtime = runtimeFor(document);
+  const visit = runtime.sessionSignal;
+  expect(visit?.aborted).toBe(false);
+  const pending = Promise.withResolvers<{ status: number }>();
+  api.route(permissions, () => pending.promise);
+  fireEvent(window, Object.assign(new Event("pagehide"), { persisted: true }));
+  expect(page.isConnected).toBe(false);
+  expect(visit?.aborted).toBe(true);
+  const before = api.sent("GET", path).length;
+  fireEvent(window, new Event("focus"));
+  expect(api.sent("GET", path)).toHaveLength(before);
+  fireEvent(window, Object.assign(new Event("pageshow"), { persisted: true }));
+  expect(api.sent("GET", path)).toHaveLength(before + 1);
+  await screen.findByText("Checking workshop access…");
+  expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+  expect(document.querySelector("settings-page")).toBeNull();
+  pending.resolve({ status: 503 });
+  const retry = await accessRetry();
+  expect(runtime.session).toBeNull();
+  expect(api.navigations()).toEqual([]);
+  api.route(permissions, { body: user });
+  fireEvent.click(retry);
+  expect((await placed("settings-page")) === page).toBe(false);
+  expect(runtime.session?.access).toEqual(user);
+});
+
 test("a short local outage returns to the same Library screen and destination", async () => {
   const api = fakeApi({
     [permissions]: { body: user },

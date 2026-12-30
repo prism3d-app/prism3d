@@ -1,5 +1,7 @@
 //! The standalone sign-in host, exercised without Prism3D or an external provider.
 
+mod enrollment;
+
 use std::cell::{Cell, RefCell};
 use std::net::SocketAddr;
 use std::process::Command;
@@ -15,8 +17,10 @@ use html5ever::tokenizer::{
 };
 use prism3d_host::StartupError;
 use prism3d_identity::{Secrets, cookie, cookie_headers::SESSION_COOKIE, profiles, sign_in};
-use reqwest::{Client, Response, Url, header, redirect::Policy};
+use reqwest::{Client, header, redirect::Policy};
 use serde_json::{Value, json};
+
+pub(super) use enrollment::join;
 
 use super::migrations::relation_exists;
 use crate::support::{self, OwnerDatabase};
@@ -277,61 +281,6 @@ async fn provider() -> prism3d_identity::Provider {
     prism3d_identity::read_providers(&file, &secrets)
         .unwrap()
         .remove(0)
-}
-
-fn cookie(response: &Response) -> &str {
-    response.headers()[header::SET_COOKIE]
-        .to_str()
-        .unwrap()
-        .split(';')
-        .next()
-        .unwrap()
-}
-
-pub(super) async fn join(client: &Client, base: &str, code: &str) -> String {
-    let choices: Value = client
-        .get(format!("{base}/api/sign-in"))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-    assert_eq!(choices["setup"], true);
-    assert_eq!(choices["providers"][0]["name"], "Local");
-    let start = client
-        .post(format!("{base}/login/join"))
-        .form(&[
-            ("code", code),
-            ("name", "Ada"),
-            ("provider", choices["providers"][0]["id"].as_str().unwrap()),
-            ("next", "/filament/places"),
-        ])
-        .send()
-        .await
-        .unwrap();
-    let destination = Url::parse(start.headers()[header::LOCATION].to_str().unwrap()).unwrap();
-    let (_, state) = destination
-        .query_pairs()
-        .find(|(key, _)| key == "state")
-        .unwrap();
-    let callback = || {
-        client
-            .get(format!("{base}/login/callback"))
-            .query(&[("code", "mock"), ("state", state.as_ref())])
-            .header(header::COOKIE, cookie(&start))
-            .send()
-    };
-    let done = callback().await.unwrap();
-    assert_eq!(done.headers()[header::LOCATION], "/filament/places");
-    assert!(
-        !callback()
-            .await
-            .unwrap()
-            .headers()
-            .contains_key(header::SET_COOKIE)
-    );
-    cookie(&done).to_owned()
 }
 
 #[tokio::test]
@@ -619,7 +568,7 @@ async fn standalone_expired_admin_session_is_never_a_grant() {
 }
 
 #[tokio::test]
-async fn standalone_provider_enrollment_and_required_pages_share_one_session() {
+async fn standalone_removing_a_provider_revokes_its_session_but_not_the_setup_passkey_session() {
     let db = test_support::postgres().await;
     let host_pool = db.pool.clone().into();
     let inventory = OwnerDatabase::fresh().await;
@@ -636,7 +585,8 @@ async fn standalone_provider_enrollment_and_required_pages_share_one_session() {
         .unwrap();
     assert_eq!(count, 1);
     let code = profiles::setup_code(&host_pool).await.unwrap().unwrap();
-    let session = join(&client, base, &code).await;
+    let passkey = join(&client, base, &code).await;
+    let linked = enrollment::sign_in(&client, base, providers[0].id).await;
     server.server.abort();
     assert!((&mut server.server).await.unwrap_err().is_cancelled());
     let server = host(&db, &inventory, key, providers.clone()).await;
@@ -658,15 +608,16 @@ async fn standalone_provider_enrollment_and_required_pages_share_one_session() {
         assert_eq!(denied.headers()[header::LOCATION], location);
     }
     // No web build was supplied: a permitted request reaches the file service.
-    assert_eq!(
+    let page_status = async |session: &str| {
         page()
-            .header(header::COOKIE, &session)
+            .header(header::COOKIE, session)
             .send()
             .await
             .unwrap()
-            .status(),
-        404
-    );
+            .status()
+    };
+    assert_eq!(page_status(&passkey).await, 404);
+    assert_eq!(page_status(&linked).await, 404);
     // A restored issuer keeps the existing account, not its revoked session.
     assert!(sign_in::prepare(&host_pool, &[]).await.unwrap().is_none());
     assert!(
@@ -680,13 +631,6 @@ async fn standalone_provider_enrollment_and_required_pages_share_one_session() {
         .await
         .unwrap();
     assert_eq!(subject, "local-ada");
-    assert_eq!(
-        page()
-            .header(header::COOKIE, &session)
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        303
-    );
+    assert_eq!(page_status(&linked).await, 303);
+    assert_eq!(page_status(&passkey).await, 404);
 }

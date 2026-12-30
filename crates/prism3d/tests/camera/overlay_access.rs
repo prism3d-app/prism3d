@@ -444,10 +444,18 @@ async fn obs_receives_capped_usb_jpegs_only_until_the_link_is_revoked() {
 #[tokio::test]
 async fn without_a_frame_limit_obs_gets_the_original_rtsp_video() {
     let db = common::database().await;
-    let (address, _) = rtsp_camera().await;
+    let frames = Arc::new(tokio::sync::Semaphore::new(2));
+    let (address, _) = camera_sending(Order::Stepped(frames.clone())).await;
     let (admin, id) = workshop(&db, &format!("rtsp://{SIGN_IN}@{address}/stream")).await;
     let link = grant(&admin, id, &["status"], true).await;
     let obs = common::with_cookie(&admin, None).await;
+    // Warm the shared reader. A control viewer proves the revoked viewer's
+    // next fragment actually reached the relay, rather than the source dying.
+    let mut control = watch(&admin, id).await;
+    assert!(matches!(next(&mut control).await, Message::Text(_)));
+    assert_eq!(first_box(&next(&mut control).await), "ftyp");
+    assert_eq!(first_box(&next(&mut control).await), "moof");
+    let started = tokio::time::Instant::now();
     let mut socket = stream(&obs, "", Some(&link.token)).await;
     let Message::Text(codec) = next(&mut socket).await else {
         panic!("expected the H.264 codec first");
@@ -457,5 +465,12 @@ async fn without_a_frame_limit_obs_gets_the_original_rtsp_video() {
     assert_eq!(first_box(&next(&mut socket).await), "ftyp");
     assert_eq!(first_box(&next(&mut socket).await), "moof");
     revoke(&admin, &link).await;
-    within(Duration::from_secs(3), closed(socket, true)).await;
+    frames.add_permits(1);
+    assert_eq!(first_box(&next(&mut control).await), "moof");
+    let idle = Duration::from_secs(2);
+    within(idle, closed(socket, false)).await;
+    assert!(
+        started.elapsed() < idle,
+        "must close before the first OBS idle check"
+    );
 }

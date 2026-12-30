@@ -178,6 +178,30 @@ and drops queued events. A reconnect requires fresh admission. The opening
 comment and heartbeat carry no workshop data. Machine clients and Spoolman
 do not use this browser stream.
 
+For printer cameras, sharing the source reader does not share a grant.
+After waiting for media, check the original source and session before
+handing each MJPEG part or WebSocket message to the transport, including
+cached headers and frames. Check a fallback against the selected camera,
+not against the fallback URL alone. Buddy3D rechecks its personal target;
+OBS uses only its own expiring link and selected camera. Refusal or
+unavailable authority ends that viewer, not the shared feed or a print.
+
+The cost scales with **delivered** frames per viewer. Each shared camera
+delivery reads the Machines selection and checks the current Host session.
+Neither check holds a database connection while waiting for the next frame
+or writing to the network. Frame-rate limits apply before these checks.
+Periodic checks also close quiet streams; they do not authorize the next
+frame. Already transmitted bytes cannot be recalled.
+
+For saved printer media, recheck the original session and grant after
+preparing the response, including `HEAD` and range metadata. Check again
+after reading each body chunk, even the first buffered picture or short
+seek. A lost grant or unavailable Host after headers must fail the body,
+not report a successful short download. The rule applies to inline and
+managed recordings (Admin only) and current job plate images and finish
+photos (both roles). It does not change the private encoder's storage
+access, stop a recording or delete a clip.
+
 The wider requirements also cover future sessions, subscriptions and dispatch:
 
 - Do not cache session decisions or private responses across visitors. Use `private, no-store` on browser APIs and private media. The admitting host checks new connections and reconnects. Bind each stream to the exact session and resource. Stop delivery on revocation or expiry; a [change stream](../adr/0020-server-data-and-change-stream.md#end-delivery-on-revocation) carrying only invalidations is not exempt. Follow the [session invalidation rules](workshop-sessions.md#revocation-and-recovery).
@@ -193,14 +217,17 @@ The wider requirements also cover future sessions, subscriptions and dispatch:
 ## First startup
 
 On a fresh local installation, `prism3d-identity` issues a startup code. Redeem it
-with a passkey or a configured provider to create the first Admin. No nomination,
+with a verified local passkey to create the first Admin. A configured provider
+can also be linked during setup, but cannot replace the passkey. No nomination,
 upgrade or automatic deletion of earlier alpha data. Never enter setup because a
 query failed, a provider went offline, the roster is inaccessible or no Admin can
 sign in. Do not substitute an empty Host database beside existing owners.
 
-The proposed [setup and invitation transitions](workshop-sessions.md#setup-and-invitations)
-go further: require a local passkey even after provider verification and commit the
-installation's initialized state, first Admin, passkey and code consumption together.
+The [setup transaction](workshop-sessions.md#setup-and-invitations) saves the
+first Admin, passkey, optional provider link, browser session and durable
+initialization marker together with code consumption. After that, an empty
+roster cannot enable setup. Only an initialized local Host can issue an operator
+recovery code. Missing or contradictory initialization evidence blocks both paths.
 
 ## Recovery
 

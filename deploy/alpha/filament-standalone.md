@@ -22,7 +22,8 @@ docker compose -f compose.filament.yaml logs filament | grep 'Setup code'
 
 Open <http://localhost:18080/login> in a separate browser profile. Cookies
 on `localhost` are shared across ports. Use the newest setup code and enroll a
-passkey or sign in with a configured provider to create the first Admin. Keep
+local passkey to create the first Admin. If you choose a configured provider,
+make the passkey when you return from that provider. Keep
 the log private. No visitor becomes Admin just by opening the app.
 
 Sign-in is required even to browse stock. Open `/` to go to **My spools**.
