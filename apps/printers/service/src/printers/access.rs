@@ -103,9 +103,9 @@ async fn saved_media(
                     return Ok::<_, axum::Error>(None);
                 };
                 // Fail (and drop) the stream rather than claiming a complete download.
-                confirm(&state, &headers, &actor)
-                    .await
-                    .map_err(|_| axum::Error::new("media access ended"))?;
+                if confirm(&state, &headers, &actor).await.is_err() {
+                    return Err(axum::Error::new("media access ended"));
+                }
                 Ok(Some((bytes, (chunks, state, headers, actor))))
             },
         ))
