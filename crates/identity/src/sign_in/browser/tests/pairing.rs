@@ -4,6 +4,7 @@ use test_support::Authenticator;
 use webauthn_rs::prelude::PublicKeyCredential;
 
 mod limits;
+mod transactions;
 mod unavailable;
 
 fn headers(issued: Option<&Issued>) -> HeaderMap {

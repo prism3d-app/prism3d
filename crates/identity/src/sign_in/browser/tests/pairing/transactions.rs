@@ -1,0 +1,252 @@
+//! Race and rollback at the HTTP completion boundary. The synthetic browser
+//! holds its own proofs so we can replay a lost response without a cookie jar.
+
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use serde_json::json;
+
+use super::*;
+
+struct Approved {
+    world: Workshop,
+    person: Issued,
+    confirmation: Uuid,
+    request: Uuid,
+    device: Requester,
+    cookie: String,
+    attempt: Value,
+}
+
+impl Approved {
+    async fn new(purpose: Purpose) -> Self {
+        let world = Workshop::start().await;
+        let guest = headers(None);
+        let site = Pairing::new(&world.host, &guest).unwrap();
+        let device = requester(1, 2);
+        let start = site.start(&device, purpose).await.unwrap();
+        let (mut key, confirmation) = approving_key(&world).await;
+        let person = world.issue(Mode::Personal, Duration::zero()).await;
+        let owner = headers(Some(&person));
+        let reviewer = Pairing::new(&world.host, &owner).unwrap();
+        let review = reviewer.review(&start.code).await.unwrap();
+        let assertion = sign(&mut key, &review);
+        reviewer.approve(review, assertion).await.unwrap();
+        let request = start.id;
+        let cookie = format!(
+            "prism3d_pairing_{}={}",
+            request.simple(),
+            URL_SAFE_NO_PAD.encode([1; 32])
+        );
+        let attempt =
+            json!({"id":request,"purpose":purpose,"tab_proof":URL_SAFE_NO_PAD.encode([2;32])});
+        Self {
+            world,
+            person,
+            confirmation,
+            request,
+            device,
+            cookie,
+            attempt,
+        }
+    }
+
+    fn post(&self, action: &str, body: &Value) -> reqwest::RequestBuilder {
+        self.world
+            .client
+            .post(format!("{}/login/pairing/{action}", self.world.url))
+            .header(header::ORIGIN, ORIGIN)
+            .header("x-workshop-pairing", "browser")
+            .header(header::COOKIE, &self.cookie)
+            .json(body)
+    }
+
+    async fn registration(&self) -> (Value, Authenticator) {
+        let reply = self.post("options", &self.attempt).send().await.unwrap();
+        assert_eq!(reply.status(), StatusCode::OK);
+        let options: Value = reply.json().await.unwrap();
+        let mut key = Authenticator::new(ORIGIN);
+        let mut body = self.attempt.clone();
+        body["ceremony"] = options["ceremony"].clone();
+        body["credential"] = key.create(&options);
+        (body, key)
+    }
+
+    async fn refused(&self, body: &Value, status: StatusCode) {
+        let response = self.post("complete", body).send().await.unwrap();
+        assert_eq!(response.status(), status);
+        assert!(!response.headers().contains_key(header::SET_COOKIE));
+    }
+
+    async fn revoke(&self) {
+        let host = &self.world.host;
+        let mut tx = host.pool.begin().await.unwrap();
+        assert!(
+            browser_sessions::revoke(
+                &mut tx,
+                installation_id(&host.session_key),
+                PROFILE,
+                self.person.record.id,
+                Utc::now()
+            )
+            .await
+            .unwrap()
+        );
+        tx.commit().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn ambiguous_session_cookies_cannot_replace_a_signed_in_browser() {
+    let pair = Approved::new(Purpose::Session).await;
+    let previous = pair.person.secret.to_cookie();
+    let response = pair
+        .post("complete", &pair.attempt)
+        .header(
+            header::COOKIE,
+            format!("prism3d_session={previous}; prism3d_session=other"),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert!(!response.headers().contains_key(header::SET_COOKIE));
+    let guest = headers(None);
+    let site = Pairing::new(&pair.world.host, &guest).unwrap();
+    assert_eq!(
+        site.status(&pair.device, pair.request, Purpose::Session)
+            .await
+            .unwrap(),
+        State::Approved
+    );
+}
+
+#[tokio::test]
+async fn registration_cannot_switch_requests_or_tabs_after_options() {
+    let pair = Approved::new(Purpose::Passkey).await;
+    let (mut body, key) = pair.registration().await;
+    body["tab_proof"] = json!(URL_SAFE_NO_PAD.encode([9; 32]));
+    pair.refused(&body, StatusCode::FORBIDDEN).await;
+    body["tab_proof"] = pair.attempt["tab_proof"].clone();
+    let (other, _) = pair.registration().await;
+    body["ceremony"] = other["ceremony"].clone();
+    pair.refused(&body, StatusCode::FORBIDDEN).await;
+    assert!(
+        crate::sign_in::stored_passkey(&pair.world.host.pool, &key.credential_id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn sign_out_after_options_prevents_adding_the_new_passkey() {
+    let pair = Approved::new(Purpose::Passkey).await;
+    let (body, key) = pair.registration().await;
+    pair.revoke().await;
+    pair.refused(&body, StatusCode::GONE).await;
+    assert!(
+        crate::sign_in::stored_passkey(&pair.world.host.pool, &key.credential_id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn changed_approving_authority_cannot_issue_a_shared_session() {
+    for change in ["grant", "sign-in method", "confirmation key", "session"] {
+        let pair = Approved::new(Purpose::Session).await;
+        let pool = &pair.world.host.pool;
+        match change {
+            "grant" => revise_grant(pool).await,
+            "sign-in method" => remove_key(pool, PASSKEY).await,
+            "confirmation key" => remove_key(pool, pair.confirmation).await,
+            _ => pair.revoke().await,
+        }
+        pair.refused(&pair.attempt, StatusCode::GONE).await;
+    }
+}
+
+#[tokio::test]
+async fn a_failed_session_insert_rolls_back_the_passkey_and_the_consumption() {
+    let pair = Approved::new(Purpose::Passkey).await;
+    let pool = &pair.world.host.pool;
+    let (body, key) = pair.registration().await;
+    // Refuse only the final insert. The approving session must still be readable.
+    let block = "create unique index one_test_session on browser_sessions (profile_id)";
+    let restore = "drop index one_test_session";
+    match pool {
+        Pool::Sqlite(db) => sqlx::query(block)
+            .execute(db)
+            .await
+            .unwrap()
+            .rows_affected(),
+        Pool::Postgres(db) => sqlx::query(block)
+            .execute(db)
+            .await
+            .unwrap()
+            .rows_affected(),
+    };
+    pair.refused(&body, StatusCode::SERVICE_UNAVAILABLE).await;
+    assert!(
+        crate::sign_in::stored_passkey(pool, &key.credential_id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let guest = headers(None);
+    let site = Pairing::new(&pair.world.host, &guest).unwrap();
+    assert_eq!(
+        site.status(&pair.device, pair.request, Purpose::Passkey)
+            .await
+            .unwrap(),
+        State::Approved
+    );
+    match pool {
+        Pool::Sqlite(db) => sqlx::query(restore)
+            .execute(db)
+            .await
+            .unwrap()
+            .rows_affected(),
+        Pool::Postgres(db) => sqlx::query(restore)
+            .execute(db)
+            .await
+            .unwrap()
+            .rows_affected(),
+    };
+    let retry = pair.post("complete", &body).send().await.unwrap();
+    assert_eq!(retry.status(), StatusCode::NO_CONTENT);
+    assert_eq!(
+        crate::sign_in::stored_passkey(pool, &key.credential_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .profile,
+        PROFILE
+    );
+    pair.refused(&body, StatusCode::GONE).await;
+}
+
+#[tokio::test]
+async fn two_valid_passkey_prompts_cannot_enroll_two_credentials() {
+    let pair = Approved::new(Purpose::Passkey).await;
+    let (first, a) = pair.registration().await;
+    let (second, b) = pair.registration().await;
+    let (one, two) = tokio::join!(
+        pair.post("complete", &first).send(),
+        pair.post("complete", &second).send(),
+    );
+    let mut successes = 0;
+    for (response, key) in [(one.unwrap(), a), (two.unwrap(), b)] {
+        let won = response.status() == StatusCode::NO_CONTENT;
+        successes += usize::from(won);
+        if !won {
+            assert_eq!(response.status(), StatusCode::GONE);
+        }
+        assert_eq!(response.headers().contains_key(header::SET_COOKIE), won);
+        let stored = crate::sign_in::stored_passkey(&pair.world.host.pool, &key.credential_id)
+            .await
+            .unwrap();
+        assert_eq!(stored.is_some(), won);
+    }
+    assert_eq!(successes, 1);
+}

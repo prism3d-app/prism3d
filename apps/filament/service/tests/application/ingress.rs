@@ -225,6 +225,24 @@ async fn the_integration_socket_is_opt_in_and_a_core_outage_grants_nothing() {
 }
 
 #[tokio::test]
+async fn supervisor_ingress_does_not_mount_either_side_of_local_browser_pairing() {
+    let app = app().await;
+    let admin = browser(ADMIN);
+    for path in [
+        "/login/pairing/start",
+        "/login/pairing/status",
+        "/login/pairing/cancel",
+        "/login/pairing/options",
+        "/login/pairing/complete",
+        "/api/session/pairing/review",
+        "/api/session/pairing/approve",
+        "/api/session/pairing/deny",
+    ] {
+        expect(admin.post(format!("{}{path}", app.url)), 404).await;
+    }
+}
+
+#[tokio::test]
 async fn a_supervisor_host_never_qualifies_for_local_sign_in_or_admin_recovery() {
     let app = app().await;
     let mut settings = Settings::from_lookup(|name| match name {
