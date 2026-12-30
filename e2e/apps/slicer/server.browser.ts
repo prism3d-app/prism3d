@@ -190,10 +190,11 @@ test("a confirmed slice uploads one checked plate, reports progress and previews
     "Layer 2 of 2, Z 0.45 mm",
   );
   const details = page.getByRole("region", { name: "Plate estimates" });
+  const material = details.getByRole("list", { name: "Filament use" });
   await expect(details.getByText("1 h 24 min")).toBeVisible();
-  await expect(details.getByText("42 g")).toBeVisible();
-  await expect(details.getByText("3 g")).toBeVisible();
-  await expect(details.getByText("Unknown", { exact: true })).toBeVisible();
+  await expect(details.getByText("42 g", { exact: true })).toHaveCount(2);
+  await expect(material.getByText("3 g", { exact: true })).toBeVisible();
+  await expect(material.getByText("Unknown", { exact: true })).toBeVisible();
   await expect(details.getByText("Thin detail was skipped.")).toBeVisible();
   await expect(link).toHaveAttribute("download", "Plate-1.gcode");
   await page.getByRole("button", { name: "Back to plate" }).click();
