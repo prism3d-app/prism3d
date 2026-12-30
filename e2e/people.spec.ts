@@ -18,9 +18,10 @@ test("the person who set the workshop up invites someone, then withdraws the inv
     expect.objectContaining({ id: you, name: "Ada", workshop_role: "admin", sign_ins: ["Sandbox"] }),
   );
   const people = page.locator("section.people");
-  const ownActions = people.getByRole("article").filter({ has: page.getByRole("button", { name: "Add a device" }) });
+  const ownActions = people.getByRole("article").filter({ has: page.getByRole("link", { name: "Your sign-in" }) });
   await expect(ownActions).toHaveCount(1);
   await expect(ownActions).toHaveAccessibleName("Ada");
+  await expect(people.getByRole("button", { name: "Add a device" })).toHaveCount(0);
 
   // Reproduce an invite made by another browser since this one loaded the roster.
   const other = await page.request.post(invitesPath);

@@ -10,6 +10,30 @@ use reqwest::StatusCode;
 use serde_json::Value;
 use serde_json::json;
 
+#[tokio::test]
+async fn personal_settings_reads_only_the_caller_even_for_an_admin() {
+    let db = common::database().await;
+    let (app, _, ada) = ada_in(&db).await;
+    let (grace, _, _) = grace_joins(&app, &ada).await;
+    let (created, _) = call(&app, &ada, Method::POST, "/api/people/invites", None).await;
+    assert_eq!(created, StatusCode::CREATED);
+    let (_, roster) = call(&app, &ada, Method::GET, "/api/people", None).await;
+    assert_eq!(roster["people"].as_array().unwrap().len(), 2);
+    assert_eq!(roster["invites"].as_array().unwrap().len(), 1);
+    for (cookie, name) in [(ada, "Ada"), (grace, "Grace")] {
+        let (status, profile) =
+            call(&app, &cookie, Method::GET, "/api/people?scope=self", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(profile["invites"], json!([]));
+        let [only] = profile["people"].as_array().unwrap().as_slice() else {
+            panic!("Personal Settings must only return its own row");
+        };
+        assert_eq!(only["id"], profile["you"]);
+        assert_eq!(only["name"], name);
+        assert_eq!(only["passkeys"].as_array().unwrap().len(), 1);
+    }
+}
+
 async fn device_code(app: &common::App, session: &str) -> String {
     let (status, made) = call(app, session, Method::POST, "/api/people/device-code", None).await;
     assert_eq!(status, StatusCode::CREATED);

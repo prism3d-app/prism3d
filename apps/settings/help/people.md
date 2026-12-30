@@ -3,11 +3,11 @@ id: settings.people
 title: Manage people and devices
 ---
 
-Open **Settings → General**. An Admin sees **People** and can invite Users and change access. A User sees **My devices** instead. Only you can manage your own passkeys and recovery code.
+Open **Settings → General → Your sign-in** to see your own passkeys, linked accounts, and recovery controls. Admins open **Your sign-in** next to their name in **People**; Users choose **Manage your sign-in**. Only Admins can invite Users and change workshop access from **People**, and they cannot manage another profile’s passkeys or recovery.
 
 ## Add a device
 
-On a device where you’re signed in, choose **Add a device** beside your name. On the new device, open the sign-in page, expand **Adding a device?** and enter the one-time code before it expires. Create a passkey when prompted.
+On a remembered browser, sign in with your passkey and choose **Add a device** under **Your sign-in**. On the new device, open the sign-in page, expand **Adding a device?** and enter the one-time code before it expires. Create a passkey when prompted.
 
 Use **Rename** to give each passkey a name you recognize. If you lose a device, remove its passkey from the list. If you have only one passkey, add another before removing it.
 

@@ -236,8 +236,17 @@ test("a code from Add a device puts a second passkey on the profile, and a lost 
   await first.page.getByRole("button", { name: "Join with a passkey" }).click();
   await expect(first.page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
   await first.page.goto("/settings");
+  const personal = first.page.waitForResponse(
+    (response) => new URL(response.url()).searchParams.get("scope") === "self",
+  );
+  await first.page.getByRole("link", { name: "Manage your sign-in" }).click();
+  const account = await personal;
+  expect(account.status()).toBe(200);
+  expect((await account.json()).people).toMatchObject([{ name: "Hedy" }]);
+  await expect(first.page.getByRole("heading", { name: "Hedy · Your sign-in" })).toBeVisible();
   await first.page.getByRole("button", { name: "Add a device" }).click();
-  const code = (await first.page.locator("section.people").getByRole("status").locator("code").textContent()) ?? "";
+  const code =
+    (await first.page.locator("section.your-sign-in").getByRole("status").locator("code").textContent()) ?? "";
 
   const second = await newDevice(browser);
   await second.page.getByText("Adding a device?").click();
@@ -246,7 +255,7 @@ test("a code from Add a device puts a second passkey on the profile, and a lost 
   await expect(second.page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
 
   // The new device signs in as Hedy, who now has two passkeys; it removes the first as lost.
-  await second.page.goto("/settings");
+  await second.page.goto("/settings?view=your-sign-in");
   const keys = second.page.getByRole("list", { name: "Hedy's passkeys" }).getByRole("listitem");
   await expect(keys).toHaveCount(2);
   await keys.first().getByRole("button", { name: "Remove" }).click();

@@ -1,6 +1,6 @@
 import type { Access, Mutation, RequestContext } from "@prism3d/shared/runtime";
 import { host, json, refusal } from "../sign-in/session";
-import { type NewInvite, newInvite, type PersonalCode, personalCode, type Roster, roster } from "./roster";
+import { type NewInvite, newInvite, ownProfile, type PersonalCode, personalCode, type Roster, roster } from "./roster";
 
 export type Target = "profile" | "invite" | "passkey";
 
@@ -25,11 +25,11 @@ export const messages = {
   unchanged: "Nothing was changed. Try again.",
   unconfirmed: "The connection dropped, so the change could not be confirmed. The list shows what was saved.",
   last_profile: "Keep at least one Admin who can sign in. Promote another person first.",
-  last_passkey: "This is the last passkey on the profile. Remove the profile instead.",
+  last_passkey: "Add another passkey before removing this one.",
   bad_label: "A passkey's name needs 1 to 60 characters.",
   unread_invite: "The invite was made, but its code could not be shown. Withdraw it and make another.",
   unread_code: "The code was made, but it could not be shown. Make another.",
-  fresh_sign_in: "Sign out and sign in again before making a code.",
+  fresh_sign_in: "Sign out, then sign in again with your passkey and choose Remember this browser.",
   access_unconfirmed: "Could not confirm access. Reload to check what was saved.",
 };
 
@@ -121,12 +121,14 @@ async function write(change: Change, { request }: RequestContext): Promise<Resul
 function removed(status: number, target: Target): Result {
   if (status === 204 || status === 404) return { kind: "done" };
   if (status === 409) return notice(target === "passkey" ? "last_passkey" : "last_profile");
+  if (status === 403 && target === "passkey") return notice("fresh_sign_in");
   return notice("unchanged");
 }
 
 function renamed(status: number): Result {
   if (status === 204) return { kind: "done" };
   if (status === 400) return notice("bad_label");
+  if (status === 403) return notice("fresh_sign_in");
   return status === 404 ? { kind: "reload" } : notice("unchanged", true);
 }
 
@@ -149,7 +151,8 @@ export const changeRoster: Mutation<Change, Result> = {
   effects(result, change, cache) {
     if (result.kind === "done" && change.kind === "remove") {
       // A confirmed deletion stays gone even if the follow-up read fails.
-      cache.replace(roster, without(change.list, change.target, change.id));
+      const target = change.target === "passkey" ? ownProfile : roster;
+      cache.replace(target, without(change.list, change.target, change.id));
     }
     if (
       result.kind === "done" ||

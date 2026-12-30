@@ -13,13 +13,15 @@ const own = {
   passkeys: [],
 };
 
-/** An Admin with their own row, so People offers the Account recovery description. */
+/** An Admin with a profile for both the People and Your sign-in visits. */
 async function openAsAdmin(page: Page) {
-  await page.route("**/api/people", (route) => route.fulfill({ json: { you: own.id, people: [own], invites: [] } }));
+  await page.route(/\/api\/people(?:\?scope=self)?$/, (route) =>
+    route.fulfill({ json: { you: own.id, people: [own], invites: [] } }),
+  );
   return openSettings(page, "admin");
 }
 
-test("only your own Settings row shows a verified hosted sign-in method", async ({ page }) => {
+test("Your sign-in is private, separate from the Admin's People roster", async ({ page }) => {
   await page.route("**/api/people", (route) =>
     route.fulfill({
       json: {
@@ -29,19 +31,27 @@ test("only your own Settings row shows a verified hosted sign-in method", async 
       },
     }),
   );
+  await page.route("**/api/people?scope=self", (route) =>
+    route.fulfill({ json: { you: own.id, people: [own], invites: [] } }),
+  );
   await page.route("**/api/session/hosted-links", (route) =>
     route.fulfill({ json: { links: [{ id: "link", provider: "github" }], fresh_local_proof: false } }),
   );
   const unexpected = await openSettings(page, "admin");
+  const other = page.getByRole("article", { name: "Grace" });
+  await expect(other).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Linked accounts" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Your sign-in", exact: true }).click();
   const self = page.getByRole("article", { name: "Ada" });
   const linked = self.getByRole("list", { name: "Linked accounts" });
-  const other = page.getByRole("article", { name: "Grace" });
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await expect(linked.getByRole("listitem", { name: "GitHub" })).toBeVisible();
-    await expect(other.getByRole("heading", { name: "Linked accounts" })).toHaveCount(0);
+    await expect(other).toHaveCount(0);
     await expect(linked.getByRole("button")).toHaveCount(0);
   }
+  await page.locator(".settings-page-header").getByRole("link", { name: "General", exact: true }).click();
+  await expect(other).toBeVisible();
   expect(unexpected).toEqual([]);
 });
 
@@ -68,7 +78,8 @@ test("Learn more is a compact chip beside the card title, and keyboard-focusable
       expect(chip.y + chip.height / 2).toBeLessThan(title.y + title.height);
     }).toPass();
   }
-  const people = page.getByRole("region", { name: "People" });
+  await page.getByRole("link", { name: "Your sign-in", exact: true }).click();
+  const people = page.getByRole("region", { name: "Ada · Your sign-in" });
   await people.getByRole("button", { name: "Help for Account recovery" }).press("Enter");
   await page.keyboard.press("Tab");
   const action = people.getByRole("button", { name: "Learn more" }).last();
@@ -82,6 +93,7 @@ test("Learn more is a compact chip beside the card title, and keyboard-focusable
 
 test("a setting's ? is a superscript after its label and its description opens under it", async ({ page }) => {
   await openAsAdmin(page);
+  await page.getByRole("link", { name: "Your sign-in", exact: true }).click();
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
     const question = page.getByRole("button", { name: "Help for Account recovery" });
@@ -128,8 +140,9 @@ test("a setting's ? is a superscript after its label and its description opens u
 
 test("account help dismisses other popovers and can be closed without issuing a recovery code", async ({ page }) => {
   const unexpected = await openAsAdmin(page);
+  await page.getByRole("link", { name: "Your sign-in", exact: true }).click();
   const recovery = page.getByRole("button", { name: "Help for Account recovery" });
-  // General has only one description now. Open an unrelated native popover to check mutual exclusion.
+  // Open an unrelated native popover to check mutual exclusion.
   const other = await page.evaluateHandle(() => {
     const panel = document.createElement("div");
     panel.popover = "auto";
@@ -147,7 +160,7 @@ test("account help dismisses other popovers and can be closed without issuing a 
   await page.setViewportSize({ width: 390, height: 844 });
   await recovery.click();
   await expect(tip).toBeInViewport({ ratio: 1 });
-  await page.getByRole("heading", { name: "People" }).click();
+  await page.getByRole("heading", { name: "Ada · Your sign-in" }).click();
   await expect(tip).toHaveCount(0);
   await expect(page.getByRole("status").locator("code")).toHaveCount(0);
   expect(unexpected).toEqual([]);
@@ -160,7 +173,8 @@ test("Settings keeps platform categories without contributors and never probes S
   await expect(categories.getByRole("link")).toHaveText(["General", "Storage"]);
   await expect(categories.getByRole("link", { name: "General" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("navigation", { name: "Main" })).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "Sign-in" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Sign-in", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Your sign-in", exact: true })).toBeVisible();
   await categories.getByRole("link", { name: "Storage" }).press("Enter");
   const notice = page.locator("#storage").getByRole("status");
   await expect(notice).toHaveAttribute("data-state", "user");

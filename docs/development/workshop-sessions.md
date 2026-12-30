@@ -188,6 +188,13 @@ browser-local drafts and remembered edit locks only on verified personal
 browsers. Shared and unverified browsers keep open edits in memory and can
 still explicitly save a revision to Library.
 
+Settings → General → **Your sign-in** uses `GET /api/people?scope=self`.
+The Host limits that response to the caller and omits invitation rows even
+for an Admin. Personal credential changes still use the owner-only device
+routes; live browser access and recent proof are checked there, not inferred
+from which buttons the UI shows. The personal visit is not available through
+Home Assistant ingress.
+
 `POST /api/session/browser/extend` requires the configured
 origin and the non-simple `X-Prism3D-Session-Action: stay-signed-in` header.
 It rechecks the current grant and credential and locks the same session before

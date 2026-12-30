@@ -149,13 +149,13 @@ test("the current Settings visit places one Help panel and only explicit Learn m
 
 test.each([
   { name: "People", card: "people", session: admin },
-  { name: "My devices", card: "people", session: user },
+  { name: "Your sign-in", card: "people", session: user, path: "/settings?view=your-sign-in" },
   { name: "Home Assistant", card: "home-assistant", session: admin },
   { name: "AI providers", card: "ai-providers", session: user },
   { name: "Connected accounts", card: "connected-accounts", session: user },
   { name: "Release updates", card: "release-updates", session: admin },
-])("$name opens its own help and receives focus on return from Help", async ({ name, card, session }) => {
-  open(`/settings#${card}`, [printers, filament], { climate: true, session });
+])("$name opens its own help and receives focus on return from Help", async ({ name, card, session, path }) => {
+  open(path ?? `/settings#${card}`, [printers, filament], { climate: true, session });
   const region = await screen.findByRole("region", { name });
   await waitFor(() => expect(document.activeElement === region).toBe(true));
   fireEvent.click(within(region).getByRole("button", { name: "Learn more" }));
@@ -167,8 +167,8 @@ test.each([
 
 test("a failed panel placement leaves its card usable and a later placement can succeed", async () => {
   failedTag = "help-panel";
-  open("/settings", [], { session: user });
-  const devices = within(await screen.findByRole("region", { name: "My devices" }));
+  open("/settings?view=your-sign-in", [], { session: user });
+  const devices = within(await screen.findByRole("region", { name: "Your sign-in" }));
   const control = devices.getByRole("button", { name: "Learn more" });
   fireEvent.click(control);
   fireEvent.click(await screen.findByRole("button", { name: "Close help" }));
@@ -177,6 +177,13 @@ test("a failed panel placement leaves its card usable and a later placement can 
   fireEvent.click(control);
   await screen.findByRole("textbox", { name: "Example owner draft" });
   expect(placed.map(({ tag }) => tag)).toEqual(["help-panel"]);
+});
+
+test("a Home Assistant visit does not offer local sign-in controls even at the personal address", async () => {
+  open(`${prefix}/settings?view=your-sign-in`, [], { session: admin, ingressPath: prefix, standaloneFilament: true });
+  await screen.findByRole("heading", { name: /^Settings$/ });
+  expect(screen.queryByRole("region", { name: /Your sign-in|People/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Add a device|Recovery code/ })).toBeNull();
 });
 
 test.each([

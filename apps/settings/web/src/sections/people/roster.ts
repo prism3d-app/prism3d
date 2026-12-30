@@ -94,11 +94,11 @@ function decodeRoster(value: unknown) {
   return { you: value["you"], people: value["people"], invites: value["invites"] };
 }
 
-function visibleRoster(packet: ReturnType<typeof decodeRoster>, access: Access): Roster {
+function visibleRoster(packet: ReturnType<typeof decodeRoster>, access: Access, ownOnly: boolean): Roster {
   if (packet.you !== access.profile) throw new SettingsReadError(401);
   const you = access.profile;
   const own = packet.people.find(({ id }) => id === you);
-  if (access.role !== "admin") return { you, people: own ? [own] : [], invites: [] };
+  if (ownOnly || access.role !== "admin") return { you, people: own ? [own] : [], invites: [] };
 
   // Other profiles' sign-in methods do not belong in this element or its cached record.
   const people = packet.people.map((person) =>
@@ -107,15 +107,20 @@ function visibleRoster(packet: ReturnType<typeof decodeRoster>, access: Access):
   return { you, people, invites: packet.invites };
 }
 
-export const roster: Resource<Roster> = {
-  owner: host,
-  key: ["people"],
-  async read({ request, session }) {
-    const response = await request("people");
-    if (!response.ok) throw new SettingsReadError(response.status);
-    return visibleRoster(decodeRoster(await json(response)), session.access);
-  },
-};
+function people(ownOnly: boolean): Resource<Roster> {
+  return {
+    owner: host,
+    key: ownOnly ? ["people", "self"] : ["people"],
+    async read({ request, session }) {
+      const response = await request(ownOnly ? "people?scope=self" : "people");
+      if (!response.ok) throw new SettingsReadError(response.status);
+      return visibleRoster(decodeRoster(await json(response)), session.access, ownOnly);
+    },
+  };
+}
+
+export const roster = people(false);
+export const ownProfile = people(true);
 
 export const day = (time: string) =>
   new Date(time).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -126,5 +131,5 @@ export const until = (time: string) =>
 export function signsInWith(person: Person) {
   const count = person.passkeys.length;
   const ways = [...(count ? [count === 1 ? "a passkey" : `${count} passkeys`] : []), ...person.sign_ins];
-  return ways.length ? `Signs in with ${ways.join(", ")}` : "No way to sign in";
+  return ways.length ? `Signs in with ${ways.join(", ")}` : "No passkeys or workshop-configured sign-in methods.";
 }

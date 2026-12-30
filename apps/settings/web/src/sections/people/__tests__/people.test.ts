@@ -41,17 +41,21 @@ const grace: Person = {
 };
 const list = (people = [ada, grace], invites: Invite[] = [], you = "ada") => Response.json({ you, people, invites });
 
-function mount(context: SectionContext) {
+function mount(context: SectionContext, personal = false) {
   const element = document.createElement("settings-people");
   if (!(element instanceof SettingsPeople)) throw new Error("People is not registered");
   element.settings = context;
+  element.personal = personal;
   return place(element);
 }
 
-test("the account inventory renders only in your own People row", async () => {
-  mount(
+const ownPath = "/api/people?scope=self";
+const mountPersonal = (context: SectionContext) => mount(context, true);
+
+test("the account inventory is personal and never shows another member", async () => {
+  mountPersonal(
     settings(async (url) => {
-      if (url === "/api/people") return list();
+      if (url === ownPath) return list();
       if (url === "/api/session/hosted-links")
         return Response.json({
           links: [
@@ -71,15 +75,15 @@ test("the account inventory renders only in your own People row", async () => {
       .getAllByRole("listitem")
       .map((item) => item.getAttribute("aria-label")),
   ).toEqual(["GitHub", "Google", "Online sign-in"]);
-  const other = within(screen.getByRole("article", { name: "Grace" }));
-  expect(other.queryByRole("list", { name: "Linked accounts" })).toBeNull();
+  expect(screen.queryByRole("article", { name: "Grace" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Create invite code" })).toBeNull();
 });
 
 test("a User can see their own linked accounts", async () => {
-  mount(
+  mountPersonal(
     settings(
       async (url) => {
-        if (url === "/api/people") return list([grace], [], "grace");
+        if (url === ownPath) return list([grace], [], "grace");
         if (url === "/api/session/hosted-links")
           return Response.json({ links: [{ id: "one", provider: "google" }], fresh_local_proof: true });
         return status(404);
@@ -93,12 +97,19 @@ test("a User can see their own linked accounts", async () => {
   expect(links.getByRole("listitem", { name: "Google" })).toBeInstanceOf(HTMLLIElement);
 });
 
+test("a shared browser can read its passkeys but cannot start a credential change", async () => {
+  mountPersonal(settings(async (url) => (url === ownPath ? list() : status(404)), {}, undefined, false));
+  await screen.findByRole("list", { name: "Ada's passkeys" });
+  expect(screen.getByText(/sign in with a passkey on a remembered browser/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^(Rename|Remove|Add a device|Recovery code)$/ })).toBeNull();
+});
+
 test("a late linked-account response cannot follow a different profile", async () => {
   let replaced = false;
   const started = Promise.withResolvers<void>();
   const late = Promise.withResolvers<Response>();
   const context = settings(async (url) => {
-    if (url === "/api/people") return replaced ? list([grace], [], "grace") : list();
+    if (url === ownPath) return replaced ? list([grace], [], "grace") : list();
     if (url === "/api/session/hosted-links") {
       if (replaced) return Response.json({ links: [], fresh_local_proof: true });
       started.resolve();
@@ -106,7 +117,7 @@ test("a late linked-account response cannot follow a different profile", async (
     }
     return status(404);
   });
-  const people = mount(context);
+  const people = mountPersonal(context);
   await started.promise;
   replaced = true;
   const session: SectionContext["session"] = {
@@ -125,9 +136,9 @@ test("a late linked-account response cannot follow a different profile", async (
 
 test("linked accounts are absent when Identity is not configured", async () => {
   const read = Promise.withResolvers<void>();
-  const people = mount(
+  const people = mountPersonal(
     settings(async (url) => {
-      if (url === "/api/people") return list();
+      if (url === ownPath) return list();
       if (url === "/api/session/hosted-links") read.resolve();
       return status(404);
     }),
@@ -139,9 +150,9 @@ test("linked accounts are absent when Identity is not configured", async () => {
 });
 
 test("an unreadable linked-account list is not shown as an empty profile", async () => {
-  mount(
+  mountPersonal(
     settings(async (url) => {
-      if (url === "/api/people") return list();
+      if (url === ownPath) return list();
       if (url === "/api/session/hosted-links") return status(503);
       return status(404);
     }),
@@ -203,10 +214,10 @@ test("standalone Projects without Printers never looks up printers or grants fut
 });
 
 test("Users see only their own devices and can dismiss a recovery code", async () => {
-  mount(
+  mountPersonal(
     settings(
       async (url) => {
-        if (url === "/api/people") return list([ada, grace], [], "grace");
+        if (url === ownPath) return list([ada, grace], [], "grace");
         if (url === "/api/people/grace/recovery-code")
           return Response.json({ code: "pretend-code", expires_at: null }, { status: 201 });
         return status(404);
@@ -228,9 +239,9 @@ test("Users see only their own devices and can dismiss a recovery code", async (
 test("a failed rename keeps the draft and a successful retry shows the saved passkey", async () => {
   let saved = ada;
   let refused = true;
-  mount(
+  mountPersonal(
     settings(async (url) => {
-      if (url === "/api/people") return list([saved, grace]);
+      if (url === ownPath) return list([saved, grace]);
       if (url === "/api/people/passkeys/key2") {
         if (refused) return status(400);
         saved = { ...ada, passkeys: [passkey("key1", "Laptop"), passkey("key2", "Work phone")] };
@@ -287,9 +298,9 @@ test("a confirmed invite withdrawal removes the one-time code even when refreshi
 test("a device-code answer arriving after session loss cannot be shown", async () => {
   const answer = Promise.withResolvers<Response>();
   const requested = Promise.withResolvers<void>();
-  mount(
+  mountPersonal(
     settings(async (url) => {
-      if (url === "/api/people") return list();
+      if (url === ownPath) return list();
       requested.resolve();
       return answer.promise;
     }),
@@ -297,7 +308,7 @@ test("a device-code answer arriving after session loss cannot be shown", async (
   await click("Add a device");
   await requested.promise;
   runtime().setSession(null);
-  await waitFor(() => expect(screen.queryByRole("heading", { name: "People" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("heading", { name: /Your sign-in/ })).toBeNull());
   answer.resolve(Response.json({ code: "late code", expires_at: created }, { status: 201 }));
   await new Promise<void>((resolve) => setImmediate(resolve));
   expect(screen.queryByRole("status")).toBeNull();
@@ -422,7 +433,7 @@ test("an expired People read does not reveal an unverified roster", async () => 
 });
 
 test("a device code requires fresh sign-in when the API refuses it", async () => {
-  mount(settings(async (url) => (url === "/api/people" ? list() : status(403))));
+  mountPersonal(settings(async (url) => (url === ownPath ? list() : status(403))));
   await click("Add a device");
   expect((await screen.findByRole("alert")).dataset["code"]).toBe("fresh_sign_in");
   expect(screen.queryByRole("status")).toBeNull();
@@ -430,9 +441,9 @@ test("a device code requires fresh sign-in when the API refuses it", async () =>
 
 test("a device code from the caller's profile is shown once and is not returned by the roster", async () => {
   const code = "DEVICE-FIXTURE";
-  const people = mount(
+  const people = mountPersonal(
     settings(async (url, init) => {
-      if (url === "/api/people") return list();
+      if (url === ownPath) return list();
       if (url === "/api/people/device-code" && init.method === "POST")
         return Response.json({ code, expires_at: created }, { status: 201 });
       return status(404);
@@ -453,13 +464,15 @@ test.each([
   { button: "Add a device", path: "/api/people/device-code", expected: "unread_code" },
 ])("a malformed creation reply from $path does not reveal any code", async ({ button, path, expected }) => {
   const open: Invite[] = [];
+  const personal = expected === "unread_code";
   mount(
     settings(async (url, init) => {
-      if (url === "/api/people") return list([ada, grace], open);
+      if (url === (personal ? ownPath : "/api/people")) return list([ada, grace], open);
       if (url !== path || init.method !== "POST") return status(404);
       if (expected === "unread_invite") open.push({ id: "made", created_at: created, expires_at: created });
       return Response.json({ expires_at: created }, { status: 201 });
     }),
+    personal,
   );
   await click(button);
   expect((await screen.findByRole("alert")).dataset["code"]).toBe(expected);
@@ -539,9 +552,9 @@ test("an Admin confirms profile removal and can retry a refused removal", async 
 test("a profile owner can cancel removal, then remove a spare passkey, but cannot remove their last one", async () => {
   let own = ada;
   let removed = false;
-  const people = mount(
+  const people = mountPersonal(
     settings(async (url, init) => {
-      if (url === "/api/people") return list([own, grace]);
+      if (url === ownPath) return list([own, grace]);
       if (url !== "/api/people/passkeys/key2" || init.method !== "DELETE") return status(404);
       removed = true;
       own = { ...ada, passkeys: [passkey("key1", "Laptop")] };
@@ -572,12 +585,14 @@ test.each([
 ])(
   "a conflict removing $target preserves the record and specific refusal",
   async ({ target, path, expected, role }) => {
+    const personal = role === "listitem";
     mount(
       settings(async (url, init) => {
-        if (url === "/api/people") return list();
+        if (url === (personal ? ownPath : "/api/people")) return list();
         if (url === path && init.method === "DELETE") return status(409);
         return status(404);
       }),
+      personal,
     );
     const row = await screen.findByRole(role, { name: target });
     fireEvent.click(within(row).getByRole("button", { name: "Remove" }));
@@ -591,9 +606,9 @@ test.each([
 
 test("a passkey confirmed gone does not come back when refreshing the list fails", async () => {
   let removed = false;
-  mount(
+  mountPersonal(
     settings(async (url, init) => {
-      if (url === "/api/people") return removed ? status(503) : list();
+      if (url === ownPath) return removed ? status(503) : list();
       if (url === "/api/people/passkeys/key2" && init.method === "DELETE") {
         removed = true;
         return status(204);

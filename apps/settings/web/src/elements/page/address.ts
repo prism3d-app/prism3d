@@ -25,6 +25,7 @@ interface SettingsAddress {
   readonly overlays: boolean;
   readonly target: string | undefined;
   readonly stores?: StoreView;
+  readonly personal?: true;
 }
 
 export function bindingView(active: Category, enabled: ReadonlySet<Category>) {
@@ -56,6 +57,9 @@ function contributedCard(hash: string, installed: readonly InstalledApp[]) {
 }
 
 export function readSettingsAddress(url: URL, installed: readonly InstalledApp[] = []): SettingsAddress {
+  if (url.searchParams.get("view") === "your-sign-in") {
+    return { category: "general", overlays: false, target: "your-sign-in", personal: true };
+  }
   const target = bookmark(url);
   if (!target && url.hash) {
     const card = contributedCard(url.hash, installed);

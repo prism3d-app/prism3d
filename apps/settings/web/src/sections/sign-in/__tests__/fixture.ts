@@ -28,6 +28,7 @@ export function settings(
   fetch: FetchApi,
   input: Partial<Omit<SectionContext, "session">> = {},
   access: SettingsSession["access"] = { role: "admin", profile: "ada", version: 1 },
+  remembered = true,
 ): SectionContext {
   current = new BrowserRuntime({
     installed: [
@@ -41,7 +42,7 @@ export function settings(
     ],
     fetch,
   });
-  const session: SettingsSession = { epoch: 1, access };
+  const session: SettingsSession = { epoch: 1, access, ...(remembered ? { remembered: true } : {}) };
   current.setSession(session);
   return {
     session,

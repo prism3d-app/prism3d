@@ -8,7 +8,6 @@ import "./linked-accounts";
 import {
   day,
   type Invite,
-  type NewInvite,
   type Passkey,
   type Person,
   type PersonalCode,
@@ -22,23 +21,24 @@ interface PersonRow {
   readonly own: boolean;
   readonly admin: boolean;
   readonly divider: boolean;
-  readonly standalone: boolean;
   readonly busy: boolean;
   readonly grants: TemplateResult | typeof nothing;
-  readonly personal: { settings: SectionContext | undefined; runtime: BrowserRuntime | undefined } | undefined;
-  readonly passkeys: Omit<Passkeys, "person" | "busy">;
+  readonly personal:
+    | { settings: SectionContext | undefined; runtime: BrowserRuntime | undefined; remembered: boolean }
+    | undefined;
+  readonly passkeys: Omit<Passkeys, "person" | "busy" | "remembered">;
   readonly remove: (event: Event) => void;
   readonly device: () => void;
   readonly recovery: () => void;
 }
 
 export function personRow(row: PersonRow) {
-  const { person, own, divider, grants, passkeys, busy, personal } = row;
+  const { person, divider, grants, passkeys, busy, personal } = row;
   return html`<article class="provider settings-page-people-row ${divider ? "settings-page-people-divider" : ""}" aria-label=${person.name}>
     ${personSummary(row)}
     ${personActions(row)}
     ${grants}
-    ${own ? ownPasskeys({ ...passkeys, person, busy }) : nothing}
+    ${personal ? ownPasskeys({ ...passkeys, person, busy, remembered: personal.remembered }) : nothing}
     ${
       personal
         ? html`<settings-linked-accounts class="settings-page-linked-accounts-slot"
@@ -48,26 +48,33 @@ export function personRow(row: PersonRow) {
   </article>`;
 }
 
-function personSummary({ person, own, admin, standalone }: PersonRow) {
+function personSummary({ person, own, personal }: PersonRow) {
   const role = person.suspended ? "Suspended" : person.workshop_role === "admin" ? "Admin" : "User";
+  if (personal) return html`<p class="quiet">${signsInWith(person)}</p>`;
   return html`
     <div>
       <p class="provider-name">${person.name}${own ? html`<span class="settings-page-people-you"> · You</span>` : nothing}
-        ${admin || !standalone ? html`<span class="settings-page-people-role">${role}</span>` : nothing}</p>
-      <p>${own ? signsInWith(person) : "Personal sign-in methods are private."}</p>
+        <span class="settings-page-people-role">${role}</span></p>
+      <p>${own ? "Passkeys and linked accounts" : "Personal sign-in methods are private."}</p>
     </div>`;
 }
 
-function personActions({ own, admin, busy, device, recovery, remove }: PersonRow) {
-  if (!own && !admin) return nothing;
+function personActions({ own, personal, admin, busy, device, recovery, remove }: PersonRow) {
+  if (!personal && !admin) return nothing;
   return html`<div class="settings-page-people-row-actions">
       ${
-        own
+        personal?.remembered
           ? html`
         <button type="button" class="secondary" ?disabled=${busy} @click=${device}>Add a device</button>
         <span class="settings-page-people-recovery"><button type="button" class="secondary" ?disabled=${busy} @click=${recovery}>Recovery code</button>${settingHelp("Account recovery", "Making a code replaces your previous code. Using it replaces all your passkeys and signs you out elsewhere.", settingsHelp["account-recovery"])}</span>`
           : nothing
       }
+      ${
+        personal && !personal.remembered
+          ? html`<p class="quiet">To manage passkeys or recovery, sign in with a passkey on a remembered browser.</p>`
+          : nothing
+      }
+      ${own && admin ? html`<a class="link-chip" href="/settings?view=your-sign-in">Your sign-in</a>` : nothing}
       ${admin ? html`<button type="button" class="secondary" ?disabled=${busy} @click=${remove}>Remove</button>` : nothing}
     </div>`;
 }
@@ -93,38 +100,49 @@ export function rosterRows(
   </div>`;
 }
 
-function issuedInvite(invite: NewInvite) {
-  return html`<div class="settings-page-people-code" role="status" data-code="invite">
-    <p>Give this code to the person you are inviting. It works once, until ${day(invite.expires_at)}, and is not shown again.</p>
-    <code class="settings-page-people-code-value">${invite.code}</code>
-  </div>`;
+export function peopleCard(
+  personal: boolean,
+  list: Roster | undefined,
+  failed: boolean,
+  notice: Notice | undefined,
+  contents: TemplateResult | typeof nothing,
+) {
+  const id = personal ? "your-sign-in" : "people";
+  const own = list?.people.find(({ id }) => id === list.you);
+  return html`<section class="settings-page-card ${id}" id=${id} tabindex="-1" aria-labelledby="settings-people-heading">
+    ${personal ? personalHeading(own) : heading()}
+    ${warning(failed, !!list, notice, personal)}
+    ${contents}
+  </section>`;
 }
 
-export function invites(create: () => void, invite: NewInvite | undefined, busy: boolean) {
-  return html`<div class="actions settings-page-people-actions">
-    <button type="button" class="settings-page-people-invite" aria-disabled=${busy ? "true" : "false"}
-      @click=${create}>Create invite code</button>
-  </div>${invite ? issuedInvite(invite) : nothing}`;
-}
-
-export function heading(admin: boolean, standalone: boolean | undefined) {
-  const personal = standalone
-    ? "Passkeys and recovery codes for your own profile. Only you can change them."
-    : "Manage your passkeys and save a personal recovery code.";
+function heading() {
   return html`<header class="section-head settings-page-card-head">
-    <div class="settings-page-heading-row"><h2 class="settings-page-card-title" id="settings-people-heading">${admin ? "People" : "My devices"}</h2>
-      <span class="settings-page-scope">${admin ? "Workshop" : "Your profile"}</span></div>
-    <p>${admin ? "Invite Users and manage access. Only a profile’s owner can manage its sign-in methods." : personal}</p>
+    <div class="settings-page-heading-row"><h2 class="settings-page-card-title" id="settings-people-heading">People</h2>
+      <span class="settings-page-scope">Workshop</span></div>
+    <p>Invite Users and manage access. Only a profile’s owner can manage its sign-in methods.</p>
     ${learnMore(settingsHelp.people)}
   </header>`;
 }
 
-export function warning(failed: boolean, stale: boolean, notice: Notice | undefined) {
+function personalHeading(person: Person | undefined) {
+  const role = person?.workshop_role === "admin" ? "Admin" : "User";
+  return html`<header class="section-head settings-page-card-head">
+    <div class="settings-page-heading-row"><h2 class="settings-page-card-title" id="settings-people-heading">
+      ${person ? `${person.name} · Your sign-in` : "Your sign-in"}
+    </h2><span class="settings-page-scope">Your profile</span></div>
+    ${person ? html`<p>${role} in this workshop. Your display name is not a sign-in name.</p>` : nothing}
+    ${learnMore(settingsHelp.people)}
+  </header>`;
+}
+
+function warning(failed: boolean, stale: boolean, notice: Notice | undefined, personal: boolean) {
   return html`
     ${
       failed
         ? html`<p class="banner" role="alert" data-code="unread">
-      People could not be read. Reload to try again. ${stale ? "The list below may be out of date." : ""}</p>`
+      ${personal ? "Your sign-in details" : "People"} could not be read. Reload to try again.
+      ${stale ? "The list below may be out of date." : ""}</p>`
         : nothing
     }
     ${notice ? html`<p class="banner" role="alert" data-code=${notice.code}>${notice.message}</p>` : nothing}`;
@@ -147,6 +165,7 @@ interface Passkeys {
   readonly person: Person;
   readonly editing: ReadonlyMap<string, string>;
   readonly busy: boolean;
+  readonly remembered: boolean;
   readonly edit: (id: string, draft: string | undefined) => void;
   readonly rename: (id: string, label: string) => void;
   readonly remove: (event: Event, passkey: Passkey) => void;
@@ -186,12 +205,14 @@ function renameForm(id: string, draft: string, { busy, edit, rename }: Passkeys)
   </form>`;
 }
 
-function passkeyDetails(passkey: Passkey, { busy, edit, remove, person }: Passkeys) {
+function passkeyDetails(passkey: Passkey, { busy, edit, remove, person, remembered }: Passkeys) {
   const used = passkey.last_used_at ? `last used ${day(passkey.last_used_at)}` : "not used yet";
   return html`
     <div><p class="provider-name">${passkey.label}</p><p class="settings-page-people-passkey-detail">
       Added ${day(passkey.created_at)} · ${used}</p></div>
-    <div class="settings-page-people-row-actions">
+    ${
+      remembered
+        ? html`<div class="settings-page-people-row-actions">
       <button type="button" class="secondary" ?disabled=${busy} @click=${() => edit(passkey.id, passkey.label)}>Rename</button>
       ${
         person.passkeys.length > 1
@@ -199,5 +220,7 @@ function passkeyDetails(passkey: Passkey, { busy, edit, remove, person }: Passke
             Remove</button>`
           : nothing
       }
-    </div>`;
+    </div>`
+        : nothing
+    }`;
 }
