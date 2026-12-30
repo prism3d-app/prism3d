@@ -5,6 +5,7 @@ import { STEP_TYPES } from "../../step-types";
 import { type LineAt, readLine } from "../line";
 import { readPath } from "../path";
 import { readSketch, sketchInputOf, writeSketchInput } from "../sketch";
+import { lineDimensionsFixed } from "../solve-lines";
 
 const origin = { plane: "xy", x: "0 mm", y: "0 mm" } as const;
 const a = { id: "a", length: "6 mm", angle: "0 deg" };
@@ -179,6 +180,27 @@ test("overlapping distances adjust independent connectors, or fail if no two gap
   }
   const relations = [distance, span, { ...span, first: "c", distance: "6 mm" }];
   expect(readLine({ ...chain, segments, relations }, EMPTY_DESIGN)).toBeUndefined();
+});
+
+test("a redundant overall gap cannot fix a third free length", () => {
+  const arm = { id: "a", length: 8, angle: 0, driving: "both" };
+  const connector = { id: "b", length: 4, angle: 90, axis: "vertical" };
+  const segments = [
+    arm,
+    connector,
+    { ...arm, id: "c", angle: 180 },
+    { ...connector, id: "d" },
+    { ...arm, id: "e" },
+    { ...connector, id: "f" },
+  ];
+  const gaps = [
+    { ...distance, distance: 4 },
+    { ...distance, first: "c", second: "e", distance: 4 },
+    { ...distance, second: "e", distance: 8 },
+  ];
+  expect(lineDimensionsFixed(segments, gaps)).toBe(false);
+  expect(lineDimensionsFixed(segments, [...gaps, { ...equal, first: "f" }])).toBe(true);
+  expect(lineDimensionsFixed(segments, [...gaps, { ...distance, distance: 6 }])).toBe(false);
 });
 
 test("a large coordinate cannot silently change a constrained length or a square side", () => {

@@ -397,6 +397,19 @@ construction lines. Generated closing lines and corner rounds are not link targe
 The source formulas stay in the step. Removing a link restores them, including when the
 earlier geometry can no longer be resolved. A failed solve must not select another target.
 
+**Move** is a draft operation, not another sketch version. Keep it distinct from the next
+line or curve pick. Re-evaluate each preview from the original outline in its local plane.
+Only literal coordinates may change. Absolute Bézier controls and ends travel with the
+outline; construction and projected guides do not. A pointer may follow the available
+direction of motion. Exact offsets must be satisfied in both directions or refused. The
+solver checks actual contact on finite segments and arc sweeps, not their extensions.
+Recheck later linked sketches in history order as well. A move that breaks a previously
+solvable link is refused and names the affected step. Unrelated failures are not a reason
+to block a move.
+Report a position lock separately from a fully defined outline. Undo move, cancellation,
+and a lost pointer capture do not write history. Apply changes the draft, and Finish sketch
+uses the same native step command as any other edit.
+
 Trim and extend are edits to an open `line` or `path` sketch, not a new sketch version. The editor
 intersects the support of the first or last segment (the whole line, or the whole circle of an arc)
 with the other segments, the construction lines and the projected edges, and offers each crossing

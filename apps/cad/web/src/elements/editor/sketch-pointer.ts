@@ -1,4 +1,6 @@
-import { inside } from "./extrude-geometry";
+import type { SketchShape } from "../../sketch/sketch";
+import { bezierInterior, inside } from "./extrude-geometry";
+import { distanceTo } from "./projection-pick";
 import type { Corner } from "./sketch-input";
 import type { Sheet } from "./sketch-sheet";
 
@@ -27,7 +29,22 @@ const starts = new WeakMap<Element, { readonly id: number; readonly point: Corne
 
 const primaryPress = ({ isPrimary, button }: PointerEvent) => isPrimary && button === 0;
 
-export function sheetPointer({ area, shape, rectangle, sizeOnRelease, click, move }: Sheet) {
+function onOutline(shape: SketchShape, point: Corner, scale: number) {
+  if (inside(shape, point, scale)) return true;
+  if (!("curves" in shape)) return false;
+  const reach = 10 / scale;
+  return shape.curves.some((curve) => {
+    if (curve.kind !== "bezier") return distanceTo(curve, point) < reach;
+    let from = curve.from;
+    for (const to of [...bezierInterior(curve, scale), curve.to]) {
+      if (distanceTo({ kind: "line", item: curve.item, from, to }, point) < reach) return true;
+      from = to;
+    }
+    return false;
+  });
+}
+
+export function sheetPointer({ area, shape, rectangle, sizeOnRelease, click, move, drag: moveOutline }: Sheet) {
   const from = ({ currentTarget, clientX, clientY }: MouseEvent) =>
     currentTarget instanceof Element
       ? sheetPosition(currentTarget.getBoundingClientRect(), area, clientX, clientY)
@@ -38,9 +55,13 @@ export function sheetPointer({ area, shape, rectangle, sizeOnRelease, click, mov
   };
 
   function dragStart(event: PointerEvent) {
-    if (!rectangle?.drag || shape?.shape !== "rectangle") return undefined;
+    if (!shape) return undefined;
     const position = from(event);
-    return position && inside(shape, position.point, position.scale) ? position.point : undefined;
+    if (!position) return undefined;
+    const { point, scale } = position;
+    if (moveOutline) return onOutline(shape, point, scale) ? point : undefined;
+    if (!rectangle?.drag || shape.shape !== "rectangle") return undefined;
+    return inside(shape, point, scale) ? point : undefined;
   }
 
   function capture(event: PointerEvent) {
@@ -63,7 +84,8 @@ export function sheetPointer({ area, shape, rectangle, sizeOnRelease, click, mov
     if (start.id !== pointerId) return true;
     if (done || !point) starts.delete(currentTarget);
     const [x, y] = start.point;
-    rectangle?.drag?.(point && [point[0] - x, point[1] - y], done || !point);
+    const change = moveOutline ?? rectangle?.drag;
+    change?.(point && [point[0] - x, point[1] - y], done || !point);
     return true;
   }
 

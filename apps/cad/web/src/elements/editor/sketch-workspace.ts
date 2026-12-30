@@ -6,6 +6,7 @@ import type { OpenDesign } from "../../open/open-design";
 import { readSketch } from "../../sketch/sketch";
 import { guidesOf } from "./construction-guides";
 import { shownCircle } from "./link-fields";
+import { moveConflict } from "./move-dependents";
 import { projectedOf } from "./projection-source";
 import { dimensionNames } from "./rectangle-dimensions";
 import { changeAnchor, editedSize, freedom, movable, opposite, originInView, translated } from "./rectangle-draft";
@@ -117,6 +118,14 @@ function pickPoint(draft: Draft, point: Corner, show: Show) {
   pickSize(draft, first, point, show);
 }
 
+function dragged(draft: Draft, delta: Corner | undefined, done: boolean): Draft {
+  const moved = delta && translated(draft, delta);
+  const conflict = moved && moveConflict(draft.base.design, draft.step, unitInput(moved, draft.base.design.units));
+  if (conflict)
+    return { ...draft, moving: undefined, issue: `That move would break a constraint in ${conflict.name}.` };
+  return { ...draft, input: done && moved ? moved : draft.input, moving: done ? undefined : moved, issue: undefined };
+}
+
 export function sizedActions(current: () => Draft | undefined, show: Show) {
   return {
     anchor() {
@@ -130,13 +139,7 @@ export function sizedActions(current: () => Draft | undefined, show: Show) {
     drag(delta: Corner | undefined, done: boolean) {
       const draft = current();
       if (!draft || draft.pending || draft.first) return;
-      const moved = delta && translated(draft, delta);
-      show({
-        ...draft,
-        input: done && moved ? moved : draft.input,
-        moving: done ? undefined : moved,
-        issue: undefined,
-      });
+      show(dragged(draft, delta, done));
     },
     click(point: Corner) {
       const draft = current();

@@ -72,18 +72,20 @@ function solveGaps(gaps: Gap[]) {
   const pivots = new Map<Size, Gap>();
   gaps.sort((a, b) => a.projections.size - b.projections.size);
   for (const gap of gaps) {
-    if (!choosePivot(gap, pivots)) return false;
+    if (!choosePivot(gap, pivots)) return undefined;
   }
   for (const [size, { target, projections }] of [...pivots].reverse()) {
     size.value = target - separation(projections);
-    if (!Number.isFinite(size.value) || size.value <= SAME) return false;
+    if (!Number.isFinite(size.value) || size.value <= SAME) return undefined;
   }
-  return gaps.every(({ target, projections }) => Math.abs(target - separation(projections)) <= SAME);
+  if (!gaps.every(({ target, projections }) => Math.abs(target - separation(projections)) <= SAME)) return undefined;
+  return pivots.size;
 }
 
+/** Number of independent lengths fixed by the gaps, or undefined for an impossible system. */
 export function solveDistances(distances: readonly Distance[], lines: Iterable<Line>) {
-  if (!distances.length) return true;
+  if (!distances.length) return 0;
   const byIndex = new Map(Array.from(lines, (line) => [line.at, line]));
   const gaps = distances.map((distance) => gapOf(distance, byIndex));
-  return gaps.every((gap) => gap !== undefined) && solveGaps(gaps);
+  return gaps.every((gap) => gap !== undefined) ? solveGaps(gaps) : undefined;
 }

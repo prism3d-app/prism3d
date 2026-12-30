@@ -12,6 +12,7 @@ import { blankLineFields, canExtend, emptyLine, type LineDraft, lineIn } from ".
 import { linkTool } from "./link-workspace";
 import { canMirror, mirrorStart, startMirror } from "./mirror-draft";
 import { mirrorTool } from "./mirror-workspace";
+import { moveTool } from "./move-workspace";
 import { canOffset, offsetStart, startOffset } from "./offset-draft";
 import { offsetTool } from "./offset-workspace";
 import { pathField, pathFinish, pathStart } from "./path-actions";
@@ -48,6 +49,7 @@ export function validDraft({ open, base }: Pick<SketchDraft, "open" | "base">, c
 export const subModes: Readonly<Record<string, string>> = {
   dimension: "Dimension",
   links: "Other constraints",
+  move: "Move sketch",
   relations: "Constraints",
   round: "Round corner",
   construction: "Construction line",
@@ -143,7 +145,7 @@ function modeTools(draft: Drawing, open: OpenMode) {
     const mode = startOffset(draft);
     if (mode) open(mode, offsetStart);
   };
-  return html`${dimensionTool(draft, targets, open)}${relationTool(draft, targets, open)}
+  return html`${moveTool(draft, open)}${dimensionTool(draft, targets, open)}${relationTool(draft, targets, open)}
   ${linkTool(draft, targets.length > 0, open)}
   ${canTrim(draft) ? trimTool(trim) : nothing}${canOffset(draft) ? offsetTool(offset) : nothing}${canMirror(draft) ? mirrorTool(mirror) : nothing}${round ? roundTool(() => open(round, ".cad-round-choice")) : nothing}${
     construction ? constructionTool(() => open(construction, constructionStart)) : nothing
