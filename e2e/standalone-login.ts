@@ -1,6 +1,7 @@
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
 import { manualDrying, startPrivateDrying } from "./assisted-drying";
 import { onlyAppOrigin } from "./help-network";
+import { browserPairing } from "./owner-pairing";
 import { enroll, joinWorkshop, suspendUser } from "./owner-passkey";
 import { monitorDryer, replaceSource, withDryer } from "./place-sensors";
 import { expectLogin, expectUnauthorized } from "./sign-in";
@@ -132,10 +133,14 @@ async function returnWithPasskey(admin: Page, code: string, adminProfile: string
   await admin.goto(next);
   await expect(admin.getByRole("button", { name: "Sign in with a passkey" })).toBeVisible();
   expect(new URL(admin.url()).searchParams.get("next")).toBe(next);
+  // The next step creates an invitation, which requires a personal session.
+  await admin.getByRole("checkbox", { name: "Remember this browser for 14 days" }).check();
   await admin.getByRole("button", { name: "Sign in with a passkey" }).click();
   await expect(admin).toHaveURL(next);
   await expect(admin.getByRole("region", { name: "Purchase details" })).toContainText("Private notes");
-  expect((await (await admin.request.get(permissions)).json()).profile).toBe(adminProfile);
+  const authority = await admin.request.get(permissions);
+  expect(authority.headers()["x-prism3d-browser-mode"]).toBe("personal");
+  expect((await authority.json()).profile).toBe(adminProfile);
 }
 
 async function joinAndWeigh(user: Page, admin: Page, code: string, adminProfile: string) {
@@ -248,6 +253,8 @@ test("standalone Filament is private before setup and enforces Admin and User ac
   }
   const checkAdmin = watchAbsentServices(page);
   const admin = await test.step("bootstrap the first Admin with a passkey", () => setup(page, setupCode));
+  await test.step("approve shared and personal browsers over localhost", () =>
+    browserPairing(browser, baseURL, page, admin));
   await test.step("Help lists installed groups and links out to Printers without contacting the site", () =>
     installedHelp(page));
   await test.step("account Help links out only for absent apps", () => accountHelp(page));

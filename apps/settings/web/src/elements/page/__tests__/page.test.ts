@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { BrowserRuntime, type Session } from "@prism3d/shared/runtime";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import { simulatedDevices } from "../../../../../../../shared/web/__tests__/device-fixture";
@@ -60,6 +60,16 @@ const runtime = new BrowserRuntime({
   ],
   fetch: async (path) => {
     if (path === "/api/settings/stores") return Response.json([savedStore]);
+    if (path === "/api/session/pairing/review")
+      return Response.json({
+        review: "review-handle",
+        code: "ABCD-2345",
+        origin: window.location.origin,
+        purpose: "session",
+        expires_at: "2030-03-08T12:05:00Z",
+        remaining_ms: 300_000,
+        options: null,
+      });
     if (path === "/api/settings/notifications") return Response.json({ source_revision: null, destinations: [] });
     if (path === "/api/settings/capture") {
       return Response.json({
@@ -116,6 +126,7 @@ function labels() {
 }
 
 afterEach(() => {
+  setSystemTime();
   document.body.replaceChildren();
   window.history.replaceState(null, "", "/");
   placed.length = 0;
@@ -181,18 +192,46 @@ test("a failed panel placement leaves its card usable and a later placement can 
   expect(placed.map(({ tag }) => tag)).toEqual(["help-panel"]);
 });
 
-test.each(["your-sign-in", "signed-in-browsers", "link-google", "link-github"])(
+test.each(["your-sign-in", "signed-in-browsers", "link-google", "link-github", "approve-browser"])(
   "Home Assistant excludes local controls at %s",
   async (view) => {
     open(`${prefix}/settings?view=${view}`, [], { session: admin, ingressPath: prefix, standaloneFilament: true });
     await screen.findByRole("heading", { name: /^Settings$/ });
     expect(
-      screen.queryByRole("region", { name: /Your sign-in|People|Signed-in browsers|Link Google|Link GitHub/ }),
+      screen.queryByRole("region", {
+        name: /Your sign-in|People|Signed-in browsers|Link Google|Link GitHub|Approve a browser/,
+      }),
     ).toBeNull();
     expect(screen.queryByRole("button", { name: /Add a device|Recovery code|Sign out/ })).toBeNull();
     expect(screen.queryByRole("link", { name: /Your sign-in|Go to passkeys/ })).toBeNull();
   },
 );
+
+test("a scanned pairing bookmark strips its fragment and opens only the review", async () => {
+  setSystemTime(new Date("2026-12-30T12:00:00Z"));
+  open("/settings?view=approve-browser#pairing=ABCD-2345", [], { session: { ...user, remembered: true } });
+  await screen.findByRole("heading", { name: "Check before you approve" });
+  expect(location.search + location.hash).toBe("?view=approve-browser");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Approve with your passkey" }).disabled).toBe(true);
+  expect(screen.queryByRole("heading", { name: "Approved" })).toBeNull();
+});
+
+test("history and hash events for the same scan leave the accepted review visible", async () => {
+  setSystemTime(new Date("2026-12-30T12:00:00Z"));
+  open("/settings?view=approve-browser", [], { session: { ...user, remembered: true } });
+  await screen.findByRole("textbox", { name: "Matching code" });
+  const oldURL = location.href;
+  history.pushState(null, "", "#pairing=ABCD-2345");
+  const newURL = location.href;
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  window.dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL }));
+  const details = await screen.findByLabelText("Browser approval details");
+  expect(details.dataset["purpose"]).toBe("session");
+  expect(location.hash).toBe("");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  await screen.findByRole("textbox", { name: "Matching code" });
+  expect(screen.queryByLabelText("Browser approval details")).toBeNull();
+});
 
 test("a link bookmark cannot start a provider request from a shared visit", async () => {
   open("/settings?view=link-github", [], { session: user });

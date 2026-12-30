@@ -210,6 +210,11 @@ export async function userSettings(page: Page) {
   await expect(assistant(page)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add sensor" })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page
+    .getByRole("link", { name: "General", exact: true })
+    .and(page.locator('a[href="/settings#people"]'))
+    .click();
+  await expect(page).toHaveURL("/settings#people");
   await personalSettings(page, "user");
   const invoiceHelp = page.getByRole("region", { name: "Invoice reading" }).getByRole("button", { name: "Learn more" });
   await invoiceHelp.press("Enter");
