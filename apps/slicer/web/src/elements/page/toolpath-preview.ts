@@ -1,7 +1,7 @@
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import { bodyId, fitsScene, type Vector, type ViewBody } from "@prism3d/shared/viewport";
 import type { ViewportView } from "@prism3d/shared/viewport-view";
-import { html, nothing } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
 import { live } from "lit/directives/live.js";
 import type { DrawLines, Purpose, Toolpath, Travel } from "../../toolpath/format";
 import { countThrough, layerEnd, prefixThrough } from "../../toolpath/move-order";
@@ -53,7 +53,7 @@ export class ToolpathPreview {
 
   constructor(
     private readonly path: Toolpath,
-    private readonly options: { readonly serverResult?: boolean; readonly showResults?: boolean } = {},
+    private readonly options: { readonly details?: TemplateResult; readonly showResults?: boolean } = {},
   ) {
     this.#batches = path.lines.map((line) => ({ line, body: drawBody(line.purpose, line.points) }));
     this.#travel = travelBatch(
@@ -148,7 +148,7 @@ export class ToolpathPreview {
   #legend(update: () => void) {
     return html`<aside class="slicer-page-path-results" aria-label="Results">
       <h2 class="slicer-page-path-heading">Preview only</h2>
-      ${this.options.serverResult ? html`<p>Model toolpath, not a printer simulation.</p>` : nothing}
+      ${this.options.details ? html`<p>Model toolpath, not a printer simulation.</p>${this.options.details}` : nothing}
       ${this.path.travel && !this.#travel ? html`<p>Travel omitted: exceeds preview limits.</p>` : nothing}
       <div role="group" aria-label="Line type">
         <div class="slicer-page-path-key-header">

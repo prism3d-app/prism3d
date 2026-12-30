@@ -44,6 +44,12 @@ total milligrams include any separately reported support and purge. Message code
 of text. Mark a thickened detail as a note, a skipped detail as a warning.
 Part, layer and position in microns are optional. No engine has a print port.
 
+Slicer renders estimates and notices from the exact completed server result opened in **Results**.
+The native profiles on that result name the filament rows; the current picker never renames an older result.
+Missing measurements stay unknown independently, and the preview does not report a plate total if a
+filament total is missing. Support and purge are listed separately, not added again. The current
+server web summary supplies warning or note text, not a part location; the preview does not infer one.
+
 ## Release responsibilities
 
 Set `PRISM3D_SLICER=enabled` in the Workspace package. `disabled` or an

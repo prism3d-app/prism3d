@@ -152,7 +152,14 @@ test("a confirmed slice uploads one checked plate, reports progress and previews
   const result = {
     size: Buffer.byteLength(stockU1),
     checksum: checksum(Buffer.from(stockU1)),
-    summary: { format: "gcode", messages: [] },
+    summary: {
+      format: "gcode",
+      estimates: {
+        print_seconds: 5_040,
+        filaments: [{ total_milligrams: 42_000, support_milligrams: 3_000, purge_milligrams: null }],
+      },
+      messages: [{ level: "warning", text: "Thin detail was skipped." }],
+    },
   };
   await offerStock(page);
   await page.route(`**${paths}`, async (route) => {
@@ -182,6 +189,13 @@ test("a confirmed slice uploads one checked plate, reports progress and previews
     "aria-valuetext",
     "Layer 2 of 2, Z 0.45 mm",
   );
+  const details = page.getByRole("region", { name: "Plate estimates" });
+  const material = details.getByRole("list", { name: "Filament use" });
+  await expect(details.getByText("1 h 24 min")).toBeVisible();
+  await expect(details.getByText("42 g", { exact: true })).toHaveCount(2);
+  await expect(material.getByText("3 g", { exact: true })).toBeVisible();
+  await expect(material.getByText("Unknown", { exact: true })).toBeVisible();
+  await expect(details.getByText("Thin detail was skipped.")).toBeVisible();
   await expect(link).toHaveAttribute("download", "Plate-1.gcode");
   await page.getByRole("button", { name: "Back to plate" }).click();
   await expect(page.getByRole("region", { name: "Plates and parts" })).toBeVisible();

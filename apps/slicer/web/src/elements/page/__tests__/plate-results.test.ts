@@ -158,22 +158,60 @@ test.each([{ failed: "stopped" }, "cancelled"])(
   },
 );
 
-test("two completed previews fetch only their own exact job and keep the other plate’s result", async () => {
+test("two completed preview summaries stay with their exact result and preserve unknowns and zero", async () => {
   const fixture = await open();
   const { page, http } = fixture;
   const first = await fixture.submit();
-  fixture.uploadReply.resolve(job(first, sliced()));
+  const base = sliced().sliced;
+  fixture.uploadReply.resolve(
+    job(first, {
+      sliced: {
+        ...base,
+        summary: {
+          ...base.summary,
+          estimates: {
+            print_seconds: 5_040,
+            filaments: [
+              { total_milligrams: 40_000, support_milligrams: 3_000, purge_milligrams: 1_000 },
+              { total_milligrams: 2_000, support_milligrams: null, purge_milligrams: 0 },
+            ],
+          },
+        },
+      },
+    }),
+  );
   await screen.findByRole("link", { name: "Download" });
 
   select("Plate 02 Lid");
   await page.updateComplete;
   const lidToolpath = `${toolpath}G0 Z0.6\n;TYPE:Inner wall\nG1 X3 E1\n`;
-  const second = await nextSlice(fixture, sliced("gcode", lidToolpath));
+  const lid = sliced("gcode", lidToolpath).sliced;
+  const second = await nextSlice(fixture, {
+    sliced: {
+      ...lid,
+      summary: {
+        format: "gcode",
+        estimates: {
+          print_seconds: 0,
+          filaments: [{ total_milligrams: null, support_milligrams: 0, purge_milligrams: null }],
+        },
+        messages: [],
+      },
+    },
+  });
   http.route(`GET ${downloadUrl(first)}`, { body: new Blob([toolpath]) });
   http.route(`GET ${downloadUrl(second)}`, { body: new Blob([lidToolpath]) });
 
   select("Preview");
   expect((await screen.findByRole("slider", { name: "Last layer" })).getAttribute("max")).toBe("3");
+  const result = () => within(screen.getByRole("complementary", { name: "Results" }));
+  const estimates = () => within(result().getByRole("region", { name: "Plate estimates" }));
+  expect(estimates().getByRole("heading", { name: "Plate 02 · Lid" })).toBeDefined();
+  expect(estimates().getByText("0 s")).toBeDefined();
+  const lidMaterial = within(estimates().getByRole("list", { name: "Filament use" }));
+  expect(lidMaterial.getByText("0 g")).toBeDefined();
+  expect(estimates().getAllByText("Unknown")).toHaveLength(3);
+  expect(result().queryByRole("list", { name: "Engine messages" })).toBeNull();
   expect(http.sent("GET", downloadUrl(first))).toEqual([]);
   expect(http.sent("GET", downloadUrl(second))).toHaveLength(1);
   select("Back to plate");
@@ -182,8 +220,26 @@ test("two completed previews fetch only their own exact job and keep the other p
   await page.updateComplete;
   select("Preview");
   expect((await screen.findByRole("slider", { name: "Last layer" })).getAttribute("max")).toBe("2");
+  expect(estimates().getByRole("heading", { name: "Plate 01 · Housing" })).toBeDefined();
+  expect(estimates().getByText("1 h 24 min")).toBeDefined();
+  expect(estimates().getByText("42 g")).toBeDefined();
+  expect(estimates().getByText("Mini PLA")).toBeDefined();
+  expect(estimates().getByText("Filament 2")).toBeDefined();
+  expect(estimates().getByText("3 g")).toBeDefined();
+  expect(estimates().getByText("1 g")).toBeDefined();
+  const messages = within(result().getByRole("list", { name: "Engine messages" }));
+  expect(messages.getByText("fixture warning")).toBeDefined();
+  expect(messages.getByText("fixture note")).toBeDefined();
   expect(http.sent("GET", downloadUrl(first))).toHaveLength(1);
   expect(http.sent("GET", downloadUrl(second))).toHaveLength(1);
+  // Editing this plate makes its saved estimates and preview unavailable together.
+  const model = new ModelReader(fixture.runtime.openWork).current;
+  if (!model) throw new Error("No open model");
+  model.plans.edit(1, { materials: [0], layerHeights: [{ z: 3, height: 0.12 }] });
+  await page.updateComplete;
+  expect(screen.queryByRole("region", { name: "Plate estimates" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Preview" })).toBeNull();
+  expect(controller(fixture).completed()).toMatchObject([{ ...second, number: 2 }]);
 });
 
 test("the chooser offers the selected original file or a ZIP of only completed plates in plate order", async () => {
