@@ -10,11 +10,13 @@ async function prepare(page: Page, profile?: string) {
   const engines = packages.map(({ engine, pin }) => ({ engine, pin }));
   const loads: string[] = [];
   const unexpected: string[] = [];
+  const allowed = new Set(profile ? [`GET ${preferencePath}`, `PUT ${preferencePath}`] : []);
   page.context().on("request", (request) => {
     const { pathname, search } = new URL(request.url());
-    if (profile && pathname === preferencePath && !search && ["GET", "PUT"].includes(request.method())) return;
+    const operation = `${request.method()} ${pathname}${search}`;
+    if (allowed.has(operation)) return;
     if (request.method() !== "GET" || pathname.startsWith("/api/") || request.postDataBuffer() !== null) {
-      unexpected.push(`${request.method()} ${pathname}${search}`);
+      unexpected.push(operation);
     }
   });
   await page.route("/fixture/*", (route) => {
