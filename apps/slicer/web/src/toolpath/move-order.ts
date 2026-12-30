@@ -6,11 +6,13 @@ export function layerEnd(lines: readonly DrawLines[], layer: number) {
 
 /** Keep earlier layers and find this batch's last move at or before a file-order ordinal. */
 export function prefixThrough(line: DrawLines, layer: number, ordinal: number) {
-  let low = line.ends[layer - 1] ?? 0;
-  let high = line.ends[layer] ?? 0;
+  return countThrough(line.ordinals, ordinal, line.ends[layer - 1] ?? 0, line.ends[layer] ?? 0);
+}
+
+export function countThrough(order: Uint32Array, ordinal: number, low = 0, high = order.length) {
   while (low < high) {
     const middle = Math.floor((low + high) / 2);
-    if ((line.ordinals[middle] ?? Infinity) <= ordinal) low = middle + 1;
+    if ((order[middle] ?? Infinity) <= ordinal) low = middle + 1;
     else high = middle;
   }
   return low;

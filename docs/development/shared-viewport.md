@@ -157,8 +157,8 @@ and M82/M83 modes, G92 E, and homing as loss of position (not a move to assumed 
 Absolute travel establishes the starting axes; extrusion with unknown coordinates or ambiguous
 extrusion mode cannot produce a line. Only explicit non-geometric commands are ignored. Unknown
 commands, arcs, coordinate systems, unsupported extrusion and non-planar or decreasing deposition
-heights refuse the whole preview instead of leaving a credible-looking partial path. Travel,
-retraction and Z hops update modal state but are not drawn. Planar deposition at a new higher Z
+heights refuse the whole preview instead of leaving a credible-looking partial path. Retraction
+and Z hops update modal state but are not drawn. Planar deposition at a new higher Z
 creates a layer. Recognized slicer purpose comments supply colors; unrecognized purposes are
 shown as unclassified, not guessed from motion. This is a drawing of commanded deposition, not
 a printer profile, bed boundary, simulation, or safety check.
@@ -179,8 +179,19 @@ only to the current layer and resets to the end when the layer changes. The view
 earlier layers using the same buffers. The app finds the visible prefix with a binary search
 within each batch's slice for the layer; it does not rescan the toolpath while scrubbing.
 
+**Travel** is an optional separate batch. Record only explicit G0/G1 movements with no E,
+known endpoints at the current deposition height and nonzero horizontal displacement.
+Commit a run only when a following deposited move confirms the same layer. Do not bridge
+unknown position, changing Z or extruding moves that produced no deposited line. The worker
+returns at most 25,000 travel segments (700,000 bytes) with the following deposition ordinal.
+The app validates those associations before rendering and binary-searches their prefix.
+Travel never changes layer or deposition numbering. If it overflows its own limit or would
+exceed the shared scene budget, show all deposited moves and explain the omission in Results.
+An unanchored run does not count toward the limit, and a file without eligible travel
+has neither a toggle nor a limit message.
+
 BGCODE, toolpaths inside 3MF, ranges with a lower handle, printing, time and
-filament estimates, alternate color modes, travel and seam visibility, stale-slice
+filament estimates, alternate color modes, seams, stale-slice
 tracking, and browser-engine or additional server-job sources are follow-ups.
 
 ## Browser evidence

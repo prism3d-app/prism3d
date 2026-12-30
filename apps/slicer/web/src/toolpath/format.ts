@@ -3,6 +3,9 @@ export const TOOLPATH_LINE_BYTES = 64 * 1024;
 export const TOOLPATH_LINES = 750_000;
 export const TOOLPATH_SEGMENTS = 250_000;
 export const TOOLPATH_LAYERS = 2_500;
+export const TOOLPATH_AXIS_MM = 10_000;
+// A separate optional overlay may use at most 700,000 bytes (six floats and one ordinal per segment).
+export const TOOLPATH_TRAVEL_SEGMENTS = 25_000;
 
 export const PURPOSES = ["outer", "inner", "sparse", "solid", "top", "bottom", "support", "other"] as const;
 export type Purpose = (typeof PURPOSES)[number];
@@ -43,9 +46,19 @@ export interface DrawLines {
   readonly ordinals: Uint32Array<ArrayBuffer>;
 }
 
+export interface TravelLines {
+  readonly points: Float32Array<ArrayBuffer>;
+  /** Following deposited move on the same layer, in file order; several travel moves may share it. */
+  readonly before: Uint32Array<ArrayBuffer>;
+}
+
+/** Null means no eligible travel; omission means an eligible run exceeded the budget. */
+export type Travel = TravelLines | "omitted" | null;
+
 export interface Toolpath {
   readonly heights: Float64Array<ArrayBuffer>;
   readonly lines: readonly DrawLines[];
+  readonly travel: Travel;
 }
 
 export type ToolpathFailure =

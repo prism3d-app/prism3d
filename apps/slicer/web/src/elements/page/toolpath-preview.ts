@@ -1,13 +1,14 @@
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
-import { bodyId, type Vector, type ViewBody } from "@prism3d/shared/viewport";
+import { bodyId, fitsScene, type Vector, type ViewBody } from "@prism3d/shared/viewport";
 import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, nothing } from "lit";
 import { live } from "lit/directives/live.js";
-import type { DrawLines, Purpose, Toolpath } from "../../toolpath/format";
-import { layerEnd, prefixThrough } from "../../toolpath/move-order";
+import type { DrawLines, Purpose, Toolpath, Travel } from "../../toolpath/format";
+import { countThrough, layerEnd, prefixThrough } from "../../toolpath/move-order";
 import "./toolpath.css";
 
-const palette: Record<Purpose, readonly [string, Vector]> = {
+type LineType = Purpose | "travel";
+const palette: Record<LineType, readonly [string, Vector]> = {
   outer: ["Outer wall", [1, 0.48, 0.13]],
   inner: ["Inner wall", [1, 0.75, 0.22]],
   sparse: ["Sparse infill", [0.16, 0.66, 0.83]],
@@ -16,10 +17,18 @@ const palette: Record<Purpose, readonly [string, Vector]> = {
   bottom: ["Bottom surface", [1, 0.38, 0.43]],
   support: ["Support", [0.26, 0.81, 0.57]],
   other: ["Unclassified", [0.83, 0.86, 0.91]],
+  travel: ["Travel", [0.55, 0.63, 0.72]],
 };
 
-function drawBody({ purpose, points }: DrawLines): ViewBody {
+function drawBody(purpose: LineType, points: Float32Array): ViewBody {
   return { id: bodyId(`path:${purpose}`), geometry: { points, lines: true }, color: palette[purpose][1] };
+}
+
+function travelBatch(travel: Travel, bodies: readonly ViewBody[]) {
+  if (!travel || travel === "omitted") return;
+  const body = drawBody("travel", travel.points);
+  // Never reduce the deposited preview's existing scene budget to make room for an overlay.
+  return fitsScene([...bodies, body]) ? { body, before: travel.before } : undefined;
 }
 
 function rangeValue(event: Event, max: number) {
@@ -32,7 +41,9 @@ function rangeValue(event: Event, max: number) {
 /** Layer, move and visibility controls change draw counts, not the geometry, file or camera. */
 export class ToolpathPreview {
   readonly #batches;
-  readonly #hidden = new Set<Purpose>();
+  readonly #travel;
+  readonly #types: readonly LineType[];
+  readonly #hidden = new Set<LineType>();
   #layer;
   #move: number | null = null;
   #view: ViewportView | undefined;
@@ -43,7 +54,14 @@ export class ToolpathPreview {
     private readonly path: Toolpath,
     private readonly options: { readonly serverResult?: boolean; readonly showResults?: boolean } = {},
   ) {
-    this.#batches = path.lines.map((line) => ({ line, body: drawBody(line) }));
+    this.#batches = path.lines.map((line) => ({ line, body: drawBody(line.purpose, line.points) }));
+    this.#travel = travelBatch(
+      path.travel,
+      this.#batches.map(({ body }) => body),
+    );
+    const purposes: LineType[] = path.lines.map(({ purpose }) => purpose);
+    if (this.#travel) purposes.push("travel");
+    this.#types = purposes;
     this.#layer = path.heights.length;
     this.#results = options.showResults ?? true;
   }
@@ -69,10 +87,20 @@ export class ToolpathPreview {
     const layer = this.#layer - 1;
     const ordinal = this.#move === null ? null : layerEnd(this.path.lines, layer - 1) + this.#move;
     // Keep every buffer attached so hiding a line type cannot change Fit or need another upload.
-    this.#view.bodies = this.#batches.map(({ body, line }) => ({
+    const bodies: ViewBody[] = this.#batches.map(({ body, line }) => ({
       ...body,
       linePrefix: this.#prefix(line, layer, ordinal),
     }));
+    const travel = this.#travelPrefix(layer, ordinal);
+    if (travel) bodies.push(travel);
+    this.#view.bodies = bodies;
+  }
+
+  #travelPrefix(layer: number, ordinal: number | null): ViewBody | undefined {
+    if (!this.#travel) return;
+    const limit = ordinal ?? layerEnd(this.path.lines, layer);
+    const { body, before } = this.#travel;
+    return { ...body, linePrefix: this.#hidden.has("travel") ? 0 : countThrough(before, limit) };
   }
 
   #prefix(line: DrawLines, layer: number, ordinal: number | null) {
@@ -110,7 +138,7 @@ export class ToolpathPreview {
     </label>`;
   }
 
-  #toggle(purpose: Purpose, update: () => void) {
+  #toggle(purpose: LineType, update: () => void) {
     if (!this.#hidden.delete(purpose)) this.#hidden.add(purpose);
     this.#drawSelection();
     update();
@@ -120,6 +148,7 @@ export class ToolpathPreview {
     return html`<aside class="slicer-page-path-results" aria-label="Results">
       <h2 class="slicer-page-path-heading">Preview only</h2>
       ${this.options.serverResult ? html`<p>Model toolpath, not a printer simulation.</p>` : nothing}
+      ${this.path.travel && !this.#travel ? html`<p>Travel omitted: exceeds preview limits.</p>` : nothing}
       <div role="group" aria-label="Line type">
         <div class="slicer-page-path-key-header">
           <span aria-hidden="true">Line type</span>
@@ -129,7 +158,7 @@ export class ToolpathPreview {
             update();
           }}>Show all</button>
         </div>
-        <ul class="slicer-page-path-key">${this.path.lines.map(({ purpose }) => {
+        <ul class="slicer-page-path-key">${this.#types.map((purpose) => {
           const [label, color] = palette[purpose];
           const css = color.map((channel) => Math.round(channel * 255)).join(" ");
           return html`<li class="slicer-page-path-type">

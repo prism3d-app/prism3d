@@ -1,5 +1,6 @@
 import { type DrawLines, PURPOSES, type Purpose, TOOLPATH_LAYERS, TOOLPATH_SEGMENTS } from "./format";
 import type { Segment } from "./motion";
+import { TravelPaths } from "./travel";
 
 const SEGMENT_FLOATS = 6;
 const LAYER_EPSILON_MM = 0.000001;
@@ -44,10 +45,19 @@ class PurposeLines {
 export class Paths {
   readonly #heights: number[] = [];
   readonly #lines = new Map(PURPOSES.map((purpose) => [purpose, new PurposeLines()]));
+  readonly #travel = new TravelPaths();
   #segments = 0;
 
   #endLayer() {
     for (const lines of this.#lines.values()) lines.endLayer(this.#heights.length - 1);
+  }
+
+  travel(segment: Segment) {
+    this.#travel.add(segment, this.#heights.at(-1));
+  }
+
+  breakTravel() {
+    this.#travel.discard();
   }
 
   add(segment: Segment, purpose: Purpose) {
@@ -60,6 +70,8 @@ export class Paths {
       this.#heights.push(z);
     } else if (z < prior - LAYER_EPSILON_MM) return "toolpath-unsupported";
     this.#segments++;
+    if (z === prior) this.#travel.anchor(this.#segments);
+    else this.#travel.discard();
     this.#lines.get(purpose)?.add(segment, this.#segments);
     return undefined;
   }
@@ -73,6 +85,6 @@ export class Paths {
       const line = values.finish(purpose, layers);
       if (line) lines.push(line);
     }
-    return { heights: new Float64Array(this.#heights), lines };
+    return { heights: new Float64Array(this.#heights), lines, travel: this.#travel.finish() };
   }
 }

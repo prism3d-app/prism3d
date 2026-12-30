@@ -238,6 +238,80 @@ test("move stepping follows file order within the layer even when a type is hidd
   expect(view.camera).toBe(camera);
 });
 
+test("travel respects layer and move cutoffs and Show all leaves deposition numbers unchanged", async () => {
+  const path = `${twoLayers}G0 X8\nG1 X18 E1\nG0 Y10\nG1 Y8 E1\n`;
+  const view = new ViewportView();
+  const { page } = await toolpathPage(
+    () => view,
+    async () => new Response(path),
+  );
+  await waitFor(() => expect(worker.toolpathFile).toBeInstanceOf(Blob));
+  worker.dispatchEvent(new MessageEvent("message", { data: parseToolpath(new TextEncoder().encode(path)) }));
+  const travel = await screen.findByRole("checkbox", { name: "Travel" });
+  const move = screen.getByRole("slider", { name: "Deposited move" });
+  await waitFor(() => expect(view.isConnected).toBe(true));
+  const count = () => view.bodies.find(({ id }) => id === "path:travel")?.linePrefix;
+  expect(count()).toBe(2);
+  for (const step of [1, 2, 3, 2, 1, 3]) {
+    fireEvent.input(move, { target: { value: String(step) } });
+    await page.updateComplete;
+    expect(count()).toBe(step - 1);
+  }
+  fireEvent.click(travel);
+  await page.updateComplete;
+  expect(count()).toBe(0);
+  fireEvent.click(button("Show all"));
+  await page.updateComplete;
+  expect(count()).toBe(2);
+  expect(move).toHaveProperty("value", "3");
+  fireEvent.input(screen.getByRole("slider", { name: "Layer" }), { target: { value: "1" } });
+  await page.updateComplete;
+  expect(count()).toBe(0);
+});
+
+test.each([
+  ["travel", `${twoLayers}${"G0 X6\nG0 X8\n".repeat(12_501)}G1 X10 E1\n`, [1, 2]],
+  ["combined", `${twoLayers}G0 X6\nG1 X12 E1\nG1 X10 E1\n${"G1 X12 E1\nG1 X10 E1\n".repeat(124_998)}`, [1, 249_999]],
+] as const)(
+  "the %s budget omits all travel, preserves deposits, and resets on replacement",
+  async (limit, gcode, counts) => {
+    const view = new ViewportView();
+    const replacement = `${twoLayers}G0 X8\nG1 X18 E1\n`;
+    const answer = (text: string) =>
+      worker.dispatchEvent(new MessageEvent("message", { data: parseToolpath(new TextEncoder().encode(text)) }));
+    const { chooser } = await toolpathPage(
+      () => view,
+      async (request) => new Response(String(request).includes("/next/") ? replacement : gcode),
+    );
+    await waitFor(() => expect(worker.toolpathFile).toBeInstanceOf(Blob));
+    const parsed = parseToolpath(new TextEncoder().encode(gcode));
+    if (parsed.status !== "toolpath" || !parsed.path.travel) throw new Error("Missing travel in fixture");
+    expect(parsed.path.travel === "omitted").toBe(limit === "travel");
+    worker.dispatchEvent(new MessageEvent("message", { data: parsed }));
+    await waitFor(() => expect(view.isConnected).toBe(true));
+    const notice = "Travel omitted: exceeds preview limits.";
+    expect(screen.queryByRole("checkbox", { name: "Travel" })).toBeNull();
+    expect(screen.getByText(notice).isConnected).toBe(true);
+    expect(view.bodies.map(({ linePrefix }) => linePrefix)).toEqual([...counts]);
+
+    const first = worker;
+    fireEvent.click(button("Open…"));
+    fireEvent.click(await screen.findByRole("button", { name: "From Library" }));
+    await waitFor(() => expect(chooser.isConnected).toBe(true));
+    chooser.dispatchEvent(
+      new CustomEvent("projects-file-chosen", {
+        bubbles: true,
+        detail: { ...savedToolpath, revisionId: "next", revision: 3 },
+      }),
+    );
+    await waitFor(() => expect(worker).not.toBe(first));
+    answer(replacement);
+    expect(await screen.findByRole("checkbox", { name: "Travel" })).toHaveProperty("checked", true);
+    expect(screen.queryByText(notice)).toBeNull();
+    await waitFor(() => expect(view.bodies.map(({ linePrefix }) => linePrefix)).toEqual([1, 2, 1]));
+  },
+);
+
 test("an unavailable revision stays named and cannot be downloaded, but can be replaced", async () => {
   const { chooser } = await toolpathPage(
     () => new ViewportView(),
