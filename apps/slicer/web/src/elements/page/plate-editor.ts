@@ -94,6 +94,7 @@ export class PlateEditor {
   }
 
   key(event: KeyboardEvent) {
+    if (event.target instanceof Element && event.target.closest("dialog[open]")) return;
     const slice = this.#plates?.server;
     if (event.key === "Escape" && slice?.screen.status === "confirm") {
       event.preventDefault();
