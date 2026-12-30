@@ -161,7 +161,14 @@ length. Fit frames the whole toolpath, not the selected layer. Without WebGL the
 layer readout and authorized download remain usable. Malformed, unsupported, oversized and
 inaccessible originals show distinct states; there is no fallback to another revision.
 
-BGCODE, toolpaths inside 3MF, ranges with a lower handle, move stepping, printing, time and
+Each purpose batch carries one 32-bit ordinal per deposited segment, in original file order
+(at most 1 MB across all batches). The owner validates that the batch ordinals cover each
+layer's declared range exactly, without duplicates or skipped moves. A move selection applies
+only to the current layer and resets to the end when the layer changes. The view still draws
+earlier layers using the same buffers. The app finds the visible prefix with a binary search
+within each batch's slice for the layer; it does not rescan the toolpath while scrubbing.
+
+BGCODE, toolpaths inside 3MF, ranges with a lower handle, printing, time and
 filament estimates, alternate color modes, travel and seam visibility, filters, stale-slice
 tracking, device open, and browser-engine or server-job sources are follow-ups.
 

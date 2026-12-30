@@ -151,8 +151,50 @@ test("viewport publication failure leaves a one-layer preview and the file actio
   worker.dispatchEvent(new MessageEvent("message", { data: parseToolpath(new TextEncoder().encode(single)) }));
   expect(await screen.findByText("3D preview is unavailable.")).toBeDefined();
   expect(screen.getByText("Layer 1 of 1 · Z 0.20 mm")).toBeDefined();
-  expect(screen.queryByRole("slider")).toBeNull();
+  expect(screen.queryByRole("slider", { name: "Layer" })).toBeNull();
+  expect(screen.getByRole("slider", { name: "Deposited move" })).toHaveProperty("disabled", true);
   expect(screen.getByRole("link", { name: "Download" })).toBeDefined();
+});
+
+test("move stepping follows file order within the layer even when a type is hidden", async () => {
+  const gcode = `${twoLayers};TYPE:Outer wall\nG1 X18 E1\n;TYPE:Top surface\nG1 X24 E1\n`;
+  const view = new ViewportView();
+  const { page } = await toolpathPage(
+    () => view,
+    async () => new Response(gcode),
+  );
+  await waitFor(() => expect(worker.message).toBeInstanceOf(Blob));
+  worker.dispatchEvent(new MessageEvent("message", { data: parseToolpath(new TextEncoder().encode(gcode)) }));
+  const move = await screen.findByRole("slider", { name: "Deposited move" });
+  const layer = screen.getByRole("slider", { name: "Layer" });
+  await waitFor(() => expect(view.isConnected).toBe(true));
+  const bodies = view.bodies;
+  const camera = view.camera;
+  const prefixes = () => view.bodies.map(({ linePrefix }) => linePrefix);
+  expect(move.getAttribute("max")).toBe("3");
+  expect(move).toHaveProperty("value", "3");
+  expect(prefixes()).toEqual([2, 2]);
+  fireEvent.input(move, { target: { value: "1" } });
+  await page.updateComplete;
+  expect(prefixes()).toEqual([1, 1]);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Top surface" }));
+  fireEvent.input(move, { target: { value: "2" } });
+  await page.updateComplete;
+  expect(prefixes()).toEqual([2, 0]);
+  expect(move.getAttribute("max")).toBe("3");
+  fireEvent.click(button("Show all"));
+  await page.updateComplete;
+  expect(prefixes()).toEqual([2, 1]);
+  fireEvent.input(layer, { target: { value: "1" } });
+  await page.updateComplete;
+  expect(prefixes()).toEqual([1, 0]);
+  expect(move).toHaveProperty("disabled", true);
+  fireEvent.input(layer, { target: { value: "2" } });
+  await page.updateComplete;
+  expect(prefixes()).toEqual([2, 2]);
+  expect(move).toHaveProperty("value", "3");
+  expect(view.bodies.every((body, index) => body.geometry === bodies[index]?.geometry)).toBe(true);
+  expect(view.camera).toBe(camera);
 });
 
 test("an unavailable revision stays named and cannot be downloaded, but can be replaced", async () => {

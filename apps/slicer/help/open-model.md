@@ -40,6 +40,8 @@ Choose a **Preview only** G-code revision from Library. **Back to Library** stop
 
 Previewing does not start a print, connect to a printer or change the saved file. Use **Download** to retrieve the same original when you still have access. If 3D is unavailable, you can still read the layer information and download the file.
 
+Use **Move** to step through the selected layer while keeping earlier layers visible. The slider counts only deposited moves the preview can draw, in file order. Use the arrow keys for one move at a time, or Home and End to jump to the first or last move. Choosing a different layer starts at its last move.
+
 Preview supports some planar, single-extruder text G-code files, not every slicer or printer dialect. It shows deposited straight lines, not travel or seams. Arcs, machine-specific commands, binary G-code and toolpaths inside a 3MF cannot be previewed here. The preview also has size limits (including 16 MiB and 250,000 deposited lines). A preview is not a check that the file can be printed safely.
 
 ## Look around a plate

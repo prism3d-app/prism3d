@@ -2,7 +2,9 @@ import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import { bodyId, type Vector, type ViewBody } from "@prism3d/shared/viewport";
 import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, nothing } from "lit";
+import { live } from "lit/directives/live.js";
 import type { DrawLines, Purpose, Toolpath } from "../../toolpath/format";
+import { layerEnd, prefixThrough } from "../../toolpath/move-order";
 import "./toolpath.css";
 
 const palette: Record<Purpose, readonly [string, Vector]> = {
@@ -20,10 +22,18 @@ function drawBody({ purpose, points }: DrawLines): ViewBody {
   return { id: bodyId(`path:${purpose}`), geometry: { points, lines: true }, color: palette[purpose][1] };
 }
 
+function rangeValue(event: Event, max: number) {
+  const input = event.currentTarget;
+  if (!(input instanceof HTMLInputElement)) return;
+  const value = input.valueAsNumber;
+  return Number.isInteger(value) && value >= 1 && value <= max ? value : undefined;
+}
+
 /** Layer state changes which segments draw, not the geometry buffers, file session or camera. */
 export class ToolpathPreview {
   readonly #bodies;
   #layer;
+  #move: number | null = null;
   #view: ViewportView | undefined;
   #failed = false;
   #results = true;
@@ -54,20 +64,46 @@ export class ToolpathPreview {
 
   #applyLayer() {
     if (!this.#view) return;
+    const layer = this.#layer - 1;
+    const ordinal = this.#move === null ? null : layerEnd(this.path.lines, layer - 1) + this.#move;
     this.#view.bodies = this.#bodies.map((body, index) => ({
       ...body,
-      linePrefix: this.path.lines[index]?.ends[this.#layer - 1] ?? 0,
+      linePrefix: this.#prefix(this.path.lines[index], layer, ordinal),
     }));
   }
 
+  #prefix(line: DrawLines | undefined, layer: number, ordinal: number | null) {
+    if (!line) return 0;
+    return ordinal === null ? (line.ends[layer] ?? 0) : prefixThrough(line, layer, ordinal);
+  }
+
   #navigate(event: Event, update: () => void) {
-    const input = event.currentTarget;
-    if (!(input instanceof HTMLInputElement)) return;
-    const layer = input.valueAsNumber;
-    if (!Number.isInteger(layer) || layer < 1 || layer > this.path.heights.length) return;
+    const layer = rangeValue(event, this.path.heights.length);
+    if (layer === undefined || layer === this.#layer) return;
     this.#layer = layer;
+    this.#move = null;
     this.#applyLayer();
     update();
+  }
+
+  #step(event: Event, count: number, update: () => void) {
+    const move = rangeValue(event, count);
+    if (move === undefined) return;
+    this.#move = move;
+    this.#applyLayer();
+    update();
+  }
+
+  #moves(update: () => void) {
+    const lines = this.path.lines;
+    const count = layerEnd(lines, this.#layer - 1) - layerEnd(lines, this.#layer - 2);
+    const move = this.#move ?? count;
+    return html`<label class="slicer-page-path-moves">
+      <span>Move ${move} / ${count}</span>
+      <input type="range" min="1" max=${count} .value=${live(String(move))} ?disabled=${count === 1}
+        aria-label="Deposited move" aria-valuetext=${`${move} of ${count} deposited moves in layer ${this.#layer}`}
+        @input=${(event: Event) => this.#step(event, count, update)}>
+    </label>`;
   }
 
   #legend() {
@@ -98,6 +134,7 @@ export class ToolpathPreview {
       <div class="slicer-page-path-stage">
         <div class="slicer-page-path-view">
           ${this.#view ?? html`<p class="slicer-page-path-view-note" role="status">${this.#failed ? "3D preview is unavailable." : "Loading 3D view…"}</p>`}
+          ${this.#moves(update)}
         </div>
         ${
           total > 1
