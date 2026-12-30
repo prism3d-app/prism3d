@@ -1,7 +1,7 @@
 import type { ReadValue } from "@prism3d/shared/runtime";
 import { html, nothing, type ReactiveControllerHost } from "lit";
 import { SettingsReadError } from "../sign-in/session";
-import type { Notice } from "./changes";
+import type { Change, Notice } from "./changes";
 import { currentRoster } from "./reviews";
 import { type NewInvite, type Roster, until } from "./roster";
 
@@ -15,6 +15,12 @@ interface Copy {
 const DISPLAY_MINUTES = 5;
 // Browser timers wrap above a signed 32-bit delay (e.g. if a response lacks Date and the clock is wrong).
 const MAX_TIMEOUT_MS = 2_147_483_647;
+
+function stillPending(invite: NewInvite, list: Roster | undefined, now: number) {
+  if (invite.deadline <= now) return false;
+  // A refresh or a transient read failure doesn't mean the invitation is gone.
+  return !list || list.invites.some((row) => row.id === invite.id && row.deadline > now);
+}
 
 export class Invitations {
   private issuing: { focus: Element | null } | undefined;
@@ -52,19 +58,19 @@ export class Invitations {
     this.feedback = undefined;
   }
 
-  begin() {
-    this.reset();
-    this.issuing = { focus: this.host.ownerDocument.activeElement };
+  begin(change: Change) {
+    if (change.kind === "invite") {
+      this.reset();
+      this.issuing = { focus: this.host.ownerDocument.activeElement };
+    } else if (change.kind === "remove" && change.target === "invite" && change.id === this.shown?.id) {
+      this.reset();
+    }
   }
 
   issued(invite: NewInvite) {
     // Leaving while POST was in flight retires the reveal, not the roster refresh.
     if (!this.issuing) return;
     this.shown = { ...invite, deadline: Math.min(invite.deadline, Date.now() + DISPLAY_MINUTES * 60_000) };
-  }
-
-  withdraw(id: string) {
-    if (this.shown?.id === id) this.reset();
   }
 
   update(visible: boolean, value: ReadValue<Roster> | undefined) {
@@ -74,14 +80,7 @@ export class Invitations {
       return this.reset();
 
     const now = Date.now();
-    const list = currentRoster(value);
-    const invite = this.shown;
-    if (
-      invite &&
-      (invite.deadline <= now || (list && !list.invites.some((row) => row.id === invite.id && row.deadline > now)))
-    )
-      this.reset();
-
+    if (this.shown && !stillPending(this.shown, currentRoster(value), now)) this.reset();
     this.schedule(now, value?.status === "ready" || failed ? value.data : undefined);
   }
 
@@ -133,13 +132,17 @@ export class Invitations {
   }
 }
 
+function copyConfirmation(feedback: Copy | undefined) {
+  if (feedback?.state !== "copied") return nothing;
+  return html`<p role="note" data-copied=${feedback.field}>${feedback.field === "link" ? "Link copied." : "Code copied."}</p>`;
+}
+
 function issuedInvite(invite: NewInvite, feedback: Copy | undefined, copy: (field: Field) => void, done: () => void) {
   const { link, code, expires_at } = invite;
-  const copied = feedback?.state === "copied" ? feedback.field : undefined;
   return html`
     <div class="settings-page-invitation" role="status" aria-atomic="false" data-code="invite">
       <h3 class="settings-page-card-title">Workshop invitation</h3>
-      ${copied ? html`<p role="note" data-copied=${copied}>${copied === "link" ? "Link copied." : "Code copied."}</p>` : nothing}
+      ${copyConfirmation(feedback)}
       <p role="note" data-consequence="private-once">
         ${link ? "Share the link or code privately." : "No link is available. Share the code privately."}
         Shown only now, for up to ${DISPLAY_MINUTES} minutes or until you leave.

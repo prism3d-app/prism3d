@@ -28,6 +28,9 @@ export class SettingsPeople extends LocalSettingsSection {
   private get admin() {
     return this.lease?.session.access.role === "admin";
   }
+  private get managingPeople() {
+    return this.admin && !this.personal && !this.reviews.recovering;
+  }
   private get hasPrinters() {
     return this.settings?.installed.some(({ id }) => id === "printers") ?? false;
   }
@@ -50,10 +53,7 @@ export class SettingsPeople extends LocalSettingsSection {
     const lease = this.sectionSession();
     if (lease?.session !== this.lease?.session) this.reset(lease);
     this.reviews.update();
-    this.invitations.update(
-      this.admin && !this.personal && !!this.settings?.visible && !this.reviews.recovering,
-      this.roster.value,
-    );
+    this.invitations.update(this.managingPeople && !!this.settings?.visible, this.roster.value);
     this.refreshDrafts();
     const reading =
       this.admin &&
@@ -109,8 +109,7 @@ export class SettingsPeople extends LocalSettingsSection {
     if (!lease || this.busy || this.reviews.recovering || this.expired || !this.isCurrent(lease)) return;
     this.sending = true;
     this.notice = undefined;
-    if (change.kind === "invite") this.invitations.begin();
-    if (change.kind === "remove" && change.target === "invite") this.invitations.withdraw(change.id);
+    this.invitations.begin(change);
     if (change.kind === "device" || change.kind === "recovery") this.code = undefined;
     this.requestUpdate();
     return lease;
@@ -218,7 +217,7 @@ export class SettingsPeople extends LocalSettingsSection {
             )
       }
       ${code ? issuedCode(code, this.dismissCode) : nothing}
-      ${this.admin && !this.personal ? this.invitations.view(this.createInvite, busy) : nothing}
+      ${this.managingPeople ? this.invitations.view(this.createInvite, busy) : nothing}
       ${this.reviews.dialog(list, busy, this.settings?.visible ?? false, (change) => void this.change(change))}`;
   }
 

@@ -173,7 +173,10 @@ test("an invitation never signs out the current person without confirmation", as
   await expectUnauthorized(page.request, [peoplePath]);
 });
 
-test("withdrawing an invitation while the recipient creates a passkey cancels enrollment", async ({ page, browser }) => {
+test("withdrawing an invitation while the recipient creates a passkey cancels enrollment", async ({
+  page,
+  browser,
+}) => {
   const { link, id } = await issueLink(page);
   const visitor = await browser.newPage({ baseURL: new URL(page.url()).origin });
   try {
