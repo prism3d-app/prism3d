@@ -23,9 +23,10 @@ async function executable() {
     },
     worker: { format: "es" },
   });
-  if (!("output" in bundle)) throw new Error("Expected one in-memory CAD driver build");
+  const [built, extra] = Array.isArray(bundle) ? bundle : [bundle];
+  if (!built || extra || !("output" in built)) throw new Error("Expected one in-memory CAD driver build");
   return new Map(
-    bundle.output.map((file) => [
+    built.output.map((file) => [
       `${prefix}${file.fileName}`,
       file.type === "chunk" ? file.code : typeof file.source === "string" ? file.source : Buffer.from(file.source),
     ]),
