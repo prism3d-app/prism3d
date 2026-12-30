@@ -3,9 +3,10 @@ import { holdsPasskeys, submitWithCode } from "./sign-in";
 
 const approval = "/settings?view=approve-browser";
 const permissions = "/api/session/permissions";
+const inventory = "/filament/spools";
 
 async function request(page: Page, purpose: "Sign in this time only" | "Add a passkey") {
-  await page.goto("/filament");
+  await page.goto(inventory);
   await page.getByRole("button", { name: "Approve from another browser" }).click();
   await page.getByRole("button", { name: purpose }).click();
   const output = page.locator("[data-pairing-code]");
@@ -16,7 +17,7 @@ async function request(page: Page, purpose: "Sign in this time only" | "Add a pa
 }
 
 async function verify(page: Page, profile: string, mode: "shared" | "personal") {
-  await expect(page).toHaveURL("/filament");
+  await expect(page).toHaveURL(inventory);
   const response = await page.request.get(permissions);
   expect(response.status()).toBe(200);
   expect(await response.json()).toMatchObject({ profile, role: "admin" });
@@ -69,7 +70,7 @@ async function personal(browser: Browser, baseURL: string, owner: Page, profile:
     const { cdp, authenticatorId } = authenticator;
     expect((await cdp.send("WebAuthn.getCredentials", { authenticatorId })).credentials).toHaveLength(1);
     await context.clearCookies();
-    await page.goto("/filament");
+    await page.goto(inventory);
     await page.getByRole("button", { name: "Sign in with a passkey" }).click();
     await verify(page, profile, "shared");
   } finally {
