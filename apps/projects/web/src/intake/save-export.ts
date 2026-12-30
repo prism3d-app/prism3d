@@ -96,12 +96,14 @@ async function send(context: RequestContext, wanted: NewExport, to: Target) {
   return nonempty(id) && nonempty(fileId) ? { id, fileId } : undefined;
 }
 
-async function save(context: RequestContext, wanted: NewExport): Promise<ExportOutcome> {
+/** `sending` is told where the file goes before it does, for when the answer is thrown away. */
+async function save(context: RequestContext, wanted: NewExport, sending: (to: Target) => void): Promise<ExportOutcome> {
   const { from, earlier } = wanted;
   const history = await filesResource(from.projectId).read(context);
   const made = fileWith(history, from.revisionId);
   if (!made) return { status: "failed", message: gone };
   const to = earlier ?? target(history, made, wanted.file.name);
+  sending(to);
   const answer = await send(context, wanted, to);
   if (!answer) return { status: "failed", sent: to };
   if (answer.id === undefined) return { status: "failed", message: answer.refused };
@@ -113,6 +115,8 @@ async function save(context: RequestContext, wanted: NewExport): Promise<ExportO
 export interface SaveExport {
   readonly project: string;
   save: NewExport | undefined;
+  /** Where the file was sent, once it was. It is still known when the write's answer is thrown away. */
+  sent: Target | undefined;
 }
 
 export const saveExport: Mutation<SaveExport, ExportOutcome> = {
@@ -122,7 +126,9 @@ export const saveExport: Mutation<SaveExport, ExportOutcome> = {
     const { save: wanted } = input;
     if (!wanted) throw new TypeError("There is no file to save");
     try {
-      return await save(context, wanted);
+      return await save(context, wanted, (to) => {
+        input.sent = to;
+      });
     } catch (error) {
       // Nothing was sent, so what is known of an earlier try is still the same.
       const isGone = error instanceof LibraryReadError && (error.status === 403 || error.status === 404);

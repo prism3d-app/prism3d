@@ -1,6 +1,6 @@
 import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
-import { type ExportOutcome, type NewExport, saveExport, type Target } from "../../intake/save-export";
+import { type ExportOutcome, type NewExport, type SaveExport, saveExport, type Target } from "../../intake/save-export";
 import type { SavedFile } from "../../project-files/saved-file";
 import { newId } from "../../screen/id";
 import "./save-export.css";
@@ -93,11 +93,12 @@ export class ProjectsSaveExport extends LitElement {
 
   async #mutate(save: NewExport): Promise<ExportOutcome> {
     const runtime = this.runtime ?? runtimeFor(this.ownerDocument);
+    const input: SaveExport = { project: save.from.projectId, save, sent: save.earlier };
     try {
-      return await runtime.mutate(saveExport, { project: save.from.projectId, save });
+      return await runtime.mutate(saveExport, input);
     } catch {
-      // Access changed on the way, so the answer was thrown away.
-      return { status: "failed", sent: save.earlier };
+      // Access changed on the way, so the answer was thrown away. The file may be there.
+      return { status: "failed", sent: input.sent };
     }
   }
 

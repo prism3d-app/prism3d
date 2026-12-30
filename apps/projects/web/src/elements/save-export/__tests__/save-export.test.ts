@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { screen } from "@testing-library/dom";
-import { cleanupProjectsFixture, projectsFixture } from "../../../screen/__tests__/fixture";
+import { cleanupProjectsFixture, projectsFixture, user } from "../../../screen/__tests__/fixture";
 import { element } from "../save-export";
 
 afterEach(cleanupProjectsFixture);
@@ -160,6 +160,32 @@ test("a save whose answer was lost is asked about again and not saved twice", as
   expect(stored).toHaveLength(2);
   const [first, second] = sent();
   expect(second).toEqual(first);
+});
+
+test("a save whose answer came after access changed is asked about again and not saved twice", async () => {
+  const { api, view, stored, sent } = setUp();
+  const late = Promise.withResolvers<void>();
+  const arrived = Promise.withResolvers<void>();
+  api.route(`POST ${files}`, async ({ body }) => {
+    stored.push(file("f2", "m1", [revision("n2", null, sentForm(body).name, day(9))]));
+    arrived.resolve();
+    await late.promise;
+    return { status: 201, body: { file_id: "f2", revision_id: "n2" } };
+  });
+  const first = view.save();
+  await arrived.promise;
+  api.runtime.setSession(null);
+  late.resolve();
+  expect(await first).toBeUndefined();
+  await screen.findByRole("alert");
+
+  api.runtime.setSession(user);
+  api.route(`POST ${files}`, { status: 200, body: { file_id: "f2", revision_id: "n2" } });
+  const saved = await view.save();
+
+  expect(saved).toMatchObject({ fileId: "f2", revisionId: "n2", revision: 1 });
+  const [before, after] = sent();
+  expect(after).toEqual(before);
 });
 
 test("a save that never arrived is tried again", async () => {
