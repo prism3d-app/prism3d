@@ -26,6 +26,11 @@ interface CheckedRecipe {
   readonly recipe: { readonly inputs: readonly { readonly sha256: string; readonly bytes: number }[] };
 }
 
+function matchesFiles(inputs: CheckedRecipe["recipe"]["inputs"], files: SourceFiles) {
+  const count = new Set(inputs.map(({ sha256 }) => sha256)).size;
+  return files.size === count && inputs.every(({ sha256, bytes }) => files.get(sha256)?.byteLength === bytes);
+}
+
 /**
  * Prepare the step input and its attachments together. The trusted caller has already accepted the
  * SDK receipt for this edit. Only history commits it; history rechecks each source file's digest.
@@ -36,12 +41,8 @@ export function evaluationInput(original: string, checked: CheckedRecipe, files:
   const bytes = new TextEncoder().encode(original);
   if (bytes.byteLength > maxRecipeBytes) return refuse({ code: "too-large" });
   if (!bytes.byteLength || digestOf(bytes) !== recipeSha256) return invalid("input.recipe");
+  if (!matchesFiles(recipe.inputs, files)) return invalid("input.sources");
   const sources = recipe.inputs.map(({ sha256 }) => sha256);
-  const needed = new Set(sources);
-  if (files.size !== needed.size) return invalid("input.sources");
-  for (const entry of recipe.inputs) {
-    if (files.get(entry.sha256)?.byteLength !== entry.bytes) return invalid("input.sources");
-  }
   const attachments = new Map(files).set(recipeSha256, bytes);
   return accept({ input: { recipe: recipeSha256, sources }, files: attachments });
 }
