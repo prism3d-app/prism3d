@@ -10,12 +10,13 @@ the frame name. If the link is stale or two designs disagree, ask which one to u
 
 Designs are moving from one large file into one file per product area. Until an issue's
 links point at a new file, **the Prism3D Design file is still the one to build from**.
-[Prism3D · Slicer](https://www.figma.com/design/M5ybfBmwgXVFpyKaE4ehn8?node-id=9-3) and
-[Prism3D · CAD](https://www.figma.com/design/0AOgMd0RY0AQcjdOnunCO8?node-id=5-5) have moved.
+[Prism3D · Slicer](https://www.figma.com/design/M5ybfBmwgXVFpyKaE4ehn8?node-id=9-3),
+[Prism3D · CAD](https://www.figma.com/design/0AOgMd0RY0AQcjdOnunCO8?node-id=5-5) and
+[Prism3D · Settings](https://www.figma.com/design/Z7MXitaLnrxE3HT156ipxG?node-id=0-1) have moved.
 
 | Level | What it holds |
 | --- | --- |
-| File | One product area, such as Slicer or CAD. An app's settings live with the app. |
+| File | One product area, such as Slicer or CAD. An app's settings live with the app. Settings holds only the ones every app shares. |
 | Start here | The first page. Lists every workflow, its issue and its status, including those with no design yet. |
 | Page | One workflow, such as Arrange plates. Do not add an empty page for planned work. |
 | Section | One task, named in plain words, with its issue number. |
