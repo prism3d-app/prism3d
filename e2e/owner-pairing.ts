@@ -1,5 +1,5 @@
 import { type Browser, expect, type Page } from "@playwright/test";
-import { holdsPasskeys, submitWithCode } from "./sign-in";
+import { expectLogin, holdsPasskeys, submitWithCode } from "./sign-in";
 
 const approval = "/settings?view=approve-browser";
 const permissions = "/api/session/permissions";
@@ -28,6 +28,13 @@ async function approve(page: Page) {
   await expect(page.getByRole("heading", { name: "Check before you approve" })).toBeVisible();
   await page.getByRole("button", { name: "Approve with your passkey" }).click();
   await expect(page.getByRole("heading", { name: "Approved", exact: true })).toBeVisible();
+}
+
+async function endSession(page: Page, phone = false) {
+  if (phone) await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page).toHaveURL("/login?stay=1");
+  await expect(page.getByRole("button", { name: "Sign in with a passkey" })).toBeVisible();
 }
 
 async function shared(browser: Browser, baseURL: string, owner: Page, profile: string) {
@@ -69,8 +76,8 @@ async function personal(browser: Browser, baseURL: string, owner: Page, profile:
     await verify(page, profile, "personal");
     const { cdp, authenticatorId } = authenticator;
     expect((await cdp.send("WebAuthn.getCredentials", { authenticatorId })).credentials).toHaveLength(1);
-    await context.clearCookies();
-    await page.goto(inventory);
+    await endSession(page, true);
+    await expectLogin(page, inventory);
     await page.getByRole("button", { name: "Sign in with a passkey" }).click();
     await verify(page, profile, "shared");
   } finally {
@@ -115,8 +122,7 @@ async function revoked(browser: Browser, baseURL: string, owner: Page, profile: 
       await route.abort();
     });
     try {
-      const logout = await owner.request.post("/logout", { headers: { Origin: baseURL }, maxRedirects: 0 });
-      expect(logout.status()).toBe(303);
+      await endSession(owner);
       const rejected = page.waitForResponse("**/login/pairing/options");
       await finish.click();
       expect((await rejected).status()).toBe(410);
@@ -128,7 +134,7 @@ async function revoked(browser: Browser, baseURL: string, owner: Page, profile: 
     } finally {
       resume.resolve();
     }
-    await owner.goto(inventory);
+    await expectLogin(owner, inventory);
     await owner.getByRole("checkbox", { name: "Remember this browser for 14 days" }).check();
     await owner.getByRole("button", { name: "Sign in with a passkey" }).click();
     await verify(owner, profile, "personal");
