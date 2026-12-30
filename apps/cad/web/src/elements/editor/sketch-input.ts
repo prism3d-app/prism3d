@@ -7,6 +7,7 @@ import { BEZIER_SKETCH_VERSION } from "../../sketch/path";
 import { PLANE_SKETCH_VERSION } from "../../sketch/placement";
 import { MAX_POLYGON_SIDES, MIN_POLYGON_SIDES } from "../../sketch/polygon";
 import { PROJECTION_SKETCH_VERSION } from "../../sketch/projection";
+import { RECTANGLE_CONSTRAINT_VERSION } from "../../sketch/rectangle";
 import { ROUND_SKETCH_VERSION } from "../../sketch/round";
 import { type SketchInput, writeSketchInput } from "../../sketch/sketch";
 
@@ -32,13 +33,18 @@ export const tools = {
   curve: "Bézier curve",
 } as const;
 
+function outlineVersion(input: SketchInput) {
+  if (input.shape === "path" && input.segments.some(({ kind }) => kind === "bezier")) return BEZIER_SKETCH_VERSION;
+  return "rounds" in input && input.rounds?.length ? ROUND_SKETCH_VERSION : 0;
+}
+
 /** The first sketch version that can save what was drawn. */
 function neededVersion(input: SketchInput) {
+  if (input.shape === "rectangle" && (input.driving || input.anchor)) return RECTANGLE_CONSTRAINT_VERSION;
   if (input.projections?.length) return PROJECTION_SKETCH_VERSION;
   if (input.construction?.length) return CONSTRUCTION_SKETCH_VERSION;
   if (input.placement) return PLANE_SKETCH_VERSION;
-  if (input.shape === "path" && input.segments.some(({ kind }) => kind === "bezier")) return BEZIER_SKETCH_VERSION;
-  return "rounds" in input && input.rounds?.length ? ROUND_SKETCH_VERSION : 0;
+  return outlineVersion(input);
 }
 
 export function sketchCommand(input: SketchInput, design: Design, step?: Step) {
@@ -105,6 +111,7 @@ export function sizeIn(mm: number, units: Units) {
 /** The first pick locates the center or a corner; it does not place a profile yet. */
 export function atPoint(input: SizedInput, [x, y]: Corner, units: Units): SizedInput {
   const position = { x: sizeIn(x, units), y: sizeIn(y, units) };
+  if (input.shape === "rectangle") return { ...input, ...position };
   if (input.shape === "polygon") return { ...input, ...position, radius: "", angle: "0" };
   return { ...emptySketch(input.shape, input.plane, input.face, input), ...position };
 }
@@ -112,7 +119,7 @@ export function atPoint(input: SizedInput, [x, y]: Corner, units: Units): SizedI
 const degrees = new Intl.NumberFormat("en-US", { useGrouping: false, maximumFractionDigits: 10 });
 
 export function byPoints(
-  input: Exclude<SizedInput, { shape: "slot" }>,
+  input: Extract<SizedInput, { shape: "polygon" | "circle" }>,
   [ax, ay]: Corner,
   [bx, by]: Corner,
   units: Units,
@@ -126,19 +133,10 @@ export function byPoints(
       angle: `${degrees.format((Math.atan2(by - ay, bx - ax) * 180) / Math.PI)} deg`,
     };
   }
-  if (input.shape === "circle") {
-    return {
-      ...input,
-      x: sizeIn(ax, units),
-      y: sizeIn(ay, units),
-      diameter: sizeIn(2 * Math.hypot(bx - ax, by - ay), units),
-    };
-  }
   return {
     ...input,
-    x: sizeIn(Math.min(ax, bx), units),
-    y: sizeIn(Math.min(ay, by), units),
-    width: sizeIn(Math.abs(bx - ax), units),
-    height: sizeIn(Math.abs(by - ay), units),
+    x: sizeIn(ax, units),
+    y: sizeIn(ay, units),
+    diameter: sizeIn(2 * Math.hypot(bx - ax, by - ay), units),
   };
 }

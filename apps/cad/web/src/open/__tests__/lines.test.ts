@@ -46,7 +46,7 @@ test("an open chain saves its formulas and stable segment IDs and can be closed 
     await view(copy, 1, []);
     const step = copy.shown.state.design.steps[0];
     if (!step) throw new Error("Missing saved line sketch");
-    expect(step).toEqual({ ...saved(onXz), version: 12 });
+    expect(step).toEqual({ ...saved(onXz), version: 13 });
     expect(sketchInputOf(step)).toEqual(onXz);
     expect(await copy.previewExtrude(1, extrude)).toBeUndefined();
     expect(await copy.run({ type: "step.change", step: id, input: { ...onXz, close: "line_3" } })).toEqual({

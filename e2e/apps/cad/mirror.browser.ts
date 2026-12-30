@@ -78,14 +78,15 @@ test("a rectangle is mirrored across a side picked on the canvas into a new sket
   const rectangle = page.getByRole("form", { name: "Rectangle" });
   await rectangle.getByLabel("Width").fill("30");
   await rectangle.getByLabel("Height").fill("20");
-  const sheet = page.locator(".cad-editor-sketch-sheet");
-  const outline = await sheet.locator("rect.cad-editor-sketch-outline").boundingBox();
-  if (!outline) throw new Error("Missing the rectangle");
+  const sheet = page.getByRole("img", { name: "XY sketch canvas" });
   await page.getByRole("button", { name: "Mirror", exact: true }).press("Enter");
   const card = page.getByRole("form", { name: "Mirror" });
   await expect(card.getByLabel("Mirror line")).toHaveValue("X axis");
   // A closed outline has no ends to join.
   await expect(card.getByRole("option", { name: "Join to this chain" })).toBeDisabled();
+  // Opening Mirror can change both the toolbar height and the area shown on the sheet.
+  const outline = await sheet.locator("rect.cad-editor-sketch-outline").boundingBox();
+  if (!outline) throw new Error("Missing the rectangle");
   await page.mouse.click(outline.x + outline.width - 1, outline.y + outline.height / 2);
   await expect(card.getByLabel("Mirror line")).toHaveValue("Segment 2");
   const dashed = sheet.locator('g[data-projection="preview"] line');

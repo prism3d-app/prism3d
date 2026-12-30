@@ -315,6 +315,19 @@ to another edge or approximates the curve. The engine reports the same exact edg
 body's drawing, so the editor offers and draws projections with the function the build uses.
 Adding projections to an older sketch updates that step to version 12 in the same `step.change`.
 
+Version 13 adds two optional fields on rectangles only. `driving` is `width`, `height` or `both`;
+omitting it means both extents were picked. Typing an extent makes its existing length formula
+drive that axis. A second pick chooses the quadrant and supplies only the remaining extents.
+`anchor: "origin"` fixes the lower-left corner in sketch coordinates and requires `x` and `y`
+to be `0 mm`. Zero coordinates alone do not imply an anchor. Editing an older rectangle to add
+either field upgrades its version in the same command. The four side IDs are unchanged.
+
+The editor translates the rectangle from its original corner plus the pointer displacement in
+sketch coordinates. Preview frames never accumulate rounding error or enter history. Cancelling
+the drag restores the initial corner; release changes just the draft. Only plain numeric coordinates
+are draggable or anchorable, so moving never silently replaces a coordinate expression. A rectangle
+with both dimensions driven still has two translational freedoms until explicitly anchored.
+
 Trim and extend are edits to an open `line` or `path` sketch, not a new sketch version. The editor
 intersects the support of the first or last segment (the whole line, or the whole circle of an arc)
 with the other segments, the construction lines and the projected edges, and offers each crossing

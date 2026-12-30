@@ -49,7 +49,7 @@ test("a rotated slot reopens with its formula sources and rebuilds with exact vo
     await view(reopened, 1, [solid]);
     const step = reopened.shown.state.design.steps[0];
     if (!step) throw new Error("Expected the reopened slot");
-    expect(step).toMatchObject({ id, type: "sketch", version: 12, input: slot });
+    expect(step).toMatchObject({ id, type: "sketch", version: 13, input: slot });
     expect(sketchInputOf(step)).toEqual(slot);
     expect(await volume(reopened, 1, solid)).toBeCloseTo(72 + 12 * Math.PI, 6);
     expect(names(reopened)?.sort()).toEqual([

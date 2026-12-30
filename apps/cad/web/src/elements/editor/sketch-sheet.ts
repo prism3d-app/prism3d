@@ -1,4 +1,5 @@
 import { html, nothing, svg } from "lit";
+import type { Units } from "../../design/design";
 import { pointOnArc } from "../../engine/arc";
 import { controlPoints } from "../../engine/bezier";
 import type { ArcCurve, BezierCurve, Plane } from "../../engine/engine";
@@ -6,8 +7,12 @@ import type { LineCurve } from "../../engine/profile";
 import type { SketchShape } from "../../sketch/sketch";
 import { constructionLines } from "./construction-lines";
 import { type ProjectedCurve, projectionLines } from "./projection-lines";
+import { rectangleDimensions } from "./rectangle-dimensions";
 import type { Corner } from "./sketch-input";
+import { sheetPointer } from "./sketch-pointer";
 import { stopMarks } from "./trim-marks";
+
+export { pointOnSheet } from "./sketch-pointer";
 
 type Area = readonly [x: number, y: number, width: number, height: number];
 export type Segment = LineCurve | ArcCurve | BezierCurve;
@@ -54,33 +59,18 @@ export function sheetArea(shape?: SketchShape): Area {
   return [cx - span / 2, -cy - span / 2, span, span];
 }
 
-function sheetPosition(
-  { left, top, width, height }: Pick<DOMRect, "left" | "top" | "width" | "height">,
-  [x, y, w, h]: Area,
-  clientX: number,
-  clientY: number,
-): { readonly point: Corner; readonly scale: number } | undefined {
-  const scale = Math.min(width / w, height / h);
-  if (!(scale > 0)) return undefined;
-  const u = (clientX - left - (width - w * scale) / 2) / scale;
-  const v = (clientY - top - (height - h * scale) / 2) / scale;
-  if (u < 0 || u > w || v < 0 || v > h) return undefined;
-  return { point: [x + u, -(y + v)], scale };
-}
-
-export function pointOnSheet(
-  rect: Pick<DOMRect, "left" | "top" | "width" | "height">,
-  area: Area,
-  x: number,
-  y: number,
-) {
-  return sheetPosition(rect, area, x, y)?.point;
-}
-
-interface Sheet {
+export interface Sheet {
   readonly area: Area;
   readonly plane: Plane;
   readonly shape: SketchShape | undefined;
+  readonly rectangle?:
+    | {
+        readonly units: Units;
+        readonly anchored: boolean;
+        readonly label: string;
+        readonly drag?: (delta: Corner | undefined, done: boolean) => void;
+      }
+    | undefined;
   readonly face?: boolean | undefined;
   /** A moved or tilted base plane has its own two axes, like a face. */
   readonly moved?: boolean | undefined;
@@ -110,41 +100,20 @@ interface Sheet {
 export function sketchSheet(sheet: Sheet) {
   const { area, plane, face, moved, keyboard, sizeOnRelease } = sheet;
   const [across, up] = face || moved ? ["U", "V"] : planeAxes[plane];
-  const { pick, capture, release, hover, leave } = sheetPointer(sheet);
+  const { pick, capture, release, hover, leave, cancel } = sheetPointer(sheet);
   return html`
     <svg class="cad-editor-sketch-sheet" role=${keyboard ? "application" : "img"} aria-label=${`${face ? "Face" : plane.toUpperCase()} sketch canvas`}
+      ?data-movable=${!!sheet.rectangle?.drag} ?data-anchored=${sheet.rectangle?.anchored}
       tabindex=${keyboard ? "0" : nothing} @keydown=${keyboard ?? nothing}
       aria-describedby=${keyboard ? "cad-line-hint" : nothing}
       viewBox=${area.join(" ")} @click=${sizeOnRelease ? nothing : pick} @pointerdown=${capture}
-      @pointerup=${release} @pointermove=${hover} @pointerleave=${leave}>
+      @pointerup=${release} @pointermove=${hover} @pointerleave=${leave}
+      @pointercancel=${cancel} @lostpointercapture=${cancel}>
       ${grid(area)}
       ${drawing(sheet)}
+      ${rectangleDimensions(sheet)}
     </svg>
     <p class="cad-editor-sketch-axes-key">Across: ${across} · Up: ${up}</p>`;
-}
-
-function sheetPointer({ area, sizeOnRelease, click, move }: Sheet) {
-  const from = ({ currentTarget, clientX, clientY }: MouseEvent) =>
-    currentTarget instanceof Element
-      ? sheetPosition(currentTarget.getBoundingClientRect(), area, clientX, clientY)
-      : undefined;
-  const pick = (event: MouseEvent) => {
-    const position = from(event);
-    if (position) click(position.point, position.scale);
-  };
-  const primaryRelease = ({ isPrimary, button }: PointerEvent) => sizeOnRelease && isPrimary && button === 0;
-  return {
-    pick,
-    capture(event: PointerEvent) {
-      if (primaryRelease(event) && event.currentTarget instanceof Element)
-        event.currentTarget.setPointerCapture(event.pointerId);
-    },
-    release(event: PointerEvent) {
-      if (primaryRelease(event)) pick(event);
-    },
-    hover: (event: PointerEvent) => move(from(event)?.point),
-    leave: () => move(undefined),
-  };
 }
 
 function grid([x, y, width, height]: Area) {
