@@ -1,10 +1,44 @@
-//! A disposable WebAuthn authenticator for the local registration tests.
+//! A disposable WebAuthn authenticator for local passkey ceremonies.
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use p256::ecdsa::SigningKey;
+use p256::ecdsa::{Signature, SigningKey, signature::Signer};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use webauthn_rs::prelude::RegisterPublicKeyCredential;
+
+pub(in crate::hosted_approval) fn assertion(
+    options: &Value,
+    origin: &str,
+    seed: u8,
+    counter: u32,
+) -> Value {
+    let options = &options["publicKey"];
+    let client_data = serde_json::to_vec(&json!({
+        "type": "webauthn.get",
+        "challenge": options["challenge"],
+        "origin": origin,
+        "crossOrigin": false,
+    }))
+    .unwrap();
+    let mut data = Sha256::digest(options["rpId"].as_str().unwrap()).to_vec();
+    data.push(0x05); // User present and verified.
+    data.extend(counter.to_be_bytes());
+    let mut signed = data.clone();
+    signed.extend(Sha256::digest(&client_data));
+    let key = SigningKey::from_slice(&[seed; 32]).unwrap();
+    let signature: Signature = key.sign(&signed);
+    let id = URL_SAFE_NO_PAD.encode([seed; 16]);
+    json!({
+        "id": id, "rawId": id, "type": "public-key",
+        "response": {
+            "authenticatorData": URL_SAFE_NO_PAD.encode(data),
+            "clientDataJSON": URL_SAFE_NO_PAD.encode(client_data),
+            "signature": URL_SAFE_NO_PAD.encode(signature.to_der().as_bytes()),
+            "userHandle": null
+        },
+        "clientExtensionResults": {},
+    })
+}
 
 pub(in crate::hosted_approval) fn register(
     options: &Value,

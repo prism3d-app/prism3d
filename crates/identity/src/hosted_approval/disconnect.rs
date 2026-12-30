@@ -4,16 +4,15 @@
 use axum::http::HeaderMap;
 use chrono::Utc;
 use prism3d_host_db::{Transaction, query_tx};
-use sea_query::{Expr, ExprTrait, LockType, Query};
+use sea_query::{Expr, ExprTrait, Query};
 use thiserror::Error;
 use uuid::Uuid;
 
 use super::linking::{LinkError, hold_owner, presented_passkey};
-use super::links::{Identity, prune_cutoffs};
+use super::links::{Identity, lock_profile, prune_cutoffs};
 use crate::Host;
 use crate::browser_sessions::{self, IssueError};
 use crate::cookie::Way;
-use crate::database::lock;
 
 const LINKS: &str = "hosted_identity_links";
 
@@ -40,7 +39,7 @@ pub async fn disconnect(
     link: Uuid,
 ) -> Result<Disconnected, DisconnectError> {
     let mut tx = host.pool.begin_fence().await?;
-    let owner = presented_passkey(host, headers, &mut tx).await?;
+    let (owner, _) = presented_passkey(host, headers, &mut tx).await?;
     lock_profile(&mut tx, owner.profile_id).await?;
     hold_owner(&mut tx, &owner).await?;
     let identity = owned_identity(&mut tx, owner.profile_id, link).await?;
@@ -64,19 +63,6 @@ pub async fn disconnect(
     }
     tx.commit().await?;
     Ok(Disconnected { ended_browsers })
-}
-
-async fn lock_profile(tx: &mut Transaction<'_>, profile: Uuid) -> sqlx::Result<()> {
-    // Exclude changes under the same user before taking credential/session
-    // locks. This also prevents a returning sign-in from racing the deletion.
-    let mut select = Query::select()
-        .column("id")
-        .from("profiles")
-        .and_where(Expr::col("id").eq(profile))
-        .take();
-    lock(&mut select, tx.engine(), LockType::Update);
-    query_tx!(tx, select, query_with, execute)?;
-    Ok(())
 }
 
 async fn owned_identity(

@@ -1,6 +1,7 @@
 //! The current local profile's Identity links. An Admin is not entitled to
 //! inspect or change another member's connected identity.
 
+use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
@@ -17,13 +18,14 @@ use super::{
     ApiResult, Attempt, cancel_on, new_browser, poll_on, register, require_action, tab_proof,
 };
 use crate::error::{ApiError, internal};
-use crate::hosted_approval::linking::LinkApproval;
+use crate::hosted_approval::linking::{self, Assertion, LinkApproval, LinkError};
 use crate::hosted_approval::{HostedProvider, disconnect};
 use crate::sign_in::session;
 
 pub(super) fn routes() -> Router<Flow> {
     Router::new()
         .route("/api/session/hosted-links", get(list))
+        .route("/api/session/hosted-links/options", post(options))
         .route("/api/session/hosted-links/start", post(start))
         .route("/api/session/hosted-links/poll", post(poll))
         .route("/api/session/hosted-links/cancel", post(cancel))
@@ -47,6 +49,9 @@ async fn list(State(flow): State<Flow>, headers: HeaderMap) -> ApiResult<Json<Li
         .await
         .map_err(internal("list personal hosted links"))?
         .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
+    if !crate::matches_profile(&headers, caller.profile_id) {
+        return Err(super::DENIED);
+    }
     let select = Query::select()
         .columns(["id", "provider"])
         .from("hosted_identity_links")
@@ -63,23 +68,62 @@ async fn list(State(flow): State<Flow>, headers: HeaderMap) -> ApiResult<Json<Li
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct LinkOptions {
+    provider: HostedProvider,
+    tab_proof: String,
+}
+
+async fn options(
+    State(flow): State<Flow>,
+    headers: HeaderMap,
+    body: Result<Json<LinkOptions>, JsonRejection>,
+) -> ApiResult<Json<serde_json::Value>> {
+    require_action(&flow.host, &headers)?;
+    let Json(body) = body.map_err(|error| ApiError::Status(error.status()))?;
+    let tab = tab_proof(&body.tab_proof)?;
+    linking::options(&flow.host, &headers, body.provider, &tab)
+        .await
+        .map(Json)
+        .map_err(link_error)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct LinkStart {
     provider: HostedProvider,
     tab_proof: String,
+    // Only omission selects the existing fresh-session path.
+    #[serde(default, deserialize_with = "assertion")]
+    proof: Option<Assertion>,
+}
+
+fn assertion<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Option<Assertion>, D::Error> {
+    Assertion::deserialize(value).map(Some)
 }
 
 async fn start(
     State(flow): State<Flow>,
     headers: HeaderMap,
-    Json(body): Json<LinkStart>,
+    body: Result<Json<LinkStart>, JsonRejection>,
 ) -> ApiResult<Response> {
     require_action(&flow.host, &headers)?;
+    let Json(body) = match body {
+        Ok(body) => body,
+        Err(JsonRejection::JsonDataError(_)) => return Err(link_error(LinkError::LocalProof)),
+        Err(error) => return Err(ApiError::Status(error.status())),
+    };
     let tab = tab_proof(&body.tab_proof)?;
     let (browser, encoded) = new_browser()?;
     let permit = flow.reserve().await?;
-    let op = LinkApproval::start(&flow.host, &headers, &browser, &tab)
-        .await
-        .map_err(link_error)?;
+    let op = match body.proof {
+        Some(proof) => {
+            proof
+                .start(&flow.host, &headers, body.provider, &browser, &tab)
+                .await
+        }
+        None => LinkApproval::start(&flow.host, &headers, &browser, &tab).await,
+    }
+    .map_err(link_error)?;
     register(
         &flow,
         Operation::Link(Box::new(op)),
