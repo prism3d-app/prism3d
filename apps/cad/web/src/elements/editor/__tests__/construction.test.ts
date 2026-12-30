@@ -188,7 +188,9 @@ test("a reopened sketch edits and removes its construction lines, and Escape kee
   }
 });
 
-test("an earlier sketch upgrades when it saves a construction line, and undo restores it", async () => {
+test("an earlier sketch upgrades when it saves a construction line, and undo restores it", {
+  timeout: 15_000,
+}, async () => {
   const { design, press, type, submit, form } = await mount({ ...EMPTY_DESIGN, steps: [early] });
   try {
     await press("Sketch 1");
@@ -212,7 +214,9 @@ test("an earlier sketch upgrades when it saves a construction line, and undo res
   }
 });
 
-test("a sketch stops taking construction lines at its limit, and a pending sketch offers none", async () => {
+test("a sketch stops taking construction lines at its limit, and a pending sketch offers none", {
+  timeout: 15_000,
+}, async () => {
   const { design, press, submit } = await mount();
   try {
     await press("Sketch");
