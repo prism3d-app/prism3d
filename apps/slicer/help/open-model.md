@@ -34,6 +34,8 @@ Choose **Slice**, then **Slice on your Prism3D server**. Only that confirmation 
 
 Watch progress on the plate. **Cancel** stops a waiting or running job. When the slice finishes, **Preview** shows the model toolpath, not a printer simulation. **Download** retrieves the result even if the browser can't show its preview.
 
+For a server slice, **Results** shows the selected plate’s reported print time, estimated filament use and engine warnings. **Unknown** means the engine didn’t provide a value. The filament total already includes any support and purge the engine reports separately. Slicer does not change spool inventory.
+
 ## Preview a saved toolpath
 
 Choose a **Preview only** G-code revision from Library or choose a text G-code file **From this device**. While opening a preview, use **Back to Library** for a saved revision or **Back to files** for a device file to stop the read. **Open…** closes the preview so you can choose a different file.

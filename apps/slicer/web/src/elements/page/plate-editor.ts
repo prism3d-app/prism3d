@@ -5,6 +5,7 @@ import type { OpenModel } from "../../open/open-model";
 import type { Ready } from "../../open/worker-side";
 import { RESULT_GROUP_LIMIT } from "../../server/api";
 import { serverSliceFor } from "../../server/open-slice";
+import type { CompletedSlice } from "../../server/results";
 import type { ServerSlice } from "../../server/slice";
 import type { Toolpath } from "../../toolpath/format";
 import { DownloadSliceDialog } from "./download-slice-dialog";
@@ -12,13 +13,16 @@ import { fitPanels, usePanelKey } from "./panels";
 import { PlateViewport } from "./plate-viewport";
 import { platesFor } from "./plates";
 import { SaveSliceDialog } from "./save-slice-dialog";
-import { serverPreviewStatus } from "./server-slice";
+import { plateLabel, serverPreviewStatus } from "./server-slice";
+import { sliceEstimates } from "./slice-estimates";
 import { ToolpathPreview } from "./toolpath-preview";
 import "./save-slice.css";
 
 export class PlateEditor {
   #plates: ReturnType<typeof platesFor> | undefined;
-  #serverPreview: { readonly path: Toolpath; readonly view: ToolpathPreview } | undefined;
+  #serverPreview:
+    | { readonly path: Toolpath; readonly target: CompletedSlice; readonly view: ToolpathPreview }
+    | undefined;
   #focus: string | undefined;
   #small: MediaQueryList | undefined;
   #source: SavedRevision | File | undefined;
@@ -119,21 +123,28 @@ export class PlateEditor {
   };
 
   #serverChanged = () => {
-    const slice = this.#plates?.server;
+    const plates = this.#plates;
+    const slice = plates?.server;
     this.#save.keepOnly(slice?.selectedResult, slice?.completed());
     this.#download.sync();
     if (this.host.ownerDocument.activeElement?.hasAttribute("data-dismiss-slice")) {
       this.#focus = "[data-start-slice]";
     }
-    const preview = this.#plates?.server?.preview;
+    const preview = slice?.preview;
+    const target = slice?.selectedResult;
     if (preview?.status === "opening") this.#focus = "[data-close-slice-preview]";
-    if (preview?.status === "toolpath") {
-      if (this.#serverPreview?.path !== preview.path) {
-        this.#serverPreview = { path: preview.path, view: new ToolpathPreview(preview.path, { serverResult: true }) };
-      }
+    if (preview?.status === "toolpath" && target) {
+      this.#setPreview(preview.path, target, plates?.selectedPlateName);
     } else this.#serverPreview = undefined;
     this.update();
   };
+
+  #setPreview(path: Toolpath, target: CompletedSlice, name: string | null | undefined) {
+    if (this.#serverPreview?.path === path && this.#serverPreview.target === target) return;
+    const label = plateLabel(target.number);
+    const details = sliceEstimates(target, name ? `${label} · ${name}` : label);
+    this.#serverPreview = { path, target, view: new ToolpathPreview(path, { details }) };
+  }
 
   render() {
     const plates = this.#plates;

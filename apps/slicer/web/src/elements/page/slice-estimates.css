@@ -1,0 +1,65 @@
+slicer-page .slicer-page-slice-estimates {
+  display: grid;
+  gap: var(--space-8);
+  margin-block: var(--space-12);
+  overflow-wrap: anywhere;
+}
+
+slicer-page .slicer-page-slice-estimates h3 {
+  margin: 0;
+  font: var(--type-card-title);
+}
+
+slicer-page .slicer-page-slice-estimates dl,
+slicer-page .slicer-page-slice-estimates dd,
+slicer-page .slicer-page-slice-estimates ul {
+  margin: 0;
+}
+
+slicer-page .slicer-page-slice-metrics,
+slicer-page .slicer-page-slice-notices li {
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--sunken);
+}
+
+slicer-page .slicer-page-slice-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-8);
+}
+
+slicer-page .slicer-page-slice-estimates dt {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+slicer-page .slicer-page-slice-metrics dd {
+  font: var(--type-card-title);
+  font-variant-numeric: tabular-nums;
+}
+
+slicer-page .slicer-page-slice-materials,
+slicer-page .slicer-page-slice-notices {
+  display: grid;
+  gap: var(--space-8);
+  padding: 0;
+  list-style: none;
+}
+
+slicer-page .slicer-page-slice-materials dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-8);
+  font: var(--type-secondary);
+}
+
+slicer-page .slicer-page-slice-materials dl div {
+  display: flex;
+  gap: var(--space-4);
+}
+
+slicer-page .slicer-page-slice-notices li[data-level="warning"] {
+  border-color: var(--status-paused);
+}
