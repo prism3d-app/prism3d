@@ -1,5 +1,5 @@
 import type { Plane } from "../../engine/engine";
-import { MAX_PATH_SEGMENTS } from "../../sketch/path";
+import { type BEZIER_FIELDS, MAX_PATH_SEGMENTS } from "../../sketch/path";
 import { readSketch, type SketchInput } from "../../sketch/sketch";
 import { type Corner, type LineInput, withUnit } from "./sketch-input";
 import type { SketchDraft } from "./sketch-workspace";
@@ -7,7 +7,7 @@ import type { SketchDraft } from "./sketch-workspace";
 export type PathInput = Extract<SketchInput, { shape: "path" }>;
 export type Segment = PathInput["segments"][number];
 export type PathTool = Segment["kind"];
-export type PathField = "x" | "y" | "radius" | "start" | "sweep" | "length" | "angle";
+export type PathField = "x" | "y" | "radius" | "start" | "sweep" | "length" | "angle" | (typeof BEZIER_FIELDS)[number];
 export type PathFields = Readonly<Partial<Record<PathField, string>>>;
 
 export interface PathDraft extends SketchDraft {
@@ -22,7 +22,8 @@ export interface PathDraft extends SketchDraft {
 }
 
 const decimal = new Intl.NumberFormat("en-US", { useGrouping: false, maximumSignificantDigits: 17 });
-export const lengthText = (value: number) => `${decimal.format(value)} mm`;
+// Adding zero turns the negative zero of a flipped axis into a plain zero.
+export const lengthText = (value: number) => `${decimal.format(value + 0)} mm`;
 export const angleText = (value: number) => `${decimal.format(value)} deg`;
 
 export const emptyPath = (plane: Plane, face: PathInput["face"]): PathInput => ({

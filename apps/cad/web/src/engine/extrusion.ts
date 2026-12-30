@@ -1,6 +1,7 @@
 import type { OcctKernel, ShapeHandle, Vec3 } from "occt-wasm";
 import { type FaceName, faceNameOf } from "../design/names";
 import { pointOnArc } from "./arc";
+import { controlPoints, pointOnBezier } from "./bezier";
 import { type Curve, EngineFailure, type Flat, type Profile } from "./engine";
 import { groups, type Named } from "./history";
 import { directionOf, onPlane, SAME } from "./outline";
@@ -12,6 +13,8 @@ const distance = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.
 function edgeOf(kernel: OcctKernel, profile: Profile, curve: Curve) {
   if (curve.kind === "circle")
     return kernel.makeCircleEdge(onPlane(profile, curve.centre), directionOf(profile), curve.radius);
+  if (curve.kind === "bezier")
+    return kernel.makeBezierEdge(controlPoints(curve).map((point) => onPlane(profile, point)));
   const from = onPlane(profile, curve.from);
   const to = onPlane(profile, curve.to);
   return curve.kind === "arc"
@@ -20,6 +23,7 @@ function edgeOf(kernel: OcctKernel, profile: Profile, curve: Curve) {
 }
 
 function middleOf(curve: Exclude<Curve, { kind: "circle" }>): Flat {
+  if (curve.kind === "bezier") return pointOnBezier(curve, 0.5);
   if (curve.kind === "arc") return pointOnArc(curve, 0.5);
   return [curve.from[0] / 2 + curve.to[0] / 2, curve.from[1] / 2 + curve.to[1] / 2];
 }

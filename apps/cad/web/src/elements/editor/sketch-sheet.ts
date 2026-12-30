@@ -1,12 +1,13 @@
 import { html, nothing, svg } from "lit";
 import { pointOnArc } from "../../engine/arc";
-import type { ArcCurve, Plane } from "../../engine/engine";
+import { controlPoints } from "../../engine/bezier";
+import type { ArcCurve, BezierCurve, Plane } from "../../engine/engine";
 import type { LineCurve } from "../../engine/profile";
 import type { SketchShape } from "../../sketch/sketch";
 import type { Corner } from "./sketch-input";
 
 type Area = readonly [x: number, y: number, width: number, height: number];
-type Segment = LineCurve | ArcCurve;
+export type Segment = LineCurve | ArcCurve | BezierCurve;
 
 const TURN = 2 * Math.PI;
 
@@ -16,6 +17,8 @@ export const planes = ["xy", "xz", "yz"] as const;
 function segmentExtents(curve: Segment): readonly Corner[] {
   const { from, to } = curve;
   if (curve.kind === "line") return [from, to];
+  // The control points bound the curve, and they are shown while it is edited.
+  if (curve.kind === "bezier") return controlPoints(curve);
   const points = [from, to];
   // The endpoints alone miss extrema of the swept part of the circle.
   for (let quarter = 0; quarter < 4; quarter++) {
@@ -81,6 +84,7 @@ interface Sheet {
   readonly pending: boolean;
   readonly sizeOnRelease: boolean;
   readonly previewLine?: Segment | undefined;
+  readonly handles?: BezierCurve | undefined;
   readonly pendingSegment?: string | undefined;
   readonly joints?: readonly { readonly after: string; readonly point: Corner }[] | undefined;
   readonly selectedJoint?: string | undefined;
@@ -144,11 +148,12 @@ function grid([x, y, width, height]: Area) {
       <circle class="cad-editor-sketch-origin" cx="0" cy="0" r=${width / 200} />`;
 }
 
-function drawing({ area: [, , width], shape, guide, corner, pending, previewLine, close, ...round }: Sheet) {
+function drawing({ area: [, , width], shape, guide, corner, pending, previewLine, close, handles, ...round }: Sheet) {
   return svg`
     ${guide ? svg`<path class="cad-editor-sketch-face-outline" aria-hidden="true" d=${guide} />` : nothing}
     ${shape ? outline(shape, pending, width / 160, round.pendingSegment) : nothing}
     ${previewLine ? drawSegment(previewLine, true) : nothing}
+    ${handles ? handleLines(handles, width / 160) : nothing}
     ${startMarker(close, shape, width / 70)}
     ${jointMarkers(round, width / 105)}
       ${
@@ -156,6 +161,15 @@ function drawing({ area: [, , width], shape, guide, corner, pending, previewLine
           ? svg`<circle class="cad-editor-sketch-corner" cx=${corner[0]} cy=${-corner[1]} r=${width / 160} />`
           : nothing
       }`;
+}
+
+function handleLines({ from, handles, to }: BezierCurve, radius: number) {
+  return [from, to].map((end, at) => {
+    const [x, y] = handles[at] ?? end;
+    return svg`<path class="cad-editor-sketch-axes" data-handle=${at + 1} stroke-dasharray="4 4"
+        d=${`M ${end[0]} ${-end[1]} L ${x} ${-y}`} />
+      <circle class="cad-editor-sketch-corner" cx=${x} cy=${-y} r=${radius} />`;
+  });
 }
 
 function jointMarkers({ joints, selectedJoint }: Pick<Sheet, "joints" | "selectedJoint">, radius: number) {
@@ -179,6 +193,12 @@ function startMarker(close: Sheet["close"], shape: Sheet["shape"], radius: numbe
 function drawSegment(curve: Segment, pending = false) {
   const { item, from, to } = curve;
   const segment = pending ? nothing : item;
+  if (curve.kind === "bezier") {
+    const [first, second] = curve.handles;
+    const path = `M ${from[0]} ${-from[1]} C ${first[0]} ${-first[1]} ${second[0]} ${-second[1]} ${to[0]} ${-to[1]}`;
+    return svg`<path class="cad-editor-sketch-outline" fill-opacity="0" ?data-preview=${pending}
+      data-segment=${segment} d=${path} />`;
+  }
   if (curve.kind === "arc") {
     const { radius, sweep } = curve;
     const large = Math.abs(sweep) > Math.PI ? 1 : 0;

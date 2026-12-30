@@ -103,10 +103,9 @@ test.each([
 });
 
 test("sketch v8 accepts the polygon formulas without evaluating or rewriting them", () => {
-  const latest = STEP_TYPES.latest("sketch");
-  if (!latest) throw new Error("Expected a registered sketch schema");
-  expect(latest.version).toBe(8);
-  expect(readStepInput(latest, formulas)).toEqual({ ok: true, value: formulas });
+  const v8 = STEP_TYPES.find({ type: "sketch", version: 8 });
+  if (!v8) throw new Error("Expected a registered sketch schema");
+  expect(readStepInput(v8, formulas)).toEqual({ ok: true, value: formulas });
 });
 
 test.each([

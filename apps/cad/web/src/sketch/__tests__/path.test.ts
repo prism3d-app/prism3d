@@ -85,3 +85,53 @@ test.each([
     ),
   ).toBeUndefined();
 });
+
+const curve = {
+  kind: "bezier",
+  id: "curve",
+  startHandleX: "reach",
+  startHandleY: "0 mm",
+  endHandleX: "reach",
+  endHandleY: "2 * reach",
+  endX: "0 mm",
+  endY: "2 * reach",
+} as const;
+const reach = { id: "p_reach", name: "reach", kind: "length", value: "6 mm", note: "" } as const;
+
+test("a curve starts where the chain is and resolves its handles and end from formulas", () => {
+  const design = { ...EMPTY_DESIGN, parameters: [reach] };
+  const lead = { kind: "line", id: "lead", length: "reach", angle: "180 deg" } as const;
+  const path = readPath({ shape: "path", plane: "xz", x: "6 mm", y: "0 mm", segments: [lead, curve] }, design);
+  expect(path?.open).toBe(true);
+  expect(path?.curves).toEqual([
+    { kind: "line", item: "lead", from: [6, 0], to: [0, 0] },
+    {
+      kind: "bezier",
+      item: "curve",
+      from: [0, 0],
+      to: [0, 12],
+      handles: [
+        [6, 0],
+        [6, 12],
+      ],
+    },
+  ]);
+  const first = readPath(
+    { shape: "path", plane: "xy", x: "1 mm", y: "2 mm", segments: [curve], close: "back" },
+    design,
+  );
+  expect(first?.curves.map(({ item, from }) => [item, from])).toEqual([
+    ["curve", [1, 2]],
+    ["back", [0, 12]],
+  ]);
+});
+
+test.each([
+  ["an end at its start", { endX: "0 mm", endY: "0 mm" }],
+  ["an angle as a position", { endHandleX: "30 deg" }],
+  ["an unknown parameter", { startHandleY: "missing" }],
+] as const)("a curve with %s has no resolved sketch", (_reason, values) => {
+  const design = { ...EMPTY_DESIGN, parameters: [reach] };
+  const segments = [{ ...curve, ...values }];
+  expect(readPath({ shape: "path", plane: "xy", x: "0 mm", y: "0 mm", segments }, design)).toBeUndefined();
+});

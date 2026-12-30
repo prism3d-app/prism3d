@@ -834,3 +834,243 @@ test("a pointed corner reserves the unused closing ID and edits the same round i
     design.close();
   }
 });
+
+function curveSheet(editor: Element) {
+  const canvas = editor.querySelector(".cad-editor-sketch-sheet");
+  if (!canvas) throw new Error("Missing sketch canvas");
+  // Two pixels are one millimetre, with the origin at 290, 160.
+  canvas.getBoundingClientRect = () => new DOMRect(40, 60, 500, 200);
+  return canvas;
+}
+
+const archFields = [
+  ["First handle X", "0"],
+  ["First handle Y", "10"],
+  ["Second handle X", "10"],
+  ["Second handle Y", "10"],
+  ["End X", "10"],
+  ["End Y", "0"],
+] as const;
+
+test("four picks place a curve with its handles shown, and a line closes it without making a body", async () => {
+  const { design, editor, start, press, needs } = await mount();
+  try {
+    await start("XY");
+    await press("Bézier curve");
+    const pick = async (clientX: number, clientY: number) => {
+      fireEvent.click(curveSheet(editor), { clientX, clientY });
+      await editor.updateComplete;
+    };
+    await pick(290, 160);
+    await pick(290, 140);
+    expect(needs.getByLabelText("First handle Y")).toHaveProperty("value", "10 mm");
+    expect(editor.querySelector("[data-segment]")).toBeNull();
+    fireEvent.pointerMove(curveSheet(editor), { clientX: 310, clientY: 140 });
+    await editor.updateComplete;
+    expect(editor.querySelector("path[data-preview]")?.getAttribute("d")).toBe("M 0 0 C 0 -10 10 -10 10 -10");
+    expect(editor.querySelectorAll("[data-handle]")).toHaveLength(2);
+    await pick(310, 140);
+    expect(needs.getByLabelText("Second handle X")).toHaveProperty("value", "10 mm");
+    await pick(310, 160);
+    expect(editor.querySelector('path[data-segment="segment_1"]')?.getAttribute("d")).toBe("M 0 0 C 0 -10 10 -10 10 0");
+    expect(needs.getByLabelText("First handle X")).toHaveProperty("value", "");
+    expect(design.shown.state.design.steps).toHaveLength(0);
+    await press("Close with a line");
+    await press("Finish sketch");
+    await waitFor(() =>
+      expect(design.shown.state.design.steps[0]).toMatchObject({
+        type: "sketch",
+        version: 9,
+        input: {
+          shape: "path",
+          plane: "xy",
+          x: "0 mm",
+          y: "0 mm",
+          close: "segment_2",
+          segments: [
+            {
+              kind: "bezier",
+              id: "segment_1",
+              startHandleX: "0 mm",
+              startHandleY: "10 mm",
+              endHandleX: "10 mm",
+              endHandleY: "10 mm",
+              endX: "10 mm",
+              endY: "0 mm",
+            },
+          ],
+        },
+      }),
+    );
+    expect(design.shown.state.design.bodies).toHaveLength(0);
+  } finally {
+    design.close();
+  }
+});
+
+test("exact handles place a curve, refuse an end at its start, and reopen to edit the same curve", {
+  timeout: 15_000,
+}, async () => {
+  const { design, editor, start, press, type, finish, needs } = await mount({ ...EMPTY_DESIGN, units: "in" });
+  try {
+    await start("XY");
+    await press("Bézier curve");
+    await type("Start X", "1");
+    await type("Start Y", "2 mm");
+    await press("Use start");
+    await finish();
+    expect(needs.getByRole("alert", { hidden: true })).toBeTruthy();
+    const entered = { ...Object.fromEntries(archFields), "First handle X": "1", "End X": "1", "End Y": "2 mm" };
+    for (const [name, value] of Object.entries(entered)) await type(name, value);
+    expect(editor.querySelector("path[data-preview]")).toBeNull();
+    await press("Place curve");
+    expect(needs.getByRole("alert", { hidden: true })).toBeTruthy();
+    expect(editor.querySelector("[data-segment]")).toBeNull();
+    await type("End X", "10");
+    expect(editor.querySelector("path[data-preview]")).not.toBeNull();
+    await press("Place curve");
+    expect(editor.querySelector('path[data-segment="segment_1"]')).not.toBeNull();
+    await press("Close with a line");
+    await press("Finish sketch");
+    const curve = {
+      kind: "bezier",
+      id: "segment_1",
+      startHandleX: "1 in",
+      startHandleY: "10 in",
+      endHandleX: "10 in",
+      endHandleY: "10 in",
+      endX: "10 in",
+      endY: "2 mm",
+    };
+    await waitFor(() =>
+      expect(design.shown.state.design.steps[0]?.input).toEqual({
+        shape: "path",
+        plane: "xy",
+        x: "1 in",
+        y: "2 mm",
+        close: "segment_2",
+        segments: [curve],
+      }),
+    );
+    await waitFor(() => expect(editor.querySelector(".cad-editor-sketch-card")).toBeNull());
+    await press("Sketch 1");
+    await press("Edit curve 1");
+    expect(needs.getByLabelText("Second handle Y")).toHaveProperty("value", "10 in");
+    expect(needs.getByLabelText("Start X")).toHaveProperty("value", "1 in");
+    expect(editor.querySelectorAll("[data-handle]")).toHaveLength(2);
+    await press("Cancel");
+    expect(editor.querySelectorAll("[data-handle]")).toHaveLength(0);
+    await press("Edit curve 1");
+    await type("Start X", "0.5");
+    await type("Second handle Y", "12");
+    await press("Update curve");
+    await press("Finish sketch");
+    await waitFor(() =>
+      expect(design.shown.state.design.steps[0]?.input).toMatchObject({
+        x: "0.5 in",
+        segments: [{ ...curve, endHandleY: "12 in" }],
+      }),
+    );
+  } finally {
+    design.close();
+  }
+});
+
+test("a looping curve stays an open sketch, cannot be closed, and closes after its handles are repaired", async () => {
+  const { design, editor, start, press, type, needs } = await mount();
+  try {
+    await start("XY");
+    await press("Bézier curve");
+    await press("Use start");
+    const loop = { ...Object.fromEntries(archFields), "First handle X": "15", "Second handle X": "-5" };
+    for (const [name, value] of Object.entries(loop)) await type(name, value);
+    await press("Place curve");
+    expect(editor.querySelector("[data-outline]")?.getAttribute("data-outline")).toBe("open");
+    await press("Close with a line");
+    expect(needs.getByRole("alert", { hidden: true })).toBeTruthy();
+    expect(editor.querySelectorAll("[data-segment]")).toHaveLength(1);
+    await press("Edit curve 1");
+    for (const [name, value] of archFields) await type(name, value);
+    await press("Update curve");
+    await press("Close with a line");
+    expect(editor.querySelectorAll("[data-segment]")).toHaveLength(2);
+    expect(needs.queryByRole("alert", { hidden: true })).toBeNull();
+    expect(design.shown.state.design.steps).toHaveLength(0);
+  } finally {
+    design.close();
+  }
+});
+
+test("an earlier line path continues with a curve, upgrades when saved, and undo restores it", {
+  timeout: 15_000,
+}, async () => {
+  const lead = { kind: "line", id: "lead", length: "10 mm", angle: "0 deg" } as const;
+  const old = {
+    id: "s_early",
+    type: "sketch",
+    version: 5,
+    name: "Old",
+    enabled: true,
+    madeBy: "person",
+    input: { shape: "path", plane: "xy", x: "0 mm", y: "0 mm", segments: [lead] },
+  } as const;
+  const { design, editor, press, type } = await mount({ ...EMPTY_DESIGN, steps: [old] });
+  try {
+    await press("Old");
+    await press("Line");
+    await press("Bézier curve");
+    const turn = {
+      ...Object.fromEntries(archFields),
+      "First handle X": "20",
+      "First handle Y": "0",
+      "End X": "0",
+      "End Y": "10",
+    };
+    for (const [name, value] of Object.entries(turn)) await type(name, value);
+    await press("Place curve");
+    expect(editor.querySelector('path[data-segment="segment_2"]')).not.toBeNull();
+    await press("Finish sketch");
+    await waitFor(() =>
+      expect(design.shown.state.design.steps[0]).toMatchObject({
+        id: "s_early",
+        version: 9,
+        input: { segments: [lead, { kind: "bezier", id: "segment_2", startHandleX: "20 mm", endY: "10 mm" }] },
+      }),
+    );
+    await waitFor(() => expect(editor.querySelector(".cad-editor-sketch-card")).toBeNull());
+    await press("Undo");
+    await waitFor(() => expect(design.shown.state.design.steps[0]).toEqual(old));
+  } finally {
+    design.close();
+  }
+});
+
+test("a new line chain switches to the curve tool and keeps its line and its shared end", async () => {
+  const { design, editor, start, press, type, finish } = await mount();
+  try {
+    await start("XY");
+    await press("Line");
+    fireEvent.click(curveSheet(editor), { clientX: 290, clientY: 160 });
+    await editor.updateComplete;
+    await type("Length", "10 mm");
+    await finish();
+    await press("Bézier curve");
+    expect(document.activeElement?.id).toBe("cad-path-startHandleX");
+    for (const [name, value] of archFields) await type(name, value);
+    await type("End X", "0");
+    await type("End Y", "10");
+    await press("Place curve");
+    expect(editor.querySelector('path[data-segment="segment_2"]')?.getAttribute("d")).toBe(
+      "M 10 0 C 0 -10 10 -10 0 -10",
+    );
+    await press("Finish sketch");
+    await waitFor(() =>
+      expect(design.shown.state.design.steps[0]?.input["segments"]).toMatchObject([
+        { kind: "line", id: "line_1", length: "10 mm", angle: "0 deg" },
+        { kind: "bezier", id: "segment_2", endX: "0 mm", endY: "10 mm" },
+      ]),
+    );
+  } finally {
+    design.close();
+  }
+});

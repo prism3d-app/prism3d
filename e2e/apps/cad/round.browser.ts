@@ -35,8 +35,10 @@ test("a picked rectangle corner previews, saves, reopens and can remove its tang
   await round.getByRole("button", { name: "Remove round" }).press("Enter");
   await expect(canvas.locator("path[data-segment]")).toHaveCount(0);
   await rectangle.getByRole("button", { name: "Finish sketch" }).press("Enter");
-  await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeEnabled();
-  await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
+  // A rebuild disables Undo for a moment, and a key press on a disabled button is lost. A click waits for it.
+  await expect(rectangle).toBeHidden();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Redo", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Sketch 1", exact: true }).press("Enter");
   await expect(canvas.locator('path[data-segment="round_1"]')).toHaveCount(1);
 });
