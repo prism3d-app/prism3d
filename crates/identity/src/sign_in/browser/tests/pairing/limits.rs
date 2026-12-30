@@ -42,7 +42,7 @@ async fn expiry_ends_review_and_both_sides_of_a_request_and_the_next_start_prune
     let start = site.start(&device, Purpose::Session).await.unwrap();
     let owner = headers(Some(&world.issue(Mode::Personal, Duration::zero()).await));
     let personal = Pairing::new(&world.host, &owner).unwrap();
-    let (mut key, _) = approving_key(&world).await;
+    let (mut key, key_id) = approving_key(&world).await;
     let review = personal.review(&start.code).await.unwrap();
     let assertion = sign(&mut key, &review);
     expire(&world, "browser_pairings").await;
@@ -54,6 +54,15 @@ async fn expiry_ends_review_and_both_sides_of_a_request_and_the_next_start_prune
         personal.approve(review, assertion).await,
         Err(Error::Unavailable)
     ));
+    // Even the successful WebAuthn counter update must roll back on expiry.
+    let select = Query::select()
+        .expr(Expr::col("last_used_at").is_null())
+        .from("passkeys")
+        .and_where(Expr::col("id").eq(key_id))
+        .take();
+    let untouched: bool =
+        query_pool!(&world.host.pool, select, query_scalar_with, fetch_one).unwrap();
+    assert!(untouched);
     assert!(matches!(
         site.status(&device, start.id, Purpose::Session).await,
         Err(Error::Unavailable)

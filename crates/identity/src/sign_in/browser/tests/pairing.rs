@@ -289,6 +289,40 @@ async fn remove_key(pool: &Pool, key: Uuid) {
 }
 
 #[tokio::test]
+async fn a_grant_change_during_the_prompt_prevents_the_reviewed_approval() {
+    let world = Workshop::start().await;
+    let guest = headers(None);
+    let site = Pairing::new(&world.host, &guest).unwrap();
+    let device = requester(1, 2);
+    let start = site.start(&device, Purpose::Session).await.unwrap();
+    let (mut key, _) = approving_key(&world).await;
+    let owner = headers(Some(&world.issue(Mode::Personal, Duration::zero()).await));
+    let personal = Pairing::new(&world.host, &owner).unwrap();
+    let review = personal.review(&start.code).await.unwrap();
+    let assertion = sign(&mut key, &review);
+    revise_grant(&world.host.pool).await;
+    assert!(matches!(
+        personal.approve(review, assertion).await,
+        Err(Error::Denied)
+    ));
+    assert_eq!(
+        site.status(&device, start.id, Purpose::Session)
+            .await
+            .unwrap(),
+        State::Pending
+    );
+}
+
+async fn revise_grant(pool: &Pool) {
+    let revise = Query::update()
+        .table("profiles")
+        .value("access_version", 1_i64)
+        .and_where(Expr::col("id").eq(PROFILE))
+        .take();
+    query_pool!(pool, revise, query_with, execute).unwrap();
+}
+
+#[tokio::test]
 async fn approval_cannot_follow_a_replacement_session_grant_or_credential() {
     for change in ["session", "grant", "credential", "approving key"] {
         let world = Workshop::start().await;
@@ -322,14 +356,7 @@ async fn approval_cannot_follow_a_replacement_session_grant_or_credential() {
                 tx.commit().await.unwrap();
                 world.issue(Mode::Personal, Duration::zero()).await;
             }
-            "grant" => {
-                let revise = Query::update()
-                    .table("profiles")
-                    .value("access_version", 1_i64)
-                    .and_where(Expr::col("id").eq(PROFILE))
-                    .take();
-                query_pool!(pool, revise, query_with, execute).unwrap();
-            }
+            "grant" => revise_grant(pool).await,
             "credential" => remove_key(pool, PASSKEY).await,
             _ => remove_key(pool, approving).await,
         }

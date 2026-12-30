@@ -144,9 +144,11 @@ impl<'a> Pairing<'a> {
     /// # Errors
     /// Reject an insecure, ambiguous or cross-origin request.
     pub fn new(host: &'a Host, headers: &'a HeaderMap) -> Result<Self, Error> {
-        let public = crate::public_origin(&host.public_url).ok_or(Error::Address)?;
-        let url = url::Url::parse(&public).map_err(|_| Error::Address)?;
-        if !origin::same_origin(&public, headers)
+        let url = crate::public_origin(&host.public_url)
+            .and_then(|value| url::Url::parse(&value).ok())
+            .ok_or(Error::Address)?;
+        let origin = url.origin().ascii_serialization();
+        if !origin::header_is(headers, axum::http::header::ORIGIN, &origin)
             || (url.scheme() == "http" && url.domain() != Some("localhost"))
         {
             return Err(Error::Address);
@@ -155,7 +157,7 @@ impl<'a> Pairing<'a> {
             host,
             headers,
             installation: browser_sessions::installation_id(&host.session_key),
-            origin: url.origin().ascii_serialization(),
+            origin,
         })
     }
 
