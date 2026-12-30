@@ -57,3 +57,18 @@ characters may also include `.`, `_` and `-`. Keep valid IDs for distributions
 that are missing on this device. They are not grants. Apply the current
 picker checks locally. No package bytes, profile catalogs, job defaults or
 device capabilities are synchronized by this route.
+
+[`watchBrowserEngines`](../../apps/slicer/web/src/availability/preferences.ts)
+uses the document runtime's session and Slicer API address. Settings and
+the picker can observe the same record. A switch replaces just one ID in
+the complete saved set. Every write, including a stale or uncertain one,
+refreshes the record for all readers. A switch from a previous read or
+session cannot submit a new draft. Unsubscribe when the view closes.
+
+Use only a `ready` value's `enabled` set with the current host metadata.
+While loading, refreshing or unavailable, return `undefined` from the
+local job's `availability` callback. This stops the job before plate
+preparation or asset access, without clearing the selection. The
+[isolated browser tests](../../e2e/apps/slicer/local-plate.browser.ts) use a
+stand-in preference endpoint and signed test packages. They do not install
+engines or demonstrate Settings integration in either release.

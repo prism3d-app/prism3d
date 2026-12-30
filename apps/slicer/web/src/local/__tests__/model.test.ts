@@ -49,6 +49,18 @@ async function setup() {
   return { reader, model, run, runtime, cancel, reads, listed };
 }
 
+test("unavailable preferences stop a slice before reading packages and a fresh choice can recover", async () => {
+  const { reader, model, run, reads, listed } = await setup();
+  try {
+    expect(await run({ availability: () => undefined })).toEqual({ status: "refused", reason: "unavailable" });
+    expect(model.plans.read(1)?.selection).toEqual(listed.selection);
+    expect(reads).toEqual([]);
+    expect(await run()).toMatchObject({ status: "complete" });
+  } finally {
+    reader.cancel();
+  }
+});
+
 test("disabling a selected engine after listing prevents even profile access", async () => {
   const { reader, model, run, reads, listed } = await setup();
   try {
