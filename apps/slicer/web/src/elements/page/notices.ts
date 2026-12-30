@@ -32,7 +32,7 @@ function description(row: Notice) {
     case "step-lines":
       return html`<span class="slicer-page-caption">Lines and points were left out.</span>`;
     case "settings":
-      return `Couldn’t read ${row.key ?? "settings"} in ${row.path}.`;
+      return html`Couldn’t read ${row.key ?? "settings"} in <bdi>${row.path}</bdi>.`;
     case "layout":
       return `Check placement on ${row.plates.length === 1 ? "plate" : "plates"} ${row.plates.join(", ")}. The layout couldn’t be verified.`;
     case "feature":

@@ -64,7 +64,12 @@ test("a STEP solid opens on its own plate with the isolated publication's kernel
   await openStep(page);
 });
 
-async function openKit(page: Page, extraFaces = "") {
+interface Kit {
+  readonly extraFaces?: string;
+  readonly sidecars?: Readonly<Record<string, Uint8Array>>;
+}
+
+async function openKit(page: Page, { extraFaces = "", sidecars }: Kit = {}) {
   const mesh = (id: number, name: string, paint: string, extra = "") => `<object id="${id}" name="${name}"><mesh>
     <vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices>
     <triangles><triangle v1="0" v2="1" v3="2" ${paint}/>${extra}</triangles></mesh></object>`;
@@ -83,16 +88,30 @@ async function openKit(page: Page, extraFaces = "") {
       JSON.stringify({ printable_area: ["0x0", "200x0", "200x100", "0x100"] }),
     ),
     "Metadata/Slic3r_PE.config": strToU8("layer_height = 0.3"),
+    ...sidecars,
   });
   await page
     .getByLabel("Device file")
     .setInputFiles({ name: "Kit.3mf", mimeType: "model/3mf", buffer: Buffer.from(bytes) });
 }
 
-test("a two-plate 3MF lists skipped settings but marks only the part with unsupported paint", async ({ page }) => {
-  await openKit(page);
+test("a two-plate 3MF lists skipped profiles and layer settings but marks only unsupported paint", async ({ page }) => {
+  await openKit(page, {
+    sidecars: {
+      "Metadata/layer_heights_profile.txt": strToU8("object_id=1|0;0.2;2;0.1"),
+      "Metadata/custom_gcode_per_layer.xml": strToU8('<plate><code print_z="0.4" type="1"/></plate>'),
+    },
+  });
   const alert = page.getByRole("alert");
-  await expect(alert.locator('[data-notice="settings"]')).toBeVisible();
+  const skipped = alert.locator('[data-notice="settings"]');
+  await expect(skipped).toHaveCount(3);
+  for (const path of [
+    "Metadata/Slic3r_PE.config",
+    "Metadata/layer_heights_profile.txt",
+    "Metadata/custom_gcode_per_layer.xml",
+  ]) {
+    await expect(skipped.getByText(path, { exact: true })).toBeVisible();
+  }
   await expect(alert.locator('[data-notice="paint"]')).toBeVisible();
   await expect(page.getByRole("listitem").getByText("Frame")).toBeVisible();
   const mark = page.getByRole("img", { name: "Warning" });
@@ -130,9 +149,23 @@ const workspaces = [
 ] as const;
 
 for (const [width, height] of workspaces) {
+  test(`a skipped layer range can be reviewed and dismissed by keyboard at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const path = "Metadata/Prusa_Slicer_layer_config_ranges.xml";
+    await openKit(page, { sidecars: { [path]: strToU8("<objects/>") } });
+    const alert = page.getByRole("alert");
+    await expect(alert.getByText(path, { exact: true })).toBeInViewport();
+    const dismiss = alert.getByRole("button", { name: "Dismiss warnings" });
+    await dismiss.focus();
+    await expect(dismiss).toBeInViewport();
+    await dismiss.press("Enter");
+    await expect(alert).toHaveCount(0);
+    await expect(page.getByRole("listitem").getByText("Frame")).toBeVisible();
+  });
+
   test(`an omitted 3MF face marks the part until file replacement at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height });
-    await openKit(page, '<triangle v1="0" v2="0" v3="2"/>');
+    await openKit(page, { extraFaces: '<triangle v1="0" v2="0" v3="2"/>' });
     const alert = page.getByRole("alert");
     await expect(alert.locator('[data-notice="collapsed"]').getByText("3D/main.model")).toBeInViewport();
     await alert.getByRole("button", { name: "Dismiss warnings" }).press("Enter");
