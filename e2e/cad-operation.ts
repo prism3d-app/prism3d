@@ -45,16 +45,17 @@ export async function verifyInstalledCadOperation(page: Page) {
   }
   const cancelWorker = awaitWorker();
   const pending = run("spin");
-  await cancelWorker;
+  const cancelledWorker = await cancelWorker;
   await page.evaluate(async (path) => {
     const { driver }: typeof Proof = await import(path);
     driver().cancel();
   }, cadDriver);
   expect(await pending).toEqual({ status: "refused", reason: "cancelled" });
+  await expect.poll(() => page.workers().includes(cancelledWorker)).toBe(false);
 
   const withdrawWorker = awaitWorker();
   const revoked = run("spin");
-  await withdrawWorker;
+  const withdrawnWorker = await withdrawWorker;
   const refreshed = await page.evaluate(
     async ({ path, next }) => {
       const { driver }: typeof Proof = await import(path);
@@ -64,6 +65,7 @@ export async function verifyInstalledCadOperation(page: Page) {
   );
   expect(refreshed).toBeNull();
   expect(await revoked).toEqual({ status: "refused", reason: "withdrawn" });
+  await expect.poll(() => page.workers().includes(withdrawnWorker)).toBe(false);
   expect(await run("spin")).toEqual({ status: "refused", reason: "withdrawn" });
   expect(fixture.reads).toEqual([...firstReads, fixture.paths.spin, fixture.paths.spin]);
 
