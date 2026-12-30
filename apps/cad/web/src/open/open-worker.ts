@@ -1,18 +1,21 @@
 import type { CutInput, ExtrudeInput } from "../build/extrude";
 import { type Measurement, readMeasurement, type ViewPart } from "../build/measurement";
+import type { Exported } from "../export/write";
 import { type CutPreview, readCutPreview } from "./cut-preview";
 import type { Drawn } from "./drawing";
 import { LAST_WRITE, Requests } from "./requests";
 import type { DesignWorker } from "./start-worker";
 import type { Answer, FromWorker, SeparateDrawing, ToWorker } from "./worker-messages";
 
-export type WorkerNote = Exclude<FromWorker, SeparateDrawing | { type: "measured" | "cut-preview-drawn" }>;
+export type WorkerNote = Exclude<FromWorker, SeparateDrawing | { type: "measured" | "cut-preview-drawn" | "exported" }>;
+export type ExportRequest = Omit<Extract<ToWorker, { type: "export" }>, "type" | "id">;
 type ChangeRequest = Extract<ToWorker, { type: "run" | "undo" | "redo" | "replace-face" }>;
 
 /** Request replies belong to one worker, not to the next one that opens the design. */
 export class OpenWorker {
   readonly #changes = new Requests<Answer>();
   readonly #files = new Requests<Blob>();
+  readonly #exports = new Requests<Exported>();
   readonly #repairs = new Requests<Drawn>();
   readonly #previews = new Requests<Drawn>();
   readonly #cutPreviews = new Requests<CutPreview>();
@@ -29,6 +32,7 @@ export class OpenWorker {
       if (data.type === "extrude-preview-drawn") return this.#previews.answer(data.id, data.drawing);
       if (data.type === "cut-preview-drawn") return this.#cutPreviews.answer(data.id, readCutPreview(data.preview));
       if (data.type === "measured") return this.#measurements.answer(data.id, readMeasurement(data.measurement));
+      if (data.type === "exported") return this.#exports.answer(data.id, data.exported);
       if (data.type === "packed") this.#files.answer(data.id, data.file);
       if (data.type === "answer") this.#changes.answer(data.id, data.outcome);
       tell(data);
@@ -48,6 +52,10 @@ export class OpenWorker {
 
   pack() {
     return this.#files.ask((id) => this.send({ type: "pack", id }));
+  }
+
+  export(request: ExportRequest) {
+    return this.#exports.ask((id) => this.send({ type: "export", id, ...request }));
   }
 
   prepareFaceRepair(seen: number) {
@@ -91,6 +99,7 @@ export class OpenWorker {
   #dropAnswers() {
     this.#changes.drop();
     this.#files.drop();
+    this.#exports.drop();
     this.#repairs.drop();
     this.#previews.drop();
     this.#cutPreviews.drop();

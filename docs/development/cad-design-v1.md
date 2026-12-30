@@ -72,6 +72,17 @@ A design that is not in Library, or that has changed since, is kept in IndexedDB
 - After a save, later changes are kept as changes to the new revision.
 - CAD offers interrupted changes once each time the document loads, and again when the person opens the revision that they change. The list on the start screen always has them.
 
+### Exporting
+
+**More → Export…** writes chosen bodies as 3MF, STL or STEP. [`export.ts`](../../apps/cad/web/src/elements/editor/export.ts) owns the menu and the dialog; the worker writes the file, because only it holds the solids.
+
+- The page asks with the number of the view it shows and the bodies by ID and name. The worker answers with the file and the bodies whose mesh does not close, or with nothing when that view is gone.
+- A mesh comes from the exact solid at the chosen detail, not from the drawing. [`mesh.ts`](../../apps/cad/web/src/export/mesh.ts) joins the points the engine repeats between faces, and a mesh is watertight when every edge is then walked once in each direction. The dialog asks for the file as soon as the choices change, so it can say this before the file is taken.
+- 3MF and STL are written in the chosen unit. STEP is always millimetres and holds the solids as they are.
+- A design with changes since its revision exports that revision, so a file can always say which revision it is. [`export-source.ts`](../../apps/cad/web/src/elements/editor/export-source.ts) reads the revision from Library and builds it in a second worker that keeps nothing in this browser and takes no lock. It ends with the dialog.
+- The format last downloaded is remembered in this browser only. It is not a setting of the profile.
+- A design that can only be viewed has no solids, so it cannot be exported yet.
+
 ### One editor at a time
 
 A design that is in Library is [locked](README.md#files-in-a-saved-project) for the session that has it open, from the moment it opens or is first saved until it closes. [`editing.ts`](../../apps/cad/web/src/open/editing.ts) belongs to the open design and not to the page, so the lock stays while the person is in another section. A design that can only be viewed takes no lock.
@@ -411,7 +422,7 @@ tool. When editing an existing cut, preview uses the target immediately before t
 not cut the already-cut result. The sketch, target and direction stay fixed while editing the depth; downstream
 steps rebuild after commit. Preview refusals leave history and the published drawing unchanged.
 
-**A step that is not available**, because its plugin is missing or its version is newer, keeps its data exactly as it was. The design opens to its last result, says what is missing, and can be viewed, exported from that result and downloaded. It cannot be changed until the step is available, because nothing after a change could be rebuilt.
+**A step that is not available**, because its plugin is missing or its version is newer, keeps its data exactly as it was. The design opens to its last result, says what is missing, and can be viewed and downloaded. It cannot be changed until the step is available, because nothing after a change could be rebuilt.
 
 **A step that fails** stays in the design with its reason. The steps that need it fail too, and the last good result stays in view. A design with a failed step can still be saved.
 
@@ -525,6 +536,7 @@ The [session](#the-session) turns each step into calls to the engine. The engine
   An angle is the smaller, unoriented angle between two planes or two straight lines. The read-only
   worker returns millimetres and their powers, or degrees for angles. It uses the actual solid geometry,
   not the display mesh
+- gives the triangles of the exact solid at a chosen detail, and the solids as STEP text, for [a file](#exporting)
 - releases a body it is told is no longer needed
 
 A call returns new bodies and leaves the ones it was given as they were. It fails with `impossible`, and the items at fault if the engine can tell, or with `memory`. It checks its input and result first: an open outline, a length of 0 or a shape that is not a sound solid is a failure, not a body.

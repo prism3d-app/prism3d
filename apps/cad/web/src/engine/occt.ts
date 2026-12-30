@@ -13,6 +13,7 @@ import {
   type Profile,
   type Topology,
 } from "./engine";
+import { meshOf, stepOf } from "./export";
 import { extruded } from "./extrusion";
 import { followed, type Named, ownSolids, roundedNames } from "./history";
 import { formOf, linesOf, smoothEdges } from "./look";
@@ -199,6 +200,10 @@ export class OcctEngine implements Engine {
   centre(body: Body) {
     return point(this.#kernel.getCenterOfMass(this.#named(body).shape));
   }
+
+  mesh: Engine["mesh"] = (body, detail) => meshOf(this.#kernel, this.#shapeOf(body), detail);
+  step: Engine["step"] = (bodies) => stepOf(this.#kernel, bodies.map(this.#shapeOf));
+  #shapeOf = (body: Body) => this.#named(body).shape;
 
   release(body: Body) {
     this.#kernel.release(this.#named(body).shape);

@@ -11,6 +11,7 @@ import { followChanges } from "./changes";
 import { cutDrawing } from "./cut-preview";
 import { type Drawn, DrawPublication, drawnBody, standaloneDrawing } from "./drawing";
 import { Keeper, type Kept } from "./keeper";
+import { sendExport } from "./worker-export";
 import type { FromWorker, SeparateDrawing, Shown, ToWorker } from "./worker-messages";
 import { WorkerStep } from "./worker-step";
 import { beginWith, built, type Given, newer, type Ready, shown, viewOf } from "./worker-view";
@@ -76,6 +77,7 @@ export class WorkerSide {
     if (message.type === "preview-cut") return this.#previewCut(message);
     if (message.type === "prepare-face-repair") return this.#prepareFaceRepair(message.id, message.seen);
     if (message.type === "replace-face") return this.#replaceFace(message);
+    if (message.type === "export") return void sendExport(session, message, this.options);
     if (!session) throw new Error(`${message.type} came before a design was opened`);
     if (message.type === "retry") return session.retry();
     if (message.type === "pack") return void this.#pack(session, message.id);
@@ -90,9 +92,9 @@ export class WorkerSide {
 
   #measure({ id, seen, picks }: Extract<ToWorker, { type: "measure" }>) {
     const { send, onFault } = this.options;
-    let measurement: ReturnType<DesignSession["measure"]>;
+    let measurement: Extract<FromWorker, { type: "measured" }>["measurement"];
     try {
-      measurement = this.#session?.measure(seen, picks);
+      measurement = this.#session?.ask(seen, (builder) => builder.measure(picks));
     } catch (error) {
       onFault(error);
     }

@@ -3,6 +3,7 @@ import type { FacePick } from "../build/face-repair";
 import type { Measurement, ViewPart } from "../build/measurement";
 import type { Design } from "../design/design";
 import type { Outcome } from "../design/refusal";
+import type { ExportBody, Exported, ExportFile } from "../export/write";
 import type { Snapshot } from "../session/session";
 import type { StepInspection, StepRefused } from "../step/inspection";
 import type { CutPreview } from "./cut-preview";
@@ -52,6 +53,15 @@ export type ToWorker =
     }
   | { readonly type: "prepare-face-repair"; readonly id: number; readonly seen: number }
   | { readonly type: "replace-face"; readonly id: number; readonly seen: number; readonly part: FacePick }
+  /** A file of these bodies of the view with that number. `title` is the design's name. */
+  | {
+      readonly type: "export";
+      readonly id: number;
+      readonly seen: number;
+      readonly bodies: readonly ExportBody[];
+      readonly file: ExportFile;
+      readonly title: string;
+    }
   /** Answered with `packed`, once what is building is built. */
   | { readonly type: "pack"; readonly id: number }
   /** The state with this number is that revision. The design is let go of unless the design has changed since. */
@@ -102,6 +112,8 @@ export type FromWorker =
   | { readonly type: "closed" }
   /** The `.cad` file of the state with that number. Without a file it is too large, or it could not be written. */
   | { readonly type: "packed"; readonly id: number; readonly number: number; readonly file?: Blob | undefined }
+  /** Without a file the view has changed, or it could not be written. */
+  | { readonly type: "exported"; readonly id: number; readonly exported?: Exported | undefined }
   | { readonly type: "measured"; readonly id: number; readonly measurement: Measurement | undefined }
   /** A separate draw packet, never part of the published drawing stream. */
   | SeparateDrawing<"face-repair-drawn">

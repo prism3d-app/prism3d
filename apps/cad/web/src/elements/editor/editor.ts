@@ -4,6 +4,7 @@ import type { OpenDesign } from "../../open/open-design";
 import type { PartKind } from "../../select/parts";
 import { BodyTree } from "./bodies";
 import { documentBar, editorTools } from "./document-bar";
+import { CadExport } from "./export";
 import { CadExtrude } from "./extrude";
 import { FaceRepair } from "./face-repair";
 import { CadInspection } from "./inspection";
@@ -43,6 +44,7 @@ export class CadEditor extends LitElement {
   declare hasPanel: boolean;
   #unwatch: (() => void) | undefined;
   readonly #slow = new SlowBuild(this);
+  readonly #export = new CadExport(this);
   readonly #repair = new FaceRepair(this);
   readonly #inspection = new CadInspection(this);
   readonly #measure = new CadMeasure(this, () => !this.#repair.phase && !this.#inspection.section);
@@ -121,6 +123,7 @@ export class CadEditor extends LitElement {
       this.#extrude.reset();
       this.#bodies.clear();
       this.#menu.close(false);
+      this.#export.close();
       this.#inspection.reset();
       this.#watch();
     }
@@ -212,6 +215,7 @@ export class CadEditor extends LitElement {
           }
           ${this.extruding ? this.#extrude.render(this.#viewport.view) : messages(design, isSlow, this.#edit, this.#repair)}
           ${this.#menu.render()}
+          ${this.#export.render()}
         </div>
         ${this.#sketch.render()}
       </section>
@@ -227,7 +231,7 @@ export class CadEditor extends LitElement {
   #modelTools() {
     if (this.#sketch.active) return [this.#sketch.tool()];
     if (this.extruding) return [this.#extrude.tool()];
-    return [this.#sketch.tool(), this.#extrude.tool(), this.#measure.tool()];
+    return [this.#sketch.tool(), this.#extrude.tool(), this.#measure.tool(), this.#export.tool()];
   }
 
   #status(design: OpenDesign, isSlow: boolean) {

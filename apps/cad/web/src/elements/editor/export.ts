@@ -1,0 +1,154 @@
+import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
+import { html, nothing, type ReactiveController, type ReactiveControllerHost } from "lit";
+import { download, lastFormat, rememberFormat } from "../../export/preference";
+import type { ExportFile } from "../../export/write";
+import type { OpenDesign } from "../../open/open-design";
+import { type ExportChoices, type ExportView, exportDialog } from "./export-dialog";
+import { canExport, type ExportSource, exportsSaved, savedSource, shownSource } from "./export-source";
+import "./export.css";
+
+interface Host extends ReactiveControllerHost, HTMLElement {
+  readonly design: OpenDesign | undefined;
+  readonly runtime: BrowserRuntime | undefined;
+}
+
+const fileOf = ({ format, unit, detail }: ExportChoices): ExportFile =>
+  format === "step" ? { format } : { format, unit, detail };
+
+/** The More menu of the toolbar, and the export it leads to. */
+export class CadExport implements ReactiveController {
+  #hasMenu = false;
+  /** The menu has just opened, and its first item is to take the focus. */
+  #opened = false;
+  #view: ExportView | undefined;
+
+  /** `openSaved` builds the revision in Library beside the open design. */
+  constructor(
+    private readonly host: Host,
+    private readonly openSaved = savedSource,
+  ) {
+    host.addController(this);
+  }
+
+  hostUpdated() {
+    const dialog = this.host.querySelector<HTMLDialogElement>(".cad-editor-export");
+    if (this.#view && dialog && !dialog.open) dialog.showModal();
+    if (!this.#opened) return;
+    this.#opened = false;
+    this.host.querySelector<HTMLElement>(".cad-editor-more-item")?.focus();
+  }
+
+  /** The design is gone, or another one is shown. */
+  close = () => {
+    const { source } = this.#view ?? {};
+    if (typeof source === "object") source.close();
+    this.#view = undefined;
+    this.#hasMenu = false;
+    this.host.requestUpdate();
+  };
+
+  tool() {
+    const { design } = this.host;
+    return html`<div class="cad-editor-more" @focusout=${this.#left} @keydown=${this.#key}>
+      <button type="button" class="chip cad-editor-more-tool" aria-haspopup="menu" aria-expanded=${this.#hasMenu}
+        @click=${() => this.#menu(!this.#hasMenu)}>More</button>
+      ${
+        this.#hasMenu
+          ? html`<div class="cad-editor-more-menu" role="menu" aria-label="File actions">
+              <button type="button" class="cad-editor-more-item" role="menuitem"
+                ?disabled=${!design || !canExport(design)} @click=${this.#start}>
+                <span class="cad-editor-more-name">Export…</span>
+                <span class="cad-editor-more-note">3MF, STL or STEP</span>
+              </button>
+            </div>`
+          : nothing
+      }
+    </div>`;
+  }
+
+  render() {
+    const { design } = this.host;
+    if (!design || !this.#view) return nothing;
+    return html`<dialog class="cad-editor-export" aria-labelledby="cad-editor-export-title" @close=${this.close}>
+      ${exportDialog(design, this.#view, { choose: this.#choose, download: this.#download, cancel: this.close })}
+    </dialog>`;
+  }
+
+  #menu(open: boolean) {
+    this.#hasMenu = open;
+    this.#opened = open;
+    this.host.requestUpdate();
+  }
+
+  #left = ({ currentTarget, relatedTarget }: FocusEvent) => {
+    if (!(relatedTarget instanceof Node && (currentTarget as Node).contains(relatedTarget))) this.#menu(false);
+  };
+
+  #key = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || !this.#hasMenu) return;
+    event.preventDefault();
+    this.#menu(false);
+    this.host.querySelector<HTMLElement>(".cad-editor-more-tool")?.focus();
+  };
+
+  #start = () => {
+    const { design } = this.host;
+    if (!design) return;
+    const choices = { format: lastFormat(), bodies: new Set<string>(), unit: "mm", detail: "fine" } as const;
+    this.#hasMenu = false;
+    if (!exportsSaved(design)) return this.#from({ ...choices, source: "opening" }, shownSource(design));
+    this.#show({ ...choices, source: "opening" });
+    void this.#openSaved(design);
+  };
+
+  /** The dialog can be closed, or be another one, by the time the revision is built. */
+  async #openSaved(design: OpenDesign) {
+    const waiting = this.#view;
+    const runtime = this.host.runtime ?? runtimeFor(this.host.ownerDocument);
+    const source = design.saved && (await this.openSaved(runtime, design.saved).catch(() => undefined));
+    if (this.#view !== waiting || !waiting) return source?.close();
+    this.#from(waiting, source);
+  }
+
+  #show(view: ExportView) {
+    this.#view = { ...view, made: undefined };
+    this.host.requestUpdate();
+    void this.#make(this.#view);
+  }
+
+  /** Every body is chosen to begin with. */
+  #from(view: ExportView, source: ExportSource | undefined) {
+    this.#show({ ...view, source: source ?? "failed", bodies: new Set(source?.bodies.map(({ id }) => id)) });
+  }
+
+  #choose = (change: Partial<ExportChoices>) => {
+    if (this.#view) this.#show({ ...this.#view, ...change });
+  };
+
+  /** The file is made as soon as the choices are, so the dialog can say what is wrong with it before it is taken. */
+  async #make(view: ExportView) {
+    const { source } = view;
+    if (typeof source !== "object") return;
+    const bodies = source.bodies.filter(({ id }) => view.bodies.has(id));
+    if (!bodies.length) return;
+    const { design, seen } = source;
+    const made = await design.export({
+      seen,
+      bodies,
+      file: fileOf(view),
+      title: this.host.design?.name ?? design.name,
+    });
+    if (this.#view !== view) return;
+    this.#view = { ...view, made: made ?? "failed" };
+    this.host.requestUpdate();
+  }
+
+  #download = () => {
+    const { made, format } = this.#view ?? {};
+    const { design } = this.host;
+    if (typeof made !== "object" || !format || !design) return;
+    download(this.host.ownerDocument, made.file, `${design.name}.${format}`);
+    rememberFormat(format);
+    this.close();
+  };
+}
