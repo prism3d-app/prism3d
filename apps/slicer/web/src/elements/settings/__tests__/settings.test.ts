@@ -44,6 +44,7 @@ function context(session: Session, visible = true): SectionContext {
     ingressPath: "/workshop",
     standaloneFilament: false,
     climate: false,
+    aiProviders: false,
     invoiceAi: false,
     returnUrl: new URL("https://workshop.invalid/workshop/settings?category=slicer"),
     reportAvailable() {},
