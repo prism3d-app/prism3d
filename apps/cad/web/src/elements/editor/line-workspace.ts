@@ -3,6 +3,7 @@ import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
 import { type ProfileIssue, profileIssue } from "../../engine/profile";
 import { guidesOf } from "./construction-guides";
 import { canExtend, type LineDraft, type LineField, lineIn, nextLine } from "./line-draft";
+import { projectedOf } from "./projection-source";
 import { positionStart, startCursor } from "./sketch-cursor";
 import type { Corner } from "./sketch-input";
 import { sketchSheet } from "./sketch-sheet";
@@ -63,6 +64,7 @@ export function lineWorkspace(draft: LineDraft, actions: Actions) {
         face: !!input.face,
         moved: !!input.placement,
         construction: guidesOf(draft),
+        projected: projectedOf(draft),
         guide: draft.outline?.path,
         shape: line,
         corner: findingStart ? startCursor(draft) : (line?.curves.at(-1)?.to ?? (line && [line.x, line.y])),

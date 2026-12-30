@@ -40,6 +40,11 @@ test.each<[Step, Failure, string]>([
     { reason: "sketch-plane", field: "input.face", problem: "degenerate" },
     "This sketch’s plane can’t keep its direction on that face.",
   ],
+  [
+    sketched("s_flat", "0 mm", "10 mm"),
+    { reason: "projection", field: "input.projections.0.edge" },
+    "A projected edge can’t be drawn on this sketch’s plane.",
+  ],
   [cut, { reason: "cut", outcome: "empty" }, "This cut would remove the whole body."],
   [
     cut,

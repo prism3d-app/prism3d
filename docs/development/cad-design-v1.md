@@ -302,6 +302,19 @@ coincide fails the sketch step as `impossible`, so a mistake in a guide is not s
 Adding construction lines to an older sketch updates that step to version 11 in the same
 `step.change`.
 
+Version 12 adds an optional `projections` list of one to 64 model edges to any sketch. Each has an
+`id` and an `edge` reference, and both are unique in the list. Only the reference is saved. On every
+build the step finds the edge among the bodies left by earlier steps and drops its exact curve
+straight onto the sketch plane: a straight edge becomes a line, and a circular edge becomes a circle
+or an arc when the plane's normal is parallel to the circle's axis. The result is kept with the
+built sketch as `projected` curves, apart from the profile, so it is not checked as an outline,
+extruded or named. An edge that is not found fails the step as `missing`, and one that could be
+several as `ambiguous`; an edge that is found but has no exact line, circle or arc on the plane
+fails it as `projection`. Each failure names `input.projections.<n>.edge`, and the step never binds
+to another edge or approximates the curve. The engine reports the same exact edge curves with each
+body's drawing, so the editor offers and draws projections with the function the build uses.
+Adding projections to an older sketch updates that step to version 12 in the same `step.change`.
+
 The built-in `extrude` version 1 takes a `profile` step reference to an earlier closed sketch and a
 strictly positive length formula `distance`. It creates a new solid in the positive normal of the sketch
 plane, leaving earlier bodies untouched. Its ID is `<step>/1`; the start and end faces and each profile

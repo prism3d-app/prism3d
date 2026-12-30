@@ -1,7 +1,7 @@
 import type { Design, Step } from "../design/design";
 import type { Input } from "../design/fields";
 import { parameterValues } from "../design/formula/parameters";
-import type { FaceReference } from "../design/references";
+import type { FaceReference, Hint } from "../design/references";
 import { readStepInput } from "../design/step-types";
 import type { ArcCurve, FaceFrame } from "../engine/engine";
 import type { LineCurve } from "../engine/profile";
@@ -11,6 +11,7 @@ import { type LineAt, type LineShape, readLine } from "./line";
 import { type PathAt, type PathShape, readPath } from "./path";
 import { type Placement, placedFrame, readPlacement } from "./placement";
 import { type PolygonAt, type PolygonShape, readPolygon } from "./polygon";
+import type { Projection } from "./projection";
 import { type RectangleInput, readRectangle, rectangleInputOf, rectangleProfile } from "./rectangle";
 import { type CornerRound, readRounds, roundedCurves } from "./round";
 import { sketchSteps } from "./sketch-steps";
@@ -21,6 +22,8 @@ interface FaceSupport {
   /** Only a sketch on a base plane can be moved or tilted. */
   readonly placement?: Placement<string>;
   readonly construction?: readonly ConstructionLine<string>[];
+  /** Model edges to draw as guides. Only the model can say where they are. */
+  readonly projections?: readonly Projection[];
 }
 interface Placed {
   readonly face?: FaceReference;
@@ -55,12 +58,20 @@ export function sketchInputOf(step: Step): SketchInput | undefined {
   return read.ok ? (read.value as Input & SketchInput) : undefined;
 }
 
-export function writeSketchInput({ face, ...input }: SketchInput, step?: Step): Input {
+/** A reference is saved without the hints it does not have. */
+const written = <R extends Hint>({ near, place, ...named }: R) => ({
+  ...named,
+  ...(near && { near }),
+  ...(place && { place }),
+});
+
+export function writeSketchInput({ face, projections, ...input }: SketchInput, step?: Step): Input {
   const { shape, ...unshaped } = input;
-  const saved = step?.version === 1 ? unshaped : input;
-  if (!face) return saved;
-  const { near, place, ...named } = face;
-  return { ...saved, face: { ...named, ...(near && { near }), ...(place && { place }) } };
+  return {
+    ...(step?.version === 1 ? unshaped : input),
+    ...(face && { face: written(face) }),
+    ...(projections && { projections: projections.map(({ id, edge }) => ({ id, edge: written(edge) })) }),
+  };
 }
 
 function resolvedRectangle(input: RectangleSketch, design: Design): SharpRectangle | RoundedRectangle | undefined {

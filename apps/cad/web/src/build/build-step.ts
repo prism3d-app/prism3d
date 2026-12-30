@@ -1,8 +1,8 @@
 import type { FileDigest } from "@prism3d/shared/cad";
 import type { Field, Fields, Input } from "../design/fields";
-import type { FaceReference, PartReference, Reference } from "../design/references";
+import type { EdgeReference, FaceReference, PartReference, Reference } from "../design/references";
 import type { StepType } from "../design/step-types";
-import type { Body, Engine, FaceFrame, Plane, Profile } from "../engine/engine";
+import type { Body, Curve, EdgeCurve, Engine, FaceFrame, Plane, Profile } from "../engine/engine";
 
 type ValueOf<F extends Field> = F extends { readonly kind: "formula" }
   ? number
@@ -35,7 +35,11 @@ export interface SketchFrame extends FaceFrame {
   readonly support: string;
 }
 
-export type BuiltSketch = Profile & { readonly support?: string };
+export type BuiltSketch = Profile & {
+  readonly support?: string;
+  /** Model edges dropped onto the sketch plane. They are guides, and are not in the outline. */
+  readonly projected?: readonly Curve[];
+};
 
 /** What a step can see: what the steps before it left. Asking for something that is gone fails the step. */
 export interface Site {
@@ -47,6 +51,8 @@ export interface Site {
   sketch(reference: Extract<Reference, { readonly kind: "step" }>): Profile;
   /** The body that a face, edge or corner is on, and its place in that body's topology. */
   find(reference: PartReference): { readonly body: string; readonly index: number };
+  /** The exact shape of an edge, or nothing when it is neither straight nor part of a circle. */
+  edge(reference: EdgeReference): EdgeCurve | undefined;
   frame(reference: FaceReference, plane: Plane): { readonly frame: FaceFrame; readonly support: string };
 }
 

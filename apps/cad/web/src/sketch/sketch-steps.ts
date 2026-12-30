@@ -2,6 +2,7 @@ import { buildStep, type InputOf, type Site } from "../build/build-step";
 import { StepFailure } from "../build/failure";
 import type { Input } from "../design/fields";
 import type { Profile } from "../engine/engine";
+import { frameOf, projectEdge } from "../engine/project-edge";
 import {
   CONSTRUCTION_SKETCH_VERSION,
   constructionCurves,
@@ -22,6 +23,7 @@ import {
 } from "./path-steps";
 import { PLANE_SKETCH_VERSION, placedFrame, placementField } from "./placement";
 import { invalidPolygon, polygonShape } from "./polygon";
+import { invalidProjections, PROJECTION_SKETCH_VERSION, projectionField } from "./projection";
 import { type CornerRound, ROUND_SKETCH_VERSION, roundedCurves } from "./round";
 import { invalidRounds, roundsField } from "./round-input";
 import { curveSegments } from "./segments";
@@ -149,16 +151,42 @@ const placedSketchStep = buildStep({
   run: buildPlacedSketch,
 });
 
+const guidedFields = { ...placedFields, construction: constructionField } as const;
+const invalidGuidedSketch = (input: Input) => invalidPlacedSketch(input) ?? invalidConstruction(input);
+
+function buildGuidedSketch({ construction, ...input }: WithCurves<InputOf<typeof guidedFields>>, site: Site) {
+  // A guide without a length is a mistake in the sketch, even though it would not change the outline.
+  if (!constructionCurves(construction)) throw new StepFailure({ reason: "impossible", items: [] });
+  return buildPlacedSketch(input, site);
+}
+
 /** The same sketches, with straight guides that are kept but never built into the outline. */
 const constructionSketchStep = buildStep({
   type: "sketch",
   version: CONSTRUCTION_SKETCH_VERSION,
-  fields: { ...placedFields, construction: constructionField },
-  invalidField: (input) => invalidPlacedSketch(input) ?? invalidConstruction(input),
-  run({ construction, ...input }, site) {
-    // A guide without a length is a mistake in the sketch, even though it would not change the outline.
-    if (!constructionCurves(construction)) throw new StepFailure({ reason: "impossible", items: [] });
-    return buildPlacedSketch(input, site);
+  fields: guidedFields,
+  invalidField: invalidGuidedSketch,
+  run: buildGuidedSketch,
+});
+
+/** The same sketches, with model edges dropped onto the plane. Each is found again, and drawn again, on every build. */
+const projectionSketchStep = buildStep({
+  type: "sketch",
+  version: PROJECTION_SKETCH_VERSION,
+  fields: { ...guidedFields, projections: projectionField },
+  invalidField: (input) => invalidGuidedSketch(input) ?? invalidProjections(input),
+  run({ projections, ...input }, site) {
+    const { sketch } = buildGuidedSketch(input, site);
+    if (!projections) return { sketch };
+    const frame = frameOf(sketch);
+    const projected = projections.map(({ id, edge }, at) => {
+      const curve = site.edge(edge);
+      const drawn = curve && projectEdge(id, curve, frame);
+      // An edge that is found but has no exact curve here is never swapped for a nearby or approximate one.
+      if (!drawn) throw new StepFailure({ reason: "projection", field: `input.projections.${at}.edge` });
+      return drawn;
+    });
+    return { sketch: { ...sketch, projected } };
   },
 });
 
@@ -173,4 +201,5 @@ export const sketchSteps = [
   bezierSketchStep,
   placedSketchStep,
   constructionSketchStep,
+  projectionSketchStep,
 ] as const;

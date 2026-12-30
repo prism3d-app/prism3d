@@ -49,6 +49,8 @@ function reasonOf(step: Step, failure: Failure): string {
       return failure.problem === "not-planar"
         ? "This sketch’s face is no longer flat."
         : "This sketch’s plane can’t keep its direction on that face.";
+    case "projection":
+      return "A projected edge can’t be drawn on this sketch’s plane.";
     case "cut":
       return cutReasons[failure.outcome];
     case "source":

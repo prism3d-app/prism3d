@@ -117,6 +117,36 @@ its positions and choose **Update construction line**, or choose **Remove constr
 and an end that are apart. If a parameter change brings them together, the sketch reports a
 problem in **Steps** until you edit or remove that line.
 
+## Project model edges into a sketch
+
+A projected edge is an edge of the model, drawn where it lands when dropped straight onto the
+sketch plane. Use it as a guide to line a new outline up with a body that is already there. Like
+a construction line, it is never part of the outline and makes no edge or face on a body. CAD
+shows it dotted.
+
+While a sketch is open, choose **Project edge**. The edges you can project are drawn on the
+canvas. Click one, or choose it under **Model edge** and choose **Project edge**. Add as many as
+you need, up to 64 in a sketch, then choose **Done**. **Finish sketch** saves them with the rest
+of the sketch. To take one out, choose **Project edge** again, then **Remove projected edge** with
+its number.
+
+CAD saves which edge you chose, not where it was. When the model changes, the projected edge is
+drawn again from the changed model.
+
+Only an edge that has an exact shape on the sketch plane can be projected:
+
+- A straight edge, unless it points straight at the plane, where it would be a single point.
+- A circle or part of a circle, when the sketch plane faces the same way as the circle.
+
+Other edges, such as a circle seen at a slant or a free-form curve, are not offered. A sketch can
+project only edges made by the steps before it, so a body's own first sketch has none to offer.
+
+If a later change removes a projected edge, splits it in two, or turns it so that it no longer
+has an exact shape on the plane, the sketch reports a problem in **Steps**. CAD does not pick a
+nearby edge in its place. Reopen the sketch, choose **Project edge**, remove that projected edge
+and choose **Finish sketch**. To project a different edge, reopen the sketch once the model has
+rebuilt.
+
 ## Draw on an offset or tilted plane
 
 When you choose **Sketch**, you can move the base plane before you draw. Choose **XY**, **XZ**, or

@@ -48,6 +48,8 @@ export function pickedFace(open: OpenDesign): FaceChoice | undefined {
 export interface FaceOutline {
   readonly path: string;
   readonly area: readonly [number, number, number, number];
+  /** Where the face is in space. */
+  readonly frame: FaceFrame;
 }
 
 /** Project the boundary of this face only; it is a guide, never part of the profile. */
@@ -83,5 +85,5 @@ export function faceOutline({ model, index, frame }: FaceChoice): FaceOutline | 
   }
   if (!path.length) return undefined;
   const size = Math.max(right - left, bottom - top, 1) * 1.35;
-  return { path: path.join(" "), area: [(left + right - size) / 2, (top + bottom - size) / 2, size, size] };
+  return { frame, path: path.join(" "), area: [(left + right - size) / 2, (top + bottom - size) / 2, size, size] };
 }
