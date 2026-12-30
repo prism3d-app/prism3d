@@ -88,7 +88,26 @@ test.each([
   [
     "projects",
     ["projects", "help", "settings"],
-    { standaloneFilament: false, climate: false, invoiceAi: false, notifications: false, stores: false },
+    {
+      standaloneFilament: false,
+      climate: false,
+      aiProviders: false,
+      invoiceAi: false,
+      notifications: false,
+      stores: false,
+    },
+  ],
+  [
+    "projects",
+    ["projects", "cad", "help", "settings"],
+    {
+      standaloneFilament: false,
+      climate: false,
+      aiProviders: true,
+      invoiceAi: false,
+      notifications: false,
+      stores: false,
+    },
   ],
   [
     "prism3d",

@@ -30,6 +30,7 @@ function configureSettings(page: HTMLElement, { product, runtime, apps }: PageHo
     notifications: product !== "projects",
     stores: product !== "projects" && appHref("/") === "/",
     climate: product !== "projects",
+    aiProviders: product !== "projects" || apps.some(({ id }) => id === "cad"),
     invoiceAi: product !== "projects",
   };
 }

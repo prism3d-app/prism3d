@@ -96,6 +96,7 @@ function open(path: string, installed: readonly InstalledSettingsOwner[], fields
     standaloneFilament: false,
     ingressPath: "",
     climate: false,
+    aiProviders: true,
     invoiceAi: true,
     ...fields,
   };
@@ -649,6 +650,7 @@ test("category history retains an editor, while a replacement session discards i
     standaloneFilament: true,
     climate: false,
     invoiceAi: true,
+    aiProviders: true,
   };
   runtime.setSession(user);
   await waitFor(() => expect(draft.isConnected).toBe(false));
@@ -688,6 +690,7 @@ test("a permission refresh preserves the same visit but a changed grant replaces
     standaloneFilament: true,
     climate: false,
     invoiceAi: true,
+    aiProviders: true,
   };
   const page = open("/settings?category=filament", [filament], context);
   const preserved = await screen.findByRole("textbox", { name: "Example owner draft" });

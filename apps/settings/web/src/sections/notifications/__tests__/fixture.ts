@@ -40,6 +40,7 @@ export function open(body: unknown = empty, options: Partial<SectionContext> = {
     standaloneFilament: true,
     notifications: true,
     climate: false,
+    aiProviders: false,
     invoiceAi: false,
     ingressPath,
     visible: true,

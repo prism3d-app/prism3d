@@ -33,3 +33,23 @@ test("a release without browser packages is different from a failed metadata rea
   runtime.setSession(alice);
   expect(runtime.browserEngines?.size).toBe(0);
 });
+
+test("listing never requests a slice grant, and resolution requires the installed app and current session", () => {
+  const calls: unknown[] = [];
+  const selection = { distributionId: "stock", key: "exact", slots: 1 };
+  const browserSlice = (session: Session, selected: typeof selection) => {
+    calls.push([session, selected]);
+    return undefined;
+  };
+  const other = new BrowserRuntime({ installed: [], browserSlice });
+  other.setSession(alice);
+  expect(other.resolveBrowserSlice(selection)).toBeUndefined();
+  const runtime = new BrowserRuntime({ installed, browserSlice });
+  expect(runtime.resolveBrowserSlice(selection)).toBeUndefined();
+  runtime.setSession(alice);
+  expect(runtime.browserEngines?.size).toBe(0);
+  expect(calls).toEqual([]);
+  runtime.setSession(bob);
+  expect(runtime.resolveBrowserSlice(selection)).toBeUndefined();
+  expect(calls).toEqual([[bob, selection]]);
+});

@@ -28,6 +28,8 @@
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "21.0.4",
+    "@prism3d/extensions": "catalog:",
+    "@prism3d/slicer-sdk": "catalog:",
     "@types/hast": "3.0.5",
     "@types/mdast": "4.0.4",
     "lightningcss": "1.33.0",

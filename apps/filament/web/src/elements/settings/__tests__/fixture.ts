@@ -88,6 +88,7 @@ export function mount(options: Partial<SectionContext> = {}, initial: Record<str
     ingressPath: "",
     standaloneFilament: false,
     climate: true,
+    aiProviders: false,
     invoiceAi: false,
     visible: true,
     reportAvailable: (value) => available.push(value),

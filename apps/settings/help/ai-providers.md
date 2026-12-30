@@ -3,7 +3,7 @@ id: settings.ai-providers
 title: Manage AI providers
 ---
 
-When invoice reading is available, open **Settings → General → AI providers**. Users and Admins can connect a provider for their own profile. Connecting a provider does not choose a model or send an invoice.
+Open **Settings → General → AI providers** in Workspace or in an installation that supports invoice reading. Users and Admins can connect a provider for their own profile. Connecting a provider does not choose a model or send a file.
 
 ## Who can use a connection?
 
@@ -20,10 +20,10 @@ Connecting a provider does not give it access to Library or CAD. Opening, editin
 
 If ChatGPT stops accepting your sign-in, sign in again on that connection. A usage limit is different: wait for your plan's allowance to reset or choose another model. Signing in again does not reset the allowance.
 
-After connecting, open **Settings → Filament → Model for reading invoices** (**Invoice reading** in Filament by Prism3D). [Check your preferred and backup models](help:filament.invoice-models#check-the-model-before-importing) before sharing purchase documents. A shared service does not make your choice the default for other people.
+If your installation includes invoice reading, open **Settings → Filament → Model for reading invoices** (**Invoice reading** in Filament by Prism3D). [Check your preferred and backup models](help:filament.invoice-models#check-the-model-before-importing) before sharing purchase documents. Standalone Workspace does not have invoice settings. A shared service does not make your choice the default for other people.
 
 ## Change or remove a provider
 
 Select a saved provider to edit its connection, sign in again or remove it. A failed check does not replace a working connection.
 
-Removing a provider or changing its address clears model choices on that connection. If the preferred model disappears, a remaining backup becomes the preferred model. For a shared service this affects everyone who chose a model on it.
+For invoice reading, removing a provider or changing its address clears invoice-model choices on that connection. If the preferred model disappears, a remaining backup becomes the preferred model. For a shared service this affects everyone who chose an invoice model on it.

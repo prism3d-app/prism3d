@@ -75,6 +75,7 @@ export function place({ installed = true, session = user, ingressPath = "", visi
     ingressPath,
     standaloneFilament: false,
     climate: false,
+    aiProviders: false,
     invoiceAi: false,
     visible,
     reportAvailable: (available) => availability.push(available),

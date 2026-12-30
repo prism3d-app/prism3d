@@ -1,6 +1,8 @@
 //! Disposable browser fixture for the standalone Workspace document.
 //! The production standalone identity deployment is owned by #500.
 
+use std::sync::Arc;
+
 use axum::{Router, response::Redirect, routing::get};
 use prism3d_host::{
     BundleConfig, admission, help_documents, settings_document, sign_in_routes, web_root,
@@ -20,6 +22,10 @@ async fn main() {
     prism3d_host::migrate(&pool)
         .await
         .expect("migrate the Host database");
+    let key = prism3d_host::checked_settings_key(&pool, config.settings_key, false)
+        .await
+        .expect("check the Workspace settings key")
+        .map(Arc::new);
     let setup = config
         .identity
         .prepare(&pool)
@@ -52,6 +58,11 @@ async fn main() {
             Target::Profile,
         )))
         .merge(settings_document(host.clone()))
+        .merge(prism3d_ai::workspace_routes(
+            host.clone(),
+            key,
+            prism3d_host::Reach::default(),
+        ))
         .merge(sign_in_routes(host));
     let listener = TcpListener::bind(config.bind)
         .await

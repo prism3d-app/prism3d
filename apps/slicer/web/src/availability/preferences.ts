@@ -10,6 +10,7 @@ export type EngineChoices =
   | { readonly status: "loading" | "unavailable" }
   | {
       readonly status: "ready";
+      readonly runtime: BrowserRuntime;
       readonly enabled: ReadonlySet<DistributionId>;
       readonly availability: () => Availability | undefined;
       readonly setEnabled: (id: DistributionId, enabled: boolean) => Promise<Outcome>;
@@ -119,6 +120,7 @@ export function watchBrowserEngines(runtime: BrowserRuntime, publish: (choices: 
     // Equal reads can share the cached row. Only the latest controls may submit a change.
     const choices: EngineChoices = {
       status: "ready",
+      runtime,
       enabled,
       availability() {
         if (current !== choices) return undefined;

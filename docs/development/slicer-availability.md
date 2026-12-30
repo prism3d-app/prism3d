@@ -53,6 +53,21 @@ visible as `missing` so the person can turn it off. For a plate, pass the
 same inputs to `browserPicker` with its target, preference and saved pin.
 Settings does not select a printer or change its default.
 
+On an explicit start, [`localJobsFor(model)`](../../apps/slicer/web/src/local/jobs.ts)
+checks the plate's exact distribution ID, key and filament count against
+the current choice and summaries before calling `RuntimeOptions.browserSlice`.
+The host receives only the verified session and selection reference, not the
+model or its settings. Return `undefined` if no grant exists. Otherwise supply
+the independently resolved SDK description, a grant lifetime, a request
+timeout and lazy asset readers. The SDK adapter derives the key from the
+description and checks it against the plate before reading assets. A changed
+description cannot silently reselect a different engine or build.
+
+Withdrawing either the host grant or the session drops the active job and
+any result tied to that lifetime. A new attempt needs a new host resolution.
+Neither release supplies a production provider. The signed fixtures and
+their host bindings are test-only.
+
 ## Personal selection across devices
 
 Workspace and Workshop mount `GET` and `PUT /api/slicer/browser-engines`
@@ -91,8 +106,8 @@ cannot be enabled. The person can clear a saved preference for an engine
 that is no longer available. The contribution does not edit a printer's
 preferred engine or a plate's pinned selection.
 
-Pass the ready value's `availability` function to the local job, not a
-snapshot taken when opening the picker. A retired read, closed watch or
+Pass the latest `EngineChoices` to `start`, not a snapshot taken when
+opening the picker. A retired read, closed watch or
 missing host metadata returns `undefined`. While loading, refreshing or
 unavailable, do not start a job. The local adapter checks the exact
 selection before preparation, before each profile or worker request,

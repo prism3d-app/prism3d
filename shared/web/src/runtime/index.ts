@@ -2,6 +2,8 @@ export type { InstalledApi } from "./addresses";
 export type {
   BrowserBuild,
   BrowserDistribution,
+  BrowserSelection,
+  BrowserSliceGrant,
   DataOwner,
   FetchApi,
   Mutation,

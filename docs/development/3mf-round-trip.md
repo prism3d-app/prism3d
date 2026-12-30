@@ -387,8 +387,10 @@ and on each `subscribe(changed)` notification. Call the returned unsubscribe fun
 on detach; it does not cancel work. A plate is `idle`, `running` (percent is `null`
 until reported), `refused` (with the adapter's reason) or `complete`.
 
-`start(plate, readyEntry, options)` uses the already selected plan and the ready
-`describeLocal` entry. Supply `LocalJob` options except `cancel` and `onEvent`.
+`start(plate, choices)` takes the current
+[browser engine choices](slicer-availability.md#host-summaries-for-settings-and-the-plate).
+The document runtime must hold this model. The job resolves only the selection
+already on the plate, never an engine passed by the editor or a default.
 One job can run per model; another start while busy is ignored, not queued.
 `cancel()` stops only that job. Retry explicitly. For a
 [preview](shared-viewport.md#toolpath-preview), pass the original `completed(plate)`

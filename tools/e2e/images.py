@@ -18,6 +18,7 @@ GROUP = {
     "mocks": "workshop",
     "projects": "projects",
     "identity-host": "identity",
+    "workspace-provider": "identity",
     "filament": "filament",
 }
 BINARIES = {
@@ -86,7 +87,7 @@ def payloads(group: str, root: Path) -> dict[str, str]:
 
 
 def assembly(service: str, target: dict[str, Any], contexts: Mapping[str, str]) -> dict[str, Any]:
-    if service == "mocks":
+    if service in {"mocks", "workspace-provider"}:
         return target
     # Release/version args change the compiled outputs. Never silently
     # substitute the default CI payloads for a customized build.

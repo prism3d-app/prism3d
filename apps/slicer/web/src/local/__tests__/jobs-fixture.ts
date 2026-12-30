@@ -1,6 +1,8 @@
 import { writeArchive } from "@prism3d/shared/archive";
+import { BrowserRuntime, type BrowserSliceGrant } from "@prism3d/shared/runtime";
+import type { EngineChoices } from "../../availability/preferences";
 import { OpenModel } from "../../open/open-model";
-import { describeLocal } from "../plate";
+import { describeLocal, type LocalJob } from "../plate";
 import { description, job } from "./metadata";
 
 // Two synthetic plates with distinguishable geometry. Both go through the real model worker.
@@ -31,11 +33,13 @@ export async function twoPlates() {
 
 export async function textEntry() {
   const selection = { ...description.selection, format: "gcode" };
-  const entry = await describeLocal({ ...description, selection, maxOutputBytes: 128 });
+  const engine = { ...description, selection, maxOutputBytes: 128 };
+  const entry = await describeLocal(engine);
   if (entry.status !== "ready") throw new Error(entry.reason);
   const { availability, timeoutMs, source } = job(entry.selection);
   const access = new AbortController();
   const options = {
+    engine,
     availability,
     timeoutMs,
     lifetime: access.signal,
@@ -45,4 +49,21 @@ export async function textEntry() {
     }),
   };
   return { entry, options, access };
+}
+
+export function testHost(model: OpenModel, options: BrowserSliceGrant & Pick<LocalJob, "availability">) {
+  const runtime = new BrowserRuntime({
+    installed: [{ id: "slicer", apiBase: "/api/slicer/" }],
+    browserSlice: () => options,
+  });
+  runtime.setSession({ epoch: 1, access: { role: "user", profile: "fixture", version: 1, printer_ids: [] } });
+  runtime.openWork.hold(model);
+  const choices: EngineChoices = {
+    status: "ready",
+    runtime,
+    enabled: new Set(["one"]),
+    availability: options.availability,
+    setEnabled: async () => "invalid",
+  };
+  return choices;
 }
