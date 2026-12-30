@@ -1,4 +1,4 @@
-//! Optional Workspace composition. Do not gate Library startup or readiness
+//! Personal browser preferences and optional jobs. Do not gate Library startup or readiness
 //! on a Slicer database, worker, tool or temporary disk.
 
 mod access;
@@ -21,13 +21,13 @@ use axum::{
     routing::any,
 };
 use prism3d_contracts::{
-    host::identity_v1::{CallerIssuer, bind_caller_audience},
+    host::identity_v1::{Caller, CallerIssuer, bind_caller_audience},
     storage::objects_v1::{LocationId, bind_owner},
 };
 use prism3d_storage::registry::LocalRegistry;
 use project_service::{SliceLibrary, VerifiedProfile};
 use serde_json::json;
-use slicer_service::{Database, Engines, Jobs, StartError, Temporary, model::Server};
+use slicer_service::{Database, Engines, Slicer, StartError, Temporary, model::Server};
 use tokio::{
     sync::watch,
     task::JoinHandle,
@@ -48,58 +48,50 @@ pub(super) struct Setup {
     root: PathBuf,
     registry: Arc<LocalRegistry>,
     initial: LocationId,
-    selection: Selection,
+    mode: JobMode,
+    database: Result<Database, &'static str>,
     machines: Option<PathBuf>,
 }
 
-enum Selection {
+enum JobMode {
     Omitted,
     Unavailable(&'static str),
-    Sqlite(PathBuf),
-    Postgres(String),
+    Enabled,
 }
 
-impl Selection {
-    fn from_environment(root: &Path) -> Self {
-        let mode = std::env::var_os("PRISM3D_SLICER");
-        let url = std::env::var_os("PRISM3D_SLICER_DATABASE_URL");
-        let peers = [
-            std::env::var("DATABASE_URL").ok(),
-            std::env::var("PRISM3D_STORAGE_DATABASE_URL").ok(),
-        ];
-        Self::select(root, mode.as_deref(), url.as_deref(), peers)
-    }
-
-    fn select(
-        root: &Path,
-        mode: Option<&std::ffi::OsStr>,
-        url: Option<&std::ffi::OsStr>,
-        peers: [Option<String>; 2],
-    ) -> Self {
+impl JobMode {
+    fn select(mode: Option<&std::ffi::OsStr>) -> Self {
         match mode.and_then(std::ffi::OsStr::to_str) {
-            Some("disabled") => return Self::Omitted,
-            Some("home_assistant") => return Self::Unavailable("home_assistant_isolation"),
-            Some("enabled") => (),
-            None if mode.is_none() => return Self::Omitted,
-            _ => return Self::Unavailable("configuration"),
+            Some("disabled") => Self::Omitted,
+            Some("home_assistant") => Self::Unavailable("home_assistant_isolation"),
+            Some("enabled") => Self::Enabled,
+            None if mode.is_none() => Self::Omitted,
+            _ => Self::Unavailable("configuration"),
         }
-        let Some(url) = url else {
-            return Self::Sqlite(root.join("slicer.sqlite3"));
-        };
-        let Some(url) = url.to_str() else {
-            return Self::Unavailable("database_configuration");
-        };
-        let Ok(options) = postgres_options(url) else {
-            return Self::Unavailable("database_configuration");
-        };
-        if peers.iter().flatten().any(|peer| {
-            postgres_options(peer)
-                .is_ok_and(|other| postgres_destination(&other) == postgres_destination(&options))
-        }) {
-            return Self::Unavailable("shared_database");
-        }
-        Self::Postgres(url.to_owned())
     }
+}
+
+fn database(
+    root: &Path,
+    url: Option<&std::ffi::OsStr>,
+    peers: [Option<String>; 2],
+) -> Result<Database, &'static str> {
+    let Some(url) = url else {
+        return Ok(Database::Sqlite(root.join("slicer.sqlite3")));
+    };
+    let Some(url) = url.to_str() else {
+        return Err("database_configuration");
+    };
+    let Ok(options) = postgres_options(url) else {
+        return Err("database_configuration");
+    };
+    if peers.iter().flatten().any(|peer| {
+        postgres_options(peer)
+            .is_ok_and(|other| postgres_destination(&other) == postgres_destination(&options))
+    }) {
+        return Err("shared_database");
+    }
+    Ok(Database::Postgres(url.to_owned()))
 }
 
 #[derive(Clone)]
@@ -111,19 +103,21 @@ enum Service {
     },
 }
 
-#[derive(Clone)]
-struct AdmissionRoute {
-    issuer: Arc<CallerIssuer>,
-    service: watch::Receiver<Service>,
-}
-
 impl Setup {
     pub fn new(root: &Path, registry: Arc<LocalRegistry>, initial: LocationId) -> Self {
         Self {
             root: root.to_owned(),
             registry,
             initial,
-            selection: Selection::from_environment(root),
+            mode: JobMode::select(std::env::var_os("PRISM3D_SLICER").as_deref()),
+            database: database(
+                root,
+                std::env::var_os("PRISM3D_SLICER_DATABASE_URL").as_deref(),
+                [
+                    std::env::var("DATABASE_URL").ok(),
+                    std::env::var("PRISM3D_STORAGE_DATABASE_URL").ok(),
+                ],
+            ),
             machines: std::env::var_os("PRISM3D_SLICE_TARGET_DIR").map(PathBuf::from),
         }
     }
@@ -142,38 +136,48 @@ impl Setup {
         library: SliceLibrary,
         engines: impl Future<Output = Engines> + Send + 'static,
     ) -> (Router, Option<JoinHandle<()>>) {
-        if matches!(self.selection, Selection::Omitted) {
-            return (router, None);
-        }
         let (issuer, audience) = bind_caller_audience();
-        let (status, service) = watch::channel(Service::Down("starting"));
-        let guard = AdmissionRoute {
-            issuer: Arc::new(issuer),
-            service,
-        };
-        let routes = Router::new()
-            .route(ROOT, any(dispatch))
-            .route("/api/slicer/{*path}", any(dispatch))
-            .layer(axum::middleware::from_fn(project_service::private_request))
-            .with_state(guard);
         let access = Arc::new(Workspace {
             library,
             audience,
             machines: self.machines.take(),
         });
-        let task = match &self.selection {
-            Selection::Unavailable(reason) => {
+        let slicer = self
+            .database
+            .as_ref()
+            .map(|db| Arc::new(Slicer::new(db.clone(), access)));
+        let mut routes = slicer_service::browser_routes(slicer.as_ref().ok().cloned());
+        let (status, service) = watch::channel(Service::Down("starting"));
+        if !matches!(self.mode, JobMode::Omitted) {
+            routes = routes.merge(
+                Router::new()
+                    .route(ROOT, any(dispatch))
+                    .route("/api/slicer/{*path}", any(dispatch))
+                    .with_state(service),
+            );
+        }
+        let routes = routes
+            .layer(axum::middleware::from_fn_with_state(
+                Arc::new(issuer),
+                caller,
+            ))
+            .layer(axum::middleware::from_fn(project_service::private_request));
+        let task = match (&self.mode, slicer) {
+            (JobMode::Omitted, _) => None,
+            (JobMode::Unavailable(reason), _) | (JobMode::Enabled, Err(reason)) => {
                 status.send_replace(Service::Down(reason));
                 None
             }
-            _ => Some(tokio::spawn(self.supervise(access, engines, status))),
+            (JobMode::Enabled, Ok(owner)) => {
+                Some(tokio::spawn(self.supervise(owner, engines, status)))
+            }
         };
         (router.merge(routes), task)
     }
 
     async fn supervise(
         self,
-        access: Arc<Workspace>,
+        slicer: Arc<Slicer>,
         engines: impl Future<Output = Engines>,
         status: watch::Sender<Service>,
     ) {
@@ -182,7 +186,7 @@ impl Setup {
         let mut delay = FIRST_RETRY;
         loop {
             let started = Instant::now();
-            let reason = self.serve(access.clone(), engines.clone(), &status).await;
+            let reason = self.serve(&slicer, engines.clone(), &status).await;
             // A return from a healthy worker starts a new outage, even
             // when its reason matches the last failure before recovery.
             let repeated = matches!(
@@ -202,15 +206,10 @@ impl Setup {
 
     async fn serve(
         &self,
-        access: Arc<Workspace>,
+        slicer: &Slicer,
         engines: Engines,
         status: &watch::Sender<Service>,
     ) -> &'static str {
-        let db = match &self.selection {
-            Selection::Sqlite(path) => Database::Sqlite(path),
-            Selection::Postgres(url) => Database::Postgres(url),
-            Selection::Omitted | Selection::Unavailable(_) => return "configuration",
-        };
         let (grant, verifier) = bind_owner(OWNER.into());
         let path = self.root.join("slices");
         // A reused Compose volume can have group bits left by an earlier
@@ -227,8 +226,7 @@ impl Setup {
             .temporary(verifier, self.initial, path, 4 * 1024 * 1024 * 1024);
         let mut installed: Vec<_> = engines.keys().copied().collect();
         installed.sort_by_key(|key| *key as u8);
-        let (jobs, worker) = match Jobs::open(db, access, engines, Temporary { grant, area }).await
-        {
+        let (jobs, worker) = match slicer.jobs(engines, Temporary { grant, area }).await {
             Ok(started) => started,
             Err(StartError::Temporary) => return "temporary_storage",
             Err(StartError::Preallocation) => return "preallocation",
@@ -264,12 +262,24 @@ fn private_mode(path: &Path) -> Result<(), ()> {
     Ok(())
 }
 
-async fn dispatch(
-    State(route): State<AdmissionRoute>,
+async fn caller(
+    State(issuer): State<Arc<CallerIssuer>>,
     axum::Extension(identity): axum::Extension<VerifiedProfile>,
     mut request: Request,
+    next: axum::middleware::Next,
 ) -> Response {
-    let state = route.service.borrow().clone();
+    request
+        .extensions_mut()
+        .insert(Arc::new(issuer.issue(identity)));
+    next.run(request).await
+}
+
+async fn dispatch(
+    State(service): State<watch::Receiver<Service>>,
+    axum::Extension(caller): axum::Extension<Arc<Caller>>,
+    mut request: Request,
+) -> Response {
+    let state = service.borrow().clone();
     match state {
         Service::Down(reason) => (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -287,11 +297,10 @@ async fn dispatch(
             Json(json!({"state":state,"installed":installed})).into_response()
         }
         Service::Ready { router, .. } => {
-            let caller = route.issuer.issue(identity);
             // The inner router matches the original URI. Don't forward the
             // outer catch-all path parameter or other routing extensions.
             request.extensions_mut().clear();
-            request.extensions_mut().insert(Arc::new(caller));
+            request.extensions_mut().insert(caller);
             match router.oneshot(request).await {
                 Ok(response) => response,
                 Err(never) => match never {},

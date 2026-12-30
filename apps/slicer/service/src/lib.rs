@@ -1,4 +1,4 @@
-//! Private server slicing. Workspace supplies request access, Library and installed tools.
+//! Personal browser choices and optional server slicing. Workspace supplies request access.
 
 mod files;
 mod http;
@@ -12,7 +12,7 @@ pub mod sandbox;
 mod store;
 mod worker;
 
-use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use prism3d_contracts::{
     host::identity_v1::Caller,
@@ -23,14 +23,14 @@ use tokio::sync::{Mutex, Notify};
 use uuid::Uuid;
 
 pub use files::{Download, Temporary, VerifiedInput};
-pub use http::routes;
+pub use http::{browser_routes, routes};
 pub use lookup::{Lookup, OpenPlate};
 use model::{
     Attempt, Change, Job, JobId, PlateStatus, Printer, Profile, Record, Request, Server, Source,
 };
 use ports::{Access, Hold, Scope};
-pub use store::StartError;
 use store::Store;
+pub use store::{Database, Slicer, StartError};
 pub use worker::Worker;
 
 /// Domain failures. Never expose SQL, process logs or file contents via HTTP.
@@ -64,12 +64,6 @@ pub enum Error {
     Store(#[from] sqlx::Error),
     #[error("invalid slice document")]
     Document(#[from] serde_json::Error),
-}
-
-/// The release selects a single dedicated store, not a peer's pool.
-pub enum Database<'a> {
-    Sqlite(&'a Path),
-    Postgres(&'a str),
 }
 
 /// Release-supplied, compile-time adapters. An absent engine is not simulated.
@@ -110,23 +104,20 @@ pub struct Jobs {
     wake: Notify,
 }
 
-impl Jobs {
+impl Slicer {
     /// Mount once under the release's exclusive writer and verified history.
     /// The release owns the returned worker and its shutdown.
     /// # Errors
     /// Rejects a shared, invalid or unmigratable store.
-    pub async fn open(
-        database: Database<'_>,
-        access: Arc<dyn Access>,
+    pub async fn jobs(
+        &self,
         engines: Engines,
         temporary: Temporary,
-    ) -> Result<(Arc<Self>, Worker), StartError> {
-        let store = match database {
-            Database::Sqlite(path) => Store::sqlite(path).await?,
-            Database::Postgres(url) => Store::postgres(url).await?,
-        };
+    ) -> Result<(Arc<Jobs>, Worker), StartError> {
+        let store = self.store().await?.clone();
+        let access = self.access.clone();
         let files = store.mount(temporary, access.now()).await?;
-        let jobs = Arc::new(Self {
+        let jobs = Arc::new(Jobs {
             store,
             files,
             access,
@@ -137,12 +128,18 @@ impl Jobs {
         });
         Ok((jobs.clone(), Worker::new(jobs)))
     }
+}
 
+async fn admit(access: &dyn Access, caller: &Caller, scope: Scope<'_>) -> Result<Hold, Error> {
+    // Bound verification separately from submission and the execution deadline.
+    tokio::time::timeout(Duration::from_secs(5), access.hold(caller, scope))
+        .await
+        .or(Err(Error::Dependency))?
+}
+
+impl Jobs {
     async fn hold(&self, caller: &Caller, scope: Scope<'_>) -> Result<Hold, Error> {
-        // Bound verification separately from submission and the execution deadline.
-        tokio::time::timeout(Duration::from_secs(5), self.access.hold(caller, scope))
-            .await
-            .or(Err(Error::Dependency))?
+        admit(self.access.as_ref(), caller, scope).await
     }
 
     async fn profiles(&self, caller: &Caller) -> Result<Vec<Profile>, Error> {

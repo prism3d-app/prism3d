@@ -21,7 +21,7 @@ use prism3d_contracts::{
 use prism3d_storage::registry::LocalRegistry;
 use sha2::{Digest, Sha256};
 use slicer_service::{
-    Database, Download, Engines, Error, Jobs, StartError, Temporary, VerifiedInput, Worker,
+    Database, Download, Engines, Error, Jobs, Slicer, StartError, Temporary, VerifiedInput, Worker,
     model::{
         Change, Checksum, DraftId, Job, JobId, Phase, Printer, PrinterId, ProjectId, Request,
         RevisionId, Server, Source, State, Upload,
@@ -472,15 +472,11 @@ impl Db {
         engines: Engines,
         temporary: Temporary,
     ) -> Result<(Arc<Jobs>, Worker), StartError> {
-        let path;
         let db = match self {
-            Self::Sqlite(root) => {
-                path = root.path().join("slicer.sqlite3");
-                Database::Sqlite(&path)
-            }
-            Self::Postgres(pg, _) => Database::Postgres(&pg.url),
+            Self::Sqlite(root) => Database::Sqlite(root.path().join("slicer.sqlite3")),
+            Self::Postgres(pg, _) => Database::Postgres(pg.url.clone()),
         };
-        Jobs::open(db, host, engines, temporary).await
+        Slicer::new(db, host).jobs(engines, temporary).await
     }
 }
 
