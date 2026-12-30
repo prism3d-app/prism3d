@@ -28,6 +28,74 @@ async fn the_setup_code_makes_a_profile_whose_passkey_signs_in_later() {
 }
 
 #[tokio::test]
+async fn a_local_passkey_remembers_only_the_browser_that_opts_in() {
+    let db = common::database().await;
+    let (app, mut passkey, _) = ada_with(&db, true).await;
+    let mut sessions = std::collections::BTreeSet::new();
+    for (choice, mode) in [
+        (json!({}), "shared"),
+        (json!({"remember": false}), "shared"),
+        (json!({"remember": true}), "personal"),
+    ] {
+        let mut browser = Browser::new(&app);
+        let signed_in = browser.return_with(&mut passkey, &choice).await;
+        assert_eq!(signed_in.status(), StatusCode::NO_CONTENT);
+        let cookie = browser.session().expect("sign-in sets a session");
+        let session_header = signed_in
+            .headers()
+            .get_all("set-cookie")
+            .iter()
+            .map(|header| header.to_str().unwrap())
+            .find(|header| header.starts_with(&cookie))
+            .expect("session cookie attributes");
+        let attributes: std::collections::BTreeMap<_, _> = session_header
+            .split(';')
+            .skip(1)
+            .filter_map(|part| part.trim().split_once('='))
+            .collect();
+        assert_eq!(attributes.contains_key("Max-Age"), mode == "personal");
+        assert!(!attributes.contains_key("Expires"));
+        assert_eq!(
+            who(&app, Some(cookie.clone())).await.as_deref(),
+            Some("Ada")
+        );
+
+        let (status, timing) = call(
+            &app,
+            &cookie,
+            reqwest::Method::GET,
+            "/api/session/browser",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(timing["mode"], mode);
+        assert_eq!(timing["idle_deadline"].is_null(), mode == "personal");
+        let permissions = common::client()
+            .get(format!("{}/api/session/permissions", app.url))
+            .header("cookie", &cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(permissions.status(), StatusCode::OK);
+        assert_eq!(permissions.headers()["x-prism3d-browser-mode"], mode);
+
+        for path in ["/api/people/invites", "/api/people/device-code"] {
+            let (status, _) = call(&app, &cookie, reqwest::Method::POST, path, None).await;
+            assert_eq!(
+                status,
+                if mode == "shared" {
+                    StatusCode::FORBIDDEN
+                } else {
+                    StatusCode::CREATED
+                }
+            );
+        }
+        assert!(sessions.insert(cookie));
+    }
+}
+
+#[tokio::test]
 async fn a_failed_session_insert_does_not_consume_setup_or_enroll_a_passkey() {
     let db = common::database().await;
     let app = common::serve(&db).await;
@@ -507,7 +575,10 @@ async fn removing_someone_withdraws_the_invites_they_made() {
     .unwrap();
     let mut promoted = Browser::new(&app);
     assert_eq!(
-        promoted.sign_in(&mut grace_key).await,
+        promoted
+            .return_with(&mut grace_key, &json!({"remember": true}))
+            .await
+            .status(),
         StatusCode::NO_CONTENT
     );
     assert_eq!(

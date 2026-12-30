@@ -65,7 +65,11 @@ export class FakeLibrary {
       fetch: (url, init) => this.answer(url, init, profile),
       ...options,
     });
-    runtime.setSession({ epoch: 1, access: { role: "user", profile, version: 1, printer_ids: null } });
+    runtime.setSession({
+      epoch: 1,
+      access: { role: "user", profile, version: 1, printer_ids: null },
+      remembered: true,
+    });
     return runtime;
   }
 }

@@ -83,6 +83,7 @@ class ReleaseShell {
     return {
       show: (access: Access) => this.#show(access, runtime),
       failed: (status: FailureStatus, retry: () => void) => this.#failed(status, retry, runtime),
+      warning: this.#notice.warning,
       replaced: () => {
         this.#forget();
         this.root.replaceChildren();
@@ -220,8 +221,8 @@ class ReleaseShell {
       page.active = true;
       page.style.removeProperty("display");
     }
-    if (page.parentElement === this.#main) this.#notice.clear();
-    else this.#main.replaceChildren(page);
+    this.#notice.clear();
+    if (page.parentElement !== this.#main) this.#main.append(page);
   }
 
   #select = () => {

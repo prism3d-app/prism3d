@@ -35,6 +35,14 @@ test("admin, unrestricted user and monitor-only grants stay distinct", async () 
   }
 });
 
+test.each(["personal", "shared", "unrecognized"])("only a personal grant permits local storage (%s)", async (mode) => {
+  const access = { role: "admin", profile: "maker", version: 1 } as const;
+  const result = await readAccess("", new AbortController().signal, {
+    fetch: async () => Response.json(access, { headers: { "X-Prism3D-Browser-Mode": mode } }),
+  });
+  expect(result).toEqual(mode === "personal" ? { access, remembered: true } : { access });
+});
+
 test("bad or unavailable access previews never grant access", async () => {
   const { signal } = new AbortController();
   for (const data of [

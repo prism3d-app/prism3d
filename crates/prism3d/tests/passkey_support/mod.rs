@@ -159,6 +159,14 @@ impl Browser {
     }
 
     pub async fn post(&mut self, path: &str, body: &Value) -> (StatusCode, Value) {
+        let response = self.post_capturing_cookies(path, body).await;
+        (
+            response.status(),
+            response.json().await.unwrap_or(Value::Null),
+        )
+    }
+
+    async fn post_capturing_cookies(&mut self, path: &str, body: &Value) -> reqwest::Response {
         let cookie = self
             .cookies
             .iter()
@@ -180,8 +188,7 @@ impl Browser {
                 self.cookies.push((name.to_string(), value.to_string()));
             }
         }
-        let status = response.status();
-        (status, response.json().await.unwrap_or(Value::Null))
+        response
     }
 
     pub fn session(&self) -> Option<String> {
@@ -227,10 +234,19 @@ impl Browser {
     }
 
     pub async fn sign_in(&mut self, authenticator: &mut Authenticator) -> StatusCode {
-        let (status, options) = self.post("/login/passkey/options", &json!({})).await;
+        self.return_with(authenticator, &json!({})).await.status()
+    }
+
+    pub async fn return_with(
+        &mut self,
+        authenticator: &mut Authenticator,
+        choice: &Value,
+    ) -> reqwest::Response {
+        let (status, options) = self.post("/login/passkey/options", choice).await;
         assert_eq!(status, StatusCode::OK);
         let credential = authenticator.get(&options);
-        self.post("/login/passkey", &credential).await.0
+        self.post_capturing_cookies("/login/passkey", &credential)
+            .await
     }
 }
 

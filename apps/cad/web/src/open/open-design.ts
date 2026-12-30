@@ -18,8 +18,8 @@ export const CAD_ADDRESS = "/workspace/cad";
 /** The handle to one open design. Its worker holds the design and the engine, and runs until this is closed. */
 export class OpenDesign implements OpenSession {
   readonly address = CAD_ADDRESS;
-  /** Only the agent works on or stops. A design that is building is still just open. */
   readonly state = "open";
+  readonly temporary: boolean;
   readonly drawing = new DrawStore();
   readonly sketches = new SketchVisibility();
   readonly #listeners = new Set<() => void>();
@@ -51,12 +51,13 @@ export class OpenDesign implements OpenSession {
     private readonly origin: sourceInfo.Origin = {},
     private readonly start = startWorker,
   ) {
+    this.temporary = origin.temporary === true;
     this.#input = new StepOpening(source);
     this.#shown = sourceInfo.opening(source instanceof Blob || "stepFile" in source ? EMPTY_DESIGN : source);
     this.#name = name;
     this.#library = new InLibrary(origin.saved, Boolean(origin.draft));
     this.#place = sourceInfo.placeOf(name, origin, !this.isOwnDesign);
-    if (this.#place) globalThis.addEventListener("beforeunload", this.#warn);
+    if (this.#place || this.temporary) globalThis.addEventListener("beforeunload", this.#warn);
     this.#open();
   }
 
@@ -101,6 +102,7 @@ export class OpenDesign implements OpenSession {
 
   /** The newest changes are not in this browser, or not yet. */
   get isUnkept() {
+    if (this.temporary) return !this.isSaved && (this.#hasChanged || this.isFromDevice);
     const { kept } = this.#shown;
     return Boolean(this.#place) && (Boolean(this.#worker?.isChanging) || kept === "writing" || kept === "failed");
   }

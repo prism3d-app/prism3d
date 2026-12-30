@@ -4,18 +4,10 @@ import { Ceremony } from "./ceremony";
 import { readChoices } from "./choices";
 import { elsewhere, joinError, noPasskeys, type SignInChoices, safeNext, shouldSkipSignIn, signInStart } from "./flow";
 import { HostedSignIn } from "./hosted";
-import {
-  clearSignInFields,
-  hostedMethods,
-  hostedProvider,
-  hostedStatus,
-  isWorkshopSignup,
-  rememberBrowser,
-  rememberInput,
-} from "./hosted-card";
+import { hostedMethods, hostedProvider, hostedStatus, isWorkshopSignup } from "./hosted-card";
 import { addPasskey, joinWithPasskey, signInWithPasskey } from "./passkey";
 import { type Product, signInProduct } from "./product";
-import { hasChoices, returningMethods } from "./returning-card";
+import { hasChoices, rememberInput, returningMethods } from "./returning-card";
 import "./sign-in.css";
 
 type Choices = { kind: "loading" } | { kind: "failed" } | { kind: "ready"; data: SignInChoices };
@@ -64,7 +56,11 @@ class SignIn extends LitElement {
     this.signIn.reset();
     this.join.reset();
     this.add.reset();
-    clearSignInFields(this);
+    for (const input of this.querySelectorAll<HTMLInputElement>("input[name='code'], input[name='name']")) {
+      input.value = "";
+    }
+    const remember = rememberInput(this);
+    if (remember) remember.checked = false;
     this.hostedTrigger = null;
   };
 
@@ -115,14 +111,13 @@ class SignIn extends LitElement {
   }
 
   private renderChoices(choices: SignInChoices) {
-    const { hosted, passkeys, setup } = choices;
+    const { passkeys, setup } = choices;
     const why = passkeys ? nothing : html`<p class="no-passkeys">${noPasskeys}</p>`;
     if (!hasChoices(choices)) return why;
     // While setup is due, anyone signing in without a code would only be refused.
     if (setup) return html`${why}${this.joinForm(choices)}`;
     return html`
       ${why}
-      ${hosted ? rememberBrowser(this.busy) : nothing}
       ${returningMethods(choices, {
         next: this.next,
         busy: this.busy,
@@ -141,7 +136,7 @@ class SignIn extends LitElement {
 
   private startPasskey() {
     if (this.busy) return;
-    const remember = rememberInput(this)?.checked;
+    const remember = rememberInput(this)?.checked ?? false;
     void this.signIn.run(this.next, (signal) => signInWithPasskey(undefined, signal, remember));
   }
 

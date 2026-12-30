@@ -181,6 +181,24 @@ test("a tab that crashed gets its own lock back", async () => {
   expect([again.editing.session, again.editing.readOnly]).toEqual([session, undefined]);
 });
 
+test("a shared browser gets a Library lock without reading or leaving a remembered lock", async () => {
+  const key = "prism3d-cad-lock:maker:f1";
+  localStorage.setItem(key, "old-personal-session");
+  const runtime = library.runtime();
+  const before = runtime.session;
+  if (!before) throw new Error("Missing test session");
+  runtime.setSession({ epoch: 2, access: before.access });
+  const shared = new Editing(runtime);
+  open.push(shared);
+  await shared.follow(revision, () => undefined);
+  const session = String(shared.session);
+  expect(library.holder).toEqual({ session, by: "maker" });
+  expect(isSession.test(session)).toBe(true);
+  expect(session).not.toBe("old-personal-session");
+  shared.end();
+  expect(localStorage.getItem(key)).toBe("old-personal-session");
+});
+
 test("a browser that keeps nothing still locks the design", async () => {
   const { localStorage: kept } = globalThis;
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: undefined });

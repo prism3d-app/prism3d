@@ -56,7 +56,7 @@ export class Editing {
     this.#tell = tell;
     const profile = profileOf(this.runtime);
     if (isSame || !profile) return;
-    const session = await LockSession.start(profile, saved.fileId);
+    const session = await LockSession.start(profile, saved.fileId, this.runtime.session?.remembered === true);
     if (this.#isOver) return session.end();
     this.#session = session;
     globalThis.addEventListener("pagehide", this.#leave);

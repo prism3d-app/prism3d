@@ -215,10 +215,10 @@ async fn manager(state: &AppState, headers: &HeaderMap) -> ApiResult<Session> {
     Ok(caller)
 }
 
-/// Hosted Workshops require current local proof for membership changes.
-/// Unconfigured direct-provider sites keep their existing admission policy.
+/// A shared browser cannot manage access. On hosted Workshops a personal
+/// browser also needs fresh direct proof.
 pub(super) fn access_proof(state: &AppState, caller: &Session) -> bool {
-    state.hosted_approvals.is_none() || caller.recent()
+    caller.personal() && (state.hosted_approvals.is_none() || caller.recent())
 }
 
 pub(super) const GONE: ApiError = ApiError::Status(StatusCode::FORBIDDEN);

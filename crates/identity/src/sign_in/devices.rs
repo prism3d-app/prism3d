@@ -37,7 +37,7 @@ async fn owner(
 ) -> ApiResult<(Transaction<'static>, Uuid)> {
     let caller = current_session(state, headers).await.ok_or(GONE)?;
     let needs_proof = fresh || state.hosted_approvals.is_some();
-    if needs_proof && !caller.recent() {
+    if !caller.personal() || (needs_proof && !caller.recent()) {
         return Err(GONE);
     }
     let mut tx = state

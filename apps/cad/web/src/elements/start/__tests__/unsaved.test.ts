@@ -14,18 +14,34 @@ const guide: Draft = { id: "a", profile: "maker", name: "Cable guide", editedAt:
 const clamp: Draft = { ...guide, id: "b", name: "Desk clamp", editedAt: 2 };
 const keep = (draft: Draft) => keepDraft(draft, new Blob(["design"]), "x");
 
-function signedIn(profile: string) {
+function signedIn(profile: string, remembered = true) {
   const runtime = new BrowserRuntime({ installed: [{ id: "cad", apiBase: "/api/cad/" }] });
-  runtime.setSession({ epoch: 1, access: { role: "admin", profile, version: 1 } });
+  runtime.setSession({
+    epoch: 1,
+    access: { role: "admin", profile, version: 1 },
+    ...(remembered ? { remembered: true } : {}),
+  });
   return runtime;
 }
 
-async function open(profile = "maker") {
-  const start = Object.assign(new element(), { runtime: signedIn(profile) });
+async function open(profile = "maker", remembered = true) {
+  const start = Object.assign(new element(), { runtime: signedIn(profile, remembered) });
   document.body.append(start);
   await start.updateComplete;
   return { start, view: within(start) };
 }
+
+test("a shared visit does not open the personal draft store, even for its owner", async () => {
+  await keep(guide);
+  const read = spyOn(indexedDB, "open");
+  try {
+    const { view } = await open("maker", false);
+    expect(view.queryByRole("list", { name: "Not saved yet" })).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+  } finally {
+    read.mockRestore();
+  }
+});
 
 test("the list shows each unsaved design, and asks the page to open or discard it", async () => {
   await keep(guide);
