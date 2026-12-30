@@ -29,10 +29,18 @@ test("Workshop sidebar sign-out ends the other tab's private view without focus 
   const signOut = other.getByRole("complementary").getByRole("button", { name: "Sign out", exact: true });
   await expect(signOut).toBeVisible();
   await expect(page.locator(profile)).toBeVisible();
+  const previous = await context.cookies();
+  const logout = other.waitForResponse(
+    (reply) => reply.url().endsWith("/logout") && reply.request().method() === "POST",
+  );
   await signOut.click();
-  await expect(page.locator(profile)).toBeHidden();
+  expect((await logout).status()).toBe(303);
   await expect(other).toHaveURL("/login?stay=1");
+  await expect(page.locator(profile)).toBeHidden();
   await expectSignedOut(page);
+  // Restoring the original cookie must not restore the revoked session.
+  await context.addCookies(previous);
+  expect((await page.request.get("/api/session/permissions")).status()).toBe(401);
 });
 
 // Playwright disables Chromium's back/forward cache. Simulate the persisted lifecycle,

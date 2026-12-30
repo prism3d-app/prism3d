@@ -1,3 +1,15 @@
+import { leaveSignedOut } from "../../../shared/web/src/unsaved";
+
+/** Start the native POST while the form is still connected. Ending the visit
+ * can remove either the sidebar or the shared-session warning immediately. */
+export function submitSignOut(event: SubmitEvent) {
+  const form = event.currentTarget;
+  if (!(form instanceof HTMLFormElement)) return;
+  event.preventDefault();
+  form.submit();
+  leaveSignedOut();
+}
+
 // A hint, never a credential or permission decision. No URL or identity
 // crosses tabs. The Host still checks every page load and history restore.
 const channelName = "prism3d:sign-out";
