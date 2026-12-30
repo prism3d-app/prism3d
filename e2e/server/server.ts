@@ -1,6 +1,7 @@
 import { createServer } from "@msw/serve";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { HttpResponse, http } from "msw/http";
+import { cadProviderHandlers } from "./cad-provider";
 
 // Printers are added at 9090, inside the sandbox. The browser reaches the issuer from outside, where
 // each sandbox needs a port of its own.
@@ -52,6 +53,7 @@ function printerFor(request: Request) {
 }
 
 const handlers = [
+  ...cadProviderHandlers,
   http.get("/health", () => HttpResponse.text("ok")),
   http.post("/fixtures/maintenance/offline", () => {
     maintenanceOffline = true;

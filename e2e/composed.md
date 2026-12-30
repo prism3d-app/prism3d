@@ -8,7 +8,7 @@ python3 -m tools.e2e.sandbox composed-postgres
 ```
 
 Each command runs one Playwright invocation against three disposable Compose projects:
-the full `workshop` (`composed.browser.ts`), `without-projects` and `without-workflow`
+the full `workshop` (`composed.browser.ts` and `cad-provider.spec.ts`), `without-projects` and `without-workflow`
 (both `reduced-release.ts`). They share the full release's image tags only after the runner
 matches the Compose build definitions. Ports, keys, networks and database volumes are private
 to each project. Teardown covers all three, including a partially started project.
@@ -30,6 +30,17 @@ The access scenarios enroll a User through a real Host invite with a virtual pas
 in a separate browser context. They compare the Admin and User controls, reload a saved
 Printers fleet preference and a Projects Discover community, and check the owning APIs for
 profile isolation. A User cannot invite others, read recording policy or administer Storage.
+
+The CAD provider scenario uses the installed Host routes and a local compatible
+provider in the same disposable network. The Workshop entrypoint creates a new
+settings key in the disposable volume. The fixture proves shared and personal
+provider access, refusal from another profile, a rate-limit response without
+fallback, browser cancellation and suspension during a streamed reply. The
+fixture records where requests went and whether the Host forwarded a browser
+cookie. The reduced release without Projects also refuses the CAD turn route.
+To run the Workshop provider scenario alone, use
+`sh e2e/run.sh cad-provider.spec.ts`. No real provider or browser modeling
+conversation is required. Standalone Workspace is a separate task, [#1850](https://github.com/prism3d-app/prism3d/issues/1850).
 
 The spool scenario restarts `prism3d` (Host, Machines and Filament), reconnects the private
 protocol fixtures and signs in from a fresh browser context. It requires the original printer
