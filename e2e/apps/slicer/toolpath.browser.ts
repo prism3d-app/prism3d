@@ -169,7 +169,7 @@ for (const layers of [50, 350]) {
     const open = await frames.evaluate(({ gaps, start }) => ({ readyMs: performance.now() - start, gaps }));
     const navigate = await view.evaluate(async (element: ViewportView) => {
       const canvas = element.querySelector("canvas");
-      const slider = document.querySelector<HTMLInputElement>('input[aria-label="Layer"]');
+      const slider = document.querySelector<HTMLInputElement>('input[aria-label="Last layer"]');
       if (!canvas || !slider) throw new Error("Missing controls");
       const bodies = element.bodies;
       const segments = (travel: boolean) =>

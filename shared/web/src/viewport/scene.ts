@@ -75,7 +75,9 @@ function boundedLineRange(lineRange: NonNullable<ViewBody["lineRange"]>, segment
 }
 
 function validLineRange({ geometry, lineRange }: ViewBody) {
-  return lineRange === undefined || (geometry.lines === true && boundedLineRange(lineRange, geometry.points.length / 6));
+  return (
+    lineRange === undefined || (geometry.lines === true && boundedLineRange(lineRange, geometry.points.length / 6))
+  );
 }
 
 function validBodies(bodies: readonly ViewBody[]) {
