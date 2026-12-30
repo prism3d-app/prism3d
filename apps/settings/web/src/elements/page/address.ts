@@ -19,13 +19,14 @@ export const categories = [
 ] as const;
 export type Category = (typeof categories)[number]["id"];
 export type OwnerCategory = (typeof ownerCategories)[number];
+export type PersonalView = "your-sign-in" | "signed-in-browsers";
 
 interface SettingsAddress {
   readonly category: Category;
   readonly overlays: boolean;
   readonly target: string | undefined;
   readonly stores?: StoreView;
-  readonly personal?: true;
+  readonly personal?: PersonalView;
 }
 
 export function bindingView(active: Category, enabled: ReadonlySet<Category>) {
@@ -57,8 +58,10 @@ function contributedCard(hash: string, installed: readonly InstalledApp[]) {
 }
 
 export function readSettingsAddress(url: URL, installed: readonly InstalledApp[] = []): SettingsAddress {
-  if (url.searchParams.get("view") === "your-sign-in") {
-    return { category: "general", overlays: false, target: "your-sign-in", personal: true };
+  const personal = url.searchParams.get("view");
+  if (personal === "your-sign-in" || personal === "signed-in-browsers") {
+    const target = personal === "your-sign-in" && url.hash === "#passkeys" ? "passkeys" : personal;
+    return { category: "general", overlays: false, target, personal };
   }
   const target = bookmark(url);
   if (!target && url.hash) {

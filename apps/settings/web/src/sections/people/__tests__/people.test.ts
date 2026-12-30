@@ -1,6 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
+import type { FetchApi } from "@prism3d/shared/runtime";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import type { SectionContext } from "../../../../../../../shared/web/src/settings";
+import { current } from "../../browsers/__tests__/fixture";
 import {
   cleanup,
   click,
@@ -8,7 +10,7 @@ import {
   place,
   runtime,
   screen,
-  settings,
+  settings as sectionSettings,
   signInReturn,
   status,
   submit,
@@ -17,6 +19,23 @@ import { SettingsPeople } from "../people";
 import type { Invite, Person } from "../roster";
 
 afterEach(cleanup);
+
+function settings(
+  fetch: FetchApi,
+  input: Partial<Omit<SectionContext, "session">> = {},
+  access?: SectionContext["session"]["access"],
+  remembered = true,
+) {
+  return sectionSettings(
+    async (path, init) =>
+      path === "/api/session/browsers"
+        ? Response.json({ current: { ...current, mode: remembered ? "personal" : "shared" }, others: [] })
+        : fetch(path, init),
+    input,
+    access,
+    remembered,
+  );
+}
 
 const created = "2026-12-01T12:00:00Z";
 const passkey = (id: string, label: string) => ({ id, label, created_at: created, last_used_at: null });
@@ -69,6 +88,9 @@ test("the account inventory is personal and never shows another member", async (
     }),
   );
   const own = within(await screen.findByRole("article", { name: "Ada" }));
+  expect((await own.findByRole("link", { name: /This browser/ })).getAttribute("href")).toBe(
+    "/settings?view=signed-in-browsers",
+  );
   const links = await own.findByRole("list", { name: "Linked accounts" });
   expect(
     within(links)
@@ -100,7 +122,10 @@ test("a User can see their own linked accounts", async () => {
 test("a shared browser can read its passkeys but cannot start a credential change", async () => {
   mountPersonal(settings(async (url) => (url === ownPath ? list() : status(404)), {}, undefined, false));
   await screen.findByRole("list", { name: "Ada's passkeys" });
-  expect(screen.getByText(/sign in with a passkey on a remembered browser/)).toBeTruthy();
+  const browser = within(await screen.findByRole("region", { name: "This browser" }));
+  expect(await browser.findAllByRole("time")).toHaveLength(2);
+  expect(browser.queryByRole("link")).toBeNull();
+  expect(screen.getByRole("note").dataset["code"]).toBe("remembered_required");
   expect(screen.queryByRole("button", { name: /^(Rename|Remove|Add a device|Recovery code)$/ })).toBeNull();
 });
 
@@ -580,8 +605,12 @@ test("a profile owner can cancel removal, then remove a spare passkey, but canno
   let own = ada;
   let removed = false;
   const people = mountPersonal(
-    settings(async (url, init) => {
+    sectionSettings(async (url, init) => {
       if (url === ownPath) return list([own, grace]);
+      if (url === "/api/session/browsers") {
+        const spare = { ...current, id: "20000000-0000-4000-8000-000000000002", label: "Phone" };
+        return Response.json({ current, others: removed ? [] : [spare] });
+      }
       if (url !== "/api/people/passkeys/key2" || init.method !== "DELETE") return status(404);
       removed = true;
       own = { ...ada, passkeys: [passkey("key1", "Laptop")] };
@@ -589,6 +618,8 @@ test("a profile owner can cancel removal, then remove a spare passkey, but canno
     }),
   );
   await screen.findByRole("list", { name: "Ada's passkeys" });
+  const browsers = within(await screen.findByRole("region", { name: "Signed-in browsers" }));
+  expect(await browsers.findAllByRole("link")).toHaveLength(2);
   const keys = () => within(screen.getByRole("list", { name: "Ada's passkeys" }));
   const removePhone = () =>
     within(keys().getByRole("listitem", { name: "Phone" })).getByRole("button", { name: "Remove" });
@@ -603,6 +634,10 @@ test("a profile owner can cancel removal, then remove a spare passkey, but canno
   fireEvent.click(question().getByRole("button", { name: "Remove" }));
   await waitFor(() => expect(keys().queryByRole("listitem", { name: "Phone" }) === null).toBe(true));
   expect(keys().queryByRole("button", { name: "Remove" })).toBeNull();
+  await waitFor(() => expect(browsers.queryAllByRole("link")).toHaveLength(1));
+  expect(browsers.getByRole("link", { name: /This browser/ }).getAttribute("href")).toBe(
+    "/settings?view=signed-in-browsers",
+  );
   expect(removed).toBe(true);
 });
 

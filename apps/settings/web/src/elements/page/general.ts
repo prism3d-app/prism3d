@@ -2,7 +2,7 @@ import { html, nothing } from "lit";
 import { type SectionContext, settingsHref } from "../../../../../../shared/web/src/settings";
 import { type StoreView, storeHref, storeList } from "../../sections/stores/address";
 import { storesEntry } from "../../sections/stores/view";
-import { type Category, categories, categoryHref } from "./address";
+import { type Category, categories, categoryHref, type PersonalView } from "./address";
 import "../../sections/ai-providers/section";
 import "../../sections/capture/section";
 import "../../sections/devices/section";
@@ -56,10 +56,12 @@ export function generalPane(
   context: SectionContext,
   privateAccounts: HTMLElement | undefined,
   view: StoreView | undefined,
-  personal: boolean,
+  personal: PersonalView | undefined,
 ) {
-  if (personal && context.visible && !context.ingressPath) {
-    return html`<settings-people .personal=${true} .settings=${context}></settings-people>`;
+  if (personal && context.visible) {
+    return personal === "signed-in-browsers"
+      ? html`<settings-browsers .settings=${context}></settings-browsers>`
+      : html`<settings-people .personal=${true} .settings=${context}></settings-people>`;
   }
   const stores = storeView(context, view);
   const visible = context.visible && !stores;
@@ -107,7 +109,7 @@ function identity(context: SectionContext, ingress: boolean, localAdmin: boolean
         ? html`<settings-people .settings=${context}></settings-people>`
         : html`<section class="settings-page-card" id="people" tabindex="-1" aria-labelledby="settings-your-sign-in-entry">
             <h2 class="settings-page-card-title" id="settings-your-sign-in-entry">Your sign-in</h2>
-            <p>Manage your passkeys and linked accounts.</p>
+            <p>Manage your signed-in browsers, passkeys and linked accounts.</p>
             <a class="link-chip" href="/settings?view=your-sign-in">Manage your sign-in</a>
           </section>`
     }
@@ -157,14 +159,16 @@ export function settingsHeader(
   active: Category,
   visible: ReadonlySet<Category>,
   view: StoreView | undefined,
-  personal: boolean,
+  personal: PersonalView | undefined,
 ) {
+  const browsers = personal === "signed-in-browsers";
   return html`
     <header class="heading settings-page-header">
       <div><h1 class="settings-page-title">Settings</h1></div>
       ${
-        personal && !context.ingressPath
-          ? html`<a class="link-chip" href="/settings#people"><span aria-hidden="true">‹</span> General</a>`
+        personal
+          ? html`<a class="link-chip" href=${browsers ? "/settings?view=your-sign-in" : "/settings#people"}>
+              <span aria-hidden="true">‹</span> ${browsers ? "Your sign-in" : "General"}</a>`
           : storesBack(context, view)
       }
     </header>

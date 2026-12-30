@@ -193,7 +193,7 @@ In **Settings → General → Your sign-in**, `GET /api/session/browsers` lists
 sign-in time, effective deadline and a method label, not a device fingerprint.
 Only live sessions of the caller's installation, profile and grant version
 with a still-valid credential appear. A shared browser sees only itself.
-Neither staff privileges nor a management ID grants access to another profile.
+Neither the Admin role nor a management ID grants access to another profile.
 These local routes are not mounted for Home Assistant ingress.
 
 `POST /api/session/browsers/revoke` requires the configured origin,

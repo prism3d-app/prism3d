@@ -13,7 +13,7 @@ Use **Rename** to give each passkey a name you recognize. If you lose a device, 
 
 ## Sign out another browser
 
-Open **Your sign-in → Signed-in browsers**. Check the sign-in time as well as the name. Two browsers can use the same passkey, so its name alone doesn’t identify a device.
+In **Your sign-in**, choose **This browser** under **Signed-in browsers** to open the list. Check the sign-in time as well as the name. Two browsers can use the same passkey, so its name alone doesn’t identify a device.
 
 On a remembered browser, choose **Sign out** beside another browser or **Sign out of all other browsers** and confirm. If asked to sign in again, use **Sign out** in the sidebar, sign in with your passkey and choose **Remember this browser for 14 days**. Return here within five minutes.
 

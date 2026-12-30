@@ -1,5 +1,13 @@
 import { expect, type Page } from "@playwright/test";
 
+export const currentBrowser = {
+  id: "10000000-0000-4000-8000-000000000001",
+  label: "Synced key",
+  mode: "personal",
+  created_at: "2026-12-20T11:00:00Z",
+  deadline: "2027-01-03T11:00:00Z",
+};
+
 export const retentionOptions = {
   max_tiers: 4,
   max_graph_seconds: 31536000,
@@ -37,6 +45,8 @@ export async function openSettings(
           });
         case "/api/people":
           return route.fulfill({ json: { you: "fixture", people: [], invites: [] } });
+        case "/api/session/browsers":
+          return route.fulfill({ json: { current: currentBrowser, others: [] } });
         case "/api/session/hosted-links":
           return route.fulfill({ status: 404 });
         case "/api/identity-providers":

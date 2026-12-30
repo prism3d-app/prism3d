@@ -1,0 +1,53 @@
+settings-page .settings-page-browsers-summary {
+  flex-basis: 100%;
+  min-width: 0;
+}
+
+settings-page .settings-page-browser-cards {
+  display: grid;
+  gap: var(--space-16);
+  align-items: start;
+}
+
+settings-page .settings-page-browser-list {
+  display: grid;
+  gap: var(--space-12);
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+settings-page .settings-page-browser-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-4) var(--space-8);
+  align-items: center;
+  padding: var(--space-12) var(--space-16);
+  background: var(--sunken);
+  border-radius: var(--radius-lg);
+  font: var(--type-body-strong);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+settings-page .settings-page-browser-detail {
+  grid-column: 1;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+settings-page .settings-page-browser-action {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+@container settings (min-width: 52rem) {
+  settings-page .settings-page-browser-cards {
+    grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr);
+    gap: var(--space-20);
+  }
+
+  settings-page .settings-page-browser-list {
+    gap: var(--space-16);
+  }
+}
