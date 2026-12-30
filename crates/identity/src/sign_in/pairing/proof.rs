@@ -8,8 +8,8 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 use webauthn_rs::prelude::{DiscoverableAuthentication, PublicKeyCredential};
 
-use super::{Error, Host, Pairing, Review, passkey_store, permissions, profiles, session, store};
-use crate::sign_in::relying_party;
+use super::{Error, Host, Pairing, Review, permissions, profiles, session, store};
+use crate::sign_in::{passkey_store, relying_party};
 
 pub(super) struct Challenge {
     pub options: Value,

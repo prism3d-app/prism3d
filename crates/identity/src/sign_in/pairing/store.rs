@@ -2,7 +2,7 @@
 //! a request. Terminal rows keep the comparison code reserved until expiry.
 
 use chrono::{DateTime, Utc};
-use prism3d_host_db::{Transaction, clock, query_tx};
+use prism3d_host_db::{Engine, Transaction, clock, query_tx};
 use sea_query::{Condition, Expr, ExprTrait, Query};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -10,6 +10,22 @@ use uuid::Uuid;
 use super::{Error, LIFETIME, Pairing, Purpose, Requester, Review, Session, Started, State};
 
 const TABLE: &str = "browser_pairings";
+
+fn request_time() -> DateTime<Utc> {
+    #[cfg(test)]
+    if let Ok(now) = super::REQUEST_TIME.try_with(std::cell::Cell::get) {
+        return now;
+    }
+    Utc::now()
+}
+
+fn read_time(engine: Engine) -> Expr {
+    #[cfg(test)]
+    if let Ok(now) = super::REQUEST_TIME.try_with(std::cell::Cell::get) {
+        return Expr::val(now);
+    }
+    clock(engine)
+}
 
 // The same two four-character groups appear on both screens. Accept
 // typing variations, but never silently drop punctuation or non-ASCII text.
@@ -53,7 +69,7 @@ pub(super) async fn create(
     requester: &Requester,
     purpose: Purpose,
 ) -> Result<Started, Error> {
-    let now = Utc::now();
+    let now = request_time();
     let prune = Query::delete()
         .from_table(TABLE)
         .and_where(Expr::col("expires_at").lte(now))
@@ -104,7 +120,7 @@ pub(super) async fn status(
         .columns(["state", "approver_id", "approving_passkey_id"])
         .from(TABLE)
         .cond_where(bound(site, requester, id, purpose))
-        .and_where(Expr::col("expires_at").gt(clock(tx.engine())))
+        .and_where(Expr::col("expires_at").gt(read_time(tx.engine())))
         .take();
     query_tx!(tx, select, query_as_with, fetch_optional)?.ok_or(Error::Unavailable)
 }
@@ -124,7 +140,7 @@ pub(super) async fn find(
         .cond_where(scoped(site))
         .and_where(Expr::col("code_digest").eq(code_digest(&code)))
         .and_where(Expr::col("state").eq("pending"))
-        .and_where(Expr::col("expires_at").gt(clock(tx.engine())))
+        .and_where(Expr::col("expires_at").gt(read_time(tx.engine())))
         .take();
     let found: Option<(Uuid, Purpose, DateTime<Utc>)> =
         query_tx!(tx, select, query_as_with, fetch_optional)?;
@@ -188,7 +204,7 @@ pub(super) async fn decide(
 }
 
 fn live(expiry: Option<DateTime<Utc>>) -> Result<(), Error> {
-    if expiry.is_some_and(|until| until > Utc::now()) {
+    if expiry.is_some_and(|until| until > request_time()) {
         Ok(())
     } else {
         Err(Error::Unavailable)

@@ -49,7 +49,6 @@ async fn lookup_does_not_sign_in_and_approval_is_bound_to_the_exact_reviewing_se
     let device = requester(1, 2);
     let start = site.start(&device, Purpose::Session).await.unwrap();
     assert_eq!(start.code.len(), 9);
-    assert!(start.expires_at <= Utc::now() + Duration::minutes(5));
     assert!(matches!(site.review(&start.code).await, Err(Error::Denied)));
     let person = world.issue(Mode::Personal, Duration::zero()).await;
     let owner = headers(Some(&person));
@@ -58,7 +57,7 @@ async fn lookup_does_not_sign_in_and_approval_is_bound_to_the_exact_reviewing_se
         reviewer.start(&device, Purpose::Session).await,
         Err(Error::SignedIn)
     ));
-    let (mut key, _) = approving_key(&world).await;
+    let (mut key, key_id) = approving_key(&world).await;
     let typed = start.code.to_lowercase().replace('-', " ");
     let review = reviewer.review(&typed).await.unwrap();
     assert!(review.code() == start.code);
@@ -78,6 +77,7 @@ async fn lookup_does_not_sign_in_and_approval_is_bound_to_the_exact_reviewing_se
     let pending = reviewer.review(&typed).await.unwrap();
     let assertion = sign(&mut key, &review);
     reviewer.approve(review, assertion).await.unwrap();
+    assert_key_used(&world.host.pool, key_id).await;
     assert!(matches!(
         reviewer.review(&start.code).await,
         Err(Error::Unavailable)
@@ -113,6 +113,70 @@ async fn lookup_does_not_sign_in_and_approval_is_bound_to_the_exact_reviewing_se
             .unwrap(),
         State::Cancelled
     );
+}
+
+#[tokio::test]
+async fn postgres_poll_waits_for_the_confirmation_key_before_locking_the_session() {
+    let world = Workshop::start().await;
+    let Pool::Postgres(pool) = &world.host.pool else {
+        return; // SQLite reserves a single writer before checking authority.
+    };
+    let guest = headers(None);
+    let site = Pairing::new(&world.host, &guest).unwrap();
+    let device = requester(1, 2);
+    let start = site.start(&device, Purpose::Session).await.unwrap();
+    let person = world.issue(Mode::Personal, Duration::zero()).await;
+    let owner = headers(Some(&person));
+    let reviewer = Pairing::new(&world.host, &owner).unwrap();
+    let (mut key, confirmation) = approving_key(&world).await;
+    assert_ne!(confirmation, PASSKEY);
+    let review = reviewer.review(&start.code).await.unwrap();
+    let assertion = sign(&mut key, &review);
+    reviewer.approve(review, assertion).await.unwrap();
+
+    // Returning sign-in holds the profile and K2, then replaces the old
+    // session (established by K1). NOWAIT detects an inversion without
+    // relying on the server's deadlock timeout or which transaction loses.
+    let mut login = pool.begin().await.unwrap();
+    let pid = sqlx::query_scalar(
+        "select pg_backend_pid() from profiles p join passkeys k on k.profile_id=p.id
+         where p.id=$1 and k.id=$2 for share of p for update of k",
+    )
+    .bind(PROFILE)
+    .bind(confirmation)
+    .fetch_one(&mut *login)
+    .await
+    .unwrap();
+    let poll = site.status(&device, start.id, Purpose::Session);
+    tokio::pin!(poll);
+    tokio::select! {
+        _ = &mut poll => panic!("poll did not wait for the confirmation passkey"),
+        observed = crate::database::tests::wait_for_block(pool, pid) => observed.unwrap(),
+    }
+    sqlx::query("select id from browser_sessions where id=$1 for update nowait")
+        .bind(person.record.id)
+        .fetch_one(&mut *login)
+        .await
+        .expect("a waiting poll must not hold the original session");
+    sqlx::query("update browser_sessions set revoked_at=clock_timestamp() where id=$1")
+        .bind(person.record.id)
+        .execute(&mut *login)
+        .await
+        .unwrap();
+    login.commit().await.unwrap();
+    assert!(matches!(poll.await, Err(Error::Unavailable)));
+}
+
+async fn assert_key_used(pool: &Pool, id: Uuid) {
+    let select = Query::select()
+        .columns(["credential", "last_used_at"])
+        .from("passkeys")
+        .and_where(Expr::col("id").eq(id))
+        .take();
+    let (credential, used): (sqlx::types::Json<Value>, Option<DateTime<Utc>>) =
+        query_pool!(pool, select, query_as_with, fetch_one).unwrap();
+    assert_eq!(credential.0["cred"]["counter"], 2);
+    assert!(used.is_some());
 }
 
 #[tokio::test]

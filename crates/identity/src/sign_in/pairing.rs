@@ -11,10 +11,15 @@ use prism3d_host_db::Transaction;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::{origin, passkey_store, permissions, session};
+use super::{origin, permissions, session};
 use crate::{Host, browser_sessions, cookie::Session, profiles};
 
 const LIFETIME: Duration = Duration::minutes(5);
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static REQUEST_TIME: std::cell::Cell<DateTime<Utc>>;
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::Type)]
 #[sqlx(type_name = "text", rename_all = "lowercase")]
@@ -229,13 +234,8 @@ impl<'a> Pairing<'a> {
         .ok_or(Error::Unavailable)?;
         let caller = session::bind(self.host, Session::from_record(self.installation, record))
             .ok_or(Error::Unavailable)?;
-        if !caller.hold(tx, permissions::Action::ViewWorkshop).await?
-            || !passkey_store::hold_way(
-                tx.into(),
-                crate::cookie::Way::Passkey(key),
-                caller.session.profile_id,
-                None,
-            )
+        if !caller
+            .hold_with_confirmation(tx, permissions::Action::ViewWorkshop, Some(key))
             .await?
         {
             return Err(Error::Unavailable);

@@ -1,4 +1,5 @@
 use super::*;
+use crate::sign_in::pairing::REQUEST_TIME;
 
 #[tokio::test]
 async fn malformed_selectors_and_other_code_families_are_unavailable() {
@@ -25,9 +26,9 @@ async fn malformed_selectors_and_other_code_families_are_unavailable() {
     personal.review(&start.code).await.unwrap();
 }
 
-async fn expire(world: &Workshop, table: &'static str) {
+async fn expire_limits(world: &Workshop) {
     let update = Query::update()
-        .table(table)
+        .table("browser_pairing_limits")
         .value("expires_at", DateTime::<Utc>::UNIX_EPOCH)
         .take();
     query_pool!(&world.host.pool, update, query_with, execute).unwrap();
@@ -35,17 +36,28 @@ async fn expire(world: &Workshop, table: &'static str) {
 
 #[tokio::test]
 async fn expiry_ends_review_and_both_sides_of_a_request_and_the_next_start_prunes_it() {
+    let created = "2035-01-02T03:04:05.123456Z".parse().unwrap();
+    REQUEST_TIME
+        .scope(std::cell::Cell::new(created), check_expiry(created))
+        .await;
+}
+
+async fn check_expiry(created: DateTime<Utc>) {
     let world = Workshop::start().await;
     let guest = headers(None);
     let site = Pairing::new(&world.host, &guest).unwrap();
     let device = requester(1, 2);
     let start = site.start(&device, Purpose::Session).await.unwrap();
+    let deadline = created + Duration::minutes(5);
+    assert_eq!(start.expires_at, deadline);
     let owner = headers(Some(&world.issue(Mode::Personal, Duration::zero()).await));
     let personal = Pairing::new(&world.host, &owner).unwrap();
     let (mut key, key_id) = approving_key(&world).await;
+    REQUEST_TIME.with(|time| time.set(deadline - Duration::microseconds(1)));
     let review = personal.review(&start.code).await.unwrap();
+    assert_eq!(review.expires_at(), deadline);
     let assertion = sign(&mut key, &review);
-    expire(&world, "browser_pairings").await;
+    REQUEST_TIME.with(|time| time.set(deadline));
     assert!(matches!(
         personal.review(&start.code).await,
         Err(Error::Unavailable)
@@ -97,7 +109,7 @@ async fn a_new_tab_or_cancel_does_not_reset_the_browser_start_budget() {
     site.start(&requester(2, 6), Purpose::Passkey)
         .await
         .unwrap();
-    expire(&world, "browser_pairing_limits").await;
+    expire_limits(&world).await;
     site.start(&requester(1, 6), Purpose::Passkey)
         .await
         .unwrap();
@@ -183,7 +195,7 @@ async fn request_budgets_leave_cancellation_available() {
     site.cancel(&device, start.id, Purpose::Session)
         .await
         .unwrap();
-    expire(&world, "browser_pairing_limits").await;
+    expire_limits(&world).await;
     assert_eq!(
         site.status(&device, start.id, Purpose::Session)
             .await

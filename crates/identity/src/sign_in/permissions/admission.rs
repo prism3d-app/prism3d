@@ -4,11 +4,12 @@ use axum::http::HeaderMap;
 use chrono::Utc;
 use prism3d_host_db::{Pool, Read, Transaction};
 use sea_query::{Expr, LockType};
+use uuid::Uuid;
 
 use super::{Access, Action, grant_row, select_grant};
 use crate::app::AppState;
 use crate::browser_sessions;
-use crate::cookie::Session;
+use crate::cookie::{Session, Way};
 use crate::database::lock;
 use crate::sign_in::{passkey_store, session};
 
@@ -33,12 +34,22 @@ impl session::PresentedSession<'_> {
         db: &mut Transaction<'_>,
         action: Action,
     ) -> sqlx::Result<bool> {
+        self.hold_with_confirmation(db, action, None).await
+    }
+
+    pub(in crate::sign_in) async fn hold_with_confirmation(
+        &self,
+        db: &mut Transaction<'_>,
+        action: Action,
+        confirmation: Option<Uuid>,
+    ) -> sqlx::Result<bool> {
         Ok(hold_bound_grant(
             db.into(),
             &self.session,
             action,
             self.issuer,
             LockType::Share,
+            confirmation,
         )
         .await?
         .is_some())
@@ -62,7 +73,7 @@ pub async fn hold_grant(
     caller: &Session,
     action: Action,
 ) -> Result<Option<Access>, sqlx::Error> {
-    hold_bound_grant(db.into(), caller, action, None, LockType::Share).await
+    hold_bound_grant(db.into(), caller, action, None, LockType::Share, None).await
 }
 
 pub(in crate::sign_in) async fn hold_for_renewal(
@@ -75,6 +86,7 @@ pub(in crate::sign_in) async fn hold_for_renewal(
         Action::ViewWorkshop,
         caller.issuer,
         LockType::Update,
+        None,
     )
     .await?
     .is_some())
@@ -116,6 +128,7 @@ async fn hold_bound_grant(
     action: Action,
     issuer: Option<&str>,
     session_lock: LockType,
+    confirmation: Option<Uuid>,
 ) -> Result<Option<Access>, sqlx::Error> {
     if caller.expired() {
         return Ok(None);
@@ -126,6 +139,14 @@ async fn hold_bound_grant(
     else {
         return Ok(None);
     };
+    // Returning sign-in holds its passkey before replacing a browser session.
+    // Hold any additional confirmation key after the profile but before that session.
+    if let Some(key) = confirmation
+        && !passkey_store::hold_way(db.reborrow(), Way::Passkey(key), caller.profile_id, None)
+            .await?
+    {
+        return Ok(None);
+    }
     Ok((actor.allows(action)
         && passkey_store::hold_way(db.reborrow(), caller.way, caller.profile_id, issuer).await?
         && browser_sessions::hold_live(
