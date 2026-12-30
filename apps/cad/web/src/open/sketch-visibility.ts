@@ -17,7 +17,7 @@ export class SketchVisibility {
     for (const [id, points] of entries) {
       if (!isStepId(id) || !isLineBuffer(points)) return;
       // Keep the outline in the scene's fit and depth bounds, but paint it through the strokes pass.
-      next.set(id, { id: bodyId(id), geometry: { points, lines: true }, linePrefix: 0 });
+      next.set(id, { id: bodyId(id), geometry: { points, lines: true }, lineRange: [0, 0] });
     }
     this.#outlines = next;
     this.#steps = undefined;

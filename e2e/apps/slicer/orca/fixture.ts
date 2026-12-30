@@ -86,7 +86,7 @@ export async function checkSlice(page: Page, left: number) {
   expect(reply.progress.some((value) => value >= 4 && value < 80)).toBe(true);
   const view = page.locator("viewport-view");
   await expect(view.locator("canvas")).toBeVisible();
-  const slider = page.getByRole("slider", { name: "Layer" });
+  const slider = page.getByRole("slider", { name: "Last layer" });
   await expect(slider).toHaveValue("15");
   const wall = await view.evaluate((element: ViewportView) => {
     const points = element.bodies.find((body) => body.id === "path:outer")?.geometry.points;

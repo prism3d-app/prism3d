@@ -67,7 +67,7 @@ for (const [body, reason] of [
     await expect(page.getByRole("alert")).toHaveAttribute("data-error", reason);
     await expect(page.getByRole("link", { name: "Download" })).toHaveAttribute("href", original);
     await expect(page.locator("viewport-view")).toHaveCount(0);
-    await expect(page.getByRole("slider", { name: "Layer" })).toHaveCount(0);
+    await expect(page.getByRole("group", { name: "Layer range" })).toHaveCount(0);
   });
 }
 
@@ -114,14 +114,14 @@ test("no WebGL still allows layer navigation and download, without a print or up
   await openChooser(page);
   await pick(page);
   await expect(page.locator("viewport-view").getByRole("status")).toHaveText("3D preview is unavailable.");
-  await page.getByRole("slider", { name: "Layer" }).press("Home");
+  await page.getByRole("slider", { name: "Last layer" }).press("Home");
   await expect(page.getByText("Layer 1 of 2 · Z 0.20 mm")).toBeVisible();
   const outer = page.getByRole("checkbox", { name: "Outer wall" });
   await outer.press("Space");
   await expect(outer).not.toBeChecked();
   await page.getByRole("button", { name: "Show all" }).press("Enter");
   await expect(outer).toBeChecked();
-  await expect(page.getByRole("slider", { name: "Layer" })).toHaveValue("1");
+  await expect(page.getByRole("slider", { name: "Last layer" })).toHaveValue("1");
   await expect(page.getByRole("link", { name: "Download" })).toHaveAttribute("href", original);
   await page.getByRole("button", { name: "Hide results" }).click();
   await expect(page.getByRole("complementary", { name: "Results" })).toHaveCount(0);

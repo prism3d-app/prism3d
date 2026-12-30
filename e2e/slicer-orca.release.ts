@@ -79,7 +79,7 @@ function resultFrom(value: unknown) {
 
 async function checkPreview(page: Page) {
   await page.getByRole("button", { name: "Preview", exact: true }).click();
-  const layer = page.getByRole("slider", { name: "Layer" });
+  const layer = page.getByRole("slider", { name: "Last layer" });
   await expect(layer).toHaveValue("15", { timeout: 30_000 });
   await expect(layer).toHaveAttribute("aria-valuetext", "Layer 15 of 15, Z 3.05 mm");
   await layer.press("Home");

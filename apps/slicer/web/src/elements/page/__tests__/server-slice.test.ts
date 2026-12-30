@@ -318,12 +318,12 @@ test.each([
     expect(document.activeElement === button("Back to plate")).toBe(true);
     expect(download().getAttribute("href")).toBe(url);
     expect(download().getAttribute("download")).toBe("Plate-2.gcode");
-    expect(screen.queryByRole("slider", { name: "Layer" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Layer range" })).toBeNull();
 
     file.resolve({ body: new Blob([bytes]) });
     await settle();
     if (preview) {
-      const layer = screen.getByRole("slider", { name: "Layer" });
+      const layer = screen.getByRole("slider", { name: "Last layer" });
       if (!(layer instanceof HTMLInputElement)) throw new Error("Expected a layer input");
       expect(layer.valueAsNumber).toBe(2);
       expect(layer.max).toBe("2");
