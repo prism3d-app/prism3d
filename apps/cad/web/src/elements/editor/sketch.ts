@@ -214,10 +214,14 @@ export class CadSketch {
       ?disabled=${!this.canStart()} @click=${this.#start}>Sketch</button>`;
   }
 
-  status = () =>
-    this.#mode?.phase === "face"
-      ? html`<p class="cad-editor-selection">Selected flat face · ${this.#mode.choice.label}</p>`
-      : drawingStatus(this.#drawing?.input, this.#mode?.phase === "draw" ? rectangleStatus(this.#mode) : undefined);
+  status = () => {
+    const mode = this.#mode;
+    if (mode?.phase === "dimension")
+      return html`<p class="cad-editor-selection">Dimension · ${mode.selected.label} · ${mode.selected.field}</p>`;
+    if (mode?.phase === "face")
+      return html`<p class="cad-editor-selection">Selected flat face · ${mode.choice.label}</p>`;
+    return drawingStatus(this.#drawing?.input, mode?.phase === "draw" ? rectangleStatus(mode) : undefined);
+  };
 
   render() {
     const mode = this.#mode;

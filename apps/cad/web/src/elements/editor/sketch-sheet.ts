@@ -68,6 +68,8 @@ export interface Sheet {
         readonly units: Units;
         readonly anchored: boolean;
         readonly label: string;
+        readonly widthName?: string | undefined;
+        readonly heightName?: string | undefined;
         readonly drag?: (delta: Corner | undefined, done: boolean) => void;
       }
     | undefined;
