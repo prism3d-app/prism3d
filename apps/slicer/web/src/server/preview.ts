@@ -1,10 +1,7 @@
 import type { BrowserRuntime, Resource } from "@prism3d/shared/runtime";
-import type { ToolpathResult } from "../toolpath/format";
-import { toolpathAnswer } from "../toolpath/result";
+import { type PreviewResult, parsePreview } from "../toolpath/preview";
 import { type JobAddress, previewFile } from "./api";
 import type { Job, Profile } from "./wire";
-
-type PreviewResult = ToolpathResult | { readonly status: "failed" };
 
 /** Drop the private download and its query as soon as the worker has a bounded copy. */
 function readPreviewFile(
@@ -28,44 +25,12 @@ function readPreviewFile(
   });
 }
 
-function parsePreview(file: Blob, signal: AbortSignal, stockOrca: boolean): Promise<PreviewResult> {
-  return new Promise((resolve) => {
-    if (signal.aborted) return resolve({ status: "failed" });
-    let worker: Worker;
-    try {
-      worker = new Worker(new URL("../toolpath/toolpath.worker.ts", import.meta.url), {
-        type: "module",
-        name: "server-slice-preview",
-      });
-    } catch {
-      return resolve({ status: "failed" });
-    }
-    function finish(result: PreviewResult) {
-      worker.terminate();
-      signal.removeEventListener("abort", failed);
-      resolve(result);
-    }
-    const failed = () => finish({ status: "failed" });
-    signal.addEventListener("abort", failed, { once: true });
-    worker.addEventListener("error", failed);
-    worker.addEventListener("messageerror", failed);
-    worker.addEventListener("message", ({ data }: MessageEvent<unknown>) => finish(toolpathAnswer(data)), {
-      once: true,
-    });
-    try {
-      worker.postMessage(stockOrca ? { kind: "server-orca-u1", file } : file);
-    } catch {
-      failed();
-    }
-  });
-}
-
 function stockProjection(job: Job, profile: Profile) {
   return job.server === profile.server && job.version === profile.version && profile.preview === "orca_u1_deposition";
 }
 
 function readOrRefuse(file: Blob | "unavailable" | "toolpath-large", signal: AbortSignal, stockOrca: boolean) {
-  if (typeof file !== "string") return parsePreview(file, signal, stockOrca);
+  if (typeof file !== "string") return parsePreview(stockOrca ? { kind: "server-orca-u1", file } : file, signal);
   const result: PreviewResult = { status: file === "unavailable" ? "failed" : file };
   return result;
 }
