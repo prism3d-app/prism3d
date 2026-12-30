@@ -166,13 +166,16 @@ approving browser.
 
 The two-group comparison code is a selector, not a credential. Both QR and
 manual lookup must use the personal browser's authenticated review step.
-Keep the reviewed request and session together on the Host. Show the address,
-action and code before accepting an explicit decision. Approval needs fresh
-direct proof. Denial requires a current personal session. The first decision
-wins; the original tab can cancel even after approval, before consumption.
+Keep the reviewed request, personal session and one-use WebAuthn challenge
+together on the Host. Show the address, action and code before accepting an
+explicit decision. Approval needs a fresh assertion for this review, even
+if the person just signed in. The assertion does not refresh the approving
+session. Denial requires a current personal session but no passkey. The first
+decision wins; the original tab can cancel even after approval, before consumption.
 
-An approval references the exact browser session, whose profile, sign-in
-method and grant version are immutable. A status read rechecks that authority
+An approval references the exact confirmation passkey and the original
+browser session, whose profile, sign-in method and grant version are
+immutable. A status read rechecks that authority
 and returns no identity. **Never authorize from status.** Redemption must hold
 that same authority, check both requesting proofs and the purpose, and consume
 the still-live approved row in the transaction issuing the shared session or

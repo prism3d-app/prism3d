@@ -11,7 +11,9 @@ create table browser_pairings (
     state text not null default 'pending'
         check (state in ('pending', 'approved', 'denied', 'cancelled', 'consumed')),
     approver_id uuid,
-    check ((state in ('approved', 'consumed')) = (approver_id is not null))
+    approving_passkey_id uuid,
+    check ((state in ('approved', 'consumed')) = (approver_id is not null)),
+    check ((approver_id is null) = (approving_passkey_id is null))
 );
 create index browser_pairings_expiry on browser_pairings (expires_at);
 

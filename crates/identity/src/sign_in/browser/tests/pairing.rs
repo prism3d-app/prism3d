@@ -1,5 +1,7 @@
 use super::*;
-use crate::sign_in::pairing::{Decision, Error, Pairing, Purpose, Requester, State};
+use crate::sign_in::pairing::{Error, Pairing, Purpose, Requester, Review, State};
+use test_support::Authenticator;
+use webauthn_rs::prelude::PublicKeyCredential;
 
 mod limits;
 
@@ -15,6 +17,27 @@ fn headers(issued: Option<&Issued>) -> HeaderMap {
 
 fn requester(browser: u8, tab: u8) -> Requester {
     Requester::new([browser; 32], [tab; 32])
+}
+
+async fn approving_key(world: &Workshop) -> (Authenticator, Uuid) {
+    let party = crate::sign_in::relying_party(&world.host).unwrap();
+    let (options, registration) =
+        crate::sign_in::registration_options(&party, PROFILE, "Fixture user", None).unwrap();
+    let mut key = Authenticator::new(ORIGIN);
+    let credential = serde_json::from_value(key.create(&options)).unwrap();
+    let passkey = party
+        .finish_passkey_registration(&credential, &registration)
+        .unwrap();
+    let mut tx = world.host.pool.begin().await.unwrap();
+    let id = crate::sign_in::add_passkey(&mut tx, PROFILE, &passkey, "Approver")
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    (key, id)
+}
+
+fn sign(key: &mut Authenticator, review: &Review) -> PublicKeyCredential {
+    serde_json::from_value(key.get(review.options().unwrap())).unwrap()
 }
 
 #[tokio::test]
@@ -34,8 +57,10 @@ async fn lookup_does_not_sign_in_and_approval_is_bound_to_the_exact_reviewing_se
         reviewer.start(&device, Purpose::Session).await,
         Err(Error::SignedIn)
     ));
+    let (mut key, _) = approving_key(&world).await;
     let typed = start.code.to_lowercase().replace('-', " ");
     let review = reviewer.review(&typed).await.unwrap();
+    assert!(review.code() == start.code);
     assert_eq!(review.origin(), ORIGIN);
     assert_eq!(review.purpose(), Purpose::Session);
     assert_eq!(
@@ -49,19 +74,15 @@ async fn lookup_does_not_sign_in_and_approval_is_bound_to_the_exact_reviewing_se
         State::Pending
     );
 
-    let second = headers(Some(&world.issue(Mode::Personal, Duration::zero()).await));
-    let other = Pairing::new(&world.host, &second).unwrap();
-    assert!(matches!(
-        other.decide(&review, Decision::Approve).await,
-        Err(Error::Denied)
-    ));
-    reviewer.decide(&review, Decision::Approve).await.unwrap();
+    let pending = reviewer.review(&typed).await.unwrap();
+    let assertion = sign(&mut key, &review);
+    reviewer.approve(review, assertion).await.unwrap();
     assert!(matches!(
         reviewer.review(&start.code).await,
         Err(Error::Unavailable)
     ));
     assert!(matches!(
-        reviewer.decide(&review, Decision::Deny).await,
+        reviewer.deny(&pending).await,
         Err(Error::Unavailable)
     ));
     assert_eq!(
@@ -81,7 +102,7 @@ async fn lookup_does_not_sign_in_and_approval_is_bound_to_the_exact_reviewing_se
     let sessions = Query::select().column("id").from("browser_sessions").take();
     let ids: Vec<Uuid> =
         query_pool!(&world.host.pool, sessions, query_scalar_with, fetch_all).unwrap();
-    assert_eq!(ids.len(), 2, "approval itself must not issue a session");
+    assert_eq!(ids.len(), 1, "approval itself must not issue a session");
     site.cancel(&device, start.id, Purpose::Session)
         .await
         .unwrap();
@@ -165,7 +186,7 @@ async fn request_scope_requires_the_initialized_local_workshop_and_verified_addr
 }
 
 #[tokio::test]
-async fn shared_stale_or_revoked_authority_cannot_approve_and_failed_proof_rolls_back() {
+async fn a_shared_session_or_an_assertion_for_another_review_cannot_approve() {
     let world = Workshop::start().await;
     let guest = headers(None);
     let site = Pairing::new(&world.host, &guest).unwrap();
@@ -177,14 +198,16 @@ async fn shared_stale_or_revoked_authority_cannot_approve_and_failed_proof_rolls
         shared.review(&start.code).await,
         Err(Error::Denied)
     ));
+    let (mut key, _) = approving_key(&world).await;
     let stale = headers(Some(
         &world.issue(Mode::Personal, Duration::minutes(6)).await,
     ));
     let stale = Pairing::new(&world.host, &stale).unwrap();
     let review = stale.review(&start.code).await.unwrap();
     assert_eq!(review.purpose(), Purpose::Passkey);
+    let wrong = stale.review(&start.code).await.unwrap();
     assert!(matches!(
-        stale.decide(&review, Decision::Approve).await,
+        stale.approve(wrong, sign(&mut key, &review)).await,
         Err(Error::FreshProof)
     ));
     assert_eq!(
@@ -197,6 +220,13 @@ async fn shared_stale_or_revoked_authority_cannot_approve_and_failed_proof_rolls
     let owner = headers(Some(&live));
     let personal = Pairing::new(&world.host, &owner).unwrap();
     let current = personal.review(&start.code).await.unwrap();
+    assert!(matches!(personal.deny(&review).await, Err(Error::Denied)));
+    let switched = stale.review(&start.code).await.unwrap();
+    let assertion = sign(&mut key, &switched);
+    assert!(matches!(
+        personal.approve(switched, assertion).await,
+        Err(Error::Denied)
+    ));
     let mut tx = world.host.pool.begin().await.unwrap();
     let scope = installation_id(&world.host.session_key);
     assert!(
@@ -205,11 +235,12 @@ async fn shared_stale_or_revoked_authority_cannot_approve_and_failed_proof_rolls
             .unwrap()
     );
     tx.commit().await.unwrap();
+    let assertion = sign(&mut key, &current);
     assert!(matches!(
-        personal.decide(&current, Decision::Approve).await,
+        personal.approve(current, assertion).await,
         Err(Error::Denied)
     ));
-    stale.decide(&review, Decision::Deny).await.unwrap();
+    stale.deny(&review).await.unwrap();
     assert_eq!(
         site.status(&device, start.id, Purpose::Passkey)
             .await
@@ -219,18 +250,65 @@ async fn shared_stale_or_revoked_authority_cannot_approve_and_failed_proof_rolls
 }
 
 #[tokio::test]
+async fn only_a_current_passkey_offered_for_this_request_can_approve() {
+    let world = Workshop::start().await;
+    let guest = headers(None);
+    let site = Pairing::new(&world.host, &guest).unwrap();
+    let device = requester(1, 2);
+    let start = site.start(&device, Purpose::Session).await.unwrap();
+    let owner = headers(Some(&world.issue(Mode::Personal, Duration::zero()).await));
+    let personal = Pairing::new(&world.host, &owner).unwrap();
+    let first = personal.review(&start.code).await.unwrap();
+    let (mut key, key_id) = approving_key(&world).await;
+    let not_offered = sign(&mut key, &first);
+    assert!(matches!(
+        personal.approve(first, not_offered).await,
+        Err(Error::FreshProof)
+    ));
+    let second = personal.review(&start.code).await.unwrap();
+    let removed = sign(&mut key, &second);
+    remove_key(&world.host.pool, key_id).await;
+    assert!(matches!(
+        personal.approve(second, removed).await,
+        Err(Error::FreshProof)
+    ));
+    assert_eq!(
+        site.status(&device, start.id, Purpose::Session)
+            .await
+            .unwrap(),
+        State::Pending
+    );
+}
+
+async fn remove_key(pool: &Pool, key: Uuid) {
+    let remove = Query::delete()
+        .from_table("passkeys")
+        .and_where(Expr::col("id").eq(key))
+        .take();
+    query_pool!(pool, remove, query_with, execute).unwrap();
+}
+
+#[tokio::test]
 async fn approval_cannot_follow_a_replacement_session_grant_or_credential() {
-    for change in ["session", "grant", "credential"] {
+    for change in ["session", "grant", "credential", "approving key"] {
         let world = Workshop::start().await;
         let guest = headers(None);
         let site = Pairing::new(&world.host, &guest).unwrap();
         let device = requester(1, 2);
         let start = site.start(&device, Purpose::Passkey).await.unwrap();
-        let person = world.issue(Mode::Personal, Duration::zero()).await;
+        let (mut key, approving) = approving_key(&world).await;
+        let person = world.issue(Mode::Personal, Duration::minutes(6)).await;
         let owner = headers(Some(&person));
         let personal = Pairing::new(&world.host, &owner).unwrap();
         let review = personal.review(&start.code).await.unwrap();
-        personal.decide(&review, Decision::Approve).await.unwrap();
+        let assertion = sign(&mut key, &review);
+        personal.approve(review, assertion).await.unwrap();
+        assert_eq!(
+            site.status(&device, start.id, Purpose::Passkey)
+                .await
+                .unwrap(),
+            State::Approved
+        );
         let pool = &world.host.pool;
         match change {
             "session" => {
@@ -252,13 +330,8 @@ async fn approval_cannot_follow_a_replacement_session_grant_or_credential() {
                     .take();
                 query_pool!(pool, revise, query_with, execute).unwrap();
             }
-            _ => {
-                let remove = Query::delete()
-                    .from_table("passkeys")
-                    .and_where(Expr::col("id").eq(PASSKEY))
-                    .take();
-                query_pool!(pool, remove, query_with, execute).unwrap();
-            }
+            "credential" => remove_key(pool, PASSKEY).await,
+            _ => remove_key(pool, approving).await,
         }
         assert!(
             matches!(
@@ -277,13 +350,13 @@ async fn concurrent_decisions_have_exactly_one_winner() {
     let site = Pairing::new(&world.host, &guest).unwrap();
     let device = requester(1, 2);
     let start = site.start(&device, Purpose::Session).await.unwrap();
+    let (mut key, _) = approving_key(&world).await;
     let owner = headers(Some(&world.issue(Mode::Personal, Duration::zero()).await));
     let personal = Pairing::new(&world.host, &owner).unwrap();
     let review = personal.review(&start.code).await.unwrap();
-    let (approve, deny) = tokio::join!(
-        personal.decide(&review, Decision::Approve),
-        personal.decide(&review, Decision::Deny)
-    );
+    let other = personal.review(&start.code).await.unwrap();
+    let assertion = sign(&mut key, &review);
+    let (approve, deny) = tokio::join!(personal.approve(review, assertion), personal.deny(&other));
     let expected = match (approve, deny) {
         (Ok(()), Err(Error::Unavailable)) => State::Approved,
         (Err(Error::Unavailable), Ok(())) => State::Denied,

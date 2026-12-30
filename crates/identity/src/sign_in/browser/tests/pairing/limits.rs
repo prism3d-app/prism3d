@@ -1,5 +1,30 @@
 use super::*;
 
+#[tokio::test]
+async fn malformed_selectors_and_other_code_families_are_unavailable() {
+    let world = Workshop::start().await;
+    let guest = headers(None);
+    let site = Pairing::new(&world.host, &guest).unwrap();
+    let start = site
+        .start(&requester(1, 2), Purpose::Session)
+        .await
+        .unwrap();
+    let owner = headers(Some(&world.issue(Mode::Personal, Duration::zero()).await));
+    let personal = Pairing::new(&world.host, &owner).unwrap();
+    for invalid in [
+        start.code.replace('-', "/"),
+        format!("{}{}", " ".repeat(40), start.code),
+        crate::profiles::new_code(),
+        "0000-0000".into(),
+    ] {
+        assert!(matches!(
+            personal.review(&invalid).await,
+            Err(Error::Unavailable)
+        ));
+    }
+    personal.review(&start.code).await.unwrap();
+}
+
 async fn expire(world: &Workshop, table: &'static str) {
     let update = Query::update()
         .table(table)
@@ -17,14 +42,16 @@ async fn expiry_ends_review_and_both_sides_of_a_request_and_the_next_start_prune
     let start = site.start(&device, Purpose::Session).await.unwrap();
     let owner = headers(Some(&world.issue(Mode::Personal, Duration::zero()).await));
     let personal = Pairing::new(&world.host, &owner).unwrap();
+    let (mut key, _) = approving_key(&world).await;
     let review = personal.review(&start.code).await.unwrap();
+    let assertion = sign(&mut key, &review);
     expire(&world, "browser_pairings").await;
     assert!(matches!(
         personal.review(&start.code).await,
         Err(Error::Unavailable)
     ));
     assert!(matches!(
-        personal.decide(&review, Decision::Approve).await,
+        personal.approve(review, assertion).await,
         Err(Error::Unavailable)
     ));
     assert!(matches!(

@@ -2,6 +2,7 @@
 //! Neither lookup nor approval signs anyone in or registers a passkey.
 
 mod limits;
+mod proof;
 mod store;
 
 use axum::http::HeaderMap;
@@ -10,7 +11,7 @@ use prism3d_host_db::Transaction;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::{origin, permissions, session};
+use super::{origin, passkey_store, permissions, session};
 use crate::{Host, browser_sessions, cookie::Session, profiles};
 
 const LIFETIME: Duration = Duration::minutes(5);
@@ -41,12 +42,6 @@ pub enum State {
     Consumed,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Decision {
-    Approve,
-    Deny,
-}
-
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("use the verified workshop address")]
@@ -55,7 +50,7 @@ pub enum Error {
     SignedIn,
     #[error("a personal browser with current access is required")]
     Denied,
-    #[error("sign in again to approve another browser")]
+    #[error("confirm this request with your passkey")]
     FreshProof,
     #[error("this request is unavailable")]
     Unavailable,
@@ -101,13 +96,26 @@ pub struct Started {
 /// reconstruct this from client-supplied fields on confirmation.
 pub struct Review {
     id: Uuid,
+    code: String,
     purpose: Purpose,
     origin: String,
     expires_at: DateTime<Utc>,
     approver: Uuid,
+    challenge: Option<proof::Challenge>,
 }
 
 impl Review {
+    /// No passkey available: the reviewer may still deny the request.
+    #[must_use]
+    pub fn options(&self) -> Option<&serde_json::Value> {
+        self.challenge.as_ref().map(|challenge| &challenge.options)
+    }
+
+    #[must_use]
+    pub fn code(&self) -> &str {
+        &self.code
+    }
+
     #[must_use]
     pub fn purpose(&self) -> Purpose {
         self.purpose
@@ -188,9 +196,9 @@ impl<'a> Pairing<'a> {
         purpose: Purpose,
     ) -> Result<State, Error> {
         let mut tx = self.begin().await?;
-        let (state, approver) = store::status(&mut tx, self, requester, id, purpose).await?;
+        let (state, approver, key) = store::status(&mut tx, self, requester, id, purpose).await?;
         if state == State::Approved {
-            self.hold_approver(&mut tx, approver.ok_or(Error::Unavailable)?)
+            self.hold_approver(&mut tx, approver.zip(key).ok_or(Error::Unavailable)?)
                 .await?;
         }
         limits::poll(&mut tx, id).await?;
@@ -200,7 +208,11 @@ impl<'a> Pairing<'a> {
 
     // An approval follows the original session, never a replacement login by
     // the same person. Reuse the exact issuer and credential checks of sign-in.
-    async fn hold_approver(&self, tx: &mut Transaction<'_>, id: Uuid) -> Result<Session, Error> {
+    async fn hold_approver(
+        &self,
+        tx: &mut Transaction<'_>,
+        (id, key): (Uuid, Uuid),
+    ) -> Result<Session, Error> {
         let record = browser_sessions::management::approving_session(
             (&mut *tx).into(),
             self.installation,
@@ -210,7 +222,15 @@ impl<'a> Pairing<'a> {
         .ok_or(Error::Unavailable)?;
         let caller = session::bind(self.host, Session::from_record(self.installation, record))
             .ok_or(Error::Unavailable)?;
-        if !caller.hold(tx, permissions::Action::ViewWorkshop).await? || !caller.session.recent() {
+        if !caller.hold(tx, permissions::Action::ViewWorkshop).await?
+            || !passkey_store::hold_way(
+                tx.into(),
+                crate::cookie::Way::Passkey(key),
+                caller.session.profile_id,
+                None,
+            )
+            .await?
+        {
             return Err(Error::Unavailable);
         }
         Ok(caller.session)
@@ -253,18 +273,20 @@ impl<'a> Pairing<'a> {
             limits::challenge(&mut tx, found.id).await?;
         }
         tx.commit().await?;
-        review.ok_or(Error::Unavailable)
+        let mut review = review.ok_or(Error::Unavailable)?;
+        review.challenge = proof::challenge(self.host, caller.profile_id).await?;
+        Ok(review)
     }
 
     /// # Errors
     /// Refuse stale authority, a different browser, or an already decided request.
-    pub async fn decide(&self, review: &Review, decision: Decision) -> Result<(), Error> {
+    pub async fn deny(&self, review: &Review) -> Result<(), Error> {
         let mut tx = self.begin().await?;
         let caller = self.personal(&mut tx).await?;
         if review.approver != caller.id || review.origin != self.origin {
             return Err(Error::Denied);
         }
-        store::decide(&mut tx, self, review, decision, &caller).await?;
+        store::decide(&mut tx, self, review, None, &caller).await?;
         tx.commit().await?;
         Ok(())
     }

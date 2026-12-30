@@ -7,16 +7,29 @@ use sea_query::{Condition, Expr, ExprTrait, Query};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::{
-    Decision, Error, LIFETIME, Pairing, Purpose, Requester, Review, Session, Started, State,
-};
+use super::{Error, LIFETIME, Pairing, Purpose, Requester, Review, Session, Started, State};
 
 const TABLE: &str = "browser_pairings";
+
+// The same two four-character groups appear on both screens. Accept
+// typing variations, but never silently drop punctuation or non-ASCII text.
+fn comparison_code(input: &str) -> Option<String> {
+    if input.len() > 32 {
+        return None;
+    }
+    let mut code = input.replace([' ', '-'], "");
+    if code.len() != 8 || !code.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return None;
+    }
+    code.make_ascii_uppercase();
+    code.insert(4, '-');
+    Some(code)
+}
 
 fn code_digest(code: &str) -> Vec<u8> {
     Sha256::new()
         .chain_update(b"prism3d:pairing:code")
-        .chain_update(crate::profiles::code_hash(code))
+        .chain_update(code)
         .finalize()
         .to_vec()
 }
@@ -86,9 +99,9 @@ pub(super) async fn status(
     requester: &Requester,
     id: Uuid,
     purpose: Purpose,
-) -> Result<(State, Option<Uuid>), Error> {
+) -> Result<(State, Option<Uuid>, Option<Uuid>), Error> {
     let select = Query::select()
-        .columns(["state", "approver_id"])
+        .columns(["state", "approver_id", "approving_passkey_id"])
         .from(TABLE)
         .cond_where(bound(site, requester, id, purpose))
         .and_where(Expr::col("expires_at").gt(clock(tx.engine())))
@@ -102,11 +115,14 @@ pub(super) async fn find(
     code: &str,
     approver: Uuid,
 ) -> sqlx::Result<Option<Review>> {
+    let Some(code) = comparison_code(code) else {
+        return Ok(None);
+    };
     let select = Query::select()
         .columns(["id", "purpose", "expires_at"])
         .from(TABLE)
         .cond_where(scoped(site))
-        .and_where(Expr::col("code_digest").eq(code_digest(code)))
+        .and_where(Expr::col("code_digest").eq(code_digest(&code)))
         .and_where(Expr::col("state").eq("pending"))
         .and_where(Expr::col("expires_at").gt(clock(tx.engine())))
         .take();
@@ -114,10 +130,12 @@ pub(super) async fn find(
         query_tx!(tx, select, query_as_with, fetch_optional)?;
     Ok(found.map(|(id, purpose, expires_at)| Review {
         id,
+        code,
         purpose,
         origin: site.origin.clone(),
         expires_at,
         approver,
+        challenge: None,
     }))
 }
 
@@ -132,6 +150,7 @@ pub(super) async fn cancel(
         .table(TABLE)
         .value("state", "cancelled")
         .value("approver_id", Option::<Uuid>::None)
+        .value("approving_passkey_id", Option::<Uuid>::None)
         .cond_where(bound(site, requester, id, purpose))
         .and_where(Expr::col("state").is_in(["pending", "approved"]))
         .returning_col("expires_at")
@@ -144,17 +163,14 @@ pub(super) async fn decide(
     tx: &mut Transaction<'_>,
     site: &Pairing<'_>,
     review: &Review,
-    decision: Decision,
+    key: Option<Uuid>,
     caller: &Session,
 ) -> Result<(), Error> {
-    let (state, approver) = match decision {
-        Decision::Approve => ("approved", Some(caller.id)),
-        Decision::Deny => ("denied", None),
-    };
     let update = Query::update()
         .table(TABLE)
-        .value("state", state)
-        .value("approver_id", approver)
+        .value("state", if key.is_some() { "approved" } else { "denied" })
+        .value("approver_id", key.map(|_| caller.id))
+        .value("approving_passkey_id", key)
         .cond_where(scoped(site))
         .and_where(Expr::col("id").eq(review.id))
         .and_where(Expr::col("purpose").eq(review.purpose.name()))
@@ -165,8 +181,8 @@ pub(super) async fn decide(
     // Recheck both deadlines after any wait on the request row. Refusal
     // rolls back the tentative decision.
     live(expiry)?;
-    if caller.expired() || (decision == Decision::Approve && !caller.recent()) {
-        return Err(Error::FreshProof);
+    if caller.expired() {
+        return Err(Error::Denied);
     }
     Ok(())
 }
