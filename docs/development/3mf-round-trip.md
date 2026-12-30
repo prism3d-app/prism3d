@@ -73,12 +73,13 @@ single-file chooser supplies the file. The device copy lives only in this docume
 the page neither uploads it nor keeps a writable handle. A phone-width visit
 doesn't put a file input on screen. Narrowing the window keeps an open copy.
 
-The [model reader](../../apps/slicer/web/src/open/open-model.ts) starts a
+The [open model](../../apps/slicer/web/src/open/open-model.ts) starts a
 dedicated module worker per file. Send the `Blob` and file name, not a
 buffer allocated on the page. Keep geometry, settings and paint in that
 worker. The first reply contains plate names and numbers, counts of items
 and overhangs, and separate counts of warnings and notes. Request items or notices in pages
-of 100, using the plate number and a zero-based offset for items. Only
+of 100. The editor requests items by stable plate ID and a zero-based offset;
+the session resolves that ID to the imported worker plate number. Only
 display labels are shortened (256 code units). The original data stays
 intact.
 
@@ -325,6 +326,31 @@ neither allocates a tree per triangle or recurses into untrusted data.
 Run `bun test --preload ./shared/web/__tests__/setup.ts ./apps/slicer/web`
 for generated projects. These tests check reading, not the behavior of a
 desktop slicer or a printer.
+
+### Editable document identity and history
+
+[`OpenModel`](../../apps/slicer/web/src/open/open-model.ts) owns one
+[document overlay](../../apps/slicer/web/src/open/editor-document.ts).
+It pairs each imported plate number with a document-local editor ID once
+and stores plate order separately. Keep import numbers for warning labels
+and native history; use editor IDs for selection, plans and in-session
+results. The worker still owns source geometry, part IDs, paint and settings.
+Changing plate order or name does not rewrite the imported model.
+
+`OpenModel.command`, `plans.select`, `edit` and `configure` use the same
+bounded undo history. A refused or unsubmitted command leaves it alone.
+Edits that affect a slice advance the affected plate's revision and abort
+its in-flight work. Pure ordering changes do not invalidate slice input.
+Undoing plate deletion restores the plate and its plan, not an old result.
+
+`editableSnapshot()` captures the immutable original and a detached copy of
+the ordered overlay, including empty plates and inactive plan settings.
+[`ModelReader.reopen`](../../apps/slicer/web/src/open/model-reader.ts)
+reopens that source and overlay, starts a fresh history and does not reuse
+results. Library sources require the original access. This is an in-process
+boundary, not a save format or reload recovery. [#1139](https://github.com/prism3d-app/prism3d/issues/1139)
+owns durable editable saves and draft storage. Neither a selected-plate
+server upload nor an engine invocation is the editable document.
 
 ### Switching engines without rewriting the model
 

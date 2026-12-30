@@ -5,7 +5,7 @@ import { revisionOriginal, type SavedRevision } from "@prism3d/shared/library";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
 import { fireEvent, screen } from "@testing-library/dom";
 import { fakeApi, resetFakeApi } from "../../../../../../../shared/web/__tests__/fake-api";
-import { ModelReader } from "../../../open/open-model";
+import { ModelReader } from "../../../open/model-reader";
 import type { PreparedPlate } from "../../../open/prepared-plate";
 import type { FromWorker, Ready, ToWorker } from "../../../open/worker-side";
 import type { Format, Profile } from "../../../server/wire";

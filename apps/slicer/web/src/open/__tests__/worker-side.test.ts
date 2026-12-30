@@ -54,8 +54,10 @@ test("a Prusa export opens on both authored beds and projects the second part in
       warnings: 0,
       notes: 0,
     });
-    expect(await session.items(2, 0)).toEqual([{ index: 1, name: "Block", printable: true }]);
-    const preview = await session.preview(2);
+    const second = session.plates.find(({ sourceNumber }) => sourceNumber === 2)?.id;
+    if (!second) throw new Error("Missing second authored plate");
+    expect(await session.items(second, 0)).toEqual([{ index: 1, name: "Block", printable: true }]);
+    const preview = await session.preview(second);
     if (preview?.result.status !== "ready") throw new Error("Missing plate preview");
     expect(preview.result.bodies.map(({ transform }) => transform?.[3])).toEqual([[10, 40, 0]]);
   } finally {
@@ -75,8 +77,8 @@ test("only plate counts cross the worker boundary on opening, including a large 
       notes: 0,
     });
     const [start, end, warnings] = await Promise.all([
-      session.items(1, 0),
-      session.items(1, 9999),
+      session.items("plate1", 0),
+      session.items("plate1", 9999),
       session.warnings(1),
     ]);
     expect(start).toHaveLength(100);
@@ -85,8 +87,8 @@ test("only plate counts cross the worker boundary on opening, including a large 
       { kind: "paint", path, object: 7, attribute: "paint_seam", count: 1 },
       { kind: "feature", path, feature: "unknown" },
     ]);
-    expect(await session.preview(1)).toMatchObject({ result: { status: "too-large" } });
-    expect(await session.items(1, 0)).toHaveLength(100);
+    expect(await session.preview("plate1")).toMatchObject({ result: { status: "too-large" } });
+    expect(await session.items("plate1", 0)).toHaveLength(100);
   } finally {
     session.close();
   }
@@ -137,6 +139,25 @@ test("the plate projection shares repeated geometry and does not clone raw 3MF p
   expect(preview.settings.process).toBe("0.2 mm · From file");
   await side.receive({ type: "preview", plate: 2, id: 2 });
   expect(replies.at(-1)).toMatchObject({ id: 2, result: { status: "unavailable" } });
+});
+
+test("a new empty plate has framing but does not borrow the imported plate's geometry", async () => {
+  const replies: FromWorker[] = [];
+  const side = new WorkerSide((reply) => replies.push(reply));
+  await side.receive({ type: "open", name: "copies.3mf", file: await archive(2) });
+  await side.receive({ type: "preview", plate: null, id: 1 });
+  expect(replies.at(-1)).toMatchObject({
+    type: "preview",
+    id: 1,
+    result: {
+      status: "ready",
+      bodies: [],
+      area: [
+        [-0.15, -0.15, 0],
+        [1.15, 1.15, 0],
+      ],
+    },
+  });
 });
 
 test.each([new RangeError("copy capacity"), new Error("copy refused")])(

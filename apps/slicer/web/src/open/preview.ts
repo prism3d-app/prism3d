@@ -211,7 +211,18 @@ function projectPlate(project: Project, plate: Plate): PlatePreview {
   return { status: "ready", bodies, bed, area: bedBounds(bed, [low, high]) };
 }
 
-export function previewPlate(model: Model, number: number): PlatePreview {
+function emptyPreview(model: Model): PlatePreview {
+  const bed =
+    (model.format === "3mf" && model.project.bed) ||
+    rectangularBed([
+      [0, 0, 0],
+      [1, 1, 0],
+    ]);
+  return { status: "ready", bodies: [], bed, area: bedBounds(bed) };
+}
+
+export function previewPlate(model: Model, number: number | null): PlatePreview {
+  if (number === null) return emptyPreview(model);
   if (model.format === "3mf") {
     const plate = model.project.plates.find((plate) => plate.number === number);
     return plate ? projectPlate(model.project, plate) : { status: "unavailable" };

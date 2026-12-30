@@ -29,7 +29,9 @@ async function select(number: number) {
   }
   const opened = await model.opened;
   if (opened?.status !== "ready") throw new Error(`Cannot open model: ${opened?.status}`);
-  const preview = (await model.preview(number))?.result;
+  const id = model.plates.find(({ sourceNumber }) => sourceNumber === number)?.id;
+  if (!id) throw new Error(`Cannot find authored plate ${number}`);
+  const preview = (await model.preview(id))?.result;
   if (preview?.status !== "ready") throw new Error("Cannot draw plate");
   plate.bodies = [...preview.bodies, ...plateLines(preview.bed, preview.area)];
   plate.fitBounds = preview.area;
@@ -37,7 +39,7 @@ async function select(number: number) {
   plate.fit();
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   const drawn = performance.now();
-  const snapshot = await model.preparePlate(number);
+  const snapshot = await model.preparePlate(id);
   if (snapshot?.status !== "ready") throw new Error("Cannot prepare plate");
   const transfer = new DataTransfer();
   transfer.items.add(new File([snapshot.file], snapshot.encoding === "stl" ? "plate.stl" : "plate.3mf"));

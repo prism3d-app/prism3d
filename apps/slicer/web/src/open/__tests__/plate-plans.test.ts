@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { Blob as NativeBlob } from "node:buffer";
 import { writeArchive } from "@prism3d/shared/archive";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
-import { ModelReader, OpenModel } from "../open-model";
+import { ModelReader } from "../model-reader";
+import { OpenModel } from "../open-model";
 import { type Input, inputAnswer, type Limits, type Overrides } from "../plate-input";
 import type { Selection } from "../plate-plans";
 import { type ToWorker, WorkerSide } from "../worker-side";
@@ -102,8 +103,8 @@ class ModelPort extends EventTarget {
 async function session(...args: Parameters<typeof project>) {
   const open = new OpenModel("plates.3mf", await project(...args), () => new ModelPort());
   await open.opened;
-  open.plans.edit(2, edits);
-  open.plans.select(2, a);
+  open.plans.edit("plate2", edits);
+  open.plans.select("plate2", a);
   return open;
 }
 
@@ -112,18 +113,18 @@ test("switching A → B → A keeps plate-local geometry, active settings and or
   const { plans } = open;
   try {
     await open.opened;
-    plans.edit(2, edits);
-    plans.select(2, a);
-    plans.select(1, b);
-    plans.edit(1, edits);
-    const sibling = await plans.prepare(1, adapter(b));
+    plans.edit("plate2", edits);
+    plans.select("plate2", a);
+    plans.select("plate1", b);
+    plans.edit("plate1", edits);
+    const sibling = await plans.prepare("plate1", adapter(b));
     if (sibling.status !== "ready") throw new Error(sibling.reason);
     expect(sibling.checked.objects).toMatchObject({ id: "plate1", objects: [{ id: "i0" }] });
-    const before = await open.preview(2);
+    const before = await open.preview("plate2");
     const changes = structuredClone(settings);
-    expect(plans.configure(2, a, changes)).toBe(true);
+    expect(plans.configure("plate2", a, changes)).toBe(true);
     changes.local.i1.walls = 33;
-    const first = await plans.prepare(2, adapter(a));
+    const first = await plans.prepare("plate2", adapter(a));
     if (first.status !== "ready") throw new Error(first.reason);
     const { objects, meshes, overrides } = first.checked;
     expect(overrides).toEqual(settings);
@@ -135,10 +136,10 @@ test("switching A → B → A keeps plate-local geometry, active settings and or
       ["mesh1", triangle],
     ]);
     meshes.get("mesh0")?.fill(0);
-    plans.select(2, b);
-    expect(plans.configure(2, a, settings)).toBe(false);
-    expect(plans.configure(2, b, settings)).toBe(false);
-    const second = await plans.prepare(2, adapter(b));
+    plans.select("plate2", b);
+    expect(plans.configure("plate2", a, settings)).toBe(false);
+    expect(plans.configure("plate2", b, settings)).toBe(false);
+    const second = await plans.prepare("plate2", adapter(b));
     if (second.status !== "ready") throw new Error(second.reason);
     expect(second.checked.overrides).toEqual({
       distributionId: "beta",
@@ -148,9 +149,9 @@ test("switching A → B → A keeps plate-local geometry, active settings and or
       local: {},
     });
     expect(second.checked.objects).toEqual(objects);
-    plans.configure(2, b, { ...settings, distributionId: "beta", process: { walls: 8 } });
-    plans.select(2, a);
-    const back = await plans.prepare(2, adapter(a));
+    plans.configure("plate2", b, { ...settings, distributionId: "beta", process: { walls: 8 } });
+    plans.select("plate2", a);
+    const back = await plans.prepare("plate2", adapter(a));
     if (back.status !== "ready") throw new Error(back.reason);
     expect(back.checked).toEqual({
       objects,
@@ -163,9 +164,9 @@ test("switching A → B → A keeps plate-local geometry, active settings and or
     expect(back.source).toEqual(first.source);
     expect(back.revision).toBe(6);
     expect([first.current(), second.current(), sibling.current(), back.current()]).toEqual([false, false, true, true]);
-    expect((await open.preview(2))?.result).toEqual(before?.result);
-    expect(await open.preparePlate(2)).toEqual({ status: "unsupported" });
-    plans.edit(2, { ...edits, materials: [0, 0] });
+    expect((await open.preview("plate2"))?.result).toEqual(before?.result);
+    expect(await open.preparePlate("plate2")).toEqual({ status: "unsupported" });
+    plans.edit("plate2", { ...edits, materials: [0, 0] });
     expect(back.current()).toBe(false);
     expect(sibling.current()).toBe(true);
   } finally {
@@ -225,6 +226,162 @@ function expectedPlate() {
   };
 }
 
+test("plate order and source numbers are independent of editor IDs, including after undo and redo", async () => {
+  const file = await project(undefined, volume, {
+    "Metadata/model_settings.config": `<config>${volume}${plate(7, [1, 2])}${plate(1, [0])}</config>`,
+  });
+  const open = new OpenModel("sparse.3mf", file);
+  try {
+    expect(await open.opened).toMatchObject({ status: "ready" });
+    type Row = OpenModel["plates"][number];
+    const first: Row = { id: "plate1", number: 1, sourceNumber: 1, items: 1, name: null };
+    const second: Row = { id: "plate2", number: 7, sourceNumber: 7, items: 2, name: null };
+    const empty: Row = { id: "plate3", number: 8, sourceNumber: null, items: 0, name: null };
+    expect(open.plates).toEqual([first, second]);
+    expect(open.command({ type: "insert-plate", index: 1 })).toBe(true);
+    expect(open.plates).toEqual([first, empty, second]);
+    expect(await open.items("plate3", 0)).toEqual([]);
+    expect((await open.preview("plate3"))?.result).toMatchObject({ status: "ready", bodies: [] });
+    expect(await open.preparePlate("plate3")).toEqual({ status: "unavailable" });
+
+    const lifetime = open.plans.untilEdited("plate2");
+    expect(open.command({ type: "reorder-plate", plate: "plate2", index: 0 })).toBe(true);
+    expect(open.plates).toEqual([second, first, empty]);
+    expect(open.plans.read("plate2")?.revision).toBe(0);
+    expect(lifetime?.aborted).toBe(false);
+    expect(await open.items("plate2", 0)).toMatchObject([{ index: 1 }, { index: 2 }]);
+    expect((await open.preview("plate2"))?.result).toMatchObject({
+      status: "ready",
+      bodies: [{ id: "3mf:1:0" }, { id: "3mf:1:1" }, { id: "3mf:2:0" }, { id: "3mf:2:1" }],
+    });
+
+    expect(open.command({ type: "undo" })).toBe(true);
+    expect(open.plates).toEqual([first, empty, second]);
+    expect(open.command({ type: "undo" })).toBe(true);
+    expect(open.plates).toEqual([first, second]);
+    expect(open.command({ type: "redo" })).toBe(true);
+    expect(open.plates).toEqual([first, empty, second]);
+    expect(open.command({ type: "redo" })).toBe(true);
+    expect(open.plates).toEqual([second, first, empty]);
+  } finally {
+    open.close();
+  }
+});
+
+test("removing and restoring a populated plate keeps its plan but never revives a prepared result", async () => {
+  const open = await session();
+  try {
+    const { plans } = open;
+    plans.select("plate1", b);
+    plans.edit("plate1", edits);
+    const sibling = await plans.prepare("plate1", adapter(b));
+    const original = await plans.prepare("plate2", adapter(a));
+    if (sibling.status !== "ready" || original.status !== "ready") throw new Error("Expected two prepared plates");
+    expect(open.command({ type: "remove-plate", plate: "plate2" })).toBe(true);
+    expect(plans.read("plate2")).toBeUndefined();
+    expect(original.current()).toBe(false);
+    expect(open.command({ type: "undo" })).toBe(true);
+    expect(plans.read("plate2")).toMatchObject({ selection: a, edits, revision: 4 });
+    expect(original.current()).toBe(false);
+    const restored = await plans.prepare("plate2", adapter(a));
+    if (restored.status !== "ready") throw new Error(restored.reason);
+    expect(restored.checked).toEqual(original.checked);
+    expect(open.command({ type: "redo" })).toBe(true);
+    expect(restored.current()).toBe(false);
+    expect(sibling.current()).toBe(true);
+    expect(plans.read("plate1")?.revision).toBe(2);
+  } finally {
+    open.close();
+  }
+});
+
+test("refused commands do not change the snapshot, revision or next undo step", async () => {
+  const open = await session();
+  try {
+    const before = open.editableSnapshot()?.document;
+    expect(open.command({ type: "rename-plate", plate: "plate2", name: "  " })).toBe(false);
+    expect(open.command({ type: "rename-plate", plate: "plate2", name: "a".repeat(257) })).toBe(false);
+    expect(open.command({ type: "remove-plate", plate: "plate8" })).toBe(false);
+    expect(open.command({ type: "reorder-plate", plate: "plate2", index: 1 })).toBe(false);
+    expect(open.command({ type: "reorder-plate", plate: "plate2", index: -1 })).toBe(false);
+    expect(open.command({ type: "insert-plate", index: 2.5 })).toBe(false);
+    expect(open.editableSnapshot()?.document).toEqual(before);
+    expect(open.plans.read("plate2")?.revision).toBe(2);
+    expect(open.command({ type: "undo" })).toBe(true);
+    expect(open.plans.read("plate2")).toMatchObject({ selection: null, edits, revision: 3 });
+    expect(open.command({ type: "redo" })).toBe(true);
+    expect(open.plans.read("plate2")).toMatchObject({ selection: a, edits, revision: 4 });
+  } finally {
+    open.close();
+  }
+});
+
+test("a new edit drops the redo branch without reusing the abandoned plate ID", async () => {
+  const open = await session();
+  try {
+    expect(open.command({ type: "insert-plate", index: 2 })).toBe(true);
+    expect(open.command({ type: "undo" })).toBe(true);
+    expect(open.command({ type: "insert-plate", index: 2 })).toBe(true);
+    expect(open.plates.map(({ id }) => id)).toEqual(["plate1", "plate2", "plate4"]);
+    expect(open.command({ type: "redo" })).toBe(false);
+  } finally {
+    open.close();
+  }
+});
+
+test("the last populated plate cannot be removed", async () => {
+  const open = await session();
+  try {
+    expect(open.command({ type: "remove-plate", plate: "plate1" })).toBe(true);
+    expect(open.command({ type: "remove-plate", plate: "plate2" })).toBe(false);
+    expect(open.plates.map(({ id }) => id)).toEqual(["plate2"]);
+  } finally {
+    open.close();
+  }
+});
+
+test("reopening an editable snapshot restores every saved plate and both namespaces, not live history", async () => {
+  const reader = new ModelReader(new BrowserRuntime({ installed: [] }).openWork);
+  const open = reader.open("plates.3mf", await project());
+  try {
+    expect(await open.opened).toMatchObject({ status: "ready" });
+    const { plans } = open;
+    plans.edit("plate2", edits);
+    plans.select("plate2", a);
+    plans.configure("plate2", a, settings);
+    plans.select("plate2", b);
+    const beta = { ...settings, distributionId: "beta", process: { walls: 8 } };
+    plans.configure("plate2", b, beta);
+    expect(open.command({ type: "rename-plate", plate: "plate2", name: "Upper" })).toBe(true);
+    expect(open.command({ type: "insert-plate", index: 0 })).toBe(true);
+    expect(open.command({ type: "reorder-plate", plate: "plate2", index: 0 })).toBe(true);
+    const saved = open.editableSnapshot();
+    if (!saved) throw new Error("No editable snapshot");
+    expect(open.command({ type: "remove-plate", plate: "plate2" })).toBe(true);
+    const reopened = reader.reopen(saved);
+    expect(await reopened.opened).toMatchObject({ status: "ready" });
+    expect(open.shown.status).toBe("closed");
+    expect(reopened.plates).toEqual([
+      { id: "plate2", sourceNumber: 2, number: 2, name: "Upper", items: 2 },
+      { id: "plate3", sourceNumber: null, number: 3, name: null, items: 0 },
+      { id: "plate1", sourceNumber: 1, number: 1, name: null, items: 1 },
+    ]);
+    expect(reopened.editableSnapshot()?.document).toEqual(saved.document);
+    expect(reopened.editableSnapshot()?.file).toBe(saved.file);
+    expect(reopened.command({ type: "undo" })).toBe(false);
+    expect(reopened.plans.read("plate2")).toEqual({ selection: b, edits, overrides: beta, revision: 0 });
+    reopened.plans.select("plate2", a);
+    expect(await reopened.plans.prepare("plate2", adapter(a))).toMatchObject({
+      status: "ready",
+      checked: { objects: expectedPlate(), overrides: settings },
+    });
+    expect(reopened.command({ type: "insert-plate", index: 3 })).toBe(true);
+    expect(reopened.plates.map(({ id }) => id)).toEqual(["plate2", "plate3", "plate1", "plate4"]);
+  } finally {
+    reader.cancel();
+  }
+});
+
 test("a Library snapshot names the selected earlier revision and becomes unusable on access loss", async () => {
   const file = await project();
   // As in the device tests the Blob must survive a real worker transfer, unlike happy-dom's Blob.
@@ -250,14 +407,19 @@ test("a Library snapshot names the selected earlier revision and becomes unusabl
   const open = reader.openLibrary(runtime, saved);
   try {
     expect(await open.opened).toMatchObject({ status: "ready" });
-    open.plans.select(2, a);
-    open.plans.edit(2, edits);
-    const result = await open.plans.prepare(2, adapter(a));
+    open.plans.select("plate2", a);
+    open.plans.edit("plate2", edits);
+    const result = await open.plans.prepare("plate2", adapter(a));
     if (result.status !== "ready") throw new Error(result.reason);
     expect(result.source).toEqual(saved);
+    const snapshot = open.editableSnapshot();
+    if (!snapshot) throw new Error("No editable snapshot");
     runtime.setSession(null);
     expect(result.current()).toBe(false);
-    expect(open.plans.read(2)).toBeUndefined();
+    expect(open.plans.read("plate2")).toBeUndefined();
+    expect(open.editableSnapshot()).toBeUndefined();
+    const refused = reader.reopen(snapshot);
+    expect(await refused.opened).toEqual({ status: "library-access" });
   } finally {
     reader.cancel();
   }
@@ -279,8 +441,8 @@ test("an STL gives the validation step its original corners without re-encoding 
   try {
     await open.opened;
     const target = { ...a, slots: 1 };
-    open.plans.select(1, target);
-    const result = await open.plans.prepare(1, adapter(target));
+    open.plans.select("plate1", target);
+    const result = await open.plans.prepare("plate1", adapter(target));
     if (result.status !== "ready") throw new Error(result.reason);
     expect(result.checked.objects).toEqual({
       id: "plate1",
@@ -306,7 +468,7 @@ test("an STL gives the validation step its original corners without re-encoding 
     expect(result.checked.meshes.get("mesh0")).toEqual(
       new Uint8Array(new Float32Array([1, 2, 3, 4, 2, 3, 1, 8, 3]).buffer),
     );
-    expect(await open.plans.prepare(1, adapter(target, { ...limits, maxInputBytes: 35 }))).toEqual({
+    expect(await open.plans.prepare("plate1", adapter(target, { ...limits, maxInputBytes: 35 }))).toEqual({
       status: "refused",
       reason: "too-large",
     });
@@ -319,10 +481,10 @@ test.each(limits.features)("missing %s prevents validation without clearing edit
   const table = feature === "negative" ? volume.replace("modifier_part", "negative_part") : volume;
   const open = await session(undefined, table);
   try {
-    open.plans.configure(2, a, settings);
+    open.plans.configure("plate2", a, settings);
     const caps = { ...limits, features: limits.features.filter((name) => name !== feature) };
-    expect(await open.plans.prepare(2, adapter(a, caps))).toEqual({ status: "refused", reason: feature });
-    expect(open.plans.read(2)).toEqual({ selection: a, overrides: settings, edits, revision: 3 });
+    expect(await open.plans.prepare("plate2", adapter(a, caps))).toEqual({ status: "refused", reason: feature });
+    expect(open.plans.read("plate2")).toEqual({ selection: a, overrides: settings, edits, revision: 3 });
   } finally {
     open.close();
   }
@@ -339,8 +501,8 @@ test.each([
 ] as const)("unrepresentable source %# stays open with a specific refusal", async (paint, table, reason) => {
   const open = await session(paint, table);
   try {
-    expect(await open.plans.prepare(2, adapter(a))).toEqual({ status: "refused", reason });
-    expect(await open.items(2, 0)).toMatchObject([{ index: 1 }, { index: 2 }]);
+    expect(await open.plans.prepare("plate2", adapter(a))).toEqual({ status: "refused", reason });
+    expect(await open.items("plate2", 0)).toMatchObject([{ index: 1 }, { index: 2 }]);
   } finally {
     open.close();
   }
@@ -349,7 +511,7 @@ test.each([
 test("without volume metadata both leaves stay solid in the same object", async () => {
   const open = await session("", "");
   try {
-    const result = await open.plans.prepare(2, adapter(a));
+    const result = await open.plans.prepare("plate2", adapter(a));
     if (result.status !== "ready") throw new Error(result.reason);
     expect(result.checked.objects).toMatchObject({
       objects: [
@@ -384,7 +546,7 @@ test("a native face range rebases color onto its own binary span without paintin
     <item objectid="7" printable="0"/></build></model>`,
   });
   try {
-    const result = await open.plans.prepare(2, adapter(a));
+    const result = await open.plans.prepare("plate2", adapter(a));
     if (result.status !== "ready") throw new Error(result.reason);
     expect(result.checked.objects).toMatchObject({
       objects: [
@@ -413,8 +575,8 @@ test("uninterpreted layer ranges are reported before preparation and still block
   const open = await session("", volume, { [path]: "<objects/>" });
   try {
     expect(await open.warnings(0)).toEqual([{ kind: "settings", path, key: null }]);
-    expect(await open.plans.prepare(2, adapter(a))).toEqual({ status: "refused", reason: "source-settings" });
-    expect(open.plans.read(2)?.edits).toEqual(edits);
+    expect(await open.plans.prepare("plate2", adapter(a))).toEqual({ status: "refused", reason: "source-settings" });
+    expect(open.plans.read("plate2")?.edits).toEqual(edits);
   } finally {
     open.close();
   }
@@ -426,7 +588,7 @@ test("a late validation cannot revive a superseded selection or a closed model",
   const started = Promise.withResolvers<AbortSignal>();
   const delayed = Promise.withResolvers<void>();
   try {
-    const pending = plans.prepare(2, {
+    const pending = plans.prepare("plate2", {
       ...adapter(a),
       async validate(_: Input, __: Overrides, signal: AbortSignal) {
         started.resolve(signal);
@@ -435,16 +597,16 @@ test("a late validation cannot revive a superseded selection or a closed model",
       },
     });
     const signal = await started.promise;
-    plans.select(2, b);
-    plans.select(2, a);
+    plans.select("plate2", b);
+    plans.select("plate2", a);
     delayed.resolve();
     expect(signal.aborted).toBe(true);
     expect(await pending).toEqual({ status: "refused", reason: "stale" });
-    const result = await plans.prepare(2, adapter(a));
+    const result = await plans.prepare("plate2", adapter(a));
     if (result.status !== "ready") throw new Error(result.reason);
     open.close();
     expect(result.current()).toBe(false);
-    expect(plans.select(2, b)).toBe(false);
+    expect(plans.select("plate2", b)).toBe(false);
   } finally {
     delayed.resolve();
     open.close();
@@ -455,27 +617,29 @@ test("invalid edits, foreign scopes, missing pins and validation failures cannot
   const open = await session();
   const { plans } = open;
   try {
-    expect(plans.select(2, { ...a, slots: 0 })).toBe(false);
-    expect(plans.edit(2, { ...edits, layerHeights: [...edits.layerHeights, { z: 4, height: 0.1 }] })).toBe(false);
-    expect(plans.edit(2, { ...edits, layerHeights: [{ z: 0, height: NaN }] })).toBe(false);
-    expect(plans.edit(2, { ...edits, materials: [-1] })).toBe(false);
-    expect(plans.read(2)?.revision).toBe(2);
-    expect(await plans.prepare(2, adapter({ ...a, key: "other-build" }))).toEqual({
+    expect(plans.select("plate2", { ...a, slots: 0 })).toBe(false);
+    expect(plans.edit("plate2", { ...edits, layerHeights: [...edits.layerHeights, { z: 4, height: 0.1 }] })).toBe(
+      false,
+    );
+    expect(plans.edit("plate2", { ...edits, layerHeights: [{ z: 0, height: NaN }] })).toBe(false);
+    expect(plans.edit("plate2", { ...edits, materials: [-1] })).toBe(false);
+    expect(plans.read("plate2")?.revision).toBe(2);
+    expect(await plans.prepare("plate2", adapter({ ...a, key: "other-build" }))).toEqual({
       status: "refused",
       reason: "selection",
     });
-    expect(await plans.prepare(2, adapter(a, { ...limits, maxInputBytes: 71 }))).toEqual({
+    expect(await plans.prepare("plate2", adapter(a, { ...limits, maxInputBytes: 71 }))).toEqual({
       status: "refused",
       reason: "too-large",
     });
-    expect(await plans.prepare(2, adapter(a, { ...limits, tools: 1 }))).toEqual({
+    expect(await plans.prepare("plate2", adapter(a, { ...limits, tools: 1 }))).toEqual({
       status: "refused",
       reason: "material",
     });
-    plans.configure(2, a, { ...settings, local: { i0: { walls: 2 } } });
-    expect(await plans.prepare(2, adapter(a))).toEqual({ status: "refused", reason: "localSettings" });
-    plans.configure(2, a, settings);
-    const incompatible = await plans.prepare(2, {
+    plans.configure("plate2", a, { ...settings, local: { i0: { walls: 2 } } });
+    expect(await plans.prepare("plate2", adapter(a))).toEqual({ status: "refused", reason: "localSettings" });
+    plans.configure("plate2", a, settings);
+    const incompatible = await plans.prepare("plate2", {
       ...adapter(a),
       async validate() {
         return { status: "refused", reason: "settings", at: "i1.walls" };
@@ -483,16 +647,22 @@ test("invalid edits, foreign scopes, missing pins and validation failures cannot
     });
     expect(incompatible).toEqual({ status: "refused", reason: "settings", at: "i1.walls" });
     expect(
-      await plans.prepare(2, {
+      await plans.prepare("plate2", {
         ...adapter(a),
         async validate() {
           throw new Error("catalog unavailable");
         },
       }),
     ).toEqual({ status: "refused", reason: "unavailable" });
-    expect(await plans.prepare(2, adapter(a))).toMatchObject({ status: "ready", checked: { overrides: settings } });
-    plans.select(2, { ...a, slots: 1 });
-    expect(await plans.prepare(2, adapter({ ...a, slots: 1 }))).toEqual({ status: "refused", reason: "material" });
+    expect(await plans.prepare("plate2", adapter(a))).toMatchObject({
+      status: "ready",
+      checked: { overrides: settings },
+    });
+    plans.select("plate2", { ...a, slots: 1 });
+    expect(await plans.prepare("plate2", adapter({ ...a, slots: 1 }))).toEqual({
+      status: "refused",
+      reason: "material",
+    });
   } finally {
     open.close();
   }
@@ -513,15 +683,15 @@ test.each([
   const { plans } = open;
   try {
     const saved = { ...settings, ...change };
-    plans.configure(2, a, saved);
-    expect(await plans.prepare(2, adapter(a))).toEqual({ status: "refused", reason: "settings", at });
-    plans.select(2, b);
-    expect(await plans.prepare(2, adapter(b))).toMatchObject({
+    plans.configure("plate2", a, saved);
+    expect(await plans.prepare("plate2", adapter(a))).toEqual({ status: "refused", reason: "settings", at });
+    plans.select("plate2", b);
+    expect(await plans.prepare("plate2", adapter(b))).toMatchObject({
       status: "ready",
       checked: { overrides: { distributionId: "beta" } },
     });
-    plans.select(2, a);
-    expect(plans.read(2)?.overrides).toEqual(saved);
+    plans.select("plate2", a);
+    expect(plans.read("plate2")?.overrides).toEqual(saved);
   } finally {
     open.close();
   }

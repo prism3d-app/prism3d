@@ -6,7 +6,8 @@ import type { Mesh } from "@prism3d/shared/cad/result";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
 import { OcctError, OcctErrorCode, OcctKernel, type XCAFDocument } from "occt-wasm";
 import { closed } from "../closed";
-import { ModelReader, OpenModel } from "../open-model";
+import { ModelReader } from "../model-reader";
+import { OpenModel } from "../open-model";
 import { readStep } from "../step";
 import { type ToWorker, WorkerSide } from "../worker-side";
 
@@ -430,7 +431,7 @@ test.each([".STP", ".step"])(
         warnings: 0,
         notes: 2,
       });
-      expect(await session.items(1, 0)).toEqual([
+      expect(await session.items("plate1", 0)).toEqual([
         { index: 0, name: "Tray", printable: true },
         { index: 1, name: "Lid", printable: true },
       ]);

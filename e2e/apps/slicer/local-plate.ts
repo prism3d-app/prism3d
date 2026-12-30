@@ -7,7 +7,7 @@ import { available, catalog } from "../../../apps/slicer/web/src/local/__tests__
 import type { approve } from "../../../apps/slicer/web/src/local/__tests__/signed";
 import { localJobsFor } from "../../../apps/slicer/web/src/local/jobs";
 import { describeLocal } from "../../../apps/slicer/web/src/local/plate";
-import { ModelReader } from "../../../apps/slicer/web/src/open/open-model";
+import { ModelReader } from "../../../apps/slicer/web/src/open/model-reader";
 import { BrowserRuntime } from "./extension-store";
 
 const triangle = `solid part
@@ -102,19 +102,21 @@ export async function openPlate(
   const reader = new ModelReader(runtime.openWork);
   const model = reader.open("part.stl", new File([triangle], "part.stl"));
   await model.opened;
+  const plate = model.plates[0]?.id;
+  if (!plate) throw new Error("No editor plate");
   const jobs = localJobsFor(model);
   return {
     profiles,
     resolutions,
     async start(id: string) {
       const entry = entries.find(({ selection }) => selection.distributionId === id);
-      if (!entry || !model.plans.select(1, entry.selection)) throw new Error("No selection");
-      await jobs.start(1, choices);
-      return jobs.completed(1)?.result.recipe.selection.distribution.id ?? jobs.state(1);
+      if (!entry || !model.plans.select(plate, entry.selection)) throw new Error("No selection");
+      await jobs.start(plate, choices);
+      return jobs.completed(plate)?.result.recipe.selection.distribution.id ?? jobs.state(plate);
     },
     revoke() {
       grant.abort();
-      return jobs.state(1);
+      return jobs.state(plate);
     },
     policy: setPolicy,
     settings() {
@@ -133,10 +135,10 @@ export async function openPlate(
       const channel = echoChannel(authority.publicKey, authority.approval, source);
       const entry = entries.find((entry) => entry.selection.distributionId === id);
       const lifetime = runtime.sessionSignal;
-      if (!entry || !lifetime || !model.plans.select(1, entry.selection)) throw new Error("No selection");
+      if (!entry || !lifetime || !model.plans.select(plate, entry.selection)) throw new Error("No selection");
       const cancel = new AbortController();
       const progress: number[] = [];
-      const reply = await entry.slice(model.plans, 1, {
+      const reply = await entry.slice(model.plans, plate, {
         availability,
         lifetime,
         cancel: cancel.signal,
@@ -153,7 +155,7 @@ export async function openPlate(
           if (event.op !== "progress") return;
           progress.push(event.percent);
           if (stop === "cancel") cancel.abort();
-          if (stop === "edit") model.plans.edit(1, { materials: [0], layerHeights: [] });
+          if (stop === "edit") model.plans.edit(plate, { materials: [0], layerHeights: [] });
           if (stop === "logout") runtime.setSession(null);
         },
       });

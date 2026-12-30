@@ -1,4 +1,5 @@
 import { html, nothing, type TemplateResult } from "lit";
+import type { EditorPlateId } from "../../open/editor-document";
 import type { CompletedSlice } from "../../server/results";
 import type { ServerSlice } from "../../server/slice";
 import { type JobState, serverName } from "../../server/wire";
@@ -7,12 +8,12 @@ export const plateLabel = (number: number) => `Plate ${String(number).padStart(2
 
 const resultLabels = { ready: "Sliced", stale: "Profile changed", expired: "Expired" } as const;
 
-export function sliceStatus(slice: ServerSlice | undefined, number: number) {
+export function sliceStatus(slice: ServerSlice | undefined, plate: EditorPlateId) {
   if (!slice) return "Not sliced";
-  const screen = slice.plateScreen(number);
+  const screen = slice.plateScreen(plate);
   const active = pendingLabel(screen);
   if (active) return active;
-  const result = slice.resultStatus(number);
+  const result = slice.resultStatus(plate);
   if (result !== "incomplete") return resultLabels[result];
   return terminalLabel(screen.status === "tracking" ? screen.job?.state.status : undefined);
 }
@@ -80,12 +81,12 @@ function refusal(code: string) {
   }
 }
 
-function consent(slice: ServerSlice, number: number) {
+function consent(slice: ServerSlice, { editorPlate, number }: Extract<ServerSlice["screen"], { status: "confirm" }>) {
   return html`<p>${plateLabel(number)} and its slicing settings will go to your Prism3D server. They aren’t saved to Library.
       Temporary copies are deleted 24 hours after slicing ends.</p>
     <div class="slicer-page-server-actions">
       <button type="button" data-action="secondary" data-dismiss-slice @click=${() => slice.dismiss()}>Cancel</button>
-      <button type="button" data-action="primary" data-confirm-slice @click=${() => void slice.start(number)}>
+      <button type="button" data-action="primary" data-confirm-slice @click=${() => void slice.start(editorPlate)}>
         Slice on your Prism3D server
       </button>
     </div>`;
@@ -114,13 +115,13 @@ function tracking(slice: ServerSlice, screen: Extract<ServerSlice["screen"], { s
 
 export function serverPanel(
   slice: ServerSlice | undefined,
-  selected: number | undefined,
+  selected: { readonly id: EditorPlateId; readonly number: number } | undefined,
   download: TemplateResult | typeof nothing,
 ) {
   if (!slice || selected === undefined) return nothing;
   const screen = slice.screen;
   const foreground = slice.foreground;
-  const hasOtherOperation = foreground.status !== "idle" && foreground.number !== selected;
+  const hasOtherOperation = foreground.status !== "idle" && foreground.editorPlate !== selected.id;
   if (screen.status === "idle" && !hasOtherOperation && download === nothing) return nothing;
   return html`<section class="slicer-page-server-panel" aria-label="Server slicing" aria-live="polite">
     ${hasOtherOperation ? slicePanel(slice, foreground) : nothing}
@@ -131,12 +132,14 @@ export function serverPanel(
 
 function resultPanel(
   slice: ServerSlice,
-  selected: number,
+  selected: { readonly id: EditorPlateId; readonly number: number },
   screen: ServerSlice["screen"],
   download: TemplateResult | typeof nothing,
 ) {
   const target = slice.selectedResult;
-  const details = target ? selectedResult(target, screen) : resultUnavailable(selected, slice.resultStatus(selected));
+  const details = target
+    ? selectedResult(target, screen)
+    : resultUnavailable(selected.number, slice.resultStatus(selected.id));
   return html`${details}${resultActions(slice, target, download)}`;
 }
 
@@ -175,7 +178,7 @@ function slicePanel(slice: ServerSlice, screen: ServerSlice["screen"]) {
     case "idle":
       return nothing;
     case "confirm":
-      return consent(slice, screen.number);
+      return consent(slice, screen);
     case "preparing":
       return html`<p>Preparing ${plateLabel(screen.number)}…</p>`;
     case "tracking":

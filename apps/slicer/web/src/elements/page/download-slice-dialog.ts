@@ -1,4 +1,5 @@
 import { html, nothing, render } from "lit";
+import type { EditorPlateId } from "../../open/editor-document";
 import { archiveDownloadPath, downloadPath, RESULT_GROUP_LIMIT } from "../../server/api";
 import type { CompletedSlice } from "../../server/results";
 import type { ServerSlice } from "../../server/slice";
@@ -8,15 +9,15 @@ const ZIP_NAME = "sliced-plates.zip";
 
 interface Context {
   readonly source: string;
-  readonly plates: readonly { readonly number: number; readonly name: string | null }[];
+  readonly plates: readonly { readonly id: EditorPlateId; readonly name: string | null }[];
 }
 
 function fileName({ number, result }: CompletedSlice) {
   return `Plate-${number}.${result.format === "sliced_three_mf" ? "3mf" : result.format}`;
 }
 
-function plateTitle({ plates }: Context, { number }: CompletedSlice) {
-  const name = plates.find((plate) => plate.number === number)?.name;
+function plateTitle({ plates }: Context, { editorPlate, number }: CompletedSlice) {
+  const name = plates.find(({ id }) => id === editorPlate)?.name;
   return name ? `${plateLabel(number)} · ${name}` : plateLabel(number);
 }
 
@@ -43,9 +44,9 @@ function directDownload(
   finish?: () => void,
 ) {
   const base = slice.runtime.apiBase("slicer");
-  if (!base || slice.completed(target.number) !== target) return nothing;
+  if (!base || slice.completed(target.editorPlate) !== target) return nothing;
   const guard = (event: Event) => {
-    if (slice.completed(target.number) !== target) {
+    if (slice.completed(target.editorPlate) !== target) {
       event.preventDefault();
     } else if (finish) {
       setTimeout(finish, 0);

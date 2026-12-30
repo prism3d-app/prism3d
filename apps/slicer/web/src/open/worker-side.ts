@@ -1,5 +1,6 @@
 import { ArchiveError } from "@prism3d/shared/archive";
 import type { Project } from "../import/plates";
+import type { EditorPlateId } from "./editor-document";
 import { isNote } from "./notice-kind";
 import type { Input, Issue, Projection } from "./plate-input";
 import { snapshot } from "./plate-snapshot";
@@ -12,8 +13,14 @@ import { type Model, type Refused, readModel } from "./read-model";
 export type ToWorker =
   | { readonly type: "open"; readonly name: string; readonly file: Blob; readonly kernelBase?: string }
   | { readonly type: "items"; readonly id: number; readonly plate: number; readonly offset: number }
-  | { readonly type: "preview"; readonly id: number; readonly plate: number }
-  | { readonly type: "snapshot"; readonly id: number; readonly plate: number; readonly plan: Projection }
+  | { readonly type: "preview"; readonly id: number; readonly plate: number | null }
+  | {
+      readonly type: "snapshot";
+      readonly id: number;
+      readonly plate: number;
+      readonly editorPlate: EditorPlateId;
+      readonly plan: Projection;
+    }
   | { readonly type: "prepare-plate"; readonly id: number; readonly plate: number }
   | { readonly type: "warnings"; readonly id: number; readonly offset: number };
 
@@ -182,7 +189,7 @@ export class WorkerSide {
     this.#preparing = true;
     try {
       if (type === "prepare-plate") return this.send({ type, id, result: await prepare(model, file, plate) });
-      const result = await snapshot(model, file, plate, message.plan);
+      const result = await snapshot(model, file, plate, message.editorPlate, message.plan);
       const transfer = typeof result === "string" ? [] : Array.from(result.meshes.values(), (mesh) => mesh.buffer);
       this.send({ type, id, result }, transfer);
     } catch (error) {

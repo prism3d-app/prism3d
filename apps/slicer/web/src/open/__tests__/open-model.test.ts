@@ -4,7 +4,8 @@ import { writeArchive } from "@prism3d/shared/archive";
 import { digestOf, writeResult } from "@prism3d/shared/cad/result";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
 import { readStl } from "@prism3d/shared/stl";
-import { ModelReader, OpenModel } from "../open-model";
+import { ModelReader } from "../model-reader";
+import { OpenModel } from "../open-model";
 import { previewPlate, usablePreview } from "../preview";
 import { readModel } from "../read-model";
 import { type FromWorker, type ToWorker, WorkerSide } from "../worker-side";
@@ -61,11 +62,11 @@ test("the module worker opens a device STL without sending its vertices back to 
     });
     if (!shown) throw new Error("Session closed while opening");
     expect(session.shown).toBe(shown);
-    expect(await session.items(1, 0)).toEqual([{ index: 0, name: "clip.STL", printable: true }]);
-    const preview = await session.preview(1);
+    expect(await session.items("plate1", 0)).toEqual([{ index: 0, name: "clip.STL", printable: true }]);
+    const preview = await session.preview("plate1");
     if (preview?.result.status !== "ready") throw new Error("Missing STL preview");
     expect(preview.result.bodies[0]?.geometry.points).toEqual(new Float32Array([1, 2, 3, 4, 2, 3, 1, 8, 3]));
-    expect(await session.preview(2)).toMatchObject({ result: { status: "unavailable" } });
+    expect(await session.preview("plate2")).toBeUndefined();
   } finally {
     session.close();
   }
@@ -77,10 +78,10 @@ test("the model session prepares an ASCII STL through the module worker and retu
   Object.defineProperty(globalThis, "Blob", { value: NativeBlob });
   const session = new OpenModel("clip.STL", stl);
   try {
-    expect(await session.preparePlate(1)).toBeUndefined();
+    expect(await session.preparePlate("plate1")).toBeUndefined();
     expect(await session.opened).toMatchObject({ status: "ready" });
-    expect(await session.preparePlate(2)).toEqual({ status: "unavailable" });
-    const plate = await session.preparePlate(1);
+    expect(await session.preparePlate("plate2")).toEqual({ status: "unavailable" });
+    const plate = await session.preparePlate("plate1");
     if (plate?.status !== "ready") throw new Error("No prepared plate");
     expect(plate.encoding).toBe("stl");
     expect(plate.file.size).toBe(134);
@@ -147,11 +148,11 @@ test("the worker can answer a later page of the object list without including an
   const session = new OpenModel("case.cad", new NativeBlob([await (await cad("ready")).arrayBuffer()]));
   try {
     expect(await session.opened).toMatchObject({ status: "ready", format: "cad", plates: [{ items: 2 }] });
-    expect(await session.preparePlate(1)).toEqual({ status: "unsupported" });
-    expect(await session.items(1, 1)).toEqual([{ index: 1, name: "Clip", printable: true }]);
-    expect(await session.items(2, 0)).toEqual([]);
+    expect(await session.preparePlate("plate1")).toEqual({ status: "unsupported" });
+    expect(await session.items("plate1", 1)).toEqual([{ index: 1, name: "Clip", printable: true }]);
+    expect(await session.items("plate2", 0)).toBeUndefined();
     expect(await session.warnings(0)).toEqual([]);
-    const preview = await session.preview(1);
+    const preview = await session.preview("plate1");
     if (preview?.result.status !== "ready") throw new Error("Missing CAD preview");
     expect(preview.result.bodies.map(({ id, geometry }) => [String(id), geometry.points[0]])).toEqual([
       ["cad:s_base/1", 0],
@@ -187,8 +188,9 @@ test("a device G-code file produces a toolpath but no editable plate or Library 
     if (result?.status !== "toolpath") throw new Error(`Expected toolpath, got ${result?.status}`);
     expect(session.library).toBeUndefined();
     expect(result.path.lines[0]?.points).toEqual(new Float32Array([10, 2, 0.2, 30, 2, 0.2]));
-    expect(await session.preparePlate(1)).toBeUndefined();
-    expect(await session.items(1, 0)).toBeUndefined();
+    expect(session.editableSnapshot()).toBeUndefined();
+    expect(await session.preparePlate("plate1")).toBeUndefined();
+    expect(await session.items("plate1", 0)).toBeUndefined();
   } finally {
     session.close();
   }
@@ -236,7 +238,13 @@ class ManualWorker extends EventTarget {
 
 const ready = {
   type: "opened",
-  result: { status: "ready", format: "stl", warnings: 0, notes: 0, plates: [] },
+  result: {
+    status: "ready",
+    format: "stl",
+    warnings: 0,
+    notes: 0,
+    plates: [{ number: 1, name: null, items: 1, outside: 0 }],
+  },
 } as const;
 
 const work = () => new BrowserRuntime({ installed: [] }).openWork;
@@ -335,7 +343,7 @@ test.each(["cancel", "leave"] as const)("%s during opening immediately releases 
   readers[action]();
   expect(worker.ended).toBe(true);
   expect(await session.opened).toBeUndefined();
-  expect(await session.items(1, 0)).toBeUndefined();
+  expect(await session.items("plate1", 0)).toBeUndefined();
 });
 
 test.each(["error", "messageerror", "memory"] as const)("a worker %s permits opening another file", async (failure) => {
@@ -364,7 +372,7 @@ test("closing or crashing after opening settles all outstanding page requests", 
     let told = 0;
     session.subscribe(() => told++)();
     worker.send(ready);
-    const pending = Promise.all([session.items(1, 0), session.warnings(0), session.preparePlate(1)]);
+    const pending = Promise.all([session.items("plate1", 0), session.warnings(0), session.preparePlate("plate1")]);
     if (close) session.close();
     else worker.dispatchEvent(new Event("error"));
     worker.send({ type: "items", id: 1, rows: [] });
@@ -372,6 +380,27 @@ test("closing or crashing after opening settles all outstanding page requests", 
     expect(told).toBe(0);
     expect(worker.ended).toBe(true);
     expect(session.shown.status).toBe(close ? "closed" : "failed");
+  }
+});
+
+test("a native preparation started before an edit cannot return after undo restores the original", async () => {
+  const worker = new ManualWorker();
+  const session = new OpenModel("part.stl", stl, () => worker);
+  try {
+    worker.send(ready);
+    const preparing = session.preparePlate("plate1");
+    expect(worker.messages.at(-1)).toEqual({ type: "prepare-plate", id: 1, plate: 1 });
+    expect(session.plans.edit("plate1", { materials: [0], layerHeights: [{ z: 0, height: 0.1 }] })).toBe(true);
+    expect(session.command({ type: "undo" })).toBe(true);
+    expect(session.plans.changed("plate1")).toBe(false);
+    const result = { status: "ready", encoding: "stl", file: new Blob(["prepared"]) } as const;
+    worker.send({ type: "prepare-plate", id: 1, result });
+    expect(await preparing).toEqual({ status: "unsupported" });
+    const retry = session.preparePlate("plate1");
+    worker.send({ type: "prepare-plate", id: 2, result });
+    expect(await retry).toEqual(result);
+  } finally {
+    session.close();
   }
 });
 
@@ -391,7 +420,7 @@ test("a failed message releases the session and settles requests even after a su
   const worker = new Broken();
   const session = new OpenModel("test.stl", stl, () => worker);
   worker.send(ready);
-  expect(await session.items(1, 0)).toBeUndefined();
+  expect(await session.items("plate1", 0)).toBeUndefined();
   expect(worker.ended).toBe(true);
   expect(session.shown.status).toBe("capacity");
 });

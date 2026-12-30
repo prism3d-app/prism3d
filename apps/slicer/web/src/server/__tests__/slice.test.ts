@@ -50,8 +50,16 @@ function fixture(
       url === "/workshop/api/slicer/profiles" ? Promise.resolve(Response.json([offer])) : request(url, init),
   });
   runtime.setSession({ epoch: 1, access: { role: "user", profile: "maker", version: 0, printer_ids: null } });
-  const slice = new ServerSlice(runtime, { library: undefined, preparePlate });
-  slice.selectPlate(1);
+  const slice = new ServerSlice(runtime, {
+    library: undefined,
+    preparePlate,
+    plates: [
+      { id: "plate1", number: 1, sourceNumber: 1, name: null, items: 1 },
+      { id: "plate2", number: 7, sourceNumber: 7, name: null, items: 1 },
+      { id: "plate3", number: 8, sourceNumber: null, name: null, items: 0 },
+    ],
+  });
+  slice.selectPlate("plate1");
   slice.attach(() => undefined);
   return { runtime, slice };
 }
@@ -67,10 +75,14 @@ test("if plate preparation refuses, the user sees the refusal without sending th
   );
   try {
     await waitFor(() => expect(slice.choices.selected).toEqual(offer));
-    slice.selectPlate(2);
-    slice.confirm(2);
-    await slice.start(2);
-    expect(slice.screen).toEqual({ status: "failed", number: 2, code: "unsupported" });
+    slice.selectPlate("plate3");
+    slice.confirm("plate3");
+    expect(slice.screen).toEqual({ status: "idle" });
+    slice.selectPlate("plate2");
+    slice.confirm("plate2");
+    expect(slice.screen).toMatchObject({ status: "confirm", editorPlate: "plate2", number: 7 });
+    await slice.start("plate2");
+    expect(slice.screen).toEqual({ status: "failed", editorPlate: "plate2", code: "unsupported" });
     expect(requests).toEqual([]);
   } finally {
     slice.detach();
@@ -90,8 +102,8 @@ test("a session change while preparing cannot send the previous session's plate"
   );
   try {
     await waitFor(() => expect(slice.choices.selected).toEqual(offer));
-    slice.confirm(1);
-    const start = slice.start(1);
+    slice.confirm("plate1");
+    const start = slice.start("plate1");
     runtime.setSession(null);
     preparation.resolve({ status: "ready", file: new Blob(["plate"]), encoding: "stl" });
     await start;
@@ -117,8 +129,8 @@ test.each(["cancelled", "missing"] as const)("a lost response checks the exact j
   });
   try {
     await waitFor(() => expect(slice.choices.selected).toEqual(offer));
-    slice.confirm(1);
-    await slice.start(1);
+    slice.confirm("plate1");
+    await slice.start("plate1");
     const expected =
       outcome === "missing" ? { status: "failed", code: "not_found" } : { job: { state: { status: "cancelled" } } };
     await waitFor(() => expect(slice.screen).toMatchObject(expected));
@@ -145,8 +157,8 @@ test("the cancellation names the observed attempt and never submits another plat
   });
   try {
     await waitFor(() => expect(slice.choices.selected).toEqual(offer));
-    slice.confirm(1);
-    await slice.start(1);
+    slice.confirm("plate1");
+    await slice.start("plate1");
     expect(slice.screen).toMatchObject({ job: { state: { status: "running", progress: 55 } } });
     await slice.cancel();
     expect(slice.screen).toMatchObject({ job: { state: { status: "cancelled" } } });
@@ -170,9 +182,9 @@ test("an unexpected engine is not accepted as the result of an explicit choice",
   });
   try {
     await waitFor(() => expect(slice.choices.selected).toEqual(offer));
-    slice.confirm(1);
-    await slice.start(1);
-    expect(slice.screen).toEqual({ status: "failed", number: 1, code: "invalid_reply" });
+    slice.confirm("plate1");
+    await slice.start("plate1");
+    expect(slice.screen).toEqual({ status: "failed", editorPlate: "plate1", code: "invalid_reply" });
     expect(slice.selectedResult).toBeUndefined();
   } finally {
     slice.detach();
@@ -192,8 +204,8 @@ test("an unavailable cancellation leaves the running job and its observation int
   });
   try {
     await waitFor(() => expect(slice.choices.selected).toEqual(offer));
-    slice.confirm(1);
-    await slice.start(1);
+    slice.confirm("plate1");
+    await slice.start("plate1");
     await slice.cancel();
     expect(slice.screen).toMatchObject({ job: { state: { status: "running", progress: 55 } } });
     if (!job) throw new Error("Missing submitted job");
@@ -212,9 +224,9 @@ test("a rejected upload reports the server code without opening a status poll", 
   });
   try {
     await waitFor(() => expect(slice.choices.selected).toEqual(offer));
-    slice.confirm(1);
-    await slice.start(1);
-    expect(slice.screen).toEqual({ status: "failed", number: 1, code: "no_space" });
+    slice.confirm("plate1");
+    await slice.start("plate1");
+    expect(slice.screen).toEqual({ status: "failed", editorPlate: "plate1", code: "no_space" });
     expect(methods).toEqual(["POST"]);
   } finally {
     slice.detach();
@@ -237,8 +249,8 @@ test("returning to the same browser copy reconnects to the existing job after a 
   });
   try {
     await waitFor(() => expect(slice.choices.selected).toEqual(offer));
-    slice.confirm(1);
-    await slice.start(1);
+    slice.confirm("plate1");
+    await slice.start("plate1");
     await waitFor(() => expect(slice.screen).toMatchObject({ offline: true }));
     slice.detach();
     slice.attach(() => undefined);

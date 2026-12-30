@@ -1,4 +1,5 @@
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
+import type { EditorPlateId } from "../open/editor-document";
 import type { JobAddress } from "./api";
 import { profileKey } from "./choices";
 import { ServerPreview } from "./preview";
@@ -7,6 +8,8 @@ import type { Checksum, Job, Profile, ResultFile, Server } from "./wire";
 
 /** The exact job/plate address and provenance; a display plate number is not an address. */
 export interface CompletedSlice extends JobAddress {
+  readonly editorPlate: EditorPlateId;
+  /** Imported number used by Library slice history; not the editor key. */
   readonly number: number;
   readonly profile: Profile;
   readonly server: Server;
@@ -19,9 +22,9 @@ export interface CompletedSlice extends JobAddress {
 type Ready = { readonly target: CompletedSlice; readonly job: Job; readonly profileKey: string };
 
 export class SliceResults {
-  readonly #plates = new Map<number, Ready>();
-  readonly #last = new Map<number, TerminalScreen>();
-  selected: number | undefined;
+  readonly #plates = new Map<EditorPlateId, Ready>();
+  readonly #last = new Map<EditorPlateId, TerminalScreen>();
+  selected: EditorPlateId | undefined;
   #expiryTimer: ReturnType<typeof setTimeout> | undefined;
   readonly preview: ServerPreview;
 
@@ -32,19 +35,20 @@ export class SliceResults {
     this.preview = new ServerPreview(runtime, changed);
   }
 
-  screen(number: number | undefined, active: Screen) {
-    if (number === undefined) return idle;
-    return active.status !== "idle" && active.number === number ? active : (this.#last.get(number) ?? idle);
+  screen(plate: EditorPlateId | undefined, active: Screen) {
+    if (plate === undefined) return idle;
+    return active.status !== "idle" && active.editorPlate === plate ? active : (this.#last.get(plate) ?? idle);
   }
 
   finish(screen: TerminalScreen) {
-    this.#last.set(screen.number, screen);
+    this.#last.set(screen.editorPlate, screen);
   }
 
   accept(active: Active, job: Job) {
     if (job.state.status !== "sliced") return;
     const target: CompletedSlice = {
       ...active.address,
+      editorPlate: active.editorPlate,
       number: active.number,
       profile: active.profile,
       server: job.server,
@@ -53,34 +57,36 @@ export class SliceResults {
       ...(job.expiresAt !== undefined && { expiresAt: job.expiresAt }),
       result: job.state.result,
     };
-    this.#plates.set(active.number, { target, job, profileKey: profileKey(active.profile) });
+    this.#plates.set(active.editorPlate, { target, job, profileKey: profileKey(active.profile) });
     this.watchExpiry();
-    if (this.selected === active.number && this.preview.result) this.preview.close();
+    if (this.selected === active.editorPlate && this.preview.result) this.preview.close();
   }
 
-  status(number: number, profile: string | undefined): "incomplete" | "expired" | "stale" | "ready" {
-    const ready = this.#plates.get(number);
+  status(plate: EditorPlateId, profile: string | undefined): "incomplete" | "expired" | "stale" | "ready" {
+    const ready = this.#plates.get(plate);
     if (!ready) return "incomplete";
     if (ready.target.expiresAt !== undefined && ready.target.expiresAt <= Date.now()) return "expired";
     return ready.profileKey === profile ? "ready" : "stale";
   }
 
-  current(number: number, profile: string | undefined) {
-    return this.status(number, profile) === "ready" ? this.#plates.get(number)?.target : undefined;
+  current(plate: EditorPlateId, profile: string | undefined) {
+    return this.status(plate, profile) === "ready" ? this.#plates.get(plate)?.target : undefined;
   }
 
   all(profile: string | undefined) {
-    return [...this.#plates.keys()].sort((a, b) => a - b).flatMap((number) => this.current(number, profile) ?? []);
+    return [...this.#plates.keys()]
+      .flatMap((plate) => this.current(plate, profile) ?? [])
+      .sort((a, b) => a.number - b.number);
   }
 
   openPreview(target: CompletedSlice) {
-    const ready = this.#plates.get(target.number);
+    const ready = this.#plates.get(target.editorPlate);
     return ready && this.preview.open(target, ready.job, target.profile);
   }
 
-  invalidate(number: number) {
-    this.#plates.delete(number);
-    this.#last.delete(number);
+  invalidate(plate: EditorPlateId) {
+    this.#plates.delete(plate);
+    this.#last.delete(plate);
     this.changed();
   }
 

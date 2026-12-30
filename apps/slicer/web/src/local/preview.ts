@@ -1,3 +1,4 @@
+import type { EditorPlateId } from "../open/editor-document";
 import type { PlatePlans } from "../open/plate-plans";
 import { TOOLPATH_BYTES } from "../toolpath/format";
 import { type PreviewResult, parsePreview } from "../toolpath/preview";
@@ -18,12 +19,12 @@ export class LocalPreview {
     private readonly changed: () => void,
   ) {}
 
-  result(plate: number) {
+  result(plate: EditorPlateId) {
     const active = this.#active;
     return active?.slice.belongsTo(this.plans, plate) && active.slice.current() ? active.result : undefined;
   }
 
-  async open(plate: number, slice: LocalSlice) {
+  async open(plate: EditorPlateId, slice: LocalSlice) {
     if (!slice.belongsTo(this.plans, plate) || !slice.current()) return;
     this.#active?.read.abort();
     const read = new AbortController();

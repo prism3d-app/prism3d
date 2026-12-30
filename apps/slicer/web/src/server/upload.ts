@@ -25,7 +25,7 @@ export class PlateUpload {
   }
 
   async send(draft: Draft, signal: AbortSignal, tracking: (active: Active) => void) {
-    const prepared = await this.model.preparePlate(draft.number);
+    const prepared = await this.model.preparePlate(draft.editorPlate);
     signal.throwIfAborted();
     if (prepared?.status !== "ready") return { status: "refused" as const, code: prepared?.status ?? "unsupported" };
     const address = { id: newId(), plate: newId() };

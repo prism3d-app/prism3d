@@ -1,5 +1,6 @@
 import { checkSaved } from "../availability/picker";
 import type { EngineChoices } from "../availability/preferences";
+import type { EditorPlateId } from "../open/editor-document";
 import type { OpenModel } from "../open/open-model";
 import { describeLocal, type LocalSlice } from "./plate";
 
@@ -9,7 +10,7 @@ type Running = { readonly status: "running"; readonly percent: number | null };
 type State = Running | Exclude<Reply, LocalSlice> | { readonly status: "idle" } | { readonly status: "complete" };
 
 interface Attempt {
-  readonly plate: number;
+  readonly plate: EditorPlateId;
   readonly cancel: AbortController;
   readonly watch: AbortController;
   value: Running | Reply;
@@ -17,7 +18,7 @@ interface Attempt {
 
 // Resolve only metadata here. The plate adapter will verify the host's exact
 // description against the plan before asking either asset reader for bytes.
-function resolve(model: OpenModel, plate: number, choices: Extract<EngineChoices, { status: "ready" }>) {
+function resolve(model: OpenModel, plate: EditorPlateId, choices: Extract<EngineChoices, { status: "ready" }>) {
   const { runtime } = choices;
   const session = runtime.sessionSignal;
   if (!session || !runtime.openWork.sessions.includes(model))
@@ -37,7 +38,7 @@ function resolve(model: OpenModel, plate: number, choices: Extract<EngineChoices
 
 class LocalJobs {
   readonly #listeners = new Set<() => void>();
-  readonly #plates = new Map<number, Attempt>();
+  readonly #plates = new Map<EditorPlateId, Attempt>();
   #active: Attempt | undefined;
 
   constructor(private readonly model: OpenModel) {}
@@ -55,12 +56,12 @@ class LocalJobs {
     return this.#active !== undefined;
   }
 
-  completed(plate: number): LocalSlice | undefined {
+  completed(plate: EditorPlateId): LocalSlice | undefined {
     const value = this.#plates.get(plate)?.value;
     return value?.status === "complete" && value.current() ? value : undefined;
   }
 
-  state(plate: number): State {
+  state(plate: EditorPlateId): State {
     const value = this.#plates.get(plate)?.value;
     if (value?.status === "complete") return this.completed(plate) ? { status: "complete" } : { status: "idle" };
     return value ?? { status: "idle" };
@@ -84,7 +85,7 @@ class LocalJobs {
     this.#changed();
   }
 
-  async start(plate: number, choices: EngineChoices) {
+  async start(plate: EditorPlateId, choices: EngineChoices) {
     if (this.busy) return;
     const revision = this.model.plans.untilEdited(plate);
     if (!revision) return;

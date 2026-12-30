@@ -2,6 +2,7 @@ import type { BuildItem } from "@prism3d/shared/three-mf";
 import type { Project } from "../import/plates";
 import type { Point } from "../import/settings";
 import { id, type Volume } from "../import/volumes";
+import type { EditorPlateId } from "./editor-document";
 import { CONTROL_BYTES, type Input, type Issue, type Projection, projection } from "./plate-input";
 import { PlateMeshes } from "./plate-meshes";
 import { hasMaterialHeader } from "./prepare-stl";
@@ -187,6 +188,7 @@ export async function snapshot(
   model: Model,
   file: Blob | null,
   number: number,
+  id: EditorPlateId,
   request: unknown,
 ): Promise<Input | Issue> {
   const plan = projection(request);
@@ -199,6 +201,6 @@ export async function snapshot(
   const issue = supported(objects, plan);
   if (issue) return issue;
   const { materials, layerHeights } = plan.edits;
-  const plate = JSON.stringify({ id: `plate${number}`, units: "mm", materials, objects, layerHeights });
+  const plate = JSON.stringify({ id, units: "mm", materials, objects, layerHeights });
   return plate.length > CONTROL_BYTES ? "too-large" : { plate, meshes: meshes.bytes };
 }

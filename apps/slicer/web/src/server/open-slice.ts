@@ -9,7 +9,7 @@ export function serverSliceFor(runtime: BrowserRuntime, model: OpenModel) {
   const previous = sessions.get(model);
   if (previous?.runtime === runtime) return previous;
   const slice = new ServerSlice(runtime, model);
-  model.plans.invalidateServer = (plate) => slice.invalidate(plate);
+  model.onPlateInvalidated((plate) => slice.invalidate(plate));
   sessions.set(model, slice);
   return slice;
 }

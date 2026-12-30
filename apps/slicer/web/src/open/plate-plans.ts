@@ -1,8 +1,8 @@
 import type { SavedRevision } from "@prism3d/shared/library";
 import type { BrowserSelection } from "@prism3d/shared/runtime";
 import { newId } from "../server/wire";
+import { type EditorDocument, type EditorPlateId, emptyPlan, type Plan, selectionKey } from "./editor-document";
 import {
-  CONTROL_BYTES,
   type Input,
   type Issue,
   inputAnswer,
@@ -10,18 +10,10 @@ import {
   type Overrides,
   type PlateEdits,
   type Projection,
-  validEdits,
 } from "./plate-input";
 
 /** A host reference to an exact SDK selection (protocol, distribution, build, target, format and profile pins). */
 export type Selection = BrowserSelection;
-
-interface Plan {
-  readonly revision: number;
-  readonly selection: Selection | null;
-  readonly edits: PlateEdits;
-  readonly settings: ReadonlyMap<string, Overrides>;
-}
 
 interface Refusal {
   readonly status: "refused";
@@ -59,13 +51,9 @@ function unsupported(overrides: Overrides, settings: Adapter<unknown>["settings"
   return undefined;
 }
 
-function key({ distributionId, key, slots }: Selection) {
-  return JSON.stringify([distributionId, key, slots]);
-}
-
 function native(plan: Plan, selection: Selection): Overrides {
   return (
-    plan.settings.get(key(selection)) ?? {
+    plan.settings.get(selectionKey(selection)) ?? {
       distributionId: selection.distributionId,
       machine: {},
       process: {},
@@ -79,93 +67,54 @@ function refused(reason: Refusal["reason"]): Refusal {
   return { status: "refused", reason };
 }
 
-const empty: Plan = {
-  revision: 0,
-  selection: null,
-  edits: { materials: [0], layerHeights: [] },
-  settings: new Map(),
-};
-
-/** Job choices live with the open model, not the page or the user's preferences.
- * Geometry, paint and foreign settings stay in the worker. A switch never rewrites them. */
+/** Plan operations share document history; only a live preparation belongs here. */
 export class PlatePlans {
-  readonly #plans = new Map<number, Plan>();
-  readonly #pending = new Map<number, AbortController>();
-  readonly #revisions = new Map<number, AbortController>();
+  readonly #pending = new Map<EditorPlateId, AbortController>();
   readonly #source: SavedRevision | { readonly device: string };
-  invalidateServer: ((plate: number) => void) | undefined;
 
   constructor(
     source: SavedRevision | undefined,
-    private readonly available: (plate: number) => boolean,
-    private readonly capture: (plate: number, plan: Projection) => Promise<unknown>,
+    private readonly document: EditorDocument,
+    private readonly capture: (plate: EditorPlateId, plan: Projection) => Promise<unknown>,
   ) {
     this.#source = Object.freeze(source ? { ...source } : { device: newId() });
   }
 
-  read(plate: number) {
-    if (!this.available(plate)) return;
-    const plan = this.#plans.get(plate) ?? empty;
-    const { revision, selection, edits } = plan;
+  read(plate: EditorPlateId) {
+    const entry = this.document.read(plate);
+    if (!entry) return;
+    const plan = entry.plan ?? emptyPlan;
+    const { selection, edits } = plan;
+    const revision = this.document.revision(plate);
     return structuredClone({ revision, selection, edits, overrides: selection && native(plan, selection) });
   }
 
-  changed(plate: number) {
-    return this.#plans.has(plate);
+  changed(plate: EditorPlateId) {
+    return !!this.document.read(plate)?.plan;
   }
 
   /** Covers work before preparation and refusals that have no prepared result. */
-  untilEdited(plate: number) {
-    if (!this.available(plate)) return;
-    const revision = this.#revisions.get(plate) ?? new AbortController();
-    this.#revisions.set(plate, revision);
-    return revision.signal;
+  untilEdited(plate: EditorPlateId) {
+    return this.document.untilEdited(plate);
   }
 
-  #replace(plate: number, plan: Plan) {
-    if (!this.available(plate)) return false;
-    this.#plans.set(plate, { ...plan, revision: plan.revision + 1 });
-    const previous = this.#revisions.get(plate);
-    this.#revisions.delete(plate);
-    this.#pending.get(plate)?.abort();
-    previous?.abort();
-    this.invalidateServer?.(plate);
-    return true;
+  select(plate: EditorPlateId, selection: Selection) {
+    return this.document.command({ type: "select", plate, selection });
   }
 
-  select(plate: number, selection: Selection) {
-    if (
-      !selection.distributionId ||
-      !selection.key ||
-      !Number.isInteger(selection.slots) ||
-      selection.slots < 1 ||
-      selection.slots > 256
-    )
-      return false;
-    const previous = this.#plans.get(plate) ?? empty;
-    return this.#replace(plate, { ...previous, selection: { ...selection } });
+  edit(plate: EditorPlateId, edits: PlateEdits) {
+    return this.document.command({ type: "edit", plate, edits });
   }
 
-  edit(plate: number, edits: PlateEdits) {
-    if (!validEdits(edits) || JSON.stringify(edits).length > CONTROL_BYTES) return false;
-    const previous = this.#plans.get(plate) ?? empty;
-    return this.#replace(plate, { ...previous, edits: structuredClone(edits) });
+  configure(plate: EditorPlateId, selection: Selection, overrides: Overrides) {
+    return this.document.command({ type: "configure", plate, selection, overrides });
   }
 
-  configure(plate: number, selection: Selection, overrides: Overrides) {
-    const plan = this.#plans.get(plate);
-    if (!plan?.selection || key(plan.selection) !== key(selection)) return false;
-    if (overrides.distributionId !== selection.distributionId || overrides.filaments.length !== selection.slots)
-      return false;
-    if (JSON.stringify(overrides).length > CONTROL_BYTES) return false;
-    const settings = new Map(plan.settings);
-    settings.set(key(selection), structuredClone(overrides));
-    return this.#replace(plate, { ...plan, settings });
-  }
-
-  #candidate(plate: number, adapter: Adapter<unknown>) {
-    const plan = this.#plans.get(plate);
-    if (!plan?.selection || !this.available(plate) || key(plan.selection) !== key(adapter.selection))
+  #candidate(plate: EditorPlateId, adapter: Adapter<unknown>) {
+    const untilEdited = this.untilEdited(plate);
+    if (!untilEdited) return refused("selection");
+    const plan = this.document.read(plate)?.plan;
+    if (!plan?.selection || selectionKey(plan.selection) !== selectionKey(adapter.selection))
       return refused("selection");
     if (plan.selection.slots !== plan.edits.materials.length) return refused("material");
     const overrides = native(plan, plan.selection);
@@ -174,26 +123,40 @@ export class PlatePlans {
     return {
       status: "selected" as const,
       selection: plan.selection,
-      revision: plan.revision,
+      revision: this.document.revision(plate),
       edits: plan.edits,
       overrides,
+      untilEdited,
     };
   }
 
-  async prepare<T>(plate: number, adapter: Adapter<T>) {
-    const candidate = this.#candidate(plate, adapter);
-    if (candidate.status === "refused") return candidate;
-    const { selection, revision, edits, overrides } = candidate;
-    const request = { limits: adapter.limits, edits, local: Object.keys(overrides.local) };
+  #begin(plate: EditorPlateId, untilEdited: AbortSignal) {
     const operation = new AbortController();
-    const current = () => this.available(plate) && !operation.signal.aborted;
+    const signal = AbortSignal.any([operation.signal, untilEdited]);
+    const current = () => !signal.aborted && this.document.read(plate) !== undefined;
     this.#pending.get(plate)?.abort();
     this.#pending.set(plate, operation);
+    signal.addEventListener(
+      "abort",
+      () => {
+        if (this.#pending.get(plate) === operation) this.#pending.delete(plate);
+      },
+      { once: true },
+    );
+    return { signal, current };
+  }
+
+  async prepare<T>(plate: EditorPlateId, adapter: Adapter<T>) {
+    const candidate = this.#candidate(plate, adapter);
+    if (candidate.status === "refused") return candidate;
+    const { selection, revision, edits, overrides, untilEdited } = candidate;
+    const request = { limits: adapter.limits, edits, local: Object.keys(overrides.local) };
+    const { signal, current } = this.#begin(plate, untilEdited);
     try {
       const input = inputAnswer(await this.capture(plate, request));
       if (!current()) return refused("stale");
       if (typeof input === "string") return refused(input);
-      const result = await adapter.validate(input, structuredClone(overrides), operation.signal);
+      const result = await adapter.validate(input, structuredClone(overrides), signal);
       if (!current()) return refused("stale");
       if (result.status === "refused") return result;
       return Object.freeze({
@@ -204,7 +167,7 @@ export class PlatePlans {
         selection: Object.freeze({ ...selection }),
         checked: result.checked,
         current,
-        signal: operation.signal,
+        signal,
       });
     } catch {
       return refused(current() ? "unavailable" : "stale");
@@ -213,10 +176,6 @@ export class PlatePlans {
 
   close() {
     for (const operation of this.#pending.values()) operation.abort();
-    for (const revision of this.#revisions.values()) revision.abort();
-    this.#revisions.clear();
     this.#pending.clear();
-    this.#plans.clear();
-    this.invalidateServer = undefined;
   }
 }

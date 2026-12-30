@@ -1,4 +1,5 @@
 import { html, nothing, type TemplateResult } from "lit";
+import type { EditorPlateId } from "../../open/editor-document";
 import type { OpenModel } from "../../open/open-model";
 import type { PlatePreview, SourceSettings } from "../../open/preview";
 import type { Item, Notice, Ready } from "../../open/worker-side";
@@ -8,7 +9,7 @@ import { warningsFor } from "./open-warnings";
 import { type Panel, Panels } from "./panels";
 import { serverChoice, serverPanel, sliceStatus } from "./server-slice";
 
-type Plate = Ready["plates"][number];
+type Plate = OpenModel["plates"][number];
 const numberOf = (plate: Plate) => String(plate.number).padStart(2, "0");
 
 // Keep the selection and dismissals with this browser copy, not with the page or the file name.
@@ -45,7 +46,7 @@ class Plates {
   #dismissedNotes = false;
   readonly #notes: Notice[] = [];
   #parts: Item[] = [];
-  #selected: Plate | undefined;
+  #selected: EditorPlateId | undefined;
   #readingParts = false;
   #readingNotes = false;
   #preview: PlatePreview | undefined;
@@ -59,36 +60,40 @@ class Plates {
     private readonly model: OpenModel,
     private readonly ready: Ready,
   ) {
-    const [first] = ready.plates;
-    if (first) this.#select(first);
+    this.sync();
     if (ready.notes) void this.#moreNotes();
   }
 
-  #select(plate: Plate) {
+  sync() {
+    const plates = this.model.plates;
+    if (plates.some(({ id }) => id === this.#selected)) this.update?.();
+    else this.#select(plates[0]?.id);
+  }
+
+  #select(plate: EditorPlateId | undefined) {
     if (this.#selected === plate) return;
     this.#parts = [];
     this.#selected = plate;
     this.#readingParts = false;
     this.#preview = undefined;
-    this.server?.selectPlate(plate.number);
+    this.server?.selectPlate(plate);
     void this.#readPreview();
-    if (plate.items) void this.#moreParts();
+    if (this.selected?.items) void this.#moreParts();
     this.update?.();
   }
 
   get preview() {
     return this.#preview;
   }
-
-  get selectedPlate() {
-    return this.#selected?.number;
+  get selected() {
+    return this.model.plates.find(({ id }) => id === this.#selected);
   }
 
   get downloadContext() {
     const saved = this.model.library?.saved;
     return {
       source: saved ? `${saved.projectTitle} / ${saved.fileName} / Revision ${saved.revision}` : this.model.name,
-      plates: this.ready.plates,
+      plates: this.model.plates,
     };
   }
 
@@ -96,12 +101,12 @@ class Plates {
     const plate = this.#selected;
     if (!plate || this.#readingPreview) return;
     this.#readingPreview = true;
-    const answer = await this.model.preview(plate.number);
+    const answer = await this.model.preview(plate);
     this.#readingPreview = false;
-    if (!answer) return;
-    this.#settings = answer.settings;
     // A single bounded geometry copy may be in flight. Skip intermediate plate clicks.
     if (plate !== this.#selected) return this.#readPreview();
+    if (!answer) return;
+    this.#settings = answer.settings;
     this.#preview = answer.result;
     this.update?.();
   }
@@ -117,7 +122,7 @@ class Plates {
     if (!this.#selected || this.#readingParts) return;
     this.#readingParts = true;
     this.update?.();
-    const rows = await this.model.items(this.#selected.number, parts.length);
+    const rows = await this.model.items(this.#selected, parts.length);
     // A later selection, even of the same plate, has its own list.
     if (!rows || parts !== this.#parts) return;
     parts.push(...rows);
@@ -137,14 +142,14 @@ class Plates {
   };
 
   #plate(plate: Plate) {
-    const selected = this.#selected === plate;
+    const selected = this.#selected === plate.id;
     const label = plate.name ? `Plate ${numberOf(plate)} ${plate.name}` : `Plate ${numberOf(plate)}`;
     return html`
       <button type="button" class="slicer-page-plate" aria-pressed=${selected}
-        aria-label=${label} @click=${() => this.#select(plate)}>
+        aria-label=${label} @click=${() => this.#select(plate.id)}>
         <span>${plate.name ? `${numberOf(plate)}　${plate.name}` : `Plate ${numberOf(plate)}`}</span>
         <span class="slicer-page-caption">${plate.items}</span>
-        <span class="slicer-page-caption">${sliceStatus(this.server, plate.number)}</span>
+        <span class="slicer-page-caption">${sliceStatus(this.server, plate.id)}</span>
       </button>
       ${selected ? this.#list(plate) : nothing}`;
   }
@@ -165,7 +170,6 @@ class Plates {
     this.#dismissedNotes = true;
     this.update?.();
   };
-
   #toggleButton(panel: Panel) {
     const shown = this.panels.shows(panel);
     return html`<button type="button" class="chip" data-panel=${panel} aria-expanded=${shown}
@@ -193,7 +197,6 @@ class Plates {
       <p class="slicer-page-caption slicer-page-source">${this.ready.format.toUpperCase()} · ${this.model.library ? "Library revision" : "Local file"}</p>
     </section>`;
   }
-
   #noticePanel() {
     return html`<div class="slicer-page-notices" aria-busy=${this.#readingNotes}>
       ${warningsFor(this.model, this.ready)?.banner() ?? nothing}
@@ -205,10 +208,9 @@ class Plates {
       }
     </div>`;
   }
-
   render(viewport: TemplateResult, download: TemplateResult | typeof nothing, totals: TemplateResult | typeof nothing) {
-    const plate = this.#selected;
-    const saved = this.model.library?.saved;
+    const { selected: plate, model } = this;
+    const saved = model.library?.saved;
     return html`
       <div class="slicer-page-editor">
       <div class="slicer-page-tools" role="group" aria-label="Side panels">
@@ -220,7 +222,7 @@ class Plates {
           this.panels.shows("plates")
             ? html`<section class="slicer-page-panel slicer-page-fades" aria-label="Plates and parts">
           <h2 class="slicer-page-name">Plates & parts</h2>
-          ${this.ready.plates.map((entry) => this.#plate(entry))}
+          ${this.model.plates.map((entry) => this.#plate(entry))}
           ${totals}
           <div class="slicer-page-source">
             <span class="slicer-page-caption">Source</span>
@@ -232,7 +234,7 @@ class Plates {
         }
         ${this.panels.shows("settings") ? this.#settingsPanel() : nothing}
         ${this.#noticePanel()}
-        ${serverPanel(this.server, plate?.number, download)}
+        ${serverPanel(this.server, plate, download)}
       </div>
       </div>
       <footer class="slicer-page-status">
