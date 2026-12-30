@@ -56,7 +56,11 @@ export function generalPane(
   context: SectionContext,
   privateAccounts: HTMLElement | undefined,
   view: StoreView | undefined,
+  personal: boolean,
 ) {
+  if (personal && context.visible && !context.ingressPath) {
+    return html`<settings-people .personal=${true} .settings=${context}></settings-people>`;
+  }
   const stores = storeView(context, view);
   const visible = context.visible && !stores;
   return html`<div ?hidden=${!visible}>${general({ ...context, visible }, privateAccounts)}</div>
@@ -95,9 +99,18 @@ function general(context: SectionContext, privateAccounts: HTMLElement | undefin
 }
 
 function identity(context: SectionContext, ingress: boolean, localAdmin: boolean) {
+  if (ingress) return nothing;
   return html`
     ${localAdmin ? html`<settings-sign-in .settings=${context}></settings-sign-in>` : nothing}
-    ${ingress ? nothing : html`<settings-people .settings=${context}></settings-people>`}
+    ${
+      localAdmin
+        ? html`<settings-people .settings=${context}></settings-people>`
+        : html`<section class="settings-page-card" id="people" tabindex="-1" aria-labelledby="settings-your-sign-in-entry">
+            <h2 class="settings-page-card-title" id="settings-your-sign-in-entry">Your sign-in</h2>
+            <p>Manage your passkeys and linked accounts.</p>
+            <a class="link-chip" href="/settings?view=your-sign-in">Manage your sign-in</a>
+          </section>`
+    }
   `;
 }
 
@@ -144,11 +157,16 @@ export function settingsHeader(
   active: Category,
   visible: ReadonlySet<Category>,
   view: StoreView | undefined,
+  personal: boolean,
 ) {
   return html`
     <header class="heading settings-page-header">
       <div><h1 class="settings-page-title">Settings</h1></div>
-      ${storesBack(context, view)}
+      ${
+        personal && !context.ingressPath
+          ? html`<a class="link-chip" href="/settings#people"><span aria-hidden="true">‹</span> General</a>`
+          : storesBack(context, view)
+      }
     </header>
     <nav class="settings-page-categories" aria-label="Settings categories">
       ${categories.map(({ id, label }) =>

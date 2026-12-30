@@ -3,6 +3,7 @@
 use axum::Json;
 use axum::Router;
 use axum::extract::Path;
+use axum::extract::Query as QueryParams;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::http::StatusCode;
@@ -11,7 +12,7 @@ use axum::routing::get;
 use axum::routing::post;
 use prism3d_host_db::{Engine, Pool, now, query_pool, query_tx};
 use sea_query::{Expr, ExprTrait, JoinType, Order, Query};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::types::Json as StoredJson;
 use sqlx::types::chrono::DateTime;
 use sqlx::types::chrono::Utc;
@@ -80,13 +81,28 @@ struct Invite {
     expires_at: DateTime<Utc>,
 }
 
-async fn people(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Json<People>> {
+#[derive(Deserialize)]
+struct PeopleQuery {
+    scope: Option<PeopleScope>,
+}
+
+#[derive(Deserialize)]
+enum PeopleScope {
+    #[serde(rename = "self")]
+    Own,
+}
+
+async fn people(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    QueryParams(query): QueryParams<PeopleQuery>,
+) -> ApiResult<Json<People>> {
     let access = permissions::current(&state, &headers)
         .await
         .map_err(internal("people access"))?
         .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
     let you = access.profile();
-    let admin = access.allows(Action::Administer);
+    let admin = query.scope.is_none() && access.allows(Action::Administer);
     let mut people = visible_people(&state.pool, you, admin)
         .await
         .map_err(internal("people"))?;
