@@ -7,6 +7,7 @@ import { html, LitElement } from "lit";
 import { OtherEngine, raised, sketched, types } from "../../../build/__tests__/steps";
 import { EMPTY_DESIGN } from "../../../design/design";
 import { freshStorage } from "../../../drafts/__tests__/fresh";
+import { rememberFormat } from "../../../export/preference";
 import { revision } from "../../../open/__tests__/library";
 import { LocalWorker } from "../../../open/__tests__/workers";
 import { OpenDesign } from "../../../open/open-design";
@@ -213,7 +214,8 @@ test(
     expect(page.getByText("Sensor case.cad · Last saved result · Revision 3")).toBeTruthy();
     expect(page.getByText("Opening revision 3…")).toBeTruthy();
     expect(page.queryByRole("checkbox", { hidden: true })).toBeNull();
-    host.opening.resolve({ design: copy, seen: 1, bodies: [{ id: "s_plate/1", name: "Plate" }], revision, close });
+    const bodies = [{ id: "s_plate/1", name: "Plate" }];
+    host.opening.resolve({ design: copy, seen: 1, bodies, isMesh: false, revision, close });
     await ready();
     expect(box("Plate").checked).toBe(true);
     expect(page.queryByText("Opening revision 3…")).toBeNull();
@@ -240,9 +242,47 @@ test(
     await exporting();
     await press("Cancel");
     const close = mock(() => undefined);
-    host.opening.resolve({ design: host.design as OpenDesign, seen: 1, bodies: [], revision, close });
+    host.opening.resolve({ design: host.design as OpenDesign, seen: 1, bodies: [], isMesh: false, revision, close });
     await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
     expect(dialog()).toBeNull();
+  },
+  slow,
+);
+
+test(
+  "a design cut from a downloaded mesh has no STEP, and says why",
+  async () => {
+    rememberFormat("step");
+    const { host, page, button, press, exporting, ready } = await changedSince();
+    const copy = new OpenDesign("Sensor case", plate, {}, start);
+    await built(copy);
+    await exporting();
+    expect(button("STEP").getAttribute("aria-pressed")).toBe("true");
+    const bodies = [{ id: "s_plate/1", name: "Plate" }];
+    host.opening.resolve({ design: copy, seen: 1, bodies, isMesh: true, revision, close: () => copy.close() });
+    await ready();
+
+    expect(button("3MF").getAttribute("aria-pressed")).toBe("true");
+    expect(button("STEP")).toHaveProperty("disabled", true);
+    expect(page.getByText("STEP is unavailable because this design was cut from a downloaded mesh.")).toBeTruthy();
+    expect(page.getByLabelText("Mesh detail")).toBeTruthy();
+    await press("STL");
+    await ready();
+    expect(button("STL").getAttribute("aria-pressed")).toBe("true");
+    expect(button("STEP")).toHaveProperty("disabled", true);
+  },
+  slow,
+);
+
+test(
+  "a design of exact solids offers STEP and says nothing about it",
+  async () => {
+    const { page, button, exporting, ready } = await edit();
+    await exporting();
+    await ready();
+
+    expect(button("STEP")).toHaveProperty("disabled", false);
+    expect(page.queryByText(/STEP is unavailable/)).toBeNull();
   },
   slow,
 );

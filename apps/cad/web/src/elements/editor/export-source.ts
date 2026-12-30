@@ -1,7 +1,9 @@
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
+import type { StepTypes } from "../../design/step-types";
 import type { ExportBody } from "../../export/write";
 import { OpenDesign } from "../../open/open-design";
 import { nameOf, readSaved, type SavedDesign } from "../../open/saved-design";
+import { STEP_TYPES } from "../../step-types";
 import { namedBodies } from "./bodies";
 
 /** The built design a file is written from. */
@@ -10,6 +12,8 @@ export interface ExportSource {
   /** The view of that design the bodies are in. */
   readonly seen: number;
   readonly bodies: readonly ExportBody[];
+  /** A step that is on made triangles, so there are no exact solids for STEP. */
+  readonly isMesh: boolean;
   /** Set when it is the revision in Library and not what the editor shows. */
   readonly revision?: SavedDesign;
   /** Lets go of a design that was opened only for this. */
@@ -26,14 +30,15 @@ export function canExport(design: OpenDesign) {
   return exportsSaved(design) || (!isBuilding && Boolean(view?.bodies.length));
 }
 
-function shownOf(design: OpenDesign, close: () => void = () => undefined): ExportSource | undefined {
-  const { view } = design.shown;
+function shownOf(design: OpenDesign, types: StepTypes, close: () => void = () => undefined): ExportSource | undefined {
+  const { view, state } = design.shown;
   if (!view?.bodies.length) return undefined;
-  return { design, seen: view.number, bodies: namedBodies(design.shown), close };
+  const isMesh = state.design.steps.some((step) => step.enabled && types.find(step)?.mesh === true);
+  return { design, seen: view.number, bodies: namedBodies(design.shown), isMesh, close };
 }
 
-/** What the editor shows. */
-export const shownSource = (design: OpenDesign) => shownOf(design);
+/** What the editor shows. `types` are the steps this page can run. */
+export const shownSource = (design: OpenDesign, types: StepTypes = STEP_TYPES) => shownOf(design, types);
 
 /** Settles once nothing is building, with whether every step worked. */
 function built(design: OpenDesign) {
@@ -57,11 +62,12 @@ export async function savedSource(
   runtime: BrowserRuntime,
   revision: SavedDesign,
   open = (name: string, file: Blob) => new OpenDesign(name, file),
+  types: StepTypes = STEP_TYPES,
 ): Promise<ExportSource | undefined> {
   const file = await readSaved(runtime, revision);
   if (!(file instanceof Blob)) return undefined;
   const design = open(nameOf(revision.fileName), file);
-  const source = !(await design.opened) && (await built(design)) && shownOf(design, () => design.close());
+  const source = !(await design.opened) && (await built(design)) && shownOf(design, types, () => design.close());
   if (!source) design.close();
   return source ? { ...source, revision } : undefined;
 }

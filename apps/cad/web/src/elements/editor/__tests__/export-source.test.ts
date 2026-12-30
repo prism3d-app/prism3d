@@ -1,8 +1,9 @@
 import { beforeEach, expect, test } from "bun:test";
 import { BrowserRuntime, type FetchApi } from "@prism3d/shared/runtime";
 import { waitFor } from "@testing-library/dom";
-import { OtherEngine, raised, sketched, types } from "../../../build/__tests__/steps";
+import { kinds, OtherEngine, raised, sketched, types } from "../../../build/__tests__/steps";
 import { EMPTY_DESIGN } from "../../../design/design";
+import { StepTypes } from "../../../design/step-types";
 import { freshStorage } from "../../../drafts/__tests__/fresh";
 import { revision } from "../../../open/__tests__/library";
 import { LocalWorker } from "../../../open/__tests__/workers";
@@ -91,3 +92,32 @@ test("a design with nothing built has nothing to export", async () => {
   expect(shownSource(empty)).toBeUndefined();
   empty.close();
 });
+
+test(
+  "a design with a step that makes triangles is a mesh, unless that step is off",
+  async () => {
+    const meshTypes = new StepTypes(
+      kinds.map((kind) => (kind.type === "sketch" ? { ...kind, mesh: true as const } : kind)),
+    );
+    const design = new OpenDesign("Scan", plate, {}, start);
+    await waitFor(() => expect(canExport(design)).toBe(true));
+
+    expect(shownSource(design)?.isMesh).toBe(false);
+    expect(shownSource(design, meshTypes)?.isMesh).toBe(true);
+
+    const spare = { ...sketched("s_spare", "50 mm", "5 mm"), enabled: false };
+    const solid = new StepTypes(
+      kinds.map((kind) => (kind.type === "extrude" ? kind : { ...kind, mesh: true as const })),
+    );
+    const other = new OpenDesign("Scan", { ...plate, steps: [...plate.steps, spare] }, {}, start);
+    await waitFor(() => expect(canExport(other)).toBe(true));
+    expect(shownSource(other, solid)?.isMesh).toBe(true);
+    const offOnly = new StepTypes(
+      kinds.map((kind) => (kind.type === "slot" ? { ...kind, mesh: true as const } : kind)),
+    );
+    expect(shownSource(other, offOnly)?.isMesh).toBe(false);
+    design.close();
+    other.close();
+  },
+  slow,
+);

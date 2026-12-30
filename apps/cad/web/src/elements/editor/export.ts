@@ -1,8 +1,10 @@
 import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
 import { html, nothing, type ReactiveController, type ReactiveControllerHost } from "lit";
+import type { StepTypes } from "../../design/step-types";
 import { download, lastFormat, rememberFormat } from "../../export/preference";
 import type { ExportFile } from "../../export/write";
 import type { OpenDesign } from "../../open/open-design";
+import { STEP_TYPES } from "../../step-types";
 import { type ExportChoices, type ExportView, exportDialog } from "./export-dialog";
 import { madeWith, type SaveForm, saveForm } from "./export-save";
 import { canExport, type ExportSource, exportsSaved, savedSource, shownSource } from "./export-source";
@@ -30,6 +32,7 @@ export class CadExport implements ReactiveController {
   constructor(
     private readonly host: Host,
     private readonly openSaved = savedSource,
+    private readonly types: StepTypes = STEP_TYPES,
   ) {
     host.addController(this);
   }
@@ -107,7 +110,7 @@ export class CadExport implements ReactiveController {
     const choices = { format: lastFormat(), bodies: new Set<string>(), unit: "mm", detail: "fine" } as const;
     this.#hasMenu = false;
     if (design.saved) void this.#loadForm();
-    if (!exportsSaved(design)) return this.#from({ ...choices, source: "opening" }, shownSource(design));
+    if (!exportsSaved(design)) return this.#from({ ...choices, source: "opening" }, shownSource(design, this.types));
     this.#show({ ...choices, source: "opening" });
     void this.#openSaved(design);
   };
@@ -139,9 +142,10 @@ export class CadExport implements ReactiveController {
     void this.#make(this.#view);
   }
 
-  /** Every body is chosen to begin with. */
+  /** Every body is chosen to begin with. A design made of triangles starts on 3MF, whatever was used last. */
   #from(view: ExportView, source: ExportSource | undefined) {
-    this.#show({ ...view, source: source ?? "failed", bodies: new Set(source?.bodies.map(({ id }) => id)) });
+    const format = source?.isMesh && view.format === "step" ? "3mf" : view.format;
+    this.#show({ ...view, format, source: source ?? "failed", bodies: new Set(source?.bodies.map(({ id }) => id)) });
   }
 
   #choose = (change: Partial<ExportChoices>) => {

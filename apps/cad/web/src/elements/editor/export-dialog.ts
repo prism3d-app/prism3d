@@ -121,6 +121,7 @@ export function exportDialog(design: OpenDesign, view: ExportView, actions: Acti
   const { choose, download, cancel, save } = actions;
   const { source, format, bodies, unit, detail, made } = view;
   const ready = typeof source === "object";
+  const isMesh = ready && source.isMesh;
   return html`
     <div class="cad-editor-export-group">
       <h2 id="cad-editor-export-title" class="cad-editor-export-title">Export design</h2>
@@ -131,9 +132,16 @@ export function exportDialog(design: OpenDesign, view: ExportView, actions: Acti
       <div class="cad-editor-export-row">
         ${formats.map(
           ([value, name]) => html`<button type="button" class="chip" aria-pressed=${value === format}
-            @click=${() => choose({ format: value })}>${name}</button>`,
+            ?disabled=${value === "step" && isMesh} @click=${() => choose({ format: value })}>${name}</button>`,
         )}
       </div>
+      ${
+        isMesh
+          ? html`<p class="cad-editor-export-unavailable">
+              STEP is unavailable because this design was cut from a downloaded mesh.
+            </p>`
+          : nothing
+      }
     </div>
     ${ready ? bodyChoices(source.bodies, bodies, choose) : nothing}
     ${
