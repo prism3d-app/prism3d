@@ -118,6 +118,16 @@ function constrain(
   return true;
 }
 
+function solved<T extends Segment>(segment: T, line: Line | undefined) {
+  if (!line) return segment;
+  const fixed = segment.driving === "length" || segment.driving === "both";
+  return {
+    ...segment,
+    length: fixed ? segment.length : line.size.value,
+    angle: line.fixedAngle ? segment.angle : line.angle,
+  };
+}
+
 /** Solve the untrimmed author segments, before constructing any derived or rounded edges. */
 export function solveLines<T extends Segment>(segments: readonly T[], relations: readonly Relation[] = []) {
   if (!relations.length) return segments;
@@ -129,14 +139,5 @@ export function solveLines<T extends Segment>(segments: readonly T[], relations:
     if (!constrain(lines, relation, directions, distances)) return undefined;
   }
   if (!directions.solve() || !solveDistances(distances, lines.values())) return undefined;
-  return segments.map((segment) => {
-    const line = lines.get(segment.id);
-    if (!line) return segment;
-    const fixed = segment.driving === "length" || segment.driving === "both";
-    return {
-      ...segment,
-      length: fixed ? segment.length : line.size.value,
-      angle: line.fixedAngle ? segment.angle : line.angle,
-    };
-  });
+  return segments.map((segment) => solved(segment, lines.get(segment.id)));
 }

@@ -1,6 +1,7 @@
 import { cross, difference, dot, length } from "../../engine/flat";
 import { SAME } from "../../engine/outline";
 import type { LineCurve } from "../../engine/profile";
+import type { RectangleInput } from "../../sketch/rectangle";
 import type { LineRelation } from "../../sketch/relations";
 import { type DimensionTarget, dimensionGeometry } from "./dimension-draft";
 import { angleText, lengthText } from "./path-draft";
@@ -50,7 +51,18 @@ export function connected(pair: Pair) {
 
 const along = (edge: Edge) => difference(edge.curve.to, edge.curve.from);
 
-export function separation({ first, second }: Pair) {
+function straightBetween({ draft, first, second }: Pair) {
+  if (draft.input.shape !== "path") return true;
+  const { segments } = draft.input;
+  const at = (edge: Edge) => segments.findIndex(({ id }) => id === edge.curve.item);
+  const a = at(first);
+  const b = at(second);
+  return segments.slice(Math.min(a, b) + 1, Math.max(a, b)).every((segment) => segment.kind === "line");
+}
+
+export function separation(pair: Pair) {
+  if (!straightBetween(pair)) return undefined;
+  const { first, second } = pair;
   const a = along(first);
   const b = along(second);
   if (Math.abs(cross(a, b)) > SAME * length(a) * length(b)) return undefined;
@@ -79,6 +91,11 @@ export function initialMeasure(pair: Pair, kind: Measure) {
   return lengthText(separation(pair) ?? 0);
 }
 
+function master(input: RectangleInput, first: Edge) {
+  if (input.driving === "both") return input.width === input.height ? "width" : undefined;
+  return input.driving ?? (first.field === "width" ? "width" : "height");
+}
+
 function rectangleChange({ draft, first }: Pair, kind: Relation["kind"], value: string) {
   if (draft.phase !== "draw" || draft.input.shape !== "rectangle") return undefined;
   const { input } = draft;
@@ -86,9 +103,8 @@ function rectangleChange({ draft, first }: Pair, kind: Relation["kind"], value: 
     const field = first.field === "width" ? "height" : "width";
     return { ...draft, input: editedSize(input, field, value) };
   }
-  if (input.driving === "both" && input.width !== input.height) return undefined;
-  const equalSides =
-    input.driving === "both" ? "width" : (input.driving ?? (first.field === "width" ? "width" : "height"));
+  const equalSides = master(input, first);
+  if (!equalSides) return undefined;
   const size = input[equalSides];
   return {
     ...draft,

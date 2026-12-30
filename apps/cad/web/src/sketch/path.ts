@@ -1,12 +1,18 @@
 import type { Design } from "../design/design";
 import { evaluate, type Values } from "../design/formula/evaluate";
-import { parameterValues } from "../design/formula/parameters";
 import { arcCurve, radialPoint } from "../engine/arc";
 import { bezierCurve } from "../engine/bezier";
 import type { ArcCurve, BezierCurve, Flat, Plane, Profile } from "../engine/engine";
 import { SAME } from "../engine/outline";
 import { type LineCurve, usableLine } from "../engine/profile";
-import { invalidLineConstraint, type LineSegment, lineEnd, MAX_LINE_SEGMENTS, readLineSegment } from "./line";
+import {
+  chainOrigin,
+  invalidLineConstraint,
+  type LineSegment,
+  lineEnd,
+  MAX_LINE_SEGMENTS,
+  readLineSegment,
+} from "./line";
 import { type LineRelation, readRelations } from "./relations";
 import { type CornerRound, readRounds, roundedCurves } from "./round";
 import { solveLines } from "./solve-lines";
@@ -142,18 +148,16 @@ function readBezier(segment: BezierSegment<string>, values: Values): BezierSegme
 
 export function readPath(input: PathAt<string>, design: Design): PathShape | undefined {
   if (input.segments.length > MAX_PATH_SEGMENTS) return undefined;
-  const parameters = parameterValues(design.parameters);
-  if (!parameters.ok) return undefined;
-  const x = evaluate(input.x, "length", parameters.values);
-  const y = evaluate(input.y, "length", parameters.values);
-  if (!x.ok || !y.ok) return undefined;
+  const origin = chainOrigin(input, design);
+  if (!origin) return undefined;
+  const { x, y, values } = origin;
   const segments: PathSegment<number>[] = [];
   for (const segment of input.segments) {
-    const resolved = readSegment(segment, parameters.values);
+    const resolved = readSegment(segment, values);
     if (!resolved) return undefined;
     segments.push(resolved);
   }
-  const rounds = readRounds(input.rounds, parameters.values);
-  const relations = readRelations(input, parameters.values);
-  return rounds && relations && pathShape({ ...input, x: x.value, y: y.value, segments, rounds, relations });
+  const rounds = readRounds(input.rounds, values);
+  const relations = readRelations(input, values);
+  return rounds && relations && pathShape({ ...input, x, y, segments, rounds, relations });
 }

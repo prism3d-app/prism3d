@@ -102,20 +102,26 @@ export function readLineSegment(segment: LineSegment<string>, values: Values): L
   return length.ok && angle.ok ? { ...segment, length: length.value, angle: angle.value } : undefined;
 }
 
-export function readLine(input: LineAt<string>, design: Design) {
-  if (input.segments.length > MAX_LINE_SEGMENTS) return undefined;
+export function chainOrigin(input: Pick<LineAt<string>, "x" | "y">, design: Design) {
   const parameters = parameterValues(design.parameters);
   if (!parameters.ok) return undefined;
   const x = evaluate(input.x, "length", parameters.values);
   const y = evaluate(input.y, "length", parameters.values);
-  if (!x.ok || !y.ok) return undefined;
+  return x.ok && y.ok ? { x: x.value, y: y.value, values: parameters.values } : undefined;
+}
+
+export function readLine(input: LineAt<string>, design: Design) {
+  if (input.segments.length > MAX_LINE_SEGMENTS) return undefined;
+  const origin = chainOrigin(input, design);
+  if (!origin) return undefined;
+  const { x, y, values } = origin;
   const segments: LineSegment<number>[] = [];
   for (const segment of input.segments) {
-    const resolved = readLineSegment(segment, parameters.values);
+    const resolved = readLineSegment(segment, values);
     if (!resolved) return undefined;
     segments.push(resolved);
   }
-  const rounds = readRounds(input.rounds, parameters.values);
-  const relations = readRelations(input, parameters.values);
-  return rounds && relations && lineShape({ ...input, x: x.value, y: y.value, segments, rounds, relations });
+  const rounds = readRounds(input.rounds, values);
+  const relations = readRelations(input, values);
+  return rounds && relations && lineShape({ ...input, x, y, segments, rounds, relations });
 }

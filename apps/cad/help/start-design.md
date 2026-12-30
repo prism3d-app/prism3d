@@ -106,7 +106,8 @@ close an outline is not a separate choice.
   **Parallel** keeps their directions parallel, and **Perpendicular** keeps them at right angles.
 - **Angle** sets the included angle between two lines. At a shared corner, this is the angle
   inside the two arms, not the direction of the second line on the grid.
-- **Distance** sets the gap between parallel lines. Leave a length between them free to change.
+- **Distance** sets the gap between parallel lines. Connect them with straight lines and
+  leave a length between them free to change.
   For a rectangle, choose opposite edges to change the width or height.
 - **Make sides equal** links adjacent rectangle sides. When only one size is fixed, the other
   follows it. Editing either size then changes both.
@@ -115,6 +116,8 @@ For angle and distance, type a value or choose **Link named size**, then press E
 fixed sizes or directions conflict, the sketch stays unchanged. Choose **Keep dimensions** to
 return to drawing. Reopen **Constraints** to remove a relation. **Finish sketch** saves the
 changes together; **Undo** restores the previous sketch.
+If a named size changes and the sketch can no longer be drawn, open the failed sketch in
+**Steps**. You can remove a saved constraint by line number without picking an edge.
 
 ## Draw a Bézier curve
 

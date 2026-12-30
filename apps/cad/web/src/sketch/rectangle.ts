@@ -3,10 +3,10 @@ import { StepFailure } from "../build/failure";
 import type { Design, Step } from "../design/design";
 import { type Input, readInput } from "../design/fields";
 import { evaluate } from "../design/formula/evaluate";
-import { parameterValues } from "../design/formula/parameters";
 import type { Plane, Profile } from "../engine/engine";
 import { SAME } from "../engine/outline";
 import type { LineCurve } from "../engine/profile";
+import { chainOrigin } from "./line";
 
 export const RECTANGLE_SIDES = ["front", "right", "back", "left"] as const;
 export const RECTANGLE_CONSTRAINT_VERSION = 13;
@@ -105,18 +105,13 @@ function oppositeCorner({ x, y, width, height }: Rectangle) {
 /** Work out the plane-local lengths in millimetres for a preview. */
 export const readRectangle = (input: RectangleInput, design: Design): Rectangle | undefined => {
   if (invalidAnchor(input) || invalidEqualSides(input)) return undefined;
-  const worked = parameterValues(design.parameters);
-  if (!worked.ok) return undefined;
-  const length = (source: string) => {
-    const read = evaluate(source, LENGTH.of, worked.values);
-    return read.ok ? read.value : undefined;
-  };
-  const x = length(input.x);
-  const y = length(input.y);
-  const width = length(input.width);
-  const height = length(input.height);
-  if (x === undefined || y === undefined || width === undefined || height === undefined) return undefined;
-  const extents = equalExtents(width, height, input.equalSides);
+  const origin = chainOrigin(input, design);
+  if (!origin) return undefined;
+  const { x, y, values } = origin;
+  const width = evaluate(input.width, LENGTH.of, values);
+  const height = evaluate(input.height, LENGTH.of, values);
+  if (!width.ok || !height.ok) return undefined;
+  const extents = equalExtents(width.value, height.value, input.equalSides);
   if (!extents) return undefined;
   const rectangle = { plane: input.plane, x, y, ...extents };
   return oppositeCorner(rectangle) ? rectangle : undefined;

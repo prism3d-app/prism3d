@@ -3,7 +3,9 @@ import type { Units } from "../../design/design";
 import type { Curve } from "../../engine/engine";
 import type { LineSegment } from "../../sketch/line";
 import { type AxisActions, axisNames, type Suggestions, suggestion } from "./line-constraints";
-import { sizeIn } from "./sketch-input";
+import type { PathInput } from "./path-draft";
+import { names } from "./relation-draft";
+import { type LineInput, sizeIn } from "./sketch-input";
 
 export function suggestLine(draft: Suggestions, curve: Curve | undefined, actions: AxisActions) {
   return html`<label class="cad-editor-suggest-line">
@@ -32,6 +34,18 @@ function offerLine({ suggestionsOff, conflict }: Suggestions, curve: Curve | und
     <div class="cad-editor-sketch-actions">
       <button type="button" data-action="secondary" @click=${actions.accept}>Accept ${name} and place</button>
     </div>`;
+}
+
+/** A failed rebuild has no selectable curves. Offer removal by authored segment ID instead. */
+export function unsolvedRelations({ segments, relations }: LineInput | PathInput, actions: AxisActions) {
+  if (!relations?.length) return nothing;
+  const label = (id: string) => `Line ${segments.findIndex((segment) => segment.id === id) + 1}`;
+  return html`<p role="alert" class="cad-editor-sketch-error" data-error="unsolved-relations">
+    The sketch cannot be drawn. Check named sizes or remove a constraint.</p>
+    ${relations.map(
+      (relation) => html`<button type="button" data-action="text"
+      @click=${() => actions.removeRelation(relation)}>Remove ${names[relation.kind]} from ${label(relation.first)} and ${label(relation.second)}</button>`,
+    )}`;
 }
 
 export function placedAxes(segments: readonly (LineSegment<string> | { readonly id: string })[], actions: AxisActions) {

@@ -4,6 +4,8 @@ import type { LineCurve } from "../../engine/profile";
 import type { LineAxis, LineSegment } from "../../sketch/line";
 import type { LineDraft, LineField } from "./line-draft";
 import { angleText, lengthText, type PathDraft } from "./path-draft";
+import type { Relation } from "./relation-draft";
+import { withoutRelation } from "./relation-release";
 import { type Corner, withUnit } from "./sketch-input";
 
 type Chain = LineDraft | PathDraft;
@@ -98,6 +100,10 @@ export function axisActions<D extends Chain>(
     remove(id: string) {
       const draft = current();
       if (draft && !draft.pending) show(withoutAxis(draft, id), ".cad-editor-sketch-confirm");
+    },
+    removeRelation(relation: Relation) {
+      const draft = current();
+      if (draft && !draft.pending) show(withoutRelation(draft, relation), ".cad-editor-sketch-confirm");
     },
   };
 }

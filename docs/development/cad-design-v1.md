@@ -369,7 +369,10 @@ not list position. Generated rounds and the inferred closing line cannot be sele
 `distance` formula). The formula fields participate in normal parameter validation and renaming.
 
 Read and rebuild resolve relations before rounding. A shared vertex uses the included angle
-between the two rays out of the vertex. A distance is measured perpendicular to parallel lines.
+between the two rays out of the vertex, strictly between 0° and 180°. A positive distance is
+measured perpendicular to parallel lines and solved over intervening straight segments.
+There are at most 512 relations per sketch. Fixed directions and lengths take precedence;
+otherwise the earliest segment in a linked group supplies its initial direction or length.
 The editor previews a candidate against the whole sketch, keeping the old draft on refusal.
 Removal uses the solved, unrounded geometry to seed newly free dimensions. It does not replace
 independent driving formulas. Editing a sketch to add relations upgrades its version in the

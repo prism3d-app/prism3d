@@ -7,12 +7,16 @@ import type { LineSegment } from "../../sketch/line";
 import { readSketch } from "../../sketch/sketch";
 import { finished } from "./offset-draft";
 import { angleText, lengthText } from "./path-draft";
-import { type Relation, relationsOf } from "./relation-draft";
+import type { Relation } from "./relation-draft";
 import type { Drawing } from "./sketch-mode";
 
 function preserve(source: string, kind: "length" | "angle", value: number, values: Values) {
   const earlier = evaluate(source, kind, values);
-  if (earlier.ok && Math.abs(earlier.value - value) < SAME) return source;
+  if (earlier.ok) {
+    const delta = Math.abs(earlier.value - value);
+    const gap = kind === "angle" ? Math.min(delta % 360, 360 - (delta % 360)) : delta;
+    if (gap < SAME) return source;
+  }
   return kind === "length" ? lengthText(value) : angleText(value);
 }
 
@@ -50,21 +54,25 @@ function currentLines(draft: Exclude<Drawing, { phase: "draw" }>) {
   return lines;
 }
 
+export function withoutRelation<D extends Exclude<Drawing, { phase: "draw" }>>(draft: D, relation: Relation): D {
+  const { relations = [], ...input } = draft.input;
+  const kept = relations.filter((item) => item !== relation);
+  return { ...draft, input: kept.length ? { ...input, relations: kept } : input };
+}
+
 export function releaseRelation(draft: Drawing, relation?: Relation): Drawing {
   if (draft.phase === "draw") return releaseSides(draft);
+  if (!relation) return draft;
   const parameters = parameterValues(draft.base.design.parameters);
   if (!parameters.ok) return draft;
   const lines = currentLines(draft);
   const keep = <S extends LineSegment<string>>(segment: S) =>
     keepGeometry(segment, lines.get(segment.id), parameters.values);
-  const kept = relationsOf(draft).filter((item) => item !== relation);
-  const remaining = kept.length ? { relations: kept } : {};
-  if (draft.phase === "line") {
-    const { relations: _relations, ...input } = draft.input;
-    const segments = input.segments.map(keep);
-    return { ...draft, input: { ...input, segments, ...remaining } };
+  const next = withoutRelation(draft, relation);
+  if (next.phase === "line") {
+    const segments = next.input.segments.map(keep);
+    return { ...next, input: { ...next.input, segments } };
   }
-  const { relations: _relations, ...input } = draft.input;
-  const segments = input.segments.map((segment) => (segment.kind === "line" ? keep(segment) : segment));
-  return { ...draft, input: { ...input, segments, ...remaining } };
+  const segments = next.input.segments.map((segment) => (segment.kind === "line" ? keep(segment) : segment));
+  return { ...next, input: { ...next.input, segments } };
 }

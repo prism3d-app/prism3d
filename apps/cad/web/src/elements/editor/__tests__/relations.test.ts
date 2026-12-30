@@ -16,7 +16,7 @@ const turn = { id: "rise", length: "15 mm", angle: "90 deg" };
 const last = { id: "back", length: "8 mm", angle: "180 deg" };
 const chain = { ...base, shape: "line", segments: [first, turn, last] };
 
-async function open(input: Step["input"], version = 14) {
+async function open(input: Step["input"], version = 14, constraints = true) {
   const step: Step = { type: "sketch", id: "s_base", version, name: "Outline", enabled: true, madeBy: "person", input };
   const design = new OpenDesign(
     "Plate",
@@ -61,7 +61,7 @@ async function open(input: Step["input"], version = 14) {
   };
   const alert = () => view.getByRole("alert", { hidden: true });
   await press("Outline");
-  await press("Constraints");
+  if (constraints) await press("Constraints");
   return { design, view, editor, field, button, press, change, back, saved, finish, alert };
 }
 
@@ -252,6 +252,25 @@ test("two free lengths stay independent when their lines become perpendicular", 
   }
 });
 
+test.each(["line", "path"])(
+  "a broken saved gap on a %s can be removed without losing its driving connector",
+  async (shape) => {
+    const lines = [first, { ...turn, driving: "length" }, last];
+    const segments = shape === "line" ? lines : lines.map((line) => ({ ...line, kind: "line" }));
+    const relations = [{ kind: "distance", first: "base", second: "back", distance: "rise" }];
+    const { design, press, finish, saved, alert } = await open({ ...base, shape, segments, relations }, 15, false);
+    try {
+      expect(alert().getAttribute("data-error")).toBe("unsolved-relations");
+      await press("Remove Distance from Line 1 and Line 3");
+      await finish();
+      expect(saved()?.input).toEqual({ ...base, shape, segments });
+      await waitFor(() => expect(design.shown.failures.size).toBe(0));
+    } finally {
+      design.close();
+    }
+  },
+);
+
 test("a conflicting angle identifies the prior perpendicular relation and can be corrected", async () => {
   const perpendicular = { first: "base", second: "rise", kind: "perpendicular" };
   const { design, press, change, alert, saved, field, back } = await open({ ...chain, relations: [perpendicular] }, 15);
@@ -301,11 +320,16 @@ test("removing a mixed-path relation leaves unrelated formulas and arcs untouche
     { ...first, kind: "line", length: "rise * 2", driving: "length" },
     { ...turn, kind: "line" },
     arc,
-    { ...last, kind: "line", angle: "turn", length: "rise" },
-  ];
+    { ...last, kind: "line", angle: "turn * 6", length: "rise" },
+  ] as const;
   const relations = [{ first: "base", second: "rise", kind: "equal" }];
-  const { design, press, finish, saved } = await open({ ...base, shape: "path", segments, relations }, 15);
+  const { design, press, finish, saved, change, button } = await open(
+    { ...base, shape: "path", segments, relations },
+    15,
+  );
   try {
+    await change("Second edge", "Line 4");
+    expect(button("Distance")).toHaveProperty("disabled", true);
     await press("Remove Equal length from Line 1 and Line 2");
     await finish();
     expect(saved()?.input["segments"]).toEqual([segments[0], { ...segments[1], length: "20 mm" }, arc, segments[3]]);
