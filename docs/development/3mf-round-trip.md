@@ -180,8 +180,11 @@ available. No recentering or arrangement happens here.
 
 The [Slicer reader](../../apps/slicer/web/src/import/plates.ts) keeps the
 application string, the original transforms, and the file's own bed outline.
-It reads Bambu Studio and OrcaSlicer project JSON and PrusaSlicer INI into
-inert source settings. A profile is not active merely because it was in a file.
+It reads Bambu Studio and OrcaSlicer project JSON and PrusaSlicer's
+[`; key = value` project profile](https://github.com/prusa3d/PrusaSlicer/blob/version_2.9.2/src/libslic3r/Format/3mf.cpp#L3637-L3678)
+into inert source settings. The leading semicolon is part of PrusaSlicer's
+option syntax, not a reason to skip the setting. A profile is not active merely
+because it was in a file.
 Malformed settings and unsupported values give notices naming the original
 part. Ignore zero-area bed outlines for placement. JSON uses the standard
 parser's last value for a repeated key. The reader neither runs scripts nor

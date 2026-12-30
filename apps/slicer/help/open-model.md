@@ -14,7 +14,7 @@ Opening from Library does not create a save or edit the saved file. Select **Can
 
 ## Check the plates and parts
 
-- **3MF** keeps its plates. Choose a plate to see its parts. If two settings files describe the same profile or parts, Slicer reads the Bambu Studio or OrcaSlicer file instead of the PrusaSlicer one. The warnings list skipped settings files by name.
+- **3MF** keeps its plates. For a PrusaSlicer project, Slicer uses the saved bed shape and part positions to recover its plates. Choose a plate to see its parts. If two settings files describe the same profile or parts, Slicer reads the Bambu Studio or OrcaSlicer file instead of the PrusaSlicer one. The warnings list skipped settings files by name.
 - **STL** starts on one plate. **STEP** (`.step` or `.stp`) keeps the solid parts together on one plate, in their original positions.
 - A **Prism3D CAD** file (`.cad`) needs a current saved shape. Each body appears as a separate part. If the shape is missing or out of date, [open and save the design in CAD](help:cad.start-design) first. Choose the design again in CAD; Slicer doesn't transfer it.
 
