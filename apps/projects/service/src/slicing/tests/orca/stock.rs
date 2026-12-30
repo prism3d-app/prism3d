@@ -90,7 +90,10 @@ async fn check_stock_slice(api: &Router, plan: Value, id: Uuid, source: &Value, 
 
 async fn release(engines: impl Future<Output = Engines> + Send + 'static) -> Fixture {
     workspace_with(
-        Selection::Sqlite("slicer.sqlite3".into()),
+        (
+            JobMode::Enabled,
+            Ok(Selection::Sqlite("slicer.sqlite3".into())),
+        ),
         engines,
         None,
         |_| (),

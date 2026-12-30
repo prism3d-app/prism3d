@@ -82,19 +82,24 @@ function markedItems(model: Model) {
   return new Set(model.format === "stl" && model.warnings.length ? [0] : []);
 }
 
-function markedBuildItems({ source, warnings }: Project) {
-  // Paint lives on a mesh in a particular document, not necessarily the build object.
-  const paint = new Set<string>();
+function warningTargets(warnings: Project["warnings"]) {
+  // A mesh warning belongs to a particular document and leaf, not necessarily the build object.
+  const meshes = new Set<string>();
   const modifiers = new Set<number>();
   for (const row of warnings) {
-    if (row.kind === "paint") paint.add(`${row.path}:${row.object}`);
+    if (row.kind === "paint" || row.kind === "collapsed") meshes.add(`${row.path}:${row.object}`);
     if (row.kind === "modifier" && row.object !== null) modifiers.add(row.object);
   }
+  return { meshes, modifiers };
+}
+
+function markedBuildItems({ source, warnings }: Project) {
+  const { meshes, modifiers } = warningTargets(warnings);
   const marked = new Set<number>();
   for (const item of source.items) {
     if (
       modifiers.has(item.id) ||
-      item.parts.some((part) => paint.has(`${source.paths.get(part.document)}:${part.id}`))
+      item.parts.some((part) => meshes.has(`${source.paths.get(part.document)}:${part.id}`))
     ) {
       marked.add(item.index);
     }

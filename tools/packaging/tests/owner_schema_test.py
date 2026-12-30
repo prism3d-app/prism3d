@@ -55,6 +55,18 @@ class Schema(unittest.TestCase):
             with self.subTest(actual=actual):
                 self.assertEqual(check_history("production", actual), [Problem(Rule.HISTORY, "production")])
 
+    def test_slicer_requires_both_browser_preferences_and_their_migration(self) -> None:
+        baseline = "_sqlx_migrations\nslice_history\nslice_jobs\nslice_plates\nslice_preferences\n"
+        self.assertEqual(check_schema("slicer", baseline + "slice_browser_engines\n"), [])
+        self.assertEqual(
+            check_schema("slicer", baseline),
+            [Problem(Rule.SCHEMA, "slicer: missing ['slice_browser_engines'], unexpected []")],
+        )
+        first = f"1|t|{'a' * 96}\n"
+        self.assertEqual(check_history("slicer", first + f"2|t|{'b' * 96}\n"), [])
+        for history in (first, first + f"2|f|{'b' * 96}\n"):
+            self.assertEqual(check_history("slicer", history), [Problem(Rule.HISTORY, "slicer")])
+
     def test_machines_requires_all_migrations_through_maintenance_part_use(self) -> None:
         checksum = "a" * 96
         old = "".join(f"{version}|t|{checksum}\n" for version in range(1, 10))

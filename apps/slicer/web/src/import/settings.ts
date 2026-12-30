@@ -6,6 +6,7 @@ export type Settings = ReadonlyMap<string, Setting | readonly Setting[]>;
 export type Point = readonly [number, number];
 export type Bed = readonly Point[];
 export type Warning =
+  | { readonly kind: "collapsed"; readonly path: string; readonly object: number; readonly count: number }
   | {
       readonly kind: "paint";
       readonly path: string;
@@ -79,19 +80,30 @@ function profileValues(bytes: Uint8Array, path: string, format: "json" | "ini", 
   return values;
 }
 
+// Keep these source files intact. None is a replacement for a profile or object table.
+const unsupportedSettings = [
+  "metadata/prusaslicer3_project.json",
+  "metadata/layer_heights_profile.txt",
+  "metadata/layer_config_ranges.xml",
+  "metadata/custom_gcode_per_layer.xml",
+  "metadata/slic3r_pe_layer_heights_profile.txt",
+  "metadata/prusa_slicer_layer_config_ranges.xml",
+  "metadata/prusa_slicer_custom_gcode_per_print_z.xml",
+];
+
 /** Prefer the Bambu/Orca file for each role, but account for every recognized project part. */
 export function projectParts({ metadata }: Model, warnings: Warning[]) {
   const json = metadata.get("metadata/project_settings.config");
   const ini = metadata.get("metadata/slic3r_pe.config");
   const model = metadata.get("metadata/model_settings.config");
   const prusaModel = metadata.get("metadata/slic3r_pe_model.config");
-  const unsupported = metadata.get("metadata/prusaslicer3_project.json");
-  for (const skipped of [json && ini, model && prusaModel, unsupported]) {
+  const unsupported = unsupportedSettings.map((path) => metadata.get(path));
+  for (const skipped of [json && ini, model && prusaModel, ...unsupported]) {
     if (skipped) warnings.push({ kind: "settings", path: skipped.path, key: null });
   }
   const profile = json ? { ...json, format: "json" as const } : ini && { ...ini, format: "ini" as const };
   const table = model ?? prusaModel;
-  return { profile, table, isSlicerProject: [profile, table, unsupported].some(Boolean) };
+  return { profile, table, isSlicerProject: [profile, table, ...unsupported].some(Boolean) };
 }
 
 export type ProjectParts = ReturnType<typeof projectParts>;

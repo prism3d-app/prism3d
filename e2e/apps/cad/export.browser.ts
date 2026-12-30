@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { buffer } from "node:stream/consumers";
 import { expect, type Page, test } from "@playwright/test";
 import { userSession } from "../session";
 
@@ -46,7 +46,7 @@ async function downloaded(page: Page, dialog: ReturnType<Page["getByRole"]>) {
   await button.press("Enter");
   const file = await download;
   await expect(dialog).toHaveCount(0);
-  return { name: file.suggestedFilename(), bytes: await readFile(await file.path()) };
+  return { name: file.suggestedFilename(), bytes: await buffer(await file.createReadStream()) };
 }
 
 test("the keyboard exports a body as 3MF, then as an STL in inches, and the next export starts on the format used last", async ({

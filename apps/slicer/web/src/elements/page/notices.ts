@@ -32,7 +32,7 @@ function description(row: Notice) {
     case "step-lines":
       return html`<span class="slicer-page-caption">Lines and points were left out.</span>`;
     case "settings":
-      return `Couldn’t read ${row.key ?? "settings"} in ${row.path}.`;
+      return html`Couldn’t read ${row.key ?? "settings"} in <bdi>${row.path}</bdi>.`;
     case "layout":
       return `Check placement on ${row.plates.length === 1 ? "plate" : "plates"} ${row.plates.join(", ")}. The layout couldn’t be verified.`;
     case "feature":
@@ -41,8 +41,10 @@ function description(row: Notice) {
       return `Couldn’t read modifier settings${row.object === null ? "" : ` for object ${row.object}`}.`;
     case "paint":
       return `Object ${row.object} in ${row.path}: couldn’t read ${row.attribute} on ${row.count} ${row.count === 1 ? "face" : "faces"}.`;
-    case "collapsed":
-      return `${row.count === 1 ? "1 collapsed triangle was" : `${row.count} collapsed triangles were`} left out.`;
+    case "collapsed": {
+      const message = `${row.count === 1 ? "1 collapsed triangle was" : `${row.count} collapsed triangles were`} left out.`;
+      return "path" in row ? html`Object ${row.object} in <bdi>${row.path}</bdi>: ${message}` : message;
+    }
     case "stl-attributes":
       return "STL triangle attributes were left out.";
     default:

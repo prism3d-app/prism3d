@@ -22,6 +22,7 @@ const assembled = `${mesh(1, first)}${mesh(2, first + second)}
     <component objectid="1"/>
   </components></object>`;
 const volumes = mesh(3, first + collapsed + second);
+const omitted = { kind: "collapsed", path: "3D/build.model", object: 3, count: 1 } as const;
 const bam = "Metadata/model_settings.config";
 const prusa = "Metadata/Slic3r_PE_model.config";
 const plate = (number: number, copy: number) => `<plate>
@@ -133,7 +134,7 @@ test.each([
   const [body, modifier] = result.objects.get(3)?.volumes ?? [];
   expect(body).toMatchObject({ role: "model", first: 0, count: 1, name: "Faces 0" });
   expect(modifier).toMatchObject({ role: expected, first: 1, count: 1, name: "Faces 2" });
-  expect(result.warnings).toEqual([]);
+  expect(result.warnings).toEqual([omitted]);
 });
 
 test("the modifier flag in a Prusa volume is distinct from a regular part", async () => {
@@ -148,6 +149,7 @@ test("face boundaries in a later Prusa volume count only retained faces from pre
   const settings = `<object id="3">${range(0, 1, "ModelPart")}${range(2, 5, "NegativeVolume")}${range(6, 6, "SupportBlocker")}</object>`;
   const result = await project(model, settings, prusa);
   expect(result.source.items[0]?.parts[0]?.mesh.skippedFaces).toEqual(new Uint32Array([0, 3, 4]));
+  expect(result.warnings).toEqual([{ ...omitted, count: 3 }]);
   expect(result.objects.get(3)?.volumes.map(({ first, count }) => [first, count])).toEqual([
     [0, 1],
     [1, 2],
@@ -164,7 +166,7 @@ test("unknown modifier types stay visible and are never interpreted as positive 
 test("a collapsed-only range leaves the roles and settings of its neighbours intact", async () => {
   const config = range(0, 0, "ModelPart") + range(1, 1, "NegativeVolume") + range(2, 2, "SupportEnforcer");
   const result = await project(volumes, `<object id="3">${config}</object>`, prusa);
-  expect(result.warnings).toEqual([]);
+  expect(result.warnings).toEqual([omitted]);
   expect(result.objects.get(3)?.volumes.map((v) => [v.role, v.name, v.first, v.count])).toEqual([
     ["model", "Faces 0", 0, 1],
     ["negative", "Faces 1", 1, 0],
@@ -179,7 +181,7 @@ test("explicitly empty roles cannot become solids", async () => {
   ] as const) {
     const result = await project(volumes, `<object id="3">${record}</object>`, file);
     expect(result.objects.get(3)?.volumes[0]?.role).toBe("unsupported");
-    expect(result.warnings).toEqual([{ kind: "modifier", object: 3 }]);
+    expect(result.warnings).toEqual([{ kind: "modifier", object: 3 }, omitted]);
   }
 });
 
@@ -190,7 +192,7 @@ test("a missing role still identifies an ordinary part", async () => {
   ] as const) {
     const result = await project(volumes, `<object id="3">${record}</object>`, file);
     expect(result.objects.get(3)?.volumes[0]).toMatchObject({ component: 0, part: 0, count: 2, role: "model" });
-    expect(result.warnings).toEqual([]);
+    expect(result.warnings).toEqual([omitted]);
   }
 });
 
@@ -204,7 +206,7 @@ test("unusable volume boundaries never assign a cutter to the wrong faces", asyn
   ]) {
     const result = await project(volumes, `<object id="3">${invalid}</object>`, prusa);
     expect(result.objects.get(3)?.volumes[0]).toMatchObject({ role: "unsupported", count: 2 });
-    expect(result.warnings).toEqual([{ kind: "modifier", object: 3 }]);
+    expect(result.warnings).toEqual([{ kind: "modifier", object: 3 }, omitted]);
   }
 });
 

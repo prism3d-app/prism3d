@@ -34,3 +34,26 @@ and toggling. At use time the host still has to verify the current grant and
 exact [package](browser-extensions.md#activating-an-exact-pin) and
 [SDK identities](../adr/0037-slicing-sdk.md#what-a-version-identifies).
 See [ADR 0034](../adr/0034-slicing.md#which-slicer-starts).
+
+## Personal selection across devices
+
+Workspace and Workshop mount `GET` and `PUT /api/slicer/browser-engines`
+behind the same private profile admission as Library. Slicer owns the
+record in its own database. A signed-in person can read and replace only
+their own set, including when [server jobs](slicer-jobs.md#release-responsibilities)
+are disabled. An Admin cannot edit another profile's set.
+
+GET returns `profile_scope` and `revision` (UUIDs) and `enabled` (sorted
+distribution IDs). A new profile starts with no engines enabled and a nil
+revision. PUT the same object with the new set. Success returns the saved
+object with a fresh revision, even when clearing the last ID. On
+`412 stale_preference` discard the draft and reread before offering another
+edit. Never replay it under another profile or overwrite a newer device's
+choice. Do not treat unavailable storage as an empty preference.
+
+Requests are limited to 16 KiB and 64 distinct protocol-1 IDs, each up to
+128 ASCII characters. The first character is alphanumeric; subsequent
+characters may also include `.`, `_` and `-`. Keep valid IDs for distributions
+that are missing on this device. They are not grants. Apply the current
+picker checks locally. No package bytes, profile catalogs, job defaults or
+device capabilities are synchronized by this route.

@@ -128,9 +128,7 @@ function solved<T extends Segment>(segment: T, line: Line | undefined) {
   };
 }
 
-/** Solve the untrimmed author segments, before constructing any derived or rounded edges. */
-export function solveLines<T extends Segment>(segments: readonly T[], relations: readonly Relation[] = []) {
-  if (!relations.length) return segments;
+function resolve(segments: readonly Segment[], relations: readonly Relation[]) {
   const lines = linesOf(segments);
   if (!lines) return undefined;
   const directions = new Directions();
@@ -138,6 +136,23 @@ export function solveLines<T extends Segment>(segments: readonly T[], relations:
   for (const relation of relations) {
     if (!constrain(lines, relation, directions, distances)) return undefined;
   }
-  if (!directions.solve() || !solveDistances(distances, lines.values())) return undefined;
-  return segments.map((segment) => solved(segment, lines.get(segment.id)));
+  if (!directions.solve()) return undefined;
+  const gaps = solveDistances(distances, lines.values());
+  return gaps === undefined ? undefined : { lines, directions, gaps };
+}
+
+/** Each equal-length group shares one size. Redundant distances do not remove another freedom. */
+export function lineDimensionsFixed(segments: readonly Segment[], relations: readonly Relation[]) {
+  const result = resolve(segments, relations);
+  if (!result?.directions.allFixed(result.lines.values())) return false;
+  const sizes = new Set<Size>();
+  for (const { size } of result.lines.values()) if (!size.fixed) sizes.add(size);
+  return sizes.size === result.gaps;
+}
+
+/** Solve the untrimmed author segments, before constructing any derived or rounded edges. */
+export function solveLines<T extends Segment>(segments: readonly T[], relations: readonly Relation[] = []) {
+  if (!relations.length) return segments;
+  const result = resolve(segments, relations);
+  return result && segments.map((segment) => solved(segment, result.lines.get(segment.id)));
 }

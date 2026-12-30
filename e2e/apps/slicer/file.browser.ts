@@ -64,10 +64,15 @@ test("a STEP solid opens on its own plate with the isolated publication's kernel
   await openStep(page);
 });
 
-test("a two-plate 3MF lists skipped settings but marks only the part with unsupported paint", async ({ page }) => {
-  const mesh = (id: number, name: string, paint: string) => `<object id="${id}" name="${name}"><mesh>
+interface Kit {
+  readonly extraFaces?: string;
+  readonly sidecars?: Readonly<Record<string, Uint8Array>>;
+}
+
+async function openKit(page: Page, { extraFaces = "", sidecars }: Kit = {}) {
+  const mesh = (id: number, name: string, paint: string, extra = "") => `<object id="${id}" name="${name}"><mesh>
     <vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices>
-    <triangles><triangle v1="0" v2="1" v3="2" ${paint}/></triangles></mesh></object>`;
+    <triangles><triangle v1="0" v2="1" v3="2" ${paint}/>${extra}</triangles></mesh></object>`;
   const plate = (id: number) => `<plate><metadata key="plater_id" value="${id}"/>
     <model_instance><metadata key="object_id" value="${id}"/><metadata key="instance_id" value="0"/></model_instance></plate>`;
   const bytes = zipSync({
@@ -76,19 +81,37 @@ test("a two-plate 3MF lists skipped settings but marks only the part with unsupp
     "_rels/.rels": strToU8(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
       <Relationship Id="model" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" Target="/3D/main.model"/></Relationships>`),
     "3D/main.model": strToU8(`<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
-      <resources>${mesh(1, "Frame", "")}${mesh(2, "Collar", 'paint_seam="C"')}</resources>
+      <resources>${mesh(1, "Frame", "", extraFaces)}${mesh(2, "Collar", 'paint_seam="C"')}</resources>
       <build><item objectid="1"/><item objectid="2" transform="1 0 0 0 1 0 0 0 1 242 2 0"/></build></model>`),
     "Metadata/model_settings.config": strToU8(`<config>${plate(1)}${plate(2)}</config>`),
     "Metadata/project_settings.config": strToU8(
       JSON.stringify({ printable_area: ["0x0", "200x0", "200x100", "0x100"] }),
     ),
     "Metadata/Slic3r_PE.config": strToU8("layer_height = 0.3"),
+    ...sidecars,
   });
   await page
     .getByLabel("Device file")
     .setInputFiles({ name: "Kit.3mf", mimeType: "model/3mf", buffer: Buffer.from(bytes) });
+}
+
+test("a two-plate 3MF lists skipped profiles and layer settings but marks only unsupported paint", async ({ page }) => {
+  await openKit(page, {
+    sidecars: {
+      "Metadata/layer_heights_profile.txt": strToU8("object_id=1|0;0.2;2;0.1"),
+      "Metadata/custom_gcode_per_layer.xml": strToU8('<plate><code print_z="0.4" type="1"/></plate>'),
+    },
+  });
   const alert = page.getByRole("alert");
-  await expect(alert.locator('[data-notice="settings"]')).toBeVisible();
+  const skipped = alert.locator('[data-notice="settings"]');
+  await expect(skipped).toHaveCount(3);
+  for (const path of [
+    "Metadata/Slic3r_PE.config",
+    "Metadata/layer_heights_profile.txt",
+    "Metadata/custom_gcode_per_layer.xml",
+  ]) {
+    await expect(skipped.getByText(path, { exact: true })).toBeVisible();
+  }
   await expect(alert.locator('[data-notice="paint"]')).toBeVisible();
   await expect(page.getByRole("listitem").getByText("Frame")).toBeVisible();
   const mark = page.getByRole("img", { name: "Warning" });
@@ -118,6 +141,46 @@ test("a two-plate 3MF lists skipped settings but marks only the part with unsupp
     )
     .toEqual(["3mf:0:0"]);
 });
+
+// The 1360 and 1024 layouts minus the shell's expanded sidebar or icon rail.
+const workspaces = [
+  [1140, 960],
+  [956, 720],
+] as const;
+
+for (const [width, height] of workspaces) {
+  test(`a skipped layer range can be reviewed and dismissed by keyboard at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const path = "Metadata/Prusa_Slicer_layer_config_ranges.xml";
+    await openKit(page, { sidecars: { [path]: strToU8("<objects/>") } });
+    const alert = page.getByRole("alert");
+    await expect(alert.getByText(path, { exact: true })).toBeInViewport();
+    const dismiss = alert.getByRole("button", { name: "Dismiss warnings" });
+    await dismiss.focus();
+    await expect(dismiss).toBeInViewport();
+    await dismiss.press("Enter");
+    await expect(alert).toHaveCount(0);
+    await expect(page.getByRole("listitem").getByText("Frame")).toBeVisible();
+  });
+
+  test(`an omitted 3MF face marks the part until file replacement at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await openKit(page, { extraFaces: '<triangle v1="0" v2="0" v3="2"/>' });
+    const alert = page.getByRole("alert");
+    await expect(alert.locator('[data-notice="collapsed"]').getByText("3D/main.model")).toBeInViewport();
+    await alert.getByRole("button", { name: "Dismiss warnings" }).press("Enter");
+    await expect(alert).toHaveCount(0);
+    const parts = page.getByRole("list", { name: "Parts on plate 01" });
+    const mark = parts.getByRole("img", { name: "Warning" });
+    await expect(mark).toBeInViewport();
+    await page.getByRole("button", { name: "Open…" }).press("Enter");
+    await openKit(page);
+    await expect(parts.getByText("Frame")).toBeVisible();
+    await expect(mark).toHaveCount(0);
+    await expect(alert.locator('[data-notice="settings"]')).toBeVisible();
+    await expect(alert.locator('[data-notice="collapsed"]')).toHaveCount(0);
+  });
+}
 
 for (const extension of ["gcode", "bgcode"]) {
   test(`a .${extension} file has no plate editor and Cancel returns to the picker`, async ({ page }) => {
@@ -163,10 +226,7 @@ test("a damaged STL can be replaced from the refusal card", async ({ page }) => 
   await expect(page.getByRole("listitem").getByText("part.stl")).toBeVisible();
 });
 
-for (const [width, height] of [
-  [1140, 960],
-  [956, 720],
-] as const) {
+for (const [width, height] of workspaces) {
   test(`the opening card fits a ${width} px workspace`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.locator("slicer-page img").evaluate((image: HTMLImageElement) => image.decode());

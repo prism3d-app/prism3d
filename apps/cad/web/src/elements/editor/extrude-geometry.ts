@@ -21,7 +21,7 @@ function arcInterior(arc: ArcCurve, pixelsPerMm: number) {
   return Array.from({ length: segments - 1 }, (_, index) => pointOnArc(arc, (index + 1) / segments));
 }
 
-function bezierInterior(curve: BezierCurve, pixelsPerMm: number) {
+export function bezierInterior(curve: BezierCurve, pixelsPerMm: number) {
   // Segments no longer than the square root of twice the length bend less than a quarter pixel.
   const segments = Math.min(MAX_ARC_SEGMENTS, Math.max(2, Math.ceil(Math.sqrt(2 * bezierReach(curve) * pixelsPerMm))));
   return bezierSamples(curve, segments).slice(1, -1);

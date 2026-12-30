@@ -43,6 +43,18 @@ function layout(
   return plates;
 }
 
+function documentWarnings(source: Model, warnings: Warning[]) {
+  // Count lost faces once per definition, even if several plates use the same mesh.
+  for (const { path, objects, unsupported } of source.documents.values()) {
+    for (const { id, shape } of objects.values()) {
+      if ("skippedFaces" in shape && shape.skippedFaces.length) {
+        warnings.push({ kind: "collapsed", path, object: id, count: shape.skippedFaces.length });
+      }
+    }
+    for (const feature of unsupported) warnings.push({ kind: "feature", path, feature });
+  }
+}
+
 function project(source: Model): Project {
   const warnings: Warning[] = [];
   const parts = projectParts(source, warnings);
@@ -53,9 +65,7 @@ function project(source: Model): Project {
   const plates = layout(source, bed, parts.profile?.format === "ini", application, listed);
   const unknown = plates.filter(({ origin }) => !origin).map(({ number }) => number);
   if (unknown.length) warnings.push({ kind: "layout", plates: unknown });
-  for (const document of source.documents.values()) {
-    for (const feature of document.unsupported) warnings.push({ kind: "feature", path: document.path, feature });
-  }
+  documentWarnings(source, warnings);
   return {
     status: "ready",
     source,

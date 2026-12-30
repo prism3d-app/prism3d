@@ -20,6 +20,10 @@ Opening from Library does not create a save or edit the saved file. Select **Can
 
 Check any warnings before using a model. A part may be missing some of its shape, or painting, modifiers or settings may not have been read. Notes tell you about small gaps and geometry left out of a STEP file. **Dismiss** hides the message, not the warning mark on an affected part.
 
+Some 3MF files store variable layer heights, settings for a range of layers, or actions such as pauses and color changes in separate files. Slicer lists those files in the warnings but doesn’t apply their settings or run their commands. If you need those changes, open the original 3MF in the slicer that created it.
+
+If a triangle has no area, Slicer leaves it out. For a 3MF, the warning gives the object number, file path inside the 3MF and number of collapsed triangles. If the same shape appears several times, Slicer counts the triangles once and marks every affected copy. Check the shape in the original design and export it again before slicing.
+
 You can inspect the plate and its parts. A sliced file has no parts to edit. Choose the original model for the plate view.
 
 ## Slice a plate on your server

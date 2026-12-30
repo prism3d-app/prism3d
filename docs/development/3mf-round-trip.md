@@ -92,8 +92,11 @@ intact.
   on leaving. A worker failure can be retried with the selected file.
 - The worker marks affected parts independently of the grouped warning text.
   For STEP, keep the index of each solid with a shape warning before grouping
-  repeated names. For 3MF painting, match the document and mesh ID of each
-  placed part. Dismissal hides the group, not the marks. Asking for more
+  repeated names. For 3MF, report `skippedFaces.length` once per affected
+  mesh definition, not per copy. Match both paint and collapsed-face warnings
+  to each placed part by document path and mesh ID, including assembly leaves.
+  A mesh with no usable triangles still fails as damaged.
+  Dismissal hides the group, not the marks. Asking for more
   items reads the next page, not the entire assembly.
 - A changed or removed file can be `unreadable`: ask the person to
   choose it again. `capacity` means the browser couldn't handle the size
@@ -187,6 +190,15 @@ opens paths named in settings.
   by its original path. Keep their bytes in the source. Only infer Prusa
   beds when the selected profile is the INI, never just because the package
   contains one.
+- Report unsupported layer settings by their original paths under `Metadata/`.
+  [Bambu Studio](https://github.com/bambulab/BambuStudio/blob/f37d54a3179954f85202d52178d4ff7497bb61f5/src/libslic3r/Format/bbs_3mf.cpp#L182-L187)
+  and [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer/blob/fdafbc2e665aa0f83d5c2bd2e895c1853c92686e/src/libslic3r/Format/bbs_3mf.cpp#L240-L249)
+  use `layer_heights_profile.txt`, `layer_config_ranges.xml` and
+  `custom_gcode_per_layer.xml`. [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer/blob/9f8662ef847cab2fdfa0f72411a8ecc51c604d95/src/libslic3r/Format/3mf.cpp#L90-L94)
+  uses `Slic3r_PE_layer_heights_profile.txt`, `Prusa_Slicer_layer_config_ranges.xml`
+  and `Prusa_Slicer_custom_gcode_per_print_z.xml`. Keep the bytes in the worker
+  without interpreting them. A layer file alone identifies a slicer project,
+  not a bed layout. Unrelated attachments are not layer settings.
 - A plain model or an ordinary one-bed project opens as a single plate.
   `isSlicerProject` distinguishes a file with project or model settings
   from geometry alone. An application name by itself is not a project.

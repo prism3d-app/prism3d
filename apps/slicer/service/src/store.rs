@@ -1,23 +1,28 @@
 //! The release opens one writer per installation. A single connection also
 //! orders already-dispatched commits against the next read after cancellation.
 
+use std::{path::PathBuf, sync::Arc};
+
 use chrono::{DateTime, Utc};
 use prism3d_contracts::slicer_v2::PlateId;
 use prism3d_contracts::storage::objects_v1::ObjectId;
 use sea_query::{Expr, ExprTrait, OnConflict, Order, Query};
+use tokio::sync::OnceCell;
 use uuid::Uuid;
 
 use crate::{
     Error,
     model::{JobId, Printer, Record, Server, Source},
-    ports::Owner,
+    ports::{Access, Owner},
 };
 
 const JOBS: &str = "slice_jobs";
 const HISTORY: &str = "slice_history";
 const PLATES: &str = "slice_plates";
 const PREFERENCES: &str = "slice_preferences";
+const BROWSER_ENGINES: &str = "slice_browser_engines";
 
+#[derive(Clone)]
 pub(crate) enum Store {
     Sqlite(sqlx::SqlitePool),
     Postgres(sqlx::PgPool),
@@ -59,10 +64,49 @@ macro_rules! execute {
     }};
 }
 
+mod browser;
 mod capacity;
 mod history;
 mod start;
+pub(crate) use browser::Enabled;
 pub use start::StartError;
+
+/// The release selects a single dedicated store, not a peer's pool.
+#[derive(Clone)]
+pub enum Database {
+    Sqlite(PathBuf),
+    Postgres(String),
+}
+
+/// One lazy pool per installation, shared by preferences and optional jobs.
+pub struct Slicer {
+    database: Database,
+    pub(crate) access: Arc<dyn Access>,
+    pool: OnceCell<Store>,
+}
+
+impl Slicer {
+    /// Bind the release's database and verified request authority without starting any jobs.
+    #[must_use]
+    pub fn new(database: Database, access: Arc<dyn Access>) -> Self {
+        Self {
+            database,
+            access,
+            pool: OnceCell::new(),
+        }
+    }
+
+    pub(crate) async fn store(&self) -> Result<&Store, StartError> {
+        self.pool
+            .get_or_try_init(|| async {
+                match &self.database {
+                    Database::Sqlite(path) => Store::sqlite(path).await,
+                    Database::Postgres(url) => Store::postgres(url).await,
+                }
+            })
+            .await
+    }
+}
 
 impl Store {
     pub async fn find(&self, id: JobId) -> Result<Option<Record>, Error> {

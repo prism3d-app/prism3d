@@ -408,9 +408,11 @@ test("a native face range rebases color onto its own binary span without paintin
   }
 });
 
-test("uninterpreted native layer events prevent geometry-only preparation", async () => {
-  const open = await session("", volume, { "Metadata/layer_config_ranges.xml": "<objects/>" });
+test("uninterpreted layer ranges are reported before preparation and still block geometry-only slicing", async () => {
+  const path = "Metadata/layer_config_ranges.xml";
+  const open = await session("", volume, { [path]: "<objects/>" });
   try {
+    expect(await open.warnings(0)).toEqual([{ kind: "settings", path, key: null }]);
     expect(await open.plans.prepare(2, adapter(a))).toEqual({ status: "refused", reason: "source-settings" });
     expect(open.plans.read(2)?.edits).toEqual(edits);
   } finally {

@@ -36,8 +36,10 @@ const METADATA: usize = 256 * 1024;
 // One default and up to 16 distinct native selections, plus framing.
 const PLAN: usize = (model::PLATES + 1) * model::SETTINGS_BYTES + METADATA;
 mod archive;
+mod browser;
 mod save;
 mod upload;
+pub use browser::browser_routes;
 type User = Extension<Arc<Caller>>;
 type Body<T> = Result<Json<T>, JsonRejection>;
 
@@ -85,6 +87,8 @@ async fn admit(request: Request, next: Next) -> Result<Response, ApiError> {
 
 #[derive(Debug, thiserror::Error)]
 enum ApiError {
+    #[error("browser engine preference changed")]
+    StalePreference,
     #[error("slice upload timed out")]
     Timeout,
     #[error(transparent)]
@@ -101,6 +105,7 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         use StatusCode as S;
         let (status, code) = match &self {
+            Self::StalePreference => (S::PRECONDITION_FAILED, "stale_preference"),
             Self::Timeout => (S::REQUEST_TIMEOUT, "upload_timeout"),
             Self::Domain(Error::SaveTimeout) => (S::REQUEST_TIMEOUT, "save_timeout"),
             Self::Domain(Error::Unauthorized) => (S::UNAUTHORIZED, "sign_in"),

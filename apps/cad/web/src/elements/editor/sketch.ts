@@ -216,11 +216,11 @@ export class CadSketch {
 
   status = () => {
     const mode = this.#mode;
-    if (mode?.phase === "links" || mode?.phase === "relations" || mode?.phase === "dimension")
+    if (mode?.phase === "links" || mode?.phase === "relations" || mode?.phase === "dimension" || mode?.phase === "move")
       return selectionStatus(mode);
     if (mode?.phase === "face")
       return html`<p class="cad-editor-selection">Selected flat face · ${mode.choice.label}</p>`;
-    return drawingStatus(this.#drawing?.input, mode?.phase === "draw" ? rectangleStatus(mode) : undefined);
+    return drawingStatus(this.#drawing, mode?.phase === "draw" ? rectangleStatus(mode) : undefined);
   };
 
   render() {
