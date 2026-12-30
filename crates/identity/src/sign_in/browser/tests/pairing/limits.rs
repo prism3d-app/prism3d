@@ -156,8 +156,16 @@ async fn request_budgets_leave_cancellation_available() {
     for _ in 0..5 {
         personal.review(&start.code).await.unwrap();
     }
+    // Even a refusal at the challenge limit must spend the profile's
+    // lookup budget. A different code can't bypass that budget.
+    for _ in 0..5 {
+        assert!(matches!(
+            personal.review(&start.code).await,
+            Err(Error::Limited)
+        ));
+    }
     assert!(matches!(
-        personal.review(&start.code).await,
+        personal.review("0000-0000").await,
         Err(Error::Limited)
     ));
     for _ in 0..90 {

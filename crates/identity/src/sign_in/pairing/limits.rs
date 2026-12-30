@@ -8,7 +8,7 @@ use sea_query::{Expr, ExprTrait, OnConflict, Query};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::{Error, LIFETIME, Requester};
+use super::{LIFETIME, Requester};
 
 const TABLE: &str = "browser_pairing_limits";
 const MINUTE: Duration = Duration::minutes(1);
@@ -23,27 +23,31 @@ pub(super) async fn start(
     tx: &mut Transaction<'_>,
     installation: Uuid,
     requester: &Requester,
-) -> Result<(), Error> {
+) -> sqlx::Result<bool> {
     prune(tx).await?;
-    charge(tx, b"start", installation.as_bytes(), STARTS, MINUTE).await?;
-    charge(tx, b"requester", &requester.browser, PER_BROWSER, MINUTE).await
+    Ok(
+        charge(tx, b"start", installation.as_bytes(), STARTS, MINUTE).await?
+            && charge(tx, b"requester", &requester.browser, PER_BROWSER, MINUTE).await?,
+    )
 }
 
 pub(super) async fn lookup(
     tx: &mut Transaction<'_>,
     installation: Uuid,
     profile: Uuid,
-) -> Result<(), Error> {
+) -> sqlx::Result<bool> {
     prune(tx).await?;
-    charge(tx, b"lookup", installation.as_bytes(), LOOKUPS, MINUTE).await?;
-    charge(tx, b"profile", profile.as_bytes(), PER_PROFILE, MINUTE).await
+    Ok(
+        charge(tx, b"lookup", installation.as_bytes(), LOOKUPS, MINUTE).await?
+            && charge(tx, b"profile", profile.as_bytes(), PER_PROFILE, MINUTE).await?,
+    )
 }
 
-pub(super) async fn challenge(tx: &mut Transaction<'_>, id: Uuid) -> Result<(), Error> {
+pub(super) async fn challenge(tx: &mut Transaction<'_>, id: Uuid) -> sqlx::Result<bool> {
     charge(tx, b"challenge", id.as_bytes(), PER_CHALLENGE, LIFETIME).await
 }
 
-pub(super) async fn poll(tx: &mut Transaction<'_>, id: Uuid) -> Result<(), Error> {
+pub(super) async fn poll(tx: &mut Transaction<'_>, id: Uuid) -> sqlx::Result<bool> {
     prune(tx).await?;
     charge(tx, b"poll", id.as_bytes(), POLLS, MINUTE).await
 }
@@ -63,7 +67,7 @@ async fn charge(
     key: &[u8],
     limit: i32,
     window: Duration,
-) -> Result<(), Error> {
+) -> sqlx::Result<bool> {
     let bucket = Sha256::new()
         .chain_update(b"prism3d:pairing:limit:")
         .chain_update(kind)
@@ -85,8 +89,5 @@ async fn charge(
                 .to_owned(),
         )
         .take();
-    if query_tx!(tx, upsert, query_with, execute)?.rows_affected() == 0 {
-        return Err(Error::Limited);
-    }
-    Ok(())
+    Ok(query_tx!(tx, upsert, query_with, execute)?.rows_affected() == 1)
 }

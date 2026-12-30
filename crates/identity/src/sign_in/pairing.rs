@@ -183,7 +183,10 @@ impl<'a> Pairing<'a> {
         {
             return Err(Error::SignedIn);
         }
-        limits::start(&mut tx, self.installation, requester).await?;
+        if !limits::start(&mut tx, self.installation, requester).await? {
+            tx.commit().await?;
+            return Err(Error::Limited);
+        }
         let started = store::create(&mut tx, self, requester, purpose).await?;
         tx.commit().await?;
         Ok(started)
@@ -203,7 +206,9 @@ impl<'a> Pairing<'a> {
             self.hold_approver(&mut tx, approver.zip(key).ok_or(Error::Unavailable)?)
                 .await?;
         }
-        limits::poll(&mut tx, id).await?;
+        if !limits::poll(&mut tx, id).await? {
+            return Err(Error::Limited);
+        }
         tx.commit().await?;
         Ok(state)
     }
@@ -269,14 +274,22 @@ impl<'a> Pairing<'a> {
     pub async fn review(&self, code: &str) -> Result<Review, Error> {
         let mut tx = self.begin().await?;
         let caller = self.personal(&mut tx).await?;
-        limits::lookup(&mut tx, self.installation, caller.profile_id).await?;
-        let review = store::find(&mut tx, self, code, caller.id).await?;
-        if let Some(found) = &review {
-            limits::challenge(&mut tx, found.id).await?;
+        // A narrower refusal must not roll back the broader attempt counters.
+        // Storage failures still abort the entire transaction.
+        if !limits::lookup(&mut tx, self.installation, caller.profile_id).await? {
+            tx.commit().await?;
+            return Err(Error::Limited);
         }
+        let Some(mut review) = store::find(&mut tx, self, code, caller.id).await? else {
+            tx.commit().await?;
+            return Err(Error::Unavailable);
+        };
+        if !limits::challenge(&mut tx, review.id).await? {
+            tx.commit().await?;
+            return Err(Error::Limited);
+        }
+        review.challenge = proof::challenge(self.host, &mut tx, caller.profile_id).await?;
         tx.commit().await?;
-        let mut review = review.ok_or(Error::Unavailable)?;
-        review.challenge = proof::challenge(self.host, caller.profile_id).await?;
         Ok(review)
     }
 

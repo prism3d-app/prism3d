@@ -19,12 +19,19 @@ use crate::database::lock;
 /// The credential ids of every passkey on `profile`, so a device that holds one is not asked to
 /// make another, which would replace it there.
 pub async fn credential_ids(pool: &Pool, profile: Uuid) -> Result<Vec<CredentialID>, sqlx::Error> {
+    read_credential_ids(pool.into(), profile).await
+}
+
+pub(super) async fn read_credential_ids(
+    db: Read<'_, '_>,
+    profile: Uuid,
+) -> Result<Vec<CredentialID>, sqlx::Error> {
     let select = Query::select()
         .column("credential_id")
         .from("passkeys")
         .and_where(Expr::col("profile_id").eq(profile))
         .take();
-    let ids: Vec<Vec<u8>> = query_pool!(pool, select, query_scalar_with, fetch_all)?;
+    let ids: Vec<Vec<u8>> = query_read!(db, select, query_scalar_with, fetch_all)?;
     Ok(ids.into_iter().collect())
 }
 

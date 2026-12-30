@@ -2,7 +2,7 @@
 //! successful assertion does not refresh or replace the approving session.
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use prism3d_host_db::query_tx;
+use prism3d_host_db::{Transaction, query_tx};
 use sea_query::{Expr, ExprTrait};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -17,11 +17,15 @@ pub(super) struct Challenge {
     allowed: Vec<String>,
 }
 
-pub(super) async fn challenge(host: &Host, profile: Uuid) -> sqlx::Result<Option<Challenge>> {
+pub(super) async fn challenge(
+    host: &Host,
+    tx: &mut Transaction<'_>,
+    profile: Uuid,
+) -> sqlx::Result<Option<Challenge>> {
     let Some(party) = relying_party(host) else {
         return Ok(None);
     };
-    let keys = passkey_store::credential_ids(&host.pool, profile).await?;
+    let keys = passkey_store::read_credential_ids(tx.into(), profile).await?;
     if keys.is_empty() {
         return Ok(None);
     }
