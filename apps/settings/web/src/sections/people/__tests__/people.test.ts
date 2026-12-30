@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import type { FetchApi } from "@prism3d/shared/runtime";
-import { fireEvent, waitFor, within } from "@testing-library/dom";
+import { fireEvent, waitFor, waitForElementToBeRemoved, within } from "@testing-library/dom";
 import type { SectionContext } from "../../../../../../../shared/web/src/settings";
 import { current } from "../../browsers/__tests__/fixture";
 import {
@@ -16,7 +16,7 @@ import {
   submit,
 } from "../../sign-in/__tests__/fixture";
 import { SettingsPeople } from "../people";
-import type { Invite, Person } from "../roster";
+import { type Invite, type Person, roster } from "../roster";
 
 afterEach(cleanup);
 
@@ -325,7 +325,7 @@ test("a confirmed invite withdrawal removes the one-time code even when refreshi
 test("a device-code answer arriving after session loss cannot be shown", async () => {
   const answer = Promise.withResolvers<Response>();
   const requested = Promise.withResolvers<void>();
-  mountPersonal(
+  const people = mountPersonal(
     settings(async (url) => {
       if (url === ownPath) return list();
       requested.resolve();
@@ -335,7 +335,8 @@ test("a device-code answer arriving after session loss cannot be shown", async (
   await click("Add a device");
   await requested.promise;
   runtime().setSession(null);
-  await waitFor(() => expect(screen.queryByRole("heading", { name: /Your sign-in/ })).toBeNull());
+  await people.updateComplete;
+  expect(screen.queryByRole("heading", { name: /Your sign-in/ })).toBeNull();
   answer.resolve(Response.json({ code: "late code", expires_at: created }, { status: 201 }));
   await new Promise<void>((resolve) => setImmediate(resolve));
   expect(screen.queryByRole("status")).toBeNull();
@@ -373,7 +374,7 @@ test("a grant conflict replaces the old version without replaying changes", asyn
 
 test("a failed printer lookup and canceled draft do not broaden a User's grant", async () => {
   let saved = false;
-  mount(
+  const people = mount(
     settings(async (url) => {
       if (url === "/api/people") return list();
       if (url === "/api/session/hosted-links") return status(404);
@@ -385,7 +386,8 @@ test("a failed printer lookup and canceled draft do not broaden a User's grant",
   expect((await screen.findByRole("alert")).dataset["code"]).toBe("printers_unread");
   const role = screen.getByRole("combobox", { name: "Workshop role" });
   fireEvent.change(role, { target: { value: "admin" } });
-  await waitFor(() => expect(screen.queryByRole("checkbox", { name: /All local printers/ })).toBeNull());
+  await people.updateComplete;
+  expect(screen.queryByRole("checkbox", { name: /All local printers/ })).toBeNull();
   await click("Cancel");
   await screen.findByRole("button", { name: "Change access for Grace" });
   expect(saved).toBe(false);
@@ -577,30 +579,208 @@ test("a lost invite response refreshes the roster without inventing a code", asy
   expect(screen.queryByRole("status")).toBeNull();
 });
 
-test("an Admin confirms profile removal and can retry a refused removal", async () => {
-  let removed = false;
-  let sends = 0;
-  const people = mount(
+async function reviewRemoval(name = "Grace") {
+  const row = within(await screen.findByRole("article", { name }));
+  fireEvent.click(row.getByRole("button", { name: "Remove" }));
+  return within(await screen.findByRole("alertdialog", { name: `Remove ${name}?` }));
+}
+
+async function removeProfile(name = "Grace") {
+  const dialog = await reviewRemoval(name);
+  fireEvent.click(dialog.getByRole("button", { name: "Remove" }));
+  await waitForElementToBeRemoved(() => screen.queryByRole("alertdialog"));
+}
+
+test.each([-1, 1.5, Number.MAX_SAFE_INTEGER + 1])(
+  "an invalid version %d cannot be reviewed for removal",
+  async (version) => {
+    mount(settings(async () => list([ada, { ...grace, access_version: version }])));
+    expect((await screen.findByRole("alert")).dataset["code"]).toBe("unread");
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+  },
+);
+
+test("confirmation sends the reviewed ID and version even after the roster changes underneath it", async () => {
+  let target = grace;
+  const deletes: [string, RequestInit["body"]][] = [];
+  mount(
     settings(async (url, init) => {
-      if (url === "/api/people") return list(removed ? [ada] : [ada, grace]);
-      if (url !== "/api/people/grace" || init.method !== "DELETE") return status(404);
-      sends += 1;
-      if (sends === 1) return status(503);
-      removed = true;
-      return status(204);
+      if (url === "/api/people") return list([ada, target]);
+      if (init.method !== "DELETE") return status(404);
+      deletes.push([url, init.body]);
+      target = { ...target, workshop_role: "admin", printer_ids: null, access_version: 5 };
+      return Response.json({ code: "stale_access" }, { status: 409 });
     }),
   );
-  const grant = within(await screen.findByRole("article", { name: "Grace" }));
-  fireEvent.click(grant.getByRole("button", { name: "Remove" }));
-  await people.updateComplete;
-  const confirm = within(screen.getByRole("alertdialog", { name: "Remove Grace?" }));
-  expect(sends).toBe(0);
-  fireEvent.click(confirm.getByRole("button", { name: "Remove" }));
-  await confirm.findByRole("alert");
-  expect(sends).toBe(1);
-  fireEvent.click(confirm.getByRole("button", { name: "Remove" }));
-  await waitFor(() => expect(screen.queryByRole("article", { name: "Grace" }) === null).toBe(true));
-  expect(sends).toBe(2);
+  const dialog = await reviewRemoval();
+  target = { ...grace, name: "Grace Hopper", access_version: 4 };
+  const observer = runtime().watch(roster, () => {});
+  observer.retry();
+  await screen.findByRole("article", { name: "Grace Hopper" });
+  observer.unsubscribe();
+  expect(deletes).toEqual([]);
+  fireEvent.click(dialog.getByRole("button", { name: "Remove" }));
+  expect((await screen.findByRole("alert")).dataset["code"]).toBe("stale_access");
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  await click("Review current access");
+  const role = await screen.findByRole("combobox", { name: "Workshop role" });
+  expect(role instanceof HTMLSelectElement && role.value).toBe("admin");
+  expect(deletes).toEqual([["/api/people/grace?version=3", undefined]]);
+});
+
+test("a stale refusal cannot reopen cached access while checking or after a failed read", async () => {
+  const refresh = Promise.withResolvers<Response>();
+  const writes: string[] = [];
+  let updated = false;
+  mount(
+    settings(async (url, init) => {
+      if (url === "/api/people") {
+        if (!writes.length) return list();
+        return updated ? list([ada, { ...grace, access_version: 8, printer_ids: ["core"] }]) : refresh.promise;
+      }
+      if (init.method !== "DELETE") return status(404);
+      writes.push(url);
+      return Response.json({ code: "stale_access" }, { status: 409 });
+    }),
+  );
+  await removeProfile();
+  expect((await screen.findByRole("alert")).dataset["code"]).toBe("stale_access");
+  expect(screen.queryByRole("button", { name: "Review current access" })).toBeNull();
+  refresh.resolve(status(503));
+  await screen.findByRole("button", { name: "Check People" });
+  expect(screen.queryByRole("button", { name: "Back to People" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+  updated = true;
+  await click("Check People");
+  await click("Back to People");
+  await removeProfile();
+  expect(writes).toEqual(["/api/people/grace?version=3", "/api/people/grace?version=8"]);
+});
+
+test.each([204, 404])("a %i retires the profile even if the follow-up read fails", async (response) => {
+  let removed = false;
+  mount(
+    settings(async (url, init) => {
+      if (url === "/api/people") return removed ? status(503) : list([ada, { ...grace, access_version: 0 }]);
+      if (url !== "/api/people/grace?version=0" || init.method !== "DELETE") return status(403);
+      removed = true;
+      return status(response);
+    }),
+  );
+  await removeProfile();
+  expect((await screen.findByRole("alert")).dataset["code"]).toBe("unread");
+  expect(screen.queryByRole("article", { name: "Grace" })).toBeNull();
+});
+
+test.each([
+  { status: 409, code: "last_admin" },
+  { status: 403, code: "removal_denied" },
+])("a $code refusal closes the question and leaves the profile intact", async ({ status: httpStatus, code }) => {
+  mount(
+    settings(async (url) => {
+      if (url === "/api/people") return list();
+      return Response.json({ code: "last_admin" }, { status: httpStatus });
+    }),
+  );
+  await removeProfile("Ada");
+  expect((await screen.findByRole("alert")).dataset["code"]).toBe(code);
+  await click("Back");
+  await screen.findByRole("article", { name: "Ada" });
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+test("an expired session on removal dismisses the question and returns to sign-in", async () => {
+  const destination = await signInReturn("/settings", async () => {
+    mount(settings(async (url) => (url === "/api/people" ? list() : status(401))));
+    await removeProfile();
+  });
+  expect(destination).toBe("/login?next=%2Fsettings");
+});
+
+test.each(["lost", "503", "unknown conflict"])("%s requires Check People before another review", async (reply) => {
+  const deletes: string[] = [];
+  const reread = Promise.withResolvers<Response>();
+  const reads = [list(), reread.promise, list([ada, { ...grace, access_version: 4 }]), list([ada])];
+  mount(
+    settings(async (url, init) => {
+      if (url === "/api/people") return reads.shift() ?? status(503);
+      if (init.method !== "DELETE") return status(404);
+      deletes.push(url);
+      if (deletes.length > 1) return status(204);
+      if (reply === "lost") throw new TypeError("Connection lost");
+      if (reply === "503") return status(503);
+      return Response.json({ code: "unexpected" }, { status: 409 });
+    }),
+  );
+  await removeProfile();
+  const warning = await screen.findByRole("alert");
+  expect(warning.dataset["code"]).toBe("removal_unconfirmed");
+  const advice = within(warning).getAllByRole("note");
+  expect(advice.map((note) => ({ ...note.dataset }))).toEqual([
+    { consequence: "removal-may-have-completed" },
+    { consequence: "no-automatic-retry" },
+    { recovery: "check-people" },
+  ]);
+  for (const note of advice) expect(note.textContent?.trim().length).toBeGreaterThan(0);
+  expect(reads).toHaveLength(3);
+  expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+  await click("Check People");
+  await screen.findByRole("status");
+  expect(screen.queryByRole("article", { name: "Grace" })).toBeNull();
+  reread.resolve(status(503));
+  await waitFor(() =>
+    expect(screen.getAllByRole("alert").map((alert) => alert.dataset["code"])).toEqual([
+      "removal_unconfirmed",
+      "unread",
+    ]),
+  );
+  expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Change access for Grace" })).toBeNull();
+  await click("Check People");
+  await screen.findByRole("article", { name: "Grace" });
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(deletes).toEqual(["/api/people/grace?version=3"]);
+  await removeProfile();
+  expect(screen.queryByRole("article", { name: "Grace" })).toBeNull();
+  expect(deletes).toEqual(["/api/people/grace?version=3", "/api/people/grace?version=4"]);
+});
+
+test("an unchanged authoritative answer allows a new review, not a replay of the old one", async () => {
+  const reread = Promise.withResolvers<Response>();
+  const deletes: string[] = [];
+  mount(
+    settings(async (url, init) => {
+      if (url === "/api/people") return deletes.length ? reread.promise : list();
+      if (init.method === "DELETE") deletes.push(url);
+      return status(502);
+    }),
+  );
+  await removeProfile();
+  await click("Check People");
+  await screen.findByRole("status");
+  expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+  reread.resolve(list());
+  const dialog = await reviewRemoval();
+  const closed = waitForElementToBeRemoved(() => screen.queryByRole("alertdialog"));
+  fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+  await closed;
+  expect(deletes).toEqual(["/api/people/grace?version=3"]);
+});
+
+test("Check People accepts a lost reply's committed removal without resending it", async () => {
+  const deletes: string[] = [];
+  mount(
+    settings(async (url, init) => {
+      if (url === "/api/people") return deletes.length ? list([ada]) : list();
+      if (init.method === "DELETE") deletes.push(url);
+      throw new TypeError("Connection lost");
+    }),
+  );
+  await removeProfile();
+  await click("Check People");
+  await screen.findByRole("article", { name: "Ada" });
+  expect(screen.queryByRole("article", { name: "Grace" })).toBeNull();
+  expect(deletes).toEqual(["/api/people/grace?version=3"]);
 });
 
 test("a profile owner can cancel removal, then remove a spare passkey, but cannot remove their last one", async () => {
@@ -643,30 +823,22 @@ test("a profile owner can cancel removal, then remove a spare passkey, but canno
   expect(removed).toBe(true);
 });
 
-test.each([
-  { target: "Grace", path: "/api/people/grace", expected: "last_profile", role: "article" },
-  { target: "Phone", path: "/api/people/passkeys/key2", expected: "last_passkey", role: "listitem" },
-])(
-  "a conflict removing $target preserves the record and specific refusal",
-  async ({ target, path, expected, role }) => {
-    const personal = role === "listitem";
-    mount(
-      settings(async (url, init) => {
-        if (url === (personal ? ownPath : "/api/people")) return list();
-        if (url === path && init.method === "DELETE") return status(409);
-        return status(404);
-      }),
-      personal,
-    );
-    const row = await screen.findByRole(role, { name: target });
-    fireEvent.click(within(row).getByRole("button", { name: "Remove" }));
-    const dialog = within(await screen.findByRole("alertdialog", { name: `Remove ${target}?` }));
-    fireEvent.click(dialog.getByRole("button", { name: "Remove" }));
-    expect((await dialog.findByRole("alert")).dataset["code"]).toBe(expected);
-    await click("Cancel");
-    expect(await screen.findByRole(role, { name: target })).toBe(row);
-  },
-);
+test("a conflicting passkey removal preserves the key and specific refusal", async () => {
+  mountPersonal(
+    settings(async (url, init) => {
+      if (url === ownPath) return list();
+      if (url === "/api/people/passkeys/key2" && init.method === "DELETE") return status(409);
+      return status(404);
+    }),
+  );
+  const row = await screen.findByRole("listitem", { name: "Phone" });
+  fireEvent.click(within(row).getByRole("button", { name: "Remove" }));
+  const dialog = within(await screen.findByRole("alertdialog", { name: "Remove Phone?" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Remove" }));
+  expect((await dialog.findByRole("alert")).dataset["code"]).toBe("last_passkey");
+  await click("Cancel");
+  expect(await screen.findByRole("listitem", { name: "Phone" })).toBe(row);
+});
 
 test("a passkey confirmed gone does not come back when refreshing the list fails", async () => {
   let removed = false;

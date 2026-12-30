@@ -14,6 +14,7 @@ use crate::browser_sessions::{Issued, Proof, installation_id};
 use crate::cookie::Way;
 
 mod management;
+mod removal;
 
 const PROFILE: Uuid = Uuid::from_u128(1);
 const PASSKEY: Uuid = Uuid::from_u128(2);

@@ -318,68 +318,68 @@ async fn withdraw_invite(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RemovalReview {
+    version: i64,
+}
+
 async fn remove_profile(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
+    QueryParams(review): QueryParams<RemovalReview>,
 ) -> ApiResult<StatusCode> {
     let caller = manager(&state, &headers).await?;
-    let passkeys = super::relying_party::relying_party(&state).is_some();
+    if review.version < 0 {
+        return Err(ApiError::Status(StatusCode::BAD_REQUEST));
+    }
     let _fence = permissions::reserve_grant_change(&state, &caller, id)
         .await
         .map_err(internal("authorize profile removal"))?
         .ok_or(GONE)?;
-    match remove(&state, &issuers(&state.providers), passkeys, &caller, id)
+    // Read the reviewed grant under the same locks that serialize grant edits
+    // and protect the last usable Admin. The version never authorizes the caller.
+    let failed = |error| ApiError::internal("remove profile", error);
+    let mut change = state.pool.begin().await.map_err(failed)?;
+    let roster = locked_roster(change.engine())
+        .column("access_version")
+        .take();
+    let everyone: Vec<(Uuid, i64)> =
+        query_tx!(&mut change, roster, query_as_with, fetch_all).map_err(failed)?;
+    if !permissions::hold(&mut change, &caller, Action::Administer)
         .await
-        .map_err(internal("remove profile"))?
+        .map_err(failed)?
+        || !access_proof(&state, &caller)
     {
-        Removal::Removed => Ok(StatusCode::NO_CONTENT),
-        Removal::Refused => Err(GONE),
-        Removal::Missing => Err(ApiError::Status(StatusCode::NOT_FOUND)),
-        Removal::Last => Err(ApiError::Conflict(
-            "Keep a workshop administrator who can sign in.",
-        )),
+        return Err(GONE);
     }
-}
-
-enum Removal {
-    Removed,
-    /// The caller no longer has authority.
-    Refused,
-    Missing,
-    Last,
-}
-
-/// Serialize removal with grant changes. The caller must still be an Admin,
-/// and at least one usable Admin must remain after the removal.
-async fn remove(
-    state: &AppState,
-    issuers: &[String],
-    passkeys: bool,
-    caller: &Session,
-    id: Uuid,
-) -> Result<Removal, sqlx::Error> {
-    let mut change = state.pool.begin().await?;
-    let roster = locked_roster(change.engine());
-    let everyone: Vec<Uuid> = query_tx!(&mut change, roster, query_scalar_with, fetch_all)?;
-    if !permissions::hold(&mut change, caller, Action::Administer).await?
-        || !access_proof(state, caller)
+    let Some((_, version)) = everyone.into_iter().find(|(profile, _)| *profile == id) else {
+        return Err(ApiError::Status(StatusCode::NOT_FOUND));
+    };
+    if version != review.version {
+        return Err(ApiError::CodedStatus {
+            status: StatusCode::CONFLICT,
+            code: "stale_access",
+        });
+    }
+    let passkeys = super::relying_party::relying_party(&state).is_some();
+    if !permissions::can_remove(&mut change, id, passkeys, &issuers(&state.providers))
+        .await
+        .map_err(failed)?
     {
-        return Ok(Removal::Refused);
-    }
-    if !everyone.contains(&id) {
-        return Ok(Removal::Missing);
-    }
-    if !super::permissions::can_remove(&mut change, id, passkeys, issuers).await? {
-        return Ok(Removal::Last);
+        return Err(ApiError::CodedStatus {
+            status: StatusCode::CONFLICT,
+            code: "last_admin",
+        });
     }
     let delete = Query::delete()
         .from_table("profiles")
         .and_where(Expr::col("id").eq(id))
         .take();
-    query_tx!(&mut change, delete, query_with, execute)?;
-    change.commit().await?;
-    Ok(Removal::Removed)
+    query_tx!(&mut change, delete, query_with, execute).map_err(failed)?;
+    change.commit().await.map_err(failed)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Who vouches for each provider the deployment lists, as sign-ins are linked by.

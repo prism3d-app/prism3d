@@ -523,7 +523,7 @@ async fn someone_with_only_a_passkey_counts_as_someone_who_can_still_sign_in() {
         .unwrap();
 
     let removed = common::client()
-        .delete(format!("{}/api/people/{grace}", app.url))
+        .delete(format!("{}/api/people/{grace}?version=0", app.url))
         .header("cookie", &ada)
         .send()
         .await
@@ -590,7 +590,7 @@ async fn removing_someone_withdraws_the_invites_they_made() {
         StatusCode::CREATED
     );
     let removed = common::client()
-        .delete(format!("{}/api/people/{grace_id}", app.url))
+        .delete(format!("{}/api/people/{grace_id}?version=1", app.url))
         .header("cookie", &ada)
         .send()
         .await

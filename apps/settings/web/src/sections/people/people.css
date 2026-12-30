@@ -69,6 +69,20 @@ settings-page .settings-page-people-row-actions {
   gap: var(--space-8);
 }
 
+settings-page .settings-page-people-access {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-lg);
+  background: var(--sunken);
+  font: var(--type-body-strong);
+}
+
+settings-page .settings-page-people-access-value {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
 settings-page .settings-page-people-recovery {
   display: flex;
 }

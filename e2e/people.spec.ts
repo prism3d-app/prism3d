@@ -1,4 +1,5 @@
 import { expect, type Locator, type Response, test } from "@playwright/test";
+import { joinWorkshop, suspendUser } from "./owner-passkey";
 import { signIn } from "./sign-in";
 
 const peoplePath = "/api/people";
@@ -17,7 +18,7 @@ test("the person who set the workshop up invites someone, then withdraws the inv
   expect(profiles).toContainEqual(
     expect.objectContaining({ id: you, name: "Ada", workshop_role: "admin", sign_ins: ["Sandbox"] }),
   );
-  const people = page.locator("section.people");
+  const people = page.getByRole("region", { name: "People", exact: true });
   const ownActions = people.getByRole("article").filter({ has: page.getByRole("link", { name: "Your sign-in" }) });
   await expect(ownActions).toHaveCount(1);
   await expect(ownActions).toHaveAccessibleName("Ada");
@@ -73,6 +74,63 @@ test("the person who set the workshop up invites someone, then withdraws the inv
 function responseTo(method: string, path: string) {
   return (response: Response) => response.request().method() === method && new URL(response.url()).pathname === path;
 }
+
+test("removal needs a new review after a grant change and a roster check after a lost reply", async ({
+  page,
+  browser,
+}) => {
+  await signIn(page);
+  const user = await browser.newPage({ baseURL: new URL(page.url()).origin });
+  try {
+    const { profile, version } = await joinWorkshop(page, user, "Ellis", "/settings");
+    const path = `${peoplePath}/${profile}`;
+    await page.goto("/settings");
+    const people = page.getByRole("region", { name: "People", exact: true });
+    const row = people.getByRole("article", { name: "Ellis", exact: true });
+    const remove = row.getByRole("button", { name: "Remove" });
+    const dialog = page.getByRole("alertdialog", { name: "Remove Ellis?" });
+    const confirm = dialog.getByRole("button", { name: "Remove" });
+    await remove.click();
+    await expect(dialog).toBeVisible();
+    await suspendUser(page, profile, version);
+    const refused = page.waitForResponse(responseTo("DELETE", path));
+    await confirm.click();
+    const conflict = await refused;
+    expect(conflict.status()).toBe(409);
+    expect(new URL(conflict.url()).search).toBe(`?version=${version}`);
+    expect(conflict.request().postData()).toBeNull();
+    await expect(dialog).toHaveCount(0);
+    await expect(people.locator('[data-code="stale_access"]')).toBeVisible();
+    await people.getByRole("button", { name: "Review current access" }).click();
+    await expect(row.getByRole("combobox", { name: "Workshop role" })).toHaveValue("suspended");
+
+    // Let the Host commit the new decision. Lose only the reply to the browser.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const decisions: string[] = [];
+    await page.route(
+      (url) => url.pathname === path,
+      async (route) => {
+        const request = route.request();
+        decisions.push(`${request.method()} ${new URL(request.url()).search}`);
+        const response = await route.fetch();
+        expect(response.status()).toBe(204);
+        await route.abort();
+      },
+    );
+    await remove.click();
+    await confirm.click();
+    await expect(dialog).toHaveCount(0);
+    await expect(people.locator('[data-code="removal_unconfirmed"]')).toBeVisible();
+    const checked = page.waitForResponse(responseTo("GET", peoplePath));
+    await people.getByRole("button", { name: "Check People" }).click();
+    expect((await checked).status()).toBe(200);
+    await expect(people.getByRole("article", { name: "Ada", exact: true })).toBeVisible();
+    await expect(row).toHaveCount(0);
+    expect(decisions).toEqual([`DELETE ?version=${version + 1}`]);
+  } finally {
+    await user.context().close();
+  }
+});
 
 // Report geometry, not the code that Playwright's element diagnostics would print.
 function viewportRatio(code: Locator): Promise<number> {

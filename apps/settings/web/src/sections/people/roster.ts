@@ -67,10 +67,13 @@ function person(value: unknown): value is Person {
 function validGrants(value: Record<string, unknown>) {
   const role = value["workshop_role"];
   const printers = value["printer_ids"];
+  const version = value["access_version"];
   return (
     (role === "admin" || role === "user") &&
     typeof value["suspended"] === "boolean" &&
-    Number.isSafeInteger(value["access_version"]) &&
+    typeof version === "number" &&
+    Number.isSafeInteger(version) &&
+    version >= 0 &&
     (printers === null || listOf(printers, text))
   );
 }
@@ -111,6 +114,7 @@ function people(ownOnly: boolean): Resource<Roster> {
   return {
     owner: host,
     key: ownOnly ? ["people", "self"] : ["people"],
+    reportRefreshing: !ownOnly,
     async read({ request, session }) {
       const response = await request(ownOnly ? "people?scope=self" : "people");
       if (!response.ok) throw new SettingsReadError(response.status);

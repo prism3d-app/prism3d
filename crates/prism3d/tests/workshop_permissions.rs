@@ -379,16 +379,54 @@ async fn a_user_can_learn_one_persons_name_and_nothing_more() {
 }
 
 #[tokio::test]
+async fn removal_observes_a_grant_change_committed_while_waiting_for_the_roster() {
+    let db = common::database().await;
+    let (app, _, ada) = ada_in(&db).await;
+    let (_, mut key, profile) = grace_joins(&app, &ada).await;
+    let target = Uuid::parse_str(&profile).unwrap();
+    let mut edit = db.host_pool.begin().await.unwrap();
+    let blocker =
+        sqlx::query_scalar("select pg_backend_pid() from profiles where id=$1 for update")
+            .bind(target)
+            .fetch_one(&mut *edit)
+            .await
+            .unwrap();
+
+    let path = format!("/api/people/{target}?version=0");
+    let removal = call(&app, &ada, Method::DELETE, &path, None);
+    let finish_edit = async {
+        wait_for_lock(&db.host_pool, blocker).await;
+        sqlx::query("update profiles set workshop_role='admin', access_version=1 where id=$1")
+            .bind(target)
+            .execute(&mut *edit)
+            .await
+            .unwrap();
+        edit.commit().await.unwrap();
+    };
+    let (reply, ()) = tokio::join!(removal, finish_edit);
+    assert_eq!(
+        reply,
+        (StatusCode::CONFLICT, json!({"code":"stale_access"}))
+    );
+
+    let grace = login(&app, &mut key).await;
+    assert_eq!(
+        preview(&app, &grace, StatusCode::OK).await,
+        json!({"profile":target,"version":1,"role":"admin"})
+    );
+}
+
+#[tokio::test]
 async fn two_simultaneous_self_demotions_preserve_one_usable_admin() {
     let db = common::database().await;
     let (app, _, ada) = ada_in(&db).await;
     let a = id(&preview(&app, &ada, StatusCode::OK).await);
     let (_, mut key, profile) = grace_joins(&app, &ada).await;
     let b = Uuid::parse_str(&profile).unwrap();
-    let remove = format!("/api/people/{a}");
+    let remove = format!("/api/people/{a}?version=0");
     assert_eq!(
-        call(&app, &ada, Method::DELETE, &remove, None).await.0,
-        StatusCode::CONFLICT
+        call(&app, &ada, Method::DELETE, &remove, None).await,
+        (StatusCode::CONFLICT, json!({"code":"last_admin"}))
     );
     let first = headers(&ada);
     assert!(matches!(
