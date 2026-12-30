@@ -133,8 +133,15 @@ export async function localFilamentSetup(page: Page, origin: string, code: strin
   await signOut(page, phone);
   await entryPoints(page);
   await page.goto("/login?next=%2F%2Foutside.invalid%2F");
+  // The Host falls back to the local document. Filament immediately replaces
+  // its address with the remembered spool filters, so observe both stages.
+  const fallback = page.waitForResponse(
+    (response) => response.request().isNavigationRequest() && response.url() === new URL("/filament", origin).href,
+  );
   await signIn(page).click();
-  await expect(page).toHaveURL("/filament");
+  expect((await fallback).status()).toBe(200);
+  await expect(inventory(page)).toBeVisible();
+  await expect(page).toHaveURL("/filament/spools?from=saved+link&view=stock");
   expect(await admin(page)).toBe(profile);
   await signOut(page, phone);
   await returnAfterDeadline(page, origin, profile);

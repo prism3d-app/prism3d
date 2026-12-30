@@ -120,6 +120,7 @@ async fn local_host_validation_requires_the_exact_sqlx_history() {
             "hosted link cutoffs",
             "hosted link provider",
             "workshop initialization",
+            "browser pairing",
         ]
     );
     support::fixture_query!(
