@@ -268,6 +268,25 @@ async fn ending_other_browsers_needs_a_fresh_personal_passkey_and_same_origin_ac
 }
 
 #[tokio::test]
+async fn a_grant_change_hides_old_browsers_even_when_the_passkey_is_still_valid() {
+    let workshop = Workshop::start().await;
+    let old = workshop.issue(Mode::Personal, Duration::zero()).await;
+    let change = Query::update()
+        .table("profiles")
+        .value("access_version", 1)
+        .and_where(Expr::col("id").eq(PROFILE))
+        .take();
+    query_pool!(&workshop.host.pool, change, query_with, execute).unwrap();
+    let fresh = workshop.issue(Mode::Personal, Duration::zero()).await;
+    assert_eq!(workshop.browsers(&fresh).await["others"], json!([]));
+    assert_eq!(
+        workshop.revoke(&old, one(&old, &fresh)).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(workshop.status(&fresh).await["mode"], "personal");
+}
+
+#[tokio::test]
 async fn simultaneous_attempts_to_sign_each_other_out_have_one_winner() {
     let workshop = Workshop::start().await;
     let a = workshop.issue(Mode::Personal, Duration::zero()).await;

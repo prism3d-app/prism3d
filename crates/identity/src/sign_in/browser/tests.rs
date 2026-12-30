@@ -79,13 +79,17 @@ impl Workshop {
 
     async fn issue_for(&self, mode: Mode, ago: Duration, profile: Uuid, way: Way) -> Issued {
         let now = Utc::now() - ago;
+        let version = permissions::version(&self.host.pool, profile)
+            .await
+            .unwrap()
+            .unwrap();
         let mut tx = self.host.pool.begin().await.unwrap();
         let issued = browser_sessions::issue(
             &mut tx,
             Proof {
                 installation_id: installation_id(&self.host.session_key),
                 profile_id: profile,
-                access_version: 0,
+                access_version: version,
                 way,
                 direct_proof_at: Some(now),
             },
