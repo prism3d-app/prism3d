@@ -27,16 +27,17 @@ test("a keyboard-only rectangle can be corrected, edited, undone and restored fr
   await card.getByLabel("Width").fill("48");
   await card.getByLabel("Width").press("Enter");
   const steps = page.getByRole("complementary", { name: "Steps" });
-  await steps.getByRole("button", { name: "Sketch 1" }).press("Enter");
+  const edit = steps.getByRole("button", { name: "Sketch 1", exact: true });
+  await edit.press("Enter");
   await expect(page.getByRole("img", { name: "XZ sketch canvas" })).toBeVisible();
   await expect(card.getByLabel("Corner Z")).toHaveValue("0 mm");
   await expect(card.getByLabel("Width")).toHaveValue("48 mm");
   await card.getByLabel("Width").fill("52 mm");
   await card.getByLabel("Width").press("Enter");
-  await expect(steps.getByRole("button", { name: "Sketch 1" })).toBeVisible();
+  await expect(edit).toBeVisible();
   await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
   await expect(page.getByRole("button", { name: "Redo", exact: true })).toBeEnabled();
-  await steps.getByRole("button", { name: "Sketch 1" }).press("Enter");
+  await edit.press("Enter");
   await expect(card.getByLabel("Width")).toHaveValue("48 mm");
   await card.getByLabel("Width").press("Escape");
   await expect(card).toHaveCount(0);
@@ -45,7 +46,7 @@ test("a keyboard-only rectangle can be corrected, edited, undone and restored fr
   await expect(page.getByRole("button", { name: "Open Untitled design" })).toBeVisible();
   await page.reload();
   await page.getByRole("button", { name: "Open Untitled design" }).press("Enter");
-  await steps.getByRole("button", { name: "Sketch 1" }).press("Enter");
+  await edit.press("Enter");
   await expect(card.getByLabel("Width")).toHaveValue("48 mm");
 });
 
@@ -67,7 +68,7 @@ test("two canvas clicks preview and place a rectangle without making a body", as
   await expect.poll(async () => Number.parseFloat(await page.getByLabel("Width").inputValue())).toBeCloseTo(24, 0);
   await expect.poll(async () => Number.parseFloat(await page.getByLabel("Height").inputValue())).toBeCloseTo(16, 0);
   await page.getByRole("button", { name: "Finish sketch" }).click();
-  await expect(page.getByRole("button", { name: "Sketch 1" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sketch 1", exact: true })).toBeVisible();
   await expect(page.getByText("0 bodies")).toBeVisible();
 });
 

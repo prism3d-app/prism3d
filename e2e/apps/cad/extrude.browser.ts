@@ -34,6 +34,19 @@ async function choose(page: Page, name: "Rectangle" | "Circle") {
   await expect(page.getByLabel("Depth", { exact: true })).toBeFocused();
 }
 
+function clipAround(page: Page, point: readonly [number, number, number]) {
+  return page.locator("viewport-view").evaluate((view: ViewportView, point) => {
+    const canvas = view.querySelector("canvas");
+    const box = canvas?.getBoundingClientRect();
+    const at = view.sight?.place(point);
+    if (!box || !at) throw new Error("The finished sketch has no viewport");
+    const x = Math.floor(box.left + at[0]);
+    const y = Math.floor(box.top + at[1]);
+    if (document.elementFromPoint(x, y) !== canvas) throw new Error("The outline is outside the drawing area");
+    return { x: x - 6, y: y - 6, width: 12, height: 12 };
+  }, point);
+}
+
 test("exact extrusion previews, refuses zero, reopens and undoes a depth change", async ({ page }, info) => {
   await page.setViewportSize({ width: 1024, height: 720 });
   await sketch(page);
@@ -118,10 +131,16 @@ test("a sketch on a selected top face can be reopened and follows a change in th
       );
   await expect.poll(outlineHeights).toEqual([[0], [18]]);
   const eye = steps.getByRole("button", { name: /^(Hide|Show) Sketch 2$/ });
+  // Sample the middle of the near edge on the top face, away from the panel and solid edges.
+  const clip = await clipAround(page, [11, 5, 18]);
+  const pixels = () => page.screenshot({ clip });
+  const shown = await pixels();
   await eye.click();
   await expect.poll(outlineHeights).toEqual([[0]]);
+  await expect.poll(pixels).not.toEqual(shown);
   await eye.press("Enter");
   await expect.poll(outlineHeights).toEqual([[0], [18]]);
+  await expect.poll(pixels).toEqual(shown);
   const attached = steps.getByRole("button", { name: "Sketch 2", exact: true });
   await attached.press("Enter");
   await expect(canvas).toBeVisible();
@@ -200,7 +219,7 @@ test("Cut asks for a body, previews material and keeps that body when the depth 
   await page.getByLabel("Diameter").fill("12");
   await page.getByRole("button", { name: "Place circle" }).press("Enter");
   await page.getByRole("button", { name: "Finish sketch" }).press("Enter");
-  await expect(page.getByRole("button", { name: "Sketch 2" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sketch 2", exact: true })).toBeVisible();
   await ready(page);
 
   await page.getByRole("button", { name: "Extrude", exact: true }).press("Enter");

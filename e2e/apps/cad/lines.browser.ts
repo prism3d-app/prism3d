@@ -49,7 +49,9 @@ test("a keyboard line chain reopens from its saved draft and can explicitly clos
 
   await info.attach("Open line sketch, small desktop", { body: await page.screenshot(), contentType: "image/png" });
   await card.getByRole("button", { name: "Finish sketch" }).press("Enter");
-  const step = page.getByRole("complementary", { name: "Steps" }).getByRole("button", { name: "Sketch 1" });
+  const step = page
+    .getByRole("complementary", { name: "Steps" })
+    .getByRole("button", { name: "Sketch 1", exact: true });
   await expect(step).toBeVisible();
   await page.getByRole("button", { name: "Open…" }).click();
   const resume = page.getByRole("button", { name: "Open Untitled design" });
