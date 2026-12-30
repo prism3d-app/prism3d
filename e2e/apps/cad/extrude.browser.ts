@@ -183,7 +183,12 @@ test("a sketch on a selected top face can be reopened and follows a change in th
 test("the outline is painted over the flat face it shares", { tag: "@chromium" }, async ({ page }) => {
   const { steps } = await sketchOnTop(page);
   const eye = steps.getByRole("button", { name: /^(Hide|Show) Sketch 2$/ });
-  // Sample the middle of the near edge on the top face, away from the panel and solid edges.
+  await expect(eye).toHaveAccessibleName("Hide Sketch 2");
+  const model = page.locator("viewport-view");
+  await model.getByRole("button", { name: "Views", exact: true }).click();
+  await model.getByRole("button", { name: "Top", exact: true }).click();
+  await model.getByRole("button", { name: "Fit", exact: true }).click();
+  // Sample the middle of a sketch edge away from the panel and solid edges.
   const clip = await clipAround(page, [11, 5, 18]);
   const pixels = () => page.screenshot({ clip });
   await eye.click();
