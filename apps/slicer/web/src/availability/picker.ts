@@ -1,55 +1,78 @@
+import type { BrowserBuild, BrowserDistribution } from "@prism3d/shared/runtime";
 import type { Selection } from "../open/plate-plans";
 
 type DistributionId = Selection["distributionId"];
-type PrinterId = string;
-type Microns = number;
+type Target = Pick<BrowserBuild, "printer" | "nozzleMicrons">;
+export type Distribution = BrowserDistribution;
 
-interface Target {
-  readonly printer: PrinterId;
-  readonly nozzleMicrons: Microns;
-}
-
-interface Build extends Target, Pick<Selection, "key" | "slots"> {
-  readonly approved: boolean;
-  readonly qualified: boolean;
-  readonly browserSupported: boolean;
-}
-
-export interface Distribution {
-  readonly name: string;
-  readonly allowed: boolean;
-  readonly builds: readonly Build[];
-}
-
-interface PickerInput {
+export interface Availability {
   readonly distributions: ReadonlyMap<DistributionId, Distribution>;
   readonly enabled: ReadonlySet<DistributionId>;
+}
+
+interface PickerInput extends Availability {
   readonly target: Target;
   readonly preferred: DistributionId | null;
   readonly saved: Selection | null;
 }
 
-type Restriction = "policy" | "build" | "printer" | "nozzle" | "approval" | "qualification" | "browser";
+type Limit = "policy" | "build" | "approval" | "qualification" | "browser";
+type Restriction = Limit | "printer" | "nozzle";
 
 function restriction(distribution: Distribution, target: Target, saved: Selection | null): Restriction | null {
   if (!distribution.allowed) return "policy";
   const builds = saved
     ? distribution.builds.filter(({ key, slots }) => key === saved.key && slots === saved.slots)
     : distribution.builds;
-  return builds.length ? compatibility(builds, target) : "build";
+  if (!builds.length) return "build";
+  const printer = builds.filter((build) => build.printer === target.printer);
+  if (!printer.length) return "printer";
+  const matching = printer.filter((build) => build.nozzleMicrons === target.nozzleMicrons);
+  return matching.length ? compatibility(matching).restriction : "nozzle";
 }
 
 // Narrow the same set throughout. Approval of one build cannot qualify a different one.
-function compatibility(builds: readonly Build[], target: Target): Restriction | null {
-  let candidates = builds.filter(({ printer }) => printer === target.printer);
-  if (!candidates.length) return "printer";
-  candidates = candidates.filter(({ nozzleMicrons }) => nozzleMicrons === target.nozzleMicrons);
-  if (!candidates.length) return "nozzle";
-  candidates = candidates.filter(({ approved }) => approved);
-  if (!candidates.length) return "approval";
-  candidates = candidates.filter(({ qualified }) => qualified);
-  if (!candidates.length) return "qualification";
-  return candidates.some(({ browserSupported }) => browserSupported) ? null : "browser";
+function compatibility(builds: readonly BrowserBuild[]) {
+  const approved = builds.filter((build) => build.approved);
+  if (!approved.length) return { restriction: "approval", builds: [] } as const;
+  const qualified = approved.filter((build) => build.qualified);
+  if (!qualified.length) return { restriction: "qualification", builds: [] } as const;
+  const supported = qualified.filter((build) => build.browserSupported);
+  return { restriction: supported.length ? null : "browser", builds: supported } as const;
+}
+
+interface SettingsRow {
+  readonly distributionId: DistributionId;
+  readonly name: string;
+  readonly enabled: boolean;
+  readonly restriction: Limit | "missing" | null;
+  readonly targets: readonly Target[];
+}
+
+function summary({ allowed, builds }: Distribution) {
+  if (!allowed) return { restriction: "policy", targets: [] } as const;
+  if (!builds.length) return { restriction: "build", targets: [] } as const;
+  const usable = compatibility(builds);
+  const targets = new Map<string, Target>();
+  for (const { printer, nozzleMicrons } of usable.builds) {
+    targets.set(JSON.stringify([printer, nozzleMicrons]), { printer, nozzleMicrons });
+  }
+  return { restriction: usable.restriction, targets: [...targets.values()] };
+}
+
+/** Settings spans all targets, including switches for saved IDs absent from this release. */
+export function browserSettings({ distributions, enabled }: Availability): readonly SettingsRow[] {
+  const rows: SettingsRow[] = Array.from(distributions, ([distributionId, distribution]) => ({
+    distributionId,
+    name: distribution.name,
+    enabled: enabled.has(distributionId),
+    ...summary(distribution),
+  }));
+  for (const distributionId of enabled) {
+    if (distributions.has(distributionId)) continue;
+    rows.push({ distributionId, name: distributionId, enabled: true, restriction: "missing", targets: [] });
+  }
+  return rows;
 }
 
 interface RequestedEngine {

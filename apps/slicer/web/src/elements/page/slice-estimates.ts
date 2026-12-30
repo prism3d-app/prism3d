@@ -17,6 +17,7 @@ function grams(milligrams: number | null | undefined) {
 }
 
 function sumKnown(weights: readonly (number | null | undefined)[]) {
+  if (!weights.length) return null;
   let sum = 0;
   for (const weight of weights) {
     if (weight == null) return null;
@@ -26,6 +27,27 @@ function sumKnown(weights: readonly (number | null | undefined)[]) {
 }
 
 type Material = NonNullable<CompletedSlice["result"]["estimates"]>["filaments"][number];
+
+function materialSlots({ result, profile }: CompletedSlice) {
+  const uses = result.estimates?.filaments ?? [];
+  const profiles = profile.settings.profiles.filaments;
+  return Array.from({ length: Math.max(profiles.length, uses.length) }, (_, slot) => ({
+    name: profiles[slot] ?? `Filament ${slot + 1}`,
+    use: uses[slot],
+  }));
+}
+
+function summarize(target: CompletedSlice) {
+  // The immutable recipe and engine summary share native filament profile order.
+  const slots = materialSlots(target);
+  return {
+    slots,
+    seconds: target.result.estimates?.print_seconds,
+    total: sumKnown(slots.map(({ use }) => use?.total_milligrams)),
+    support: sumKnown(slots.map(({ use }) => use?.support_milligrams)),
+    purge: sumKnown(slots.map(({ use }) => use?.purge_milligrams)),
+  };
+}
 
 function metric(label: string, value: string) {
   return html`<div class="slicer-page-slice-value">
@@ -57,21 +79,44 @@ function notices({ result }: CompletedSlice) {
 }
 
 export function sliceEstimates(target: CompletedSlice, plate: string) {
-  const estimates = target.result.estimates;
-  const uses = estimates?.filaments ?? [];
-  // The immutable recipe and engine summary share native filament profile order.
-  const profiles = target.profile.settings.profiles.filaments;
-  const slots = Array.from({ length: Math.max(profiles.length, uses.length) }, (_, slot) => uses[slot]);
-  const total = sumKnown(slots.map((use) => use?.total_milligrams));
+  const { seconds, total, slots } = summarize(target);
   return html`<section class="slicer-page-slice-estimates" aria-label="Plate estimates">
     <h3 class="slicer-page-slice-heading">${plate}</h3>
     <dl class="slicer-page-slice-metrics">
-      ${metric("Print time", printTime(estimates?.print_seconds))}
+      ${metric("Print time", printTime(seconds))}
       ${metric("Filament", grams(total))}
     </dl>
     <ul class="slicer-page-slice-materials" aria-label="Filament use">
-      ${slots.map((use, i) => filamentRow(profiles[i] ?? `Filament ${i + 1}`, use))}
+      ${slots.map(({ name, use }) => filamentRow(name, use))}
     </ul>
     ${notices(target)}
+  </section>`;
+}
+
+export function slicedPlateTotals(
+  targets: readonly CompletedSlice[],
+  plates: readonly { readonly number: number; readonly name: string | null }[],
+) {
+  if (plates.length < 2 || !targets.length) return nothing;
+  const names = new Map(plates.map(({ number, name }) => [number, name]));
+  const rows = targets.map((target) => ({ number: target.number, ...summarize(target) }));
+  const count = `${targets.length} of ${plates.length} plates sliced`;
+  return html`<section class="slicer-page-slice-totals" aria-label="All sliced plates">
+    <h3 class="slicer-page-slice-heading">All sliced plates</h3>
+    <p class="slicer-page-slice-count">${count}</p>
+    <dl class="slicer-page-slice-metrics">
+      ${metric("Print time", printTime(sumKnown(rows.map(({ seconds }) => seconds))))}
+      ${metric("Filament", grams(sumKnown(rows.map(({ total }) => total))))}
+      ${metric("Support", grams(sumKnown(rows.map(({ support }) => support))))}
+      ${metric("Purge", grams(sumKnown(rows.map(({ purge }) => purge))))}
+    </dl>
+    <ul class="slicer-page-slice-totals-list" aria-label="Sliced plates">
+      ${rows.map(({ number, seconds, total }) => {
+        const label = `Plate ${String(number).padStart(2, "0")}`;
+        const name = names.get(number);
+        return html`<li><strong>${name ? `${label} · ${name}` : label}</strong>
+          <div>${printTime(seconds)} · ${grams(total)}</div></li>`;
+      })}
+    </ul>
   </section>`;
 }

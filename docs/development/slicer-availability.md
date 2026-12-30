@@ -35,6 +35,24 @@ exact [package](browser-extensions.md#activating-an-exact-pin) and
 [SDK identities](../adr/0037-slicing-sdk.md#what-a-version-identifies).
 See [ADR 0034](../adr/0034-slicing.md#which-slicer-starts).
 
+## Host summaries for Settings and the plate
+
+The document host can supply `RuntimeOptions.browserEngines` when installing
+the [runtime](../../shared/web/src/runtime/runtime.ts). Return a current
+map of [summaries](../../shared/web/src/runtime/contracts.ts) for the
+verified session, or `undefined` if the host cannot establish availability.
+Do not read package assets to populate the map. The runtime skips the host
+read without a session or an installed Slicer. A release that supplies no
+provider ships no engines: it gets an empty map, not an error or a fallback
+to cached packages.
+
+Call `availability()` on the latest ready preference for each read. Pass
+the result to `browserSettings` to list all distinct usable printer and
+nozzle pairs per distribution. An enabled ID missing on this device stays
+visible as `missing` so the person can turn it off. For a plate, pass the
+same inputs to `browserPicker` with its target, preference and saved pin.
+Settings does not select a printer or change its default.
+
 ## Personal selection across devices
 
 Workspace and Workshop mount `GET` and `PUT /api/slicer/browser-engines`
@@ -57,3 +75,32 @@ characters may also include `.`, `_` and `-`. Keep valid IDs for distributions
 that are missing on this device. They are not grants. Apply the current
 picker checks locally. No package bytes, profile catalogs, job defaults or
 device capabilities are synchronized by this route.
+
+[`watchBrowserEngines`](../../apps/slicer/web/src/availability/preferences.ts)
+uses the document runtime's session and Slicer API address. Settings and
+the picker can observe the same record. A switch replaces just one ID in
+the complete saved set. Every write, including a stale or uncertain one,
+refreshes the record for all readers. A switch from a previous read or
+session cannot submit a new draft. Unsubscribe when the view closes.
+
+**Settings → Slicer** lazily places the Slicer-owned `slicer-settings`
+contribution. The contribution joins the current preference with trusted
+browser distribution summaries, not package contents. It distinguishes
+empty availability from an unavailable read, and a restricted engine
+cannot be enabled. The person can clear a saved preference for an engine
+that is no longer available. The contribution does not edit a printer's
+preferred engine or a plate's pinned selection.
+
+Pass the ready value's `availability` function to the local job, not a
+snapshot taken when opening the picker. A retired read, closed watch or
+missing host metadata returns `undefined`. While loading, refreshing or
+unavailable, do not start a job. The local adapter checks the exact
+selection before preparation, before each profile or worker request,
+when the worker arrives and before accepting output. A refusal ends that
+attempt without clearing the selection. The host must still revoke the
+grant lifetime to interrupt work in progress; these checks do not watch
+for changes or replace package verification. The
+[isolated browser tests](../../e2e/apps/slicer/local-plate.browser.ts) use a
+stand-in preference endpoint and signed test packages; they do not install
+engines. The packaged Settings checks exercise the release's empty list and
+verify that opening it reads only the personal preference, without loading an engine.

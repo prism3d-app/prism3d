@@ -35,5 +35,5 @@
   "sidebar": [{ "path": "/settings", "label": "Settings" }],
   "settingsSections": [],
   "elements": [{ "tag": "settings-page" }],
-  "uses": ["printers", "filament", "projects", "help"]
+  "uses": ["printers", "filament", "projects", "slicer", "help"]
 }

@@ -7,7 +7,7 @@ import {
   RecipeError,
   type ResolvedSelection,
 } from "@prism3d/slicer-sdk/protocol";
-import { browserPicker } from "../availability/picker";
+import { type Availability, browserPicker } from "../availability/picker";
 import type { Input, Overrides } from "../open/plate-input";
 import type { PlatePlans, Selection } from "../open/plate-plans";
 
@@ -55,14 +55,10 @@ export async function describeLocal(engine: EngineDescription) {
         if (!lifetime) return refused("access-lost");
         const access = AbortSignal.any([lifetime, cancel]);
         if (access.aborted) return interrupted(options);
-        const { decision } = browserPicker({
-          ...options.availability(),
-          target: description.selection.target,
-          saved: identity.selection,
-          preferred: null,
-        });
-        if (decision.status === "refused") return decision;
-        return execute(plans, plate, { ...identity, engine: description, access }, options);
+        const candidate = { ...identity, engine: description, access };
+        const blocked = restriction(candidate, options);
+        if (blocked) return blocked;
+        return execute(plans, plate, candidate, options);
       },
     };
   } catch (error) {
@@ -74,7 +70,8 @@ export interface LocalJob extends Pick<JobOptions, "timeoutMs" | "onEvent"> {
   /** Session and host grant lifetime, independent of cancellation of this one slice. */
   readonly lifetime: AbortSignal | null;
   readonly cancel: AbortSignal;
-  readonly availability: () => Pick<Parameters<typeof browserPicker>[0], "distributions" | "enabled">;
+  /** No current preference or host metadata is different from choosing no engines. */
+  readonly availability: () => Availability | undefined;
   /** Trusted host only: recheck eligibility and verify assets on each access, including cache hits. */
   readonly source: (pin: SlicePin) => EngineSource;
 }
@@ -97,6 +94,55 @@ interface Candidate {
 }
 
 type Client = ReturnType<typeof createClient>;
+
+function restriction({ selection, engine }: Candidate, options: LocalJob) {
+  let availability: Availability | undefined;
+  try {
+    availability = options.availability();
+  } catch {
+    return refused("unavailable");
+  }
+  if (!availability) return refused("unavailable");
+  const { decision } = browserPicker({
+    ...availability,
+    target: engine.selection.target,
+    saved: selection,
+    preferred: null,
+  });
+  return decision.status === "refused" ? decision : undefined;
+}
+
+// Both SDK operations can suspend before requesting assets. Keep the first refusal
+// for the caller even when the SDK or plate validation reports a generic failure.
+function checkedClient(candidate: Candidate, options: LocalJob) {
+  let blocked: ReturnType<typeof restriction>;
+  function check(discard?: () => void) {
+    blocked ??= restriction(candidate, options);
+    if (!blocked) return;
+    discard?.();
+    throw new SliceError("cancelled");
+  }
+  const client = createClient(candidate.engine, {
+    profiles(selected, signal) {
+      check();
+      return options.source(candidate.pin).profiles(selected, signal);
+    },
+    async worker(selected, signal) {
+      check();
+      const channel = await options.source(candidate.pin).worker(selected, signal);
+      check(() => channel.terminate());
+      return channel;
+    },
+  });
+  return {
+    refusal: () => blocked,
+    async request(...args: Parameters<Client["request"]>) {
+      const response = await client.request(...args);
+      if (response.op === "slice") check(() => response.file.dispose());
+      return response;
+    },
+  };
+}
 
 function adapter({ engine, selection, access }: Candidate, client: Client, timeoutMs: number) {
   const { features, tools, maxInputBytes } = engine;
@@ -128,19 +174,34 @@ function interrupted({ lifetime }: LocalJob) {
 
 type Reply = Awaited<ReturnType<Client["request"]>>;
 
-function accept(response: Reply, current: () => boolean, access: AbortSignal, options: LocalJob) {
+interface Origin {
+  readonly plans: PlatePlans;
+  readonly plate: number;
+  readonly current: () => boolean;
+  readonly signal: AbortSignal;
+}
+
+export type LocalSlice = Extract<ReturnType<typeof accept>, { status: "complete" }>;
+
+function accept(response: Reply, { plans, plate, current, signal }: Origin, options: LocalJob) {
   if (response.op !== "slice") throw new Error("Unexpected SDK operation");
   try {
     if (!current()) return refused("stale");
-    if (access.aborted) return interrupted(options);
+    if (signal.aborted) return interrupted(options);
     const { result, estimates, file } = response;
-    return {
+    const complete = Object.freeze({
       status: "complete",
       result,
       estimates,
       file: file.download(),
-      current: () => !access.aborted && current(),
-    } as const;
+      signal,
+      // A copy with another Blob is not the SDK completion, even if its recipe matches.
+      belongsTo(owner: PlatePlans, number: number): boolean {
+        return this === complete && owner === plans && number === plate;
+      },
+      current: () => !signal.aborted && current(),
+    });
+    return complete;
   } finally {
     response.file.dispose();
   }
@@ -155,21 +216,18 @@ function failure(error: unknown) {
 
 // Begin preparation synchronously so an older click cannot supersede a newer edit or request.
 async function execute(plans: PlatePlans, plate: number, candidate: Candidate, options: LocalJob) {
-  const { source, onEvent, timeoutMs } = options;
-  const { engine, pin, access } = candidate;
-  const client = createClient(engine, {
-    profiles: (selected, signal) => source(pin).profiles(selected, signal),
-    worker: (selected, signal) => source(pin).worker(selected, signal),
-  });
+  const { onEvent, timeoutMs } = options;
+  const { access } = candidate;
+  const client = checkedClient(candidate, options);
   const prepared = await plans.prepare(plate, adapter(candidate, client, timeoutMs));
-  if (prepared.status === "refused") return access.aborted ? interrupted(options) : prepared;
+  if (prepared.status === "refused") return access.aborted ? interrupted(options) : (client.refusal() ?? prepared);
   const { slice, job } = prepared.checked;
   try {
     const response = await client.request(slice, onEvent ? { ...job, onEvent } : job);
-    return accept(response, prepared.current, access, options);
+    return accept(response, { plans, plate, current: prepared.current, signal: job.signal }, options);
   } catch (error) {
     if (!prepared.current()) return refused("stale");
     if (access.aborted) return interrupted(options);
-    return failure(error);
+    return client.refusal() ?? failure(error);
   }
 }

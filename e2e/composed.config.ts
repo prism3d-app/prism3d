@@ -3,7 +3,11 @@ import { composedSandbox, reducedSandbox, reductions } from "./composed-sandbox"
 
 export default defineConfig({
   projects: [
-    { name: "workshop", testMatch: "composed.browser.ts", use: { baseURL: composedSandbox().baseURL } },
+    {
+      name: "workshop",
+      testMatch: ["composed.browser.ts", "cad-provider.spec.ts"],
+      use: { baseURL: composedSandbox().baseURL },
+    },
     ...reductions.map((name) => ({
       name,
       testMatch: "reduced-release.ts",

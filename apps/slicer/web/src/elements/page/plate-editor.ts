@@ -14,7 +14,7 @@ import { PlateViewport } from "./plate-viewport";
 import { platesFor } from "./plates";
 import { SaveSliceDialog } from "./save-slice-dialog";
 import { plateLabel, serverPreviewStatus } from "./server-slice";
-import { sliceEstimates } from "./slice-estimates";
+import { slicedPlateTotals, sliceEstimates } from "./slice-estimates";
 import { ToolpathPreview } from "./toolpath-preview";
 import "./save-slice.css";
 
@@ -144,19 +144,24 @@ export class PlateEditor {
     const name = this.#plates?.downloadContext.plates.find(({ number }) => number === target.number)?.name;
     const label = plateLabel(target.number);
     const details = sliceEstimates(target, name ? `${label} · ${name}` : label);
-    this.#serverPreview = { path, target, view: new ToolpathPreview(path, { details }) };
+    this.#serverPreview = {
+      path,
+      target,
+      view: new ToolpathPreview(path, { details, showPlates: !this.#small?.matches }),
+    };
   }
 
   render() {
     const plates = this.#plates;
     const slice = plates?.server;
+    const totals = plates && slice ? slicedPlateTotals(slice.completed(), plates.downloadContext.plates) : nothing;
     if (slice?.preview) {
       return (
-        this.preview?.render(this.update) ??
+        this.preview?.render(this.update, totals, this.#small?.matches) ??
         html`<div class="slicer-page-server-preview">${serverPreviewStatus(slice)}</div>`
       );
     }
-    return plates?.render(this.#viewport.render(plates.preview), this.#downloadAction());
+    return plates?.render(this.#viewport.render(plates.preview), this.#downloadAction(), totals);
   }
 
   actions() {

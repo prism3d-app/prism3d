@@ -18,6 +18,7 @@ const printers = {
 };
 const filament = { id: "filament", settingsSections: ["filament-settings"] };
 const projects = { id: "projects", settingsSections: ["projects-settings", "projects-connected-account"] };
+const slicer = { id: "slicer", settingsSections: ["slicer-settings"] };
 const admin: Session = { epoch: 0, access: { role: "admin", profile: "ada", version: 0 } };
 const user: Session = { epoch: 0, access: { role: "user", profile: "grace", version: 0, printer_ids: [] } };
 const prefix = "/api/hassio_ingress/local-test";
@@ -55,7 +56,7 @@ const runtime = new BrowserRuntime({
         },
       },
     },
-    ...[filament, projects].map(({ id }) => ({ id, apiBase: `/api/${id}/` })),
+    ...[filament, projects, slicer].map(({ id }) => ({ id, apiBase: `/api/${id}/` })),
   ],
   fetch: async (path) => {
     if (path === "/api/settings/stores") return Response.json([savedStore]);
@@ -499,6 +500,25 @@ test("standalone Projects retains a storage draft across category navigation but
   page.settingsContext = { ...page.settingsContext, session: user };
   await screen.findByRole("region", { name: "Storage" });
   expect(name.isConnected).toBe(false);
+});
+
+test.each([[""], [prefix]])("Slicer Settings is personal and placed only when selected at %s", async (ingressPath) => {
+  const page = open(`${ingressPath}/settings`, [slicer], { session: user, ingressPath });
+  const link = (await screen.findByRole("navigation", { name: "Settings categories" })).querySelector(
+    `a[href="${ingressPath}/settings?category=slicer"]`,
+  );
+  expect(link?.textContent).toBe("Slicer");
+  expect(placed).toEqual([]);
+  if (!link) throw new Error("Missing Slicer category");
+  fireEvent.click(link);
+  const controls = await screen.findByRole("textbox", { name: "Example owner draft" });
+  expect(placed.map(({ owner, tag }) => [owner, tag])).toEqual([["slicer", "slicer-settings"]]);
+  expect(placed[0]?.element.settings?.session).toEqual(user);
+  expect(controls.closest("[hidden]")).toBeNull();
+  if (!page.settingsContext) throw new Error("Missing Settings context");
+  page.settingsContext = { ...page.settingsContext, installed: [] };
+  await page.updateComplete;
+  expect(tabs().queryByRole("link", { name: "Slicer" })).toBeNull();
 });
 
 test("ingress User uses prefixed links and has no local identity actions", async () => {

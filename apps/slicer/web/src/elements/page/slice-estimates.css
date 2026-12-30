@@ -1,4 +1,5 @@
-slicer-page .slicer-page-slice-estimates {
+slicer-page .slicer-page-slice-estimates,
+slicer-page .slicer-page-slice-totals {
   display: grid;
   gap: var(--space-8);
   margin-block: var(--space-12);
@@ -64,4 +65,17 @@ slicer-page .slicer-page-slice-value {
 
 slicer-page .slicer-page-slice-notice[data-level="warning"] {
   border-color: var(--status-paused);
+}
+
+slicer-page .slicer-page-slice-count,
+slicer-page .slicer-page-slice-totals-list {
+  margin: 0;
+  font: var(--type-secondary);
+}
+
+slicer-page .slicer-page-slice-totals-list {
+  display: grid;
+  gap: var(--space-8);
+  padding: 0;
+  list-style: none;
 }

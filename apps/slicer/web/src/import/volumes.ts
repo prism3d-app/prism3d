@@ -74,8 +74,14 @@ export function addRegion(record: ObjectRecord, tag: QualifiedTag) {
   return fields;
 }
 
+function isPreciseSeam(region: Region) {
+  // OrcaSlicer writes Precise Seam helpers with an ordinary modifier subtype for older readers.
+  return "subtype" in region && region.subtype === "modifier_part" && region.fields.has("precise_seam_type");
+}
+
 function role(region: Region | undefined): Role {
   if (!region) return "model";
+  if (isPreciseSeam(region)) return "unsupported";
   const kind = "subtype" in region ? region.subtype : region.fields.get("volume_type");
   if (kind !== null && kind !== undefined) return kinds.get(kind) ?? "unsupported";
   return region.fields.get("modifier") === "1" ? "modifier" : "model";

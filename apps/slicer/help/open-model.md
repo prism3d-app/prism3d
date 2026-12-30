@@ -22,11 +22,15 @@ If Slicer can’t fully read a model, check the items it lists before choosing *
 
 Some 3MF files store extra settings in separate files. Slicer lists recognized files it can't use, such as embedded printer, filament and process presets, variable layer heights, pauses, filament sequences and cut settings. The warnings don't mean those settings have been applied or their commands run. If you need them, open the original 3MF in the slicer that created it.
 
+OrcaSlicer **Precise Seam** helpers are listed as unreadable modifier settings. Slicer doesn't use them as ordinary modifiers or apply their seam rules.
+
 If a triangle has no area, Slicer leaves it out. For a 3MF, the warning gives the object number, file path inside the 3MF and number of collapsed triangles. If the same shape appears several times, Slicer counts the triangles once and marks every affected copy. Check the shape in the original design and export it again before slicing.
 
 You can inspect the plate and its parts. A sliced file has no parts to edit. Choose the original model for the plate view.
 
 ## Slice a plate on your server
+
+To choose which approved engines appear for browser slicing, see [Choose browser slicing engines](help:slicer.browser-engines). Server slicing is a separate choice.
 
 When your server offers a qualified slicing profile, select a plate and check the printer, nozzle, filament and process shown in **Settings**. Slicer uses the selected server profile, not settings embedded in the file. This first workflow accepts an STL or a plain, single-plate 3MF; unsupported model features are refused rather than silently removed.
 
@@ -35,6 +39,8 @@ Choose **Slice**, then **Slice on your Prism3D server**. Only that confirmation 
 Watch progress on the plate. **Cancel** stops a waiting or running job. When the slice finishes, **Preview** shows the model toolpath, not a printer simulation. **Download** retrieves the result even if the browser can't show its preview.
 
 For a server slice, **Results** shows the selected plate’s reported print time, estimated filament use and engine warnings. **Unknown** means the engine didn’t provide a value. The filament total already includes any support and purge the engine reports separately. Slicer does not change spool inventory.
+
+For a multi-plate model, **All sliced plates** in the Plates panel combines only the current slice results. The count shows how many of the model’s plates are included. An edited, out-of-date or expired slice is left out. If any included plate lacks a measurement, that part of the total is **Unknown**; the other measurements can still be shown. In preview, use **Plates** to reopen the panel if it’s hidden.
 
 ## Preview a saved toolpath
 

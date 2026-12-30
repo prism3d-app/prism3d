@@ -77,6 +77,7 @@ test("the reduced Workshop omits Print queue and keeps the destinations it insta
     await expect(page.getByRole("button", { name: "New projects" })).toHaveCount(0);
     expect((await page.request.get("/workspace/library", { maxRedirects: 0 })).status()).toBe(404);
     expect((await page.request.get("/workspace/cad", { maxRedirects: 0 })).status()).toBe(404);
+    expect((await page.request.post("/api/ai/cad/turn", { data: {}, maxRedirects: 0 })).status()).toBe(404);
     expect((await page.request.get("/workspace/slicer", { maxRedirects: 0 })).status()).toBe(404);
     expect((await page.request.get("/api/projects/health", { maxRedirects: 0 })).status()).toBe(404);
   }

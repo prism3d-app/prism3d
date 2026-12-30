@@ -554,6 +554,7 @@ If a reload or a closed tab interrupted changes to a design from Library, CAD as
 - Prism3D never deletes them. Clearing the browser's data does, and so does closing a private window. Safari can also delete them after seven days of use without a visit to this site.
 - If two tabs change the same unsaved design, CAD keeps both versions.
 - **This browser can’t keep your changes** means its storage is full or turned off. Keep the tab open until you've made room, then make another change.
+- If the connection drops while saving to Library, choose **Try again**. CAD checks whether Library already received that save. An imported STEP original stays with the design, including when CAD has to rebuild the drawing.
 
 ## If CAD doesn't open
 

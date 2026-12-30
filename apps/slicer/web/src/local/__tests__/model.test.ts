@@ -46,8 +46,20 @@ async function setup() {
   await model.opened;
   model.plans.select(1, listed.selection);
   const run = (changes: Partial<LocalJob> = {}) => listed.slice(model.plans, 1, { ...options, ...changes });
-  return { reader, model, run, runtime, cancel, reads, listed };
+  return { reader, model, run, runtime, cancel, reads, listed, source: options.source };
 }
+
+test("unavailable preferences stop a slice before reading packages and a fresh choice can recover", async () => {
+  const { reader, model, run, reads, listed } = await setup();
+  try {
+    expect(await run({ availability: () => undefined })).toEqual({ status: "refused", reason: "unavailable" });
+    expect(model.plans.read(1)?.selection).toEqual(listed.selection);
+    expect(reads).toEqual([]);
+    expect(await run()).toMatchObject({ status: "complete" });
+  } finally {
+    reader.cancel();
+  }
+});
 
 test("disabling a selected engine after listing prevents even profile access", async () => {
   const { reader, model, run, reads, listed } = await setup();
@@ -65,6 +77,107 @@ test("disabling a selected engine after listing prevents even profile access", a
     expect(result).toMatchObject({ status: "refused", reason: "disabled", action: "settings" });
     expect([accesses, reads]).toEqual([[], []]);
     expect(model.plans.read(1)?.selection).toEqual(listed.selection);
+  } finally {
+    reader.cancel();
+  }
+});
+
+test("disabling the choice during model capture stops before the first profile read", async () => {
+  const { reader, run, listed, source } = await setup();
+  const picker = available(listed.selection);
+  const accesses: string[] = [];
+  try {
+    const pending = run({
+      availability: () => picker,
+      source(pin) {
+        accesses.push(pin.id);
+        return source(pin);
+      },
+    });
+    picker.enabled.clear();
+    expect(await pending).toMatchObject({ status: "refused", reason: "disabled", action: "settings" });
+    expect(accesses).toEqual([]);
+  } finally {
+    reader.cancel();
+  }
+});
+
+for (const after of [1, 2]) {
+  test(`disabling the choice during profile read ${after} stops before any further asset access`, async () => {
+    const { reader, model, run, reads, listed, source } = await setup();
+    const picker = available(listed.selection);
+    const accesses: string[] = [];
+    try {
+      const result = await run({
+        availability: () => picker,
+        source(pin) {
+          accesses.push(pin.id);
+          return {
+            ...source(pin),
+            async profiles() {
+              if (accesses.length === after) picker.enabled.clear();
+              return catalog;
+            },
+          };
+        },
+      });
+      expect(result).toMatchObject({ status: "refused", reason: "disabled", action: "settings" });
+      expect(accesses).toEqual(Array(after).fill(listed.pin.id));
+      expect(reads).toEqual([]);
+      expect(model.plans.read(1)?.selection).toEqual(listed.selection);
+      picker.enabled.add(listed.selection.distributionId);
+      expect(await run({ availability: () => picker })).toMatchObject({ status: "complete" });
+    } finally {
+      reader.cancel();
+    }
+  });
+}
+
+test("a failed host read when the channel arrives terminates it without dispatch", async () => {
+  const { reader, run, reads, listed, source } = await setup();
+  let current = true;
+  let stops = 0;
+  try {
+    const result = await run({
+      availability() {
+        if (!current) throw new Error("Host metadata unavailable");
+        return available(listed.selection);
+      },
+      source(pin) {
+        const assets = source(pin);
+        return {
+          ...assets,
+          async worker(...args) {
+            const channel = await assets.worker(...args);
+            const stop = channel.terminate.bind(channel);
+            channel.terminate = () => {
+              stops++;
+              stop();
+            };
+            current = false;
+            return channel;
+          },
+        };
+      },
+    });
+    expect(result).toEqual({ status: "refused", reason: "unavailable" });
+    expect(stops).toBe(1);
+    expect(reads).toEqual([]);
+  } finally {
+    reader.cancel();
+  }
+});
+
+test("a completed worker cannot return output after its exact build is withdrawn", async () => {
+  const { reader, run, listed, reads } = await setup();
+  const picker = available(listed.selection);
+  try {
+    const result = await run({
+      availability: () => picker,
+      onEvent: () => picker.distributions.clear(),
+    });
+    expect(reads).toHaveLength(1);
+    expect(result).toMatchObject({ status: "refused", reason: "missing", action: "settings" });
   } finally {
     reader.cancel();
   }
