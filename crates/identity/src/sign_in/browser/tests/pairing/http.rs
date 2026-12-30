@@ -227,7 +227,7 @@ async fn approved_http_completion_issues_a_shared_session_that_cannot_review() {
     assert_signed_in_conflict(&world, &browser, &owner).await;
     let complete = browser.request(&world, "complete").send().await.unwrap();
     assert_eq!(complete.status(), StatusCode::NO_CONTENT);
-    let cookie = cookies(&complete);
+    let cookie = shared_session_cookie(&complete);
     let (name, value) = cookie.split_once('=').unwrap();
     assert_eq!(name, "prism3d_session");
     let secret = browser_sessions::Secret::from_cookie(value).unwrap();
@@ -252,6 +252,19 @@ async fn approved_http_completion_issues_a_shared_session_that_cannot_review() {
         .unwrap();
     assert_eq!(refused.status(), StatusCode::FORBIDDEN);
     browser.assert_state(&world, "consumed").await;
+}
+
+fn shared_session_cookie(response: &Response) -> &str {
+    let mut cookies = response.headers().get_all(header::SET_COOKIE).iter();
+    let field = cookies.next().unwrap().to_str().unwrap();
+    assert!(cookies.next().is_none());
+    let mut parts = field.split("; ");
+    let cookie = parts.next().unwrap();
+    let mut attributes: Vec<_> = parts.collect();
+    attributes.sort_unstable();
+    // No Max-Age or Expires: this session is not remembered.
+    assert_eq!(attributes, ["HttpOnly", "Path=/", "SameSite=Lax"]);
+    cookie
 }
 
 async fn assert_signed_in_conflict(world: &Workshop, browser: &Browser, owner: &Issued) {
