@@ -7,6 +7,8 @@ import { startConstruction } from "./construction-draft";
 import { constructionTool } from "./construction-workspace";
 import { finishFocus, lineSizeFocus, lineStartFocus } from "./line-actions";
 import { blankLineFields, canExtend, emptyLine, type LineDraft, lineIn } from "./line-draft";
+import { canMirror, mirrorStart, startMirror } from "./mirror-draft";
+import { mirrorTool } from "./mirror-workspace";
 import { canOffset, offsetStart, startOffset } from "./offset-draft";
 import { offsetTool } from "./offset-workspace";
 import { pathField, pathFinish, pathStart } from "./path-actions";
@@ -45,6 +47,7 @@ export const subModes: Readonly<Record<string, string>> = {
   projection: "Project edges",
   trim: "Trim or extend",
   offset: "Offset",
+  mirror: "Mirror",
 };
 type Placed = { readonly mode: Drawing; readonly focus: string };
 
@@ -119,11 +122,15 @@ function modeTools(draft: Drawing, open: OpenMode) {
     const stops = startTrim(draft);
     if (stops) open(stops, trimStart);
   };
+  const mirror = () => {
+    const mode = startMirror(draft);
+    if (mode) open(mode, mirrorStart);
+  };
   const offset = () => {
     const mode = startOffset(draft);
     if (mode) open(mode, offsetStart);
   };
-  return html`${canTrim(draft) ? trimTool(trim) : nothing}${canOffset(draft) ? offsetTool(offset) : nothing}${round ? roundTool(() => open(round, ".cad-round-choice")) : nothing}${
+  return html`${canTrim(draft) ? trimTool(trim) : nothing}${canOffset(draft) ? offsetTool(offset) : nothing}${canMirror(draft) ? mirrorTool(mirror) : nothing}${round ? roundTool(() => open(round, ".cad-round-choice")) : nothing}${
     construction ? constructionTool(() => open(construction, constructionStart)) : nothing
   }${canProject(draft) ? projectionTool(project) : nothing}${plane ? planeTool(() => open(plane, planeFocus)) : nothing}`;
 }

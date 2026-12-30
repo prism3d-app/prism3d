@@ -153,7 +153,7 @@ cad-editor .cad-editor-sketch-projection[data-projection="chosen"] {
   stroke-width: 3px;
 }
 
-cad-editor .cad-editor-sketch-projection[data-projection="offset"] {
+cad-editor .cad-editor-sketch-projection[data-projection="preview"] {
   opacity: 1;
   stroke-dasharray: 6 4;
   stroke-width: 2px;

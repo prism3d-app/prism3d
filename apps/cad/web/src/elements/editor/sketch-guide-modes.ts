@@ -1,6 +1,9 @@
 import { constructionActions } from "./construction-actions";
 import type { ConstructionDraft } from "./construction-draft";
 import { constructionWorkspace } from "./construction-workspace";
+import { mirrorActions } from "./mirror-actions";
+import type { MirrorDraft } from "./mirror-draft";
+import { mirrorWorkspace } from "./mirror-workspace";
 import { offsetActions } from "./offset-actions";
 import type { OffsetDraft } from "./offset-draft";
 import { offsetWorkspace } from "./offset-workspace";
@@ -13,7 +16,7 @@ import type { TrimDraft } from "./trim-draft";
 import { trimWorkspace } from "./trim-workspace";
 
 /** A mode over the open sketch that changes its guides, its ends or its outline, and then goes back to it. */
-export type GuideDraft = ConstructionDraft | ProjectionDraft | TrimDraft | OffsetDraft;
+export type GuideDraft = ConstructionDraft | ProjectionDraft | TrimDraft | OffsetDraft | MirrorDraft;
 type Phased = { readonly phase: string };
 
 export function guideModes(
@@ -30,11 +33,13 @@ export function guideModes(
   const projection = projectionActions(of("projection"), show);
   const trim = trimActions(of("trim"), show);
   const offset = offsetActions(of("offset"), show);
+  const mirror = mirrorActions(of("mirror"), show);
   const leave = {
     construction: construction.cancel,
     projection: projection.done,
     trim: trim.done,
     offset: offset.cancel,
+    mirror: mirror.cancel,
   };
   return {
     /** Escape leaves one of these modes. Whether it was in one. */
@@ -48,6 +53,7 @@ export function guideModes(
       if (mode.phase === "construction") return constructionWorkspace(mode as ConstructionDraft, construction);
       if (mode.phase === "projection") return projectionWorkspace(mode as ProjectionDraft, projection);
       if (mode.phase === "offset") return offsetWorkspace(mode as OffsetDraft, offset);
+      if (mode.phase === "mirror") return mirrorWorkspace(mode as MirrorDraft, mirror);
       return mode.phase === "trim" ? trimWorkspace(mode as TrimDraft, trim) : undefined;
     },
   };

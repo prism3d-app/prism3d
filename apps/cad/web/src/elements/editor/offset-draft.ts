@@ -4,7 +4,7 @@ import type { Curve, Flat } from "../../engine/engine";
 import { SAME } from "../../engine/outline";
 import { insideIsLeft, type OffsetIssue, offsetChain } from "../../sketch/offset";
 import { rectangleProfile } from "../../sketch/rectangle";
-import { readSketch, type SketchInput, type SketchShape, sketchInputOf } from "../../sketch/sketch";
+import { readSketch, type SketchInput, type SketchShape } from "../../sketch/sketch";
 import { chainInput, circleInput, shapeAfter } from "./offset-input";
 import { distanceTo } from "./projection-pick";
 import { sizeIn, unitInput, withUnit } from "./sketch-input";
@@ -32,13 +32,15 @@ export interface OffsetDraft {
 export const offsetStart = "#cad-offset-distance";
 export const offsetTool = ".cad-sketch-offset";
 
-function outlineOf(shape: SketchShape): readonly Curve[] | undefined {
+/** The curves of any sketch, as they are drawn. */
+export function outlineOf(shape: SketchShape): readonly Curve[] | undefined {
   if ("curves" in shape) return shape.curves;
   if (shape.shape === "rectangle") return rectangleProfile(shape)?.curves;
   return [{ kind: "circle", item: "rim", centre: [shape.x, shape.y], radius: shape.diameter / 2 }];
 }
 
-const finished = ({ phase, input, base }: Drawing): SketchInput =>
+/** The sketch as Finish sketch would save it. */
+export const finished = ({ phase, input, base }: Drawing): SketchInput =>
   phase === "draw" ? unitInput(input, base.design.units) : input;
 
 /** Any sketch with a usable outline can be offset. */
@@ -131,10 +133,4 @@ export function offsetThrough(mode: OffsetDraft, point: Flat): OffsetDraft {
     })
     .sort((a, b) => a.gap - b.gap);
   return nearest && Number.isFinite(nearest.gap) ? { ...through, side: nearest.side } : through;
-}
-
-/** Whether the sketch is already saved just as it is drawn. */
-export function saved({ draft, source }: OffsetDraft) {
-  const before = draft.step && sketchInputOf(draft.step);
-  return !!before && JSON.stringify(before) === JSON.stringify(source);
 }

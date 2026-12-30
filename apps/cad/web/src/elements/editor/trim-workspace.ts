@@ -1,4 +1,5 @@
 import { html } from "lit";
+import { live } from "lit/directives/live.js";
 import { readSketch } from "../../sketch/sketch";
 import { guidesOf } from "./construction-guides";
 import { projectedOf } from "./projection-source";
@@ -31,7 +32,7 @@ function choice(mode: TrimDraft, choose: TrimActions["choose"]) {
   };
   return html`<label class="cad-editor-inspection-field">Stop
       <select class="cad-editor-inspection-input" id="cad-trim-stop" @change=${change}>
-        ${mode.offers.map(({ label }, at) => html`<option .selected=${at === mode.chosen}>${label}</option>`)}
+        ${mode.offers.map(({ label }, at) => html`<option .selected=${live(at === mode.chosen)}>${label}</option>`)}
       </select>
     </label>
     <p class="cad-editor-sketch-note" id="cad-trim-effect">${effect(offer, mode)}</p>`;

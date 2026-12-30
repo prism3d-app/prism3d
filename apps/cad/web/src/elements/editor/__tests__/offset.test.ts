@@ -78,8 +78,8 @@ async function mount(designValue: Design = EMPTY_DESIGN) {
     );
   const ends = (selector: string) => numbers(selector, ["x1", "y1", "x2", "y2"]);
   /** The dashed outline, in sheet coordinates. */
-  const preview = () => ends('g[data-projection="offset"] line');
-  const rings = () => numbers('g[data-projection="offset"] circle', ["cx", "cy", "r"]);
+  const preview = () => ends('g[data-projection="preview"] line');
+  const rings = () => numbers('g[data-projection="preview"] circle', ["cx", "cy", "r"]);
   const apply = () => button("Apply offset") as HTMLButtonElement;
   const steps = () => design.shown.state.design.steps;
   await design.opened;
