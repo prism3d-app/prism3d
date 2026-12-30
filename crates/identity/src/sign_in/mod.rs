@@ -21,6 +21,7 @@ mod jwks;
 mod login;
 mod logout;
 mod origin;
+pub mod pairing;
 mod passkey_codes;
 mod passkey_store;
 mod passkeys;

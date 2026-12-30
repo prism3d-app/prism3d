@@ -1,0 +1,149 @@
+use super::*;
+
+async fn expire(world: &Workshop, table: &'static str) {
+    let update = Query::update()
+        .table(table)
+        .value("expires_at", DateTime::<Utc>::UNIX_EPOCH)
+        .take();
+    query_pool!(&world.host.pool, update, query_with, execute).unwrap();
+}
+
+#[tokio::test]
+async fn expiry_ends_review_and_both_sides_of_a_request_and_the_next_start_prunes_it() {
+    let world = Workshop::start().await;
+    let guest = headers(None);
+    let site = Pairing::new(&world.host, &guest).unwrap();
+    let device = requester(1, 2);
+    let start = site.start(&device, Purpose::Session).await.unwrap();
+    let owner = headers(Some(&world.issue(Mode::Personal, Duration::zero()).await));
+    let personal = Pairing::new(&world.host, &owner).unwrap();
+    let review = personal.review(&start.code).await.unwrap();
+    expire(&world, "browser_pairings").await;
+    assert!(matches!(
+        personal.review(&start.code).await,
+        Err(Error::Unavailable)
+    ));
+    assert!(matches!(
+        personal.decide(&review, Decision::Approve).await,
+        Err(Error::Unavailable)
+    ));
+    assert!(matches!(
+        site.status(&device, start.id, Purpose::Session).await,
+        Err(Error::Unavailable)
+    ));
+    assert!(matches!(
+        site.cancel(&device, start.id, Purpose::Session).await,
+        Err(Error::Unavailable)
+    ));
+    let new = site.start(&device, Purpose::Session).await.unwrap();
+    let select = Query::select().column("id").from("browser_pairings").take();
+    let ids: Vec<Uuid> =
+        query_pool!(&world.host.pool, select, query_scalar_with, fetch_all).unwrap();
+    assert_eq!(ids, [new.id]);
+}
+
+#[tokio::test]
+async fn a_new_tab_or_cancel_does_not_reset_the_browser_start_budget() {
+    let world = Workshop::start().await;
+    let guest = headers(None);
+    let site = Pairing::new(&world.host, &guest).unwrap();
+    for tab in 1..=5 {
+        let device = requester(1, tab);
+        let request = site.start(&device, Purpose::Session).await.unwrap();
+        site.cancel(&device, request.id, Purpose::Session)
+            .await
+            .unwrap();
+    }
+    assert!(matches!(
+        site.start(&requester(1, 6), Purpose::Passkey).await,
+        Err(Error::Limited)
+    ));
+    site.start(&requester(2, 6), Purpose::Passkey)
+        .await
+        .unwrap();
+    expire(&world, "browser_pairing_limits").await;
+    site.start(&requester(1, 6), Purpose::Passkey)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn rotating_requesters_cannot_exceed_the_workshop_start_limit() {
+    let world = Workshop::start().await;
+    let guest = headers(None);
+    let site = Pairing::new(&world.host, &guest).unwrap();
+    for browser in 1..60 {
+        site.start(&requester(browser, 0), Purpose::Session)
+            .await
+            .unwrap();
+    }
+    let first = requester(60, 1);
+    let second = requester(61, 2);
+    let (a, b) = tokio::join!(
+        site.start(&first, Purpose::Session),
+        site.start(&second, Purpose::Passkey)
+    );
+    assert!(matches!(
+        (a, b),
+        (Ok(_), Err(Error::Limited)) | (Err(Error::Limited), Ok(_))
+    ));
+}
+
+#[tokio::test]
+async fn invalid_comparisons_spend_the_profile_budget_across_personal_sessions() {
+    let world = Workshop::start().await;
+    let owner = headers(Some(&world.issue(Mode::Personal, Duration::zero()).await));
+    let first = Pairing::new(&world.host, &owner).unwrap();
+    let second = headers(Some(&world.issue(Mode::Personal, Duration::zero()).await));
+    let second = Pairing::new(&world.host, &second).unwrap();
+    for _ in 0..10 {
+        assert!(matches!(
+            first.review(&crate::profiles::new_code()).await,
+            Err(Error::Unavailable)
+        ));
+    }
+    assert!(matches!(
+        second.review("xxxx-yyyy").await,
+        Err(Error::Limited)
+    ));
+}
+
+#[tokio::test]
+async fn request_budgets_leave_cancellation_available() {
+    let world = Workshop::start().await;
+    let guest = headers(None);
+    let site = Pairing::new(&world.host, &guest).unwrap();
+    let device = requester(1, 2);
+    let start = site.start(&device, Purpose::Session).await.unwrap();
+    let owner = headers(Some(&world.issue(Mode::Personal, Duration::zero()).await));
+    let personal = Pairing::new(&world.host, &owner).unwrap();
+    for _ in 0..5 {
+        personal.review(&start.code).await.unwrap();
+    }
+    assert!(matches!(
+        personal.review(&start.code).await,
+        Err(Error::Limited)
+    ));
+    for _ in 0..90 {
+        assert_eq!(
+            site.status(&device, start.id, Purpose::Session)
+                .await
+                .unwrap(),
+            State::Pending
+        );
+    }
+    assert!(matches!(
+        site.status(&device, start.id, Purpose::Session).await,
+        Err(Error::Limited)
+    ));
+    site.cancel(&device, start.id, Purpose::Session)
+        .await
+        .unwrap();
+    expire(&world, "browser_pairing_limits").await;
+    assert_eq!(
+        site.status(&device, start.id, Purpose::Session)
+            .await
+            .unwrap(),
+        State::Cancelled
+    );
+}

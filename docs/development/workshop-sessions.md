@@ -153,6 +153,39 @@ Recheck them at consumption. Denial, sign-out, suspension or revocation before
 commit invalidates the approval. Do not upgrade a session-only approval to
 enrollment. When a passkey is already synced, offer normal sign-in instead.
 
+### Host pairing records
+
+The local `sign_in::pairing` store implements request and decision handling.
+It does not expose a route or issue a session. At the verified origin, start
+one five-minute request with two independent random 32-byte values: a Host-only
+browser cookie and a proof held in memory by the requesting tab. Keep the
+browser value stable across tabs. Bind their digest to the request UUID and
+purpose (`session` or `passkey`). Scope reads and writes to the configured
+origin and the session-key installation. Never return either proof to the
+approving browser.
+
+The two-group comparison code is a selector, not a credential. Both QR and
+manual lookup must use the personal browser's authenticated review step.
+Keep the reviewed request and session together on the Host. Show the address,
+action and code before accepting an explicit decision. Approval needs fresh
+direct proof. Denial requires a current personal session. The first decision
+wins; the original tab can cancel even after approval, before consumption.
+
+An approval references the exact browser session, whose profile, sign-in
+method and grant version are immutable. A status read rechecks that authority
+and returns no identity. **Never authorize from status.** Redemption must hold
+that same authority, check both requesting proofs and the purpose, and consume
+the still-live approved row in the transaction issuing the shared session or
+registering the passkey. A cancelled or denied row is never reopened.
+
+Fixed one-minute windows allow 60 starts per installation and five per browser,
+120 code lookups per installation and ten per profile, and 90 authenticated
+polls per request. Unknown codes count too. Limit successful lookups to five
+per challenge over its lifetime. Cancellation needs no polling budget. Keep
+only digests for codes, bindings and counter keys. New starts prune expired
+requests; counter writes prune expired windows. Neither table's rows belong
+in a snapshot.
+
 ## Revocation and recovery
 
 ```mermaid

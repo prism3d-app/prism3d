@@ -15,6 +15,7 @@ use crate::cookie::Way;
 
 mod invitations;
 mod management;
+mod pairing;
 mod removal;
 
 const PROFILE: Uuid = Uuid::from_u128(1);
