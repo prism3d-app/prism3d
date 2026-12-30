@@ -5,17 +5,9 @@ import type { SectionContext } from "../../../../../../shared/web/src/settings";
 import { settingsHelp } from "../../../manifest.json";
 import "../browsers/section";
 import type { Notice } from "./changes";
+import { invitationWarning, inviteRow } from "./invite-view";
 import "./linked-accounts";
-import {
-  day,
-  type Invite,
-  type Passkey,
-  type Person,
-  type PersonalCode,
-  type Roster,
-  signsInWith,
-  until,
-} from "./roster";
+import { day, type Passkey, type Person, type PersonalCode, type Roster, signsInWith, until } from "./roster";
 
 interface PersonRow {
   readonly person: Person;
@@ -89,15 +81,6 @@ function personalActions({ busy, device, recovery }: PersonRow, remembered: bool
   </div>`;
 }
 
-function inviteRow(invite: Invite, busy: boolean, withdraw: () => void) {
-  return html`<article class="provider settings-page-people-row settings-page-people-divider" aria-label="Invite code">
-    <div><p class="provider-name">Invite code</p><p>Made ${day(invite.created_at)} · ends ${day(invite.expires_at)}</p></div>
-    <div class="settings-page-people-row-actions">
-      <button type="button" class="secondary" ?disabled=${busy} @click=${withdraw}>Withdraw</button>
-    </div>
-  </article>`;
-}
-
 export function rosterRows(
   list: Roster,
   person: (person: Person, index: number) => TemplateResult,
@@ -116,12 +99,14 @@ export function peopleCard(
   failed: boolean,
   notice: Notice | undefined,
   contents: TemplateResult | typeof nothing,
+  retry: () => void,
 ) {
   const id = personal ? "your-sign-in" : "people";
   const own = list?.people.find(({ id }) => id === list.you);
   return html`<section class="settings-page-card ${id}" id=${id} tabindex="-1" aria-labelledby="settings-people-heading">
     ${personal ? personalHeading(own) : heading()}
     ${warning(failed, !!list, notice, personal)}
+    ${failed && !personal ? html`<button type="button" data-action="secondary" @click=${retry}>Check People</button>` : nothing}
     ${contents}
   </section>`;
 }
@@ -151,11 +136,11 @@ function warning(failed: boolean, stale: boolean, notice: Notice | undefined, pe
     ${
       failed
         ? html`<p class="banner" role="alert" data-code="unread">
-      ${personal ? "Your sign-in details" : "People"} could not be read. Reload to try again.
+      ${personal ? "Your sign-in details could not be read. Reload to try again." : "People could not be read."}
       ${stale ? "The list below may be out of date." : ""}</p>`
         : nothing
     }
-    ${notice ? html`<p class="banner" role="alert" data-code=${notice.code}>${notice.message}</p>` : nothing}`;
+    ${notice ? html`<p class="banner" role="alert" data-code=${notice.code}>${invitationWarning(notice)}</p>` : nothing}`;
 }
 
 export function issuedCode(code: PersonalCode, dismiss: () => void) {

@@ -51,7 +51,11 @@ Once setup succeeds, restarting won't issue another setup code, even if no profi
 
 ## Invite people and check permissions
 
-An Admin chooses **Create invite code** in **People**. Give it privately to one person. It works once within seven days unless withdrawn. They choose **Have an invite code?** on the sign-in page, enter the code and their name, then join with a passkey or provider. If `/login` takes them straight to a provider, open `/login?stay=1` instead.
+An Admin chooses **Create invite code** in **People** and sends the link or code privately to one person. Both work for the same invitation. It can be used once within seven days unless withdrawn.
+
+1. On your own computer or phone, open the link and check the workshop address with your Admin. Opening it doesn’t use up the invitation. With a manual code, choose **Have an invite code?** on the sign-in page. If `/login` takes you straight to a provider, open `/login?stay=1` instead.
+2. If the browser is already signed in, return to the workshop or sign out before joining. An invitation is for a new person. To return to an existing profile, [regain access](help:help.regain-access) instead.
+3. Enter the name people will see and choose how to join. Follow the prompts to create a passkey or verify your account. Cancelling a prompt doesn’t use the invitation. If it’s expired, withdrawn or already used, ask the Admin for a new one.
 
 - An invite creates a **User**. Users can update stock, monitor shared printers and watch their shared cameras. Operating a printer needs separate permission.
 - **Admins** also manage people, equipment and shared connections. Keep at least one Admin who can sign in. Neither role gives you someone else's private files.

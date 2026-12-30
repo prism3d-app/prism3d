@@ -20,6 +20,7 @@ use crate::browser_sessions::{IssueError, Mode, Proof, installation_id};
 use crate::cookie::Way;
 use crate::cookie_headers::set_session;
 use crate::profiles::{self, SignupCode, SignupKind};
+use crate::sign_in::permissions::{self, Action};
 use crate::sign_in::{add_passkey, registration_options, relying_party, session};
 
 /// Which local signup authority this ceremony needs. Recovery is separate.
@@ -211,10 +212,7 @@ impl Enrollment {
             .finish_passkey_registration(credential, &candidate.registration)
             .map_err(EnrollmentError::PasskeyRejected)?;
         let mut tx = host.pool.begin_fence().await?;
-        if session::presented(host, headers, (&mut tx).into())
-            .await?
-            .is_some()
-        {
+        if permissions::recheck(host, headers, &mut tx, Action::ViewWorkshop).await? {
             return Err(EnrollmentError::AlreadySignedIn);
         }
         if !self.code.join(&mut tx, self.profile, &self.name).await? {
