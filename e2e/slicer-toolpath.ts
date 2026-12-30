@@ -79,11 +79,17 @@ async function inspectLineFilters(page: Page, canvas: Locator) {
   await outer.press("Space");
   await expect(outer).not.toBeChecked();
   const filtered = await pathColors(canvas);
-  expect(filtered.orange).toBe(0);
-  expect(filtered.purple).toBeGreaterThan(10);
+  // The compass overlaps the canvas, so measure the same camera with no toolpath drawn.
+  const top = page.getByRole("checkbox", { name: "Top surface" });
+  await top.press("Space");
+  await expect(top).not.toBeChecked();
+  const background = await pathColors(canvas);
+  expect(filtered.orange).toBe(background.orange);
+  expect(filtered.purple).toBeGreaterThan(background.purple + 10);
   await page.getByRole("button", { name: "Show all" }).press("Enter");
   await expect(outer).toBeChecked();
-  expect((await pathColors(canvas)).orange).toBeGreaterThan(30);
+  await expect(top).toBeChecked();
+  expect((await pathColors(canvas)).orange).toBeGreaterThan(background.orange + 30);
 }
 
 async function inspectPath(page: Page, revisionHref: string, info: TestInfo) {
