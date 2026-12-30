@@ -4,7 +4,7 @@ import { type ProfileIssue, profileIssue } from "../../engine/profile";
 import { guidesOf } from "./construction-guides";
 import type { AxisActions } from "./line-constraints";
 import { canExtend, type LineDraft, type LineField, lineIn, nextLine } from "./line-draft";
-import { placedAxes, suggestLine, unsolvedRelations } from "./line-suggestions";
+import { placedConstraints, suggestLine } from "./line-suggestions";
 import { projectedOf } from "./projection-source";
 import { positionStart, startCursor } from "./sketch-cursor";
 import type { Corner } from "./sketch-input";
@@ -110,8 +110,7 @@ function lineCard(draft: LineDraft, actions: Actions, line: ReturnType<typeof li
     ${canExtend(draft) && line ? sizing(draft, actions, preview) : nothing}
     ${draft.issue ? html`<p class="cad-editor-sketch-error" role="alert">${draft.issue}</p>` : nothing}
     ${placed ? finishActions(draft, actions, canClose(draft, line)) : nothing}
-    ${line ? nothing : unsolvedRelations(draft.input, actions)}
-    ${placedAxes(draft.input.segments, actions)}
+    ${placedConstraints(draft.input, actions, !!line)}
   </form>`;
 }
 

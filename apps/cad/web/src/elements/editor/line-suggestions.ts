@@ -37,7 +37,7 @@ function offerLine({ suggestionsOff, conflict }: Suggestions, curve: Curve | und
 }
 
 /** A failed rebuild has no selectable curves. Offer removal by authored segment ID instead. */
-export function unsolvedRelations({ segments, relations }: LineInput | PathInput, actions: AxisActions) {
+function unsolvedRelations({ segments, relations }: LineInput | PathInput, actions: AxisActions) {
   if (!relations?.length) return nothing;
   const label = (id: string) => `Line ${segments.findIndex((segment) => segment.id === id) + 1}`;
   return html`<p role="alert" class="cad-editor-sketch-error" data-error="unsolved-relations">
@@ -48,7 +48,11 @@ export function unsolvedRelations({ segments, relations }: LineInput | PathInput
     )}`;
 }
 
-export function placedAxes(segments: readonly (LineSegment<string> | { readonly id: string })[], actions: AxisActions) {
+export function placedConstraints(input: LineInput | PathInput, actions: AxisActions, solved: boolean) {
+  return html`${solved ? nothing : unsolvedRelations(input, actions)}${placedAxes(input.segments, actions)}`;
+}
+
+function placedAxes(segments: readonly (LineSegment<string> | { readonly id: string })[], actions: AxisActions) {
   return segments.map((segment, at) => {
     if (!("axis" in segment) || !segment.axis) return nothing;
     const name = axisNames[segment.axis];
