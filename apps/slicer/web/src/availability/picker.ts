@@ -31,13 +31,17 @@ interface PickerInput {
 
 type Restriction = "policy" | "build" | "printer" | "nozzle" | "approval" | "qualification" | "browser";
 
-// Narrow the same set throughout. Approval of one build cannot qualify a different one.
 function restriction(distribution: Distribution, target: Target, saved: Selection | null): Restriction | null {
   if (!distribution.allowed) return "policy";
-  let candidates = distribution.builds;
-  if (saved) candidates = candidates.filter(({ key, slots }) => key === saved.key && slots === saved.slots);
-  if (!candidates.length) return "build";
-  candidates = candidates.filter(({ printer }) => printer === target.printer);
+  const builds = saved
+    ? distribution.builds.filter(({ key, slots }) => key === saved.key && slots === saved.slots)
+    : distribution.builds;
+  return builds.length ? compatibility(builds, target) : "build";
+}
+
+// Narrow the same set throughout. Approval of one build cannot qualify a different one.
+function compatibility(builds: readonly Build[], target: Target): Restriction | null {
+  let candidates = builds.filter(({ printer }) => printer === target.printer);
   if (!candidates.length) return "printer";
   candidates = candidates.filter(({ nozzleMicrons }) => nozzleMicrons === target.nozzleMicrons);
   if (!candidates.length) return "nozzle";
@@ -64,15 +68,20 @@ type Decision =
   | (RequestedEngine & { readonly status: "available" })
   | (RequestedEngine & Refusal & { readonly reason: Restriction | "disabled" | "missing" });
 
+const refused: Refusal = { status: "refused", action: "settings" };
+
 function decide(input: PickerInput, choices: readonly DistributionId[]): Decision {
-  const { distributions, enabled, saved, target, preferred } = input;
-  const refused: Refusal = { status: "refused", action: "settings" };
+  const { enabled, saved, preferred } = input;
   if (!saved && !enabled.size) return { ...refused, reason: "none-enabled" };
   const distributionId = saved?.distributionId ?? preferred;
   if (distributionId === null) {
     return choices.length ? { status: "choose" } : { ...refused, reason: "none-available" };
   }
-  const request: RequestedEngine = { distributionId, source: saved ? "saved" : "default" };
+  return checkRequest(input, { distributionId, source: saved ? "saved" : "default" });
+}
+
+function checkRequest({ distributions, enabled, saved, target }: PickerInput, request: RequestedEngine): Decision {
+  const { distributionId } = request;
   const distribution = distributions.get(distributionId);
   if (!distribution) return { ...request, ...refused, reason: "missing" };
   const reason = restriction(distribution, target, saved);
