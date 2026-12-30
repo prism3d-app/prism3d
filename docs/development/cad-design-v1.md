@@ -361,6 +361,24 @@ the length source and direction of travel, replacing the inferred angle with the
 direction. Shift-click checks the offered axis at the clicked point rather than a stale hover.
 Ordinary placement never infers a constraint, even for an exact cardinal angle.
 
+Version 15 adds `equalSides` to rectangles and `relations` to line chains and mixed paths.
+`equalSides` names the controlling extent (`width` or `height`). The other extent cannot have
+its own driving dimension. Distance between opposite rectangle edges uses the existing extent
+formula. A chain relation names two authored straight segments by `first` and `second` item ID,
+not list position. Generated rounds and the inferred closing line cannot be selected. `kind` is
+`equal`, `parallel`, `perpendicular`, `angle` (with an `angle` formula) or `distance` (with a
+`distance` formula). The formula fields participate in normal parameter validation and renaming.
+
+Read and rebuild resolve relations before rounding. A shared vertex uses the included angle
+between the two rays out of the vertex, strictly between 0° and 180°. A positive distance is
+measured perpendicular to parallel lines and solved over intervening straight segments.
+There are at most 512 relations per sketch. Fixed directions and lengths take precedence;
+otherwise the earliest segment in a linked group supplies its initial direction or length.
+The editor previews a candidate against the whole sketch, keeping the old draft on refusal.
+Removal uses the solved, unrounded geometry to seed newly free dimensions. It does not replace
+independent driving formulas. Editing a sketch to add relations upgrades its version in the
+same `step.change`; previews do not issue commands.
+
 Trim and extend are edits to an open `line` or `path` sketch, not a new sketch version. The editor
 intersects the support of the first or last segment (the whole line, or the whole circle of an arc)
 with the other segments, the construction lines and the projected edges, and offers each crossing

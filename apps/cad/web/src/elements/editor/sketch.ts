@@ -216,6 +216,8 @@ export class CadSketch {
 
   status = () => {
     const mode = this.#mode;
+    if (mode?.phase === "relations")
+      return html`<p class="cad-editor-selection">Constraints · ${mode.first.label} and ${mode.second.label}</p>`;
     if (mode?.phase === "dimension")
       return html`<p class="cad-editor-selection">Dimension · ${mode.selected.label} · ${mode.selected.field}</p>`;
     if (mode?.phase === "face")

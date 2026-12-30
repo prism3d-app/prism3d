@@ -9,6 +9,7 @@ import { PLANE_SKETCH_VERSION } from "../../sketch/placement";
 import { MAX_POLYGON_SIDES, MIN_POLYGON_SIDES } from "../../sketch/polygon";
 import { PROJECTION_SKETCH_VERSION } from "../../sketch/projection";
 import { RECTANGLE_CONSTRAINT_VERSION } from "../../sketch/rectangle";
+import { RELATION_VERSION } from "../../sketch/relations";
 import { ROUND_SKETCH_VERSION } from "../../sketch/round";
 import { type SketchInput, writeSketchInput } from "../../sketch/sketch";
 
@@ -48,6 +49,7 @@ function constraintVersion(input: SketchInput) {
 
 /** The first sketch version that can save what was drawn. */
 function neededVersion(input: SketchInput) {
+  if ("equalSides" in input || "relations" in input) return RELATION_VERSION;
   const constrained = constraintVersion(input);
   if (constrained) return constrained;
   if (input.projections?.length) return PROJECTION_SKETCH_VERSION;

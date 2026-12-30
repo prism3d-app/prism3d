@@ -9,7 +9,10 @@ type Rectangle = Extract<SketchShape, { shape: "rectangle" }>;
 
 export function dimensionNames(input: RectangleInput, { parameters }: Design) {
   const linked = (source: string) => parameters.find(({ name }) => name === source.trim())?.name;
-  return { widthName: linked(input.width), heightName: linked(input.height) };
+  return {
+    widthName: linked(input[input.equalSides ?? "width"]),
+    heightName: linked(input[input.equalSides ?? "height"]),
+  };
 }
 
 // Leave at least half the sheet for the measured value and its unit on a narrow profile.

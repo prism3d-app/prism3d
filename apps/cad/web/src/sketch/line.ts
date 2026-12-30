@@ -1,10 +1,13 @@
 import type { Design } from "../design/design";
 import { evaluate, type Values } from "../design/formula/evaluate";
 import { parameterValues } from "../design/formula/parameters";
+import { radialPoint } from "../engine/arc";
 import type { ArcCurve, Flat, Plane, Profile } from "../engine/engine";
 import { SAME } from "../engine/outline";
 import { type LineCurve, usableLine } from "../engine/profile";
+import { type LineRelation, readRelations } from "./relations";
 import { type CornerRound, readRounds, roundedCurves } from "./round";
+import { solveLines } from "./solve-lines";
 
 export const LINE_CONSTRAINT_VERSION = 14;
 export const lineConstraintFields = {
@@ -45,6 +48,7 @@ export type LineAt<T> = {
   readonly x: T;
   readonly y: T;
   readonly segments: readonly LineSegment<T>[];
+  readonly relations?: readonly LineRelation<T>[];
   /** Explicitly close the chain. This is the ID of the closing line if one is needed. */
   readonly close?: string;
   readonly rounds?: readonly CornerRound<T>[];
@@ -54,26 +58,28 @@ export type LineShape = Pick<LineAt<number>, "shape" | "plane" | "x" | "y"> &
   Pick<Profile, "open"> & { readonly curves: readonly (LineCurve | ArcCurve)[] };
 
 export const MAX_LINE_SEGMENTS = 128;
-const cardinals: readonly Flat[] = [
-  [1, 0],
-  [0, 1],
-  [-1, 0],
-  [0, -1],
-];
 
 export function lineEnd(from: Flat, length: number, angle: number): Flat | undefined {
   if (!(length > 0)) return undefined;
-  const degrees = angle % 360;
-  const radians = (degrees * Math.PI) / 180;
-  // Cardinal directions are exact when the person typed them; do not infer them from a pointer pick.
-  const cardinal = degrees % 90 === 0 ? cardinals.at(degrees / 90) : undefined;
-  const [dx, dy] = cardinal ?? [Math.cos(radians), Math.sin(radians)];
-  const to: Flat = [from[0] + length * dx, from[1] + length * dy];
+  const [dx, dy] = radialPoint([0, 0], length, angle);
+  const to: Flat = [from[0] + dx, from[1] + dy];
+  // A large translation can leave a usable edge but lose its dimension or direction.
+  if (Math.hypot(to[0] - from[0] - dx, to[1] - from[1] - dy) > SAME) return undefined;
   return usableLine(from, to) ? to : undefined;
 }
 
-export function lineShape({ shape, plane, x, y, segments, close, rounds }: LineAt<number>): LineShape | undefined {
-  const start: Flat = [x, y];
+export function lineShape(input: LineAt<number>): LineShape | undefined {
+  const { shape, plane, x, y, close, rounds } = input;
+  if (input.segments.length > MAX_LINE_SEGMENTS) return undefined;
+  const segments = solveLines(input.segments, input.relations);
+  const curves = segments && lineCurves(segments, [x, y], close);
+  if (!curves) return undefined;
+  const open = close === undefined;
+  const rounded = roundedCurves(curves, open, rounds);
+  return rounded && { shape, plane, x, y, curves: rounded, ...(open && { open }) };
+}
+
+function lineCurves(segments: readonly LineSegment<number>[], start: Flat, close?: string) {
   const curves: LineCurve[] = [];
   let from = start;
   for (const { id, length, angle } of segments) {
@@ -84,32 +90,38 @@ export function lineShape({ shape, plane, x, y, segments, close, rounds }: LineA
   }
   // Exact length and angle can already bring the last point back to the start. Explicitly closing
   // that chain must not add a zero-length edge; retain the ID for a future rebuild that needs it.
-  if (close !== undefined && Math.hypot(from[0] - x, from[1] - y) >= SAME)
+  if (close !== undefined && Math.hypot(from[0] - start[0], from[1] - start[1]) >= SAME)
     curves.push({ kind: "line", item: close, from, to: start });
-  const open = close === undefined;
-  const rounded = roundedCurves(curves, open, rounds);
-  return rounded && { shape, plane, x, y, curves: rounded, ...(open && { open }) };
+  return curves;
 }
 
 export function readLineSegment(segment: LineSegment<string>, values: Values): LineSegment<number> | undefined {
   if (invalidLineConstraint(segment)) return undefined;
   const length = evaluate(segment.length, "length", values);
   const angle = evaluate(segment.angle, "angle", values);
-  return length.ok && angle.ok ? { id: segment.id, length: length.value, angle: angle.value } : undefined;
+  return length.ok && angle.ok ? { ...segment, length: length.value, angle: angle.value } : undefined;
 }
 
-export function readLine(input: LineAt<string>, design: Design) {
+export function chainOrigin(input: Pick<LineAt<string>, "x" | "y">, design: Design) {
   const parameters = parameterValues(design.parameters);
   if (!parameters.ok) return undefined;
   const x = evaluate(input.x, "length", parameters.values);
   const y = evaluate(input.y, "length", parameters.values);
-  if (!x.ok || !y.ok) return undefined;
+  return x.ok && y.ok ? { x: x.value, y: y.value, values: parameters.values } : undefined;
+}
+
+export function readLine(input: LineAt<string>, design: Design) {
+  if (input.segments.length > MAX_LINE_SEGMENTS) return undefined;
+  const origin = chainOrigin(input, design);
+  if (!origin) return undefined;
+  const { x, y, values } = origin;
   const segments: LineSegment<number>[] = [];
   for (const segment of input.segments) {
-    const resolved = readLineSegment(segment, parameters.values);
+    const resolved = readLineSegment(segment, values);
     if (!resolved) return undefined;
     segments.push(resolved);
   }
-  const rounds = readRounds(input.rounds, parameters.values);
-  return rounds && lineShape({ ...input, x: x.value, y: y.value, segments, rounds });
+  const rounds = readRounds(input.rounds, values);
+  const relations = readRelations(input, values);
+  return rounds && relations && lineShape({ ...input, x, y, segments, rounds, relations });
 }
