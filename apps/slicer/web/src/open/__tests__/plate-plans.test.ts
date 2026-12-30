@@ -298,14 +298,14 @@ test("removing and restoring a populated plate keeps its plan but never revives 
 test("refused commands do not change the snapshot, revision or next undo step", async () => {
   const open = await session();
   try {
-    const before = open.editableSnapshot()?.document;
+    const before = open.plates;
     expect(open.command({ type: "rename-plate", plate: "plate2", name: "  " })).toBe(false);
     expect(open.command({ type: "rename-plate", plate: "plate2", name: "a".repeat(257) })).toBe(false);
     expect(open.command({ type: "remove-plate", plate: "plate8" })).toBe(false);
     expect(open.command({ type: "reorder-plate", plate: "plate2", index: 1 })).toBe(false);
     expect(open.command({ type: "reorder-plate", plate: "plate2", index: -1 })).toBe(false);
     expect(open.command({ type: "insert-plate", index: 2.5 })).toBe(false);
-    expect(open.editableSnapshot()?.document).toEqual(before);
+    expect(open.plates).toEqual(before);
     expect(open.plans.read("plate2")?.revision).toBe(2);
     expect(open.command({ type: "undo" })).toBe(true);
     expect(open.plans.read("plate2")).toMatchObject({ selection: null, edits, revision: 3 });
@@ -366,8 +366,7 @@ test("reopening an editable snapshot restores every saved plate and both namespa
       { id: "plate3", sourceNumber: null, number: 3, name: null, items: 0 },
       { id: "plate1", sourceNumber: 1, number: 1, name: null, items: 1 },
     ]);
-    expect(reopened.editableSnapshot()?.document).toEqual(saved.document);
-    expect(reopened.editableSnapshot()?.file).toBe(saved.file);
+    expect(reopened.source).toBe(open.source);
     expect(reopened.command({ type: "undo" })).toBe(false);
     expect(reopened.plans.read("plate2")).toEqual({ selection: b, edits, overrides: beta, revision: 0 });
     reopened.plans.select("plate2", a);
@@ -377,6 +376,22 @@ test("reopening an editable snapshot restores every saved plate and both namespa
     });
     expect(reopened.command({ type: "insert-plate", index: 3 })).toBe(true);
     expect(reopened.plates.map(({ id }) => id)).toEqual(["plate2", "plate3", "plate1", "plate4"]);
+  } finally {
+    reader.cancel();
+  }
+});
+
+test("a snapshot cannot be assembled from a different document's original file", async () => {
+  const reader = new ModelReader(new BrowserRuntime({ installed: [] }).openWork);
+  const open = reader.open("plates.3mf", await project());
+  try {
+    await open.opened;
+    const captured = open.editableSnapshot();
+    if (!captured) throw new Error("No editable snapshot");
+    const substituted = { ...captured, file: new NativeBlob(["different original"]) };
+    expect(() => reader.reopen(substituted)).toThrow("Invalid Slicer snapshot");
+    expect(reader.current).toBe(open);
+    expect(open.shown.status).toBe("ready");
   } finally {
     reader.cancel();
   }
@@ -414,7 +429,10 @@ test("a Library snapshot names the selected earlier revision and becomes unusabl
     expect(result.source).toEqual(saved);
     const snapshot = open.editableSnapshot();
     if (!snapshot) throw new Error("No editable snapshot");
+    const other = new ModelReader(new BrowserRuntime({ installed: [] }).openWork);
+    expect(() => other.reopen(snapshot)).toThrow("Invalid Slicer snapshot");
     runtime.setSession(null);
+    expect(open.shown.status).toBe("library-access");
     expect(result.current()).toBe(false);
     expect(open.plans.read("plate2")).toBeUndefined();
     expect(open.editableSnapshot()).toBeUndefined();

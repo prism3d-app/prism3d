@@ -198,9 +198,11 @@ export class SlicerPage extends LitElement {
   }
 
   #refused(model: OpenModel, shown: Exclude<OpenResult, { status: "ready" | "toolpath" }>) {
+    const saved = model.library?.saved;
     const actions: Recovery = {
-      retry: () => this.#reader?.open(model.name, model.source),
-      choose: model.library ? this.#chooseLibrary : this.#choose,
+      retry: () =>
+        saved ? this.#reader?.openLibrary(this.#runtime, saved) : this.#reader?.open(model.name, model.source),
+      choose: saved ? this.#chooseLibrary : this.#choose,
       back: this.#back,
       cadHref: this.#runtime.apiBase("cad") ? appHref("/workspace/cad", this.ownerDocument) : undefined,
     };

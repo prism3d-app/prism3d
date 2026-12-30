@@ -343,11 +343,15 @@ Edits that affect a slice advance the affected plate's revision and abort
 its in-flight work. Pure ordering changes do not invalidate slice input.
 Undoing plate deletion restores the plate and its plan, not an old result.
 
-`editableSnapshot()` captures the immutable original and a detached copy of
-the ordered overlay, including empty plates and inactive plan settings.
+`editableSnapshot()` returns an in-process token for the immutable original
+and a detached copy of the ordered overlay, including empty plates and
+inactive plan settings. A caller cannot pair an overlay with different bytes.
 [`ModelReader.reopen`](../../apps/slicer/web/src/open/model-reader.ts)
 reopens that source and overlay, starts a fresh history and does not reuse
-results. Library sources require the original access. This is an in-process
+results. Closing a model retires its result handles; leaving a page does not.
+Library sources require the original access. If access is lost, reopening
+from the Library reads the exact original again with verified credentials.
+This is an in-process
 boundary, not a save format or reload recovery. [#1139](https://github.com/prism3d-app/prism3d/issues/1139)
 owns durable editable saves and draft storage. Neither a selected-plate
 server upload nor an engine invocation is the editable document.

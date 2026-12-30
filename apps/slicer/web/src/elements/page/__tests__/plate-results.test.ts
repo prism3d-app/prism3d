@@ -121,6 +121,37 @@ test("reordering the open document keeps the selected download; removing its pla
   expect(screen.queryByRole("link", { name: "Download" })).toBeNull();
 });
 
+test("attachment changes keep a result, but reopening the document retires its old controller", async () => {
+  const fixture = await open();
+  const { page, runtime } = fixture;
+  const reader = new ModelReader(runtime.openWork);
+  const model = reader.current;
+  if (!model) throw new Error("No open model");
+  const original = controller(fixture);
+  const address = await fixture.submit();
+  fixture.uploadReply.resolve(job(address, sliced()));
+  await screen.findByRole("link", { name: "Download" });
+  const handle = original.selectedResult;
+  expect(handle).toBeDefined();
+
+  page.remove();
+  document.body.append(page);
+  await screen.findByRole("link", { name: "Download" });
+  expect(controller(fixture)).toBe(original);
+  expect(original.selectedResult).toBe(handle);
+
+  const snapshot = model.editableSnapshot();
+  if (!snapshot) throw new Error("No editable snapshot");
+  const reopened = reader.reopen(snapshot);
+  expect(reader.current).toBe(reopened);
+  expect(original.completed()).toEqual([]);
+  expect(original.selectedResult).toBeUndefined();
+  original.attach(() => {});
+  expect(original.completed("plate1")).toBeUndefined();
+  expect(controller(fixture)).not.toBe(original);
+  reader.cancel();
+});
+
 test("a background completion belongs only to its own plate and supplies an exact save target", async () => {
   const fixture = await open(undefined, undefined, true);
   const { http, page, submit, uploadReply, uploads } = fixture;

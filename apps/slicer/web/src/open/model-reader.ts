@@ -1,6 +1,8 @@
 import type { SavedRevision } from "@prism3d/shared/library";
 import type { BrowserRuntime, OpenWork } from "@prism3d/shared/runtime";
-import { type EditableSnapshot, type ModelWorker, OpenModel, type Source } from "./open-model";
+import { capturedSnapshot, type EditableSnapshot, type Source } from "./editable-snapshot";
+import { OpenModel } from "./open-model";
+import type { ModelWorker } from "./worker-port";
 
 /** The runtime owns the session, including while it is reading. The page can leave a ready session running. */
 export class ModelReader {
@@ -22,7 +24,8 @@ export class ModelReader {
   }
 
   reopen(snapshot: EditableSnapshot, start?: () => ModelWorker) {
-    return this.#replace(() => new OpenModel(snapshot.name, snapshot.source, start, this.kernelBase, snapshot));
+    const { name, source } = capturedSnapshot(snapshot, this.work);
+    return this.#replace(() => new OpenModel(name, source, start, this.kernelBase, snapshot));
   }
 
   #replace(start: () => OpenModel) {

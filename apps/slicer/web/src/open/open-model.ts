@@ -1,31 +1,24 @@
 import type { OpenSession } from "@prism3d/shared/runtime";
 import type { ToolpathResult } from "../toolpath/format";
-import { toolpathAnswer } from "../toolpath/result";
+import { capturedSnapshot, type EditableSnapshot, rememberSnapshot, type Source } from "./editable-snapshot";
 import { type DocumentCommand, type DocumentSnapshot, EditorDocument, type EditorPlateId } from "./editor-document";
 import { isTextToolpath } from "./kinds";
-import { type LibraryError, type LibraryModel, readLibraryModel, sameLibraryAccess } from "./library";
+import {
+  isLibrarySource,
+  type LibraryError,
+  type LibraryModel,
+  readLibraryModel,
+  sameLibraryAccess,
+  watchLibraryAccess,
+} from "./library";
 import { PlatePlans } from "./plate-plans";
 import { type PreparedPlate, preparedAnswer } from "./prepared-plate";
 import { usablePreview } from "./preview";
+import { listenForFailure, type ModelWorker, readToolpath, startModelWorker, startToolpathWorker } from "./worker-port";
 import type { FromWorker, Item, Notice, Opened, ToWorker } from "./worker-side";
 
-export type ModelWorker = Pick<Worker, "postMessage" | "addEventListener" | "terminate">;
-const startWorker = (): ModelWorker =>
-  new Worker(new URL("./model.worker.ts", import.meta.url), { type: "module", name: "slicer" });
-const startToolpath = (): ModelWorker =>
-  new Worker(new URL("../toolpath/toolpath.worker.ts", import.meta.url), { type: "module", name: "slicer-toolpath" });
 type Page = Exclude<FromWorker, { type: "opened" }>;
 export type OpenResult = Opened | ToolpathResult | { readonly status: LibraryError };
-export type Source = Blob | LibraryModel;
-const isLibrary = (source: Source): source is LibraryModel => "saved" in source;
-
-/** Private, in-process state, not the Library's editable 3MF format. */
-export interface EditableSnapshot {
-  readonly name: string;
-  readonly source: Source;
-  readonly file: Blob;
-  readonly document: DocumentSnapshot;
-}
 
 export class OpenModel implements OpenSession {
   readonly address = "/workspace/slicer";
@@ -61,18 +54,22 @@ export class OpenModel implements OpenSession {
       const reply = await this.#request({ type: "snapshot", id: ++this.#next, plate, editorPlate, plan });
       return reply?.type === "snapshot" ? reply.result : undefined;
     });
-    const worker = start ?? (this.toolpath ? startToolpath : startWorker);
+    const worker = start ?? (this.toolpath ? startToolpathWorker : startModelWorker);
+    const library = this.library;
+    if (library) watchLibraryAccess(library, this.#read.signal, () => this.#show({ status: "library-access" }));
     if (snapshot) {
-      if (this.library && !sameLibraryAccess(this.library)) this.#show({ status: "library-access" });
-      else this.#start(snapshot.file, worker, kernelBase, structuredClone(snapshot.document));
-    } else if (isLibrary(source)) {
+      const captured = capturedSnapshot(snapshot);
+      if (captured.source !== source || captured.name !== name) throw new TypeError("Invalid Slicer snapshot");
+      if (library && !sameLibraryAccess(library)) this.#show({ status: "library-access" });
+      else this.#start(captured.file, worker, kernelBase, structuredClone(captured.document));
+    } else if (isLibrarySource(source)) {
       this.#shown = { status: "opening", receiving: true };
       void this.#receive(source, worker, kernelBase);
     } else this.#start(source, worker, kernelBase);
   }
 
   get library() {
-    return isLibrary(this.source) ? this.source : undefined;
+    return isLibrarySource(this.source) ? this.source : undefined;
   }
   get deviceFile() {
     return this.source instanceof File ? this.source : undefined;
@@ -101,16 +98,13 @@ export class OpenModel implements OpenSession {
     try {
       const worker = start();
       this.#worker = worker;
-      const failed = () => {
+      listenForFailure(worker, () => {
         if (worker === this.#worker) this.#show({ status: "failed" });
-      };
-      worker.addEventListener("error", failed);
-      worker.addEventListener("messageerror", failed);
+      });
       if (this.toolpath) {
-        worker.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
-          if (worker === this.#worker) this.#show(toolpathAnswer(data));
+        readToolpath(worker, file, (result) => {
+          if (worker === this.#worker) this.#show(result);
         });
-        worker.postMessage(file);
       } else this.#startModel(worker, file, kernelBase, snapshot);
     } catch (error) {
       this.#show({ status: error instanceof RangeError ? "capacity" : "failed" });
@@ -139,6 +133,9 @@ export class OpenModel implements OpenSession {
   get ready() {
     return this.shown.status === "ready" || this.shown.status === "toolpath";
   }
+  get signal() {
+    return this.#read.signal;
+  }
 
   get state() {
     return this.ready || this.shown.status === "opening" ? "open" : "stopped";
@@ -158,7 +155,12 @@ export class OpenModel implements OpenSession {
 
   editableSnapshot(): EditableSnapshot | undefined {
     if (!this.#readable() || !this.#file) return;
-    return { name: this.name, source: this.source, file: this.#file, document: this.#document.snapshot() };
+    return rememberSnapshot({
+      name: this.name,
+      source: this.source,
+      file: this.#file,
+      document: this.#document.snapshot(),
+    });
   }
 
   onPlateInvalidated(invalidate: (plate: EditorPlateId) => void) {
@@ -222,6 +224,7 @@ export class OpenModel implements OpenSession {
     const library = this.library;
     this.#shown = library && !sameLibraryAccess(library) ? { status: "library-access" } : result;
     this.#settle(this.#shown);
+    if (!this.ready) this.#read.abort();
     if (this.#shown.status !== "ready") this.#stop();
     this.#changed();
   }

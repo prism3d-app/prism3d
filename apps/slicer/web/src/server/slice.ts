@@ -24,6 +24,7 @@ export class ServerSlice {
   constructor(
     readonly runtime: BrowserRuntime,
     private readonly model: Pick<OpenModel, "library" | "plates" | "preparePlate">,
+    private readonly lifetime?: AbortSignal,
   ) {
     this.#upload = new PlateUpload(runtime, model);
     this.#results = new SliceResults(runtime, this.#changed);
@@ -59,15 +60,12 @@ export class ServerSlice {
   get preview() {
     return this.selectedResult ? this.#results.preview.result : undefined;
   }
-
   get cancelling() {
     return this.#cancelling !== undefined;
   }
-
   get busy() {
     return this.cancelling || this.foreground.status !== "idle";
   }
-
   get selectedResult() {
     const plate = this.#results.selected;
     return plate === undefined ? undefined : this.completed(plate);
@@ -85,6 +83,7 @@ export class ServerSlice {
   }
 
   attach(update: () => void) {
+    if (this.lifetime?.aborted) return;
     this.#catalog?.unsubscribe();
     this.#update = update;
     this.#sessionChanged();
@@ -105,6 +104,7 @@ export class ServerSlice {
     if (this.#foreground.status === "confirm" || this.#foreground.status === "preparing") this.#foreground = flow.idle;
     this.#results.stop();
     this.closePreview();
+    if (this.lifetime?.aborted) this.#sessionChanged(null);
   }
 
   #stopPending() {
@@ -113,9 +113,9 @@ export class ServerSlice {
     this.#operation = undefined;
   }
 
-  #sessionChanged() {
-    if (this.#session === this.runtime.session) return;
-    this.#session = this.runtime.session;
+  #sessionChanged(next = this.runtime.session) {
+    if (this.#session === next) return;
+    this.#session = next;
     this.#stopPending();
     this.#upload.reset();
     this.#cancelling = undefined;
