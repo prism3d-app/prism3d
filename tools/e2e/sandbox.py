@@ -423,6 +423,9 @@ def check(name: str, arguments: Sequence[str]) -> None:
             raise ToolError("Set PRISM3D_E2E_PRINTERS_DIST to the built Printers-only web output")
     exit_on_signals()
     run(["bun", "install", "--frozen-lockfile"], cwd=E2E)
+    if sandbox.suite.config in {COMPOSED.config, PROJECTS.config}:
+        # These release tests bundle a test-only CAD driver with the app's pinned SDK.
+        run(["bun", "install", "--frozen-lockfile"], cwd=ROOT)
     run_browser(name, sandbox, arguments)
 
 

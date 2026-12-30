@@ -31,8 +31,21 @@ binding stays on the trusted page. The [session operation](../../apps/cad/web/sr
 requires the runtime to hold that exact open design. It drops the result before an edit is posted,
 when the design worker stops, or when the purpose, selected grant or verified session ends.
 The browser test edits and retries a real open design without replacing its drawing or editable data.
-Only the test harness invokes this path. This is not an installed Workspace or Workshop proof,
-a manufacturing check, or approval for a geometry engine.
+The [shared installed scenario](../../e2e/cad-operation.ts) also runs from the packaged CAD editor in
+Workspace and Workshop, on SQLite and PostgreSQL. It verifies that oversize input cannot fetch a
+package, the worker cannot grow its fixed memory page, incomplete output cannot replace the design,
+and cancellation and signed withdrawal stop
+active workers, and recovery uses an explicitly selected, still-approved build. Both shells use the
+same ephemeral registry and test-only driver. The driver and test packages are served by Playwright,
+not shipped by the release. This is not a manufacturing check, a production memory measurement,
+or approval for a geometry engine.
+
+To run only this proof in the disposable release sandboxes:
+
+```sh
+sh e2e/run-projects-standalone.sh --config owner.config.ts projects-cad-operation.owner.browser.ts
+python3 -m tools.e2e.sandbox composed cad-operation.spec.ts
+```
 
 ## Bare-host contract
 

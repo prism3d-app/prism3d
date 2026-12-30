@@ -49,6 +49,21 @@ class Files(unittest.TestCase):
         self.assertNotEqual(composed.config, SUITES["bundled"].config)
         self.assertTrue((ROOT / "e2e" / composed.config).is_file())
 
+    def test_installed_cad_suites_install_the_app_dependencies_for_the_fixture_driver(self) -> None:
+        for name in ("projects", "composed", "composed-postgres", "bundled", "screenshots"):
+            with (
+                self.subTest(suite=name),
+                patch("tools.e2e.sandbox.exit_on_signals"),
+                patch("tools.e2e.sandbox.run_browser"),
+                patch("tools.e2e.sandbox.run") as run,
+            ):
+                self.assertEqual(main([name]), 0)
+                directories = [call.kwargs["cwd"] for call in run.call_args_list]
+                expected = [ROOT / "e2e"]
+                if name in {"projects", "composed", "composed-postgres"}:
+                    expected.append(ROOT)
+                self.assertEqual(directories, expected)
+
     def test_composed_database_choices_keep_the_same_browser_scenario(self) -> None:
         base = SUITES["composed"]
         for name, overlay in (
