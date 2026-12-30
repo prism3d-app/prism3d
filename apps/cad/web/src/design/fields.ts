@@ -24,6 +24,7 @@ type Read<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; 
 /** Something in an input that depends on another part of the design. */
 export type Leaf =
   | { readonly kind: "formula"; readonly of: QuantityKind; readonly text: string; readonly field: string }
+  | { readonly kind: "attachment"; readonly digest: string; readonly field: string }
   | ReferenceLeaf;
 
 interface ReferenceLeaf {
@@ -98,6 +99,7 @@ export function readInput(fields: Fields, value: unknown, at = "input"): Read<In
 function* within(field: Field, value: Json, path: ReferenceLeaf["path"]): Generator<Leaf> {
   const at = `input.${path.join(".")}`;
   if (field.kind === "formula" && typeof value === "string") yield { ...field, text: value, field: at };
+  else if (field.kind === "attachment" && isDigest(value)) yield { kind: "attachment", digest: value, field: at };
   else if (field.kind === "reference") {
     const reference = readReference(value);
     if (reference) yield { kind: "reference", reference, field: at, path, value };
@@ -107,7 +109,7 @@ function* within(field: Field, value: Json, path: ReferenceLeaf["path"]): Genera
   }
 }
 
-/** Every formula and reference in an input that was read with the same fields. */
+/** Every formula, attachment and reference in an input that was read with the same fields. */
 export function* leaves(fields: Fields, input: Input, path?: ReferenceLeaf["path"]): Generator<Leaf> {
   for (const [name, field] of Object.entries(fields)) {
     const value = input[name];

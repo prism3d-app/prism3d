@@ -2,6 +2,7 @@ import { apply } from "./apply";
 import type { Context } from "./change";
 import type { Design } from "./design";
 import { accept, type Outcome, refuse } from "./refusal";
+import { capture, type Revision, type SourceFiles, type SourceOptions, Sources } from "./source-files";
 
 export interface DesignState {
   /** Grows with every change, undo and redo included, so that no two states share a number. */
@@ -12,15 +13,25 @@ export interface DesignState {
 /** The one history of an open design, for the person and the agent. It lasts as long as the session. */
 export class DesignHistory {
   #state: DesignState;
-  #undone: readonly Design[] = [];
-  #earlier: readonly Design[] = [];
+  readonly #sources: Sources;
+  #current: Revision;
+  #undone: readonly Revision[] = [];
+  #earlier: readonly Revision[] = [];
 
   constructor(
     design: Design,
     private readonly context: Omit<Context, "by">,
     number = 1,
+    sources: SourceOptions = {},
   ) {
+    this.#sources = new Sources(design, context.types, sources);
+    this.#current = this.#sources.initial;
     this.#state = { number, design };
+  }
+
+  /** A private copy for a writer that can outlive the current revision. */
+  capture() {
+    return capture(this.#current);
   }
 
   get state() {
@@ -36,34 +47,37 @@ export class DesignHistory {
   }
 
   /** `seen` is the state the sender made the command from. The answer lists what was added. */
-  run(command: unknown, seen: number, by: Context["by"]): Outcome<readonly string[]> {
+  run(command: unknown, seen: number, by: Context["by"], files?: SourceFiles): Outcome<readonly string[]> {
     const { number, design } = this.#state;
     if (seen !== number) return refuse({ code: "changed", state: number });
     const outcome = apply(design, command, { ...this.context, by });
     if (!outcome.ok) return outcome;
-    this.#earlier = [...this.#earlier, design];
+    const next = this.#sources.prepare(this.#earlier, this.#current, outcome.value.design, files);
+    if (!next.ok) return next;
+    this.#earlier = [...this.#earlier, this.#current];
     this.#undone = [];
-    this.#show(outcome.value.design);
+    this.#show(next.value);
     return accept(outcome.value.added);
   }
 
   undo() {
-    const design = this.#earlier.at(-1);
-    if (!design) return;
+    const previous = this.#earlier.at(-1);
+    if (!previous) return;
     this.#earlier = this.#earlier.slice(0, -1);
-    this.#undone = [...this.#undone, this.#state.design];
-    this.#show(design);
+    this.#undone = [...this.#undone, this.#current];
+    this.#show(previous);
   }
 
   redo() {
-    const design = this.#undone.at(-1);
-    if (!design) return;
+    const next = this.#undone.at(-1);
+    if (!next) return;
     this.#undone = this.#undone.slice(0, -1);
-    this.#earlier = [...this.#earlier, this.#state.design];
-    this.#show(design);
+    this.#earlier = [...this.#earlier, this.#current];
+    this.#show(next);
   }
 
-  #show(design: Design) {
-    this.#state = { number: this.#state.number + 1, design };
+  #show(revision: Revision) {
+    this.#current = revision;
+    this.#state = { number: this.#state.number + 1, design: revision.design };
   }
 }
