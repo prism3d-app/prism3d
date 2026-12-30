@@ -5,13 +5,6 @@ create table workshop_initialization (
 ) without rowid;
 insert into workshop_initialization values (1, exists (select 1 from profiles));
 
--- All enrollment paths insert the profile in the credential transaction.
--- A rollback undoes this transition; subsequent roster changes never do.
-create trigger remember_first_profile after insert on profiles
-begin
-    update workshop_initialization set initialized = true where not initialized;
-end;
-
 -- Reject inconsistent stores and never treat Supervisor ingress as local.
 create view workshop_local_state as
 select initialized from workshop_initialization
@@ -27,3 +20,10 @@ select c.id, c.code_hash from join_codes c cross join workshop_local_state s whe
             select 1 from profiles where id = c.created_by and workshop_role = 'admin' and not suspended
         ))
     ));
+
+-- All enrollment paths insert the profile in the credential transaction.
+-- A rollback undoes this transition; subsequent roster changes never do.
+create trigger remember_first_profile after insert on profiles
+begin
+    update workshop_initialization set initialized = true where not initialized;
+end;
