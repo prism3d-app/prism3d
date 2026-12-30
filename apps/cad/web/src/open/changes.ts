@@ -53,5 +53,5 @@ export async function packRevision(session: DesignSession, changes: ReturnType<t
   const content = changes.content();
   if (session.snapshot.isBuilding) await built(session, number);
   const result = session.snapshot.state.number === number ? changes.result() : content.result;
-  return { number, file: await writePackage({ ...content, result }) };
+  return writePackage({ ...content, result });
 }

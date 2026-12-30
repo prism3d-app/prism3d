@@ -158,15 +158,13 @@ export class WorkerSide {
 
   async #pack(session: DesignSession, id: number) {
     const { number } = session.snapshot.state;
+    let file: Blob | undefined;
     try {
-      if (this.#changes) {
-        const packed = await packRevision(session, this.#changes);
-        return this.options.send({ type: "packed", id, ...packed });
-      }
+      if (this.#changes) file = await packRevision(session, this.#changes);
     } catch (error) {
       this.options.onFault(error);
     }
-    this.options.send({ type: "packed", id, number });
+    this.options.send({ type: "packed", id, number, file });
   }
 
   async #release(session: DesignSession, { number, name, revision }: Extract<ToWorker, { type: "saved" }>) {
