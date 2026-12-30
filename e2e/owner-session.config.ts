@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { chromiumForSetup } from "./chromium-for-setup";
 import { hosts, machines, ownerRows } from "./owner-database";
+import { localFilamentSetup } from "./owner-local-sign-in";
 import { enroll } from "./owner-passkey";
 import { ownerSandbox, ownerState } from "./owner-session";
 import { releaseManifest } from "./release-document";
@@ -37,8 +38,10 @@ export default async function setupOwner() {
     await expectUnauthorized(page.request, [collection[owner]]);
     if (owner === "printers") {
       await setUpWorkshop(page, code);
+    } else if (owner === "filament") {
+      await localFilamentSetup(page, baseURL, code);
     } else {
-      const path = owner === "filament" ? "/filament/spools" : "/workspace/library";
+      const path = "/workspace/library";
       await page.goto(`/login?next=${path}`);
       await enroll(page, "Set up", "Ada", code);
       await expect(page).toHaveURL(path);

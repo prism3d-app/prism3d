@@ -97,6 +97,33 @@ test("the only usable provider receives the requested return path without an int
   );
 });
 
+test("local setup shows the current origin without the return path or any credential", async () => {
+  passkeyBrowser();
+  open("?next=%2Fsettings", { providers: [], passkeys: true, setup: true, address: location.origin });
+  await screen.findByRole("button", { name: "Set up with a passkey" });
+  expect(screen.getByText(location.origin).textContent).toBe(location.origin);
+});
+
+test.each([
+  ["?stay=1", "signed-out"],
+  ["?next=%2Fsettings&error=session-ended", "session-ended"],
+] as const)("the local return card explains %s without asking for a profile", async (query, reason) => {
+  open(query, { providers: [], passkeys: true });
+  await screen.findByRole("button", { name: "Sign in with a passkey" });
+  const notice = screen.getByRole("status");
+  expect(notice.dataset["session"]).toBe(reason);
+  expect(notice.textContent?.trim().length).toBeGreaterThan(0);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByText("Have an invite code?").closest("details")?.open).toBe(false);
+  expect(screen.getByText("Adding a device?").closest("details")?.open).toBe(false);
+});
+
+test("staying on the login page is not by itself a sign-out confirmation", async () => {
+  open("?stay=1&next=%2Fsettings", { providers: [], passkeys: true });
+  await screen.findByRole("button", { name: "Sign in with a passkey" });
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
 test.each([
   ["?error=denied", "denied", false],
   ["?error=unknown", "unknown", true],

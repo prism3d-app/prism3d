@@ -1,5 +1,5 @@
 import { html, LitElement, nothing } from "lit";
-import { addForm, atAnotherAddress, codeInput, intro, problem, setupUnavailable } from "./card";
+import { addForm, atAnotherAddress, codeInput, intro, problem, sessionNotice, setupUnavailable } from "./card";
 import { Ceremony } from "./ceremony";
 import { readChoices } from "./choices";
 import { elsewhere, joinError, noPasskeys, type SignInChoices, safeNext, shouldSkipSignIn, signInStart } from "./flow";
@@ -126,8 +126,8 @@ class SignIn extends LitElement {
     if (choices.kind === "provider") return choices.setup.render(product);
     const data = choices.kind === "ready" ? choices.data : null;
     return html`
-      ${intro(product, data?.setup ?? false, data?.passkeys ?? true, this.next)}
-      ${problem(this.queryError)}
+      ${intro(product, data, this.next)}
+      ${sessionNotice(data, this.queryError)}
       ${
         choices.kind === "failed"
           ? html`<p class="banner" role="alert" data-error="choices-unavailable">The ways to sign in could not be read.</p>`

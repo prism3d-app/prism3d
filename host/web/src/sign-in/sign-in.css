@@ -19,6 +19,7 @@ prism3d-sign-in :is(.gate-card, .join-form, input, .continue),
 prism3d-sign-in > .gate-card,
 #root > .gate > .gate-card {
   width: min(27.5rem, 100%);
+  overflow-wrap: anywhere;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);
