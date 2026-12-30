@@ -1,4 +1,5 @@
 import { profileIssue } from "../../engine/profile";
+import { type AxisOffer, axisActions, keepOffer } from "./line-constraints";
 import { outlineIssues } from "./line-workspace";
 import {
   atAnchor,
@@ -8,6 +9,7 @@ import {
   nextId,
   type PathDraft,
   type PathField,
+  prepared,
   resetPath,
   resolved,
 } from "./path-draft";
@@ -41,11 +43,11 @@ export function pathActions(
   finish: () => void,
   leave: () => void,
 ) {
-  const place = (point?: Corner) => {
+  const place = (point?: Corner, axis?: AxisOffer) => {
     const draft = current();
     if (!draft || !canPlace(draft)) return;
     if (!draft.input.x) return placeCenter(draft, show);
-    const made = pathPlacement(draft, point ?? draft.hover);
+    const made = axis ? constrainedPath(draft, axis) : pathPlacement(draft, point ?? draft.hover);
     if (!made) {
       show({ ...draft, issue: placementIssues[draft.tool] }, pathField(draft));
       return;
@@ -56,6 +58,7 @@ export function pathActions(
   };
 
   return {
+    ...axisActions(current, show, (axis) => place(undefined, axis)),
     finish,
     place,
     pick(point: Corner) {
@@ -90,11 +93,14 @@ export function pathActions(
     },
     field(field: PathField, value: string) {
       const draft = current();
-      if (draft && canPlace(draft)) show({ ...draft, fields: { ...draft.fields, [field]: value }, issue: undefined });
+      if (draft && canPlace(draft))
+        show({ ...draft, fields: { ...draft.fields, [field]: value }, issue: undefined, conflict: undefined });
     },
     hover(point: Corner | undefined) {
       const draft = current();
-      if (draft?.input.x && canPlace(draft) && !draft.edit) show({ ...draft, hover: point });
+      if (!draft?.input.x || !canPlace(draft) || draft.edit) return;
+      if (!point && draft.tool === "line" && keepOffer(draft, () => pathPlacement(draft, draft.hover)?.curve)) return;
+      show({ ...draft, hover: point });
     },
     cursor(cursor: Corner) {
       const draft = current();
@@ -109,4 +115,9 @@ export function pathActions(
       else leave();
     },
   };
+}
+
+function constrainedPath(draft: PathDraft, axis: AxisOffer) {
+  const segment = pathPlacement(draft, draft.hover)?.input.segments.at(-1);
+  return segment?.kind === "line" ? prepared(draft, { ...segment, ...axis }) : undefined;
 }

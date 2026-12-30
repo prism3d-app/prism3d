@@ -1,6 +1,6 @@
 import { isRecord } from "@prism3d/shared/cad/shape";
 import type { InputOf } from "../build/build-step";
-import { MAX_LINE_SEGMENTS } from "./line";
+import { invalidLineConstraint, lineConstraintFields, MAX_LINE_SEGMENTS } from "./line";
 import { BEZIER_FIELDS, MAX_PATH_SEGMENTS, type PathSegment } from "./path";
 
 const id = { kind: "item" } as const;
@@ -47,6 +47,11 @@ const curveItem = {
 /** Sketch version 9 adds Bézier curves to a path. */
 export const curveSegments = { ...pathSegments, of: { kind: "group", fields: curveItem } } as const;
 
+export const constrainedSegments = {
+  ...curveSegments,
+  of: { kind: "group", fields: { ...curveItem, ...lineConstraintFields } },
+} as const;
+
 const expectedFields: Readonly<Record<string, readonly string[]>> = {
   line: ["kind", "length", "angle"],
   arc: ["kind", "radius", "start", "sweep"],
@@ -77,7 +82,7 @@ function invalidSegment(segment: unknown, ids: Set<string>, shape: "line" | "pat
   const id: unknown = segment["id"];
   if (typeof id !== "string" || ids.has(id)) return "id";
   ids.add(id);
-  return shape && wrongFields(segment, shape);
+  return shape && (wrongFields(segment, shape) ?? invalidLineConstraint(segment));
 }
 
 /** A segment of any sketch version. Only version 9 and later can hold a Bézier curve. */

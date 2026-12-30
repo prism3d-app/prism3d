@@ -9,6 +9,7 @@ import {
   constructionField,
   invalidConstruction,
 } from "./construction";
+import { LINE_CONSTRAINT_VERSION } from "./line";
 import { BEZIER_SKETCH_VERSION } from "./path";
 import {
   connectedSketchStep,
@@ -32,7 +33,7 @@ import {
 } from "./rectangle";
 import { type CornerRound, ROUND_SKETCH_VERSION, roundedCurves } from "./round";
 import { invalidRounds, roundsField } from "./round-input";
-import { curveSegments } from "./segments";
+import { constrainedSegments, curveSegments } from "./segments";
 import { invalidSlot, slotProfile } from "./slot";
 
 const slotFields = {
@@ -201,14 +202,25 @@ const projectionSketchStep = buildStep({
   run: buildProjectedSketch,
 });
 
+const constrainedFields = { ...projectedFields, ...rectangleConstraintFields } as const;
+
+function buildConstrainedSketch({ driving, anchor, ...input }: InputOf<typeof constrainedFields>, site: Site) {
+  return buildProjectedSketch(input, site);
+}
+
 const constrainedSketchStep = buildStep({
   type: "sketch",
   version: RECTANGLE_CONSTRAINT_VERSION,
-  fields: { ...projectedFields, ...rectangleConstraintFields },
+  fields: constrainedFields,
   invalidField: (input) => invalidProjectedSketch(input) ?? misplacedRectangleConstraint(input) ?? invalidAnchor(input),
-  run({ driving, anchor, ...input }, site) {
-    return buildProjectedSketch(input, site);
-  },
+  run: buildConstrainedSketch,
+});
+
+const lineConstraintSketchStep = buildStep({
+  ...constrainedSketchStep,
+  version: LINE_CONSTRAINT_VERSION,
+  fields: { ...constrainedFields, segments: constrainedSegments },
+  run: buildConstrainedSketch,
 });
 
 export const sketchSteps = [
@@ -224,4 +236,5 @@ export const sketchSteps = [
   constructionSketchStep,
   projectionSketchStep,
   constrainedSketchStep,
+  lineConstraintSketchStep,
 ] as const;

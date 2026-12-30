@@ -6,6 +6,7 @@ import type { ArcCurve, BezierCurve, Plane } from "../../engine/engine";
 import type { LineCurve } from "../../engine/profile";
 import type { SketchShape } from "../../sketch/sketch";
 import { constructionLines } from "./construction-lines";
+import { lineLabel } from "./line-suggestions";
 import { type ProjectedCurve, projectionLines } from "./projection-lines";
 import { rectangleDimensions } from "./rectangle-dimensions";
 import type { Corner } from "./sketch-input";
@@ -86,6 +87,7 @@ export interface Sheet {
   /** Model edges on the sketch plane. They are not in the outline either. */
   readonly projected?: readonly ProjectedCurve[] | undefined;
   readonly previewLine?: Segment | undefined;
+  readonly suggestUnits?: Units | undefined;
   /** Places where an end of the chain can stop. */
   readonly marks?: Parameters<typeof stopMarks>[0];
   readonly handles?: BezierCurve | undefined;
@@ -114,6 +116,7 @@ export function sketchSheet(sheet: Sheet) {
       ${grid(area)}
       ${drawing(sheet)}
       ${rectangleDimensions(sheet)}
+      ${lineLabel(sheet.previewLine, sheet.suggestUnits, Math.min(area[2], area[3]) / 48)}
     </svg>
     <p class="cad-editor-sketch-axes-key">Across: ${across} · Up: ${up}</p>`;
 }

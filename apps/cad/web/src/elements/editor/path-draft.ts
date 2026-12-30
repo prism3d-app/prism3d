@@ -1,6 +1,7 @@
 import type { Plane } from "../../engine/engine";
 import { type BEZIER_FIELDS, MAX_PATH_SEGMENTS } from "../../sketch/path";
 import { readSketch, type SketchInput } from "../../sketch/sketch";
+import type { Suggestions } from "./line-constraints";
 import { type Corner, type Kept, keptOf, type LineInput, withUnit } from "./sketch-input";
 import type { SketchDraft } from "./sketch-workspace";
 
@@ -10,7 +11,7 @@ export type PathTool = Segment["kind"];
 export type PathField = "x" | "y" | "radius" | "start" | "sweep" | "length" | "angle" | (typeof BEZIER_FIELDS)[number];
 export type PathFields = Readonly<Partial<Record<PathField, string>>>;
 
-export interface PathDraft extends SketchDraft {
+export interface PathDraft extends SketchDraft, Suggestions {
   readonly phase: "path";
   readonly input: PathInput;
   readonly tool: PathTool;
@@ -90,5 +91,14 @@ export function prepared(draft: PathDraft, segment: Segment) {
 }
 
 export function resetPath(draft: PathDraft, input = draft.input): PathDraft {
-  return { ...draft, input, fields: {}, edit: undefined, radial: undefined, hover: undefined, issue: undefined };
+  return {
+    ...draft,
+    input,
+    fields: {},
+    edit: undefined,
+    radial: undefined,
+    hover: undefined,
+    issue: undefined,
+    conflict: undefined,
+  };
 }

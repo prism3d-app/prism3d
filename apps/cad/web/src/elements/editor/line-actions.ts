@@ -1,4 +1,5 @@
 import { profileIssue } from "../../engine/profile";
+import { type AxisOffer, axisActions, keepOffer } from "./line-constraints";
 import {
   blankLineFields,
   cancelLinePreview,
@@ -23,7 +24,7 @@ export function lineActions(
   finish: () => void,
   leave: () => void,
 ) {
-  function place(point?: Corner) {
+  function place(point?: Corner, axis?: AxisOffer) {
     const draft = current();
     if (!draft || !canExtend(draft) || !draft.input.x) return;
     const next = nextLine(draft, lineIn(draft), point ?? draft.hover);
@@ -34,12 +35,22 @@ export function lineActions(
       );
       return;
     }
-    const input = { ...draft.input, segments: [...draft.input.segments, next.segment] };
-    const placed = { ...draft, input, fields: blankLineFields, hover: undefined, issue: undefined };
+    const segment = { ...next.segment, ...axis };
+    const input = { ...draft.input, segments: [...draft.input.segments, segment] };
+    const placed = {
+      ...draft,
+      input,
+      fields: blankLineFields,
+      hover: undefined,
+      issue: undefined,
+      conflict: undefined,
+    };
+    if (axis && !lineIn(placed)) return show({ ...draft, issue: "This constraint would collapse the line." });
     show(placed, canExtend(placed) ? lineSizeFocus : finishFocus);
   }
 
   return {
+    ...axisActions(current, show, (axis) => place(undefined, axis)),
     finish,
     place,
     cancel() {
@@ -62,15 +73,22 @@ export function lineActions(
       const closed = lineIn({ ...draft, input });
       const issue = closed ? profileIssue(closed) : "degenerate";
       if (issue) show({ ...draft, issue: outlineIssues[issue] });
-      else show({ ...draft, input, fields: blankLineFields, hover: undefined, issue: undefined }, finishFocus);
+      else
+        show(
+          { ...draft, input, fields: blankLineFields, hover: undefined, issue: undefined, conflict: undefined },
+          finishFocus,
+        );
     },
     input(field: LineField, value: string) {
       const draft = current();
-      if (draft && canExtend(draft)) show({ ...draft, fields: { ...draft.fields, [field]: value }, issue: undefined });
+      if (draft && canExtend(draft))
+        show({ ...draft, fields: { ...draft.fields, [field]: value }, issue: undefined, conflict: undefined });
     },
     hover(point: Corner | undefined) {
       const draft = current();
-      if (draft?.input.x && canExtend(draft)) show({ ...draft, hover: point });
+      if (!draft?.input.x || !canExtend(draft)) return;
+      if (!point && keepOffer(draft, () => nextLine(draft, lineIn(draft), draft.hover)?.curve)) return;
+      show({ ...draft, hover: point });
     },
     cursor(cursor: Corner) {
       const draft = current();

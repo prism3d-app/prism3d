@@ -2,7 +2,9 @@ import { html, nothing } from "lit";
 import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
 import { type ProfileIssue, profileIssue } from "../../engine/profile";
 import { guidesOf } from "./construction-guides";
+import type { AxisActions } from "./line-constraints";
 import { canExtend, type LineDraft, type LineField, lineIn, nextLine } from "./line-draft";
+import { placedAxes, suggestLine } from "./line-suggestions";
 import { projectedOf } from "./projection-source";
 import { positionStart, startCursor } from "./sketch-cursor";
 import type { Corner } from "./sketch-input";
@@ -14,7 +16,7 @@ export const outlineIssues: Record<ProfileIssue, string> = {
   degenerate: "The lines overlap, collapse, or do not enclose an area. This outline cannot make a solid.",
 };
 
-interface Actions {
+interface Actions extends AxisActions {
   input(field: LineField, value: string): void;
   pick(point: Corner): void;
   hover(point: Corner | undefined): void;
@@ -25,7 +27,9 @@ interface Actions {
   cancel(): void;
 }
 
-function sizing(draft: LineDraft, actions: Actions) {
+type Preview = NonNullable<ReturnType<typeof nextLine>>["curve"] | undefined;
+
+function sizing(draft: LineDraft, actions: Actions, preview: Preview) {
   return html`
     <div class="cad-editor-sketch-fields">
       <label class="cad-editor-inspection-field">Length
@@ -38,7 +42,8 @@ function sizing(draft: LineDraft, actions: Actions) {
     <div class="cad-editor-sketch-actions">
       <button type="submit" data-action="primary">Place line</button>
       <button type="button" data-action="secondary" @click=${actions.cancel}>Cancel</button>
-    </div>`;
+    </div>
+    ${suggestLine(draft, preview, actions)}`;
 }
 
 function field(draft: LineDraft, actions: Actions, name: LineField, placeholder: string) {
@@ -56,7 +61,7 @@ export function lineWorkspace(draft: LineDraft, actions: Actions) {
   const findingStart = !input.x;
   const closable = canClose(draft, line);
   return html`<div class="cad-editor-sketch-workspace">
-    ${lineCard(draft, actions, line, !!preview)}
+    ${lineCard(draft, actions, line, preview)}
     <div class="cad-editor-sketch-drawing">
       ${sketchSheet({
         area,
@@ -70,6 +75,7 @@ export function lineWorkspace(draft: LineDraft, actions: Actions) {
         corner: findingStart ? startCursor(draft) : (line?.curves.at(-1)?.to ?? (line && [line.x, line.y])),
         pending: false,
         previewLine: preview,
+        suggestUnits: draft.suggestionsOff ? undefined : draft.base.design.units,
         close: closable ? actions.close : undefined,
         keyboard: findingStart ? (event) => positionStart(draft, actions, event) : undefined,
         sizeOnRelease: false,
@@ -91,19 +97,20 @@ function lineHint(draft: LineDraft) {
   return draft.input.close ? "The outline is closed." : "This chain has reached the line limit.";
 }
 
-function lineCard(draft: LineDraft, actions: Actions, line: ReturnType<typeof lineIn>, preview: boolean) {
+function lineCard(draft: LineDraft, actions: Actions, line: ReturnType<typeof lineIn>, preview: Preview) {
   const placed = draft.input.segments.length > 0;
   const status = placed && line ? profileIssue(line) : undefined;
   return html`<form class="cad-editor-sketch-card" aria-label="Line" @submit=${(event: SubmitEvent) => {
     event.preventDefault();
     actions.place();
   }}>
-    <h2 class="cad-editor-sketch-title">${lineTitle(status, preview)}</h2>
+    <h2 class="cad-editor-sketch-title">${lineTitle(status, !!preview)}</h2>
     <p id="cad-line-hint" class="cad-editor-sketch-note">${lineHint(draft)}</p>
     ${status ? html`<p class="cad-editor-sketch-note" role="status" data-outline=${status}>${outlineIssues[status]}</p>` : nothing}
-    ${canExtend(draft) && line ? sizing(draft, actions) : nothing}
+    ${canExtend(draft) && line ? sizing(draft, actions, preview) : nothing}
     ${draft.issue ? html`<p class="cad-editor-sketch-error" role="alert">${draft.issue}</p>` : nothing}
     ${placed ? finishActions(draft, actions, canClose(draft, line)) : nothing}
+    ${placedAxes(draft.input.segments, actions)}
   </form>`;
 }
 

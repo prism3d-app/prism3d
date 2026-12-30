@@ -337,6 +337,17 @@ formula. Preview resolves the whole sketch against the draft's parameter snapsho
 value leaves the original outline in place. Set dimension returns to drawing; only Finish sketch
 issues the normal command, with the same revision and read-only checks as other sketch edits.
 
+Version 14 lets each straight segment in a `line` or `path` record `driving` (`length`, `angle`
+or `both`). An omitted field means neither value was explicitly driven. An optional `axis` is
+`horizontal` with an exact `0 deg` or `180 deg`, or `vertical` with `90 deg` or `-90 deg`.
+An axis and a driving angle cannot coexist, even if the angle happens to match today. The
+direction is local to the sketch plane. Removing an axis leaves the current geometry intact.
+
+The editor offers a direction within five degrees of an axis, based on the resolved preview.
+The suggestion and the on/off switch are draft state, not saved constraints. Accepting preserves
+the length source and direction of travel, replacing the inferred angle with the exact axis
+direction. Ordinary placement never infers a constraint, even for an exact cardinal angle.
+
 Trim and extend are edits to an open `line` or `path` sketch, not a new sketch version. The editor
 intersects the support of the first or last segment (the whole line, or the whole circle of an arc)
 with the other segments, the construction lines and the projected edges, and offers each crossing
