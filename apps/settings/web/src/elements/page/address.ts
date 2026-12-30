@@ -57,12 +57,16 @@ function contributedCard(hash: string, installed: readonly InstalledApp[]) {
   return { category, overlays, target };
 }
 
-export function readSettingsAddress(url: URL, installed: readonly InstalledApp[] = []): SettingsAddress {
+function personalAddress(url: URL): SettingsAddress | undefined {
   const personal = url.searchParams.get("view");
-  if (personal === "your-sign-in" || personal === "signed-in-browsers") {
-    const target = personal === "your-sign-in" && url.hash === "#passkeys" ? "passkeys" : personal;
-    return { category: "general", overlays: false, target, personal };
-  }
+  if (personal !== "your-sign-in" && personal !== "signed-in-browsers") return;
+  const target = personal === "your-sign-in" && url.hash === "#passkeys" ? "passkeys" : personal;
+  return { category: "general", overlays: false, target, personal };
+}
+
+export function readSettingsAddress(url: URL, installed: readonly InstalledApp[] = []): SettingsAddress {
+  const personal = personalAddress(url);
+  if (personal) return personal;
   const target = bookmark(url);
   if (!target && url.hash) {
     const card = contributedCard(url.hash, installed);

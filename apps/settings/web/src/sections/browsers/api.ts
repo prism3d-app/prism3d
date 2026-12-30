@@ -20,12 +20,15 @@ function instant(value: unknown): value is string {
   return text(value) && /^\d{4}-\d\d-\d\dT/.test(value) && Number.isFinite(Date.parse(value));
 }
 
+function browserId(value: unknown): value is BrowserId {
+  return text(value) && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
+}
+
 function browser(value: unknown): value is Browser {
   if (!record(value)) return false;
   const { id, mode, label, created_at, deadline } = value;
   return (
-    text(id) &&
-    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) &&
+    browserId(id) &&
     (mode === "personal" || mode === "shared") &&
     text(label) &&
     label.trim() !== "" &&

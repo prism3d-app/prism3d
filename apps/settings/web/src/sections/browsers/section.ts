@@ -114,12 +114,14 @@ export class SettingsBrowsers extends LocalSettingsSection {
   protected override render() {
     if (!this.lease || this.lost) return nothing;
     const shared = !this.lease.session.remembered || this.ready?.current.mode === "shared";
-    if (this.summary) {
-      return html`<section class="settings-page-browser-list" aria-labelledby="settings-browser-heading">
+    if (!this.summary) return this.browserCards(shared);
+    return html`<section class="settings-page-browser-list" aria-labelledby="settings-browser-heading">
         <h3 id="settings-browser-heading">${shared ? "This browser" : "Signed-in browsers"}</h3>
         ${this.contents()}
       </section>`;
-    }
+  }
+
+  private browserCards(shared: boolean) {
     const { state } = this;
     return html`<div class="settings-page-browser-cards">
       <section class="settings-page-card" id="signed-in-browsers" tabindex="-1" aria-labelledby="settings-browser-heading">
