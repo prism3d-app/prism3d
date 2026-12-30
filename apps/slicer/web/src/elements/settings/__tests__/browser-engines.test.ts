@@ -49,6 +49,7 @@ test("one or no allowed engines can be selected while restricted choices cannot 
     description: /Restricted by host policy/,
   });
   expect(restricted).toHaveProperty("disabled", true);
+  expect(restricted.getAttribute("aria-disabled")).toBe("true");
   fireEvent.click(restricted);
   expect(change).not.toHaveBeenCalled();
   fireEvent.click(allowed);
@@ -82,4 +83,26 @@ test("a previously enabled engine whose metadata disappeared can only be cleared
   expect(change.mock.calls).toEqual([["fixture-engine", false]]);
   render(browserEngineCard({ ...view, rows: [{ ...row, enabled: false }] }, ""), host);
   expect(saved).toHaveProperty("disabled", true);
+  expect(saved.getAttribute("aria-disabled")).toBe("true");
+});
+
+test("distribution IDs ending in details keep distinct switch names and descriptions", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const rows = [
+    { ...engine, distributionId: "one", name: "Engine One" },
+    {
+      ...engine,
+      distributionId: "one-details",
+      name: "Engine One Details",
+      targets: [{ printer: "Other printer", nozzleMicrons: 600 }],
+    },
+  ];
+  render(browserEngineCard({ status: "ready", rows, saving: false, change: mock() }, ""), host);
+  const first = screen.getByRole("switch", { name: "Engine One", description: "Test printer · 0.4 mm" });
+  const second = screen.getByRole("switch", { name: "Engine One Details", description: "Other printer · 0.6 mm" });
+  const ids = [first, second].flatMap((item) =>
+    ["aria-labelledby", "aria-describedby"].map((attribute) => item.getAttribute(attribute)),
+  );
+  expect(new Set(ids).size).toBe(4);
 });

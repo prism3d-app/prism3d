@@ -134,3 +134,32 @@ test("an outstanding write cannot set another profile's switch or show success i
   expect(bodies).toEqual([{ profile_scope: profile, revision, enabled: [id] }]);
   runtime.setSession(null);
 });
+
+test("a click checks current policy and refreshes a newly restricted switch without writing", async () => {
+  const user = session(profile);
+  const writes: string[] = [];
+  let current = engines;
+  const runtime = new BrowserRuntime({
+    installed: [{ id: "slicer", apiBase: "/api/slicer/" }],
+    browserEngines: () => current,
+    async fetch(path, init) {
+      if (init?.method === "PUT") writes.push(String(path));
+      return Response.json({ profile_scope: profile, revision, enabled: [] });
+    },
+  });
+  runtime.setSession(user);
+  mount(runtime, context(user));
+  const before = await screen.findByRole("switch", { name: "Fixture engine", description: /Test printer/ });
+  expect(before).toHaveProperty("disabled", false);
+  current = new Map(Array.from(engines, ([key, distribution]) => [key, { ...distribution, allowed: false }]));
+  fireEvent.click(before);
+  const restricted = await screen.findByRole("switch", {
+    name: "Fixture engine",
+    description: /Restricted by host policy/,
+  });
+  expect(restricted).toBe(before);
+  expect(restricted).toHaveProperty("disabled", true);
+  expect(restricted.getAttribute("aria-disabled")).toBe("true");
+  expect(writes).toEqual([]);
+  runtime.setSession(null);
+});

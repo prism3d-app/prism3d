@@ -114,7 +114,7 @@ class SlicerSettings extends LitElement {
 
   async #change(visit: Visit, id: string, enabled: boolean) {
     const choices = this.#changeable(visit, id, enabled);
-    if (!choices) return;
+    if (!choices) return this.requestUpdate();
     visit.saving = true;
     visit.feedback = "";
     this.requestUpdate();

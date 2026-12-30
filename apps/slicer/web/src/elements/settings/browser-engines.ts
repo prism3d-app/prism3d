@@ -36,14 +36,16 @@ function description(row: BrowserEngineRow) {
 
 function rowView(row: BrowserEngineRow, view: Extract<BrowserEngineView, { status: "ready" }>) {
   const unavailable = row.restriction !== null && !row.enabled;
-  const id = `slicer-setting-engine-${row.distributionId}`;
+  const nameId = `slicer-setting-engine-name-${row.distributionId}`;
+  const detailsId = `slicer-setting-engine-details-${row.distributionId}`;
   return html`<li class="slicer-settings-row">
     <div class="slicer-settings-description">
-      <strong class="slicer-settings-name" id=${id}>${row.name}</strong>
-      <p class="slicer-settings-quiet" id=${`${id}-details`}>${description(row)}</p>
+      <strong class="slicer-settings-name" id=${nameId}>${row.name}</strong>
+      <p class="slicer-settings-quiet" id=${detailsId}>${description(row)}</p>
     </div>
-    <button type="button" class="switch" role="switch" aria-labelledby=${id} aria-describedby=${`${id}-details`}
-      data-engine-switch=${row.distributionId} aria-checked=${row.enabled} aria-disabled=${view.saving} ?disabled=${unavailable}
+    <button type="button" class="switch" role="switch" aria-labelledby=${nameId} aria-describedby=${detailsId}
+      data-engine-switch=${row.distributionId} aria-checked=${row.enabled}
+      aria-disabled=${view.saving || unavailable} ?disabled=${unavailable}
       @click=${() => {
         if (!view.saving && !unavailable) view.change(row.distributionId, !row.enabled);
       }}></button>
