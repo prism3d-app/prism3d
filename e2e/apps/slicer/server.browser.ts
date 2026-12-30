@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { expect, type Page, type Route, test } from "@playwright/test";
+import { strToU8, zipSync } from "fflate";
 import { stockU1 } from "../../../apps/slicer/web/src/toolpath/__tests__/stock-u1";
+import type { ViewportView } from "../../../shared/web/src/viewport/surface";
 import { userSession } from "../session";
 
 const target = { maker: "other", model: "Snapmaker U1", nozzle_microns: 400 };
@@ -73,7 +75,7 @@ function offerStock(page: Page) {
   return page.route("**/api/slicer/profiles", (route) => route.fulfill({ json: [offer] }));
 }
 
-async function submitted(route: Route) {
+async function submitted(route: Route, encoding: "stl" | "three_mf" = "stl") {
   const request = route.request();
   const bytes = request.postDataBuffer();
   const contentType = request.headers()["content-type"];
@@ -90,13 +92,43 @@ async function submitted(route: Route) {
   const file = data.get(plate.id);
   if (!(file instanceof Blob)) throw new Error("The selected plate is missing");
   const prepared = Buffer.from(await file.arrayBuffer());
-  expect(plate).toMatchObject({ encoding: "stl", input_bytes: prepared.length, checksum: checksum(prepared) });
-  expect(prepared.readUInt32LE(80)).toBe(4);
+  expect(plate).toMatchObject({ encoding, input_bytes: prepared.length, checksum: checksum(prepared) });
+  if (encoding === "stl") expect(prepared.readUInt32LE(80)).toBe(4);
+  else expect(prepared.subarray(0, 2).toString()).toBe("PK");
   return { id: String(plan.request.id), plate: String(plate.id) };
 }
 
 function job(id: string, plate: string, state: unknown) {
   return { request: { id }, attempt, server: offer.server, version: offer.version, plates: [{ id: plate, state }] };
+}
+
+async function openTwoPlates(page: Page) {
+  const entries = [1, 2];
+  const mesh = `<mesh><vertices><vertex x="10" y="10" z="0"/><vertex x="20" y="10" z="0"/>
+    <vertex x="10" y="20" z="0"/><vertex x="10" y="10" z="10"/></vertices><triangles>
+    <triangle v1="0" v2="2" v3="1"/><triangle v1="0" v2="1" v3="3"/>
+    <triangle v1="0" v2="3" v3="2"/><triangle v1="1" v2="2" v3="3"/></triangles></mesh>`;
+  const model = (id: number) => `<object id="${id}">${mesh}</object>`;
+  const plate = (id: number) => `<plate><metadata key="plater_id" value="${id}"/>
+    <model_instance><metadata key="object_id" value="${id}"/><metadata key="instance_id" value="0"/></model_instance></plate>`;
+  const buffer = Buffer.from(
+    zipSync({
+      "[Content_Types].xml": strToU8(`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+      <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>`),
+      "_rels/.rels": strToU8(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+      <Relationship Id="model" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" Target="/3D/main.model"/></Relationships>`),
+      "3D/main.model": strToU8(`<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+      <resources>${entries.map(model).join("")}</resources>
+      <build><item objectid="1"/><item objectid="2" transform="1 0 0 0 1 0 0 0 1 270 17 0"/></build></model>`),
+      "Metadata/model_settings.config": strToU8(`<config>${entries.map(plate).join("")}</config>`),
+      "Metadata/project_settings.config": strToU8(
+        JSON.stringify({ printable_area: ["0x0", "200x0", "200x100", "0x100"] }),
+      ),
+    }),
+  );
+  await userSession(page);
+  await page.goto("/workspace/slicer");
+  await page.getByLabel("Device file").setInputFiles({ name: "Two plates.3mf", mimeType: "model/3mf", buffer });
 }
 
 test("opening and dismissing server-slice consent do not upload a plate", async ({ page }) => {
@@ -200,6 +232,77 @@ test("a confirmed slice uploads one checked plate, reports progress and previews
   await page.getByRole("button", { name: "Back to plate" }).click();
   await expect(page.getByRole("region", { name: "Plates and parts" })).toBeVisible();
 });
+
+for (const width of [1360, 1024]) {
+  test(`plate totals update in the open preview at ${width}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 800 });
+    const now = Date.now();
+    await page.clock.install({ time: now });
+    const release = Promise.withResolvers<void>();
+    let requests = 0;
+    await offerStock(page);
+    await page.route(`**${paths}`, async (route) => {
+      const { id, plate } = await submitted(route, "three_mf");
+      const first = ++requests === 1;
+      if (!first) await release.promise;
+      const result = {
+        size: Buffer.byteLength(stockU1),
+        checksum: checksum(Buffer.from(stockU1)),
+        summary: {
+          format: "gcode",
+          estimates: {
+            print_seconds: first ? 3_600 : 0,
+            filaments: [{ total_milligrams: first ? 42_000 : null, support_milligrams: null, purge_milligrams: 0 }],
+          },
+          messages: [],
+        },
+      };
+      await page.route(`**${paths}/${id}/${plate}/download`, (download) => download.fulfill({ body: stockU1 }));
+      const reply = job(id, plate, { sliced: result });
+      await route.fulfill({ json: first ? reply : { ...reply, expires: new Date(now + 60_000).toISOString() } });
+    });
+    await openTwoPlates(page);
+    const slice = page.getByRole("button", { name: "Slice", exact: true });
+    const confirm = page.getByRole("button", { name: "Slice on your Prism3D server" });
+    await slice.click();
+    await confirm.click();
+    await expect(page.getByText("1 of 2 plates sliced")).toBeVisible();
+    await page.getByRole("button", { name: "Plate 02", exact: true }).click();
+    await slice.click();
+    await confirm.click();
+    try {
+      await page.getByRole("button", { name: "Plate 01", exact: true }).click();
+      await page.getByRole("button", { name: "Preview", exact: true }).click();
+      const view = page.locator("viewport-view");
+      const canvas = view.locator("canvas");
+      await expect(canvas).toBeVisible();
+      const outer = page.getByRole("checkbox", { name: "Outer wall" });
+      await outer.uncheck();
+      const last = page.getByRole("slider", { name: "Last layer" });
+      await last.press("Home");
+      const camera = await view.evaluate((el: ViewportView) => el.camera);
+      if (width === 1024) await page.getByRole("button", { name: "Plates", exact: true }).press("Enter");
+      const totals = page.getByRole("region", { name: "All sliced plates" });
+      await expect(totals.getByText("1 of 2 plates sliced")).toBeVisible();
+      release.resolve();
+      await expect(totals.getByText("2 of 2 plates sliced")).toBeVisible();
+      await expect(totals.getByText("1 h", { exact: true })).toBeVisible();
+      await expect(totals.getByText("0 g", { exact: true })).toBeVisible();
+      await expect(totals.getByText("Unknown", { exact: true })).toHaveCount(2);
+      await info.attach("All sliced plates", { body: await page.screenshot(), contentType: "image/png" });
+      await page.clock.fastForward(61_000);
+      await expect(totals.getByText("1 of 2 plates sliced")).toBeVisible();
+      await expect(totals.getByText("42 g", { exact: true })).toBeVisible();
+      await expect(totals.getByText("Plate 02", { exact: true })).toHaveCount(0);
+      await expect(last).toHaveValue("1");
+      if (width === 1024) await page.getByRole("button", { name: "Results", exact: true }).press("Enter");
+      await expect(outer).not.toBeChecked();
+      expect(await view.evaluate((el: ViewportView) => el.camera)).toEqual(camera);
+    } finally {
+      release.resolve();
+    }
+  });
+}
 
 test("a model can still be inspected when the server has no qualified profiles", async ({ page }) => {
   await page.route("**/api/slicer/profiles", (route) => route.fulfill({ json: [] }));

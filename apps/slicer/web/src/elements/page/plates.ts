@@ -206,7 +206,7 @@ class Plates {
     </div>`;
   }
 
-  render(viewport: TemplateResult, download: TemplateResult | typeof nothing) {
+  render(viewport: TemplateResult, download: TemplateResult | typeof nothing, totals: TemplateResult | typeof nothing) {
     const plate = this.#selected;
     const saved = this.model.library?.saved;
     return html`
@@ -221,6 +221,7 @@ class Plates {
             ? html`<section class="slicer-page-panel slicer-page-fades" aria-label="Plates and parts">
           <h2 class="slicer-page-name">Plates & parts</h2>
           ${this.ready.plates.map((entry) => this.#plate(entry))}
+          ${totals}
           <div class="slicer-page-source">
             <span class="slicer-page-caption">Source</span>
             <p>${saved?.projectTitle ?? "Not supplied"}</p>
