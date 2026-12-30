@@ -1,12 +1,15 @@
 import { pointOnArc, radialPoint } from "../engine/arc";
+import { bezierSamples } from "../engine/bezier";
 import type { Curve, Flat, Profile } from "../engine/engine";
 import { onPlane } from "../engine/outline";
 
 /** Bound sampling work independently of the radius or zoom. */
 const FULL_TURN_SEGMENTS = 96;
+const BEZIER_SEGMENTS = 48;
 
 function vertices(curve: Curve): readonly Flat[] {
   if (curve.kind === "line") return [curve.from, curve.to];
+  if (curve.kind === "bezier") return bezierSamples(curve, BEZIER_SEGMENTS);
   if (curve.kind === "circle")
     return Array.from({ length: FULL_TURN_SEGMENTS + 1 }, (_, at) =>
       radialPoint(curve.centre, curve.radius, (360 * at) / FULL_TURN_SEGMENTS),

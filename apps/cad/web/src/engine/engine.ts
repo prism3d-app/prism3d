@@ -74,13 +74,23 @@ export interface ArcCurve {
   readonly sweep: number;
 }
 
+/** A cubic Bézier curve, in sketch coordinates. The handles are its two inner control points. */
+export interface BezierCurve {
+  readonly kind: "bezier";
+  readonly item: string;
+  readonly from: Flat;
+  readonly to: Flat;
+  readonly handles: readonly [Flat, Flat];
+}
+
 /** One curve of a sketch, with its ID there. Sizes are in millimetres. */
 export type Curve =
   | { readonly item: string; readonly kind: "line"; readonly from: Flat; readonly to: Flat }
   | { readonly item: string; readonly kind: "circle"; readonly centre: Flat; readonly radius: number }
-  | ArcCurve;
+  | ArcCurve
+  | BezierCurve;
 
-/** A circle or ordered lines and arcs on a plane. Only a simple closed outline can make a solid. */
+/** A circle or ordered lines, arcs and Bézier curves on a plane. Only a simple closed outline can make a solid. */
 export interface Profile {
   readonly plane: Plane;
   /** Overrides the origin plane's basis, using `plane` only as the orientation seed. */

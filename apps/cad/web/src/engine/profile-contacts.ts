@@ -1,5 +1,6 @@
 import { pointOnArc, reachesArc } from "./arc";
-import type { ArcCurve, Flat } from "./engine";
+import { bezierContact } from "./bezier-contacts";
+import type { ArcCurve, BezierCurve, Flat } from "./engine";
 import { cross, difference, dot, length, offset, unit } from "./flat";
 import { SAME } from "./outline";
 import type { LineCurve, ProfileIssue } from "./profile";
@@ -135,12 +136,11 @@ function mixedContact(line: LineCurve, arc: ArcCurve, joins: readonly Flat[]): P
   return unexpected(lineArcHits(line, arc, joins[0]), joins) ? "crossing" : undefined;
 }
 
+type Trimmed = LineCurve | ArcCurve | BezierCurve;
+
 /** Neighbours can meet at their common endpoints, nowhere else. */
-export function contactBetween(
-  a: LineCurve | ArcCurve,
-  b: LineCurve | ArcCurve,
-  joins: readonly Flat[],
-): ProfileIssue | undefined {
+export function contactBetween(a: Trimmed, b: Trimmed, joins: readonly Flat[]): ProfileIssue | undefined {
+  if (a.kind === "bezier" || b.kind === "bezier") return bezierContact(a, b, joins);
   if (a.kind === "line") return b.kind === "line" ? linesContact(a, b, joins[0]) : mixedContact(a, b, joins);
   return b.kind === "arc" ? arcsContact(a, b, joins) : mixedContact(b, a, joins);
 }

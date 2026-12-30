@@ -1,7 +1,7 @@
 import { isRecord } from "@prism3d/shared/cad/shape";
 import type { InputOf } from "../build/build-step";
 import { MAX_LINE_SEGMENTS } from "./line";
-import { MAX_PATH_SEGMENTS, type PathSegment } from "./path";
+import { BEZIER_FIELDS, MAX_PATH_SEGMENTS, type PathSegment } from "./path";
 
 const id = { kind: "item" } as const;
 const length = { kind: "formula", of: "length" } as const;
@@ -32,17 +32,32 @@ export const pathSegments = {
   max: MAX_PATH_SEGMENTS,
 } as const;
 
-const segmentFields = ["kind", "length", "angle", "radius", "start", "sweep"] as const;
+const place = { ...length, optional: true } as const;
+const curveItem = {
+  ...pathItem,
+  kind: { kind: "choice", from: ["line", "arc", "bezier"], optional: true },
+  startHandleX: place,
+  startHandleY: place,
+  endHandleX: place,
+  endHandleY: place,
+  endX: place,
+  endY: place,
+} as const;
+
+/** Sketch version 9 adds Bézier curves to a path. */
+export const curveSegments = { ...pathSegments, of: { kind: "group", fields: curveItem } } as const;
+
+const expectedFields: Readonly<Record<string, readonly string[]>> = {
+  line: ["kind", "length", "angle"],
+  arc: ["kind", "radius", "start", "sweep"],
+  bezier: ["kind", ...BEZIER_FIELDS],
+};
+const segmentFields = ["kind", "length", "angle", "radius", "start", "sweep", ...BEZIER_FIELDS] as const;
 
 function wrongFields(segment: Record<string, unknown>, shape: "line" | "path") {
   const kind = segment["kind"];
-  if (shape === "path" && kind === undefined) return "kind";
-  const expected =
-    shape === "line"
-      ? ["length", "angle"]
-      : kind === "line"
-        ? ["kind", "length", "angle"]
-        : ["kind", "radius", "start", "sweep"];
+  if (shape === "path" && typeof kind !== "string") return "kind";
+  const expected = (shape === "path" && expectedFields[String(kind)]) || ["length", "angle"];
   return segmentFields.find((key) => Object.hasOwn(segment, key) !== expected.includes(key));
 }
 
@@ -65,7 +80,10 @@ function invalidSegment(segment: unknown, ids: Set<string>, shape: "line" | "pat
   return shape && wrongFields(segment, shape);
 }
 
-type EvaluatedSegment = InputOf<typeof pathItem>;
+/** A segment of any sketch version. Only version 9 and later can hold a Bézier curve. */
+export type EvaluatedSegment = Omit<InputOf<typeof pathItem>, "kind"> & {
+  readonly kind: InputOf<typeof curveItem>["kind"];
+} & { readonly [Field in (typeof BEZIER_FIELDS)[number]]?: number | undefined };
 
 export function resolvedLineSegment({ id, length, angle }: EvaluatedSegment) {
   return length === undefined || angle === undefined ? undefined : { id, length, angle };
@@ -80,5 +98,21 @@ export function resolvedPathSegment(segment: EvaluatedSegment): PathSegment<numb
   if (kind === "arc" && radius !== undefined && start !== undefined && sweep !== undefined) {
     return { id, kind, radius, start, sweep };
   }
-  return undefined;
+  return kind === "bezier" ? resolvedBezier(segment) : undefined;
+}
+
+function resolvedBezier({ id, startHandleX, startHandleY, endHandleX, endHandleY, endX, endY }: EvaluatedSegment) {
+  const places = [startHandleX, startHandleY, endHandleX, endHandleY, endX, endY];
+  if (!places.every((place) => place !== undefined)) return undefined;
+  const [a = 0, b = 0, c = 0, d = 0, x = 0, y = 0] = places;
+  return {
+    id,
+    kind: "bezier",
+    startHandleX: a,
+    startHandleY: b,
+    endHandleX: c,
+    endHandleY: d,
+    endX: x,
+    endY: y,
+  } as const;
 }

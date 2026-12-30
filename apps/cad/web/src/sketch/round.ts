@@ -1,6 +1,6 @@
 import { evaluate, type Values } from "../design/formula/evaluate";
 import { usableArc } from "../engine/arc";
-import type { ArcCurve, Flat } from "../engine/engine";
+import type { ArcCurve, BezierCurve, Flat } from "../engine/engine";
 import { cross, difference, dot, length, offset, unit } from "../engine/flat";
 import { SAME } from "../engine/outline";
 import { type LineCurve, profileIssue, usableLine } from "../engine/profile";
@@ -19,7 +19,7 @@ export function readRounds(rounds: readonly CornerRound<string>[] = [], values: 
   return resolved;
 }
 
-type ChainCurve = LineCurve | ArcCurve;
+type ChainCurve = LineCurve | ArcCurve | BezierCurve;
 type Corner = {
   readonly incoming: LineCurve;
   readonly outgoing: LineCurve;
@@ -55,10 +55,7 @@ function* corners(curves: readonly ChainCurve[], open: boolean) {
   }
 }
 
-export function roundableCorners(
-  curves: readonly (LineCurve | ArcCurve)[],
-  open: boolean,
-): { after: string; point: Flat }[] {
+export function roundableCorners(curves: readonly ChainCurve[], open: boolean): { after: string; point: Flat }[] {
   return Array.from(corners(curves, open), ({ incoming }) => ({ after: incoming.item, point: incoming.to }));
 }
 
@@ -98,11 +95,11 @@ function trim(line: LineCurve, start: ArcCurve | undefined, end: ArcCurve | unde
 }
 
 /** Apply independent trims to the original chain, never to the result of another round. */
-export function roundedCurves(
-  curves: readonly ChainCurve[],
+export function roundedCurves<C extends ChainCurve>(
+  curves: readonly C[],
   open: boolean,
   rounds: readonly CornerRound<number>[] | undefined,
-): readonly ChainCurve[] | undefined {
+): readonly (C | ArcCurve)[] | undefined {
   if (!rounds?.length) return curves;
   const plan = planRounds(curves, open, rounds);
   if (!plan) return undefined;
@@ -129,15 +126,16 @@ function planRounds(curves: readonly ChainCurve[], open: boolean, rounds: readon
   return { starts, ends };
 }
 
-function trimmedChain(
-  curves: readonly ChainCurve[],
+function trimmedChain<C extends ChainCurve>(
+  curves: readonly C[],
   starts: ReadonlyMap<string, ArcCurve>,
   ends: ReadonlyMap<string, ArcCurve>,
 ) {
-  const result: ChainCurve[] = [];
+  const result: (C | ArcCurve)[] = [];
   for (const curve of curves) {
     const end = ends.get(curve.item);
-    const trimmed = curve.kind === "line" ? trim(curve, starts.get(curve.item), end) : curve;
+    // A trimmed line is still a line with the same ID.
+    const trimmed = curve.kind === "line" ? (trim(curve, starts.get(curve.item), end) as C | undefined) : curve;
     if (!trimmed) return undefined;
     result.push(trimmed);
     if (end) result.push(end);

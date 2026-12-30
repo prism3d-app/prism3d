@@ -1,4 +1,6 @@
 import { twiceSegmentArea, usableArc } from "./arc";
+import { bezierReach, twiceBezierArea, usableBezier } from "./bezier";
+import { bezierMeetsItself } from "./bezier-contacts";
 import type { Curve, Flat, Profile } from "./engine";
 import { cross, difference, finite, length } from "./flat";
 import { SAME } from "./outline";
@@ -27,6 +29,7 @@ export function profileIssue({ curves, open }: Pick<Profile, "curves" | "open">)
 
 function usableTrim(curve: Curve): curve is TrimmedCurve {
   if (curve.kind === "circle") return false;
+  if (curve.kind === "bezier") return usableBezier(curve);
   return curve.kind === "arc" ? usableArc(curve) : usableLine(curve.from, curve.to);
 }
 
@@ -35,6 +38,7 @@ function circleIssue({ centre, radius }: Extract<Curve, { kind: "circle" }>, cou
 }
 
 function contactIssue(curves: readonly TrimmedCurve[]): ProfileIssue | undefined {
+  if (curves.some((curve) => curve.kind === "bezier" && bezierMeetsItself(curve))) return "crossing";
   for (const [index, first] of curves.entries()) {
     for (let other = index + 1; other < curves.length; other++) {
       const second = curves[other];
@@ -52,18 +56,23 @@ function joinedEnds(first: TrimmedCurve, next: boolean, wraps: boolean): Flat[] 
   return wraps ? [first.from] : [];
 }
 
+/** What one curve adds to twice the enclosed area and to the perimeter. */
+function sweptBy(curve: TrimmedCurve, origin: Flat): readonly [twiceArea: number, reach: number] {
+  if (curve.kind === "bezier") return [twiceBezierArea(curve, origin), bezierReach(curve)];
+  const chord = cross(difference(curve.from, origin), difference(curve.to, origin));
+  return curve.kind === "arc"
+    ? [chord + twiceSegmentArea(curve), curve.radius * Math.abs(curve.sweep)]
+    : [chord, length(difference(curve.to, curve.from))];
+}
+
 function areaIssue(curves: readonly TrimmedCurve[], origin: Flat): ProfileIssue | undefined {
   // Work relative to the first vertex so translating the same sketch does not change its area.
   let twiceArea = 0;
   let perimeter = 0;
   for (const curve of curves) {
-    twiceArea += cross(difference(curve.from, origin), difference(curve.to, origin));
-    if (curve.kind === "arc") {
-      twiceArea += twiceSegmentArea(curve);
-      perimeter += curve.radius * Math.abs(curve.sweep);
-    } else {
-      perimeter += length(difference(curve.to, curve.from));
-    }
+    const [area, reach] = sweptBy(curve, origin);
+    twiceArea += area;
+    perimeter += reach;
   }
   return Number.isFinite(twiceArea) && Math.abs(twiceArea) > SAME * perimeter ? undefined : "degenerate";
 }
