@@ -4,6 +4,7 @@ import type { FaceReference } from "../../design/references";
 import type { Plane } from "../../engine/engine";
 import { CONSTRUCTION_SKETCH_VERSION } from "../../sketch/construction";
 import { LINE_CONSTRAINT_VERSION } from "../../sketch/line";
+import { LINK_VERSION } from "../../sketch/links";
 import { BEZIER_SKETCH_VERSION } from "../../sketch/path";
 import { PLANE_SKETCH_VERSION } from "../../sketch/placement";
 import { MAX_POLYGON_SIDES, MIN_POLYGON_SIDES } from "../../sketch/polygon";
@@ -49,6 +50,7 @@ function constraintVersion(input: SketchInput) {
 
 /** The first sketch version that can save what was drawn. */
 function neededVersion(input: SketchInput) {
+  if (input.links) return LINK_VERSION;
   if ("equalSides" in input || "relations" in input) return RELATION_VERSION;
   const constrained = constraintVersion(input);
   if (constrained) return constrained;

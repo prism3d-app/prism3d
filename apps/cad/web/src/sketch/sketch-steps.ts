@@ -1,7 +1,6 @@
 import { buildStep, type InputOf, type Site } from "../build/build-step";
 import { StepFailure } from "../build/failure";
 import type { Input } from "../design/fields";
-import { frameOf, projectEdge } from "../engine/project-edge";
 import {
   CONSTRUCTION_SKETCH_VERSION,
   constructionCurves,
@@ -9,21 +8,12 @@ import {
   invalidConstruction,
 } from "./construction";
 import { LINE_CONSTRAINT_VERSION } from "./line";
+import { invalidLinks, LINK_VERSION, linkField, withItemNames } from "./links";
 import { BEZIER_SKETCH_VERSION } from "./path";
-import {
-  connectedSketchStep,
-  currentProfile,
-  invalidSketch,
-  originSketchStep,
-  pathFields,
-  pathSketchStep,
-  size,
-  sketchStep,
-  type WithCurves,
-} from "./path-steps";
+import { currentProfile, invalidSketch, pathFields, pathSteps, size, type WithCurves } from "./path-steps";
 import { PLANE_SKETCH_VERSION, placedFrame, placementField } from "./placement";
 import { invalidPolygon, polygonShape } from "./polygon";
-import { invalidProjections, PROJECTION_SKETCH_VERSION, projectionField } from "./projection";
+import { invalidProjections, PROJECTION_SKETCH_VERSION, projectionField, withProjections } from "./projection";
 import {
   equalExtents,
   invalidAnchor,
@@ -38,6 +28,7 @@ import { invalidRounds, roundsField } from "./round-input";
 import { constrainedSegments, curveSegments } from "./segments";
 import { invalidSlot, slotProfile } from "./slot";
 import { solveLines } from "./solve-lines";
+import { solveLinks } from "./solve-links";
 
 const slotFields = {
   ...pathFields,
@@ -175,19 +166,9 @@ const constructionSketchStep = buildStep({
 const projectedFields = { ...guidedFields, projections: projectionField } as const;
 const invalidProjectedSketch = (input: Input) => invalidGuidedSketch(input) ?? invalidProjections(input);
 
-/** Each projected edge is found again, and drawn again, on every build. */
 function buildProjectedSketch({ projections, ...input }: InputOf<typeof projectedFields>, site: Site) {
   const { sketch } = buildGuidedSketch(input, site);
-  if (!projections) return { sketch };
-  const frame = frameOf(sketch);
-  const projected = projections.map(({ id, edge }, at) => {
-    const curve = site.edge(edge);
-    const drawn = curve && projectEdge(id, curve, frame);
-    // An edge that is found but has no exact curve here is never swapped for a nearby or approximate one.
-    if (!drawn) throw new StepFailure({ reason: "projection", field: `input.projections.${at}.edge` });
-    return drawn;
-  });
-  return { sketch: { ...sketch, projected } };
+  return withProjections(sketch, projections, site);
 }
 
 const projectionSketchStep = buildStep({
@@ -216,25 +197,38 @@ const lineStep = buildStep({
   run: buildProjectedSketch,
 });
 
+const relatedFields = { ...lineFields, ...relationFields } as const;
+function buildRelated({ relations, equalSides, ...input }: InputOf<typeof relatedFields>, site: Site) {
+  const segments = input.segments && solveLines(input.segments, relations);
+  const extents = equalSides && equalExtents(input.width ?? 0, input.height ?? 0, equalSides);
+  if ((input.segments && !segments) || (equalSides && !extents))
+    throw new StepFailure({ reason: "impossible", items: [] });
+  return buildProjectedSketch({ ...input, ...extents, segments }, site);
+}
+
 const relationStep = buildStep({
   ...lineStep,
   version: RELATION_VERSION,
-  fields: { ...lineFields, ...relationFields },
+  fields: relatedFields,
   invalidField: (input) => lineStep.invalidField?.(input) ?? invalidEqualSides(input) ?? invalidRelations(input),
-  run({ relations, equalSides, ...input }, site) {
-    const segments = input.segments && solveLines(input.segments, relations);
-    const extents = equalSides && equalExtents(input.width ?? 0, input.height ?? 0, equalSides);
-    if ((input.segments && !segments) || (equalSides && !extents))
-      throw new StepFailure({ reason: "impossible", items: [] });
-    return buildProjectedSketch({ ...input, ...extents, segments }, site);
+  run: buildRelated,
+});
+
+export const linkedFields = { ...relatedFields, links: linkField } as const;
+export const linkStep = buildStep({
+  ...relationStep,
+  version: LINK_VERSION,
+  fields: linkedFields,
+  invalidField: (input) => relationStep.invalidField?.(input) ?? invalidLinks(input),
+  run(input, site) {
+    if (!input.links?.length) return buildRelated(input, site);
+    const { sketch } = solveLinks(input, (step) => site.sketch({ kind: "step", step }));
+    return withProjections(sketch, input.projections, site);
   },
 });
 
 export const sketchSteps = [
-  originSketchStep,
-  sketchStep,
-  connectedSketchStep,
-  pathSketchStep,
+  ...pathSteps,
   slotSketchStep,
   roundSketchStep,
   polygonSketchStep,
@@ -245,4 +239,5 @@ export const sketchSteps = [
   constrainedSketchStep,
   lineStep,
   relationStep,
-] as const;
+  linkStep,
+].map(withItemNames);

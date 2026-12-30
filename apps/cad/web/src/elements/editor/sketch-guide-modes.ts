@@ -1,8 +1,12 @@
+import { html } from "lit";
 import { constructionActions } from "./construction-actions";
 import type { ConstructionDraft } from "./construction-draft";
 import { constructionWorkspace } from "./construction-workspace";
 import { type DimensionDraft, dimensionActions } from "./dimension-actions";
 import { dimensionWorkspace } from "./dimension-workspace";
+import { linkActions } from "./link-actions";
+import { type LinkDraft, linkNames } from "./link-draft";
+import { linkWorkspace } from "./link-workspace";
 import { mirrorActions } from "./mirror-actions";
 import type { MirrorDraft } from "./mirror-draft";
 import { mirrorWorkspace } from "./mirror-workspace";
@@ -22,8 +26,25 @@ import { trimWorkspace } from "./trim-workspace";
 
 /** A mode over the open sketch that changes its guides, its ends or its outline, and then goes back to it. */
 export type GuideDraft =
-  ConstructionDraft | ProjectionDraft | TrimDraft | OffsetDraft | MirrorDraft | DimensionDraft | RelationDraft;
+  | ConstructionDraft
+  | ProjectionDraft
+  | TrimDraft
+  | OffsetDraft
+  | MirrorDraft
+  | DimensionDraft
+  | RelationDraft
+  | LinkDraft;
 type Phased = { readonly phase: string };
+
+export function selectionStatus(mode: GuideDraft) {
+  if (mode.phase === "links")
+    return html`<p class="cad-editor-selection">Other constraints · ${mode.pair ? linkNames[mode.pair.kind] : "Check links"}</p>`;
+  if (mode.phase === "relations")
+    return html`<p class="cad-editor-selection">Constraints · ${mode.first.label} and ${mode.second.label}</p>`;
+  if (mode.phase === "dimension")
+    return html`<p class="cad-editor-selection">Dimension · ${mode.selected.label} · ${mode.selected.field}</p>`;
+  return undefined;
+}
 
 export function guideModes(
   current: () => Phased | undefined,
@@ -42,7 +63,14 @@ export function guideModes(
   const mirror = mirrorActions(of("mirror"), show);
   const dimension = dimensionActions(of("dimension"), show);
   const relations = relationActions(of("relations"), show);
+  const links = linkActions(of("links"), show);
+  function constraints(mode: Draft | GuideDraft) {
+    if (mode.phase === "links") return linkWorkspace(mode, links);
+    if (mode.phase === "relations") return relationWorkspace(mode, relations);
+    return mode.phase === "dimension" ? dimensionWorkspace(mode, dimension) : undefined;
+  }
   const leave = {
+    links: links.cancel,
     relations: relations.cancel,
     dimension: dimension.cancel,
     construction: construction.cancel,
@@ -60,13 +88,11 @@ export function guideModes(
     },
     /** The mode's workspace, or nothing for any other mode. */
     render(mode: Draft | GuideDraft) {
-      if (mode.phase === "relations") return relationWorkspace(mode, relations);
-      if (mode.phase === "dimension") return dimensionWorkspace(mode, dimension);
       if (mode.phase === "construction") return constructionWorkspace(mode, construction);
       if (mode.phase === "projection") return projectionWorkspace(mode, projection);
       if (mode.phase === "offset") return offsetWorkspace(mode, offset);
       if (mode.phase === "mirror") return mirrorWorkspace(mode, mirror);
-      return mode.phase === "trim" ? trimWorkspace(mode, trim) : undefined;
+      return mode.phase === "trim" ? trimWorkspace(mode, trim) : constraints(mode);
     },
   };
 }

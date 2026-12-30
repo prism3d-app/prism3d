@@ -5,6 +5,7 @@ import { profileIssue } from "../../engine/profile";
 import type { LineSegment } from "../../sketch/line";
 import { RECTANGLE_SIDES } from "../../sketch/rectangle";
 import { readSketch } from "../../sketch/sketch";
+import { linkedRadius } from "./link-fields";
 import { finished, outlineOf } from "./offset-draft";
 import { lengthText, type PathInput } from "./path-draft";
 import { distanceTo } from "./projection-pick";
@@ -88,6 +89,10 @@ function lineSource(segment: LineSegment<string>, mm: number, input: LineInput |
 }
 
 export function dimensionTargets(draft: Drawing): readonly DimensionTarget[] {
+  return allDimensions(draft).filter(({ curve }) => !linkedRadius(draft.input, curve.item));
+}
+
+function allDimensions(draft: Drawing): readonly DimensionTarget[] {
   const resolved = dimensionGeometry(draft);
   if (!resolved) return [];
   const { input, shape, curves } = resolved;

@@ -33,7 +33,7 @@ test.each([
   { ...chain, relations: [equal, included, parallel, distance] },
   { ...path, relations: [equal, right] },
   square,
-] as const)("only v15 saves the original relation inputs for $shape", (input) => {
+] as const)("v15 saves the original relation inputs for $shape while v14 refuses them", (input) => {
   const saved = step(writeSketchInput(input));
   const design = { ...EMPTY_DESIGN, steps: [saved] };
   expect(readDesign(writeDesign(design), STEP_TYPES)).toEqual({ status: "ready", design, unavailable: [] });

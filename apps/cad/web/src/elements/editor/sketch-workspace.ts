@@ -5,6 +5,7 @@ import type { Curve } from "../../engine/engine";
 import type { OpenDesign } from "../../open/open-design";
 import { readSketch } from "../../sketch/sketch";
 import { guidesOf } from "./construction-guides";
+import { shownCircle } from "./link-fields";
 import { projectedOf } from "./projection-source";
 import { dimensionNames } from "./rectangle-dimensions";
 import { changeAnchor, editedSize, freedom, movable, opposite, originInView, translated } from "./rectangle-draft";
@@ -90,6 +91,7 @@ function pickSize(draft: Draft, first: Corner, point: Corner, show: Show) {
 
 function startPick(draft: Draft, point: Corner, show: Show) {
   const { input, base } = draft;
+  if (input.links?.length) return;
   if (input.shape === "rectangle" && (draft.placed || !movable(input) || resolveSketch(draft))) return;
   const beforePick = input.shape === "rectangle" ? input : undefined;
   show({
@@ -205,7 +207,7 @@ export function drawWorkspace(mode: Draft, controls: Actions) {
   const wantsPlacement = placing(mode);
   return html`<div class="cad-editor-sketch-workspace">
     ${sketchForm({
-      sketch: displayed,
+      sketch: shownCircle(displayed, current, units),
       anchor: controls.anchor,
       units,
       pickedCorner: !!first,

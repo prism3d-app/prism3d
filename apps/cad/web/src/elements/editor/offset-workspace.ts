@@ -71,7 +71,11 @@ function fields(mode: OffsetDraft, actions: OffsetActions) {
     ${
       replace
         ? nothing
-        : html`<p class="cad-editor-sketch-note">A saved sketch keeps its kind of outline, so this offset can only be added as a new sketch.</p>`
+        : html`<p class="cad-editor-sketch-note">${
+            mode.source.links?.length
+              ? "To keep the links to earlier sketches, add this offset as a new sketch."
+              : "A saved sketch keeps its kind of outline, so this offset can only be added as a new sketch."
+          }</p>`
     }`;
 }
 

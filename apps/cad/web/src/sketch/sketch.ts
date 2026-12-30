@@ -1,13 +1,16 @@
-import type { Design, Step } from "../design/design";
-import type { Input } from "../design/fields";
+import { StepFailure } from "../build/failure";
+import { type Design, MAX_STEPS, type Step } from "../design/design";
+import { type Input, rewriteFormulas } from "../design/fields";
+import { evaluate, type Values } from "../design/formula/evaluate";
 import { parameterValues } from "../design/formula/parameters";
 import type { FaceReference, Hint } from "../design/references";
 import { readStepInput } from "../design/step-types";
 import type { ArcCurve, FaceFrame } from "../engine/engine";
 import type { LineCurve } from "../engine/profile";
-import { type CircleAt, readCircle } from "./circle";
+import { type CircleAt, circleProfile, readCircle } from "./circle";
 import { type ConstructionLine, readConstruction } from "./construction";
 import { type LineAt, type LineShape, readLine } from "./line";
+import { type LinkProfile, namedProfile, type SketchLink } from "./links";
 import { type PathAt, type PathShape, readPath } from "./path";
 import { type Placement, placedFrame, readPlacement } from "./placement";
 import { type PolygonAt, type PolygonShape, readPolygon } from "./polygon";
@@ -20,8 +23,9 @@ import {
   rectangleProfile,
 } from "./rectangle";
 import { type CornerRound, readRounds, roundedCurves } from "./round";
-import { sketchSteps } from "./sketch-steps";
+import { linkStep, sketchSteps } from "./sketch-steps";
 import { readSlot, type SlotAt, type SlotShape } from "./slot";
+import { type LinkedInput, solveLinks } from "./solve-links";
 
 interface FaceSupport {
   readonly face?: FaceReference;
@@ -30,6 +34,7 @@ interface FaceSupport {
   readonly construction?: readonly ConstructionLine<string>[];
   /** Model edges to draw as guides. Only the model can say where they are. */
   readonly projections?: readonly Projection[];
+  readonly links?: readonly SketchLink[];
 }
 interface Placed {
   readonly face?: FaceReference;
@@ -125,11 +130,104 @@ function misplacedConstraint(input: SketchInput) {
   return misplacedRectangleConstraint(input);
 }
 
-export function readSketch(input: SketchInput, design: Design): SketchShape | undefined {
+function unlinked(input: SketchInput, design: Design): SketchShape | undefined {
   if (misplacedConstraint(input)) return undefined;
   const shape = resolvedSketch(input, design);
   const construction = readConstruction(input.construction, design);
   const where = whereOf(input, design);
   if (!shape || !construction || !where) return undefined;
   return { ...shape, ...where, ...(construction.length && { construction }) };
+}
+
+function outline(shape: SketchShape) {
+  if (shape.shape === "circle") return circleProfile(shape);
+  if (!("curves" in shape)) return rectangleProfile(shape);
+  return { plane: shape.plane, curves: shape.curves, offset: 0 };
+}
+
+function sourceInput(step: Step) {
+  if (!step.enabled) return undefined;
+  const input = sketchInputOf(step);
+  return input?.face || input?.placement ? undefined : input;
+}
+
+/** Collect only ancestors, then build each once in history order. A cycle or forward edge cannot resolve. */
+function ancestors(links: readonly SketchLink[], steps: readonly Step[]) {
+  const needed = new Set(links.map(({ target }) => target.step));
+  const earlier = new Map<string, SketchInput>();
+  for (const step of steps.toReversed()) {
+    if (!needed.has(step.id)) continue;
+    const input = sourceInput(step);
+    if (!input || earlier.has(step.id)) return undefined;
+    earlier.set(step.id, input);
+    input.links?.forEach(({ target }) => {
+      needed.add(target.step);
+    });
+  }
+  return [...earlier].reverse();
+}
+
+function evaluatedInput(input: SketchInput, values: Values) {
+  let invalid = false;
+  const numeric = rewriteFormulas(linkStep.fields, writeSketchInput(input), (text, of) => {
+    const result = evaluate(text, of, values);
+    if (result.ok) return result.value;
+    invalid = true;
+    return 0;
+  });
+  // Both the source steps and the draft have passed readStepInput before evaluation.
+  return invalid ? undefined : (numeric as Input & LinkedInput);
+}
+
+function linkedShape(
+  input: SketchInput,
+  values: Values,
+  profiles: ReadonlyMap<string, LinkProfile>,
+): SketchShape | undefined {
+  const numeric = evaluatedInput(input, values);
+  if (!numeric) return undefined;
+  const solved = solveLinks(numeric, (step) => profiles.get(step));
+  return shapeOf(input, solved);
+}
+
+function shapeOf(input: SketchInput, solved: ReturnType<typeof solveLinks>): SketchShape | undefined {
+  const {
+    x,
+    y,
+    construction,
+    sketch: { curves, open, plane },
+  } = solved;
+  const base = { x, y, plane, ...(construction.length && { construction }) };
+  const first = curves[0];
+  if (first?.kind === "circle") return { ...base, shape: "circle", diameter: first.radius * 2 };
+  if (input.shape !== "line" && input.shape !== "path") return undefined;
+  if (!curves.every((curve) => curve.kind === "line" || curve.kind === "arc")) return undefined;
+  return { ...base, shape: input.shape, curves, ...(open && { open }) };
+}
+
+function previewLinks(input: SketchInput, design: Design, values: Values) {
+  const earlier = ancestors(input.links ?? [], design.steps);
+  if (!earlier) return undefined;
+  const profiles = new Map<string, LinkProfile>();
+  for (const [id, source] of earlier) {
+    const shape = source.links?.length ? linkedShape(source, values, profiles) : unlinked(source, design);
+    const profile = shape && outline(shape);
+    if (!profile) return undefined;
+    profiles.set(id, namedProfile(source, profile));
+  }
+  return linkedShape(input, values, profiles);
+}
+
+export function readSketch(input: SketchInput, design: Design): SketchShape | undefined {
+  if (input.links === undefined) return unlinked(input, design);
+  if (design.steps.length > MAX_STEPS || !readStepInput(linkStep, input).ok) return undefined;
+  if (!input.links.length) return unlinked(input, design);
+  const values = parameterValues(design.parameters);
+  if (!values.ok) return undefined;
+  try {
+    return previewLinks(input, design, values.values);
+  } catch (error) {
+    if (error instanceof StepFailure) return undefined;
+    throw error;
+  }
 }

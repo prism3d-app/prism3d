@@ -29,7 +29,7 @@ export const newPlane = (faceUnavailable: boolean): PlaneDraft => ({
 /** Only a sketch on a base plane can be moved; a face already fixes where its sketch is. */
 export function replacePlane(drawing: Drawing): PlaneDraft | undefined {
   const { plane, face, placement } = drawing.input;
-  if (face || drawing.pending) return undefined;
+  if (face || drawing.pending || drawing.input.links?.length) return undefined;
   return { ...newPlane(false), plane, ...placement, drawing };
 }
 

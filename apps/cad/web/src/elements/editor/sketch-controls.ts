@@ -3,6 +3,7 @@ import { repeat } from "lit/directives/repeat.js";
 import type { Units } from "../../design/design";
 import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
 import type { SketchInput } from "../../sketch/sketch";
+import { linkedPosition, linkedRadius } from "./link-fields";
 import { definition, freedom, movable } from "./rectangle-draft";
 import { type Field, type SizedInput, sizeIn, type Tool, tools } from "./sketch-input";
 import { planeAxes } from "./sketch-sheet";
@@ -46,6 +47,8 @@ export function drawingStatus(input?: SketchInput, rectangleStatus?: string) {
 }
 
 function drawingHint(input: SizedInput, pickedPoint: boolean, pickedAxis: boolean) {
+  if (input.links?.length)
+    return "Linked values follow an earlier sketch. Remove the link in Other constraints to edit them.";
   if (input.shape === "polygon")
     return pickedPoint
       ? "Pick a corner to set the radius and angle."
@@ -127,9 +130,13 @@ function anchorControl(input: Rectangle, { pending, anchor }: SketchForm) {
     </div>`;
 }
 
+function fixedField(input: SizedInput, field: Field) {
+  if (input.shape === "rectangle") return !!input.anchor && (field === "x" || field === "y");
+  return field === "diameter" ? linkedRadius(input, "rim") : linkedPosition(input);
+}
+
 function sizeFields({ sketch, input, units, pending }: SketchForm) {
   const [x, y] = sketch.face || sketch.placement ? ["U", "V"] : planeAxes[sketch.plane];
-  const anchored = sketch.shape === "rectangle" && !!sketch.anchor;
   const position = sketch.shape === "rectangle" ? "Corner" : "Center";
   const labels = {
     x: `${position} ${x}`,
@@ -153,7 +160,7 @@ function sizeFields({ sketch, input, units, pending }: SketchForm) {
           (field) => html`<label class="cad-editor-inspection-field">${labels[field]}
             <input class="cad-editor-inspection-input" id=${`cad-sketch-${field}`} type="text"
               autocomplete="off" maxlength=${MAX_FORMULA_LENGTH} placeholder=${fieldPlaceholders[field] ?? units} .value=${value[field] ?? ""}
-              ?disabled=${pending || (anchored && (field === "x" || field === "y"))} @input=${(event: Event) => change(field, event)}>
+              ?disabled=${pending || fixedField(sketch, field)} @input=${(event: Event) => change(field, event)}>
           </label>`,
         )}
       </div>`;

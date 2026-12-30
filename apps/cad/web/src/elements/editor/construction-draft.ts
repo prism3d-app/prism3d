@@ -94,6 +94,8 @@ export function editLine(mode: ConstructionDraft, id: string): ConstructionDraft
 }
 
 export function removeLine(mode: ConstructionDraft): ConstructionDraft {
+  if (mode.draft.input.links?.some((link) => link.axis && link.axis === mode.editing))
+    return { ...mode, issue: "Remove Symmetric in Other constraints before removing this construction line." };
   const lines = mode.lines.filter(({ id }) => id !== mode.editing);
   return { ...mode, lines, fields: blank, editing: undefined, issue: undefined };
 }

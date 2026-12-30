@@ -52,7 +52,7 @@ test.each([
     expect(await copy.run({ ...change("45 deg"), parameter: angle.id })).toEqual({ ok: true, value: [] });
     await view(copy, 3, []);
     expect(points(copy)).toEqual(new Float32Array([0, 0, 0, 10, 0, 0, 10, 0, 0, 4, 6, 0, 4, 6, 0, -6, 6, 0]));
-    expect(copy.shown.state.design.steps[0]).toMatchObject({ version: 15, input });
+    expect(copy.shown.state.design.steps[0]).toMatchObject({ version: 16, input });
   } finally {
     copy?.close();
     opened.close();
@@ -93,7 +93,7 @@ test("rectangle equality uses the evaluated master in the worker, not the other 
     expect(await opened.run(change("7 mm"))).toEqual({ ok: true, value: [] });
     await view(opened, 3, []);
     expect(points(opened)?.slice(9, 12)).toEqual(new Float32Array([7, 7, 0]));
-    expect(opened.shown.state.design.steps[0]).toMatchObject({ version: 15, input });
+    expect(opened.shown.state.design.steps[0]).toMatchObject({ version: 16, input });
   } finally {
     opened.close();
   }

@@ -71,7 +71,7 @@ export const sidesOf = ({ closed }: Pick<OffsetDraft, "closed">): readonly Side[
 
 /** A saved sketch keeps its kind, so its outline can only be replaced by one of the same kind. */
 export const canReplace = ({ draft, source, curves }: OffsetDraft) =>
-  !draft.step || shapeAfter(source, curves) === source.shape;
+  !source.links?.length && (!draft.step || shapeAfter(source, curves) === source.shape);
 
 /** The distance in millimetres, or nothing unless it is a length above zero. */
 function distanceOf({ distance, draft }: OffsetDraft) {
