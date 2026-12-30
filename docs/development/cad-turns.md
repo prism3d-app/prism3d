@@ -1,0 +1,81 @@
+# One CAD agent turn
+
+The [Host](../adr/0027-one-ai-provider.md) sends **one** request to the selected model.
+It never executes a tool. The [CAD session](../adr/0033-browser-cad.md#working-with-an-agent)
+owns the design, conversation, edit lock and decision to ask again. The Host does not save
+the request, reply or conversation. A provider's retention policy is separate.
+
+This is the Workshop API for a release with Workspace installed. It currently speaks
+Chat Completions to xAI and OpenAI-compatible services. Other provider protocols,
+standalone Workspace wiring and the CAD panel are separate tasks under
+[#1228](https://github.com/prism3d-app/prism3d/issues/1228) and
+[#1229](https://github.com/prism3d-app/prism3d/issues/1229).
+
+## Request
+
+`POST /api/ai/cad/turn` takes `application/json`. A request names the connection's
+`id` and `updated_at` from [AI providers](README.md#ai-provider) as `provider` and
+`revision`, plus the exact `model` ID. The session determines the caller. The caller
+cannot supply a credential, provider address, system prompt or tool definitions.
+Never use an invoice preference or another model as a fallback.
+
+```json
+{
+  "provider": "a61c6143-5cef-4691-b9b4-a5807e7fad07",
+  "revision": "2026-12-30T00:00:00Z",
+  "model": "fixture",
+  "messages": [
+    {"role": "user", "text": "Change the design units to millimetres.", "images": []},
+    {"role": "tool", "id": "call_1", "name": "cad_command",
+     "arguments": {"type": "design.units", "units": "mm"},
+     "result": {"status": "accepted"}}
+  ]
+}
+```
+
+Begin with a user message. Include earlier `{role: "assistant", text}` replies as
+needed. A `tool` entry replays a completed request and its **actual** browser result,
+including any refusal. It does not ask the Host to repeat the operation. End with a
+user message or tool result. Only include context the person has agreed to send.
+
+The body limit is 8 MiB, including up to four inline images and 128 messages. A user
+image is `{media_type, data}` with `image/jpeg` or `image/png` and standard base64
+bytes, never a URL. Text and each arguments or result object are limited to 256 KiB
+each (compact JSON for objects). Model IDs are at most 200 bytes.
+
+## Reply
+
+Before streaming, expect HTTP 401 for a lost session, 404 for an unavailable or
+another person's connection, 409 `provider_changed` for a stale selection, 413 for
+an oversized body, 415 for the wrong media type or 422 `invalid_turn` or
+`unsupported_provider`. Key access follows the normal Host settings-key rules.
+
+The response is a private, non-cacheable `text/event-stream`. Read the POST response
+as a stream, not a reconnecting EventSource. Each data field holds one JSON object:
+
+```text
+data: {"type":"text","text":"I'll switch to millimetres."}
+
+data: {"type":"done","call":{"id":"call_1","name":"cad_command","arguments":{"type":"design.units","units":"mm"}},"usage":{"input_tokens":36,"output_tokens":18}}
+
+```
+
+Only `done` can carry a proposal. `call` is null for a text-only answer; `usage` is
+null if not reported. Treat even a completed proposal as untrusted. `cad_command`
+uses the [normal design commands](cad-design-v1.md), `cad_measure` names selected
+parts, and `cad_view` asks for a picture. Check the session, access, current design
+state and command arguments in the browser before acting. No server operation,
+project management, slicing, printing or settings tool is available.
+
+An `error` event instead of `done` carries a `code`, never the upstream error body.
+`usage_limit`, `key_refused`, `refused`, `unsupported_tools`, `unsupported_images`
+and `unsupported_streaming` let the person correct the request or choose another
+model. A connection failure, `timeout`, broken response or EOF without `done`
+leaves no usable call. `access_lost` ends the turn if the session or provider
+changes. Never retry or change models automatically.
+
+Cancel by aborting the POST. The response owns the provider request and drops it on
+disconnect. The Host checks the exact session and provider revision after resolving
+the destination, before releasing each update and at one-second intervals during
+upstream waits. The five-minute timeout and 8 MiB response limit apply to the
+whole upstream turn, not each chunk. Cancellation is not a promise of a refund.

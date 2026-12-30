@@ -1,6 +1,8 @@
 //! Settings → AI providers (ADR 0027): the server's connected providers, which every profile uses,
 //! and keys that are sealed and never sent back.
 
+#[path = "ai_providers/cad.rs"]
+mod cad;
 #[path = "ai_providers/checks.rs"]
 mod checks;
 #[path = "ai_providers/choices.rs"]

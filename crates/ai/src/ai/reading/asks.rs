@@ -12,6 +12,7 @@ use serde_json::Value;
 use serde_json::json;
 use url::Url;
 
+use crate::ai::models::completions_url;
 use crate::ai::provider::Kind;
 use crate::ai::reach::Endpoints;
 use crate::ai::reach::Failure;
@@ -35,19 +36,6 @@ pub fn url(
         Kind::Gemini => Ok((gemini_url(&endpoints.gemini, model)?, true)),
         Kind::Xai | Kind::OpenaiCompatible => completions_url(endpoints, kind, address),
     }
-}
-
-/// xAI's chat completions, or an OpenAI-compatible server's at its address.
-fn completions_url(
-    endpoints: &Endpoints,
-    kind: Kind,
-    address: Option<(&str, bool)>,
-) -> Result<(String, bool), Failure> {
-    if kind.native() {
-        return Ok((format!("{}/chat/completions", endpoints.xai), true));
-    }
-    let (address, confirmed) = address.ok_or(Failure::Unreachable)?;
-    Ok((format!("{address}/chat/completions"), confirmed))
 }
 
 /// `{base}/models/{model}:generateContent`, the model's id kept to one path segment.

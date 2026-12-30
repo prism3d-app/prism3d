@@ -9,6 +9,7 @@ use axum::Router;
 use axum::extract::Path;
 use axum::http::HeaderMap;
 use axum::http::StatusCode;
+use axum::http::Uri;
 use axum::http::header;
 use axum::response::IntoResponse;
 use axum::response::Response;
@@ -185,7 +186,12 @@ async fn gemini(Path(call): Path<String>, headers: HeaderMap, Json(body): Json<V
 }
 
 /// Chat completions, as xAI and every OpenAI-compatible server answer them.
-async fn completions(headers: HeaderMap, Json(body): Json<Value>) -> Response {
+async fn completions(uri: Uri, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    if body["stream"] == true {
+        assert_eq!(uri.path(), "/xai/v1/chat/completions");
+        assert!(bearer(&headers));
+        return crate::cad::xai(&body);
+    }
     if headers.contains_key(header::AUTHORIZATION) && !bearer(&headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }

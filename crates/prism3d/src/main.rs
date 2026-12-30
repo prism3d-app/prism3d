@@ -142,7 +142,7 @@ async fn run() -> Result<(), RunError> {
     let (printer, power, home_assistant) =
         printer_power::install(printer, &machines, identity.clone(), home_assistant);
     let settings =
-        prism3d_host::settings_routes(&host, host_key, prism3d::AiReach::default(), home_assistant);
+        workshop.settings_routes(&host, host_key, prism3d::AiReach::default(), home_assistant);
     let settings = settings.merge(power.settings());
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let settings = settings.merge(storage);

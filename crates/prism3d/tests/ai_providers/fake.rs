@@ -53,7 +53,7 @@ fn refused(headers: &HeaderMap) -> bool {
     key(headers).is_some_and(|key| key != KEY)
 }
 
-async fn models(headers: HeaderMap) -> Response {
+pub(super) async fn models(headers: HeaderMap) -> Response {
     if refused(&headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
