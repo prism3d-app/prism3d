@@ -107,6 +107,41 @@ async function continueWithWarnings(page: Page) {
   await expect(warningPrompt(page)).toHaveCount(0);
 }
 
+test("an Orca Precise Seam helper is reported before opening the plate", async ({ page }) => {
+  const files = zipSync({
+    "[Content_Types].xml": strToU8(`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+      <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>`),
+    "_rels/.rels": strToU8(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+      <Relationship Id="model" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" Target="/3D/main.model"/></Relationships>`),
+    "3D/main.model": strToU8(`<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+      <resources>${[1, 2]
+        .map(
+          (id) => `<object id="${id}"><mesh><vertices>
+        <vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/><vertex x="0" y="10" z="0"/>
+        </vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>`,
+        )
+        .join("")}
+        <object id="3" name="Frame"><components><component objectid="1"/><component objectid="2"/></components></object>
+      </resources><build><item objectid="3"/></build></model>`),
+    "Metadata/model_settings.config": strToU8(`<config><object id="3">
+      <part id="1" subtype="normal_part"/><part id="2" subtype="modifier_part">
+        <metadata key="precise_seam_type" value="precise_seam_left"/>
+      </part></object></config>`),
+  });
+  await page.getByLabel("Device file").setInputFiles({
+    name: "Precise seam.3mf",
+    mimeType: "model/3mf",
+    buffer: Buffer.from(files),
+  });
+  const warning = "Couldn’t read modifier settings for object 3.";
+  await expect(warningPrompt(page).getByText(warning)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Plates and parts" })).toHaveCount(0);
+  await continueWithWarnings(page);
+  await expect(page.getByRole("list", { name: "Parts on plate 01" }).getByText("Frame")).toBeVisible();
+  await page.getByRole("button", { name: "Review items" }).click();
+  await expect(page.getByRole("dialog").getByText(warning)).toBeVisible();
+});
+
 test("a two-plate 3MF lists skipped profiles and layer settings but marks only unsupported paint", async ({ page }) => {
   await openKit(page, {
     sidecars: {

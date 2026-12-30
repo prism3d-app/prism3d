@@ -163,6 +163,15 @@ test("unknown modifier types stay visible and are never interpreted as positive 
   expect(result.warnings).toEqual([{ kind: "modifier", object: 3 }]);
 });
 
+test("OrcaSlicer Precise Seam helpers are reported rather than treated as ordinary modifiers", async () => {
+  const seam = part(1, "modifier_part", '<metadata key="precise_seam_type" value="precise_seam_left"/>');
+  const result = await project(assembled, `<object id="3">${part(2, "normal_part")}${seam}</object>`);
+  const entries = result.objects.get(3)?.volumes;
+  expect(entries?.map(({ role }) => role)).toEqual(["model", "unsupported"]);
+  expect(entries?.[1]?.settings.get("precise_seam_type")).toBe("precise_seam_left");
+  expect(result.warnings).toEqual([{ kind: "modifier", object: 3 }]);
+});
+
 test("a collapsed-only range leaves the roles and settings of its neighbours intact", async () => {
   const config = range(0, 0, "ModelPart") + range(1, 1, "NegativeVolume") + range(2, 2, "SupportEnforcer");
   const result = await project(volumes, `<object id="3">${config}</object>`, prusa);

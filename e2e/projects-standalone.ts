@@ -10,6 +10,7 @@ import { expectLogin, expectUnauthorized } from "./sign-in";
 import { checkStandaloneTarget } from "./slice-target";
 import { openEarlierFromLibrary } from "./slicer-library";
 import { openStep } from "./slicer-page";
+import { checkBrowserEngineSettings } from "./slicer-settings";
 import { previewEarlierToolpath, previewFromDevice } from "./slicer-toolpath";
 
 const library = "/workspace/library";
@@ -164,7 +165,7 @@ test("standalone Workspace uses verified identity, its own brand and Settings se
 
   await page.goto(settings);
   const sections = page.getByRole("navigation", { name: "Settings categories" });
-  await expect(sections.getByRole("link")).toHaveText(["General", "Library", "Storage"]);
+  await expect(sections.getByRole("link")).toHaveText(["General", "Library", "Slicer", "Storage"]);
   await expect(sections.getByRole("link", { name: "Library" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "Search providers" })).toBeVisible();
   await checkStorageHelp(page);
@@ -186,6 +187,7 @@ test("standalone Workspace uses verified identity, its own brand and Settings se
   await policy.click();
   await expect(capture).toHaveValue("every");
   expect((await page.request.get("/projects/assets/absent.js")).status()).toBe(404);
+  await checkBrowserEngineSettings(page);
   await test.step("Library navigation and access checks stay beneath a Supervisor prefix", () => underPrefix(page));
 
   // Seeding this fixture deliberately visits two documents, outside the shell's same-page check.

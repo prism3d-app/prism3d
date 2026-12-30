@@ -15,6 +15,7 @@ import { destinations, expandGroup, workspaceButton } from "./shell-navigation";
 import { signIn } from "./sign-in";
 import { checkSliceTarget } from "./slice-target";
 import { openEarlierFromLibrary } from "./slicer-library";
+import { checkBrowserEngineSettings } from "./slicer-settings";
 import { previewEarlierToolpath, previewFromDevice } from "./slicer-toolpath";
 import { remainingWeight } from "./spool-reading";
 import { checkPrivatePrintUploads } from "./workshop-print-uploads";
@@ -231,6 +232,7 @@ admitted(
     const path = "/api/printers/display-preference";
     expect(await readSettings(user, path)).toEqual({ default_view: "compact", profile_scope: profile });
     expect(await readSettings(admin, path)).toMatchObject({ default_view: "cards" });
+    await checkBrowserEngineSettings(user);
   },
 );
 

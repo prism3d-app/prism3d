@@ -83,11 +83,24 @@ the complete saved set. Every write, including a stale or uncertain one,
 refreshes the record for all readers. A switch from a previous read or
 session cannot submit a new draft. Unsubscribe when the view closes.
 
+**Settings → Slicer** lazily places the Slicer-owned `slicer-settings`
+contribution. The contribution joins the current preference with trusted
+browser distribution summaries, not package contents. It distinguishes
+empty availability from an unavailable read, and a restricted engine
+cannot be enabled. The person can clear a saved preference for an engine
+that is no longer available. The contribution does not edit a printer's
+preferred engine or a plate's pinned selection.
+
 Pass the ready value's `availability` function to the local job, not a
 snapshot taken when opening the picker. A retired read, closed watch or
 missing host metadata returns `undefined`. While loading, refreshing or
-unavailable, do not start a job. This stops the job before plate
-preparation or asset access, without clearing the selection. The
+unavailable, do not start a job. The local adapter checks the exact
+selection before preparation, before each profile or worker request,
+when the worker arrives and before accepting output. A refusal ends that
+attempt without clearing the selection. The host must still revoke the
+grant lifetime to interrupt work in progress; these checks do not watch
+for changes or replace package verification. The
 [isolated browser tests](../../e2e/apps/slicer/local-plate.browser.ts) use a
-stand-in preference endpoint and signed test packages. They do not install
-engines or demonstrate Settings integration in either release.
+stand-in preference endpoint and signed test packages; they do not install
+engines. The packaged Settings checks exercise the release's empty list and
+verify that opening it reads only the personal preference, without loading an engine.

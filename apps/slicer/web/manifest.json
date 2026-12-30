@@ -1,11 +1,12 @@
 {
   "id": "slicer",
-  "help": ["slicer.open-model"],
+  "help": ["slicer.open-model", "slicer.browser-engines"],
+  "settingsHelp": { "browser-engines": "slicer.browser-engines" },
   "routes": [
     { "path": "/workspace/slicer", "element": "slicer-page", "returnsWithout": ["project", "file", "revision"] }
   ],
   "sidebar": [{ "path": "/workspace/slicer", "label": "Slicer", "group": "workspace", "desktopOnly": true }],
-  "settingsSections": [],
-  "elements": [{ "tag": "slicer-page" }],
+  "settingsSections": ["slicer-settings"],
+  "elements": [{ "tag": "slicer-page" }, { "tag": "slicer-settings" }],
   "uses": []
 }

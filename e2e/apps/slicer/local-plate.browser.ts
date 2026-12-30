@@ -109,6 +109,14 @@ test("current host policy and metadata gate a cached choice without changing the
   await page.route(preferencePath, (route) => route.fulfill({ json: selected }));
   const { host, loads, close } = await prepare(page, profile);
   await expect.poll(() => host.evaluate((plate) => plate.enabled())).toEqual(["one"]);
+  expect(await host.evaluate((plate) => plate.run("one", { stop: "withdraw" }))).toMatchObject({
+    progress: [],
+    status: "refused",
+    reason: "policy",
+    action: "settings",
+  });
+  expect([loads, await host.evaluate((plate) => plate.profiles)]).toEqual([[], ["one"]]);
+  await host.evaluate((plate) => plate.policy("allowed"));
   expect(await host.evaluate((plate) => plate.run("one"))).toMatchObject({ distribution: "one" });
   const cached = () => host.evaluate((plate) => plate.run("one", { source: "cache" }));
   await host.evaluate((plate) => plate.policy("denied"));
@@ -121,7 +129,7 @@ test("current host policy and metadata gate a cached choice without changing the
   await host.evaluate((plate) => plate.policy("unavailable"));
   expect(await host.evaluate((plate) => plate.settings())).toBeUndefined();
   expect(await cached()).toMatchObject({ reason: "unavailable" });
-  expect(await host.evaluate((plate) => plate.profiles)).toEqual(["one", "one"]);
+  expect(await host.evaluate((plate) => plate.profiles)).toEqual(["one", "one", "one"]);
   await host.evaluate((plate) => plate.policy("allowed"));
   expect(await cached()).toEqual({ distribution: "one", progress: [25], vertices });
   expect(loads).toEqual(["one"]);

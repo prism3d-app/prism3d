@@ -4,6 +4,7 @@ import { elementLoader } from "../../shared/web/src/element-loader";
 import type * as Runtime from "../../shared/web/src/runtime";
 import type { SectionContext, SettingsRoute } from "../../shared/web/src/settings";
 import { deviceFixture } from "./settings/device-fixture";
+import { browserEngineSettingsFixture } from "./slicer/settings-fixture";
 import type {} from "./visits";
 import "@fontsource-variable/figtree";
 import "../../shared/web/appearance-canvas.css";
@@ -33,9 +34,15 @@ const peerApis =
   route.owner === "filament" && new URLSearchParams(location.search).get("printers") === "api"
     ? [{ id: "printers", apiBase: "/api/printers/" }]
     : [];
+const requestedElement = new URLSearchParams(location.search).get("element");
+const contribution =
+  (route.owner === "printers" || route.owner === "slicer") && requestedElement === `${route.owner}-settings`
+    ? requestedElement
+    : undefined;
 const runtime = installRuntime(document, {
   ingressPath,
   installed: [{ id: "host", apiBase: "/api/" }, ...manifest.apps, ...peerApis],
+  ...(contribution === "slicer-settings" && { browserEngines: browserEngineSettingsFixture }),
   // The fleet collection predates the runtime's directory-shaped API base.
   fetch: (path, init) => fetch(path === `${ingressPath}/api/printers/` ? path.slice(0, -1) : path, init),
   placeElement(owner, tag) {
@@ -52,9 +59,7 @@ if (route.tag !== "printers-overlay") {
   runtime.setSession({ epoch: 1, ...result });
 }
 // Mount the owner's contribution directly, without bringing in the Settings app.
-const contribution =
-  route.owner === "printers" && new URLSearchParams(location.search).get("element") === "printers-settings";
-const tag = contribution ? "printers-settings" : route.tag;
+const tag = contribution ?? route.tag;
 // Leave and open the page again without reloading the document, as a release's shell does.
 window.isolatedVisit = {
   async open() {
@@ -69,7 +74,7 @@ await window.isolatedVisit.open();
 function prepareScreen(screen: HTMLElement, session: Runtime.Session | null) {
   const query = new URLSearchParams(location.search);
   if (screen.localName === "automations-page" && query.has("editor")) screen.setAttribute("editor", "");
-  if (screen.localName === "printers-settings") {
+  if (screen.localName === "printers-settings" || screen.localName === "slicer-settings") {
     if (!session) throw new Error("Missing Settings session");
     const settings: SectionContext = {
       session,

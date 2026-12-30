@@ -143,6 +143,16 @@ before it is read differs from one containing invalid G-code; both allow selecti
 Supported suffixes for the two paths are the same. Binary G-code and sliced-only 3MF
 still do not open in preview.
 
+For a [local SDK completion](../../apps/slicer/web/src/local/plate.ts),
+[`LocalPreview`](../../apps/slicer/web/src/local/preview.ts) takes the original result and
+the plate number in that open model. It sends the checked `gcode` Blob directly to the same
+worker, without an upload, download request or server job. Only a matching verified server
+result can request the stock Orca U1 projection. Editing or reselecting that plate, reslicing,
+cancellation and loss of access invalidate both pending and displayed previews. Closing just
+the preview leaves the current slice available. The
+[isolated browser test](../../e2e/apps/slicer/local-preview.browser.ts) uses a synthetic SDK
+worker, not a released engine or a new editor action.
+
 The Library response is capped while receiving it, even without a trustworthy length header.
 A dedicated one-shot module worker reads UTF-8 input with ceilings of 16 MiB, 64 KiB per line,
 750,000 lines, 250,000 deposited segments and 2,500 deposited layers. A session change, Cancel,
@@ -193,7 +203,7 @@ has neither a toggle nor a limit message.
 
 BGCODE, toolpaths inside 3MF, printing, time and
 filament estimates, alternate color modes, seams, stale-slice
-tracking, and browser-engine or additional server-job sources are follow-ups.
+indicators, and editor controls for browser-engine results are follow-ups.
 
 ## Browser evidence
 
