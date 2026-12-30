@@ -383,8 +383,8 @@ test("a keyboard line keeps placed segments when its pending preview is canceled
       x: "1 mm",
       y: "0 mm",
       segments: [
-        { id: "line_1", length: "18 mm", angle: "0 deg" },
-        { id: "line_2", length: "12 mm", angle: "90 deg" },
+        { id: "line_1", length: "18 mm", angle: "0 deg", driving: "length" },
+        { id: "line_2", length: "12 mm", angle: "90 deg", driving: "both" },
       ],
     });
     await waitForSketchClose(editor);
@@ -540,7 +540,7 @@ test("a line chain can continue with a picked arc without moving its shared vert
     await press("Finish sketch");
     await waitFor(() =>
       expect(design.shown.state.design.steps[0]?.input["segments"]).toEqual([
-        { kind: "line", id: "line_1", length: "10 mm", angle: "0 deg" },
+        { kind: "line", id: "line_1", length: "10 mm", angle: "0 deg", driving: "length" },
         { kind: "arc", id: "segment_2", radius: "10 mm", start: "-90 deg", sweep: "90 deg" },
       ]),
     );
@@ -605,7 +605,7 @@ test("a mixed outline accepts exact and pointer lines and rejects a zero length"
     await waitFor(() =>
       expect(design.shown.state.design.steps[0]?.input["segments"]).toEqual([
         { kind: "arc", id: "segment_1", radius: "10 mm", start: "0 deg", sweep: "90 deg" },
-        { kind: "line", id: "segment_2", length: "5 mm", angle: "180 deg" },
+        { kind: "line", id: "segment_2", length: "5 mm", angle: "180 deg", driving: "both" },
         { kind: "line", id: "segment_3", length: "10 mm", angle: "90 deg" },
       ]),
     );
@@ -890,7 +890,7 @@ test("four picks place a curve with its handles shown, and a line closes it with
     await waitFor(() =>
       expect(design.shown.state.design.steps[0]).toMatchObject({
         type: "sketch",
-        version: 13,
+        version: 14,
         input: {
           shape: "path",
           plane: "xy",

@@ -1,4 +1,5 @@
 import { MAX_PATH_SEGMENTS } from "../../sketch/path";
+import { lineSizes } from "./line-constraints";
 import {
   angleText,
   lengthText,
@@ -54,8 +55,7 @@ function lineSegment(draft: PathDraft, point: Corner | undefined): Segment | und
   return {
     kind: "line",
     id: nextId(input),
-    length: fields.length ? withUnit(fields.length, base.design.units) : lengthText(point ? span(from, point) : 0),
-    angle: fields.angle ? withUnit(fields.angle, "deg") : angleText(point ? direction(from, point) : 0),
+    ...lineSizes(fields, base.design.units, from, point),
   };
 }
 

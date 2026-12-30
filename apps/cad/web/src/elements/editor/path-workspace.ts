@@ -3,6 +3,7 @@ import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
 import { profileIssue } from "../../engine/profile";
 import { BEZIER_FIELDS } from "../../sketch/path";
 import { guidesOf } from "./construction-guides";
+import { placedAxes, suggestLine } from "./line-suggestions";
 import { outlineIssues } from "./line-workspace";
 import type { pathActions } from "./path-actions";
 import { canClosePath, canPlace, type PathDraft, type PathField, resolved } from "./path-draft";
@@ -74,7 +75,7 @@ function curveEdits(draft: PathDraft, actions: Actions, kind: "arc" | "bezier") 
     : nothing;
 }
 
-function placement(draft: PathDraft, actions: Actions) {
+function placement(draft: PathDraft, actions: Actions, preview: Segment | undefined) {
   if (!draft.input.x)
     return html`
     <div class="cad-editor-sketch-fields">${field(draft, "x", actions)}${field(draft, "y", actions)}</div>
@@ -85,19 +86,27 @@ function placement(draft: PathDraft, actions: Actions) {
     <div class="cad-editor-sketch-actions">
       <button type="submit" data-action="primary">${draft.edit ? "Update" : "Place"} ${kinds[draft.tool]}</button>
       <button type="button" data-action="secondary" @click=${actions.cancel}>Cancel</button>
-    </div>`;
+    </div>
+    ${draft.tool === "line" ? suggestLine(draft, preview, actions) : nothing}`;
 }
 
 export function pathWorkspace(draft: PathDraft, actions: Actions) {
   const shape = resolved(draft);
   const closing = !!shape && canClosePath(draft);
+  const preview = canPlace(draft) ? pathPlacement(draft, draft.hover)?.curve : undefined;
   return html`<div class="cad-editor-sketch-workspace">
-    ${pathCard(draft, actions, shape, closing)}
-    <div class="cad-editor-sketch-drawing">${pathCanvas(draft, actions, shape, closing)}</div>
+    ${pathCard(draft, actions, shape, closing, preview)}
+    <div class="cad-editor-sketch-drawing">${pathCanvas(draft, actions, shape, closing, preview)}</div>
   </div>`;
 }
 
-function pathCard(draft: PathDraft, actions: Actions, shape: ReturnType<typeof resolved>, closing: boolean) {
+function pathCard(
+  draft: PathDraft,
+  actions: Actions,
+  shape: ReturnType<typeof resolved>,
+  closing: boolean,
+  preview: Segment | undefined,
+) {
   const { input } = draft;
   const issue = shape && input.segments.length ? profileIssue(shape) : undefined;
   return html`<form class="cad-editor-sketch-card" aria-label=${heading(draft)}
@@ -108,10 +117,11 @@ function pathCard(draft: PathDraft, actions: Actions, shape: ReturnType<typeof r
       <h2 class="cad-editor-sketch-title">${heading(draft)}</h2>
       <p id="cad-line-hint" class="cad-editor-sketch-note">${hint(draft)}</p>
       ${issue ? html`<p role="status" class="cad-editor-sketch-note" data-outline=${issue}>${outlineIssues[issue]}</p>` : nothing}
-      ${canPlace(draft) ? placement(draft, actions) : nothing}
+      ${canPlace(draft) ? placement(draft, actions, preview) : nothing}
       ${draft.issue ? html`<p role="alert" class="cad-editor-sketch-error">${draft.issue}</p>` : nothing}
       ${curveEdits(draft, actions, "arc")}${curveEdits(draft, actions, "bezier")}
       ${finishControls(draft, actions, closing)}
+      ${placedAxes(input.segments, actions)}
     </form>`;
 }
 
@@ -130,9 +140,14 @@ function handlesOf(draft: PathDraft, shape: ReturnType<typeof resolved>, preview
   return curve?.kind === "bezier" ? curve : undefined;
 }
 
-function pathCanvas(draft: PathDraft, actions: Actions, shape: ReturnType<typeof resolved>, closing: boolean) {
+function pathCanvas(
+  draft: PathDraft,
+  actions: Actions,
+  shape: ReturnType<typeof resolved>,
+  closing: boolean,
+  preview: Segment | undefined,
+) {
   const { input, area } = draft;
-  const preview = canPlace(draft) ? pathPlacement(draft, draft.hover)?.curve : undefined;
   const findingStart = !input.x;
   return sketchSheet({
     area,
@@ -146,11 +161,12 @@ function pathCanvas(draft: PathDraft, actions: Actions, shape: ReturnType<typeof
     corner: findingStart ? startCursor(draft) : (shape?.curves.at(-1)?.to ?? (shape && [shape.x, shape.y])),
     pending: false,
     previewLine: preview,
+    suggestUnits: draft.suggestionsOff ? undefined : draft.base.design.units,
     handles: handlesOf(draft, shape, preview),
     close: closing ? actions.close : undefined,
     keyboard: findingStart ? (event) => positionStart(draft, actions, event) : undefined,
     sizeOnRelease: false,
-    click: actions.pick,
+    click: (point, _, shiftKey) => actions.pick(point, shiftKey),
     move: actions.hover,
   });
 }

@@ -1,16 +1,17 @@
-import type { Design, Units } from "../../design/design";
+import type { Design } from "../../design/design";
 import { evaluate } from "../../design/formula/evaluate";
 import { parameterValues } from "../../design/formula/parameters";
 import type { Plane } from "../../engine/engine";
 import type { LineCurve } from "../../engine/profile";
 import { type LineSegment, lineEnd, MAX_LINE_SEGMENTS } from "../../sketch/line";
 import { readSketch } from "../../sketch/sketch";
-import { type Corner, type Kept, keptOf, type LineInput, withUnit } from "./sketch-input";
+import { lineSizes, type Suggestions } from "./line-constraints";
+import { type Corner, type Kept, keptOf, type LineInput } from "./sketch-input";
 import type { SketchDraft } from "./sketch-workspace";
 
 export type LineField = "length" | "angle";
 
-export interface LineDraft extends SketchDraft {
+export interface LineDraft extends SketchDraft, Suggestions {
   readonly phase: "line";
   readonly input: LineInput;
   readonly fields: Readonly<Record<LineField, string>>;
@@ -55,15 +56,6 @@ export function lineIn(draft: LineDraft) {
   return line?.shape === "line" ? line : undefined;
 }
 
-function fieldsFor({ length, angle }: LineDraft["fields"], units: Units, from: Corner, to: Corner | undefined) {
-  const x = to ? to[0] - from[0] : 0;
-  const y = to ? to[1] - from[1] : 0;
-  return {
-    length: length.trim() ? withUnit(length, units) : `${decimal.format(Math.hypot(x, y))} mm`,
-    angle: angle.trim() ? withUnit(angle, "deg") : `${decimal.format((Math.atan2(y, x) * 180) / Math.PI)} deg`,
-  };
-}
-
 function evaluateLine({ length, angle }: LineDraft["fields"], from: Corner, design: Design) {
   const parameters = parameterValues(design.parameters);
   if (!parameters.ok) return undefined;
@@ -76,7 +68,7 @@ export function nextLine(draft: LineDraft, line: ReturnType<typeof lineIn>, poin
   if (!line || !canExtend(draft)) return undefined;
   const from = line.curves.at(-1)?.to ?? [line.x, line.y];
   const { design } = draft.base;
-  const fields = fieldsFor(draft.fields, design.units, from, point);
+  const fields = lineSizes(draft.fields, design.units, from, point);
   const to = evaluateLine(fields, from, design);
   if (!to) return undefined;
   const id = nextLineId(draft.input);
@@ -93,9 +85,10 @@ export function cancelLinePreview(draft: LineDraft): LineDraft | undefined {
       input: emptyLine(input.plane, input.face, input),
       fields: blankLineFields,
       hover: undefined,
+      conflict: undefined,
       issue: undefined,
     };
   if (fields.length || fields.angle || hover || draft.issue)
-    return { ...draft, fields: blankLineFields, hover: undefined, issue: undefined };
+    return { ...draft, fields: blankLineFields, hover: undefined, issue: undefined, conflict: undefined };
   return undefined;
 }

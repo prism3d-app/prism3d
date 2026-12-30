@@ -1,12 +1,42 @@
 import type { Design } from "../design/design";
-import { evaluate } from "../design/formula/evaluate";
+import { evaluate, type Values } from "../design/formula/evaluate";
 import { parameterValues } from "../design/formula/parameters";
 import type { ArcCurve, Flat, Plane, Profile } from "../engine/engine";
 import { SAME } from "../engine/outline";
 import { type LineCurve, usableLine } from "../engine/profile";
 import { type CornerRound, readRounds, roundedCurves } from "./round";
 
-export type LineSegment<T> = { readonly id: string; readonly length: T; readonly angle: T };
+export const LINE_CONSTRAINT_VERSION = 14;
+export const lineConstraintFields = {
+  driving: { kind: "choice", from: ["length", "angle", "both"], optional: true },
+  axis: { kind: "choice", from: ["horizontal", "vertical"], optional: true },
+} as const;
+
+export type LineAxis = (typeof lineConstraintFields.axis.from)[number];
+export type LineSegment<T> = {
+  readonly id: string;
+  readonly length: T;
+  readonly angle: T;
+  /** Omitted when neither input is driving. An exact direction alone does not imply an axis. */
+  readonly driving?: (typeof lineConstraintFields.driving.from)[number];
+  readonly axis?: LineAxis;
+};
+
+/** Check the source, not its value today: a formula could turn away from the axis on a later build. */
+function invalidAxisAngle(axis: unknown, angle: unknown) {
+  const horizontal = axis === "horizontal" && (angle === "0 deg" || angle === "180 deg");
+  const vertical = axis === "vertical" && (angle === "90 deg" || angle === "-90 deg");
+  return horizontal || vertical ? undefined : "angle";
+}
+
+export function invalidLineConstraint(segment: Readonly<Record<string, unknown>>) {
+  const { kind, driving, axis, angle } = segment;
+  if (kind !== undefined && kind !== "line")
+    return Object.keys(lineConstraintFields).find((field) => Object.hasOwn(segment, field));
+  if (axis === undefined) return undefined;
+  if (driving !== undefined && driving !== "length") return "axis";
+  return invalidAxisAngle(axis, angle);
+}
 
 /** The chain owns its first point. Every line ends where the next one starts. */
 export type LineAt<T> = {
@@ -61,6 +91,13 @@ export function lineShape({ shape, plane, x, y, segments, close, rounds }: LineA
   return rounded && { shape, plane, x, y, curves: rounded, ...(open && { open }) };
 }
 
+export function readLineSegment(segment: LineSegment<string>, values: Values): LineSegment<number> | undefined {
+  if (invalidLineConstraint(segment)) return undefined;
+  const length = evaluate(segment.length, "length", values);
+  const angle = evaluate(segment.angle, "angle", values);
+  return length.ok && angle.ok ? { id: segment.id, length: length.value, angle: angle.value } : undefined;
+}
+
 export function readLine(input: LineAt<string>, design: Design) {
   const parameters = parameterValues(design.parameters);
   if (!parameters.ok) return undefined;
@@ -69,10 +106,9 @@ export function readLine(input: LineAt<string>, design: Design) {
   if (!x.ok || !y.ok) return undefined;
   const segments: LineSegment<number>[] = [];
   for (const segment of input.segments) {
-    const length = evaluate(segment.length, "length", parameters.values);
-    const angle = evaluate(segment.angle, "angle", parameters.values);
-    if (!length.ok || !angle.ok) return undefined;
-    segments.push({ id: segment.id, length: length.value, angle: angle.value });
+    const resolved = readLineSegment(segment, parameters.values);
+    if (!resolved) return undefined;
+    segments.push(resolved);
   }
   const rounds = readRounds(input.rounds, parameters.values);
   return rounds && lineShape({ ...input, x: x.value, y: y.value, segments, rounds });
