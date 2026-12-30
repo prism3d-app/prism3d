@@ -172,6 +172,29 @@ pub(super) async fn cancel(
         .returning_col("expires_at")
         .take();
     let expiry = query_tx!(tx, update, query_scalar_with, fetch_optional)?;
+    live(expiry).map(drop)
+}
+
+/// Claim the exact approval before inserting a credential or issuing a
+/// session. The caller rolls this back on any failure, including expiry.
+pub(super) async fn consume(
+    tx: &mut Transaction<'_>,
+    site: &Pairing<'_>,
+    requester: &Requester,
+    id: Uuid,
+    purpose: Purpose,
+    approval: (Uuid, Uuid),
+) -> Result<DateTime<Utc>, Error> {
+    let update = Query::update()
+        .table(TABLE)
+        .value("state", "consumed")
+        .cond_where(bound(site, requester, id, purpose))
+        .and_where(Expr::col("state").eq("approved"))
+        .and_where(Expr::col("approver_id").eq(approval.0))
+        .and_where(Expr::col("approving_passkey_id").eq(approval.1))
+        .returning_col("expires_at")
+        .take();
+    let expiry = query_tx!(tx, update, query_scalar_with, fetch_optional)?;
     live(expiry)
 }
 
@@ -203,10 +226,8 @@ pub(super) async fn decide(
     Ok(())
 }
 
-fn live(expiry: Option<DateTime<Utc>>) -> Result<(), Error> {
-    if expiry.is_some_and(|until| until > request_time()) {
-        Ok(())
-    } else {
-        Err(Error::Unavailable)
-    }
+pub(super) fn live(expiry: Option<DateTime<Utc>>) -> Result<DateTime<Utc>, Error> {
+    expiry
+        .filter(|until| *until > request_time())
+        .ok_or(Error::Unavailable)
 }

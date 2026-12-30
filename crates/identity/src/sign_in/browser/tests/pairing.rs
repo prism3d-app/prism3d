@@ -3,7 +3,9 @@ use crate::sign_in::pairing::{Error, Pairing, Purpose, Requester, Review, State}
 use test_support::Authenticator;
 use webauthn_rs::prelude::PublicKeyCredential;
 
+mod http;
 mod limits;
+mod transactions;
 mod unavailable;
 
 fn headers(issued: Option<&Issued>) -> HeaderMap {

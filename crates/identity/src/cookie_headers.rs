@@ -14,10 +14,27 @@ pub const CEREMONY_COOKIE: &str = "prism3d_passkey";
 pub const SETUP_COOKIE: &str = "prism3d_setup";
 
 pub fn named_cookie(headers: &HeaderMap, cookie_name: &str) -> Option<String> {
+    unique_cookie(headers, cookie_name)
+        .ok()
+        .flatten()
+        .map(str::to_owned)
+}
+
+#[derive(Debug)]
+pub(crate) struct AmbiguousCookie;
+
+/// A caller about to set a new cookie must distinguish absence from
+/// ambiguity. Never replace a session just because its header was unreadable.
+pub(crate) fn unique_cookie<'a>(
+    headers: &'a HeaderMap,
+    cookie_name: &str,
+) -> Result<Option<&'a str>, AmbiguousCookie> {
     let mut found = None;
     for value in headers.get_all(header::COOKIE) {
         // An unreadable field may hide a second credential.
-        let header = value.to_str().ok()?;
+        let Ok(header) = value.to_str() else {
+            return Err(AmbiguousCookie);
+        };
         for part in header.split(';') {
             let Some((name, value)) = part.trim().split_once('=') else {
                 continue;
@@ -25,11 +42,11 @@ pub fn named_cookie(headers: &HeaderMap, cookie_name: &str) -> Option<String> {
             // Neither wire order nor the browser's Path sorting can decide
             // which of two credentials is authoritative.
             if name == cookie_name && found.replace(value).is_some() {
-                return None;
+                return Err(AmbiguousCookie);
             }
         }
     }
-    found.map(str::to_owned)
+    Ok(found)
 }
 
 pub fn set_login(value: &str, public_url: &str) -> String {
