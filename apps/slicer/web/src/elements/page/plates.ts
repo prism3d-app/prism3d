@@ -84,10 +84,6 @@ class Plates {
     return this.#selected?.number;
   }
 
-  get selectedPlateName() {
-    return this.#selected?.name;
-  }
-
   get downloadContext() {
     const saved = this.model.library?.saved;
     return {

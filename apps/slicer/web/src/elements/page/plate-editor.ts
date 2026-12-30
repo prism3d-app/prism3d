@@ -134,13 +134,14 @@ export class PlateEditor {
     const target = slice?.selectedResult;
     if (preview?.status === "opening") this.#focus = "[data-close-slice-preview]";
     if (preview?.status === "toolpath" && target) {
-      this.#setPreview(preview.path, target, plates?.selectedPlateName);
+      this.#setPreview(preview.path, target);
     } else this.#serverPreview = undefined;
     this.update();
   };
 
-  #setPreview(path: Toolpath, target: CompletedSlice, name: string | null | undefined) {
+  #setPreview(path: Toolpath, target: CompletedSlice) {
     if (this.#serverPreview?.path === path && this.#serverPreview.target === target) return;
+    const name = this.#plates?.downloadContext.plates.find(({ number }) => number === target.number)?.name;
     const label = plateLabel(target.number);
     const details = sliceEstimates(target, name ? `${label} · ${name}` : label);
     this.#serverPreview = { path, target, view: new ToolpathPreview(path, { details }) };

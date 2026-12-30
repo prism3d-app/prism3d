@@ -27,13 +27,19 @@ function sumKnown(weights: readonly (number | null | undefined)[]) {
 
 type Material = NonNullable<CompletedSlice["result"]["estimates"]>["filaments"][number];
 
+function metric(label: string, value: string) {
+  return html`<div class="slicer-page-slice-value">
+    <dt class="slicer-page-slice-label">${label}</dt><dd class="slicer-page-slice-number">${value}</dd>
+  </div>`;
+}
+
 function filamentRow(name: string, use: Material | undefined) {
   return html`<li>
     <strong>${name}</strong>
-    <dl>
-      <div><dt>Total</dt><dd>${grams(use?.total_milligrams)}</dd></div>
-      <div><dt>Support</dt><dd>${grams(use?.support_milligrams)}</dd></div>
-      <div><dt>Purge</dt><dd>${grams(use?.purge_milligrams)}</dd></div>
+    <dl class="slicer-page-slice-breakdown">
+      ${metric("Total", grams(use?.total_milligrams))}
+      ${metric("Support", grams(use?.support_milligrams))}
+      ${metric("Purge", grams(use?.purge_milligrams))}
     </dl>
   </li>`;
 }
@@ -42,7 +48,7 @@ function notices({ result }: CompletedSlice) {
   if (!result.messages.length) return nothing;
   return html`<ul class="slicer-page-slice-notices" aria-label="Engine messages">
     ${result.messages.map(
-      ({ level, text }) => html`<li data-level=${level}>
+      ({ level, text }) => html`<li class="slicer-page-slice-notice" data-level=${level}>
       <strong>${level === "warning" ? "Warning" : "Note"}</strong>
       <div>${text}</div>
     </li>`,
@@ -58,10 +64,10 @@ export function sliceEstimates(target: CompletedSlice, plate: string) {
   const slots = Array.from({ length: Math.max(profiles.length, uses.length) }, (_, slot) => uses[slot]);
   const total = sumKnown(slots.map((use) => use?.total_milligrams));
   return html`<section class="slicer-page-slice-estimates" aria-label="Plate estimates">
-    <h3>${plate}</h3>
+    <h3 class="slicer-page-slice-heading">${plate}</h3>
     <dl class="slicer-page-slice-metrics">
-      <div><dt>Print time</dt><dd>${printTime(estimates?.print_seconds)}</dd></div>
-      <div><dt>Filament</dt><dd>${grams(total)}</dd></div>
+      ${metric("Print time", printTime(estimates?.print_seconds))}
+      ${metric("Filament", grams(total))}
     </dl>
     <ul class="slicer-page-slice-materials" aria-label="Filament use">
       ${slots.map((use, i) => filamentRow(profiles[i] ?? `Filament ${i + 1}`, use))}
