@@ -40,13 +40,13 @@ For a server slice, **Results** shows the selected plate’s reported print time
 
 Choose a **Preview only** G-code revision from Library or choose a text G-code file **From this device**. While opening a preview, use **Back to Library** for a saved revision or **Back to files** for a device file to stop the read. **Open…** closes the preview so you can choose a different file.
 
-Use **Layer** to show deposited lines up through that layer. You can use the arrow keys or Home and End on the slider. The **Line type** key shows recognized purposes; unlabeled lines are shown as **Unclassified**. Orbiting, panning or fitting the view doesn't change the layer.
+Use the **First layer** and **Last layer** handles to show just the layers between them. Tab to a handle, then use the arrow keys or Home and End. The handles can meet to show one layer, but cannot cross. The range button above the view switches to just the last layer; press **Single layer** to show layers from the start again. The **Line type** key shows recognized purposes; unlabeled lines are shown as **Unclassified**. Orbiting, panning or fitting the view doesn't change the range.
 
 In **Results → Line type**, clear a checkbox to hide that type of line. Select **Show all** to restore all line types at the current layer. These controls only change what you see; **Download** still retrieves the original file.
 
 Previewing does not start a print, connect to a printer or change the file. For a Library revision, **Download** retrieves the original when you still have access. A device file is already on your computer, so there's no download or save action. If 3D is unavailable, you can still read the layer information.
 
-Use **Move** to step through the selected layer while keeping earlier layers visible. The slider counts only deposited moves the preview can draw, in file order. Use the arrow keys for one move at a time, or Home and End to jump to the first or last move. Choosing a different layer starts at its last move.
+Use **Move** to step through the last layer in the range while keeping the other layers in that range visible. The slider counts only deposited moves the preview can draw, in file order. Use the arrow keys for one move at a time, or Home and End to jump to the first or last move. Changing the last layer starts at its last move; changing the first layer keeps your current move.
 
 **Travel** appears when the preview can draw explicit horizontal moves between deposits on the same layer. It doesn’t guess a path through homing, Z hops or extrusion changes. A travel line appears when you reach its following deposited move; it doesn’t add a number to the **Move** slider. If travel exceeds the preview limits, **Results** tells you it’s hidden and Slicer keeps all the deposited lines. If there are no eligible travel lines, there is no Travel toggle or limit message.
 

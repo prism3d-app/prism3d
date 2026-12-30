@@ -119,6 +119,33 @@ test("a message before a design is opened is a fault", () => {
   expect(() => new WorkerSide(given).receive({ type: "undo", id: 1 })).toThrow("before a design was opened");
 });
 
+test("a serialization fault answers the pack for its captured state without a file", async () => {
+  const messages: FromWorker[] = [];
+  const faults: unknown[] = [];
+  const fault = new Error("Design serialization failed");
+  const design = {
+    ...EMPTY_DESIGN,
+    get units(): Design["units"] {
+      throw fault;
+    },
+  };
+  const side = new WorkerSide({
+    ...withEngine,
+    types,
+    start: async () => new OtherEngine(),
+    keep: keepDraft,
+    discard: discardSaved,
+    onFault: (error) => faults.push(error),
+    send: (message) => messages.push(message),
+  });
+  side.receive({ type: "open", design, number: 7 });
+  side.receive({ type: "pause" });
+  side.receive({ type: "pack", id: 1 });
+  await waitFor(() => expect(messages.at(-1)).toEqual({ type: "packed", id: 1, number: 7, file: undefined }));
+  expect(faults).toEqual([fault]);
+  side.receive({ type: "close" });
+});
+
 /** A design saved with the pyramid as its last result. */
 async function saved(design: Design, of = design) {
   const result = { design: digestOfDesign(of), bodies: [{ id: "s_plate/1", mesh: pyramid }] };

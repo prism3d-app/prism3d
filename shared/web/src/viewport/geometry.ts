@@ -30,8 +30,8 @@ export interface ViewBody {
   readonly highlighted?: boolean;
   /** Draw this solid see-through without changing other bodies. */
   readonly translucent?: boolean;
-  /** Draw only this many segments of line geometry, without changing its bounds or upload. */
-  readonly linePrefix?: number;
+  /** Draw this half-open segment interval of line geometry, without changing its bounds or upload. */
+  readonly lineRange?: readonly [start: number, end: number];
   /** RGB channels in [0, 1]. */
   readonly color?: Vector;
 }

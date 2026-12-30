@@ -7,12 +7,15 @@ import type { StepTypes } from "./step-types";
 
 /** Binary contents are private to the history, not part of a published DesignState. */
 export type SourceFiles = ReadonlyMap<FileDigest, Uint8Array>;
+export type SourceReader = Pick<SourceFiles, "has" | "get">;
+export type RecoveryFiles = ReadonlyMap<FileDigest, Blob>;
+type OwnedFiles = ReadonlyMap<FileDigest, Uint8Array<ArrayBuffer>>;
 export interface SourceOptions {
-  readonly files?: SourceFiles;
+  readonly files?: SourceFiles | undefined;
   readonly maxBytes?: number;
 }
 
-const maxFiles = PACKAGE_LIMITS.entries - MAX_BODY_NAMES - 2;
+export const MAX_SOURCE_FILES = PACKAGE_LIMITS.entries - MAX_BODY_NAMES - 2;
 const tooLarge = refuse({ code: "too-large" });
 
 function* attachments(design: Design, types: StepTypes) {
@@ -37,10 +40,21 @@ function openedFiles(design: Design, types: StepTypes, files: SourceFiles = new 
 
 export interface Revision {
   readonly design: Design;
-  readonly files: SourceFiles;
+  readonly files: OwnedFiles;
 }
 
 export const capture = ({ design, files }: Revision) => ({ design, files: copy(files) });
+
+/** A revision's file reader cannot mutate history, even when an engine owns its input buffer. */
+export function sourceReader(files: SourceFiles): SourceReader {
+  return {
+    has: (digest) => files.has(digest),
+    get: (digest) => {
+      const bytes = files.get(digest);
+      return bytes && new Uint8Array(bytes);
+    },
+  };
+}
 
 /** Old versions are available for undo, not a source of implicit inputs to a new edit. */
 function retained(earlier: readonly Revision[], current: Revision) {
@@ -67,12 +81,12 @@ function fits(given: SourceFiles, all: SourceFiles, maxBytes: number) {
   return budget >= 0 && incoming <= maxBytes ? undefined : tooLarge;
 }
 
-function checked(given: SourceFiles, all: SourceFiles, maxBytes: number): Outcome<SourceFiles> {
+function checked(given: SourceFiles, all: OwnedFiles, maxBytes: number): Outcome<OwnedFiles> {
   if (!(given instanceof Map)) return invalid("files");
-  if (given.size > maxFiles) return tooLarge;
+  if (given.size > MAX_SOURCE_FILES) return tooLarge;
   const refusal = fits(given, all, maxBytes);
   if (refusal) return refusal;
-  const incoming = new Map<FileDigest, Uint8Array>();
+  const incoming = new Map<FileDigest, Uint8Array<ArrayBuffer>>();
   for (const [digest, bytes] of given) {
     const snapshot = new Uint8Array(bytes);
     if (digestOf(snapshot) !== digest) return invalid("files");
@@ -83,8 +97,10 @@ function checked(given: SourceFiles, all: SourceFiles, maxBytes: number): Outcom
 
 /** Validate the final group as a whole before publishing any design or binary data. */
 export class Sources {
-  readonly #opaque: SourceFiles;
+  readonly #opaque: OwnedFiles;
   readonly #maxBytes: number;
+  readonly #blobs = new WeakMap<Uint8Array, Blob>();
+  readonly #checkpoints = new WeakMap<SourceFiles, RecoveryFiles>();
   readonly initial: Revision;
 
   constructor(
@@ -98,6 +114,19 @@ export class Sources {
     this.initial = { design, files: owned };
   }
 
+  recovery(files: OwnedFiles): RecoveryFiles {
+    const saved = this.#checkpoints.get(files);
+    if (saved) return saved;
+    const blobs = new Map<string, Blob>();
+    for (const [digest, bytes] of files) {
+      const blob = this.#blobs.get(bytes) ?? new Blob([bytes]);
+      this.#blobs.set(bytes, blob);
+      blobs.set(digest, blob);
+    }
+    this.#checkpoints.set(files, blobs);
+    return blobs;
+  }
+
   prepare(earlier: readonly Revision[], current: Revision, design: Design, given?: SourceFiles): Outcome<Revision> {
     if (given === undefined && current.design.steps === design.steps) return accept({ design, files: current.files });
     if (given === undefined) return this.#resolve(current, design, new Map());
@@ -106,7 +135,7 @@ export class Sources {
     return this.#resolve(current, design, added.value);
   }
 
-  #resolve(current: Revision, design: Design, added: SourceFiles): Outcome<Revision> {
+  #resolve(current: Revision, design: Design, added: OwnedFiles): Outcome<Revision> {
     const files = new Map(this.#opaque);
     const pending = new Set(added.keys());
     for (const { digest, step, field } of attachments(design, this.types)) {
@@ -116,8 +145,10 @@ export class Sources {
       pending.delete(digest);
     }
     if (pending.size) return invalid("files");
-    if (files.size > maxFiles) return tooLarge;
-    return accept({ design, files });
+    if (files.size > MAX_SOURCE_FILES) return tooLarge;
+    const unchanged =
+      files.size === current.files.size && [...files.keys()].every((digest) => current.files.has(digest));
+    return accept({ design, files: unchanged ? current.files : files });
   }
 
   // A step can keep depending on the same missing source even if a list edit moves its index.

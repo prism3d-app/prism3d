@@ -127,13 +127,13 @@ test("a background completion belongs only to its own plate and supplies an exac
   expect(button("Save to Library…") instanceof HTMLButtonElement).toBe(true);
   http.route(`GET ${downloadUrl(address)}`, { body: new Blob([toolpath]) });
   select("Preview");
-  expect((await screen.findByRole("slider", { name: "Layer" })) instanceof HTMLInputElement).toBe(true);
+  expect((await screen.findByRole("slider", { name: "Last layer" })) instanceof HTMLInputElement).toBe(true);
   expect(http.sent("GET", downloadUrl(address))).toHaveLength(1);
   select("Back to plate");
   await page.updateComplete;
   select("Plate 02 Lid");
   await page.updateComplete;
-  expect(screen.queryByRole("slider", { name: "Layer" })).toBeNull();
+  expect(screen.queryByRole("group", { name: "Layer range" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Preview" })).toBeNull();
 });
 
@@ -203,7 +203,7 @@ test("two completed preview summaries stay with their exact result and preserve 
   http.route(`GET ${downloadUrl(second)}`, { body: new Blob([lidToolpath]) });
 
   select("Preview");
-  expect((await screen.findByRole("slider", { name: "Layer" })).getAttribute("max")).toBe("3");
+  expect((await screen.findByRole("slider", { name: "Last layer" })).getAttribute("max")).toBe("3");
   const result = () => within(screen.getByRole("complementary", { name: "Results" }));
   const estimates = () => within(result().getByRole("region", { name: "Plate estimates" }));
   expect(estimates().getByRole("heading", { name: "Plate 02 · Lid" })).toBeDefined();
@@ -219,7 +219,7 @@ test("two completed preview summaries stay with their exact result and preserve 
   select("Plate 01 Housing");
   await page.updateComplete;
   select("Preview");
-  expect((await screen.findByRole("slider", { name: "Layer" })).getAttribute("max")).toBe("2");
+  expect((await screen.findByRole("slider", { name: "Last layer" })).getAttribute("max")).toBe("2");
   expect(estimates().getByRole("heading", { name: "Plate 01 · Housing" })).toBeDefined();
   expect(estimates().getByText("1 h 24 min")).toBeDefined();
   expect(estimates().getByText("42 g")).toBeDefined();

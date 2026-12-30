@@ -1,6 +1,7 @@
 import type { CutInput, ExtrudeInput } from "../build/extrude";
 import type { FacePick } from "../build/face-repair";
 import type { ViewPart } from "../build/measurement";
+import type { SourceFiles } from "../design/source-files";
 import type { ExportRequest, OpenWorker } from "./open-worker";
 import { askCurrent } from "./requests";
 import type { Shown } from "./worker-messages";
@@ -17,9 +18,9 @@ interface Site {
 export class DesignCommands {
   constructor(private readonly site: Site) {}
 
-  run = async (command: unknown) => {
+  run = async (command: unknown, files?: SourceFiles) => {
     const seen = this.site.shown().state.number;
-    return this.#forChange()?.change((id) => ({ type: "run", id, command, seen }));
+    return this.#forChange()?.change((id) => ({ type: "run", id, command, seen, files }));
   };
 
   measure = async (seen: number, picks: readonly ViewPart[]) =>
