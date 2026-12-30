@@ -32,6 +32,11 @@ export function accessSummary(person: Person, hasPrinters: boolean, printers?: r
   );
 }
 
+function printerScope(ids: Person["printer_ids"]) {
+  if (ids === null) return "all";
+  return ids.length ? "selected" : "none";
+}
+
 function summary(
   label: string,
   { role, suspended, printerIds }: Pick<AccessChange, "role" | "suspended" | "printerIds">,
@@ -40,9 +45,8 @@ function summary(
 ) {
   const roleName = role === "admin" ? "Admin" : "User";
   const ids = suspended ? [] : role === "admin" ? null : printerIds;
-  const scope = ids === null ? "all" : ids.length ? "selected" : "none";
   return html`<span class="settings-page-people-access" role="group" aria-label=${label}
-      data-role=${suspended ? "suspended" : role} data-scope=${hasPrinters ? scope : nothing}>
+      data-role=${suspended ? "suspended" : role} data-scope=${hasPrinters ? printerScope(ids) : nothing}>
     ${label}
     <span class="settings-page-people-access-value">${suspended ? `Suspended · ${roleName}` : roleName}</span>
     ${hasPrinters ? html`<span class="settings-page-people-access-value">${printerSummary(ids, suspended, printers)}</span>` : nothing}
@@ -58,6 +62,14 @@ function printerSummary(ids: Person["printer_ids"], suspended: boolean, printers
   return html`Only these printers: <strong>${ids.map((id) => names.get(id) ?? "Unlisted printer").join(", ")}</strong>. No future printers.`;
 }
 
+function roleChange(person: Person, change: AccessChange) {
+  if (change.suspended) {
+    return html`<span role="note" data-consequence="suspend">${change.own ? "You" : change.name} can’t sign in until an Admin restores access. The profile and sign-in methods are kept.</span>`;
+  }
+  if (person.workshop_role === change.role) return roleEffect(change, change.role);
+  return roleEffect(change, change.role === "admin" ? "promote" : "demote");
+}
+
 function consequences(person: Person, change: AccessChange, hasPrinters: boolean) {
   const { own, name, suspended } = change;
   if (person.suspended) {
@@ -65,18 +77,14 @@ function consequences(person: Person, change: AccessChange, hasPrinters: boolean
       ${roleEffect(change, change.role)}
       <span role="note" data-consequence="fresh-sign-in">${name} must sign in again on each browser. Earlier sessions, approvals, invitations and codes stay revoked.</span>`;
   }
-  const effect = person.workshop_role === change.role ? change.role : change.role === "admin" ? "promote" : "demote";
+  const target = own ? "you" : name;
   return html`
-    ${
-      suspended
-        ? html`<span role="note" data-consequence="suspend">${own ? "You" : name} can’t sign in until an Admin restores access. The profile and sign-in methods are kept.</span>`
-        : roleEffect(change, effect)
-    }
+    ${roleChange(person, change)}
     <span role="note" data-consequence=${own ? "end-own-sessions" : "end-sessions"}>
-      Saving signs ${own ? "you" : name} out of every browser immediately.
+      Saving signs ${target} out of every browser immediately.
       ${suspended ? nothing : "A new sign-in is required."}
     </span>
-    <span role="note" data-consequence="revoke-approvals-and-codes">Pending approvals stop. Invitations and access codes issued by or for ${own ? "you" : name} are revoked.</span>
+    <span role="note" data-consequence="revoke-approvals-and-codes">Approvals tied to the old grant stop. Invitations and access codes issued by or for ${target} are revoked.</span>
     ${
       suspended && hasPrinters
         ? html`<span role="note" data-consequence="hold-work">Pending work is held for an Admin to review. Running machines aren’t stopped.</span>`

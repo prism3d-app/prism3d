@@ -104,15 +104,18 @@ interface Actions {
   readonly review: (person: Person) => void;
 }
 
+function alertCode({ code, operation }: ProfileProblem) {
+  return code === "unconfirmed" || code === "denied" ? `${operation}_${code}` : code;
+}
+
 function recoveryCard(state: Recovery, value: ReadValue<Roster> | undefined, hasPrinters: boolean, actions: Actions) {
   const list = currentRoster(value);
   const problem = state.kind === "checking" ? state.problem : state;
-  const { code, operation } = problem;
-  const alertCode = code === "unconfirmed" || code === "denied" ? `${operation}_${code}` : code;
+  const { code } = problem;
   const current = list?.people.find(({ id }) => id === problem.id);
   const failed = value?.status === "failed";
   return html`<section class="settings-page-card people" id="people" tabindex="-1" aria-label="People">
-    <header role="alert" data-code=${alertCode}>${explanation(problem)}</header>
+    <header role="alert" data-code=${alertCode(problem)}>${explanation(problem)}</header>
     ${code === "stale_access" && current ? accessSummary(current, hasPrinters) : nothing}
     ${failed ? html`<p class="banner" role="alert" data-code="unread">People could not be read. Check again.</p>` : nothing}
     ${!failed && !list ? html`<p role="status">Checking People…</p>` : recoveryActions(code, current, failed, actions)}

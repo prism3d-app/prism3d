@@ -89,21 +89,23 @@ export function grantView(person: Person, own: boolean, state: Controls & { read
   });
 }
 
+/** Undefined is an incomplete choice; null deliberately includes future printers. */
+function reviewedPrinters(scope: Scope, printers: readonly Printer[] | undefined): Person["printer_ids"] | undefined {
+  if (scope === "choose") return;
+  if (scope === "all") return null;
+  if (scope === "none") return [];
+  if (!scope.length || !printers || invalidSelection(scope, printers)) return;
+  return scope;
+}
+
 function proposal(
   { draft, person, own, hasPrinters }: Editor,
   printers: readonly Printer[] | undefined,
 ): AccessChange | undefined {
   const { selection, scope, version } = draft;
   if (selection === "suspended" && person.suspended) return;
-  let printerIds: Person["printer_ids"] = [];
-  if (hasPrinters && selection === "user") {
-    if (scope === "choose") return;
-    if (scope === "all") printerIds = null;
-    else if (scope !== "none") {
-      if (!scope.length || !printers || invalidSelection(scope, printers)) return;
-      printerIds = scope;
-    }
-  }
+  const printerIds = hasPrinters && selection === "user" ? reviewedPrinters(scope, printers) : [];
+  if (printerIds === undefined) return;
   return {
     kind: "access",
     id: person.id,

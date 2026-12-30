@@ -119,13 +119,15 @@ export class SettingsPeople extends LocalSettingsSection {
     if (lease !== this.lease || !this.isCurrent(lease)) return;
     this.sending = false;
     if (change.kind === "access") this.grants.delete(change.id);
-    if (result.kind === "problem") this.reviews.dismiss(result);
-    else this.showResult(change, result);
-    this.requestUpdate();
     if (result.kind === "problem") {
+      this.reviews.dismiss(result);
+      this.requestUpdate();
       await this.updateComplete;
       if (lease === this.lease && this.settings?.visible) this.querySelector<HTMLElement>("#people")?.focus();
+      return;
     }
+    this.showResult(change, result);
+    this.requestUpdate();
   }
 
   private showResult(change: Change, result: Result) {
