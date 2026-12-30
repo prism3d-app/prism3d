@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { userSession } from "../session";
 
-test("a sketch starts on an offset, tilted plane, reopens there, moves, and extrudes without leaving the keyboard", async ({
+test("a sketch starts on an offset, tilted plane, reopens there, moves with undo and redo, and extrudes", async ({
   page,
 }, info) => {
   await page.setViewportSize({ width: 1024, height: 720 });
@@ -52,6 +52,24 @@ test("a sketch starts on an offset, tilted plane, reopens there, moves, and extr
   await rectangle.getByRole("button", { name: "Finish sketch" }).press("Enter");
   await expect(rectangle).toBeHidden();
 
+  // A rebuild disables Undo and Redo for a moment, so try again until the change shows.
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  const redo = page.getByRole("button", { name: "Redo", exact: true });
+  await expect(async () => {
+    if (await redo.isDisabled()) await undo.click({ timeout: 1000 });
+    await expect(redo).toBeEnabled({ timeout: 1000 });
+  }).toPass();
+  await page.getByRole("button", { name: "Sketch 1", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Sketch plane", exact: true }).press("Enter");
+  await expect(plane.getByLabel("Offset")).toHaveValue("12 mm");
+  await expect(plane.getByLabel("Tilt", { exact: true })).toHaveValue("30 deg");
+  await page.getByRole("button", { name: "Cancel sketch" }).press("Enter");
+  await expect(plane).toBeHidden();
+  await expect(async () => {
+    if (await redo.isEnabled()) await redo.click({ timeout: 1000 });
+    await expect(redo).toBeDisabled({ timeout: 1000 });
+  }).toPass();
+
   await page.getByRole("button", { name: "Extrude", exact: true }).press("Enter");
   await page.getByRole("button", { name: /^Sketch 1/ }).press("Enter");
   const depth = page.getByRole("form", { name: "Extrude" }).getByLabel("Depth");
@@ -59,15 +77,6 @@ test("a sketch starts on an offset, tilted plane, reopens there, moves, and extr
   await depth.press("Enter");
   await expect(page.getByRole("button", { name: "Extrude 1", exact: true })).toBeVisible();
   await expect(page.getByText("1 body", { exact: true })).toBeVisible();
-
-  // A click waits for the rebuild to finish; a key press on a disabled button would be lost.
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Redo", exact: true })).toBeEnabled();
-  await page.getByRole("button", { name: "Sketch 1", exact: true }).press("Enter");
-  await page.getByRole("button", { name: "Sketch plane", exact: true }).press("Enter");
-  await expect(plane.getByLabel("Offset")).toHaveValue("12 mm");
-  await expect(plane.getByLabel("Tilt", { exact: true })).toHaveValue("30 deg");
 });
 
 test("a pointer picks the base plane and tilt axis, and a plane left in place offers its own axes", async ({
