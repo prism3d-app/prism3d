@@ -364,6 +364,43 @@ test("an unsupported PrusaSlicer 3 project reports its settings file and keeps t
   expect(project.warnings).toEqual([{ kind: "settings", path, key: null }]);
 });
 
+test.each([
+  "Metadata/layer_heights_profile.txt",
+  "Metadata/layer_config_ranges.xml",
+  "Metadata/custom_gcode_per_layer.xml",
+  "Metadata/Slic3r_PE_layer_heights_profile.txt",
+  "Metadata/Prusa_Slicer_layer_config_ranges.xml",
+  "Metadata/Prusa_Slicer_custom_gcode_per_print_z.xml",
+])("an unsupported layer file %s stays in the source and is listed even without a profile", async (path) => {
+  const original = new TextEncoder().encode("uninterpreted layer data");
+  const project = await opened(item(1, 12, 34), { [path]: "uninterpreted layer data" }, "");
+  expect(project.isSlicerProject).toBe(true);
+  expect(project.warnings).toEqual([{ kind: "settings", path, key: null }]);
+  expect(project.source.metadata.get(path.toLowerCase())?.bytes).toEqual(original);
+  expect(project.plates[0]?.items[0]?.parts[0]?.matrix.slice(9)).toEqual([12, 34, 0]);
+});
+
+test("layer files are listed alongside skipped profiles without guessing from unrelated attachments", async () => {
+  const ranges = "METADATA/Layer_Config_Ranges.XML";
+  const events = "Metadata/Prusa_Slicer_custom_gcode_per_print_z.xml";
+  const project = await opened(item(1, 10, 10) + item(2, 250, 10), {
+    [projectSettings]: profile,
+    [prusaSettings]: "layer_height = 0.3",
+    [ranges]: "<objects/>",
+    [events]: '<code print_z="0.4" type="1"/>',
+    "Other/layer_heights_profile.txt": "not a layer setting",
+    "Metadata/notes.txt": "assembly instructions",
+  });
+  expect(project.settings.get("layer_height")).toBe("0.16");
+  expect(project.plates.map((p) => p.items.map((entry) => entry.id))).toEqual([[1, 2]]);
+  expect(project.warnings).toEqual([
+    { kind: "settings", path: prusaSettings, key: null },
+    { kind: "settings", path: ranges, key: null },
+    { kind: "settings", path: events, key: null },
+    { kind: "layout", plates: [1] },
+  ]);
+});
+
 test("invalid or ambiguous references report the offending table without losing any model", async () => {
   for (const record of [
     "<notconfig/>",
