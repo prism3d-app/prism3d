@@ -1,6 +1,23 @@
 import type { QueryKey } from "@tanstack/query-core";
 import type { Session } from "./session";
 
+/** One exact selection and target. No package, profile contents or permission to execute. */
+export interface BrowserBuild {
+  readonly key: string;
+  readonly slots: number;
+  readonly printer: string;
+  readonly nozzleMicrons: number;
+  readonly approved: boolean;
+  readonly qualified: boolean;
+  readonly browserSupported: boolean;
+}
+
+export interface BrowserDistribution {
+  readonly name: string;
+  readonly allowed: boolean;
+  readonly builds: readonly BrowserBuild[];
+}
+
 /** The runtime prepends the owner ID. A change key matches that key and its descendants. */
 export type ResourceKey = QueryKey;
 
