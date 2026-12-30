@@ -56,13 +56,14 @@ export class ProviderSetup {
     if (this.signal.aborted || this.state.kind !== "ready") return;
     const { publicKey, setup } = this.state;
     this.show({ kind: "making" });
-    const result = await createPasskey(publicKey, undefined, this.signal).catch(() => null);
+    const result = await createPasskey(publicKey, undefined, this.signal).catch(
+      () => ({ kind: "refused", error: "browser" }) as const,
+    );
     if (this.signal.aborted) return;
-    if (!result || result.kind === "refused") {
-      const error = result?.error ?? "browser";
+    if (result.kind === "refused") {
       // Recheck the proof before enabling retry, not between the next click and the prompt.
-      if (error === "cancelled") await this.check(setup, error);
-      else this.show({ kind: "failed", error });
+      if (result.error === "cancelled") await this.check(setup, result.error);
+      else this.show({ kind: "failed", error: result.error });
       return;
     }
     const reply = await postJson(SETUP_PATH, { credential: result.credential }, this.signal);

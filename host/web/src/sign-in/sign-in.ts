@@ -100,15 +100,19 @@ class SignIn extends LitElement {
       window.location.assign(signInStart(only.id, this.next));
       return;
     }
-    const there = elsewhere(data?.address, window.location);
-    if (there) this.choices = { kind: "address", there };
-    else if (data?.setup && (!data.passkeys || !canMakePasskey())) this.choices = { kind: "unsupported" };
-    else if (data?.setup && params.has("setup")) {
-      const setup = new ProviderSetup(this, signal, this.next);
-      this.choices = { kind: "provider", setup };
-      setup.start(params);
-    } else this.choices = data ? { kind: "ready", data } : { kind: "failed" };
+    this.choices = data ? this.forBrowser(data, signal, params) : { kind: "failed" };
     this.requestUpdate();
+  }
+
+  private forBrowser(data: SignInChoices, signal: AbortSignal, params: URLSearchParams): Choices {
+    const there = elsewhere(data.address, window.location);
+    if (there) return { kind: "address", there };
+    if (!data.setup) return { kind: "ready", data };
+    if (!data.passkeys || !canMakePasskey()) return { kind: "unsupported" };
+    if (!params.has("setup")) return { kind: "ready", data };
+    const setup = new ProviderSetup(this, signal, this.next);
+    setup.start(params);
+    return { kind: "provider", setup };
   }
 
   protected override render() {
