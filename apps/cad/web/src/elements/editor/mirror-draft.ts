@@ -11,6 +11,7 @@ import {
 } from "../../sketch/mirror";
 import { readSketch, type SketchInput } from "../../sketch/sketch";
 import { guidesOf } from "./construction-guides";
+import { linkedRadius } from "./link-fields";
 import { finished, outlineOf } from "./offset-draft";
 import { anchorOf, chainInput, keptFrom, lineOf, segmentOf } from "./offset-input";
 import { convertLine, lengthText } from "./path-draft";
@@ -105,7 +106,8 @@ function besideInput({ source, curves, closed }: MirrorDraft, mirror: Mirror): S
   const [rim] = image;
   if (source.shape === "circle" && rim?.kind === "circle") {
     const [x, y] = rim.centre.map(lengthText);
-    return x && y ? { ...keptFrom(source, false), shape: "circle", x, y, diameter: source.diameter } : undefined;
+    const diameter = linkedRadius(source, "rim") ? lengthText(2 * rim.radius) : source.diameter;
+    return x && y ? { ...keptFrom(source, false), shape: "circle", x, y, diameter } : undefined;
   }
   return isChain(image) ? chainInput(source, image, closed, false) : undefined;
 }

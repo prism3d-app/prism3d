@@ -5,6 +5,7 @@ import { BEZIER_FIELDS } from "../../sketch/path";
 import { guidesOf } from "./construction-guides";
 import { placedConstraints, suggestLine } from "./line-suggestions";
 import { outlineIssues } from "./line-workspace";
+import { linkedArcFields } from "./link-fields";
 import type { pathActions } from "./path-actions";
 import { canClosePath, canPlace, type PathDraft, type PathField, resolved } from "./path-draft";
 import { limitReached, pathPlacement } from "./path-placement";
@@ -34,13 +35,13 @@ const headings = { arc: "Center arc", line: "Line", bezier: "Bézier curve" } as
 const kinds = { arc: "arc", line: "line", bezier: "curve" } as const;
 const heading = (draft: PathDraft) => headings[draft.tool];
 
-function field(draft: PathDraft, name: PathField, actions: Actions) {
+function field(draft: PathDraft, name: PathField, actions: Actions, linked?: string) {
   const angle = name === "start" || name === "sweep" || name === "angle";
   const label = draft.tool !== "arc" && (name === "x" || name === "y") ? `Start ${name.toUpperCase()}` : names[name];
   return html`<label class="cad-editor-inspection-field">${label}
     <input class="cad-editor-inspection-input" id=${`cad-path-${name}`} type="text" autocomplete="off"
       maxlength=${MAX_FORMULA_LENGTH} placeholder=${angle ? "deg" : draft.base.design.units}
-      .value=${draft.fields[name] ?? ""}
+      ?disabled=${linked !== undefined} .value=${linked ?? draft.fields[name] ?? ""}
       @input=${({ currentTarget }: Event) => {
         if (currentTarget instanceof HTMLInputElement) actions.field(name, currentTarget.value);
       }}>
@@ -75,14 +76,20 @@ function curveEdits(draft: PathDraft, actions: Actions, kind: "arc" | "bezier") 
     : nothing;
 }
 
-function placement(draft: PathDraft, actions: Actions, preview: Segment | undefined) {
+function placement(
+  draft: PathDraft,
+  actions: Actions,
+  preview: Segment | undefined,
+  shape: ReturnType<typeof resolved>,
+) {
   if (!draft.input.x)
     return html`
     <div class="cad-editor-sketch-fields">${field(draft, "x", actions)}${field(draft, "y", actions)}</div>
     <button type="submit" data-action="primary">${draft.tool === "arc" ? "Use center" : "Use start"}</button>`;
   const names = draft.fields.x !== undefined ? [...anchor, ...fields[draft.tool]] : fields[draft.tool];
+  const linked = linkedArcFields(draft, shape);
   return html`
-    <div class="cad-editor-sketch-fields">${names.map((name) => field(draft, name, actions))}</div>
+    <div class="cad-editor-sketch-fields">${names.map((name) => field(draft, name, actions, linked[name]))}</div>
     <div class="cad-editor-sketch-actions">
       <button type="submit" data-action="primary">${draft.edit ? "Update" : "Place"} ${kinds[draft.tool]}</button>
       <button type="button" data-action="secondary" @click=${actions.cancel}>Cancel</button>
@@ -117,7 +124,7 @@ function pathCard(
       <h2 class="cad-editor-sketch-title">${heading(draft)}</h2>
       <p id="cad-line-hint" class="cad-editor-sketch-note">${hint(draft)}</p>
       ${issue ? html`<p role="status" class="cad-editor-sketch-note" data-outline=${issue}>${outlineIssues[issue]}</p>` : nothing}
-      ${canPlace(draft) ? placement(draft, actions, preview) : nothing}
+      ${canPlace(draft) ? placement(draft, actions, preview, shape) : nothing}
       ${draft.issue ? html`<p role="alert" class="cad-editor-sketch-error">${draft.issue}</p>` : nothing}
       ${curveEdits(draft, actions, "arc")}${curveEdits(draft, actions, "bezier")}
       ${finishControls(draft, actions, closing)}

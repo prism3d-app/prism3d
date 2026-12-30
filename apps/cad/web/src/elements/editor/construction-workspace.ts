@@ -4,8 +4,8 @@ import { CONSTRUCTION_FIELDS } from "../../sketch/construction";
 import { readSketch } from "../../sketch/sketch";
 import type { ConstructionActions } from "./construction-actions";
 import { type ConstructionDraft, type ConstructionField, placedCurves, previewCurve } from "./construction-draft";
+import { finished } from "./offset-draft";
 import { projectedOf } from "./projection-source";
-import { unitInput } from "./sketch-input";
 import { sketchSheet } from "./sketch-sheet";
 
 const labels = { startX: "Start X", startY: "Start Y", endX: "End X", endY: "End Y" } as const;
@@ -34,8 +34,8 @@ function hint({ fields, editing }: ConstructionDraft) {
 export function constructionWorkspace(mode: ConstructionDraft, actions: ConstructionActions) {
   const { draft, fields, editing, issue } = mode;
   const { design } = draft.base;
-  const input = draft.phase === "draw" ? unitInput(draft.input, design.units) : draft.input;
-  const { construction: _, ...drawn } = input;
+  const input = finished(draft);
+  const drawn = { ...input, construction: mode.lines };
   const change = (field: ConstructionField, { currentTarget }: Event) => {
     if (currentTarget instanceof HTMLInputElement) actions.input(field, currentTarget.value);
   };

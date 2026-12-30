@@ -1,5 +1,9 @@
+import type { Site } from "../build/build-step";
+import { StepFailure } from "../build/failure";
 import type { Input } from "../design/fields";
 import { type EdgeReference, readReference, sameReference } from "../design/references";
+import type { Profile } from "../engine/engine";
+import { frameOf, projectEdge } from "../engine/project-edge";
 
 /** The first sketch version that can keep edges projected from the model. */
 export const PROJECTION_SKETCH_VERSION = 12;
@@ -32,4 +36,18 @@ export function invalidProjections(input: Input) {
   const edges = rows.map(({ edge }) => readReference(edge));
   const edge = repeated(edges, (a, b) => !!a && !!b && sameReference(a, b));
   return edge < 0 ? undefined : `projections.${edge}.edge`;
+}
+
+/** Each projected edge is found again, and drawn again, on every build. */
+export function withProjections(sketch: Profile, projections: readonly Projection[] | undefined, site: Site) {
+  if (!projections) return { sketch };
+  const frame = frameOf(sketch);
+  const projected = projections.map(({ id, edge }, at) => {
+    const curve = site.edge(edge);
+    const drawn = curve && projectEdge(id, curve, frame);
+    // An edge that is found but has no exact curve here is never swapped for a nearby or approximate one.
+    if (!drawn) throw new StepFailure({ reason: "projection", field: `input.projections.${at}.edge` });
+    return drawn;
+  });
+  return { sketch: { ...sketch, projected } };
 }

@@ -119,6 +119,29 @@ changes together; **Undo** restores the previous sketch.
 If a named size changes and the sketch can no longer be drawn, open the failed sketch in
 **Steps**. You can remove a saved constraint by line number without picking an edge.
 
+## Link two sketches
+
+1. Draw the fixed geometry first. Start a second sketch on the same base plane. Draw a
+   circle or a chain of lines and center arcs. For symmetry, add a **Construction line**
+   to this second sketch.
+2. Choose **Other constraints** and a **Relation**. Pick the geometry on the canvas or
+   choose **Moving geometry** in the current sketch and **Fixed geometry** in an earlier
+   sketch. Use the lists if more than one point or edge is under the pointer.
+3. Check the dashed preview. Apply the relation or press Escape to cancel. **Finish sketch**
+   saves the change. **Undo** restores the previous sketch.
+
+**Tangent** brings a straight edge and a circle or arc into contact, or makes two round
+curves touch externally. A line through the center has no clear side: move it off center
+first. **Concentric** makes two centers coincide without linking their sizes. **Equal radius**
+links their sizes without linking their centers.
+
+**Touching** puts two points together. **Midpoint** puts a point halfway along a straight
+edge. **Symmetric** reflects a point across the selected construction line. The moving
+outline follows as a whole. The earlier sketch stays editable: changing it updates the link.
+
+Open **Other constraints** to remove a link and restore the original values. You can also
+do this if an earlier edge is missing or a changed size makes the relation impossible.
+
 ## Draw a Bézier curve
 
 Choose **Bézier curve** for a smooth freeform edge. Pick the start, then the first handle, the

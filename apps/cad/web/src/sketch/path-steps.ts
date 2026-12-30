@@ -51,7 +51,7 @@ function sketchProfile({ shape, plane, x, y, width, height, diameter }: InputOf<
   return sketch;
 }
 
-export const originSketchStep = buildStep({
+const originSketchStep = buildStep({
   type: "sketch",
   version: 2,
   fields,
@@ -105,7 +105,7 @@ function buildLine({
   return chainProfile(lineShape({ shape: "line", plane, x, y, segments: segments ?? [], ...(close && { close }) }));
 }
 
-export const connectedSketchStep = buildStep({
+const connectedSketchStep = buildStep({
   type: "sketch",
   version: 4,
   fields: lineFields,
@@ -141,7 +141,7 @@ export function currentProfile(input: WithCurves<InputOf<typeof pathFields>>): P
   );
 }
 
-export const pathSketchStep = buildStep({
+const pathSketchStep = buildStep({
   type: "sketch",
   version: 5,
   fields: pathFields,
@@ -151,3 +151,5 @@ export const pathSketchStep = buildStep({
     return { sketch: input.face ? { ...sketch, ...site.frame(input.face, sketch.plane) } : sketch };
   },
 });
+
+export const pathSteps = [originSketchStep, sketchStep, connectedSketchStep, pathSketchStep];

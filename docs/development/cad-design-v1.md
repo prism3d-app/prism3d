@@ -379,6 +379,23 @@ Removal uses the solved, unrounded geometry to seed newly free dimensions. It do
 independent driving formulas. Editing a sketch to add relations upgrades its version in the
 same `step.change`; previews do not issue commands.
 
+Version 16 adds `links` between sketches on the same unplaced base plane. Each entry names
+the moving `item` and an earlier `target` item reference (step ID and item ID). Names and
+indices are for display only. The current outline is a circle or a chain of lines and center
+arcs. Position links translate that outline without changing the earlier sketch or moving its
+construction lines. Generated closing lines and corner rounds are not link targets.
+
+- `concentric` relates centers; `equalRadius` drives a radius independently of position.
+- `tangent` between a line and round curve records which `side` of the directed line the
+  center lies on. Two round curves use external tangency. Contact must fall on the actual
+  segment and arc sweep, not just on the supporting line or circle.
+- `touching` and `symmetric` identify `point` and `targetPoint` by `start`, `end` or
+  `center`. Symmetry names the current sketch's construction line in `axis`. `midpoint`
+  uses a moving point and a target straight segment.
+
+The source formulas stay in the step. Removing a link restores them, including when the
+earlier geometry can no longer be resolved. A failed solve must not select another target.
+
 Trim and extend are edits to an open `line` or `path` sketch, not a new sketch version. The editor
 intersects the support of the first or last segment (the whole line, or the whole circle of an arc)
 with the other segments, the construction lines and the projected edges, and offers each crossing
