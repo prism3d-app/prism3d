@@ -176,6 +176,21 @@ async fn gemini(
     if headers.get("x-goog-api-key").is_none_or(|key| key != KEY) {
         return StatusCode::FORBIDDEN.into_response();
     }
+    if matches!(
+        call.as_str(),
+        "bad-key:streamGenerateContent" | "bad-request:streamGenerateContent"
+    ) {
+        let reason = if call == "bad-key:streamGenerateContent" {
+            "API_KEY_INVALID"
+        } else {
+            "INVALID_ARGUMENT"
+        };
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":{"details":[{"reason":reason}],"message":"private"}})),
+        )
+            .into_response();
+    }
     if call == "drawing-7:streamGenerateContent" {
         assert_eq!(uri.query(), Some("alt=sse"));
         return crate::cad::native::gemini(&body);

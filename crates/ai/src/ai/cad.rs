@@ -65,12 +65,16 @@ struct Call {
 }
 
 fn call(id: String, name: String, arguments: &str) -> Result<Call, &'static str> {
+    parse_call(id, name, arguments).map_err(responses::Error::code)
+}
+
+fn parse_call(id: String, name: String, arguments: &str) -> Result<Call, responses::Error> {
     if !valid_id(&id) || arguments.len() > MAX_FIELD {
-        return Err(INVALID);
+        return Err(responses::Error::Invalid);
     }
-    let name = Tool::deserialize(Value::String(name)).map_err(|_unknown_tool| INVALID)?;
+    let name = Tool::deserialize(Value::String(name))?;
     let Value::Object(arguments) = unique_json(arguments)? else {
-        return Err(INVALID);
+        return Err(responses::Error::Invalid);
     };
     Ok(Call {
         id,
@@ -305,7 +309,7 @@ impl Parser {
         let data = events.next().await.map_err(Failure::code)?;
         match self {
             Self::Completions(parser) => parser.accept(&data),
-            Self::Responses(parser) => parser.accept(&data),
+            Self::Responses(parser) => parser.accept(&data).map_err(responses::Error::code),
             Self::Anthropic(parser) => parser.accept(&data),
             Self::Gemini(parser) => parser.accept(&data),
         }

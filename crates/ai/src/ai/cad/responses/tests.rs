@@ -98,13 +98,13 @@ fn only_visible_deltas_reach_the_browser_and_final_text_is_not_repeated() {
         json!({"type":"response.output_text.delta", "delta":""}),
         json!({"type":"response.output_text.done", "text":"complete"}),
     ] {
-        assert_eq!(stream.accept(&event.to_string()), Ok(None));
+        assert_eq!(stream.accept(&event.to_string()).unwrap(), None);
     }
     for delta in ["2", " mm"] {
         let event = json!({"type":"response.output_text.delta", "delta":delta, "logprobs":[1]});
         assert_eq!(
-            stream.accept(&event.to_string()),
-            Ok(Some(Update::Text { text: delta.into() }))
+            stream.accept(&event.to_string()).unwrap(),
+            Some(Update::Text { text: delta.into() })
         );
     }
     let mut end = completed(json!([
@@ -117,17 +117,20 @@ fn only_visible_deltas_reach_the_browser_and_final_text_is_not_repeated() {
         "output_tokens_details":{"reasoning_tokens":9}
     });
     assert_eq!(
-        stream.accept(&end.to_string()),
-        Ok(Some(Update::Done {
+        stream.accept(&end.to_string()).unwrap(),
+        Some(Update::Done {
             call: None,
             usage: Some(Usage {
                 input_tokens: 21,
                 output_tokens: 13
             })
-        }))
+        })
     );
     assert_eq!(stream.continuation(), None);
-    assert_eq!(stream.accept(&end.to_string()), Err("unreadable_answer"));
+    assert!(matches!(
+        stream.accept(&end.to_string()),
+        Err(Error::Invalid)
+    ));
 }
 
 #[test]
@@ -141,11 +144,11 @@ fn partial_and_item_done_events_cannot_release_a_call_or_override_the_terminal_o
         json!({"type":"response.function_call_arguments.done", "arguments":"{}"}),
         json!({"type":"response.output_item.done", "item":draft}),
     ] {
-        assert_eq!(stream.accept(&event.to_string()), Ok(None));
+        assert_eq!(stream.accept(&event.to_string()).unwrap(), None);
         assert_eq!(stream.continuation(), None);
     }
     let end = completed(json!([proposal_item()]));
-    assert_eq!(stream.accept(&end.to_string()), Ok(Some(proposed())));
+    assert_eq!(stream.accept(&end.to_string()).unwrap(), Some(proposed()));
     assert_eq!(stream.continuation(), None);
 }
 
@@ -159,7 +162,7 @@ fn only_ciphertexts_survive_for_the_matching_completed_call_not_private_ids_or_r
         {"type":"reasoning", "encrypted_content":"second"},
         proposal_item()
     ]));
-    assert_eq!(stream.accept(&end.to_string()), Ok(Some(proposed())));
+    assert_eq!(stream.accept(&end.to_string()).unwrap(), Some(proposed()));
     let state = stream.continuation().unwrap();
     assert_eq!(state, json!(["first", "second"]));
     assert_eq!(stream.continuation(), None);
@@ -179,25 +182,79 @@ fn only_ciphertexts_survive_for_the_matching_completed_call_not_private_ids_or_r
     assert_eq!(items[7]["call_id"], "view");
 }
 
-fn rejects(event: Value, expected: &'static str) {
+fn rejected(data: &str) -> Error {
     let mut stream = Responses::default();
-    assert_eq!(stream.accept(&event.to_string()), Err(expected));
+    let error = stream.accept(data).unwrap_err();
     assert_eq!(stream.continuation(), None);
     let late = completed(json!([proposal_item()]));
-    assert_eq!(stream.accept(&late.to_string()), Err("unreadable_answer"));
+    assert!(matches!(
+        stream.accept(&late.to_string()),
+        Err(Error::Invalid)
+    ));
+    error
+}
+
+fn rejects(event: Value, expected: &'static str) {
+    assert_eq!(rejected(&event.to_string()).code(), expected);
 }
 
 #[test]
-fn malformed_events_and_non_native_end_markers_are_not_completions() {
+fn malformed_events_are_distinct_from_json_failures() {
     for data in [
-        "[DONE]",
-        "{",
         "[]",
         "{}",
         r#"{"type":"response.output_text.delta","delta":1}"#,
-        r#"{"type":"response.output_text.delta","delta":"one","delta":"two"}"#,
     ] {
-        assert_eq!(Responses::default().accept(data), Err("unreadable_answer"));
+        assert!(matches!(rejected(data), Error::Invalid));
+    }
+}
+
+#[test]
+fn invalid_events_and_arguments_keep_the_json_cause() {
+    use serde_json::error::Category;
+
+    for (data, category) in [
+        ("[DONE]", Category::Syntax),
+        ("{", Category::Eof),
+        ("{} {}", Category::Syntax),
+        (
+            r#"{"type":"response.output_text.delta","delta":"one","delta":"two"}"#,
+            Category::Data,
+        ),
+    ] {
+        let mut item = proposal_item();
+        item["arguments"] = json!(data);
+        let event = completed(json!([item])).to_string();
+        for input in [data, &event] {
+            let error = rejected(input);
+            assert!(matches!(&error, Error::Json(cause) if cause.classify() == category));
+            assert_eq!(error.code(), "unreadable_answer");
+        }
+    }
+}
+
+#[test]
+fn error_formatting_and_codes_do_not_expose_provider_details_or_json_input() {
+    let event = json!({"type":"error", "message":"private-detail"});
+    let provider = rejected(&event.to_string());
+    assert!(matches!(provider, Error::Provider));
+    let cause = serde_json::from_value::<Tool>(json!("private-detail")).unwrap_err();
+    let json = Error::from(cause);
+    assert!(
+        std::error::Error::source(&json)
+            .unwrap()
+            .is::<serde_json::Error>()
+    );
+    let different =
+        rejected(&json!({"type":"error","message":"another provider detail"}).to_string());
+    let syntax = rejected("{");
+    for (error, other, code) in [
+        (provider, different, "provider_error"),
+        (json, syntax, "unreadable_answer"),
+    ] {
+        // Rendering must be independent of the provider's payload and parse cause.
+        assert_eq!(format!("{error} {error:?}"), format!("{other} {other:?}"));
+        assert_eq!(error.code(), code);
     }
 }
 
@@ -227,8 +284,6 @@ fn an_invalid_or_ambiguous_function_never_becomes_a_proposal() {
         ("name", Value::Null),
         ("status", json!("in_progress")),
         ("arguments", json!({})),
-        ("arguments", json!("{")),
-        ("arguments", json!(r#"{"units":"mm","units":"in"}"#)),
     ] {
         let mut item = proposal_item();
         item[field] = invalid;
@@ -285,11 +340,14 @@ fn text_is_limited_across_deltas_by_utf8_bytes() {
     let text = "ø".repeat(131_072);
     let delta = json!({"type":"response.output_text.delta", "delta":text});
     assert_eq!(
-        stream.accept(&delta.to_string()),
-        Ok(Some(Update::Text { text }))
+        stream.accept(&delta.to_string()).unwrap(),
+        Some(Update::Text { text })
     );
     let extra = json!({"type":"response.output_text.delta", "delta":"!"});
-    assert_eq!(stream.accept(&extra.to_string()), Err("unreadable_answer"));
+    assert!(matches!(
+        stream.accept(&extra.to_string()),
+        Err(Error::Invalid)
+    ));
 }
 
 #[test]

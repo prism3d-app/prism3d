@@ -101,6 +101,9 @@ impl Request {
         let limit = access.state.ai_reach.most_bytes;
         if !response.status().is_success() {
             let answer = reach::read(response, limit).await.map_err(Failure::code)?;
+            if self.kind == Kind::Gemini && gemini::invalid_key(&answer.body["error"]) {
+                return Err("key_refused");
+            }
             if self.kind.signs_in()
                 && let Some(failure) = plan_refusal(&answer)
             {

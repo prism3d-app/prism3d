@@ -107,7 +107,7 @@ impl Gemini {
             return Err(INVALID);
         }
         self.phase = Phase::Failed;
-        let event = unique_json(data)?;
+        let event = unique_json(data).map_err(|_invalid_json| INVALID)?;
         let text = self.read(&event)?;
         self.phase = if self.terminal.is_some() {
             Phase::Complete
@@ -171,6 +171,7 @@ impl Gemini {
         let thought = flag(part, "thought")?;
         let signature = signature(part)?;
         match (part.get("text"), part.get("functionCall")) {
+            (None, None) if signature.is_some() => Ok(()),
             (Some(Value::String(_)), None) if thought => Ok(()),
             (Some(Value::String(fragment)), None) => {
                 self.text_bytes = self.text_bytes.saturating_add(fragment.len());
@@ -204,7 +205,12 @@ impl Gemini {
             _ => return Err(INVALID),
         };
         let name = function["name"].as_str().ok_or(INVALID)?;
-        self.call = Some(call(id, name.to_owned(), &function["args"].to_string())?);
+        let arguments = match function.get("args") {
+            Some(value) => value.to_string(),
+            None if name == "cad_view" => "{}".into(),
+            None => return Err(INVALID),
+        };
+        self.call = Some(call(id, name.to_owned(), &arguments)?);
         if let Some(signature) = signature {
             state["thoughtSignature"] = signature.clone();
         }
@@ -352,12 +358,16 @@ fn usage(metadata: &Value) -> Result<Option<Usage>, &'static str> {
     }))
 }
 
-fn provider_error(error: &Value) -> &'static str {
-    if let Some(details) = error["details"].as_array()
-        && details
+pub(super) fn invalid_key(error: &Value) -> bool {
+    error["details"].as_array().is_some_and(|details| {
+        details
             .iter()
             .any(|detail| detail["reason"] == "API_KEY_INVALID")
-    {
+    })
+}
+
+fn provider_error(error: &Value) -> &'static str {
+    if invalid_key(error) {
         return "key_refused";
     }
     match (error["status"].as_str(), error["code"].as_u64()) {

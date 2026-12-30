@@ -7,6 +7,9 @@ use serde_json::{Map, Value, json};
 
 use super::input::{Image, Message, Turn, instructions, tools};
 use super::{Call, INVALID, MAX_FIELD, Tool, Update, Usage, call, unique_json};
+use tokens::Tokens;
+
+mod tokens;
 
 // Messages requires a ceiling. Leave room for reasoning and a grouped CAD command.
 const MAX_TOKENS: u32 = 32_000;
@@ -80,7 +83,7 @@ pub(super) struct Anthropic {
     has_words: bool,
     private: Vec<Value>,
     proposal: Option<Proposal>,
-    initial: Tokens,
+    tokens: Tokens,
 }
 
 #[derive(Default)]
@@ -88,7 +91,8 @@ enum Phase {
     #[default]
     Start,
     Reading(Option<Block>),
-    AwaitStop(Option<Call>, Option<Usage>),
+    Deltas,
+    AwaitStop(Option<Call>),
     CompletedCall,
     Closed,
 }
@@ -183,24 +187,28 @@ impl Anthropic {
     /// Any malformed sequence or provider failure permanently closes the stream.
     pub(super) fn accept(&mut self, data: &str) -> Result<Option<Update>, &'static str> {
         let phase = std::mem::replace(&mut self.phase, Phase::Closed);
-        let event: Event =
-            serde_json::from_value(unique_json(data)?).map_err(|_invalid| INVALID)?;
+        let event: Event = unique_json(data)
+            .and_then(serde_json::from_value)
+            .map_err(|_invalid| INVALID)?;
         let mut update = None;
         self.phase = match (phase, event) {
             (Phase::Closed | Phase::CompletedCall, _) => return Err(INVALID),
             (_, Event::Error { error, .. }) => return Err(provider_error(&error)),
             (phase, Event::Ping {}) => phase,
             (Phase::Start, Event::MessageStart { message }) => {
-                self.initial = message.start()?;
+                self.tokens = message.start()?;
                 Phase::Reading(None)
             }
-            (Phase::Reading(None), Event::MessageDelta { delta, usage }) => {
-                let call = self.finish(delta["stop_reason"].as_str().ok_or(INVALID)?)?;
-                let usage = self.initial.total(usage.unwrap_or_default())?;
-                Phase::AwaitStop(call, usage)
+            (
+                phase @ (Phase::Reading(None) | Phase::Deltas | Phase::AwaitStop(_)),
+                Event::MessageDelta { delta, usage },
+            ) => {
+                self.tokens.update(usage.unwrap_or_default())?;
+                self.delta(phase, &delta)?
             }
             (Phase::Reading(block), event) => self.read(block, event, &mut update)?,
-            (Phase::AwaitStop(call, usage), Event::MessageStop {}) => {
+            (Phase::AwaitStop(call), Event::MessageStop {}) => {
+                let usage = self.tokens.total();
                 if call.is_some() {
                     self.phase = Phase::CompletedCall;
                 }
@@ -215,6 +223,17 @@ impl Anthropic {
     pub(super) fn continuation(&mut self) -> Option<Value> {
         (matches!(self.phase, Phase::CompletedCall) && !self.private.is_empty())
             .then(|| Value::Array(std::mem::take(&mut self.private)))
+    }
+
+    // Usage-only deltas can come before or after the first explicit reason.
+    // Repeated reasons must agree; a later refusal always vetoes a call.
+    fn delta(&mut self, phase: Phase, delta: &Value) -> Result<Phase, &'static str> {
+        let reason = delta.as_object().ok_or(INVALID)?.get("stop_reason");
+        match (phase, reason) {
+            (waiting @ Phase::AwaitStop(_), None | Some(Value::Null)) => Ok(waiting),
+            (_, None | Some(Value::Null)) => Ok(Phase::Deltas),
+            (phase, Some(value)) => self.finish(phase, value.as_str().ok_or(INVALID)?),
+        }
     }
 
     fn read(
@@ -299,12 +318,19 @@ impl Anthropic {
         Ok(())
     }
 
-    fn finish(&mut self, reason: &str) -> Result<Option<Call>, &'static str> {
-        match reason {
-            "refusal" => Err("refused"),
-            "max_tokens" | "model_context_window_exceeded" => Err("usage_limit"),
-            "end_turn" if self.has_words && self.proposal.is_none() => Ok(None),
-            "tool_use" => self.proposal.take().ok_or(INVALID)?.complete().map(Some),
+    fn finish(&mut self, phase: Phase, reason: &str) -> Result<Phase, &'static str> {
+        match (phase, reason) {
+            (_, "refusal") => Err("refused"),
+            (_, "max_tokens" | "model_context_window_exceeded") => Err("usage_limit"),
+            (waiting @ Phase::AwaitStop(Some(_)), "tool_use")
+            | (waiting @ Phase::AwaitStop(None), "end_turn") => Ok(waiting),
+            (Phase::AwaitStop(_), _) => Err(INVALID),
+            (_, "end_turn") if self.has_words && self.proposal.is_none() => {
+                Ok(Phase::AwaitStop(None))
+            }
+            (_, "tool_use") => Ok(Phase::AwaitStop(Some(
+                self.proposal.take().ok_or(INVALID)?.complete()?,
+            ))),
             _ => Err(INVALID),
         }
     }
@@ -326,7 +352,11 @@ impl Header {
         {
             return Err(INVALID);
         }
-        Ok(self.usage.unwrap_or_default())
+        // The header's output count is provisional. Report output only
+        // when a cumulative message delta actually supplied it.
+        let mut tokens = self.usage.unwrap_or_default();
+        tokens.output_tokens = None;
+        Ok(tokens)
     }
 }
 
@@ -344,37 +374,6 @@ impl Proposal {
                 .ok_or(INVALID);
         }
         call(self.id, self.name, &self.arguments)
-    }
-}
-
-#[derive(Default, Deserialize)]
-struct Tokens {
-    input_tokens: Option<u64>,
-    #[serde(rename = "cache_read_input_tokens")]
-    read: Option<u64>,
-    #[serde(rename = "cache_creation_input_tokens")]
-    created: Option<u64>,
-    output_tokens: Option<u64>,
-}
-
-impl Tokens {
-    fn total(&self, last: Self) -> Result<Option<Usage>, &'static str> {
-        // The final output count is cumulative; cached input is reported separately.
-        let (Some(input), Some(output_tokens)) =
-            (last.input_tokens.or(self.input_tokens), last.output_tokens)
-        else {
-            return Ok(None);
-        };
-        let read = last.read.or(self.read).unwrap_or_default();
-        let created = last.created.or(self.created).unwrap_or_default();
-        let input_tokens = input
-            .checked_add(read)
-            .and_then(|n| n.checked_add(created))
-            .ok_or(INVALID)?;
-        Ok(Some(Usage {
-            input_tokens,
-            output_tokens,
-        }))
     }
 }
 

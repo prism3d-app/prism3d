@@ -147,12 +147,10 @@ impl Proposal {
     }
 }
 
-pub(super) fn unique_json(data: &str) -> Result<Value, &'static str> {
+pub(super) fn unique_json(data: &str) -> serde_json::Result<Value> {
     let mut json = serde_json::Deserializer::from_str(data);
-    let value = Argument
-        .deserialize(&mut json)
-        .map_err(|_bad_json| INVALID)?;
-    json.end().map_err(|_extra_data| INVALID)?;
+    let value = Argument.deserialize(&mut json)?;
+    json.end()?;
     Ok(value)
 }
 

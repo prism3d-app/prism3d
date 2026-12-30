@@ -287,6 +287,51 @@ fn invalid_or_non_gemini_events_cannot_complete_an_earlier_call() {
 }
 
 #[test]
+fn signature_only_parts_expose_no_text_or_standalone_proposal() {
+    let mut stream = Gemini::default();
+    for part in [
+        json!({"thoughtSignature":"c2ln"}),
+        json!({"thought":true,"thoughtSignature":"c2ln"}),
+    ] {
+        assert_eq!(stream.accept(&frame(json!([part]), false)), Ok(None));
+    }
+    assert_eq!(
+        stream.accept(&frame(json!([{"text":"ready"}]), true)),
+        Ok(Some(Update::Text {
+            text: "ready".into()
+        }))
+    );
+    assert_eq!(
+        stream.pending(),
+        Some(Update::Done {
+            call: None,
+            usage: None
+        })
+    );
+    assert_eq!(stream.continuation(), None);
+}
+
+#[test]
+fn an_argument_free_view_can_omit_args() {
+    let data = frame(
+        json!([{"functionCall":{"name":"cad_view","id":"view-9"}}]),
+        true,
+    );
+    assert_eq!(
+        Gemini::default().accept(&data),
+        Ok(Some(Update::Done {
+            call: Some(Call {
+                id: "view-9".into(),
+                name: Tool::View,
+                arguments: Default::default(),
+                continuation: None
+            }),
+            usage: None
+        }))
+    );
+}
+
+#[test]
 fn only_a_single_complete_public_function_part_can_be_a_proposal() {
     for parts in [
         json!([signed(), signed()]),
@@ -304,7 +349,10 @@ fn only_a_single_complete_public_function_part_can_be_a_proposal() {
         json!([{"functionCall":{"name":"cad_view","args":{},"id":""}}]),
         json!([{"functionCall":{"name":"cad_view","args":{},"id":1}}]),
         json!([{"functionCall":{"name":"cad_view","args":{}}}, {"text":42}]),
-        json!([{"functionCall":{"name":"cad_view"}}]),
+        json!([{"functionCall":{"name":"cad_view","args":null}}]),
+        json!([{"functionCall":{"name":"cad_command"}}]),
+        json!([{}, signed()]),
+        json!([{"thought":true},signed()]),
         json!([{"functionCall":{"args":{}}}]),
         json!([{"functionCall":{"name":"cad_view","args":"{}"}}]),
         json!([{"functionCall":{"name":"run","args":{}}}]),

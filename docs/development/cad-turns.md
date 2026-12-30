@@ -69,6 +69,8 @@ state and command arguments in the browser before acting. No server operation,
 project management, slicing, printing or settings tool is available.
 
 An `error` event instead of `done` carries a `code`, never the upstream error body.
+Even after HTTP 200, `sign_in_again` can mean that ChatGPT rejected an expired
+access token. End the turn and ask the person to reconnect in Settings.
 `usage_limit`, `key_refused`, `refused`, `unsupported_tools`, `unsupported_images`
 and `unsupported_streaming` let the person correct the request or choose another
 model. A connection failure, `timeout`, broken response or EOF without `done`
@@ -91,6 +93,11 @@ Cancellation is not a promise of a refund.
 | Anthropic | Messages | `message_stop` after the stop reason and complete content blocks |
 | Gemini | `streamGenerateContent?alt=sse` | `STOP` on a complete candidate |
 | xAI or OpenAI-compatible | Chat Completions | Matching finish reason followed by `[DONE]` |
+
+Anthropic can send several `message_delta` events. Keep the latest cumulative
+count for each field, not their sum. Repeated explicit stop reasons must agree.
+A conflicting reason, refusal or limit discards the proposal even if the tool
+arguments were already complete.
 
 For a call that needs private provider state, `done.call` includes an opaque
 `continuation`. Return it unchanged on that `tool` message with the original ID

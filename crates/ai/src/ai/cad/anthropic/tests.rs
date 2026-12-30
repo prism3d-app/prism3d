@@ -371,7 +371,7 @@ fn block_indices_types_and_stops_must_match() {
 }
 
 #[test]
-fn a_second_tool_or_finish_cannot_replace_the_first() {
+fn a_second_tool_or_conflicting_finish_cannot_replace_the_first() {
     rejects(
         &mut view(),
         &start(1, tool("cad_measure")),
@@ -379,9 +379,78 @@ fn a_second_tool_or_finish_cannot_replace_the_first() {
     );
     rejects(&mut view(), STOP, "unreadable_answer");
     let mut s = view();
-    let finish = finish("tool_use", Value::Null);
-    assert_eq!(s.accept(&finish), Ok(None));
-    rejects(&mut s, &finish, "unreadable_answer");
+    assert_eq!(s.accept(&finish("tool_use", Value::Null)), Ok(None));
+    rejects(
+        &mut s,
+        &finish("end_turn", Value::Null),
+        "unreadable_answer",
+    );
+}
+
+#[test]
+fn a_repeated_text_stop_without_final_usage_does_not_publish_a_provisional_count() {
+    let mut s = stream(json!({"input_tokens":8,"output_tokens":1}));
+    let text = start(0, json!({"type":"text","text":"ready"}));
+    assert_eq!(
+        s.accept(&text),
+        Ok(Some(Update::Text {
+            text: "ready".into()
+        }))
+    );
+    silent(
+        &mut s,
+        [
+            stop(0),
+            finish("end_turn", Value::Null),
+            finish("end_turn", Value::Null),
+        ],
+    );
+    assert_eq!(
+        s.accept(STOP),
+        Ok(Some(Update::Done {
+            call: None,
+            usage: None
+        }))
+    );
+}
+
+#[test]
+fn cumulative_deltas_update_usage_without_releasing_a_proposal_before_stop() {
+    let mut s = view();
+    silent(
+        &mut s,
+        [
+            json!({"type":"message_delta","delta":{"stop_reason":null},"usage":{"input_tokens":9}})
+                .to_string(),
+            finish("tool_use", json!({"output_tokens":3})),
+            finish("tool_use", json!({"output_tokens":5})),
+            json!({"type":"message_delta","delta":{},"usage":{"output_tokens":7}}).to_string(),
+        ],
+    );
+    assert_eq!(
+        s.accept(STOP),
+        Ok(Some(Update::Done {
+            call: Some(Call {
+                id: "toolu_1".into(),
+                name: Tool::View,
+                arguments: Map::new(),
+                continuation: None
+            }),
+            usage: Some(Usage {
+                input_tokens: 9,
+                output_tokens: 7
+            })
+        }))
+    );
+    let mut refused = view();
+    silent(&mut refused, [finish("tool_use", Value::Null)]);
+    rejects(&mut refused, &finish("refusal", Value::Null), "refused");
+    let mut incomplete = view();
+    silent(
+        &mut incomplete,
+        [json!({"type":"message_delta","delta":{}}).to_string()],
+    );
+    rejects(&mut incomplete, STOP, "unreadable_answer");
 }
 
 #[test]
