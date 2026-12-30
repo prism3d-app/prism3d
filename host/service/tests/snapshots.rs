@@ -8,6 +8,8 @@ mod fixture;
 mod hosted_sign_in;
 #[path = "snapshots/initialization.rs"]
 mod initialization;
+#[path = "snapshots/pairing.rs"]
+mod pairing;
 
 use fixture::*;
 use prism3d_contracts::snapshots_v1::*;
@@ -63,7 +65,7 @@ async fn a_lost_reply_reopens_the_original_build_and_verified_host_image_not_cur
             .requirements()
             .any(|r| r == ExternalRequirement::Data(id(11).into()))
     );
-    assert_eq!(image.image.schema_version, SchemaVersion(10));
+    assert_eq!(image.image.schema_version, SchemaVersion(11));
     let stale = client.grant(HandoffAction::Status);
     drop(client);
     fixture.set_profile_version(2).await;

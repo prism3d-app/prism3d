@@ -7,8 +7,8 @@ use prism3d_host_db::{Transaction, query_pool, query_tx};
 use sea_query::{Expr, ExprTrait, Query};
 
 use super::*;
+use crate::database::tests::wait_for_block;
 use crate::hosted_approval::ResultId;
-use crate::hosted_approval::tests::wait_for_block;
 use crate::sign_in::{Target, authorize, checked_session, stored_passkey};
 use authenticator::register;
 use fixture::{ADMIN, Fixture, INVITE, NAME, OTHER_INVITE, RESULT, SETUP, SUBJECT, cookie, rows};

@@ -130,7 +130,7 @@ export class OpenWarnings {
   banner() {
     return html`<section class="slicer-page-notice" role="status" data-group="warnings">
       <span>${this.#heading()}.</span>
-      <button type="button" class="chip" data-review-items @click=${openReview}>Review items</button>
+      <button type="button" class="chip" data-slicer-focus="review" @click=${openReview}>Review items</button>
       <dialog class="slicer-page-warning-dialog" aria-label="Unreadable items">
         <h2 class="slicer-page-subtitle">${this.count} unreadable ${this.count === 1 ? "item" : "items"}</h2>
         ${this.#list()}

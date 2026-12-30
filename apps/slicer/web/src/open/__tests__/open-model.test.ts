@@ -179,6 +179,21 @@ test.each(["gcode", "BGCODE"])("a loose %s toolpath is not a model to edit", asy
   expect(await readModel(`part.${extension}`, new Blob())).toEqual({ status: "sliced" });
 });
 
+test("a device G-code file produces a toolpath but no editable plate or Library source", async () => {
+  const file = new NativeBlob(["G90\nM83\nG0 X10 Y2 Z0.2\n; TYPE:Outer wall\nG1 X30 E1\n"]);
+  const session = new OpenModel("Plate.GCODE", file);
+  try {
+    const result = await session.opened;
+    if (result?.status !== "toolpath") throw new Error(`Expected toolpath, got ${result?.status}`);
+    expect(session.library).toBeUndefined();
+    expect(result.path.lines[0]?.points).toEqual(new Float32Array([10, 2, 0.2, 30, 2, 0.2]));
+    expect(await session.preparePlate(1)).toBeUndefined();
+    expect(await session.items(1, 0)).toBeUndefined();
+  } finally {
+    session.close();
+  }
+});
+
 test.each(["stl", "3mf", "cad"])("a removed %s file is unreadable rather than damaged", async (extension) => {
   class Removed extends Blob {
     override slice() {

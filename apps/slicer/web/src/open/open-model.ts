@@ -82,10 +82,11 @@ export class OpenModel implements OpenSession {
         return reply?.type === "snapshot" ? reply.result : undefined;
       },
     );
+    const worker = start ?? (this.toolpath ? startToolpath : startWorker);
     if (isLibrary(source)) {
       this.#shown = { status: "opening", receiving: true };
-      void this.#receive(source, start ?? (this.toolpath ? startToolpath : startWorker), kernelBase);
-    } else this.#start(source, start ?? startWorker, kernelBase);
+      void this.#receive(source, worker, kernelBase);
+    } else this.#start(source, worker, kernelBase);
   }
 
   get library() {
@@ -97,8 +98,11 @@ export class OpenModel implements OpenSession {
   }
 
   get toolpath() {
-    const saved = this.library?.saved;
-    return saved !== undefined && isTextToolpath(saved.fileName);
+    return isTextToolpath(this.name);
+  }
+
+  get deviceToolpath() {
+    return this.toolpath && !this.library;
   }
 
   async #receive(source: LibraryModel, start: () => ModelWorker, kernelBase: string | undefined) {

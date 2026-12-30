@@ -6,7 +6,7 @@ title: Open a file in Slicer
 On a computer, sign in and choose **Workspace → Slicer**. You don't need a printer or a filament inventory.
 
 - **From Library**: find a project, then choose a saved 3MF, STL, STEP, Prism3D CAD or text G-code (`.gcode`) revision. G-code is marked **Preview only**. The file name, project and revision are shown after it opens. If someone saves a newer revision meanwhile, Slicer still opens the one you chose. If that revision is unavailable, choose another one; Slicer won't substitute it.
-- **From this device**: pick a file on your computer. Slicer opens a copy in this browser. Nothing is uploaded, added to Library or changed on your device.
+- **From this device**: pick a model or supported text G-code (`.gcode`) file on your computer. Slicer opens a copy in this browser. Nothing is uploaded, added to Library or changed on your device.
 
 From a [project's revision history](help:projects.revisions), choose **Open in Slicer** on the exact save you want. Browser **Back** returns to its row. If a different file is open in Slicer, close it before opening the selection.
 
@@ -36,11 +36,13 @@ Watch progress on the plate. **Cancel** stops a waiting or running job. When the
 
 ## Preview a saved toolpath
 
-Choose a **Preview only** G-code revision from Library. **Back to Library** stops the open. With the preview open, use **Layer** to show deposited lines up through that layer. You can use the arrow keys or Home and End on the slider. The **Line type** key shows recognized purposes; unlabeled lines are shown as **Unclassified**. Orbiting, panning or fitting the view doesn't change the layer.
+Choose a **Preview only** G-code revision from Library or choose a text G-code file **From this device**. While opening a preview, use **Back to Library** for a saved revision or **Back to files** for a device file to stop the read. **Open…** closes the preview so you can choose a different file.
+
+Use **Layer** to show deposited lines up through that layer. You can use the arrow keys or Home and End on the slider. The **Line type** key shows recognized purposes; unlabeled lines are shown as **Unclassified**. Orbiting, panning or fitting the view doesn't change the layer.
 
 In **Results → Line type**, clear a checkbox to hide that type of line. Select **Show all** to restore all line types at the current layer. These controls only change what you see; **Download** still retrieves the original file.
 
-Previewing does not start a print, connect to a printer or change the saved file. Use **Download** to retrieve the same original when you still have access. If 3D is unavailable, you can still read the layer information and download the file.
+Previewing does not start a print, connect to a printer or change the file. For a Library revision, **Download** retrieves the original when you still have access. A device file is already on your computer, so there's no download or save action. If 3D is unavailable, you can still read the layer information.
 
 Use **Move** to step through the selected layer while keeping earlier layers visible. The slider counts only deposited moves the preview can draw, in file order. Use the arrow keys for one move at a time, or Home and End to jump to the first or last move. Choosing a different layer starts at its last move.
 

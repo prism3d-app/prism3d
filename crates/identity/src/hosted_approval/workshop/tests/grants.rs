@@ -1,9 +1,10 @@
 //! A hosted sign-in learns which profile it belongs to only at completion.
 use super::*;
+use crate::database::tests::wait_for_block;
 use crate::hosted_approval::linking::{LinkApproval, LinkError, tests::passkey};
 use crate::hosted_approval::links::Identity;
+use crate::hosted_approval::tests::CUTOFF_TIME;
 use crate::hosted_approval::tests::broker::{GITHUB_SUBJECT, HOME_SUBJECT};
-use crate::hosted_approval::tests::{CUTOFF_TIME, wait_for_block};
 use crate::sign_in::permissions::{Error, Grant, change};
 use fixture::{cookie, rows, seed_profile};
 use prism3d_host_db::Pool;

@@ -37,14 +37,15 @@ export class ToolpathPreview {
   #move: number | null = null;
   #view: ViewportView | undefined;
   #failed = false;
-  #results = true;
+  #results: boolean;
 
   constructor(
     private readonly path: Toolpath,
-    private readonly serverResult = false,
+    private readonly options: { readonly serverResult?: boolean; readonly showResults?: boolean } = {},
   ) {
     this.#batches = path.lines.map((line) => ({ line, body: drawBody(line) }));
     this.#layer = path.heights.length;
+    this.#results = options.showResults ?? true;
   }
 
   get placed() {
@@ -118,7 +119,7 @@ export class ToolpathPreview {
   #legend(update: () => void) {
     return html`<aside class="slicer-page-path-results" aria-label="Results">
       <h2 class="slicer-page-path-heading">Preview only</h2>
-      ${this.serverResult ? html`<p>Model toolpath, not a printer simulation.</p>` : nothing}
+      ${this.options.serverResult ? html`<p>Model toolpath, not a printer simulation.</p>` : nothing}
       <div role="group" aria-label="Line type">
         <div class="slicer-page-path-key-header">
           <span aria-hidden="true">Line type</span>

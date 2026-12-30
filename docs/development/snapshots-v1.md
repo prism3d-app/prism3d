@@ -133,7 +133,7 @@ guard, original cut and release journal.
 
 | Registration | What the image protects |
 | --- | --- |
-| [Host](../../host/service/src/snapshots/image.rs) | Settings, identity, grants and the journal at the cut. Never resume the journal from a backup as current authority. |
+| [Host](../../host/service/src/snapshots/image.rs) | Settings, identity, grants and the journal at the cut. Exclude browser sessions, pairing requests and their attempt counters. Never resume the journal from a backup as current authority. |
 | [Storage](../../storage/service/src/registry/snapshot.rs) | The registry, policies, transfers and existing holds. Verify its lineage against the release. `snapshot` supplies this image; `snapshots` is the separate pin port. The new point's pins are acquired **after** collecting images. |
 | [Machines](../../apps/printers/service/src/printers/timelapses/managed/store/snapshot.rs) | Inline recordings, printer history channel bindings and pending binding retirements stay in the image. Each linked managed clip selects its exact publication, not the source of a copy, an intent, or retired media. |
 | [Projects](../../apps/projects/service/src/library/accounting/snapshot.rs) | Every committed revision and retained private upload, including originals and decoded package parts. Pending tier inputs also protect already published copies at the admitted destination. Report each publication once and verify the recorded size. Exclude unfinished writes, abandoned copies without other references and pending releases. |
