@@ -1,13 +1,18 @@
 //! Local browser pairing. The comparison code locates a request, never a session.
 //! Neither lookup nor approval signs anyone in or registers a passkey.
 
+mod http;
 mod limits;
 mod proof;
+mod redeem;
 mod store;
+
+pub(super) use http::{personal_routes, requester_routes};
 
 use axum::http::HeaderMap;
 use chrono::{DateTime, Duration, Utc};
 use prism3d_host_db::Transaction;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -21,7 +26,8 @@ tokio::task_local! {
     pub(super) static REQUEST_TIME: std::cell::Cell<DateTime<Utc>>;
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::Type)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::Type, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 #[sqlx(type_name = "text", rename_all = "lowercase")]
 pub enum Purpose {
     Session,
@@ -37,7 +43,8 @@ impl Purpose {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::Type)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::Type, Serialize)]
+#[serde(rename_all = "lowercase")]
 #[sqlx(type_name = "text", rename_all = "lowercase")]
 pub enum State {
     Pending,
@@ -63,6 +70,8 @@ pub enum Error {
     Limited,
     #[error("could not check browser pairing")]
     Database(#[from] sqlx::Error),
+    #[error("could not issue browser session")]
+    Issue(#[from] browser_sessions::IssueError),
 }
 
 /// Independent random values from the Host-only cookie and the requesting
@@ -174,9 +183,7 @@ impl<'a> Pairing<'a> {
         Ok(tx)
     }
 
-    /// # Errors
-    /// Refuse a signed-in requester, an uninitialized workshop or a full budget.
-    pub async fn start(&self, requester: &Requester, purpose: Purpose) -> Result<Started, Error> {
+    async fn signed_out(&self) -> Result<Transaction<'static>, Error> {
         let mut tx = self.begin().await?;
         if permissions::recheck(
             self.host,
@@ -188,7 +195,23 @@ impl<'a> Pairing<'a> {
         {
             return Err(Error::SignedIn);
         }
-        if !limits::start(&mut tx, self.installation, requester).await? {
+        Ok(tx)
+    }
+
+    /// # Errors
+    /// Refuse a signed-in requester, an uninitialized workshop or a full budget.
+    pub async fn start(&self, requester: &Requester, purpose: Purpose) -> Result<Started, Error> {
+        self.start_for(requester, purpose, &requester.browser).await
+    }
+
+    async fn start_for(
+        &self,
+        requester: &Requester,
+        purpose: Purpose,
+        browser_bucket: &[u8; 32],
+    ) -> Result<Started, Error> {
+        let mut tx = self.signed_out().await?;
+        if !limits::start(&mut tx, self.installation, browser_bucket).await? {
             tx.commit().await?;
             return Err(Error::Limited);
         }
@@ -261,7 +284,9 @@ impl<'a> Pairing<'a> {
         let caller = session::presented(self.host, self.headers, (&mut *tx).into())
             .await?
             .ok_or(Error::Denied)?;
-        if !caller.session.personal() || !caller.hold(tx, permissions::Action::ViewWorkshop).await?
+        if !caller.session.personal()
+            || !crate::matches_profile(self.headers, caller.session.profile_id)
+            || !caller.hold(tx, permissions::Action::ViewWorkshop).await?
         {
             return Err(Error::Denied);
         }

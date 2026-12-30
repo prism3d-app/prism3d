@@ -156,10 +156,11 @@ enrollment. When a passkey is already synced, offer normal sign-in instead.
 ### Host pairing records
 
 The local `sign_in::pairing` store implements request and decision handling.
-It does not expose a route or issue a session. At the verified origin, start
+At the verified origin, start
 one five-minute request with two independent random 32-byte values: a Host-only
-browser cookie and a proof held in memory by the requesting tab. Keep the
-browser value stable across tabs. Bind their digest to the request UUID and
+browser cookie per request and a proof held in memory by the requesting tab.
+Only the rate-limit cookie is shared between requests. Bind the digest of
+the two proofs to the request UUID and
 purpose (`session` or `passkey`). Scope reads and writes to the configured
 origin and the session-key installation. Never return either proof to the
 approving browser.
@@ -183,11 +184,48 @@ registering the passkey. A cancelled or denied row is never reopened.
 
 Fixed one-minute windows allow 60 starts per installation and five per browser,
 120 code lookups per installation and ten per profile, and 90 authenticated
-polls per request. Unknown codes count too. Limit successful lookups to five
+status or registration-options reads per request. Unknown codes count too. Limit successful lookups to five
 per challenge over its lifetime. Cancellation needs no polling budget. Keep
 only digests for codes, bindings and counter keys. New starts prune expired
 requests; counter writes prune expired windows. Neither table's rows belong
 in a snapshot.
+
+### Local pairing HTTP
+
+These are JSON POSTs to the configured workshop origin, with
+`X-Workshop-Pairing: browser`. Never place proofs, assertions, credentials
+or handles in a URL, persistent browser storage, logs or tab messages.
+The Host responds with `private, no-store`. No online service participates.
+
+1. `/login/pairing/start` takes `purpose` (`session` or `passkey`) and
+   `tab_proof` (32 random bytes, unpadded base64url). The 201 response
+   gives `id`, `purpose`, `origin`, `code` and `expires_at`. Keep the
+   original tab open. The Host sets a separate five-minute HttpOnly,
+   SameSite=Strict proof cookie for this ID, Secure on HTTPS. Starting in
+   a second tab doesn't replace the first tab's proof.
+2. The remaining `/login/pairing/` operations take `id`, `purpose` and
+   `tab_proof`. `status` returns only `state`. `cancel` ends a pending or
+   approved request (204); it never ends a completed session.
+3. In Settings, `/api/session/pairing/review` accepts `code` and returns
+   the normalized code, origin, purpose, deadline, a one-use `review` handle
+   and `options` for the confirming passkey. If `options` is null the
+   person can still deny. `/api/session/pairing/approve` accepts `review`
+   and the `credential` assertion; `/api/session/pairing/deny` accepts
+   `review` alone. Both return 204 without signing anyone in. A restart
+   discards these in-memory reviews; look up the code again while live.
+4. Only after approval, a `passkey` request uses `/login/pairing/options`
+   to get `publicKey` and a sealed `ceremony`. Add `ceremony` and the new
+   registration `credential` to `/login/pairing/complete`. A `session`
+   request skips options and sends neither extra field. The 204 response
+   sets the session cookie only after commit. The shared session uses the
+   confirmation key as its method, has no direct proof and is not remembered.
+   Enrollment opens a personal session on the same profile with the new key.
+
+On 401, the approving browser must sign in. On 403, check the origin,
+browser and proof. A 409 `signed_in` never replaces a current session.
+On 410, return to sign-in or start a new request. Respect 429 limits.
+After an uncertain completion, check the browser's session before starting
+over. Do not automatically repeat completion or mint a second cookie.
 
 ## Revocation and recovery
 

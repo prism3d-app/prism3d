@@ -109,6 +109,7 @@ pub(crate) fn hosted_fixture_routes(
 
 fn routes_with_exchange(host: Host, exchange: Router<Host>) -> Router {
     let protected = settings_api::routes()
+        .merge(pairing::personal_routes())
         .merge(people::routes())
         .merge(permissions::access_routes())
         .merge(devices::routes())
@@ -118,6 +119,7 @@ fn routes_with_exchange(host: Host, exchange: Router<Host>) -> Router {
         ));
     login::routes()
         .merge(invitation::routes())
+        .merge(pairing::requester_routes())
         .merge(passkeys::routes())
         .merge(exchange)
         .merge(session::routes())

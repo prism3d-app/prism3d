@@ -8,7 +8,7 @@ use sea_query::{Expr, ExprTrait, OnConflict, Query};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::{LIFETIME, Requester};
+use super::LIFETIME;
 
 const TABLE: &str = "browser_pairing_limits";
 const MINUTE: Duration = Duration::minutes(1);
@@ -22,12 +22,12 @@ const POLLS: i32 = 90;
 pub(super) async fn start(
     tx: &mut Transaction<'_>,
     installation: Uuid,
-    requester: &Requester,
+    browser: &[u8; 32],
 ) -> sqlx::Result<bool> {
     prune(tx).await?;
     Ok(
         charge(tx, b"start", installation.as_bytes(), STARTS, MINUTE).await?
-            && charge(tx, b"requester", &requester.browser, PER_BROWSER, MINUTE).await?,
+            && charge(tx, b"requester", browser, PER_BROWSER, MINUTE).await?,
     )
 }
 
