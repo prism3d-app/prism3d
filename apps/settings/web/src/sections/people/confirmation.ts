@@ -1,5 +1,5 @@
 import { html, nothing, type ReactiveController, type ReactiveControllerHost, type TemplateResult } from "lit";
-import type { Notice, ReviewedProfile } from "./changes";
+import type { AccessChange, ProfileRemoval } from "./changes";
 import type { Passkey, Person } from "./roster";
 
 let nextId = 0;
@@ -16,13 +16,13 @@ interface Question {
   readonly confirm: () => void;
 }
 
-export interface Removal {
-  readonly subject: ReviewedProfile | { readonly target: "passkey"; readonly id: string };
+export interface Review {
+  readonly subject: AccessChange | ProfileRemoval | { readonly target: "passkey"; readonly id: string };
   readonly title: string;
-  readonly detail: string;
+  readonly detail: Question["detail"];
 }
 
-export function profileRemoval(person: Person): Removal {
+export function profileRemoval(person: Person): Review {
   return {
     subject: { target: "profile", id: person.id, name: person.name, version: person.access_version },
     title: `Remove ${person.name}?`,
@@ -30,34 +30,12 @@ export function profileRemoval(person: Person): Removal {
   };
 }
 
-export function passkeyRemoval(person: Person, passkey: Passkey): Removal {
+export function passkeyRemoval(person: Person, passkey: Passkey): Review {
   return {
     subject: { target: "passkey", id: passkey.id },
     title: `Remove ${passkey.label}?`,
     detail: `Every browser signed in with this passkey will be signed out, including browsers that use a synced copy. ${person.name} can still use other passkeys.`,
   };
-}
-
-export function askRemoval(
-  confirmation: Confirmation,
-  removal: Removal,
-  state: { busy: boolean; notice: Notice | undefined; visible: boolean },
-  cancel: () => void,
-  confirm: () => void,
-) {
-  return confirmation.view(
-    "people",
-    {
-      ...removal,
-      busy: state.busy,
-      notice: state.notice,
-      action: "Remove",
-      waiting: "Removing…",
-      cancel,
-      confirm,
-    },
-    state.visible,
-  );
 }
 
 /** A hidden category keeps the question, but releases the native modal's focus trap. */

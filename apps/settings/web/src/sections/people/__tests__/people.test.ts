@@ -189,6 +189,42 @@ test("an unreadable linked-account list is not shown as an empty profile", async
   expect(screen.queryByRole("list", { name: "Linked accounts" })).toBeNull();
 });
 
+const allPrinters = "All local printers, including future printers";
+
+async function chooseRole(value: string) {
+  const role = await screen.findByRole("combobox", { name: "Workshop role" });
+  fireEvent.change(role, { target: { value } });
+}
+
+async function chooseScope(name: string) {
+  fireEvent.click(await screen.findByRole("radio", { name }));
+}
+
+async function reviewAccess(name = "Grace") {
+  await click("Review access");
+  return screen.findByRole("alertdialog", { name: `Review access for ${name}` });
+}
+
+function advice(element: HTMLElement) {
+  const notes = within(element).getAllByRole("note");
+  for (const note of notes) expect(note.textContent?.trim().length).toBeGreaterThan(0);
+  return notes.map((note) => ({ ...note.dataset }));
+}
+
+function reviewedGrants(dialog: HTMLElement) {
+  return within(dialog)
+    .getAllByRole("group")
+    .map((group) => {
+      expect(group.textContent?.trim().length).toBeGreaterThan(0);
+      return { ...group.dataset };
+    });
+}
+
+async function saveAccess(name = "Grace") {
+  const dialog = await reviewAccess(name);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save access" }));
+}
+
 test("Admin edits a versioned User grant only over installed printers", async () => {
   let user = grace;
   let submitted: unknown;
@@ -204,15 +240,78 @@ test("Admin edits a versioned User grant only over installed printers", async ()
   });
   const people = mount(context);
   await click("Change access for Grace");
+  await chooseScope("Only these printers");
   fireEvent.click(await screen.findByRole("checkbox", { name: "Core" }));
   people.settings = { ...context, visible: false };
   await people.updateComplete;
   people.settings = context;
   await people.updateComplete;
   expect(screen.getByRole("checkbox", { name: "Core", checked: true })).toBeInstanceOf(HTMLInputElement);
-  await click("Save access");
+  const dialog = await reviewAccess();
+  expect(submitted).toBeUndefined();
+  expect(reviewedGrants(dialog)).toEqual([
+    { role: "user", scope: "none" },
+    { role: "user", scope: "selected" },
+  ]);
+  const proposed = within(dialog).getByRole("group", { name: "Proposed access" });
+  expect(within(proposed).getByText("Core").textContent).toBe("Core");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await people.updateComplete;
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Review access" }));
+  expect(submitted).toBeUndefined();
+  await saveAccess();
   await screen.findByRole("button", { name: "Change access for Grace" });
   expect(submitted).toEqual({ role: "user", suspended: false, version: 3, printer_ids: ["printer-a"] });
+});
+
+test("unlisted assignments and an empty subset require a new choice, never an implicit grant", async () => {
+  const writes: unknown[] = [];
+  const people = mount(
+    settings(async (url, init) => {
+      if (url === "/api/people") return list([ada, { ...grace, printer_ids: ["gone", "core"] }]);
+      if (url === "/api/printers") return Response.json([{ id: "core", name: "Core" }]);
+      if (init.method === "PUT" && typeof init.body === "string") writes.push(JSON.parse(init.body));
+      return status(204);
+    }),
+  );
+  await click("Change access for Grace");
+  expect((await screen.findByRole("alert")).dataset["code"]).toBe("printers_missing");
+  const review = screen.getByRole("button", { name: "Review access" });
+  expect(review).toHaveProperty("disabled", true);
+  await click("Choose printers again");
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Core", checked: false }));
+  await people.updateComplete;
+  expect(review).toHaveProperty("disabled", false);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Core", checked: true }));
+  await people.updateComplete;
+  expect(review).toHaveProperty("disabled", true);
+  expect(screen.queryByRole("radio", { name: allPrinters, checked: true })).toBeNull();
+  await chooseScope("No printers");
+  await saveAccess();
+  await screen.findByRole("button", { name: "Change access for Grace" });
+  expect(writes).toEqual([{ role: "user", version: 3, suspended: false, printer_ids: [] }]);
+});
+
+test("a failed refresh cannot authorize selected printers from the previous lookup", async () => {
+  const fresh = Promise.withResolvers<Response>();
+  const reads = [Response.json([{ id: "core", name: "Core" }]), fresh.promise];
+  mount(
+    settings(async (url) => {
+      if (url === "/api/people") return list([ada, { ...grace, printer_ids: ["core"] }]);
+      return reads.shift() ?? status(404);
+    }),
+  );
+  await click("Change access for Grace");
+  await screen.findByRole("checkbox", { name: "Core", checked: true });
+  await click("Cancel");
+  await click("Change access for Grace");
+  await screen.findByRole("status");
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.getByRole("button", { name: "Review access" })).toHaveProperty("disabled", true);
+  fresh.resolve(status(503));
+  expect((await screen.findByRole("alert")).dataset["code"]).toBe("printers_unread");
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.getByRole("button", { name: "Review access" })).toHaveProperty("disabled", true);
 });
 
 test("standalone Projects without Printers never looks up printers or grants future printers", async () => {
@@ -234,7 +333,10 @@ test("standalone Projects without Printers never looks up printers or grants fut
   );
   await click("Change access for Grace");
   expect(screen.getByRole("combobox", { name: "Workshop role" })).toBeInstanceOf(HTMLSelectElement);
-  expect(screen.queryByRole("checkbox", { name: /All local printers/ })).toBeNull();
+  expect(screen.queryByRole("radio")).toBeNull();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  const dialog = await reviewAccess();
+  expect(within(dialog).getByRole("group", { name: "Proposed access" }).dataset["scope"]).toBeUndefined();
   await click("Save access");
   expect(await submitted.promise).toEqual({ role: "user", suspended: false, version: 3, printer_ids: [] });
   expect(requests).not.toContainEqual("/api/printers");
@@ -342,6 +444,43 @@ test("a device-code answer arriving after session loss cannot be shown", async (
   expect(screen.queryByRole("status")).toBeNull();
 });
 
+test("promotion confirms the named subset and submits only the reviewed version despite a background refresh", async () => {
+  const writes: unknown[] = [];
+  let target = { ...grace, printer_ids: ["core"] };
+  mount(
+    settings(async (url, init) => {
+      if (url === "/api/people") return list([ada, target]);
+      if (url === "/api/printers") return Response.json([{ id: "core", name: "Core" }]);
+      if (init.method === "PUT" && typeof init.body === "string") writes.push(JSON.parse(init.body));
+      return Response.json({ code: "stale_access" }, { status: 409 });
+    }),
+  );
+  await click("Change access for Grace");
+  await screen.findByRole("checkbox", { name: "Core", checked: true });
+  await chooseRole("admin");
+  const dialog = await reviewAccess();
+  expect(reviewedGrants(dialog)).toEqual([
+    { role: "user", scope: "selected" },
+    { role: "admin", scope: "all" },
+  ]);
+  const current = within(dialog).getByRole("group", { name: "Current access" });
+  expect(within(current).getByText("Core").textContent).toBe("Core");
+  expect(advice(dialog).map((note) => note["consequence"])).toEqual([
+    "promote",
+    "end-sessions",
+    "revoke-approvals-and-codes",
+  ]);
+  target = { ...target, name: "Grace Hopper", access_version: 4 };
+  const observer = runtime().watch(roster, () => {});
+  observer.retry();
+  await screen.findByRole("article", { name: "Grace Hopper" });
+  observer.unsubscribe();
+  expect(writes).toEqual([]);
+  await click("Save access");
+  expect((await screen.findByRole("alert")).dataset["code"]).toBe("stale_access");
+  expect(writes).toEqual([{ role: "admin", version: 3, suspended: false }]);
+});
+
 test("a grant conflict replaces the old version without replaying changes", async () => {
   let latest = grace;
   const payloads: unknown[] = [];
@@ -353,47 +492,91 @@ test("a grant conflict replaces the old version without replaying changes", asyn
         payloads.push(JSON.parse(init.body));
         if (payloads.length > 1) return status(204);
         latest = { ...grace, access_version: 4, printer_ids: ["printer-a"] };
-        return Response.json({ error: "Review the latest access." }, { status: 409 });
+        return Response.json({ code: "stale_access" }, { status: 409 });
       }
       return status(404);
     }),
   );
   await click("Change access for Grace");
-  fireEvent.click(await screen.findByRole("checkbox", { name: /All local printers/ }));
+  await chooseScope(allPrinters);
+  expect(reviewedGrants(await reviewAccess())).toEqual([
+    { role: "user", scope: "none" },
+    { role: "user", scope: "all" },
+  ]);
   await click("Save access");
-  expect((await screen.findByRole("alert")).dataset["code"]).toBe("conflict");
-  await click("Change access for Grace");
+  expect((await screen.findByRole("alert")).dataset["code"]).toBe("stale_access");
+  const current = await screen.findByRole("group", { name: "Current access" });
+  expect({ ...current.dataset }).toEqual({ role: "user", scope: "selected" });
+  await click("Review current access");
   expect(await screen.findByRole("checkbox", { name: "Core", checked: true })).toBeInstanceOf(HTMLInputElement);
-  await click("Save access");
+  await chooseScope("No printers");
+  await saveAccess();
   await screen.findByRole("button", { name: "Change access for Grace" });
   expect(payloads).toEqual([
     { role: "user", version: 3, suspended: false, printer_ids: null },
-    { role: "user", version: 4, suspended: false, printer_ids: ["printer-a"] },
+    { role: "user", version: 4, suspended: false, printer_ids: [] },
   ]);
 });
 
-test("a failed printer lookup and canceled draft do not broaden a User's grant", async () => {
+test.each([
+  { error: "unavailable", response: status(503) },
+  { error: "blank name", response: Response.json([{ id: "core", name: " " }]) },
+  {
+    error: "ambiguous",
+    response: Response.json([
+      { id: "core", name: "Core" },
+      { id: "core", name: "XL" },
+    ]),
+  },
+])("printer list error ($error) and canceled draft do not broaden a User's grant", async ({ response }) => {
   let saved = false;
   const people = mount(
     settings(async (url) => {
       if (url === "/api/people") return list();
       if (url === "/api/session/hosted-links") return status(404);
+      if (url === "/api/printers") return response;
       if (url === "/api/people/grace/access") saved = true;
       return status(503);
     }),
   );
   await click("Change access for Grace");
+  await chooseScope("Only these printers");
   expect((await screen.findByRole("alert")).dataset["code"]).toBe("printers_unread");
+  expect(screen.getByRole("button", { name: "Review access" })).toHaveProperty("disabled", true);
   const role = screen.getByRole("combobox", { name: "Workshop role" });
   fireEvent.change(role, { target: { value: "admin" } });
   await people.updateComplete;
-  expect(screen.queryByRole("checkbox", { name: /All local printers/ })).toBeNull();
+  expect(screen.queryByRole("radio")).toBeNull();
   await click("Cancel");
   await screen.findByRole("button", { name: "Change access for Grace" });
   expect(saved).toBe(false);
 });
 
-test("an unconfirmed suspension keeps the selected role open for review", async () => {
+test.each([
+  { http: 409, code: "last_admin" },
+  { http: 403, code: "access_denied" },
+])("$code retires the refused self suspension and rechecks the roster", async ({ http, code }) => {
+  const reads = [list(), list([ada, { ...grace, name: "Grace Hopper" }])];
+  mount(
+    settings(async (url) => {
+      if (url === "/api/people") return reads.shift() ?? status(503);
+      return Response.json({ code: "last_admin" }, { status: http });
+    }),
+  );
+  await click("Change access for Ada");
+  await chooseRole("suspended");
+  await saveAccess("Ada");
+  const alert = await screen.findByRole("alert");
+  expect(alert.dataset["code"]).toBe(code);
+  if (code === "last_admin")
+    expect(advice(alert)).toEqual([{ consequence: "last-admin" }, { recovery: "another-admin" }]);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  await click("Back");
+  await screen.findByRole("article", { name: "Grace Hopper" });
+  expect(screen.queryByRole("combobox")).toBeNull();
+});
+
+test("an unconfirmed suspension retires the draft until People has been checked", async () => {
   let posted: unknown;
   mount(
     settings(async (url, init) => {
@@ -409,10 +592,120 @@ test("an unconfirmed suspension keeps the selected role open for review", async 
   await click("Change access for Grace");
   const role = screen.getByRole("combobox", { name: "Workshop role" });
   fireEvent.change(role, { target: { value: "suspended" } });
+  const dialog = await reviewAccess();
+  expect(reviewedGrants(dialog)).toEqual([
+    { role: "user", scope: "none" },
+    { role: "suspended", scope: "none" },
+  ]);
+  expect(advice(dialog).map((note) => note["consequence"])).toEqual([
+    "suspend",
+    "end-sessions",
+    "revoke-approvals-and-codes",
+    "hold-work",
+  ]);
   await click("Save access");
-  expect((await screen.findByRole("alert")).dataset["code"]).toBe("access_unconfirmed");
-  expect(role instanceof HTMLSelectElement && role.value).toBe("suspended");
+  const warning = await screen.findByRole("alert");
+  expect(warning.dataset["code"]).toBe("access_unconfirmed");
+  expect(advice(warning)).toEqual([
+    { consequence: "access-may-have-changed" },
+    { consequence: "no-automatic-retry" },
+    { recovery: "check-people" },
+  ]);
+  expect(screen.queryByRole("combobox")).toBeNull();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  await click("Check People");
+  await click("Change access for Grace");
+  expect(await screen.findByRole("combobox")).toHaveProperty("value", "user");
   expect(posted).toEqual({ role: "user", suspended: true, version: 3, printer_ids: [] });
+});
+
+test.each([503, 409, 200])("an unexpected %i locks out writes until a successful, explicit read", async (http) => {
+  const writes: unknown[] = [];
+  const reread = Promise.withResolvers<Response>();
+  const reads = [list(), reread.promise, list([ada, { ...grace, workshop_role: "admin", access_version: 4 }])];
+  mount(
+    settings(async (url, init) => {
+      if (url === "/api/people") return reads.shift() ?? status(503);
+      if (url === "/api/printers") return Response.json([]);
+      if (init.method === "PUT" && typeof init.body === "string") writes.push(JSON.parse(init.body));
+      return Response.json({ code: "unexpected" }, { status: http });
+    }),
+  );
+  await click("Change access for Grace");
+  await chooseRole("admin");
+  const dialog = await reviewAccess();
+  const save = within(dialog).getByRole("button", { name: "Save access" });
+  fireEvent.click(save);
+  fireEvent.click(save);
+  expect((await screen.findByRole("alert")).dataset["code"]).toBe("access_unconfirmed");
+  expect(reads).toHaveLength(2);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+  await click("Check People");
+  await screen.findByRole("status");
+  expect(screen.queryByRole("article")).toBeNull();
+  reread.resolve(status(503));
+  await screen.findByRole("button", { name: "Check People" });
+  expect(screen.getAllByRole("alert").map((alert) => alert.dataset["code"])).toEqual(["access_unconfirmed", "unread"]);
+  expect(screen.queryByRole("combobox")).toBeNull();
+  await click("Check People");
+  await click("Change access for Grace");
+  expect(await screen.findByRole("combobox")).toHaveProperty("value", "admin");
+  fireEvent.click(save);
+  expect(writes).toEqual([{ role: "admin", version: 3, suspended: false }]);
+});
+
+test("an uncertain self change warns about session loss before Check People returns to sign-in", async () => {
+  const reads = [list(), status(401)];
+  const destination = await signInReturn("/settings", async () => {
+    mount(settings(async (url) => (url === "/api/people" ? (reads.shift() ?? status(503)) : status(502))));
+    await click("Change access for Ada");
+    await chooseRole("suspended");
+    await saveAccess("Ada");
+    const warning = await screen.findByRole("alert");
+    expect(advice(warning)).toEqual([
+      { consequence: "access-may-have-changed" },
+      { consequence: "may-be-signed-out" },
+      { consequence: "no-automatic-retry" },
+      { recovery: "check-people" },
+    ]);
+    await click("Check People");
+  });
+  expect(destination).toBe("/login?next=%2Fsettings");
+  expect(screen.queryByRole("article")).toBeNull();
+});
+
+test("a 401 while confirming a grant closes the review and returns to sign-in", async () => {
+  const destination = await signInReturn("/settings", async () => {
+    mount(settings(async (url) => (url === "/api/people" ? list() : status(401))));
+    await click("Change access for Grace");
+    await chooseRole("admin");
+    await saveAccess();
+  });
+  expect(destination).toBe("/login?next=%2Fsettings");
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+test("losing authority during a save dismisses the modal and ignores the late response", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const people = mount(
+    settings(async (url, init) => {
+      if (url === "/api/people") return list();
+      if (init.method === "PUT") return pending.promise;
+      return Response.json([]);
+    }),
+  );
+  await click("Change access for Grace");
+  await chooseRole("admin");
+  await saveAccess();
+  await screen.findByRole("button", { name: "Saving…" });
+  runtime().setSession(null);
+  await people.updateComplete;
+  pending.resolve(status(503));
+  await people.updateComplete;
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("article")).toBeNull();
 });
 
 test.each([
@@ -432,7 +725,15 @@ test.each([
     }),
   );
   await click("Change access for Grace");
-  fireEvent.change(screen.getByRole("combobox", { name: "Workshop role" }), { target: { value: role } });
+  expect(screen.getByRole("button", { name: "Review access" })).toHaveProperty("disabled", true);
+  await chooseRole(role);
+  if (role === "user") {
+    expect(screen.queryByRole("radio", { checked: true })).toBeNull();
+    expect(screen.getByRole("button", { name: "Review access" })).toHaveProperty("disabled", true);
+    await chooseScope("No printers");
+  }
+  const dialog = await reviewAccess();
+  expect(advice(dialog).map((note) => note["consequence"])).toEqual(["restore", role, "fresh-sign-in"]);
   await click("Save access");
   expect(await submitted.promise).toEqual(expected);
 });
@@ -448,6 +749,14 @@ test("saving changes to your own access requires sign-in again", async () => {
       }),
     );
     await click("Change access for Ada");
+    await chooseRole("user");
+    await chooseScope("No printers");
+    const dialog = await reviewAccess("Ada");
+    expect(advice(dialog).map((note) => note["consequence"])).toEqual([
+      "demote",
+      "end-own-sessions",
+      "revoke-approvals-and-codes",
+    ]);
     await click("Save access");
   });
   expect(destination).toBe("/login?next=%2Fsettings");
@@ -715,13 +1024,11 @@ test.each(["lost", "503", "unknown conflict"])("%s requires Check People before 
   await removeProfile();
   const warning = await screen.findByRole("alert");
   expect(warning.dataset["code"]).toBe("removal_unconfirmed");
-  const advice = within(warning).getAllByRole("note");
-  expect(advice.map((note) => ({ ...note.dataset }))).toEqual([
+  expect(advice(warning)).toEqual([
     { consequence: "removal-may-have-completed" },
     { consequence: "no-automatic-retry" },
     { recovery: "check-people" },
   ]);
-  for (const note of advice) expect(note.textContent?.trim().length).toBeGreaterThan(0);
   expect(reads).toHaveLength(3);
   expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
   await click("Check People");

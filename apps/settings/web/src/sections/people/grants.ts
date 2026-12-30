@@ -1,10 +1,12 @@
 import type { ReadValue, Resource } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
 import { host, json, listOf, record, SettingsReadError, text } from "../sign-in/session";
-import type { Change, Notice } from "./changes";
+import { accessReview, allPrinters } from "./access-review";
+import type { AccessChange } from "./changes";
+import type { Review } from "./confirmation";
 import type { Person } from "./roster";
 
-interface Printer {
+export interface Printer {
   readonly id: string;
   readonly name: string;
 }
@@ -14,60 +16,58 @@ export const printerList: Resource<readonly Printer[]> = {
   owner: host,
   key: ["printers", "access-choices"],
   staleTime: 0,
+  reportRefreshing: true,
   async read({ request }) {
     const response = await request("printers");
     if (!response.ok) throw new SettingsReadError(response.status);
     const value = await json(response);
-    if (!listOf(value, isPrinter)) throw new Error("Invalid printer list");
+    if (!listOf(value, isPrinter) || new Set(value.map(({ id }) => id)).size !== value.length)
+      throw new Error("Invalid printer list");
     return value.map(({ id, name }) => ({ id, name }));
   },
 };
 
 function isPrinter(value: unknown): value is Printer {
-  return record(value) && text(value["id"]) && text(value["name"]);
+  return record(value) && text(value["id"]) && !!value["id"].trim() && text(value["name"]) && !!value["name"].trim();
 }
+
+type Scope = "choose" | "all" | "none" | readonly string[];
 
 export interface Draft {
   readonly version: number;
+  readonly currentSubset: boolean;
   selection: Person["workshop_role"] | "suspended";
-  printerIds: readonly string[] | null;
-  notice?: Notice | undefined;
+  scope: Scope;
 }
 
 export function draftFor(person: Person, hasPrinters: boolean): Draft {
+  const ids = person.printer_ids;
+  const user = hasPrinters && !person.suspended && person.workshop_role === "user";
   return {
     selection: person.suspended ? "suspended" : person.workshop_role,
-    printerIds: hasPrinters && !person.suspended ? person.printer_ids : [],
+    currentSubset: user && !!ids?.length,
+    scope: !user ? "choose" : ids === null ? "all" : ids.length ? ids : "none",
     version: person.access_version,
   };
 }
 
-interface Editor {
-  readonly person: Person;
-  readonly own: boolean;
+interface Controls {
   readonly busy: boolean;
   readonly hasPrinters: boolean;
   readonly standaloneFilament: boolean;
-  readonly draft: Draft;
   readonly printers: ReadValue<readonly Printer[]> | undefined;
   readonly changed: () => void;
-  readonly close: () => void;
-  readonly save: () => void;
+  readonly review: (event: Event, question: Review) => void;
 }
 
-export function grantView(
-  person: Person,
-  own: boolean,
-  state: {
-    readonly drafts: Map<string, Draft>;
-    readonly busy: boolean;
-    readonly hasPrinters: boolean;
-    readonly standaloneFilament: boolean;
-    readonly printers: Editor["printers"];
-    readonly changed: () => void;
-    readonly save: (change: Change) => void;
-  },
-) {
+interface Editor extends Controls {
+  readonly person: Person;
+  readonly own: boolean;
+  readonly draft: Draft;
+  readonly close: () => void;
+}
+
+export function grantView(person: Person, own: boolean, state: Controls & { readonly drafts: Map<string, Draft> }) {
   const draft = state.drafts.get(person.id);
   if (!draft) {
     const open = () => {
@@ -86,23 +86,43 @@ export function grantView(
       state.drafts.delete(person.id);
       state.changed();
     },
-    save: () => {
-      draft.notice = undefined;
-      state.save({
-        kind: "access",
-        id: person.id,
-        own,
-        version: draft.version,
-        role: draft.selection === "suspended" ? person.workshop_role : draft.selection,
-        suspended: draft.selection === "suspended",
-        printerIds: draft.selection === "user" ? draft.printerIds : [],
-      });
-    },
   });
 }
 
+function proposal(
+  { draft, person, own, hasPrinters }: Editor,
+  printers: readonly Printer[] | undefined,
+): AccessChange | undefined {
+  const { selection, scope, version } = draft;
+  if (selection === "suspended" && person.suspended) return;
+  let printerIds: Person["printer_ids"] = [];
+  if (hasPrinters && selection === "user") {
+    if (scope === "choose") return;
+    if (scope === "all") printerIds = null;
+    else if (scope !== "none") {
+      if (!scope.length || !printers || invalidSelection(scope, printers)) return;
+      printerIds = scope;
+    }
+  }
+  return {
+    kind: "access",
+    id: person.id,
+    name: person.name,
+    own,
+    version,
+    role: selection === "suspended" ? person.workshop_role : selection,
+    suspended: selection === "suspended",
+    printerIds,
+  };
+}
+
 function editGrant(form: Editor) {
-  const { person, own, busy, draft, changed, close, save } = form;
+  const { person, busy, draft, changed, close, printers } = form;
+  const choices = printers?.status === "ready" && !printers.refreshing ? printers.data : undefined;
+  const change = proposal(form, choices);
+  const review = (event: Event) => {
+    if (change && !busy) form.review(event, accessReview(person, change, form.hasPrinters, choices));
+  };
   return html`
     <fieldset ?disabled=${busy} class="settings-page-people-editor">
       <legend>Access for ${person.name}</legend>
@@ -113,12 +133,10 @@ function editGrant(form: Editor) {
           <option value="suspended" ?selected=${draft.selection === "suspended"}>Suspended</option>
         </select>
       </label>
-      ${scope(form)}
-      <p>Saving signs ${own ? "you" : person.name} out and revokes outstanding codes.</p>
-      ${draft.notice ? html`<p class="banner" role="alert" data-code=${draft.notice.code}>${draft.notice.message}</p>` : nothing}
+      ${scope(form, choices)}
       <div class="settings-page-people-row-actions">
         <button type="button" data-action="secondary" @click=${close}>Cancel</button>
-        <button type="button" data-action="primary" @click=${save}>${busy ? "Saving…" : "Save access"}</button>
+        <button type="button" data-action="primary" ?disabled=${!change} @click=${review}>Review access</button>
       </div>
     </fieldset>`;
 }
@@ -127,58 +145,78 @@ function chooseRole(event: Event, draft: Draft, changed: () => void) {
   const value = event.currentTarget instanceof HTMLSelectElement ? event.currentTarget.value : "";
   if (value !== "admin" && value !== "user" && value !== "suspended") return;
   draft.selection = value;
+  draft.scope = "choose";
   changed();
 }
 
-function scope(form: Editor) {
+function scope(form: Editor, choices: readonly Printer[] | undefined) {
   switch (form.draft.selection) {
     case "suspended":
-      return html`<p>Cannot sign in until access is restored.</p>`;
+      return html`<p>${form.person.suspended ? "Choose a new role to restore access. Previous assignments won’t be restored." : "Cannot sign in until access is restored."}</p>`;
     case "admin":
       return html`<p>${
         form.hasPrinters ? "Can manage people, equipment and all local printers." : "Can manage people and settings."
       }</p>`;
     case "user":
-      return form.hasPrinters ? printerScope(form) : nothing;
+      return form.hasPrinters ? printerScope(form, choices) : nothing;
     default:
       return form.draft.selection satisfies never;
   }
 }
 
-function printerScope(form: Editor) {
-  const { draft, changed } = form;
-  const ids = draft.printerIds;
-  const chooseAll = () => {
-    draft.printerIds = ids === null ? [] : null;
-    changed();
-  };
+function printerScope(form: Editor, choices: readonly Printer[] | undefined) {
+  const { draft, changed, person } = form;
+  const { scope } = draft;
+  const option = (label: string, value: "all" | "selected" | "none") => html`
+    <label class="settings-page-people-option">
+      <input type="radio" class="settings-page-people-radio" name="printers-${person.id}" value=${value}
+        .checked=${value === "selected" ? typeof scope !== "string" : value === scope}
+        @change=${() => {
+          draft.scope = value === "selected" ? [] : value;
+          changed();
+        }}>${label}
+    </label>`;
   return html`
-    <label class="checkbox"><input type="checkbox" .checked=${ids === null} @change=${chooseAll}>
-      All local printers, including future printers</label>
-    ${ids === null ? nothing : printerChoices(ids, form)}`;
+    <fieldset class="settings-page-people-editor">
+      <legend>Printer access</legend>
+      <p>Choose which local printers ${person.name} can operate. Shared printers can still be monitored.</p>
+      ${option(allPrinters, "all")}
+      ${option("Only these printers", "selected")}
+      ${typeof scope === "string" ? nothing : printerChoices(scope, form, choices)}
+      ${option("No printers", "none")}
+    </fieldset>`;
 }
 
-function printerChoices(ids: readonly string[], { draft, printers, changed }: Editor) {
-  const data = printers?.status === "ready" || printers?.status === "failed" ? printers.data : undefined;
+function invalidSelection(ids: readonly string[], printers: readonly Printer[]) {
+  const available = new Set(printers.map(({ id }) => id));
+  return ids.some((id) => !available.delete(id));
+}
+
+function printerChoices(
+  ids: readonly string[],
+  { draft, printers, changed }: Editor,
+  choices: readonly Printer[] | undefined,
+) {
+  if (printers?.status === "failed")
+    return html`<p class="banner" role="alert" data-code="printers_unread">Could not load printers. Reopen to try again.</p>`;
+  if (!choices) return html`<p role="status">Loading printers…</p>`;
+  if (invalidSelection(ids, choices))
+    return html`<p class="banner" role="alert" data-code="printers_missing">Assigned printers don’t match the current list.</p>
+      <button type="button" data-action="secondary" @click=${() => {
+        draft.scope = [];
+        changed();
+      }}>Choose printers again</button>`;
   return html`
-      ${ids.length ? nothing : html`<p>No printers selected. This User can monitor printers but cannot operate them.</p>`}
-      ${
-        printers?.status === "failed"
-          ? html`<p class="banner" role="alert" data-code="printers_unread">Could not load printers. Reopen to try again.</p>`
-          : nothing
-      }
-      ${
-        data
-          ? data.map(
-              ({ id, name }) => html`<label class="checkbox">
-        <input type="checkbox" .checked=${ids.includes(id)} @change=${() => {
-          draft.printerIds = ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id];
-          changed();
-        }}>
-        ${name}
-      </label>`,
-            )
-          : nothing
-      }
-      `;
+      <p>${ids.length ? "Printers added later are not included." : "Select at least one printer or choose No printers."}</p>
+      ${choices.map(
+        ({ id, name }) => html`<div class="settings-page-people-printer">
+          <label class="checkbox">
+            <input type="checkbox" .checked=${ids.includes(id)} @change=${() => {
+              draft.scope = ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id];
+              changed();
+            }}>
+            ${name}
+          </label>
+        </div>`,
+      )}`;
 }
