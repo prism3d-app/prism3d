@@ -33,12 +33,13 @@ export function drawing(
   input: SketchInput,
   outline?: FaceOutline,
   step?: Step,
-  tool: PathTool = "arc",
+  tool?: PathTool,
 ): Placed {
   const shared = drawingBase(open, input, outline, step);
   if (input.shape === "path") {
+    // A reopened path carries on with the kind of segment it ends in.
     return {
-      mode: { ...shared, phase: "path", input, tool, fields: {} },
+      mode: { ...shared, phase: "path", input, tool: tool ?? input.segments.at(-1)?.kind ?? "arc", fields: {} },
       focus: step ? pathFinish : pathStart,
     };
   }

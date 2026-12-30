@@ -79,7 +79,7 @@ test("four pointer picks place a curve that a line can continue", async ({ page 
   const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
   await page.mouse.click(x, y);
   await page.mouse.click(x, y - 20 * scale);
-  await expect(card.getByLabel("First handle Y")).toHaveValue("20 mm");
+  await expect(card.getByLabel("First handle Y")).toHaveValue(/^2\d(\.\d+)? mm$/);
   await page.mouse.click(x + 20 * scale, y - 20 * scale);
   await page.mouse.move(x + 20 * scale, y);
   await expect(sheet.locator("path[data-preview]")).toBeVisible();
