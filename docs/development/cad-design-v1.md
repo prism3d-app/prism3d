@@ -573,9 +573,10 @@ No command holds code, a file path or an address. A command that adds a file nam
 At the [history boundary](../../apps/cad/web/src/design/history.ts), the caller can supply a
 map of digest to bytes alongside a command. This is not part of command JSON or the state
 published to the page. The final design of a group must reference each supplied digest in
-an `attachment` field, including in nested lists and disabled steps. Each new reference must
-resolve from the current revision or the supplied map. An unrelated edit need not repair an
-already missing file. Unknown steps still prevent editing.
+an `attachment` field, including in nested lists and disabled steps. Each step's new source
+dependencies must resolve from the current revision or the supplied map. A step can keep a
+dependency on an already missing digest even when its list index changes. Unknown steps
+still prevent editing.
 
 Copy and verify the supplied bytes before accepting the edit. A mismatched or unused input
 is `invalid`; a new dangling reference is `not-found`. Bound an incoming batch and the

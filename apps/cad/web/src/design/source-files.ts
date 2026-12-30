@@ -112,7 +112,7 @@ export class Sources {
     for (const { digest, step, field } of attachments(design, this.types)) {
       const bytes = current.files.get(digest) ?? added.get(digest);
       if (bytes) files.set(digest, bytes);
-      else if (!this.#wasMissing(current.design, step, field, digest)) return refuse({ code: "not-found", field });
+      else if (!this.#wasMissing(current.design, step, digest)) return refuse({ code: "not-found", field });
       pending.delete(digest);
     }
     if (pending.size) return invalid("files");
@@ -120,13 +120,9 @@ export class Sources {
     return accept({ design, files });
   }
 
-  #wasMissing(design: Design, id: string, field: string, digest: string) {
+  // A step can keep depending on the same missing source even if a list edit moves its index.
+  #wasMissing(design: Design, id: string, digest: string) {
     const old = design.steps.find((step) => step.id === id);
-    return (
-      old &&
-      this.types
-        .leaves(old)
-        .some((leaf) => leaf.kind === "attachment" && leaf.field === field && leaf.digest === digest)
-    );
+    return old && this.types.leaves(old).some((leaf) => leaf.kind === "attachment" && leaf.digest === digest);
   }
 }

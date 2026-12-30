@@ -161,9 +161,10 @@ test("missing nested input, payload mismatch, unrelated bytes, stale state and f
     refusal: { code: "invalid", field: "files" },
   });
   expect(history.run(change, 2, "agent", files(mask))).toEqual({ ok: false, refusal: { code: "changed", state: 4 } });
-  expect(history.run({ type: "group", commands: [change, { type: "unknown" }] }, 4, "person", files(mask)).ok).toBe(
-    false,
-  );
+  expect(history.run({ type: "group", commands: [change, { type: "unknown" }] }, 4, "person", files(mask))).toEqual({
+    ok: false,
+    refusal: { code: "invalid", field: "type", command: 1 },
+  });
   expect(history.state).toBe(before);
   expect(history.capture().files).toEqual(files(first));
   history.redo();
@@ -213,6 +214,40 @@ test("a pre-existing missing source is repairable; an opaque package file surviv
   expect(history.capture().files).toEqual(files(mask, next));
   history.undo();
   expect(history.capture().files).toEqual(files(mask));
+});
+
+test("a missing dependency can shift list index but cannot be introduced into a different step", () => {
+  const source = digestOf(first);
+  const missing = { mask: digestOf(mask) };
+  const original = {
+    ...EMPTY_DESIGN,
+    steps: [
+      {
+        ...add(first),
+        type: "surface",
+        madeBy: "person",
+        enabled: true,
+        version: 1,
+        input: { source, layers: [{ mask: digestOf(next) }, missing] },
+      },
+    ],
+  } as const;
+  const history = open(original, files(first, next));
+  const input = { source, layers: [missing] };
+  expect(history.run({ ...edit(first), input }, 1, "person")).toEqual({ ok: true, value: [] });
+  expect(history.capture()).toEqual({
+    design: { ...original, steps: [{ ...original.steps[0], input }] },
+    files: files(first),
+  });
+  const absent = "0".repeat(64);
+  expect(history.run({ ...edit(first), input: { source, layers: [{ mask: absent }] } }, 2, "person")).toEqual({
+    ok: false,
+    refusal: { code: "not-found", field: "input.layers.0.mask" },
+  });
+  expect(history.run({ ...add(first), id: "s_other", input }, 2, "agent")).toEqual({
+    ok: false,
+    refusal: { code: "not-found", field: "input.layers.0.mask" },
+  });
 });
 
 test("unknown steps and their attachments are preserved read-only", () => {
