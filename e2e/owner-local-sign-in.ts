@@ -92,22 +92,24 @@ async function signOut(page: Page, phone: boolean) {
 async function returnAfterDeadline(page: Page, origin: string, profile: string) {
   // Accelerate only the browser warning. The Host tests use genuinely aged
   // records. Here a real sign-out ends authority before the browser rechecks.
-  await page.route(
-    `**${timing}`,
-    async (route) => {
-      const response = await route.fetch();
-      const session = await response.json();
-      expect(session.mode).toBe("shared");
-      const now = Date.parse(response.headers()["date"] ?? "");
-      await route.fulfill({ response, json: { ...session, idle_deadline: new Date(now + 90_000).toISOString() } });
-    },
-    { times: 1 },
-  );
+  // Initial navigation and focus can each refresh timing. Keep the same
+  // displayed deadline for every read until this shared visit ends.
+  let deadline: string | undefined;
+  await page.route(`**${timing}`, async (route) => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const session = await response.json();
+    expect(session.mode).toBe("shared");
+    const now = Date.parse(response.headers()["date"] ?? "");
+    deadline ??= new Date(now + 90_000).toISOString();
+    await route.fulfill({ response, json: { ...session, idle_deadline: deadline } });
+  });
   await expectLogin(page, bookmark);
   await signIn(page).click();
   await expect(page).toHaveURL(bookmark);
   await expect(page.getByRole("heading", { name: "Still there?" })).toBeVisible();
   expect(await admin(page)).toBe(profile);
+  await page.unroute(`**${timing}`);
   const ended = await page.request.post("/logout", { headers: { Origin: origin }, maxRedirects: 0 });
   expect(ended.status()).toBe(303);
   await page.clock.fastForward(91_000);
