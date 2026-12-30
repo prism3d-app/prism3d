@@ -8,6 +8,8 @@ use crate::cookie::LOGIN_SECONDS;
 
 pub const SESSION_COOKIE: &str = "prism3d_session";
 pub const LOGIN_COOKIE: &str = "prism3d_login";
+pub(crate) const INVITE_RETURN_COOKIE: &str = "prism3d_invite_return";
+pub(crate) const INVITE_RETURN_PATH: &str = "/login/invite/return";
 pub const CEREMONY_COOKIE: &str = "prism3d_passkey";
 pub const SETUP_COOKIE: &str = "prism3d_setup";
 
@@ -37,6 +39,15 @@ pub fn set_login(value: &str, public_url: &str) -> String {
         "; SameSite=Lax"
     };
     format!("{LOGIN_COOKIE}={value}; HttpOnly; Path=/; Max-Age={LOGIN_SECONDS}{same_site}")
+}
+
+pub(crate) fn invite_return(value: Option<&str>, public_url: &str) -> String {
+    let age = if value.is_some() { LOGIN_SECONDS } else { 0 };
+    format!(
+        "{INVITE_RETURN_COOKIE}={}; HttpOnly; SameSite=Lax; Path={INVITE_RETURN_PATH}; Max-Age={age}{}",
+        value.unwrap_or_default(),
+        secure(public_url)
+    )
 }
 
 pub(crate) fn set_session(issued: &Issued, public_url: &str) -> String {
@@ -94,7 +105,13 @@ mod tests {
 
     #[test]
     fn credentials_must_be_unique_even_across_cookie_headers() {
-        for name in [SESSION_COOKIE, LOGIN_COOKIE, CEREMONY_COOKIE, SETUP_COOKIE] {
+        for name in [
+            SESSION_COOKIE,
+            LOGIN_COOKIE,
+            CEREMONY_COOKIE,
+            SETUP_COOKIE,
+            INVITE_RETURN_COOKIE,
+        ] {
             let mut headers = HeaderMap::new();
             headers.insert(
                 header::COOKIE,
@@ -136,12 +153,19 @@ mod tests {
     }
 
     #[test]
-    fn passkey_state_is_cleared_on_the_same_path() {
+    fn enrollment_state_is_cleared_on_the_same_path() {
         for (origin, suffix) in [
             ("https://workshop.example", "; Secure"),
             ("http://localhost:8080", ""),
         ] {
             for (value, age) in [(Some("abc"), 300), (None, 0)] {
+                assert_eq!(
+                    invite_return(value, origin),
+                    format!(
+                        "prism3d_invite_return={}; HttpOnly; SameSite=Lax; Path=/login/invite/return; Max-Age={age}{suffix}",
+                        value.unwrap_or_default()
+                    )
+                );
                 assert_eq!(
                     setup_cookie(value, origin),
                     format!(

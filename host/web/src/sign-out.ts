@@ -28,6 +28,10 @@ function channel() {
  * still fail or race a sibling tab's request with the old cookie. */
 export function announceSignOut() {
   if (location.search !== "?stay=1") return;
+  notifySignOut();
+}
+
+export function notifySignOut() {
   const sender = channel();
   sender?.postMessage(signedOut);
   sender?.close();

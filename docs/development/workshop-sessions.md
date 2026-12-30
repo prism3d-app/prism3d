@@ -91,6 +91,30 @@ direct proof. Verify any required passkey **in the same enrollment** before
 consuming the code. Cancellation must not leave a partial provider link.
 Keep at least one direct-proof method. Offer a personal backup after setup or joining.
 
+### Invitation links
+
+`POST /api/people/invites` returns the manual code, expiry, ID and a link built
+from the configured public origin, never a request header. If the origin is
+unavailable the link is null. The pending list has no code or link. Treat the
+whole link as a secret: the fragment contains the same code, not a second
+credential.
+
+`GET /login/invite` always serves the public sign-in page in a release, even
+with a current session or one configured provider. Do not redirect this GET:
+browsers can carry the fragment to the next page. Remove the fragment before
+network activity, check the configured origin and send the code only in the
+body of a same-origin POST. `POST /login/invite` reports whether the invitation
+can be used or this browser is already signed in. It never issues a session,
+reserves the code or changes the roster. A withdrawn or spent code is
+indistinguishable from an unknown one.
+
+Check again at enrollment. A passkey or provider invitation cannot replace
+a session that appeared during the prompt. A cross-site provider form POST
+can omit the browser’s `SameSite=Lax` session cookie. For that return, the
+Host carries the response in a short-lived, path-scoped HttpOnly cookie and
+redirects to `GET /login/invite/return` for the session check. The original
+provider state, browser binding, expiry and single-use checks still apply.
+
 ### Configured provider setup
 
 The Host binds the code purpose before the provider redirect. For first setup,

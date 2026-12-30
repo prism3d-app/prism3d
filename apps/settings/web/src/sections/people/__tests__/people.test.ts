@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, setSystemTime, test } from "bun:test";
 import type { FetchApi } from "@prism3d/shared/runtime";
 import { fireEvent, waitFor, waitForElementToBeRemoved, within } from "@testing-library/dom";
 import type { SectionContext } from "../../../../../../../shared/web/src/settings";
@@ -18,7 +18,10 @@ import {
 import { SettingsPeople } from "../people";
 import { type Invite, type Person, roster } from "../roster";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setSystemTime();
+});
 
 function settings(
   fetch: FetchApi,
@@ -414,7 +417,8 @@ test("a failed rename keeps the draft and a successful retry shows the saved pas
 });
 
 test("a confirmed invite withdrawal removes the one-time code even when refreshing fails", async () => {
-  const issued = { id: "invite-a", code: "ABCD-EFGH-JKLM", expires_at: "2026-12-20T12:00:00Z" };
+  setSystemTime(new Date(created));
+  const issued = { id: "invite-a", code: "ABCD-EFGH-JKLM", link: null, expires_at: "2026-12-08T12:00:00Z" };
   const invite = { id: issued.id, expires_at: issued.expires_at, created_at: created };
   let open = false;
   let failed = false;
@@ -848,6 +852,7 @@ test.each([
   { button: "Create invite code", path: "/api/people/invites", expected: "unread_invite" },
   { button: "Add a device", path: "/api/people/device-code", expected: "unread_code" },
 ])("a malformed creation reply from $path does not reveal any code", async ({ button, path, expected }) => {
+  setSystemTime(new Date("2026-11-30T12:00:00Z"));
   const open: Invite[] = [];
   const personal = expected === "unread_code";
   mount(
@@ -866,14 +871,15 @@ test.each([
 });
 
 test("an invite that disappeared after an unconfirmed withdrawal no longer exposes its one-time code", async () => {
-  const invite = { id: "invite-a", expires_at: created, created_at: created };
+  setSystemTime(new Date(created));
+  const invite = { id: "invite-a", expires_at: "2026-12-08T12:00:00Z", created_at: created };
   let open = false;
   mount(
     settings(async (url, init) => {
       if (url === "/api/people") return list([ada, grace], open ? [invite] : []);
       if (url === "/api/people/invites" && init.method === "POST") {
         open = true;
-        return Response.json({ ...invite, code: "JOIN-FIXTURE" }, { status: 201 });
+        return Response.json({ ...invite, code: "JOIN-FIXTURE", link: null }, { status: 201 });
       }
       if (url === "/api/people/invites/invite-a" && init.method === "DELETE") {
         open = false;
@@ -885,25 +891,26 @@ test("an invite that disappeared after an unconfirmed withdrawal no longer expos
   await click("Create invite code");
   expect((await screen.findByRole("status")).dataset["code"]).toBe("invite");
   await click("Withdraw");
-  expect((await screen.findByRole("alert")).dataset["code"]).toBe("unconfirmed");
+  expect((await screen.findByRole("alert")).dataset["code"]).toBe("withdraw_unconfirmed");
   await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
   expect(screen.queryByRole("article", { name: "Invite code" })).toBeNull();
 });
 
 test("a lost invite response refreshes the roster without inventing a code", async () => {
+  setSystemTime(new Date(created));
   let invites: Invite[] = [];
   mount(
     settings(async (url, init) => {
       if (url === "/api/people") return list([ada, grace], invites);
       if (url === "/api/people/invites" && init.method === "POST") {
-        invites = [{ id: "invite-uncertain", created_at: created, expires_at: created }];
+        invites = [{ id: "invite-uncertain", created_at: created, expires_at: "2026-12-08T12:00:00Z" }];
         throw new Error("Disconnected");
       }
       return status(404);
     }),
   );
   await click("Create invite code");
-  expect((await screen.findByRole("alert")).dataset["code"]).toBe("unconfirmed");
+  expect((await screen.findByRole("alert")).dataset["code"]).toBe("invite_unconfirmed");
   await screen.findByRole("article", { name: "Invite code" });
   expect(screen.queryByRole("status")).toBeNull();
 });

@@ -34,12 +34,33 @@ async fn enrolling_from_a_signed_in_browser_does_not_replace_its_session() {
             .await,
         Err(EnrollmentError::AlreadySignedIn)
     ));
+    let original = before.profile_id;
     assert_eq!(
         checked_session(&world.host, &headers).await.unwrap(),
         Some(before)
     );
     assert_eq!(world.counts().await, (2, 1, 1, 1));
     assert!(world.has_code(OTHER_INVITE).await);
+
+    // The row can outlive its grant. Only an admitted session blocks enrollment.
+    let revise = Query::update()
+        .table("profiles")
+        .value("access_version", 1_i64)
+        .and_where(Expr::col("id").eq(original))
+        .take();
+    query_pool!(&world.host.pool, revise, query_with, execute).unwrap();
+    assert_eq!(checked_session(&world.host, &headers).await.unwrap(), None);
+    let joined = second
+        .complete(&world.host, &b, &world.browser, &world.tab, &headers)
+        .await
+        .unwrap();
+    let current = cookie(&joined.into_set_cookie());
+    let after = checked_session(&world.host, &current)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_ne!(after.profile_id, original);
+    assert!(!world.has_code(OTHER_INVITE).await);
 }
 
 #[tokio::test]

@@ -106,6 +106,7 @@ Default deny, including on the first request of an empty installation. The propo
 On a local sign-in host allow only these pre-session operations:
 
 - Host: `GET /login`, `GET /login/return/{*page}`, `GET /api/sign-in` (setup needed, supported methods and their public choices only), and idempotent `POST /logout`. No account search, names, roles, provider secrets or installation contents.
+- Host: `GET /login/invite` serves the self-contained invitation document without redirecting. Same-origin `POST /login/invite` checks eligibility without consuming the code. Only an authenticated caller can see their own display name. `GET /login/invite/return` resumes a browser-bound provider form callback; it cannot begin a new enrollment. See [setup and invitations](workshop-sessions.md#setup-and-invitations).
 - Host: `GET /login/start`, `POST /login/join`, the configured provider callback (`GET` or form `POST`), and the passkey `POST` pairs under `/login/passkey`, `/login/passkey/join` and `/login/passkey/add` (options and completion). No wildcard exemption for `/login/*` or `/api/session/*`.
 - Non-sensitive liveness probes. The sign-in document is self-contained. Neither a generic asset prefix nor a missing path permits serving the release document. The self-contained OBS renderer and scoped integration endpoints below are not workshop pages.
 

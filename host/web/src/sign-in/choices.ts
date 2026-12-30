@@ -3,7 +3,13 @@ import type { SignInChoice, SignInChoices } from "./flow";
 /** The pre-session read, which is not cached across visits or shared with signed-in apps. */
 export async function readChoices(signal: AbortSignal): Promise<SignInChoices | null> {
   try {
-    const response = await fetch("/api/sign-in", { credentials: "same-origin", cache: "no-store", signal });
+    const response = await fetch("/api/sign-in", {
+      mode: "same-origin",
+      credentials: "same-origin",
+      cache: "no-store",
+      redirect: "error",
+      signal,
+    });
     if (!response.ok) return null;
     const body: unknown = await response.json();
     return isChoices(body) ? body : null;

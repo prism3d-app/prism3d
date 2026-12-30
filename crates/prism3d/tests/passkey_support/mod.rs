@@ -49,6 +49,7 @@ impl Browser {
             .join("; ");
         let response = common::client()
             .post(format!("{}{path}", self.app_url))
+            .header("origin", &self.origin)
             .header("cookie", cookie)
             .json(body)
             .send()

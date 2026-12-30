@@ -2,6 +2,8 @@
 //! signatures, the way a browser's passkey would.
 
 mod common;
+#[path = "passkeys/invitations.rs"]
+mod invitations;
 mod passkey_support;
 
 use common::Options;

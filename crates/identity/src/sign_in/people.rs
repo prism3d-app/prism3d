@@ -220,6 +220,7 @@ struct NewInvite {
     id: Uuid,
     /// Shown once. Only its hash is kept.
     code: String,
+    link: Option<String>,
     expires_at: DateTime<Utc>,
 }
 
@@ -280,6 +281,7 @@ async fn create_invite(
         StatusCode::CREATED,
         Json(NewInvite {
             id,
+            link: super::invitation::link(&state.public_url, &code),
             code,
             expires_at,
         }),

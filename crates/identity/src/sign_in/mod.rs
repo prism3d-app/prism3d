@@ -16,6 +16,7 @@ mod browser;
 mod devices;
 mod flow;
 mod hosted;
+mod invitation;
 mod jwks;
 mod login;
 mod logout;
@@ -115,6 +116,7 @@ fn routes_with_exchange(host: Host, exchange: Router<Host>) -> Router {
             require_session,
         ));
     login::routes()
+        .merge(invitation::routes())
         .merge(passkeys::routes())
         .merge(exchange)
         .merge(session::routes())

@@ -37,7 +37,10 @@ export const messages = {
   unconfirmed: "The connection dropped, so the change could not be confirmed. The list shows what was saved.",
   last_passkey: "Add another passkey before removing this one.",
   bad_label: "A passkey's name needs 1 to 60 characters.",
-  unread_invite: "The invite was made, but its code could not be shown. Withdraw it and make another.",
+  unread_invite:
+    "The invitation was made, but its details couldn’t be shown. Check People and withdraw it before making another.",
+  invite_unconfirmed: "The workshop didn’t confirm creation. The invitation may be pending.",
+  withdraw_unconfirmed: "The workshop didn’t confirm withdrawal. The invitation may still work.",
   unread_code: "The code was made, but it could not be shown. Make another.",
   fresh_sign_in: "Sign out, then sign in again with your passkey and choose Remember this browser.",
 };
@@ -67,6 +70,8 @@ function notice(code: keyof typeof messages, reload = false): Result {
 export function unknownChange(change: Change): Result {
   if (change.kind === "access" || (change.kind === "remove" && change.target === "profile"))
     return problem(change, "unconfirmed");
+  if (change.kind === "invite") return notice("invite_unconfirmed", true);
+  if (change.kind === "remove" && change.target === "invite") return notice("withdraw_unconfirmed", true);
   return notice("unchanged");
 }
 
@@ -75,15 +80,16 @@ function command(change: Change): [string, Omit<RequestInit, "signal" | "credent
   const headers = { "Content-Type": "application/json" };
   switch (change.kind) {
     case "invite":
-      return ["people/invites", { method: "POST" }];
+      return ["people/invites", { method: "POST", mode: "same-origin", redirect: "error" }];
     case "device":
       return ["people/device-code", { method: "POST" }];
     case "recovery":
       return [`people/${id}/recovery-code`, { method: "POST" }];
     case "remove": {
       if (change.target === "profile") return [`people/${id}?version=${change.version}`, { method: "DELETE" }];
-      const prefix = { invite: "people/invites", passkey: "people/passkeys" };
-      return [`${prefix[change.target]}/${id}`, { method: "DELETE" }];
+      if (change.target === "invite")
+        return [`people/invites/${id}`, { method: "DELETE", mode: "same-origin", redirect: "error" }];
+      return [`people/passkeys/${id}`, { method: "DELETE" }];
     }
     case "rename":
       return [`people/passkeys/${id}`, { method: "PATCH", headers, body: JSON.stringify({ label: change.label }) }];
@@ -107,17 +113,15 @@ function command(change: Change): [string, Omit<RequestInit, "signal" | "credent
 }
 
 async function issueCode(change: IssueChange, response: Response): Promise<Result> {
-  if (response.status === 201) return issued(change, await json(response));
-  if (change.kind === "invite") return notice("unchanged");
   if (response.status === 403) return notice("fresh_sign_in");
-  if (response.status === 404) return { kind: "reload" };
-  return notice("unchanged");
-}
-
-function issued(change: IssueChange, data: unknown): Result {
   if (change.kind === "invite") {
-    return newInvite(data) ? { kind: "invite", data } : notice("unread_invite", true);
+    if (response.status !== 201) return unknownChange(change);
+    const data = await newInvite(response, window.location);
+    return data ? { kind: "invite", data } : notice("unread_invite", true);
   }
+  if (response.status === 404) return { kind: "reload" };
+  if (response.status !== 201) return notice("unchanged");
+  const data = await json(response);
   return personalCode(data) ? { kind: "code", data } : notice("unread_code");
 }
 
@@ -130,6 +134,7 @@ async function write(change: Change, { request }: RequestContext): Promise<Resul
     return profileProblem(response, change);
   }
   if (change.kind === "remove") return removed(response, change);
+  if (!response && change.kind === "invite") return unknownChange(change);
   if (!response) return notice("unconfirmed", true);
   if (change.kind === "rename") return renamed(response.status);
   return issueCode(change, response);
@@ -145,11 +150,10 @@ async function removed(response: Response | null, change: Removal): Promise<Resu
   const status = response?.status;
   if (status === 204 || status === 404) return { kind: "done" };
   if (change.target === "profile") return profileProblem(response, change);
+  if (status === 403) return notice("fresh_sign_in");
+  if (change.target === "invite") return notice("withdraw_unconfirmed", true);
   if (!status) return notice("unconfirmed", true);
-  if (change.target === "passkey") {
-    if (status === 409) return notice("last_passkey");
-    if (status === 403) return notice("fresh_sign_in");
-  }
+  if (status === 409) return notice("last_passkey");
   return notice("unchanged");
 }
 
@@ -184,6 +188,7 @@ function without(list: Roster, target: Removal["target"], id: string): Roster {
 
 export const changeRoster: Mutation<Change, Result> = {
   owner: host,
+  transient: true,
   record: () => roster.key,
   write,
   effects(result, change, cache) {
