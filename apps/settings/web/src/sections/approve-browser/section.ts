@@ -39,12 +39,15 @@ export class SettingsApproveBrowser extends LocalSettingsSection {
     this.stop();
     this.lease = lease;
     this.state = { kind: "entry" };
-    if (this.code && lease?.session.remembered && (!previous || previous.session === lease.session)) {
-      const { code } = this;
-      void this.updateComplete.then(() => {
-        if (this.isCurrent(lease) && lease === this.lease && this.code === code) void this.lookup(code);
-      });
-    }
+    if (lease?.session.remembered && (!previous || previous.session === lease.session)) this.reviewScan(lease);
+  }
+
+  private reviewScan(lease: SectionSession) {
+    const { code } = this;
+    if (!code) return;
+    void this.updateComplete.then(() => {
+      if (this.isCurrent(lease) && lease === this.lease && this.code === code) void this.lookup(code);
+    });
   }
 
   private leave = () => {

@@ -77,6 +77,24 @@ async function personal(browser: Browser, baseURL: string, owner: Page, profile:
   }
 }
 
+async function cancelled(browser: Browser, baseURL: string, owner: Page) {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const page = await context.newPage();
+    const code = await request(page, "Sign in this time only");
+    await owner.goto(approval);
+    await submitWithCode(owner.getByRole("button", { name: "Continue" }), code);
+    await expect(owner.getByRole("heading", { name: "Check before you approve" })).toBeVisible();
+    await page.getByRole("button", { name: "Cancel request" }).click();
+    await expect(page.getByRole("button", { name: "Approve from another browser" })).toBeVisible();
+    await owner.getByRole("button", { name: "Approve with your passkey" }).click();
+    await expect(owner.getByRole("alert")).toHaveAttribute("data-code", "ended");
+    expect((await page.request.get(permissions)).status()).toBe(401);
+  } finally {
+    await context.close();
+  }
+}
+
 export async function browserPairing(browser: Browser, baseURL: string, owner: Page, profile: string) {
   const initial = await owner.request.get("/api/people?scope=self");
   expect(initial.status()).toBe(200);
@@ -89,4 +107,5 @@ export async function browserPairing(browser: Browser, baseURL: string, owner: P
   await personal(browser, baseURL, owner, profile);
   const afterPersonal = await owner.request.get("/api/people?scope=self");
   expect((await afterPersonal.json()).people[0].passkeys).toHaveLength(before.passkeys.length + 1);
+  await cancelled(browser, baseURL, owner);
 }
