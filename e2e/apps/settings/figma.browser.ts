@@ -7,7 +7,7 @@ import { openSettings } from "./fixture";
 // Printer grants and the two sensor types depend on release membership. Supply
 // only that public route input; no peer app or contributed section is mounted.
 async function includeOwners(page: Page, ...owners: ("printers" | "filament")[]) {
-  await page.route("**/api/printers", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/printers", (route) => route.fulfill({ json: [{ id: "bench", name: "Bench" }] }));
   await page.evaluate((ids) => {
     const route = document.querySelector<SettingsRoute>("settings-page");
     if (!route?.settingsContext) throw new Error("Settings route is not ready");
@@ -42,7 +42,7 @@ test("User access matches the Figma actions and checkbox", async ({ page }) => {
     workshop_role: "user",
     suspended: false,
     access_version: 1,
-    printer_ids: null,
+    printer_ids: ["bench"],
     sign_ins: [],
     passkeys: [],
   };
@@ -52,12 +52,12 @@ test("User access matches the Figma actions and checkbox", async ({ page }) => {
   await openSettings(page, "admin");
   await includeOwners(page, "printers");
   await page.getByRole("button", { name: "Change access for Rowan" }).click();
-  // The grant editor pairs plain shared buttons with a native all-printers checkbox.
+  // Only an explicit selection displays the per-printer checkboxes.
   const access = page.getByRole("group", { name: "Access for Rowan" });
   await checkControls(page, "settings-people", {
-    primary: access.getByRole("button", { name: "Save access" }),
+    primary: access.getByRole("button", { name: "Review access" }),
     secondary: access.getByRole("button", { name: "Cancel" }),
-    checkbox: access.getByRole("checkbox", { name: "All local printers, including future printers" }),
+    checkbox: access.getByRole("checkbox", { name: "Bench" }),
   });
 });
 

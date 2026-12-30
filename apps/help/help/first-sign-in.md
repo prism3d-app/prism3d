@@ -56,4 +56,4 @@ An Admin chooses **Create invite code** in **People**. Give it privately to one 
 - An invite creates a **User**. Users can update stock, monitor shared printers and watch their shared cameras. Operating a printer needs separate permission.
 - **Admins** also manage people, equipment and shared connections. Keep at least one Admin who can sign in. Neither role gives you someone else's private files.
 
-In **People**, choose **Change access** for the person. For a User, check whether access includes future printers. Clear the all-printers option and select none for monitoring without printer controls. **Save access** signs the person out and revokes outstanding codes. Have them sign in again and check their access without sending a printer command.
+In **People**, choose **Change access** for the person. For a User, check whether access includes future printers. Choose no printers for monitoring without printer controls. Choose **Review access** and compare the changes before saving. **Save access** signs the person out and revokes outstanding codes. Have them sign in again and check their access without sending a printer command.
