@@ -14,8 +14,17 @@ const local = {
   updated_at: cloud.updated_at,
 };
 const providerRoster = () => Response.json({ providers: [cloud, local], keeps_keys: true });
-const cloudModel = { id: "cloud-vision", name: "Cloud vision" };
-const localModel = { id: "local-vision", name: "Local vision" };
+const cloudModel = {
+  id: "cloud-vision",
+  name: "Cloud vision",
+  capabilities: { images: true, tools: null, streaming: null },
+};
+// Invoice reading can still choose a model unsuitable for the CAD agent.
+const localModel = {
+  id: "local-vision",
+  name: "Local vision",
+  capabilities: { images: true, tools: false, streaming: false },
+};
 const on = ({ kind, address, shared, id }: typeof cloud | typeof local, model: string) => ({
   kind,
   address,

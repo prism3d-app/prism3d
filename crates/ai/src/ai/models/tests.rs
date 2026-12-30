@@ -1,6 +1,7 @@
 use serde_json::Value;
 use serde_json::json;
 
+use super::Capabilities;
 use super::Kind;
 use super::Model;
 use super::anthropic;
@@ -14,6 +15,7 @@ fn model(id: &str, name: &str) -> Model {
     Model {
         id: id.to_string(),
         name: name.to_string(),
+        capabilities: Capabilities::default(),
     }
 }
 
@@ -30,8 +32,20 @@ fn anthropic_names_each_model_by_its_display_name_or_id() {
     assert_eq!(
         anthropic(&answer),
         Some(vec![
-            model("claude-opus-5-5", "Claude Opus 5.5"),
-            model("text-only", "text-only"),
+            Model {
+                capabilities: Capabilities {
+                    images: Some(true),
+                    ..Capabilities::default()
+                },
+                ..model("claude-opus-5-5", "Claude Opus 5.5")
+            },
+            Model {
+                capabilities: Capabilities {
+                    images: Some(false),
+                    ..Capabilities::default()
+                },
+                ..model("text-only", "text-only")
+            },
             model("older", "older"),
         ])
     );
@@ -49,6 +63,51 @@ fn an_openai_list_names_each_model_by_its_id_or_name() {
             model("gpt-5", "gpt-5"),
             model("qwen/qwen3-vl", "Qwen: Qwen3 VL"),
         ])
+    );
+}
+
+#[test]
+fn compatible_models_keep_distinct_image_tool_and_streaming_limits() {
+    let answer = json!({"data":[
+        {"id":"first", "architecture":{"input_modalities":["text","image"]},
+         "supported_parameters":["temperature"], "capabilities":{"streaming":true}},
+        {"id":"second", "architecture":{"input_modalities":["text"]},
+         "supported_parameters":["tools"], "capabilities":{"streaming":false}},
+        {"id":"unreported-vision", "capabilities":{"streaming":"false"},
+         "architecture":{"input_modalities":[null]}, "supported_parameters":[42]},
+        {"id":"local", "capabilities":{"tools":false, "vision":true}, "supported_parameters":[" "]},
+    ]});
+    let models = serde_json::to_value(openai(&answer).expect("list")).expect("serialize");
+    assert_eq!(
+        models[0]["capabilities"],
+        json!({"images":true, "tools":false, "streaming":true})
+    );
+    assert_eq!(
+        models[1]["capabilities"],
+        json!({"images":false, "tools":true, "streaming":false})
+    );
+    assert_eq!(
+        models[2]["capabilities"],
+        json!({"images":null, "tools":null, "streaming":null})
+    );
+    assert_eq!(
+        models[3]["capabilities"],
+        json!({"images":true, "tools":false, "streaming":null})
+    );
+}
+
+#[test]
+fn a_subscription_lists_only_visible_models_without_inventing_tool_support() {
+    let answer = json!({"models":[
+        {"slug":"visible", "visibility":"list", "input_modalities":["text"],
+         "supports_parallel_tool_calls":false},
+        {"slug":"hidden", "visibility":"hide", "input_modalities":["text","image"]},
+    ]});
+    let models = serde_json::to_value(super::chatgpt(&answer).expect("list")).expect("serialize");
+    assert_eq!(
+        models,
+        json!([{"id":"visible", "name":"visible",
+        "capabilities":{"images":false, "tools":null, "streaming":null}}])
     );
 }
 

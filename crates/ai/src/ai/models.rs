@@ -24,12 +24,36 @@ const ANTHROPIC_VERSION: &str = "2026-10-21";
 /// The most models kept from one list.
 const MOST_MODELS: usize = 2000;
 
-/// A model as Settings offers it, as the provider lists it. Models are not sorted by what they
-/// read: one that cannot read an invoice says so when it is used (ADR 0027).
+/// A model as the provider lists it. The invoice picker keeps the original
+/// order and does not filter on the CAD agent's requirements (ADR 0027).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Model {
     pub id: String,
     pub name: String,
+    pub capabilities: Capabilities,
+}
+
+/// A provider can omit any of these. Unknown is neither a refusal nor a
+/// promise that a request will work.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
+pub struct Capabilities {
+    pub images: Option<bool>,
+    pub tools: Option<bool>,
+    pub streaming: Option<bool>,
+}
+
+/// Only a well-formed list can tell us that a feature is missing.
+fn includes(list: Option<&Value>, feature: &str) -> Option<bool> {
+    let items = list?.as_array()?;
+    let mut found = false;
+    for item in items {
+        let name = item.as_str()?.trim();
+        if name.is_empty() {
+            return None;
+        }
+        found |= name == feature;
+    }
+    Some(found)
 }
 
 /// Where a list is asked for: a native provider, or an OpenAI-compatible address.
@@ -124,19 +148,33 @@ fn key_headers(kind: Kind, key: &str) -> Vec<(&'static str, String)> {
     }
 }
 
-/// `{"data": [{"id", "display_name"}]}`
+/// Server tools and asynchronous tools are not evidence for client-side calls.
 fn anthropic(answer: &Value) -> Option<Vec<Model>> {
     entries(answer, "data", |entry| {
         let id = entry.get("id")?.as_str()?;
-        Some(model(id, entry.get("display_name").and_then(Value::as_str)))
+        let capabilities = Capabilities {
+            images: entry
+                .pointer("/capabilities/image_input/supported")
+                .and_then(Value::as_bool),
+            ..Capabilities::default()
+        };
+        Some(model(id, entry.get("display_name"), capabilities))
     })
 }
 
-/// `{"data": [{"id"}]}`, from OpenAI, xAI and every OpenAI-compatible server.
+/// A plain OpenAI model list supplies no capability evidence. Some compatible
+/// servers include flags or OpenRouter's modalities and supported parameters.
 fn openai(answer: &Value) -> Option<Vec<Model>> {
     entries(answer, "data", |entry| {
         let id = entry.get("id")?.as_str()?;
-        Some(model(id, entry.get("name").and_then(Value::as_str)))
+        let flag = |key: &str| entry.get("capabilities")?.get(key)?.as_bool();
+        let capabilities = Capabilities {
+            images: includes(entry.pointer("/architecture/input_modalities"), "image")
+                .or_else(|| flag("vision")),
+            tools: includes(entry.get("supported_parameters"), "tools").or_else(|| flag("tools")),
+            streaming: flag("streaming"),
+        };
+        Some(model(id, entry.get("name"), capabilities))
     })
 }
 
@@ -146,7 +184,11 @@ fn chatgpt(answer: &Value) -> Option<Vec<Model>> {
     entries(answer, "models", |entry| {
         (entry.get("visibility")? == "list").then_some(())?;
         let id = entry.get("slug")?.as_str()?;
-        Some(model(id, entry.get("display_name").and_then(Value::as_str)))
+        let capabilities = Capabilities {
+            images: includes(entry.get("input_modalities"), "image"),
+            ..Capabilities::default()
+        };
+        Some(model(id, entry.get("display_name"), capabilities))
     })
 }
 
@@ -160,8 +202,11 @@ fn gemini(answer: &Value) -> Option<Vec<Model>> {
             .any(|method| method == "generateContent")
             .then_some(())?;
         let id = entry.get("name")?.as_str()?;
-        let name = entry.get("displayName").and_then(Value::as_str);
-        Some(model(id.strip_prefix("models/").unwrap_or(id), name))
+        Some(model(
+            id.strip_prefix("models/").unwrap_or(id),
+            entry.get("displayName"),
+            Capabilities::default(),
+        ))
     })
 }
 
@@ -175,11 +220,15 @@ fn entries(
     Some(list.iter().filter_map(read).take(MOST_MODELS).collect())
 }
 
-fn model(id: &str, name: Option<&str>) -> Model {
-    let name = name.filter(|name| !name.trim().is_empty()).unwrap_or(id);
+fn model(id: &str, name: Option<&Value>, capabilities: Capabilities) -> Model {
+    let name = name
+        .and_then(Value::as_str)
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or(id);
     Model {
         id: id.to_string(),
         name: name.to_string(),
+        capabilities,
     }
 }
 

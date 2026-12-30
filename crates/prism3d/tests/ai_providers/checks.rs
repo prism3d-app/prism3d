@@ -46,9 +46,14 @@ async fn each_provider_lists_its_models_in_its_own_shape() {
     let listed = connected(&workshop, &ada, anthropic(Some(KEY))).await;
     assert_eq!(
         listed["models"][0],
-        json!({ "id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5" })
+        json!({ "id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5",
+            "capabilities": {"images":true, "tools":null, "streaming":null} })
     );
     assert_eq!(ids(&listed), ["claude-sonnet-5-5", "claude-text"]);
+    assert_eq!(
+        listed["models"][1]["capabilities"],
+        json!({"images":false, "tools":null, "streaming":null})
+    );
     let gemini = json!({ "kind": "gemini", "key": KEY });
     assert_eq!(
         ids(&connected(&workshop, &ada, gemini).await),
