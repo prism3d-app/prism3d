@@ -401,6 +401,47 @@ test("layer files are listed alongside skipped profiles without guessing from un
   ]);
 });
 
+test("embedded machine, process and filament presets are reported, not selected as the active profile", async () => {
+  const machine = "METADATA/Machine_Settings_1.CONFIG";
+  const process = "Metadata/process_settings_2.config";
+  const material = "Metadata/filament_settings_12.config";
+  const machineData = JSON.stringify({ printable_area: ["0x0", "300x0", "300x300", "0x300"] });
+  const project = await opened(item(1, 249, 10), {
+    [projectSettings]: profile,
+    [machine]: machineData,
+    [process]: '{"layer_height":"0.10"}',
+    [material]: '{"filament_type":["ASA"]}',
+    "Metadata/process_settings_notes.config": "not a numbered preset",
+    "Metadata/backup/machine_settings_1.config": "not a root preset",
+    "Metadata/filament_settings_1.txt": "not a preset file",
+  });
+  expect(project.settings.get("layer_height")).toBe("0.16");
+  expect(project.plates[0]?.outside).toEqual([0]);
+  expect(project.plates[0]?.items[0]?.parts[0]?.matrix.slice(9)).toEqual([249, 10, 0]);
+  expect(project.source.metadata.get(machine.toLowerCase())?.bytes).toEqual(new TextEncoder().encode(machineData));
+  expect(project.warnings).toEqual([
+    { kind: "settings", path: machine, key: null },
+    { kind: "settings", path: process, key: null },
+    { kind: "settings", path: material, key: null },
+    { kind: "layout", plates: [1] },
+  ]);
+});
+
+test.each([
+  "Metadata/filament_sequence.json",
+  "Metadata/brim_ear_points.txt",
+  "Metadata/cut_information.xml",
+  "Metadata/Prusa_Slicer_cut_information.xml",
+  "Metadata/Prusa_Slicer_wipe_tower_information.xml",
+  "Metadata/Slic3r_PE_sla_support_points.txt",
+  "Metadata/Slic3r_PE_sla_drain_holes.txt",
+])("unsupported project data in %s is reported without using it to place the model", async (path) => {
+  const project = await opened(item(1, 14, 27), { [path]: "native settings" }, "");
+  expect(project.isSlicerProject).toBe(true);
+  expect(project.warnings).toEqual([{ kind: "settings", path, key: null }]);
+  expect(project.plates[0]?.items[0]?.matrix.slice(9)).toEqual([14, 27, 0]);
+});
+
 test("invalid or ambiguous references report the offending table without losing any model", async () => {
   for (const record of [
     "<notconfig/>",
