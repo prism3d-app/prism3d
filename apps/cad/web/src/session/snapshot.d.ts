@@ -1,4 +1,4 @@
-import type { SketchFrame } from "../build/build-step";
+import type { BuiltSketch, SketchFrame } from "../build/build-step";
 import type { BuiltBody } from "../build/builder";
 import type { FaceRepair } from "../build/face-repair";
 import type { Failure } from "../build/failure";
@@ -9,6 +9,7 @@ export interface View {
   readonly number: number;
   readonly bodies: readonly BuiltBody[];
   readonly sketchFrames?: ReadonlyMap<string, SketchFrame>;
+  readonly sketches: ReadonlyMap<string, BuiltSketch>;
 }
 
 export interface Snapshot {

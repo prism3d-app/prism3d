@@ -442,6 +442,10 @@ A step fails with one of these. It leaves what was there before it, and later st
 
 While any step fails, the last good result stays in view. The list marks every step that failed. The message names the first one, because later ones can fail because of it.
 
+Finished sketch outlines come from that same successful build's profiles, including the resolved frame at the sketch's own step. The viewport draws their line geometry independently of solid picking. An enabled sketch can keep its last good outline after a failed edit; a disabled or deleted step, or a sketch with no last good outline, has none to toggle. Temporary face repair and modeling previews use their own drawings.
+
+The eye in **Steps** changes only the open editor's view, keyed by sketch step ID. Rebuilds and undoing a modeling edit preserve the choice; opening a new editor session resets it. The choice is not a command, a saved field, or an input to profile eligibility.
+
 When that step has a missing or ambiguous face reference, **Choose face** requests a temporary
 drawing of the bodies immediately before the step. That is the geometry the step can reference;
 the last good result can contain faces made later or removed by the current edits. The repair

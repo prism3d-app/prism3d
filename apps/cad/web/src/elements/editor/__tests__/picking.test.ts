@@ -29,7 +29,7 @@ async function edit() {
   const design = new OpenDesign("Bracket", plate, {}, () => new LocalWorker({ types, start }));
   const editor = Object.assign(new element(), { runtime, design });
   document.body.append(editor);
-  await waitFor(() => expect(view.marks.strokes).toHaveLength(1));
+  await waitFor(() => expect(view.marks.strokes).toHaveLength(2));
   const canvas = view.querySelector("canvas");
   if (!canvas) throw new Error("The view has no canvas");
   Object.defineProperties(canvas, { clientWidth: { value: 900 }, clientHeight: { value: 600 } });
@@ -89,18 +89,20 @@ test("the status bar names what a click would select, and then what is selected"
 
 test("the view draws what is selected and pointed at, and nothing is pointed at while the model moves", async () => {
   const { editor, view, design, point, click, settle } = await edit();
+  const outlines = new Set(view.bodies.filter(({ geometry }) => geometry.lines).map(({ geometry }) => geometry.points));
+  const partStrokes = () => view.marks.strokes.filter(({ points }) => !outlines.has(points));
   await point(at(top));
-  expect(view.marks.strokes).toHaveLength(2);
+  expect(partStrokes()).toHaveLength(2);
   await click(at(top));
-  expect([view.marks.strokes.length, view.marks.tints.length]).toEqual([3, 1]);
+  expect([partStrokes().length, view.marks.tints.length]).toEqual([3, 1]);
   view.dispatchEvent(new CustomEvent("viewport-motion", { bubbles: true, detail: true }));
   await editor.updateComplete;
-  expect(view.marks.strokes).toHaveLength(2);
+  expect(partStrokes()).toHaveLength(2);
   await point(at(front));
-  expect(view.marks.strokes).toHaveLength(2);
+  expect(partStrokes()).toHaveLength(2);
   view.dispatchEvent(new CustomEvent("viewport-motion", { bubbles: true, detail: false }));
   await settle();
-  expect(view.marks.strokes).toHaveLength(3);
+  expect(partStrokes()).toHaveLength(3);
   design.close();
 });
 

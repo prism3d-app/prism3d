@@ -81,6 +81,12 @@ Select one flat face on a native body or an imported STEP solid, either in the m
 
 If CAD can't uniquely identify a face, it won’t offer it as a sketch plane. A saved sketch stays on the identified face when the body is rebuilt. If CAD can no longer find that face, it leaves the last good result in view instead of moving the sketch. You can make a new body outward from the face or cut inward into the body you drew on.
 
+## Hide or show a sketch
+
+Finished sketches appear in the 3D view on the plane or face you drew on. In **Steps**, click the eye beside a sketch to hide or show its outline. From the keyboard, Tab to the eye and press Enter or Space. To change the sketch itself, select its name instead.
+
+Hiding an outline does not disable the sketch, change what **Extrude** or **Cut** can use, or add an undo step. The eye setting lasts while the design is open; reopening the file shows the outlines again. If a rebuild fails, CAD keeps the last good result. A sketch that has never built, or is disabled, has no outline to toggle.
+
 ## Extrude a sketch
 
 1. Choose **Extrude**, then click inside a closed sketch or choose its name in the Extrude card.
@@ -105,7 +111,7 @@ Moving the camera never changes a body or the design.
 - With a mouse, drag to orbit, middle-drag to pan, and scroll to zoom. On a trackpad, drag to orbit, slide two fingers to pan, and pinch to zoom. You can also choose **Pan** and then drag with the primary button.
 - With the view focused, use the arrow keys to orbit, hold Shift to pan, and use + or − to zoom.
 - **Views** (V) lets you choose a standard view. Keys 1–6 jump to Top, Front, Right, Back, Left and Bottom.
-- **Fit** (Z) frames the visible bodies at the current angle, away from the open panel. **Reset** (0) returns to the default 3D angle and fits the model.
+- **Fit** (Z) frames the visible bodies and sketch outlines at the current angle, away from the open panel. **Reset** (0) returns to the default 3D angle and fits the model.
 
 The panel fades while the model moves, so that you can see what's behind it. Press Shift+H to hide or show the panel.
 

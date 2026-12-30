@@ -306,7 +306,7 @@ test("Cut can back out of target picking, and a refusal sends no command", async
     fireEvent.keyDown(depth(), { key: "Escape" });
     await editor.updateComplete;
     expect(editor.extruding).toBe(false);
-    expect(view.bodies).toBe(open.drawing.bodies);
+    expect(view.bodies.filter(({ geometry }) => !geometry.lines)).toEqual([...open.drawing.bodies]);
   } finally {
     open.close();
   }

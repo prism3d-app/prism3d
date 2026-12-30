@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import type { ViewportView } from "../../../shared/web/src/viewport/surface";
 import { userSession } from "../session";
 
 async function sketch(page: Page, circle = false) {
@@ -31,6 +32,19 @@ async function choose(page: Page, name: "Rectangle" | "Circle") {
   await expect(profile).toBeFocused();
   await profile.press("Enter");
   await expect(page.getByLabel("Depth", { exact: true })).toBeFocused();
+}
+
+function clipAround(page: Page, point: readonly [number, number, number]) {
+  return page.locator("viewport-view").evaluate((view: ViewportView, point) => {
+    const canvas = view.querySelector("canvas");
+    const box = canvas?.getBoundingClientRect();
+    const at = view.sight?.place(point);
+    if (!box || !at) throw new Error("The finished sketch has no viewport");
+    const x = Math.floor(box.left + at[0]);
+    const y = Math.floor(box.top + at[1]);
+    if (document.elementFromPoint(x, y) !== canvas) throw new Error("The outline is outside the drawing area");
+    return { x: x - 6, y: y - 6, width: 12, height: 12 };
+  }, point);
 }
 
 test("exact extrusion previews, refuses zero, reopens and undoes a depth change", async ({ page }, info) => {
@@ -76,9 +90,7 @@ test("exact extrusion previews, refuses zero, reopens and undoes a depth change"
   await expect(depth).toHaveValue("18 mm");
 });
 
-test("a sketch on a selected top face can be reopened and follows a change in the supporting solid", async ({
-  page,
-}, info) => {
+async function sketchOnTop(page: Page, beforeFinish?: () => Promise<void>) {
   await page.setViewportSize({ width: 1024, height: 720 });
   await sketch(page);
   await choose(page, "Rectangle");
@@ -105,8 +117,31 @@ test("a sketch on a selected top face can be reopened and follows a change in th
   await page.getByLabel("Corner V").fill("5 mm");
   await page.getByLabel("Width").fill("12 mm");
   await page.getByLabel("Height").fill("8 mm");
-  await info.attach("Drawing square to the selected face", { body: await page.screenshot(), contentType: "image/png" });
+  await beforeFinish?.();
   await page.getByRole("button", { name: "Finish sketch" }).press("Enter");
+  return { steps, depth, canvas };
+}
+
+test("a sketch on a selected top face can be reopened and follows a change in the supporting solid", async ({
+  page,
+}, info) => {
+  const { steps, depth, canvas } = await sketchOnTop(page, async () =>
+    info.attach("Drawing square to the selected face", { body: await page.screenshot(), contentType: "image/png" }),
+  );
+  const outlineHeights = () =>
+    page
+      .locator("viewport-view")
+      .evaluate((view: ViewportView) =>
+        view.bodies
+          .filter(({ geometry }) => geometry.lines)
+          .map(({ geometry }) => [...new Set(geometry.points.filter((_, at) => at % 3 === 2))]),
+      );
+  await expect.poll(outlineHeights).toEqual([[0], [18]]);
+  const eye = steps.getByRole("button", { name: /^(Hide|Show) Sketch 2$/ });
+  await eye.click();
+  await expect.poll(outlineHeights).toEqual([[0]]);
+  await eye.press("Enter");
+  await expect.poll(outlineHeights).toEqual([[0], [18]]);
   const attached = steps.getByRole("button", { name: "Sketch 2", exact: true });
   await attached.press("Enter");
   await expect(canvas).toBeVisible();
@@ -141,6 +176,27 @@ test("a sketch on a selected top face can be reopened and follows a change in th
   await depth.press("Enter");
   await ready(page);
   await expect.poll(heights).toEqual([24, 28]);
+  await expect.poll(outlineHeights).toEqual([[0], [24]]);
+});
+
+// Chromium supplies WebGL even on our headless software-rendering runners.
+test("the outline is painted over the flat face it shares", { tag: "@chromium" }, async ({ page }) => {
+  const { steps } = await sketchOnTop(page);
+  const eye = steps.getByRole("button", { name: /^(Hide|Show) Sketch 2$/ });
+  await expect(eye).toHaveAccessibleName("Hide Sketch 2");
+  const model = page.locator("viewport-view");
+  await model.getByRole("button", { name: "Views", exact: true }).click();
+  await model.getByRole("button", { name: "Top", exact: true }).click();
+  await model.getByRole("button", { name: "Fit", exact: true }).click();
+  // Sample the middle of a sketch edge away from the panel and solid edges.
+  const clip = await clipAround(page, [11, 5, 18]);
+  const pixels = () => page.screenshot({ clip });
+  await eye.click();
+  await expect(eye).toHaveAccessibleName("Show Sketch 2");
+  const hidden = await pixels();
+  await eye.press("Enter");
+  await expect(eye).toHaveAccessibleName("Hide Sketch 2");
+  await expect.poll(pixels).not.toEqual(hidden);
 });
 
 test("drag release extrudes a circle once, with no step while dragging", async ({ page }) => {
@@ -184,7 +240,7 @@ test("Cut asks for a body, previews material and keeps that body when the depth 
   await page.getByLabel("Diameter").fill("12");
   await page.getByRole("button", { name: "Place circle" }).press("Enter");
   await page.getByRole("button", { name: "Finish sketch" }).press("Enter");
-  await expect(page.getByRole("button", { name: "Sketch 2" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sketch 2", exact: true })).toBeVisible();
   await ready(page);
 
   await page.getByRole("button", { name: "Extrude", exact: true }).press("Enter");

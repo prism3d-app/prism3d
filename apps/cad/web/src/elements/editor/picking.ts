@@ -1,6 +1,13 @@
-import { NO_MARKS, type ViewportBox, type ViewportClick, type ViewportPoint } from "@prism3d/shared/viewport";
+import {
+  NO_MARKS,
+  type ViewBody,
+  type ViewportBox,
+  type ViewportClick,
+  type ViewportPoint,
+} from "@prism3d/shared/viewport";
 import type { ViewportView } from "@prism3d/shared/viewport-view";
 import type { ReactiveController } from "lit";
+import { sketchStrokes } from "../../open/sketch-visibility";
 import type { InspectionAppearance } from "../../section/appearance";
 import { marksOf } from "../../select/marks";
 import type { Picked } from "../../select/parts";
@@ -19,9 +26,10 @@ type Displayed = Pick<Selection, "models" | "picked" | "pointed" | "wanted"> & {
   readonly view: ViewportView;
   readonly preview: readonly Picked[];
   readonly appearance: InspectionAppearance;
+  readonly scene: readonly ViewBody[];
 };
 
-const drawInputs = ["view", "models", "picked", "pointed", "wanted", "preview", "appearance"] as const;
+const drawInputs = ["view", "models", "picked", "pointed", "wanted", "preview", "appearance", "scene"] as const;
 
 function isClear({ key, target, defaultPrevented }: KeyboardEvent) {
   return key === "Escape" && !defaultPrevented && !(target instanceof Element && target.closest(busy));
@@ -101,14 +109,18 @@ export class Picking implements ReactiveController {
     const { models, picked, wanted } = selection;
     const pointed = this.focused ?? selection.pointed;
     const appearance = this.inspection.appearance;
-    const next: Displayed = { view, models, picked, pointed, wanted, preview: this.#preview, appearance };
+    const { bodies: scene } = view;
+    const next: Displayed = { view, models, picked, pointed, wanted, preview: this.#preview, appearance, scene };
     if (drawInputs.every((input) => next[input] === this.#marked[input])) return;
     // What is under a resting pointer can be another part of another model now.
     this.#follow(next);
     this.#view = view;
     this.#marked = next;
     const marks = marksOf(next, this.#preview);
-    view.marks = appearance.outlines ? { ...marks, strokes: [...marks.strokes, ...appearance.outlines] } : marks;
+    view.marks = {
+      ...marks,
+      strokes: [...sketchStrokes(next.scene), ...marks.strokes, ...(appearance.outlines ?? [])],
+    };
   }
 
   #follow({ models, wanted, appearance }: Displayed) {

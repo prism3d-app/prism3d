@@ -7,6 +7,7 @@ import type { Place } from "./keeper";
 import { OpenWorker, type WorkerNote } from "./open-worker";
 import * as sourceInfo from "./origin";
 import { nameOf, type SavedDesign } from "./saved-design";
+import { SketchVisibility } from "./sketch-visibility";
 import { startWorker } from "./start-worker";
 import { StepOpening } from "./step-opening";
 import type { Refused, Shown } from "./worker-messages";
@@ -20,6 +21,7 @@ export class OpenDesign implements OpenSession {
   /** Only the agent works on or stops. A design that is building is still just open. */
   readonly state = "open";
   readonly drawing = new DrawStore();
+  readonly sketches = new SketchVisibility();
   readonly #listeners = new Set<() => void>();
   readonly #library: InLibrary;
   #name: string;
@@ -203,6 +205,7 @@ export class OpenDesign implements OpenSession {
       return this.#end();
     }
     if (message.type === "drawn") return this.drawing.receive(message);
+    if (message.type === "sketch-lines") return this.sketches.receive(message.outlines);
     if (message.type === "shown") return this.#showWorker(message.shown);
     if (message.type === "changed") return this.#show({ ...this.#shown, ...message.change });
     if (message.type === "refused") return this.#fail(message.reason);

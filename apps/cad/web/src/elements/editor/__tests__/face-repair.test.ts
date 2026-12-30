@@ -65,7 +65,8 @@ async function broken() {
 test("Cancel and Escape restore the last good drawing and leave the repair out of history", async () => {
   const { editor, design, view, page, choose, cancel, active } = await broken();
   const before = design.shown.state;
-  const normal = design.drawing.bodies;
+  await waitFor(() => expect(view.bodies.some(({ geometry }) => geometry.lines)).toBe(true));
+  const normal = view.bodies;
   for (const stop of [cancel, async () => fireEvent.keyDown(editor, { key: "Escape" })]) {
     await choose();
     await waitFor(() => expect(active()).toBe(true));
@@ -73,7 +74,7 @@ test("Cancel and Escape restore the last good drawing and leave the repair out o
     expect(view.boxSelection).toBe(false);
     expect(document.activeElement).toBe(page.getByRole("button", { name: "Cancel" }));
     await stop();
-    await waitFor(() => expect(view.bodies).toBe(normal));
+    await waitFor(() => expect(view.bodies).toEqual(normal));
     expect(editor.drawing).toBe(design.drawing);
     expect(document.activeElement).toBe(page.getByRole("button", { name: "Choose face" }));
     expect(design.shown.state).toBe(before);
@@ -88,7 +89,7 @@ test("a new design state cancels choosing and brings back the last good drawing"
   const before = design.shown.state.number;
   await design.run({ type: "step.change", step: "s_mount", name: "Mount again" });
   await waitFor(() => expect(active()).toBe(false));
-  expect(view.bodies).toBe(design.drawing.bodies);
+  expect(view.bodies.filter(({ geometry }) => !geometry.lines)).toEqual([...design.drawing.bodies]);
   expect(design.shown.state.number).toBe(before + 1);
   await within(editor).findByRole("button", { name: "Choose face" });
   design.close();
@@ -153,7 +154,8 @@ test("a refused preview leaves the previous model and lets the person retry", as
   const { design, view, page, choose, active } = await broken();
   const prepare = spyOn(design, "prepareFaceRepair").mockResolvedValueOnce(undefined);
   try {
-    const normal = design.drawing.bodies;
+    await waitFor(() => expect(view.bodies.some(({ geometry }) => geometry.lines)).toBe(true));
+    const normal = view.bodies;
     await choose();
     const failed = page.getByRole("status", { name: "Failed step" });
     await within(failed).findByRole("alert");
