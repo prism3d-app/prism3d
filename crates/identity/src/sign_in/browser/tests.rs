@@ -13,6 +13,8 @@ use crate::Product;
 use crate::browser_sessions::{Issued, Proof, installation_id};
 use crate::cookie::Way;
 
+mod management;
+
 const PROFILE: Uuid = Uuid::from_u128(1);
 const PASSKEY: Uuid = Uuid::from_u128(2);
 const ORIGIN: &str = "http://localhost";
@@ -30,7 +32,7 @@ struct Workshop {
 impl Workshop {
     async fn start() -> Self {
         let database = HostDatabase::start().await;
-        save_profile(&database.pool).await;
+        save_person(&database.pool, PROFILE, PASSKEY).await;
         let host = app_state(&database.pool);
         let (url, server) = serve(host.clone()).await;
         Self {
@@ -71,15 +73,20 @@ impl Workshop {
     }
 
     async fn issue(&self, mode: Mode, ago: Duration) -> Issued {
+        self.issue_for(mode, ago, PROFILE, Way::Passkey(PASSKEY))
+            .await
+    }
+
+    async fn issue_for(&self, mode: Mode, ago: Duration, profile: Uuid, way: Way) -> Issued {
         let now = Utc::now() - ago;
         let mut tx = self.host.pool.begin().await.unwrap();
         let issued = browser_sessions::issue(
             &mut tx,
             Proof {
                 installation_id: installation_id(&self.host.session_key),
-                profile_id: PROFILE,
+                profile_id: profile,
                 access_version: 0,
-                way: Way::Passkey(PASSKEY),
+                way,
                 direct_proof_at: Some(now),
             },
             mode,
@@ -124,20 +131,20 @@ async fn serve(host: AppState) -> (String, JoinHandle<()>) {
     (url, server)
 }
 
-async fn save_profile(pool: &Pool) {
+async fn save_person(pool: &Pool, id: Uuid, passkey: Uuid) {
     let profile = Query::insert()
         .into_table("profiles")
         .columns(["id", "name"])
-        .values_panic([PROFILE.into(), "Fixture user".into()])
+        .values_panic([id.into(), "Fixture user".into()])
         .take();
     query_pool!(pool, profile, query_with, execute).unwrap();
     let key = Query::insert()
         .into_table("passkeys")
         .columns(["id", "profile_id", "credential_id", "credential", "label"])
         .values_panic([
-            PASSKEY.into(),
-            PROFILE.into(),
-            PASSKEY.as_bytes().to_vec().into(),
+            passkey.into(),
+            id.into(),
+            passkey.as_bytes().to_vec().into(),
             serde_json::json!({}).into(),
             "Fixture passkey".into(),
         ])
@@ -291,7 +298,12 @@ async fn storage_outage_is_not_reported_as_a_successful_renewal_or_sign_out() {
         .send()
         .await
         .unwrap();
-    for response in [read, write, logout] {
+    let list = workshop
+        .request(Method::GET, "/api/session/browsers", &shared)
+        .send()
+        .await
+        .unwrap();
+    for response in [read, write, logout, list] {
         assert!(response.status().is_server_error());
         assert!(!response.headers().contains_key(header::SET_COOKIE));
     }
