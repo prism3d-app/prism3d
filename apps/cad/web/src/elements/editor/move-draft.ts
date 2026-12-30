@@ -124,6 +124,7 @@ function drag(mode: MoveDraft, delta: Corner | undefined, done: boolean) {
   const before = mode.beforeDrag ?? mode;
   if (!delta) return before;
   const next = { ...before, beforeDrag: done ? undefined : before };
+  if (!delta[0] && !delta[1]) return next;
   const [x, y] = before.change && before.original ? displacement(before.original, before.change.shape) : [0, 0];
   const total: Corner = [x + delta[0], y + delta[1]];
   return preview(next, { across: lengthText(total[0]), up: lengthText(total[1]) }, total, true);

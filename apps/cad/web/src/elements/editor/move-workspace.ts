@@ -75,7 +75,7 @@ function moveCard(mode: MoveDraft, actions: MoveActions) {
     ${
       canMove(state)
         ? html`<p class="cad-editor-sketch-note">Drag the outline or enter offsets from its original position. Sizes and constraints stay the same.</p>
-      <div class="cad-editor-sketch-fields">${field(mode, actions, "across")}${field(mode, actions, "up")}</div>`
+      ${field(mode, actions, "across")}${field(mode, actions, "up")}`
         : nothing
     }
     ${issue ? html`<p class="cad-editor-sketch-error" role="alert" data-conflict=${mode.conflict ?? nothing}>${issue}</p>` : summary(mode)}
