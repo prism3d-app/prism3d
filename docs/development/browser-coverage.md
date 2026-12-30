@@ -13,6 +13,23 @@ The four deployed browser apps have owner suites.
 | Bundled scenarios name cross-app outcomes | The ledger maps moved browser cases and remaining release crossings. Real persistence, printed assets and owner-contained media checks run against disposable standalone owners. | Retain package-specific auth, actual inter-owner transitions, shared telemetry and ingress evidence. |
 | Testing guide and review rules | [Testing](testing.md#isolated-app-and-bundled-browser-tests) and [local commands](ci.md#temporary-local-only-e2e). | Local-fast and packaged validation are separate. |
 
+## Authorized CAD operation fixture
+
+The [isolated CAD browser suite](../../e2e/apps/cad/authorized-operation.browser.ts)
+serves a disposable signed package on the test origin and exercises the actual CAD SDK and
+Extension Store worker. Only the requested fixture is fetched, and the worker returns one complete
+named output. A newer signed registry withdrawal stops an active worker without returning its bytes.
+The [CAD owner tests](../../apps/cad/web/src/operations/__tests__/authorized.test.ts)
+also check exact recipe bytes, independent qualification, cancellation and retry, revision changes,
+and rejection before adoption.
+
+The [host binding](../../apps/cad/web/src/operations/authorized.ts) follows the
+[CAD execution boundary](https://github.com/prism3d-app/prism3d-architecture/blob/main/docs/diagrams/cad-execution.md).
+The page supplies trusted policy and a revision/purpose lifetime; the worker gets bounded bytes and
+invocation tags, not document authority. The browser verifier uses origin storage, so the control
+binding stays on the trusted page. The existing editor does not use this path yet. This fixture is not
+an installed Workspace or Workshop proof, a manufacture check, or approval for a geometry engine.
+
 ## Bare-host contract
 
 The [#550](https://github.com/prism3d-app/prism3d/issues/550) fixture's checks now use shipped publications:
