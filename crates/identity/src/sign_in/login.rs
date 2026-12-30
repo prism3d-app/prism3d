@@ -1,6 +1,8 @@
 //! Signing in: the login screen, the redirect to a provider, the callback, and signing out.
 //! These routes are open, because they are how a caller gets a session.
 
+mod form_return;
+
 use axum::extract::{Form, OriginalUri, Query, State};
 use axum::http::HeaderMap;
 use axum::response::{Html, IntoResponse, Response};
@@ -30,7 +32,11 @@ pub fn routes() -> Router<AppState> {
         .route("/login/return/{*page}", get(return_to))
         .route("/login/start", get(start))
         .route("/login/join", post(join))
-        .route("/login/callback", get(callback_query).post(callback_form))
+        .route(
+            "/login/callback",
+            get(callback_query).post(form_return::callback),
+        )
+        .route(form_return::PATH, get(form_return::resume))
         .route("/logout", post(logout))
         .route("/api/sign-in", get(sign_in_choices))
 }
@@ -194,6 +200,14 @@ async fn join(
     Form(form): Form<JoinForm>,
 ) -> Response {
     let next = safe_next(form.next.as_deref());
+    if !super::origin::same_origin(&state.public_url, &headers) {
+        return see_other(&login_error("address", &next), None);
+    }
+    match admitted(&state, &headers).await {
+        Ok(true) => return see_other(&login_error("signed_in", &next), None),
+        Err(status) => return status.into_response(),
+        Ok(false) => {}
+    }
     let Some(name) = profiles::profile_name(&form.name) else {
         return see_other(&login_error("name", &next), None);
     };
@@ -202,10 +216,7 @@ async fn join(
         Ok(None) => return see_other(&login_error("code", &next), None),
         Err(error) => return internal("join code")(error).into_response(),
     };
-    if setup
-        && (!super::origin::same_origin(&state.public_url, &headers)
-            || super::relying_party(&state).is_none())
-    {
+    if setup && super::relying_party(&state).is_none() {
         return see_other(&login_error("address", &next), None);
     }
     begin(
@@ -246,7 +257,7 @@ async fn begin(state: &AppState, provider_id: Uuid, next: &str, join: Option<Joi
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct CallbackParams {
     code: Option<String>,
     state: Option<String>,
@@ -256,15 +267,6 @@ async fn callback_query(
     State(state): State<AppState>,
     headers: HeaderMap,
     Query(params): Query<CallbackParams>,
-) -> Response {
-    finish(state, &headers, params).await
-}
-
-/// A provider with `response_mode=form_post` returns here with a form post.
-async fn callback_form(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Form(params): Form<CallbackParams>,
 ) -> Response {
     finish(state, &headers, params).await
 }
@@ -344,6 +346,14 @@ async fn provider_session(
         name: join.map_or("", |join| join.name.as_str()),
     };
     let mut tx = state.pool.begin().await.map_err(session_failed)?;
+    if join.is_some()
+        && session::presented(state, headers, (&mut tx).into())
+            .await
+            .map_err(session_failed)?
+            .is_some()
+    {
+        return Err("signed_in");
+    }
     let profile = match profiles::admit(&mut tx, &arrival)
         .await
         .map_err(session_failed)?

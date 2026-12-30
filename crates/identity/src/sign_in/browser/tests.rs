@@ -13,6 +13,7 @@ use crate::Product;
 use crate::browser_sessions::{Issued, Proof, installation_id};
 use crate::cookie::Way;
 
+mod invitations;
 mod management;
 mod removal;
 

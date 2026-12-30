@@ -90,10 +90,12 @@ struct JoinOptionsBody {
 /// their passkey is made.
 async fn join_options(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(body): Json<JoinOptionsBody>,
 ) -> Result<Response, Response> {
     let state = &state;
     let party = available(state)?;
+    require_new_browser(state, &headers).await?;
     let name = profiles::profile_name(&body.name)
         .ok_or_else(|| refused(StatusCode::BAD_REQUEST, "name"))?;
     let code = found_code(
@@ -231,6 +233,7 @@ async fn join(
     headers: HeaderMap,
     Json(body): Json<MadeBody>,
 ) -> Result<Response, Response> {
+    require_new_browser(&state, &headers).await?;
     let made = made(&state, &headers, body, |ceremony| match ceremony {
         Ceremony::Join {
             code,
@@ -243,6 +246,21 @@ async fn join(
     .await?;
     let result = make_profile(&state, &headers, made).await;
     Ok(saved(&state, result, "passkey join"))
+}
+
+// Another tab may have signed in between the options and the passkey prompt.
+async fn require_new_browser(state: &AppState, headers: &HeaderMap) -> Result<(), Response> {
+    if !super::origin::same_origin(&state.public_url, headers) {
+        return Err(refused(StatusCode::FORBIDDEN, "address"));
+    }
+    if session::checked_session(state, headers)
+        .await
+        .map_err(|err| failed("check enrollment session", &err))?
+        .is_some()
+    {
+        return Err(refused(StatusCode::CONFLICT, "signed_in"));
+    }
+    Ok(())
 }
 
 /// Uses up the code to make the profile with its first passkey. None when the code went first.
