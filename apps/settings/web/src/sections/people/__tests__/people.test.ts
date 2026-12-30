@@ -325,7 +325,7 @@ test("a confirmed invite withdrawal removes the one-time code even when refreshi
 test("a device-code answer arriving after session loss cannot be shown", async () => {
   const answer = Promise.withResolvers<Response>();
   const requested = Promise.withResolvers<void>();
-  mountPersonal(
+  const people = mountPersonal(
     settings(async (url) => {
       if (url === ownPath) return list();
       requested.resolve();
@@ -335,7 +335,8 @@ test("a device-code answer arriving after session loss cannot be shown", async (
   await click("Add a device");
   await requested.promise;
   runtime().setSession(null);
-  await waitFor(() => expect(screen.queryByRole("heading", { name: /Your sign-in/ })).toBeNull());
+  await people.updateComplete;
+  expect(screen.queryByRole("heading", { name: /Your sign-in/ })).toBeNull();
   answer.resolve(Response.json({ code: "late code", expires_at: created }, { status: 201 }));
   await new Promise<void>((resolve) => setImmediate(resolve));
   expect(screen.queryByRole("status")).toBeNull();
@@ -373,7 +374,7 @@ test("a grant conflict replaces the old version without replaying changes", asyn
 
 test("a failed printer lookup and canceled draft do not broaden a User's grant", async () => {
   let saved = false;
-  mount(
+  const people = mount(
     settings(async (url) => {
       if (url === "/api/people") return list();
       if (url === "/api/session/hosted-links") return status(404);
@@ -385,7 +386,8 @@ test("a failed printer lookup and canceled draft do not broaden a User's grant",
   expect((await screen.findByRole("alert")).dataset["code"]).toBe("printers_unread");
   const role = screen.getByRole("combobox", { name: "Workshop role" });
   fireEvent.change(role, { target: { value: "admin" } });
-  await waitFor(() => expect(screen.queryByRole("checkbox", { name: /All local printers/ })).toBeNull());
+  await people.updateComplete;
+  expect(screen.queryByRole("checkbox", { name: /All local printers/ })).toBeNull();
   await click("Cancel");
   await screen.findByRole("button", { name: "Change access for Grace" });
   expect(saved).toBe(false);
