@@ -386,6 +386,10 @@ test("a shared browser keeps edits only in the worker and can still pack them fo
   expect(await design.run(addSize)).toMatchObject({ ok: true });
   expect(design.isUnkept).toBe(true);
   expect(await settled(design)).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Open…" }));
+  await screen.findByRole("alertdialog", { name: "Close Untitled design?" });
+  expect(screen.getByText(/Your changes are only in this tab/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   const file = await design.pack();
   expect(file).toBeInstanceOf(Blob);
   if (!file) throw new Error("No Library package");

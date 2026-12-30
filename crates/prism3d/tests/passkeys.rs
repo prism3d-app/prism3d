@@ -48,8 +48,13 @@ async fn a_local_passkey_remembers_only_the_browser_that_opts_in() {
             .map(|header| header.to_str().unwrap())
             .find(|header| header.starts_with(&cookie))
             .expect("session cookie attributes");
-        assert_eq!(session_header.contains("Max-Age="), mode == "personal");
-        assert!(!session_header.contains("Expires="));
+        let attributes: std::collections::BTreeMap<_, _> = session_header
+            .split(';')
+            .skip(1)
+            .filter_map(|part| part.trim().split_once('='))
+            .collect();
+        assert_eq!(attributes.contains_key("Max-Age"), mode == "personal");
+        assert!(!attributes.contains_key("Expires"));
         assert_eq!(
             who(&app, Some(cookie.clone())).await.as_deref(),
             Some("Ada")

@@ -6,8 +6,6 @@ import { Prism3dFrame, type Product } from "../frame/frame";
 import { type FailureStatus, trackAccess } from "../release-access";
 import { readReleaseManifest } from "../release-manifest";
 import { showAccessFailure } from "./access-failure";
-import type { BrowserWarning, WarningActions } from "./browser-session";
-import { showBrowserWarning } from "./browser-warning";
 import { placePublished, releaseRuntime } from "./document";
 import { LastPages, whenMissing } from "./last-pages";
 import { ShellNotice } from "./notice";
@@ -38,7 +36,6 @@ export async function openRelease(root: HTMLElement, product: Product) {
 class ReleaseShell {
   readonly #frame = new Prism3dFrame();
   readonly #main: HTMLElement;
-  readonly #browserWarning: HTMLElement;
   readonly #manifest;
   readonly #listeners = new AbortController();
   readonly #notice: ShellNotice;
@@ -61,10 +58,6 @@ class ReleaseShell {
     const document = root.ownerDocument;
     this.#manifest = readReleaseManifest(document);
     this.#main = document.createElement("main");
-    this.#browserWarning = document.createElement("section");
-    this.#browserWarning.className = "browser-warning";
-    this.#browserWarning.hidden = true;
-    this.#main.append(this.#browserWarning);
     this.#notice = new ShellNotice(this.#main);
     this.#main.addEventListener("projects-destination", this.#select);
     this.#frame.product = product;
@@ -90,11 +83,7 @@ class ReleaseShell {
     return {
       show: (access: Access) => this.#show(access, runtime),
       failed: (status: FailureStatus, retry: () => void) => this.#failed(status, retry, runtime),
-      warning: (warning: BrowserWarning | undefined, actions: WarningActions) => {
-        const hadFocus = this.#browserWarning.contains(this.root.ownerDocument.activeElement);
-        showBrowserWarning(this.#browserWarning, warning, actions);
-        if (!warning && hadFocus) takeFocus(this.#main);
-      },
+      warning: this.#notice.warning,
       replaced: () => {
         this.#forget();
         this.root.replaceChildren();

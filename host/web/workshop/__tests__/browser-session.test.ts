@@ -1,7 +1,6 @@
 import { afterEach, expect, jest, spyOn, test } from "bun:test";
 import { setImmediate } from "node:timers/promises";
 import { screen } from "@testing-library/dom";
-import { leaveSignedOut } from "../../../../shared/web/src/unsaved";
 import { placePublished } from "../../src/release/document";
 import { openRelease } from "../../src/release/shell";
 import { fakeApi } from "./fake-api";
@@ -103,11 +102,14 @@ test("the eight-hour warning cannot renew and dismissing it doesn't prevent sign
   expect(root.querySelector("settings-page")).toBeNull();
 });
 
-test("failed renewal leaves the deadline and page in place, and the person can try again", async () => {
+test.each([503, "network"] as const)("failed renewal (%s) leaves the deadline and permits retry", async (failure) => {
   const api = fakeApi({
     [`GET ${permissions}`]: access(),
     [`GET ${browser}`]: () => windowEnding(minute),
-    [`POST ${extend}`]: { status: 503 },
+    [`POST ${extend}`]: () => {
+      if (failure === "network") throw new TypeError("Network unavailable");
+      return { status: failure };
+    },
   });
   await open();
   screen.getByRole("button", { name: "Stay signed in" }).click();
@@ -165,7 +167,9 @@ test("sign-out cancels an in-flight renewal and ignores its late answer", async 
   });
   const root = await open();
   screen.getByRole("button", { name: "Stay signed in" }).click();
-  leaveSignedOut();
+  const form = screen.getByRole<HTMLButtonElement>("button", { name: "Sign out now" }).form;
+  if (!form) throw new Error("Missing sign-out form");
+  form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
   expect(pending?.aborted).toBe(true);
   reply.resolve(windowEnding(15 * minute));
   await setImmediate();

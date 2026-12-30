@@ -5,7 +5,7 @@ const warnBefore = 2 * minute;
 type SharedWindow = {
   readonly idle: number;
   readonly absolute: number;
-  readonly limit: string;
+  readonly limit: number;
 };
 
 export type BrowserWarning = {
@@ -17,25 +17,51 @@ export type BrowserWarning = {
 
 export type WarningActions = { readonly stay: () => void; readonly acknowledge: () => void };
 
+function timestamp(value: unknown): number {
+  return typeof value === "string" ? Date.parse(value) : Number.NaN;
+}
+
 function browserWindow(body: unknown, date: string | null, received: number): SharedWindow | "personal" | undefined {
-  if (typeof body !== "object" || body === null || !("mode" in body)) return;
-  if (body.mode === "personal") return "personal";
-  if (body.mode !== "shared") return;
-  if (!("absolute_deadline" in body) || typeof body.absolute_deadline !== "string") return;
-  if (!("idle_deadline" in body) || typeof body.idle_deadline !== "string") return;
-  const server = Date.parse(date ?? "");
-  const idle = Date.parse(body.idle_deadline);
-  const absolute = Date.parse(body.absolute_deadline);
+  if (typeof body !== "object" || body === null) return;
+  const { mode, absolute_deadline, idle_deadline } = body as Record<string, unknown>;
+  if (mode === "personal") return "personal";
+  if (mode !== "shared") return;
+  const server = timestamp(date);
+  const idle = timestamp(idle_deadline);
+  const absolute = timestamp(absolute_deadline);
   if (![server, idle, absolute].every(Number.isFinite) || idle > absolute) return;
-  return { idle: received + idle - server, absolute: received + absolute - server, limit: body.absolute_deadline };
+  return { idle: received + idle - server, absolute: received + absolute - server, limit: absolute };
+}
+
+type Method = "GET" | "POST";
+
+async function readTiming(method: Method, signal: AbortSignal) {
+  try {
+    const response = await fetch(method === "POST" ? `${endpoint}/extend` : endpoint, {
+      method,
+      credentials: "same-origin",
+      mode: "same-origin",
+      cache: "no-store",
+      redirect: "error",
+      signal,
+      ...(method === "POST" ? { headers: { "X-Prism3D-Session-Action": "stay-signed-in" } } : {}),
+    });
+    if (response.status === 401) return "denied" as const;
+    if (!response.ok) return;
+    const received = performance.now();
+    return browserWindow(await response.json(), response.headers.get("Date"), received);
+  } catch {
+    // An outage or invalid timing response never establishes or extends a session.
+    return undefined;
+  }
 }
 
 /** A local clock schedules notices, not authority. Every renewal or expiry check goes to the Host. */
 export class BrowserSession {
   #window: SharedWindow | "personal" | undefined;
-  #pending: { request: AbortController; method: "GET" | "POST" } | undefined;
+  #pending: { request: AbortController; method: Method } | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
-  #acknowledged: string | undefined;
+  #acknowledged: number | undefined;
   #failed = false;
   readonly #actions: WarningActions = {
     stay: () => this.#stay(),
@@ -79,42 +105,22 @@ export class BrowserSession {
     this.#update();
   }
 
-  async #read(method: "GET" | "POST") {
+  async #read(method: Method) {
     const request = new AbortController();
     this.#pending = { request, method };
     if (method === "POST") {
       this.#failed = false;
       this.#update();
     }
-    try {
-      const response = await fetch(method === "POST" ? `${endpoint}/extend` : endpoint, {
-        method,
-        credentials: "same-origin",
-        mode: "same-origin",
-        cache: "no-store",
-        redirect: "error",
-        signal: request.signal,
-        ...(method === "POST" ? { headers: { "X-Prism3D-Session-Action": "stay-signed-in" } } : {}),
-      });
-      const received = performance.now();
-      const body: unknown = response.ok ? await response.json() : undefined;
-      if (request.signal.aborted) return;
-      if (response.status === 401) {
-        this.denied();
-        return;
-      }
-      this.#accept(browserWindow(body, response.headers.get("Date"), received), method);
-    } catch {
-      if (!request.signal.aborted && method === "POST") this.#failed = true;
-    } finally {
-      if (!request.signal.aborted) {
-        this.#pending = undefined;
-        this.#update();
-      }
-    }
+    const next = await readTiming(method, request.signal);
+    if (request.signal.aborted) return;
+    this.#pending = undefined;
+    if (next === "denied") return this.denied();
+    this.#accept(next, method);
+    this.#update();
   }
 
-  #accept(next: SharedWindow | "personal" | undefined, method: "GET" | "POST") {
+  #accept(next: SharedWindow | "personal" | undefined, method: Method) {
     if (next === undefined || (method === "POST" && next === "personal")) {
       if (method === "POST") this.#failed = true;
       return;
@@ -123,34 +129,33 @@ export class BrowserSession {
     this.#window = next;
   }
 
+  #warning(current: SharedWindow, left: number): BrowserWarning | undefined {
+    if (left <= 0 || left > warnBefore) return;
+    const limit = current.idle === current.absolute;
+    if (limit && this.#acknowledged === current.limit) return;
+    return {
+      minutes: Math.ceil(left / minute),
+      ending: limit ? "limit" : "idle",
+      renewing: this.#pending?.method === "POST",
+      failed: this.#failed,
+    };
+  }
+
   #update() {
     clearTimeout(this.#timer);
     this.#timer = undefined;
     const current = this.#shared;
     if (!current) return this.display(undefined, this.#actions);
     const left = current.idle - performance.now();
-    const limit = current.idle === current.absolute;
-    const minutes = Math.ceil(left / minute);
-    const warning = left > 0 && left <= warnBefore && !(limit && this.#acknowledged === current.limit);
-    this.display(
-      warning
-        ? {
-            minutes,
-            ending: limit ? "limit" : "idle",
-            renewing: this.#pending?.method === "POST",
-            failed: this.#failed,
-          }
-        : undefined,
-      this.#actions,
-    );
+    this.display(this.#warning(current, left), this.#actions);
     if (left <= 0) return; // The regular access check retries if the deadline request could not be verified.
-    const delay = left > warnBefore ? left - warnBefore : left - (minutes - 1) * minute;
+    const next = left > warnBefore ? warnBefore : (Math.ceil(left / minute) - 1) * minute;
     this.#timer = setTimeout(
       () => {
         if (left > warnBefore || this.elapsed()) this.sync(true);
         this.#update();
       },
-      Math.max(1, Math.ceil(delay)),
+      Math.max(1, Math.ceil(left - next)),
     );
   }
 }

@@ -18,8 +18,8 @@ export const CAD_ADDRESS = "/workspace/cad";
 /** The handle to one open design. Its worker holds the design and the engine, and runs until this is closed. */
 export class OpenDesign implements OpenSession {
   readonly address = CAD_ADDRESS;
-  /** Only the agent works on or stops. A design that is building is still just open. */
   readonly state = "open";
+  readonly temporary: boolean;
   readonly drawing = new DrawStore();
   readonly sketches = new SketchVisibility();
   readonly #listeners = new Set<() => void>();
@@ -51,6 +51,7 @@ export class OpenDesign implements OpenSession {
     private readonly origin: sourceInfo.Origin = {},
     private readonly start = startWorker,
   ) {
+    this.temporary = origin.temporary === true;
     this.#input = new StepOpening(source);
     this.#shown = sourceInfo.opening(source instanceof Blob || "stepFile" in source ? EMPTY_DESIGN : source);
     this.#name = name;
@@ -97,10 +98,6 @@ export class OpenDesign implements OpenSession {
   /** Has changes that this browser could not keep, so they end with this design. */
   get isAtRisk() {
     return this.#shown.kept === "failed";
-  }
-
-  get temporary() {
-    return this.origin.temporary === true;
   }
 
   /** The newest changes are not in this browser, or not yet. */

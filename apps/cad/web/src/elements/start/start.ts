@@ -36,7 +36,6 @@ export class CadStart extends LitElement {
     drafts: { state: true },
   };
 
-  /** Defaults to the runtime installed by the release host. */
   declare runtime: BrowserRuntime | undefined;
   declare status: FileStatus | undefined;
   declare stepImport: StepImportState | undefined;
