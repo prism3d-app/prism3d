@@ -224,9 +224,10 @@ query failed, a provider went offline, the roster is inaccessible or no Admin ca
 sign in. Do not substitute an empty Host database beside existing owners.
 
 The [setup transaction](workshop-sessions.md#setup-and-invitations) saves the
-first Admin, passkey, optional provider link and browser session together with
-code consumption. The current Host checks the roster; it does not yet store
-the independent initialized marker in the target design.
+first Admin, passkey, optional provider link, browser session and durable
+initialization marker together with code consumption. After that, an empty
+roster cannot enable setup. Only an initialized local Host can issue an operator
+recovery code. Missing or contradictory initialization evidence blocks both paths.
 
 ## Recovery
 

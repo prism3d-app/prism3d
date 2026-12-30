@@ -63,8 +63,8 @@ pub fn profile_name(name: &str) -> Option<String> {
     (length > 0 && length <= NAME_LIMIT).then(|| name.to_string())
 }
 
-/// While no profile exists, replaces any setup code with a new one and returns it, to be printed
-/// in the log. Once a profile exists, removes any setup code and returns `None`.
+/// Rotate the startup code until initial enrollment commits. Never regenerate
+/// it on an initialized Host, even if the entire roster is later lost.
 pub async fn setup_code(pool: &Pool) -> Result<Option<String>, sqlx::Error> {
     let mut change = pool.begin().await?;
     lock_join_codes(&mut change).await?;
@@ -73,7 +73,7 @@ pub async fn setup_code(pool: &Pool) -> Result<Option<String>, sqlx::Error> {
         .and_where(Expr::col("kind").eq("setup"))
         .take();
     query_tx!(&mut change, delete, query_with, execute)?;
-    if any_profiles((&mut change).into()).await? {
+    if initialized((&mut change).into()).await? {
         change.commit().await?;
         return Ok(None);
     }
@@ -116,16 +116,15 @@ fn matching_code(code: &str) -> SelectStatement {
         .take()
 }
 
-/// True while no profile exists, so the next person in needs the setup code.
-pub async fn nobody(pool: &Pool) -> Result<bool, sqlx::Error> {
-    Ok(!any_profiles(pool.into()).await?)
+/// Only a positively identified fresh Host offers setup.
+pub(crate) async fn setup_due(pool: &Pool) -> sqlx::Result<bool> {
+    Ok(!initialized(pool.into()).await?)
 }
 
-pub(crate) async fn any_profiles(db: Read<'_, '_>) -> sqlx::Result<bool> {
+pub(crate) async fn initialized(db: Read<'_, '_>) -> sqlx::Result<bool> {
     let select = Query::select()
-        .expr(Expr::exists(
-            Query::select().expr(Expr::val(1)).from("profiles").take(),
-        ))
+        .column("initialized")
+        .from("workshop_local_state")
         .take();
     query_read!(db, select, query_scalar_with, fetch_one)
 }

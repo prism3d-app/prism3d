@@ -85,6 +85,20 @@ data. Host images keep the cutoff schema but exclude its rows on both engines.
 local link. Existing links keep their access and start without a label; the
 next successful hosted sign-in can fill it in. Host images retain the label.
 
+`0010_workshop_initialization` records whether the Host has had a profile.
+The migration seeds one row, taking account of any profiles already present.
+The first profile insert sets the marker in the same transaction, whether
+enrollment is local, with a configured provider or with hosted approval.
+Deleting or suspending profiles never clears it. The local state view returns
+no row for a missing marker, a fresh marker alongside an existing profile,
+or a Supervisor source. Those states cannot issue or redeem a local setup
+or operator recovery code.
+
+Both Host image formats retain `workshop_initialization`. Restore its exact
+singleton in place of the migration seed **before** loading profiles; do not
+recompute it from profile rows. Verify the source and timeline: an image
+from before setup cannot prove whether a later enrollment committed elsewhere.
+
 ## Recovery handoff
 
 - **[#622](https://github.com/prism3d-app/prism3d/issues/622):** the

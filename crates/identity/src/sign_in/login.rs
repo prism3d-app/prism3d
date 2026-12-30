@@ -56,9 +56,9 @@ async fn login(
         Err(status) => return status.into_response(),
     }
     let providers = state.providers.as_slice();
-    let setup = match profiles::nobody(&state.pool).await {
+    let setup = match profiles::setup_due(&state.pool).await {
         Ok(setup) => setup,
-        Err(error) => return internal("profiles")(error).into_response(),
+        Err(error) => return internal("workshop initialization")(error).into_response(),
     };
     let passkeys = super::relying_party::relying_party(&state).is_some();
     let other_choice = setup || passkeys || state.hosted_approvals.is_some();
@@ -136,7 +136,7 @@ struct SignInChoices {
     providers: Vec<SignInChoice>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     hosted: bool,
-    /// True while no profile exists: the first person enters the setup code from the log.
+    /// True only until the first enrollment commits.
     setup: bool,
 }
 
@@ -147,9 +147,9 @@ struct SignInChoice {
 }
 
 async fn sign_in_choices(State(state): State<AppState>) -> ApiResult<Json<SignInChoices>> {
-    let setup = profiles::nobody(&state.pool)
+    let setup = profiles::setup_due(&state.pool)
         .await
-        .map_err(internal("profiles"))?;
+        .map_err(internal("workshop initialization"))?;
     let providers = state
         .providers
         .iter()

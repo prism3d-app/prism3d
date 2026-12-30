@@ -85,6 +85,35 @@ async fn post(app: &App, path: &str, cookie: &str, body: &Value) -> Response {
 }
 
 #[tokio::test]
+async fn sign_in_never_offers_setup_after_provider_enrollment_or_a_failed_state_read() {
+    let db = common::database().await;
+    let Workshop { app, provider, .. } = workshop_with(&db, Options::default()).await;
+    let code = passkey_support::setup_code(&db).await;
+    let pending = Pending::start(&app, provider, &code).await;
+    let mut key = Authenticator::new(&app.state.public_url);
+    assert_eq!(pending.register(&app, &mut key).await.status(), 204);
+    let removed = sqlx::query("delete from profiles")
+        .execute(&db.host_pool)
+        .await
+        .unwrap();
+    assert_eq!(removed.rows_affected(), 1);
+    let choices = format!("{}/api/sign-in", app.url);
+    let result = fetch(choices.clone(), None).await;
+    assert_eq!(result.status(), 200);
+    assert_eq!(result.json::<Value>().await.unwrap()["setup"], false);
+    assert_eq!(prism3d::setup_code(&db.host_store()).await.unwrap(), None);
+    sqlx::query("delete from workshop_initialization")
+        .execute(&db.host_pool)
+        .await
+        .unwrap();
+    for url in [choices, format!("{}/login", app.url)] {
+        let failed = fetch(url, None).await;
+        assert_eq!(failed.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(!failed.headers().contains_key("set-cookie"));
+    }
+}
+
+#[tokio::test]
 async fn setup_requires_a_passkey_origin_before_leaving_for_the_provider() {
     let db = common::database().await;
     let Workshop { app, provider, .. } = workshop_with(

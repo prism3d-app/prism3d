@@ -27,6 +27,7 @@ const TRANSIENT_TABLES: &[&str] = &[
 
 const TABLES: &[&str] = &[
     "_sqlx_migrations",
+    "workshop_initialization",
     "login_attempts",
     "profiles",
     "profile_sign_ins",

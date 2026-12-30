@@ -22,7 +22,9 @@ If refused, check that the code hasn't been used or revoked. A change of access 
 
 ## When no Admin can sign in
 
-Only the person running the deployment should do this. First fix the [HTTPS address](help:help.https-address) if passkeys aren't available, or restore a [sign-in provider](help:help.sign-in-providers). For an empty installation use [first sign-in](help:help.first-sign-in) instead.
+Only the person running the deployment should do this. First fix the [HTTPS address](help:help.https-address) if passkeys aren't available, or restore a [sign-in provider](help:help.sign-in-providers). Use [first sign-in](help:help.first-sign-in) only if setup has never finished.
+
+If profiles are unexpectedly missing, [check the restored data](help:help.backups) before creating a new Admin. An empty People list doesn't reset setup. If the service can't verify that setup finished, it won't issue a recovery code. Check the Host database and restore a consistent backup rather than starting with a new database.
 
 In a private terminal in the existing, initialized sign-in container, run **one** command:
 
