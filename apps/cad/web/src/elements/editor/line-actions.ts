@@ -49,8 +49,9 @@ export function lineActions(
     show(placed, canExtend(placed) ? lineSizeFocus : finishFocus);
   }
 
+  const axes = axisActions(current, show, place, (draft, point) => nextLine(draft, lineIn(draft), point)?.curve);
   return {
-    ...axisActions(current, show, (axis) => place(undefined, axis)),
+    ...axes,
     finish,
     place,
     cancel() {
@@ -60,11 +61,11 @@ export function lineActions(
       if (reset) show(reset, !reset.input.x ? lineStartFocus : canExtend(reset) ? lineSizeFocus : finishFocus);
       else leave();
     },
-    pick(point: Corner) {
+    pick(point: Corner, shiftKey = false) {
       const draft = current();
       if (!draft || !canExtend(draft)) return;
       if (!draft.input.x) show({ ...draft, input: startAt(draft.input, point) }, lineSizeFocus);
-      else place(point);
+      else axes.endpoint(point, shiftKey);
     },
     close() {
       const draft = current();

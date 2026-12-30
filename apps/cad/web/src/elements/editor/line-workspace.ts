@@ -18,7 +18,7 @@ export const outlineIssues: Record<ProfileIssue, string> = {
 
 interface Actions extends AxisActions {
   input(field: LineField, value: string): void;
-  pick(point: Corner): void;
+  pick(point: Corner, shiftKey?: boolean): void;
   hover(point: Corner | undefined): void;
   cursor(point: Corner): void;
   place(): void;
@@ -79,7 +79,7 @@ export function lineWorkspace(draft: LineDraft, actions: Actions) {
         close: closable ? actions.close : undefined,
         keyboard: findingStart ? (event) => positionStart(draft, actions, event) : undefined,
         sizeOnRelease: false,
-        click: actions.pick,
+        click: (point, _, shiftKey) => actions.pick(point, shiftKey),
         move: actions.hover,
       })}
     </div>

@@ -112,6 +112,21 @@ test("an explicit horizontal relation preserves a leftward pick and is removable
   }
 });
 
+test("Shift-click uses the clicked direction, not the previous hover suggestion", async () => {
+  const { design, hover, sheet, editor, saved, press } = await start();
+  try {
+    await hover(-20, 1);
+    fireEvent.click(sheet(), { clientX: 300, clientY: 150, shiftKey: true });
+    await editor.updateComplete;
+    await press("Finish sketch");
+    await waitFor(() =>
+      expect(saved()).toEqual([{ id: "line_1", length: "20 mm", angle: "90 deg", axis: "vertical" }]),
+    );
+  } finally {
+    design.close();
+  }
+});
+
 test("a typed angle conflicts with a suggested axis without replacing the angle formula", async () => {
   const { design, press, type, view, saved } = await start();
   try {

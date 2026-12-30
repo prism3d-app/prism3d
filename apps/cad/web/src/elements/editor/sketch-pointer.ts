@@ -34,7 +34,7 @@ export function sheetPointer({ area, shape, rectangle, sizeOnRelease, click, mov
       : undefined;
   const pick = (event: MouseEvent) => {
     const position = from(event);
-    if (position) click(position.point, position.scale);
+    if (position) click(position.point, position.scale, event.shiftKey);
   };
 
   function dragStart(event: PointerEvent) {

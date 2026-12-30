@@ -55,6 +55,7 @@ async function keyboardHorizontal({ page }: { page: Page }, info: TestInfo) {
   await info.attach("Horizontal suggestion", { body: await page.screenshot(), contentType: "image/png" });
   await suggest.press("Space");
   await expect(suggest).not.toBeChecked();
+  await expect(suggest).toBeFocused();
   await expect(accept).toBeHidden();
   await expect(length).toHaveValue("18 mm");
   await expect(angle).toHaveValue("");
@@ -143,6 +144,17 @@ for (const viewport of [
       await finishAndReopen(page, card);
       expect(await endpoints(segment)).toEqual(free);
       await expect(remove).toHaveCount(0);
+    });
+
+    test("Shift-click accepts the axis at the pointer without travelling back to the card", async ({ page }) => {
+      const { segment, remove, free, end } = await nearVertical(page);
+      await page.keyboard.down("Shift");
+      await page.mouse.click(end.x, end.y);
+      await page.keyboard.up("Shift");
+      const placed = await endpoints(segment);
+      expect(placed.x2).toBe(free.x1);
+      expect(placed.y2).toBeCloseTo(-18, 0);
+      await expect(remove).toBeVisible();
     });
   });
 }

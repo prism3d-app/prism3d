@@ -73,19 +73,27 @@ function withoutAxis<D extends Chain>(draft: D, id: string): D {
 export function axisActions<D extends Chain>(
   current: () => D | undefined,
   show: (draft: D, focus?: string) => void,
-  accept: (axis: AxisOffer) => void,
+  place: (point?: Corner, axis?: AxisOffer) => void,
+  preview: (draft: D, point?: Corner) => Curve | undefined,
 ) {
+  function accept(point?: Corner) {
+    const draft = current();
+    if (!draft || draft.pending || draft.suggestionsOff) return false;
+    const curve = preview(draft, point ?? draft.hover);
+    const offered = curve?.kind === "line" && suggestion(curve);
+    if (!offered) return false;
+    if (draft.fields.angle?.trim()) show({ ...draft, conflict: offered.axis });
+    else place(point, offered);
+    return true;
+  }
   return {
     toggle() {
       const draft = current();
       if (draft) show({ ...draft, suggestionsOff: !draft.suggestionsOff, conflict: undefined });
     },
-    accept(curve: LineCurve) {
-      const draft = current();
-      const offered = suggestion(curve);
-      if (!draft || draft.pending || draft.suggestionsOff || !offered) return;
-      if (draft.fields.angle?.trim()) show({ ...draft, conflict: offered.axis });
-      else accept(offered);
+    accept: () => accept(),
+    endpoint(point: Corner, shiftKey: boolean) {
+      if (!shiftKey || !accept(point)) place(point);
     },
     remove(id: string) {
       const draft = current();

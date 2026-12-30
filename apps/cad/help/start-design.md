@@ -53,7 +53,8 @@ Choose the sketch in **Steps** to see it again. You can continue an open chain o
 ### Keep a line horizontal or vertical
 
 With **Suggest constraints** on, a line close to either axis offers **Horizontal** or **Vertical**.
-Choose **Accept Horizontal and place** or **Accept Vertical and place** to keep that direction.
+Shift-click the endpoint, or choose **Accept Horizontal and place** or **Accept Vertical and place**
+to keep the suggested direction.
 **Place line**, Enter in a field, or clicking the endpoint places the line without adding the
 suggested constraint. Turning suggestions off keeps any length or angle you typed.
 

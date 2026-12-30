@@ -47,7 +47,7 @@ export function pathActions(
     const draft = current();
     if (!draft || !canPlace(draft)) return;
     if (!draft.input.x) return placeCenter(draft, show);
-    const made = axis ? constrainedPath(draft, axis) : pathPlacement(draft, point ?? draft.hover);
+    const made = axis ? constrainedPath(draft, axis, point) : pathPlacement(draft, point ?? draft.hover);
     if (!made) {
       show({ ...draft, issue: placementIssues[draft.tool] }, pathField(draft));
       return;
@@ -57,17 +57,18 @@ export function pathActions(
     else show(resetPath(draft, made.input), pathFinish);
   };
 
+  const axes = axisActions(current, show, place, (draft, point) => pathPlacement(draft, point)?.curve);
   return {
-    ...axisActions(current, show, (axis) => place(undefined, axis)),
+    ...axes,
     finish,
     place,
-    pick(point: Corner) {
+    pick(point: Corner, shiftKey = false) {
       const draft = current();
       if (!draft || !canPlace(draft) || draft.edit) return;
       if (!draft.input.x) show(resetPath(draft, atAnchor(draft.input, point)), pathField(draft));
       else {
         const staged = stagedPick(draft, point);
-        if (staged === undefined) place(point);
+        if (staged === undefined) axes.endpoint(point, shiftKey);
         else if (staged) show({ ...draft, ...staged.change, hover: undefined, issue: undefined }, staged.focus);
       }
     },
@@ -117,7 +118,7 @@ export function pathActions(
   };
 }
 
-function constrainedPath(draft: PathDraft, axis: AxisOffer) {
-  const segment = pathPlacement(draft, draft.hover)?.input.segments.at(-1);
+function constrainedPath(draft: PathDraft, axis: AxisOffer, point?: Corner) {
+  const segment = pathPlacement(draft, point ?? draft.hover)?.input.segments.at(-1);
   return segment?.kind === "line" ? prepared(draft, { ...segment, ...axis }) : undefined;
 }

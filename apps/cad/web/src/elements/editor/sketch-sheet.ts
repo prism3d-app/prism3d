@@ -96,7 +96,7 @@ export interface Sheet {
   readonly selectedJoint?: string | undefined;
   readonly close?: (() => void) | undefined;
   readonly keyboard?: ((event: KeyboardEvent) => void) | undefined;
-  readonly click: (point: Corner, pixelsPerMm: number) => void;
+  readonly click: (point: Corner, pixelsPerMm: number, shiftKey: boolean) => void;
   readonly move: (point: Corner | undefined) => void;
 }
 

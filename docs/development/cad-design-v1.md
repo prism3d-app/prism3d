@@ -346,7 +346,8 @@ direction is local to the sketch plane. Removing an axis leaves the current geom
 The editor offers a direction within five degrees of an axis, based on the resolved preview.
 The suggestion and the on/off switch are draft state, not saved constraints. Accepting preserves
 the length source and direction of travel, replacing the inferred angle with the exact axis
-direction. Ordinary placement never infers a constraint, even for an exact cardinal angle.
+direction. Shift-click checks the offered axis at the clicked point rather than a stale hover.
+Ordinary placement never infers a constraint, even for an exact cardinal angle.
 
 Trim and extend are edits to an open `line` or `path` sketch, not a new sketch version. The editor
 intersects the support of the first or last segment (the whole line, or the whole circle of an arc)

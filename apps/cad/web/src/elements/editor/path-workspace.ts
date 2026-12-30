@@ -166,7 +166,7 @@ function pathCanvas(
     close: closing ? actions.close : undefined,
     keyboard: findingStart ? (event) => positionStart(draft, actions, event) : undefined,
     sizeOnRelease: false,
-    click: actions.pick,
+    click: (point, _, shiftKey) => actions.pick(point, shiftKey),
     move: actions.hover,
   });
 }

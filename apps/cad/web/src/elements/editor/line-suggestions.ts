@@ -5,28 +5,32 @@ import type { LineSegment } from "../../sketch/line";
 import { type AxisActions, axisNames, type Suggestions, suggestion } from "./line-constraints";
 import { sizeIn } from "./sketch-input";
 
-export function suggestLine({ suggestionsOff, conflict }: Suggestions, curve: Curve | undefined, actions: AxisActions) {
-  const toggle = html`<label class="cad-editor-suggest-line">
+export function suggestLine(draft: Suggestions, curve: Curve | undefined, actions: AxisActions) {
+  return html`<label class="cad-editor-suggest-line">
     <button type="button" class="switch" role="switch" aria-label="Suggest constraints"
-      aria-checked=${suggestionsOff ? "false" : "true"} @click=${actions.toggle}></button>
+      aria-checked=${draft.suggestionsOff ? "false" : "true"} @click=${actions.toggle}></button>
     Suggest constraints
-  </label>`;
+  </label>
+  ${offerLine(draft, curve, actions)}`;
+}
+
+function offerLine({ suggestionsOff, conflict }: Suggestions, curve: Curve | undefined, actions: AxisActions) {
   if (suggestionsOff)
-    return html`${toggle}<p class="cad-editor-sketch-note">Suggestions are off. Typed dimensions still apply.</p>`;
-  if (curve?.kind !== "line") return toggle;
+    return html`<p class="cad-editor-sketch-note">Suggestions are off. Typed dimensions still apply.</p>`;
+  if (curve?.kind !== "line") return nothing;
   const offer = suggestion(curve);
-  if (!offer) return toggle;
+  if (!offer) return nothing;
   const name = axisNames[offer.axis];
-  return html`${toggle}
+  return html`
     ${
       conflict
         ? html`<p class="cad-editor-sketch-error" role="alert" data-conflict=${conflict}>
       ${name} conflicts with the typed angle. Clear Angle first or place the line without ${name}.</p>`
         : nothing
     }
-    <p class="cad-editor-sketch-note">${name} is suggested. Place line keeps the current angle without adding a constraint.</p>
+    <p class="cad-editor-sketch-note">${name} is suggested. Shift-click to accept, or click to place without it.</p>
     <div class="cad-editor-sketch-actions">
-      <button type="button" data-action="secondary" @click=${() => actions.accept(curve)}>Accept ${name} and place</button>
+      <button type="button" data-action="secondary" @click=${actions.accept}>Accept ${name} and place</button>
     </div>`;
 }
 
