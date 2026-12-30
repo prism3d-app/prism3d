@@ -14,6 +14,8 @@ Choose **Add a provider** and select the provider. Check the address and who can
 
 ## Choose a model
 
+Fetching the list of models does not send a file or ask a model to generate a reply. Some providers list only model names. Seeing a model in the list does not guarantee it can read pictures, call tools or stream a reply.
+
 After connecting, open **Settings → Filament → Model for reading invoices** (**Invoice reading** in Filament by Prism3D). [Check your preferred and backup models](help:filament.invoice-models#check-the-model-before-importing) before sharing purchase documents. A shared service does not make your choice the default for other people.
 
 ## Change or remove a provider
