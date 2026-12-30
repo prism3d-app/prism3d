@@ -22,6 +22,8 @@ If Slicer can’t fully read a model, check the items it lists before choosing *
 
 Some 3MF files store extra settings in separate files. Slicer lists recognized files it can't use, such as embedded printer, filament and process presets, variable layer heights, pauses, filament sequences and cut settings. The warnings don't mean those settings have been applied or their commands run. If you need them, open the original 3MF in the slicer that created it.
 
+OrcaSlicer **Precise Seam** helpers are listed as unreadable modifier settings. Slicer doesn't use them as ordinary modifiers or apply their seam rules.
+
 If a triangle has no area, Slicer leaves it out. For a 3MF, the warning gives the object number, file path inside the 3MF and number of collapsed triangles. If the same shape appears several times, Slicer counts the triangles once and marks every affected copy. Check the shape in the original design and export it again before slicing.
 
 You can inspect the plate and its parts. A sliced file has no parts to edit. Choose the original model for the plate view.

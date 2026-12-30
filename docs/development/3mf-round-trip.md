@@ -273,6 +273,9 @@ or generate supports.
   ID occurs across documents, neither object settings nor plate assignments
   can identify the right object by number. Report the affected records
   instead of using the last occurrence.
+- [OrcaSlicer writes Precise Seam helpers](https://github.com/OrcaSlicer/OrcaSlicer/blob/fdafbc2e665aa0f83d5c2bd2e895c1853c92686e/src/libslic3r/Format/bbs_3mf.cpp#L8440-L8446)
+  as `modifier_part` with `precise_seam_type` metadata. Report them as
+  unsupported modifiers, keeping their original fields without interpreting them.
 - In PrusaSlicer `Metadata/Slic3r_PE_model.config`, `firstid` and `lastid`
   are inclusive, zero-based source triangle numbers. Apply
   [volume types](https://github.com/prusa3d/PrusaSlicer/issues/15694) even
