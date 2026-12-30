@@ -3,7 +3,7 @@ import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
 import { profileIssue } from "../../engine/profile";
 import { BEZIER_FIELDS } from "../../sketch/path";
 import { guidesOf } from "./construction-guides";
-import { placedAxes, suggestLine } from "./line-suggestions";
+import { placedConstraints, suggestLine } from "./line-suggestions";
 import { outlineIssues } from "./line-workspace";
 import type { pathActions } from "./path-actions";
 import { canClosePath, canPlace, type PathDraft, type PathField, resolved } from "./path-draft";
@@ -121,7 +121,7 @@ function pathCard(
       ${draft.issue ? html`<p role="alert" class="cad-editor-sketch-error">${draft.issue}</p>` : nothing}
       ${curveEdits(draft, actions, "arc")}${curveEdits(draft, actions, "bezier")}
       ${finishControls(draft, actions, closing)}
-      ${placedAxes(input.segments, actions)}
+      ${placedConstraints(input, actions, !!shape)}
     </form>`;
 }
 
