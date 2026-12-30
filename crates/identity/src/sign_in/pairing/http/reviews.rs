@@ -38,8 +38,18 @@ pub(in crate::sign_in) fn personal_routes() -> Router<Host> {
 impl Reviews {
     async fn save(&self, review: Review) -> ApiResult<Uuid> {
         let mut pending = self.0.lock().await;
-        let now = Utc::now();
+        Self::insert(&mut pending, review, Utc::now())
+    }
+
+    fn insert(
+        pending: &mut HashMap<Uuid, Review>,
+        review: Review,
+        now: chrono::DateTime<Utc>,
+    ) -> ApiResult<Uuid> {
         pending.retain(|_, value| value.expires_at() > now);
+        if review.expires_at() <= now {
+            return Err(GONE);
+        }
         if pending.len() >= MAX_REVIEWS {
             return Err(ApiError::Status(StatusCode::TOO_MANY_REQUESTS));
         }
@@ -123,3 +133,6 @@ async fn deny(
     site.deny(&review).await.map_err(refusal)?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+#[cfg(test)]
+mod tests;
