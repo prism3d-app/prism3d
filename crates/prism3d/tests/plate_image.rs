@@ -226,6 +226,31 @@ async fn change_before_cleanup<'a>(
 }
 
 #[tokio::test]
+async fn a_delayed_plate_image_body_requires_the_original_workshop_session() {
+    use axum::{body::Body, http::Request};
+    use futures::StreamExt;
+    use tower::ServiceExt;
+
+    let (db, app, id) = bench(Print::printing("parts/bracket.gcode")).await;
+    let key = until_image_key(&app).await;
+    let cookie = common::session_cookie(&db.host_pool, common::test_provider().id).await;
+    let request = Request::get(format!("/api/printers/{id}/plate-image?image={key}"))
+        .header("cookie", cookie)
+        .body(Body::empty())
+        .unwrap();
+    let response = app.router().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), 200);
+    sqlx::query("update profiles set suspended=true where workshop_role='user'")
+        .execute(&db.host_pool)
+        .await
+        .unwrap();
+    let mut chunks = response.into_body().into_data_stream();
+    assert!(matches!(chunks.next().await, Some(Err(_))));
+    let retry = plate_image(&app, &id, &key).await;
+    assert_eq!(retry.bytes().await.unwrap().as_ref(), LARGE);
+}
+
+#[tokio::test]
 async fn a_printing_job_serves_the_slicers_largest_thumbnail_until_the_printer_is_idle() {
     let print = Print::printing("parts/bracket.gcode");
     let (_db, app, id) = bench(print.clone()).await;

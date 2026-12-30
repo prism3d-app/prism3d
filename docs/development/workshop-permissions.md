@@ -193,6 +193,15 @@ or writing to the network. Frame-rate limits apply before these checks.
 Periodic checks also close quiet streams; they do not authorize the next
 frame. Already transmitted bytes cannot be recalled.
 
+For saved printer media, recheck the original session and grant after
+preparing the response, including `HEAD` and range metadata. Check again
+after reading each body chunk, even the first buffered picture or short
+seek. A lost grant or unavailable Host after headers must fail the body,
+not report a successful short download. The rule applies to inline and
+managed recordings (Admin only) and current job plate images and finish
+photos (both roles). It does not change the private encoder's storage
+access, stop a recording or delete a clip.
+
 The wider requirements also cover future sessions, subscriptions and dispatch:
 
 - Do not cache session decisions or private responses across visitors. Use `private, no-store` on browser APIs and private media. The admitting host checks new connections and reconnects. Bind each stream to the exact session and resource. Stop delivery on revocation or expiry; a [change stream](../adr/0020-server-data-and-change-stream.md#end-delivery-on-revocation) carrying only invalidations is not exempt. Follow the [session invalidation rules](workshop-sessions.md#revocation-and-recovery).
