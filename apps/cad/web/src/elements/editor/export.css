@@ -1,0 +1,147 @@
+cad-editor .cad-editor-more {
+  position: relative;
+}
+
+cad-editor .cad-editor-more-tool[aria-expanded="true"] {
+  background: var(--sunken);
+  color: var(--ink);
+}
+
+cad-editor .cad-editor-more-menu {
+  position: absolute;
+  inset-block-start: calc(100% + var(--space-8));
+  inset-inline-end: 0;
+  z-index: 2;
+  display: grid;
+  gap: var(--space-4);
+  width: min(18.5rem, calc(100vw - 2 * var(--space-16)));
+  padding: var(--space-8);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+}
+
+cad-editor .cad-editor-more-item {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-8);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--ink);
+  text-align: start;
+  cursor: pointer;
+}
+
+cad-editor .cad-editor-more-item:enabled:is(:hover, :focus-visible) {
+  background: var(--sunken);
+}
+
+cad-editor .cad-editor-more-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+cad-editor .cad-editor-more-item:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+cad-editor .cad-editor-more-name {
+  font: var(--type-body-strong);
+}
+
+cad-editor .cad-editor-more-note {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+cad-editor .cad-editor-export {
+  box-sizing: border-box;
+  width: min(28.75rem, 100vw - 2 * var(--space-16));
+  max-width: none;
+  padding: var(--space-24);
+  border: 0;
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+cad-editor .cad-editor-export[open] {
+  display: grid;
+  gap: var(--space-16);
+}
+
+cad-editor .cad-editor-export::backdrop {
+  background: color-mix(in srgb, var(--scrim) 45%, transparent);
+}
+
+cad-editor .cad-editor-export-group {
+  display: grid;
+  gap: var(--space-8);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+cad-editor .cad-editor-export-title {
+  margin: 0;
+  font: var(--type-card-title);
+}
+
+cad-editor .cad-editor-export-about {
+  margin-block: calc(-1 * var(--space-4)) 0;
+  color: var(--muted);
+  font: var(--type-body);
+  overflow-wrap: anywhere;
+}
+
+cad-editor .cad-editor-export-label {
+  margin: 0;
+  padding: 0;
+  font: var(--type-body-strong);
+}
+
+cad-editor .cad-editor-export-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8) var(--space-24);
+}
+
+cad-editor .cad-editor-export-row:has(> .chip) {
+  gap: var(--space-8);
+}
+
+cad-editor .cad-editor-export-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-12);
+}
+
+cad-editor .cad-editor-export-note {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+cad-editor .cad-editor-export-warning {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-12);
+  border-radius: var(--radius-lg);
+  background: var(--danger-bg);
+  font: var(--type-body);
+}
+
+cad-editor .cad-editor-export-problem {
+  color: var(--danger);
+  font: var(--type-body-strong);
+}
+
+cad-editor .cad-editor-export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  justify-content: flex-end;
+}
