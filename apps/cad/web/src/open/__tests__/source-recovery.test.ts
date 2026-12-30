@@ -8,7 +8,6 @@ import { StepTypes } from "../../design/step-types";
 import { freshStorage } from "../../drafts/__tests__/fresh";
 import { keepDraft, listDrafts, readDraft } from "../../drafts/drafts";
 import { rectangle } from "../../engine/__tests__/model";
-import type { Engine } from "../../engine/engine";
 import { saved } from "../../package/__tests__/fixtures";
 import { readPackage } from "../../package/package";
 import { OpenDesign } from "../open-design";
@@ -50,7 +49,7 @@ const resize = { type: "parameter.change", parameter: "p_width", value: "45 mm" 
 
 /** The controlled source contains an exact prism width in mm. Body building and archives are real. */
 class SourceEngine extends OtherEngine {
-  override importStep(step: string, bytes: Uint8Array): ReturnType<Engine["importStep"]> {
+  override importStep(step: string, bytes: Uint8Array): ReturnType<OtherEngine["importStep"]> {
     const width = bytes[0];
     if (!width) return { status: "no-solids" };
     bytes[0] = 0; // A consumer that overwrites its buffer must not change undo or saved bytes.
@@ -159,7 +158,7 @@ test("quota failure keeps the old draft; a replacement worker restores acknowled
 test("supplying the same digest repairs an existing failed layer and undo removes that repair", async () => {
   const { design, built } = open(await saved({ design: fixture, files: files(untouched) }));
   try {
-    const missing = new Map([["s_first", { reason: "attachment", problem: "missing" }]]);
+    const missing = new Map([["s_first", { reason: "attachment", problem: "missing" }] as const]);
     await waitFor(() => expect(design.shown.failures).toEqual(missing));
     expect(await design.run({ type: "step.change", step: "s_first", input: input(first) }, files(first))).toEqual({
       ok: true,
