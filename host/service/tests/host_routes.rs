@@ -690,7 +690,7 @@ async fn only_workshops_with_cad_admit_turn_requests() {
 async fn workspace_registers_provider_and_cad_routes_but_not_invoice_routes() {
     let database = database().await;
     user(&database.pool, &[]).await;
-    let mut host = host(&database.pool).await.unwrap();
+    let mut host = host(&database.pool).await;
     host.product = prism3d_identity::Product::Workspace;
     let server = Server::start(prism3d_ai::workspace_routes(host, None, Reach::default()))
         .await
