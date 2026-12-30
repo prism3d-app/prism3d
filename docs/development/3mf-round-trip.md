@@ -354,10 +354,14 @@ returned Blob is untrusted data, not a verified server result.
 The [session tests](../../apps/slicer/web/src/local/__tests__/model.test.ts)
 run a real model worker and a separate signed synthetic mesh echo in
 Bun. The [two-package checks](../../apps/slicer/web/src/local/__tests__/plate.test.ts)
-use a test-only authority, profile source, delivery doubles and host
-binding. No engine, grant or delivery policy is installed in either
-shell. This does not prove browser composition, multipart orientation,
-toolpath validity or engine qualification. Keep `serial-v1` separate.
+and [isolated Chromium scenarios](../../e2e/apps/slicer/local-plate.browser.ts)
+share a test-only authority and host binding. Only the Bun tests replace
+browser storage. Chromium checks selected package requests, cache loss,
+explicit retry and interruption during progress. The host supplies test
+profiles; the module echoes mesh bytes, not a toolpath. Neither shell
+installs these grants or invokes this test binding. This does not prove
+release composition, multipart orientation or engine qualification.
+Keep `serial-v1` separate.
 See [ADR 0034](../adr/0034-slicing.md#one-snapshot-per-plate) and
 [ADR 0037](../adr/0037-slicing-sdk.md#the-plate-contract).
 
