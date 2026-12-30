@@ -4,6 +4,15 @@ import { parseToolpath, type ToolpathSource } from "./parse";
 
 type WorkerResult = ToolpathResult | { readonly status: "failed" | "capacity" };
 
+function transfers({ heights, lines, travel }: Extract<ToolpathResult, { status: "toolpath" }>["path"]) {
+  const buffers = [
+    heights.buffer,
+    ...lines.flatMap(({ points, ends, ordinals }) => [points.buffer, ends.buffer, ordinals.buffer]),
+  ];
+  if (travel && travel !== "omitted") buffers.push(travel.points.buffer, travel.before.buffer);
+  return buffers;
+}
+
 async function read(file: Blob, source: ToolpathSource): Promise<ToolpathResult> {
   if (file.size > TOOLPATH_BYTES) return { status: "toolpath-large" };
   let bytes: ArrayBuffer;
@@ -41,13 +50,7 @@ self.addEventListener(
     } catch (error) {
       result = { status: error instanceof RangeError ? "capacity" : "failed" };
     }
-    const buffers =
-      result.status === "toolpath"
-        ? [
-            result.path.heights.buffer,
-            ...result.path.lines.flatMap(({ points, ends, ordinals }) => [points.buffer, ends.buffer, ordinals.buffer]),
-          ]
-        : [];
+    const buffers = result.status === "toolpath" ? transfers(result.path) : [];
     self.postMessage(result, { transfer: buffers });
   },
   { once: true },

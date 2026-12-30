@@ -171,7 +171,11 @@ for (const layers of [50, 350]) {
       const canvas = element.querySelector("canvas");
       const slider = document.querySelector<HTMLInputElement>('input[aria-label="Layer"]');
       if (!canvas || !slider) throw new Error("Missing controls");
-      const positions = element.bodies.map(({ geometry }) => geometry);
+      const bodies = element.bodies;
+      const segments = (travel: boolean) =>
+        bodies
+          .filter(({ id }) => (id === "path:travel") === travel)
+          .reduce((count, { geometry }) => count + geometry.points.length / 6, 0);
       const frame = () => new Promise<number>((resolve) => requestAnimationFrame(resolve));
       const gaps: number[] = [];
       let last = await frame();
@@ -187,17 +191,20 @@ for (const layers of [50, 350]) {
       return {
         gaps,
         rotated: before !== element.camera,
-        sameGeometry: element.bodies.every(({ geometry }, index) => geometry === positions[index]),
-        lines: positions.reduce((count, geometry) => count + geometry.points.length / 6, 0),
+        sameGeometry: element.bodies.every(({ geometry }, index) => geometry === bodies[index]?.geometry),
+        lines: segments(false),
+        travel: segments(true),
       };
     });
     await expect(view.getByRole("status")).toHaveCount(0);
-    expect(navigate).toMatchObject({ rotated: true, sameGeometry: true, lines: layers * 600 });
+    // Each layer has 20 packed rows. Only the 19 joins after depositing the first row count.
+    expect(navigate).toMatchObject({ rotated: true, sameGeometry: true, lines: layers * 600, travel: layers * 19 });
     const evidence = { bytes: Buffer.byteLength(body), open, navigate };
     console.log(
       JSON.stringify({
         bytes: evidence.bytes,
         lines: navigate.lines,
+        travel: navigate.travel,
         readyMs: open.readyMs,
         openingFrames: open.gaps.length,
         openingWorstGap: Math.max(...open.gaps),

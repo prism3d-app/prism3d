@@ -27,7 +27,7 @@ function checksum(bytes: Uint8Array) {
   return [...createHash("sha256").update(bytes).digest()];
 }
 
-function tetrahedron() {
+function tetrahedron(withWarning = false) {
   const corners = [
     [10, 10, 0],
     [20, 10, 0],
@@ -49,17 +49,23 @@ function tetrahedron() {
         bytes.writeFloatLE(coordinate, 84 + 50 * triangle + 12 + 4 * index);
       });
   });
+  // A first-facet attribute warns without making the STL unreadable.
+  if (withWarning) bytes.writeUInt16LE(1, 84 + 48);
   return bytes;
 }
 
-async function open(page: Page, withProjects = false) {
+async function open(page: Page, { withProjects = false, withWarning = false } = {}) {
   await userSession(page);
   await page.goto(withProjects ? "/workspace/slicer?projects=stand-in" : "/workspace/slicer");
   await page.getByLabel("Device file").setInputFiles({
     name: "Wedge.stl",
     mimeType: "model/stl",
-    buffer: tetrahedron(),
+    buffer: tetrahedron(withWarning),
   });
+  if (withWarning) {
+    const warnings = page.getByRole("region", { name: "Opening with warnings" });
+    await warnings.getByRole("button", { name: "Continue with warnings" }).press("Enter");
+  }
   await expect(page.getByRole("region", { name: "Plates and parts" })).toBeVisible();
 }
 
@@ -108,6 +114,33 @@ test("opening and dismissing server-slice consent do not upload a plate", async 
   await expect(page.getByRole("region", { name: "Server slicing" })).toBeVisible();
   await confirmation.press("Escape");
   await expect(confirmation).toHaveCount(0);
+  await expect(slice).toBeFocused();
+  expect(writes).toEqual([]);
+});
+
+test("Escape inside Review items closes only the dialog before it can dismiss server consent", async ({ page }) => {
+  const writes: string[] = [];
+  await offerStock(page);
+  await page.route(`**${paths}`, (route) => {
+    writes.push(route.request().method());
+    return route.fulfill({ status: 500 });
+  });
+  await open(page, { withWarning: true });
+  const slice = page.getByRole("button", { name: "Slice", exact: true });
+  await slice.press("Enter");
+  const consent = page.getByRole("button", { name: "Slice on your Prism3D server" });
+  await expect(consent).toBeFocused();
+  const review = page.getByRole("button", { name: "Review items" });
+  await review.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Unreadable items" });
+  const back = dialog.getByRole("button", { name: "Back to plate" });
+  await expect(back).toBeFocused();
+  await back.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(review).toBeFocused();
+  await expect(consent).toBeVisible();
+  await review.press("Escape");
+  await expect(consent).toHaveCount(0);
   await expect(slice).toBeFocused();
   expect(writes).toEqual([]);
 });
@@ -224,7 +257,7 @@ test("a device slice retries the same source and project after an uncertain save
       }),
     });
   });
-  await open(page, true);
+  await open(page, { withProjects: true });
   await page.getByRole("button", { name: "Slice", exact: true }).click();
   await page.getByRole("button", { name: "Slice on your Prism3D server" }).click();
   const openSave = page.getByRole("button", { name: "Save to Library…", exact: true });

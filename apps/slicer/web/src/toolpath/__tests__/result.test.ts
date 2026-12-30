@@ -17,7 +17,7 @@ const top = {
 };
 
 test("accepts transferred arrays in place and preserves typed reading refusals", () => {
-  const path = { heights, lines: [line, top] };
+  const path = { heights, lines: [line, top], travel: null };
   const answer = toolpathAnswer({ status: "toolpath", path });
   expect(answer.status).toBe("toolpath");
   if (answer.status !== "toolpath") throw new Error(answer.status);
@@ -39,7 +39,7 @@ test.each([
   ["outside the file", new Uint32Array([1, 4])],
 ])("refuses %s move order in a worker result", (_, ordinals) => {
   const lines = [{ ...line, ordinals }, top];
-  expect(toolpathAnswer({ status: "toolpath", path: { heights, lines } })).toEqual({ status: "failed" });
+  expect(toolpathAnswer({ status: "toolpath", path: { heights, lines, travel: null } })).toEqual({ status: "failed" });
 });
 
 test.each([
@@ -50,14 +50,19 @@ test.each([
     { ...line, ends: new Uint32Array([2]), ordinals: outerMoves },
     { ...top, ends: new Uint32Array([1]), ordinals: topMoves },
   ];
-  expect(toolpathAnswer({ status: "toolpath", path: { heights: new Float64Array([0.2]), lines } })).toEqual({
+  expect(
+    toolpathAnswer({ status: "toolpath", path: { heights: new Float64Array([0.2]), lines, travel: null } }),
+  ).toEqual({
     status: "failed",
   });
 });
 
 test("refuses a declared layer with no deposited moves", () => {
   expect(
-    toolpathAnswer({ status: "toolpath", path: { heights, lines: [{ ...line, ordinals: new Uint32Array([1, 2]) }] } }),
+    toolpathAnswer({
+      status: "toolpath",
+      path: { heights, lines: [{ ...line, ordinals: new Uint32Array([1, 2]) }], travel: null },
+    }),
   ).toEqual({ status: "failed" });
 });
 

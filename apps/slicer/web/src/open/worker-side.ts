@@ -1,5 +1,6 @@
 import { ArchiveError } from "@prism3d/shared/archive";
 import type { Project } from "../import/plates";
+import { isNote } from "./notice-kind";
 import type { Input, Issue, Projection } from "./plate-input";
 import { snapshot } from "./plate-snapshot";
 import { prepareStl } from "./prepare-stl";
@@ -40,6 +41,7 @@ export type Opened =
       readonly format: Model["format"];
       readonly plates: readonly Plate[];
       readonly warnings: number;
+      readonly notes: number;
     };
 export type FromWorker =
   | { readonly type: "opened"; readonly result: Opened }
@@ -73,7 +75,9 @@ function summary(model: Model): Opened {
           outside: p.outside.length,
         }))
       : [{ number: 1, name: null, items: format === "stl" ? 1 : model.bodies.length, outside: 0 }];
-  return { status: "ready", format, plates, warnings: warnings.length };
+  // STEP emits warnings before notes. Other readers only report warnings.
+  const notes = warnings.filter(isNote).length;
+  return { status: "ready", format, plates, warnings: warnings.length - notes, notes };
 }
 
 function markedItems(model: Model) {

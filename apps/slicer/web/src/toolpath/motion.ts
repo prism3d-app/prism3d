@@ -1,15 +1,16 @@
 import { type Block, only, POSITION_UNKNOWN, type Words } from "./block";
-import type { ToolpathFailure } from "./format";
+import { TOOLPATH_AXIS_MM, type ToolpathFailure } from "./format";
 
 const AXES = ["X", "Y", "Z"] as const;
 type Position = readonly [number | null, number | null, number | null];
 type Point = readonly [number, number, number];
 export type Segment = readonly [Point, Point];
-type Move = Segment | ToolpathFailure | undefined;
+type Deposition = Segment | ToolpathFailure | undefined;
+const gap = { kind: "gap" } as const;
+type Move = Deposition | typeof gap | { readonly kind: "travel"; readonly segment: Segment };
 type Mode = "absolute" | "relative";
 
 // Keeps path math and Float32 precision useful, including for cumulative relative offsets.
-const MAX_AXIS_MM = 10_000;
 const MAX_E_MM = 10_000_000;
 const EPSILON_MM = 0.000001;
 
@@ -36,7 +37,7 @@ function axis(before: number | null, word: number | undefined, mode: Mode) {
   return before === null ? null : before + word;
 }
 
-function deposited(from: Position, to: Position, delta: number, debt: number): Move {
+function deposited(from: Position, to: Position, delta: number, debt: number): Deposition {
   if (delta <= debt + EPSILON_MM) return;
   if (!known(from) || !known(to)) return "toolpath-unsupported";
   const [x, y, z] = from;
@@ -45,6 +46,16 @@ function deposited(from: Position, to: Position, delta: number, debt: number): M
   if (Math.abs(dz) > EPSILON_MM) return "toolpath-unsupported";
   const t = debt / delta;
   return [[x + dx * t, y + dy * t, to[2]], to];
+}
+
+function samePosition(from: Position, to: Position) {
+  return from[0] === to[0] && from[1] === to[1] && from[2] === to[2];
+}
+
+function travel(from: Position, to: Position): Move {
+  if (samePosition(from, to)) return;
+  if (!known(from) || !known(to) || from[2] !== to[2]) return gap;
+  return { kind: "travel", segment: [from, to] };
 }
 
 /** Numeric state for a drawing, not a device interpreter. */
@@ -67,12 +78,12 @@ export class Motion {
       axis(from[1], words.get(y), mode),
       axis(from[2], words.get(z), mode),
     ];
-    if (AXES.some((letter) => Math.abs(words.get(letter) ?? 0) > MAX_AXIS_MM)) return "toolpath-invalid";
-    if (to.some((value) => Math.abs(value ?? 0) > MAX_AXIS_MM)) return "toolpath-invalid";
+    if (AXES.some((letter) => Math.abs(words.get(letter) ?? 0) > TOOLPATH_AXIS_MM)) return "toolpath-invalid";
+    if (to.some((value) => Math.abs(value ?? 0) > TOOLPATH_AXIS_MM)) return "toolpath-invalid";
     return to;
   }
 
-  #drawExtrusion(e: number, from: Position, to: Position): Move {
+  #drawExtrusion(e: number, from: Position, to: Position): Deposition {
     if (!this.#extrusion || (this.#extrusion === "absolute" && this.#e === null)) return "toolpath-unsupported";
     const next = axis(this.#e, e, this.#extrusion);
     const delta = this.#extrusion === "relative" ? e : e - (this.#e ?? 0);
@@ -90,7 +101,8 @@ export class Motion {
     if (typeof to === "string") return to;
     this.#xyz = to;
     const e = words.get("E");
-    return e === undefined ? undefined : this.#drawExtrusion(e, from, to);
+    if (e === undefined) return travel(from, to);
+    return this.#drawExtrusion(e, from, to) ?? (samePosition(from, to) ? undefined : gap);
   }
 
   #resetExtrusion(words: Words): Move {
@@ -105,7 +117,7 @@ export class Motion {
     if (!only(words, "XYZ")) return "toolpath-unsupported";
     // Even homing one axis may jog others, e.g. to reach a safe probe point.
     this.#xyz = [null, null, null];
-    return;
+    return gap;
   }
 
   #mode(code: string, words: Words): Move {

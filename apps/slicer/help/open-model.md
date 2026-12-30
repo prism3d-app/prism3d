@@ -18,7 +18,7 @@ Opening from Library does not create a save or edit the saved file. Select **Can
 - **STL** starts on one plate. **STEP** (`.step` or `.stp`) keeps the solid parts together on one plate, in their original positions.
 - A **Prism3D CAD** file (`.cad`) needs a current saved shape. Each body appears as a separate part. If the shape is missing or out of date, [open and save the design in CAD](help:cad.start-design) first. Choose the design again in CAD; Slicer doesn't transfer it.
 
-Check any warnings before using a model. A part may be missing some of its shape, or painting, modifiers or settings may not have been read. Notes tell you about small gaps and geometry left out of a STEP file. **Dismiss** hides the message, not the warning mark on an affected part.
+If Slicer can’t fully read a model, check the items it lists before choosing **Continue with warnings**. The editor can’t use those items; the original stays unchanged. **Cancel** closes the browser copy. After continuing, choose **Review items** to see the list again. **Back to plate** or Escape returns to the plate without changing it. Warning marks remain on affected parts. STEP notes about small gaps or geometry left out can be dismissed separately.
 
 Some 3MF files store extra settings in separate files. Slicer lists recognized files it can't use, such as embedded printer, filament and process presets, variable layer heights, pauses, filament sequences and cut settings. The warnings don't mean those settings have been applied or their commands run. If you need them, open the original 3MF in the slicer that created it.
 
@@ -46,7 +46,9 @@ Previewing does not start a print, connect to a printer or change the file. For 
 
 Use **Move** to step through the selected layer while keeping earlier layers visible. The slider counts only deposited moves the preview can draw, in file order. Use the arrow keys for one move at a time, or Home and End to jump to the first or last move. Choosing a different layer starts at its last move.
 
-Preview supports some planar, single-extruder text G-code files, not every slicer or printer dialect. It shows deposited straight lines, not travel or seams. Arcs, machine-specific commands, binary G-code and toolpaths inside a 3MF cannot be previewed here. The preview also has size limits (including 16 MiB and 250,000 deposited lines). A preview is not a check that the file can be printed safely.
+**Travel** appears when the preview can draw explicit horizontal moves between deposits on the same layer. It doesn’t guess a path through homing, Z hops or extrusion changes. A travel line appears when you reach its following deposited move; it doesn’t add a number to the **Move** slider. If travel exceeds the preview limits, **Results** tells you it’s hidden and Slicer keeps all the deposited lines. If there are no eligible travel lines, there is no Travel toggle or limit message.
+
+Preview supports some planar, single-extruder text G-code files, not every slicer or printer dialect. It does not draw seams. Arcs, machine-specific commands, binary G-code and toolpaths inside a 3MF cannot be previewed here. The preview also has size limits (including 16 MiB and 250,000 deposited lines). A preview is not a check that the file can be printed safely.
 
 ## Look around a plate
 

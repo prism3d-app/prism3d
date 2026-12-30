@@ -37,19 +37,24 @@ export const parts = {
   "Auxiliaries/Model Pictures/cover.png": new Uint8Array(cover),
 };
 
-export function clipFile(name: string, width = 10) {
+export function clipFile(name: string, width = 10, sidecars: Readonly<Record<string, Uint8Array>> = {}) {
   const model = "3D/3dmodel.model";
   const mesh = strFromU8(parts[model]).replace('x="10"', `x="${width}"`);
   // The ZIP comment distinguishes the original even when the parts match a rebuild.
-  const buffer = Buffer.from(zipSync({ ...parts, [model]: strToU8(mesh) }, { comment: name }));
+  const buffer = Buffer.from(zipSync({ ...parts, ...sidecars, [model]: strToU8(mesh) }, { comment: name }));
   return { name, mimeType: "model/3mf", buffer };
 }
 
 export const listing = "https://www.printables.com/model/987-fixture-wall-hook";
 
-export async function importClip(page: Page, filename: string, title: string) {
+export async function importClip(
+  page: Page,
+  filename: string,
+  title: string,
+  sidecars?: Readonly<Record<string, Uint8Array>>,
+) {
   await page.goto("/workspace/library/import?source=listing");
-  const clip = clipFile(filename);
+  const clip = clipFile(filename, 10, sidecars);
   await page.getByLabel("3MF file", { exact: true }).setInputFiles(clip);
   await page.getByLabel("Project name", { exact: true }).fill(title);
   await page.getByLabel("Original listing URL", { exact: true }).fill(listing);

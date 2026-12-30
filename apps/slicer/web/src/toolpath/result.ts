@@ -8,6 +8,7 @@ import {
   type ToolpathResult,
 } from "./format";
 import { validMoveOrder } from "./move-order";
+import { validTravel } from "./travel-result";
 
 type WorkerResult = ToolpathResult | { readonly status: "failed" };
 
@@ -77,10 +78,11 @@ function buffers(lines: readonly unknown[], length: number) {
 
 function parsePath(path: unknown): Toolpath | undefined {
   if (!fields(path)) return;
-  const { heights, lines } = path;
+  const { heights, lines, travel } = path;
   if (!layerHeights(heights) || !Array.isArray(lines)) return;
   const parsed = buffers(lines, heights.length);
-  return parsed ? { heights, lines: parsed } : undefined;
+  if (!parsed || !validTravel(travel, heights, parsed)) return;
+  return { heights, lines: parsed, travel };
 }
 
 export function toolpathAnswer(value: unknown): WorkerResult {

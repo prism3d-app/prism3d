@@ -41,9 +41,12 @@ class Reader {
     if (!code) return;
     const block = readBlock(code);
     if (typeof block === "string") return block;
-    const segment = this.#motion.accept(block);
-    if (typeof segment === "string") return segment;
-    return segment && this.paths.add(segment, this.#purpose);
+    const move = this.#motion.accept(block);
+    if (!move || typeof move === "string") return move;
+    if (!("kind" in move)) return this.paths.add(move, this.#purpose);
+    if (move.kind === "travel") this.paths.travel(move.segment);
+    else this.paths.breakTravel();
+    return undefined;
   }
 }
 

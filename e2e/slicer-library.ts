@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page, type Route, type TestInfo } from "@playwright/test";
+import { strToU8 } from "fflate";
 import type { ViewportView } from "../shared/web/src/viewport/surface";
 import { clipFile, clipMesh, importClip, originalLink, saveMesh } from "./projects-owner-files";
 import { canCheckPixels } from "./viewport-support";
+
+const embedded = "Metadata/machine_settings_1.config";
 
 export async function expectClipWidth(page: Page, width: number) {
   const view = page.locator("slicer-page viewport-view");
@@ -44,7 +47,7 @@ export async function openEarlierFromLibrary(
   const small = layout === "small";
   await page.setViewportSize(small ? { width: 1024, height: 720 } : { width: 1360, height: 960 });
   await page.emulateMedia({ colorScheme: small ? "dark" : "light" });
-  await importClip(page, "narrow.3mf", "Slicer revision fixture");
+  await importClip(page, "narrow.3mf", "Slicer revision fixture", { [embedded]: strToU8('{"name":"Fixture"}') });
   const original = await originalLink(page);
   await saveMesh(page, { number: 1, parent: null, mesh: clipMesh(15) });
   await page.goto("/workspace/slicer");
@@ -78,7 +81,17 @@ export async function openEarlierFromLibrary(
   } finally {
     release.resolve();
   }
+  const prompt = page.getByRole("region", { name: "Opening with warnings" });
+  await expect(prompt.getByText(embedded, { exact: true })).toBeVisible();
+  await expect(page.locator("viewport-view")).toHaveCount(0);
+  await prompt.getByRole("button", { name: "Continue with warnings" }).press("Enter");
   await expect(page.getByText("Slicer revision fixture / Revision 1")).toBeVisible();
+  const review = page.getByRole("button", { name: "Review items" });
+  await review.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Unreadable items" });
+  await expect(dialog.getByText(embedded, { exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "Back to plate" }).press("Enter");
+  await expect(review).toBeFocused();
   await page.unroute(original.href, hold);
   await expectChosenPixels(page, browserName, info);
 }

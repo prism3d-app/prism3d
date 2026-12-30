@@ -10,8 +10,8 @@ the frame name. If the link is stale or two designs disagree, ask which one to u
 
 Designs are moving from one large file into one file per product area. Until an issue's
 links point at a new file, **the Prism3D Design file is still the one to build from**.
-[Prism3D · Slicer](https://www.figma.com/design/M5ybfBmwgXVFpyKaE4ehn8?node-id=9-3) is
-the first area to move.
+[Prism3D · Slicer](https://www.figma.com/design/M5ybfBmwgXVFpyKaE4ehn8?node-id=9-3) and
+[Prism3D · CAD](https://www.figma.com/design/0AOgMd0RY0AQcjdOnunCO8?node-id=5-5) have moved.
 
 | Level | What it holds |
 | --- | --- |
@@ -23,7 +23,8 @@ the first area to move.
 
 Colors, text styles and shared controls come from the published **Prism3D · Library**.
 Parts used by only one area live on that file's Components page. Change either one there,
-not on a screen. Bars, navigation and panel sizes are drawn once, on the area's layout page.
+not on a screen. Figma cannot link prototype screens on different pages, so keep each
+task's path on one page. Bars, navigation and panel sizes are drawn once, on the area's layout page.
 
 Draw the main screens at each size where the layout changes, not every state at every size:
 
@@ -35,7 +36,7 @@ Draw the main screens at each size where the layout changes, not every state at 
 | Desktop | 1440 to 1799 | 1440 × 900 |
 | Large screen | 1800 and up | 1920 × 1080 |
 
-Slicer is not offered on phones. Draw a screen twice for Prism3D and Workspace only when a
+CAD and Slicer are not offered on phones. Draw a screen twice for Prism3D and Workspace only when a
 person would see a difference. Otherwise note it beside the screen. If a page passes about
 100 screens, split the workflow.
 
