@@ -6,26 +6,34 @@ use serde_json::json;
 
 use super::*;
 
-fn remember_secure_cookies(headers: &HeaderMap, cookies: &mut Vec<String>) {
+fn remember_secure_cookies(headers: &HeaderMap, cookies: &mut Vec<String>, id: Uuid) {
+    let mut names = Vec::new();
     for value in headers.get_all(header::SET_COOKIE) {
         let mut parts = value.to_str().unwrap().split("; ");
         let cookie = parts.next().unwrap();
         let (name, _) = cookie.split_once('=').unwrap();
-        assert!(name.starts_with("__Host-"));
-        let flags: Vec<_> = parts.collect();
-        for required in [
-            "HttpOnly",
-            "SameSite=Strict",
-            "Secure",
-            "Path=/",
-            "Max-Age=300",
-        ] {
-            assert!(flags.contains(&required));
-        }
-        assert!(!flags.iter().any(|flag| flag.starts_with("Domain=")));
-        cookies.retain(|old| !old.starts_with(name));
+        names.push(name);
+        let mut flags: Vec<_> = parts.collect();
+        flags.sort_unstable();
+        assert_eq!(
+            flags,
+            [
+                "HttpOnly",
+                "Max-Age=300",
+                "Path=/",
+                "SameSite=Strict",
+                "Secure"
+            ]
+        );
+        cookies.retain(|old| old.split_once('=').unwrap().0 != name);
         cookies.push(cookie.to_owned());
     }
+    let request_cookie = format!("__Host-prism3d_pairing_{}", id.simple());
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        [request_cookie.as_str(), "__Host-prism3d_pairing_starts"]
+    );
 }
 
 #[tokio::test]
@@ -49,8 +57,10 @@ async fn https_starts_keep_separate_host_only_proofs_but_share_the_browser_limit
         let mut body = json!({"purpose":"session","tab_proof":URL_SAFE_NO_PAD.encode([tab;32])});
         let response = post("start", &body, &cookies).send().await.unwrap();
         assert_eq!(response.status(), StatusCode::CREATED);
-        remember_secure_cookies(response.headers(), &mut cookies);
+        let fields = response.headers().clone();
         let packet: Value = response.json().await.unwrap();
+        let id = serde_json::from_value(packet["id"].clone()).unwrap();
+        remember_secure_cookies(&fields, &mut cookies, id);
         assert_eq!(packet["origin"], "https://workshop.invalid");
         body["id"] = packet["id"].clone();
         attempts.push(body);
