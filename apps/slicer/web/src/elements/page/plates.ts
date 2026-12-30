@@ -194,6 +194,18 @@ class Plates {
     </section>`;
   }
 
+  #noticePanel() {
+    return html`<div class="slicer-page-notices" aria-busy=${this.#readingNotes}>
+      ${warningsFor(this.model, this.ready)?.banner() ?? nothing}
+      ${this.#dismissedNotes ? nothing : notes(this.#notes, this.#dismissNotes)}
+      ${
+        this.#notes.length < this.ready.notes && !this.#readingNotes
+          ? html`<button type="button" data-action="secondary" @click=${this.#moreNotes}>Show more notes</button>`
+          : nothing
+      }
+    </div>`;
+  }
+
   render(viewport: TemplateResult, download: TemplateResult | typeof nothing) {
     const plate = this.#selected;
     const saved = this.model.library?.saved;
@@ -218,15 +230,7 @@ class Plates {
             : nothing
         }
         ${this.panels.shows("settings") ? this.#settingsPanel() : nothing}
-        <div class="slicer-page-notices" aria-busy=${this.#readingNotes}>
-          ${warningsFor(this.model, this.ready)?.banner() ?? nothing}
-          ${this.#dismissedNotes ? nothing : notes(this.#notes, this.#dismissNotes)}
-          ${
-            this.#notes.length < this.ready.notes && !this.#readingNotes
-              ? html`<button type="button" data-action="secondary" @click=${this.#moreNotes}>Show more notes</button>`
-              : nothing
-          }
-        </div>
+        ${this.#noticePanel()}
         ${serverPanel(this.server, plate?.number, download)}
       </div>
       </div>
