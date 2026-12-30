@@ -144,6 +144,53 @@ async fn after_first_delta(
 }
 
 #[tokio::test]
+async fn an_unpolled_browser_body_cannot_keep_the_provider_alive_past_the_deadline() {
+    use futures::StreamExt;
+    use tower::ServiceExt;
+
+    let db = common::database().await;
+    let (workshop, admin, chat) = local(&db).await;
+    let (send, receive) = mpsc::channel(1);
+    send.try_send(text("first").repeat(8)).unwrap();
+    let chunks = futures::stream::unfold(receive, |mut receive| async move {
+        let data = receive.recv().await?;
+        Some((Ok::<_, Infallible>(data), receive))
+    });
+    chat.answer(stream(Body::from_stream(chunks)));
+    // Poll the actual response body once. No HTTP socket buffers can
+    // accidentally keep draining the SSE stream on the browser's behalf.
+    let request = axum::http::Request::post("/api/ai/cad/turn")
+        .header(header::COOKIE, admin)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(turn(&chat.saved).to_string()))
+        .unwrap();
+    let response = workshop.router.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut body = response.into_body().into_data_stream();
+    let first = body.next().await.unwrap().unwrap();
+    let parse = |bytes: &[u8]| {
+        let data = std::str::from_utf8(bytes)
+            .unwrap()
+            .strip_prefix("data:")
+            .unwrap();
+        serde_json::from_str::<Value>(data).unwrap()
+    };
+    assert_eq!(parse(&first), json!({"type":"text","text":"first"}));
+    assert!(!send.is_closed());
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(11)).await;
+    tokio::time::resume();
+    timeout(Duration::from_secs(3), send.closed())
+        .await
+        .expect("upstream closed without draining the browser");
+    assert_eq!(
+        parse(&body.next().await.unwrap().unwrap()),
+        error("timeout")
+    );
+    assert!(body.next().await.is_none());
+}
+
+#[tokio::test]
 async fn stopping_after_the_first_delta_closes_an_idle_provider_connection() {
     let db = common::database().await;
     let (workshop, admin, chat) = local(&db).await;

@@ -72,7 +72,13 @@ impl Completions {
                 input_tokens: tokens.prompt_tokens,
                 output_tokens: tokens.completion_tokens,
             });
-            if chunk.choice.is_none() && matches!(phase, Phase::Finished(_)) {
+            if let Phase::Finished(call) = &phase {
+                // OpenRouter can repeat the finish in its usage trailer.
+                // No trailer may add content or change the outcome.
+                chunk
+                    .choice
+                    .map(|choice| choice.check_trailer(call.is_some()))
+                    .transpose()?;
                 self.phase = phase;
                 return Ok(None);
             }
@@ -203,6 +209,18 @@ struct Choice {
 }
 
 impl Choice {
+    fn check_trailer(self, with_call: bool) -> Result<(), &'static str> {
+        let (delta, reason) = self.into_delta()?;
+        let expected = if with_call { "tool_calls" } else { "stop" };
+        if reason.as_deref() != Some(expected)
+            || delta.content.is_some_and(|text| !text.is_empty())
+            || delta.tool_call.is_some()
+        {
+            return Err(INVALID);
+        }
+        Ok(())
+    }
+
     fn into_delta(self) -> Result<(Delta, Option<String>), &'static str> {
         let delta = match self.delta {
             Some(delta) => delta,

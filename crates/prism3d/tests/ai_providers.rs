@@ -35,6 +35,7 @@ const KEY: &str = "sk-test-0123456789";
 
 struct Workshop {
     url: String,
+    router: axum::Router,
     host_pool: PgPool,
     provider: Uuid,
     /// The fake provider's `host:port`.
@@ -69,6 +70,7 @@ impl Workshop {
         .await;
         Self {
             url: format!("{}/api/ai/providers", app.url),
+            router: app.router(),
             host_pool: db.host_pool.clone(),
             provider: id,
             fake,

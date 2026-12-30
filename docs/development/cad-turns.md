@@ -74,8 +74,10 @@ model. A connection failure, `timeout`, broken response or EOF without `done`
 leaves no usable call. `access_lost` ends the turn if the session or provider
 changes. Never retry or change models automatically.
 
-Cancel by aborting the POST. The response owns the provider request and drops it on
-disconnect. The Host checks the exact session and provider revision after resolving
-the destination, before releasing each update and at one-second intervals during
-upstream waits. The five-minute timeout and 8 MiB response limit apply to the
-whole upstream turn, not each chunk. Cancellation is not a promise of a refund.
+Cancel by aborting the POST. The response owns the provider task and aborts it on
+disconnect. One text update can wait in the channel. A full channel stops upstream
+reads, not the turn deadline or access checks. The Host checks the exact session
+and provider revision after resolving the destination, before releasing each update
+and at one-second intervals during upstream or downstream waits. The five-minute
+timeout and 8 MiB response limit apply to the whole upstream turn, not each chunk.
+Cancellation is not a promise of a refund.

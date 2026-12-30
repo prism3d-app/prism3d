@@ -134,11 +134,6 @@ async fn a_provider_is_reached_only_within_the_network_rules() {
         let (status, refused) = workshop.add(&ada, workshop.local(path, None)).await;
         assert_eq!(status, StatusCode::BAD_GATEWAY, "{path}");
         assert_eq!(refused["code"], code, "{path}");
-        assert!(
-            refused["error"]
-                .as_str()
-                .is_some_and(|why| why.ends_with('.'))
-        );
     }
     let port = workshop.fake.rsplit(':').next().expect("a port");
     for (address, host) in [

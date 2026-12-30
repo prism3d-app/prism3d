@@ -17,6 +17,8 @@ use chrono::{DateTime, Utc};
 use futures_util::stream;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 use tokio::time::{Instant, timeout_at};
 use uuid::Uuid;
 
@@ -121,12 +123,7 @@ async fn turn(
     let selected = access.selected().await?;
     let request = provider::prepare(&access.state, &selected, &turn)?;
     let deadline = Instant::now() + access.state.ai_reach.timeout * READING_TIMES;
-    let reply = Reply {
-        access,
-        deadline,
-        source: Source::Start(request),
-        parser: Completions::default(),
-    };
+    let reply = Reply::start(access, request, deadline);
     Ok(Sse::new(stream::unfold(Some(reply), send)).into_response())
 }
 
@@ -161,58 +158,90 @@ impl Access {
     }
 }
 
-enum Source {
-    Start(provider::Request),
-    Reading(Events),
+struct Reply {
+    access: Arc<Access>,
+    deadline: Instant,
+    text: mpsc::Receiver<String>,
+    task: JoinHandle<Result<Update, &'static str>>,
 }
 
-struct Reply {
-    access: Access,
-    deadline: Instant,
-    source: Source,
-    parser: Completions,
+impl Drop for Reply {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
 }
 
 impl Reply {
+    fn start(access: Access, request: provider::Request, deadline: Instant) -> Self {
+        let access = Arc::new(access);
+        // One delta of lookahead. A slow browser stalls reads, but never
+        // the independent deadline or revocation checks in the same task.
+        let (sender, text) = mpsc::channel(1);
+        let task = tokio::spawn(run(access.clone(), request, sender, deadline));
+        Self {
+            access,
+            deadline,
+            text,
+            task,
+        }
+    }
+
     async fn next(&mut self) -> Result<Update, &'static str> {
-        let read = self.source.receive(&mut self.parser, &self.access);
-        tokio::pin!(read);
+        let update = match self.text.recv().await {
+            Some(text) => Update::Text { text },
+            None => (&mut self.task)
+                .await
+                .map_err(|_failed| "provider_error")??,
+        };
+        // A queued delta or proposal must not outlive its authorization.
+        self.access.check().await?;
+        if Instant::now() >= self.deadline {
+            return Err("timeout");
+        }
+        Ok(update)
+    }
+}
+
+async fn run(
+    access: Arc<Access>,
+    request: provider::Request,
+    sender: mpsc::Sender<String>,
+    deadline: Instant,
+) -> Result<Update, &'static str> {
+    let read = async {
+        let events = request.open(&access).await?;
+        drop(request);
+        receive(events, sender).await
+    };
+    tokio::pin!(read);
+    let monitor = async {
         loop {
-            tokio::select! {
-                result = &mut read => {
-                    self.access.check().await?;
-                    return result;
-                }
-                () = tokio::time::sleep(ACCESS_INTERVAL) => self.access.check().await?,
+            tokio::time::sleep(ACCESS_INTERVAL).await;
+            access.check().await?;
+        }
+    };
+    tokio::select! {
+        biased;
+        () = tokio::time::sleep_until(deadline) => Err("timeout"),
+        stopped = monitor => stopped,
+        result = &mut read => result,
+    }
+}
+
+async fn receive(mut events: Events, sender: mpsc::Sender<String>) -> Result<Update, &'static str> {
+    let mut parser = Completions::default();
+    loop {
+        let data = events.next().await.map_err(Failure::code)?;
+        match parser.accept(&data)? {
+            Some(Update::Text { text }) => {
+                sender.send(text).await.map_err(|_closed| "cancelled")?
             }
+            Some(finished) => return Ok(finished),
+            None => {}
         }
     }
 }
 
-impl Source {
-    async fn receive(
-        &mut self,
-        parser: &mut Completions,
-        access: &Access,
-    ) -> Result<Update, &'static str> {
-        loop {
-            let events = match self {
-                Self::Start(request) => {
-                    *self = Self::Reading(request.open(access).await?);
-                    continue;
-                }
-                Self::Reading(events) => events,
-            };
-            let data = events.next().await.map_err(Failure::code)?;
-            if let Some(update) = parser.accept(&data)? {
-                return Ok(update);
-            }
-        }
-    }
-}
-
-// The downstream response owns the provider stream. No detached work
-// survives disconnect, and no additional read is issued after a terminal event.
 async fn send(reply: Option<Reply>) -> Option<(Result<Event, axum::Error>, Option<Reply>)> {
     let mut reply = reply?;
     let update = match timeout_at(reply.deadline, reply.next()).await {

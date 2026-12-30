@@ -273,6 +273,64 @@ fn trailing_errors_or_extra_choices_invalidate_an_already_finished_proposal() {
 }
 
 #[test]
+fn a_matching_content_free_usage_choice_preserves_the_finished_answer() {
+    for reason in ["stop", "tool_calls"] {
+        let mut stream = Completions::default();
+        if reason == "stop" {
+            assert_eq!(
+                stream.accept(&chunk(json!({"content":"8"}), Some(reason))),
+                text("8")
+            );
+        } else {
+            assert_eq!(stream.accept(&call(proposal("{}"), Some(reason))), Ok(None));
+        }
+        let trailer = json!({
+            "usage":{"prompt_tokens":8,"completion_tokens":4},
+            "choices":[{"index":0,"delta":{"content":""},"finish_reason":reason}]
+        });
+        assert_eq!(stream.accept(&trailer.to_string()), Ok(None));
+        let done = stream.accept("[DONE]").unwrap().unwrap();
+        let Update::Done { call, usage } = done else {
+            panic!("missing final result")
+        };
+        assert_eq!(
+            usage,
+            Some(Usage {
+                input_tokens: 8,
+                output_tokens: 4
+            })
+        );
+        assert_eq!(
+            call.map(|call| call.name),
+            (reason == "tool_calls").then_some(Tool::Command)
+        );
+    }
+}
+
+#[test]
+fn a_usage_choice_cannot_change_or_extend_a_finished_proposal() {
+    for (delta, reason) in [
+        (json!({}), "stop"),
+        (json!({"content":"late"}), "tool_calls"),
+        (json!({"tool_calls":[proposal("{}")]}), "tool_calls"),
+        (json!({"refusal":"no"}), "tool_calls"),
+        (json!({"error":{"code":"bad"}}), "tool_calls"),
+    ] {
+        let mut stream = Completions::default();
+        assert_eq!(
+            stream.accept(&call(proposal("{}"), Some("tool_calls"))),
+            Ok(None)
+        );
+        let trailer = json!({
+            "usage":{"prompt_tokens":8,"completion_tokens":4},
+            "choices":[{"delta":delta,"finish_reason":reason}]
+        });
+        assert!(stream.accept(&trailer.to_string()).is_err());
+        assert_eq!(stream.accept("[DONE]"), Err("unreadable_answer"));
+    }
+}
+
+#[test]
 fn only_one_usage_trailer_is_allowed() {
     let mut stream = Completions::default();
     let usage = r#"{"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":2}}"#;
