@@ -69,6 +69,22 @@ test("a confirmed preference gates first use and disabling a cached engine block
   const { host, loads, close } = await prepare(page, profile);
   const enabled = () => host.evaluate((plate) => plate.enabled());
   await expect.poll(enabled).toEqual([]);
+  expect(await host.evaluate((plate) => plate.settings())).toEqual([
+    {
+      distributionId: "one",
+      name: "Test",
+      enabled: false,
+      restriction: null,
+      targets: [{ printer: "fixture", nozzleMicrons: 400 }],
+    },
+    {
+      distributionId: "two",
+      name: "Test",
+      enabled: false,
+      restriction: null,
+      targets: [{ printer: "fixture", nozzleMicrons: 400 }],
+    },
+  ]);
   expect(await host.evaluate((plate) => plate.setEnabled("two", true))).toBe("saved");
   await expect.poll(enabled).toEqual(["two"]);
   expect(await host.evaluate((plate) => plate.run("one"))).toMatchObject({ reason: "disabled", action: "settings" });
@@ -84,6 +100,31 @@ test("a confirmed preference gates first use and disabling a cached engine block
   ]);
   expect(loads).toEqual(["two"]);
   expect(await host.evaluate((plate) => plate.profiles)).toEqual(["two", "two"]);
+  await close();
+});
+
+test("current host policy and metadata gate a cached choice without changing the preference", async ({ page }) => {
+  const profile = "ab123456-1234-4567-8901-123456789abc";
+  const selected = { profile_scope: profile, revision: "abc12345-1234-4567-8901-123456789abc", enabled: ["one"] };
+  await page.route(preferencePath, (route) => route.fulfill({ json: selected }));
+  const { host, loads, close } = await prepare(page, profile);
+  await expect.poll(() => host.evaluate((plate) => plate.enabled())).toEqual(["one"]);
+  expect(await host.evaluate((plate) => plate.run("one"))).toMatchObject({ distribution: "one" });
+  const cached = () => host.evaluate((plate) => plate.run("one", { source: "cache" }));
+  await host.evaluate((plate) => plate.policy("denied"));
+  expect(await host.evaluate((plate) => plate.settings()?.[0])).toMatchObject({
+    enabled: true,
+    restriction: "policy",
+    targets: [],
+  });
+  expect(await cached()).toMatchObject({ reason: "policy", action: "settings" });
+  await host.evaluate((plate) => plate.policy("unavailable"));
+  expect(await host.evaluate((plate) => plate.settings())).toBeUndefined();
+  expect(await cached()).toMatchObject({ reason: "unavailable" });
+  expect(await host.evaluate((plate) => plate.profiles)).toEqual(["one", "one"]);
+  await host.evaluate((plate) => plate.policy("allowed"));
+  expect(await cached()).toEqual({ distribution: "one", progress: [25], vertices });
+  expect(loads).toEqual(["one"]);
   await close();
 });
 

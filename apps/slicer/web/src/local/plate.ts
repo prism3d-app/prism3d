@@ -7,7 +7,7 @@ import {
   RecipeError,
   type ResolvedSelection,
 } from "@prism3d/slicer-sdk/protocol";
-import { browserPicker } from "../availability/picker";
+import { type Availability, browserPicker } from "../availability/picker";
 import type { Input, Overrides } from "../open/plate-input";
 import type { PlatePlans, Selection } from "../open/plate-plans";
 
@@ -77,7 +77,7 @@ export interface LocalJob extends Pick<JobOptions, "timeoutMs" | "onEvent"> {
   readonly lifetime: AbortSignal | null;
   readonly cancel: AbortSignal;
   /** No current preference or host metadata is different from choosing no engines. */
-  readonly availability: () => Pick<Parameters<typeof browserPicker>[0], "distributions" | "enabled"> | undefined;
+  readonly availability: () => Availability | undefined;
   /** Trusted host only: recheck eligibility and verify assets on each access, including cache hits. */
   readonly source: (pin: SlicePin) => EngineSource;
 }

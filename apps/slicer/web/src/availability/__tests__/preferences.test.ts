@@ -56,10 +56,12 @@ test("Settings and the picker share the confirmed choice including engines missi
   const picker = observe(runtime);
   try {
     const before = await settings.ready(stored.enabled);
-    await picker.ready(stored.enabled);
+    const previous = await picker.ready(stored.enabled);
+    expect(previous.availability()?.enabled).toEqual(new Set(stored.enabled));
     expect(await before.setEnabled("stock", false)).toBe("saved");
     expect(writes).toEqual([{ ...stored, enabled: ["future.engine"] }]);
     await picker.ready(["future.engine"]);
+    expect(previous.availability()).toBeUndefined();
     await settings.ready(["future.engine"]);
   } finally {
     settings.unsubscribe();
@@ -98,6 +100,7 @@ test("a previous session's switch cannot write under a replacement profile", asy
   try {
     const choices = await settings.ready([]);
     runtime.setSession({ epoch: 2, access: { ...session.access, profile: other } });
+    expect(choices.availability()).toBeUndefined();
     expect(await choices.setEnabled("one", true)).toBe("stale");
     await waitFor(() => expect(settings.status()).toBe("unavailable"));
     expect(writes).toEqual([]);
