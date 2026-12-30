@@ -59,24 +59,24 @@ function personSummary({ person, own, personal }: PersonRow) {
     </div>`;
 }
 
-function personActions({ own, personal, admin, busy, device, recovery, remove }: PersonRow) {
-  if (!personal && !admin) return nothing;
+function personActions(row: PersonRow) {
+  const { own, personal, admin, busy, remove } = row;
+  if (personal) return personalActions(row, personal.remembered);
+  if (!admin) return nothing;
   return html`<div class="settings-page-people-row-actions">
-      ${
-        personal?.remembered
-          ? html`
-        <button type="button" class="secondary" ?disabled=${busy} @click=${device}>Add a device</button>
-        <span class="settings-page-people-recovery"><button type="button" class="secondary" ?disabled=${busy} @click=${recovery}>Recovery code</button>${settingHelp("Account recovery", "Making a code replaces your previous code. Using it replaces all your passkeys and signs you out elsewhere.", settingsHelp["account-recovery"])}</span>`
-          : nothing
-      }
-      ${
-        personal && !personal.remembered
-          ? html`<p class="quiet">To manage passkeys or recovery, sign in with a passkey on a remembered browser.</p>`
-          : nothing
-      }
-      ${own && admin ? html`<a class="link-chip" href="/settings?view=your-sign-in">Your sign-in</a>` : nothing}
-      ${admin ? html`<button type="button" class="secondary" ?disabled=${busy} @click=${remove}>Remove</button>` : nothing}
-    </div>`;
+    ${own ? html`<a class="link-chip" href="/settings?view=your-sign-in">Your sign-in</a>` : nothing}
+    <button type="button" class="secondary" ?disabled=${busy} @click=${remove}>Remove</button>
+  </div>`;
+}
+
+function personalActions({ busy, device, recovery }: PersonRow, remembered: boolean) {
+  if (!remembered) {
+    return html`<p class="quiet">To manage passkeys or recovery, sign in with a passkey on a remembered browser.</p>`;
+  }
+  return html`<div class="settings-page-people-row-actions">
+    <button type="button" class="secondary" ?disabled=${busy} @click=${device}>Add a device</button>
+    <span class="settings-page-people-recovery"><button type="button" class="secondary" ?disabled=${busy} @click=${recovery}>Recovery code</button>${settingHelp("Account recovery", "Making a code replaces your previous code. Using it replaces all your passkeys and signs you out elsewhere.", settingsHelp["account-recovery"])}</span>
+  </div>`;
 }
 
 function inviteRow(invite: Invite, busy: boolean, withdraw: () => void) {

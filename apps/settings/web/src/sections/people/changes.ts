@@ -154,13 +154,10 @@ export const changeRoster: Mutation<Change, Result> = {
       const target = change.target === "passkey" ? ownProfile : roster;
       cache.replace(target, without(change.list, change.target, change.id));
     }
-    if (
-      result.kind === "done" ||
-      result.kind === "invite" ||
-      result.kind === "reload" ||
-      (result.kind === "notice" && result.reload)
-    ) {
-      cache.invalidate(roster.key);
-    }
+    if (needsRefresh(result)) cache.invalidate(roster.key);
   },
 };
+
+function needsRefresh(result: Result) {
+  return result.kind === "notice" ? result.reload === true : ["done", "invite", "reload"].includes(result.kind);
+}
