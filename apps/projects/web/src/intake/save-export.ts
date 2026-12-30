@@ -84,22 +84,29 @@ async function place(context: RequestContext, { from, file }: NewExport, { id, f
   return { projectId, projectTitle, fileId, revisionId: id, fileName: file.name, ...number };
 }
 
+/** The IDs Library gave, why it refused, or undefined when nobody knows whether it was saved. */
+async function send(context: RequestContext, wanted: NewExport, to: Target) {
+  const path = `${projectApi(wanted.from.projectId)}/files`;
+  const response = await upload(context, path, form(wanted, to), "").catch(() => null);
+  const reply: unknown = await response?.json().catch(() => null);
+  if (!response || response.status >= 500) return undefined;
+  const values = object(reply) ? reply : {};
+  if (!response.ok) return { refused: errorMessage(values["error"], gone) };
+  const { revision_id: id, file_id: fileId } = values;
+  return nonempty(id) && nonempty(fileId) ? { id, fileId } : undefined;
+}
+
 async function save(context: RequestContext, wanted: NewExport): Promise<ExportOutcome> {
   const { from, earlier } = wanted;
   const history = await filesResource(from.projectId).read(context);
   const made = fileWith(history, from.revisionId);
   if (!made) return { status: "failed", message: gone };
   const to = earlier ?? target(history, made, wanted.file.name);
-  const path = `${projectApi(from.projectId)}/files`;
-  const response = await upload(context, path, form(wanted, to), "").catch(() => null);
-  const reply: unknown = await response?.json().catch(() => null);
-  if (!response || response.status >= 500) return { status: "failed", sent: to };
-  const values = object(reply) ? reply : {};
-  if (!response.ok) return { status: "failed", message: errorMessage(values["error"], gone) };
-  const { revision_id: id, file_id: fileId } = values;
-  if (!nonempty(id) || !nonempty(fileId)) return { status: "failed", sent: to };
+  const answer = await send(context, wanted, to);
+  if (!answer) return { status: "failed", sent: to };
+  if (answer.id === undefined) return { status: "failed", message: answer.refused };
   const before = (to.parent && fileWith(history, to.parent)?.revisions) || [];
-  return { status: "saved", saved: await place(context, wanted, { id, fileId, before, parent: to.parent }) };
+  return { status: "saved", saved: await place(context, wanted, { ...answer, before, parent: to.parent }) };
 }
 
 /** The runtime remembers what a write was given. The file is taken out of it when the write is over. */
