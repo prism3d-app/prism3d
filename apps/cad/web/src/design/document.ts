@@ -26,6 +26,7 @@ import {
   type Parameter,
   type Step,
 } from "./design";
+import { evaluationType } from "./evaluation";
 import type { Input } from "./fields";
 import { isParameterName } from "./formula/parameters";
 import { readStepInput, type StepTypes } from "./step-types";
@@ -92,11 +93,11 @@ function readItems<T>(
   return { ok: true, value: values };
 }
 
-/** A step this page can run has its input checked. Any other keeps it exactly as it is. */
+/** Check known input schemas, even when the executor is unavailable. Unknown steps stay as written. */
 function readStep(value: unknown, types: StepTypes): Read<Step> {
   const step = readShape(value, stepShape);
   if (!step.ok) return step;
-  const type = types.find(step.value);
+  const type = evaluationType(step.value) ?? types.find(step.value);
   if (!type) return step;
   const input = readStepInput(type, step.value.input);
   return input.ok ? { ok: true, value: { ...step.value, input: input.value } } : input;

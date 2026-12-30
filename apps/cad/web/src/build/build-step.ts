@@ -46,6 +46,8 @@ export interface Site {
   readonly step: string;
   readonly engine: Modeling;
   readonly bodies: ReadonlyMap<string, Body>;
+  /** A private copy of a file declared by this step, or undefined when it is missing. */
+  attachment(file: FileDigest): Uint8Array | undefined;
   importStep(file: FileDigest): readonly Body[];
   body(reference: Extract<Reference, { readonly kind: "body" }>): Body;
   sketch(reference: Extract<Reference, { readonly kind: "step" }>): Profile;
