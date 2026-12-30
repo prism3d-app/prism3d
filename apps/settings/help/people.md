@@ -44,7 +44,11 @@ If no Admin can sign in, ask the person running the installation to [recover Adm
 
 ## Invite a User
 
-Choose **Create invite code**. Give the code privately to one person. On the sign-in page, they choose **Have an invite code?** to join. The code works once before the expiry shown. Choose **Withdraw** to cancel an unused invitation.
+In **People**, choose **Create invite code**. Choose **Copy link** or **Copy code** and send it privately to one person. If copying fails, select the link or code and copy it yourself. You don’t need email setup. The invitation creates a **User**, not an Admin.
+
+The link and code are two ways to use the same invitation. They’re shown only when you create it. Choose **Done** after sharing. Opening the link doesn’t use it up. It works once, for up to seven days.
+
+Check the expiry in the pending list. **Withdraw** cancels both the link and the code, even if someone already opened the invitation. If you lose the details or share them with the wrong person, withdraw the invitation and make a new one. Withdrawing an invitation can’t remove someone who has already joined.
 
 ## Change access
 

@@ -1,6 +1,6 @@
-import { expect, type Locator, type Response, test } from "@playwright/test";
+import { expect, type Locator, type Page, type Response, test } from "@playwright/test";
 import { joinWorkshop, suspendUser } from "./owner-passkey";
-import { signIn } from "./sign-in";
+import { expectUnauthorized, holdsPasskeys, signIn } from "./sign-in";
 
 const peoplePath = "/api/people";
 const invitesPath = `${peoplePath}/invites`;
@@ -74,6 +74,100 @@ test("the person who set the workshop up invites someone, then withdraws the inv
 function responseTo(method: string, path: string) {
   return (response: Response) => response.request().method() === method && new URL(response.url()).pathname === path;
 }
+
+const landing = "/login/invite";
+
+async function issueLink(page: Page) {
+  await signIn(page);
+  await page.goto("/settings");
+  const people = page.getByRole("region", { name: "People", exact: true });
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(page.url()).origin });
+  const created = page.waitForResponse(responseTo("POST", invitesPath));
+  await people.getByRole("button", { name: "Create invite code" }).click();
+  const response = await created;
+  expect(response.status()).toBe(201);
+  const { id, link, code } = await response.json();
+  // Do not include a working link or code in assertion diagnostics.
+  expect(typeof link === "string" && link === `${new URL(page.url()).origin}${landing}#${code}`).toBe(true);
+  for (const [name, value] of [
+    ["Copy link", link],
+    ["Copy code", code],
+  ] as const) {
+    await people.getByRole("button", { name, exact: true }).click();
+    await expect
+      .poll(() => page.evaluate(async (expected) => (await navigator.clipboard.readText()) === expected, value))
+      .toBe(true);
+  }
+  await people.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(people.locator('[data-code="invite"]')).toHaveCount(0);
+  return { id, link, code } as { id: string; link: string; code: string };
+}
+
+async function pending(page: Page, id: string) {
+  const response = await page.request.get(peoplePath);
+  expect(response.status()).toBe(200);
+  const { invites } = (await response.json()) as Roster;
+  return invites.some((invite) => invite.id === id);
+}
+
+async function openInvitation(page: Page, link: string) {
+  const preview = page.waitForResponse(responseTo("POST", landing));
+  await page.evaluate((target) => location.assign(target), link);
+  const result = await preview;
+  expect(new URL(page.url()).hash.length).toBe(0);
+  return result.status();
+}
+
+test("an invitation can be previewed, dismissed and used once on a second browser", async ({ page, browser }) => {
+  const { link, code, id } = await issueLink(page);
+  const origin = new URL(page.url()).origin;
+  const visitor = await browser.newPage({ baseURL: origin, viewport: { width: 390, height: 844 } });
+  try {
+    const { cdp } = await holdsPasskeys(visitor);
+    let exposed = false;
+    visitor.on("request", (request) => {
+      const url = new URL(request.url());
+      exposed ||= url.origin !== origin || url.href.includes(code) || !!request.headers()["referer"]?.includes(code);
+    });
+    await visitor.goto("/login");
+    expect(await openInvitation(visitor, link)).toBe(200);
+    const join = visitor.getByRole("heading", { name: "Join this workshop", exact: true });
+    await expect(join).toBeVisible();
+    await expect(visitor.getByRole("textbox", { name: "Invite code" })).toHaveCount(0);
+    await expectUnauthorized(visitor.request, [peoplePath]);
+    expect(await pending(page, id)).toBe(true);
+    await visitor.goto("/login");
+    const history = await cdp.send("Page.getNavigationHistory");
+    expect(history.entries.some(({ url }) => url.includes(code))).toBe(false);
+    expect(await openInvitation(visitor, link)).toBe(200);
+    await expect(join).toBeVisible();
+    await visitor.getByRole("textbox", { name: "Your name" }).fill("Rae");
+    await visitor.getByRole("button", { name: "Join with a passkey", exact: true }).click();
+    await expect(visitor.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
+    const permissions = await visitor.request.get("/api/session/permissions");
+    expect(await permissions.json()).toMatchObject({ role: "user" });
+    expect(await pending(page, id)).toBe(false);
+    expect(await openInvitation(visitor, link)).toBe(409);
+    await expect(visitor.getByRole("alert")).toBeVisible();
+    expect(exposed).toBe(false);
+  } finally {
+    await visitor.close();
+  }
+});
+
+test("an invitation never signs out the current person without confirmation", async ({ page }) => {
+  const { link, id } = await issueLink(page);
+  const before = await (await page.request.get("/api/session/permissions")).json();
+  expect(await openInvitation(page, link)).toBe(200);
+  await expect(page.getByRole("link", { name: "Go to the workshop" })).toBeVisible();
+  expect(await (await page.request.get("/api/session/permissions")).json()).toEqual(before);
+  expect(await pending(page, id)).toBe(true);
+  const signedOut = page.waitForResponse(responseTo("POST", "/logout"));
+  await page.getByRole("button", { name: "Sign out and use the invite" }).click();
+  expect((await signedOut).status()).toBe(303);
+  await expect(page.getByRole("heading", { name: "Join this workshop" })).toBeVisible();
+  await expectUnauthorized(page.request, [peoplePath]);
+});
 
 test("removal needs a new review after a grant change and a roster check after a lost reply", async ({
   page,
