@@ -123,9 +123,9 @@ export function readPairingCode(personal: PersonalView | undefined, hash: string
   return personal === "approve-browser" ? /^#pairing=([A-Z0-9]{4}-[A-Z0-9]{4})$/.exec(hash)?.[1] : undefined;
 }
 
-/** Removing a pairing fragment is not a second visit to the approval page. */
-export function sameCleanPairingVisit(previous: SettingsAddress, next: SettingsAddress, hash: string) {
-  return previous.personal === "approve-browser" && next.personal === previous.personal && hash === "";
+/** A popstate handler may already have normalized the address for this hash event. */
+export function staleHashChange(event: Event | undefined, current: string) {
+  return event instanceof HashChangeEvent && event.newURL !== current;
 }
 
 /** Another app's address is not this page's to read or tidy. */

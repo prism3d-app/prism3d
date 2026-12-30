@@ -220,12 +220,17 @@ test("history and hash events for the same scan leave the accepted review visibl
   setSystemTime(new Date("2026-12-30T12:00:00Z"));
   open("/settings?view=approve-browser", [], { session: { ...user, remembered: true } });
   await screen.findByRole("textbox", { name: "Matching code" });
+  const oldURL = location.href;
   history.pushState(null, "", "#pairing=ABCD-2345");
+  const newURL = location.href;
   window.dispatchEvent(new PopStateEvent("popstate"));
-  window.dispatchEvent(new HashChangeEvent("hashchange"));
+  window.dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL }));
   const details = await screen.findByLabelText("Browser approval details");
   expect(details.dataset["purpose"]).toBe("session");
   expect(location.hash).toBe("");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  await screen.findByRole("textbox", { name: "Matching code" });
+  expect(screen.queryByLabelText("Browser approval details")).toBeNull();
 });
 
 test("a link bookmark cannot start a provider request from a shared visit", async () => {

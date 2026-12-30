@@ -18,7 +18,7 @@ import {
   readPairingCode,
   readSettingsAddress,
   revealBookmark,
-  sameCleanPairingVisit,
+  staleHashChange,
 } from "./address";
 import { observeColumns } from "./columns";
 import * as sections from "./general";
@@ -212,11 +212,11 @@ export class SettingsVisit extends LitElement {
     if (event.persisted) this.clearAccounts();
   };
 
-  private onHistory = () => {
+  private onHistory = (event?: Event) => {
     const view = this.ownerDocument.defaultView;
     if (!view || !atSettings(view, this.context.ingressPath)) return;
+    if (staleHashChange(event, view.location.href)) return;
     const next = readSettingsAddress(new URL(view.location.href), settingsRuntime(this).installed);
-    if (sameCleanPairingVisit(this.address, next, view.location.hash)) return;
     this.restoreLink =
       !next.target &&
       (next.category !== this.address.category ||
