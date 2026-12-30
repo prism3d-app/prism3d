@@ -108,7 +108,9 @@ async function closeToDraft(page: Page) {
   await page.getByRole("button", { name: "Open…" }).click();
   await expect(draft(page)).toBeVisible();
   await page.reload();
-  await draft(page).click();
+  const resume = page.getByRole("alertdialog", { name: "Resume your changes?" });
+  await expect(resume).toContainText(`${nativeName} · Revision 1`);
+  await resume.getByRole("button", { name: "Resume editing" }).click();
   await ready(page);
   await expect(sketch(page)).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "Unsaved changes" })).toBeVisible();
