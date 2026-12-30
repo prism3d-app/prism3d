@@ -1,5 +1,5 @@
 import { afterEach, expect, mock, test } from "bun:test";
-import { fireEvent, screen } from "@testing-library/dom";
+import { fireEvent, screen, within } from "@testing-library/dom";
 import { render } from "lit";
 import { type BrowserEngineRow, browserEngineCard } from "../browser-engines";
 
@@ -19,9 +19,9 @@ test("Settings shows the empty, unavailable and loading states separately", () =
   const host = document.createElement("div");
   document.body.append(host);
   render(browserEngineCard({ status: "loading" }, ""), host);
-  expect(screen.getByRole("status").textContent).toContain("Loading browser engine settings");
+  expect(within(screen.getByRole("status")).getByText("Loading browser engine settings…")).toBeDefined();
   render(browserEngineCard({ status: "unavailable", retry }, ""), host);
-  expect(screen.getByRole("alert").textContent).toBe("Browser engine settings are unavailable.");
+  expect(within(screen.getByRole("alert")).getByText("Browser engine settings are unavailable.")).toBeDefined();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(retry).toHaveBeenCalledTimes(1);
   render(browserEngineCard({ status: "ready", rows: [], saving: false, change }, ""), host);
