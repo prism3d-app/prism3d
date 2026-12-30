@@ -415,4 +415,21 @@ from an affected pre-disconnection operation, even if the account has
 already been linked again. Because the wire clock uses whole seconds, a
 request started in the same second as disconnection is also refused. The
 cutoff is kept through the full approval window, pruned by a later
-disconnect, and excluded from snapshots.
+disconnect or grant change, and excluded from snapshots.
+
+### Changes to workshop access
+
+A returning approval does not identify its local profile until the broker
+confirms the subject. Checking only the current role would let an older
+approval finish after a promotion, or after suspension and restoration.
+The Host therefore records the same cutoff for **each** linked identity
+when it changes a grant, redeems a personal recovery code or removes a
+profile. It does this even when hosted sign-in is currently disabled.
+
+The transaction holds the profile, revokes codes issued by or for it,
+then locks the linked identities in a stable order before recording one
+cutoff time. Removal does this before deleting the links. Other grant
+changes keep the links intact. A rollback preserves earlier approvals.
+If sign-in commits first, the grant change invalidates that session; if
+the change wins, the earlier approval cannot issue a session. A new
+request after the cutoff uses the current grant.

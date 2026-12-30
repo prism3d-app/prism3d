@@ -16,6 +16,7 @@ mod token;
 mod transport;
 pub mod workshop;
 
+pub(crate) use links::retire_profile_approvals;
 pub use provider::HostedProvider;
 pub use request::{
     ApprovalPurpose, ApprovalRequest, BrowserProof, InstallationId, PairwiseSubject,

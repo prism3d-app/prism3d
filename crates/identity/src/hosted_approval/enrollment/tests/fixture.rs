@@ -239,28 +239,6 @@ pub(super) async fn rows(pool: &Pool, table: &'static str) -> i64 {
     query_pool!(pool, select, query_scalar_with, fetch_one).unwrap()
 }
 
-pub(super) async fn wait_for_block(
-    pool: &sqlx::PgPool,
-    blocker: i32,
-) -> Result<(), tokio::time::error::Elapsed> {
-    tokio::time::timeout(std::time::Duration::from_secs(3), async {
-        loop {
-            let blocked: bool = sqlx::query_scalar(
-                "select exists (select 1 from pg_stat_activity where datname = current_database() and $1 = any(pg_blocking_pids(pid)))",
-            )
-            .bind(blocker)
-            .fetch_one(pool)
-            .await
-            .unwrap();
-            if blocked {
-                return;
-            }
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-}
-
 pub(super) fn cookie(value: &str) -> HeaderMap {
     let mut headers = HeaderMap::new();
     headers.insert("cookie", value.split(';').next().unwrap().parse().unwrap());

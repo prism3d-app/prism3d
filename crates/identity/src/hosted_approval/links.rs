@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 use prism3d_host_db::{Transaction, query_tx};
-use sea_query::{Expr, ExprTrait, LockType, OnConflict, PostgresQueryBuilder, Query};
+use sea_query::{Expr, ExprTrait, Func, LockType, OnConflict, Order, PostgresQueryBuilder, Query};
 use sea_query_sqlx::SqlxBinder;
 use sha2::{Digest, Sha256};
 use sqlx::AssertSqlSafe;
@@ -51,76 +51,111 @@ impl Identity {
             .into()
     }
 
-    /// Lock after the local profile and before reading or changing this link.
-    /// SQLite callers already hold the writer; PostgreSQL must also serialize
-    /// a subject for which the hosted-link row was deleted or not yet created.
-    pub(super) async fn lock(&self, tx: &mut Transaction<'_>) -> sqlx::Result<()> {
-        let Transaction::Postgres(db) = tx else {
-            return Ok(());
-        };
-        let digest = self.digest();
-        let (key, _) = digest
-            .split_first_chunk::<8>()
-            .expect("fixed digest length");
-        let lock = Query::select()
-            .expr(Expr::cust_with_expr(
-                "pg_advisory_xact_lock($1)",
-                Expr::val(i64::from_be_bytes(*key)),
-            ))
-            .take();
-        let (sql, args) = lock.build_sqlx(PostgresQueryBuilder);
-        sqlx::query_with(AssertSqlSafe(sql), args)
-            .execute(&mut **db)
-            .await?;
-        Ok(())
-    }
-
     pub(super) async fn allows(
         &self,
         tx: &mut Transaction<'_>,
         started: ServerTime,
     ) -> sqlx::Result<bool> {
-        self.lock(tx).await?;
+        let digest = self.digest();
+        lock_subjects(tx, &[digest]).await?;
         let select = Query::select()
             .column("revoked_at")
             .from(CUTOFFS)
-            .and_where(Expr::col("identity_digest").eq(self.digest().to_vec()))
+            .and_where(Expr::col("identity_digest").eq(digest.to_vec()))
             .take();
         let cutoff: Option<DateTime<Utc>> =
             query_tx!(tx, select, query_scalar_with, fetch_optional)?;
         // The signed request clock is in seconds. Refuse ambiguous same-second
-        // approvals as well as ones that definitely started before disconnect.
+        // approvals as well as ones that definitely started before revocation.
         Ok(cutoff.is_none_or(|cutoff| started > server_time(cutoff)))
     }
+}
 
-    /// Record only the opaque identity and time, never a profile association.
-    /// Keep the cutoff through the entire window of any affected request.
-    pub(super) async fn record_cutoff(
-        &self,
-        tx: &mut Transaction<'_>,
-        now: DateTime<Utc>,
-    ) -> sqlx::Result<()> {
-        let upsert = Query::insert()
+/// Lock after the profile, even for an absent link. SQLite already holds
+/// the writer. PostgreSQL takes all subject locks in key order in one call.
+async fn lock_subjects(tx: &mut Transaction<'_>, digests: &[[u8; 32]]) -> sqlx::Result<()> {
+    let Transaction::Postgres(db) = tx else {
+        return Ok(());
+    };
+    let keys: Vec<i64> = digests
+        .iter()
+        .map(|digest| {
+            let (key, _) = digest
+                .split_first_chunk::<8>()
+                .expect("fixed digest length");
+            i64::from_be_bytes(*key)
+        })
+        .collect();
+    let lock = Query::select()
+        .expr(Func::cust("pg_advisory_xact_lock").arg(Expr::col("subject_key")))
+        .from_function(Func::cust("unnest").arg(keys), "subject_key")
+        .order_by("subject_key", Order::Asc)
+        .take();
+    let (sql, args) = lock.build_sqlx(PostgresQueryBuilder);
+    sqlx::query_with(AssertSqlSafe(sql), args)
+        .execute(&mut **db)
+        .await?;
+    Ok(())
+}
+
+fn cutoff_time() -> DateTime<Utc> {
+    #[cfg(test)]
+    if let Ok(now) = super::tests::CUTOFF_TIME.try_with(std::cell::Cell::get) {
+        return now;
+    }
+    Utc::now()
+}
+
+/// Record only opaque identities and one time sampled after all lock waits.
+pub(super) async fn record_cutoffs(
+    tx: &mut Transaction<'_>,
+    identities: &[Identity],
+) -> sqlx::Result<DateTime<Utc>> {
+    prune_cutoffs(tx, Utc::now()).await?;
+    let digests: Vec<_> = identities.iter().map(Identity::digest).collect();
+    lock_subjects(tx, &digests).await?;
+    let now = cutoff_time();
+    // Two bound values per link; stay below both engines' parameter limits.
+    for batch in digests.chunks(256) {
+        let mut upsert = Query::insert()
             .into_table(CUTOFFS)
             .columns(["identity_digest", "revoked_at"])
-            .values_panic([self.digest().to_vec().into(), now.into()])
             .on_conflict(
                 OnConflict::column("identity_digest")
                     .update_column("revoked_at")
                     .to_owned(),
             )
             .take();
+        for digest in batch {
+            upsert.values_panic([digest.to_vec().into(), now.into()]);
+        }
         query_tx!(tx, upsert, query_with, execute)?;
-        Ok(())
     }
+    Ok(now)
+}
+
+/// The caller holds the profile for update, so its set of links is stable
+/// through commit. Pending sign-ins have no local profile yet: fence each
+/// exact identity before the grant changes hands or its links cascade away.
+pub(crate) async fn retire_profile_approvals(
+    tx: &mut Transaction<'_>,
+    profile: Uuid,
+) -> sqlx::Result<()> {
+    let select = Query::select()
+        .columns(["registration_id", "issuer", "subject"])
+        .from("hosted_identity_links")
+        .and_where(Expr::col("profile_id").eq(profile))
+        .take();
+    let identities: Vec<Identity> = query_tx!(tx, select, query_as_with, fetch_all)?;
+    if !identities.is_empty() {
+        record_cutoffs(tx, &identities).await?;
+    }
+    Ok(())
 }
 
 /// Prune only strictly older history. No approval made at or before this
 /// boundary can still be live, even at the second-granularity deadline.
-pub(super) async fn prune_cutoffs(
-    tx: &mut Transaction<'_>,
-    now: DateTime<Utc>,
-) -> sqlx::Result<()> {
+async fn prune_cutoffs(tx: &mut Transaction<'_>, now: DateTime<Utc>) -> sqlx::Result<()> {
     let lifetime = chrono::Duration::from_std(APPROVAL_WINDOW).expect("bounded approval window");
     let prune = Query::delete()
         .from_table(CUTOFFS)

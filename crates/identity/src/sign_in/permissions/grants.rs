@@ -6,7 +6,7 @@ use uuid::Uuid;
 use super::{Action, Assignment, Error, hold};
 use crate::app::AppState;
 use crate::database::printer_ids_value;
-use crate::profiles::{locked_roster, revoke_codes};
+use crate::profiles::{locked_roster, retire_grant};
 use crate::sign_in::{people, relying_party, session};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,7 +124,7 @@ pub(super) async fn assign(
     {
         return Err(Error::LastAdmin);
     }
-    revoke_codes(&mut tx, target).await?;
+    retire_grant(&mut tx, target).await?;
     tx.commit().await?;
     Ok(())
 }
