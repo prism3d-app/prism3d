@@ -85,6 +85,56 @@ test("restates extrusion mode after switching axes, and draws only the restart a
   expect(parsed.path.lines[0]?.ends).toEqual(new Uint32Array([1, 2]));
 });
 
+test("draws only explicit horizontal travel that can be placed between deposits on the same layer", () => {
+  const text = `${relative}G0 X15
+G1 X20 E1
+G1 Y25 F2000
+G0 X22
+G1 X23 E1
+G0 Z0.6
+G0 X27
+G0 Z0.2
+G1 X30 E1
+G0 Y23
+G28 X
+G0 X20 Y23 Z0.2
+G1 X24 E1
+G0 X28
+G1 X29 E-0.1
+G1 X30 E1
+G0 Z0.4
+G0 X21
+G1 X25 E1
+G0 Y28
+G91
+M83
+G0 X2
+G1 Y2 E1
+G0 X1`;
+  const result = parseToolpath(encode(text));
+  if (result.status !== "toolpath") throw new Error(result.status);
+  expect([...result.path.heights]).toEqual([0.2, 0.4]);
+  expect(result.path.lines[0]?.ends).toEqual(new Uint32Array([5, 7]));
+  expect(result.path.travel).toEqual({
+    points: new Float32Array([
+      20, 20, 0.2, 20, 25, 0.2, 20, 25, 0.2, 22, 25, 0.2, 25, 23, 0.4, 25, 28, 0.4, 25, 28, 0.4, 27, 28, 0.4,
+    ]),
+    before: new Uint32Array([2, 2, 7, 7]),
+  });
+});
+
+test("a file with only travel does not acquire a layer or a preview", () => {
+  expect(parseToolpath(encode(`${relative}G0 X15\nG1 Y25\nG1 X20\n`))).toEqual({ status: "toolpath-empty" });
+});
+
+test("too much travel omits the travel batch without discarding deposited moves", () => {
+  const many = `${relative}G1 X11 E1\n${"G0 X12\nG0 X13\n".repeat(12_501)}G1 X15 E1\n`;
+  const result = parseToolpath(encode(many));
+  if (result.status !== "toolpath") throw new Error(result.status);
+  expect(result.path.travel).toBeNull();
+  expect(result.path.lines[0]?.ordinals).toEqual(new Uint32Array([1, 2]));
+});
+
 test("ancillary commands have no rendering effects and positive E without displacement cannot create a layer", () => {
   const parsed = parseToolpath(encode(`${relative}M104 S200\nM106 P0 S200\nG4 P100\nM400\nG1 F1200\nG1 E1\nG1 X20\n`));
   expect(parsed).toEqual({ status: "toolpath-empty" });

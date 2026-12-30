@@ -159,7 +159,7 @@ async function inspectPath(page: Page, revisionHref: string, info: TestInfo) {
   await slider.press("Home");
   await expect(slider).toHaveAttribute("aria-valuetext", "Layer 1 of 2, Z 0.20 mm");
   expect(await view.evaluate((element: ViewportView) => element.bodies.map(({ linePrefix }) => linePrefix))).toEqual([
-    4, 0,
+    4, 0, 0,
   ]);
   expect(await view.evaluate((element: ViewportView) => element.camera)).toEqual(camera);
   const lower = await pathColors(canvas);
@@ -171,19 +171,27 @@ async function inspectPath(page: Page, revisionHref: string, info: TestInfo) {
 
 async function inspectMoves(page: Page, view: Locator) {
   const move = page.getByRole("slider", { name: "Deposited move" });
+  const travel = page.getByRole("checkbox", { name: "Travel", exact: true });
+  const counts = () => view.evaluate((element: ViewportView) => element.bodies.map(({ linePrefix }) => linePrefix));
   await expect(move).toBeInViewport();
   const controls = await page.getByRole("group", { name: "Camera controls" }).boundingBox();
   const slider = await move.boundingBox();
   if (!controls || !slider) throw new Error("Missing move or camera controls");
   expect(slider.y + slider.height).toBeLessThanOrEqual(controls.y);
   await expect(move).toHaveValue("2");
+  await expect(travel).toBeChecked();
+  expect(await counts()).toEqual([4, 2, 1]);
   await move.press("Home");
   await expect(move).toHaveValue("1");
-  expect(await view.evaluate((element: ViewportView) => element.bodies.map(({ linePrefix }) => linePrefix))).toEqual([
-    4, 1,
-  ]);
+  expect(await counts()).toEqual([4, 1, 0]);
+  await travel.press("Space");
+  await expect(travel).not.toBeChecked();
   await move.press("End");
   await expect(move).toHaveValue("2");
+  expect(await counts()).toEqual([4, 2, 0]);
+  await page.getByRole("button", { name: "Show all" }).press("Enter");
+  await expect(travel).toBeChecked();
+  expect(await counts()).toEqual([4, 2, 1]);
 }
 
 /** Uses the released Projects chooser and original read endpoint, saving a new sibling while the GET waits. */

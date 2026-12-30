@@ -238,6 +238,52 @@ test("move stepping follows file order within the layer even when a type is hidd
   expect(view.camera).toBe(camera);
 });
 
+test("travel respects layer and move cutoffs and Show all leaves deposition numbers unchanged", async () => {
+  const path = `${twoLayers}G0 X8\nG1 X18 E1\n`;
+  const view = new ViewportView();
+  const { page } = await toolpathPage(
+    () => view,
+    async () => new Response(path),
+  );
+  await waitFor(() => expect(worker.toolpathFile).toBeInstanceOf(Blob));
+  worker.dispatchEvent(new MessageEvent("message", { data: parseToolpath(new TextEncoder().encode(path)) }));
+  const travel = await screen.findByRole("checkbox", { name: "Travel" });
+  const move = screen.getByRole("slider", { name: "Deposited move" });
+  await waitFor(() => expect(view.isConnected).toBe(true));
+  const count = () => view.bodies.find(({ id }) => id === "path:travel")?.linePrefix;
+  expect(count()).toBe(1);
+  fireEvent.input(move, { target: { value: "1" } });
+  await page.updateComplete;
+  expect(count()).toBe(0);
+  fireEvent.input(move, { target: { value: "2" } });
+  fireEvent.click(travel);
+  await page.updateComplete;
+  expect(count()).toBe(0);
+  fireEvent.click(button("Show all"));
+  await page.updateComplete;
+  expect(count()).toBe(1);
+  expect(move).toHaveProperty("value", "2");
+  fireEvent.input(screen.getByRole("slider", { name: "Layer" }), { target: { value: "1" } });
+  await page.updateComplete;
+  expect(count()).toBe(0);
+});
+
+test("a full deposition preview never loses moves to make room for optional travel", async () => {
+  const gcode = `${twoLayers}G0 X6\nG1 X12 E1\nG1 X10 E1\n${"G1 X12 E1\nG1 X10 E1\n".repeat(124_998)}`;
+  const view = new ViewportView();
+  const parsed = parseToolpath(new TextEncoder().encode(gcode));
+  if (parsed.status !== "toolpath" || !parsed.path.travel) throw new Error("Missing travel in fixture");
+  await toolpathPage(
+    () => view,
+    async () => new Response(gcode),
+  );
+  await waitFor(() => expect(worker.toolpathFile).toBeInstanceOf(Blob));
+  worker.dispatchEvent(new MessageEvent("message", { data: parsed }));
+  await waitFor(() => expect(view.isConnected).toBe(true));
+  expect(screen.queryByRole("checkbox", { name: "Travel" })).toBeNull();
+  expect(view.bodies.map(({ linePrefix }) => linePrefix)).toEqual([1, 249_999]);
+});
+
 test("an unavailable revision stays named and cannot be downloaded, but can be replaced", async () => {
   const { chooser } = await toolpathPage(
     () => new ViewportView(),
