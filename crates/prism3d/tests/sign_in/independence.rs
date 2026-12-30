@@ -41,9 +41,13 @@ async fn provider_form_return_rechecks_the_browser_before_redeeming_an_invitatio
             cookies.push_str(&format!("; {admin}"));
         }
         let done = fetch(resume.clone(), Some(&cookies)).await;
+        assert_eq!(
+            header_cookie(done.headers(), "prism3d_invite_return"),
+            "prism3d_invite_return="
+        );
         if signed_in {
             assert_eq!(location(&done), "/login?error=signed_in&next=%2Fsettings");
-            assert!(!done.headers().contains_key("set-cookie"));
+            assert_eq!(done.headers().get_all("set-cookie").iter().count(), 1);
             assert_eq!(
                 people(&app, Some(&admin)).await["invites"][0]["id"],
                 invite["id"]
@@ -56,7 +60,12 @@ async fn provider_form_return_rechecks_the_browser_before_redeeming_an_invitatio
             );
         }
         let replay = fetch(resume.clone(), Some(&cookies)).await;
-        assert!(!replay.headers().contains_key("set-cookie"));
+        assert_eq!(location(&replay), "/login?error=denied&next=%2Fsettings");
+        assert_eq!(replay.headers().get_all("set-cookie").iter().count(), 1);
+        assert_eq!(
+            header_cookie(replay.headers(), "prism3d_invite_return"),
+            "prism3d_invite_return="
+        );
     }
 }
 

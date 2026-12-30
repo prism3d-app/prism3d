@@ -1,16 +1,14 @@
 //! A cross-site provider POST can omit the workshop's SameSite=Lax session.
 //! Finish enrollment on a top-level GET so a sign-in in another tab is visible.
 use axum::extract::{Form, State};
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, header};
 use axum::response::Response;
 
 use super::{
     AppState, CallbackParams, LOGIN_COOKIE, finish, named_cookie, open_login_state, see_other,
 };
-use crate::cookie::{LOGIN_SECONDS, open_brief, seal_brief};
-
-pub(super) const PATH: &str = "/login/invite/return";
-const COOKIE: &str = "prism3d_invite_return";
+use crate::cookie::{open_brief, seal_brief};
+use crate::cookie_headers::{INVITE_RETURN_COOKIE, INVITE_RETURN_PATH, invite_return};
 
 pub(super) async fn callback(
     State(state): State<AppState>,
@@ -29,27 +27,26 @@ pub(super) async fn callback(
         // Never move provider credentials or the enrollment intent into a URL.
         // The original login deadline and single-use browser binding still apply.
         let sealed = seal_brief(&state.session_key, params);
-        let secure = if state.public_url.starts_with("https://") {
-            "; Secure"
-        } else {
-            ""
-        };
-        let cookie = format!(
-            "{COOKIE}={sealed}; HttpOnly; SameSite=Lax; Path={PATH}; Max-Age={LOGIN_SECONDS}{secure}"
-        );
+        let cookie = invite_return(Some(&sealed), &state.public_url);
         if cookie.len() > 4096 {
             return see_other("/login?error=unavailable", None);
         }
-        return see_other(PATH, Some(cookie));
+        return see_other(INVITE_RETURN_PATH, Some(cookie));
     }
     finish(state, &headers, params).await
 }
 
 pub(super) async fn resume(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let Some(params) =
-        named_cookie(&headers, COOKIE).and_then(|value| open_brief(&state.session_key, &value))
+    let Some(params) = named_cookie(&headers, INVITE_RETURN_COOKIE)
+        .and_then(|value| open_brief(&state.session_key, &value))
     else {
         return see_other("/login?error=denied", None);
     };
-    finish(state, &headers, params).await
+    let clear = invite_return(None, &state.public_url);
+    let mut response = finish(state, &headers, params).await;
+    response.headers_mut().append(
+        header::SET_COOKIE,
+        clear.parse().expect("fixed cookie deletion"),
+    );
+    response
 }

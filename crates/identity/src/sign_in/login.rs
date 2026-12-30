@@ -36,7 +36,10 @@ pub fn routes() -> Router<AppState> {
             "/login/callback",
             get(callback_query).post(form_return::callback),
         )
-        .route(form_return::PATH, get(form_return::resume))
+        .route(
+            crate::cookie_headers::INVITE_RETURN_PATH,
+            get(form_return::resume),
+        )
         .route("/logout", post(logout))
         .route("/api/sign-in", get(sign_in_choices))
 }
