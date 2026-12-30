@@ -4,6 +4,7 @@ import {
   atAnchor,
   canClosePath,
   canPlace,
+  hasPendingPlacement,
   nextId,
   type PathDraft,
   type PathField,
@@ -23,9 +24,6 @@ const placementIssues = {
   line: "Enter a positive length and an angle, or pick a different endpoint.",
   bezier: "Enter or pick both handles and an end that is away from the start.",
 } as const;
-
-const hasPendingPlacement = (draft: PathDraft) =>
-  draft.edit || draft.radial || draft.hover || draft.issue || Object.keys(draft.fields).length;
 
 type ShowPath = (draft: PathDraft, focus?: string) => void;
 

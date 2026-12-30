@@ -87,6 +87,10 @@ cad-editor .cad-editor-dimension-link {
   overflow-wrap: anywhere;
 }
 
+cad-editor .cad-editor-dimension-workspace {
+  --cad-chosen-stroke: color-mix(in srgb, var(--spectrum-blue), var(--on-scrim) 55%);
+}
+
 cad-editor .cad-editor-sketch-error {
   color: var(--danger);
 }
@@ -186,6 +190,7 @@ cad-editor .cad-editor-sketch-projection[data-projection="offered"] {
 }
 
 cad-editor .cad-editor-sketch-projection[data-projection="chosen"] {
+  stroke: var(--cad-chosen-stroke, currentColor);
   opacity: 1;
   stroke-dasharray: none;
   stroke-width: 3px;

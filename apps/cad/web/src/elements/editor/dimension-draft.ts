@@ -3,7 +3,7 @@ import { profileIssue } from "../../engine/profile";
 import { RECTANGLE_SIDES } from "../../sketch/rectangle";
 import { readSketch } from "../../sketch/sketch";
 import { finished, outlineOf } from "./offset-draft";
-import type { PathDraft, PathInput } from "./path-draft";
+import { hasPendingPlacement, type PathInput } from "./path-draft";
 import { distanceTo } from "./projection-pick";
 import { editedSize } from "./rectangle-draft";
 import { withUnit } from "./sketch-input";
@@ -24,13 +24,9 @@ const EDGES = {
   left: { label: "Left edge", field: "height" },
 } as const;
 
-function pendingSegment({ edit, radial, hover, fields, issue }: PathDraft) {
-  return edit || radial || hover || issue || Object.keys(fields).length;
-}
-
 function ready(draft: Drawing) {
   if (draft.pending || draft.phase === "line") return false;
-  if (draft.phase === "path") return !pendingSegment(draft);
+  if (draft.phase === "path") return !hasPendingPlacement(draft);
   if (draft.first || draft.moving) return false;
   return draft.input.shape === "rectangle" || (draft.input.shape === "circle" && draft.placed);
 }

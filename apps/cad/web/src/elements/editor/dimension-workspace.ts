@@ -76,7 +76,7 @@ function controls(mode: DimensionDraft, actions: DimensionActions) {
     <label class="cad-editor-inspection-field">${labels[selected.field]}
       <input type="text" class="cad-editor-inspection-input cad-editor-dimension-value"
         autocomplete="off" maxlength=${MAX_FORMULA_LENGTH} placeholder=${design.units}
-        aria-invalid=${String(stage.invalid)} .value=${stage.value} @input=${change}>
+        aria-invalid=${stage.invalid} .value=${stage.value} @input=${change}>
     </label>
     ${
       stage.invalid
@@ -127,7 +127,7 @@ function canvas(mode: DimensionDraft, actions: DimensionActions) {
 }
 
 export function dimensionWorkspace(mode: DimensionDraft, actions: DimensionActions) {
-  return html`<div class="cad-editor-sketch-workspace">
+  return html`<div class="cad-editor-sketch-workspace cad-editor-dimension-workspace">
     <form class="cad-editor-sketch-card" aria-label="Dimensions" @submit=${actions.submit}>
       ${controls(mode, actions)}
       <div class="cad-editor-sketch-actions">
