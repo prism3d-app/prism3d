@@ -15,11 +15,12 @@ const linked = { ...rectangle, projections: links };
 
 test("only version 12 and later keep projections, each with its own ID and its own model edge", () => {
   const [v11, v12] = [11, 12].map((version) => STEP_TYPES.find({ type: "sketch", version }));
-  if (!v11 || !v12) throw new Error("Expected registered sketch versions");
-  expect(STEP_TYPES.latest("sketch")?.version).toBe(12);
+  const latest = STEP_TYPES.latest("sketch");
+  if (!v11 || !v12 || !latest) throw new Error("Expected registered sketch versions");
   expect(readStepInput(v11, linked)).toEqual({ ok: false, field: "input.projections" });
   expect(readStepInput(v12, linked)).toEqual({ ok: true, value: linked });
   expect(readStepInput(v12, rectangle)).toEqual({ ok: true, value: rectangle });
+  expect(readStepInput(latest, linked)).toEqual({ ok: true, value: linked });
   const refused = (projections: unknown, field: string) =>
     expect(readStepInput(v12, { ...rectangle, projections })).toEqual({ ok: false, field });
   refused([], "input.projections");
