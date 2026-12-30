@@ -68,7 +68,6 @@ test.each([
   { address: "http://workshop.example@localhost" },
   { address: "invalid" },
   { setup: true },
-  { misconfigured: true },
   { passkeys: false },
 ])("an unverified or unconfigured workshop cannot receive an invite: %j", async (overrides) => {
   history.replaceState(null, "", `/login/invite#${code}`);

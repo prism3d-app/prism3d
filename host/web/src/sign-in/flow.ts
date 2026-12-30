@@ -14,7 +14,6 @@ export type SignInChoice = {
 export type SignInChoices = {
   /** The workshop's address. Passkeys and providers work only there. */
   address?: string;
-  misconfigured?: boolean;
   hosted?: boolean;
   passkeys: boolean;
   providers: SignInChoice[];

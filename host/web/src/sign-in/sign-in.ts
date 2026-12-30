@@ -208,7 +208,7 @@ class SignIn extends LitElement {
     });
   }
 
-  private async submitJoin(event: SubmitEvent) {
+  private submitJoin(event: SubmitEvent) {
     const choices = this.choices;
     const invite = choices.kind === "invite" ? choices.invite : null;
     if (this.busy || (choices.kind !== "ready" && !invite?.joinCode)) {
@@ -224,6 +224,10 @@ class SignIn extends LitElement {
       void this.hosted.start({ provider, remember: false, next: this.next, enrollment: { purpose, code, name } });
       return;
     }
+    void this.enroll(code, name, invite);
+  }
+
+  private async enroll(code: string, name: string, invite: Invite | null) {
     const error = await this.join.run(this.next, (signal) => joinWithPasskey(code, name, undefined, signal));
     if (invite && (error === "signed_in" || error === "code")) {
       this.join.reset();

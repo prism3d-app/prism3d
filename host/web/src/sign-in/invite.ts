@@ -1,4 +1,5 @@
 import { html, type ReactiveControllerHost, type TemplateResult } from "lit";
+import { notifySignOut } from "../sign-out";
 import { readChoices } from "./choices";
 import type { SignInChoices } from "./flow";
 import { postJson } from "./passkey";
@@ -37,6 +38,12 @@ export function trustedWorkshop(address: string | undefined, here: URL | Locatio
   if (here.protocol === "https:") return true;
   const local = here.hostname === "localhost" || here.hostname === "[::1]" || /^127(\.\d+){3}$/.test(here.hostname);
   return here.protocol === "http:" && local;
+}
+
+function acceptsInvitations(choices: SignInChoices) {
+  return (
+    !choices.setup && trustedWorkshop(choices.address, location) && (choices.passkeys || choices.providers.length > 0)
+  );
 }
 
 function checked(status: number, body: Record<string, unknown>, choices: SignInChoices): State {
@@ -84,13 +91,7 @@ export class Invite {
     const choices = await readChoices(this.signal);
     if (this.signal.aborted) return;
     if (!choices) return this.show({ kind: "failed", error: "invite_check" });
-    if (
-      choices.setup ||
-      choices.misconfigured ||
-      !trustedWorkshop(choices.address, location) ||
-      (!choices.passkeys && !choices.providers.length)
-    )
-      return this.show({ kind: "failed", error: "invite_address" });
+    if (!acceptsInvitations(choices)) return this.show({ kind: "failed", error: "invite_address" });
     if (this.product !== "workshop") delete choices.hosted;
     const reply = await postJson("/login/invite", { code: this.#code }, this.signal);
     if (!this.signal.aborted) this.show(checked(reply.status, reply.body, choices));
@@ -108,8 +109,9 @@ export class Invite {
       signal: this.signal,
     }).catch(() => null);
     if (this.signal.aborted) return;
-    if (response?.ok) await this.check();
-    else this.show({ kind: "failed", error: "invite_check" });
+    if (!response?.ok) return this.show({ kind: "failed", error: "invite_check" });
+    notifySignOut();
+    await this.check();
   }
 
   private show(state: State) {

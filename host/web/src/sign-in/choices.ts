@@ -20,11 +20,10 @@ export async function readChoices(signal: AbortSignal): Promise<SignInChoices | 
 
 function isChoices(value: unknown): value is SignInChoices {
   if (!isObject(value)) return false;
-  const { address, hosted, passkeys, setup, providers, misconfigured } = value;
+  const { address, hosted, passkeys, setup, providers } = value;
   return (
     optionalChoice(address, "string") &&
     optionalChoice(hosted, "boolean") &&
-    optionalChoice(misconfigured, "boolean") &&
     typeof passkeys === "boolean" &&
     typeof setup === "boolean" &&
     Array.isArray(providers) &&

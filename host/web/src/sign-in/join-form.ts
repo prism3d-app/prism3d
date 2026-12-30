@@ -14,16 +14,20 @@ interface JoinActions {
 
 // Only arm the next formdata event after an explicit configured-provider submit.
 // Reading the form to collect a name must never collect the link secret.
+function localProvider(button: HTMLElement | null, form: HTMLFormElement): button is HTMLButtonElement {
+  return (
+    button instanceof HTMLButtonElement &&
+    button.name === "provider" &&
+    !button.hasAttribute("formaction") &&
+    !button.hasAttribute("formmethod") &&
+    form.method === "post" &&
+    form.action === `${location.origin}/login/join`
+  );
+}
+
 function providerPost(event: SubmitEvent, form: HTMLFormElement, invite: Invite) {
   const button = event.submitter;
-  if (
-    !(button instanceof HTMLButtonElement) ||
-    button.name !== "provider" ||
-    button.hasAttribute("formaction") ||
-    button.hasAttribute("formmethod") ||
-    form.method !== "post" ||
-    form.action !== `${location.origin}/login/join`
-  ) {
+  if (!localProvider(button, form)) {
     event.preventDefault();
     return;
   }
@@ -56,6 +60,7 @@ export function localJoin(event: SubmitEvent, invite: Invite | null) {
 export function joinForm({ setup, passkeys, providers, hosted }: SignInChoices, actions: JoinActions) {
   const { invite, busy } = actions;
   const verb = setup ? "Set up" : "Join";
+  const online = hosted && passkeys;
   return html`
     <form class="join-form" method="post" action="/login/join" autocomplete="off" @submit=${actions.submit}>
       ${problem(actions.error)}
@@ -68,10 +73,10 @@ export function joinForm({ setup, passkeys, providers, hosted }: SignInChoices, 
             ? html`<button type="submit" class="continue primary" data-passkey ?disabled=${busy}>${verb} with a passkey</button>`
             : nothing
         }
-        ${hosted && passkeys ? hostedMethods(verb, busy) : nothing}
+        ${online ? hostedMethods(verb, busy) : nothing}
         ${providers.map(
           ({ id, name }) =>
-            html`<button type="submit" class="continue" name="provider" value=${id} ?disabled=${busy}>${verb} with ${hosted && passkeys ? `${name} (workshop-configured)` : name}</button>`,
+            html`<button type="submit" class="continue" name="provider" value=${id} ?disabled=${busy}>${verb} with ${online ? `${name} (workshop-configured)` : name}</button>`,
         )}
       </div>
     </form>
