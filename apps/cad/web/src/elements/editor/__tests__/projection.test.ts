@@ -134,7 +134,7 @@ test("model edges are projected from the list and the canvas, kept through a too
         input: { shape: "rectangle", width: "10 mm", projections: [{ id: "projection_2", edge: backTop }] },
       }),
     );
-    await waitFor(() => expect(form("Rectangle")).toBeNull());
+    await waitFor(() => expect(form("Rectangle") === null).toBe(true));
     await built();
     expect(design.shown.failures.size).toBe(0);
 
@@ -192,7 +192,7 @@ test("a sketch offers only edges made before it, and an earlier sketch upgrades 
     await submit("Rectangle");
     await waitFor(() => expect(last(design)).toMatchObject({ id: "s_guide", version: 12 }));
     expect(last(design)?.input["projections"]).toHaveLength(1);
-    await waitFor(() => expect(form("Rectangle")).toBeNull());
+    await waitFor(() => expect(form("Rectangle") === null).toBe(true));
     await built();
     expect(design.shown.failures.size).toBe(0);
     design.undo();
@@ -227,7 +227,7 @@ test("a sketch whose edge is lost says so, and shows the link so that it can be 
     await press("Done");
     await submit("Rectangle");
     await waitFor(() => expect(last(design)?.input["projections"]).toEqual([links[1] ?? null]));
-    await waitFor(() => expect(form("Rectangle")).toBeNull());
+    await waitFor(() => expect(form("Rectangle") === null).toBe(true));
     await built();
     await waitFor(() => expect(design.shown.failures.size).toBe(0));
   } finally {
