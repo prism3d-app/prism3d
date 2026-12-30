@@ -66,6 +66,15 @@ smaller one. Choose **Apply round**, then **Finish sketch** to save.
 Reopen the sketch to change or remove an existing round. Rounding does not add a sketch
 constraint, and an open chain must still be closed before you can use it for Extrude or Cut.
 
+## Draw a regular polygon
+
+Choose **Polygon** and enter the number of **Sides** (3 to 64). Pick the center and one corner to
+set the radius and orientation, or type the exact coordinates, **Corner radius**, and **Angle**.
+For exact inputs, choose **Place polygon** to confirm the preview.
+
+**Finish sketch** saves the closed outline without making a body. Reopen the polygon in **Steps**
+to change its dimensions or choose it in **Extrude** or **Cut**.
+
 ## Draw a slot
 
 Choose **Slot**, pick the centers of its two rounded ends, then pick a point on either side of the

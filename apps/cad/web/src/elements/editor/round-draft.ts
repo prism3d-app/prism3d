@@ -24,7 +24,7 @@ export interface RoundDraft {
 export function startRound(draft: Drawing): RoundDraft | undefined {
   const { pending, base } = draft;
   const input = draft.phase === "draw" ? unitInput(draft.input, base.design.units) : draft.input;
-  if (pending || input.shape === "circle" || input.shape === "slot") return undefined;
+  if (pending || !supportsRounding(input)) return undefined;
   const { rounds: _rounds, ...plain } = input;
   const original = readSketch(plain, base.design);
   if (!original) return undefined;
@@ -34,6 +34,10 @@ export function startRound(draft: Drawing): RoundDraft | undefined {
   if (!choices.length && !unavailable.length) return undefined;
   const rounded = readSketch(input, base.design);
   return { phase: "round", draft, input, original, choices, unavailable, rounded };
+}
+
+function supportsRounding(input: SketchInput): input is RoundInput {
+  return input.shape === "rectangle" || input.shape === "path" || input.shape === "line";
 }
 
 function choicesOf(shape: SketchShape) {

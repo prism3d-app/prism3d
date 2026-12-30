@@ -55,6 +55,8 @@ function pickSize(draft: Draft, first: Corner, point: Corner, show: Show) {
   const sized = pickedSize(draft, first, point);
   if (!sized || !readSketch(sized, base.design)) {
     if (input.shape === "slot") show({ ...draft, issue: "Pick a point off the center line to give the slot a width." });
+    if (input.shape === "polygon")
+      show({ ...draft, issue: "Pick a corner away from the center, or correct the side count." });
     return;
   }
   show(
@@ -96,7 +98,7 @@ export function sizedActions(current: () => Draft | undefined, show: Show) {
         show({
           ...draft,
           input: { ...draft.input, [field]: value },
-          first: undefined,
+          first: field === "sides" ? draft.first : undefined,
           slotEnd: undefined,
           hover: undefined,
           issue: undefined,

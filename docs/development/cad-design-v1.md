@@ -266,6 +266,12 @@ as the replacement input. A normal edit does not upgrade a step. An explicit `ve
 a complete input for a supported higher version of the same type; undo restores both the old
 version and its input.
 
+Version 8 adds `shape: "polygon"`. The length formulas `x`, `y` locate the center and `radius`
+sets its distance to each vertex. The angle formula `angle` locates the first vertex
+counterclockwise from the first sketch axis, and `sides` evaluates to an integer from 3 to 64.
+The edges form one closed regular outline. Edge IDs follow the vertex order and are stable
+when center, radius, or orientation changes; changing the count adds or removes ordinal edges.
+
 The built-in `extrude` version 1 takes a `profile` step reference to an earlier closed sketch and a
 strictly positive length formula `distance`. It creates a new solid in the positive normal of the sketch
 plane, leaving earlier bodies untouched. Its ID is `<step>/1`; the start and end faces and each profile

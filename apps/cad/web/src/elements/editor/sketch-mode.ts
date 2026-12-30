@@ -39,12 +39,12 @@ export function drawing(open: OpenDesign, input: SketchInput, outline?: FaceOutl
   if (input.shape === "line") {
     return linePlacement({ ...shared, phase: "line", input, fields: blankLineFields });
   }
-  const field = { circle: "diameter", rectangle: "width", slot: "spacing" }[input.shape];
+  const field = { circle: "diameter", polygon: "sides", rectangle: "width", slot: "spacing" }[input.shape];
   const focus = `#cad-sketch-${field}`;
   return { mode: { ...shared, phase: "draw", input, placed: !!step }, focus };
 }
 
-const all: readonly Shape[] = ["rectangle", "circle", "line", "path", "slot"];
+const all: readonly Shape[] = ["rectangle", "circle", "line", "path", "slot", "polygon"];
 const pathTools: readonly Shape[] = ["line", "path"];
 
 function canConvertLine({ input, step }: LineDraft) {
