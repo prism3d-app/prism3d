@@ -133,10 +133,14 @@ async function returnWithPasskey(admin: Page, code: string, adminProfile: string
   await admin.goto(next);
   await expect(admin.getByRole("button", { name: "Sign in with a passkey" })).toBeVisible();
   expect(new URL(admin.url()).searchParams.get("next")).toBe(next);
+  // The next step creates an invitation, which requires a personal session.
+  await admin.getByRole("checkbox", { name: "Remember this browser for 14 days" }).check();
   await admin.getByRole("button", { name: "Sign in with a passkey" }).click();
   await expect(admin).toHaveURL(next);
   await expect(admin.getByRole("region", { name: "Purchase details" })).toContainText("Private notes");
-  expect((await (await admin.request.get(permissions)).json()).profile).toBe(adminProfile);
+  const authority = await admin.request.get(permissions);
+  expect(authority.headers()["x-prism3d-browser-mode"]).toBe("personal");
+  expect((await authority.json()).profile).toBe(adminProfile);
 }
 
 async function joinAndWeigh(user: Page, admin: Page, code: string, adminProfile: string) {
