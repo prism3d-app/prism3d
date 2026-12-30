@@ -23,7 +23,7 @@ test("a rectangle is offset from the keyboard into a new sketch, shown first, an
 }, info) => {
   const rectangle = await drawRectangle(page);
   const sheet = page.locator(".cad-editor-sketch-sheet");
-  const dashed = sheet.locator('g[data-projection="offset"] line');
+  const dashed = sheet.locator('g[data-projection="preview"] line');
   await page.getByRole("button", { name: "Offset", exact: true }).press("Enter");
   const card = page.getByRole("form", { name: "Offset" });
   const distance = card.getByLabel("Distance");
@@ -77,7 +77,7 @@ test("a place picked on the canvas sets the distance and side, and the offset re
   await expect(card.getByLabel("Side")).toHaveValue("Inside");
   // The place is a pixel on the canvas, so the distance is about 5 mm.
   await expect.poll(async () => Number.parseFloat(await card.getByLabel("Distance").inputValue())).toBeCloseTo(5, 0);
-  await expect(sheet.locator('g[data-projection="offset"] line')).toHaveCount(4);
+  await expect(sheet.locator('g[data-projection="preview"] line')).toHaveCount(4);
 
   await card.getByRole("button", { name: "Cancel offset" }).press("Enter");
   await expect(rectangle).toBeVisible();

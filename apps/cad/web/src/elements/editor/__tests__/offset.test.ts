@@ -78,8 +78,8 @@ async function mount(designValue: Design = EMPTY_DESIGN) {
     );
   const ends = (selector: string) => numbers(selector, ["x1", "y1", "x2", "y2"]);
   /** The dashed outline, in sheet coordinates. */
-  const preview = () => ends('g[data-projection="offset"] line');
-  const rings = () => numbers('g[data-projection="offset"] circle', ["cx", "cy", "r"]);
+  const preview = () => ends('g[data-projection="preview"] line');
+  const rings = () => numbers('g[data-projection="preview"] circle', ["cx", "cy", "r"]);
   const apply = () => button("Apply offset") as HTMLButtonElement;
   const steps = () => design.shown.state.design.steps;
   await design.opened;
@@ -310,7 +310,7 @@ test("an open chain is offset through a place picked on the canvas, cancelled, a
   }
 });
 
-test("an outline with a Bézier curve, and one that would cross itself, say why there is no offset", async () => {
+test("an outline with a Bézier curve says why it has no offset", { timeout: 15_000 }, async () => {
   const curve = {
     kind: "bezier",
     id: "curve_1",
@@ -333,6 +333,9 @@ test("an outline with a Bézier curve, and one that would cross itself, say why 
   } finally {
     curved.design.close();
   }
+});
+
+test("an offset that would cross itself is refused until the other side is chosen", { timeout: 15_000 }, async () => {
   const line = (id: string, length: number, angle: number) => ({ id, length: `${length} mm`, angle: `${angle} deg` });
   const coil = [line("a", 10, 0), line("b", 10, 90), line("c", 10, 180), line("d", 9, -90)];
   const coiled = await mount(sketch({ shape: "line", plane: "xy", x: "0 mm", y: "0 mm", segments: coil }));

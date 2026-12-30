@@ -1,4 +1,5 @@
 import { html, nothing } from "lit";
+import { live } from "lit/directives/live.js";
 import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
 import { readSketch } from "../../sketch/sketch";
 import { guidesOf } from "./construction-guides";
@@ -56,14 +57,14 @@ function fields(mode: OffsetDraft, actions: OffsetActions) {
       </label>
       <label class="cad-editor-inspection-field">Side
         <select class="cad-editor-inspection-input" id="cad-offset-side" @change=${picked(actions.side)}>
-          ${sidesOf(mode).map((side) => html`<option .selected=${side === mode.side}>${sides[side]}</option>`)}
+          ${sidesOf(mode).map((side) => html`<option .selected=${live(side === mode.side)}>${sides[side]}</option>`)}
         </select>
       </label>
       <label class="cad-editor-inspection-field">Result
         <select class="cad-editor-inspection-input" id="cad-offset-result"
           @change=${picked((at) => actions.result(at === 1 ? "replace" : "new"))}>
-          <option .selected=${mode.result === "new"}>Add as a new sketch</option>
-          <option .selected=${mode.result === "replace"} ?disabled=${!replace}>Replace this outline</option>
+          <option .selected=${live(mode.result === "new")}>Add as a new sketch</option>
+          <option .selected=${live(mode.result === "replace")} ?disabled=${!replace}>Replace this outline</option>
         </select>
       </label>
     </div>
@@ -99,7 +100,7 @@ export function offsetWorkspace(mode: OffsetDraft, actions: OffsetActions) {
       guide: draft.outline?.path,
       shape: readSketch(source, draft.base.design),
       construction: guidesOf(draft),
-      projected: [...projectedOf(draft), ...preview.map((curve) => ({ curve, state: "offset" }) as const)],
+      projected: [...projectedOf(draft), ...preview.map((curve) => ({ curve, state: "preview" }) as const)],
       corner: undefined,
       pending: !!pending,
       sizeOnRelease: false,

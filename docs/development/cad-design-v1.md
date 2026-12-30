@@ -341,6 +341,20 @@ changes, then a `step.add` for the offset on the same plane, face and placement,
 guides. **Replace this outline** only changes the open draft, and is offered when the step is new
 or the offset has the same `shape`, because a saved step keeps its shape.
 
+Mirror follows the same pattern. `mirrorCurve` reflects a line, arc, circle or Bézier curve across
+a whole straight line: one of the sheet's axes, a construction line, a straight projected edge or a
+straight segment of the outline. An arc's image has the reflected centre and the opposite sweep.
+**Add as a new sketch** writes the image through the same writer and commands as an offset, keeping
+the source's item IDs in the new step; a circle keeps its `diameter` formula. **Join to this
+chain** applies to an open `line` or `path` with an end on the mirror. `joinMirror` reverses the
+image so it runs on from that end, or up to the start when only the start is on the mirror, and
+refuses when neither end is on it or when the combined chain fails the contact rule. The source
+segments are left exactly as written, formulas included; the image is added as numbers. Its IDs
+come from `mirrorNames`: `mirror_<source ID>`, or the next free `mirror_<n>` when that is taken,
+too long or not a valid ID, so replay gives the same IDs. When both ends are on the mirror the
+sketch gets a `close` ID and becomes a closed profile. A saved `line` step is not joined to an
+image with arcs, because that would change its shape.
+
 The built-in `extrude` version 1 takes a `profile` step reference to an earlier closed sketch and a
 strictly positive length formula `distance`. It creates a new solid in the positive normal of the sketch
 plane, leaving earlier bodies untouched. Its ID is `<step>/1`; the start and end faces and each profile

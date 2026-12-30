@@ -190,6 +190,48 @@ CAD does not apply an offset that is not a clean outline, and says why:
 
 For the first three, use a smaller distance or the other side.
 
+## Mirror an outline
+
+**Mirror** draws a sketch's outline again as its mirror image across a straight line. Use it to
+make a matching shape on the other side of a part, or to draw half of a symmetrical outline and
+let CAD draw the other half.
+
+While a sketch with a usable outline is open, choose **Mirror**. Then choose the **Mirror line**:
+
+- one of the sketch's two axes, which run through its origin;
+- a construction line or a straight projected edge;
+- a straight segment of the outline itself.
+
+You can also click one of these on the canvas. A line you draw as a mirror is carried on past
+its ends. The chosen line is drawn bold and the mirror image is drawn dashed before anything
+changes. **Cancel mirror** or Escape goes back to the sketch and changes nothing.
+
+Then choose a **Result**:
+
+- **Add as a new sketch** keeps the sketch you mirrored. CAD saves it as it is, then adds the
+  mirror image as a new sketch on the same plane or face. These are separate steps, so **Undo**
+  takes back the new sketch first. This is the choice CAD starts with. The image's sizes are
+  saved as numbers, except a circle's diameter, which keeps its formula.
+- **Join to this chain** adds the mirror image to an open chain that has an end on the mirror
+  line, so the two are one chain. When both ends are on the line, the chain is closed and can be
+  extruded. Nothing is saved until you choose **Finish sketch**.
+
+Joining never changes what you drew. Your segments keep their names, sizes and formulas. Each new
+segment is named after the one it mirrors, such as `mirror_line_2`, so it has the same name every
+time the design is rebuilt. The new segments are saved as numbers and do not follow the originals
+if those change later.
+
+CAD does not join a chain to its mirror image when:
+
+- the sketch is a closed outline, a rectangle, circle, slot or polygon, which has no ends;
+- neither end of the chain is on the mirror line, so the two would not meet;
+- the chain and its image would touch or cross somewhere else, for example when the chain
+  crosses the mirror line or lies along it;
+- the sketch is a saved chain of straight lines with rounded corners. Its image has arcs, and a
+  saved chain of lines stays one. Add the image as a new sketch instead.
+
+The card says which of these applies.
+
 ## Project model edges into a sketch
 
 A projected edge is an edge of the model, drawn where it lands when dropped straight onto the

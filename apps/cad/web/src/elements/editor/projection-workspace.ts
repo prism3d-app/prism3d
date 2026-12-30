@@ -1,4 +1,5 @@
 import { html, nothing } from "lit";
+import { live } from "lit/directives/live.js";
 import { readSketch } from "../../sketch/sketch";
 import type { ProjectionActions } from "./projection-actions";
 import { linkNames, offered, type ProjectionDraft } from "./projection-draft";
@@ -24,7 +25,7 @@ function choice(mode: ProjectionDraft, choose: ProjectionActions["choose"]) {
   };
   return html`<label class="cad-editor-inspection-field">Model edge
     <select class="cad-editor-inspection-input" id="cad-projection-edge" @change=${change}>
-      ${edges.map(({ label }, at) => html`<option .selected=${at === mode.chosen}>${label}</option>`)}
+      ${edges.map(({ label }, at) => html`<option .selected=${live(at === mode.chosen)}>${label}</option>`)}
     </select>
   </label>`;
 }
