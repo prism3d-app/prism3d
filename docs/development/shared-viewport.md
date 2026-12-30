@@ -186,7 +186,9 @@ unknown position, changing Z or extruding moves that produced no deposited line.
 returns at most 25,000 travel segments (700,000 bytes) with the following deposition ordinal.
 The app validates those associations before rendering and binary-searches their prefix.
 Travel never changes layer or deposition numbering. If it overflows its own limit or would
-exceed the shared scene budget, show all deposited moves without offering Travel.
+exceed the shared scene budget, show all deposited moves and explain the omission in Results.
+An unanchored run does not count toward the limit, and a file without eligible travel
+has neither a toggle nor a limit message.
 
 BGCODE, toolpaths inside 3MF, ranges with a lower handle, printing, time and
 filament estimates, alternate color modes, seams, stale-slice

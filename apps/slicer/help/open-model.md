@@ -46,7 +46,7 @@ Previewing does not start a print, connect to a printer or change the file. For 
 
 Use **Move** to step through the selected layer while keeping earlier layers visible. The slider counts only deposited moves the preview can draw, in file order. Use the arrow keys for one move at a time, or Home and End to jump to the first or last move. Choosing a different layer starts at its last move.
 
-**Travel** appears when the preview can draw explicit horizontal moves between deposits on the same layer. It doesn’t guess a path through homing, Z hops or extrusion changes. A travel line appears when you reach its following deposited move; it doesn’t add a number to the **Move** slider. If travel exceeds the preview budget, Slicer omits it and keeps the deposited lines.
+**Travel** appears when the preview can draw explicit horizontal moves between deposits on the same layer. It doesn’t guess a path through homing, Z hops or extrusion changes. A travel line appears when you reach its following deposited move; it doesn’t add a number to the **Move** slider. If travel exceeds the preview limits, **Results** tells you it’s hidden and Slicer keeps all the deposited lines. If there are no eligible travel lines, there is no Travel toggle or limit message.
 
 Preview supports some planar, single-extruder text G-code files, not every slicer or printer dialect. It does not draw seams. Arcs, machine-specific commands, binary G-code and toolpaths inside a 3MF cannot be previewed here. The preview also has size limits (including 16 MiB and 250,000 deposited lines). A preview is not a check that the file can be printed safely.
 

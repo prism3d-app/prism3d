@@ -127,12 +127,20 @@ test("a file with only travel does not acquire a layer or a preview", () => {
   expect(parseToolpath(encode(`${relative}G0 X15\nG1 Y25\nG1 X20\n`))).toEqual({ status: "toolpath-empty" });
 });
 
-test("too much travel omits the travel batch without discarding deposited moves", () => {
-  const many = `${relative}G1 X11 E1\n${"G0 X12\nG0 X13\n".repeat(12_501)}G1 X15 E1\n`;
-  const result = parseToolpath(encode(many));
+test.each([
+  ["G1 X15 E1\n", "omitted", [1, 2, 3]],
+  ["", "complete", [1, 2]],
+  ["G0 Z0.4\nG1 X15 E1\n", "complete", [1, 2, 3]],
+] as const)("only a confirmed over-budget travel run omits travel: %j", (ending, expected, ordinals) => {
+  const many = `${relative}G1 X11 E1\nG0 Y21\nG1 X14 E1\n${"G0 X12\nG0 X13\n".repeat(12_501)}`;
+  const result = parseToolpath(encode(many + ending));
   if (result.status !== "toolpath") throw new Error(result.status);
-  expect(result.path.travel).toBeNull();
-  expect(result.path.lines[0]?.ordinals).toEqual(new Uint32Array([1, 2]));
+  expect(result.path.travel).toEqual(
+    expected === "omitted"
+      ? "omitted"
+      : { points: new Float32Array([11, 20, 0.2, 11, 21, 0.2]), before: new Uint32Array([2]) },
+  );
+  expect(result.path.lines[0]?.ordinals).toEqual(new Uint32Array(ordinals));
 });
 
 test("ancillary commands have no rendering effects and positive E without displacement cannot create a layer", () => {

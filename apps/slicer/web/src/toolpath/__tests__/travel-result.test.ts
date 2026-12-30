@@ -13,15 +13,17 @@ G1 X30 E1
 G1 Y20
 G1 X40 E1`);
 const parsed = parseToolpath(encoded);
-if (parsed.status !== "toolpath" || !parsed.path.travel) throw new Error("Missing fixture travel");
+if (parsed.status !== "toolpath" || !parsed.path.travel || parsed.path.travel === "omitted")
+  throw new Error("Missing fixture travel");
 const { path } = parsed;
 const { travel } = parsed.path;
 
 test("a decoded travel batch can be drawn without copying the worker buffers", () => {
   const result = toolpathAnswer(parsed);
-  if (result.status !== "toolpath") throw new Error(result.status);
-  expect(result.path.travel?.points).toBe(travel.points);
-  expect(result.path.travel?.before).toBe(travel.before);
+  if (result.status !== "toolpath" || !result.path.travel || result.path.travel === "omitted")
+    throw new Error("Missing decoded travel");
+  expect(result.path.travel.points).toBe(travel.points);
+  expect(result.path.travel.before).toBe(travel.before);
 });
 
 test.each([

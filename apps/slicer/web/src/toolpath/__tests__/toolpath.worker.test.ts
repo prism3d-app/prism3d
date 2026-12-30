@@ -50,7 +50,12 @@ test("the one-shot worker transfers only the bounded draw packet and classifies 
       first.ordinals.buffer,
     ]);
     const traveled = await read(new Blob(["G90\nM83\nG0 X0 Y0 Z1\nG1 X12 E1\nG0 Y2\nG1 X15 E1\n"]));
-    if (traveled.result.status !== "toolpath" || !traveled.result.path.travel) throw new Error("Missing travel");
+    if (
+      traveled.result.status !== "toolpath" ||
+      !traveled.result.path.travel ||
+      traveled.result.path.travel === "omitted"
+    )
+      throw new Error("Missing travel");
     const { points, before } = traveled.result.path.travel;
     expect(traveled.transfer.slice(-2)).toEqual([points.buffer, before.buffer]);
     expect(before).toEqual(new Uint32Array([2]));

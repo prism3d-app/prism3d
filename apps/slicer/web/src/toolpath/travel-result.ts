@@ -1,4 +1,4 @@
-import { type DrawLines, TOOLPATH_AXIS_MM, TOOLPATH_TRAVEL_SEGMENTS, type TravelLines } from "./format";
+import { type DrawLines, TOOLPATH_AXIS_MM, TOOLPATH_TRAVEL_SEGMENTS, type Travel, type TravelLines } from "./format";
 import { layerEnd } from "./move-order";
 
 function wholeBuffer(view: ArrayBufferView) {
@@ -30,12 +30,8 @@ function onLayer(points: Float32Array, move: number, height: number) {
   );
 }
 
-export function validTravel(
-  value: unknown,
-  heights: Float64Array,
-  lines: readonly DrawLines[],
-): value is TravelLines | null {
-  if (value === null) return true;
+export function validTravel(value: unknown, heights: Float64Array, lines: readonly DrawLines[]): value is Travel {
+  if (value === null || value === "omitted") return true;
   if (!buffers(value) || !value.points.every((axis) => Math.abs(axis) <= TOOLPATH_AXIS_MM)) return false;
   return orderedTravel(value, heights, lines);
 }

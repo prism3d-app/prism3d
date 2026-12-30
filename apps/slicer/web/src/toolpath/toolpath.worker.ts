@@ -9,7 +9,7 @@ function transfers({ heights, lines, travel }: Extract<ToolpathResult, { status:
     heights.buffer,
     ...lines.flatMap(({ points, ends, ordinals }) => [points.buffer, ends.buffer, ordinals.buffer]),
   ];
-  if (travel) buffers.push(travel.points.buffer, travel.before.buffer);
+  if (travel && travel !== "omitted") buffers.push(travel.points.buffer, travel.before.buffer);
   return buffers;
 }
 

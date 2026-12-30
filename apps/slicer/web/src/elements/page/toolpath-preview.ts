@@ -3,7 +3,7 @@ import { bodyId, fitsScene, type Vector, type ViewBody } from "@prism3d/shared/v
 import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, nothing } from "lit";
 import { live } from "lit/directives/live.js";
-import type { DrawLines, Purpose, Toolpath, TravelLines } from "../../toolpath/format";
+import type { DrawLines, Purpose, Toolpath, Travel } from "../../toolpath/format";
 import { countThrough, layerEnd, prefixThrough } from "../../toolpath/move-order";
 import "./toolpath.css";
 
@@ -24,8 +24,8 @@ function drawBody(purpose: LineType, points: Float32Array): ViewBody {
   return { id: bodyId(`path:${purpose}`), geometry: { points, lines: true }, color: palette[purpose][1] };
 }
 
-function travelBatch(travel: TravelLines | null, bodies: readonly ViewBody[]) {
-  if (!travel) return;
+function travelBatch(travel: Travel, bodies: readonly ViewBody[]) {
+  if (!travel || travel === "omitted") return;
   const body = drawBody("travel", travel.points);
   // Never reduce the deposited preview's existing scene budget to make room for an overlay.
   return fitsScene([...bodies, body]) ? { body, before: travel.before } : undefined;
@@ -148,6 +148,7 @@ export class ToolpathPreview {
     return html`<aside class="slicer-page-path-results" aria-label="Results">
       <h2 class="slicer-page-path-heading">Preview only</h2>
       ${this.options.serverResult ? html`<p>Model toolpath, not a printer simulation.</p>` : nothing}
+      ${this.path.travel && !this.#travel ? html`<p>Travel omitted: exceeds preview limits.</p>` : nothing}
       <div role="group" aria-label="Line type">
         <div class="slicer-page-path-key-header">
           <span aria-hidden="true">Line type</span>

@@ -52,10 +52,13 @@ export interface TravelLines {
   readonly before: Uint32Array<ArrayBuffer>;
 }
 
+/** Null means no eligible travel; omission means an eligible run exceeded the budget. */
+export type Travel = TravelLines | "omitted" | null;
+
 export interface Toolpath {
   readonly heights: Float64Array<ArrayBuffer>;
   readonly lines: readonly DrawLines[];
-  readonly travel: TravelLines | null;
+  readonly travel: Travel;
 }
 
 export type ToolpathFailure =
