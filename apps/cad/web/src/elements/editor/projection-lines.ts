@@ -1,10 +1,10 @@
 import { svg } from "lit";
 import type { Curve } from "../../engine/engine";
 
-/** A projected edge that is kept, a model edge on offer, or the one the list has chosen. */
+/** A projected edge that is kept, a model edge on offer, the one the list has chosen, or an outline that is only a preview. */
 export interface ProjectedCurve {
   readonly curve: Curve;
-  readonly state: "linked" | "offered" | "chosen";
+  readonly state: "linked" | "offered" | "chosen" | "offset";
 }
 
 function shape(curve: Curve) {

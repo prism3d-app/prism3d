@@ -24,7 +24,7 @@ export function profileIssue({ curves, open }: Pick<Profile, "curves" | "open">)
   if (curves.length < 2 || !curves.every(usableTrim)) return "degenerate";
   if (curves.some(({ from }, index) => length(difference(from, (curves.at(index - 1) ?? first).to)) >= SAME))
     return "open";
-  return contactIssue(curves) ?? areaIssue(curves, first.from);
+  return contactIssue(curves, curves.length - 1) ?? areaIssue(curves, first.from);
 }
 
 function usableTrim(curve: Curve): curve is TrimmedCurve {
@@ -37,13 +37,18 @@ function circleIssue({ centre, radius }: Extract<Curve, { kind: "circle" }>, cou
   return count === 1 && finite(centre) && Number.isFinite(radius) && radius > 0 ? undefined : "degenerate";
 }
 
-function contactIssue(curves: readonly TrimmedCurve[]): ProfileIssue | undefined {
+/** Whether a chain touches or crosses itself anywhere but at the joints between neighbours. An open one has no joint from its last curve to its first. */
+export const chainContact = (curves: readonly TrimmedCurve[], open: boolean) =>
+  contactIssue(curves, open ? -1 : curves.length - 1);
+
+/** `last` is the curve that joins back to the first one. */
+function contactIssue(curves: readonly TrimmedCurve[], last: number): ProfileIssue | undefined {
   if (curves.some((curve) => curve.kind === "bezier" && bezierMeetsItself(curve))) return "crossing";
   for (const [index, first] of curves.entries()) {
     for (let other = index + 1; other < curves.length; other++) {
       const second = curves[other];
       if (!second) continue;
-      const joins = joinedEnds(first, other === index + 1, index === 0 && other === curves.length - 1);
+      const joins = joinedEnds(first, other === index + 1, index === 0 && other === last);
       const issue = contactBetween(first, second, joins);
       if (issue) return issue;
     }

@@ -50,7 +50,8 @@ function circleCircle(a: Circle, b: Circle): Flat[] {
   return half <= SAME ? [line.point] : [at(line, -half), at(line, half)];
 }
 
-function meetings(a: Support, b: Support): Flat[] {
+/** Every place where two whole lines or circles meet. */
+export function meetings(a: Support, b: Support): Flat[] {
   if (a.kind === "line") return b.kind === "line" ? lineLine(a, b) : lineCircle(a, b);
   return b.kind === "line" ? lineCircle(b, a) : circleCircle(a, b);
 }

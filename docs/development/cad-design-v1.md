@@ -326,6 +326,21 @@ IDs are kept, and the result is saved by the ordinary `step.change` when the ske
 undo and replay need nothing new. A stop whose result `readSketch` refuses is not offered. Bézier
 segments are neither trimmed, extended nor used as boundaries.
 
+Offset is an editor operation too, with no sketch version and no new command. `offsetChain` moves
+each line or arc of the outline sideways by a signed distance: a line stays parallel, an arc keeps
+its centre and takes a new radius. Neighbours that no longer touch are joined where their supports
+cross, nearest the original corner, so corners stay sharp. It refuses with a reason when a Bézier
+curve is present, a segment would reverse or vanish, a corner has no crossing, or the result
+touches or crosses itself by the profile contact rule, which here also covers open chains. The
+editor writes the result as plain numbers: a circle stays a `circle`, a chain of lines stays a
+`line`, and everything else, including a rectangle, slot, polygon or a rounded chain, becomes a
+`path` with explicit arcs. Segment IDs are kept where they are valid path IDs and unique. The
+preview is read back from that input by `readSketch`, so it is what would be built. **Add as a new
+sketch** runs the ordinary `step.change` or `step.add` for the open sketch when it has unsaved
+changes, then a `step.add` for the offset on the same plane, face and placement, without its
+guides. **Replace this outline** only changes the open draft, and is offered when the step is new
+or the offset has the same `shape`, because a saved step keeps its shape.
+
 The built-in `extrude` version 1 takes a `profile` step reference to an earlier closed sketch and a
 strictly positive length formula `distance`. It creates a new solid in the positive normal of the sketch
 plane, leaving earlier bodies untouched. Its ID is `<step>/1`; the start and end faces and each profile
