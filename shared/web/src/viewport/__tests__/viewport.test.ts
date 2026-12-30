@@ -126,6 +126,9 @@ test("a segment interval changes draw offset and count without moving the camera
     ] as const) {
       expect(view.setBodies([{ ...line, lineRange }])).toBe("invalid");
     }
+    for (const lineRange of [null, [1], [0, 1, 2]] as unknown as ViewBody["lineRange"][]) {
+      expect(view.setBodies([{ ...line, lineRange }])).toBe("invalid");
+    }
     expect(view.setBodies([{ ...body, lineRange: [0, 1] }])).toBe("invalid");
     paint();
     expect(gl.drawArrays).toHaveBeenLastCalledWith(gl.LINES, 0, 4);
