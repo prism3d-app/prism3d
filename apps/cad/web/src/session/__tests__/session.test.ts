@@ -170,12 +170,12 @@ test("undo after a failed rebuild can still measure the last solid without build
   send(slot("20 mm"));
   const failed = await settled(session);
   expect(failed.failures.get("s_slot")?.reason).toBe("impossible");
-  expect(session.measure(2, [edge])).toBeUndefined();
-  expect(session.measure(1, [edge])).toEqual({ kind: "length", mm: 15 });
+  expect(session.ask(2, (builder) => builder.measure([edge]))).toBeUndefined();
+  expect(session.ask(1, (builder) => builder.measure([edge]))).toEqual({ kind: "length", mm: 15 });
   session.undo();
   expect(session.snapshot.view?.bodies).toBe(initial.view?.bodies);
-  expect(session.measure(3, [edge])).toEqual({ kind: "length", mm: 15 });
-  expect(session.measure(1, [edge])).toBeUndefined();
+  expect(session.ask(3, (builder) => builder.measure([edge]))).toEqual({ kind: "length", mm: 15 });
+  expect(session.ask(1, (builder) => builder.measure([edge]))).toBeUndefined();
 });
 
 test("measurement refuses malformed, mixed-body and nonexistent picks", async () => {
@@ -195,8 +195,8 @@ test("measurement refuses malformed, mixed-body and nonexistent picks", async ()
     [edge, edge],
     [edge, edge, edge],
   ];
-  for (const picks of invalid) expect(session.measure(1, picks)).toBeUndefined();
-  expect(session.measure(1, [edge])).toEqual({ kind: "length", mm: 15 });
+  for (const picks of invalid) expect(session.ask(1, (builder) => builder.measure(picks))).toBeUndefined();
+  expect(session.ask(1, (builder) => builder.measure([edge]))).toEqual({ kind: "length", mm: 15 });
 });
 
 test("a faulty engine's drawing can be shown again on undo but its handles cannot be queried", async () => {
@@ -210,10 +210,10 @@ test("a faulty engine's drawing can be shown again on undo but its handles canno
   fail = true;
   send(slot("20 mm"));
   expect((await settled(session)).stopped).toBe("memory");
-  expect(session.measure(1, [edge])).toBeUndefined();
+  expect(session.ask(1, (builder) => builder.measure([edge]))).toBeUndefined();
   session.undo();
   expect(session.snapshot.view?.bodies).toBe(initial.view?.bodies);
-  expect(session.measure(3, [edge])).toBeUndefined();
+  expect(session.ask(3, (builder) => builder.measure([edge]))).toBeUndefined();
 });
 
 test("publishing another successful view releases solids that only the previous view retained", async () => {
@@ -223,7 +223,10 @@ test("publishing another successful view releases solids that only the previous 
   for (const width of [20, 21, 22]) {
     send(slot(`${width} mm`));
     const latest = await settled(session);
-    expect(session.measure(latest.state.number, [leftFront(latest, width)])).toEqual({ kind: "length", mm: width });
+    expect(session.ask(latest.state.number, (builder) => builder.measure([leftFront(latest, width)]))).toEqual({
+      kind: "length",
+      mm: width,
+    });
     // The extruded plate is still reusable; only the currently shown cut of it should be alive beside it.
     expect(engine.held).toBe(2);
   }

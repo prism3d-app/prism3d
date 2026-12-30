@@ -54,9 +54,9 @@ export class DesignSession {
     return outcome;
   }
 
-  measure(seen: number, picks: unknown) {
+  ask<T>(seen: number, read: (builder: Builder) => T) {
     if (this.#isClosed || seen !== this.#result.view?.number) return undefined;
-    return this.#viewed?.builder?.measure(picks);
+    return this.#viewed?.builder && read(this.#viewed.builder);
   }
   /** Never preview from a last good result belonging to a different design. */
   previewExtrude(seen: number, input: unknown) {

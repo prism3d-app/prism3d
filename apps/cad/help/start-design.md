@@ -413,6 +413,30 @@ If someone else already saved a newer revision, CAD asks **Start a new branch?**
 
 If CAD says **Could not save**, the revision in Library hasn't changed and your design still has all your changes. This also happens when someone else has started editing the file, or when you can no longer change the project.
 
+## Export a design
+
+Export writes the bodies of a design as a file other programs can open. The design itself stays a `.cad` file.
+
+1. Choose **More**, then **Export…**.
+2. Choose the **Format**. CAD starts on 3MF, and after that on the format you downloaded last in this browser.
+3. Under **Bodies**, choose **All bodies** or only the ones you want. The file needs at least one.
+4. For 3MF and STL, choose the **Units** and the **Mesh detail**. **Fine** follows round surfaces most closely and makes the largest file. **Coarse** makes the smallest. STEP needs neither, because it isn't made of triangles.
+5. Choose **Download**. The file takes the design's name.
+
+The formats differ in what they keep:
+
+- **3MF** keeps each body separate, with its name and the unit you chose. Use it for a slicer.
+- **STL** holds all chosen bodies as one list of triangles. It has no names and no unit, so the program that opens it must be told the unit you chose.
+- **STEP** holds the exact solids in millimeters. Use it for another CAD program.
+
+CAD makes the file as soon as you choose, so **Download** can take a moment to become available for a large design.
+
+If CAD says a mesh **isn’t watertight**, the triangles of that body don't close completely. You can still download the file, but a slicer may leave gaps or refuse it. Try another **Mesh detail** first.
+
+A design that has **Unsaved changes** exports its last saved revision, not what you see. The dialog says **Last saved result** and the revision number, and CAD opens that revision from Library first. Choose **Save revision** before you export if you want your changes in the file. A design that was never saved exports what you see.
+
+**Export…** isn't available while the design is building, when it has no bodies, or when CAD can only show it because a step needs a newer version.
+
 ## When someone else is editing
 
 One person can edit a saved design at a time, in one tab. While you have it open, others can only view it.

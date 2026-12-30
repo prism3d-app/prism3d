@@ -36,7 +36,7 @@ async function edit() {
   return { design, editor, view: within(editor) };
 }
 
-test("a design that someone else edits can be looked at and downloaded, and nothing more", async () => {
+test("a design that someone else edits can be looked at, exported and downloaded, and nothing more", async () => {
   library.jordanEdits();
   const { design, view } = await edit();
   const message = await view.findByRole("status", { name: "Editing" });
@@ -49,6 +49,7 @@ test("a design that someone else edits can be looked at and downloaded, and noth
     "Open…",
     "Hide steps",
     "Measure",
+    "More",
   ]);
   const measure = view.getByRole("button", { name: "Measure" });
   fireEvent.click(measure);

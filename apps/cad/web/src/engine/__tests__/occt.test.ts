@@ -218,3 +218,35 @@ test("a released body cannot be used again", () => {
   engine.release(body);
   expect(() => engine.volume(body)).toThrow("released");
 });
+
+describe("writing a file", () => {
+  const fine = { linear: 0.01, angular: 0.1 };
+  const coarse = { linear: 0.5, angular: 0.8 };
+  const round = () => engine.extrude("s_post", circle(0, 0, 5), 10);
+
+  test("finer detail gives more triangles and a volume nearer the exact one", () => {
+    const body = round();
+    const [rough, smooth] = [coarse, fine].map((detail) => engine.mesh(body, detail));
+    expect(smooth?.triangles.length).toBeGreaterThan(rough?.triangles.length ?? 0);
+    const exact = 250 * Math.PI;
+    const off = (mesh: typeof rough) =>
+      Math.abs(enclosed(mesh ?? { points: new Float32Array(), triangles: new Uint32Array() }) - exact);
+    expect(off(smooth)).toBeLessThan(off(rough));
+    expect(off(smooth)).toBeLessThan(exact / 1000);
+  });
+
+  test("STEP text holds every chosen solid, in millimetres", () => {
+    const text = engine.step([box("s_a", 0), box("s_b", 20)]);
+    expect(text.startsWith("ISO-10303-21;")).toBe(true);
+    expect((text.match(/MANIFOLD_SOLID_BREP\(/g) ?? []).length).toBe(2);
+    expect(/SI_UNIT\(\s*\.MILLI\.\s*,\s*\.METRE\.\s*\)/.test(text)).toBe(true);
+    expect((engine.step([box("s_a", 0)]).match(/MANIFOLD_SOLID_BREP\(/g) ?? []).length).toBe(1);
+  });
+
+  test("a released body cannot be written", () => {
+    const body = round();
+    engine.release(body);
+    expect(() => engine.mesh(body, fine)).toThrow("released");
+    expect(() => engine.step([body])).toThrow("released");
+  });
+});

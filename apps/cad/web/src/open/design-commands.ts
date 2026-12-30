@@ -1,7 +1,7 @@
 import type { CutInput, ExtrudeInput } from "../build/extrude";
 import type { FacePick } from "../build/face-repair";
 import type { ViewPart } from "../build/measurement";
-import type { OpenWorker } from "./open-worker";
+import type { ExportRequest, OpenWorker } from "./open-worker";
 import { askCurrent } from "./requests";
 import type { Shown } from "./worker-messages";
 
@@ -24,6 +24,13 @@ export class DesignCommands {
 
   measure = async (seen: number, picks: readonly ViewPart[]) =>
     this.site.worker()?.measure(seen, picks, () => this.#isShown(seen));
+
+  /** Undefined when the view changed meanwhile, or the file could not be written. */
+  export = (request: ExportRequest) =>
+    askCurrent(
+      () => (this.site.shown().view?.number === request.seen ? this.site.worker() : undefined),
+      (worker) => worker.export(request),
+    );
 
   #isShown(seen: number) {
     const shown = this.site.shown();

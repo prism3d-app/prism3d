@@ -52,7 +52,7 @@ export class LocalWorker extends EventTarget implements DesignWorker {
   }
 
   #tell(message: FromWorker) {
-    const hasFile = message.type === "packed" || message.type === "step-inspected";
+    const hasFile = ["packed", "exported", "step-inspected"].includes(message.type);
     const data = hasFile ? message : structuredClone(message);
     queueMicrotask(() => this.isEnded || this.dispatchEvent(new MessageEvent("message", { data })));
   }

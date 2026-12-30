@@ -1,4 +1,5 @@
 import type { Drawing, StepExchange, StepSolidResult } from "@prism3d/shared/cad/kernel";
+import type { Mesh } from "@prism3d/shared/cad/result";
 import type { FaceName } from "../design/names";
 import type { StepInspection } from "../step/inspection";
 
@@ -155,6 +156,12 @@ export class EngineFailure extends Error {
   }
 }
 
+/** How far triangles may stray from the exact surface: a distance in millimetres and an angle in radians. */
+export interface MeshDetail {
+  readonly linear: number;
+  readonly angular: number;
+}
+
 type StepFailure = Exclude<StepSolidResult, { status: "ready" }>;
 export type StepImport = { readonly status: "ready"; readonly bodies: readonly Body[] } | StepFailure;
 export type InspectedStep = { readonly status: "ready"; readonly inspection: StepInspection } | StepFailure;
@@ -200,5 +207,9 @@ export interface Engine {
   /** In cubic millimetres. */
   volume(body: Body): number;
   centre(body: Body): Point;
+  /** Triangles of the exact solid for a file, in millimetres. Each face has points of its own. */
+  mesh(body: Body, detail: MeshDetail): Mesh;
+  /** The exact solids as STEP text, in millimetres. */
+  step(bodies: readonly Body[]): string;
   release(body: Body): void;
 }

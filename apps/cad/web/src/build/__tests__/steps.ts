@@ -213,6 +213,8 @@ export class OtherEngine implements Engine {
   }
   volume = (body: Body) => real.volume(this.#real(body));
   centre = (body: Body) => real.centre(this.#real(body));
+  mesh = (body: Body, detail: Parameters<Engine["mesh"]>[1]) => real.mesh(this.#real(body), detail);
+  step = (bodies: readonly Body[]) => real.step(bodies.map((body) => this.#real(body)));
 
   release(body: Body) {
     real.release(this.#real(body));
