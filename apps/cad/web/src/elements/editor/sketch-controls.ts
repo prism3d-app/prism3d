@@ -3,6 +3,7 @@ import { repeat } from "lit/directives/repeat.js";
 import type { Units } from "../../design/design";
 import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
 import type { SketchInput } from "../../sketch/sketch";
+import { definition, freedom, movable } from "./rectangle-draft";
 import { type Field, type SizedInput, sizeIn, type Tool, tools } from "./sketch-input";
 import { planeAxes } from "./sketch-sheet";
 
@@ -36,7 +37,8 @@ export function drawingMode(
     <button type="button" class="chip" @click=${cancel} ?disabled=${pending}>Cancel sketch</button>`;
 }
 
-export function drawingStatus(input?: SketchInput) {
+export function drawingStatus(input?: SketchInput, rectangleStatus?: string) {
+  if (rectangleStatus) return html`<p class="cad-editor-selection">${rectangleStatus} · Closed outline</p>`;
   const base = `${input?.plane.toUpperCase()} plane`;
   const plane = input?.face ? "Selected face" : input?.placement ? `Moved ${base}` : base;
   const message = input ? `${plane} · ${tools[input.shape]}` : "Choose a sketch plane";
@@ -59,7 +61,7 @@ function drawingHint(input: SizedInput, pickedPoint: boolean, pickedAxis: boolea
       ? "Pick a point on the circle or type its diameter."
       : "Pick the center, then size the circle. Or type exact coordinates and diameter.";
   return pickedPoint
-    ? "Place the opposite corner, or type width and height."
+    ? "Type a size to fix it. Pick the opposite corner for any remaining size, or press Enter to place both."
     : "Pick two corners, or enter exact coordinates and size.";
 }
 
@@ -82,6 +84,7 @@ export function confirmFace(label: string, use: () => void, cancel: () => void) 
 
 interface SketchForm extends FormActions {
   readonly sketch: SizedInput;
+  readonly anchor: () => void;
   readonly units: Units;
   readonly pickedCorner: boolean;
   readonly pickedAxis: boolean;
@@ -102,23 +105,46 @@ function slotLength(shape: SizedInput["shape"], overallLength: number | undefine
 
 const fieldPlaceholders: Partial<Record<Field, string>> = { angle: "deg", sides: "6" };
 
-export function sketchForm({
-  sketch,
-  units,
-  pickedCorner,
-  pickedAxis,
-  overallLength,
-  pending,
-  issue,
-  input,
-  fit,
-  canFit,
-  placing,
-  submit,
-  cancel,
-}: SketchForm) {
+type Rectangle = Extract<SizedInput, { shape: "rectangle" }>;
+
+function rectangleHint(input: Rectangle) {
+  if (input.anchor) return "The lower-left corner is anchored at the origin. Remove the anchor to move it.";
+  if (!movable(input)) return "Edit the corner formulas to move the rectangle. Enter coordinates to allow dragging.";
+  if (input.driving === "both")
+    return "The width and height are fixed. Drag the rectangle or edit its corner to move it.";
+  return "Drag to move. Type a width or height to fix that size.";
+}
+
+function anchorControl(input: Rectangle, { pending, anchor }: SketchForm) {
+  if (!input.anchor && !movable(input)) return nothing;
+  return html`
+    ${input.anchor ? nothing : html`<p class="cad-editor-sketch-note">Anchor the lower-left corner to keep it at the origin.</p>`}
+    <div class="cad-editor-sketch-actions">
+      <button class="cad-editor-sketch-anchor" type="button" data-action="secondary"
+        ?disabled=${pending} @click=${anchor}>${input.anchor ? "Remove anchor" : "Anchor to origin"}</button>
+    </div>`;
+}
+
+export function sketchForm(options: SketchForm) {
+  const {
+    sketch,
+    units,
+    pickedCorner,
+    pickedAxis,
+    overallLength,
+    pending,
+    issue,
+    input,
+    fit,
+    canFit,
+    placing,
+    submit,
+    cancel,
+  } = options;
   const [x, y] = sketch.face || sketch.placement ? ["U", "V"] : planeAxes[sketch.plane];
   const name = tools[sketch.shape];
+  const rectangle = sketch.shape === "rectangle" && !placing && canFit ? sketch : undefined;
+  const anchored = sketch.shape === "rectangle" && !!sketch.anchor;
   const position = sketch.shape === "rectangle" ? "Corner" : "Center";
   const labels = {
     x: `${position} ${x}`,
@@ -136,9 +162,10 @@ export function sketchForm({
     if (currentTarget instanceof HTMLInputElement) input(field, currentTarget.value);
   };
   return html`
-    <form class="cad-editor-sketch-card" aria-label=${name} @submit=${submit}>
-      <h2 class="cad-editor-sketch-title">${name}</h2>
-      <p class="cad-editor-sketch-note">${drawingHint(sketch, pickedCorner, pickedAxis)}</p>
+    <form class="cad-editor-sketch-card" aria-label=${name} @submit=${submit}
+      data-definition=${rectangle ? definition(rectangle) : nothing}>
+      <h2 class="cad-editor-sketch-title" aria-live="polite">${rectangle ? freedom(rectangle) : name}</h2>
+      <p class="cad-editor-sketch-note">${rectangle ? rectangleHint(rectangle) : drawingHint(sketch, pickedCorner, pickedAxis)}</p>
       <div class="cad-editor-sketch-fields">
         ${repeat(
           fields[sketch.shape],
@@ -146,10 +173,11 @@ export function sketchForm({
           (field) => html`<label class="cad-editor-inspection-field">${labels[field]}
             <input class="cad-editor-inspection-input" id=${`cad-sketch-${field}`} type="text"
               autocomplete="off" maxlength=${MAX_FORMULA_LENGTH} placeholder=${fieldPlaceholders[field] ?? units} .value=${value[field] ?? ""}
-              ?disabled=${pending} @input=${(event: Event) => change(field, event)}>
+              ?disabled=${pending || (anchored && (field === "x" || field === "y"))} @input=${(event: Event) => change(field, event)}>
           </label>`,
         )}
       </div>
+      ${rectangle ? anchorControl(rectangle, options) : nothing}
       ${slotLength(sketch.shape, overallLength, units)}
       ${issue ? html`<p class="cad-editor-sketch-error" role="alert">${issue}</p>` : nothing}
       <div class="cad-editor-sketch-actions">

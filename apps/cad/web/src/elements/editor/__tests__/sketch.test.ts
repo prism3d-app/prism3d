@@ -7,12 +7,17 @@ import { OpenDesign } from "../../../open/open-design";
 import { element } from "../editor";
 import { nextLineId } from "../line-draft";
 import { nextId } from "../path-draft";
-import { byPoints, emptySketch } from "../sketch-input";
+import { opposite } from "../rectangle-draft";
+import { emptySketch } from "../sketch-input";
 import { pointOnSheet, sheetArea } from "../sketch-sheet";
 
 customElements.get("cad-editor") ?? customElements.define("cad-editor", element);
 
 afterEach(() => document.body.replaceChildren());
+
+function waitForSketchClose(editor: HTMLElement) {
+  return waitFor(() => expect(within(editor).queryAllByRole("form", { hidden: true }).length).toBe(0));
+}
 
 test("continuing a rounded chain reserves the round ID even if a client used a segment-style name", () => {
   const anchor = { plane: "xy", x: "0 mm", y: "0 mm" } as const;
@@ -190,7 +195,7 @@ test("pointer mapping shares the SVG scale and excludes letterboxed space", () =
   expect(pointOnSheet({ ...viewport, height: 0 }, area, 290, 160)).toBeUndefined();
   const rectangle = emptySketch("rectangle", "xz");
   if (rectangle.shape !== "rectangle") throw new Error("Expected a rectangle draft");
-  expect(byPoints(rectangle, [10, 20], [-20, 4], "mm")).toEqual({
+  expect(opposite(rectangle, [10, 20], [-20, 4], EMPTY_DESIGN)).toEqual({
     shape: "rectangle",
     plane: "xz",
     x: "-20 mm",
@@ -287,7 +292,7 @@ test("circle sizing uses the center and radius, and placement is not a committed
   }
 });
 
-test("editing a version-one rectangle keeps its input format", async () => {
+test("typing a driving width upgrades a version-one rectangle without constraining its height", async () => {
   const step = {
     id: "s_rect",
     type: "sketch",
@@ -303,7 +308,11 @@ test("editing a version-one rectangle keeps its input format", async () => {
     await type("Width", "8 mm");
     await finish();
     await waitFor(() => expect(design.shown.state.design.steps[0]?.input["width"]).toBe("8 mm"));
-    expect(design.shown.state.design.steps[0]).toEqual({ ...step, input: { ...step.input, width: "8 mm" } });
+    expect(design.shown.state.design.steps[0]).toEqual({
+      ...step,
+      version: 13,
+      input: { ...step.input, shape: "rectangle", width: "8 mm", driving: "width" },
+    });
   } finally {
     design.close();
   }
@@ -377,7 +386,7 @@ test("a keyboard line keeps placed segments when its pending preview is canceled
         { id: "line_2", length: "12 mm", angle: "90 deg" },
       ],
     });
-    await waitFor(() => expect(editor.querySelector(".cad-editor-sketch-card")).toBeNull());
+    await waitForSketchClose(editor);
     await press("Sketch 1");
     await press("Close with a line");
     expect(segments()).toEqual(["line_1", "line_2", "line_3"]);
@@ -484,7 +493,7 @@ test("an exact center arc keeps its identity when closed and edited after reopen
         segments: [{ kind: "arc", id: "segment_1", radius: "12 mm", start: "90 deg", sweep: "-180 deg" }],
       }),
     );
-    await waitFor(() => expect(editor.querySelector(".cad-editor-sketch-card")).toBeNull());
+    await waitForSketchClose(editor);
     await press("Sketch 1");
     await press("Edit arc 1");
     expect((needs.getByLabelText("Radius") as HTMLInputElement).value).toBe("12 mm");
@@ -678,7 +687,7 @@ test("exact slot inputs preview, reject zero spacing, and reopen with their own 
         angle: "30 deg",
       }),
     );
-    await waitFor(() => expect(editor.querySelector(".cad-editor-sketch-card")).toBeNull());
+    await waitForSketchClose(editor);
     await press("Sketch 1");
     expect(needs.getByLabelText("Width")).toHaveProperty("value", "0.25 in");
     await type("Width", "0.5");
@@ -732,7 +741,7 @@ test("a legacy rectangle upgrades only when it saves a round, and undo restores 
         input: { ...rectangle.input, shape: "rectangle", rounds: [{ after: "front", id: "round_1", radius: "2 mm" }] },
       }),
     );
-    await waitFor(() => expect(editor.querySelector(".cad-editor-sketch-card")).toBeNull());
+    await waitForSketchClose(editor);
     await press("Undo");
     await waitFor(() => expect(design.shown.state.design.steps[0]).toEqual(rectangle));
   } finally {
@@ -880,7 +889,7 @@ test("four picks place a curve with its handles shown, and a line closes it with
     await waitFor(() =>
       expect(design.shown.state.design.steps[0]).toMatchObject({
         type: "sketch",
-        version: 12,
+        version: 13,
         input: {
           shape: "path",
           plane: "xy",
@@ -952,7 +961,7 @@ test("exact handles place a curve, refuse an end at its start, and reopen to edi
         segments: [curve],
       }),
     );
-    await waitFor(() => expect(editor.querySelector(".cad-editor-sketch-card")).toBeNull());
+    await waitForSketchClose(editor);
     await press("Sketch 1");
     await press("Edit curve 1");
     expect(needs.getByLabelText("Second handle Y")).toHaveProperty("value", "10 in");
@@ -1037,7 +1046,7 @@ test("an earlier line path continues with a curve, upgrades when saved, and undo
         input: { segments: [lead, { kind: "bezier", id: "segment_2", startHandleX: "20 mm", endY: "10 mm" }] },
       }),
     );
-    await waitFor(() => expect(editor.querySelector(".cad-editor-sketch-card")).toBeNull());
+    await waitForSketchClose(editor);
     await press("Undo");
     await waitFor(() => expect(design.shown.state.design.steps[0]).toEqual(old));
   } finally {

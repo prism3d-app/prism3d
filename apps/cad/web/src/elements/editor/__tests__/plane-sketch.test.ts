@@ -5,6 +5,7 @@ import { EMPTY_DESIGN, type Step } from "../../../design/design";
 import { LocalWorker } from "../../../open/__tests__/workers";
 import { OpenDesign } from "../../../open/open-design";
 import { element } from "../editor";
+import { closedForm } from "./closed-form";
 
 customElements.get("cad-editor") ?? customElements.define("cad-editor", element);
 
@@ -73,7 +74,7 @@ test("a new sketch starts on a moved, tilted plane, keeps it when the tool chang
     await waitFor(() =>
       expect(first(design)).toMatchObject({
         type: "sketch",
-        version: 12,
+        version: 13,
         input: {
           shape: "rectangle",
           plane: "xz",
@@ -83,7 +84,7 @@ test("a new sketch starts on a moved, tilted plane, keeps it when the tool chang
         },
       }),
     );
-    await waitFor(() => expect(form("Rectangle")).toBeNull());
+    await closedForm(form, "Rectangle");
 
     await press("Extrude");
     const choice = [...editor.querySelectorAll("button")].find((node) => node.textContent?.includes("Sketch 1"));
@@ -166,7 +167,7 @@ test("a reopened sketch moves its plane, upgrades when saved, and returns to its
     await submit("Rectangle");
     const placement = { distance: "2 mm", angle: "-15 deg", axis: "across" };
     await waitFor(() => expect(first(design)).toMatchObject({ id: "s_early", version: 10, input: { placement } }));
-    await waitFor(() => expect(form("Rectangle")).toBeNull());
+    await closedForm(form, "Rectangle");
 
     design.undo();
     await waitFor(() => expect(first(design)).toEqual(early));

@@ -6,6 +6,7 @@ import type { OpenDesign } from "../../open/open-design";
 import { readSketch } from "../../sketch/sketch";
 import { guidesOf } from "./construction-guides";
 import { projectedOf } from "./projection-source";
+import { changeAnchor, editedSize, freedom, movable, opposite, translated } from "./rectangle-draft";
 import { sketchForm } from "./sketch-controls";
 import type { FaceOutline } from "./sketch-face";
 import { atPoint, byPoints, type Corner, type Field, type SizedInput, unitInput } from "./sketch-input";
@@ -28,14 +29,20 @@ export interface Draft extends SketchDraft {
   readonly first?: Corner | undefined;
   readonly slotEnd?: Corner | undefined;
   readonly hover?: Corner | undefined;
+  readonly moving?: Extract<SizedInput, { shape: "rectangle" }> | undefined;
+  readonly beforePick?: Extract<SizedInput, { shape: "rectangle" }> | undefined;
   readonly placed?: boolean;
 }
 
 const resolveSketch = ({ input, base: { design } }: Draft) => readSketch(unitInput(input, design.units), design);
-export const placing = (draft: Draft) => draft.input.shape !== "rectangle" && !draft.placed;
+export const rectangleStatus = (draft: Draft) =>
+  draft.input.shape === "rectangle" && !draft.first && resolveSketch(draft) ? freedom(draft.input) : undefined;
+export const placing = (draft: Draft) => (draft.input.shape === "rectangle" ? !!draft.first : !draft.placed);
 
 interface Actions {
   input(field: Field, value: string): void;
+  anchor(): void;
+  drag(delta: Corner | undefined, done: boolean): void;
   click(point: Corner): void;
   move(point: Corner | undefined): void;
   fit(area: Draft["area"]): void;
@@ -46,32 +53,47 @@ interface Actions {
 function pickedSize(draft: Draft, first: Corner, point: Corner) {
   const { input, slotEnd, base } = draft;
   const { units } = base.design;
+  if (input.shape === "rectangle") return opposite(input, first, point, base.design);
   if (input.shape !== "slot") return byPoints(input, first, point, units);
   return slotEnd && slotSide(input, first, slotEnd, point, units);
 }
 
+export function placementInput(draft: Draft) {
+  const { input, first, hover, base } = draft;
+  if (input.shape === "rectangle" && first && hover) {
+    const preview = opposite(input, first, hover, base.design);
+    if (preview) return preview;
+  }
+  return unitInput(input, base.design.units);
+}
+
 type Show = (draft: Draft, focus?: string) => void;
+
+export function placedSize(draft: Draft, input: SizedInput): Draft {
+  return { ...cancelPick(draft), input, placed: true };
+}
 
 function pickSize(draft: Draft, first: Corner, point: Corner, show: Show) {
   const { input, base } = draft;
   const sized = pickedSize(draft, first, point);
   if (!sized || !readSketch(sized, base.design)) {
+    if (input.shape === "rectangle")
+      show({ ...draft, issue: "Check the typed dimensions and pick a point that gives both sides a positive length." });
     if (input.shape === "slot") show({ ...draft, issue: "Pick a point off the center line to give the slot a width." });
     if (input.shape === "polygon")
       show({ ...draft, issue: "Pick a corner away from the center, or correct the side count." });
     return;
   }
-  show(
-    { ...draft, input: sized, first: undefined, slotEnd: undefined, hover: undefined, issue: undefined, placed: true },
-    sized.shape === "rectangle" ? undefined : ".cad-editor-sketch-confirm",
-  );
+  show(placedSize(draft, sized), sized.shape === "rectangle" ? undefined : ".cad-editor-sketch-confirm");
 }
 
 function pickPoint(draft: Draft, point: Corner, show: Show) {
   const { first, slotEnd, input, base } = draft;
   const { units } = base.design;
   if (!first) {
-    show({ ...draft, input: atPoint(input, point, units), first: point, placed: false });
+    if (input.shape === "rectangle" && (draft.placed || !movable(input) || resolveSketch(draft))) return;
+    const beforePick = input.shape === "rectangle" ? input : undefined;
+    show({ ...draft, input: atPoint(input, point, units), first: point, beforePick, placed: false, issue: undefined });
     return;
   }
   if (input.shape === "slot" && !slotEnd) {
@@ -85,6 +107,32 @@ function pickPoint(draft: Draft, point: Corner, show: Show) {
 
 export function sizedActions(current: () => Draft | undefined, show: Show) {
   return {
+    anchor() {
+      const draft = current();
+      if (!draft || draft.pending || draft.input.shape !== "rectangle") return;
+      const input = changeAnchor(draft.input);
+      const shape = resolveSketch({ ...draft, input });
+      const [left, top, width, height] = draft.area;
+      const visible =
+        shape?.shape === "rectangle" &&
+        left <= 0 &&
+        top <= -shape.height &&
+        left + width >= shape.width &&
+        top + height >= 0;
+      const area = visible ? draft.area : sheetArea(shape);
+      show({ ...draft, input, area, moving: undefined, issue: undefined }, ".cad-editor-sketch-anchor");
+    },
+    drag(delta: Corner | undefined, done: boolean) {
+      const draft = current();
+      if (!draft || draft.pending || draft.first) return;
+      const moved = delta && translated(draft, delta);
+      show({
+        ...draft,
+        input: done && moved ? moved : draft.input,
+        moving: done ? undefined : moved,
+        issue: undefined,
+      });
+    },
     click(point: Corner) {
       const draft = current();
       if (!draft || draft.pending) return;
@@ -96,16 +144,44 @@ export function sizedActions(current: () => Draft | undefined, show: Show) {
     },
     input(field: Field, value: string) {
       const draft = current();
-      if (draft)
+      if (draft && !draft.pending) {
+        const retain = keepFirst(draft.input, field);
         show({
           ...draft,
-          input: { ...draft.input, [field]: value },
-          first: field === "sides" ? draft.first : undefined,
+          input: editedSize(draft.input, field, value),
+          first: retain ? draft.first : undefined,
+          beforePick: retain ? draft.beforePick : undefined,
+          moving: undefined,
           slotEnd: undefined,
           hover: undefined,
           issue: undefined,
         });
+      }
     },
+  };
+}
+
+const keepFirst = (input: SizedInput, field: Field) =>
+  field === "sides" || (input.shape === "rectangle" && (field === "width" || field === "height"));
+
+export function cancelPick({ beforePick, input, ...draft }: Draft): Draft {
+  return {
+    ...draft,
+    input: beforePick ?? input,
+    first: undefined,
+    slotEnd: undefined,
+    hover: undefined,
+    issue: undefined,
+  };
+}
+
+function rectangleSheet({ input, first, base, pending }: Draft, controls: Actions) {
+  if (input.shape !== "rectangle") return undefined;
+  return {
+    units: base.design.units,
+    anchored: !!input.anchor,
+    label: first ? "" : input.anchor ? "Anchored" : freedom(input),
+    ...(!first && !pending && movable(input) && { drag: controls.drag }),
   };
 }
 
@@ -118,13 +194,15 @@ export function drawWorkspace(mode: Draft, controls: Actions) {
   const { input, first, slotEnd, hover, area } = mode;
   const { design } = mode.base;
   const units = design.units;
-  const current = resolveSketch(mode);
+  const displayed = mode.moving ?? input;
+  const current = readSketch(unitInput(displayed, units), design);
   const candidate = first && hover ? pickedSize(mode, first, hover) : undefined;
   const drawn = candidate ? readSketch(candidate, design) : current;
   const wantsPlacement = placing(mode);
   return html`<div class="cad-editor-sketch-workspace">
     ${sketchForm({
-      sketch: input,
+      sketch: displayed,
+      anchor: controls.anchor,
       units,
       pickedCorner: !!first,
       pickedAxis: !!slotEnd,
@@ -148,6 +226,7 @@ export function drawWorkspace(mode: Draft, controls: Actions) {
         projected: projectedOf(mode),
         guide: mode.outline?.path,
         shape: drawn,
+        rectangle: drawn?.shape === "rectangle" ? rectangleSheet(mode, controls) : undefined,
         corner: first,
         previewLine: axisGuide(mode),
         pending: !!first || wantsPlacement,

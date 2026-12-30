@@ -16,9 +16,18 @@ import { roundWorkspace } from "./round-workspace";
 import { confirmFace, drawingStatus } from "./sketch-controls";
 import { type FaceChoice, type FaceOutline, faceOutline, pickedFace, selectedFlatFace } from "./sketch-face";
 import { type GuideDraft, guideModes } from "./sketch-guide-modes";
-import { emptySketch, sizingIssue, sketchCommand, type Tool, unitInput } from "./sketch-input";
+import { emptySketch, sizingIssue, sketchCommand, type Tool } from "./sketch-input";
 import { available, changeTool, type Drawing, drawing, sketchToolRow, subModes, validDraft } from "./sketch-mode";
-import { type Draft, drawWorkspace, placing, sizedActions } from "./sketch-workspace";
+import {
+  cancelPick,
+  type Draft,
+  drawWorkspace,
+  placedSize,
+  placementInput,
+  placing,
+  rectangleStatus,
+  sizedActions,
+} from "./sketch-workspace";
 import "./sketch.css";
 
 type Mode =
@@ -146,7 +155,7 @@ export class CadSketch {
     else if (this.#mode.phase === "round") this.#round.cancel();
     else if (this.#mode.phase === "plane") this.#placing.cancel();
     else if (this.#mode.phase === "draw" && this.#mode.first) {
-      this.#show({ ...this.#mode, first: undefined, slotEnd: undefined, hover: undefined });
+      this.#show(cancelPick(this.#mode));
     } else this.cancel();
     return true;
   }
@@ -172,16 +181,13 @@ export class CadSketch {
   }
 
   async #finishSize(draft: Draft) {
-    const input = unitInput(draft.input, draft.base.design.units);
+    const input = placementInput(draft);
     if (!readSketch(input, draft.base.design)) {
       this.#show({ ...draft, issue: sizingIssue(input) });
       return;
     }
     if (placing(draft)) {
-      this.#show(
-        { ...draft, input, first: undefined, slotEnd: undefined, hover: undefined, placed: true, issue: undefined },
-        ".cad-editor-sketch-confirm",
-      );
+      this.#show(placedSize(draft, input), ".cad-editor-sketch-confirm");
       return;
     }
     await this.#commit(draft, input);
@@ -211,7 +217,7 @@ export class CadSketch {
   status = () =>
     this.#mode?.phase === "face"
       ? html`<p class="cad-editor-selection">Selected flat face · ${this.#mode.choice.label}</p>`
-      : drawingStatus(this.#drawing?.input);
+      : drawingStatus(this.#drawing?.input, this.#mode?.phase === "draw" ? rectangleStatus(this.#mode) : undefined);
 
   render() {
     const mode = this.#mode;

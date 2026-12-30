@@ -49,7 +49,14 @@ cad-editor .cad-editor-sketch-face-outline {
 }
 
 cad-editor .cad-editor-sketch-note {
+  margin: 0;
   font: var(--type-body);
+}
+
+cad-editor .cad-editor-tools:has(.cad-editor-sketch-mode) {
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  padding-block: var(--space-8);
 }
 
 cad-editor .cad-editor-sketch-mode {
@@ -90,6 +97,7 @@ cad-editor .cad-editor-sketch-sheet {
   width: 100%;
   height: 100%;
   cursor: crosshair;
+  font: var(--type-secondary-bold);
 }
 
 cad-editor .cad-editor-sketch-grid,
@@ -109,7 +117,6 @@ cad-editor .cad-editor-sketch-axes {
 }
 
 cad-editor .cad-editor-sketch-origin,
-cad-editor .cad-editor-sketch-corner,
 cad-editor .cad-editor-line-start {
   fill: currentColor;
 }
@@ -120,11 +127,36 @@ cad-editor .cad-editor-line-start {
 
 cad-editor .cad-editor-sketch-outline {
   fill: color-mix(in srgb, var(--on-scrim) 10%, transparent);
+  stroke: var(--cad-sketch-stroke, currentColor);
   stroke-width: 2px;
+  cursor: var(--cad-sketch-cursor, inherit);
 }
 
 cad-editor .cad-editor-sketch-outline[data-preview] {
   stroke-dasharray: 6 4;
+}
+
+cad-editor .cad-editor-sketch-sheet[data-movable] {
+  --cad-sketch-stroke: color-mix(in srgb, var(--spectrum-blue), var(--on-scrim) 55%);
+  --cad-sketch-cursor: move;
+  touch-action: none;
+  cursor: default;
+}
+
+cad-editor .cad-editor-sketch-corner {
+  fill: var(--cad-sketch-stroke, currentColor);
+}
+
+cad-editor .cad-editor-sketch-sheet[data-anchored] {
+  cursor: default;
+}
+
+cad-editor .cad-editor-sketch-dimensions {
+  user-select: none;
+}
+
+cad-editor .cad-editor-sketch-dimension-line {
+  opacity: 0.45;
 }
 
 cad-editor .cad-editor-sketch-axes-key {

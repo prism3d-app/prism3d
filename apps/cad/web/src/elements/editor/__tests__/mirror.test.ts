@@ -5,6 +5,7 @@ import { type Design, EMPTY_DESIGN, type Step } from "../../../design/design";
 import { LocalWorker } from "../../../open/__tests__/workers";
 import { OpenDesign } from "../../../open/open-design";
 import { element } from "../editor";
+import { closedForm } from "./closed-form";
 
 customElements.get("cad-editor") ?? customElements.define("cad-editor", element);
 
@@ -197,7 +198,7 @@ test("an open chain is mirrored across a line picked on the canvas and joined to
       ],
     };
     await waitFor(() => expect(steps()[0]?.input).toEqual(joined));
-    await waitFor(() => expect(form("Line")).toBeNull());
+    await closedForm(form, "Line");
     // The saved chain opens again with all four segments.
     await press("Outline");
     expect(editor.querySelectorAll("line[data-segment]")).toHaveLength(4);
@@ -251,7 +252,7 @@ test("a saved rectangle has no ends to join, and its image is added as a new ske
     const run = spyOn(design, "run");
     await submit();
     await waitFor(() => expect(steps()).toHaveLength(2));
-    await waitFor(() => expect(form("Mirror")).toBeNull());
+    await closedForm(form, "Mirror");
     expect(run).toHaveBeenCalledTimes(1);
     expect(steps()[0]?.input).toEqual(plate);
     expect(steps()[1]).toMatchObject({
@@ -351,7 +352,7 @@ test("a new circle is mirrored into a second sketch that keeps its diameter form
     const run = spyOn(design, "run");
     await submit();
     await waitFor(() => expect(steps()).toHaveLength(2));
-    await waitFor(() => expect(form("Mirror")).toBeNull());
+    await closedForm(form, "Mirror");
     expect(run).toHaveBeenCalledTimes(2);
     // The image keeps the diameter's formula. Only its centre is a new number.
     expect(steps().map(({ name, input }) => [name, input["x"], input["diameter"]])).toEqual([
