@@ -92,6 +92,9 @@ test("a round tangent starts from the resolved center, not the unconstrained see
   const input = { ...circle, x: "100 mm", links: [{ kind: "tangent", item: "rim", target }] } as const;
   expect(moveGeometry(input, linked, [-20, 20])?.shape).toMatchObject({ x: 0, y: 20 });
   expect(moveGeometry(input, linked, [-20, 0])).toBeUndefined();
+  const vertical = moveGeometry(input, linked, [0, 20]);
+  expect(vertical?.shape.x).toBeCloseTo(Math.sqrt(200), 8);
+  expect(vertical?.shape.y).toBeCloseTo(Math.sqrt(200), 8);
 });
 
 test("translation preserves precise literals, named sizes and guide coordinates", () => {

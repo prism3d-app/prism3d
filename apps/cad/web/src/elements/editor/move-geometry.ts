@@ -40,22 +40,32 @@ function moveBezier(segment: BezierSegment<string>, delta: Corner) {
   return moved;
 }
 
+function position(input: SketchInput, original: SketchShape, [dx, dy]: Corner) {
+  // A linked seed may differ on both axes from its displayed center, even for a one-axis drag.
+  const tangent = input.links?.some((link) => link.kind === "tangent");
+  const x = dx || (tangent && literalCoordinate(input.x)) ? lengthText(original.x + dx) : input.x;
+  const y = dy || (tangent && literalCoordinate(input.y)) ? lengthText(original.y + dy) : input.y;
+  return { x, y };
+}
+
 function translate(input: SketchInput, original: SketchShape, delta: Corner): SketchInput | undefined {
-  const [dx, dy] = delta;
-  const x = dx ? lengthText(original.x + dx) : input.x;
-  const y = dy ? lengthText(original.y + dy) : input.y;
+  const { x, y } = position(input, original, delta);
   if (input.shape !== "path") return { ...input, x, y };
   const segments = input.segments.map((segment) => (segment.kind === "bezier" ? moveBezier(segment, delta) : segment));
   if (!segments.every((segment) => segment !== undefined)) return undefined;
   return { ...input, x, y, segments };
 }
 
-/** Resolve against the original position, not an earlier drag frame or a pre-tangency seed. */
-export function moveGeometry(input: SketchInput, design: Design, delta: Corner) {
-  if (!finite(delta)) return undefined;
+function allowedMotion(input: SketchInput, delta: Corner) {
   const [across, up] = freeCoordinates(input);
   const allowed: Corner = [across ? delta[0] : 0, up ? delta[1] : 0];
-  if (length(allowed) <= SAME) return undefined;
+  return finite(delta) && length(allowed) > SAME ? allowed : undefined;
+}
+
+/** Resolve against the original position, not an earlier drag frame or a pre-tangency seed. */
+export function moveGeometry(input: SketchInput, design: Design, delta: Corner) {
+  const allowed = allowedMotion(input, delta);
+  if (!allowed) return undefined;
   const original = readSketch(input, design);
   if (!original) return undefined;
   const moved = translate(input, original, allowed);
