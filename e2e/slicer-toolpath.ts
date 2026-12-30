@@ -153,7 +153,7 @@ async function inspectPath(page: Page, revisionHref: string, info: TestInfo) {
   expect(all.orange).toBeGreaterThan(30);
   expect(all.purple).toBeGreaterThan(10);
   await inspectLineFilters(page, canvas);
-  await inspectRange(page, canvas);
+  await inspectRange(page, view, canvas);
   const capture = info.outputPath("slicer-saved-toolpath.png");
   await page.screenshot({ path: capture });
   await info.attach("Saved G-code in Slicer", { path: capture, contentType: "image/png" });
@@ -176,15 +176,21 @@ function drawRanges(view: Locator) {
   return view.evaluate((element: ViewportView) => element.bodies.map(({ lineRange }) => lineRange));
 }
 
-async function inspectRange(page: Page, canvas: Locator) {
+async function inspectRange(page: Page, view: Locator, canvas: Locator) {
   const first = page.getByRole("slider", { name: "First layer" });
   const last = page.getByRole("slider", { name: "Last layer" });
+  const full = await pathColors(canvas);
   await first.press("End");
   await expect(first).toHaveValue("2");
   await last.press("Home");
   await expect(last).toHaveValue("2");
+  expect(await drawRanges(view)).toEqual([
+    [4, 4],
+    [0, 2],
+    [0, 1],
+  ]);
   const upper = await pathColors(canvas);
-  expect(upper.orange).toBe(0);
+  expect(full.orange).toBeGreaterThan(upper.orange + 30);
   expect(upper.purple).toBeGreaterThan(10);
   // Click the lower handle's part of the shared track to restore the first layer.
   const track = await first.boundingBox();
