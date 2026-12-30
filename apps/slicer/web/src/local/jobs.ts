@@ -1,9 +1,9 @@
+import { checkSaved } from "../availability/picker";
+import type { EngineChoices } from "../availability/preferences";
 import type { OpenModel } from "../open/open-model";
-import type { PlatePlans } from "../open/plate-plans";
-import type { describeLocal, LocalJob, LocalSlice } from "./plate";
+import { describeLocal, type LocalSlice } from "./plate";
 
 type Entry = Extract<Awaited<ReturnType<typeof describeLocal>>, { status: "ready" }>;
-type Options = Omit<LocalJob, "cancel" | "onEvent">;
 type Reply = Awaited<ReturnType<Entry["slice"]>>;
 type Running = { readonly status: "running"; readonly percent: number | null };
 type State = Running | Exclude<Reply, LocalSlice> | { readonly status: "idle" } | { readonly status: "complete" };
@@ -20,7 +20,7 @@ class LocalJobs {
   readonly #plates = new Map<number, Attempt>();
   #active: Attempt | undefined;
 
-  constructor(private readonly plans: PlatePlans) {}
+  constructor(private readonly model: OpenModel) {}
 
   subscribe(changed: () => void) {
     this.#listeners.add(changed);
@@ -64,9 +64,9 @@ class LocalJobs {
     this.#changed();
   }
 
-  async start(plate: number, entry: Entry, options: Options) {
+  async start(plate: number, choices: EngineChoices) {
     if (this.busy) return;
-    const revision = this.plans.untilEdited(plate);
+    const revision = this.model.plans.untilEdited(plate);
     if (!revision) return;
     const previous = this.#plates.get(plate);
     const attempt: Attempt = {
@@ -80,30 +80,60 @@ class LocalJobs {
     const invalidate = () => this.#discard(attempt);
     const watch = { signal: attempt.watch.signal, once: true };
     revision.addEventListener("abort", invalidate, watch);
-    options.lifetime?.addEventListener("abort", invalidate, watch);
+    if (choices.status === "ready") choices.runtime.sessionSignal?.addEventListener("abort", invalidate, watch);
     previous?.watch.abort();
     previous?.cancel.abort();
     this.#changed();
-    const reply = await entry
-      .slice(this.plans, plate, {
-        ...options,
-        cancel: attempt.cancel.signal,
-        onEvent: (event) => {
-          if (this.#active !== attempt || event.op !== "progress") return;
-          attempt.value = { status: "running", percent: event.percent };
-          this.#changed();
-        },
-      })
-      .catch(() => ({ status: "refused", reason: "unavailable" }) as const);
+    const reply = await this.#run(attempt, choices).catch(
+      () => ({ status: "refused", reason: "unavailable" }) as const,
+    );
     if (this.#active !== attempt) return;
     this.#active = undefined;
     if (reply.status === "complete") {
-      if (!reply.belongsTo(this.plans, plate) || !reply.current()) return invalidate();
+      if (!reply.belongsTo(this.model.plans, plate) || !reply.current()) return invalidate();
       // A newer preparation can supersede a result without editing the plate.
       reply.signal.addEventListener("abort", invalidate, watch);
     }
     attempt.value = reply;
     this.#changed();
+  }
+
+  async #run(attempt: Attempt, choices: EngineChoices): Promise<Reply> {
+    const { plate, cancel } = attempt;
+    if (choices.status !== "ready" || cancel.signal.aborted) return { status: "refused", reason: "unavailable" };
+    const { runtime, availability } = choices;
+    const session = runtime.sessionSignal;
+    if (!session || !runtime.openWork.sessions.includes(this.model))
+      return { status: "refused", reason: "access-lost" };
+    const saved = this.model.plans.read(plate)?.selection;
+    if (!saved) return { status: "refused", reason: "selection" };
+    const input = availability();
+    if (!input) return { status: "refused", reason: "unavailable" };
+    const decision = checkSaved(input, saved);
+    if (decision.status === "refused") return decision;
+
+    const grant = runtime.resolveBrowserSlice(saved);
+    if (!grant) return { status: "refused", reason: "unavailable" };
+    const lifetime = AbortSignal.any([session, grant.lifetime]);
+    if (lifetime.aborted) return { status: "refused", reason: "access-lost" };
+    grant.lifetime.addEventListener("abort", () => this.#discard(attempt), {
+      signal: attempt.watch.signal,
+      once: true,
+    });
+    const entry = await describeLocal(grant.engine);
+    if (entry.status === "refused") return entry;
+    return entry.slice(this.model.plans, plate, {
+      lifetime,
+      availability,
+      cancel: cancel.signal,
+      source: grant.source,
+      timeoutMs: grant.timeoutMs,
+      onEvent: (event) => {
+        if (this.#active !== attempt || event.op !== "progress") return;
+        attempt.value = { status: "running", percent: event.percent };
+        this.#changed();
+      },
+    });
   }
 }
 
@@ -113,7 +143,7 @@ const sessions = new WeakMap<OpenModel, LocalJobs>();
 export function localJobsFor(model: OpenModel) {
   const current = sessions.get(model);
   if (current) return current;
-  const jobs = new LocalJobs(model.plans);
+  const jobs = new LocalJobs(model);
   sessions.set(model, jobs);
   return jobs;
 }

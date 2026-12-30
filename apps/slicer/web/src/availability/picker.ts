@@ -19,12 +19,17 @@ interface PickerInput extends Availability {
 type Limit = "policy" | "build" | "approval" | "qualification" | "browser";
 type Restriction = Limit | "printer" | "nozzle";
 
-function restriction(distribution: Distribution, target: Target, saved: Selection | null): Restriction | null {
+function restriction(
+  distribution: Distribution,
+  target: Target | undefined,
+  saved: Selection | null,
+): Restriction | null {
   if (!distribution.allowed) return "policy";
   const builds = saved
     ? distribution.builds.filter(({ key, slots }) => key === saved.key && slots === saved.slots)
     : distribution.builds;
   if (!builds.length) return "build";
+  if (!target) return compatibility(builds).restriction;
   const printer = builds.filter((build) => build.printer === target.printer);
   if (!printer.length) return "printer";
   const matching = printer.filter((build) => build.nozzleMicrons === target.nozzleMicrons);
@@ -103,14 +108,22 @@ function decide(input: PickerInput, choices: readonly DistributionId[]): Decisio
   return checkRequest(input, { distributionId, source: saved ? "saved" : "default" });
 }
 
-function checkRequest({ distributions, enabled, saved, target }: PickerInput, request: RequestedEngine): Decision {
+/** The exact key includes the target. The SDK adapter checks the resolved target again before capture. */
+export function checkSaved(input: Availability, saved: Selection) {
+  return checkRequest({ ...input, saved }, { distributionId: saved.distributionId, source: "saved" });
+}
+
+function checkRequest(
+  { distributions, enabled, saved, target }: Availability & { saved: Selection | null; target?: Target },
+  request: RequestedEngine,
+) {
   const { distributionId } = request;
   const distribution = distributions.get(distributionId);
-  if (!distribution) return { ...request, ...refused, reason: "missing" };
+  if (!distribution) return { ...request, ...refused, reason: "missing" } as const;
   const reason = restriction(distribution, target, saved);
   if (reason) return { ...request, ...refused, reason };
-  if (!enabled.has(distributionId)) return { ...request, ...refused, reason: "disabled" };
-  return { ...request, status: "available" };
+  if (!enabled.has(distributionId)) return { ...request, ...refused, reason: "disabled" } as const;
+  return { ...request, status: "available" } as const;
 }
 
 /** Current trusted metadata only. An available choice is not authorization to run it. */

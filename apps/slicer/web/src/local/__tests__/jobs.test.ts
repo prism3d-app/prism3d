@@ -4,7 +4,7 @@ import { localJobsFor } from "../jobs";
 import { describeLocal, type LocalJob } from "../plate";
 import { LocalPreview } from "../preview";
 import { registry, restoreRegistry } from "./bun-registry";
-import { textEntry, twoPlates } from "./jobs-fixture";
+import { testHost, textEntry, twoPlates } from "./jobs-fixture";
 import { available, catalog, description } from "./metadata";
 import { fixture } from "./signed";
 
@@ -24,6 +24,7 @@ async function setup() {
   const session = new AbortController();
   const lifetime = session.signal;
   const options = {
+    engine: item.engine,
     availability: () => available(entry.selection),
     lifetime,
     timeoutMs: 5000,
@@ -34,7 +35,8 @@ async function setup() {
   };
   model.plans.select(1, entry.selection);
   model.plans.select(2, entry.selection);
-  return { model, jobs: localJobsFor(model), entry, options, reads, session };
+  const choices = testHost(model, options);
+  return { model, jobs: localJobsFor(model), entry, options, reads, session, choices };
 }
 
 test("one model retains the original completed slice across detach and reattach, not across sessions", async () => {
@@ -43,7 +45,7 @@ test("one model retains the original completed slice across detach and reattach,
   model.plans.select(1, entry.selection);
   const changes: string[] = [];
   const detach = jobs.subscribe(() => changes.push(jobs.state(1).status));
-  const pending = jobs.start(1, entry, options);
+  const pending = jobs.start(1, testHost(model, options));
   detach();
   await pending;
   expect(changes).toEqual(["running"]);
@@ -66,10 +68,10 @@ test("one model retains the original completed slice across detach and reattach,
 });
 
 test("only one explicit start runs per model; cancellation on signed worker progress preserves siblings", async () => {
-  const { jobs, entry, options, reads } = await setup();
-  const first = jobs.start(1, entry, options);
+  const { jobs, choices, reads } = await setup();
+  const first = jobs.start(1, choices);
   expect(jobs.busy).toBe(true);
-  await jobs.start(2, entry, options);
+  await jobs.start(2, choices);
   expect(jobs.state(2)).toEqual({ status: "idle" });
   await first;
   const result = jobs.completed(1);
@@ -81,14 +83,14 @@ test("only one explicit start runs per model; cancellation on signed worker prog
     progress.push(state.percent);
     jobs.cancel();
   });
-  await jobs.start(2, entry, options);
+  await jobs.start(2, choices);
   unsubscribe();
   expect(progress).toEqual([25]);
   expect(jobs.busy).toBe(false);
   expect(jobs.state(2)).toEqual({ status: "refused", reason: "cancelled" });
   expect(jobs.completed(2)).toBeUndefined();
   expect(reads).toHaveLength(2);
-  await jobs.start(2, entry, options);
+  await jobs.start(2, choices);
   const second = jobs.completed(2);
   if (!second) throw new Error(JSON.stringify(jobs.state(2)));
   expect(new Float32Array(await second.file.arrayBuffer())).toEqual(new Float32Array([1, 2, 3, 20, 2, 3, 1, 8, 3]));
@@ -99,26 +101,26 @@ test("a disabled or mismatched choice cannot load or reselect an engine; recover
   const { model, jobs, entry, options, reads } = await setup();
   const picker = available(entry.selection);
   picker.enabled.clear();
-  const current = { ...options, availability: () => picker };
-  await jobs.start(1, entry, current);
+  const current = testHost(model, { ...options, availability: () => picker });
+  await jobs.start(1, current);
   expect(jobs.state(1)).toMatchObject({ status: "refused", reason: "disabled", action: "settings" });
   picker.enabled.add("one");
   expect(jobs.completed(1)).toBeUndefined();
   model.plans.select(1, { ...entry.selection, key: "different-build" });
   expect(jobs.state(1)).toEqual({ status: "idle" });
-  await jobs.start(1, entry, current);
-  expect(jobs.state(1)).toEqual({ status: "refused", reason: "selection" });
+  await jobs.start(1, current);
+  expect(jobs.state(1)).toMatchObject({ status: "refused", reason: "build", action: "settings" });
   expect(model.plans.read(1)?.selection?.key).toBe("different-build");
   expect(reads).toEqual([]);
   model.plans.select(1, entry.selection);
-  await jobs.start(1, entry, current);
+  await jobs.start(1, current);
   expect(jobs.state(1)).toEqual({ status: "complete" });
 });
 
 test("a new preparation invalidates only its plate, even without an edit", async () => {
-  const { model, jobs, entry, options, session } = await setup();
-  await jobs.start(1, entry, options);
-  await jobs.start(2, entry, options);
+  const { model, jobs, entry, options, session, choices } = await setup();
+  await jobs.start(1, choices);
+  await jobs.start(2, choices);
   const events: string[] = [];
   const detach = jobs.subscribe(() => events.push(jobs.state(1).status));
   await entry.slice(model.plans, 1, { ...options, cancel: new AbortController().signal });
@@ -131,12 +133,12 @@ test("a new preparation invalidates only its plate, even without an edit", async
 });
 
 test("edits release a pending capture immediately and its late reply cannot overwrite the next result", async () => {
-  const { model, jobs, entry, options } = await setup();
-  const pending = jobs.start(1, entry, options);
+  const { model, jobs, choices } = await setup();
+  const pending = jobs.start(1, choices);
   model.plans.edit(1, { materials: [0], layerHeights: [] });
   expect(jobs.busy).toBe(false);
   expect(jobs.state(1)).toEqual({ status: "idle" });
-  const retry = jobs.start(1, entry, options);
+  const retry = jobs.start(1, choices);
   await pending;
   expect(jobs.state(1)).toEqual({ status: "running", percent: null });
   await retry;
@@ -146,21 +148,23 @@ test("edits release a pending capture immediately and its late reply cannot over
 });
 
 test("closing a model clears both a refusal and an in-flight capture and prevents restart", async () => {
-  const { model, jobs, entry, options, reads } = await setup();
-  await jobs.start(1, entry, { ...options, lifetime: null });
+  const { model, jobs, choices, reads } = await setup();
+  choices.runtime.setSession(null);
+  await jobs.start(1, choices);
   expect(jobs.state(1)).toEqual({ status: "refused", reason: "access-lost" });
-  const pending = jobs.start(2, entry, options);
+  choices.runtime.setSession({ epoch: 2, access: { role: "admin", profile: "fixture", version: 1 } });
+  const pending = jobs.start(2, choices);
   model.close();
   expect(jobs.busy).toBe(false);
   expect(jobs.state(1)).toEqual({ status: "idle" });
   await pending;
-  await jobs.start(2, entry, options);
+  await jobs.start(2, choices);
   expect(jobs.state(2)).toEqual({ status: "idle" });
   expect(reads).toEqual([]);
 });
 
 test("losing access while resolving profiles suppresses any late completion", async () => {
-  const { jobs, entry, options, session, reads } = await setup();
+  const { model, jobs, options, session, reads } = await setup();
   const loading = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   const source: LocalJob["source"] = () => ({
@@ -171,7 +175,7 @@ test("losing access while resolving profiles suppresses any late completion", as
       return catalog;
     },
   });
-  const pending = jobs.start(1, entry, { ...options, source });
+  const pending = jobs.start(1, testHost(model, { ...options, source }));
   await loading.promise;
   session.abort();
   expect(jobs.busy).toBe(false);
@@ -182,11 +186,11 @@ test("losing access while resolving profiles suppresses any late completion", as
 });
 
 test("a rejected availability lookup drops the old result and cannot strand the model busy", async () => {
-  const { jobs, options, entry } = await setup();
-  await jobs.start(1, entry, options);
+  const { jobs, choices } = await setup();
+  await jobs.start(1, choices);
   const previous = jobs.completed(1);
-  await jobs.start(1, entry, {
-    ...options,
+  await jobs.start(1, {
+    ...choices,
     availability() {
       throw new Error("Host unavailable");
     },
@@ -195,6 +199,6 @@ test("a rejected availability lookup drops the old result and cannot strand the 
   expect(jobs.completed(1)).toBeUndefined();
   expect(jobs.state(1)).toEqual({ status: "refused", reason: "unavailable" });
   expect(jobs.busy).toBe(false);
-  await jobs.start(1, entry, options);
+  await jobs.start(1, choices);
   expect(jobs.state(1)).toEqual({ status: "complete" });
 });
