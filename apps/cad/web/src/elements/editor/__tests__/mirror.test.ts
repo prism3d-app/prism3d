@@ -209,7 +209,7 @@ test("an open chain is mirrored across a line picked on the canvas and joined to
   }
 });
 
-test("a chain whose start is on the mirror has its image written before it, and a saved rectangle only as a new sketch", {
+test("a chain whose start is on the mirror has its image written before it", {
   timeout: 15_000,
 }, async () => {
   const chain = await mount({ ...sketch(half), parameters: [span] });
@@ -236,6 +236,9 @@ test("a chain whose start is on the mirror has its image written before it, and 
   } finally {
     chain.design.close();
   }
+});
+
+test("a saved rectangle has no ends to join, and its image is added as a new sketch", { timeout: 15_000 }, async () => {
   const { design, needs, press, form, submit, options, choose, preview, disabled, steps } = await mount(sketch(plate));
   try {
     await press("Outline");
@@ -328,7 +331,7 @@ test("a chain with both ends on the mirror closes with its image, Bézier curve 
   }
 });
 
-test("a new circle is mirrored into a second sketch, and a saved chain of lines is not joined to rounded corners", {
+test("a new circle is mirrored into a second sketch that keeps its diameter formula", {
   timeout: 15_000,
 }, async () => {
   const { design, press, form, submit, type, choose, rings, steps } = await mount({
@@ -358,6 +361,9 @@ test("a new circle is mirrored into a second sketch, and a saved chain of lines 
   } finally {
     design.close();
   }
+});
+
+test("a saved chain of lines is not joined to an image with rounded corners", { timeout: 15_000 }, async () => {
   const rounds = [{ after: "line_1", id: "round_1", radius: "1 mm" }];
   const rounded = await mount({ ...sketch({ ...half, rounds }), parameters: [span] });
   try {
