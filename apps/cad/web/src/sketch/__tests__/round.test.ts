@@ -146,9 +146,21 @@ test("distinct round arcs that intersect are refused even on an open chain", () 
     line("second", [-4, 2], [-1, 2]),
     line("tail", [-1, 2], [-1, -2]),
   ];
-  expect(roundedCurves(chain, true, [round("first", 2)])?.[1]?.item).toBe("first_round");
-  expect(roundedCurves(chain, true, [round("second", 2)])?.[5]?.item).toBe("second_round");
   expect(roundedCurves(chain, true, [round("first", 2), round("second", 2)])).toBeUndefined();
+});
+
+test("an open chain can keep an old crossing between two untouched lines", () => {
+  const chain = [east, north, west, line("up", [0, 4], [0, 8]), line("crosses_west", [0, 8], [8, 2])];
+  const curves = roundedCurves(chain, true, [round("east")]);
+  expect(curves?.[1]).toMatchObject({ kind: "arc", item: "east_round", from: [9, 0], to: [10, 1] });
+  expect(curves?.[3]).toBe(west);
+  expect(curves?.[5]).toBe(chain[4]);
+});
+
+test("an open chain refuses a new round that crosses a distant original segment", () => {
+  const chain = [east, north, west, south, line("near_round", [0, 0], [10, 2])];
+  expect(roundedCurves(chain, true, [round("east", 1)])?.[1]?.item).toBe("east_round");
+  expect(roundedCurves(chain, true, [round("east", 3)])).toBeUndefined();
 });
 
 test("a closed sketch refuses a radius that crosses an otherwise valid distant side", () => {

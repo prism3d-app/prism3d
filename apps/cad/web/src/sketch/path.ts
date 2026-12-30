@@ -54,8 +54,15 @@ function nextCurve(segment: PathSegment<number>, anchor: Flat, previous: PathCur
 }
 
 export function pathShape({ shape, plane, x, y, segments, close, rounds }: PathAt<number>): PathShape | undefined {
-  if (segments.length > MAX_PATH_SEGMENTS || !Number.isFinite(x) || !Number.isFinite(y)) return undefined;
-  const anchor: Flat = [x, y];
+  const curves = pathCurves(segments, [x, y]);
+  if (!curves || (close !== undefined && !finishLoop(curves, close))) return undefined;
+  const open = close === undefined;
+  const rounded = roundedCurves(curves, open, rounds);
+  return rounded && { shape, plane, x, y, curves: rounded, ...(open && { open }) };
+}
+
+function pathCurves(segments: readonly PathSegment<number>[], anchor: Flat) {
+  if (segments.length > MAX_PATH_SEGMENTS || !anchor.every(Number.isFinite)) return undefined;
   const curves: PathCurve[] = [];
   let previous: PathCurve | undefined;
   for (const segment of segments) {
@@ -64,11 +71,7 @@ export function pathShape({ shape, plane, x, y, segments, close, rounds }: PathA
     curves.push(curve);
     previous = curve;
   }
-
-  if (close !== undefined && !finishLoop(curves, close)) return undefined;
-  const open = close === undefined;
-  const rounded = roundedCurves(curves, open, rounds);
-  return rounded && { shape, plane, x, y, curves: rounded, ...(open && { open }) };
+  return curves;
 }
 
 function finishLoop(curves: PathCurve[], item: string) {

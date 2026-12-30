@@ -104,6 +104,15 @@ export function roundedCurves(
   rounds: readonly CornerRound<number>[] | undefined,
 ): readonly ChainCurve[] | undefined {
   if (!rounds?.length) return curves;
+  const plan = planRounds(curves, open, rounds);
+  if (!plan) return undefined;
+  const result = trimmedChain(curves, plan.starts, plan.ends);
+  if (!result) return undefined;
+  const invalid = open ? openRoundContact(result, new Set(plan.ends.values())) : profileIssue({ curves: result });
+  return invalid ? undefined : result;
+}
+
+function planRounds(curves: readonly ChainCurve[], open: boolean, rounds: readonly CornerRound<number>[]) {
   const choices = new Map(Array.from(corners(curves, open), (corner) => [corner.incoming.item, corner]));
   const ids = new Set(curves.map(({ item }) => item));
   const ends = new Map<string, ArcCurve>();
@@ -117,10 +126,7 @@ export function roundedCurves(
     starts.set(corner.outgoing.item, arc);
     ids.add(id);
   }
-  const result = trimmedChain(curves, starts, ends);
-  if (!result) return undefined;
-  if (open) return roundsMeet([...ends.values()]) ? undefined : result;
-  return profileIssue({ curves: result }) ? undefined : result;
+  return { starts, ends };
 }
 
 function trimmedChain(
@@ -139,6 +145,17 @@ function trimmedChain(
   return result;
 }
 
-function roundsMeet(arcs: readonly ArcCurve[]) {
-  return arcs.some((arc, index) => arcs.slice(index + 1).some((other) => contactBetween(arc, other, [])));
+function openRoundContact(curves: readonly ChainCurve[], rounds: ReadonlySet<ArcCurve>) {
+  // Open chains may already cross. Only test contacts involving a newly inserted arc.
+  return curves.some(
+    (curve, at) =>
+      curve.kind === "arc" &&
+      rounds.has(curve) &&
+      curves.some((other, index) => index !== at && contactBetween(curve, other, roundJoins(curve, index - at))),
+  );
+}
+
+function roundJoins(arc: ArcCurve, relativeIndex: number): readonly Flat[] {
+  if (relativeIndex === -1) return [arc.from];
+  return relativeIndex === 1 ? [arc.to] : [];
 }

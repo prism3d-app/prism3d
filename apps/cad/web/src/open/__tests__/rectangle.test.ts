@@ -5,7 +5,7 @@ import { type Design, EMPTY_DESIGN } from "../../design/design";
 import { readStepInput } from "../../design/step-types";
 import { freshStorage } from "../../drafts/__tests__/fresh";
 import { engine } from "../../engine/__tests__/model";
-import { sketchStep } from "../../sketch/sketch";
+import { sketchStep } from "../../sketch/sketch-steps";
 import { OpenDesign } from "../open-design";
 import { LocalWorker } from "./workers";
 
