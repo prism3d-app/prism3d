@@ -622,6 +622,33 @@ other steps are safe to edit. The file and any saved drawing can still be read.
 The controlled rebuild in this task does not activate an SDK runner or qualify
 an engine.
 
+### Source recovery in Workspace and Workshop
+
+The [shared browser scenario](../../e2e/cad-source-recovery.ts) runs the same
+STEP assembly through both installed shells. It undoes and redoes a rectangle
+over the imported body, cancels an extrusion preview, recovers the draft after
+a page reload, and retries a save whose response was lost after Library had
+committed it. It checks that exactly one child revision names the original
+revision, that the first revision is unchanged, and that both carry the exact
+STEP bytes. It reopens the child from Library, then opens a copy stripped of
+result meshes and checks the two bodies and the saved 16 mm width.
+
+Run from the repository root. Each command uses a disposable browser sandbox:
+
+```sh
+sh e2e/run-projects-standalone.sh --config owner.config.ts projects-cad.owner.browser.ts --grep 'source survives'
+sh e2e/run.sh cad.spec.ts --grep 'source survives'
+```
+
+The browser report attaches `CAD native source recovery` with the shell,
+browser version, source SHA-256, saved revision IDs and package digests. The
+[session tests](../../apps/cad/web/src/open/__tests__/source-recovery.test.ts)
+separately exercise a quota failure and replacement worker with editable
+fixture sources. The [recipe fixture](../../apps/cad/web/src/open/__tests__/evaluation-reopen.test.ts)
+exercises exact pins and a controlled rebuild. The installed-shell scenario uses
+the built-in STEP importer, not a production SDK evaluator, and does not certify
+the [qualified-build matrix](https://github.com/prism3d-app/prism3d-cad/issues/27).
+
 ### Undo
 
 The session keeps earlier states of the design. Undo and redo move through one history for the person and the agent. A new command after an undo drops the states that were undone. Undo is a change like any other, so an agent's command made before it is refused as `changed`.
