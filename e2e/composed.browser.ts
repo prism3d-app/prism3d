@@ -202,10 +202,11 @@ admitted(
   async ({ page: admin, visitor: user }) => {
     await admin.goto("/settings");
     await expect(admin.getByRole("button", { name: "Create invite code" })).toBeVisible();
-    await expect(admin.getByRole("region", { name: "Sign-in" }).getByRole("switch")).toHaveCount(0);
+    await expect(admin.getByRole("region", { name: "Sign-in", exact: true }).getByRole("switch")).toHaveCount(0);
     const { profile } = await joinWorkshop(admin, user, "Morgan", "/settings");
     await expect(user.getByRole("heading", { name: "Release updates" })).toBeVisible();
-    await expect(user.getByRole("region", { name: "Sign-in" })).toHaveCount(0);
+    await expect(user.getByRole("region", { name: "Sign-in", exact: true })).toHaveCount(0);
+    await expect(user.getByRole("region", { name: "Your sign-in", exact: true })).toBeVisible();
     await expect(user.getByRole("button", { name: "Create invite code" })).toHaveCount(0);
     expect((await user.request.post("/api/people/invites")).status()).toBe(403);
     expect((await user.request.get("/api/printers/recording-policy")).status()).toBe(403);
