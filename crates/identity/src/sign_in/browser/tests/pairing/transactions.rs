@@ -293,6 +293,33 @@ async fn changed_approving_authority_cannot_issue_a_shared_session() {
     }
 }
 
+async fn assert_enrollment_session(world: &Workshop, response: &Response, key: &Authenticator) {
+    let stored = crate::sign_in::stored_passkey(&world.host.pool, &key.credential_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.profile, PROFILE);
+
+    let field = response.headers()[header::SET_COOKIE].to_str().unwrap();
+    let cookie = field.split(';').next().unwrap();
+    let (name, value) = cookie.split_once('=').unwrap();
+    assert_eq!(name, "prism3d_session");
+    let secret = browser_sessions::Secret::from_cookie(value).unwrap();
+    let record = browser_sessions::current(
+        (&world.host.pool).into(),
+        installation_id(&world.host.session_key),
+        &secret,
+        Utc::now(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(record.profile_id, PROFILE);
+    assert_eq!(record.mode, Mode::Personal);
+    assert_eq!(record.way, Way::Passkey(stored.id));
+    assert!(record.direct_proof_at.is_some());
+}
+
 #[tokio::test]
 async fn a_failed_session_insert_rolls_back_the_passkey_and_the_consumption() {
     let pair = Approved::new(Purpose::Passkey).await;
@@ -342,14 +369,7 @@ async fn a_failed_session_insert_rolls_back_the_passkey_and_the_consumption() {
     };
     let retry = pair.post("complete", &body).send().await.unwrap();
     assert_eq!(retry.status(), StatusCode::NO_CONTENT);
-    assert_eq!(
-        crate::sign_in::stored_passkey(pool, &key.credential_id)
-            .await
-            .unwrap()
-            .unwrap()
-            .profile,
-        PROFILE
-    );
+    assert_enrollment_session(&pair.world, &retry, &key).await;
     pair.refused(&body, StatusCode::GONE).await;
 }
 
@@ -394,16 +414,17 @@ async fn two_valid_passkey_prompts_cannot_enroll_two_credentials() {
     );
     let mut successes = 0;
     for (response, key) in [(one.unwrap(), a), (two.unwrap(), b)] {
-        let won = response.status() == StatusCode::NO_CONTENT;
-        successes += usize::from(won);
-        if !won {
+        if response.status() == StatusCode::NO_CONTENT {
+            successes += 1;
+            assert_enrollment_session(&pair.world, &response, &key).await;
+        } else {
             assert_eq!(response.status(), StatusCode::GONE);
+            assert!(!response.headers().contains_key(header::SET_COOKIE));
+            let stored = crate::sign_in::stored_passkey(&pair.world.host.pool, &key.credential_id)
+                .await
+                .unwrap();
+            assert!(stored.is_none());
         }
-        assert_eq!(response.headers().contains_key(header::SET_COOKIE), won);
-        let stored = crate::sign_in::stored_passkey(&pair.world.host.pool, &key.credential_id)
-            .await
-            .unwrap();
-        assert_eq!(stored.is_some(), won);
     }
     assert_eq!(successes, 1);
 }
