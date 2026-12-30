@@ -18,6 +18,7 @@ import {
   readPairingCode,
   readSettingsAddress,
   revealBookmark,
+  sameCleanPairingVisit,
 } from "./address";
 import { observeColumns } from "./columns";
 import * as sections from "./general";
@@ -75,7 +76,6 @@ export class SettingsVisit extends LitElement {
   protected override firstUpdated() {
     this.focusAddress();
   }
-
   protected override render() {
     const enabled = new Set<Category>([
       ...sections.sharedCategories(this.context),
@@ -216,7 +216,7 @@ export class SettingsVisit extends LitElement {
     const view = this.ownerDocument.defaultView;
     if (!view || !atSettings(view, this.context.ingressPath)) return;
     const next = readSettingsAddress(new URL(view.location.href), settingsRuntime(this).installed);
-    if (next.personal === "approve-browser" && this.address.personal === next.personal && !view.location.hash) return;
+    if (sameCleanPairingVisit(this.address, next, view.location.hash)) return;
     this.restoreLink =
       !next.target &&
       (next.category !== this.address.category ||
