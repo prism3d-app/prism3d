@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { BrowserRuntime, type Session } from "@prism3d/shared/runtime";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import { simulatedDevices } from "../../../../../../../shared/web/__tests__/device-fixture";
@@ -66,7 +66,8 @@ const runtime = new BrowserRuntime({
         code: "ABCD-2345",
         origin: window.location.origin,
         purpose: "session",
-        expires_at: new Date(Date.now() + 300_000).toISOString(),
+        expires_at: "2030-03-08T12:05:00Z",
+        remaining_ms: 300_000,
         options: null,
       });
     if (path === "/api/settings/notifications") return Response.json({ source_revision: null, destinations: [] });
@@ -125,6 +126,7 @@ function labels() {
 }
 
 afterEach(() => {
+  setSystemTime();
   document.body.replaceChildren();
   window.history.replaceState(null, "", "/");
   placed.length = 0;
@@ -206,11 +208,24 @@ test.each(["your-sign-in", "signed-in-browsers", "link-google", "link-github", "
 );
 
 test("a scanned pairing bookmark strips its fragment and opens only the review", async () => {
+  setSystemTime(new Date("2026-12-30T12:00:00Z"));
   open("/settings?view=approve-browser#pairing=ABCD-2345", [], { session: { ...user, remembered: true } });
   await screen.findByRole("heading", { name: "Check before you approve" });
   expect(location.search + location.hash).toBe("?view=approve-browser");
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Approve with your passkey" }).disabled).toBe(true);
   expect(screen.queryByRole("heading", { name: "Approved" })).toBeNull();
+});
+
+test("history and hash events for the same scan leave the accepted review visible", async () => {
+  setSystemTime(new Date("2026-12-30T12:00:00Z"));
+  open("/settings?view=approve-browser", [], { session: { ...user, remembered: true } });
+  await screen.findByRole("textbox", { name: "Matching code" });
+  history.pushState(null, "", "#pairing=ABCD-2345");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+  const details = await screen.findByLabelText("Browser approval details");
+  expect(details.dataset["purpose"]).toBe("session");
+  expect(location.hash).toBe("");
 });
 
 test("a link bookmark cannot start a provider request from a shared visit", async () => {

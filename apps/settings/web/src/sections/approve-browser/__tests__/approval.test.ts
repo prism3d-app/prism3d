@@ -1,10 +1,12 @@
-import { afterEach, expect, jest, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, setSystemTime, test } from "bun:test";
+import { setImmediate } from "node:timers/promises";
 import type { FetchApi } from "@prism3d/shared/runtime";
 import {
   cleanup,
   click,
   enter,
   place,
+  runtime,
   screen,
   settings,
   signInReturn,
@@ -19,8 +21,12 @@ const handle = "00000000-0000-4000-8000-000000000001";
 const originalKey = Object.getOwnPropertyDescriptor(globalThis, "PublicKeyCredential");
 const originalCredentials = Object.getOwnPropertyDescriptor(navigator, "credentials");
 
+beforeEach(() => setSystemTime(new Date("2030-03-08T12:00:00Z")));
+
 afterEach(() => {
   cleanup();
+  jest.useRealTimers();
+  setSystemTime();
   if (originalKey) Object.defineProperty(globalThis, "PublicKeyCredential", originalKey);
   else Reflect.deleteProperty(globalThis, "PublicKeyCredential");
   if (originalCredentials) Object.defineProperty(navigator, "credentials", originalCredentials);
@@ -33,7 +39,8 @@ function review(overrides: object = {}) {
     code,
     purpose: "passkey",
     origin: window.location.origin,
-    expires_at: new Date(Date.now() + 300_000).toISOString(),
+    expires_at: "2026-12-30T12:05:00Z",
+    remaining_ms: 300_000,
     options: { publicKey: { challenge: "AQI", allowCredentials: [{ id: "AQ", type: "public-key" }] } },
     ...overrides,
   });
@@ -53,7 +60,7 @@ async function typeCode() {
   await submit("Continue");
 }
 
-function passkey() {
+function passkey(prompt: Promise<unknown> = Promise.resolve()) {
   const answer = { id: "AQ", type: "public-key" };
   class Credential {
     static parseRequestOptionsFromJSON(options: PublicKeyCredentialRequestOptionsJSON) {
@@ -65,7 +72,10 @@ function passkey() {
       return answer;
     }
   }
-  const get = jest.fn(async () => new Credential());
+  const get = jest.fn(async () => {
+    await prompt;
+    return new Credential();
+  });
   Object.defineProperty(globalThis, "PublicKeyCredential", { configurable: true, value: Credential });
   Object.defineProperty(navigator, "credentials", { configurable: true, value: { get } });
   return { answer, get };
@@ -86,7 +96,7 @@ test("the scanned code selects a review but only a fresh passkey assertion appro
   await screen.findByRole("heading", { name: "Check before you approve" });
   expect(writes).toEqual([{ path: `${root}/review`, body: { code } }]);
   expect(screen.getByText(window.location.origin)).toBeTruthy();
-  expect(screen.getByText("Add a passkey to the same profile")).toBeTruthy();
+  expect(screen.getByLabelText("Browser approval details").dataset["purpose"]).toBe("passkey");
   expect(get).not.toHaveBeenCalled();
   expect(section.innerHTML).not.toContain(handle);
   await click("Approve with your passkey");
@@ -125,10 +135,62 @@ test("a review for another workshop returns focus to the matching code instead o
 });
 
 test("an expired review does not offer a decision", async () => {
-  open(async () => review({ expires_at: "2000-01-01T00:00:00Z" }));
+  jest.useFakeTimers();
+  setSystemTime(new Date("2030-03-08T12:00:00Z"));
+  open(async () => review({ remaining_ms: 1000 }));
   await typeCode();
+  await screen.findByRole("heading", { name: "Check before you approve" });
+  jest.advanceTimersByTime(1000);
   expect((await screen.findByRole("alert")).dataset["code"]).toBe("ended");
   expect(screen.queryByRole("button", { name: "Deny" })).toBeNull();
+});
+
+test("a replacement scan never displays an earlier lookup that finishes late", async () => {
+  const old = Promise.withResolvers<Response>();
+  const newReview = Promise.withResolvers<Response>();
+  const first = Promise.withResolvers<void>();
+  const second = Promise.withResolvers<void>();
+  const { section } = open(
+    async (_path, request) => {
+      if (JSON.parse(String(request.body)).code === code) {
+        first.resolve();
+        return old.promise;
+      }
+      second.resolve();
+      return newReview.promise;
+    },
+    { scan: code },
+  );
+  await first.promise;
+  section.code = "WXYZ-6789";
+  await section.updateComplete;
+  old.resolve(review());
+  await second.promise;
+  expect(screen.queryByLabelText("Browser approval details")).toBeNull();
+  newReview.resolve(review({ code: "WXYZ-6789", purpose: "session" }));
+  expect((await screen.findByLabelText("Browser approval details")).dataset["purpose"]).toBe("session");
+  expect(screen.getByText("WXYZ-6789").textContent).toBe("WXYZ-6789");
+});
+
+test.each(["leave", "expire"])("a late passkey prompt cannot approve after %s", async (change) => {
+  const prompt = Promise.withResolvers<void>();
+  const { get } = passkey(prompt.promise);
+  const approval = jest.fn(async () => status(204));
+  const { section } = open(async (path) => (path === `${root}/review` ? review() : approval()));
+  await typeCode();
+  await click("Approve with your passkey");
+  await setImmediate();
+  expect(get).toHaveBeenCalledTimes(1);
+  if (change === "leave") section.remove();
+  else {
+    runtime().setSession(null);
+    section.requestUpdate();
+    await section.updateComplete;
+  }
+  prompt.resolve();
+  await setImmediate();
+  expect(approval).not.toHaveBeenCalled();
+  expect(screen.queryByRole("heading", { name: "Approved" })).toBeNull();
 });
 
 test("a lost session returns to sign-in without putting the entered code in the return URL", async () => {

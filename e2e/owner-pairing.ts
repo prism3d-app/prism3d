@@ -96,6 +96,47 @@ async function cancelled(browser: Browser, baseURL: string, owner: Page) {
   }
 }
 
+async function revoked(browser: Browser, baseURL: string, owner: Page, profile: string) {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const page = await context.newPage();
+    const { cdp, authenticatorId } = await holdsPasskeys(page);
+    const code = await request(page, "Add a passkey");
+    await owner.goto(approval);
+    await submitWithCode(owner.getByRole("button", { name: "Continue" }), code);
+    await approve(owner);
+    const finish = page.getByRole("button", { name: "Create a passkey" });
+    await expect(finish).toBeVisible();
+    // The requester already saw approval. Keep the next poll pending so the
+    // explicit completion path, not background status, observes revocation.
+    const resume = Promise.withResolvers<void>();
+    await page.route("**/login/pairing/status", async (route) => {
+      await resume.promise;
+      await route.abort();
+    });
+    try {
+      const logout = await owner.request.post("/logout", { headers: { Origin: baseURL }, maxRedirects: 0 });
+      expect(logout.status()).toBe(303);
+      const rejected = page.waitForResponse("**/login/pairing/options");
+      await finish.click();
+      expect((await rejected).status()).toBe(410);
+      await expect(page.getByRole("alert")).toHaveAttribute("data-error", "approval-ended");
+      expect((await page.request.get(permissions)).status()).toBe(401);
+      expect((await cdp.send("WebAuthn.getCredentials", { authenticatorId })).credentials).toHaveLength(0);
+      await page.getByRole("button", { name: "Back to sign-in" }).click();
+      await expect(page.getByRole("button", { name: "Approve from another browser" })).toBeEnabled();
+    } finally {
+      resume.resolve();
+    }
+    await owner.goto(inventory);
+    await owner.getByRole("checkbox", { name: "Remember this browser for 14 days" }).check();
+    await owner.getByRole("button", { name: "Sign in with a passkey" }).click();
+    await verify(owner, profile, "personal");
+  } finally {
+    await context.close();
+  }
+}
+
 export async function browserPairing(browser: Browser, baseURL: string, owner: Page, profile: string) {
   const initial = await owner.request.get("/api/people?scope=self");
   expect(initial.status()).toBe(200);
@@ -109,4 +150,5 @@ export async function browserPairing(browser: Browser, baseURL: string, owner: P
   const afterPersonal = await owner.request.get("/api/people?scope=self");
   expect((await afterPersonal.json()).people[0].passkeys).toHaveLength(before.passkeys.length + 1);
   await cancelled(browser, baseURL, owner);
+  await revoked(browser, baseURL, owner, profile);
 }

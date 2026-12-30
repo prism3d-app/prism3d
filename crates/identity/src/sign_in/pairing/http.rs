@@ -10,6 +10,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -28,6 +29,10 @@ const DENIED: ApiError = ApiError::Status(StatusCode::FORBIDDEN);
 const MAX_BODY: usize = 32 * 1024;
 
 type Body<T> = Result<Json<T>, JsonRejection>;
+
+fn remaining_ms(expires_at: DateTime<Utc>) -> i64 {
+    (expires_at - Utc::now()).num_milliseconds().max(0)
+}
 
 pub(in crate::sign_in) fn requester_routes() -> Router<Host> {
     Router::new()
@@ -141,6 +146,7 @@ async fn start(
         "id": started.id, "code": started.code, "expires_at": started.expires_at,
         "origin": site.origin, "purpose": start.purpose,
         "qr": qr::review_code(&site.origin, &started.code),
+        "remaining_ms": remaining_ms(started.expires_at),
     });
     let mut response = (StatusCode::CREATED, Json(packet)).into_response();
     let fields = response.headers_mut();

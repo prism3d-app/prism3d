@@ -60,14 +60,15 @@ function requestOptions(value: unknown): PublicKeyCredentialRequestOptionsJSON |
 }
 
 function deadlineOf(value: unknown) {
-  return text(value) ? Date.parse(value) : Number.NaN;
+  if (typeof value !== "number" || !Number.isSafeInteger(value)) return Number.NaN;
+  return value >= 0 && value <= 300_000 ? Date.now() + value : Number.NaN;
 }
 
 function readReview(value: unknown): Reply {
   if (!record(value)) return failed;
-  const { review, purpose, code, origin, expires_at: expires, options } = value;
+  const { review, purpose, code, origin, remaining_ms: remaining, options } = value;
   if (origin !== window.location.origin) return { kind: "problem", problem: "wrong-address" };
-  const deadline = deadlineOf(expires);
+  const deadline = deadlineOf(remaining);
   if (!text(review) || !selector(code) || !Number.isFinite(deadline)) return failed;
   if (purpose !== "session" && purpose !== "passkey") return failed;
   return {

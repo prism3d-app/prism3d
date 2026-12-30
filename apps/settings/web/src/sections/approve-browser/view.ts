@@ -41,7 +41,7 @@ export function decision(review: Review, decide: (kind: "approve" | "deny") => v
   const remaining = [Math.floor(seconds / 60), seconds % 60].map((part) => String(part).padStart(2, "0")).join(":");
   return html`${heading("Check before you approve")}
     <p>Approve only if all three match what the other browser shows.</p>
-    <dl class="settings-page-pairing-review">
+    <dl class="settings-page-pairing-review" aria-label="Browser approval details" data-purpose=${review.purpose}>
       ${field("Workshop", review.origin)}
       ${field("The other browser will", action(review))}
       ${field("Matching code", review.code)}

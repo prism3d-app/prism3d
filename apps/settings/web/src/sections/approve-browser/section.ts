@@ -108,7 +108,7 @@ export class SettingsApproveBrowser extends LocalSettingsSection {
   }
 
   private wait(review: Review) {
-    const remaining = Math.min(300_000, review.deadline - Date.now());
+    const remaining = review.deadline - Date.now();
     if (remaining <= 0) return this.end("ended");
     this.expiry = setTimeout(() => this.end("ended"), remaining);
     this.ticker = setInterval(() => this.requestUpdate(), 1000);

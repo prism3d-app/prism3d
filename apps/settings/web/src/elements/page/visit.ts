@@ -44,7 +44,6 @@ export class SettingsVisit extends LitElement {
   private restoreLink = false;
   private openedSettings = false;
   readonly #help = new VisitHelp(this);
-
   protected override createRenderRoot() {
     return this;
   }
@@ -141,7 +140,7 @@ export class SettingsVisit extends LitElement {
     // A community account can be the Library category's only available
     // section. Check its status even on a direct Library bookmark.
     this.accounts.preloadCommunity = this.address.category === "projects";
-    if (context.visible) this.accountsShown = true;
+    this.accountsShown ||= context.visible;
     return this.accounts;
   }
 
@@ -217,13 +216,14 @@ export class SettingsVisit extends LitElement {
     const view = this.ownerDocument.defaultView;
     if (!view || !atSettings(view, this.context.ingressPath)) return;
     const next = readSettingsAddress(new URL(view.location.href), settingsRuntime(this).installed);
+    if (next.personal === "approve-browser" && this.address.personal === next.personal && !view.location.hash) return;
     this.restoreLink =
       !next.target &&
       (next.category !== this.address.category ||
         next.overlays !== this.address.overlays ||
         (!next.stores && !!this.address.stores));
-    this.address = next;
     this.pairingCode = readPairingCode(next.personal, view.location.hash);
+    this.address = next;
     normalizeSettingsAddress(view);
     this.focusAddress();
     this.requestUpdate();
@@ -231,7 +231,7 @@ export class SettingsVisit extends LitElement {
 
   private focusAddress() {
     this.stopReveal?.();
-    if (this.address.target) this.stopReveal = revealBookmark(this, this.address.target);
+    this.stopReveal = this.address.target ? revealBookmark(this, this.address.target) : undefined;
   }
 
   private navigate = (href: string) => {

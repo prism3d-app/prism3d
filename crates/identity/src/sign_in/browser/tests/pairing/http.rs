@@ -38,12 +38,7 @@ impl Browser {
         let packet: Value = started.json().await.unwrap();
         assert_eq!(packet["purpose"], "session");
         assert_eq!(packet["origin"], ORIGIN);
-        let qr = url::Url::parse(packet["qr"]["url"].as_str().unwrap()).unwrap();
-        let code = packet["code"].as_str().unwrap();
-        assert_eq!(qr.origin().ascii_serialization(), ORIGIN);
-        assert_eq!(qr.path(), "/settings");
-        assert_eq!(qr.query(), Some("view=approve-browser"));
-        assert!(qr.fragment() == Some(format!("pairing={code}").as_str()));
+        assert_qr(&packet);
         Self {
             cookie,
             attempt: json!({"id": packet["id"], "tab_proof": tab, "purpose": "session"}),
@@ -65,6 +60,30 @@ impl Browser {
             json!({"state": state})
         );
     }
+}
+
+fn assert_qr(packet: &Value) {
+    let qr = &packet["qr"];
+    let width = usize::try_from(qr["size"].as_u64().unwrap()).unwrap();
+    let path = qr["path"].as_str().unwrap();
+    let mut dark = vec![false; width * width];
+    for module in path.strip_prefix('M').unwrap().split('M') {
+        let (x, rest) = module.split_once(' ').unwrap();
+        let x: usize = x.parse().unwrap();
+        let y: usize = rest.strip_suffix("h1v1h-1z").unwrap().parse().unwrap();
+        assert!((4..width - 4).contains(&x) && (4..width - 4).contains(&y));
+        dark[y * width + x] = true;
+    }
+    let mut image = rqrr::PreparedImage::prepare_from_greyscale(width * 4, width * 4, |x, y| {
+        if dark[y / 4 * width + x / 4] { 0 } else { 255 }
+    });
+    let grids = image.detect_grids();
+    assert_eq!(grids.len(), 1);
+    let code = packet["code"].as_str().unwrap();
+    let expected = format!("{ORIGIN}/settings?view=approve-browser#pairing={code}");
+    assert!(grids[0].decode().unwrap().1 == expected);
+    assert!(qr["url"] == expected);
+    assert!((1..=300_000).contains(&packet["remaining_ms"].as_i64().unwrap()));
 }
 
 fn cookies(response: &Response) -> String {

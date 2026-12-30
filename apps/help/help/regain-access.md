@@ -18,8 +18,10 @@ matching code. Check the address, action and code on both browsers before
 choosing **Approve with your passkey**. Scanning or entering a code alone
 doesn't grant access. On one phone, use the typed code in the other browser.
 
-Return to the original tab within five minutes. For **Add a passkey**, finish
-the browser's prompt there. If you already have a synced passkey, use ordinary
+Finish in the original tab within five minutes of starting the request, including
+time spent waiting for approval. If you chose **Add a passkey**, select
+**Create a passkey** in the original tab and finish the browser's prompt there.
+If you already have a synced passkey, use ordinary
 passkey sign-in instead. If anything doesn't match, deny the request. You can
 also cancel on the browser that started it and make a new request.
 

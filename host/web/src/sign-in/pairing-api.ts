@@ -24,6 +24,8 @@ export type PairingRequest = {
 
 type Result<T> = { value: T } | { problem: PairingProblem };
 type Status = "pending" | "approved";
+export type StatusReply = Result<Status> | { retry: true };
+export type Completion = PairingProblem | "unconfirmed" | null;
 
 const pairingHeaders = { "X-Workshop-Pairing": "browser" };
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -60,29 +62,39 @@ export async function startPairing(purpose: Purpose, signal: AbortSignal): Promi
   return status === 201 ? readStart(body, tabProof, purpose) : { problem: refusal(status) };
 }
 
-function deadlineOf(value: unknown) {
-  return typeof value === "string" ? Date.parse(value) : Number.NaN;
+function remainingDuration(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= 300_000;
 }
 
 function readStart(body: Record<string, unknown>, tabProof: string, purpose: Purpose): Result<PairingRequest> {
-  const { id, code, origin, expires_at: expires, qr } = body;
+  const { id, code, origin, remaining_ms: remaining, qr } = body;
   if (origin !== window.location.origin || body["purpose"] !== purpose) return { problem: "wrong-workshop" };
-  const deadline = deadlineOf(expires);
   if (
     typeof id !== "string" ||
     typeof code !== "string" ||
     !/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code) ||
-    !Number.isFinite(deadline)
+    !remainingDuration(remaining)
   ) {
     return { problem: "unavailable" };
   }
   return {
-    value: { proof: { id, purpose, tab_proof: tabProof }, code, origin, deadline, qr: qrCode(qr, origin, code) },
+    value: {
+      proof: { id, purpose, tab_proof: tabProof },
+      code,
+      origin,
+      deadline: Date.now() + remaining,
+      qr: qrCode(qr, origin, code),
+    },
   };
 }
 
-export async function pairingStatus(request: PairingRequest, signal: AbortSignal): Promise<Result<Status>> {
+function uncertain(status: number) {
+  return status === 0 || status >= 500;
+}
+
+export async function pairingStatus(request: PairingRequest, signal: AbortSignal): Promise<StatusReply> {
   const { status, body } = await send("status", request.proof, signal);
+  if (uncertain(status)) return { retry: true };
   if (status !== 200) return { problem: refusal(status) };
   const state = body["state"];
   if (state === "pending" || state === "approved") return { value: state };
@@ -94,11 +106,17 @@ export async function cancelPairing(request: PairingRequest, signal: AbortSignal
   return status === 204 ? null : refusal(status);
 }
 
-export async function completePairing(request: PairingRequest, signal: AbortSignal): Promise<PairingProblem | null> {
+export async function completePairing(
+  request: PairingRequest,
+  signal: AbortSignal,
+  submitted: () => void,
+): Promise<Completion> {
   const input = request.proof.purpose === "passkey" ? await registration(request, signal) : { value: request.proof };
   if ("problem" in input) return input.problem;
   if (signal.aborted) return "prompt";
+  submitted();
   const { status } = await send("complete", input.value, signal);
+  if (uncertain(status)) return "unconfirmed";
   return status === 204 ? null : refusal(status);
 }
 

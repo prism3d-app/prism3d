@@ -1,4 +1,4 @@
-import { afterEach, expect, jest, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, setSystemTime, test } from "bun:test";
 import { setImmediate } from "node:timers/promises";
 import { screen } from "@testing-library/dom";
 import { fakeApi, resetFakeApi } from "../../../../../shared/web/__tests__/fake-api";
@@ -11,10 +11,16 @@ const code = "ABCD-2345";
 const id = "60f74bee-7058-46cc-89c8-ab0e51a6b587";
 const next = "/workspace/library?view=files";
 
+beforeEach(() => {
+  jest.useFakeTimers();
+  setSystemTime(new Date("2030-03-08T12:00:00Z"));
+});
+
 afterEach(() => {
   resetFakeApi();
   resetPasskeyBrowser();
   jest.useRealTimers();
+  setSystemTime();
 });
 
 function startReply(purpose = "session", seconds = 300, origin = location.origin) {
@@ -25,7 +31,8 @@ function startReply(purpose = "session", seconds = 300, origin = location.origin
       purpose,
       origin,
       code,
-      expires_at: new Date(Date.now() + seconds * 1000).toISOString(),
+      expires_at: "2026-12-30T12:05:00Z",
+      remaining_ms: seconds * 1000,
       qr: { url: `${origin}/settings?view=approve-browser#pairing=${code}`, size: 45, path: "M4 4h1v1h-1z" },
     },
   };
@@ -58,7 +65,6 @@ function proofFrom(body: unknown): string {
 }
 
 test("a shared request presents a local QR selector and only completes after approval", async () => {
-  jest.useFakeTimers();
   const { api, page } = open();
   api.route(`POST ${prefix}/status`, { body: { state: "pending" } });
   api.route(`POST ${prefix}/complete`, { status: 204 });
@@ -89,7 +95,6 @@ test("a shared request presents a local QR selector and only completes after app
 });
 
 test("a personal passkey waits for an explicit action and a cancelled prompt can be retried", async () => {
-  jest.useFakeTimers();
   let cancelPrompt = true;
   passkeyBrowser(async ({ publicKey }) => {
     expect(Array.from(new Uint8Array(publicKey?.challenge as ArrayBuffer))).toEqual([0, 1, 2]);
@@ -131,7 +136,6 @@ test("a personal passkey waits for an explicit action and a cancelled prompt can
 });
 
 test("cancelling a request discards a late approval and returns focus to sign-in", async () => {
-  jest.useFakeTimers();
   const { api } = open();
   const late = Promise.withResolvers<{ body: object }>();
   api.route(`POST ${prefix}/status`, () => late.promise);
@@ -151,7 +155,6 @@ test("cancelling a request discards a late approval and returns focus to sign-in
 });
 
 test("the server deadline removes the QR code even while a status request is still waiting", async () => {
-  jest.useFakeTimers();
   const { api } = open();
   api.route(`POST ${prefix}/start`, startReply("session", 5));
   api.route(`POST ${prefix}/status`, () => new Promise(() => {}));
@@ -166,7 +169,7 @@ test("the server deadline removes the QR code even while a status request is sti
 
 test("an expired start response never presents the matching code", async () => {
   const { api } = open();
-  api.route(`POST ${prefix}/start`, startReply("session", -1));
+  api.route(`POST ${prefix}/start`, startReply("session", 0));
   await begin();
   expect((await screen.findByRole("alert")).dataset["error"]).toBe("expired");
   expect(screen.queryByLabelText("Matching code")).toBeNull();
@@ -175,7 +178,7 @@ test("an expired start response never presents the matching code", async () => {
 test("an invalid start document is not a request the browser can poll", async () => {
   const { api } = open();
   const reply = startReply();
-  api.route(`POST ${prefix}/start`, { ...reply, body: { ...reply.body, expires_at: "not a date" } });
+  api.route(`POST ${prefix}/start`, { ...reply, body: { ...reply.body, remaining_ms: "not a duration" } });
   await begin();
   expect((await screen.findByRole("alert")).dataset["error"]).toBe("unavailable");
   expect(screen.queryByLabelText("Matching code")).toBeNull();
@@ -195,7 +198,6 @@ test("a QR for a different origin is not offered, but the local matching code wo
 });
 
 test("a refusal on the approving browser stops the request without signing in", async () => {
-  jest.useFakeTimers();
   const { api } = open();
   api.route(`POST ${prefix}/status`, { body: { state: "denied" } });
   await begin();
@@ -207,7 +209,6 @@ test("a refusal on the approving browser stops the request without signing in", 
 });
 
 test("revoking an approval before completion does not navigate into the workshop", async () => {
-  jest.useFakeTimers();
   const { api } = open();
   api.route(`POST ${prefix}/status`, { body: { state: "approved" } });
   api.route(`POST ${prefix}/complete`, { status: 410 });
@@ -219,7 +220,6 @@ test("revoking an approval before completion does not navigate into the workshop
 });
 
 test("a passkey request can be cancelled after approval instead of enrolling", async () => {
-  jest.useFakeTimers();
   passkeyBrowser();
   const { api } = open();
   api.route(`POST ${prefix}/start`, startReply("passkey"));
@@ -234,6 +234,52 @@ test("a passkey request can be cancelled after approval instead of enrolling", a
   expect(api.sent("POST", `${prefix}/options`)).toHaveLength(0);
   expect(api.sent("POST", `${prefix}/complete`)).toHaveLength(0);
 });
+
+test("temporary poll failures keep the original request and wait before retrying", async () => {
+  const { api } = open();
+  api.route(`POST ${prefix}/status`, { status: 503 });
+  await begin();
+  const field = await screen.findByLabelText("Matching code");
+  await tick(4000);
+  expect(field.textContent).toBe(code);
+  await tick(7999);
+  const attempts = () => api.sent("POST", `${prefix}/status`).map(({ body }) => body);
+  expect(attempts()).toHaveLength(1);
+  api.route(`POST ${prefix}/status`, { body: { state: "pending" } });
+  await tick(1);
+  expect(attempts()).toEqual([attempts()[0], attempts()[0]]);
+  expect(screen.getByLabelText("Matching code")).toBe(field);
+});
+
+test.each([true, false])(
+  "a lost completion reply checks the session once without resending (signed in: %s)",
+  async (signedIn) => {
+    const { api } = open();
+    const completion = Promise.withResolvers<{ status: number }>();
+    api.route(`POST ${prefix}/start`, startReply("session", 5));
+    api.route(`POST ${prefix}/status`, { body: { state: "approved" } });
+    api.route(`POST ${prefix}/complete`, () => completion.promise);
+    const permissions = "/api/session/permissions";
+    api.route(
+      `GET ${permissions}`,
+      signedIn ? { body: { profile: "ada", role: "admin", version: 1 } } : { status: 401 },
+    );
+    await begin();
+    await screen.findByLabelText("Matching code");
+    await tick(4000);
+    await screen.findByRole("heading", { name: "Finishing sign-in" });
+    await tick(1000);
+    completion.resolve({ status: 503 });
+    await setImmediate();
+    expect(api.sent("GET", permissions)).toHaveLength(1);
+    expect(api.sent("POST", `${prefix}/complete`)).toHaveLength(1);
+    expect(api.navigations()).toEqual(signedIn ? [`${location.origin}${next}`] : []);
+    if (!signedIn) {
+      expect((await screen.findByRole("alert")).dataset["error"]).toBe("unavailable");
+      expect(screen.getByRole("button", { name: "Back to sign-in" })).toBeInstanceOf(HTMLButtonElement);
+    }
+  },
+);
 
 test.each([
   [403, "wrong-workshop"],

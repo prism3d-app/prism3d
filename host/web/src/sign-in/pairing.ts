@@ -1,3 +1,4 @@
+import { readAccess } from "@prism3d/shared/runtime";
 import type { ReactiveController, ReactiveControllerHost } from "lit";
 import { safeNext } from "./flow";
 import {
@@ -14,7 +15,8 @@ import {
 // for status latency and new registration options after a cancelled prompt.
 const POLL_MS = 4000;
 const TICK_MS = 1000;
-const REQUEST_LIFETIME_MS = 5 * 60_000;
+const MAX_POLL_MS = 16_000;
+const SESSION_CHECK_MS = 10_000;
 
 type View =
   | { kind: "closed" | "choose" | "starting" | "cancelling" }
@@ -28,6 +30,8 @@ export class BrowserPairing implements ReactiveController {
   private pollTimer: ReturnType<typeof setTimeout> | undefined;
   private ticker: ReturnType<typeof setInterval> | undefined;
   private focusedView: View["kind"] = "closed";
+  private pollDelay = POLL_MS;
+  private submitted = false;
 
   constructor(private readonly host: ReactiveControllerHost & HTMLElement) {
     host.addController(this);
@@ -66,14 +70,13 @@ export class BrowserPairing implements ReactiveController {
       this.end(result.problem);
       return;
     }
-    const now = Date.now();
-    const deadline = Math.min(result.value.deadline, now + REQUEST_LIFETIME_MS);
-    if (deadline <= now) {
+    const request = result.value;
+    const remaining = request.deadline - Date.now();
+    if (remaining <= 0) {
       this.end("expired");
       return;
     }
-    const request = { ...result.value, deadline };
-    this.expiry = setTimeout(() => this.end("expired"), deadline - now);
+    this.expiry = setTimeout(() => this.expire(), remaining);
     this.show({ kind: "pending", request });
     this.ticker = setInterval(() => this.host.requestUpdate(), TICK_MS);
     this.schedule(request, activity.signal, next);
@@ -81,12 +84,18 @@ export class BrowserPairing implements ReactiveController {
 
   private schedule(request: PairingRequest, signal: AbortSignal, next: string) {
     clearTimeout(this.pollTimer);
-    this.pollTimer = setTimeout(() => void this.poll(request, signal, next), POLL_MS);
+    this.pollTimer = setTimeout(() => void this.poll(request, signal, next), this.pollDelay);
   }
 
   private async poll(request: PairingRequest, signal: AbortSignal, next: string) {
     const result = await pairingStatus(request, signal);
     if (signal.aborted || !this.waiting) return;
+    if ("retry" in result) {
+      this.pollDelay = Math.min(MAX_POLL_MS, this.pollDelay * 2);
+      this.schedule(request, signal, next);
+      return;
+    }
+    this.pollDelay = POLL_MS;
     if ("problem" in result) {
       this.refused(result.problem);
       return;
@@ -105,23 +114,43 @@ export class BrowserPairing implements ReactiveController {
     return this.view.kind === "pending" || this.view.kind === "approved";
   }
 
+  private expire() {
+    // Once completion is sent, let its bounded response settle so the browser
+    // can receive the cookie. A lost answer then uses the same read-only check.
+    if (!this.submitted) this.end("expired");
+  }
+
   async finish(next: string) {
     const { view, activity } = this;
     if (view.kind !== "approved" || !activity) return;
     const { request } = view;
     clearTimeout(this.pollTimer);
     this.show({ kind: "finishing", request });
-    const problem = await completePairing(request, activity.signal);
+    const problem = await completePairing(request, activity.signal, () => {
+      this.submitted = true;
+    });
     if (activity.signal.aborted) return;
-    if (problem === null) {
-      this.stop();
-      window.location.assign(`${window.location.origin}${safeNext(next)}`);
-    } else if (problem === "prompt") {
+    if (problem === null) this.enter(next);
+    else if (problem === "unconfirmed") await this.checkSession(next, activity.signal);
+    else if (problem === "prompt") {
       this.show({ kind: "approved", request, problem });
       this.schedule(request, activity.signal, next);
     } else {
       this.refused(problem);
     }
+  }
+
+  private async checkSession(next: string, signal: AbortSignal) {
+    const request = AbortSignal.any([signal, AbortSignal.timeout(SESSION_CHECK_MS)]);
+    const session = await readAccess("", request).catch(() => null);
+    if (signal.aborted) return;
+    if (session && "access" in session) this.enter(next);
+    else this.end("unavailable");
+  }
+
+  private enter(next: string) {
+    this.stop();
+    window.location.assign(`${window.location.origin}${safeNext(next)}`);
   }
 
   async cancel() {
@@ -155,6 +184,8 @@ export class BrowserPairing implements ReactiveController {
   private stop() {
     this.activity?.abort();
     this.activity = undefined;
+    this.submitted = false;
+    this.pollDelay = POLL_MS;
     clearTimeout(this.expiry);
     clearTimeout(this.pollTimer);
     clearInterval(this.ticker);

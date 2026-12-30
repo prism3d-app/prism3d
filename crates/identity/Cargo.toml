@@ -50,6 +50,7 @@ axum = { version = "0.8", features = ["ws"] }
 p256 = { version = "0.14", features = ["ecdsa"] }
 rand_chacha = "=0.10.0"
 rcgen = "0.14"
+rqrr = "0.11"
 rsa = { version = "=0.10.0", default-features = false, features = ["encoding"] }
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
 tempfile = "3"

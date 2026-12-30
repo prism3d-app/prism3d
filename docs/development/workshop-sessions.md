@@ -199,7 +199,8 @@ The Host responds with `private, no-store`. No online service participates.
 
 1. `/login/pairing/start` takes `purpose` (`session` or `passkey`) and
    `tab_proof` (32 random bytes, unpadded base64url). The 201 response
-   gives `id`, `purpose`, `origin`, `code`, `expires_at` and the locally
+   gives `id`, `purpose`, `origin`, `code`, `expires_at`, `remaining_ms`
+   and the locally
    rendered `qr` (`url`, `size` and `path`). The URL names only
    `/settings?view=approve-browser` at the verified origin and carries
    the matching code in a fragment. Settings removes the fragment before
@@ -211,7 +212,7 @@ The Host responds with `private, no-store`. No online service participates.
    `tab_proof`. `status` returns only `state`. `cancel` ends a pending or
    approved request (204); it never ends a completed session.
 3. In Settings, `/api/session/pairing/review` accepts `code` and returns
-   the normalized code, origin, purpose, deadline, a one-use `review` handle
+   the normalized code, origin, purpose, deadline, `remaining_ms`, a one-use `review` handle
    and `options` for the confirming passkey. If `options` is null the
    person can still deny. `/api/session/pairing/approve` accepts `review`
    and the `credential` assertion; `/api/session/pairing/deny` accepts
@@ -228,6 +229,10 @@ The Host responds with `private, no-store`. No online service participates.
 On 401, the approving browser must sign in. On 403, check the origin,
 browser and proof. A 409 `signed_in` never replaces a current session.
 On 410, return to sign-in or start a new request. Respect 429 limits.
+The countdown uses the Host's remaining duration, not a browser comparison
+against the Host's wall clock. Transient status failures retry with bounded
+backoff within that window. A lost completion reply triggers a read-only local
+session check; the browser never automatically resends completion.
 After an uncertain completion, check the browser's session before starting
 over. Do not automatically repeat completion or mint a second cookie.
 
