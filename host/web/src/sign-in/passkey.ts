@@ -54,9 +54,11 @@ export function addPasskey(
 /** Makes a passkey: asks `path/options` with `body`, then sends the browser's answer to `path`. */
 async function register(path: string, body: Json, credentials: Prompt, signal?: AbortSignal): Promise<PasskeyResult> {
   const options = await postJson(`${path}/options`, body, signal);
+  signal?.throwIfAborted();
   const publicKey = options.ok ? passkeyCreationOptions(options.body) : null;
   if (!publicKey) return refused(options.body);
   const result = await createPasskey(publicKey, credentials, signal);
+  signal?.throwIfAborted();
   if (result.kind === "refused") return result;
   return finish(await postJson(path, { credential: result.credential }, signal));
 }

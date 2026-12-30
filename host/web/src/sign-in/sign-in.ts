@@ -1,10 +1,12 @@
 import { html, LitElement, nothing } from "lit";
-import { addForm, atAnotherAddress, codeInput, intro, problem, sessionNotice, setupUnavailable } from "./card";
+import { addForm, atAnotherAddress, intro, sessionNotice, setupUnavailable } from "./card";
 import { Ceremony } from "./ceremony";
 import { readChoices } from "./choices";
 import { elsewhere, joinError, noPasskeys, type SignInChoices, safeNext, shouldSkipSignIn, signInStart } from "./flow";
 import { HostedSignIn } from "./hosted";
-import { hostedMethods, hostedProvider, hostedStatus, isWorkshopSignup } from "./hosted-card";
+import { hostedProvider, hostedStatus } from "./hosted-card";
+import { Invite } from "./invite";
+import { joinForm, localJoin } from "./join-form";
 import { addPasskey, joinWithPasskey, signInWithPasskey } from "./passkey";
 import { type Product, signInProduct } from "./product";
 import { canMakePasskey, ProviderSetup } from "./provider-setup";
@@ -15,6 +17,7 @@ type Choices =
   | { kind: "loading" | "failed" | "unsupported" }
   | { kind: "address"; there: string }
   | { kind: "provider"; setup: ProviderSetup }
+  | { kind: "invite"; invite: Invite }
   | { kind: "ready"; data: SignInChoices };
 
 class SignIn extends LitElement {
@@ -41,29 +44,38 @@ class SignIn extends LitElement {
     this.open();
     window.addEventListener("pagehide", this.clearPage);
     window.addEventListener("pageshow", this.restore);
+    window.addEventListener("hashchange", this.newInvite);
   }
+
+  private readonly newInvite = () => {
+    if (location.pathname === "/login/invite" && location.hash) this.open();
+  };
 
   private readonly restore = (event: PageTransitionEvent) => {
     if (event.persisted) this.open();
   };
 
   private open() {
-    this.read?.abort();
+    this.clearPage();
+    this.read = new AbortController();
+    if (location.pathname === "/login/invite") {
+      this.next = "/";
+      this.choices = { kind: "invite", invite: new Invite(this, this.read.signal, signInProduct(this.product)) };
+      return;
+    }
     const params = new URLSearchParams(window.location.search);
     this.next = safeNext(params.get("next"));
     // Browsers can inherit the original fragment across a redirect. Never forward it.
     if (window.location.hash) history.replaceState(history.state, "", location.pathname + location.search);
     this.queryError = params.get("error");
-    this.choices = { kind: "loading" };
-    this.requestUpdate();
-    this.read = new AbortController();
     void this.load(this.read.signal, params);
   }
 
   override disconnectedCallback() {
-    this.read?.abort();
+    this.clearPage();
     window.removeEventListener("pagehide", this.clearPage);
     window.removeEventListener("pageshow", this.restore);
+    window.removeEventListener("hashchange", this.newInvite);
     super.disconnectedCallback();
   }
 
@@ -80,6 +92,7 @@ class SignIn extends LitElement {
     const remember = rememberInput(this);
     if (remember) remember.checked = false;
     this.hostedTrigger = null;
+    this.requestUpdate();
   };
 
   protected override updated() {
@@ -121,6 +134,8 @@ class SignIn extends LitElement {
 
   private card(product: Product) {
     const choices = this.choices;
+    if (choices.kind === "invite")
+      return choices.invite.render((data) => html`${hostedStatus(this.hosted)}${this.joinForm(data)}`);
     if (choices.kind === "address") return atAnotherAddress(product, choices.there);
     if (choices.kind === "unsupported") return setupUnavailable(product);
     if (choices.kind === "provider") return choices.setup.render(product);
@@ -183,51 +198,37 @@ class SignIn extends LitElement {
     void this.hosted.start({ provider, remember: rememberInput(this)?.checked ?? false, next: this.next });
   }
 
-  private joinForm({ setup, passkeys, providers, hosted }: SignInChoices) {
-    const [purpose, verb, label] = setup
-      ? (["setup", "Set up", "Setup code"] as const)
-      : (["join", "Join", "Invite code"] as const);
-    return html`
-      <form class="join-form" method="post" action="/login/join" autocomplete="off" @submit=${(event: SubmitEvent) => this.submitJoin(event, purpose)}>
-        ${problem(this.join.error)}
-        <input type="hidden" name="next" .value=${this.next} />
-        ${codeInput(label)}
-        <label>Your name <input name="name" required maxlength="60" autocomplete="off" /></label>
-        <div class="continues">
-          ${
-            passkeys
-              ? html`<button type="submit" class="continue primary" data-passkey ?disabled=${this.busy}>${verb} with a passkey</button>`
-              : nothing
-          }
-          ${hosted && passkeys ? hostedMethods(verb, this.busy) : nothing}
-          ${providers.map(
-            ({ id, name }) =>
-              html`<button type="submit" class="continue" name="provider" value=${id} ?disabled=${this.busy}>${verb} with ${hosted && passkeys ? `${name} (workshop-configured)` : name}</button>`,
-          )}
-        </div>
-      </form>
-    `;
+  private joinForm(choices: SignInChoices) {
+    return joinForm(choices, {
+      next: this.next,
+      busy: this.busy,
+      error: this.join.error,
+      invite: this.choices.kind === "invite" ? this.choices.invite : null,
+      submit: this.submitJoin,
+    });
   }
 
-  private submitJoin(event: SubmitEvent, purpose: "setup" | "join") {
-    const { currentTarget, submitter } = event;
-    if (this.busy) {
+  private async submitJoin(event: SubmitEvent) {
+    const choices = this.choices;
+    const invite = choices.kind === "invite" ? choices.invite : null;
+    if (this.busy || (choices.kind !== "ready" && !invite?.joinCode)) {
       event.preventDefault();
       return;
     }
-    if (!(currentTarget instanceof HTMLFormElement)) return;
-    const provider = hostedProvider(submitter);
-    if (!isWorkshopSignup(provider, submitter)) return;
-    event.preventDefault();
-    const form = new FormData(currentTarget);
-    const code = String(form.get("code") ?? "");
-    const name = String(form.get("name") ?? "");
+    const input = localJoin(event, invite);
+    if (!input) return;
+    const { provider, code, name } = input;
     if (provider) {
-      this.hostedTrigger = submitter;
+      const purpose = choices.kind === "ready" && choices.data.setup ? "setup" : "join";
+      this.hostedTrigger = event.submitter;
       void this.hosted.start({ provider, remember: false, next: this.next, enrollment: { purpose, code, name } });
       return;
     }
-    void this.join.run(this.next, (signal) => joinWithPasskey(code, name, undefined, signal));
+    const error = await this.join.run(this.next, (signal) => joinWithPasskey(code, name, undefined, signal));
+    if (invite && (error === "signed_in" || error === "code")) {
+      this.join.reset();
+      await invite.check();
+    }
   }
 
   private submitAdd(event: SubmitEvent) {

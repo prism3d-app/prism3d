@@ -40,5 +40,6 @@ export class Ceremony implements ReactiveController {
     this.attempt = null;
     this.error = signInError(result.error) ? result.error : "unavailable";
     this.host.requestUpdate();
+    return this.error;
   }
 }

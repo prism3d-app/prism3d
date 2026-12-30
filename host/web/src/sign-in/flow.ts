@@ -14,6 +14,7 @@ export type SignInChoice = {
 export type SignInChoices = {
   /** The workshop's address. Passkeys and providers work only there. */
   address?: string;
+  misconfigured?: boolean;
   hosted?: boolean;
   passkeys: boolean;
   providers: SignInChoice[];
@@ -32,6 +33,7 @@ const messages: Record<string, string> = {
   address: "This browser will not make a passkey at this address. Open the workshop at its own address and try again.",
   browser: "This browser could not make or use a passkey here. Try another browser, or use your phone.",
   code: "That code does not work. It may have been used, ended, or been withdrawn.",
+  signed_in: "You’re already signed in. Open the invite link again to choose whether to sign out and use it.",
   name: "Enter a name of up to 60 characters.",
 };
 
