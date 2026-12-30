@@ -41,7 +41,7 @@ export const storage = {
   service: "storage-postgres",
   database: "storage",
 };
-const slicer = {
+export const slicer = {
   volume: "projects_storage",
   file: "slicer.sqlite3",
   service: "slicer-postgres",

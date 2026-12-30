@@ -8,7 +8,7 @@ use prism3d_contracts::slicer_v2::{
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use slicer_service::VerifiedInput;
+use slicer_service::{Database as Selection, VerifiedInput};
 use std::os::unix::fs::PermissionsExt;
 use tokio::sync::Notify;
 
@@ -17,6 +17,7 @@ mod device_save;
 mod machines;
 #[cfg(target_os = "linux")]
 mod orca;
+mod preferences;
 mod proxy;
 mod release;
 mod saved_slice;
@@ -110,7 +111,7 @@ async fn workspace(
     machines: Option<PathBuf>,
 ) -> Fixture {
     workspace_with(
-        selection,
+        (JobMode::Enabled, Ok(selection)),
         std::future::ready(engines),
         postgres,
         prepare,
@@ -120,7 +121,7 @@ async fn workspace(
 }
 
 async fn workspace_with(
-    selection: Selection,
+    (mode, selection): (JobMode, Result<Selection, &'static str>),
     engines: impl Future<Output = Engines> + Send + 'static,
     postgres: Option<&test_support::Postgres>,
     prepare: impl FnOnce(&Path),
@@ -135,10 +136,11 @@ async fn workspace_with(
         .await
         .unwrap();
     setup.machines = machines;
-    setup.selection = match selection {
+    setup.mode = mode;
+    setup.database = selection.map(|db| match db {
         Selection::Sqlite(path) => Selection::Sqlite(root.join(path)),
         other => other,
-    };
+    });
     let db = match postgres {
         Some(server) => project_service::Database::Postgres(server.url.clone()),
         None => project_service::Database::Sqlite(root.join("projects.sqlite3")),
@@ -147,7 +149,11 @@ async fn workspace_with(
         project_service::start_database(&db, "127.0.0.1:0".parse().unwrap(), config)
             .await
             .unwrap();
-    let (api, task) = setup.mount(router, staging.slices(), engines);
+    let (api, task) = if matches!(setup.mode, JobMode::Omitted) {
+        setup.mount_release(router, staging.slices())
+    } else {
+        setup.mount(router, staging.slices(), engines)
+    };
     Fixture {
         _dir: dir,
         root,
@@ -441,7 +447,7 @@ async fn storage_outage_recovers_the_queue_without_stopping_library() {
 
 #[tokio::test]
 async fn library_works_when_slicer_is_omitted_or_the_package_cannot_isolate() {
-    let omitted = fixture(Selection::Omitted, Engines::new()).await;
+    let omitted = preferences::without_jobs(JobMode::Omitted).await;
     assert_eq!(
         request(&omitted.api, send(ROOT).body(Body::empty()).unwrap())
             .await
@@ -449,11 +455,7 @@ async fn library_works_when_slicer_is_omitted_or_the_package_cannot_isolate() {
         StatusCode::NOT_FOUND
     );
     create_project(&omitted.api).await;
-    let ha = fixture(
-        Selection::Unavailable("home_assistant_isolation"),
-        Engines::new(),
-    )
-    .await;
+    let ha = preferences::without_jobs(JobMode::Unavailable("home_assistant_isolation")).await;
     assert_eq!(
         wait_for(&ha.api, "unavailable").await["reason"],
         "home_assistant_isolation"
@@ -466,7 +468,10 @@ async fn library_works_when_slicer_is_omitted_or_the_package_cannot_isolate() {
 async fn library_does_not_wait_for_the_engine_probe() {
     let (finish, probe) = tokio::sync::oneshot::channel();
     let f = workspace_with(
-        Selection::Sqlite("slicer.sqlite3".into()),
+        (
+            JobMode::Enabled,
+            Ok(Selection::Sqlite("slicer.sqlite3".into())),
+        ),
         async move { probe.await.unwrap() },
         None,
         |_| (),
@@ -547,11 +552,31 @@ async fn a_ready_slicer_with_no_engines_offers_an_empty_profile_list_only_after_
 
 #[test]
 fn omitted_and_unavailable_are_different_from_an_empty_registry() {
+    assert!(matches!(JobMode::select(None), JobMode::Omitted));
+    assert!(matches!(
+        JobMode::select(Some("disabled".as_ref())),
+        JobMode::Omitted
+    ));
+    assert!(matches!(
+        JobMode::select(Some("enabled".as_ref())),
+        JobMode::Enabled
+    ));
+    assert!(matches!(
+        JobMode::select(Some("home_assistant".as_ref())),
+        JobMode::Unavailable("home_assistant_isolation")
+    ));
+    assert!(matches!(
+        JobMode::select(Some("unknown".as_ref())),
+        JobMode::Unavailable("configuration")
+    ));
+}
+
+#[test]
+fn the_slicer_database_is_selected_independently_of_job_mode() {
     let root = Path::new("/workspace");
-    let select = |name: &str, url: Option<&str>| {
-        Selection::select(
+    let select = |url: Option<&str>| {
+        database(
             root,
-            Some(name.as_ref()),
             url.map(AsRef::as_ref),
             [
                 Some("postgres://a@db/projects".into()),
@@ -559,43 +584,23 @@ fn omitted_and_unavailable_are_different_from_an_empty_registry() {
             ],
         )
     };
-    assert!(matches!(select("disabled", None), Selection::Omitted));
-    assert!(matches!(
-        select("home_assistant", None),
-        Selection::Unavailable("home_assistant_isolation")
-    ));
-    assert!(matches!(
-        select("unknown", None),
-        Selection::Unavailable("configuration")
-    ));
     assert!(
-        matches!(select("enabled",None),Selection::Sqlite(path) if path==root.join("slicer.sqlite3"))
+        matches!(select(None),Ok(Selection::Sqlite(path)) if path==root.join("slicer.sqlite3"))
     );
-    assert!(matches!(
-        select("enabled", Some("")),
-        Selection::Unavailable("database_configuration")
-    ));
+    assert!(matches!(select(Some("")), Err("database_configuration")));
     let unreadable = std::os::unix::ffi::OsStrExt::from_bytes(b"postgres://db/\xff");
     assert!(matches!(
-        Selection::select(
-            root,
-            Some("enabled".as_ref()),
-            Some(unreadable),
-            [None, None]
-        ),
-        Selection::Unavailable("database_configuration")
+        database(root, Some(unreadable), [None, None]),
+        Err("database_configuration")
     ));
     for url in [
         "postgres://user@db/projects",
         "postgres://user@db:5432/storage",
     ] {
-        assert!(matches!(
-            select("enabled", Some(url)),
-            Selection::Unavailable("shared_database")
-        ));
+        assert!(matches!(select(Some(url)), Err("shared_database")));
     }
     assert!(matches!(
-        select("enabled", Some("postgres://user@db/slicer")),
-        Selection::Postgres(_)
+        select(Some("postgres://user@db/slicer")),
+        Ok(Selection::Postgres(_))
     ));
 }

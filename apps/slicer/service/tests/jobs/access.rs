@@ -1,6 +1,53 @@
 use super::*;
 
 #[tokio::test]
+async fn browser_preferences_upgrade_without_replacing_the_shared_printer_default() {
+    let pg = test_support::postgres().await;
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let sqlite = sqlx::SqlitePool::connect(file.path().to_str().unwrap())
+        .await
+        .unwrap();
+    let seed =
+        "INSERT INTO slice_preferences (target, server) VALUES ('existing', '\"orca_slicer\"')";
+    sqlx::migrate!("./migrations/sqlite")
+        .run_to(1, &sqlite)
+        .await
+        .unwrap();
+    sqlx::migrate!("./migrations/postgres")
+        .run_to(1, &pg.pool)
+        .await
+        .unwrap();
+    sqlx::query(seed).execute(&sqlite).await.unwrap();
+    sqlx::query(seed).execute(&pg.pool).await.unwrap();
+    let f = Fixture::new(false).await;
+    for db in [
+        Database::Sqlite(file.path().to_owned()),
+        Database::Postgres(pg.url.clone()),
+    ] {
+        let owner = Slicer::new(db, f.host.clone());
+        let router = slicer_service::browser_routes(Some(Arc::new(owner)))
+            .layer(axum::Extension(f.user.clone()));
+        let request = axum::http::Request::get("/api/slicer/browser-engines")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = tower::ServiceExt::oneshot(router, request).await.unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
+            serde_json::json!({"profile_scope":USER.0, "revision":Uuid::nil(), "enabled":[]})
+        );
+    }
+    let query = "SELECT server FROM slice_preferences WHERE target = 'existing'";
+    let local: String = sqlx::query_scalar(query).fetch_one(&sqlite).await.unwrap();
+    let remote: String = sqlx::query_scalar(query).fetch_one(&pg.pool).await.unwrap();
+    assert_eq!(local, "\"orca_slicer\"");
+    assert_eq!(remote, local);
+}
+
+#[tokio::test]
 async fn an_accepted_slice_finishes_privately_after_sign_out_but_cannot_be_read_or_retried() {
     for pg in [false, true] {
         let mut f = Fixture::new(pg).await;
@@ -251,21 +298,13 @@ async fn refuse_foreign_stores_and_damaged_results() {
         .execute(&conn)
         .await
         .unwrap();
-    let foreign = Jobs::open(
-        Database::Sqlite(path.path()),
-        f.host.clone(),
-        Engines::new(),
-        f.db.temporary().await,
-    )
-    .await;
+    let foreign = Slicer::new(Database::Sqlite(path.path().to_owned()), f.host.clone())
+        .jobs(Engines::new(), f.db.temporary().await)
+        .await;
     assert!(matches!(foreign, Err(StartError::NotDedicated)));
-    let invalid = Jobs::open(
-        Database::Postgres("postgres://example"),
-        f.host,
-        Engines::new(),
-        f.db.temporary().await,
-    )
-    .await;
+    let invalid = Slicer::new(Database::Postgres("postgres://example".into()), f.host)
+        .jobs(Engines::new(), f.db.temporary().await)
+        .await;
     assert!(matches!(invalid, Err(StartError::Configuration)));
     let mut f = Fixture::new(true).await;
     f.submit(&[FIRST, SECOND]).await;

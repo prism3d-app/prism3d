@@ -7,7 +7,7 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
 
-use super::{HISTORY, JOBS, PLATES, PREFERENCES, Store};
+use super::{BROWSER_ENGINES, HISTORY, JOBS, PLATES, PREFERENCES, Store};
 
 // As with the other owners, bound contention and fail closed instead of switching stores.
 const WAIT: Duration = Duration::from_secs(5);
@@ -29,14 +29,13 @@ pub enum StartError {
     Preallocation,
 }
 
-fn dedicated(tables: Vec<(String,)>) -> Result<(), StartError> {
+fn dedicated(tables: &[(String,)]) -> Result<(), StartError> {
     let expected = ["_sqlx_migrations", HISTORY, JOBS, PLATES, PREFERENCES];
-    if tables.is_empty()
-        || (tables.len() == expected.len()
-            && tables
-                .iter()
-                .all(|(name,)| expected.contains(&name.as_str())))
-    {
+    // Inventory before migration: empty, the exact first release, or that release plus 0002.
+    let mut names: std::collections::BTreeSet<_> =
+        tables.iter().map(|(name,)| name.as_str()).collect();
+    names.remove(BROWSER_ENGINES);
+    if tables.is_empty() || names == expected.into() {
         Ok(())
     } else {
         Err(StartError::NotDedicated)
@@ -58,7 +57,7 @@ impl Store {
             .and_where(Expr::col("type").is_in(["table", "view", "trigger"]))
             .and_where(Expr::col("name").is_not_in(["sqlite_stat1", "sqlite_stat4"]))
             .take();
-        dedicated(fetch!(
+        dedicated(&fetch!(
             &mut conn,
             || sea_query::SqliteQueryBuilder,
             objects,
@@ -113,7 +112,7 @@ impl Store {
             .from(("pg_catalog", "pg_class"))
             .and_where(Expr::cust("relnamespace <> 'information_schema'::regnamespace AND NOT starts_with(relnamespace::regnamespace::text, 'pg_')"))
             .and_where(Expr::cust("relkind IN ('r','p','f','m','v','S')")).take();
-        dedicated(fetch!(&pool, builder, objects, fetch_all))?;
+        dedicated(&fetch!(&pool, builder, objects, fetch_all))?;
         sqlx::migrate!("./migrations/postgres").run(&pool).await?;
         Ok(Self::Postgres(pool))
     }

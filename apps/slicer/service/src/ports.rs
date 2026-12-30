@@ -45,6 +45,8 @@ impl Hold {
 pub enum Scope<'a> {
     /// Discover curated profiles without accessing any connected printer or file.
     Profiles,
+    /// Read or change only the caller's personal browser engine selection.
+    BrowserEngines,
     /// Verify the receipt owner before any access to temporary results.
     Publish,
     Preferences(&'a Printer),

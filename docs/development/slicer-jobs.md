@@ -47,7 +47,10 @@ Part, layer and position in microns are optional. No engine has a print port.
 ## Release responsibilities
 
 Set `PRISM3D_SLICER=enabled` in the Workspace package. `disabled` or an
-absent setting omits the routes and database. A Home Assistant package must
+absent setting omits the job routes, engine probe and worker. The
+[personal browser preference](slicer-availability.md#personal-selection-across-devices)
+can still open the same dedicated Slicer database on first use without
+mounting job storage. A Home Assistant package must
 select `home_assistant`, which reports `home_assistant_isolation` and does not
 start a worker. No Home Assistant package is published today.
 

@@ -50,8 +50,10 @@ The Projects service runs the optional Slicer job queue. These packages do
 **not** include a command-line slicer. After sign-in `GET /api/slicer`
 reports `empty` when there are no verified tools. An unavailable database,
 worker or temporary area reports `unavailable` with a reason. Neither case
-prevents Library startup. Disable the module with `PRISM3D_SLICER=disabled`
-in Compose or `projects.slicer=false` in Helm.
+prevents Library startup. Disable server jobs with `PRISM3D_SLICER=disabled`
+in Compose or `projects.slicer=false` in Helm. This does not disable
+personal browser engine preferences. Keep the same Slicer database selected
+when turning server jobs on or off.
 
 On Linux, Projects discovers OrcaSlicer only at `/opt/prism3d/orca` with
 `/usr/local/bin/slicer-launch`. It verifies the exact native runtime and
@@ -133,7 +135,7 @@ separate file. The four databases in the Workshop process are under
 `/var/lib/prism3d/database` (`prism3d_database` in Compose). Standalone Filament
 keeps its two under `/var/lib/filament/database` (`filament_database`).
 The Projects process keeps `projects.sqlite3`, the Storage registry
-`catalog.sqlite3` and optional `slicer.sqlite3` in `/var/lib/project-storage`,
+`catalog.sqlite3` and Slicer's `slicer.sqlite3` in `/var/lib/project-storage`,
 alongside the local Library directory. Settings keys, media and enrolled
 destinations keep their existing paths.
 
@@ -151,7 +153,7 @@ engine does not copy records or adopt an existing Library.
 | Workshop Filament | `filament.sqlite3` | `PRISM3D_FILAMENT_DATABASE_URL` | `filament-postgres` / `filament_data` / `filament` |
 | Projects | `projects.sqlite3` | `DATABASE_URL` on `projects` only | `projects-postgres` / `projects_data` / `projects` |
 | Managed Storage | `catalog.sqlite3` | `PRISM3D_STORAGE_DATABASE_URL` on `projects` only | `storage-postgres` / `storage_data` / `storage` |
-| Server Slicer (optional) | `slicer.sqlite3` | `PRISM3D_SLICER_DATABASE_URL` on `projects` only | `slicer-postgres` / `slicer_data` / `slicer` |
+| Slicer preferences and optional jobs | `slicer.sqlite3` | `PRISM3D_SLICER_DATABASE_URL` on `projects` only | `slicer-postgres` / `slicer_data` / `slicer` |
 | Production (workflow only) | `production.sqlite3` | `PRISM3D_PRODUCTION_DATABASE_URL` | `production-postgres` / `production_data` / `production` |
 | Standalone Host | `host.sqlite3` | `DATABASE_URL` on `filament` only | `host-postgres` / `host_data` / `prism3d` |
 | Standalone Filament | `filament.sqlite3` | `PRISM3D_FILAMENT_DATABASE_URL` | `postgres` / `postgres_data` / `filament` |
