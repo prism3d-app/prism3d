@@ -184,12 +184,14 @@ class SignIn extends LitElement {
   }
 
   private joinForm({ setup, passkeys, providers, hosted }: SignInChoices) {
-    const verb = setup ? "Set up" : "Join";
+    const [purpose, verb, label] = setup
+      ? (["setup", "Set up", "Setup code"] as const)
+      : (["join", "Join", "Invite code"] as const);
     return html`
-      <form class="join-form" method="post" action="/login/join" autocomplete="off" @submit=${(event: SubmitEvent) => this.submitJoin(event, setup ? "setup" : "join")}>
+      <form class="join-form" method="post" action="/login/join" autocomplete="off" @submit=${(event: SubmitEvent) => this.submitJoin(event, purpose)}>
         ${problem(this.join.error)}
         <input type="hidden" name="next" .value=${this.next} />
-        ${codeInput(setup ? "Setup code" : "Invite code")}
+        ${codeInput(label)}
         <label>Your name <input name="name" required maxlength="60" autocomplete="off" /></label>
         <div class="continues">
           ${
