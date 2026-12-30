@@ -80,7 +80,8 @@ A design that is not in Library, or that has changed since, is kept in IndexedDB
 - A mesh comes from the exact solid at the chosen detail, not from the drawing. [`mesh.ts`](../../apps/cad/web/src/export/mesh.ts) joins the points the engine repeats between faces, and a mesh is watertight when every edge is then walked once in each direction. The dialog asks for the file as soon as the choices change, so it can say this before the file is taken.
 - 3MF and STL are written in the chosen unit. STEP is always millimetres and holds the solids as they are.
 - A design with changes since its revision exports that revision, so a file can always say which revision it is. [`export-source.ts`](../../apps/cad/web/src/elements/editor/export-source.ts) reads the revision from Library and builds it in a second worker that keeps nothing in this browser and takes no lock. It ends with the dialog.
-- The format last downloaded is remembered in this browser only. It is not a setting of the profile.
+- **Save to project** gives the file to [`projects-save-export`](../../apps/projects/web/src/elements/save-export/save-export.ts), which Projects publishes, with the revision it was made from and how it was made. Projects sends it with that revision as its derivation, as the next revision of the file of the same name in that project or as a new file beside the design, and says in the dialog how that went. CAD only gives the file and its name. The button is absent for a design that is in no project, or when Projects is not installed.
+- The format last downloaded or saved to a project is remembered in this browser only. It is not a setting of the profile.
 - A design that can only be viewed has no solids, so it cannot be exported yet.
 
 ### One editor at a time

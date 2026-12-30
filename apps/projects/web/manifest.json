@@ -48,6 +48,7 @@
     { "tag": "projects-open-revision" },
     { "tag": "projects-save-file" },
     { "tag": "projects-save-revision" },
+    { "tag": "projects-save-export" },
     { "tag": "projects-settings" },
     { "tag": "projects-connected-account" }
   ],
