@@ -136,6 +136,7 @@ function pathCanvas(draft: PathDraft, actions: Actions, shape: ReturnType<typeof
     area,
     plane: input.plane,
     face: !!input.face,
+    moved: !!input.placement,
     guide: draft.outline?.path,
     shape,
     corner: findingStart ? startCursor(draft) : (shape?.curves.at(-1)?.to ?? (shape && [shape.x, shape.y])),

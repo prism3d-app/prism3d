@@ -45,9 +45,8 @@ const facesOf = (open: ReturnType<typeof newOpen>) =>
 
 test("only version 9 and later know a Bézier segment; earlier paths keep their own schema", () => {
   const v8 = STEP_TYPES.find({ type: "sketch", version: 8 });
-  const latest = STEP_TYPES.latest("sketch");
+  const latest = STEP_TYPES.find({ type: "sketch", version: 9 });
   if (!v8 || !latest) throw new Error("Expected registered sketch versions");
-  expect(latest.version).toBe(9);
   expect(readStepInput(latest, leaf)).toEqual({ ok: true, value: leaf });
   expect(readStepInput(v8, leaf)).toEqual({ ok: false, field: "input.segments.0.startHandleX" });
   const arc = { kind: "arc", id: "rim", radius: "4 mm", start: "0 deg", sweep: "90 deg" };
@@ -71,7 +70,7 @@ test("a curve keeps its formulas and its named wall when the exact solid is rebu
     await view(copy, 1, [solid]);
     const step = copy.shown.state.design.steps[0];
     if (!step) throw new Error("Expected the reopened path");
-    expect(step).toEqual(saved(leaf));
+    expect(step).toEqual(saved(leaf, 10));
     expect(sketchInputOf(step)).toEqual(leaf);
     const measured = await copy.measure(1, [{ body: solid, kind: "body", index: 0 }]);
     if (measured?.kind !== "body") throw new Error("Expected a rebuilt body");

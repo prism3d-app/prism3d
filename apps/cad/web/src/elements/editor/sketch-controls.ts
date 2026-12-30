@@ -2,10 +2,9 @@ import { html, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import type { Units } from "../../design/design";
 import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
-import type { Plane } from "../../engine/engine";
 import type { SketchInput } from "../../sketch/sketch";
 import { type Field, type SizedInput, sizeIn, type Tool, tools } from "./sketch-input";
-import { planeAxes, planes } from "./sketch-sheet";
+import { planeAxes } from "./sketch-sheet";
 
 const fields = {
   rectangle: ["x", "y", "width", "height"],
@@ -38,7 +37,8 @@ export function drawingMode(
 }
 
 export function drawingStatus(input?: SketchInput) {
-  const plane = input?.face ? "Selected face" : `${input?.plane.toUpperCase()} plane`;
+  const base = `${input?.plane.toUpperCase()} plane`;
+  const plane = input?.face ? "Selected face" : input?.placement ? `Moved ${base}` : base;
   const message = input ? `${plane} · ${tools[input.shape]}` : "Choose a sketch plane";
   return html`<p class="cad-editor-selection">${message}</p>`;
 }
@@ -80,35 +80,6 @@ export function confirmFace(label: string, use: () => void, cancel: () => void) 
   </section>`;
 }
 
-export function choosePlane(
-  plane: Plane,
-  choose: (plane: Plane) => void,
-  { submit, cancel }: FormActions,
-  faceUnavailable = false,
-) {
-  return html`
-    <form class="cad-editor-sketch-card" aria-label="Choose a sketch plane" @submit=${submit}>
-      <h2 class="cad-editor-sketch-title">Choose a sketch plane</h2>
-      <p class="cad-editor-sketch-note">${
-        faceUnavailable
-          ? "This face can’t be used as a sketch plane. Pick a base plane to draw on."
-          : "Pick a base plane to draw on."
-      }</p>
-      <div class="cad-editor-sketch-actions" role="group" aria-label="Base planes">
-        ${repeat(
-          planes,
-          (p) => p,
-          (p) => html`<button type="button" class="chip cad-editor-sketch-plane-choice" aria-pressed=${p === plane}
-            @click=${() => choose(p)}>${p.toUpperCase()}</button>`,
-        )}
-      </div>
-      <div class="cad-editor-sketch-actions">
-        <button type="submit" data-action="primary">Start sketch</button>
-        <button type="button" data-action="secondary" @click=${cancel}>Cancel</button>
-      </div>
-    </form>`;
-}
-
 interface SketchForm extends FormActions {
   readonly sketch: SizedInput;
   readonly units: Units;
@@ -146,7 +117,7 @@ export function sketchForm({
   submit,
   cancel,
 }: SketchForm) {
-  const [x, y] = sketch.face ? ["U", "V"] : planeAxes[sketch.plane];
+  const [x, y] = sketch.face || sketch.placement ? ["U", "V"] : planeAxes[sketch.plane];
   const name = tools[sketch.shape];
   const position = sketch.shape === "rectangle" ? "Corner" : "Center";
   const labels = {

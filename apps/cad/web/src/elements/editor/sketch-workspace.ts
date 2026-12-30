@@ -141,6 +141,7 @@ export function drawWorkspace(mode: Draft, controls: Actions) {
         area,
         plane: input.plane,
         face: !!input.face,
+        moved: !!input.placement,
         guide: mode.outline?.path,
         shape: drawn,
         corner: first,

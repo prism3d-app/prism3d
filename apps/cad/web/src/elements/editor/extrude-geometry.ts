@@ -1,5 +1,4 @@
 import type { Sight, Vector } from "@prism3d/shared/viewport";
-import type { SketchFrame } from "../../build/build-step";
 import { pointOnArc } from "../../engine/arc";
 import { bezierReach, bezierSamples } from "../../engine/bezier";
 import type { ArcCurve, BezierCurve } from "../../engine/engine";
@@ -8,7 +7,7 @@ import { along } from "../../section/plane";
 import type { SketchShape } from "../../sketch/sketch";
 import type { Corner } from "./sketch-input";
 
-export type PreviewShape = SketchShape & { readonly frame?: SketchFrame | undefined };
+export type PreviewShape = SketchShape;
 
 // Display/picking only. A quarter pixel is below the outline stroke; cap the work at extreme zoom.
 const ARC_CHORD_ERROR_PX = 0.25;

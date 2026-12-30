@@ -26,17 +26,18 @@ const decimal = new Intl.NumberFormat("en-US", { useGrouping: false, maximumSign
 export const lengthText = (value: number) => `${decimal.format(value + 0)} mm`;
 export const angleText = (value: number) => `${decimal.format(value)} deg`;
 
-export const emptyPath = (plane: Plane, face: PathInput["face"]): PathInput => ({
+export const emptyPath = (plane: Plane, face: PathInput["face"], placement?: PathInput["placement"]): PathInput => ({
   shape: "path",
   plane,
   ...(face && { face }),
+  ...(placement && { placement }),
   x: "",
   y: "",
   segments: [],
 });
 
 export function convertLine({ segments, ...line }: LineInput): PathInput {
-  if (!segments.length) return emptyPath(line.plane, line.face);
+  if (!segments.length) return emptyPath(line.plane, line.face, line.placement);
   return { ...line, shape: "path", segments: segments.map((segment) => ({ kind: "line", ...segment })) };
 }
 

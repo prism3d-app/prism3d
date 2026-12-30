@@ -49,7 +49,7 @@ test("an extruded hexagon reopens with its original formulas, exact volume, and 
     await view(copy, 1, [solid]);
     const step = copy.shown.state.design.steps[0];
     if (!step) throw new Error("Expected a reopened polygon sketch");
-    expect(step).toMatchObject({ id, type: "sketch", version: 9, input: polygon });
+    expect(step).toMatchObject({ id, type: "sketch", version: 10, input: polygon });
     expect(sketchInputOf(step)).toEqual(polygon);
     await expectVolume(copy, 1, solid, 72 * Math.sqrt(3));
     expect(names(copy)).toEqual([

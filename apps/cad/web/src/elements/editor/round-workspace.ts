@@ -67,6 +67,7 @@ export function roundWorkspace(mode: RoundDraft, actions: RoundActions) {
       area: draft.area,
       plane: input.plane,
       face: !!input.face,
+      moved: !!input.placement,
       guide: draft.outline?.path,
       shape,
       corner: undefined,

@@ -58,6 +58,8 @@ test("a named flat face stays selected through confirmation and is saved when dr
     await press("Use this face");
     const canvas = find.getByRole("img", { name: "Face sketch canvas", hidden: true });
     expect(canvas.querySelector(".cad-editor-sketch-face-outline")).toBeTruthy();
+    // A face already fixes where its sketch is, so only a base plane can be moved.
+    expect(find.queryByRole("button", { name: "Sketch plane", hidden: true })).toBeNull();
     await press("Circle");
     fireEvent.input(find.getByLabelText("Center U"), { target: { value: "8" } });
     fireEvent.input(find.getByLabelText("Center V"), { target: { value: "10" } });
@@ -68,7 +70,7 @@ test("a named flat face stays selected through confirmation and is saved when dr
     fireEvent.submit(form());
     await waitFor(() => expect(open.shown.state.design.steps).toHaveLength(3));
     expect(open.shown.state.design.steps[2]).toMatchObject({
-      version: 9,
+      version: 10,
       input: {
         plane: "xy",
         shape: "circle",

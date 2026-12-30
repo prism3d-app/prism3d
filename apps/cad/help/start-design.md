@@ -99,6 +99,22 @@ then choose **Place slot**. **Overall length** is the center spacing plus the wi
 Choose **Finish sketch** to save the closed outline. It is ready for Extrude or Cut without a
 separate close step. Select the sketch in **Steps** to change its dimensions.
 
+## Draw on an offset or tilted plane
+
+When you choose **Sketch**, you can move the base plane before you draw. Choose **XY**, **XZ**, or
+**YZ**, then enter an **Offset** to move the plane along its own direction, a **Tilt** angle to turn
+it, or both. **Tilt around** chooses which of the plane's two axes it turns about. The plane turns
+first, through the design origin, and then moves along its new direction. Leave both at zero to
+draw on the base plane itself. Choose **Start sketch**. The grid then names its axes **U** and
+**V**, because a tilted plane no longer lines up with the design's X, Y and Z.
+
+Offset and tilt accept formulas and parameters, so a plane can follow a size you change later. To
+move a sketch you have already drawn, reopen it from **Steps**, choose **Sketch plane**, change the
+offset, tilt or axis, and choose **Use this plane**. What you drew keeps its positions on the plane.
+Choose **Finish sketch** to save the change; an extrusion made from the sketch is rebuilt in the new
+place. Set both values to zero to put the sketch back on its base plane. **Sketch plane** isn't
+offered for a sketch on a face.
+
 ## Draw on a flat face
 
 Select one flat face on a native body or an imported STEP solid, either in the model or from **Bodies**. Choose **Sketch → Use this face**. CAD turns the drawing square to the face and shows its outline as a guide. Draw a rectangle, circle, or line chain using the face-local **U** and **V** coordinates.

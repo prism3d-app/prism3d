@@ -880,7 +880,7 @@ test("four picks place a curve with its handles shown, and a line closes it with
     await waitFor(() =>
       expect(design.shown.state.design.steps[0]).toMatchObject({
         type: "sketch",
-        version: 9,
+        version: 10,
         input: {
           shape: "path",
           plane: "xy",
