@@ -41,9 +41,11 @@ pub use jwks::{Jwks, decoding_key, select_key};
 pub(crate) use passkey_store::add as add_passkey;
 #[cfg(test)]
 pub(crate) use passkey_store::by_credential as stored_passkey;
+pub(crate) use passkey_store::{credential_ids, hold_assertion_key, hold_way, record_use};
 pub(crate) use passkeys::registration_options;
 pub use profiles::setup_code;
 pub use provider::Provider;
+pub(crate) use provider::consume_login_state;
 pub use provider::public_origin;
 pub use provider_file::Secrets;
 pub use provider_file::read_providers;

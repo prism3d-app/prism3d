@@ -137,10 +137,19 @@ together. Older results lack it and older Workshops reject unknown claims;
 mixed versions cannot finish a hosted approval. Local passkey sign-in does
 not depend on the broker.
 
-The `start`, `poll`, and `cancel` POSTs beneath that path use the same
+The `options`, `start`, `poll`, and `cancel` POSTs beneath that path use the same
 same-origin action header, per-attempt browser cookie and tab proof as hosted
-sign-in, but cannot operate on sign-in or enrollment attempts. `start`
-requires a recent local passkey on a remembered browser; completion rechecks
+sign-in, but cannot operate on sign-in or enrollment attempts. The browser
+cookie is issued at `start`. Settings sends `X-Filament-If-Profile` as a
+precondition, never as proof of identity.
+
+`start` requires a recent local passkey on a remembered browser. When the
+session does not already prove that, `options` takes `provider` and `tab_proof`
+and returns `publicKey` and an opaque `ceremony`. Settings requests a WebAuthn
+assertion for this profile and passes `proof: { ceremony, credential }` with
+the same provider and tab proof to `start`. This proof is for linking only.
+It does not replace the session or refresh authority for unrelated actions.
+Completion rechecks
 the exact session after Identity's explicit **Link online sign-in** approval.
 `poll` returns `202` while waiting and `{ "linked": "<local link ID>" }` on
 success. Success clears only the attempt cookie, not the current session.
@@ -378,9 +387,15 @@ attaching the verified subject. The new link and consumption receipt commit
 together. A conflict never reveals who owns the other link, and linking
 never creates a profile, changes permissions or issues a browser cookie.
 
-The visible Settings handoff stays in
-[#1440](https://github.com/prism3d-app/prism3d/issues/1440), following the
-approved design from [#1445](https://github.com/prism3d-app/prism3d/issues/1445).
+In **Settings → General → Your sign-in**, a provider choice opens a
+confirmation, not an approval request. The original tab keeps the random proof
+in memory, opens a separate review link without an opener or referrer, and
+polls no faster than the Workshop permits. Only a completed link refreshes
+the account list as a success. Read the verified label from that list, never
+from the selected provider. Report a conflict without naming the other owner.
+The [isolated browser handoff](../../e2e/apps/settings/link-account.browser.ts)
+uses a stand-in review page; the [Workshop HTTP tests](../../crates/identity/src/hosted_approval/broker/http/tests/workshop_flow/settings.rs)
+exercise the real handlers with disposable providers.
 
 ### Disconnect an online sign-in method
 

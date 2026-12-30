@@ -132,6 +132,23 @@ settings-page .settings-page-linked-account-name {
   font: var(--type-body-strong);
 }
 
+settings-page .settings-page-linked-account-choice {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  text-decoration: none;
+}
+
+settings-page .settings-page-linked-account-arrow {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+settings-page .settings-page-link-account {
+  max-width: 40rem;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+
 settings-page .settings-page-linked-account-detail {
   color: var(--muted);
   font: var(--type-secondary);

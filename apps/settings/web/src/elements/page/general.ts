@@ -7,6 +7,7 @@ import "../../sections/ai-providers/section";
 import "../../sections/capture/section";
 import "../../sections/devices/section";
 import "../../sections/home-assistant/section";
+import "../../sections/link-account/section";
 import "../../sections/network/network";
 import "../../sections/network/network.css";
 import "../../sections/notifications/section";
@@ -58,11 +59,7 @@ export function generalPane(
   view: StoreView | undefined,
   personal: PersonalView | undefined,
 ) {
-  if (personal && context.visible) {
-    return personal === "signed-in-browsers"
-      ? html`<settings-browsers .settings=${context}></settings-browsers>`
-      : html`<settings-people .personal=${true} .settings=${context}></settings-people>`;
-  }
+  if (personal && context.visible) return personalPane(context, personal);
   const stores = storeView(context, view);
   const visible = context.visible && !stores;
   return html`<div ?hidden=${!visible}>${general({ ...context, visible }, privateAccounts)}</div>
@@ -72,6 +69,13 @@ export function generalPane(
       data-view=${stores.kind} ?data-standalone=${singleStoreApp(context)}></settings-stores>`
         : nothing
     }`;
+}
+
+function personalPane(context: SectionContext, view: PersonalView) {
+  if (view === "signed-in-browsers") return html`<settings-browsers .settings=${context}></settings-browsers>`;
+  if (view === "your-sign-in") return html`<settings-people .personal=${true} .settings=${context}></settings-people>`;
+  return html`<settings-link-account .settings=${context} .provider=${view === "link-google" ? "google" : "github"}>
+  </settings-link-account>`;
 }
 
 function storeView(context: SectionContext, view: StoreView | undefined) {
@@ -161,14 +165,14 @@ export function settingsHeader(
   view: StoreView | undefined,
   personal: PersonalView | undefined,
 ) {
-  const browsers = personal === "signed-in-browsers";
+  const nested = personal !== "your-sign-in";
   return html`
     <header class="heading settings-page-header">
       <div><h1 class="settings-page-title">Settings</h1></div>
       ${
         personal
-          ? html`<a class="link-chip" href=${browsers ? "/settings?view=your-sign-in" : "/settings#people"}>
-              <span aria-hidden="true">‹</span> ${browsers ? "Your sign-in" : "General"}</a>`
+          ? html`<a class="link-chip" href=${nested ? "/settings?view=your-sign-in" : "/settings#people"}>
+              <span aria-hidden="true">‹</span> ${nested ? "Your sign-in" : "General"}</a>`
           : storesBack(context, view)
       }
     </header>

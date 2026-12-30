@@ -116,6 +116,8 @@ test("a User can see their own linked accounts", async () => {
   );
   const own = within(await screen.findByRole("article", { name: "Grace" }));
   const links = within(await own.findByRole("list", { name: "Linked accounts" }));
+  expect(own.getByRole("link", { name: "Link GitHub" }).getAttribute("href")).toBe("/settings?view=link-github");
+  expect(own.queryByRole("link", { name: "Link Google" })).toBeNull();
   expect(links.getByRole("listitem", { name: "Google" })).toBeInstanceOf(HTMLLIElement);
 });
 

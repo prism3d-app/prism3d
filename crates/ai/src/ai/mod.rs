@@ -1,6 +1,7 @@
 //! Each profile sees its own connections and confirmed, keyless local services.
 //! A saved key is sealed with the deployment's settings key and never returned.
 
+mod cad;
 mod chatgpt;
 mod check;
 mod choices;
@@ -13,6 +14,7 @@ mod reading;
 mod store;
 mod vault;
 
+pub use cad::cad_routes;
 pub use reach::Endpoints;
 pub use reach::Reach;
 pub use vault::SettingsKey;

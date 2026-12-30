@@ -1,7 +1,10 @@
-//! Connect an online identity to the exact existing local passkey session.
+//! Connect an online identity to an existing remembered browser's profile.
+
+mod proof;
+pub(crate) use proof::{Assertion, options};
 
 use axum::http::HeaderMap;
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use prism3d_host_db::Transaction;
 use sha2::{Digest, Sha256};
 use thiserror::Error;
@@ -16,19 +19,20 @@ use super::{
 use crate::Host;
 use crate::browser_sessions::Mode;
 use crate::cookie::{Session, Way};
-use crate::sign_in::{permissions, session};
+use crate::sign_in::{self, permissions, session};
 
 /// One browser-and-tab operation for an existing profile. Never restore an
 /// unfinished link after a Workshop restart.
 #[must_use]
 pub struct LinkApproval {
     owner: Session,
+    passkey: Uuid,
     pending: PendingApproval,
 }
 
 impl LinkApproval {
     /// Record an intent for the initiating browser's current, recently proven
-    /// local passkey session. No profile identifier is accepted from the tab.
+    /// local passkey session. A tab's profile precondition can only refuse.
     ///
     /// # Errors
     /// Refuses unavailable hosted configuration, signed-out, shared, or
@@ -41,14 +45,29 @@ impl LinkApproval {
     ) -> Result<Self, LinkError> {
         let client = configured(host).ok_or(LinkError::NotConfigured)?;
         let mut tx = host.pool.begin_fence().await?;
-        let owner = presented_passkey(host, headers, &mut tx).await?;
+        let (owner, passkey) = presented_passkey(host, headers, &mut tx).await?;
+        if !crate::matches_profile(headers, owner.profile_id) {
+            return Err(LinkError::LocalProof);
+        }
         hold_owner(&mut tx, &owner).await?;
-        let now = Utc::now();
         let deadline = owner
-            .direct_proof_deadline(now)
+            .direct_proof_deadline(Utc::now())
             .ok_or(LinkError::LocalProof)?;
+        Self::record(tx, client, (browser, tab), owner, passkey, deadline).await
+    }
+
+    async fn record(
+        mut tx: Transaction<'_>,
+        client: &HostedApprovals,
+        (browser, tab): (&BrowserProof, &TabProof),
+        owner: Session,
+        passkey: Uuid,
+        deadline: DateTime<Utc>,
+    ) -> Result<Self, LinkError> {
+        let now = Utc::now();
         let operation = Self {
             owner,
+            passkey,
             pending: client.start(
                 ApprovalPurpose::Link,
                 browser,
@@ -59,6 +78,7 @@ impl LinkApproval {
         };
         let intent = operation.intent(client);
         intent.save(&mut tx, now, intent.expiry()?).await?;
+        operation.pending.waiting_at(server_time(Utc::now()))?;
         tx.commit().await?;
         Ok(operation)
     }
@@ -112,17 +132,10 @@ impl LinkApproval {
         let approval =
             client.verify(&self.pending, reply, browser, tab, server_time(Utc::now()))?;
         let mut tx = host.pool.begin_fence().await?;
-        let caller = presented_passkey(host, headers, &mut tx).await?;
-        if caller.id != self.owner.id
-            || caller.version != self.owner.version
-            || caller.profile_id != self.owner.profile_id
-        {
-            return Err(LinkError::LocalProof);
-        }
-        hold_owner(&mut tx, &caller).await?;
+        self.hold_local_proof(host, headers, &mut tx).await?;
         let link = links::insert(
             &mut tx,
-            caller.profile_id,
+            self.owner.profile_id,
             &approval,
             self.request().started_at(),
         )
@@ -130,9 +143,11 @@ impl LinkApproval {
         .ok_or(LinkError::Conflict)?;
         let result = approval.result_id();
         self.transition(client, &mut tx, Some(result)).await?;
-        let now = Utc::now();
-        if caller.direct_proof_deadline(now).is_none() || server_time(now) >= approval.expires_at()
-        {
+        // The request is capped at both the proof and session deadlines.
+        // A competing link or receipt may have held us past either deadline.
+        let now = server_time(Utc::now());
+        self.pending.waiting_at(now)?;
+        if now >= approval.expires_at() {
             return Err(ApprovalError::Expired.into());
         }
         tx.commit().await?;
@@ -142,6 +157,27 @@ impl LinkApproval {
             request: self.request().id(),
             result,
         })
+    }
+
+    async fn hold_local_proof(
+        &self,
+        host: &Host,
+        headers: &HeaderMap,
+        tx: &mut Transaction<'_>,
+    ) -> Result<(), LinkError> {
+        let caller = session::presented(host, headers, (&mut *tx).into())
+            .await?
+            .filter(|caller| caller.session == self.owner)
+            .ok_or(LinkError::LocalProof)?;
+        let profile = self.owner.profile_id;
+        links::lock_profile(tx, profile).await?;
+        let key = Way::Passkey(self.passkey);
+        if key != self.owner.way
+            && !sign_in::hold_way((&mut *tx).into(), key, profile, None).await?
+        {
+            return Err(LinkError::LocalProof);
+        }
+        hold_browser(tx, &caller).await
     }
 
     /// Cancel locally even if the broker is unreachable. The initiating tab
@@ -180,6 +216,7 @@ impl LinkApproval {
             .chain_update(self.owner.profile_id.as_bytes())
             .chain_update(self.owner.id.as_bytes())
             .chain_update(self.owner.version.to_be_bytes())
+            .chain_update(self.passkey.as_bytes())
             .finalize()
             .into();
         Intent::new(
@@ -206,18 +243,29 @@ impl LinkApproval {
     }
 }
 
+async fn hold_browser(
+    tx: &mut Transaction<'_>,
+    caller: &session::PresentedSession<'_>,
+) -> Result<(), LinkError> {
+    let action = permissions::Action::Personal(caller.session.profile_id);
+    if !caller.hold(tx, action).await? {
+        return Err(LinkError::LocalProof);
+    }
+    Ok(())
+}
+
 pub(super) async fn presented_passkey(
     host: &Host,
     headers: &HeaderMap,
     tx: &mut Transaction<'_>,
-) -> Result<Session, LinkError> {
+) -> Result<(Session, Uuid), LinkError> {
     let caller = session::presented(host, headers, tx.into())
         .await?
         .ok_or(LinkError::LocalProof)?;
-    if !matches!(caller.session.way, Way::Passkey(_)) {
+    let Way::Passkey(key) = caller.session.way else {
         return Err(LinkError::LocalProof);
-    }
-    Ok(caller.session)
+    };
+    Ok((caller.session, key))
 }
 
 pub(super) async fn hold_owner(

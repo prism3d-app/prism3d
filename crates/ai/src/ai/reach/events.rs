@@ -9,8 +9,22 @@ use reqwest::header::HeaderMap;
 use serde_json::Value;
 
 use super::Answer;
+use super::Destination;
 use super::Failure;
+use super::pinned_client;
 use super::unreached;
+
+/// Pin the same network destination used for discovery, before the final
+/// authorization check. A streamed POST is never redirected or replayed.
+pub(in crate::ai) async fn prepare(
+    to: Destination<'_>,
+    headers: HeaderMap,
+    body: &Value,
+) -> Result<reqwest::RequestBuilder, Failure> {
+    let url = url::Url::parse(to.url).map_err(|_invalid_url| Failure::Unreachable)?;
+    let client = pinned_client(&url, to.network).await?;
+    Ok(client.post(url).headers(headers).json(body))
+}
 
 /// Whether the answer is a stream of events.
 pub fn streamed(headers: &HeaderMap) -> bool {
@@ -63,7 +77,7 @@ fn ending(mut event: Value) -> Result<Option<Answer>, Failure> {
 
 /// Pull one event at a time. Only this reader owns the upstream response;
 /// cancelling its caller drops the connection, with no detached reader.
-struct Events {
+pub(in crate::ai) struct Events {
     response: Response,
     remaining: usize,
     chunk: Bytes,
@@ -71,7 +85,7 @@ struct Events {
 }
 
 impl Events {
-    fn new(response: Response, most_bytes: usize) -> Self {
+    pub(in crate::ai) fn new(response: Response, most_bytes: usize) -> Self {
         Self {
             response,
             remaining: most_bytes,
@@ -80,7 +94,7 @@ impl Events {
         }
     }
 
-    async fn next(&mut self) -> Result<String, Failure> {
+    pub(in crate::ai) async fn next(&mut self) -> Result<String, Failure> {
         loop {
             if let Some(data) = self.decoder.consume(&mut self.chunk)? {
                 return Ok(data);

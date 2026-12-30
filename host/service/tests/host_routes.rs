@@ -649,6 +649,42 @@ async fn fleet_and_printer_sections_require_a_current_profile() {
 }
 
 #[tokio::test]
+async fn only_workshops_with_cad_admit_turn_requests() {
+    let database = database().await;
+    user(&database.pool, &[]).await;
+    let host = host(&database.pool).await;
+    let monitor = HomeAssistantMonitor::start_without_filament(&database.pool)
+        .await
+        .unwrap();
+    for (profile, expected) in [
+        (
+            WorkshopProfile::WithoutWorkflow,
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+        ),
+        (
+            WorkshopProfile::WithWorkflow,
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+        ),
+        (WorkshopProfile::WithoutProjects, StatusCode::NOT_FOUND),
+    ] {
+        let router = profile.settings_routes(&host, None, Reach::default(), monitor.clone());
+        let server = Server::start(router)
+            .await
+            .with_session(&database.pool)
+            .await;
+        let url = format!("{}/api/ai/cad/turn", server.origin);
+        let answer = server
+            .client
+            .post(url)
+            .headers(server.session())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status(), expected);
+    }
+}
+
+#[tokio::test]
 async fn the_workshop_document_routes_follow_the_selected_profile() {
     let database = database().await;
     user(&database.pool, &[]).await;

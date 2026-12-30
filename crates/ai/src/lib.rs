@@ -9,7 +9,7 @@ use std::sync::Arc;
 use prism3d_host_db::Pool;
 use prism3d_identity::{Host, error, sign_in, sign_in::permissions};
 
-pub use ai::{Endpoints, Reach, SettingsKey, key_check};
+pub use ai::{Endpoints, Reach, SettingsKey, cad_routes, key_check};
 
 /// Mount once in the host serving the profile's Settings page.
 pub fn routes(host: Host, settings_key: Option<Arc<SettingsKey>>, ai_reach: Reach) -> axum::Router {

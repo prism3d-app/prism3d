@@ -67,7 +67,7 @@ pub(super) fn link_error(error: LinkError) -> ApiError {
         LinkError::NotConfigured | LinkError::Database(_) => hosted_refusal("personal link")(error),
         LinkError::LocalProof => ApiError::CodedRefusal {
             code: "local_proof",
-            reason: "Sign in again with your local passkey on a remembered browser.",
+            reason: "Verify your local passkey on a remembered browser.",
         },
         LinkError::Conflict => ApiError::CodedConflict {
             code: "link_conflict",

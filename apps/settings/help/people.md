@@ -21,6 +21,16 @@ Your current browser stays signed in. On a shared browser you can see only this 
 
 Signing out doesn’t remove a passkey or disconnect an online account. If someone else can use a lost passkey, remove it too. That ends every session using it, including those using synced copies.
 
+## Link Google or GitHub
+
+If your workshop uses Prism3D Identity, you can add an online way to sign in without creating another workshop profile. You’ll need internet access, a remembered browser and a local passkey. Your role, printer access and passkeys stay the same.
+
+1. In **Your sign-in → Linked accounts**, choose **Link Google** or **Link GitHub** and confirm. If asked, choose **Use a passkey** and follow the browser prompt.
+2. Keep Settings open and choose **Open review in a new tab**. Check the workshop address, the account and the **Link online sign-in** action. Only enter the comparison code from your own Settings tab. If anything differs, choose **Cancel request** in Settings.
+3. Approve at Prism3D Identity and return to the original tab. Check which provider appears in **Linked accounts**. Linking applies only to this workshop.
+
+If the request expires, start again. If the connection drops, check **Your sign-in** before retrying. An account already linked to another profile can’t merge the two. You can still sign in with your local passkey when the online service is down.
+
 ## Recover your profile
 
 Choose **Recovery code** while you still have access. Save the code somewhere private, offline. It is shown once and replaces your previous code.

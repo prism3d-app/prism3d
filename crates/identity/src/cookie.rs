@@ -17,7 +17,7 @@ use uuid::Uuid;
 use crate::browser_sessions::{Mode, Record, Window};
 
 pub(crate) const LOGIN_SECONDS: u64 = 5 * 60;
-const DIRECT_PROOF_LIFETIME: Duration = Duration::minutes(5);
+pub(crate) const DIRECT_PROOF_LIFETIME: Duration = Duration::minutes(5);
 
 pub type SessionKey = [u8; 32];
 
@@ -155,8 +155,22 @@ pub fn seal_brief<T: Serialize>(key: &SessionKey, value: T) -> String {
 }
 
 pub fn open_brief<T: for<'a> Deserialize<'a>>(key: &SessionKey, sealed: &str) -> Option<T> {
+    open_brief_with_expiry(key, sealed).map(|(value, _)| value)
+}
+
+pub(crate) fn open_brief_with_expiry<T: for<'a> Deserialize<'a>>(
+    key: &SessionKey,
+    sealed: &str,
+) -> Option<(T, u64)> {
     let brief: Brief<T> = open(key, sealed)?;
-    (brief.exp > now()).then_some(brief.value)
+    (brief.exp > now()).then_some((brief.value, brief.exp))
+}
+
+#[cfg(test)]
+pub(crate) fn expire_brief(key: &SessionKey, sealed: &str) -> String {
+    let mut brief: Brief<serde_json::Value> = open(key, sealed).unwrap();
+    brief.exp = 0;
+    seal(key, &brief)
 }
 
 pub fn random_token() -> String {

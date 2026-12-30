@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 use prism3d_host_db::{Transaction, query_tx};
-use sea_query::{Expr, ExprTrait, OnConflict, PostgresQueryBuilder, Query};
+use sea_query::{Expr, ExprTrait, LockType, OnConflict, PostgresQueryBuilder, Query};
 use sea_query_sqlx::SqlxBinder;
 use sha2::{Digest, Sha256};
 use sqlx::AssertSqlSafe;
@@ -8,8 +8,22 @@ use uuid::Uuid;
 
 use super::request::APPROVAL_WINDOW;
 use super::{ServerTime, VerifiedApproval, server_time};
+use crate::database::lock;
 
 const CUTOFFS: &str = "hosted_link_cutoffs";
+
+/// Serialize changes before taking either credential lock: two browsers on
+/// the same profile can each prove with the other's sign-in key.
+pub(super) async fn lock_profile(tx: &mut Transaction<'_>, profile: Uuid) -> sqlx::Result<()> {
+    let mut select = Query::select()
+        .column("id")
+        .from("profiles")
+        .and_where(Expr::col("id").eq(profile))
+        .take();
+    lock(&mut select, tx.engine(), LockType::Update);
+    query_tx!(tx, select, query_with, execute)?;
+    Ok(())
+}
 
 #[derive(sqlx::FromRow)]
 pub(super) struct Identity {

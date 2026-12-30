@@ -82,7 +82,8 @@ impl App {
 
     /// Composes a fresh router without the default cookie used by equipment fixtures.
     pub fn router(&self) -> axum::Router {
-        let settings = prism3d_host::settings_routes(
+        let profile = WorkshopProfile::WithoutWorkflow;
+        let settings = profile.settings_routes(
             &self.host,
             self.state.settings_key.clone(),
             self.ai_reach.clone(),
@@ -93,7 +94,7 @@ impl App {
             &self.web_root,
             settings,
             self.state.clone(),
-            WorkshopProfile::WithoutWorkflow,
+            profile,
             (self.app_routes)(&self.state, &self.host),
         )
     }

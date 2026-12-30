@@ -274,6 +274,10 @@ impl TabProof {
     pub fn from_bytes(bytes: [u8; PROOF_BYTES]) -> Self {
         Self(bytes)
     }
+
+    pub(crate) fn digest(&self) -> [u8; PROOF_BYTES] {
+        Sha256::digest(self.0).into()
+    }
 }
 
 impl fmt::Debug for TabProof {
@@ -296,7 +300,7 @@ impl PendingApproval {
         Self {
             request,
             browser: Sha256::digest(browser.0).into(),
-            tab: Sha256::digest(tab.0).into(),
+            tab: tab.digest(),
             ended: false,
         }
     }
@@ -332,7 +336,7 @@ impl PendingApproval {
         tab: &TabProof,
     ) -> Result<(), ApprovalError> {
         let browser: [u8; PROOF_BYTES] = Sha256::digest(browser.0).into();
-        let tab: [u8; PROOF_BYTES] = Sha256::digest(tab.0).into();
+        let tab = tab.digest();
         if bool::from(self.browser.ct_eq(&browser) & self.tab.ct_eq(&tab)) {
             Ok(())
         } else {
