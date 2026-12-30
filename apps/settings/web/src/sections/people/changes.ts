@@ -140,11 +140,14 @@ function problem({ id, name }: ReviewedProfile, code: RemovalProblem["code"]): R
 }
 
 async function removed(response: Response | null, change: Removal): Promise<Result> {
-  if (response?.status === 204 || response?.status === 404) return { kind: "done" };
+  const status = response?.status;
+  if (status === 204 || status === 404) return { kind: "done" };
   if (change.target === "profile") return profileProblem(response, change);
-  if (!response) return notice("unconfirmed", true);
-  if (response.status === 409 && change.target === "passkey") return notice("last_passkey");
-  if (response.status === 403 && change.target === "passkey") return notice("fresh_sign_in");
+  if (!status) return notice("unconfirmed", true);
+  if (change.target === "passkey") {
+    if (status === 409) return notice("last_passkey");
+    if (status === 403) return notice("fresh_sign_in");
+  }
   return notice("unchanged");
 }
 

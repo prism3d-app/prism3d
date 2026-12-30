@@ -100,19 +100,24 @@ export class SettingsPeople extends LocalSettingsSection {
     this.inviteFocus = null;
   }
 
-  private async change(change: Change) {
+  private beginChange(change: Change) {
     const lease = this.lease;
     if (!lease || this.busy || this.removals.recovering || this.expired || !this.isCurrent(lease)) return;
     this.sending = true;
     this.notice = undefined;
     if (change.kind === "device" || change.kind === "recovery") this.code = undefined;
     this.requestUpdate();
+    return lease;
+  }
+
+  private async change(change: Change) {
+    const lease = this.beginChange(change);
+    if (!lease) return;
     const result = await lease.runtime.mutate(changeRoster, change).catch(() => unknownChange(change));
     if (lease !== this.lease || !this.isCurrent(lease)) return;
     this.sending = false;
-    if (change.kind === "remove" && change.target === "profile")
-      this.removals.dismiss(result.kind === "removal" ? result : undefined);
-    this.showResult(change, result);
+    if (result.kind === "removal") this.removals.dismiss(result);
+    else this.showResult(change, result);
     this.requestUpdate();
     if (result.kind === "removal") {
       await this.updateComplete;
@@ -121,8 +126,10 @@ export class SettingsPeople extends LocalSettingsSection {
   }
 
   private showResult(change: Change, result: Result) {
-    if (result.kind === "sign-in" && this.settings) signIn(this.ownerDocument, this.settings);
-    else if (result.kind === "invite") this.invite = result.data;
+    if (result.kind === "sign-in" && this.settings) {
+      this.removals.dismiss();
+      signIn(this.ownerDocument, this.settings);
+    } else if (result.kind === "invite") this.invite = result.data;
     else if (result.kind === "code") this.code = result.data;
     else if (result.kind === "notice") {
       const draft = change.kind === "access" ? this.grants.get(change.id) : undefined;
@@ -137,7 +144,7 @@ export class SettingsPeople extends LocalSettingsSection {
     if (change.kind === "access") this.grants.delete(change.id);
     if (change.kind === "remove" && change.target === "invite" && this.invite?.id === change.id)
       this.invite = undefined;
-    if (change.kind === "remove" && change.target === "passkey") this.removals.dismiss();
+    if (change.kind === "remove" && change.target !== "invite") this.removals.dismiss();
   }
 
   private person(person: Person, own: boolean, divider: boolean) {

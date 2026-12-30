@@ -101,17 +101,7 @@ function recoveryCard(state: Recovery, value: ReadValue<Roster> | undefined, has
     <header role="alert" data-code=${code}>${explanation(code, state.name)}</header>
     ${code === "stale_access" && current ? accessSummary(current, hasPrinters) : nothing}
     ${failed ? html`<p class="banner" role="alert" data-code="unread">People could not be read. Check again.</p>` : nothing}
-    <div class="settings-page-people-row-actions">
-      ${
-        failed || code === "removal_unconfirmed"
-          ? html`<button type="button" data-action="primary" ?disabled=${!failed && !list}
-              @click=${actions.check}>Check People</button>`
-          : list
-            ? returnActions(code, current, actions)
-            : nothing
-      }
-    </div>
-    ${!failed && !list ? html`<p role="status">Checking People…</p>` : nothing}
+    ${!failed && !list ? html`<p role="status">Checking People…</p>` : recoveryActions(code, current, failed, actions)}
   </section>`;
 }
 
@@ -136,15 +126,19 @@ function explanation(code: RemovalProblem["code"], name: string) {
   }
 }
 
-function returnActions(code: RemovalProblem["code"], person: Person | undefined, actions: Actions) {
+function recoveryActions(code: RemovalProblem["code"], person: Person | undefined, failed: boolean, actions: Actions) {
+  if (failed || code === "removal_unconfirmed") {
+    return html`<button type="button" data-action="primary" @click=${actions.check}>Check People</button>`;
+  }
   const stale = code === "stale_access";
-  return html`
+  return html`<div class="settings-page-people-row-actions">
     ${
       stale && person
         ? html`<button type="button" data-action="primary" @click=${() => actions.review(person)}>Review current access</button>`
         : nothing
     }
-    <button type="button" data-action="secondary" @click=${actions.back}>${stale ? "Back to People" : "Back"}</button>`;
+    <button type="button" data-action="secondary" @click=${actions.back}>${stale ? "Back to People" : "Back"}</button>
+  </div>`;
 }
 
 function accessSummary(person: Person, hasPrinters: boolean) {
