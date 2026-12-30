@@ -6,6 +6,8 @@
 mod anonymous;
 #[path = "camera/bambu_identity.rs"]
 mod bambu_identity;
+#[path = "camera/delivery.rs"]
+mod delivery;
 #[path = "camera/diagnostics.rs"]
 mod diagnostics;
 #[path = "camera/external.rs"]
@@ -107,12 +109,24 @@ async fn rtsp_camera() -> (String, Camera) {
 }
 
 /// The order the fake camera stamps its frames in.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Order {
     /// Each frame is shown after the one before it.
     Shown,
     /// The second and third frame of each five swap times, as B-frames do.
     Reordered,
+    /// Each permit releases exactly one frame at a test-selected boundary.
+    Stepped(Arc<tokio::sync::Semaphore>),
+}
+
+impl Order {
+    async fn advance(&self, ticker: &mut tokio::time::Interval) {
+        if let Self::Stepped(permits) = self {
+            permits.acquire().await.unwrap().forget();
+        } else {
+            ticker.tick().await;
+        }
+    }
 }
 
 async fn camera_sending(order: Order) -> (String, Camera) {
@@ -159,7 +173,13 @@ async fn camera_serving(order: Order, tls: Option<tokio_rustls::TlsAcceptor>) ->
             counting.taken.fetch_add(1, Ordering::SeqCst);
             counting.open.fetch_add(1, Ordering::SeqCst);
             let open = Open(counting.open.clone());
-            tokio::spawn(answer(stream, tls.clone(), base.clone(), order, open));
+            tokio::spawn(answer(
+                stream,
+                tls.clone(),
+                base.clone(),
+                order.clone(),
+                open,
+            ));
         }
     });
     (address, camera)
@@ -291,9 +311,9 @@ where
                     _ => reply(cseq, "200 OK", &["Public: OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN, GET_PARAMETER".to_string()], ""),
                 }
             }
-            _ = ticker.tick(), if playing => {
+            () = order.advance(&mut ticker), if playing => {
                 let frame = &frames[sent as usize % frames.len()];
-                let shown = match (order, sent % 5) {
+                let shown = match (&order, sent % 5) {
                     (Order::Reordered, 1) => sent + 1,
                     (Order::Reordered, 2) => sent - 1,
                     _ => sent,

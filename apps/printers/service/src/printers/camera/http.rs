@@ -35,6 +35,9 @@ use crate::error::ApiError;
 use crate::error::ApiResult;
 use crate::error::internal;
 use crate::printers::access::confirm;
+use viewing::Viewing;
+
+mod viewing;
 
 const BOUNDARY: &str = "prism3d";
 
@@ -72,32 +75,6 @@ async fn still_selected(
     Ok(())
 }
 
-/// A viewer that ignores the workshop change stream must not keep watching
-/// after the admin disables a camera or Moonraker removes it.
-async fn revoked(
-    state: AppState,
-    headers: HeaderMap,
-    access: crate::permissions::Access,
-    id: Uuid,
-    source: Source,
-) {
-    let changed = async {
-        loop {
-            tokio::time::sleep(super::WAIT).await;
-            if still_selected(&state, id, &source, Purpose::Viewing)
-                .await
-                .is_err()
-            {
-                return;
-            }
-        }
-    };
-    tokio::select! {
-        () = changed => {},
-        () = crate::printers::access::revoked(state.clone(), headers, access) => {},
-    }
-}
-
 /// A browser sends cookies with a WebSocket from any page, so only this site's own pages may open
 /// one. A caller that is not a browser sends no `Origin`.
 pub(super) fn same_origin(headers: &HeaderMap) -> Result<(), ApiError> {
@@ -133,21 +110,16 @@ async fn stream(
     upgrade: WebSocketUpgrade,
 ) -> ApiResult<Response> {
     same_origin(&headers)?;
-    let source = camera(&state, id, Purpose::Viewing).await?;
+    let viewing = Viewing::open(state, headers, access, id).await?;
     Ok(upgrade.on_upgrade(move |socket| async move {
         // The upgrade may have waited. Don't open the feed on a stale decision.
-        if still_selected(&state, id, &source, Purpose::Viewing)
-            .await
-            .is_err()
-            || confirm(&state, &headers, &access).await.is_err()
-        {
+        if viewing.check().await.is_err() {
             return;
         }
-        let viewer = matches!(source.kind(), Kind::Rtsp | Kind::Webrtc | Kind::Usb)
-            .then(|| rate.apply(state.cameras.watch(&source)));
+        let viewer = viewing.socket(rate);
         tokio::select! {
-            () = relay(socket, viewer) => {},
-            () = revoked(state, headers, access, id, source) => {},
+            () = relay(socket, viewer, || async { viewing.check().await.is_ok() }) => {},
+            () = viewing.clone().revoked() => {},
         }
     }))
 }
@@ -160,8 +132,13 @@ fn failed(failure: Failure) -> Message {
     )
 }
 
-/// Passes the camera on until it fails or the browser goes.
-pub(super) async fn relay(mut socket: WebSocket, viewer: Option<Playback>) {
+/// Each consumer must supply its own authority. Check after waiting for a
+/// piece, including the initial codec and any frames already in the queue.
+pub(super) async fn relay<F: Future<Output = bool>>(
+    mut socket: WebSocket,
+    viewer: Option<Playback>,
+    allowed: impl Fn() -> F,
+) {
     let Some(mut viewer) = viewer else {
         let _ = socket.send(failed(Failure::Unsupported)).await;
         return;
@@ -177,7 +154,7 @@ pub(super) async fn relay(mut socket: WebSocket, viewer: Option<Playback>) {
             Some(Piece::Init(bytes) | Piece::Frame { bytes, .. }) => Message::Binary(bytes),
             Some(Piece::Failed(failure)) => failed(failure),
         };
-        if socket.send(message).await.is_err() {
+        if !allowed().await || socket.send(message).await.is_err() {
             return;
         }
     }
@@ -283,35 +260,26 @@ async fn mjpeg(
     headers: HeaderMap,
     axum::Extension(access): axum::Extension<crate::permissions::Access>,
 ) -> ApiResult<Response> {
-    let source = camera(&state, id, Purpose::Viewing).await?;
-    // Watch only the selected device's alternative. Recheck the original
-    // binding rather than mistaking the fallback for a selection change.
-    let fallback = source.fallback();
-    let media = fallback.as_ref().unwrap_or(&source);
-    if !matches!(media.kind(), Kind::Mjpeg | Kind::Snapshot | Kind::Usb) {
-        return Err(ApiError::Status(StatusCode::NOT_FOUND));
-    }
-    let mut viewer = rate.apply(state.cameras.watch(media));
-    let mut revoked = Box::pin(revoked(
-        state.clone(),
-        headers.clone(),
-        access.clone(),
-        id,
-        source.clone(),
-    ));
+    let viewing = Viewing::open(state, headers, access, id).await?;
+    let mut viewer = viewing.mjpeg(rate)?;
+    let mut revoked = Box::pin(viewing.clone().revoked());
     let first = tokio::select! {
         () = &mut revoked => return Err(ApiError::Status(StatusCode::FORBIDDEN)),
         frame = next_frame(&mut viewer) => frame.ok_or(ApiError::Status(StatusCode::BAD_GATEWAY))?,
     };
-    still_selected(&state, id, &source, Purpose::Viewing).await?;
-    confirm(&state, &headers, &access).await?;
-    let frames = futures::stream::unfold((Some(first), viewer), |(first, mut viewer)| async move {
-        let jpeg = match first {
-            Some(jpeg) => jpeg,
-            None => next_frame(&mut viewer).await?,
-        };
-        Some((Ok::<_, Infallible>(part(&jpeg)), (None, viewer)))
-    });
+    viewing.check().await?;
+    let frames = futures::stream::unfold(
+        (Some(first), viewer, viewing),
+        |(first, mut viewer, viewing)| async move {
+            let jpeg = match first {
+                Some(jpeg) => jpeg,
+                None => next_frame(&mut viewer).await?,
+            };
+            // Even the first body poll can be delayed after the HTTP handshake.
+            viewing.check().await.ok()?;
+            Some((Ok::<_, Infallible>(part(&jpeg)), (None, viewer, viewing)))
+        },
+    );
     Response::builder()
         .header(
             header::CONTENT_TYPE,

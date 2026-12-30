@@ -97,8 +97,15 @@ async fn playback<F: Future<Output = ApiResult<Url>>>(
         id,
         url: url.clone(),
     };
-    let relay = async { http::relay(socket, Some(rate.apply(cameras.watch(&source)))).await };
-    while_current(&url, check, relay).await;
+    let relay = async {
+        let viewer = rate.apply(cameras.watch(&source));
+        http::relay(socket, Some(viewer), || permitted(&url, &check)).await;
+    };
+    while_current(&url, &check, relay).await;
+}
+
+async fn permitted<F: Future<Output = ApiResult<Url>>>(url: &Url, check: impl Fn() -> F) -> bool {
+    matches!(timeout(RECHECK, check()).await, Ok(Ok(current)) if current == *url)
 }
 
 /// Revalidate after upgrade and periodically thereafter. Pause the entire
@@ -110,7 +117,7 @@ async fn while_current<F: Future<Output = ApiResult<Url>>>(
 ) {
     tokio::pin!(relay);
     loop {
-        if !matches!(timeout(RECHECK, check()).await, Ok(Ok(current)) if current == *url) {
+        if !permitted(url, &check).await {
             return;
         }
         tokio::select! {

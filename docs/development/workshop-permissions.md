@@ -178,6 +178,21 @@ and drops queued events. A reconnect requires fresh admission. The opening
 comment and heartbeat carry no workshop data. Machine clients and Spoolman
 do not use this browser stream.
 
+For printer cameras, sharing the source reader does not share a grant.
+After waiting for media, check the original source and session before
+handing each MJPEG part or WebSocket message to the transport, including
+cached headers and frames. Check a fallback against the selected camera,
+not against the fallback URL alone. Buddy3D rechecks its personal target;
+OBS uses only its own expiring link and selected camera. Refusal or
+unavailable authority ends that viewer, not the shared feed or a print.
+
+The cost scales with **delivered** frames per viewer. Each shared camera
+delivery reads the Machines selection and checks the current Host session.
+Neither check holds a database connection while waiting for the next frame
+or writing to the network. Frame-rate limits apply before these checks.
+Periodic checks also close quiet streams; they do not authorize the next
+frame. Already transmitted bytes cannot be recalled.
+
 The wider requirements also cover future sessions, subscriptions and dispatch:
 
 - Do not cache session decisions or private responses across visitors. Use `private, no-store` on browser APIs and private media. The admitting host checks new connections and reconnects. Bind each stream to the exact session and resource. Stop delivery on revocation or expiry; a [change stream](../adr/0020-server-data-and-change-stream.md#end-delivery-on-revocation) carrying only invalidations is not exempt. Follow the [session invalidation rules](workshop-sessions.md#revocation-and-recovery).
