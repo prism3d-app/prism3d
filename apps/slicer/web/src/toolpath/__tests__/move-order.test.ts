@@ -28,5 +28,5 @@ test.each([
   [1, 5, [3, 2]],
   [2, 6, [3, 3]],
 ] as const)("a scrub on layer %s to move %s retains earlier moves in both batches", (layer, move, expected) => {
-  expect(lines.map((line) => prefixThrough(line, layer, move))).toEqual(expected);
+  expect(lines.map((line) => prefixThrough(line, layer, move))).toEqual([...expected]);
 });
