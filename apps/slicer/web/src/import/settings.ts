@@ -81,7 +81,7 @@ function profileValues(bytes: Uint8Array, path: string, format: "json" | "ini", 
 }
 
 // Keep these source files intact. None is a replacement for a profile or object table.
-const unsupportedSettings = [
+const unsupportedSettings = new Set([
   "metadata/prusaslicer3_project.json",
   "metadata/layer_heights_profile.txt",
   "metadata/layer_config_ranges.xml",
@@ -89,7 +89,25 @@ const unsupportedSettings = [
   "metadata/slic3r_pe_layer_heights_profile.txt",
   "metadata/prusa_slicer_layer_config_ranges.xml",
   "metadata/prusa_slicer_custom_gcode_per_print_z.xml",
-];
+  "metadata/filament_sequence.json",
+  "metadata/brim_ear_points.txt",
+  "metadata/cut_information.xml",
+  "metadata/prusa_slicer_cut_information.xml",
+  "metadata/prusa_slicer_wipe_tower_information.xml",
+  "metadata/slic3r_pe_sla_support_points.txt",
+  "metadata/slic3r_pe_sla_drain_holes.txt",
+]);
+const embeddedPreset = /^metadata\/(?:process|filament|machine)_settings_[1-9]\d*\.config$/;
+
+function reportUnsupportedSettings(metadata: Model["metadata"], warnings: Warning[]) {
+  let found = false;
+  for (const [name, { path }] of metadata) {
+    if (!unsupportedSettings.has(name) && !embeddedPreset.test(name)) continue;
+    warnings.push({ kind: "settings", path, key: null });
+    found = true;
+  }
+  return found;
+}
 
 /** Prefer the Bambu/Orca file for each role, but account for every recognized project part. */
 export function projectParts({ metadata }: Model, warnings: Warning[]) {
@@ -97,13 +115,13 @@ export function projectParts({ metadata }: Model, warnings: Warning[]) {
   const ini = metadata.get("metadata/slic3r_pe.config");
   const model = metadata.get("metadata/model_settings.config");
   const prusaModel = metadata.get("metadata/slic3r_pe_model.config");
-  const unsupported = unsupportedSettings.map((path) => metadata.get(path));
-  for (const skipped of [json && ini, model && prusaModel, ...unsupported]) {
+  for (const skipped of [json && ini, model && prusaModel]) {
     if (skipped) warnings.push({ kind: "settings", path: skipped.path, key: null });
   }
+  const unsupported = reportUnsupportedSettings(metadata, warnings);
   const profile = json ? { ...json, format: "json" as const } : ini && { ...ini, format: "ini" as const };
   const table = model ?? prusaModel;
-  return { profile, table, isSlicerProject: [profile, table, ...unsupported].some(Boolean) };
+  return { profile, table, isSlicerProject: [profile, table, unsupported].some(Boolean) };
 }
 
 export type ProjectParts = ReturnType<typeof projectParts>;

@@ -199,6 +199,14 @@ opens paths named in settings.
   and `Prusa_Slicer_custom_gcode_per_print_z.xml`. Keep the bytes in the worker
   without interpreting them. A layer file alone identifies a slicer project,
   not a bed layout. Unrelated attachments are not layer settings.
+- Also report numbered `machine_settings_`, `filament_settings_` and
+  `process_settings_` config files directly under `Metadata/`, as written by
+  [Bambu Studio](https://github.com/bambulab/BambuStudio/blob/f37d54a3179954f85202d52178d4ff7497bb61f5/src/libslic3r/Format/bbs_3mf.hpp#L33-L35)
+  and [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer/blob/fdafbc2e665aa0f83d5c2bd2e895c1853c92686e/src/libslic3r/Format/bbs_3mf.hpp#L45-L47).
+  They don't replace `project_settings.config`. List those exporters' filament
+  sequences, brim points and cut information, and PrusaSlicer's wipe-tower, cut,
+  resin support and drain-hole files. Match normalized archive names, but
+  show the original path. Leave output attachments and unrelated files alone.
 - A plain model or an ordinary one-bed project opens as a single plate.
   `isSlicerProject` distinguishes a file with project or model settings
   from geometry alone. An application name by itself is not a project.

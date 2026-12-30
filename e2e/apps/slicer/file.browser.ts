@@ -149,6 +149,15 @@ const workspaces = [
 ] as const;
 
 for (const [width, height] of workspaces) {
+  test(`embedded preset filenames are readable on open at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const path = "Metadata/Process_Settings_1.CONFIG";
+    await openKit(page, { sidecars: { [path]: strToU8('{"layer_height":"0.08"}') } });
+    const alert = page.getByRole("alert");
+    await expect(alert.getByText(path, { exact: true })).toBeInViewport();
+    await expect(page.getByRole("listitem").getByText("Frame")).toBeVisible();
+  });
+
   test(`a skipped layer range can be reviewed and dismissed by keyboard at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     const path = "Metadata/Prusa_Slicer_layer_config_ranges.xml";
