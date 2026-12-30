@@ -64,10 +64,11 @@ async fn the_binary_checks_saved_home_assistant_without_tracing_the_token() {
 
 pub(super) async fn join_binary_as_admin(base: &str, host: &prism3d_host::HostPool) -> String {
     let code = prism3d::setup_code(host).await.unwrap().unwrap();
-    join_binary(base, &code, "Admin").await
+    // This fixture issues invitations, which require a personal session.
+    join_binary(base, &code, "Admin", true).await
 }
 
-async fn join_binary(base: &str, code: &str, name: &str) -> String {
+async fn join_binary(base: &str, code: &str, name: &str, remember: bool) -> String {
     let mut browser = passkey_support::Browser {
         app_url: base.to_owned(),
         origin: "http://localhost".into(),
@@ -80,7 +81,13 @@ async fn join_binary(base: &str, code: &str, name: &str) -> String {
     );
     // A separate ceremony reads the saved credential and records its use.
     browser.cookies.clear();
-    assert_eq!(browser.sign_in(&mut key).await, StatusCode::NO_CONTENT);
+    assert_eq!(
+        browser
+            .return_with(&mut key, &json!({ "remember": remember }))
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
     browser.session().unwrap()
 }
 
@@ -106,7 +113,7 @@ pub(super) async fn join_binary_as_user(base: &str, admin: &Client) -> Client {
         .json()
         .await
         .unwrap();
-    let cookie = join_binary(base, invite["code"].as_str().unwrap(), "Observer").await;
+    let cookie = join_binary(base, invite["code"].as_str().unwrap(), "Observer", false).await;
     binary_client(&cookie)
 }
 
