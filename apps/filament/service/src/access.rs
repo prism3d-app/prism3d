@@ -8,12 +8,13 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
-use prism3d_contracts::host::identity_v1::Caller;
+use prism3d_contracts::host::identity_v1::{AdmissionTarget, Caller, Identity};
 use prism3d_host::{HostPool, HostTransaction, LocalIdentity};
 use prism3d_identity::ForwardedIdentity;
 use prism3d_identity::cookie::Session;
 use prism3d_identity::ingress::VerifiedUser;
-use prism3d_identity::sign_in::permissions::Action;
+use prism3d_identity::sign_in::permissions::{self, Action};
+use prism3d_identity::sign_in::{Target, admit_access};
 
 use crate::database::{Pool, Transaction};
 use crate::{AppState, Failure, Mode};
@@ -54,22 +55,22 @@ pub struct Admin {
     proof: Proof,
 }
 
-enum Proof {
+pub(crate) enum Proof {
     Bundled(Arc<LocalIdentity>, Arc<Caller>),
     PrivateFixture,
     Local(LocalAuthority, Session),
     Ingress(VerifiedUser),
 }
 
-/// The local Host pool used only for the sign-in write fence.
+/// The local Host pool for session reads and the sign-in write fence.
 #[derive(Clone)]
 pub(crate) struct LocalAuthority(pub(crate) HostPool);
 
-impl FromRequestParts<AppState> for Admin {
+impl FromRequestParts<AppState> for Proof {
     type Rejection = StatusCode;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, StatusCode> {
-        let proof = match state.mode {
+        Ok(match state.mode {
             Mode::Bundled => match &state.identity {
                 Some(identity) => Proof::Bundled(
                     identity.clone(),
@@ -98,10 +99,42 @@ impl FromRequestParts<AppState> for Admin {
                     .remove::<Session>()
                     .ok_or(StatusCode::FORBIDDEN)?,
             ),
-        };
+        })
+    }
+}
+
+impl Proof {
+    /// An event is a new inventory read, not foreground activity or a write.
+    pub(crate) async fn admits_inventory(&self) -> bool {
+        match self {
+            Self::Bundled(identity, caller) => identity
+                .admit(caller, AdmissionTarget::Inventory)
+                .await
+                .is_ok(),
+            Self::Local(host, session) => {
+                match permissions::read_session_access(&host.0, session).await {
+                    Ok(access) => {
+                        access.is_some_and(|grant| admit_access(Target::Inventory, &grant).is_ok())
+                    }
+                    Err(error) => {
+                        tracing::error!(%error, "could not verify Filament stream access");
+                        false
+                    }
+                }
+            }
+            Self::Ingress(user) => user.authorize(Action::ViewWorkshop).await.is_ok(),
+            Self::PrivateFixture => true,
+        }
+    }
+}
+
+impl FromRequestParts<AppState> for Admin {
+    type Rejection = StatusCode;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, StatusCode> {
         Ok(Self {
             pool: state.pool.clone(),
-            proof,
+            proof: Proof::from_request_parts(parts, state).await?,
         })
     }
 }

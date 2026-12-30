@@ -114,6 +114,46 @@ async fn profile_cookie(host: &Host, role: &str) -> (Uuid, String) {
 }
 
 #[tokio::test]
+async fn mounted_events_stop_on_a_grant_change_even_when_the_profile_can_still_read() {
+    use super::events;
+    let bundle = Bundle::start().await;
+    let (profile, cookie) = profile_cookie(&bundle.host, "user").await;
+    let client = Client::new();
+    let url = format!("{}{API}/events", bundle.proxy);
+    let subscribe = || client.get(&url).header("cookie", &cookie);
+    let mut stream = events::open(subscribe()).await;
+    events::notify(&bundle.inventory.pool).await;
+    events::delivered(&mut stream).await;
+    sqlx::query("update profiles set workshop_role = 'admin', access_version = 1 where id = $1")
+        .bind(profile)
+        .execute(&bundle.workshop.pool)
+        .await
+        .unwrap();
+    events::notify(&bundle.inventory.pool).await;
+    events::closed(stream).await;
+    assert_eq!(
+        subscribe().send().await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn removing_the_mounted_browsers_passkey_stops_its_stream() {
+    use super::events;
+    let bundle = Bundle::start().await;
+    let (profile, cookie) = profile_cookie(&bundle.host, "user").await;
+    let url = format!("{}{API}/events", bundle.proxy);
+    let stream = events::open(Client::new().get(url).header("cookie", cookie)).await;
+    sqlx::query("delete from passkeys where profile_id = $1")
+        .bind(profile)
+        .execute(&bundle.workshop.pool)
+        .await
+        .unwrap();
+    events::notify(&bundle.inventory.pool).await;
+    events::closed(stream).await;
+}
+
+#[tokio::test]
 async fn mounted_inventory_uses_the_exact_host_session_and_release_document() {
     let bundle = Bundle::start().await;
     let (profile, cookie) = profile_cookie(&bundle.host, "admin").await;

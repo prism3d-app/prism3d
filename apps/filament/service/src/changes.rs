@@ -11,6 +11,7 @@
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::convert::Infallible;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
@@ -29,6 +30,7 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use crate::AppState;
+use crate::access::Proof;
 use crate::database::{Pool, Transaction, query_pool, query_tx};
 
 const NOTICES: &str = "filament_notices";
@@ -36,9 +38,10 @@ const NOTICES: &str = "filament_notices";
 /// A comment this often keeps the proxy and the browser from closing a quiet stream.
 const HEARTBEAT: Duration = Duration::from_secs(25);
 
-/// A stream ends after this long. The browser opens another by itself, and the proxy checks the
-/// sign-in again, so a stream never outlives a session by more than this.
+/// Bound a connection's lifetime separately from the check on each delivery.
 const LIFETIME: Duration = Duration::from_secs(15 * 60);
+/// Supervisor verifies the original ingress session again on reconnect.
+const INGRESS_LIFETIME: Duration = Duration::from_secs(30);
 
 /// How often the owner gathers pending notices.
 const GATHER: Duration = Duration::from_millis(100);
@@ -275,21 +278,34 @@ pub fn routes() -> Router<AppState> {
 /// the browser sees the stream open is never missed.
 async fn events(
     State(state): State<AppState>,
+    proof: Proof,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let receiver = state.changes.subscribe();
-    // Supervisor checks the ingress session on connection, not on each event.
     let lifetime = match state.mode {
-        crate::Mode::HomeAssistant => Duration::from_secs(30),
-        _ => LIFETIME,
+        crate::Mode::HomeAssistant => INGRESS_LIFETIME,
+        crate::Mode::Bundled | crate::Mode::Standalone => LIFETIME,
     };
     let end = Instant::now() + lifetime;
-    let events = messages(receiver, end).flat_map(|message| {
-        let events = match message {
-            Message::Changed(changed) => changed.events(),
-            Message::Reset => vec![Event::default().event("reset").data("{}")],
-        };
-        stream::iter(events.into_iter().map(Ok))
-    });
+    let proof = Arc::new(proof);
+    let events = messages(receiver, end)
+        .flat_map(|message| {
+            let events = match message {
+                Message::Changed(changed) => changed.events(),
+                Message::Reset => vec![Event::default().event("reset").data("{}")],
+            };
+            stream::iter(events.into_iter().map(Ok))
+        })
+        .take_while(move |_| {
+            // Check after expanding a batch: a slow reader can lose its grant
+            // between two kinds. A denial ends the stream, including queued resets.
+            let proof = proof.clone();
+            async move {
+                matches!(
+                    tokio::time::timeout_at(end, proof.admits_inventory()).await,
+                    Ok(true)
+                ) && Instant::now() < end
+            }
+        });
     // A comment first, so the browser and the proxy see the stream open at once.
     let opened = stream::once(async { Ok(Event::default().comment("open")) });
     Sse::new(opened.chain(events)).keep_alive(KeepAlive::new().interval(HEARTBEAT))
