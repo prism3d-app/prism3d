@@ -1206,6 +1206,13 @@ Each person's invoice models are their own. `GET /api/ai/models/invoice` answers
 
 A file no parser reads is read with the person's model. `POST /api/ai/invoices/read?model=preferred` (or `backup`) takes the file as `application/octet-stream`, at most 16 MiB, and uses only the caller's own choice for that role. Before it is sent, a photo larger than 2000 px on its long side or 4 MiB is turned upright and scaled to fit 2000 px as a JPEG; a PDF or email is sent as its text, and a PDF with none, such as a scan, as itself, to the providers that take PDFs (Anthropic, OpenAI, ChatGPT and Gemini). Each provider is asked in its own way for an answer in one JSON schema (`crates/filament/src/invoice/ai/`): Anthropic's Messages, OpenAI's Responses, ChatGPT's Responses streamed and unstored as its plan requires, Gemini's `generateContent`, and chat completions for xAI and OpenAI-compatible servers; a model is given ten times the usual 30 seconds. It answers 200 with `found`, what the model found, which the page sends as JSON to `POST /api/filament/invoices/review/found` for the same review a parsed file gets (with `vendor` null). 422 with `code` `no_purchase` or `no_items` means the model read the file and found no invoice, and the backup is not asked. 409 `no_model` means there is no such choice. A failure is 502 with a `code`, the ones above or `file_refused` (the model did not take the file), `unreadable_answer`, `usage_limit`, `plan_not_shared` or `sign_in_again`, and `backup`, whether a backup is left to try. The file is never stored or logged.
 
+The Host [reads provider events](../../crates/ai/src/ai/reach/events.rs) as they arrive.
+The same byte and time limits cover the whole stream, not each event separately.
+For ChatGPT invoice reading, only a complete `response.completed` event supplies the answer.
+An incomplete response, malformed event or disconnect before the terminal event fails the read.
+The Host closes its upstream request at the first terminal event or on cancellation;
+it does not keep reading in a background task. This does not guarantee a provider refunds usage.
+
 `POST /api/ai/chatgpt/sign-in/finish` answers 422 with `code: wrong_address` when the pasted address is incomplete or is not the expected callback. The explanation still tells the person what to paste. An expired or refused sign-in retains its 502 response with `sign_in_expired` or `sign_in_refused`. None of these responses saves a connection.
 
 ## Walkthrough

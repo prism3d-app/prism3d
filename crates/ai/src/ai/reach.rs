@@ -349,16 +349,15 @@ pub(super) async fn read(
     most_bytes: usize,
 ) -> Result<Answer, Failure> {
     let status = response.status();
-    let streamed = events::streamed(response.headers());
+    if status.is_success() && events::streamed(response.headers()) {
+        return events::answer(response, most_bytes).await;
+    }
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(unreached::request)? {
-        body.extend_from_slice(&chunk);
-        if body.len() > most_bytes {
+        if chunk.len() > most_bytes - body.len() {
             return unread(status);
         }
-    }
-    if streamed {
-        return events::answer(status, &body);
+        body.extend_from_slice(&chunk);
     }
     let body = match serde_json::from_slice(&body) {
         Ok(body) => body,
