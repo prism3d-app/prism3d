@@ -43,7 +43,12 @@ test("the one-shot worker transfers only the bounded draw packet and classifies 
     const first = result.path.lines[0];
     if (!first) throw new Error("Missing drawn line");
     expect(first.points).toEqual(new Float32Array([0, 0, 1, 12, 0, 1]));
-    expect(transfer).toEqual([result.path.heights.buffer, first.points.buffer, first.ends.buffer]);
+    expect(transfer).toEqual([
+      result.path.heights.buffer,
+      first.points.buffer,
+      first.ends.buffer,
+      first.ordinals.buffer,
+    ]);
     expect(await read(new Oversized())).toEqual({ result: { status: "toolpath-large" }, transfer: [] });
     expect(await read(new Unreadable(new RangeError("allocation refused")))).toEqual({
       result: { status: "capacity" },
@@ -62,7 +67,7 @@ test("the one-shot worker transfers only the bounded draw packet and classifies 
     expect([...heights]).toEqual([0.25, 0.45]);
     expect(server.transfer).toEqual([
       heights.buffer,
-      ...lines.flatMap(({ points, ends }) => [points.buffer, ends.buffer]),
+      ...lines.flatMap(({ points, ends, ordinals }) => [points.buffer, ends.buffer, ordinals.buffer]),
     ]);
     expect(await read({ kind: "server-orca-u1", file: "not a blob" })).toEqual({
       result: { status: "failed" },

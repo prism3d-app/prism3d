@@ -21,6 +21,38 @@ slicer-page .slicer-page-path-view {
   position: relative;
   display: grid;
   min-width: 0;
+  container-type: inline-size;
+}
+
+slicer-page .slicer-page-path-moves {
+  position: absolute;
+  z-index: 1;
+  inset-inline: var(--space-16);
+  inset-block-end: calc(var(--space-48) + var(--space-32));
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-secondary);
+}
+
+slicer-page .slicer-page-path-move-slider {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* Leave room for the camera controls when the viewport is narrow enough for them to wrap. */
+@container (max-width: 27rem) {
+  slicer-page .slicer-page-path-moves {
+    inset-block-end: calc(2 * var(--space-48) + var(--space-16));
+  }
 }
 
 slicer-page .slicer-page-path-layers {

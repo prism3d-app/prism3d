@@ -22,6 +22,8 @@ G0 Z0.4
 G0 X15 Y25
 ;FEATURE: Top surface
 G1 X${right - 5} E1
+G0 X15 Y28
+G1 X${right - 5} E1
 `;
 }
 
@@ -106,6 +108,7 @@ async function inspectPath(page: Page, revisionHref: string, info: TestInfo) {
   await canvas.press("1");
   await page.getByRole("button", { name: "Fit", exact: true }).click();
   const camera = await view.evaluate((element: ViewportView) => element.camera);
+  await inspectMoves(page, view);
   const all = await pathColors(canvas);
   expect(all.orange).toBeGreaterThan(30);
   expect(all.purple).toBeGreaterThan(10);
@@ -124,6 +127,23 @@ async function inspectPath(page: Page, revisionHref: string, info: TestInfo) {
   expect(lower.purple).toBe(0);
   await canvas.press("ArrowRight");
   await expect(slider).toHaveValue("1");
+}
+
+async function inspectMoves(page: Page, view: Locator) {
+  const move = page.getByRole("slider", { name: "Deposited move" });
+  await expect(move).toBeInViewport();
+  const controls = await page.getByRole("group", { name: "Camera controls" }).boundingBox();
+  const slider = await move.boundingBox();
+  if (!controls || !slider) throw new Error("Missing move or camera controls");
+  expect(slider.y + slider.height).toBeLessThanOrEqual(controls.y);
+  await expect(move).toHaveValue("2");
+  await move.press("Home");
+  await expect(move).toHaveValue("1");
+  expect(await view.evaluate((element: ViewportView) => element.bodies.map(({ linePrefix }) => linePrefix))).toEqual([
+    4, 1,
+  ]);
+  await move.press("End");
+  await expect(move).toHaveValue("2");
 }
 
 /** Uses the released Projects chooser and original read endpoint, saving a new sibling while the GET waits. */
