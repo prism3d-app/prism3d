@@ -31,7 +31,7 @@ pub async fn answer(response: Response, most_bytes: usize) -> Result<Answer, Fai
     let mut events = Events::new(response, most_bytes);
     loop {
         let data = events.next().await?;
-        let event = serde_json::from_str(&data).map_err(|_| Failure::Reply)?;
+        let event = serde_json::from_str(&data).map_err(|_invalid_json| Failure::Reply)?;
         if let Some(answer) = ending(event)? {
             return Ok(answer);
         }
@@ -130,7 +130,7 @@ impl Decoder {
                 return Ok(None);
             }
         }
-        let mut line = std::str::from_utf8(&self.line).map_err(|_| Failure::Reply)?;
+        let mut line = std::str::from_utf8(&self.line).map_err(|_invalid_utf8| Failure::Reply)?;
         if !self.started {
             line = line.strip_prefix('\u{feff}').unwrap_or(line);
             self.started = true;
