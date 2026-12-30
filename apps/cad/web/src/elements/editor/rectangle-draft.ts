@@ -9,6 +9,10 @@ type Rectangle = Extract<SizedInput, { shape: "rectangle" }>;
 export function editedSize(input: SizedInput, field: Field, value: string): SizedInput {
   if (input.shape !== "rectangle") return { ...input, [field]: value };
   if (field !== "width" && field !== "height") return input.anchor ? input : { ...input, [field]: value };
+  return drive(input, field, value);
+}
+
+function drive(input: Rectangle, field: "width" | "height", value: string): Rectangle {
   const { driving, ...rest } = input;
   const other = field === "width" ? "height" : "width";
   const keep = driving === other || driving === "both";
@@ -46,6 +50,16 @@ export const movable = (input: Rectangle) =>
 export function changeAnchor(input: Rectangle): Rectangle {
   const { anchor, ...rest } = input;
   return anchor ? rest : { ...rest, anchor: "origin", x: "0 mm", y: "0 mm" };
+}
+
+export function originInView([left, top, width, height]: Draft["area"], shape: ReturnType<typeof readSketch>) {
+  return (
+    shape?.shape === "rectangle" &&
+    left <= 0 &&
+    top <= -shape.height &&
+    left + width >= shape.width &&
+    top + height >= 0
+  );
 }
 
 /** Resolve each frame from the original corner, never from a rounded preview. */

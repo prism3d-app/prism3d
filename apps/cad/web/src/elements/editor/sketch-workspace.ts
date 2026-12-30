@@ -6,7 +6,7 @@ import type { OpenDesign } from "../../open/open-design";
 import { readSketch } from "../../sketch/sketch";
 import { guidesOf } from "./construction-guides";
 import { projectedOf } from "./projection-source";
-import { changeAnchor, editedSize, freedom, movable, opposite, translated } from "./rectangle-draft";
+import { changeAnchor, editedSize, freedom, movable, opposite, originInView, translated } from "./rectangle-draft";
 import { sketchForm } from "./sketch-controls";
 import type { FaceOutline } from "./sketch-face";
 import { atPoint, byPoints, type Corner, type Field, type SizedInput, unitInput } from "./sketch-input";
@@ -87,15 +87,24 @@ function pickSize(draft: Draft, first: Corner, point: Corner, show: Show) {
   show(placedSize(draft, sized), sized.shape === "rectangle" ? undefined : ".cad-editor-sketch-confirm");
 }
 
+function startPick(draft: Draft, point: Corner, show: Show) {
+  const { input, base } = draft;
+  if (input.shape === "rectangle" && (draft.placed || !movable(input) || resolveSketch(draft))) return;
+  const beforePick = input.shape === "rectangle" ? input : undefined;
+  show({
+    ...draft,
+    input: atPoint(input, point, base.design.units),
+    first: point,
+    beforePick,
+    placed: false,
+    issue: undefined,
+  });
+}
+
 function pickPoint(draft: Draft, point: Corner, show: Show) {
   const { first, slotEnd, input, base } = draft;
   const { units } = base.design;
-  if (!first) {
-    if (input.shape === "rectangle" && (draft.placed || !movable(input) || resolveSketch(draft))) return;
-    const beforePick = input.shape === "rectangle" ? input : undefined;
-    show({ ...draft, input: atPoint(input, point, units), first: point, beforePick, placed: false, issue: undefined });
-    return;
-  }
+  if (!first) return startPick(draft, point, show);
   if (input.shape === "slot" && !slotEnd) {
     const aligned = slotAxis(input, first, point, units);
     if (aligned) show({ ...draft, input: aligned, slotEnd: point, hover: undefined, issue: undefined });
@@ -112,14 +121,7 @@ export function sizedActions(current: () => Draft | undefined, show: Show) {
       if (!draft || draft.pending || draft.input.shape !== "rectangle") return;
       const input = changeAnchor(draft.input);
       const shape = resolveSketch({ ...draft, input });
-      const [left, top, width, height] = draft.area;
-      const visible =
-        shape?.shape === "rectangle" &&
-        left <= 0 &&
-        top <= -shape.height &&
-        left + width >= shape.width &&
-        top + height >= 0;
-      const area = visible ? draft.area : sheetArea(shape);
+      const area = originInView(draft.area, shape) ? draft.area : sheetArea(shape);
       show({ ...draft, input, area, moving: undefined, issue: undefined }, ".cad-editor-sketch-anchor");
     },
     drag(delta: Corner | undefined, done: boolean) {

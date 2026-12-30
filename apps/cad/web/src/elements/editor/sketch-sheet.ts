@@ -111,7 +111,7 @@ export function sketchSheet(sheet: Sheet) {
       @pointercancel=${cancel} @lostpointercapture=${cancel}>
       ${grid(area)}
       ${drawing(sheet)}
-      ${sheet.rectangle && sheet.shape?.shape === "rectangle" ? rectangleDimensions(sheet.shape, sheet.rectangle, area) : nothing}
+      ${rectangleDimensions(sheet)}
     </svg>
     <p class="cad-editor-sketch-axes-key">Across: ${across} · Up: ${up}</p>`;
 }

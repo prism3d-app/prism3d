@@ -33,14 +33,18 @@ export const tools = {
   curve: "Bézier curve",
 } as const;
 
+function outlineVersion(input: SketchInput) {
+  if (input.shape === "path" && input.segments.some(({ kind }) => kind === "bezier")) return BEZIER_SKETCH_VERSION;
+  return "rounds" in input && input.rounds?.length ? ROUND_SKETCH_VERSION : 0;
+}
+
 /** The first sketch version that can save what was drawn. */
 function neededVersion(input: SketchInput) {
   if (input.shape === "rectangle" && (input.driving || input.anchor)) return RECTANGLE_CONSTRAINT_VERSION;
   if (input.projections?.length) return PROJECTION_SKETCH_VERSION;
   if (input.construction?.length) return CONSTRUCTION_SKETCH_VERSION;
   if (input.placement) return PLANE_SKETCH_VERSION;
-  if (input.shape === "path" && input.segments.some(({ kind }) => kind === "bezier")) return BEZIER_SKETCH_VERSION;
-  return "rounds" in input && input.rounds?.length ? ROUND_SKETCH_VERSION : 0;
+  return outlineVersion(input);
 }
 
 export function sketchCommand(input: SketchInput, design: Design, step?: Step) {

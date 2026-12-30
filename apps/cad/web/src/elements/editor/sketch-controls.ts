@@ -125,25 +125,8 @@ function anchorControl(input: Rectangle, { pending, anchor }: SketchForm) {
     </div>`;
 }
 
-export function sketchForm(options: SketchForm) {
-  const {
-    sketch,
-    units,
-    pickedCorner,
-    pickedAxis,
-    overallLength,
-    pending,
-    issue,
-    input,
-    fit,
-    canFit,
-    placing,
-    submit,
-    cancel,
-  } = options;
+function sizeFields({ sketch, input, units, pending }: SketchForm) {
   const [x, y] = sketch.face || sketch.placement ? ["U", "V"] : planeAxes[sketch.plane];
-  const name = tools[sketch.shape];
-  const rectangle = sketch.shape === "rectangle" && !placing && canFit ? sketch : undefined;
   const anchored = sketch.shape === "rectangle" && !!sketch.anchor;
   const position = sketch.shape === "rectangle" ? "Corner" : "Center";
   const labels = {
@@ -161,12 +144,7 @@ export function sketchForm(options: SketchForm) {
   const change = (field: Field, { currentTarget }: Event) => {
     if (currentTarget instanceof HTMLInputElement) input(field, currentTarget.value);
   };
-  return html`
-    <form class="cad-editor-sketch-card" aria-label=${name} @submit=${submit}
-      data-definition=${rectangle ? definition(rectangle) : nothing}>
-      <h2 class="cad-editor-sketch-title" aria-live="polite">${rectangle ? freedom(rectangle) : name}</h2>
-      <p class="cad-editor-sketch-note">${rectangle ? rectangleHint(rectangle) : drawingHint(sketch, pickedCorner, pickedAxis)}</p>
-      <div class="cad-editor-sketch-fields">
+  return html`<div class="cad-editor-sketch-fields">
         ${repeat(
           fields[sketch.shape],
           (field) => field,
@@ -176,8 +154,37 @@ export function sketchForm(options: SketchForm) {
               ?disabled=${pending || (anchored && (field === "x" || field === "y"))} @input=${(event: Event) => change(field, event)}>
           </label>`,
         )}
-      </div>
-      ${rectangle ? anchorControl(rectangle, options) : nothing}
+      </div>`;
+}
+
+function sizeSummary(options: SketchForm) {
+  const { sketch, placing, canFit, pickedCorner, pickedAxis } = options;
+  if (sketch.shape === "rectangle" && !placing && canFit) {
+    return {
+      title: freedom(sketch),
+      hint: rectangleHint(sketch),
+      state: definition(sketch),
+      anchor: anchorControl(sketch, options),
+    };
+  }
+  return {
+    title: tools[sketch.shape],
+    hint: drawingHint(sketch, pickedCorner, pickedAxis),
+    state: nothing,
+    anchor: nothing,
+  };
+}
+
+export function sketchForm(options: SketchForm) {
+  const { sketch, units, overallLength, pending, issue, fit, canFit, placing, submit, cancel } = options;
+  const name = tools[sketch.shape];
+  const { title, hint, state, anchor } = sizeSummary(options);
+  return html`
+    <form class="cad-editor-sketch-card" aria-label=${name} @submit=${submit} data-definition=${state}>
+      <h2 class="cad-editor-sketch-title" aria-live="polite">${title}</h2>
+      <p class="cad-editor-sketch-note">${hint}</p>
+      ${sizeFields(options)}
+      ${anchor}
       ${slotLength(sketch.shape, overallLength, units)}
       ${issue ? html`<p class="cad-editor-sketch-error" role="alert">${issue}</p>` : nothing}
       <div class="cad-editor-sketch-actions">

@@ -25,6 +25,8 @@ export function pointOnSheet(rect: Bounds, area: Sheet["area"], x: number, y: nu
 // Lit updates the event handlers during a drag, but the SVG holding capture stays the same.
 const starts = new WeakMap<Element, { readonly id: number; readonly point: Corner }>();
 
+const primaryPress = ({ isPrimary, button }: PointerEvent) => isPrimary && button === 0;
+
 export function sheetPointer({ area, shape, rectangle, sizeOnRelease, click, move }: Sheet) {
   const from = ({ currentTarget, clientX, clientY }: MouseEvent) =>
     currentTarget instanceof Element
@@ -36,11 +38,11 @@ export function sheetPointer({ area, shape, rectangle, sizeOnRelease, click, mov
   };
 
   function capture(event: PointerEvent) {
-    const { currentTarget, pointerId, isPrimary, button } = event;
-    if (!isPrimary || button !== 0 || !(currentTarget instanceof Element) || starts.has(currentTarget)) return;
+    const { currentTarget, pointerId } = event;
+    if (!primaryPress(event) || !(currentTarget instanceof Element) || starts.has(currentTarget)) return;
     if (sizeOnRelease) {
       currentTarget.setPointerCapture(pointerId);
-    } else if (rectangle?.drag && shape?.shape === "rectangle") {
+    } else if (rectangle?.drag && shape) {
       const position = from(event);
       if (!position || !inside(shape, position.point, position.scale)) return;
       currentTarget.setPointerCapture(pointerId);
@@ -63,7 +65,7 @@ export function sheetPointer({ area, shape, rectangle, sizeOnRelease, click, mov
     pick,
     capture,
     release(event: PointerEvent) {
-      if (sizeOnRelease && event.isPrimary && event.button === 0) pick(event);
+      if (sizeOnRelease && primaryPress(event)) pick(event);
       else drag(event, from(event)?.point, true);
     },
     hover(event: PointerEvent) {

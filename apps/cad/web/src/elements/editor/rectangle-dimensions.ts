@@ -16,11 +16,9 @@ function corners({ x, y, width, height }: Rectangle, radius: number, anchored: b
 }
 
 /** Measure the original extents, even when a corner has been trimmed to an arc. */
-export function rectangleDimensions(
-  shape: Rectangle,
-  { units, label, anchored }: NonNullable<Sheet["rectangle"]>,
-  [left, , span, rise]: Sheet["area"],
-) {
+export function rectangleDimensions({ shape, rectangle, area: [left, , span, rise] }: Sheet) {
+  if (!rectangle || shape?.shape !== "rectangle") return nothing;
+  const { units, label, anchored } = rectangle;
   const { x, y, width, height } = shape;
   const top = -y - height;
   const right = x + width;
