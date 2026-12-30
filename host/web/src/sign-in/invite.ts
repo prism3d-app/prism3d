@@ -36,7 +36,7 @@ type State =
 export function trustedWorkshop(address: string | undefined, here: URL | Location) {
   if (address !== here.origin) return false;
   if (here.protocol === "https:") return true;
-  const local = here.hostname === "localhost" || here.hostname === "[::1]" || /^127(\.\d+){3}$/.test(here.hostname);
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(here.hostname);
   return here.protocol === "http:" && local;
 }
 

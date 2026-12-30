@@ -97,7 +97,8 @@ function clockOffset(response: Response) {
 type WorkshopLocation = Pick<Location, "origin" | "protocol" | "hostname">;
 
 function workshopLink(link: string | null, code: string, { origin, protocol, hostname }: WorkshopLocation) {
-  if (protocol !== "https:" && !(protocol === "http:" && hostname === "localhost")) return null;
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
+  if (protocol !== "https:" && !(protocol === "http:" && local)) return null;
   // Compare the original bytes, not a normalized pathname, and only ever return the Host's value.
   return link?.startsWith(origin) && link.slice(origin.length) === `/login/invite#${code}` ? link : null;
 }

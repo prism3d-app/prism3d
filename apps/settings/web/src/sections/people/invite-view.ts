@@ -22,6 +22,12 @@ function stillPending(invite: NewInvite, list: Roster | undefined, now: number) 
   return !list || list.invites.some((row) => row.id === invite.id && row.deadline > now);
 }
 
+function lostAccess(value: ReadValue<Roster> | undefined) {
+  return (
+    value?.status === "failed" && value.error instanceof SettingsReadError && [401, 403].includes(value.error.status)
+  );
+}
+
 export class Invitations {
   private issuing: { focus: Element | null } | undefined;
   private shown: NewInvite | undefined;
@@ -74,14 +80,11 @@ export class Invitations {
   }
 
   update(visible: boolean, value: ReadValue<Roster> | undefined) {
-    if (!visible || this.host.ownerDocument.hidden) return this.reset();
-    const failed = value?.status === "failed";
-    if (failed && value.error instanceof SettingsReadError && [401, 403].includes(value.error.status))
-      return this.reset();
+    if (!visible || this.host.ownerDocument.hidden || lostAccess(value)) return this.reset();
 
     const now = Date.now();
     if (this.shown && !stillPending(this.shown, currentRoster(value), now)) this.reset();
-    this.schedule(now, value?.status === "ready" || failed ? value.data : undefined);
+    this.schedule(now, value?.status === "ready" || value?.status === "failed" ? value.data : undefined);
   }
 
   private schedule(now: number, list: Roster | undefined) {

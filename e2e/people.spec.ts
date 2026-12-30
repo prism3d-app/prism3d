@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page, type Response, test } from "@playwright/test";
+import { type Browser, expect, type Locator, type Page, type Response, test } from "@playwright/test";
 import { joinWorkshop, suspendUser } from "./owner-passkey";
 import { expectUnauthorized, holdsPasskeys, signIn } from "./sign-in";
 
@@ -173,12 +173,8 @@ test("an invitation never signs out the current person without confirmation", as
   await expectUnauthorized(page.request, [peoplePath]);
 });
 
-test("withdrawing an invitation while the recipient creates a passkey cancels enrollment", async ({
-  page,
-  browser,
-}) => {
-  const { link, id } = await issueLink(page);
-  const visitor = await browser.newPage({ baseURL: new URL(page.url()).origin });
+async function expectInterruptedJoin(browser: Browser, link: string, interrupt: () => Promise<void>) {
+  const visitor = await browser.newPage({ baseURL: new URL(link).origin });
   try {
     await holdsPasskeys(visitor);
     await visitor.goto("/login");
@@ -186,9 +182,8 @@ test("withdrawing an invitation while the recipient creates a passkey cancels en
     await visitor.getByRole("textbox", { name: "Your name" }).fill("Kai");
     const finish = "/login/passkey/join";
     await visitor.route(`**${finish}`, async (route) => {
-      // The prompt has succeeded; withdraw before the Host can commit the new profile.
-      const withdrawn = await page.request.delete(`${invitesPath}/${id}`);
-      expect(withdrawn.status()).toBe(204);
+      // The prompt has succeeded, but the Host hasn't committed the new profile yet.
+      await interrupt();
       await route.continue();
     });
     const result = visitor.waitForResponse(responseTo("POST", finish));
@@ -197,9 +192,48 @@ test("withdrawing an invitation while the recipient creates a passkey cancels en
     await expect(visitor.getByRole("alert")).toHaveAttribute("data-error", "invite_unavailable");
     await expect(visitor.getByRole("textbox")).toHaveCount(0);
     await expectUnauthorized(visitor.request, [peoplePath]);
-    expect(await pending(page, id)).toBe(false);
   } finally {
     await visitor.close();
+  }
+}
+
+test("withdrawing an invitation while the recipient creates a passkey cancels enrollment", async ({
+  page,
+  browser,
+}) => {
+  const { link, id } = await issueLink(page);
+  await expectInterruptedJoin(browser, link, async () => {
+    const withdrawn = await page.request.delete(`${invitesPath}/${id}`);
+    expect(withdrawn.status()).toBe(204);
+  });
+  expect(await pending(page, id)).toBe(false);
+});
+
+test("demoting the inviter while the recipient creates a passkey cancels enrollment", async ({ page, browser }) => {
+  await signIn(page);
+  const inviter = await browser.newPage({ baseURL: new URL(page.url()).origin });
+  try {
+    const { profile, version } = await joinWorkshop(page, inviter, "Remy", "/settings");
+    const path = `${peoplePath}/${profile}/access`;
+    await inviter.goto("about:blank");
+    const promoted = await page.request.put(path, { data: { role: "admin", suspended: false, version } });
+    expect(promoted.status()).toBe(204);
+    await inviter.goto("/login?next=/settings");
+    await inviter.getByRole("button", { name: "Sign in with a passkey" }).click();
+    await expect(inviter).toHaveURL("/settings");
+    const created = await inviter.request.post(invitesPath);
+    expect(created.status()).toBe(201);
+    const { link, id } = await created.json();
+    await expectInterruptedJoin(browser, link, async () => {
+      const demoted = await page.request.put(path, {
+        data: { role: "user", suspended: false, printer_ids: [], version: version + 1 },
+      });
+      expect(demoted.status()).toBe(204);
+    });
+    expect(await pending(page, id)).toBe(false);
+    await expectUnauthorized(inviter.request, [peoplePath]);
+  } finally {
+    await inviter.close();
   }
 });
 

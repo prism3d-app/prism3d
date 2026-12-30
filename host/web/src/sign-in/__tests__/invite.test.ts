@@ -12,6 +12,7 @@ const choices = { address: location.origin, passkeys: true, providers: [], setup
 test.each([
   ["http://localhost:8080", true],
   ["http://127.0.0.1:8080", true],
+  ["http://127.0.0.2:8080", false],
   ["http://[::1]:8080", true],
   ["https://workshop.example:8080", true],
   ["http://localhost.example", false],

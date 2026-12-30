@@ -137,7 +137,9 @@ test.each([
   { origin: "https://workshop.example:8443", allowed: true },
   { origin: "http://localhost:8080", allowed: true },
   { origin: "http://localhost.example", allowed: false },
-  { origin: "http://127.0.0.1", allowed: false },
+  { origin: "http://127.0.0.1", allowed: true },
+  { origin: "http://[::1]:8080", allowed: true },
+  { origin: "http://127.0.0.2", allowed: false },
 ])("a same-origin link on $origin is shareable: $allowed", async ({ origin, allowed }) => {
   const candidate = `${origin}/login/invite#${code}`;
   const invite = await newInvite(reply({ ...issued, link: candidate }), new URL(origin));
