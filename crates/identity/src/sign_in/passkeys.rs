@@ -251,26 +251,31 @@ async fn make_profile(
     headers: &HeaderMap,
     made: Made<(Uuid, String, Uuid)>,
 ) -> Result<Option<Issued>, IssueError> {
-    let (code, name, profile) = made.asked;
+    let (code, name, profile) = &made.asked;
     let mut change = state.pool.begin().await?;
-    if !profiles::join(&mut change, code, profile, &name).await? {
+    if !profiles::join(&mut change, *code, *profile, name).await? {
         return Ok(None);
     }
-    commit_registration(state, headers, change, profile, &made.passkey, &made.label).await
+    commit_registration(state, headers, change, *profile, &made, None).await
 }
 
 /// For both local and provider-first enrollment the new session belongs to
 /// the passkey. No profile, link or code consumption survives a failed issue.
-async fn commit_registration(
+async fn commit_registration<T>(
     state: &AppState,
     headers: &HeaderMap,
     mut change: prism3d_host_db::Transaction<'_>,
     profile: Uuid,
-    passkey: &Passkey,
-    label: &str,
+    made: &Made<T>,
+    confirmation_expiry: Option<u64>,
 ) -> Result<Option<Issued>, IssueError> {
-    let id = passkey_store::add(&mut change, profile, passkey, label).await?;
+    let id = passkey_store::add(&mut change, profile, &made.passkey, &made.label).await?;
     let issued = session::issue(state, headers, &mut change, Way::Passkey(id), profile, 0).await?;
+    // Even session issuance can wait for a lock. A fresh challenge must not
+    // extend the provider confirmation while the transaction is in flight.
+    if confirmation_expiry.is_some_and(|expiry| !super::cookie::brief_is_live(expiry)) {
+        return Ok(None);
+    }
     change.commit().await?;
     Ok(Some(issued))
 }

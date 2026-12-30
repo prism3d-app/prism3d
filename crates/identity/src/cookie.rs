@@ -166,7 +166,12 @@ pub(crate) fn open_brief_with_expiry<T: for<'a> Deserialize<'a>>(
     sealed: &str,
 ) -> Option<(T, u64)> {
     let brief: Brief<T> = open(key, sealed)?;
-    (brief.exp > now()).then_some((brief.value, brief.exp))
+    brief_is_live(brief.exp).then_some((brief.value, brief.exp))
+}
+
+/// Recheck the original deadline after waiting for a transaction or lock.
+pub(crate) fn brief_is_live(expiry: u64) -> bool {
+    now() < expiry
 }
 
 #[cfg(test)]

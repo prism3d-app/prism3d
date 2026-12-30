@@ -1,6 +1,6 @@
 import { afterEach, expect, mock, test } from "bun:test";
 import { setImmediate } from "node:timers/promises";
-import { screen, waitFor } from "@testing-library/dom";
+import { isInaccessible, screen, waitFor } from "@testing-library/dom";
 import { fakeApi, resetFakeApi } from "../../../../../shared/web/__tests__/fake-api";
 import type { SignInChoices } from "../flow";
 import { mountSignIn } from "../mount";
@@ -87,7 +87,16 @@ test.each(["origin", "insecure", "unsupported", "no-create"])(
     expect(screen.queryAllByRole("textbox")).toEqual([]);
     expect(screen.queryAllByRole("button")).toEqual([]);
     expect(screen.queryAllByRole("link")).toEqual([]);
-    expect(screen.getByRole("status")).toBeInstanceOf(HTMLElement);
+    const notice = screen.getByRole("status");
+    const guidance = Array.from(notice.children, (part) => ({
+      consequence: part.getAttribute("data-consequence"),
+      recovery: part.getAttribute("data-recovery"),
+      readable: !isInaccessible(part) && !!part.textContent?.trim(),
+    }));
+    expect(guidance).toEqual([
+      { consequence: "setup-code-unused", recovery: null, readable: true },
+      { consequence: null, recovery: "open-secure-address-on-personal-device", readable: true },
+    ]);
     expect(api.sent("POST", options)).toEqual([]);
     expect(api.navigations()).toEqual([]);
   },

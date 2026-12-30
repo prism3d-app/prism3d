@@ -14,7 +14,7 @@ use super::{
 };
 use crate::app::{AppState, see_other};
 use crate::browser_sessions::{IssueError, Issued};
-use crate::cookie::{Join, open_brief, safe_next, seal_brief};
+use crate::cookie::{Join, open_brief_with_expiry, safe_next, seal_brief};
 use crate::cookie_headers::{SETUP_COOKIE, named_cookie, setup_cookie};
 use crate::profiles::{self, Admission, Arrival};
 use crate::sign_in::{
@@ -75,22 +75,30 @@ fn stale() -> Response {
     refused(StatusCode::CONFLICT, "code")
 }
 
-fn proof<'a>(
-    state: &'a AppState,
-    headers: &HeaderMap,
-) -> Result<(Confirmation, &'a Provider), Response> {
+struct Proof<'a> {
+    pending: Confirmation,
+    provider: &'a Provider,
+    expires: u64,
+}
+
+fn proof<'a>(state: &'a AppState, headers: &HeaderMap) -> Result<Proof<'a>, Response> {
     if !same_origin(&state.public_url, headers) {
         return Err(refused(StatusCode::FORBIDDEN, "denied"));
     }
     let cookie = named_cookie(headers, SETUP_COOKIE).ok_or_else(stale)?;
-    let pending: Confirmation = open_brief(&state.session_key, &cookie).ok_or_else(stale)?;
+    let (pending, expires) =
+        open_brief_with_expiry::<Confirmation>(&state.session_key, &cookie).ok_or_else(stale)?;
     if pending.origin != state.public_url {
         return Err(stale());
     }
     let provider = configured(&state.providers, pending.provider)
         .filter(|provider| provider.issuer() == pending.issuer)
         .ok_or_else(stale)?;
-    Ok((pending, provider))
+    Ok(Proof {
+        pending,
+        provider,
+        expires,
+    })
 }
 
 #[derive(Deserialize)]
@@ -104,7 +112,7 @@ pub(super) async fn options(
     headers: HeaderMap,
     Json(request): Json<Request>,
 ) -> Result<Response, Response> {
-    let (pending, _) = proof(&state, &headers)?;
+    let pending = proof(&state, &headers)?.pending;
     if request.setup != pending.id
         || !profiles::current_setup(&state.pool, pending.code)
             .await
@@ -131,13 +139,13 @@ pub(super) async fn complete(
     headers: HeaderMap,
     Json(body): Json<MadeBody>,
 ) -> Result<Response, Response> {
-    let (pending, provider) = proof(&state, &headers)?;
+    let proof = proof(&state, &headers)?;
     let made = made(&state, &headers, body, |ceremony| match ceremony {
-        Ceremony::ProviderSetup { setup, .. } if setup == pending.id => Some(pending),
+        Ceremony::ProviderSetup { setup, .. } if setup == proof.pending.id => Some(proof),
         _ => None,
     })
     .await?;
-    let issued = save(&state, &headers, provider, made)
+    let issued = save(&state, &headers, made)
         .await
         .map_err(|error| failed("configured provider setup", &error))?
         .ok_or_else(stale)?;
@@ -150,10 +158,13 @@ pub(super) async fn complete(
 async fn save(
     state: &AppState,
     headers: &HeaderMap,
-    provider: &Provider,
-    made: Made<Confirmation>,
+    made: Made<Proof<'_>>,
 ) -> Result<Option<Issued>, IssueError> {
-    let pending = made.asked;
+    let Proof {
+        pending,
+        provider,
+        expires,
+    } = &made.asked;
     let arrival = Arrival {
         issuer: provider.issuer(),
         subject: &pending.subject,
@@ -167,5 +178,8 @@ async fn save(
     else {
         return Ok(None);
     };
-    super::commit_registration(state, headers, tx, profile, &made.passkey, &made.label).await
+    super::commit_registration(state, headers, tx, profile, &made, Some(*expires)).await
 }
+
+#[cfg(test)]
+mod tests;

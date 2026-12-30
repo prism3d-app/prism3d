@@ -153,12 +153,11 @@ async fn proof_and_registration_are_bound_to_the_same_setup_even_across_two_tabs
     let mut statuses = [left.status().as_u16(), right.status().as_u16()];
     statuses.sort_unstable();
     assert_eq!(statuses, [204, 409]);
-    assert!(
-        !first
-            .complete(&app, &a, &answer_a)
-            .await
-            .status()
-            .is_success()
+    let replay = first.complete(&app, &a, &answer_a).await;
+    assert_eq!(replay.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        replay.json::<Value>().await.unwrap(),
+        json!({"error": "denied"})
     );
     let counts: (i64, i64, i64, i64) = sqlx::query_as(
         "select (select count(*) from profiles where workshop_role='admin'),

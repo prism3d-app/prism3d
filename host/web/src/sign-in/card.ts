@@ -60,8 +60,8 @@ export function setupUnavailable(product: Product) {
     <h1>Set up ${installation}</h1>
     <p>Use a browser that supports passkeys to finish setup.</p>
     <div class="setup-notice" role="status">
-      <strong>The setup code has not been used</strong>
-      <p>
+      <strong data-consequence="setup-code-unused">The setup code has not been used</strong>
+      <p data-recovery="open-secure-address-on-personal-device">
         Open ${product === "workshop" ? "the workshop" : installation}’s secure address on your own computer or phone.
         The server console shows the address.
       </p>
