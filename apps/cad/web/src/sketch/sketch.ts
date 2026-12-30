@@ -8,6 +8,7 @@ import type { LineCurve } from "../engine/profile";
 import { type CircleAt, readCircle } from "./circle";
 import { type LineAt, type LineShape, readLine } from "./line";
 import { type PathAt, type PathShape, readPath } from "./path";
+import { type PolygonAt, type PolygonShape, readPolygon } from "./polygon";
 import { type RectangleInput, readRectangle, rectangleInputOf, rectangleProfile } from "./rectangle";
 import { type CornerRound, readRounds, roundedCurves } from "./round";
 import { sketchSteps } from "./sketch-steps";
@@ -21,10 +22,11 @@ type RectangleSketch = RectangleInput & {
   readonly rounds?: readonly CornerRound<string>[];
 };
 export type SketchInput = FaceSupport &
-  (RectangleSketch | CircleAt<string> | LineAt<string> | PathAt<string> | SlotAt<string>);
+  (RectangleSketch | CircleAt<string> | LineAt<string> | PathAt<string> | SlotAt<string> | PolygonAt<string>);
 type SharpRectangle = NonNullable<ReturnType<typeof readRectangle>> & { readonly shape: "rectangle" };
 type RoundedRectangle = SharpRectangle & { readonly curves: readonly (LineCurve | ArcCurve)[] };
-type ResolvedSketch = SharpRectangle | RoundedRectangle | CircleAt<number> | LineShape | PathShape | SlotShape;
+type ResolvedSketch =
+  SharpRectangle | RoundedRectangle | CircleAt<number> | LineShape | PathShape | SlotShape | PolygonShape;
 export type SketchShape = FaceSupport & ResolvedSketch;
 
 /** Recognize all saved sketch versions without changing their formulas. */
@@ -68,6 +70,8 @@ function resolvedSketch(input: SketchInput, design: Design): ResolvedSketch | un
       return readCircle(input, design);
     case "slot":
       return readSlot(input, design);
+    case "polygon":
+      return readPolygon(input, design);
     case "line":
       return readLine(input, design);
     case "path":
