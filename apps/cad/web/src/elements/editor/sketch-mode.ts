@@ -2,11 +2,14 @@ import { html, nothing } from "lit";
 import type { Step } from "../../design/design";
 import type { OpenDesign } from "../../open/open-design";
 import { readSketch, type SketchInput } from "../../sketch/sketch";
+import { constructionStart } from "./construction-actions";
+import { type ConstructionDraft, startConstruction } from "./construction-draft";
+import { constructionTool } from "./construction-workspace";
 import { finishFocus, lineSizeFocus, lineStartFocus } from "./line-actions";
 import { blankLineFields, canExtend, emptyLine, type LineDraft, lineIn } from "./line-draft";
 import { pathField, pathFinish, pathStart } from "./path-actions";
 import { convertLine, emptyPath, type PathDraft, type PathTool, resetPath } from "./path-draft";
-import { type PlaneDraft, replacePlane } from "./plane-draft";
+import { type PlaneDraft, planeFocus, replacePlane } from "./plane-draft";
 import { planeTool } from "./plane-workspace";
 import { type RoundDraft, startRound } from "./round-draft";
 import { roundTool } from "./round-workspace";
@@ -78,16 +81,16 @@ export function sketchToolRow(
   draft: Drawing | undefined,
   switchTool: (shape: Tool) => void,
   cancel: () => void,
-  openRound: (mode: RoundDraft) => void,
-  openPlane: (mode: PlaneDraft) => void,
+  open: (mode: RoundDraft | PlaneDraft | ConstructionDraft, focus: string) => void,
 ) {
   const tools = drawingTools(draft);
   const row = drawingMode(activeTool(draft), tools.length ? switchTool : undefined, !!draft?.pending, cancel, tools);
   const round = draft && startRound(draft);
   const plane = draft && replacePlane(draft);
-  return html`${row}${round ? roundTool(() => openRound(round)) : nothing}${
-    plane ? planeTool(() => openPlane(plane)) : nothing
-  }`;
+  const construction = draft && startConstruction(draft);
+  return html`${row}${round ? roundTool(() => open(round, ".cad-round-choice")) : nothing}${
+    construction ? constructionTool(() => open(construction, constructionStart)) : nothing
+  }${plane ? planeTool(() => open(plane, planeFocus)) : nothing}`;
 }
 
 const activeTool = (draft: Drawing | undefined): Tool | undefined =>
@@ -116,7 +119,8 @@ export function changeTool(draft: Drawing, shape: Tool): Placed | undefined {
   return chain ?? drawing(draft.open, newSketch(shape, draft.input), draft.outline, undefined, tool);
 }
 
-function newSketch(shape: Tool, { plane, face, placement }: SketchInput) {
-  if (shape === "path" || shape === "curve") return emptyPath(plane, face, placement);
-  return shape === "line" ? emptyLine(plane, face, placement) : emptySketch(shape, plane, face, placement);
+function newSketch(shape: Tool, kept: SketchInput) {
+  const { plane, face } = kept;
+  if (shape === "path" || shape === "curve") return emptyPath(plane, face, kept);
+  return shape === "line" ? emptyLine(plane, face, kept) : emptySketch(shape, plane, face, kept);
 }

@@ -99,6 +99,24 @@ then choose **Place slot**. **Overall length** is the center spacing plus the wi
 Choose **Finish sketch** to save the closed outline. It is ready for Extrude or Cut without a
 separate close step. Select the sketch in **Steps** to change its dimensions.
 
+## Add construction lines
+
+A construction line is a straight guide you draw to line things up, such as a center line or a
+diagonal. CAD shows it dash-dotted and keeps it with the sketch, but it is never part of the
+outline. It can cross the outline or stop anywhere without stopping Extrude or Cut, and it makes
+no edge or face on a body.
+
+While a sketch is open, choose **Construction line**. Pick where the line starts and where it ends,
+or enter **Start X**, **Start Y**, **End X** and **End Y** and choose **Place construction line**.
+The positions accept formulas and parameters. Add as many as you need, up to 64 in a sketch, then
+choose **Done** to go back to drawing. The lines stay when you change the drawing tool.
+
+To change one, choose **Construction line**, then **Edit construction line** with its number. Change
+its positions and choose **Update construction line**, or choose **Remove construction line**.
+**Finish sketch** saves the lines with the rest of the sketch. A construction line needs a start
+and an end that are apart. If a parameter change brings them together, the sketch reports a
+problem in **Steps** until you edit or remove that line.
+
 ## Draw on an offset or tilted plane
 
 When you choose **Sketch**, you can move the base plane before you draw. Choose **XY**, **XZ**, or

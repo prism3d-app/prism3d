@@ -3,12 +3,15 @@ import type { Step } from "../../design/design";
 import type { DesignState } from "../../design/history";
 import type { OpenDesign } from "../../open/open-design";
 import { readSketch, type SketchInput, sketchInputOf } from "../../sketch/sketch";
+import { constructionActions } from "./construction-actions";
+import type { ConstructionDraft } from "./construction-draft";
+import { constructionWorkspace } from "./construction-workspace";
 import type { CadEditor } from "./editor";
 import { lineActions } from "./line-actions";
 import { lineWorkspace } from "./line-workspace";
 import { pathActions } from "./path-actions";
 import { pathWorkspace } from "./path-workspace";
-import { newPlane, type PlaneDraft, planeActions, planeFocus } from "./plane-draft";
+import { newPlane, type PlaneDraft, planeActions } from "./plane-draft";
 import { planeWorkspace } from "./plane-workspace";
 import { roundActions } from "./round-actions";
 import type { RoundDraft } from "./round-draft";
@@ -24,7 +27,11 @@ type Mode =
   | PlaneDraft
   | { readonly phase: "face"; readonly choice: FaceChoice; readonly open: OpenDesign; readonly base: DesignState }
   | Drawing
-  | RoundDraft;
+  | RoundDraft
+  | ConstructionDraft;
+
+/** Modes that change one part of the open sketch and then go back to it. */
+const subModes: Partial<Record<Mode["phase"], string>> = { round: "Round corner", construction: "Construction line" };
 
 function available(design: OpenDesign | undefined): design is OpenDesign {
   return !!design && !design.editing?.readOnly && !design.shown.unavailable && !design.shown.stopped;
@@ -58,6 +65,10 @@ export class CadSketch {
     (draft, focus) => this.#show(draft, focus),
   );
 
+  readonly #construction = constructionActions(
+    () => (this.#mode?.phase === "construction" ? this.#mode : undefined),
+    (mode, focus) => this.#show(mode, focus),
+  );
   readonly #placing = planeActions(() => (this.#mode?.phase === "plane" ? this.#mode : undefined), {
     design: () => (available(this.host.design) ? this.host.design.shown.state.design : undefined),
     begin: (input) => available(this.host.design) && this.#begin(this.host.design, input),
@@ -146,6 +157,7 @@ export class CadSketch {
     else if (this.#mode.phase === "path") this.#path.cancel();
     else if (this.#mode.phase === "round") this.#round.cancel();
     else if (this.#mode.phase === "plane") this.#placing.cancel();
+    else if (this.#mode.phase === "construction") this.#construction.cancel();
     else if (this.#mode.phase === "draw" && this.#mode.first) {
       this.#show({ ...this.#mode, first: undefined, slotEnd: undefined, hover: undefined });
     } else this.cancel();
@@ -198,17 +210,12 @@ export class CadSketch {
   }
 
   tool() {
-    if (this.#mode?.phase === "round")
-      return html`<span class="cad-editor-sketch-mode">Round corner</span>
+    const within = this.#mode && subModes[this.#mode.phase];
+    if (within)
+      return html`<span class="cad-editor-sketch-mode">${within}</span>
         <button type="button" class="chip" @click=${this.cancel}>Cancel sketch</button>`;
     if (this.#mode)
-      return sketchToolRow(
-        this.#drawing,
-        this.#tool,
-        this.cancel,
-        (round) => this.#show(round, ".cad-round-choice"),
-        (plane) => this.#show(plane, planeFocus),
-      );
+      return sketchToolRow(this.#drawing, this.#tool, this.cancel, (mode, focus) => this.#show(mode, focus));
     if (!available(this.host.design)) return nothing;
     return html`<button type="button" class="chip cad-sketch-start"
       ?disabled=${!this.canStart()} @click=${this.#start}>Sketch</button>`;
@@ -232,6 +239,7 @@ export class CadSketch {
     if (mode.phase === "line") return lineWorkspace(mode, this.#line);
     if (mode.phase === "path") return pathWorkspace(mode, this.#path);
     if (mode.phase === "round") return roundWorkspace(mode, this.#round);
+    if (mode.phase === "construction") return constructionWorkspace(mode, this.#construction);
     return drawWorkspace(mode, {
       ...this.#sizing,
       finish: this.#finish,

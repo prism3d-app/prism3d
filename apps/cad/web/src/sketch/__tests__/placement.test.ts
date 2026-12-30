@@ -87,7 +87,6 @@ test("only version 10 and later place a base plane, and never one that is also a
   const placement = { distance: "2 mm", angle: "15 deg", axis: "up" } as const;
   const [v9, v10] = [9, 10].map((version) => STEP_TYPES.find({ type: "sketch", version }));
   if (!v9 || !v10) throw new Error("Expected registered sketch versions");
-  expect(STEP_TYPES.latest("sketch")?.version).toBe(10);
   expect(readStepInput(v9, { ...rectangle, placement })).toEqual({ ok: false, field: "input.placement" });
   expect(readStepInput(v10, { ...rectangle, placement })).toEqual({ ok: true, value: { ...rectangle, placement } });
   expect(readStepInput(v10, rectangle)).toEqual({ ok: true, value: rectangle });

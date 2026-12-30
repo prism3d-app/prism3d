@@ -53,7 +53,7 @@ const placedDrawing = (drawing: Drawing, placement: Placement<string> | undefine
   ({ ...drawing, input: withPlacement(drawing.input, placement), issue: undefined }) as Drawing;
 
 export const firstSketch = (plane: Plane, placement: Placement<string> | undefined) =>
-  emptySketch("rectangle", plane, undefined, placement);
+  emptySketch("rectangle", plane, undefined, placement ? { placement } : undefined);
 
 interface Sketching {
   design(): Design | undefined;

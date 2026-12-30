@@ -5,7 +5,7 @@ import type { Plane } from "../../engine/engine";
 import type { LineCurve } from "../../engine/profile";
 import { type LineSegment, lineEnd, MAX_LINE_SEGMENTS } from "../../sketch/line";
 import { readSketch } from "../../sketch/sketch";
-import { type Corner, type LineInput, withUnit } from "./sketch-input";
+import { type Corner, type Kept, keptOf, type LineInput, withUnit } from "./sketch-input";
 import type { SketchDraft } from "./sketch-workspace";
 
 export type LineField = "length" | "angle";
@@ -23,11 +23,11 @@ export const blankLineFields = { length: "", angle: "" } as const;
 // Formula literals don't accept scientific notation. Keep pointer values without rounding to a grid.
 const decimal = new Intl.NumberFormat("en-US", { useGrouping: false, maximumSignificantDigits: 17 });
 
-export const emptyLine = (plane: Plane, face: LineInput["face"], placement?: LineInput["placement"]): LineInput => ({
+export const emptyLine = (plane: Plane, face: LineInput["face"], kept?: Kept): LineInput => ({
   shape: "line",
   plane,
   ...(face && { face }),
-  ...(placement && { placement }),
+  ...keptOf(kept),
   x: "",
   y: "",
   segments: [],
@@ -90,7 +90,7 @@ export function cancelLinePreview(draft: LineDraft): LineDraft | undefined {
   if (!input.segments.length && input.x)
     return {
       ...draft,
-      input: emptyLine(input.plane, input.face, input.placement),
+      input: emptyLine(input.plane, input.face, input),
       fields: blankLineFields,
       hover: undefined,
       issue: undefined,

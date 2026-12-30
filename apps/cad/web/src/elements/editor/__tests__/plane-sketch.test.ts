@@ -73,7 +73,7 @@ test("a new sketch starts on a moved, tilted plane, keeps it when the tool chang
     await waitFor(() =>
       expect(first(design)).toMatchObject({
         type: "sketch",
-        version: 10,
+        version: 11,
         input: {
           shape: "rectangle",
           plane: "xz",
