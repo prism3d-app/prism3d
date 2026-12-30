@@ -1,7 +1,9 @@
 //! A hosted sign-in learns which profile it belongs to only at completion.
 use super::*;
 use crate::hosted_approval::linking::{LinkApproval, LinkError, tests::passkey};
-use crate::hosted_approval::tests::broker::GITHUB_SUBJECT;
+use crate::hosted_approval::links::Identity;
+use crate::hosted_approval::tests::broker::{GITHUB_SUBJECT, HOME_SUBJECT};
+use crate::hosted_approval::tests::{CUTOFF_TIME, wait_for_block};
 use crate::sign_in::permissions::{Error, Grant, change};
 use fixture::{cookie, rows, seed_profile};
 use prism3d_host_db::Pool;
@@ -152,6 +154,69 @@ async fn an_approval_survives_a_refused_edit_and_a_change_to_another_profile() {
             .profile_id,
         HOME_PROFILE
     );
+}
+
+#[tokio::test]
+async fn an_approval_started_during_a_postgres_subject_lock_wait_is_retired() {
+    let world = Fixture::start().await;
+    let Pool::Postgres(pool) = &world.home.pool else {
+        return; // SQLite serializes all writers, including approval starts.
+    };
+    let admin = other_admin(&world).await;
+    world.link_google().await;
+    let mut db = pool.begin().await.unwrap();
+    let blocker = sqlx::query_scalar("select pg_backend_pid()")
+        .fetch_one(&mut *db)
+        .await
+        .unwrap();
+    let mut hold = prism3d_host_db::Transaction::Postgres(db);
+    let identity = Identity {
+        registration_id: Uuid::from_u128(2),
+        issuer: configured(&world.home).unwrap().broker.issuer().into(),
+        subject: Uuid::from_u128(HOME_SUBJECT),
+    };
+    let release = Utc::now();
+    let start = release - Duration::seconds(2);
+    let before_wait = start - Duration::seconds(2);
+    assert!(
+        identity
+            .allows(&mut hold, server_time(before_wait))
+            .await
+            .unwrap()
+    );
+    // The signed request clock uses whole seconds. Advance the cutoff clock
+    // only once PostgreSQL confirms that the grant edit is actually waiting.
+    CUTOFF_TIME
+        .scope(std::cell::Cell::new(before_wait), async {
+            let edit = change(&world.home, &admin, HOME_PROFILE, 0, Grant::User(None));
+            tokio::pin!(edit);
+            tokio::select! {
+                _ = &mut edit => panic!("edit overtook the held subject lock"),
+                observed = wait_for_block(pool, blocker) => observed.unwrap(),
+            }
+            let mut pending = ReturningApproval::start_at(
+                &world.home,
+                Mode::Shared,
+                &world.browser,
+                &world.tab,
+                start,
+            )
+            .await
+            .unwrap();
+            let result = world.direct_result(
+                pending.request(),
+                server_time(release),
+                ProviderEvidence::Google,
+            );
+            CUTOFF_TIME.with(|clock| clock.set(release));
+            hold.commit().await.unwrap();
+            edit.await.unwrap();
+            assert!(matches!(
+                world.complete(&mut pending, &result).await,
+                Err(CompletionError::Denied)
+            ));
+        })
+        .await;
 }
 
 #[tokio::test]

@@ -98,6 +98,14 @@ async fn lock_subjects(tx: &mut Transaction<'_>, digests: &[[u8; 32]]) -> sqlx::
     Ok(())
 }
 
+fn cutoff_time() -> DateTime<Utc> {
+    #[cfg(test)]
+    if let Ok(now) = super::tests::CUTOFF_TIME.try_with(std::cell::Cell::get) {
+        return now;
+    }
+    Utc::now()
+}
+
 /// Record only opaque identities and one time sampled after all lock waits.
 pub(super) async fn record_cutoffs(
     tx: &mut Transaction<'_>,
@@ -106,7 +114,7 @@ pub(super) async fn record_cutoffs(
     prune_cutoffs(tx, Utc::now()).await?;
     let digests: Vec<_> = identities.iter().map(Identity::digest).collect();
     lock_subjects(tx, &digests).await?;
-    let now = Utc::now();
+    let now = cutoff_time();
     // Two bound values per link; stay below both engines' parameter limits.
     for batch in digests.chunks(256) {
         let mut upsert = Query::insert()

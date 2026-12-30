@@ -16,6 +16,32 @@ use broker::{
 
 const PRIVATE_ADDRESS: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 40));
 
+tokio::task_local! {
+    pub(super) static CUTOFF_TIME: std::cell::Cell<DateTime<Utc>>;
+}
+
+pub(super) async fn wait_for_block(
+    pool: &sqlx::PgPool,
+    blocker: i32,
+) -> Result<(), tokio::time::error::Elapsed> {
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        loop {
+            let blocked: bool = sqlx::query_scalar(
+                "select exists (select 1 from pg_stat_activity where datname = current_database() and $1 = any(pg_blocking_pids(pid)))",
+            )
+            .bind(blocker)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            if blocked {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+}
+
 struct Workshop {
     private_address: IpAddr,
     host: HostedApprovals,
