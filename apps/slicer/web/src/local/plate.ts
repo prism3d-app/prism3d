@@ -55,8 +55,10 @@ export async function describeLocal(engine: EngineDescription) {
         if (!lifetime) return refused("access-lost");
         const access = AbortSignal.any([lifetime, cancel]);
         if (access.aborted) return interrupted(options);
+        const availability = options.availability();
+        if (!availability) return refused("unavailable");
         const { decision } = browserPicker({
-          ...options.availability(),
+          ...availability,
           target: description.selection.target,
           saved: identity.selection,
           preferred: null,
@@ -74,7 +76,8 @@ export interface LocalJob extends Pick<JobOptions, "timeoutMs" | "onEvent"> {
   /** Session and host grant lifetime, independent of cancellation of this one slice. */
   readonly lifetime: AbortSignal | null;
   readonly cancel: AbortSignal;
-  readonly availability: () => Pick<Parameters<typeof browserPicker>[0], "distributions" | "enabled">;
+  /** No current preference or host metadata is different from choosing no engines. */
+  readonly availability: () => Pick<Parameters<typeof browserPicker>[0], "distributions" | "enabled"> | undefined;
   /** Trusted host only: recheck eligibility and verify assets on each access, including cache hits. */
   readonly source: (pin: SlicePin) => EngineSource;
 }
