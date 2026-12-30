@@ -1,8 +1,8 @@
 import { expect, type Page, test } from "@playwright/test";
+import { checkGrantReview, checkRevokedEditor } from "./composed-grants";
 import { composedState } from "./composed-setup.config";
 import { libraryEditorScenarios } from "./library-editor-handoff";
 import { restartWorkshopOwner } from "./owner-database";
-import { checkGrantReview, checkRevokedEditor } from "./owner-grants";
 import { joinWorkshop, suspendUser } from "./owner-passkey";
 import { replaceSource, withDryer } from "./place-sensors";
 import { expectPrintQueue } from "./production-placeholder";

@@ -160,6 +160,14 @@ async fn the_proxy_gets_the_verified_role_not_a_browser_header() {
     );
 }
 
+async fn expect_grant_conflict(response: reqwest::Response, code: &str) {
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        response.json::<Value>().await.unwrap(),
+        json!({"code":code})
+    );
+}
+
 #[tokio::test]
 async fn only_an_admin_can_change_grants_and_stale_forms_never_overwrite_new_access() {
     let db = common::database().await;
@@ -190,11 +198,7 @@ async fn only_an_admin_can_change_grants_and_stale_forms_never_overwrite_new_acc
         403
     );
     let last = change(&ada, &admin, suspend.clone()).await.unwrap();
-    assert_eq!(last.status(), StatusCode::CONFLICT);
-    assert_eq!(
-        last.json::<Value>().await.unwrap(),
-        json!({"code":"last_admin"})
-    );
+    expect_grant_conflict(last, "last_admin").await;
     for invalid in [
         json!({"role":"user","version":0,"suspended":false}),
         json!({"role":"user","version":0,"printer_ids":null}),
@@ -215,11 +219,7 @@ async fn only_an_admin_can_change_grants_and_stale_forms_never_overwrite_new_acc
     assert_eq!(change(&ada, &profile, promote).await.unwrap().status(), 204);
     preview(&app, &grace, StatusCode::UNAUTHORIZED).await;
     let stale = change(&ada, &profile, suspend).await.unwrap();
-    assert_eq!(stale.status(), StatusCode::CONFLICT);
-    assert_eq!(
-        stale.json::<Value>().await.unwrap(),
-        json!({"code":"stale_access"})
-    );
+    expect_grant_conflict(stale, "stale_access").await;
     let fresh = login(&app, &mut key).await;
     assert_eq!(preview(&app, &fresh, StatusCode::OK).await["role"], "admin");
     let restrict = json!({"role":"user","suspended":false,"version":1,"printer_ids":[]});
