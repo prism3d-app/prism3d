@@ -146,6 +146,50 @@ rounded corner. A closed chain has no ends, so it does not have this tool. Neith
 rectangle, circle, slot or polygon. An end that is a Bézier curve cannot be trimmed or extended
 yet, and a Bézier curve is not something to stop at.
 
+## Offset an outline
+
+**Offset** draws a sketch's outline again at a distance from itself: a wall inside a shape, a rim
+round it, or a second line beside an open chain. Straight sides stay parallel to the ones they
+came from, arcs keep their centres and take a new radius, and corners stay sharp. A circle stays a
+circle.
+
+While a sketch with a usable outline is open, choose **Offset**. Then:
+
+1. Enter a **Distance**. A formula works, and the distance must be greater than zero.
+2. Choose a **Side**. A closed outline has **Outside** and **Inside**. An open chain has a left
+   and a right of the way it was drawn, from its first point to its last.
+3. Choose a **Result**.
+
+You can also click a place on the canvas. CAD takes the distance from the outline to that place
+and the side the place is on. The offset is drawn dashed before anything changes, and the card
+says what **Apply offset** will do. **Cancel offset** or Escape goes back to the sketch and
+changes nothing.
+
+The result is one of two:
+
+- **Add as a new sketch** keeps the sketch you offset. CAD saves it as it is, then adds the
+  offset as a new sketch on the same plane or face. These are separate steps, so **Undo** takes
+  back the new sketch first. This is the choice CAD starts with.
+- **Replace this outline** puts the offset in place of the outline in the open sketch, and keeps
+  its construction lines and projected edges. Nothing is saved until you choose **Finish sketch**.
+  A sketch that is already saved keeps its kind of outline, so a saved rectangle, slot or polygon,
+  or a saved line chain with rounded corners, can only be offset into a new sketch.
+
+The offset's sizes are saved as numbers. It does not follow the outline it came from if that
+changes later. An offset of a rectangle, slot or polygon is saved as a closed chain of lines and
+arcs, and a rounded corner becomes an arc of its own.
+
+CAD does not apply an offset that is not a clean outline, and says why:
+
+- A segment would shrink to nothing, such as a side of a rectangle offset inside by half its
+  width, or an arc offset towards its centre by its whole radius.
+- Two segments that meet at a corner would no longer reach each other.
+- The offset would touch or cross itself.
+- The outline has a Bézier curve. The offset of a Bézier curve is not a Bézier curve, so CAD
+  cannot draw it exactly.
+
+For the first three, use a smaller distance or the other side.
+
 ## Project model edges into a sketch
 
 A projected edge is an edge of the model, drawn where it lands when dropped straight onto the

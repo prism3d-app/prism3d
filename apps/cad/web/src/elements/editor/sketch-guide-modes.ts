@@ -1,6 +1,9 @@
 import { constructionActions } from "./construction-actions";
 import type { ConstructionDraft } from "./construction-draft";
 import { constructionWorkspace } from "./construction-workspace";
+import { offsetActions } from "./offset-actions";
+import type { OffsetDraft } from "./offset-draft";
+import { offsetWorkspace } from "./offset-workspace";
 import { projectionActions } from "./projection-actions";
 import type { ProjectionDraft } from "./projection-draft";
 import { projectionWorkspace } from "./projection-workspace";
@@ -9,13 +12,13 @@ import { trimActions } from "./trim-actions";
 import type { TrimDraft } from "./trim-draft";
 import { trimWorkspace } from "./trim-workspace";
 
-/** A mode over the open sketch that changes its guides or its ends, and then goes back to it. */
-export type GuideDraft = ConstructionDraft | ProjectionDraft | TrimDraft;
+/** A mode over the open sketch that changes its guides, its ends or its outline, and then goes back to it. */
+export type GuideDraft = ConstructionDraft | ProjectionDraft | TrimDraft | OffsetDraft;
 type Phased = { readonly phase: string };
 
 export function guideModes(
   current: () => Phased | undefined,
-  show: (mode: GuideDraft | Drawing, focus?: string) => void,
+  show: (mode: GuideDraft | Drawing | undefined, focus?: string) => void,
 ) {
   const of =
     <P extends GuideDraft["phase"]>(phase: P) =>
@@ -26,7 +29,13 @@ export function guideModes(
   const construction = constructionActions(of("construction"), show);
   const projection = projectionActions(of("projection"), show);
   const trim = trimActions(of("trim"), show);
-  const leave = { construction: construction.cancel, projection: projection.done, trim: trim.done };
+  const offset = offsetActions(of("offset"), show);
+  const leave = {
+    construction: construction.cancel,
+    projection: projection.done,
+    trim: trim.done,
+    offset: offset.cancel,
+  };
   return {
     /** Escape leaves one of these modes. Whether it was in one. */
     escape({ phase }: Phased) {
@@ -38,6 +47,7 @@ export function guideModes(
     render(mode: Phased | GuideDraft) {
       if (mode.phase === "construction") return constructionWorkspace(mode as ConstructionDraft, construction);
       if (mode.phase === "projection") return projectionWorkspace(mode as ProjectionDraft, projection);
+      if (mode.phase === "offset") return offsetWorkspace(mode as OffsetDraft, offset);
       return mode.phase === "trim" ? trimWorkspace(mode as TrimDraft, trim) : undefined;
     },
   };
