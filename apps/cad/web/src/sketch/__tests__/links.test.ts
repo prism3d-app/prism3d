@@ -46,6 +46,7 @@ test("v16 persists item references, not the calculated positions", () => {
 test.each([
   [{ ...linked, links: [null] }, "links.0"],
   [{ ...linked, links: Array(513).fill(concentric) }, "links"],
+  [{ ...linked, links: [concentric, concentric] }, "links.1.target"],
   [{ ...linked, links: [{ ...concentric, kind: "equal" }] }, "links.0.kind"],
   [{ ...linked, links: [{ ...concentric, target: { kind: "step", step: "s_base" } }] }, "links.0.target"],
   [{ ...linked, links: [{ ...concentric, item: "unknown" }] }, "links.0.item"],

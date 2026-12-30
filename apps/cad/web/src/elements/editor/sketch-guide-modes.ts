@@ -1,10 +1,11 @@
+import { html } from "lit";
 import { constructionActions } from "./construction-actions";
 import type { ConstructionDraft } from "./construction-draft";
 import { constructionWorkspace } from "./construction-workspace";
 import { type DimensionDraft, dimensionActions } from "./dimension-actions";
 import { dimensionWorkspace } from "./dimension-workspace";
 import { linkActions } from "./link-actions";
-import type { LinkDraft } from "./link-draft";
+import { type LinkDraft, linkNames } from "./link-draft";
 import { linkWorkspace } from "./link-workspace";
 import { mirrorActions } from "./mirror-actions";
 import type { MirrorDraft } from "./mirror-draft";
@@ -34,6 +35,16 @@ export type GuideDraft =
   | RelationDraft
   | LinkDraft;
 type Phased = { readonly phase: string };
+
+export function selectionStatus(mode: GuideDraft) {
+  if (mode.phase === "links")
+    return html`<p class="cad-editor-selection">Other constraints · ${mode.pair ? linkNames[mode.pair.kind] : "Check links"}</p>`;
+  if (mode.phase === "relations")
+    return html`<p class="cad-editor-selection">Constraints · ${mode.first.label} and ${mode.second.label}</p>`;
+  if (mode.phase === "dimension")
+    return html`<p class="cad-editor-selection">Dimension · ${mode.selected.label} · ${mode.selected.field}</p>`;
+  return undefined;
+}
 
 export function guideModes(
   current: () => Phased | undefined,

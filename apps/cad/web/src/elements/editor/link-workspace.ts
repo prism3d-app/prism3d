@@ -41,8 +41,7 @@ function controls(mode: LinkDraft, moving: readonly LinkPick[], fixed: readonly 
   const { pair, kinds, draft } = mode;
   if (!pair) return nothing;
   const axes = (draft.input.construction ?? []).map((line) => line.id);
-  return html`<p class="cad-editor-sketch-note">Pick on the canvas or choose below. The dashed preview moves the current sketch, not the earlier one.</p>
-    ${picker("Relation", kinds, pair.kind, (kind) => linkNames[kind], actions.kind)}
+  return html`${picker("Relation", kinds, pair.kind, (kind) => linkNames[kind], actions.kind)}
     ${picker("Moving geometry", moving, pair.moving, label, actions.select)}
     ${picker("Fixed geometry", fixed, pair.fixed, label, actions.select)}
     ${
@@ -62,14 +61,20 @@ function applied({ draft }: LinkDraft, actions: LinkActions) {
   const links = draft.input.links;
   if (!links?.length) return nothing;
   const earlier = new Map(draft.base.design.steps.map((step) => [step.id, step.name]));
-  return html`<p class="cad-editor-sketch-note">Remove a constraint to restore the original formulas.</p>
-    <ul class="cad-editor-sketch-projections">${links.map(
-      (link) => html`
+  return html`<ul class="cad-editor-sketch-projections">${links.map(
+    (link) => html`
       <li class="cad-editor-sketch-projection-link">
         <span>${link.item} · ${earlier.get(link.target.step) ?? link.target.step} · ${link.target.item}</span>
         <button type="button" class="chip cad-editor-link-remove" @click=${() => actions.remove(link)}>Remove ${linkNames[link.kind]}</button>
       </li>`,
-    )}</ul>`;
+  )}</ul>`;
+}
+
+function pickMarks(picks: readonly LinkPick[], pair: LinkDraft["pair"]) {
+  return picks.flatMap((pick) => {
+    const point = pickPosition(pick);
+    return point ? [{ point, chosen: pick === pair?.moving || pick === pair?.fixed }] : [];
+  });
 }
 
 function sheet(
@@ -87,18 +92,15 @@ function sheet(
     state: curve === pair?.fixed.curve ? "chosen" : "offered",
   }));
   if (pair) projected.push({ curve: pair.moving.curve, state: "chosen" });
-  if (typeof preview !== "string") for (const curve of preview.curves) projected.push({ curve, state: "preview" });
-  const marks = picks.flatMap((pick) => {
-    const point = pickPosition(pick);
-    return point ? [{ point, chosen: pick === pair?.moving || pick === pair?.fixed }] : [];
-  });
+  if (preview && typeof preview !== "string")
+    for (const curve of preview.curves) projected.push({ curve, state: "preview" });
   return sketchSheet({
     area: areaWith(draft.area, [...construction, ...projected.map((item) => item.curve)]),
     plane: input.plane,
     shape: readSketch(input, draft.base.design),
     construction,
     projected,
-    marks,
+    marks: pickMarks(picks, pair),
     corner: undefined,
     pending: false,
     sizeOnRelease: false,
@@ -116,14 +118,15 @@ export function linkWorkspace(mode: LinkDraft, actions: LinkActions) {
   return html`<div class="cad-editor-sketch-workspace">
     <form class="cad-editor-sketch-card" aria-label="Other constraints" @submit=${actions.submit}>
       <h2 class="cad-editor-sketch-title">Other constraints</h2>
+      ${applied(mode, actions)}
+      <p class="cad-editor-sketch-note">${preview === undefined ? "Constraint applied. Choose new geometry or another relation to add one." : "Pick on the canvas or choose below. The dashed preview changes only the moving sketch."}</p>
       ${controls(mode, moving, fixed, actions)}
       ${issue ? html`<p class="cad-editor-sketch-error" role="alert" data-error=${mode.issue ? "pick" : "constraint"}>${issue}</p>` : nothing}
       <div class="cad-editor-sketch-actions">
         ${mode.issue ? html`<button type="button" data-action="secondary" @click=${actions.keepSelection}>Keep selection</button>` : nothing}
-        ${pair ? html`<button type="submit" data-action="primary" ?disabled=${!!issue}>Apply ${linkNames[pair.kind].toLowerCase()}</button>` : nothing}
+        ${pair && preview !== undefined ? html`<button type="submit" data-action="primary" ?disabled=${!!issue}>Apply ${linkNames[pair.kind].toLowerCase()}</button>` : nothing}
         <button type="button" class="cad-editor-link-cancel" data-action="secondary" @click=${actions.cancel}>Cancel</button>
       </div>
-      ${applied(mode, actions)}
     </form>
     <div class="cad-editor-sketch-drawing">${sheet(mode, [...moving, ...fixed], preview, actions)}</div>
   </div>`;

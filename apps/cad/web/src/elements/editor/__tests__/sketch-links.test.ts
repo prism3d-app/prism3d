@@ -100,6 +100,9 @@ test("concentric preview cancels; the center then follows an earlier circle but 
     expect(saved()).toMatchObject({ version: 16, input: { ...input, links: [link] } });
     await press("Moving");
     await press("Other constraints");
+    expect(field("Relation")).toHaveProperty("value", "Concentric");
+    expect(editor.querySelector('[role="alert"]')).toBeNull();
+    expect(preview()).toBeNull();
     await press("Remove Concentric");
     await finish();
     expect(saved()?.input).toEqual(input);

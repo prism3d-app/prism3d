@@ -1,5 +1,5 @@
 import type { Step } from "../../design/design";
-import type { SketchLink } from "../../sketch/links";
+import { linkKey, type SketchLink } from "../../sketch/links";
 import { readSketch, type SketchInput, sketchInputOf } from "../../sketch/sketch";
 import { dimensionGeometry } from "./dimension-draft";
 import { compatible, type LinkKind, type LinkPick, linkPicks, tangentSide } from "./link-picks";
@@ -93,7 +93,19 @@ export function startLinks(draft: Drawing): LinkDraft {
   const mode: LinkDraft = { phase: "links", draft, moving, fixed, kinds: [], pair: undefined };
   const kinds = (Object.keys(linkNames) as LinkKind[]).filter((kind) => movingOptions(mode, kind).length);
   const [first] = kinds;
-  return first ? selectPair({ ...mode, kinds }, first) : mode;
+  if (!first) return mode;
+  const saved = draft.input.links?.[0];
+  const initial = selectPair({ ...mode, kinds }, first);
+  return saved ? reviewLink(initial, saved) : initial;
+}
+
+function reviewLink(mode: LinkDraft, link: SketchLink) {
+  const moving = mode.moving.find((pick) => pick.curve.item === link.item && pick.point === link.point);
+  const fixed = mode.fixed.find(
+    (pick) => pick.step === link.target.step && pick.curve.item === link.target.item && pick.point === link.targetPoint,
+  );
+  if (!moving || !fixed || !compatible(link.kind, moving, fixed)) return mode;
+  return { ...mode, pair: { kind: link.kind, moving, fixed, axis: link.axis } };
 }
 
 function linkOf(pair: Pair): SketchLink | string {
@@ -137,6 +149,8 @@ export function previewLink({ draft, pair }: LinkDraft) {
   const link = linkOf(pair);
   if (typeof link === "string") return link;
   const existing = draft.input.links ?? [];
+  const key = linkKey(link);
+  if (existing.some((item) => linkKey(item) === key)) return undefined;
   const next = linked(draft, [...existing, link]);
   const geometry = dimensionGeometry(next);
   if (!geometry) {

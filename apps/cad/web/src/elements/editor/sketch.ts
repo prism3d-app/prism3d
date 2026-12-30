@@ -15,7 +15,7 @@ import type { RoundDraft } from "./round-draft";
 import { roundWorkspace } from "./round-workspace";
 import { confirmFace, drawingStatus } from "./sketch-controls";
 import { type FaceChoice, type FaceOutline, faceOutline, pickedFace, selectedFlatFace } from "./sketch-face";
-import { type GuideDraft, guideModes } from "./sketch-guide-modes";
+import { type GuideDraft, guideModes, selectionStatus } from "./sketch-guide-modes";
 import { emptySketch, sizingIssue, sketchCommand, type Tool } from "./sketch-input";
 import { available, changeTool, type Drawing, drawing, sketchToolRow, subModes, validDraft } from "./sketch-mode";
 import {
@@ -216,10 +216,8 @@ export class CadSketch {
 
   status = () => {
     const mode = this.#mode;
-    if (mode?.phase === "relations")
-      return html`<p class="cad-editor-selection">Constraints · ${mode.first.label} and ${mode.second.label}</p>`;
-    if (mode?.phase === "dimension")
-      return html`<p class="cad-editor-selection">Dimension · ${mode.selected.label} · ${mode.selected.field}</p>`;
+    if (mode?.phase === "links" || mode?.phase === "relations" || mode?.phase === "dimension")
+      return selectionStatus(mode);
     if (mode?.phase === "face")
       return html`<p class="cad-editor-selection">Selected flat face · ${mode.choice.label}</p>`;
     return drawingStatus(this.#drawing?.input, mode?.phase === "draw" ? rectangleStatus(mode) : undefined);

@@ -187,6 +187,10 @@ function linkedShape(
   const numeric = evaluatedInput(input, values);
   if (!numeric) return undefined;
   const solved = solveLinks(numeric, (step) => profiles.get(step));
+  return shapeOf(input, solved);
+}
+
+function shapeOf(input: SketchInput, solved: ReturnType<typeof solveLinks>): SketchShape | undefined {
   const {
     x,
     y,

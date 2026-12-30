@@ -49,6 +49,11 @@ function external(moving: Round, target: Round, check: boolean): Motion | undefi
   return { kind: "radial", delta: offset([0, 0], along, target.radius + moving.radius - span) };
 }
 
+function contactOnBoth(line: LineCurve, round: Round, along: Flat, span: number, at: number) {
+  if (at < -SAME || at > span + SAME) return false;
+  return reaches(round, offset(line.from, along, at));
+}
+
 function againstLine(
   line: LineCurve,
   round: Round,
@@ -63,8 +68,7 @@ function againstLine(
   const normal: Flat = [-along[1], along[0]];
   const relative = difference(round.centre, line.from);
   const at = dot(relative, along);
-  if (check && (at < -SAME || at > span + SAME)) return undefined;
-  if (check && !reaches(round, offset(line.from, along, at))) return undefined;
+  if (check && !contactOnBoth(line, round, along, span, at)) return undefined;
   const desired = side === "left" ? round.radius : -round.radius;
   const amount = desired - dot(relative, normal);
   return { kind: "normal", normal, delta: offset([0, 0], normal, shiftLine ? -amount : amount) };

@@ -44,7 +44,7 @@ export function linkActions(
       const mode = current();
       if (!mode || mode.issue) return;
       const preview = previewLink(mode);
-      if (typeof preview !== "string") show(preview.next, tool);
+      if (preview && typeof preview !== "string") show(preview.next, tool);
     },
     remove(link: SketchLink) {
       const mode = current();

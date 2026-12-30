@@ -82,6 +82,19 @@ function canMove({ shape, segments }: Outline) {
   return shape === "path" && !segments?.some(({ kind }) => kind === "bezier");
 }
 
+export function linkKey(link: CheckedLink | SketchLink) {
+  return JSON.stringify([
+    link.kind,
+    link.item,
+    link.point,
+    link.target.step,
+    link.target.item,
+    link.targetPoint,
+    link.axis,
+    link.side,
+  ]);
+}
+
 export function invalidLinks(input: Input) {
   // Called after readInput has checked all the versioned fields.
   const outline = input as Input & Outline & { readonly links?: readonly CheckedLink[] };
@@ -89,10 +102,14 @@ export function invalidLinks(input: Input) {
   if (input["face"] || input["placement"] || !canMove(outline)) return "links";
   const items = authored(outline);
   const axes = new Set(outline.construction?.map(({ id }) => id));
+  const seen = new Set<string>();
   for (const [at, link] of outline.links.entries()) {
     const kind = items.get(link.item);
     const field = invalidPick(link, kind) ?? invalidOptions(link, axes);
     if (field) return `links.${at}.${field}`;
+    const key = linkKey(link);
+    if (seen.has(key)) return `links.${at}.target`;
+    seen.add(key);
   }
   return undefined;
 }
