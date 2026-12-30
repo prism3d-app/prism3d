@@ -36,13 +36,35 @@ pub(crate) fn sqlite_expiry(base: Expr, modifier: &str) -> Expr {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use chrono::{DateTime, Utc};
     use prism3d_host_db::{Pool, query_pool};
     use sea_query::{Expr, Query};
     use sqlx::SqlitePool;
 
     use super::sqlite_expiry;
+
+    pub(crate) async fn wait_for_block(
+        pool: &sqlx::PgPool,
+        blocker: i32,
+    ) -> Result<(), tokio::time::error::Elapsed> {
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while !has_waiter(pool, blocker).await {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+    }
+
+    async fn has_waiter(pool: &sqlx::PgPool, blocker: i32) -> bool {
+        sqlx::query_scalar(
+            "select exists (select 1 from pg_stat_activity where datname = current_database() and $1 = any(pg_blocking_pids(pid)))",
+        )
+        .bind(blocker)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
 
     #[tokio::test]
     async fn sqlite_expiry_preserves_microseconds_across_midnight() {

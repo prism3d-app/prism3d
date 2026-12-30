@@ -23,6 +23,23 @@ fn owned(caller: &Session, now: DateTime<Utc>) -> Condition {
         .add(Expr::col("access_version").eq(caller.version))
 }
 
+/// Resolve an approval's stored reference, not a browser-supplied credential.
+/// The pairing transaction must still hold the current grant, method and session.
+pub(crate) async fn approving_session(
+    db: Read<'_, '_>,
+    installation: Uuid,
+    id: Uuid,
+) -> sqlx::Result<Option<Record>> {
+    let select = Query::select()
+        .columns(RECORD_COLUMNS)
+        .from(TABLE)
+        .and_where(Expr::col("installation_id").eq(installation))
+        .and_where(Expr::col("id").eq(id))
+        .cond_where(live_at(Utc::now()))
+        .take();
+    query_read!(db, select, query_as_with, fetch_optional)
+}
+
 pub(crate) async fn candidates(db: Read<'_, '_>, caller: &Session) -> sqlx::Result<Vec<Entry>> {
     let select = Query::select()
         .columns(RECORD_COLUMNS)

@@ -157,6 +157,8 @@ async fn assert_owner_schema(pool: &Pool, owners: [bool; 4]) {
     }
     for name in [
         "browser_sessions",
+        "browser_pairings",
+        "browser_pairing_limits",
         "hosted_identity_links",
         "hosted_approval_outcomes",
         "hosted_link_cutoffs",
@@ -300,10 +302,12 @@ async fn migrate_provisions_fresh_sqlite_host_and_machines_without_preparing_sig
         .unwrap();
     assert!(prism3d_host::validate_local_database(&host).await.unwrap());
     let host = host.sqlite().expect("native SQLite Host");
-    let counts: (i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+    let counts: (i64, i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
         "select (select count(*) from profiles), (select count(*) from join_codes),
                 (select count(*) from ai_settings_key_check),
                 (select count(*) from browser_sessions),
+                (select count(*) from browser_pairings),
+                (select count(*) from browser_pairing_limits),
                 (select count(*) from hosted_identity_links),
                 (select count(*) from hosted_approval_outcomes),
                 (select count(*) from hosted_link_cutoffs)",
@@ -311,7 +315,7 @@ async fn migrate_provisions_fresh_sqlite_host_and_machines_without_preparing_sig
     .fetch_one(host)
     .await
     .unwrap();
-    assert_eq!(counts, (0, 0, 0, 0, 0, 0, 0));
+    assert_eq!(counts, (0, 0, 0, 0, 0, 0, 0, 0, 0));
 }
 
 #[tokio::test]

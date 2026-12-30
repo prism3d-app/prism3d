@@ -100,6 +100,11 @@ singleton in place of the migration seed **before** loading profiles; do not
 recompute it from profile rows. Verify the source and timeline: an image
 from before setup cannot prove whether a later enrollment committed elsewhere.
 
+`0011_browser_pairing` adds local [browser approval requests](../../../docs/development/workshop-sessions.md#host-pairing-records)
+and short-lived attempt counters. Both image formats keep the schema but
+exclude every row of `browser_pairings` and `browser_pairing_limits`. A
+restored workshop cannot resume an earlier request or its approval.
+
 ## Recovery handoff
 
 - **[#622](https://github.com/prism3d-app/prism3d/issues/622):** the
