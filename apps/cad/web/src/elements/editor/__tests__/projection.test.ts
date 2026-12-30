@@ -129,7 +129,7 @@ test("model edges are projected from the list and the canvas, kept through a too
     await waitFor(() =>
       expect(last(design)).toMatchObject({
         type: "sketch",
-        version: 14,
+        version: 15,
         name: "Sketch 1",
         input: { shape: "rectangle", width: "10 mm", projections: [{ id: "projection_2", edge: backTop }] },
       }),

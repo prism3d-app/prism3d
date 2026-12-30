@@ -122,6 +122,7 @@ function whereOf({ face, placement, plane }: SketchInput, design: Design): Place
 
 export function readSketch(input: SketchInput, design: Design): SketchShape | undefined {
   if (misplacedRectangleConstraint(input)) return undefined;
+  if ("relations" in input && input.shape !== "line" && input.shape !== "path") return undefined;
   const shape = resolvedSketch(input, design);
   const construction = readConstruction(input.construction, design);
   const where = whereOf(input, design);

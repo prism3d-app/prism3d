@@ -108,6 +108,8 @@ const fieldPlaceholders: Partial<Record<Field, string>> = { angle: "deg", sides:
 type Rectangle = Extract<SizedInput, { shape: "rectangle" }>;
 
 function rectangleHint(input: Rectangle) {
+  if (input.equalSides)
+    return "Equal sides. Editing either size changes both. Remove the relation in Constraints to size them separately.";
   if (input.anchor) return "The lower-left corner is anchored at the origin. Remove the anchor to move it.";
   if (!movable(input)) return "Edit the corner formulas to move the rectangle. Enter coordinates to allow dragging.";
   if (input.driving === "both")
@@ -140,7 +142,7 @@ function sizeFields({ sketch, input, units, pending }: SketchForm) {
     sides: "Sides",
     radius: "Corner radius",
   };
-  const value: Readonly<Partial<Record<Field, string>>> = { ...sketch };
+  const value: Readonly<Partial<Record<Field, string>>> = displayedFields(sketch);
   const change = (field: Field, { currentTarget }: Event) => {
     if (currentTarget instanceof HTMLInputElement) input(field, currentTarget.value);
   };
@@ -155,6 +157,12 @@ function sizeFields({ sketch, input, units, pending }: SketchForm) {
           </label>`,
         )}
       </div>`;
+}
+
+function displayedFields(sketch: SizedInput) {
+  if (sketch.shape !== "rectangle" || !sketch.equalSides) return sketch;
+  const size = sketch[sketch.equalSides];
+  return { ...sketch, width: size, height: size };
 }
 
 function sizeSummary(options: SketchForm) {

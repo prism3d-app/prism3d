@@ -1,7 +1,6 @@
 import { buildStep, type InputOf, type Site } from "../build/build-step";
 import { StepFailure } from "../build/failure";
 import type { Input } from "../design/fields";
-import type { Profile } from "../engine/engine";
 import { frameOf, projectEdge } from "../engine/project-edge";
 import {
   CONSTRUCTION_SKETCH_VERSION,
@@ -26,15 +25,19 @@ import { PLANE_SKETCH_VERSION, placedFrame, placementField } from "./placement";
 import { invalidPolygon, polygonShape } from "./polygon";
 import { invalidProjections, PROJECTION_SKETCH_VERSION, projectionField } from "./projection";
 import {
+  equalExtents,
   invalidAnchor,
+  invalidEqualSides,
   misplacedRectangleConstraint,
   RECTANGLE_CONSTRAINT_VERSION,
   rectangleConstraintFields,
 } from "./rectangle";
-import { type CornerRound, ROUND_SKETCH_VERSION, roundedCurves } from "./round";
+import { invalidRelations, RELATION_VERSION, relationFields } from "./relations";
+import { type CornerRound, ROUND_SKETCH_VERSION, roundProfile } from "./round";
 import { invalidRounds, roundsField } from "./round-input";
 import { constrainedSegments, curveSegments } from "./segments";
 import { invalidSlot, slotProfile } from "./slot";
+import { solveLines } from "./solve-lines";
 
 const slotFields = {
   ...pathFields,
@@ -65,13 +68,6 @@ function buildSlotSketch(
   const sketch = profile && roundProfile(profile, rounds);
   if (!sketch) throw new StepFailure({ reason: "impossible", items: [] });
   return { sketch: face ? { ...sketch, ...site.frame(face, sketch.plane) } : sketch };
-}
-
-function roundProfile(profile: Profile, rounds: readonly CornerRound<number>[] | undefined) {
-  if (!rounds?.length) return profile;
-  if (!profile.curves.every((curve) => curve.kind !== "circle")) return undefined;
-  const curves = roundedCurves(profile.curves, profile.open === true, rounds);
-  return curves && { ...profile, curves };
 }
 
 const slotSketchStep = buildStep({
@@ -204,23 +200,34 @@ const projectionSketchStep = buildStep({
 
 const constrainedFields = { ...projectedFields, ...rectangleConstraintFields } as const;
 
-function buildConstrainedSketch({ driving, anchor, ...input }: InputOf<typeof constrainedFields>, site: Site) {
-  return buildProjectedSketch(input, site);
-}
-
 const constrainedSketchStep = buildStep({
   type: "sketch",
   version: RECTANGLE_CONSTRAINT_VERSION,
   fields: constrainedFields,
   invalidField: (input) => invalidProjectedSketch(input) ?? misplacedRectangleConstraint(input) ?? invalidAnchor(input),
-  run: buildConstrainedSketch,
+  run: buildProjectedSketch,
 });
 
-const lineConstraintSketchStep = buildStep({
+const lineFields = { ...constrainedFields, segments: constrainedSegments } as const;
+const lineStep = buildStep({
   ...constrainedSketchStep,
   version: LINE_CONSTRAINT_VERSION,
-  fields: { ...constrainedFields, segments: constrainedSegments },
-  run: buildConstrainedSketch,
+  fields: lineFields,
+  run: buildProjectedSketch,
+});
+
+const relationStep = buildStep({
+  ...lineStep,
+  version: RELATION_VERSION,
+  fields: { ...lineFields, ...relationFields },
+  invalidField: (input) => lineStep.invalidField?.(input) ?? invalidEqualSides(input) ?? invalidRelations(input),
+  run({ relations, equalSides, ...input }, site) {
+    const segments = input.segments && solveLines(input.segments, relations);
+    const extents = equalSides && equalExtents(input.width ?? 0, input.height ?? 0, equalSides);
+    if ((input.segments && !segments) || (equalSides && !extents))
+      throw new StepFailure({ reason: "impossible", items: [] });
+    return buildProjectedSketch({ ...input, ...extents, segments }, site);
+  },
 });
 
 export const sketchSteps = [
@@ -236,5 +243,6 @@ export const sketchSteps = [
   constructionSketchStep,
   projectionSketchStep,
   constrainedSketchStep,
-  lineConstraintSketchStep,
+  lineStep,
+  relationStep,
 ] as const;

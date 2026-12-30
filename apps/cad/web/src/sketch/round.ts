@@ -1,6 +1,6 @@
 import { evaluate, type Values } from "../design/formula/evaluate";
 import { usableArc } from "../engine/arc";
-import type { ArcCurve, BezierCurve, Flat } from "../engine/engine";
+import type { ArcCurve, BezierCurve, Flat, Profile } from "../engine/engine";
 import { cross, difference, dot, length, offset, unit } from "../engine/flat";
 import { SAME } from "../engine/outline";
 import { type LineCurve, profileIssue, usableLine } from "../engine/profile";
@@ -92,6 +92,13 @@ function trim(line: LineCurve, start: ArcCurve | undefined, end: ArcCurve | unde
   const to = end?.from ?? line.to;
   // Trims from opposite ends of one line may meet or pass one another.
   return dot(difference(to, from), direction(line)) > SAME ? { ...line, from, to } : undefined;
+}
+
+export function roundProfile(profile: Profile, rounds: readonly CornerRound<number>[] | undefined) {
+  if (!rounds?.length) return profile;
+  if (!profile.curves.every((curve) => curve.kind !== "circle")) return undefined;
+  const curves = roundedCurves(profile.curves, profile.open === true, rounds);
+  return curves && { ...profile, curves };
 }
 
 /** Apply independent trims to the original chain, never to the result of another round. */

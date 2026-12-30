@@ -75,7 +75,7 @@ test("a mixed path keeps formula sources and named sides when its exact solid is
     await view(copy, 1, [solid]);
     const step = copy.shown.state.design.steps[0];
     if (!step) throw new Error("Expected the reopened path");
-    expect(step).toEqual({ ...saved(quarter), version: 14 });
+    expect(step).toEqual({ ...saved(quarter), version: 15 });
     expect(sketchInputOf(step)).toEqual(quarter);
 
     const measured = await copy.measure(1, [{ body: solid, kind: "body", index: 0 }]);
@@ -107,7 +107,7 @@ test("a reopened path keeps its vertical radius and driving length when a parame
     if (!packed) throw new Error("Expected a constrained path package");
     copy = newOpen(packed);
     await view(copy, 1, [solid]);
-    const sketch = { ...saved(input), version: 14 };
+    const sketch = { ...saved(input), version: 15 };
     expect(copy.shown.state.design.steps[0]).toEqual(sketch);
     expect(await copy.run({ type: "parameter.change", parameter: radius.id, value: "8 mm" })).toEqual({
       ok: true,

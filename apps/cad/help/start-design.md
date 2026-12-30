@@ -48,7 +48,7 @@ Start a sketch on a base plane, then choose **Circle** in the drawing tools. Pic
 2. Click the next endpoint, or enter a positive **Length** and an **Angle** and press Enter. Angles are in degrees, measured counterclockwise from the axis running across the canvas. Each placed line starts the next one. Esc clears a pending preview without removing placed lines; **Cancel sketch** discards all unsaved sketch changes.
 3. Choose **Finish sketch** to keep an open chain, or pick the marked start point or choose **Close with a line** first. CAD does not snap lines together or close a chain just because its ends are near or coincident. If closing would make overlapping, crossing, or collapsed geometry, the chain stays open.
 
-Choose the sketch in **Steps** to see it again. You can continue an open chain or close it after reopening. **Extrude** and **Cut** require a closed outline with no crossings or overlaps. This tool does not edit individual lines once placed.
+Choose the sketch in **Steps** to see it again. You can continue an open chain or close it after reopening. **Extrude** and **Cut** require a closed outline with no crossings or overlaps. Use **Dimension** to edit a placed line's length.
 
 ### Keep a line horizontal or vertical
 
@@ -80,10 +80,11 @@ values before finishing the sketch again.
 
 ## Change a sketch dimension
 
-1. Open a sketch in **Steps**, or draw a rectangle, place a circle or finish placing a center arc.
+1. Open a sketch in **Steps**, or draw a rectangle, place a circle or finish placing a line or center arc.
    Choose **Dimension**.
 2. Pick an edge or curve on the canvas, or choose it in **Geometry**. A horizontal rectangle edge
-   sets the width and a vertical edge sets the height. A circle uses its diameter and a center arc
+   sets the width and a vertical edge sets the height. A line uses its full length before any
+   corners are rounded. A circle uses its diameter and a center arc
    uses its radius. Use **Round corner** instead for a rounded corner.
 3. Choose **Edit** for that dimension. Type a positive length or formula to preview it. To follow
    an existing parameter, choose **Link named size** and pick its name. Angles, unitless numbers
@@ -94,6 +95,26 @@ values before finishing the sketch again.
 The field keeps your formula. For example, if you link the width to `span` and change `span`
 from `48 mm` to `56 mm`, the width follows it. A height of `28 mm` stays the same. To stop
 following `span`, edit the width and replace the name with a number.
+
+## Relate two edges
+
+Choose **Constraints** in a rectangle or a chain with at least two straight lines. Pick the two
+edges on the canvas, or use **First edge** and **Second edge**. A line that CAD adds just to
+close an outline is not a separate choice.
+
+- **Equal length** makes two lines the same length without changing their directions.
+  **Parallel** keeps their directions parallel, and **Perpendicular** keeps them at right angles.
+- **Angle** sets the included angle between two lines. At a shared corner, this is the angle
+  inside the two arms, not the direction of the second line on the grid.
+- **Distance** sets the gap between parallel lines. Leave a length between them free to change.
+  For a rectangle, choose opposite edges to change the width or height.
+- **Make sides equal** links adjacent rectangle sides. When only one size is fixed, the other
+  follows it. Editing either size then changes both.
+
+For angle and distance, type a value or choose **Link named size**, then press Enter. If two
+fixed sizes or directions conflict, the sketch stays unchanged. Choose **Keep dimensions** to
+return to drawing. Reopen **Constraints** to remove a relation. **Finish sketch** saves the
+changes together; **Undo** restores the previous sketch.
 
 ## Draw a Bézier curve
 
