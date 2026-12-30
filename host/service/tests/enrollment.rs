@@ -1,5 +1,7 @@
 //! Host enrollment and persistence without starting an installed app.
 
+#[path = "enrollment/initialization.rs"]
+mod initialization;
 #[path = "support/database.rs"]
 mod support;
 

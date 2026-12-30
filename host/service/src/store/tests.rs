@@ -52,6 +52,22 @@ async fn supervisor_profile_has_no_local_grant_and_repeated_ingress_keeps_its_na
 }
 
 #[tokio::test]
+async fn supervisor_cannot_take_over_a_local_host_after_roster_loss() {
+    let fixture = HostDatabase::start().await;
+    let pool = &fixture.pool;
+    let initialized = Query::update()
+        .table("workshop_initialization")
+        .value("initialized", true)
+        .take();
+    query_pool!(pool, initialized, query_with, execute).unwrap();
+    assert!(matches!(
+        register_supervisor(pool).await,
+        Err(sqlx::Error::RowNotFound)
+    ));
+    assert!(super::validate_local_database(pool).await.unwrap());
+}
+
+#[tokio::test]
 async fn supervisor_startup_does_not_adopt_a_host_waiting_for_local_enrollment() {
     let fixture = HostDatabase::start().await;
     let pool = &fixture.pool;

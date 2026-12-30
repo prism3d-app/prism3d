@@ -102,14 +102,18 @@ pub(super) async fn record_supervisor_profile(pool: &Pool, profile: ProfileId) -
 /// a manual source, adopt a local identity store, or rotate it on restart.
 pub(super) async fn register_supervisor(pool: &Pool) -> sqlx::Result<()> {
     let mut tx = pool.begin().await?;
-    let profiles = Query::select().expr(Expr::val(true)).from(PROFILES).take();
+    let fresh = Query::select()
+        .expr(Expr::val(true))
+        .from("workshop_local_state")
+        .and_where(Expr::col("initialized").not())
+        .take();
     let join_codes = Query::select()
         .expr(Expr::val(true))
         .from("join_codes")
         .take();
     let mut initial = Query::select()
         .expr(Expr::val(SUPERVISOR))
-        .and_where(Expr::not_exists(profiles))
+        .and_where(Expr::exists(fresh))
         .and_where(Expr::not_exists(join_codes))
         .take();
     let mut columns = vec!["url"];

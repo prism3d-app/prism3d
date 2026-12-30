@@ -66,7 +66,7 @@ async fn confirmation_expiring_after_verification_rolls_back_the_whole_registrat
         label: "Device".into(),
     };
     assert!(save(&state, &headers, made).await.unwrap().is_none());
-    assert!(profiles::nobody(&state.pool).await.unwrap());
+    assert!(profiles::setup_due(&state.pool).await.unwrap());
     assert!(
         crate::sign_in::credential_ids(&state.pool, profile)
             .await
