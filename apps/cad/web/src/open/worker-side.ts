@@ -188,7 +188,7 @@ export class WorkerSide {
       if (this.#closed) return;
       if ("reason" in read) return send({ type: "refused", reason: read.reason });
       if (read.drawing) this.#draw(read.drawing);
-      if (read.shown) return send({ type: "shown", shown: read.shown });
+      if ("shown" in read) return send({ type: "shown", shown: read.shown });
       this.#open(read.design, read.given);
     } catch (error) {
       if (this.#closed) return;

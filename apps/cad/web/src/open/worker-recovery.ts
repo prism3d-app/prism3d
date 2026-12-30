@@ -1,14 +1,19 @@
 import { isDigest, PACKAGE_LIMITS } from "@prism3d/shared/cad";
-import { digestOf } from "@prism3d/shared/cad/result";
+import { digestOf, type ResultBody } from "@prism3d/shared/cad/result";
+import type { Design } from "../design/design";
 import { MAX_SOURCE_FILES, type SourceFiles } from "../design/source-files";
 import type { StepTypes } from "../design/step-types";
 import { readPackage } from "../package/package";
 import type { DesignSession } from "../session/session";
-import type { Keeping, RecoveryFiles, Refused, ToWorker } from "./worker-messages";
+import type { Keeping, RecoveryFiles, Refused, Shown, ToWorker } from "./worker-messages";
 import { type Given, newer, viewOf } from "./worker-view";
 
 const refused = (reason: Refused) => ({ reason }) as const;
 type Open = Extract<ToWorker, { type: "open" | "read" }>;
+type Loaded =
+  | { readonly reason: Refused }
+  | { readonly shown: Shown; readonly drawing?: readonly ResultBody[] | undefined }
+  | { readonly design: Design; readonly given: Given; readonly drawing?: readonly ResultBody[] | undefined };
 
 /** Materialize a checkpoint from the previous worker, not from the original package. */
 async function readSources(sources: RecoveryFiles) {
@@ -27,12 +32,12 @@ async function readSources(sources: RecoveryFiles) {
   return { files } as const;
 }
 
-export async function loadDesign(message: Open, types: StepTypes) {
+export async function loadDesign(message: Open, types: StepTypes): Promise<Loaded> {
   const { place, isChanged, number = 1, sources } = message;
   const keeping = { place, isChanged, number };
   const restored = sources && (await readSources(sources));
   if (restored && "reason" in restored) return restored;
-  if (message.type === "open") return { design: message.design, given: { ...keeping, ...restored } satisfies Given };
+  if (message.type === "open") return { design: message.design, given: { ...keeping, ...restored } };
   return loadPackage(message, types, keeping, restored?.files);
 }
 
@@ -41,7 +46,7 @@ async function loadPackage(
   types: StepTypes,
   keeping: Keeping & { readonly number: number },
   recovered: SourceFiles | undefined,
-) {
+): Promise<Loaded> {
   const read = await readPackage(message.file, types);
   if (read.status === "newer") return { shown: newer(read, keeping.number), drawing: read.result?.bodies };
   if (read.status !== "ready") return refused(read.status);
