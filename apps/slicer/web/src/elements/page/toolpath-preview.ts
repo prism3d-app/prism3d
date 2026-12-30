@@ -182,18 +182,17 @@ export class ToolpathPreview {
     </aside>`;
   }
 
-  render(update: () => void, plates: TemplateResult | typeof nothing = nothing, compact = false) {
-    const showPlates = this.#plates && plates !== nothing && (!compact || !this.#results);
-    return html`<section class="slicer-page-path-preview" aria-label="Toolpath preview">
+  #tools(update: () => void, hasPlates: boolean, showPlates: boolean, compact: boolean) {
+    return html`
       <div class="slicer-page-tools slicer-page-path-tools">
         ${
-          plates === nothing
-            ? nothing
-            : panelButton("Plates", showPlates, () => {
+          hasPlates
+            ? panelButton("Plates", showPlates, () => {
                 this.#plates = !showPlates;
                 if (compact && this.#plates) this.#results = false;
                 update();
               })
+            : nothing
         }
         <span>Color by <strong>Line type</strong></span>
         ${this.#layers.button(() => {
@@ -205,7 +204,14 @@ export class ToolpathPreview {
           if (compact && this.#results) this.#plates = false;
           update();
         })}
-      </div>
+      </div>`;
+  }
+
+  render(update: () => void, plates: TemplateResult | typeof nothing = nothing, compact = false) {
+    const hasPlates = plates !== nothing;
+    const showPlates = this.#plates && hasPlates && (!compact || !this.#results);
+    return html`<section class="slicer-page-path-preview" aria-label="Toolpath preview">
+      ${this.#tools(update, hasPlates, showPlates, compact)}
       <div class="slicer-page-path-stage">
         ${showPlates ? html`<aside class="slicer-page-path-plates" aria-label="Plates">${plates}</aside>` : nothing}
         <div class="slicer-page-path-view">
