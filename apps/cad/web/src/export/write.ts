@@ -31,6 +31,43 @@ const details: Readonly<Record<ExportDetail, MeshDetail>> = {
 
 const INCH = 25.4;
 
+interface Units {
+  readonly perMillimetre: number;
+  readonly name: "millimeter" | "inch";
+}
+
+const units: Record<ExportUnit, Units> = {
+  mm: { perMillimetre: 1, name: "millimeter" },
+  in: { perMillimetre: 1 / INCH, name: "inch" },
+};
+
+interface Chosen extends ExportBody {
+  readonly solid: Body;
+}
+
+/** The triangles of each solid, in the file's unit, and the bodies whose surface has a gap. */
+async function writeMeshes(
+  engine: Engine,
+  chosen: readonly Chosen[],
+  file: Exclude<ExportFile, { format: "step" }>,
+  title: string,
+): Promise<Exported> {
+  const unit = units[file.unit];
+  const made = chosen.map(({ id, name, solid }) => ({
+    id,
+    name,
+    mesh: welded(engine.mesh(solid, details[file.detail])),
+  }));
+  const open = made.filter(({ mesh }) => !isWatertight(mesh)).map(({ id }) => id);
+  const bodies = made.map(({ name, mesh }) => ({ name, mesh: scaled(mesh, unit.perMillimetre) }));
+  if (file.format === "stl") return { file: writeStl(bodies.map(({ mesh }) => mesh)), open };
+  const notes = new Map([
+    ["Title", title],
+    ["Application", "Prism3D CAD"],
+  ]);
+  return { file: await writeThreeMf(bodies, unit.name, notes), open };
+}
+
 /**
  * The file for these bodies of the result in view. Undefined when one of them is not in it, or none was chosen.
  * `title` is the design's name.
@@ -42,22 +79,14 @@ export async function writeExport(
   file: ExportFile,
   title: string,
 ): Promise<Exported | undefined> {
-  const solids = chosen.flatMap(({ id }) => shown.get(id) ?? []);
+  const solids = chosen.flatMap((body) => {
+    const solid = shown.get(body.id);
+    return solid ? [{ ...body, solid }] : [];
+  });
   if (!solids.length || solids.length !== chosen.length) return undefined;
   if (file.format === "step") {
-    return { file: new Blob([engine.step(solids)], { type: "model/step" }), open: [] };
+    const text = engine.step(solids.map(({ solid }) => solid));
+    return { file: new Blob([text], { type: "model/step" }), open: [] };
   }
-  const meshes = solids.map((solid) => welded(engine.mesh(solid, details[file.detail])));
-  const open = chosen.flatMap(({ id }, at) => (meshes[at] && isWatertight(meshes[at]) ? [] : [id]));
-  const inUnit = meshes.map((mesh) => scaled(mesh, file.unit === "in" ? 1 / INCH : 1));
-  if (file.format === "stl") return { file: writeStl(inUnit), open };
-  const bodies = chosen.map(({ name }, at) => ({
-    name,
-    mesh: inUnit[at] ?? { points: new Float32Array(), triangles: new Uint32Array() },
-  }));
-  const notes = new Map([
-    ["Title", title],
-    ["Application", "Prism3D CAD"],
-  ]);
-  return { file: await writeThreeMf(bodies, file.unit === "in" ? "inch" : "millimeter", notes), open };
+  return writeMeshes(engine, solids, file, title);
 }
