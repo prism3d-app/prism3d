@@ -60,6 +60,15 @@ const runtime = new BrowserRuntime({
   ],
   fetch: async (path) => {
     if (path === "/api/settings/stores") return Response.json([savedStore]);
+    if (path === "/api/session/pairing/review")
+      return Response.json({
+        review: "review-handle",
+        code: "ABCD-2345",
+        origin: window.location.origin,
+        purpose: "session",
+        expires_at: new Date(Date.now() + 300_000).toISOString(),
+        options: null,
+      });
     if (path === "/api/settings/notifications") return Response.json({ source_revision: null, destinations: [] });
     if (path === "/api/settings/capture") {
       return Response.json({
@@ -180,18 +189,28 @@ test("a failed panel placement leaves its card usable and a later placement can 
   expect(placed.map(({ tag }) => tag)).toEqual(["help-panel"]);
 });
 
-test.each(["your-sign-in", "signed-in-browsers", "link-google", "link-github"])(
+test.each(["your-sign-in", "signed-in-browsers", "link-google", "link-github", "approve-browser"])(
   "Home Assistant excludes local controls at %s",
   async (view) => {
     open(`${prefix}/settings?view=${view}`, [], { session: admin, ingressPath: prefix, standaloneFilament: true });
     await screen.findByRole("heading", { name: /^Settings$/ });
     expect(
-      screen.queryByRole("region", { name: /Your sign-in|People|Signed-in browsers|Link Google|Link GitHub/ }),
+      screen.queryByRole("region", {
+        name: /Your sign-in|People|Signed-in browsers|Link Google|Link GitHub|Approve a browser/,
+      }),
     ).toBeNull();
     expect(screen.queryByRole("button", { name: /Add a device|Recovery code|Sign out/ })).toBeNull();
     expect(screen.queryByRole("link", { name: /Your sign-in|Go to passkeys/ })).toBeNull();
   },
 );
+
+test("a scanned pairing bookmark strips its fragment and opens only the review", async () => {
+  open("/settings?view=approve-browser#pairing=ABCD-2345", [], { session: { ...user, remembered: true } });
+  await screen.findByRole("heading", { name: "Check before you approve" });
+  expect(location.search + location.hash).toBe("?view=approve-browser");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Approve with your passkey" }).disabled).toBe(true);
+  expect(screen.queryByRole("heading", { name: "Approved" })).toBeNull();
+});
 
 test("a link bookmark cannot start a provider request from a shared visit", async () => {
   open("/settings?view=link-github", [], { session: user });

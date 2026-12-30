@@ -1,0 +1,32 @@
+settings-page .settings-page-approve-browser {
+  inline-size: min(100%, 40rem);
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+
+settings-page .settings-page-pairing-entry,
+settings-page .settings-page-pairing-review {
+  display: grid;
+  gap: var(--space-12);
+}
+
+settings-page .settings-page-pairing-field {
+  padding: var(--space-12);
+  background: var(--sunken);
+  border-radius: var(--radius-lg);
+}
+
+settings-page .settings-page-pairing-label {
+  color: var(--muted);
+  font: var(--type-label);
+}
+
+settings-page .settings-page-pairing-value {
+  margin: 0;
+}
+
+settings-page .settings-page-pairing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}

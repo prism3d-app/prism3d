@@ -14,6 +14,8 @@ import {
   normalizeSettingsAddress,
   type OwnerCategory,
   ownerCategories,
+  pairingReturn,
+  readPairingCode,
   readSettingsAddress,
   revealBookmark,
 } from "./address";
@@ -29,7 +31,8 @@ export class SettingsVisit extends LitElement {
   static override properties = { context: { attribute: false } };
   declare context: VisitContext;
   declare private address: ReturnType<typeof readSettingsAddress>;
-  private returnUrl = new URL(window.location.href);
+  private returnUrl = pairingReturn(new URL(window.location.href));
+  private pairingCode: string | undefined;
   private available = new Map<string, boolean>();
   private accounts: SettingsAccounts | undefined;
   private accountReturn = this.returnUrl;
@@ -49,6 +52,7 @@ export class SettingsVisit extends LitElement {
   override connectedCallback() {
     super.connectedCallback();
     this.address = readSettingsAddress(new URL(window.location.href), settingsRuntime(this).installed);
+    this.pairingCode = readPairingCode(this.address.personal, window.location.hash);
     this.listeners = new AbortController();
     const { signal } = this.listeners;
     const view = this.ownerDocument.defaultView;
@@ -95,7 +99,7 @@ export class SettingsVisit extends LitElement {
       ${sections.settingsHeader(context, active, enabled, this.address.stores, personal)}
       ${sections.categoryUnavailable(this.unavailableLabel(active))}
       ${sections.notifications(this.sectionContext(active === "notifications", "notifications"), this.address.category === "notifications")}
-      ${sections.generalPane(context, personal ? undefined : this.personalAccounts(context), this.address.stores, personal)}
+      ${sections.generalPane(context, personal ? undefined : this.personalAccounts(context), this.address.stores, personal, this.pairingCode)}
       ${ownerCategories.map((item) => this.ownerPane(item, active === item.id && !overlay && !linking))}
       ${sections.devices(this.sectionContext(active === "devices" || linking, "devices"), this.address.category === "devices", linking)}
       ${enabled.has("capture") ? sections.capture(this.sectionContext(active === "capture", "capture")) : nothing}
@@ -200,6 +204,7 @@ export class SettingsVisit extends LitElement {
 
   private onPageHide = () => {
     this.pageHidden = true;
+    this.pairingCode = undefined;
     this.clearAccounts();
   };
 
@@ -218,6 +223,7 @@ export class SettingsVisit extends LitElement {
         next.overlays !== this.address.overlays ||
         (!next.stores && !!this.address.stores));
     this.address = next;
+    this.pairingCode = readPairingCode(next.personal, view.location.hash);
     normalizeSettingsAddress(view);
     this.focusAddress();
     this.requestUpdate();
@@ -241,5 +247,4 @@ export class SettingsVisit extends LitElement {
     return true;
   };
 }
-
 customElements.define("settings-visit", SettingsVisit);

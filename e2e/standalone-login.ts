@@ -1,6 +1,7 @@
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
 import { manualDrying, startPrivateDrying } from "./assisted-drying";
 import { onlyAppOrigin } from "./help-network";
+import { browserPairing } from "./owner-pairing";
 import { enroll, joinWorkshop, suspendUser } from "./owner-passkey";
 import { monitorDryer, replaceSource, withDryer } from "./place-sensors";
 import { expectLogin, expectUnauthorized } from "./sign-in";
@@ -248,6 +249,8 @@ test("standalone Filament is private before setup and enforces Admin and User ac
   }
   const checkAdmin = watchAbsentServices(page);
   const admin = await test.step("bootstrap the first Admin with a passkey", () => setup(page, setupCode));
+  await test.step("approve shared and personal browsers over localhost", () =>
+    browserPairing(browser, baseURL, page, admin));
   await test.step("Help lists installed groups and links out to Printers without contacting the site", () =>
     installedHelp(page));
   await test.step("account Help links out only for absent apps", () => accountHelp(page));

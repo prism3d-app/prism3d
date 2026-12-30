@@ -1,0 +1,92 @@
+import { type Browser, expect, type Page } from "@playwright/test";
+import { holdsPasskeys, submitWithCode } from "./sign-in";
+
+const approval = "/settings?view=approve-browser";
+const permissions = "/api/session/permissions";
+
+async function request(page: Page, purpose: "Sign in this time only" | "Add a passkey") {
+  await page.goto("/filament");
+  await page.getByRole("button", { name: "Approve from another browser" }).click();
+  await page.getByRole("button", { name: purpose }).click();
+  const output = page.locator("[data-pairing-code]");
+  await expect(output).toBeVisible();
+  const code = await output.textContent();
+  if (!code) throw new Error("Missing matching code");
+  return code;
+}
+
+async function verify(page: Page, profile: string, mode: "shared" | "personal") {
+  await expect(page).toHaveURL("/filament");
+  const response = await page.request.get(permissions);
+  expect(response.status()).toBe(200);
+  expect(await response.json()).toMatchObject({ profile, role: "admin" });
+  expect(response.headers()["x-prism3d-browser-mode"]).toBe(mode);
+}
+
+async function approve(page: Page) {
+  await expect(page.getByRole("heading", { name: "Check before you approve" })).toBeVisible();
+  await page.getByRole("button", { name: "Approve with your passkey" }).click();
+  await expect(page.getByRole("heading", { name: "Approved", exact: true })).toBeVisible();
+}
+
+async function shared(browser: Browser, baseURL: string, owner: Page, profile: string) {
+  const context = await browser.newContext({ baseURL, viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await context.newPage();
+    const code = await request(page, "Sign in this time only");
+    const qr = page.getByRole("link", { name: "Open the approval page on another browser" });
+    await expect(qr.locator("svg path")).toBeAttached();
+    const href = await qr.getAttribute("href");
+    if (href !== `${baseURL}${approval}#pairing=${code}`) throw new Error("QR does not select the same local request");
+    await owner.goto(href);
+    await expect(owner.getByRole("heading", { name: "Check before you approve" })).toBeVisible();
+    await expect(owner).toHaveURL(approval);
+    expect((await page.request.get(permissions)).status()).toBe(401);
+    await approve(owner);
+    await verify(page, profile, "shared");
+    const sessions = (await context.cookies()).filter(({ name }) => name === "prism3d_session");
+    expect(sessions.map(({ expires }) => expires)).toEqual([-1]);
+    await page.goto(approval);
+    await expect(page.getByRole("alert")).toHaveAttribute("data-code", "personal_required");
+  } finally {
+    await context.close();
+  }
+}
+
+async function personal(browser: Browser, baseURL: string, owner: Page, profile: string) {
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } });
+  try {
+    const page = await context.newPage();
+    const authenticator = await holdsPasskeys(page);
+    const code = await request(page, "Add a passkey");
+    await owner.goto("/settings?view=your-sign-in");
+    await owner.getByRole("link", { name: "Approve a browser" }).click();
+    await submitWithCode(owner.getByRole("button", { name: "Continue" }), code);
+    await approve(owner);
+    expect((await page.request.get(permissions)).status()).toBe(401);
+    await page.getByRole("button", { name: "Create a passkey" }).click();
+    await verify(page, profile, "personal");
+    const { cdp, authenticatorId } = authenticator;
+    expect((await cdp.send("WebAuthn.getCredentials", { authenticatorId })).credentials).toHaveLength(1);
+    await context.clearCookies();
+    await page.goto("/filament");
+    await page.getByRole("button", { name: "Sign in with a passkey" }).click();
+    await verify(page, profile, "shared");
+  } finally {
+    await context.close();
+  }
+}
+
+export async function browserPairing(browser: Browser, baseURL: string, owner: Page, profile: string) {
+  const initial = await owner.request.get("/api/people?scope=self");
+  expect(initial.status()).toBe(200);
+  const [before] = (await initial.json()).people;
+  await shared(browser, baseURL, owner, profile);
+  const afterShared = await owner.request.get("/api/people?scope=self");
+  expect((await afterShared.json()).people[0].passkeys.map(({ id }: { id: string }) => id)).toEqual(
+    before.passkeys.map(({ id }: { id: string }) => id),
+  );
+  await personal(browser, baseURL, owner, profile);
+  const afterPersonal = await owner.request.get("/api/people?scope=self");
+  expect((await afterPersonal.json()).people[0].passkeys).toHaveLength(before.passkeys.length + 1);
+}
