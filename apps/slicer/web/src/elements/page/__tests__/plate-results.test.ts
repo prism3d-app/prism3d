@@ -1,4 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
+import { ViewportView } from "@prism3d/shared/viewport-view";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import { ModelReader } from "../../../open/open-model";
 import { serverSliceFor } from "../../../server/open-slice";
@@ -18,6 +19,7 @@ import {
   toolpath,
 } from "./server-slice-fixture";
 
+if (!customElements.get("viewport-view")) customElements.define("viewport-view", ViewportView);
 afterEach(resetServerSlice);
 
 type Fixture = Awaited<ReturnType<typeof open>>;
@@ -284,6 +286,88 @@ test("the chooser offers the selected original file or a ZIP of only completed p
   select("Download");
   expect(page.querySelector("[data-download-unavailable]") !== null).toBe(true);
   expect(dialog().getAllByRole("link")).toHaveLength(1);
+});
+
+test("a different plate completing or being edited refreshes totals without replacing the open preview", async () => {
+  const fixture = await open();
+  const { page, http } = fixture;
+  const first = await fixture.submit();
+  fixture.uploadReply.resolve(job(first, sliced()));
+  await screen.findByRole("link", { name: "Download" });
+  const totals = () => within(screen.getByRole("region", { name: "All sliced plates" }));
+  expect(totals().getByText("1 of 2 plates sliced")).toBeDefined();
+  const view = new ViewportView();
+  const place = spyOn(fixture.runtime, "place").mockResolvedValue(view);
+
+  select("Plate 02 Lid");
+  await page.updateComplete;
+  const posted = Promise.withResolvers<ReturnType<typeof readPlan>["address"]>();
+  const pending = Promise.withResolvers<ReturnType<typeof job>>();
+  http.route(`POST ${jobs}`, ({ body }) => {
+    posted.resolve(readPlan(body).address);
+    return pending.promise;
+  });
+  select("Slice");
+  await page.updateComplete;
+  select("Slice on your Prism3D server");
+  const second = await posted.promise;
+
+  select("Plate 01 Housing");
+  await page.updateComplete;
+  http.route(`GET ${downloadUrl(first)}`, { body: new Blob([toolpath]) });
+  select("Preview");
+  const layer = await screen.findByRole("slider", { name: "Last layer" });
+  const outer = screen.getByRole("checkbox", { name: "Outer wall" });
+  await waitFor(() => expect(view.isConnected).toBe(true));
+  const camera = view.camera;
+  const placements = place.mock.calls.length;
+  select("Plates");
+  fireEvent.input(layer, { target: { value: "1" } });
+  fireEvent.click(outer);
+  await page.updateComplete;
+  expect(totals().getByText("1 of 2 plates sliced")).toBeDefined();
+
+  const lid = sliced().sliced;
+  pending.resolve(
+    job(second, {
+      sliced: {
+        ...lid,
+        summary: {
+          ...lid.summary,
+          estimates: {
+            print_seconds: 0,
+            filaments: [{ total_milligrams: 4_500, support_milligrams: 0, purge_milligrams: 0 }],
+          },
+        },
+      },
+    }),
+  );
+  await screen.findByText("2 of 2 plates sliced");
+  expect(totals().getByText("1 h")).toBeDefined();
+  expect(totals().getByText("17 g")).toBeDefined();
+  expect(totals().getAllByText("Unknown")).toHaveLength(2);
+  expect(totals().getByText("0 s · 4.5 g")).toBeDefined();
+  expect(outer).toHaveProperty("checked", false);
+  expect(layer).toHaveProperty("value", "1");
+  expect(view.camera).toBe(camera);
+
+  select("Hide plates");
+  await page.updateComplete;
+  expect(screen.queryByRole("region", { name: "All sliced plates" })).toBeNull();
+  select("Plates");
+  await page.updateComplete;
+  const model = new ModelReader(fixture.runtime.openWork).current;
+  if (!model) throw new Error("No open model");
+  model.plans.edit(2, { materials: [0], layerHeights: [{ z: 3, height: 0.12 }] });
+  await screen.findByText("1 of 2 plates sliced");
+  expect(totals().queryByText("Plate 02 · Lid")).toBeNull();
+  expect(screen.getByRole("slider", { name: "Last layer" })).toBe(layer);
+  select("Results");
+  await page.updateComplete;
+  expect(screen.getByRole("checkbox", { name: "Outer wall" })).toHaveProperty("checked", false);
+  expect(view.camera).toBe(camera);
+  expect(place).toHaveBeenCalledTimes(placements);
+  expect(http.sent("GET", downloadUrl(second))).toEqual([]);
 });
 
 test("a different profile removes only current eligibility; returning to the exact profile restores it", async () => {

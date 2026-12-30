@@ -36,6 +36,8 @@ Watch progress on the plate. **Cancel** stops a waiting or running job. When the
 
 For a server slice, **Results** shows the selected plate’s reported print time, estimated filament use and engine warnings. **Unknown** means the engine didn’t provide a value. The filament total already includes any support and purge the engine reports separately. Slicer does not change spool inventory.
 
+For a multi-plate model, **All sliced plates** in the Plates panel combines only the current slice results. The count shows how many of the model’s plates are included. An edited, out-of-date or expired slice is left out. If any included plate lacks a measurement, that part of the total is **Unknown**; the other measurements can still be shown. In preview, use **Plates** to reopen the panel if it’s hidden.
+
 ## Preview a saved toolpath
 
 Choose a **Preview only** G-code revision from Library or choose a text G-code file **From this device**. While opening a preview, use **Back to Library** for a saved revision or **Back to files** for a device file to stop the read. **Open…** closes the preview so you can choose a different file.

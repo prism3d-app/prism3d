@@ -49,6 +49,10 @@ The native profiles on that result name the filament rows; the current picker ne
 Missing measurements stay unknown independently, and the preview does not report a plate total if a
 filament total is missing. Support and purge are listed separately, not added again. The current
 server web summary supplies warning or note text, not a part location; the preview does not infer one.
+Multi-plate totals use the same current completed targets as Download. Sum each metric independently;
+if one included target did not report that metric, the combined metric is unknown. Show the included
+plate count and each of those plates, even if not all plates have a current result. A sibling result
+changes the totals without replacing the selected preview or changing its camera, range, or filters.
 
 ## Release responsibilities
 

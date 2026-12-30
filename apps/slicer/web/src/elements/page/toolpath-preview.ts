@@ -1,4 +1,3 @@
-import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import { bodyId, fitsScene, type Vector, type ViewBody } from "@prism3d/shared/viewport";
 import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, nothing, type TemplateResult } from "lit";
@@ -39,6 +38,11 @@ function rangeValue(event: Event, max: number) {
   return Number.isInteger(value) && value >= 1 && value <= max ? value : undefined;
 }
 
+function panelButton(name: string, opened: boolean, toggle: () => void) {
+  return html`<button type="button" class="chip" aria-expanded=${opened}
+    @click=${toggle}>${opened ? `Hide ${name.toLowerCase()}` : name}</button>`;
+}
+
 /** Layer, move and visibility controls change draw counts, not the geometry, file or camera. */
 export class ToolpathPreview {
   readonly #batches;
@@ -50,10 +54,15 @@ export class ToolpathPreview {
   #view: ViewportView | undefined;
   #failed = false;
   #results: boolean;
+  #plates: boolean;
 
   constructor(
     private readonly path: Toolpath,
-    private readonly options: { readonly details?: TemplateResult; readonly showResults?: boolean } = {},
+    private readonly options: {
+      readonly details?: TemplateResult;
+      readonly showResults?: boolean;
+      readonly showPlates?: boolean;
+    } = {},
   ) {
     this.#batches = path.lines.map((line) => ({ line, body: drawBody(line.purpose, line.points) }));
     this.#travel = travelBatch(
@@ -65,6 +74,7 @@ export class ToolpathPreview {
     this.#types = purposes;
     this.#layers = new LayerRange(path.heights);
     this.#results = options.showResults ?? true;
+    this.#plates = options.showPlates ?? false;
   }
 
   get placed() {
@@ -172,20 +182,32 @@ export class ToolpathPreview {
     </aside>`;
   }
 
-  render(update: () => void) {
+  render(update: () => void, plates: TemplateResult | typeof nothing = nothing, compact = false) {
+    const showPlates = this.#plates && plates !== nothing && (!compact || !this.#results);
     return html`<section class="slicer-page-path-preview" aria-label="Toolpath preview">
       <div class="slicer-page-tools slicer-page-path-tools">
+        ${
+          plates === nothing
+            ? nothing
+            : panelButton("Plates", showPlates, () => {
+                this.#plates = !showPlates;
+                if (compact && this.#plates) this.#results = false;
+                update();
+              })
+        }
         <span>Color by <strong>Line type</strong></span>
         ${this.#layers.button(() => {
           this.#drawSelection();
           update();
         })}
-        <button type="button" class="chip" aria-expanded=${this.#results} @click=${() => {
+        ${panelButton("Results", this.#results, () => {
           this.#results = !this.#results;
+          if (compact && this.#results) this.#plates = false;
           update();
-        }}>${this.#results ? "Hide results" : "Results"}</button>
+        })}
       </div>
       <div class="slicer-page-path-stage">
+        ${showPlates ? html`<aside class="slicer-page-path-plates" aria-label="Plates">${plates}</aside>` : nothing}
         <div class="slicer-page-path-view">
           ${this.#view ?? html`<p class="slicer-page-path-view-note" role="status">${this.#failed ? "3D preview is unavailable." : "Loading 3D view…"}</p>`}
           ${this.#moves(update)}
@@ -199,35 +221,5 @@ export class ToolpathPreview {
       </div>
       <footer class="slicer-page-status slicer-page-path-status"><span>${this.#layers.label} · Z ${this.#layers.height}</span><span>Preview only</span></footer>
     </section>`;
-  }
-}
-
-/** A slow publication load must not hold a draw packet for each superseded file. */
-export class ToolpathMount {
-  #current: ToolpathPreview | undefined;
-  #pending = false;
-
-  sync(preview: ToolpathPreview | undefined, runtime: BrowserRuntime, update: () => void) {
-    this.#current = preview;
-    if (!preview || preview.placed || this.#pending) return;
-    this.#pending = true;
-    void this.#place(runtime, update);
-  }
-
-  async #place(runtime: BrowserRuntime, update: () => void) {
-    let view: HTMLElement | undefined;
-    try {
-      view = await runtime.place("host", "viewport-view");
-    } catch {
-      // The currently shown preview reports publication failure without losing its file actions.
-    }
-    this.#pending = false;
-    if (!this.#current) return;
-    this.#current.attach(view);
-    update();
-  }
-
-  disconnect() {
-    this.#current = undefined;
   }
 }
