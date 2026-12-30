@@ -27,8 +27,12 @@ The [host binding](../../apps/cad/web/src/operations/authorized.ts) follows the
 [CAD execution boundary](https://github.com/prism3d-app/prism3d-architecture/blob/main/docs/diagrams/cad-execution.md).
 The page supplies trusted policy and a revision/purpose lifetime; the worker gets bounded bytes and
 invocation tags, not document authority. The browser verifier uses origin storage, so the control
-binding stays on the trusted page. The existing editor does not use this path yet. This fixture is not
-an installed Workspace or Workshop proof, a manufacture check, or approval for a geometry engine.
+binding stays on the trusted page. The [session operation](../../apps/cad/web/src/operations/open-operation.ts)
+requires the runtime to hold that exact open design. It drops the result before an edit is posted,
+when the design worker stops, or when the purpose, selected grant or verified session ends.
+The browser test edits and retries a real open design without replacing its drawing or editable data.
+Only the test harness invokes this path. This is not an installed Workspace or Workshop proof,
+a manufacturing check, or approval for a geometry engine.
 
 ## Bare-host contract
 

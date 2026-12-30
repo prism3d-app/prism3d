@@ -13,11 +13,10 @@ import { StepOpening } from "./step-opening";
 import type { RecoveryFiles, Refused, Shown } from "./worker-messages";
 
 export type { CutPreview } from "./cut-preview";
-export const CAD_ADDRESS = "/workspace/cad";
 
 /** The handle to one open design. Its worker holds the design and the engine, and runs until this is closed. */
 export class OpenDesign implements OpenSession {
-  readonly address = CAD_ADDRESS;
+  readonly address = "/workspace/cad";
   readonly state = "open";
   readonly temporary: boolean;
   readonly drawing = new DrawStore();
@@ -123,6 +122,8 @@ export class OpenDesign implements OpenSession {
     return () => void this.#listeners.delete(listener);
   }
 
+  operationRevision = () =>
+    this.#worker?.operationRevision(this.#shown, this.#isClosed || Boolean(this.editing?.readOnly));
   run = this.#commands.run;
   measure = this.#commands.measure;
   export = this.#commands.export;
@@ -133,9 +134,7 @@ export class OpenDesign implements OpenSession {
   undo = this.#commands.undo;
   redo = this.#commands.redo;
 
-  /** Its `.cad` file as it is now, with its last shapes. Undefined when there cannot be one. */
   pack = () => this.#worker?.pack() ?? Promise.resolve(undefined);
-
   /** `file` is in Library now as that revision. Changes since it was packed stay unsaved. */
   setSaved(saved: SavedDesign, file: Blob) {
     const number = this.#library.save(saved, file);
@@ -245,6 +244,7 @@ export class OpenDesign implements OpenSession {
   }
 
   #tell() {
+    if (this.editing?.readOnly) this.#worker?.invalidateOperation();
     for (const listener of this.#listeners) listener();
   }
 }
