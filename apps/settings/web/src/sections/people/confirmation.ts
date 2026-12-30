@@ -1,5 +1,5 @@
 import { html, nothing, type ReactiveController, type ReactiveControllerHost, type TemplateResult } from "lit";
-import type { Notice, Target } from "./changes";
+import type { Notice, ReviewedProfile } from "./changes";
 import type { Passkey, Person } from "./roster";
 
 let nextId = 0;
@@ -17,25 +17,22 @@ interface Question {
 }
 
 export interface Removal {
-  readonly id: string;
-  readonly target: Target;
+  readonly subject: ReviewedProfile | { readonly target: "passkey"; readonly id: string };
   readonly title: string;
   readonly detail: string;
 }
 
 export function profileRemoval(person: Person): Removal {
   return {
-    id: person.id,
-    target: "profile",
+    subject: { target: "profile", id: person.id, name: person.name, version: person.access_version },
     title: `Remove ${person.name}?`,
-    detail: `${person.name} is signed out at once, and can come back only with a new invite code.`,
+    detail: `${person.name} is signed out at once. Outstanding codes and pending invitations they issued are revoked. They can come back only with a new invite code.`,
   };
 }
 
 export function passkeyRemoval(person: Person, passkey: Passkey): Removal {
   return {
-    id: passkey.id,
-    target: "passkey",
+    subject: { target: "passkey", id: passkey.id },
     title: `Remove ${passkey.label}?`,
     detail: `Every browser signed in with this passkey will be signed out, including browsers that use a synced copy. ${person.name} can still use other passkeys.`,
   };

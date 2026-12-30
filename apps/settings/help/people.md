@@ -52,4 +52,12 @@ Choose **Change access** beside a name. Everyone joins as a User after setup. Ch
 
 If Printers is installed, you can give a User access to all local printers, including future ones, or select specific printers. Select none to allow monitoring without operation.
 
-**Save access** signs that person out and revokes their outstanding codes. **Remove** signs them out and they need a new invitation to return. Keep at least one Admin who can sign in.
+**Save access** signs that person out and revokes their outstanding codes.
+
+## Remove someone
+
+In **People**, check the name and access, then choose **Remove** and confirm. This signs the person out immediately. They need a new invitation to return. If they’re the only Admin who can sign in, make someone else an Admin first.
+
+If their access changed while the confirmation was open, the workshop refuses the removal. Review their current access before deciding again.
+
+If the workshop didn’t answer, the removal may already have happened. Choose **Check People** and wait for the updated list. If the person is gone, you’re done. If the list can’t load, reconnect and check again.

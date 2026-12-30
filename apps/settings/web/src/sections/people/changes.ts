@@ -1,16 +1,23 @@
 import type { Access, Mutation, RequestContext } from "@prism3d/shared/runtime";
 import { browsers } from "../browsers/api";
-import { host, json, refusal } from "../sign-in/session";
+import { host, json, record, refusal } from "../sign-in/session";
 import { type NewInvite, newInvite, ownProfile, type PersonalCode, personalCode, type Roster, roster } from "./roster";
 
-export type Target = "profile" | "invite" | "passkey";
+export interface ReviewedProfile {
+  readonly target: "profile";
+  readonly id: string;
+  readonly name: string;
+  readonly version: number;
+}
+
+type Removal = ReviewedProfile | { readonly target: "invite" | "passkey"; readonly id: string };
 
 type IssueChange =
   { readonly kind: "invite" } | { readonly kind: "device" } | { readonly kind: "recovery"; readonly id: string };
 
 export type Change =
   | IssueChange
-  | { readonly kind: "remove"; readonly id: string; readonly target: Target; readonly list: Roster }
+  | ({ readonly kind: "remove"; readonly list: Roster } & Removal)
   | { readonly kind: "rename"; readonly id: string; readonly label: string }
   | {
       readonly kind: "access";
@@ -25,7 +32,6 @@ export type Change =
 export const messages = {
   unchanged: "Nothing was changed. Try again.",
   unconfirmed: "The connection dropped, so the change could not be confirmed. The list shows what was saved.",
-  last_profile: "Keep at least one Admin who can sign in. Promote another person first.",
   last_passkey: "Add another passkey before removing this one.",
   bad_label: "A passkey's name needs 1 to 60 characters.",
   unread_invite: "The invite was made, but its code could not be shown. Withdraw it and make another.",
@@ -35,7 +41,15 @@ export const messages = {
 };
 
 export type Notice = { readonly code: keyof typeof messages | "conflict"; readonly message: string };
+export interface RemovalProblem {
+  readonly kind: "removal";
+  readonly code: "stale_access" | "last_admin" | "removal_denied" | "removal_unconfirmed";
+  readonly id: string;
+  readonly name: string;
+}
+
 export type Result =
+  | RemovalProblem
   | { readonly kind: "done" | "sign-in" | "reload" }
   | { readonly kind: "notice"; readonly notice: Notice; readonly reload?: boolean }
   | { readonly kind: "invite"; readonly data: NewInvite }
@@ -45,7 +59,8 @@ function notice(code: keyof typeof messages, reload = false): Result {
   return { kind: "notice", notice: { code, message: messages[code] }, reload };
 }
 
-export function unknownChange() {
+export function unknownChange(change: Change): Result {
+  if (change.kind === "remove" && change.target === "profile") return problem(change, "removal_unconfirmed");
   return notice("unchanged");
 }
 
@@ -60,7 +75,8 @@ function command(change: Change): [string, Omit<RequestInit, "signal" | "credent
     case "recovery":
       return [`people/${id}/recovery-code`, { method: "POST" }];
     case "remove": {
-      const prefix = { profile: "people", invite: "people/invites", passkey: "people/passkeys" };
+      if (change.target === "profile") return [`people/${id}?version=${change.version}`, { method: "DELETE" }];
+      const prefix = { invite: "people/invites", passkey: "people/passkeys" };
       return [`${prefix[change.target]}/${id}`, { method: "DELETE" }];
     }
     case "rename":
@@ -113,17 +129,33 @@ async function write(change: Change, { request }: RequestContext): Promise<Resul
   const response = await request(path, init).catch(() => null);
   if (response?.status === 401) return { kind: "sign-in" };
   if (change.kind === "access") return saveAccess(change, response);
+  if (change.kind === "remove") return removed(response, change);
   if (!response) return notice("unconfirmed", true);
-  if (change.kind === "remove") return removed(response.status, change.target);
   if (change.kind === "rename") return renamed(response.status);
   return issueCode(change, response);
 }
 
-function removed(status: number, target: Target): Result {
-  if (status === 204 || status === 404) return { kind: "done" };
-  if (status === 409) return notice(target === "passkey" ? "last_passkey" : "last_profile");
-  if (status === 403 && target === "passkey") return notice("fresh_sign_in");
+function problem({ id, name }: ReviewedProfile, code: RemovalProblem["code"]): RemovalProblem {
+  return { kind: "removal", code, id, name };
+}
+
+async function removed(response: Response | null, change: Removal): Promise<Result> {
+  if (response?.status === 204 || response?.status === 404) return { kind: "done" };
+  if (change.target === "profile") return profileProblem(response, change);
+  if (!response) return notice("unconfirmed", true);
+  if (response.status === 409 && change.target === "passkey") return notice("last_passkey");
+  if (response.status === 403 && change.target === "passkey") return notice("fresh_sign_in");
   return notice("unchanged");
+}
+
+async function profileProblem(response: Response | null, change: ReviewedProfile) {
+  if (response?.status === 403) return problem(change, "removal_denied");
+  if (response?.status === 409) {
+    const data = await json(response);
+    const code = record(data) && data["code"];
+    if (code === "stale_access" || code === "last_admin") return problem(change, code);
+  }
+  return problem(change, "removal_unconfirmed");
 }
 
 function renamed(status: number): Result {
@@ -133,7 +165,7 @@ function renamed(status: number): Result {
   return status === 404 ? { kind: "reload" } : notice("unchanged", true);
 }
 
-function without(list: Roster, target: Target, id: string): Roster {
+function without(list: Roster, target: Removal["target"], id: string): Roster {
   if (target === "invite") return { ...list, invites: list.invites.filter((open) => open.id !== id) };
   if (target === "profile") return { ...list, people: list.people.filter((person) => person.id !== id) };
   return {
@@ -165,5 +197,6 @@ export const changeRoster: Mutation<Change, Result> = {
 };
 
 function needsRefresh(result: Result) {
+  if (result.kind === "removal") return result.code !== "removal_unconfirmed";
   return result.kind === "notice" ? result.reload === true : ["done", "invite", "reload"].includes(result.kind);
 }
