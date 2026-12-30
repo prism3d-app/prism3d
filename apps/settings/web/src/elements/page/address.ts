@@ -19,7 +19,7 @@ export const categories = [
 ] as const;
 export type Category = (typeof categories)[number]["id"];
 export type OwnerCategory = (typeof ownerCategories)[number];
-export type PersonalView = "your-sign-in" | "signed-in-browsers";
+export type PersonalView = "your-sign-in" | "signed-in-browsers" | "link-google" | "link-github";
 
 interface SettingsAddress {
   readonly category: Category;
@@ -59,7 +59,13 @@ function contributedCard(hash: string, installed: readonly InstalledApp[]) {
 
 function personalAddress(url: URL): SettingsAddress | undefined {
   const personal = url.searchParams.get("view");
-  if (personal !== "your-sign-in" && personal !== "signed-in-browsers") return;
+  if (
+    personal !== "your-sign-in" &&
+    personal !== "signed-in-browsers" &&
+    personal !== "link-google" &&
+    personal !== "link-github"
+  )
+    return;
   const target = personal === "your-sign-in" && url.hash === "#passkeys" ? "passkeys" : personal;
   return { category: "general", overlays: false, target, personal };
 }

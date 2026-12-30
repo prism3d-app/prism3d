@@ -179,12 +179,25 @@ test("a failed panel placement leaves its card usable and a later placement can 
   expect(placed.map(({ tag }) => tag)).toEqual(["help-panel"]);
 });
 
-test.each(["your-sign-in", "signed-in-browsers"])("Home Assistant excludes local controls at %s", async (view) => {
-  open(`${prefix}/settings?view=${view}`, [], { session: admin, ingressPath: prefix, standaloneFilament: true });
-  await screen.findByRole("heading", { name: /^Settings$/ });
-  expect(screen.queryByRole("region", { name: /Your sign-in|People|Signed-in browsers/ })).toBeNull();
-  expect(screen.queryByRole("button", { name: /Add a device|Recovery code|Sign out/ })).toBeNull();
-  expect(screen.queryByRole("link", { name: /Your sign-in|Go to passkeys/ })).toBeNull();
+test.each(["your-sign-in", "signed-in-browsers", "link-google", "link-github"])(
+  "Home Assistant excludes local controls at %s",
+  async (view) => {
+    open(`${prefix}/settings?view=${view}`, [], { session: admin, ingressPath: prefix, standaloneFilament: true });
+    await screen.findByRole("heading", { name: /^Settings$/ });
+    expect(
+      screen.queryByRole("region", { name: /Your sign-in|People|Signed-in browsers|Link Google|Link GitHub/ }),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /Add a device|Recovery code|Sign out/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Your sign-in|Go to passkeys/ })).toBeNull();
+  },
+);
+
+test("a link bookmark cannot start a provider request from a shared visit", async () => {
+  open("/settings?view=link-github", [], { session: user });
+  const card = await screen.findByRole("region", { name: "Link GitHub" });
+  expect(within(card).getByRole("alert").dataset["code"]).toBe("shared");
+  expect(within(card).queryByRole("button")).toBeNull();
+  expect(screen.getByRole("link", { name: "Your sign-in" }).getAttribute("href")).toBe("/settings?view=your-sign-in");
 });
 
 test("a signed-in browsers bookmark opens General and returns to Your sign-in", async () => {
@@ -640,9 +653,9 @@ test("a Printers-only release clears the private account visit when leaving the 
   expect(screen.getAllByRole("region", { name: "Connected accounts" })).toHaveLength(1);
   expect(placed.map(({ tag }) => tag)).toEqual(["printers-connected-account"]);
   expect(placed[0]?.element.settings?.returnUrl.searchParams.get("prusa")).toBe("connected");
-  window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+  window.dispatchEvent(Object.assign(new PageTransitionEvent("pagehide"), { persisted: true }));
   await waitFor(() => expect(oldEditor.isConnected).toBe(false));
-  window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  window.dispatchEvent(Object.assign(new PageTransitionEvent("pageshow"), { persisted: true }));
   await screen.findByRole("textbox", { name: "Example owner draft" });
   expect(placed.at(-1)?.element.settings?.returnUrl.searchParams.has("prusa")).toBe(false);
 });

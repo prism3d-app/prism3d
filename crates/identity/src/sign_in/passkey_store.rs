@@ -52,7 +52,7 @@ pub(super) fn select_way(way: Way, profile: Uuid, issuer: Option<&str>) -> Selec
 
 /// Recheck the exact credential on the same executor as its profile.
 /// A write fence keeps both PostgreSQL locks until the transaction ends.
-pub(super) async fn hold_way(
+pub(crate) async fn hold_way(
     db: Read<'_, '_>,
     way: Way,
     profile: Uuid,
@@ -86,6 +86,23 @@ pub async fn by_credential(pool: &Pool, credential: &[u8]) -> Result<Option<Stor
     }))
 }
 
+/// Take the update lock directly, before locking the browser or its sign-in
+/// method (which might be this very key). Verify against the latest counter.
+pub(crate) async fn hold_assertion_key(
+    tx: &mut Transaction<'_>,
+    profile: Uuid,
+    credential: &[u8],
+) -> sqlx::Result<Option<(Uuid, Json<Passkey>)>> {
+    let mut select = Query::select()
+        .columns(["id", "credential"])
+        .from("passkeys")
+        .and_where(Expr::col("profile_id").eq(profile))
+        .and_where(Expr::col("credential_id").eq(credential))
+        .take();
+    lock(&mut select, tx.engine(), LockType::Update);
+    query_tx!(tx, select, query_as_with, fetch_optional)
+}
+
 /// Records a sign-in with passkey `id`: when it happened, and the counter the passkey reported.
 /// The saved passkey is held and read again first, so two sign-ins at once keep the higher counter.
 pub async fn used(
@@ -94,9 +111,19 @@ pub async fn used(
     profile: Uuid,
     result: &AuthenticationResult,
 ) -> Result<Option<i64>, sqlx::Error> {
-    let Some((Json(mut passkey), version)) = hold_for_use(change, id, profile).await? else {
+    let Some((Json(passkey), version)) = hold_for_use(change, id, profile).await? else {
         return Ok(None);
     };
+    record_use(change, id, passkey, result).await?;
+    Ok(Some(version))
+}
+
+pub(crate) async fn record_use(
+    change: &mut Transaction<'_>,
+    id: Uuid,
+    mut passkey: Passkey,
+    result: &AuthenticationResult,
+) -> sqlx::Result<()> {
     passkey.update_credential(result);
     let credential =
         serde_json::to_value(&passkey).map_err(|error| sqlx::Error::Encode(error.into()))?;
@@ -107,7 +134,7 @@ pub async fn used(
         .and_where(Expr::col("id").eq(id))
         .take();
     query_tx!(change, update, query_with, execute)?;
-    Ok(Some(version))
+    Ok(())
 }
 
 async fn hold_for_use(

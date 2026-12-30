@@ -23,15 +23,26 @@ pub async fn recheck(
     let Some(caller) = session::presented(state, headers, (&mut *db).into()).await? else {
         return Ok(false);
     };
-    Ok(hold_bound_grant(
-        db.into(),
-        &caller.session,
-        action,
-        caller.issuer,
-        LockType::Share,
-    )
-    .await?
-    .is_some())
+    caller.hold(db, action).await
+}
+
+impl session::PresentedSession<'_> {
+    /// A presented provider session must also match its configured issuer.
+    pub(crate) async fn hold(
+        &self,
+        db: &mut Transaction<'_>,
+        action: Action,
+    ) -> sqlx::Result<bool> {
+        Ok(hold_bound_grant(
+            db.into(),
+            &self.session,
+            action,
+            self.issuer,
+            LockType::Share,
+        )
+        .await?
+        .is_some())
+    }
 }
 
 /// Profile first, then the exact credential and browser. The locks outlive

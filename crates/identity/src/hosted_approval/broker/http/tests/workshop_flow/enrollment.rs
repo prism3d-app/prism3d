@@ -64,7 +64,7 @@ async fn invite(site: &Site, issuer: Uuid, code: &str) {
     query_pool!(&site.host.pool, insert, query_with, execute).unwrap();
 }
 
-async fn count(site: &Site, table: &'static str) -> i64 {
+pub(super) async fn count(site: &Site, table: &'static str) -> i64 {
     let select = Query::select()
         .expr(Func::count(Expr::val(1)))
         .from(table)

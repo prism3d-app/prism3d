@@ -1,3 +1,5 @@
+mod proof;
+
 use super::*;
 
 const LINKS: &str = "/api/session/hosted-links";
