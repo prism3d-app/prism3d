@@ -1,5 +1,20 @@
 use super::*;
 
+#[tokio::test]
+async fn inventory_events_stop_when_core_disables_the_ingress_user() {
+    use crate::events;
+    let app = app().await;
+    let user = browser(USER);
+    let url = format!("{}/api/filament/events", app.url);
+    let mut stream = events::open(user.get(&url)).await;
+    events::notify(&app.db.pool).await;
+    events::delivered(&mut stream).await;
+    app.active.store(false, Ordering::SeqCst);
+    events::notify(&app.db.pool).await;
+    events::closed(stream).await;
+    expect(user.get(&url), 403).await;
+}
+
 async fn shared(app: &App, adapter: Router) -> Value {
     let address = listen(adapter.route(
         "/v1/models",

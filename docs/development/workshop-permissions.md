@@ -166,7 +166,19 @@ Standalone Caddy strips identity headers, supplies the client address and remove
 
 ## Revocation and dispatch
 
-These are design requirements, including for future sessions, subscriptions and dispatch. Admission on a new request or reconnect does not itself revoke a running stream.
+Admission on a new request or reconnect does not itself revoke a running stream.
+
+`GET /api/filament/events` checks each inventory event, including a reset,
+immediately before delivery. The bundle rechecks the original Host caller;
+standalone Filament uses the exact admitted browser session, not a new cookie
+or just a profile ID. These reads do not renew shared idle time. Under ingress
+the App rechecks the verified user with Core, retaining the 30-second
+Supervisor reconnect. Denial or unavailable verification closes the stream
+and drops queued events. A reconnect requires fresh admission. The opening
+comment and heartbeat carry no workshop data. Machine clients and Spoolman
+do not use this browser stream.
+
+The wider requirements also cover future sessions, subscriptions and dispatch:
 
 - Do not cache session decisions or private responses across visitors. Use `private, no-store` on browser APIs and private media. The admitting host checks new connections and reconnects. Bind each stream to the exact session and resource. Stop delivery on revocation or expiry; a [change stream](../adr/0020-server-data-and-change-stream.md#end-delivery-on-revocation) carrying only invalidations is not exempt. Follow the [session invalidation rules](workshop-sessions.md#revocation-and-recovery).
 - Recheck the Admin's session after equipment probes, Home Assistant authentication and discovery. Use the same transaction to lock the profile and login method and save the configuration. Start the printer session or update the monitor only after a successful commit.
