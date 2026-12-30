@@ -105,11 +105,16 @@ class SlicerSettings extends LitElement {
     return input ? browserSettings(input) : undefined;
   }
 
-  async #change(visit: Visit, id: string, enabled: boolean) {
+  #changeable(visit: Visit, id: string, enabled: boolean) {
     const { choices } = visit;
     if (!this.#current(visit) || visit.saving || choices.status !== "ready") return;
     const row = this.#rows(choices)?.find(({ distributionId }) => distributionId === id);
-    if (!row || row.enabled === enabled || (enabled && row.restriction)) return;
+    return row && row.enabled !== enabled && (!enabled || !row.restriction) ? choices : undefined;
+  }
+
+  async #change(visit: Visit, id: string, enabled: boolean) {
+    const choices = this.#changeable(visit, id, enabled);
+    if (!choices) return;
     visit.saving = true;
     visit.feedback = "";
     this.requestUpdate();
