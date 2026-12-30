@@ -205,7 +205,7 @@ test("bundled Projects uses the same release manifest as the workshop", async ()
   );
 });
 
-test("only workflow-enabled documents map the Print queue publication", async () => {
+test("workflow variants add the Print queue without changing the Slicer Settings publication", async () => {
   const workshop = await readDocument("workshop", "/", "with-workflow.html");
   const production = readAppBuild("production").manifest;
   expect(production.routes).toEqual([
@@ -238,6 +238,12 @@ test("only workflow-enabled documents map the Print queue publication", async ()
     );
     expect(omitted.importMap.imports["@prism3d/production/page"]).toBeUndefined();
     expect(omitted.manifest.apps.some(({ id }) => id === "production")).toBe(false);
+    for (const { importMap, manifest } of [selected, omitted]) {
+      expect(importMap.imports["@prism3d/slicer/settings"]).toBe(
+        "/projects/assets/apps/slicer/elements/slicer-settings.js",
+      );
+      expect(manifest.apps.find(({ id }) => id === "slicer")?.settingsSections).toEqual(["slicer-settings"]);
+    }
   }
 });
 
@@ -252,6 +258,8 @@ test("the reduced Workshop and its Filament pages list only apps in the deployme
     "settings",
   ]);
   expect(filament.manifest).toEqual(workshop.manifest);
+  expect(workshop.importMap.imports["@prism3d/slicer/settings"]).toBeUndefined();
+  expect(filament.importMap.imports["@prism3d/slicer/settings"]).toBeUndefined();
 });
 
 test("editor documents share one viewport asset, absent from reduced releases", async () => {
@@ -283,6 +291,7 @@ test("standalone Projects publishes Workspace destinations without other worksho
   const standalone = await readDocument("projects-standalone", "/projects/");
   const { manifest, importMap } = standalone;
   expect(manifest.apps.map(({ id }) => id)).toEqual(["projects", "cad", "slicer", "help", "settings"]);
+  expect(manifest.apps.find(({ id }) => id === "slicer")?.settingsSections).toEqual(["slicer-settings"]);
   expect(manifest.apps.flatMap(({ sidebar }) => sidebar.map(({ path }) => path))).toEqual([
     "/workspace/library",
     "/workspace/discover",
@@ -315,6 +324,7 @@ test("standalone Projects publishes Workspace destinations without other worksho
     "@prism3d/cad/start",
     "@prism3d/cad/editor",
     "@prism3d/slicer/page",
+    "@prism3d/slicer/settings",
     "@prism3d/help/page",
     "@prism3d/help/panel",
     "@prism3d/settings/page",
