@@ -134,7 +134,7 @@ export function exportDialog(design: OpenDesign, view: ExportView, actions: Acti
           ([
             value,
             name,
-          ]) => html`<button type="button" class="chip cad-editor-export-format" aria-pressed=${value === format}
+          ]) => html`<button type="button" class="chip cad-editor-export-chip" aria-pressed=${value === format}
             ?disabled=${value === "step" && isMesh} @click=${() => choose({ format: value })}>${name}</button>`,
         )}
       </div>
