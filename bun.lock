@@ -35,6 +35,8 @@
     "apps/cad/web": {
       "name": "@prism3d/cad",
       "dependencies": {
+        "@prism3d/cad-sdk": "github:prism3d-app/prism3d-cad#05b1bb4fb9885505204ba4bbecf895148711ab5b",
+        "@prism3d/extensions": "github:prism3d-app/prism3d-extensions#4423d31ebb8bd17421ddd136514c05a512f13e51",
         "@prism3d/shared": "workspace:*",
         "earcut": "3.3.0",
         "lit": "3.3.3",
@@ -442,7 +444,9 @@
 
     "@prism3d/cad": ["@prism3d/cad@workspace:apps/cad/web"],
 
-    "@prism3d/extensions": ["@prism3d/extensions@github:prism3d-app/prism3d-extensions#b9fc657", { "dependencies": { "@noble/hashes": "2.5.1" } }, "prism3d-app-prism3d-extensions-b9fc657", "sha512-YPP5mbNJ+uSzmREoC8JeHP+yXgpdpJKghm+OcSQWP0bz+0boFbCUlRujNYr79XQCTpU5HaPKY1O40a3yB2aVqg=="],
+    "@prism3d/cad-sdk": ["@prism3d/cad@github:prism3d-app/prism3d-cad#05b1bb4", {}, "prism3d-app-prism3d-cad-05b1bb4", "sha512-VGOqOIDNDJtQ3Owll2weTU6ZWbd4k3LwiN1KMyYriaL2ov06ToaNNy00u3AbJIhJVj5Cj5XUFmtrjrYJZhJ/4w=="],
+
+    "@prism3d/extensions": ["@prism3d/extensions@github:prism3d-app/prism3d-extensions#4423d31", { "dependencies": { "@noble/hashes": "2.5.1" } }, "prism3d-app-prism3d-extensions-4423d31", "sha512-xJpStrjG28BD4HzcdPUgRB1j3KhZFZzbL+ZQEbJ9vqRcxyNuwwLxhAS8uetkhPJ1BY/KUh0MhNjKB6Yqn9uQvg=="],
 
     "@prism3d/filament": ["@prism3d/filament@workspace:apps/filament/web"],
 
@@ -1583,6 +1587,8 @@
     "@clack/prompts/sisteransi": ["sisteransi@2.0.1", "", {}, "sha512-Xeg0ma58PRiVJnAZKotI4Re8LKcjRIvle3ynYviPguyb7NVYgMqnhCf0zQxxkKj26vxL0ZPsC9cicDyRDeZbwA=="],
 
     "@img/sharp-wasm32/@emnapi/runtime": ["@emnapi/runtime@1.11.3", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA=="],
+
+    "@prism3d/slicer/@prism3d/extensions": ["@prism3d/extensions@github:prism3d-app/prism3d-extensions#b9fc657", { "dependencies": { "@noble/hashes": "2.5.1" } }, "prism3d-app-prism3d-extensions-b9fc657", "sha512-YPP5mbNJ+uSzmREoC8JeHP+yXgpdpJKghm+OcSQWP0bz+0boFbCUlRujNYr79XQCTpU5HaPKY1O40a3yB2aVqg=="],
 
     "@rollup/plugin-commonjs/magic-string": ["magic-string@0.30.21", "", { "dependencies": { "@jridgewell/sourcemap-codec": "^1.5.5" } }, "sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ=="],
 

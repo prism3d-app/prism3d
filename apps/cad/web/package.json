@@ -6,6 +6,8 @@
     "build": "vite build"
   },
   "dependencies": {
+    "@prism3d/cad-sdk": "github:prism3d-app/prism3d-cad#05b1bb4fb9885505204ba4bbecf895148711ab5b",
+    "@prism3d/extensions": "github:prism3d-app/prism3d-extensions#4423d31ebb8bd17421ddd136514c05a512f13e51",
     "@prism3d/shared": "workspace:*",
     "earcut": "3.3.0",
     "lit": "3.3.3",
