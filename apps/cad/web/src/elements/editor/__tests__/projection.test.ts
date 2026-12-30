@@ -97,7 +97,7 @@ test("model edges are projected from the list and the canvas, kept through a too
     expect(form("Rectangle")).toBeNull();
     // The four upright edges point straight at this plane, so they are not offered.
     expect(offered()).toHaveLength(8);
-    expect(offered()).toContain("Front top edge, Body 1");
+    expect(offered().includes("Front top edge, Body 1")).toBe(true);
     expect(document.activeElement?.id).toBe("cad-projection-edge");
 
     await choose("Front top edge, Body 1");
@@ -105,7 +105,7 @@ test("model edges are projected from the list and the canvas, kept through a too
     await submit("Project edges");
     expect(drawn("linked")).toEqual(["0 0 30 0"]);
     expect(offered()).toHaveLength(7);
-    expect(offered()).not.toContain("Front top edge, Body 1");
+    expect(offered().includes("Front top edge, Body 1")).toBe(false);
 
     // Too far from any edge to mean one.
     await pick(15, 10);
@@ -114,7 +114,7 @@ test("model edges are projected from the list and the canvas, kept through a too
     expect(drawn("linked")).toEqual(["0 0 30 0", "30 -20 0 -20"]);
     await press("Remove projected edge 1");
     expect(drawn("linked")).toEqual(["30 -20 0 -20"]);
-    expect(offered()).toContain("Front top edge, Body 1");
+    expect(offered().includes("Front top edge, Body 1")).toBe(true);
 
     fireEvent.keyDown(editor.querySelector("#cad-projection-edge") as Element, { key: "Escape" });
     await editor.updateComplete;
@@ -147,9 +147,11 @@ test("model edges are projected from the list and the canvas, kept through a too
     await press("Sketch 1");
     expect(drawn("linked")).toEqual(["30 -20 0 -20"]);
     await press("Project edge");
-    expect(within(editor).getByRole("list", { name: "Projected edges", hidden: true }).textContent).toMatch(
-      /Back top edge, Body 1\s+Remove projected edge 1/,
-    );
+    const list = within(editor).getByRole("list", { name: "Projected edges", hidden: true });
+    const rows = within(list).getAllByRole("listitem", { hidden: true });
+    expect(rows.map((row) => row.textContent?.trim().split(/\s{2,}/))).toEqual([
+      ["Back top edge, Body 1", "Remove projected edge 1"],
+    ]);
     await press("Remove projected edge 1");
     await press("Done");
     await submit("Rectangle");

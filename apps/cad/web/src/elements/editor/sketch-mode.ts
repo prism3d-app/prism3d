@@ -95,25 +95,32 @@ export function drawingTools(draft: Drawing | undefined): readonly Tool[] {
   return draft.step ? [] : all;
 }
 
+type OpenMode = (mode: RoundDraft | PlaneDraft | ConstructionDraft | ProjectionDraft, focus: string) => void;
+
+/** The modes that change one part of the open sketch. */
+function modeTools(draft: Drawing, open: OpenMode) {
+  const round = startRound(draft);
+  const plane = replacePlane(draft);
+  const construction = startConstruction(draft);
+  // The model's edges are only read when the mode is opened.
+  const project = () => {
+    const projection = startProjection(draft);
+    if (projection) open(projection, projectionStart);
+  };
+  return html`${round ? roundTool(() => open(round, ".cad-round-choice")) : nothing}${
+    construction ? constructionTool(() => open(construction, constructionStart)) : nothing
+  }${canProject(draft) ? projectionTool(project) : nothing}${plane ? planeTool(() => open(plane, planeFocus)) : nothing}`;
+}
+
 export function sketchToolRow(
   draft: Drawing | undefined,
   switchTool: (shape: Tool) => void,
   cancel: () => void,
-  open: (mode: RoundDraft | PlaneDraft | ConstructionDraft | ProjectionDraft, focus: string) => void,
+  open: OpenMode,
 ) {
   const tools = drawingTools(draft);
   const row = drawingMode(activeTool(draft), tools.length ? switchTool : undefined, !!draft?.pending, cancel, tools);
-  const round = draft && startRound(draft);
-  const plane = draft && replacePlane(draft);
-  const construction = draft && startConstruction(draft);
-  // The model's edges are only read when the mode is opened.
-  const project = () => {
-    const projection = draft && startProjection(draft);
-    if (projection) open(projection, projectionStart);
-  };
-  return html`${row}${round ? roundTool(() => open(round, ".cad-round-choice")) : nothing}${
-    construction ? constructionTool(() => open(construction, constructionStart)) : nothing
-  }${draft && canProject(draft) ? projectionTool(project) : nothing}${plane ? planeTool(() => open(plane, planeFocus)) : nothing}`;
+  return html`${row}${draft ? modeTools(draft, open) : nothing}`;
 }
 
 const activeTool = (draft: Drawing | undefined): Tool | undefined =>

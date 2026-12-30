@@ -26,20 +26,26 @@ function dropped({ origin, right, up }: FaceFrame, [x, y, z]: Point): Flat {
 const angleOf = (centre: Flat, [x, y]: Flat) => Math.atan2(y - centre[1], x - centre[0]);
 const turn = (angle: number) => ((angle % FULL_TURN) + FULL_TURN) % FULL_TURN;
 
-/**
- * An edge dropped straight onto a sketch plane. A straight edge stays straight, and a circle stays a circle only on
- * a plane that faces the same way. Anything else has no exact sketch curve, and is refused.
- */
-export function projectEdge(item: string, edge: EdgeCurve, frame: FaceFrame): Curve | undefined {
-  if (edge.kind === "line") {
-    const [from, to] = [dropped(frame, edge.from), dropped(frame, edge.to)];
-    return usableLine(from, to) ? { kind: "line", item, from, to } : undefined;
-  }
-  const { radius, ends } = edge;
-  if (!(leanOf(edge.axis, frame.normal) <= LEAN * Math.hypot(...edge.axis)) || !(radius > 0)) return undefined;
-  const centre = dropped(frame, edge.centre);
-  if (!centre.every(Number.isFinite) || !Number.isFinite(radius)) return undefined;
-  if (!ends) return { kind: "circle", item, centre, radius };
+type Circle = Extract<EdgeCurve, { kind: "circle" }>;
+
+function projectLine(item: string, edge: Extract<EdgeCurve, { kind: "line" }>, frame: FaceFrame): Curve | undefined {
+  const [from, to] = [dropped(frame, edge.from), dropped(frame, edge.to)];
+  return usableLine(from, to) ? { kind: "line", item, from, to } : undefined;
+}
+
+/** A circle keeps its shape only when it is seen along its own direction, from either side. */
+function facesPlane({ axis, radius, centre }: Circle, frame: FaceFrame) {
+  const faces = leanOf(axis, frame.normal) <= LEAN * Math.hypot(...axis);
+  return faces && radius > 0 && Number.isFinite(radius) && dropped(frame, centre).every(Number.isFinite);
+}
+
+function projectArc(
+  item: string,
+  { radius, centre: middle }: Circle,
+  ends: NonNullable<Circle["ends"]>,
+  frame: FaceFrame,
+) {
+  const centre = dropped(frame, middle);
   const [from, through, to] = [dropped(frame, ends[0]), dropped(frame, ends[1]), dropped(frame, ends[2])];
   const start = angleOf(centre, from);
   const whole = turn(angleOf(centre, to) - start);
@@ -47,4 +53,15 @@ export function projectEdge(item: string, edge: EdgeCurve, frame: FaceFrame): Cu
   const sweep = turn(angleOf(centre, through) - start) < whole ? whole : whole - FULL_TURN;
   const arc = { kind: "arc", item, from, to, centre, radius, start, sweep } as const;
   return usableArc(arc) ? arc : undefined;
+}
+
+/**
+ * An edge dropped straight onto a sketch plane. A straight edge stays straight, and a circle stays a circle only on
+ * a plane that faces the same way. Anything else has no exact sketch curve, and is refused.
+ */
+export function projectEdge(item: string, edge: EdgeCurve, frame: FaceFrame): Curve | undefined {
+  if (edge.kind === "line") return projectLine(item, edge, frame);
+  if (!facesPlane(edge, frame)) return undefined;
+  if (edge.ends) return projectArc(item, edge, edge.ends, frame);
+  return { kind: "circle", item, centre: dropped(frame, edge.centre), radius: edge.radius };
 }

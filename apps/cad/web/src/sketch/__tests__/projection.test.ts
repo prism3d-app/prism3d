@@ -54,7 +54,7 @@ test("a sketch with projections reads back as it was written, without hints it d
     face: { ...face, near: undefined },
     projections: [{ id: "a", edge: { ...front, place: undefined } }],
   };
-  expect(writeSketchInput(hinted)).toEqual({ ...rectangle, face, projections: [{ id: "a", edge: front }] });
-  expect(JSON.stringify(writeSketchInput(hinted))).not.toContain("place");
+  // Strictly equal: a hint that is undefined is not written as a key.
+  expect(writeSketchInput(hinted)).toStrictEqual({ ...rectangle, face, projections: [{ id: "a", edge: front }] });
   expect(writeSketchInput(rectangle)).toEqual(rectangle);
 });
