@@ -37,16 +37,22 @@ export function sheetPointer({ area, shape, rectangle, sizeOnRelease, click, mov
     if (position) click(position.point, position.scale);
   };
 
+  function dragStart(event: PointerEvent) {
+    if (!rectangle?.drag || shape?.shape !== "rectangle") return undefined;
+    const position = from(event);
+    return position && inside(shape, position.point, position.scale) ? position.point : undefined;
+  }
+
   function capture(event: PointerEvent) {
     const { currentTarget, pointerId } = event;
     if (!primaryPress(event) || !(currentTarget instanceof Element) || starts.has(currentTarget)) return;
     if (sizeOnRelease) {
       currentTarget.setPointerCapture(pointerId);
-    } else if (rectangle?.drag && shape) {
-      const position = from(event);
-      if (!position || !inside(shape, position.point, position.scale)) return;
+    } else {
+      const point = dragStart(event);
+      if (!point) return;
       currentTarget.setPointerCapture(pointerId);
-      starts.set(currentTarget, { id: pointerId, point: position.point });
+      starts.set(currentTarget, { id: pointerId, point });
     }
   }
 
