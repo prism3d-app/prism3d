@@ -159,9 +159,11 @@ fn consecutive_completed_calls_replay_as_separate_matched_pairs_in_order() {
         ),
         ("call_3", "cad_view", json!({}), json!({"ok":false})),
     ];
-    for (pair, (id, name, arguments, result)) in messages[3..].chunks_exact(2).zip(pairs) {
-        assert_eq!(pair[0]["role"], "assistant");
-        let calls = pair[0]["tool_calls"].as_array().unwrap();
+    let (turns, unmatched) = messages[3..].as_chunks::<2>();
+    assert!(unmatched.is_empty());
+    for ([proposal, reply], (id, name, arguments, result)) in turns.iter().zip(pairs) {
+        assert_eq!(proposal["role"], "assistant");
+        let calls = proposal["tool_calls"].as_array().unwrap();
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0]["id"], id);
         assert_eq!(calls[0]["type"], "function");
@@ -171,10 +173,10 @@ fn consecutive_completed_calls_replay_as_separate_matched_pairs_in_order() {
             serde_json::from_str::<Value>(function["arguments"].as_str().unwrap()).unwrap(),
             arguments
         );
-        assert_eq!(pair[1]["role"], "tool");
-        assert_eq!(pair[1]["tool_call_id"], id);
+        assert_eq!(reply["role"], "tool");
+        assert_eq!(reply["tool_call_id"], id);
         assert_eq!(
-            serde_json::from_str::<Value>(pair[1]["content"].as_str().unwrap()).unwrap(),
+            serde_json::from_str::<Value>(reply["content"].as_str().unwrap()).unwrap(),
             result
         );
     }
