@@ -1,13 +1,24 @@
 import { type DrawLines, TOOLPATH_AXIS_MM, TOOLPATH_TRAVEL_SEGMENTS, type TravelLines } from "./format";
 import { layerEnd } from "./move-order";
 
+function wholeBuffer(view: ArrayBufferView) {
+  return view.buffer instanceof ArrayBuffer && view.byteLength === view.buffer.byteLength;
+}
+
+function pointsBuffer(value: unknown): value is TravelLines["points"] {
+  return value instanceof Float32Array && wholeBuffer(value);
+}
+
+function ordinalsBuffer(value: unknown): value is TravelLines["before"] {
+  return (
+    value instanceof Uint32Array && wholeBuffer(value) && value.length > 0 && value.length <= TOOLPATH_TRAVEL_SEGMENTS
+  );
+}
+
 function buffers(value: unknown): value is TravelLines {
   if (!value || typeof value !== "object" || !("points" in value) || !("before" in value)) return false;
   const { points, before } = value;
-  if (!(points instanceof Float32Array) || !(before instanceof Uint32Array)) return false;
-  if (!(points.buffer instanceof ArrayBuffer) || !(before.buffer instanceof ArrayBuffer)) return false;
-  if (points.byteLength !== points.buffer.byteLength || before.byteLength !== before.buffer.byteLength) return false;
-  return before.length > 0 && before.length <= TOOLPATH_TRAVEL_SEGMENTS && points.length === 6 * before.length;
+  return pointsBuffer(points) && ordinalsBuffer(before) && points.length === 6 * before.length;
 }
 
 function onLayer(points: Float32Array, move: number, height: number) {
@@ -26,18 +37,22 @@ export function validTravel(
 ): value is TravelLines | null {
   if (value === null) return true;
   if (!buffers(value) || !value.points.every((axis) => Math.abs(axis) <= TOOLPATH_AXIS_MM)) return false;
+  return orderedTravel(value, heights, lines);
+}
+
+function orderedTravel({ points, before }: TravelLines, heights: Float64Array, lines: readonly DrawLines[]) {
   let layer = 0;
   let start = 0;
   let end = layerEnd(lines, layer);
   let prior = 0;
-  for (const [move, ordinal] of value.before.entries()) {
+  for (const [move, ordinal] of before.entries()) {
     while (ordinal > end && layer + 1 < heights.length) {
       start = end;
       end = layerEnd(lines, ++layer);
     }
     // No travel is associated with the first deposited move of the layer.
     if (ordinal < prior || ordinal <= start + 1 || ordinal > end) return false;
-    if (!onLayer(value.points, move, Math.fround(heights[layer] ?? NaN))) return false;
+    if (!onLayer(points, move, Math.fround(heights[layer] ?? NaN))) return false;
     prior = ordinal;
   }
   return true;
