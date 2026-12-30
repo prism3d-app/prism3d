@@ -2,7 +2,7 @@ import type { BuildStep } from "./build/build-step";
 import { extrusionSteps } from "./build/extrude";
 import { StepTypes } from "./design/step-types";
 import { rectangleStep } from "./sketch/rectangle";
-import { sketchSteps } from "./sketch/sketch";
+import { sketchSteps } from "./sketch/sketch-steps";
 import { importStep } from "./step/import-step";
 
 /** The steps this version of CAD has. Each modeling feature adds its own. */

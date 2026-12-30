@@ -6,6 +6,7 @@ import type { ArcCurve, Flat, Plane, Profile } from "../engine/engine";
 import { SAME } from "../engine/outline";
 import { type LineCurve, usableLine } from "../engine/profile";
 import { type LineSegment, lineEnd, MAX_LINE_SEGMENTS } from "./line";
+import { type CornerRound, readRounds, roundedCurves } from "./round";
 
 type ArcSegment<T> = {
   readonly kind: "arc";
@@ -25,6 +26,7 @@ export type PathAt<T> = {
   readonly segments: readonly PathSegment<T>[];
   /** Explicitly close the path. This is the ID of the closing line if one is needed. */
   readonly close?: string;
+  readonly rounds?: readonly CornerRound<T>[];
 };
 
 type PathCurve = LineCurve | ArcCurve;
@@ -51,9 +53,16 @@ function nextCurve(segment: PathSegment<number>, anchor: Flat, previous: PathCur
   return gap(previous.to, arc.from) < SAME ? { ...arc, from: previous.to } : undefined;
 }
 
-export function pathShape({ shape, plane, x, y, segments, close }: PathAt<number>): PathShape | undefined {
-  if (segments.length > MAX_PATH_SEGMENTS || !Number.isFinite(x) || !Number.isFinite(y)) return undefined;
-  const anchor: Flat = [x, y];
+export function pathShape({ shape, plane, x, y, segments, close, rounds }: PathAt<number>): PathShape | undefined {
+  const curves = pathCurves(segments, [x, y]);
+  if (!curves || (close !== undefined && !finishLoop(curves, close))) return undefined;
+  const open = close === undefined;
+  const rounded = roundedCurves(curves, open, rounds);
+  return rounded && { shape, plane, x, y, curves: rounded, ...(open && { open }) };
+}
+
+function pathCurves(segments: readonly PathSegment<number>[], anchor: Flat) {
+  if (segments.length > MAX_PATH_SEGMENTS || !anchor.every(Number.isFinite)) return undefined;
   const curves: PathCurve[] = [];
   let previous: PathCurve | undefined;
   for (const segment of segments) {
@@ -62,9 +71,7 @@ export function pathShape({ shape, plane, x, y, segments, close }: PathAt<number
     curves.push(curve);
     previous = curve;
   }
-
-  if (close === undefined) return { shape, plane, x, y, curves, open: true };
-  return finishLoop(curves, close) ? { shape, plane, x, y, curves } : undefined;
+  return curves;
 }
 
 function finishLoop(curves: PathCurve[], item: string) {
@@ -106,5 +113,6 @@ export function readPath(input: PathAt<string>, design: Design): PathShape | und
     if (!resolved) return undefined;
     segments.push(resolved);
   }
-  return pathShape({ ...input, x: x.value, y: y.value, segments });
+  const rounds = readRounds(input.rounds, parameters.values);
+  return rounds && pathShape({ ...input, x: x.value, y: y.value, segments, rounds });
 }

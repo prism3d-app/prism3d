@@ -5,7 +5,7 @@ import { type Design, EMPTY_DESIGN } from "../../design/design";
 import { readStepInput } from "../../design/step-types";
 import { freshStorage } from "../../drafts/__tests__/fresh";
 import { engine } from "../../engine/__tests__/model";
-import { sketchStep } from "../../sketch/sketch";
+import { sketchStep } from "../../sketch/sketch-steps";
 import { OpenDesign } from "../open-design";
 import { LocalWorker } from "./workers";
 
@@ -47,7 +47,7 @@ test("the worker saves and reopens a rectangle's formula sources without creatin
         view: { number: 1, bodies: [] },
         state: {
           design: {
-            steps: [{ id: ID, type: "sketch", version: 6, name: "Rectangle", enabled: true, input: INPUT }],
+            steps: [{ id: ID, type: "sketch", version: 7, name: "Rectangle", enabled: true, input: INPUT }],
           },
         },
       }),
@@ -124,7 +124,7 @@ test("a reopened extrusion retains both formula inputs and rebuilds a true circu
       }),
     );
     const [sketch, extrude] = reading.shown.state.design.steps;
-    expect(sketch).toMatchObject({ version: 6, input: CIRCLE });
+    expect(sketch).toMatchObject({ version: 7, input: CIRCLE });
     if (!extrude) throw new Error("Expected a saved extrusion");
     expect(extrude).toMatchObject({ id: "s_solid", type: "extrude", version: 4 });
     expect(extrudeInputOf(extrude)).toEqual(EXTRUDE);

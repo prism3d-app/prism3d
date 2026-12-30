@@ -81,6 +81,9 @@ interface Sheet {
   readonly pending: boolean;
   readonly sizeOnRelease: boolean;
   readonly previewLine?: Segment | undefined;
+  readonly pendingSegment?: string | undefined;
+  readonly joints?: readonly { readonly after: string; readonly point: Corner }[] | undefined;
+  readonly selectedJoint?: string | undefined;
   readonly close?: (() => void) | undefined;
   readonly keyboard?: ((event: KeyboardEvent) => void) | undefined;
   readonly click: (point: Corner, pixelsPerMm: number) => void;
@@ -141,17 +144,25 @@ function grid([x, y, width, height]: Area) {
       <circle class="cad-editor-sketch-origin" cx="0" cy="0" r=${width / 200} />`;
 }
 
-function drawing({ area: [, , width], shape, guide, corner, pending, previewLine, close }: Sheet) {
+function drawing({ area: [, , width], shape, guide, corner, pending, previewLine, close, ...round }: Sheet) {
   return svg`
     ${guide ? svg`<path class="cad-editor-sketch-face-outline" aria-hidden="true" d=${guide} />` : nothing}
-    ${shape ? outline(shape, pending, width / 160) : nothing}
+    ${shape ? outline(shape, pending, width / 160, round.pendingSegment) : nothing}
     ${previewLine ? drawSegment(previewLine, true) : nothing}
     ${startMarker(close, shape, width / 70)}
+    ${jointMarkers(round, width / 105)}
       ${
         corner && shape?.shape !== "circle"
           ? svg`<circle class="cad-editor-sketch-corner" cx=${corner[0]} cy=${-corner[1]} r=${width / 160} />`
           : nothing
       }`;
+}
+
+function jointMarkers({ joints, selectedJoint }: Pick<Sheet, "joints" | "selectedJoint">, radius: number) {
+  return joints?.map(
+    ({ after, point: [x, y] }) => svg`<circle class="cad-editor-line-start" aria-hidden="true"
+    data-round-corner=${after} cx=${x} cy=${-y} r=${selectedJoint === after ? 1.45 * radius : radius} />`,
+  );
 }
 
 function startMarker(close: Sheet["close"], shape: Sheet["shape"], radius: number) {
@@ -181,8 +192,9 @@ function drawSegment(curve: Segment, pending = false) {
     x1=${from[0]} y1=${-from[1]} x2=${to[0]} y2=${-to[1]} />`;
 }
 
-function outline(shape: SketchShape, pending: boolean, marker: number) {
-  if ("curves" in shape) return shape.curves.map((curve) => drawSegment(curve, pending));
+function outline(shape: SketchShape, pending: boolean, marker: number, pendingSegment: string | undefined) {
+  if ("curves" in shape)
+    return shape.curves.map((curve) => drawSegment(curve, pending || curve.item === pendingSegment));
   const { x, y } = shape;
   if (shape.shape === "circle") {
     const r = shape.diameter / 2;
