@@ -99,6 +99,9 @@ async fn anthropic(headers: HeaderMap, Json(body): Json<Value>) -> Response {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     assert_eq!(headers["anthropic-version"], "2026-10-21");
+    if body["stream"] == true {
+        return crate::cad::native::anthropic(&body);
+    }
     let format = &body["output_config"]["format"];
     assert_eq!(format["type"], "json_schema");
     let schema = &format["schema"];
@@ -132,6 +135,10 @@ async fn anthropic(headers: HeaderMap, Json(body): Json<Value>) -> Response {
 
 /// OpenAI's Responses, and a ChatGPT plan's, which must stream and not be stored.
 async fn responses(headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    if body["stream"] == true && body.get("tools").is_some() {
+        assert!(bearer(&headers));
+        return crate::cad::native::responses(&body);
+    }
     let chatgpt = body["stream"] == true;
     if !chatgpt && !bearer(&headers) {
         return StatusCode::UNAUTHORIZED.into_response();
@@ -160,9 +167,18 @@ async fn responses(headers: HeaderMap, Json(body): Json<Value>) -> Response {
     ([(header::CONTENT_TYPE, "text/event-stream")], events).into_response()
 }
 
-async fn gemini(Path(call): Path<String>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+async fn gemini(
+    Path(call): Path<String>,
+    uri: Uri,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
     if headers.get("x-goog-api-key").is_none_or(|key| key != KEY) {
         return StatusCode::FORBIDDEN.into_response();
+    }
+    if call == "drawing-7:streamGenerateContent" {
+        assert_eq!(uri.query(), Some("alt=sse"));
+        return crate::cad::native::gemini(&body);
     }
     let Some(model) = call.strip_suffix(":generateContent") else {
         return StatusCode::NOT_FOUND.into_response();

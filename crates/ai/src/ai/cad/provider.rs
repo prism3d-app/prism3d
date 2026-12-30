@@ -5,56 +5,77 @@ use reqwest::StatusCode;
 use reqwest::header::HeaderMap;
 use serde_json::Value;
 
-use super::{Access, Turn};
+use super::{Access, Turn, anthropic, gemini, responses};
+use crate::ai::chatgpt;
 use crate::ai::check::{Target, saved_key};
-use crate::ai::models::{completions_url, headers};
+use crate::ai::models::{headers, inference_url, plan_refusal};
 use crate::ai::provider::Kind;
 use crate::ai::reach::{self, Destination, Failure, Network, events, events::Events};
 use crate::ai::store::Saved;
-use crate::app::AppState;
 use crate::error::{ApiError, ApiResult};
 
 pub(super) struct Request {
+    pub(super) kind: Kind,
     url: String,
     network: Network,
     headers: HeaderMap,
     body: Value,
 }
 
-pub(super) fn prepare(state: &AppState, saved: &Saved, turn: &Turn) -> ApiResult<Request> {
-    if !matches!(saved.kind, Kind::Xai | Kind::OpenaiCompatible) {
-        return Err(ApiError::CodedRefusal {
-            code: "unsupported_provider",
-            reason: "This provider does not yet support CAD turns.",
-        });
-    }
-    let key = saved_key(state, saved)?;
-    let key = key.as_deref();
-    if saved.kind.native() && key.is_none() {
+pub(super) async fn prepare(access: &Access, saved: &Saved, turn: &Turn) -> ApiResult<Request> {
+    let state = &access.state;
+    let opened = access.opened(turn)?;
+    let key = if saved.kind.signs_in() {
+        let token = chatgpt::access_token(state, &access.caller, saved).await?;
+        // Refresh may have waited on the issuer or another request.
+        access.selected().await?;
+        Some(token)
+    } else {
+        saved_key(state, saved)?
+    };
+    validate_connection(saved, key.is_some())?;
+    let body = match saved.kind {
+        Kind::Xai | Kind::OpenaiCompatible => turn.body(),
+        Kind::Chatgpt | Kind::Openai => responses::body(turn, &opened),
+        Kind::Anthropic => anthropic::body(turn, &opened),
+        Kind::Gemini => gemini::body(turn, &opened),
+    };
+    let (url, private) = inference_url(
+        &state.ai_reach.endpoints,
+        saved.kind,
+        Target::of(saved).address,
+        &turn.model,
+        true,
+    )
+    .map_err(upstream)?;
+    Ok(Request {
+        kind: saved.kind,
+        url,
+        network: Network::provider(private, key.as_deref()),
+        headers: headers(saved.kind, key.as_deref()).map_err(upstream)?,
+        body,
+    })
+}
+
+fn validate_connection(saved: &Saved, keyed: bool) -> ApiResult<()> {
+    if saved.kind.native() && !keyed {
         return Err(upstream(Failure::Key));
     }
     // A malformed shared row must not widen the network grant or spend a key.
     if saved.owner.is_none()
-        && !crate::ai::store::for_workshop(
-            saved.kind,
-            saved.confirmed_host.as_deref(),
-            key.is_some(),
-        )
+        && !crate::ai::store::for_workshop(saved.kind, saved.confirmed_host.as_deref(), keyed)
     {
         return Err(upstream(Failure::NotLocal));
     }
-    let (url, private) = completions_url(
-        &state.ai_reach.endpoints,
-        saved.kind,
-        Target::of(saved).address,
-    )
-    .map_err(upstream)?;
-    Ok(Request {
-        url,
-        network: Network::provider(private, key),
-        headers: headers(saved.kind, key).map_err(upstream)?,
-        body: turn.body(),
-    })
+    Ok(())
+}
+
+pub(super) fn plan_code(kind: Kind, code: &'static str) -> &'static str {
+    if kind.signs_in() && code == "key_refused" {
+        "sign_in_again"
+    } else {
+        code
+    }
 }
 
 fn upstream(failure: Failure) -> ApiError {
@@ -80,7 +101,12 @@ impl Request {
         let limit = access.state.ai_reach.most_bytes;
         if !response.status().is_success() {
             let answer = reach::read(response, limit).await.map_err(Failure::code)?;
-            return Err(refusal(answer.status, &answer.body));
+            if self.kind.signs_in()
+                && let Some(failure) = plan_refusal(&answer)
+            {
+                return Err(failure.code());
+            }
+            return Err(plan_code(self.kind, refusal(answer.status, &answer.body)));
         }
         if !events::streamed(response.headers()) {
             return Err("unsupported_streaming");
@@ -109,22 +135,13 @@ fn refusal(status: StatusCode, body: &Value) -> &'static str {
 #[cfg(test)]
 mod tests {
     use chrono::Utc;
-    use prism3d_host_db::Pool;
     use serde_json::json;
     use uuid::Uuid;
 
     use super::*;
-    use crate::Reach;
-    use crate::app::Identity;
 
-    #[tokio::test]
-    async fn an_inconsistent_stored_connection_never_supplies_a_destination() {
-        let state = AppState {
-            pool: Pool::Sqlite(sqlx::SqlitePool::connect_lazy("sqlite::memory:").unwrap()),
-            settings_key: None,
-            identity: Identity::Ingress,
-            ai_reach: Reach::default(),
-        };
+    #[test]
+    fn an_inconsistent_stored_connection_never_supplies_a_destination() {
         let mut saved = Saved {
             id: Uuid::new_v4(),
             owner: None,
@@ -134,13 +151,8 @@ mod tests {
             sealed_key: None,
             updated_at: Utc::now(),
         };
-        let turn = serde_json::from_value(json!({
-            "provider":saved.id, "revision":saved.updated_at, "model":"fixture",
-            "messages":[{"role":"user","text":"Draw a circle.","images":[]}]
-        }))
-        .expect("valid turn");
         assert!(matches!(
-            prepare(&state, &saved, &turn),
+            validate_connection(&saved, false),
             Err(ApiError::Upstream {
                 code: "not_local",
                 ..
@@ -149,7 +161,7 @@ mod tests {
         saved.kind = Kind::Xai;
         saved.owner = Some(Uuid::new_v4());
         assert!(matches!(
-            prepare(&state, &saved, &turn),
+            validate_connection(&saved, false),
             Err(ApiError::Upstream {
                 code: "key_refused",
                 ..

@@ -18,6 +18,8 @@ Fetching the list of models does not send a file or ask a model to generate a re
 
 Connecting a provider does not give it access to Library or CAD. Opening, editing and saving a design by hand sends nothing to a model. If you send text or pictures to a provider, its own retention rules apply. Stopping a request cannot take back data already sent.
 
+If ChatGPT stops accepting your sign-in, sign in again on that connection. A usage limit is different: wait for your plan's allowance to reset or choose another model. Signing in again does not reset the allowance.
+
 After connecting, open **Settings → Filament → Model for reading invoices** (**Invoice reading** in Filament by Prism3D). [Check your preferred and backup models](help:filament.invoice-models#check-the-model-before-importing) before sharing purchase documents. A shared service does not make your choice the default for other people.
 
 ## Change or remove a provider

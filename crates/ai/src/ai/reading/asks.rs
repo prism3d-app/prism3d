@@ -10,9 +10,8 @@ use filament::invoice::ai::INSTRUCTIONS;
 use filament::invoice::ai::schema;
 use serde_json::Value;
 use serde_json::json;
-use url::Url;
 
-use crate::ai::models::completions_url;
+use crate::ai::models::inference_url;
 use crate::ai::provider::Kind;
 use crate::ai::reach::Endpoints;
 use crate::ai::reach::Failure;
@@ -30,22 +29,7 @@ pub fn url(
     address: Option<(&str, bool)>,
     model: &str,
 ) -> Result<(String, bool), Failure> {
-    match kind {
-        Kind::Anthropic => Ok((format!("{}/messages", endpoints.anthropic), true)),
-        Kind::Openai | Kind::Chatgpt => Ok((format!("{}/responses", endpoints.openai), true)),
-        Kind::Gemini => Ok((gemini_url(&endpoints.gemini, model)?, true)),
-        Kind::Xai | Kind::OpenaiCompatible => completions_url(endpoints, kind, address),
-    }
-}
-
-/// `{base}/models/{model}:generateContent`, the model's id kept to one path segment.
-fn gemini_url(base: &str, model: &str) -> Result<String, Failure> {
-    let mut url = Url::parse(base).map_err(|_not_an_address| Failure::Unreachable)?;
-    url.path_segments_mut()
-        .map_err(|()| Failure::Unreachable)?
-        .push("models")
-        .push(&format!("{model}:generateContent"));
-    Ok(url.into())
+    inference_url(endpoints, kind, address, model, false)
 }
 
 /// The request asking `model` to read `content`.

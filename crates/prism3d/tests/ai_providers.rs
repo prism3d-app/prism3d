@@ -44,9 +44,16 @@ struct Workshop {
 
 impl Workshop {
     async fn new(db: &common::Database, settings_key: Option<prism3d::SettingsKey>) -> Self {
+        Self::with_provider(db, settings_key, fake::provider().await).await
+    }
+
+    async fn with_provider(
+        db: &common::Database,
+        settings_key: Option<prism3d::SettingsKey>,
+        fake: String,
+    ) -> Self {
         let provider = common::test_provider();
         let id = provider.id;
-        let fake = fake::provider().await;
         let ai_reach = prism3d::AiReach {
             endpoints: prism3d::AiEndpoints {
                 anthropic: format!("http://{fake}/v1"),

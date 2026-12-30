@@ -2,6 +2,8 @@
 
 #[path = "cad/admission.rs"]
 mod admission;
+#[path = "cad/native.rs"]
+pub(crate) mod native;
 #[path = "cad/provider.rs"]
 mod provider;
 #[path = "cad/streaming.rs"]

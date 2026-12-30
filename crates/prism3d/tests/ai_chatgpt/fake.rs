@@ -356,6 +356,9 @@ async fn responses(
         (&body["stream"], &body["store"]),
         (&json!(true), &json!(false))
     );
+    if body.get("tools").is_some() {
+        return crate::cad::answer(&body);
+    }
     let ending = match body["model"].as_str() {
         Some("spent") => json!({ "type": "response.failed", "response": { "status": "failed",
             "error": { "code": "subscription_sharing_usage_limit_exceeded" } } }),
