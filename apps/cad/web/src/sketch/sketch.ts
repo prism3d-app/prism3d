@@ -6,6 +6,7 @@ import { readStepInput } from "../design/step-types";
 import type { ArcCurve, FaceFrame } from "../engine/engine";
 import type { LineCurve } from "../engine/profile";
 import { type CircleAt, readCircle } from "./circle";
+import { type ConstructionLine, readConstruction } from "./construction";
 import { type LineAt, type LineShape, readLine } from "./line";
 import { type PathAt, type PathShape, readPath } from "./path";
 import { type Placement, placedFrame, readPlacement } from "./placement";
@@ -19,11 +20,14 @@ interface FaceSupport {
   readonly face?: FaceReference;
   /** Only a sketch on a base plane can be moved or tilted. */
   readonly placement?: Placement<string>;
+  readonly construction?: readonly ConstructionLine<string>[];
 }
 interface Placed {
   readonly face?: FaceReference;
   /** The axes of a moved or tilted base plane, or of a face, which comes from the built model with its body. */
   readonly frame?: (FaceFrame & { readonly support?: string }) | undefined;
+  /** Guides to draw with the sketch. They are not in its outline. */
+  readonly construction?: readonly LineCurve[];
 }
 type RectangleSketch = RectangleInput & {
   readonly shape: "rectangle";
@@ -91,10 +95,18 @@ function resolvedSketch(input: SketchInput, design: Design): ResolvedSketch | un
   }
 }
 
+/** The face or the moved plane a sketch is on, nothing for a base plane, or undefined when it cannot be worked out. */
+function whereOf({ face, placement, plane }: SketchInput, design: Design): Placed | undefined {
+  if (!placement) return face ? { face } : {};
+  const read = readPlacement(placement, design);
+  const frame = read && placedFrame(plane, read);
+  return frame && { frame };
+}
+
 export function readSketch(input: SketchInput, design: Design): SketchShape | undefined {
   const shape = resolvedSketch(input, design);
-  if (!shape || !input.placement) return shape && (input.face ? { ...shape, face: input.face } : shape);
-  const placement = readPlacement(input.placement, design);
-  const frame = placement && placedFrame(input.plane, placement);
-  return frame && { ...shape, frame };
+  const construction = readConstruction(input.construction, design);
+  const where = whereOf(input, design);
+  if (!shape || !construction || !where) return undefined;
+  return { ...shape, ...where, ...(construction.length && { construction }) };
 }

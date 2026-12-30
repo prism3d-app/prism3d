@@ -2,6 +2,7 @@ import { html, nothing } from "lit";
 import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
 import { profileIssue } from "../../engine/profile";
 import { BEZIER_FIELDS } from "../../sketch/path";
+import { guidesOf } from "./construction-guides";
 import { outlineIssues } from "./line-workspace";
 import type { pathActions } from "./path-actions";
 import { canClosePath, canPlace, type PathDraft, type PathField, resolved } from "./path-draft";
@@ -137,6 +138,7 @@ function pathCanvas(draft: PathDraft, actions: Actions, shape: ReturnType<typeof
     plane: input.plane,
     face: !!input.face,
     moved: !!input.placement,
+    construction: guidesOf(draft),
     guide: draft.outline?.path,
     shape,
     corner: findingStart ? startCursor(draft) : (shape?.curves.at(-1)?.to ?? (shape && [shape.x, shape.y])),

@@ -1,6 +1,7 @@
 import { html, nothing } from "lit";
 import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
 import { type ProfileIssue, profileIssue } from "../../engine/profile";
+import { guidesOf } from "./construction-guides";
 import { canExtend, type LineDraft, type LineField, lineIn, nextLine } from "./line-draft";
 import { positionStart, startCursor } from "./sketch-cursor";
 import type { Corner } from "./sketch-input";
@@ -61,6 +62,7 @@ export function lineWorkspace(draft: LineDraft, actions: Actions) {
         plane: input.plane,
         face: !!input.face,
         moved: !!input.placement,
+        construction: guidesOf(draft),
         guide: draft.outline?.path,
         shape: line,
         corner: findingStart ? startCursor(draft) : (line?.curves.at(-1)?.to ?? (line && [line.x, line.y])),

@@ -293,6 +293,15 @@ Extrude, cuts and the drawn outline all use it. Quarter turns are exact. A sketc
 is a whole number of turns. Placing an older sketch updates that step to version 10 in the same
 `step.change`.
 
+Version 11 adds an optional `construction` list of one to 64 straight guides to any sketch. Each has
+an `id`, unique in the list, and the length formulas `startX`, `startY`, `endX` and `endY`, which
+are positions in the sketch plane. Construction lines are not curves of the profile: they are not
+checked for an open, crossing or degenerate outline, they are not extruded, and no face or edge is
+named after them. The editor draws them on the sketch canvas only. A construction line whose ends
+coincide fails the sketch step as `impossible`, so a mistake in a guide is not saved silently.
+Adding construction lines to an older sketch updates that step to version 11 in the same
+`step.change`.
+
 The built-in `extrude` version 1 takes a `profile` step reference to an earlier closed sketch and a
 strictly positive length formula `distance`. It creates a new solid in the positive normal of the sketch
 plane, leaving earlier bodies untouched. Its ID is `<step>/1`; the start and end faces and each profile

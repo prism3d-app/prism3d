@@ -4,6 +4,7 @@ import { controlPoints } from "../../engine/bezier";
 import type { ArcCurve, BezierCurve, Plane } from "../../engine/engine";
 import type { LineCurve } from "../../engine/profile";
 import type { SketchShape } from "../../sketch/sketch";
+import { constructionLines } from "./construction-lines";
 import type { Corner } from "./sketch-input";
 
 type Area = readonly [x: number, y: number, width: number, height: number];
@@ -34,7 +35,7 @@ export function sheetArea(shape?: SketchShape): Area {
   if (!shape) return [-60, -50, 120, 100];
   const { x, y } = shape;
   if ("curves" in shape) {
-    const points = shape.curves.flatMap(segmentExtents);
+    const points = [...shape.curves, ...(shape.construction ?? [])].flatMap(segmentExtents);
     const [u0, v0] = shape.curves[0]?.from ?? [x, y];
     const left = Math.min(u0, ...points.map(([u]) => u));
     const right = Math.max(u0, ...points.map(([u]) => u));
@@ -85,6 +86,9 @@ interface Sheet {
   readonly corner: Corner | undefined;
   readonly pending: boolean;
   readonly sizeOnRelease: boolean;
+  /** Guides drawn with the sketch, which are not in its outline. Without these, the shape's own are drawn. */
+  readonly construction?: readonly LineCurve[] | undefined;
+  readonly constructionPreview?: LineCurve | undefined;
   readonly previewLine?: Segment | undefined;
   readonly handles?: BezierCurve | undefined;
   readonly pendingSegment?: string | undefined;
@@ -153,6 +157,7 @@ function grid([x, y, width, height]: Area) {
 function drawing({ area: [, , width], shape, guide, corner, pending, previewLine, close, handles, ...round }: Sheet) {
   return svg`
     ${guide ? svg`<path class="cad-editor-sketch-face-outline" aria-hidden="true" d=${guide} />` : nothing}
+    ${constructionLines(round.construction ?? shape?.construction, round.constructionPreview)}
     ${shape ? outline(shape, pending, width / 160, round.pendingSegment) : nothing}
     ${previewLine ? drawSegment(previewLine, true) : nothing}
     ${handles ? handleLines(handles, width / 160) : nothing}

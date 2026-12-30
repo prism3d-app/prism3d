@@ -1,5 +1,6 @@
 import { html, nothing } from "lit";
 import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
+import { guidesOf } from "./construction-guides";
 import { type RoundDraft, tryRound } from "./round-draft";
 import { type Corner, sizeIn } from "./sketch-input";
 import { sketchSheet } from "./sketch-sheet";
@@ -68,6 +69,7 @@ export function roundWorkspace(mode: RoundDraft, actions: RoundActions) {
       plane: input.plane,
       face: !!input.face,
       moved: !!input.placement,
+      construction: guidesOf(draft),
       guide: draft.outline?.path,
       shape,
       corner: undefined,

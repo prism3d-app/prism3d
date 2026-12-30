@@ -4,6 +4,7 @@ import type { DesignState } from "../../design/history";
 import type { Curve } from "../../engine/engine";
 import type { OpenDesign } from "../../open/open-design";
 import { readSketch } from "../../sketch/sketch";
+import { guidesOf } from "./construction-guides";
 import { sketchForm } from "./sketch-controls";
 import type { FaceOutline } from "./sketch-face";
 import { atPoint, byPoints, type Corner, type Field, type SizedInput, unitInput } from "./sketch-input";
@@ -142,6 +143,7 @@ export function drawWorkspace(mode: Draft, controls: Actions) {
         plane: input.plane,
         face: !!input.face,
         moved: !!input.placement,
+        construction: guidesOf(mode),
         guide: mode.outline?.path,
         shape: drawn,
         corner: first,

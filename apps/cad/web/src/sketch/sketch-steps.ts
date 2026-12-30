@@ -2,6 +2,12 @@ import { buildStep, type InputOf, type Site } from "../build/build-step";
 import { StepFailure } from "../build/failure";
 import type { Input } from "../design/fields";
 import type { Profile } from "../engine/engine";
+import {
+  CONSTRUCTION_SKETCH_VERSION,
+  constructionCurves,
+  constructionField,
+  invalidConstruction,
+} from "./construction";
 import { BEZIER_SKETCH_VERSION } from "./path";
 import {
   connectedSketchStep,
@@ -124,18 +130,35 @@ function invalidPlacedSketch(input: Input) {
   return input["placement"] !== undefined && input["face"] !== undefined ? "placement" : invalidPolygonSketch(input);
 }
 
+const placedFields = { ...bezierFields, placement: placementField } as const;
+
+function buildPlacedSketch({ placement, ...input }: WithCurves<InputOf<typeof placedFields>>, site: Site) {
+  const built = buildPolygonSketch(input, site);
+  if (!placement) return built;
+  const frame = placedFrame(input.plane, placement);
+  if (!frame) throw new StepFailure({ reason: "impossible", items: [] });
+  return { sketch: { ...built.sketch, frame } };
+}
+
 /** The same sketches, on a base plane that can be moved along its direction and turned about one of its axes. */
 const placedSketchStep = buildStep({
   type: "sketch",
   version: PLANE_SKETCH_VERSION,
-  fields: { ...bezierFields, placement: placementField },
+  fields: placedFields,
   invalidField: invalidPlacedSketch,
-  run({ placement, ...input }, site) {
-    const built = buildPolygonSketch(input, site);
-    if (!placement) return built;
-    const frame = placedFrame(input.plane, placement);
-    if (!frame) throw new StepFailure({ reason: "impossible", items: [] });
-    return { sketch: { ...built.sketch, frame } };
+  run: buildPlacedSketch,
+});
+
+/** The same sketches, with straight guides that are kept but never built into the outline. */
+const constructionSketchStep = buildStep({
+  type: "sketch",
+  version: CONSTRUCTION_SKETCH_VERSION,
+  fields: { ...placedFields, construction: constructionField },
+  invalidField: (input) => invalidPlacedSketch(input) ?? invalidConstruction(input),
+  run({ construction, ...input }, site) {
+    // A guide without a length is a mistake in the sketch, even though it would not change the outline.
+    if (!constructionCurves(construction)) throw new StepFailure({ reason: "impossible", items: [] });
+    return buildPlacedSketch(input, site);
   },
 });
 
@@ -149,4 +172,5 @@ export const sketchSteps = [
   polygonSketchStep,
   bezierSketchStep,
   placedSketchStep,
+  constructionSketchStep,
 ] as const;
