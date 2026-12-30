@@ -31,7 +31,7 @@ function radiusForm({ selection, draft }: RoundDraft, actions: RoundActions) {
   ${selection.issue ? html`<p role="alert" class="cad-editor-sketch-error">Enter a positive radius that fits both sides without crossing the outline or another round.</p>` : nothing}`;
 }
 
-function cornerChoice({ choices, selection, draft }: RoundDraft, actions: RoundActions) {
+function cornerChoice({ choices, unavailable, selection, draft }: RoundDraft, actions: RoundActions) {
   const { units } = draft.base.design;
   return html`<label class="cad-editor-inspection-field">Sketch corner
     <select class="cad-editor-inspection-input cad-round-choice" @change=${({ currentTarget }: Event) => {
@@ -42,6 +42,7 @@ function cornerChoice({ choices, selection, draft }: RoundDraft, actions: RoundA
         ({ after, point: [x, y] }, index) =>
           html`<option .value=${after} ?selected=${after === selection?.after}>Corner ${index + 1} · ${sizeIn(x, units)}, ${sizeIn(y, units)}</option>`,
       )}
+      ${unavailable.map((after) => html`<option .value=${after} ?selected=${after === selection?.after}>Unavailable corner · ${after}</option>`)}
     </select>
   </label>`;
 }

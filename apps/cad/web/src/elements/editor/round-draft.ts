@@ -16,6 +16,7 @@ export interface RoundDraft {
   readonly input: RoundInput;
   readonly original: SketchShape;
   readonly choices: readonly Choice[];
+  readonly unavailable: readonly string[];
   readonly rounded: SketchShape | undefined;
   readonly selection?: { readonly after: string; readonly radius: string; readonly issue?: true };
 }
@@ -28,9 +29,11 @@ export function startRound(draft: Drawing): RoundDraft | undefined {
   const original = readSketch(plain, base.design);
   if (!original) return undefined;
   const choices = choicesOf(original);
-  if (!choices.length) return undefined;
+  const available = new Set(choices.map(({ after }) => after));
+  const unavailable = (input.rounds ?? []).map(({ after }) => after).filter((after) => !available.has(after));
+  if (!choices.length && !unavailable.length) return undefined;
   const rounded = readSketch(input, base.design);
-  return { phase: "round", draft, input, original, choices, rounded };
+  return { phase: "round", draft, input, original, choices, unavailable, rounded };
 }
 
 function choicesOf(shape: SketchShape) {
@@ -60,6 +63,8 @@ function roundId(mode: RoundDraft) {
   const { original, input } = mode;
   const used = new Set(input.rounds?.map(({ id }) => id));
   if ("curves" in original) for (const { item } of original.curves) used.add(item);
+  // A closing edge may not be emitted when the ends meet, but its ID is still reserved.
+  if ("close" in input && input.close) used.add(input.close);
   let number = 1;
   while (used.has(`round_${number}`)) number++;
   return `round_${number}`;

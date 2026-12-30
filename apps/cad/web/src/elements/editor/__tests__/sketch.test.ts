@@ -663,3 +663,98 @@ test("a legacy rectangle upgrades only when it saves a round, and undo restores 
     design.close();
   }
 });
+
+test("a round whose source corner disappeared can be removed without replacing the chain", {
+  timeout: 15_000,
+}, async () => {
+  const input = {
+    shape: "line",
+    plane: "xy",
+    x: "0 mm",
+    y: "0 mm",
+    segments: [
+      { id: "first", length: "10 mm", angle: "0 deg" },
+      { id: "second", length: "5 mm", angle: "0 deg" },
+    ],
+  } as const;
+  const step = {
+    id: "s_chain",
+    type: "sketch",
+    version: 7,
+    name: "Chain",
+    enabled: true,
+    madeBy: "person",
+    input: { ...input, rounds: [{ after: "first", id: "round_1", radius: "2 mm" }] },
+  } as const;
+  const { design, editor, needs, press } = await mount({ ...EMPTY_DESIGN, steps: [step] });
+  try {
+    await press("Chain");
+    await press("Round corner");
+    fireEvent.change(needs.getByLabelText("Sketch corner"), { target: { value: "first" } });
+    await editor.updateComplete;
+    expect(needs.getByLabelText("Radius")).toHaveProperty("value", "2 mm");
+    await press("Remove round");
+    expect(editor.querySelectorAll("line[data-segment]")).toHaveLength(2);
+    await press("Finish sketch");
+    await waitFor(() => expect(design.shown.state.design.steps[0]).toEqual({ ...step, input }));
+  } finally {
+    design.close();
+  }
+});
+
+test("a pointed corner reserves the unused closing ID and edits the same round in place", {
+  timeout: 15_000,
+}, async () => {
+  const step = {
+    id: "s_outline",
+    type: "sketch",
+    version: 7,
+    name: "Outline",
+    enabled: true,
+    madeBy: "person",
+    input: {
+      shape: "line",
+      plane: "xy",
+      x: "0 mm",
+      y: "0 mm",
+      close: "round_1",
+      segments: [
+        { id: "south", length: "20 mm", angle: "0 deg" },
+        { id: "east", length: "10 mm", angle: "90 deg" },
+        { id: "north", length: "20 mm", angle: "180 deg" },
+        { id: "west", length: "10 mm", angle: "270 deg" },
+      ],
+    },
+  } as const;
+  const { design, editor, needs, press, type, finish } = await mount({ ...EMPTY_DESIGN, steps: [step] });
+  try {
+    await press("Outline");
+    await press("Round corner");
+    const sheet = editor.querySelector(".cad-editor-sketch-sheet");
+    const mark = editor.querySelector('[data-round-corner="south"]');
+    if (!sheet || !mark) throw new Error("Missing corner marker");
+    const box = (sheet.getAttribute("viewBox") ?? "").split(" ").map(Number);
+    const left = box[0] ?? 0;
+    const top = box[1] ?? 0;
+    const side = box[2] ?? 1;
+    sheet.getBoundingClientRect = () => new DOMRect(40, 60, 200, 200);
+    fireEvent.click(mark, { clientX: 40 + ((20 - left) * 200) / side, clientY: 60 + ((0 - top) * 200) / side });
+    await editor.updateComplete;
+    await type("Radius", "2");
+    await finish();
+    expect(editor.querySelector('path[data-segment="round_2"]')).not.toBeNull();
+    await press("Round corner");
+    fireEvent.change(needs.getByLabelText("Sketch corner"), { target: { value: "south" } });
+    await editor.updateComplete;
+    await type("Radius", "3");
+    await finish();
+    await press("Finish sketch");
+    await waitFor(() =>
+      expect(design.shown.state.design.steps[0]?.input["rounds"]).toEqual([
+        { after: "south", id: "round_2", radius: "3 mm" },
+      ]),
+    );
+  } finally {
+    design.close();
+  }
+});
