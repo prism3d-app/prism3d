@@ -90,11 +90,12 @@ export class SettingsVisit extends LitElement {
   private categoryPanes(enabled: ReadonlySet<Category>, active: Category, overlay: boolean) {
     const context = this.sectionContext(active === "general", "general");
     const linking = bindingView(active, enabled);
+    const personal = this.address.personal === true && !context.ingressPath;
     return html`<div ?hidden=${overlay}>
-      ${sections.settingsHeader(context, active, enabled, this.address.stores)}
+      ${sections.settingsHeader(context, active, enabled, this.address.stores, personal)}
       ${sections.categoryUnavailable(this.unavailableLabel(active))}
       ${sections.notifications(this.sectionContext(active === "notifications", "notifications"), this.address.category === "notifications")}
-      ${sections.generalPane(context, this.personalAccounts(context), this.address.stores)}
+      ${sections.generalPane(context, personal ? undefined : this.personalAccounts(context), this.address.stores, personal)}
       ${ownerCategories.map((item) => this.ownerPane(item, active === item.id && !overlay && !linking))}
       ${sections.devices(this.sectionContext(active === "devices" || linking, "devices"), this.address.category === "devices", linking)}
       ${enabled.has("capture") ? sections.capture(this.sectionContext(active === "capture", "capture")) : nothing}

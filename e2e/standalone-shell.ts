@@ -179,8 +179,8 @@ export async function userSettings(page: Page) {
   await page.getByRole("button", { name: "Menu", exact: true }).press("Enter");
   await page.getByRole("link", { name: "Settings" }).press("Enter");
   await expect(page.getByRole("heading", { name: "Release updates" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "My devices" })).toBeVisible();
-  const devices = page.getByRole("region", { name: "My devices" });
+  await page.getByRole("link", { name: "Manage your sign-in" }).click();
+  const devices = page.getByRole("region", { name: /· Your sign-in$/ });
   const recovery = devices.getByRole("button", { name: "Help for Account recovery" });
   await recovery.press("Enter");
   await expect(devices.getByRole("tooltip")).toHaveAttribute(

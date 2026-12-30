@@ -32,6 +32,7 @@ export async function openSettings(
       switch (pathname) {
         case "/api/session/permissions":
           return route.fulfill({
+            headers: { "X-Prism3D-Browser-Mode": "personal" },
             json: { role, profile: "fixture", version: 1, ...(role === "user" && { printer_ids: null }) },
           });
         case "/api/people":

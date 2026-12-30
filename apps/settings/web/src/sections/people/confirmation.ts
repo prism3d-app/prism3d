@@ -36,7 +36,7 @@ export function passkeyRemoval(person: Person, passkey: Passkey): Removal {
     id: passkey.id,
     target: "passkey",
     title: `Remove ${passkey.label}?`,
-    detail: `It stops signing in to ${person.name}'s profile at once, and anyone signed in with it is signed out. Their other passkeys still work.`,
+    detail: `Every browser signed in with this passkey will be signed out, including browsers that use a synced copy. ${person.name} can still use other passkeys.`,
   };
 }
 

@@ -4,10 +4,13 @@ import { LocalSettingsSection, type SectionSession, SettingsReadError, signIn } 
 import { type Change, changeRoster, type Notice, type Result, unknownChange } from "./changes";
 import { askRemoval, Confirmation, passkeyRemoval, profileRemoval, type Removal } from "./confirmation";
 import { type Draft, grantView, printerList } from "./grants";
-import { type NewInvite, type Person, type PersonalCode, type Roster, roster } from "./roster";
-import { heading, invites, issuedCode, personRow, rosterRows, warning } from "./rows";
+import { invites, revealInvite } from "./invite-view";
+import { type NewInvite, ownProfile, type Person, type PersonalCode, type Roster, roster } from "./roster";
+import { issuedCode, peopleCard, personRow, rosterRows } from "./rows";
 
 export class SettingsPeople extends LocalSettingsSection {
+  static override properties = { ...LocalSettingsSection.properties, personal: { type: Boolean } };
+  declare personal: boolean | undefined;
   private readonly roster = new ResourceController<Roster>(this);
   private readonly printers = new ResourceController<Awaited<ReturnType<typeof printerList.read>>>(this);
   private readonly confirmation = new Confirmation(this);
@@ -45,7 +48,7 @@ export class SettingsPeople extends LocalSettingsSection {
     if (lease?.session !== this.lease?.session) {
       this.reset();
       this.lease = lease;
-      this.roster.use(lease?.runtime, lease ? roster : undefined);
+      this.roster.use(lease?.runtime, lease ? (this.personal ? ownProfile : roster) : undefined);
     }
     this.refreshDrafts();
     const reading =
@@ -72,20 +75,7 @@ export class SettingsPeople extends LocalSettingsSection {
       this.confirmation.dismiss();
       signIn(this.ownerDocument, this.settings);
     }
-    if (this.readyToRevealInvite) this.revealInvite();
-  }
-
-  private revealInvite() {
-    if (this.settings?.visible && this.ownerDocument.activeElement === this.inviteFocus) {
-      this.querySelector('[data-code="invite"]')?.scrollIntoView({ block: "nearest" });
-    }
-    this.inviteFocus = null;
-  }
-
-  private get readyToRevealInvite() {
-    const invite = this.invite;
-    if (this.busy || !invite || !this.inviteFocus) return false;
-    return this.roster.value?.status === "failed" || this.list?.invites.some(({ id }) => id === invite.id);
+    this.inviteFocus = revealInvite(this, this.inviteFocus, this.invite, this.busy, this.roster.value, this.list);
   }
 
   override disconnectedCallback() {
@@ -166,14 +156,15 @@ export class SettingsPeople extends LocalSettingsSection {
   };
 
   private person(person: Person, own: boolean, divider: boolean) {
+    const personal = this.personal === true && own;
+    const admin = this.admin && !this.personal;
     return personRow({
       person,
       own,
       divider,
-      admin: this.admin,
+      admin,
       busy: this.busy,
-      standalone: this.settings?.standaloneFilament ?? false,
-      grants: this.admin
+      grants: admin
         ? grantView(person, own, {
             drafts: this.grants,
             busy: this.busy,
@@ -184,7 +175,9 @@ export class SettingsPeople extends LocalSettingsSection {
             save: (change) => void this.change(change),
           })
         : nothing,
-      personal: own ? { settings: this.settings, runtime: this.lease?.runtime } : undefined,
+      personal: personal
+        ? { settings: this.settings, runtime: this.lease?.runtime, remembered: this.lease?.session.remembered === true }
+        : undefined,
       remove: (event) => this.ask(event, profileRemoval(person)),
       device: () => void this.change({ kind: "device" }),
       recovery: () => void this.change({ kind: "recovery", id: person.id }),
@@ -214,15 +207,20 @@ export class SettingsPeople extends LocalSettingsSection {
 
   private contents(list: Roster) {
     const { removing, notice, busy, invite, code } = this;
+    const own = list.people.find(({ id }) => id === list.you);
     return html`
-      ${rosterRows(
-        list,
-        (p, i) => this.person(p, p.id === list.you, i > 0),
-        busy,
-        (id) => void this.change({ kind: "remove", id, target: "invite", list }),
-      )}
+      ${
+        this.personal
+          ? own && this.person(own, true, false)
+          : rosterRows(
+              list,
+              (p, i) => this.person(p, p.id === list.you, i > 0),
+              busy,
+              (id) => void this.change({ kind: "remove", id, target: "invite", list }),
+            )
+      }
       ${code ? issuedCode(code, this.dismissCode) : nothing}
-      ${this.admin ? invites(this.createInvite, invite, busy) : nothing}
+      ${this.admin && !this.personal ? invites(this.createInvite, invite, busy) : nothing}
       ${
         removing
           ? askRemoval(
@@ -237,13 +235,15 @@ export class SettingsPeople extends LocalSettingsSection {
   }
 
   protected override render() {
-    if (!this.lease) return nothing;
+    if (!this.lease || (!this.admin && !this.personal)) return nothing;
     const list = this.list;
-    return html`<section class="settings-page-card people" id="people" tabindex="-1" aria-labelledby="settings-people-heading">
-      ${heading(this.admin, this.settings?.standaloneFilament)}
-      ${warning(!this.expired && this.roster.value?.status === "failed", !!list, this.removing ? undefined : this.notice)}
-      ${list ? this.contents(list) : nothing}
-    </section>`;
+    return peopleCard(
+      this.personal === true,
+      list,
+      !this.expired && this.roster.value?.status === "failed",
+      this.removing ? undefined : this.notice,
+      list ? this.contents(list) : nothing,
+    );
   }
 }
 

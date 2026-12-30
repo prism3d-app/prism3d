@@ -7,7 +7,7 @@ Check that you're at the right installation and using the original account. Try 
 
 ## While you can still sign in
 
-Within five minutes of signing in, open **Settings → General**. Find your name in **People** as an Admin, or open **My devices** as a User. Only you can make these codes. Each is shown once.
+Within five minutes of signing in with your passkey on a remembered browser, open **Settings → General → Your sign-in**. Only you can make these codes. Each is shown once.
 
 - **Add a device** gives you ten minutes to enroll another passkey. It leaves the old keys working.
 - **Recovery code** gives you a personal, single-use backup. Store it offline somewhere you can reach without this device. Making a new one replaces the old one.

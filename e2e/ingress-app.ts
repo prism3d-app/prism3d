@@ -365,7 +365,7 @@ async function appSettings(page: Page, user: Session, role: "admin" | "user") {
   const releases = page.getByRole("region", { name: "Release updates" });
   await expect(releases.getByText("Home Assistant handles updates for this App.")).toBeVisible();
   await expect(releases.getByRole("switch")).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: /^(Sign-in|My devices|People|Network)$/ })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: /^(Sign-in|Your sign-in|People|Network)$/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /passkey|invite code|recovery code|sign out/i })).toHaveCount(0);
   await expect(page.getByRole("link", { name: /^(Sign in|Printers|Workspace|Library|Discover)$/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Workspace", exact: true })).toHaveCount(0);
