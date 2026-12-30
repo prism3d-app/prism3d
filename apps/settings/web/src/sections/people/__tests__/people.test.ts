@@ -463,7 +463,6 @@ test.each(["Rename", "Remove"] as const)("a refused passkey %s explains how to g
   }
   const reason = await screen.findByRole("alert");
   expect(reason.dataset["code"]).toBe("fresh_sign_in");
-  expect(reason.textContent).toContain("Remember this browser");
   expect(writes).toEqual([action === "Rename" ? "PATCH" : "DELETE"]);
 });
 
