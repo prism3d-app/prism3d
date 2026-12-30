@@ -92,8 +92,11 @@ intact.
   on leaving. A worker failure can be retried with the selected file.
 - The worker marks affected parts independently of the grouped warning text.
   For STEP, keep the index of each solid with a shape warning before grouping
-  repeated names. For 3MF painting, match the document and mesh ID of each
-  placed part. Dismissal hides the group, not the marks. Asking for more
+  repeated names. For 3MF, report `skippedFaces.length` once per affected
+  mesh definition, not per copy. Match both paint and collapsed-face warnings
+  to each placed part by document path and mesh ID, including assembly leaves.
+  A mesh with no usable triangles still fails as damaged.
+  Dismissal hides the group, not the marks. Asking for more
   items reads the next page, not the entire assembly.
 - A changed or removed file can be `unreadable`: ask the person to
   choose it again. `capacity` means the browser couldn't handle the size
