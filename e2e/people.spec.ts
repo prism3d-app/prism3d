@@ -5,26 +5,24 @@ import { expectUnauthorized, holdsPasskeys, signIn } from "./sign-in";
 const peoplePath = "/api/people";
 const invitesPath = `${peoplePath}/invites`;
 
-function inviteId(value: unknown) {
-  if (!value || typeof value !== "object" || !("id" in value) || typeof value.id !== "string" || !value.id)
-    throw new Error("Missing invitation ID");
-  return value.id;
+function invitationField(value: unknown, field: "id" | "link" | "code") {
+  const text: unknown = value && typeof value === "object" && Reflect.get(value, field);
+  if (typeof text !== "string" || !text) throw new Error(`Missing invitation ${field}`);
+  return text;
 }
 
 function issuedInvite(value: unknown) {
-  const id = inviteId(value);
-  if (!value || typeof value !== "object" || !("link" in value) || !("code" in value))
-    throw new Error("Incomplete invitation");
-  const { link, code } = value;
-  if (typeof link !== "string" || !link || typeof code !== "string" || !code)
-    throw new Error("Invalid invitation details");
-  return { id, link, code };
+  return {
+    id: invitationField(value, "id"),
+    link: invitationField(value, "link"),
+    code: invitationField(value, "code"),
+  };
 }
 
 function invitationIds(value: unknown) {
   if (!value || typeof value !== "object" || !("invites" in value) || !Array.isArray(value.invites))
     throw new Error("Missing invitation list");
-  return value.invites.map(inviteId);
+  return value.invites.map((invite: unknown) => invitationField(invite, "id"));
 }
 
 test("the person who set the workshop up invites someone, then withdraws the invite", async ({ page }) => {
@@ -47,7 +45,7 @@ test("the person who set the workshop up invites someone, then withdraws the inv
   // Reproduce an invite made by another browser since this one loaded the roster.
   const other = await page.request.post(invitesPath);
   expect(other.status()).toBe(201);
-  const otherId = inviteId(await other.json());
+  const otherId = invitationField(await other.json(), "id");
   try {
     const create = people.getByRole("button", { name: "Create invite code" });
     const [made, refreshed] = await Promise.all([
@@ -57,7 +55,7 @@ test("the person who set the workshop up invites someone, then withdraws the inv
     ]);
     expect(made.status()).toBe(201);
     expect(refreshed.status()).toBe(200);
-    const id = inviteId(await made.json());
+    const id = invitationField(await made.json(), "id");
     const invites = invitationIds(await refreshed.json());
     expect(invites).toContain(otherId);
 
