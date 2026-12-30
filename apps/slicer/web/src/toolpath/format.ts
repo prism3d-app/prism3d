@@ -48,7 +48,8 @@ export interface Toolpath {
   readonly lines: readonly DrawLines[];
 }
 
-export type ToolpathFailure = "toolpath-invalid" | "toolpath-unsupported" | "toolpath-empty" | "toolpath-large";
+export type ToolpathFailure =
+  "toolpath-invalid" | "toolpath-unreadable" | "toolpath-unsupported" | "toolpath-empty" | "toolpath-large";
 export type ToolpathResult =
   | { readonly status: "toolpath"; readonly path: Toolpath }
   | {
@@ -58,6 +59,7 @@ export type ToolpathResult =
 export function isToolpathFailure(value: unknown): value is ToolpathFailure {
   return (
     value === "toolpath-invalid" ||
+    value === "toolpath-unreadable" ||
     value === "toolpath-unsupported" ||
     value === "toolpath-empty" ||
     value === "toolpath-large"

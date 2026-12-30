@@ -128,7 +128,7 @@ export class PlateEditor {
     if (preview?.status === "opening") this.#focus = "[data-close-slice-preview]";
     if (preview?.status === "toolpath") {
       if (this.#serverPreview?.path !== preview.path) {
-        this.#serverPreview = { path: preview.path, view: new ToolpathPreview(preview.path, true) };
+        this.#serverPreview = { path: preview.path, view: new ToolpathPreview(preview.path, { serverResult: true }) };
       }
     } else this.#serverPreview = undefined;
     this.update();

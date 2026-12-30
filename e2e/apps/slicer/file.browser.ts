@@ -2,6 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { strToU8, zipSync } from "fflate";
 import type { ViewportView } from "../../../shared/web/src/viewport/surface";
 import { openStep } from "../../slicer-page";
+import { framePath, previewFromDevice } from "../../slicer-toolpath";
 import { userSession } from "../session";
 import { leavePage, openPage, watchVisits } from "../visits";
 
@@ -191,15 +192,62 @@ for (const [width, height] of workspaces) {
   });
 }
 
-for (const extension of ["gcode", "bgcode"]) {
-  test(`a .${extension} file has no plate editor and Cancel returns to the picker`, async ({ page }) => {
-    const accept = await page.getByLabel("Device file").getAttribute("accept");
-    expect(accept?.split(",")).toContain(`.${extension}`);
-    await choose(page, `part.${extension}`, extension === "gcode" ? "G1 X0" : "GCDE");
-    await expect(page.getByRole("alert")).toHaveAttribute("data-error", "sliced");
-    await expect(page.getByRole("region", { name: "Plates and parts" })).toHaveCount(0);
-    await page.getByRole("button", { name: "Cancel" }).click();
+test("binary G-code has no plate editor and Cancel returns to the picker", async ({ page }) => {
+  const accept = await page.getByLabel("Device file").getAttribute("accept");
+  expect(accept?.split(",")).toContain(".bgcode");
+  await choose(page, "part.bgcode", "GCDE");
+  await expect(page.getByRole("alert")).toHaveAttribute("data-error", "sliced");
+  await expect(page.getByRole("region", { name: "Plates and parts" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("button", { name: "From this device" })).toBeFocused();
+});
+
+for (const [width, height] of [
+  [1280, 800],
+  [768, 1024],
+] as const) {
+  test(`device G-code shares read-only preview and fits at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await previewFromDevice(page, width < 1024);
+  });
+}
+
+test("Back to files stops a device toolpath whose worker has not loaded", async ({ page }) => {
+  const requested = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.context().route(/\/[^/]*toolpath\.worker[^/]*\.js$/, async (route) => {
+    requested.resolve();
+    await release.promise;
+    await route.abort();
+  });
+  try {
+    await choose(page, "Canceled.gcode", framePath());
+    await requested.promise;
+    const back = page.getByRole("button", { name: "Back to files" });
+    await expect(back).toBeFocused();
+    await expect(page.getByRole("progressbar", { name: "Opening preview" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Back to Library" })).toHaveCount(0);
+    await back.press("Enter");
     await expect(page.getByRole("button", { name: "From this device" })).toBeFocused();
+    await expect(page.getByRole("region", { name: "Toolpath preview" })).toHaveCount(0);
+  } finally {
+    release.resolve();
+  }
+});
+
+for (const [body, failure] of [
+  ["G90\n;\u0000", "toolpath-invalid"],
+  [`;${"x".repeat(65_536)}`, "toolpath-large"],
+] as const) {
+  test(`device ${failure} offers a replacement without a Library download`, async ({ page }) => {
+    await choose(page, "Frame.gcode", body);
+    await expect(page.getByRole("alert")).toHaveAttribute("data-error", failure);
+    await expect(page.getByRole("link", { name: /Download/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Open another file" })).toBeFocused();
+    await choose(page, "Frame.gcode", framePath(), "Open another file");
+    await expect(page.getByRole("slider", { name: "Layer" })).toHaveValue("2");
+    await expect(page.getByRole("button", { name: "Open…" })).toBeFocused();
+    await expect(page.getByRole("alert")).toHaveCount(0);
   });
 }
 

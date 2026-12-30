@@ -18,6 +18,7 @@ let worker: Reader;
 class Reader extends EventTarget {
   ended = false;
   message?: ToWorker;
+  toolpathFile?: Blob;
   readonly requests: ToWorker[] = [];
 
   constructor() {
@@ -25,7 +26,11 @@ class Reader extends EventTarget {
     worker = this;
   }
 
-  postMessage(message: ToWorker) {
+  postMessage(message: ToWorker | Blob) {
+    if (message instanceof Blob) {
+      this.toolpathFile = message;
+      return;
+    }
     this.message = message;
     this.requests.push(message);
   }
@@ -45,7 +50,10 @@ class Reader extends EventTarget {
 
 beforeEach(() => {
   Object.assign(globalThis, { Worker: Reader });
-  if (worker) delete worker.message;
+  if (worker) {
+    delete worker.message;
+    delete worker.toolpathFile;
+  }
   runtime = new BrowserRuntime({ installed: [] });
 });
 
@@ -98,7 +106,7 @@ test("the preview shows the exact sliced revision and layer selection reuses the
     () => view,
     async () => new Response(twoLayers),
   );
-  await waitFor(() => expect(worker.message).toBeInstanceOf(Blob));
+  await waitFor(() => expect(worker.toolpathFile).toBeInstanceOf(Blob));
   worker.dispatchEvent(new MessageEvent("message", { data: parseToolpath(new TextEncoder().encode(twoLayers)) }));
   const slider = await screen.findByRole("slider", { name: "Layer" });
   await waitFor(() => expect(view.isConnected).toBe(true));
@@ -128,7 +136,7 @@ test("line filters hide only selected batches and Show all keeps the current lay
     () => view,
     async () => new Response(twoLayers),
   );
-  await waitFor(() => expect(worker.message).toBeInstanceOf(Blob));
+  await waitFor(() => expect(worker.toolpathFile).toBeInstanceOf(Blob));
   worker.dispatchEvent(new MessageEvent("message", { data: parseToolpath(new TextEncoder().encode(twoLayers)) }));
   const outer = await screen.findByRole("checkbox", { name: "Outer wall" });
   await waitFor(() => expect(view.isConnected).toBe(true));
@@ -180,7 +188,7 @@ test("viewport publication failure leaves a one-layer preview and the file actio
     },
     async () => new Response(single),
   );
-  await waitFor(() => expect(worker.message).toBeInstanceOf(Blob));
+  await waitFor(() => expect(worker.toolpathFile).toBeInstanceOf(Blob));
   worker.dispatchEvent(new MessageEvent("message", { data: parseToolpath(new TextEncoder().encode(single)) }));
   expect(await screen.findByText("3D preview is unavailable.")).toBeDefined();
   expect(screen.getByText("Layer 1 of 1 · Z 0.20 mm")).toBeDefined();
@@ -196,7 +204,7 @@ test("move stepping follows file order within the layer even when a type is hidd
     () => view,
     async () => new Response(gcode),
   );
-  await waitFor(() => expect(worker.message).toBeInstanceOf(Blob));
+  await waitFor(() => expect(worker.toolpathFile).toBeInstanceOf(Blob));
   worker.dispatchEvent(new MessageEvent("message", { data: parseToolpath(new TextEncoder().encode(gcode)) }));
   const move = await screen.findByRole("slider", { name: "Deposited move" });
   const layer = screen.getByRole("slider", { name: "Layer" });
@@ -312,7 +320,7 @@ test("preview transport failure retries the same original", async () => {
   );
   await screen.findByRole("alert");
   fireEvent.click(button("Try again"));
-  await waitFor(() => expect(worker.message).toBeInstanceOf(Blob));
+  await waitFor(() => expect(worker.toolpathFile).toBeInstanceOf(Blob));
   worker.dispatchEvent(new MessageEvent("message", { data: { status: "toolpath-unsupported" } }));
   expect((await screen.findByRole("alert")).dataset["error"]).toBe("toolpath-unsupported");
   expect(requests).toEqual(Array(2).fill("/api/projects/library/bench/revisions/older/original"));
@@ -330,7 +338,7 @@ test.each([false, true])("a delayed viewport is placed only for the current prev
     },
     async () => new Response(twoLayers),
   );
-  await waitFor(() => expect(worker.message).toBeInstanceOf(Blob));
+  await waitFor(() => expect(worker.toolpathFile).toBeInstanceOf(Blob));
   const answer = (text: string) =>
     worker.dispatchEvent(new MessageEvent("message", { data: parseToolpath(new TextEncoder().encode(text)) }));
   answer(twoLayers);
@@ -436,6 +444,59 @@ function select(file?: File) {
   const input = screen.getByLabelText("Device file");
   fireEvent.change(input, { target: { files: file ? [file] : [] } });
 }
+
+test.each([false, true])(
+  "cancel a device toolpath and ignore its late result, Library installed: %s",
+  async (library) => {
+    if (library) runtime = new BrowserRuntime({ installed: [{ id: "projects", apiBase: "/api/projects/" }] });
+    await visit();
+    const file = new File([twoLayers], "Frame.gcode");
+    select(file);
+    const opening = await screen.findByRole("button", { name: "Back to files" });
+    expect(worker.toolpathFile).toBe(file);
+    expect(document.activeElement).toBe(opening);
+    if (library) fireEvent.keyDown(opening, { key: "Escape" });
+    else fireEvent.click(opening);
+    worker.dispatchEvent(new MessageEvent("message", { data: parseToolpath(new TextEncoder().encode(twoLayers)) }));
+    await waitFor(() => expect(document.activeElement).toBe(button("From this device")));
+    expect(worker.ended).toBe(true);
+    expect(screen.queryByRole("region", { name: "Toolpath preview" })).toBeNull();
+  },
+);
+
+test.each([
+  "toolpath-invalid",
+  "toolpath-unreadable",
+  "toolpath-empty",
+  "toolpath-unsupported",
+  "toolpath-large",
+] as const)("a device preview refusal %s focuses replacement, not a download or retry", async (status) => {
+  await visit();
+  select(new File([twoLayers], "Frame.gcode"));
+  await screen.findByRole("button", { name: "Back to files" });
+  worker.dispatchEvent(new MessageEvent("message", { data: { status } }));
+  expect((await screen.findByRole("alert")).dataset["error"]).toBe(status);
+  const replace = button("Open another file");
+  expect(document.activeElement).toBe(replace);
+  expect(screen.queryByRole("link", { name: "Download" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+test("a device worker fault retries the same local file", async () => {
+  await visit();
+  const file = new File([twoLayers], "Frame.gcode");
+  select(file);
+  await screen.findByRole("button", { name: "Back to files" });
+  const previous = worker;
+  previous.dispatchEvent(new Event("error"));
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  expect(document.activeElement).toBe(retry);
+  fireEvent.click(retry);
+  await screen.findByRole("button", { name: "Back to files" });
+  expect(previous.ended).toBe(true);
+  expect(worker).not.toBe(previous);
+  expect(worker.toolpathFile).toBe(file);
+});
 
 test("choosing a device file immediately offers Cancel, even before the first worker message", async () => {
   const page = await visit();

@@ -64,9 +64,9 @@ function readLines(bytes: Uint8Array, read: ReadLine) {
   return undefined;
 }
 
-export type ToolpathSource = "library" | "server-orca-u1";
+export type ToolpathSource = "file" | "server-orca-u1";
 
-export function parseToolpath(bytes: Uint8Array, source: ToolpathSource = "library"): ToolpathResult {
+export function parseToolpath(bytes: Uint8Array, source: ToolpathSource = "file"): ToolpathResult {
   if (bytes.length > TOOLPATH_BYTES) return { status: "toolpath-large" };
   const reader = new Reader();
   const read: ReadLine = (line) => reader.line(line);

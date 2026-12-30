@@ -1,3 +1,4 @@
+import { unreadable } from "@prism3d/shared/archive";
 import { TOOLPATH_BYTES, type ToolpathResult } from "./format";
 import { parseToolpath, type ToolpathSource } from "./parse";
 
@@ -5,11 +6,18 @@ type WorkerResult = ToolpathResult | { readonly status: "failed" | "capacity" };
 
 async function read(file: Blob, source: ToolpathSource): Promise<ToolpathResult> {
   if (file.size > TOOLPATH_BYTES) return { status: "toolpath-large" };
-  return parseToolpath(new Uint8Array(await file.arrayBuffer()), source);
+  let bytes: ArrayBuffer;
+  try {
+    bytes = await file.arrayBuffer();
+  } catch (error) {
+    if (unreadable(error)) return { status: "toolpath-unreadable" };
+    throw error;
+  }
+  return parseToolpath(new Uint8Array(bytes), source);
 }
 
 function readRequest(data: unknown): WorkerResult | Promise<ToolpathResult> {
-  if (data instanceof Blob) return read(data, "library");
+  if (data instanceof Blob) return read(data, "file");
   // Only the caller that obtained the matching verified server result opts in.
   if (
     typeof data === "object" &&
