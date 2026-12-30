@@ -16,6 +16,8 @@ Keep personal account controls in **Settings → General** for both roles. **Sig
 
 An invitation creates a User; the inviter cannot grant Admin through it. Promotion is a separate versioned action. Deletion ends access, not a transfer of authorship or private data.
 
+`DELETE /api/people/{id}?version=<access_version>` takes the ID and version from the roster **when the Admin opens the confirmation**. Never substitute a later version. Missing or malformed versions return `400`. After locking the roster, the Host rechecks the caller’s authority and proof, the target’s version and whether a usable Admin will remain. A missing profile returns `404`; `409` distinguishes `stale_access` from `last_admin` in the JSON `code`. Only `204` confirms removal. On a conflict or an uncertain response, read People again and require a new decision. Never replay the delete. This precondition does not apply to invitation withdrawal or personal passkey removal.
+
 **Current printing boundary:** The [queue model](README.md#production-queue) records a submitter but does not correlate a physical print to a confirmed dispatch. An active print is still observed, not owned. Users can operate authorized idle printers. Pause, resume and stop require an Admin. Queue intake, dispatch and upload credentials in the matrix describe later work.
 
 ## Capability matrix

@@ -170,7 +170,11 @@ async fn role_changes_and_suspension_end_the_old_sessions_without_losing_the_las
     let demote = json!({"version":0,"role":"user","printer_ids":null,"suspended":false});
     change(&service, &access, suspend.clone(), 409).await;
     change(&service, &access, demote, 409).await;
-    assert_eq!(service.send(Method::DELETE, &owner, None).await.0, 409);
+    let remove = format!("{owner}?version=0");
+    assert_eq!(
+        service.send(Method::DELETE, &remove, None).await,
+        (409, json!({"code":"last_admin"}))
+    );
     assert_eq!(service.get(PERMISSIONS).await, admin);
 
     let access = format!("/api/people/{}/access", person.id);

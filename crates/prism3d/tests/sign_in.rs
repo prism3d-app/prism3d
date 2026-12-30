@@ -1396,7 +1396,7 @@ async fn removing_a_profile_ends_its_sessions_and_someone_who_can_sign_in_stays(
     let (other, theirs) = signed_in_as(&workshop, &db.host_pool, "grace").await;
     let remove = |id: &str| {
         common::client()
-            .delete(format!("{}/api/people/{id}", app.url))
+            .delete(format!("{}/api/people/{id}?version=0", app.url))
             .header("cookie", &mine)
             .send()
     };
@@ -1418,7 +1418,7 @@ async fn a_profile_is_not_removed_when_everyone_left_signs_in_with_a_provider_no
     let stranded = link(&db.host_pool, "https://old.example", "grace").await;
     let remove = |id: String| {
         common::client()
-            .delete(format!("{}/api/people/{id}", app.url))
+            .delete(format!("{}/api/people/{id}?version=0", app.url))
             .header("cookie", &mine)
             .send()
     };
@@ -1512,7 +1512,7 @@ async fn signed_out_requests_cannot_see_or_manage_people() {
         .await
         .unwrap();
     let removed = client
-        .delete(format!("{}/api/people/{someone}", app.url))
+        .delete(format!("{}/api/people/{someone}?version=0", app.url))
         .send()
         .await
         .unwrap();
@@ -1631,9 +1631,10 @@ async fn an_invite_under_way_is_refused_once_its_maker_is_removed() {
 
 #[tokio::test]
 async fn a_removal_under_way_is_refused_once_its_caller_is_removed() {
-    let (status, db) =
-        under_way_as(|url, grace| common::client().delete(format!("{url}/api/people/{grace}")))
-            .await;
+    let (status, db) = under_way_as(|url, grace| {
+        common::client().delete(format!("{url}/api/people/{grace}?version=0"))
+    })
+    .await;
     assert_eq!(status, 403);
     let left: i64 = sqlx::query_scalar("select count(*) from profiles")
         .fetch_one(&db.host_pool)

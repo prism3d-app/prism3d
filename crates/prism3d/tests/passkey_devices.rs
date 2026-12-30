@@ -183,7 +183,7 @@ async fn removing_a_profile_withdraws_the_codes_made_for_it_and_by_it() {
         &app,
         &ada,
         Method::DELETE,
-        &format!("/api/people/{grace}"),
+        &format!("/api/people/{grace}?version=0"),
         None,
     )
     .await;

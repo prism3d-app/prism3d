@@ -385,10 +385,10 @@ async fn two_simultaneous_self_demotions_preserve_one_usable_admin() {
     let a = id(&preview(&app, &ada, StatusCode::OK).await);
     let (_, mut key, profile) = grace_joins(&app, &ada).await;
     let b = Uuid::parse_str(&profile).unwrap();
-    let remove = format!("/api/people/{a}");
+    let remove = format!("/api/people/{a}?version=0");
     assert_eq!(
-        call(&app, &ada, Method::DELETE, &remove, None).await.0,
-        StatusCode::CONFLICT
+        call(&app, &ada, Method::DELETE, &remove, None).await,
+        (StatusCode::CONFLICT, json!({"code":"last_admin"}))
     );
     let first = headers(&ada);
     assert!(matches!(

@@ -58,7 +58,7 @@ async fn a_user_cannot_queue_a_grant_edit_behind_a_running_rule() {
 
 #[tokio::test]
 async fn a_user_cannot_queue_removal_behind_a_running_rule() {
-    refused_before_queueing(Method::DELETE, "", None).await;
+    refused_before_queueing(Method::DELETE, "?version=0", None).await;
 }
 
 async fn queued_change_rechecks_the_actor(
@@ -115,7 +115,7 @@ async fn queued_change_rechecks_the_actor(
 
 #[tokio::test]
 async fn profile_removal_waits_for_a_background_run_and_rechecks_the_actor() {
-    queued_change_rechecks_the_actor(Method::DELETE, "", None).await;
+    queued_change_rechecks_the_actor(Method::DELETE, "?version=1", None).await;
 }
 
 #[tokio::test]
