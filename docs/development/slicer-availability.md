@@ -65,6 +65,14 @@ the complete saved set. Every write, including a stale or uncertain one,
 refreshes the record for all readers. A switch from a previous read or
 session cannot submit a new draft. Unsubscribe when the view closes.
 
+**Settings → Slicer** lazily places the Slicer-owned `slicer-settings`
+contribution. The contribution joins the current preference with trusted
+browser distribution summaries, not package contents. It distinguishes
+empty availability from an unavailable read, and a restricted engine
+cannot be enabled. The person can clear a saved preference for an engine
+that is no longer available. The contribution does not edit a printer's
+preferred engine or a plate's pinned selection.
+
 Use only a `ready` value's `enabled` set with the current host metadata.
 While loading, refreshing or unavailable, return `undefined` from the
 local job's `availability` callback. This stops the job before plate

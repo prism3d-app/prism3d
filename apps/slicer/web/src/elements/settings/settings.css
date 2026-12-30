@@ -15,6 +15,13 @@ slicer-settings .slicer-settings-title {
   font: var(--type-card-title);
 }
 
+slicer-settings .slicer-settings-header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
 slicer-settings .slicer-settings-engines {
   display: grid;
   gap: var(--space-12);

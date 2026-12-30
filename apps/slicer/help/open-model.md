@@ -28,6 +28,8 @@ You can inspect the plate and its parts. A sliced file has no parts to edit. Cho
 
 ## Slice a plate on your server
 
+To choose which approved engines appear for browser slicing, see [Choose browser slicing engines](help:slicer.browser-engines). Server slicing is a separate choice.
+
 When your server offers a qualified slicing profile, select a plate and check the printer, nozzle, filament and process shown in **Settings**. Slicer uses the selected server profile, not settings embedded in the file. This first workflow accepts an STL or a plain, single-plate 3MF; unsupported model features are refused rather than silently removed.
 
 Choose **Slice**, then **Slice on your Prism3D server**. Only that confirmation uploads the prepared plate and its slicing settings. It doesn't save them to Library or start a print. The server deletes temporary inputs and unsaved results 24 hours after the job ends.

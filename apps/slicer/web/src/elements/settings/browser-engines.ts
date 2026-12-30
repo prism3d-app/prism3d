@@ -1,5 +1,6 @@
 import { html, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
+import { learnMore } from "../../../../../../shared/web/src/help/controls";
 
 const reasons = {
   policy: "Restricted by host policy. You can’t enable this engine here.",
@@ -42,11 +43,19 @@ function rowView(row: BrowserEngineRow, view: Extract<BrowserEngineView, { statu
       <p class="slicer-settings-quiet" id=${`${id}-details`}>${description(row)}</p>
     </div>
     <button type="button" class="switch" role="switch" aria-labelledby=${id} aria-describedby=${`${id}-details`}
-      aria-checked=${row.enabled} aria-disabled=${view.saving} ?disabled=${unavailable}
+      data-engine-switch=${row.distributionId} aria-checked=${row.enabled} aria-disabled=${view.saving} ?disabled=${unavailable}
       @click=${() => {
         if (!view.saving && !unavailable) view.change(row.distributionId, !row.enabled);
       }}></button>
   </li>`;
+}
+
+function emptyChoiceNote(rows: readonly BrowserEngineRow[]) {
+  if (rows.some(({ enabled, restriction }) => enabled && !restriction)) return nothing;
+  if (rows.some(({ enabled }) => enabled)) {
+    return html`<p>None of your enabled browser engines can be used here. You can keep editing in Slicer.</p>`;
+  }
+  return html`<p>No browser engines enabled. You can keep editing. Turn on an allowed engine to choose it in Slicer.</p>`;
 }
 
 function engines(view: BrowserEngineView) {
@@ -57,11 +66,7 @@ function engines(view: BrowserEngineView) {
   }
   if (!view.rows.length) return html`<p>No browser engines are available here. You can keep editing in Slicer.</p>`;
   return html`
-    ${
-      view.rows.some(({ enabled, restriction }) => enabled && !restriction)
-        ? nothing
-        : html`<p>No browser engines enabled. You can keep editing. Turn on an allowed engine to choose it in Slicer.</p>`
-    }
+    ${emptyChoiceNote(view.rows)}
     <ul class="slicer-settings-engines" aria-label="Browser engine choices">
       ${repeat(
         view.rows,
@@ -74,7 +79,8 @@ function engines(view: BrowserEngineView) {
 export function browserEngineCard(view: BrowserEngineView, feedback: string) {
   return html`<section class="slicer-settings-card settings-page-card" id="browser-engines" tabindex="-1"
     aria-label="Browser engines">
-    <h2 class="slicer-settings-title">Browser engines</h2>
+    <header class="slicer-settings-header"><h2 class="slicer-settings-title">Browser engines</h2>
+      ${learnMore("slicer.browser-engines")}</header>
     <p class="slicer-settings-quiet">Your profile · Choose which engines appear in your browser slice picker.
       Turning one on doesn’t install or load it, or change server slicing.</p>
     ${engines(view)}

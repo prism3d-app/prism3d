@@ -75,6 +75,7 @@ test("a previously enabled engine whose metadata disappeared can only be cleared
   const host = document.createElement("div");
   document.body.append(host);
   render(browserEngineCard({ ...view, rows: [row] }, ""), host);
+  expect(screen.getByText(/None of your enabled browser engines can be used here/)).toBeDefined();
   const saved = screen.getByRole("switch", { name: engine.name, description: /no longer available/ });
   expect(saved.getAttribute("aria-checked")).toBe("true");
   fireEvent.click(saved);
