@@ -3,12 +3,22 @@ import { joinWorkshop } from "./owner-passkey";
 import { expectUnauthorized } from "./sign-in";
 
 const permissions = "/api/session/permissions";
-const signInForSettings = (url: URL) => url.pathname === "/login" && url.searchParams.get("next") === "/settings";
 const people = (page: Page) => page.getByRole("region", { name: "People", exact: true });
 const access = (profile: string) => `/api/people/${profile}/access`;
 const confirm = (page: Page) => page.getByRole("alertdialog").getByRole("button", { name: "Save access" });
 
 type Role = "admin" | "user" | "suspended";
+
+async function expectSignInForSettings(page: Page) {
+  await expect(page.getByRole("button", { name: "Sign in with a passkey" })).toBeVisible();
+  await expect
+    .poll(() => {
+      const url = new URL(page.url());
+      return { path: url.pathname, next: url.searchParams.get("next") };
+    })
+    .toEqual({ path: "/login", next: "/settings" });
+  await expectUnauthorized(page.request, [permissions]);
+}
 
 async function review(page: Page, name: string, current: Role, role: Role) {
   const row = people(page).getByRole("article", { name, exact: true });
@@ -112,8 +122,7 @@ export async function checkGrantReview(admin: Page, second: Page, user: Page) {
   expect(promoteSelf.status()).toBe(403);
   await review(second, "Drew", "admin", "user");
   await save(second, colleague);
-  await expect(second).toHaveURL(signInForSettings);
-  await expectUnauthorized(second.request, [permissions]);
+  await expectSignInForSettings(second);
 }
 
 export async function checkRevokedEditor(admin: Page, second: Page) {
@@ -131,8 +140,7 @@ export async function checkRevokedEditor(admin: Page, second: Page) {
     await route.continue();
   });
   await save(second, owner, 401);
-  await expect(second).toHaveURL(signInForSettings);
-  await expectUnauthorized(second.request, [permissions]);
+  await expectSignInForSettings(second);
   const roster = await admin.request.get("/api/people");
   expect(roster.status()).toBe(200);
   const { invites } = await roster.json();
