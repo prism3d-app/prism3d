@@ -35,6 +35,24 @@ exact [package](browser-extensions.md#activating-an-exact-pin) and
 [SDK identities](../adr/0037-slicing-sdk.md#what-a-version-identifies).
 See [ADR 0034](../adr/0034-slicing.md#which-slicer-starts).
 
+## Host summaries for Settings and the plate
+
+The document host can supply `RuntimeOptions.browserEngines` when installing
+the [runtime](../../shared/web/src/runtime/runtime.ts). Return a current
+map of [summaries](../../shared/web/src/runtime/contracts.ts) for the
+verified session, or `undefined` if the host cannot establish availability.
+Do not read package assets to populate the map. The runtime skips the host
+read without a session or an installed Slicer. A release that supplies no
+provider ships no engines: it gets an empty map, not an error or a fallback
+to cached packages.
+
+Call `availability()` on the latest ready preference for each read. Pass
+the result to `browserSettings` to list all distinct usable printer and
+nozzle pairs per distribution. An enabled ID missing on this device stays
+visible as `missing` so the person can turn it off. For a plate, pass the
+same inputs to `browserPicker` with its target, preference and saved pin.
+Settings does not select a printer or change its default.
+
 ## Personal selection across devices
 
 Workspace and Workshop mount `GET` and `PUT /api/slicer/browser-engines`
@@ -73,10 +91,12 @@ cannot be enabled. The person can clear a saved preference for an engine
 that is no longer available. The contribution does not edit a printer's
 preferred engine or a plate's pinned selection.
 
-Use only a `ready` value's `enabled` set with the current host metadata.
-While loading, refreshing or unavailable, return `undefined` from the
-local job's `availability` callback. This stops the job before plate
+Pass the ready value's `availability` function to the local job, not a
+snapshot taken when opening the picker. A retired read, closed watch or
+missing host metadata returns `undefined`. While loading, refreshing or
+unavailable, do not start a job. This stops the job before plate
 preparation or asset access, without clearing the selection. The
 [isolated browser tests](../../e2e/apps/slicer/local-plate.browser.ts) use a
-stand-in preference endpoint and signed test packages. They do not install
-engines or demonstrate Settings integration in either release.
+stand-in preference endpoint and signed test packages; they do not install
+engines. The packaged Settings checks exercise the release's empty list and
+verify that opening it reads only the personal preference, without loading an engine.

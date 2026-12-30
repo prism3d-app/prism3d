@@ -1,6 +1,7 @@
 import { readShape } from "@prism3d/shared/cad/shape";
 import { type BrowserRuntime, type Mutation, type Resource, RuntimeError } from "@prism3d/shared/runtime";
 import type { Selection } from "../open/plate-plans";
+import type { Availability } from "./picker";
 
 type DistributionId = Selection["distributionId"];
 type Outcome = "saved" | "stale" | "unavailable" | "invalid";
@@ -10,6 +11,7 @@ export type EngineChoices =
   | {
       readonly status: "ready";
       readonly enabled: ReadonlySet<DistributionId>;
+      readonly availability: () => Availability | undefined;
       readonly setEnabled: (id: DistributionId, enabled: boolean) => Promise<Outcome>;
     };
 
@@ -113,10 +115,16 @@ export function watchBrowserEngines(runtime: BrowserRuntime, publish: (choices: 
     if (value.status !== "ready") return publish({ status: value.status === "loading" ? "loading" : "unavailable" });
     if (value.refreshing) return publish({ status: "loading" });
     const row = value.data;
+    const enabled = new Set(row.enabled);
     // Equal reads can share the cached row. Only the latest controls may submit a change.
     const choices: EngineChoices = {
       status: "ready",
-      enabled: new Set(row.enabled),
+      enabled,
+      availability() {
+        if (current !== choices) return undefined;
+        const distributions = runtime.browserEngines;
+        return distributions && { distributions, enabled };
+      },
       async setEnabled(id, enabled) {
         return current === choices ? change(runtime, row, id, enabled) : "stale";
       },
