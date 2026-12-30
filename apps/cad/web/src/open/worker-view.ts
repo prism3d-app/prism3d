@@ -43,11 +43,11 @@ export function newer(read: Extract<ReadPackage, { status: "newer" }>, number: n
   };
 }
 
-/** Settles when nothing is building. A design that is closed first is never built. */
-export function built(session: DesignSession) {
+/** Settles when this revision is no longer building. A design that is closed first is never built. */
+export function built(session: DesignSession, number: number) {
   return new Promise<void>((resolve) => {
     const look = () => {
-      if (session.snapshot.isBuilding) return;
+      if (session.snapshot.isBuilding && session.snapshot.state.number === number) return;
       unsubscribe();
       resolve();
     };

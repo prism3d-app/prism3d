@@ -3,7 +3,7 @@ import type { Draft } from "../drafts/drafts";
 import type { Editing } from "./editing";
 import type { Place } from "./keeper";
 import type { SavedDesign } from "./saved-design";
-import type { Shown, ToWorker } from "./worker-side";
+import type { RecoveryFiles, Shown, ToWorker } from "./worker-messages";
 
 /** Where the design comes from, and who to keep it for. */
 export interface Origin {
@@ -36,9 +36,11 @@ export function openingMessage(
   design: Design | undefined,
   shown: Shown,
   place?: Place,
+  sources?: RecoveryFiles,
 ): ToWorker {
   const keeping = { place, isChanged: shown.kept !== undefined, number: shown.state.number };
-  if (source instanceof Blob) return { type: "read", file: source, design, ...keeping };
+  if (source instanceof Blob) return { type: "read", file: source, design, sources, ...keeping };
+  if (design && sources) return { type: "open", design, sources, ...keeping };
   if ("stepFile" in source) {
     const file = source.stepFile;
     return design

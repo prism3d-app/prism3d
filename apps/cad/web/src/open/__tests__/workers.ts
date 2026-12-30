@@ -37,8 +37,7 @@ export class LocalWorker extends EventTarget implements DesignWorker {
 
   postMessage(message: ToWorker) {
     // The fake browser has its own kind of file, which Bun cannot copy.
-    const hasFile = message.type === "read" || message.type === "inspect-step" || message.type === "restore-step";
-    const copy = hasFile ? message : structuredClone(message);
+    const copy = copyToWorker(message);
     queueMicrotask(() => this.isEnded || this.#side.receive(copy));
   }
 
@@ -52,8 +51,36 @@ export class LocalWorker extends EventTarget implements DesignWorker {
   }
 
   #tell(message: FromWorker) {
+    if (message.type === "shown" && message.sources) {
+      const { sources, ...rest } = message;
+      const data = { ...structuredClone(rest), sources: new Map(sources) };
+      return this.#deliver(data);
+    }
     const hasFile = ["packed", "exported", "step-inspected"].includes(message.type);
-    const data = hasFile ? message : structuredClone(message);
+    this.#deliver(hasFile ? message : structuredClone(message));
+  }
+
+  #deliver(data: FromWorker) {
     queueMicrotask(() => this.isEnded || this.dispatchEvent(new MessageEvent("message", { data })));
+  }
+}
+
+function copyToWorker(message: ToWorker): ToWorker {
+  switch (message.type) {
+    case "read": {
+      const { file, sources, ...rest } = message;
+      return { ...structuredClone(rest), file, sources: sources && new Map(sources) };
+    }
+    case "open": {
+      const { sources, ...rest } = message;
+      return { ...structuredClone(rest), sources: sources && new Map(sources) };
+    }
+    case "inspect-step":
+    case "restore-step": {
+      const { file, ...rest } = message;
+      return { ...structuredClone(rest), file };
+    }
+    default:
+      return structuredClone(message);
   }
 }

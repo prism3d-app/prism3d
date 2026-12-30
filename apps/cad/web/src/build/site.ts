@@ -8,10 +8,10 @@ import {
   type Reference,
   sameReference,
 } from "../design/references";
+import type { SourceReader } from "../design/source-files";
 import type { Body, Engine, Plane, Topology } from "../engine/engine";
 import { faceFrame } from "../engine/face-frame";
 import { find } from "../engine/find";
-import type { Files } from "../package/package";
 import type { BuiltSketch, Made, Modeling, Site, SketchFrame } from "./build-step";
 import { StepFailure } from "./failure";
 
@@ -58,7 +58,7 @@ export class StepSite implements Site {
     private readonly leaves: readonly Leaf[],
     private readonly owner: Engine,
     private readonly topologyOf: TopologyOf,
-    private readonly files: Files | undefined,
+    private readonly files: SourceReader | undefined,
   ) {
     this.engine = noting(owner, topologyOf, this.#made);
   }

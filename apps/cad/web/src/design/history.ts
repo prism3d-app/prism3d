@@ -2,7 +2,7 @@ import { apply } from "./apply";
 import type { Context } from "./change";
 import type { Design } from "./design";
 import { accept, type Outcome, refuse } from "./refusal";
-import { capture, type Revision, type SourceFiles, type SourceOptions, Sources } from "./source-files";
+import { capture, type Revision, type SourceFiles, type SourceOptions, Sources, sourceReader } from "./source-files";
 
 export interface DesignState {
   /** Grows with every change, undo and redo included, so that no two states share a number. */
@@ -32,6 +32,14 @@ export class DesignHistory {
   /** A private copy for a writer that can outlive the current revision. */
   capture() {
     return capture(this.#current);
+  }
+
+  readSources() {
+    return sourceReader(this.#current.files);
+  }
+
+  get recoveryFiles() {
+    return this.#sources.recovery(this.#current.files);
   }
 
   get state() {

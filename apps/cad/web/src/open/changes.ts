@@ -1,15 +1,15 @@
 import { digestOf, type Result } from "@prism3d/shared/cad/result";
 import type { Design } from "../design/design";
 import { writeDesign } from "../design/document";
-import type { Files, PackageContent } from "../package/package";
+import { type PackageContent, writePackage } from "../package/package";
 import type { DesignSession, Snapshot, View } from "../session/session";
 import type { Keeper } from "./keeper";
+import { built } from "./worker-view";
 
 interface Before {
   /** The design has changes from before it was opened here. */
   readonly isChanged?: boolean | undefined;
   readonly result?: Result | undefined;
-  readonly files?: Files | undefined;
 }
 
 const resultOf = (view: View, design: Design): Result => ({
@@ -24,13 +24,13 @@ const resultOf = (view: View, design: Design): Result => ({
 export function followChanges(
   session: DesignSession,
   keeper: Keeper | undefined,
-  { isChanged = false, result, files }: Before,
+  { isChanged = false, result }: Before,
 ) {
   let last = result;
   let seen: Pick<Snapshot, "state" | "view" | "isBuilding"> = { ...session.snapshot, isBuilding: isChanged };
   const opened = seen.state.number;
 
-  const content = (): PackageContent => ({ design: session.snapshot.state.design, result: last, files });
+  const content = (): PackageContent => ({ ...session.capture(), result: last });
   const hasNews = ({ state, isBuilding }: Snapshot) => state !== seen.state || isBuilding !== seen.isBuilding;
   const look = () => {
     const now = session.snapshot;
@@ -44,5 +44,14 @@ export function followChanges(
 
   session.subscribe(look);
   if (isChanged) keeper?.keep(content());
-  return content;
+  return { content, result: () => last };
+}
+
+/** If another edit supersedes the requested build, keep this revision with its last good drawing. */
+export async function packRevision(session: DesignSession, changes: ReturnType<typeof followChanges>) {
+  const { number } = session.snapshot.state;
+  const content = changes.content();
+  if (session.snapshot.isBuilding) await built(session, number);
+  const result = session.snapshot.state.number === number ? changes.result() : content.result;
+  return writePackage({ ...content, result });
 }

@@ -54,6 +54,25 @@ test("a design is packed with the shapes of its newest state, also while they ar
   await settled(design);
 });
 
+test("a pack waiting for its build is not rebound to an intervening edit", async () => {
+  const engine = Promise.withResolvers<OtherEngine>();
+  const design = new OpenDesign("Bracket", slotted, {}, () => new LocalWorker({ types, start: () => engine.promise }));
+  try {
+    expect(await design.opened).toBeUndefined();
+    expect(design.shown.isBuilding).toBe(true);
+    const first = packed(design);
+    expect(await design.run(slot("20 mm"))).toEqual({ ok: true, value: [] });
+    expect(await contents(await first)).toEqual({ value: "15 mm", isCurrent: false, bodies: undefined });
+    const latest = packed(design);
+    engine.resolve(new OtherEngine());
+    expect(await contents(await latest)).toEqual({ value: "20 mm", isCurrent: true, bodies: 1 });
+    design.setSaved(revision, await first);
+    expect(design.isSaved).toBe(false);
+  } finally {
+    design.close();
+  }
+});
+
 test("once it is saved it has its name and revision, and is no longer kept in the browser", async () => {
   const { design } = await open();
   await design.run(slot("20 mm"));
