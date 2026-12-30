@@ -1,15 +1,20 @@
 //! Classify matched routes, not the URL supplied by the browser. New
 //! equipment endpoints require administration until classified otherwise.
+use axum::body::Body;
 use axum::extract::{MatchedPath, Request, State};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
+use futures::{TryStreamExt, stream};
 use uuid::Uuid;
 
 use crate::app::AppState;
 use crate::database::{Pool, Read, Transaction};
 use crate::error::{ApiError, ApiResult, internal};
 use crate::permissions::{Access, Action, GrantHold, JobControl, SessionCaller};
+
+#[cfg(test)]
+mod tests;
 
 pub(crate) async fn authorize(
     State(state): State<AppState>,
@@ -23,7 +28,12 @@ pub(crate) async fn authorize(
         .map_err(internal("equipment access"))?
         .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
     let route = path.as_str();
+    let job_picture = matches!(
+        route,
+        "/api/printers/{id}/finish-photo" | "/api/printers/{id}/plate-image"
+    );
     let allowed = match *request.method() {
+        Method::GET | Method::HEAD if job_picture => true,
         Method::GET | Method::HEAD => matches!(
             route,
             "/api/printers"
@@ -35,8 +45,6 @@ pub(crate) async fn authorize(
                 | "/api/printers/{id}/prints/current"
                 | "/api/printers/{id}/prints/{job}"
                 | "/api/printers/{id}/prints/{job}/graph"
-                | "/api/printers/{id}/finish-photo"
-                | "/api/printers/{id}/plate-image"
                 | "/api/printers/{id}/camera/stream"
                 | "/api/printers/{id}/camera/mjpeg"
                 | "/api/printers/{id}/camera/failure"
@@ -57,8 +65,51 @@ pub(crate) async fn authorize(
     {
         return Err(ApiError::Status(StatusCode::FORBIDDEN));
     }
+    // Keep the recording route out of the shared monitoring allowlist.
+    let media = (job_picture || route == "/api/printers/timelapses/{id}/video").then(|| {
+        (
+            request.headers().clone(),
+            actor.clone(),
+            request.method() == Method::HEAD,
+        )
+    });
     request.extensions_mut().insert(actor);
-    Ok(next.run(request).await)
+    let response = next.run(request).await;
+    match media {
+        Some((headers, actor, head)) => saved_media(state, headers, actor, head, response).await,
+        None => Ok(response),
+    }
+}
+
+/// Metadata and small ranges may have waited on storage before headers.
+/// The transport can also delay the first poll or any subsequent read.
+async fn saved_media(
+    state: AppState,
+    headers: HeaderMap,
+    actor: Access,
+    head: bool,
+    response: Response,
+) -> ApiResult<Response> {
+    confirm(&state, &headers, &actor).await?;
+    if head || !response.status().is_success() {
+        return Ok(response);
+    }
+    Ok(response.map(|body| {
+        let delivery = (body.into_data_stream(), state, headers, actor);
+        Body::from_stream(stream::try_unfold(
+            delivery,
+            |(mut chunks, state, headers, actor)| async move {
+                let Some(bytes) = chunks.try_next().await? else {
+                    return Ok::<_, axum::Error>(None);
+                };
+                // Fail (and drop) the stream rather than claiming a complete download.
+                if confirm(&state, &headers, &actor).await.is_err() {
+                    return Err(axum::Error::new("media access ended"));
+                }
+                Ok(Some((bytes, (chunks, state, headers, actor))))
+            },
+        ))
+    }))
 }
 
 /// Recheck the original session and grant after waiting for protected data.
