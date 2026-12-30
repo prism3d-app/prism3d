@@ -444,7 +444,8 @@ async fn obs_receives_capped_usb_jpegs_only_until_the_link_is_revoked() {
 #[tokio::test]
 async fn without_a_frame_limit_obs_gets_the_original_rtsp_video() {
     let db = common::database().await;
-    let (address, _) = rtsp_camera().await;
+    let frames = Arc::new(tokio::sync::Semaphore::new(2));
+    let (address, _) = camera_sending(Order::Stepped(frames.clone())).await;
     let (admin, id) = workshop(&db, &format!("rtsp://{SIGN_IN}@{address}/stream")).await;
     let link = grant(&admin, id, &["status"], true).await;
     let obs = common::with_cookie(&admin, None).await;
@@ -457,5 +458,6 @@ async fn without_a_frame_limit_obs_gets_the_original_rtsp_video() {
     assert_eq!(first_box(&next(&mut socket).await), "ftyp");
     assert_eq!(first_box(&next(&mut socket).await), "moof");
     revoke(&admin, &link).await;
-    within(Duration::from_secs(3), closed(socket, true)).await;
+    frames.add_permits(1);
+    within(Duration::from_secs(3), closed(socket, false)).await;
 }
