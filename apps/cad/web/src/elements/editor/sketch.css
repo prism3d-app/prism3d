@@ -81,6 +81,12 @@ cad-editor .cad-editor-sketch-fields {
   gap: var(--space-8);
 }
 
+cad-editor .cad-editor-dimension-link {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 cad-editor .cad-editor-sketch-error {
   color: var(--danger);
 }

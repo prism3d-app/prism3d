@@ -63,6 +63,23 @@ the previous endpoint. You can finish an open sketch, or choose **Close with a l
 profile for Extrude or Cut. Reopen the sketch in **Steps**, choose **Edit arc**, and update its
 values before finishing the sketch again.
 
+## Change a sketch dimension
+
+1. Open a sketch in **Steps**, or draw a rectangle, place a circle or finish placing a center arc.
+   Choose **Dimension**.
+2. Pick an edge or curve on the canvas, or choose it in **Geometry**. A horizontal rectangle edge
+   sets the width and a vertical edge sets the height. A circle uses its diameter and a center arc
+   uses its radius. Use **Round corner** instead for a rounded corner.
+3. Choose **Edit** for that dimension. Type a positive length or formula to preview it. To follow
+   an existing parameter, choose **Link named size** and pick its name. Angles, unitless numbers
+   and lengths at or below zero cannot drive these dimensions.
+4. Press Enter or choose **Set dimension** to return to the sketch. **Finish sketch** saves your
+   changes as one step. Escape goes back one screen at a time without applying the preview.
+
+The field keeps your formula. For example, if you link the width to `span` and change `span`
+from `48 mm` to `56 mm`, the width follows it. A height of `28 mm` stays the same. To stop
+following `span`, edit the width and replace the name with a number.
+
 ## Draw a Bézier curve
 
 Choose **Bézier curve** for a smooth freeform edge. Pick the start, then the first handle, the
