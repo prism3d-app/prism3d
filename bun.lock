@@ -117,7 +117,9 @@
     "apps/slicer/web": {
       "name": "@prism3d/slicer",
       "dependencies": {
+        "@prism3d/extensions": "github:prism3d-app/prism3d-extensions#b9fc6577a0f282d4cdd323e4928ddd48243ebe28",
         "@prism3d/shared": "workspace:*",
+        "@prism3d/slicer-sdk": "github:prism3d-app/prism3d-slicer#e85d72cebc9bd317c36d6416f77ed0ec5f41a9cd",
         "lit": "3.3.3",
         "occt-wasm": "catalog:",
       },
@@ -436,6 +438,8 @@
 
     "@prism3d/cad": ["@prism3d/cad@workspace:apps/cad/web"],
 
+    "@prism3d/extensions": ["@prism3d/extensions@github:prism3d-app/prism3d-extensions#b9fc657", { "dependencies": { "@noble/hashes": "2.5.1" } }, "prism3d-app-prism3d-extensions-b9fc657", "sha512-YPP5mbNJ+uSzmREoC8JeHP+yXgpdpJKghm+OcSQWP0bz+0boFbCUlRujNYr79XQCTpU5HaPKY1O40a3yB2aVqg=="],
+
     "@prism3d/filament": ["@prism3d/filament@workspace:apps/filament/web"],
 
     "@prism3d/help": ["@prism3d/help@workspace:apps/help/web"],
@@ -455,6 +459,8 @@
     "@prism3d/site": ["@prism3d/site@workspace:site"],
 
     "@prism3d/slicer": ["@prism3d/slicer@workspace:apps/slicer/web"],
+
+    "@prism3d/slicer-sdk": ["@prism3d/slicer@github:prism3d-app/prism3d-slicer#e85d72c", {}, "prism3d-app-prism3d-slicer-e85d72c", "sha512-TjD1sSEIX43pKJh4UX6SsYewaw+cluD6J5ihOcUEYvtANKhpFrQrpOI4WiH/ioCFZv66r9uu6sFOFKr39Dg/lQ=="],
 
     "@rolldown/binding-android-arm-eabi": ["@rolldown/binding-android-arm-eabi@1.5.1", "", { "os": "android", "cpu": "arm" }, "sha512-ZGJ1GJMeVhFHiNbnHbct7YzanG2lBXfP1hiKVck278QOe2jQhPttXQ+euA1UbwrR9QgL057bMzJZVICpFnbXAQ=="],
 
