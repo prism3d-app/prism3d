@@ -67,26 +67,22 @@ async fn check_expiry(created: DateTime<Utc>) {
         Err(Error::Unavailable)
     ));
     // Even the successful WebAuthn counter update must roll back on expiry.
-    let select = Query::select()
-        .expr(Expr::col("last_used_at").is_null())
-        .from("passkeys")
-        .and_where(Expr::col("id").eq(key_id))
-        .take();
-    let untouched: bool =
-        query_pool!(&world.host.pool, select, query_scalar_with, fetch_one).unwrap();
-    assert!(untouched);
+    assert_eq!(key_usage(&world.host.pool, key_id).await, (1, false));
+    assert_expired_and_pruned(&world.host.pool, &site, &device, start.id).await;
+}
+
+async fn assert_expired_and_pruned(pool: &Pool, site: &Pairing<'_>, device: &Requester, id: Uuid) {
     assert!(matches!(
-        site.status(&device, start.id, Purpose::Session).await,
+        site.status(device, id, Purpose::Session).await,
         Err(Error::Unavailable)
     ));
     assert!(matches!(
-        site.cancel(&device, start.id, Purpose::Session).await,
+        site.cancel(device, id, Purpose::Session).await,
         Err(Error::Unavailable)
     ));
-    let new = site.start(&device, Purpose::Session).await.unwrap();
+    let new = site.start(device, Purpose::Session).await.unwrap();
     let select = Query::select().column("id").from("browser_pairings").take();
-    let ids: Vec<Uuid> =
-        query_pool!(&world.host.pool, select, query_scalar_with, fetch_all).unwrap();
+    let ids: Vec<Uuid> = query_pool!(pool, select, query_scalar_with, fetch_all).unwrap();
     assert_eq!(ids, [new.id]);
 }
 

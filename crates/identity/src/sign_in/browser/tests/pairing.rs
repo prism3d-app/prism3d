@@ -77,7 +77,7 @@ async fn lookup_does_not_sign_in_and_approval_is_bound_to_the_exact_reviewing_se
     let pending = reviewer.review(&typed).await.unwrap();
     let assertion = sign(&mut key, &review);
     reviewer.approve(review, assertion).await.unwrap();
-    assert_key_used(&world.host.pool, key_id).await;
+    assert_eq!(key_usage(&world.host.pool, key_id).await, (2, true));
     assert!(matches!(
         reviewer.review(&start.code).await,
         Err(Error::Unavailable)
@@ -167,7 +167,7 @@ async fn postgres_poll_waits_for_the_confirmation_key_before_locking_the_session
     assert!(matches!(poll.await, Err(Error::Unavailable)));
 }
 
-async fn assert_key_used(pool: &Pool, id: Uuid) {
+async fn key_usage(pool: &Pool, id: Uuid) -> (u64, bool) {
     let select = Query::select()
         .columns(["credential", "last_used_at"])
         .from("passkeys")
@@ -175,8 +175,10 @@ async fn assert_key_used(pool: &Pool, id: Uuid) {
         .take();
     let (credential, used): (sqlx::types::Json<Value>, Option<DateTime<Utc>>) =
         query_pool!(pool, select, query_as_with, fetch_one).unwrap();
-    assert_eq!(credential.0["cred"]["counter"], 2);
-    assert!(used.is_some());
+    (
+        credential.0["cred"]["counter"].as_u64().unwrap(),
+        used.is_some(),
+    )
 }
 
 #[tokio::test]
