@@ -117,6 +117,7 @@ function useWorkers(plates = twoPlates) {
         status: "ready",
         format: "3mf",
         warnings: 0,
+        notes: 0,
         plates,
       },
     };

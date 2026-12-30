@@ -9,6 +9,7 @@ import { ModelReader, type OpenModel, type OpenResult } from "../../open/open-mo
 import { isToolpathRefusal } from "../../toolpath/format";
 import { failed, openedIdentity, opening, type Recovery, sources, tooNarrow } from "./file-cards";
 import { LibraryChoice } from "./library-choice";
+import { WarningGate } from "./open-warnings";
 import { PlateEditor } from "./plate-editor";
 import { failedToolpath, openingToolpath } from "./toolpath-cards";
 import { ToolpathMount, ToolpathPreview } from "./toolpath-preview";
@@ -16,7 +17,7 @@ import "./page.css";
 import "./server-slice.css";
 import "./viewport.css";
 
-type Focus = "first" | "library" | "device";
+type Focus = "first" | "library" | "device" | "review";
 
 /** The document runtime keeps a ready model and its worker across visits. */
 export class SlicerPage extends LitElement {
@@ -28,6 +29,14 @@ export class SlicerPage extends LitElement {
   #preview: ToolpathPreview | undefined;
   readonly #previewMount = new ToolpathMount();
   readonly #editor = new PlateEditor(this, () => this.requestUpdate());
+  readonly #warnings = new WarningGate(
+    () => this.requestUpdate(),
+    (model, ready, continued) => {
+      if (continued) this.#focus = "review";
+      this.#editor.show(this.#runtime, model, ready);
+    },
+    () => this.#returnToSource(),
+  );
   readonly #library = new LibraryChoice();
   readonly #handoff = new RevisionHandoff(this, "slicer");
   readonly #size = new ScreenSize(this, () => {
@@ -66,6 +75,7 @@ export class SlicerPage extends LitElement {
     this.#preview = undefined;
     this.#previewMount.disconnect();
     this.#shown = undefined;
+    this.#warnings.clear();
     this.#focus = undefined;
     this.removeEventListener("keydown", this.#panelKey);
     super.disconnectedCallback();
@@ -83,7 +93,7 @@ export class SlicerPage extends LitElement {
       shown?.status === "toolpath"
         ? new ToolpathPreview(shown.path, { showResults: !model?.deviceToolpath || !tablet })
         : undefined;
-    if (model && shown?.status === "ready") this.#editor.show(this.#runtime, model, shown);
+    this.#warnings.sync(model);
     if (this.contains(this.ownerDocument.activeElement)) this.#focus ??= "first";
     this.requestUpdate();
   };
@@ -95,21 +105,18 @@ export class SlicerPage extends LitElement {
     const focus = this.#focus;
     if (!focus) return;
     this.#focus = undefined;
-    const preferred = focus === "first" ? "[data-device-preview] [data-preview-recovery]" : `[data-from-${focus}]`;
+    const preferred =
+      focus === "first" ? "[data-device-preview] [data-preview-recovery]" : `[data-slicer-focus="${focus}"]`;
     (this.querySelector<HTMLElement>(preferred) ?? this.querySelector<HTMLElement>("button,a"))?.focus();
   }
 
   #panelKey = (event: KeyboardEvent) => {
     if (this.#size.isPhone) return;
     const model = this.#reader?.current;
-    if (
-      event.key === "Escape" &&
-      !event.defaultPrevented &&
-      model?.deviceToolpath &&
-      model.shown.status === "opening"
-    ) {
+    const canCancel = this.#warnings.pending || (model?.deviceToolpath && model.shown.status === "opening");
+    if (event.key === "Escape" && !event.defaultPrevented && canCancel) {
       event.preventDefault();
-      this.#backToFiles();
+      this.#returnToSource();
     } else this.#editor.key(event);
   };
 
@@ -166,6 +173,11 @@ export class SlicerPage extends LitElement {
     this.requestUpdate();
   };
 
+  #returnToSource = () => {
+    this.#focus = this.#reader?.current?.library ? "library" : "device";
+    this.#back();
+  };
+
   #body(model: OpenModel | undefined) {
     if (!model || model.shown.status === "closed") {
       return sources(this.#choose, this.#runtime.apiBase("projects") ? this.#chooseLibrary : undefined);
@@ -173,10 +185,12 @@ export class SlicerPage extends LitElement {
     const { shown } = model;
     if (shown.status === "opening") {
       return model.toolpath
-        ? openingToolpath(model, model.deviceToolpath ? this.#backToFiles : this.#backToLibrary)
+        ? openingToolpath(model, model.deviceToolpath ? this.#returnToSource : this.#backToLibrary)
         : opening(model.name, shown.receiving === true, this.#back);
     }
-    if (shown.status === "ready") return this.#editor.render();
+    if (shown.status === "ready") {
+      return this.#warnings.prompt() ?? this.#editor.render();
+    }
     if (shown.status === "toolpath") return this.#preview?.render(() => this.requestUpdate());
     return this.#refused(model, shown);
   }
@@ -200,11 +214,6 @@ export class SlicerPage extends LitElement {
     this.#chooseLibrary();
   };
 
-  #backToFiles = () => {
-    this.#focus = "device";
-    this.#back();
-  };
-
   protected override render() {
     if (this.#size.isPhone) return tooNarrow(this.#runtime, this.ownerDocument);
     const model = this.#reader?.current;
@@ -220,8 +229,8 @@ export class SlicerPage extends LitElement {
       <header class="slicer-page-bar">
         <h1 class="slicer-page-heading">Slicer</h1>
         ${
-          model && (model.ready || (model.toolpath && model.shown.status !== "opening"))
-            ? openedIdentity(model, model.deviceToolpath ? this.#backToFiles : this.#back)
+          model && !this.#warnings.pending && (model.ready || (model.toolpath && model.shown.status !== "opening"))
+            ? openedIdentity(model, model.deviceToolpath ? this.#returnToSource : this.#back)
             : nothing
         }
         ${this.#editor.actions()}

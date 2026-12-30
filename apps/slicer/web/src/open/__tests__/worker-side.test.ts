@@ -36,6 +36,7 @@ test("only plate counts cross the worker boundary on opening, including a large 
       format: "3mf",
       plates: [{ number: 1, name: null, items: 10_000, outside: 0 }],
       warnings: 3,
+      notes: 0,
     });
     const [start, end, warnings] = await Promise.all([
       session.items(1, 0),

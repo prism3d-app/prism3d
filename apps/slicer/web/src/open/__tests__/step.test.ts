@@ -427,7 +427,8 @@ test.each([".STP", ".step"])(
         status: "ready",
         format: "step",
         plates: [{ number: 1, name: null, items: 2, outside: 0 }],
-        warnings: 2,
+        warnings: 0,
+        notes: 2,
       });
       expect(await session.items(1, 0)).toEqual([
         { index: 0, name: "Tray", printable: true },

@@ -663,6 +663,7 @@ test("the selected plate and its next page win over a late reply from the first 
     status: "ready",
     format: "3mf",
     warnings: 0,
+    notes: 0,
     plates: [
       { number: 1, name: "Holder", items: 1, outside: 0 },
       { number: 2, name: "Clips", items: 2, outside: 0 },
@@ -694,6 +695,7 @@ test("unsupported items stay identifiable as the next page of notices arrives", 
     status: "ready",
     format: "3mf",
     warnings: 6,
+    notes: 0,
     plates: [{ number: 1, name: "Base", items: 0, outside: 0 }],
   });
   await page.updateComplete;
@@ -710,22 +712,48 @@ test("unsupported items stay identifiable as the next page of notices arrives", 
       { kind: "collapsed", path: "3D/Frame.model", object: 17, count: 1 },
     ],
   });
-  fireEvent.click(await screen.findByRole("button", { name: "Show more items" }));
+  const more = await screen.findByRole("button", { name: "Show more items" });
+  await waitFor(() => expect(more).toHaveProperty("disabled", false));
+  fireEvent.click(more);
   const next = worker.message;
   if (next?.type !== "warnings") throw new Error("Missing next page");
   expect(next.offset).toBe(5);
   worker.reply({ type: "warnings", id: next.id, rows: [{ kind: "feature", path: "model", feature: "texture" }] });
   await waitFor(() => expect(screen.queryByRole("button", { name: "Show more items" })).toBeNull());
-  await waitFor(() =>
-    expect(noticeKinds("alert")).toEqual(["settings", "modifier", "layout", "paint", "collapsed", "feature"]),
-  );
-  expect(within(screen.getByRole("alert")).getByText("3D/Frame.model").hidden).toBe(false);
+  const prompt = screen.getByRole("region", { name: "Opening with warnings" });
+  expect(noticeKinds(prompt)).toEqual(["settings", "modifier", "layout", "paint", "collapsed", "feature"]);
+  expect(within(prompt).getByText("3D/Frame.model").hidden).toBe(false);
+  expect(screen.queryByRole("region", { name: "Plates and parts" })).toBeNull();
+  expect(worker.requests.filter(({ type }) => type === "preview")).toEqual([]);
 });
 
-function noticeKinds(role: string) {
-  const notices = screen.getAllByRole(role).find((element) => element.hasAttribute("data-group"));
-  if (!notices) throw new Error("Missing grouped notices");
-  const rows = notices.querySelectorAll<HTMLElement>("[data-notice]");
+test("cancelling an unreviewed file leaves a same-name replacement free of its warnings", async () => {
+  const page = await visit();
+  select(new File([], "Kit.3mf"));
+  const previous = worker;
+  const plate = { number: 1, name: "Base", items: 0, outside: 0 };
+  previous.finish({ status: "ready", format: "3mf", warnings: 1, notes: 0, plates: [plate] });
+  const prompt = await screen.findByRole("region", { name: "Opening with warnings" });
+  const continueButton = within(prompt).getByRole("button", { name: "Continue with warnings" });
+  expect(continueButton.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(continueButton);
+  await page.updateComplete;
+  expect(screen.queryByRole("region", { name: "Plates and parts" })).toBeNull();
+  const request = previous.message;
+  if (request?.type !== "warnings") throw new Error("Missing warning request");
+  fireEvent.keyDown(continueButton, { key: "Escape" });
+  await screen.findByRole("button", { name: "From this device" });
+  select(new File([], "Kit.3mf"));
+  previous.reply({ type: "warnings", id: request.id, rows: [{ kind: "settings", path: "obsolete", key: null }] });
+  worker.finish({ status: "ready", format: "3mf", warnings: 0, notes: 0, plates: [plate] });
+  await screen.findByRole("region", { name: "Plates and parts" });
+  expect(previous.ended).toBe(true);
+  expect(screen.queryByRole("region", { name: "Opening with warnings" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Review items" })).toBeNull();
+});
+
+function noticeKinds(group: HTMLElement) {
+  const rows = group.querySelectorAll<HTMLElement>("[data-notice]");
   return [...rows].filter((row) => row.textContent?.trim()).map((row) => row.dataset["notice"]);
 }
 
@@ -736,28 +764,37 @@ test("the STL notices distinguish missing triangles from attributes", async () =
     status: "ready",
     format: "stl",
     warnings: 2,
+    notes: 0,
     plates: [{ number: 1, name: null, items: 1, outside: 0 }],
   });
   await page.updateComplete;
   const next = worker.requests.find((request) => request.type === "warnings");
   if (!next) throw new Error("Missing notices");
   worker.reply({ type: "warnings", id: next.id, rows: [{ kind: "collapsed", count: 2 }, { kind: "stl-attributes" }] });
-  await waitFor(() => expect(noticeKinds("alert")).toEqual(["collapsed", "stl-attributes"]));
+  const prompt = screen.getByRole("region", { name: "Opening with warnings" });
+  await waitFor(() => expect(noticeKinds(prompt)).toEqual(["collapsed", "stl-attributes"]));
 });
 
-test("dismissing STEP warnings leaves only the affected occurrence marked, even after returning", async () => {
+test("continued STEP warnings stay reviewable, with only the affected occurrence marked", async () => {
   const page = await visit();
   select(new File([], "Tray.step"));
   worker.finish({
     status: "ready",
     format: "step",
     plates: [{ number: 1, name: null, items: 2, outside: 0 }],
-    warnings: 4,
+    warnings: 1,
+    notes: 3,
   });
   await page.updateComplete;
+  const warning = worker.message;
+  if (warning?.type !== "warnings" || warning.offset !== 0) throw new Error("Missing opening warnings");
+  worker.reply({ type: "warnings", id: warning.id, rows: [{ kind: "step-shape", name: "Screw", count: 1 }] });
+  const prompt = screen.getByRole("region", { name: "Opening with warnings" });
+  await waitFor(() => expect(noticeKinds(prompt)).toEqual(["step-shape"]));
+  fireEvent.click(button("Continue with warnings"));
   const items = worker.requests.find((message) => message.type === "items");
-  const notes = worker.requests.find((message) => message.type === "warnings");
-  if (!items || !notes) throw new Error("Missing plate or notices");
+  const notes = worker.requests.find((message) => message.type === "warnings" && message.offset === 1);
+  if (!items || notes?.type !== "warnings") throw new Error("Missing plate or notices");
   worker.reply({
     type: "items",
     id: items.id,
@@ -770,24 +807,24 @@ test("dismissing STEP warnings leaves only the affected occurrence marked, even 
     type: "warnings",
     id: notes.id,
     rows: [
-      { kind: "step-shape", name: "Screw", count: 1 },
       { kind: "step-gaps", name: null, number: 1, count: 1 },
       { kind: "step", name: "Guide", geometry: "surface", count: 3 },
       { kind: "step-lines" },
     ],
   });
-  const dismiss = await screen.findByRole("button", { name: "Dismiss warnings" });
-  expect(noticeKinds("alert")).toEqual(["step-shape"]);
-  expect(noticeKinds("status")).toEqual(["step-gaps", "step", "step-lines"]);
-  fireEvent.click(dismiss);
-  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  const dismiss = await screen.findByRole("button", { name: "Dismiss notes" });
+  const noteGroup = dismiss.closest<HTMLElement>('[data-group="notes"]');
+  if (!noteGroup) throw new Error("Missing grouped notes");
+  expect(noticeKinds(noteGroup)).toEqual(["step-gaps", "step", "step-lines"]);
+  expect(button("Review items")).toBeDefined();
   expect(screen.getAllByRole("img", { name: "Warning" })).toHaveLength(1);
-  fireEvent.click(button("Dismiss notes"));
+  fireEvent.click(dismiss);
   await page.updateComplete;
   expect(screen.queryByRole("button", { name: "Dismiss notes" })).toBeNull();
   page.remove();
   await visit();
-  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("region", { name: "Opening with warnings" })).toBeNull();
+  expect(button("Review items")).toBeDefined();
   expect(screen.getAllByRole("img", { name: "Warning" })).toHaveLength(1);
 });
 
@@ -800,6 +837,7 @@ test("leaving keeps a ready browser copy, but Open… releases it before startin
     format: "stl",
     plates: [{ number: 1, name: null, items: 1, outside: 0 }],
     warnings: 0,
+    notes: 0,
   });
   page.remove();
   const returned = await visit();
@@ -824,6 +862,7 @@ test("only the newest selected plate is requested while a preview copy is in fli
     status: "ready",
     format: "3mf",
     warnings: 0,
+    notes: 0,
     plates: [1, 2, 3].map((number) => ({ number, name: null, items: 0, outside: 0 })),
   });
   await page.updateComplete;
@@ -874,6 +913,7 @@ test("the placed view receives only the selected drawing and panels do not repla
     status: "ready",
     format: "3mf",
     warnings: 0,
+    notes: 0,
     plates: [1, 2].map((number) => ({ number, name: null, items: 1, outside: 0 })),
   });
   const request = worker.requests.find(({ type }) => type === "preview");

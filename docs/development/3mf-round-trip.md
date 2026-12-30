@@ -77,7 +77,7 @@ The [model reader](../../apps/slicer/web/src/open/open-model.ts) starts a
 dedicated module worker per file. Send the `Blob` and file name, not a
 buffer allocated on the page. Keep geometry, settings and paint in that
 worker. The first reply contains plate names and numbers, counts of items
-and overhangs, and the number of notices. Request items or notices in pages
+and overhangs, and separate counts of warnings and notes. Request items or notices in pages
 of 100, using the plate number and a zero-based offset for items. Only
 display labels are shortened (256 code units). The original data stays
 intact.
@@ -96,7 +96,11 @@ intact.
   mesh definition, not per copy. Match both paint and collapsed-face warnings
   to each placed part by document path and mesh ID, including assembly leaves.
   A mesh with no usable triangles still fails as damaged.
-  Dismissal hides the group, not the marks. Asking for more
+  STEP warnings come before its notes in the same paged sequence. For a model
+  with warnings, defer the editor and its draw requests until **Continue with
+  warnings**. The per-session review remains accessible from **Review items**
+  and does not reread or rewrite the original. A note-only file goes straight
+  to its plate. Dismissing notes doesn't remove warning marks. Asking for more
   items reads the next page, not the entire assembly.
 - A changed or removed file can be `unreadable`: ask the person to
   choose it again. `capacity` means the browser couldn't handle the size

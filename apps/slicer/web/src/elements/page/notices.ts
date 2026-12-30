@@ -52,25 +52,17 @@ function description(row: Notice) {
   }
 }
 
-function isNote({ kind }: Notice) {
-  return kind === "step-gaps" || kind === "step" || kind === "step-lines";
+export function noticeRows(rows: readonly Notice[]) {
+  return rows.map((row) => html`<li class="slicer-page-warning-row" data-notice=${row.kind}>${description(row)}</li>`);
 }
 
-export type Group = "warnings" | "notes";
-
-export function notices(rows: readonly Notice[], dismissed: ReadonlySet<Group>, dismiss: (group: Group) => void) {
-  return (["warnings", "notes"] as const).map((group) => {
-    const warning = group === "warnings";
-    const entries = rows.filter((row) => isNote(row) !== warning);
-    if (dismissed.has(group) || !entries.length) return nothing;
-    return html`
-      <section class="slicer-page-notice" role=${warning ? "alert" : "status"} data-group=${group}>
-        <div class="slicer-page-lines">
-          ${entries.map((row) => html`<div data-notice=${row.kind}>${description(row)}</div>`)}
-        </div>
-        <button type="button" data-action="text" aria-label="Dismiss ${group}" @click=${() => dismiss(group)}>
+export function notes(rows: readonly Notice[], dismiss: () => void) {
+  return rows.length
+    ? html`<section class="slicer-page-notice" role="status" data-group="notes">
+        <ul class="slicer-page-lines">${noticeRows(rows)}</ul>
+        <button type="button" data-action="text" aria-label="Dismiss notes" @click=${dismiss}>
           Dismiss
         </button>
-      </section>`;
-  });
+      </section>`
+    : nothing;
 }

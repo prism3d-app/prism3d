@@ -37,8 +37,8 @@ export function sources(device: () => void, library: (() => void) | undefined) {
       <h2 class="slicer-page-title">Open in Slicer</h2>
       <p class="slicer-page-note slicer-page-intro">Open a 3MF with its plates, start a new plate with an STL, STEP or CAD part, or preview a supported G-code file.</p>
       <div class="slicer-page-actions">
-        ${library ? html`<button type="button" data-action="primary" data-from-library @click=${library}>From Library</button>` : nothing}
-        <button type="button" data-action="secondary" data-from-device @click=${device}>From this device</button>
+        ${library ? html`<button type="button" data-action="primary" data-slicer-focus="library" @click=${library}>From Library</button>` : nothing}
+        <button type="button" data-action="secondary" data-slicer-focus="device" @click=${device}>From this device</button>
       </div>
     </section>`;
 }

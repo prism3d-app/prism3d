@@ -96,6 +96,17 @@ async function openKit(page: Page, { extraFaces = "", sidecars }: Kit = {}) {
     .setInputFiles({ name: "Kit.3mf", mimeType: "model/3mf", buffer: Buffer.from(bytes) });
 }
 
+function warningPrompt(page: Page) {
+  return page.getByRole("region", { name: "Opening with warnings" });
+}
+
+async function continueWithWarnings(page: Page) {
+  const proceed = warningPrompt(page).getByRole("button", { name: "Continue with warnings" });
+  await expect(proceed).toBeEnabled();
+  await proceed.press("Enter");
+  await expect(warningPrompt(page)).toHaveCount(0);
+}
+
 test("a two-plate 3MF lists skipped profiles and layer settings but marks only unsupported paint", async ({ page }) => {
   await openKit(page, {
     sidecars: {
@@ -103,8 +114,8 @@ test("a two-plate 3MF lists skipped profiles and layer settings but marks only u
       "Metadata/custom_gcode_per_layer.xml": strToU8('<plate><code print_z="0.4" type="1"/></plate>'),
     },
   });
-  const alert = page.getByRole("alert");
-  const skipped = alert.locator('[data-notice="settings"]');
+  const warning = warningPrompt(page);
+  const skipped = warning.locator('[data-notice="settings"]');
   await expect(skipped).toHaveCount(3);
   for (const path of [
     "Metadata/Slic3r_PE.config",
@@ -113,15 +124,16 @@ test("a two-plate 3MF lists skipped profiles and layer settings but marks only u
   ]) {
     await expect(skipped.getByText(path, { exact: true })).toBeVisible();
   }
-  await expect(alert.locator('[data-notice="paint"]')).toBeVisible();
+  await expect(warning.locator('[data-notice="paint"]')).toBeVisible();
+  await expect(page.getByRole("region", { name: "Plates and parts" })).toHaveCount(0);
+  await continueWithWarnings(page);
   await expect(page.getByRole("listitem").getByText("Frame")).toBeVisible();
   const mark = page.getByRole("img", { name: "Warning" });
   await expect(mark).toHaveCount(0);
-  await alert.getByRole("button", { name: "Dismiss warnings" }).click();
   await page.getByRole("button", { name: "Plate 02" }).click();
   await expect(page.getByRole("listitem").getByText("Collar")).toBeVisible();
   await expect(mark).toBeVisible();
-  await expect(alert).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Review items" })).toBeVisible();
   const view = page.locator("viewport-view");
   await expect(view.locator("canvas")).toBeVisible();
   await expect
@@ -154,41 +166,46 @@ for (const [width, height] of workspaces) {
     await page.setViewportSize({ width, height });
     const path = "Metadata/Process_Settings_1.CONFIG";
     await openKit(page, { sidecars: { [path]: strToU8('{"layer_height":"0.08"}') } });
-    const alert = page.getByRole("alert");
-    await expect(alert.getByText(path, { exact: true })).toBeInViewport();
+    await expect(warningPrompt(page).getByText(path, { exact: true })).toBeInViewport();
+    await continueWithWarnings(page);
     await expect(page.getByRole("listitem").getByText("Frame")).toBeVisible();
   });
 
-  test(`a skipped layer range can be reviewed and dismissed by keyboard at ${width}px`, async ({ page }) => {
+  test(`a skipped layer range can be reviewed again by keyboard at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     const path = "Metadata/Prusa_Slicer_layer_config_ranges.xml";
     await openKit(page, { sidecars: { [path]: strToU8("<objects/>") } });
-    const alert = page.getByRole("alert");
-    await expect(alert.getByText(path, { exact: true })).toBeInViewport();
-    const dismiss = alert.getByRole("button", { name: "Dismiss warnings" });
-    await dismiss.focus();
-    await expect(dismiss).toBeInViewport();
-    await dismiss.press("Enter");
-    await expect(alert).toHaveCount(0);
+    await expect(warningPrompt(page).getByText(path, { exact: true })).toBeInViewport();
+    await continueWithWarnings(page);
+    const review = page.getByRole("button", { name: "Review items" });
+    await expect(review).toBeInViewport();
+    await review.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Unreadable items" });
+    await expect(dialog.getByText(path, { exact: true })).toBeInViewport();
+    const back = dialog.getByRole("button", { name: "Back to plate" });
+    await expect(back).toBeFocused();
+    await back.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(review).toBeFocused();
     await expect(page.getByRole("listitem").getByText("Frame")).toBeVisible();
   });
 
   test(`an omitted 3MF face marks the part until file replacement at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await openKit(page, { extraFaces: '<triangle v1="0" v2="0" v3="2"/>' });
-    const alert = page.getByRole("alert");
-    await expect(alert.locator('[data-notice="collapsed"]').getByText("3D/main.model")).toBeInViewport();
-    await alert.getByRole("button", { name: "Dismiss warnings" }).press("Enter");
-    await expect(alert).toHaveCount(0);
+    const warning = warningPrompt(page);
+    await expect(warning.locator('[data-notice="collapsed"]').getByText("3D/main.model")).toBeInViewport();
+    await continueWithWarnings(page);
     const parts = page.getByRole("list", { name: "Parts on plate 01" });
     const mark = parts.getByRole("img", { name: "Warning" });
     await expect(mark).toBeInViewport();
     await page.getByRole("button", { name: "Open…" }).press("Enter");
     await openKit(page);
+    await expect(warning.locator('[data-notice="settings"]')).toBeVisible();
+    await expect(warning.locator('[data-notice="collapsed"]')).toHaveCount(0);
+    await continueWithWarnings(page);
     await expect(parts.getByText("Frame")).toBeVisible();
     await expect(mark).toHaveCount(0);
-    await expect(alert.locator('[data-notice="settings"]')).toBeVisible();
-    await expect(alert.locator('[data-notice="collapsed"]')).toHaveCount(0);
   });
 }
 
@@ -251,20 +268,14 @@ for (const [body, failure] of [
   });
 }
 
-test("a smaller dark window keeps warning marks on parts after dismissal and a phone-width detour", async ({
-  page,
-}) => {
+test("a smaller dark window keeps accepted warnings after a phone-width detour", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.setViewportSize({ width: 956, height: 720 });
   const degenerate = "facet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 0 0 0\nvertex 0 1 0\nendloop\nendfacet";
   await choose(page, "Plate.stl", model.replace("endsolid test", `${degenerate}\nendsolid test`));
   const mark = page.getByRole("img", { name: "Warning" });
-  await expect(mark).toBeInViewport();
-  const alert = page.getByRole("alert");
-  await expect(alert).toBeInViewport();
-  await expect(alert).toHaveAttribute("data-group", "warnings");
-  await alert.getByRole("button", { name: "Dismiss warnings" }).press("Enter");
-  await expect(alert).toHaveCount(0);
+  await expect(warningPrompt(page)).toBeInViewport();
+  await continueWithWarnings(page);
   await expect(mark).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole("button")).toHaveCount(0);
@@ -272,7 +283,8 @@ test("a smaller dark window keeps warning marks on parts after dismissal and a p
   await expect(mark).toHaveCount(0);
   await page.setViewportSize({ width: 720, height: 720 });
   await expect(mark).toBeInViewport();
-  await expect(alert).toHaveCount(0);
+  await expect(warningPrompt(page)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Review items" })).toBeVisible();
 });
 
 test("a damaged STL can be replaced from the refusal card", async ({ page }) => {

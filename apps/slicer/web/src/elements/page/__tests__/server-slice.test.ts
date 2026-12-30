@@ -54,6 +54,24 @@ test.each(["Cancel", "Escape"])(
   },
 );
 
+test("a focused modal owns Escape while server consent is open", async () => {
+  const { page, uploads } = await open();
+  fireEvent.click(slice());
+  await page.updateComplete;
+  const confirmation = consent();
+  const dialog = document.createElement("dialog");
+  const back = document.createElement("button");
+  dialog.append(back);
+  page.append(dialog);
+  dialog.showModal();
+  expect(fireEvent.keyDown(back, { key: "Escape" })).toBe(true);
+  await page.updateComplete;
+  expect(confirmation.isConnected).toBe(true);
+  expect(uploads()).toEqual([]);
+  dialog.close();
+  dialog.remove();
+});
+
 const otherOffer: Profile = {
   server: "orca_slicer",
   version: "fixture+two",

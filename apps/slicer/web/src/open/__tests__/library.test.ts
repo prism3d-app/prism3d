@@ -105,7 +105,7 @@ test("a worker that finishes after the verified profile changes never publishes 
   source.runtime.setSession({ epoch: 2, access: { role: "admin", profile: "other", version: 1 } });
   const data = {
     type: "opened",
-    result: { status: "ready", format: "3mf", plates: [], warnings: 0 },
+    result: { status: "ready", format: "3mf", plates: [], warnings: 0, notes: 0 },
   } satisfies FromWorker;
   worker.dispatchEvent(new MessageEvent("message", { data }));
   expect(await opening.opened).toEqual({ status: "library-access" });
