@@ -1,8 +1,14 @@
+import {
+  approvalOf,
+  type HostedApproval,
+  type HostedProof,
+  type HostedProvider,
+  retryDelay,
+} from "../../../../shared/web/src/hosted-approval";
 import { safeNext } from "./flow";
 import { passkeyCreationOptions } from "./passkey";
 
-export const hostedProviders = { google: "Google", github: "GitHub" };
-export type HostedProvider = keyof typeof hostedProviders;
+export { type HostedProvider, hostedProviders } from "../../../../shared/web/src/hosted-approval";
 
 export type Enrollment = {
   purpose: "setup" | "join";
@@ -17,14 +23,6 @@ export type HostedStart = {
   enrollment?: Enrollment;
 };
 
-export type HostedApproval = {
-  id: string;
-  reviewUrl: string;
-  comparisonCode: string;
-  expiresAtMs: number;
-};
-
-export type HostedProof = { id: string; tab_proof: string };
 export type HostedFailure = { kind: "rate-limited"; retryMs: number } | { kind: "refused" | "ended" | "unavailable" };
 
 type Started = { kind: "started"; approval: HostedApproval } | HostedFailure;
@@ -38,18 +36,6 @@ export async function startHosted(start: HostedStart, tabProof: string, signal: 
   if (response?.status !== 201) return failure(response);
   const approval = approvalOf(await bodyOf(response), tabProof);
   return approval ? { kind: "started", approval } : UNAVAILABLE;
-}
-
-function approvalOf(value: Record<string, unknown> | null, tabProof: string): HostedApproval | null {
-  const { id, review_url, comparison_code, expires_at } = value ?? {};
-  if (!nonempty(id) || !nonempty(comparison_code)) return null;
-  if (typeof expires_at !== "number" || !Number.isSafeInteger(expires_at)) return null;
-  const reviewUrl = nonempty(review_url) ? safeReviewUrl(review_url, tabProof) : null;
-  return reviewUrl ? { id, reviewUrl, comparisonCode: comparison_code, expiresAtMs: expires_at * 1000 } : null;
-}
-
-function nonempty(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0;
 }
 
 export async function pollHosted(proof: HostedProof, signal: AbortSignal): Promise<Polled> {
@@ -77,18 +63,6 @@ export async function cancelHosted(
 ): Promise<{ kind: "cancelled" } | HostedFailure> {
   const response = await post("cancel", proof, signal);
   return response?.status === 204 ? { kind: "cancelled" } : failure(response);
-}
-
-function safeReviewUrl(value: string, tabProof: string): string | null {
-  try {
-    const url = new URL(value);
-    if (url.protocol !== "https:" || url.username || url.password || decodeURIComponent(url.href).includes(tabProof)) {
-      return null;
-    }
-    return url.href;
-  } catch {
-    return null;
-  }
 }
 
 async function post(path: "start" | "poll" | "complete" | "cancel", body: object, signal: AbortSignal) {
@@ -130,11 +104,4 @@ function failure(response: Response | null): HostedFailure {
   if (response?.status === 403) return { kind: "refused" };
   if (response?.status === 410) return { kind: "ended" };
   return UNAVAILABLE;
-}
-
-function retryDelay(value: string | null): number {
-  if (!value) return 0;
-  if (/^\d+$/.test(value)) return Number(value) * 1000;
-  const date = Date.parse(value);
-  return Number.isFinite(date) ? Math.max(0, date - Date.now()) : 0;
 }

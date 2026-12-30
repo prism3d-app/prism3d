@@ -1,47 +1,12 @@
-import { type ReadValue, type Resource, ResourceController } from "@prism3d/shared/runtime";
+import { type ReadValue, ResourceController } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
-import {
-  host,
-  json,
-  LocalSettingsSection,
-  listOf,
-  record,
-  type SectionSession,
-  SettingsReadError,
-  text,
-} from "../sign-in/session";
-
-type Provider = "google" | "github";
-
-interface LinkedAccount {
-  readonly id: string;
-  readonly provider: Provider | null;
-}
-
-function isLink(value: unknown): value is LinkedAccount {
-  if (!record(value) || !text(value["id"])) return false;
-  const provider = value["provider"];
-  return provider === null || provider === "google" || provider === "github";
-}
-
-const linkedAccounts: Resource<readonly LinkedAccount[] | null> = {
-  owner: host,
-  key: ["hosted-links"],
-  async read({ request }) {
-    const response = await request("session/hosted-links");
-    if (response.status === 404) return null;
-    if (!response.ok) throw new SettingsReadError(response.status);
-    const body = await json(response);
-    if (!record(body) || !listOf(body["links"], isLink)) throw new Error("Invalid hosted links");
-    return body["links"];
-  },
-};
-
-const providerNames = { google: "Google", github: "GitHub" } satisfies Record<Provider, string>;
+import { type HostedProvider, hostedProviders } from "../../../../../../shared/web/src/hosted-approval";
+import { type Accounts, type LinkedAccount, linkedAccounts } from "../link-account/api";
+import { LocalSettingsSection, type SectionSession, SettingsReadError } from "../sign-in/session";
 
 function accountRow({ provider }: LinkedAccount) {
-  const name = provider ? providerNames[provider] : "Online sign-in";
+  const name = provider ? hostedProviders[provider] : "Online sign-in";
   const detail = provider
     ? "Available for sign-in at this Workshop."
     : "The provider will appear after your next online sign-in with this account.";
@@ -51,7 +16,18 @@ function accountRow({ provider }: LinkedAccount) {
   </li>`;
 }
 
-function accountList(value: ReadValue<readonly LinkedAccount[] | null> | undefined) {
+function choice(accounts: Accounts, provider: HostedProvider) {
+  if (accounts.links.some((link) => link.provider === provider)) return nothing;
+  const name = hostedProviders[provider];
+  return html`<a class="settings-page-linked-account-row settings-page-linked-account-choice device-choice" aria-label="Link ${name}"
+      href="/settings?view=link-${provider}">
+    <span class="settings-page-linked-account-name">Link ${name}</span>
+    <span class="settings-page-linked-account-detail">Sign in to this workshop with ${name} as well</span>
+    <span class="settings-page-linked-account-arrow device-arrow" aria-hidden="true">›</span>
+  </a>`;
+}
+
+export function accountList(value: ReadValue<Accounts | null> | undefined, allowLink = false) {
   if (value?.status === "failed") {
     const error = value.error;
     if (error instanceof SettingsReadError && (error.status === 401 || error.status === 403)) return nothing;
@@ -63,17 +39,18 @@ function accountList(value: ReadValue<readonly LinkedAccount[] | null> | undefin
   return html`<section class="settings-page-linked-accounts" aria-labelledby="settings-linked-accounts-title">
     <h3 class="settings-page-linked-accounts-heading" id="settings-linked-accounts-title">Linked accounts</h3>
     ${
-      value.data.length
+      value.data.links.length
         ? html`<ul class="settings-page-linked-accounts-list" aria-labelledby="settings-linked-accounts-title">
-        ${repeat(value.data, ({ id }) => id, accountRow)}
+        ${repeat(value.data.links, ({ id }) => id, accountRow)}
       </ul>`
         : html`<p>No online sign-in accounts are linked to your profile.</p>`
     }
+    ${allowLink ? html`${choice(value.data, "google")}${choice(value.data, "github")}` : nothing}
   </section>`;
 }
 
 class SettingsLinkedAccounts extends LocalSettingsSection {
-  private readonly accounts = new ResourceController<readonly LinkedAccount[] | null>(this);
+  private readonly accounts = new ResourceController<Accounts | null>(this);
   private lease: SectionSession | undefined;
 
   protected override willUpdate() {
@@ -90,7 +67,7 @@ class SettingsLinkedAccounts extends LocalSettingsSection {
   }
 
   protected override render() {
-    return this.lease ? accountList(this.accounts.value) : nothing;
+    return this.lease ? accountList(this.accounts.value, this.lease.session.remembered === true) : nothing;
   }
 }
 

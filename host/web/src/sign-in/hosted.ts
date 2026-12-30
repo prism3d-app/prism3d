@@ -1,20 +1,21 @@
 import type { ReactiveController, ReactiveControllerHost } from "lit";
 import {
+  APPROVAL_LIMIT_MS,
+  type HostedApproval,
+  type HostedProof,
+  newTabProof,
+  POLL_INTERVAL_MS,
+  REQUEST_TIMEOUT_MS,
+} from "../../../../shared/web/src/hosted-approval";
+import {
   cancelHosted,
   completeHosted,
-  type HostedApproval,
   type HostedFailure,
-  type HostedProof,
   type HostedStart,
   pollHosted,
   startHosted,
 } from "./hosted-api";
-import { createPasskey, text } from "./passkey";
-
-const POLL_INTERVAL_MS = 2000;
-// Bound the operations that have no active approval deadline yet.
-const REQUEST_TIMEOUT_MS = 10_000;
-const APPROVAL_LIMIT_MS = 5 * 60_000;
+import { createPasskey } from "./passkey";
 
 type View =
   | { kind: "idle" | "starting" | "cancelling" | "redirecting" }
@@ -62,7 +63,7 @@ export class HostedSignIn implements ReactiveController {
     if (this.busy) return;
     const action = new AbortController();
     this.show({ kind: "starting", action });
-    const tabProof = text(crypto.getRandomValues(new Uint8Array(32)));
+    const tabProof = newTabProof();
     const result = await startHosted(input, tabProof, requestSignal(action));
     if (action.signal.aborted) return;
     if (result.kind !== "started") {
