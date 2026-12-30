@@ -66,6 +66,14 @@ async fn a_local_passkey_remembers_only_the_browser_that_opts_in() {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(timing["mode"], mode);
         assert_eq!(timing["idle_deadline"].is_null(), mode == "personal");
+        let permissions = common::client()
+            .get(format!("{}/api/session/permissions", app.url))
+            .header("cookie", &cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(permissions.status(), StatusCode::OK);
+        assert_eq!(permissions.headers()["x-prism3d-browser-mode"], mode);
 
         for path in ["/api/people/invites", "/api/people/device-code"] {
             let (status, _) = call(&app, &cookie, reqwest::Method::POST, path, None).await;

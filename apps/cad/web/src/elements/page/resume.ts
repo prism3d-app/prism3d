@@ -1,6 +1,7 @@
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import { type Draft, listDrafts } from "../../drafts/drafts";
-import { profileOf, type SavedDesign } from "../../open/saved-design";
+import { draftProfile } from "../../open/draft-profile";
+import type { SavedDesign } from "../../open/saved-design";
 
 /** Changes to a design in Library that this browser kept. */
 export type Changes = Draft & { readonly saved: SavedDesign };
@@ -22,7 +23,7 @@ async function newest(profile: string, isWanted: (changes: Changes) => boolean) 
 
 /** What a reload or a closed tab interrupted. Only once, because after that the person knows of it. */
 export async function interrupted(runtime: BrowserRuntime) {
-  const profile = profileOf(runtime);
+  const profile = draftProfile(runtime);
   const before = asked.get(runtime) ?? new Set();
   if (!profile || before.has(profile)) return undefined;
   asked.set(runtime, before.add(profile));
@@ -31,6 +32,6 @@ export async function interrupted(runtime: BrowserRuntime) {
 
 /** The person's own changes to exactly that revision. */
 export async function changesTo(runtime: BrowserRuntime, { revisionId }: SavedDesign) {
-  const profile = profileOf(runtime);
+  const profile = draftProfile(runtime);
   return profile ? newest(profile, ({ saved }) => saved.revisionId === revisionId) : undefined;
 }

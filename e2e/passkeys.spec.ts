@@ -47,6 +47,25 @@ async function extendSharedSignIn(page: Page) {
   await page.setViewportSize({ width: 1280, height: 800 });
 }
 
+async function saveFromSharedBrowser(page: Page) {
+  await page.goto("/workspace/cad");
+  await page.getByRole("button", { name: "Blank design" }).click();
+  await expect(page.getByText("Only in this tab", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Save design" });
+  await dialog.getByRole("textbox", { name: "Design name" }).fill("Travel case");
+  await dialog.getByRole("button", { name: /^New project/ }).click();
+  await dialog.getByRole("textbox", { name: "Project name" }).fill("Shared browser designs");
+  await dialog.getByRole("button", { name: "Create and save" }).click();
+  await expect(page.getByText("Saved to Library", { exact: true })).toBeVisible();
+  expect(await page.evaluate(async () => (await indexedDB.databases()).map(({ name }) => name))).not.toContain(
+    "prism3d-cad",
+  );
+  expect(
+    await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("prism3d-cad-lock:"))),
+  ).toEqual([]);
+}
+
 test("someone invited joins with a passkey, then signs in with it again", async ({ page, browser }) => {
   await signIn(page);
   await page.goto("/settings");
@@ -85,6 +104,7 @@ test("someone invited joins with a passkey, then signs in with it again", async 
   });
   expect(projects.status()).toBe(200);
   expect(await projects.text()).toBe("ok");
+  await test.step("save CAD to Library without storing a private browser draft", () => saveFromSharedBrowser(grace));
 
   // A return address off this site is never followed: sign-in lands on the workshop instead.
   await grace.goto("about:blank");

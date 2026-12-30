@@ -1,4 +1,4 @@
-import { type Access, type BrowserRuntime, readAccess } from "@prism3d/shared/runtime";
+import { type Access, type BrowserRuntime, readAccess, type Session } from "@prism3d/shared/runtime";
 import { accessEnding, leaveFor } from "../../../shared/web/src/unsaved";
 import { appHref, appPath, isIngress, loginPath } from "./app-path";
 import { BrowserSession, type BrowserWarning, type WarningActions } from "./release/browser-session";
@@ -11,9 +11,9 @@ function currentLogin() {
 }
 
 /** Bind requests to the verified profile before any page reader can restart. */
-function setAccess(runtime: BrowserRuntime, access: Access | null) {
-  displayProfile(access?.profile);
-  runtime.setSession(access && { epoch: 0, access });
+function setAccess(runtime: BrowserRuntime, verified: Pick<Session, "access" | "remembered"> | null) {
+  displayProfile(verified?.access.profile);
+  runtime.setSession(verified && { epoch: 0, ...verified });
 }
 
 /** The person is no longer admitted, so nothing they left open may keep running. */
@@ -48,8 +48,8 @@ export function trackAccess(
     view.failed(status, refresh);
   }
 
-  function show(access: Access, checkBrowser: boolean) {
-    const identity = JSON.stringify(access);
+  function show(verified: Pick<Session, "access" | "remembered">, checkBrowser: boolean) {
+    const identity = JSON.stringify(verified);
     if (last !== undefined && identity !== last) {
       browser?.reset();
       endAccess(runtime);
@@ -58,8 +58,8 @@ export function trackAccess(
       return;
     }
     last = identity;
-    setAccess(runtime, access);
-    view.show(access);
+    setAccess(runtime, verified);
+    view.show(verified.access);
     browser?.sync(checkBrowser);
   }
 
@@ -74,7 +74,7 @@ export function trackAccess(
     void readAccess(appHref("/").slice(0, -1), pending.signal).then(
       (result) => {
         if (pending.signal.aborted) return;
-        if ("access" in result) show(result.access, checkBrowser);
+        if ("access" in result) show(result, checkBrowser);
         else failed(result.status);
       },
       () => {},

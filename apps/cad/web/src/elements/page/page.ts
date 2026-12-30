@@ -4,9 +4,9 @@ import { RevisionHandoff } from "../../../../../../shared/web/src/revision-hando
 import { ScreenSize } from "../../../../../../shared/web/src/screen-size";
 import { EMPTY_DESIGN } from "../../design/design";
 import { type Draft, discardDraft } from "../../drafts/drafts";
-import { Editing } from "../../open/editing";
+import { draftProfile } from "../../open/draft-profile";
 import { OpenDesign } from "../../open/open-design";
-import { fromBrowser, fromDevice, fromLibrary, type Opening, openDesign } from "../../open/opening";
+import { browserOrigin, fromBrowser, fromDevice, fromLibrary, type Opening, openDesign } from "../../open/opening";
 import { currentProfile, type SavedDesign, whileSameAccess } from "../../open/saved-design";
 import { settled } from "../../open/settled";
 import { Confirm, closing, discarding, resuming } from "./confirm";
@@ -104,8 +104,7 @@ export class CadPage extends LitElement {
   #startBlank = () => {
     const profile = this.#runtime.session?.access.profile;
     if (!profile) return;
-    const origin = { profile, editing: new Editing(this.#runtime) };
-    this.#work.hold(new OpenDesign("Untitled design", EMPTY_DESIGN, origin));
+    this.#work.hold(new OpenDesign("Untitled design", EMPTY_DESIGN, browserOrigin(this.#runtime)));
   };
 
   #openFile = ({ detail: file }: CustomEvent<File>) => {
@@ -114,13 +113,13 @@ export class CadPage extends LitElement {
       Object.assign(screen, { status: undefined });
       return this.#stepImport.read(this.#runtime, file, (stepImport) => Object.assign(screen, { stepImport }));
     }
-    return this.#open(fromDevice(this.#runtime, file, this.#runtime.session?.access.profile));
+    return this.#open(fromDevice(this.#runtime, file));
   };
 
   #openDraft = ({ detail: draft }: CustomEvent<Draft>) => this.#open(fromBrowser(this.#runtime, draft));
 
   #openSaved = async ({ detail: saved }: CustomEvent<SavedDesign>) => {
-    const open = () => void this.#open(fromLibrary(this.#runtime, saved, this.#runtime.session?.access.profile));
+    const open = () => void this.#open(fromLibrary(this.#runtime, saved));
     const isAllowed = whileSameAccess(this.#runtime);
     const changes = await changesTo(this.#runtime, saved);
     if (!isAllowed()) return;
@@ -132,7 +131,7 @@ export class CadPage extends LitElement {
     if (!this.#screen || this.#size.isPhone) return;
     void this.#handoff.start(
       this.#runtime,
-      (saved, signal) => this.#open(fromLibrary(this.#runtime, saved, this.#runtime.session?.access.profile), signal),
+      (saved, signal) => this.#open(fromLibrary(this.#runtime, saved), signal),
       this.#design,
     );
   };
@@ -147,8 +146,12 @@ export class CadPage extends LitElement {
     );
   }
 
-  #discard = ({ detail: draft }: CustomEvent<Draft>) =>
-    this.#confirm.ask(discarding(draft), () => void discardDraft(draft.id).catch((error) => console.error(error)));
+  #discard = ({ detail: draft }: CustomEvent<Draft>) => {
+    if (draftProfile(this.#runtime) !== draft.profile) return;
+    this.#confirm.ask(discarding(draft), () => {
+      if (draftProfile(this.#runtime) === draft.profile) void discardDraft(draft.id).catch(console.error);
+    });
+  };
 
   #open(opening: Opening, signal?: AbortSignal) {
     this.#stepImport.cancel();
@@ -175,7 +178,7 @@ export class CadPage extends LitElement {
     if (!newer || !design.isSaved) return design.editing?.start();
     this.#work.close(design);
     await this.updateComplete;
-    void this.#open(fromLibrary(this.#runtime, newer, this.#runtime.session?.access.profile));
+    void this.#open(fromLibrary(this.#runtime, newer));
   };
 
   #resumeSaving() {
@@ -192,7 +195,7 @@ export class CadPage extends LitElement {
     // It can be closed, or the page left, in the meantime.
     if (!this.isConnected || this.#design !== design) return;
     if (isKept) return close();
-    this.#confirm.ask(closing(design.name), close);
+    this.#confirm.ask(closing(design.name, design.temporary), close);
   };
 
   #follow = () => {

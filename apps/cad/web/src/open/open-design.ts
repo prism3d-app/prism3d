@@ -56,7 +56,7 @@ export class OpenDesign implements OpenSession {
     this.#name = name;
     this.#library = new InLibrary(origin.saved, Boolean(origin.draft));
     this.#place = sourceInfo.placeOf(name, origin, !this.isOwnDesign);
-    if (this.#place) globalThis.addEventListener("beforeunload", this.#warn);
+    if (this.#place || this.temporary) globalThis.addEventListener("beforeunload", this.#warn);
     this.#open();
   }
 
@@ -99,8 +99,13 @@ export class OpenDesign implements OpenSession {
     return this.#shown.kept === "failed";
   }
 
+  get temporary() {
+    return this.origin.temporary === true;
+  }
+
   /** The newest changes are not in this browser, or not yet. */
   get isUnkept() {
+    if (this.temporary) return !this.isSaved && (this.#hasChanged || this.isFromDevice);
     const { kept } = this.#shown;
     return Boolean(this.#place) && (Boolean(this.#worker?.isChanging) || kept === "writing" || kept === "failed");
   }

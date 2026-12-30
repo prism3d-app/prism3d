@@ -182,7 +182,13 @@ membership or manage credentials, even when the profile has the Admin role.
 
 The local Host exposes `GET /api/session/browser` for the current browser's
 mode and deadlines, with no identifiers or bearer. It is a read and never
-renews idle time. `POST /api/session/browser/extend` requires the configured
+renews idle time. The permission preview's `X-Prism3D-Browser-Mode` header
+comes from the same admitted session as the grant. CAD uses it to allow
+browser-local drafts and remembered edit locks only on verified personal
+browsers. Shared and unverified browsers keep open edits in memory and can
+still explicitly save a revision to Library.
+
+`POST /api/session/browser/extend` requires the configured
 origin and the non-simple `X-Prism3D-Session-Action: stay-signed-in` header.
 It rechecks the current grant and credential and locks the same session before
 advancing idle time. It cannot extend a personal browser, revive an expired

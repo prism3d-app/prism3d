@@ -1,5 +1,6 @@
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import { type Draft, readDraft } from "../drafts/drafts";
+import { draftProfile } from "./draft-profile";
 import { Editing } from "./editing";
 import { OpenDesign } from "./open-design";
 import type { Origin } from "./origin";
@@ -49,22 +50,28 @@ function waitForWorker(design: OpenDesign, signal: AbortSignal | undefined) {
   return Promise.race([design.opened, stopped.promise]).finally(() => signal.removeEventListener("abort", stop));
 }
 
-export const fromDevice = (runtime: BrowserRuntime, file: File, profile: string | undefined): Opening => ({
+export function browserOrigin(runtime: BrowserRuntime): Origin {
+  const profile = draftProfile(runtime);
+  return { profile, temporary: !profile, editing: new Editing(runtime) };
+}
+
+export const fromDevice = (runtime: BrowserRuntime, file: File): Opening => ({
   status: { name: file.name },
-  read: async () => ({ file, profile, editing: new Editing(runtime) }),
+  read: async () => ({ file, ...browserOrigin(runtime) }),
 });
 
-export const fromLibrary = (runtime: BrowserRuntime, saved: SavedDesign, profile: string | undefined): Opening => ({
+export const fromLibrary = (runtime: BrowserRuntime, saved: SavedDesign): Opening => ({
   status: { name: saved.fileName, saved },
   async read(signal) {
     const file = await readSaved(runtime, saved, signal);
-    return typeof file === "string" ? file : { file, saved, profile, editing: new Editing(runtime) };
+    return typeof file === "string" ? file : { file, saved, ...browserOrigin(runtime) };
   },
 });
 
 export const fromBrowser = (runtime: BrowserRuntime, { id, name, profile }: Draft): Opening => ({
   status: { name, isDraft: true },
   async read() {
+    if (draftProfile(runtime) !== profile) return "discarded";
     try {
       const found = await readDraft(id, profile);
       return found ? { ...found, saved: found.draft.saved, profile, editing: new Editing(runtime) } : "discarded";
