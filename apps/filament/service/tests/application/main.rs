@@ -1,5 +1,6 @@
 mod bundled;
 mod catalog;
+mod events;
 mod ingress;
 mod migrations;
 #[path = "../support/sensors.rs"]

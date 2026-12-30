@@ -17,7 +17,8 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use crate::Host;
 
 /// Admit human requests and replace all incoming identity headers. The
-/// signed session in extensions lets existing transaction guards recheck it.
+/// session in extensions lets streams and transaction guards recheck it.
+/// Its presence alone is not an Admin grant.
 pub fn admit_routes<S>(host: Host, target: Target, routes: Router<S>) -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
@@ -110,7 +111,9 @@ async fn authenticate(
     if !prism3d_identity::matches_profile(request.headers(), identity.profile()) {
         return Err(StatusCode::FORBIDDEN);
     }
-    if let ForwardedIdentity::Admin(_) = identity {
+    // User streams need their proof too. Keep the existing Admin-only
+    // precondition on write handlers before they can queue for a transaction.
+    if request.method() == Method::GET || matches!(identity, ForwardedIdentity::Admin(_)) {
         request.extensions_mut().insert(session);
     }
     let headers = request.headers_mut();
