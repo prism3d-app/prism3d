@@ -78,7 +78,7 @@ impl Session {
 
 /// How a session signed in. It lasts while that way in does: the passkey is still on the profile,
 /// or the provider is still enabled.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Way {
     Passkey(Uuid),
     Linked { provider: Uuid, link: Uuid },

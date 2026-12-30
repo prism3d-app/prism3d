@@ -90,7 +90,7 @@ export class SettingsVisit extends LitElement {
   private categoryPanes(enabled: ReadonlySet<Category>, active: Category, overlay: boolean) {
     const context = this.sectionContext(active === "general", "general");
     const linking = bindingView(active, enabled);
-    const personal = this.address.personal === true && !context.ingressPath;
+    const personal = context.ingressPath ? undefined : this.address.personal;
     return html`<div ?hidden=${overlay}>
       ${sections.settingsHeader(context, active, enabled, this.address.stores, personal)}
       ${sections.categoryUnavailable(this.unavailableLabel(active))}

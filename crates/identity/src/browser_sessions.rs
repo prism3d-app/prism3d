@@ -15,7 +15,19 @@ use uuid::Uuid;
 use crate::cookie::{SessionKey, Way};
 use crate::database::lock;
 
+pub(crate) mod management;
+
 const TABLE: &str = "browser_sessions";
+const RECORD_COLUMNS: [&str; 8] = [
+    "id",
+    "profile_id",
+    "access_version",
+    "way",
+    "mode",
+    "absolute_deadline",
+    "idle_deadline",
+    "direct_proof_at",
+];
 const PERSONAL_LIFETIME: Duration = Duration::days(14);
 const SHARED_LIFETIME: Duration = Duration::hours(8);
 const SHARED_IDLE: Duration = Duration::minutes(15);
@@ -249,16 +261,7 @@ pub async fn current(
     now: DateTime<Utc>,
 ) -> sqlx::Result<Option<Record>> {
     let select = Query::select()
-        .columns([
-            "id",
-            "profile_id",
-            "access_version",
-            "way",
-            "mode",
-            "absolute_deadline",
-            "idle_deadline",
-            "direct_proof_at",
-        ])
+        .columns(RECORD_COLUMNS)
         .from(TABLE)
         .and_where(Expr::col("installation_id").eq(installation_id))
         .and_where(Expr::col("secret_digest").eq(secret.digest()))

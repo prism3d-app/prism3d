@@ -180,27 +180,22 @@ pub(super) async fn presented_for_secret<'a>(
     else {
         return Ok(None);
     };
-    let session = Session::from_record(installation, record);
+    Ok(bind(state, Session::from_record(installation, record)))
+}
+
+/// Management must not show sessions for a removed or replaced issuer.
+pub(super) fn bind(state: &AppState, session: Session) -> Option<PresentedSession<'_>> {
     let issuer = match session.way {
-        Way::Linked { provider, .. } => {
-            let Some(provider) = configured(&state.providers, provider) else {
-                return Ok(None);
-            };
-            Some(provider.issuer())
-        }
-        Way::Hosted { registration, .. } => {
-            let Some(issuer) = state
+        Way::Linked { provider, .. } => Some(configured(&state.providers, provider)?.issuer()),
+        Way::Hosted { registration, .. } => Some(
+            state
                 .hosted_approvals
-                .as_ref()
-                .and_then(|trust| trust.issuer_for(registration, &state.public_url))
-            else {
-                return Ok(None);
-            };
-            Some(issuer)
-        }
+                .as_ref()?
+                .issuer_for(registration, &state.public_url)?,
+        ),
         Way::Passkey(_) => None,
     };
-    Ok(Some(PresentedSession { session, issuer }))
+    Some(PresentedSession { session, issuer })
 }
 
 pub(super) fn presented_secret(headers: &HeaderMap) -> Option<Secret> {

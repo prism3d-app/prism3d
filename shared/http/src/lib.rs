@@ -12,6 +12,11 @@ use axum::response::Response;
 pub enum ApiError {
     /// A status with no body, such as 400, 404, or a bare 409.
     Status(StatusCode),
+    /// A stable decision for a client that supplies its own recovery instructions.
+    CodedStatus {
+        status: StatusCode,
+        code: &'static str,
+    },
     /// Clear private App content when external authorization itself was lost.
     Ingress(StatusCode),
     /// 422 with `{"error": reason}`: understood, but refused for a reason the screen can show.
@@ -59,6 +64,9 @@ impl IntoResponse for ApiError {
         };
         match self {
             Self::Status(status) => status.into_response(),
+            Self::CodedStatus { status, code } => {
+                (status, Json(serde_json::json!({ "code": code }))).into_response()
+            }
             Self::Ingress(status) => (status, [("x-filament-access", "denied")]).into_response(),
             Self::Refused(why) => reason(StatusCode::UNPROCESSABLE_ENTITY, why),
             Self::CodedRefusal { code, reason } => (

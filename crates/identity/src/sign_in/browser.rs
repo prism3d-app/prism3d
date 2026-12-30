@@ -1,4 +1,6 @@
-//! Timing and explicit activity for the current browser, not a list of devices.
+//! Browser timing, explicit activity and personal session management.
+
+mod management;
 
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderName, StatusCode};
@@ -20,6 +22,8 @@ pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/session/browser", get(status))
         .route("/api/session/browser/extend", post(extend))
+        .route("/api/session/browsers", get(management::list))
+        .route("/api/session/browsers/revoke", post(management::revoke))
 }
 
 async fn status(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Json<Window>> {

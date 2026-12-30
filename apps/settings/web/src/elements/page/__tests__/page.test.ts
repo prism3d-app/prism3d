@@ -179,11 +179,25 @@ test("a failed panel placement leaves its card usable and a later placement can 
   expect(placed.map(({ tag }) => tag)).toEqual(["help-panel"]);
 });
 
-test("a Home Assistant visit does not offer local sign-in controls even at the personal address", async () => {
-  open(`${prefix}/settings?view=your-sign-in`, [], { session: admin, ingressPath: prefix, standaloneFilament: true });
+test.each(["your-sign-in", "signed-in-browsers"])("Home Assistant excludes local controls at %s", async (view) => {
+  open(`${prefix}/settings?view=${view}`, [], { session: admin, ingressPath: prefix, standaloneFilament: true });
   await screen.findByRole("heading", { name: /^Settings$/ });
-  expect(screen.queryByRole("region", { name: /Your sign-in|People/ })).toBeNull();
-  expect(screen.queryByRole("button", { name: /Add a device|Recovery code/ })).toBeNull();
+  expect(screen.queryByRole("region", { name: /Your sign-in|People|Signed-in browsers/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Add a device|Recovery code|Sign out/ })).toBeNull();
+  expect(screen.queryByRole("link", { name: /Your sign-in|Go to passkeys/ })).toBeNull();
+});
+
+test("a signed-in browsers bookmark opens General and returns to Your sign-in", async () => {
+  open("/settings?view=signed-in-browsers", [], { session: { ...user, remembered: true } });
+  const card = await screen.findByRole("region", { name: "Signed-in browsers" });
+  await waitFor(() => expect(document.activeElement === card).toBe(true));
+  expect(tabs().getByRole("link", { current: "page" }).getAttribute("href")).toBe("/settings");
+  const passkeys = await screen.findByRole("link", { name: "Go to passkeys" });
+  expect(passkeys.getAttribute("href")).toBe("/settings?view=your-sign-in#passkeys");
+  fireEvent.click(screen.getByRole("link", { name: "Your sign-in" }));
+  const profile = await screen.findByRole("region", { name: "Your sign-in" });
+  await waitFor(() => expect(document.activeElement === profile).toBe(true));
+  expect(location.search).toBe("?view=your-sign-in");
 });
 
 test.each([
