@@ -5414,7 +5414,6 @@ dependencies = [
  "image",
  "jpeg-encoder",
  "jsonwebtoken",
- "p256",
  "printer-service",
  "prism3d-ai",
  "prism3d-contracts",
@@ -8128,12 +8127,16 @@ dependencies = [
 name = "test-support"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "chrono",
  "flate2",
+ "getrandom 0.4.4",
+ "p256",
  "prism3d-host-db",
  "prism3d-identity",
  "rcgen",
  "rusqlite",
+ "serde_json",
  "sha2 0.11.3",
  "sqlx",
  "tempfile",

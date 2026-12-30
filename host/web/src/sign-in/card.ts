@@ -5,7 +5,6 @@ import { type Product, products } from "./product";
 
 export function intro(product: Product, setup: boolean, passkeys: boolean, next: string) {
   const { name, installation, admin } = products[product];
-  const how = passkeys ? "make a passkey on this device" : "sign in with an account you have";
   const destination = product === "filament" ? null : profileDestination(next, product);
   return html`
     <p class="brand-name">${name}</p>
@@ -13,7 +12,7 @@ export function intro(product: Product, setup: boolean, passkeys: boolean, next:
     <p>
       ${
         setup
-          ? `Enter the setup code printed in the server's log, choose the name people here will see, and ${how}. This first profile becomes ${admin}.`
+          ? `Enter the setup code printed in the server's log, choose the name people here will see, and make a passkey on this device. This first profile becomes ${admin}.`
           : `Use ${passkeys ? "a passkey or " : ""}an account ${installation} already accepts. ${name} does not keep a password.`
       }
     </p>
@@ -52,4 +51,40 @@ export function problem(code: string | null) {
   if (code === null) return nothing;
   const message = signInError(code);
   return message ? html`<p class="banner" role="alert" data-error=${code}>${message}</p>` : nothing;
+}
+
+export function setupUnavailable(product: Product) {
+  const { name, installation } = products[product];
+  return html`
+    <p class="brand-name">${name}</p>
+    <h1>Set up ${installation}</h1>
+    <p>Use a browser that supports passkeys to finish setup.</p>
+    <div class="setup-notice" role="status">
+      <strong>The setup code has not been used</strong>
+      <p>
+        Open ${product === "workshop" ? "the workshop" : installation}’s secure address on your own computer or phone.
+        The server console shows the address.
+      </p>
+    </div>
+  `;
+}
+
+export function codeInput(label: "Setup code" | "Invite code" | "Device or recovery code") {
+  return html`<label>${label} <input name="code" required autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX" /></label>`;
+}
+
+export function addForm(error: string | null, busy: boolean, submit: (event: SubmitEvent) => void) {
+  return html`
+    <form class="join-form" @submit=${submit}>
+      ${problem(error)}
+      <p>
+        Enter your Add a device code or your saved personal recovery code. Recovery replaces your old passkeys and signs
+        out your other sessions.
+      </p>
+      ${codeInput("Device or recovery code")}
+      <div class="continues">
+        <button type="submit" class="continue primary" ?disabled=${busy}>Add a passkey</button>
+      </div>
+    </form>
+  `;
 }

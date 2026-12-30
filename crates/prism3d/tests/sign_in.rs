@@ -41,6 +41,8 @@ mod pages;
 mod passkey_support;
 #[path = "sign_in/permissions.rs"]
 mod permissions;
+#[path = "sign_in/setup.rs"]
+mod setup;
 
 #[derive(Clone, Default)]
 struct Issuer {
@@ -1170,6 +1172,7 @@ async fn a_page_opened_signed_out_returns_after_sign_in_with_its_search() {
 async fn join(app: &App, provider: Uuid, code: &str, name: &str) -> reqwest::Response {
     common::client()
         .post(format!("{}/login/join", app.url))
+        .header("origin", &app.state.public_url)
         .form(&[
             ("code", code),
             ("name", name),
@@ -1240,13 +1243,30 @@ async fn the_setup_code_makes_the_first_profile_once() {
     assert_eq!(login.status(), 200, "the setup form is shown, not skipped");
 
     let started = join(&app, provider, &code.to_lowercase(), "  Max ").await;
-    let done = finish(&app, &started).await;
-    assert_eq!(location(&done), "/settings");
+    let callback = finish(&app, &started).await;
+    let pending = setup::Pending::from_callback(&app, &callback);
+    setup::unclaimed(&db).await;
+    let mut key = passkey_support::Authenticator::new(&app.state.public_url);
+    let done = pending.register(&app, &mut key).await;
+    assert_eq!(done.status(), 204);
     let cookie = session_of(&done);
     let listed = people(&app, Some(&cookie)).await;
     assert_eq!(listed["people"][0]["name"], "Max");
     assert_eq!(listed["people"][0]["sign_ins"], json!(["Workshop"]));
     assert_eq!(listed["you"], listed["people"][0]["id"]);
+    let mut local = passkey_support::Browser::new(&app);
+    assert_eq!(local.sign_in(&mut key).await, 204);
+    assert_eq!(
+        people(&app, local.session().as_deref()).await["you"],
+        listed["you"]
+    );
+    let url = format!("{}/login/start?provider={provider}&next=/settings", app.url);
+    let returning = finish(&app, &fetch(url, None).await).await;
+    assert_eq!(location(&returning), "/settings");
+    assert_eq!(
+        people(&app, Some(&session_of(&returning))).await["you"],
+        listed["you"]
+    );
     let choices: Value = fetch(format!("{}/api/sign-in", app.url), None)
         .await
         .json()

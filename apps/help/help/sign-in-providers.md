@@ -5,6 +5,8 @@ title: Add a sign-in provider
 
 You can use passkeys alone. A provider adds a way to sign in, not permission to join. Someone new still needs a setup or invite code. An Admin can see providers in **Settings → General → Sign-in**, but only the person running the deployment can change the list.
 
+For [first setup](help:help.first-sign-in), the Admin must also make a local passkey. Confirming a provider account alone won't create the profile or use up the setup code.
+
 ## Register the application
 
 Register a separate client for each installation. Set the return address to the exact [public address](help:help.https-address) followed by `/login/callback`, for example `https://workshop.example.com/login/callback`. Save the client ID and store the client secret privately, outside the configuration file.

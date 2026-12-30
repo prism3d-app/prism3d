@@ -12,7 +12,7 @@ use crate::database::lock;
 
 mod signup;
 pub use signup::join;
-pub(crate) use signup::{SignupCode, SignupKind, signup_code};
+pub(crate) use signup::{SignupCode, SignupKind, current_setup, provider_code, signup_code};
 
 /// The spool codes' alphabet: capitals and digits without 0, O, 1, I and L.
 const ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -111,9 +111,8 @@ pub async fn good_code(pool: &Pool, code: &str) -> Result<Option<Uuid>, sqlx::Er
 
 fn matching_code(code: &str) -> SelectStatement {
     // Enrollment rechecks this decision when consuming the code.
-    Query::select()
-        .from("workshop_joinable_codes")
-        .and_where(Expr::col(("workshop_joinable_codes", "code_hash")).eq(code_hash(code)))
+    signup::joinable()
+        .and_where(Expr::col("code_hash").eq(code_hash(code)))
         .take()
 }
 
@@ -207,12 +206,22 @@ pub enum Admission {
     CodeGone,
 }
 
-/// Finds the profile an identity is linked to, or uses up the code it brought to make one. Two
-/// arrivals of one identity take turns, so the second finds the first's link.
+/// A provider alone can return, accept an invitation or redeem an operator
+/// recovery code. Initial setup needs a verified local passkey as well.
 pub async fn admit(
     change: &mut Transaction<'_>,
     arrival: &Arrival<'_>,
 ) -> Result<Admission, sqlx::Error> {
+    admit_provider(change, arrival, None).await
+}
+
+/// The passkey ceremony allocated its own profile ID before the prompt.
+/// Only a new setup can claim it; never add a key to an existing link.
+pub(crate) async fn admit_provider(
+    change: &mut Transaction<'_>,
+    arrival: &Arrival<'_>,
+    setup_profile: Option<Uuid>,
+) -> sqlx::Result<Admission> {
     lock_arrival(change, arrival).await?;
     let select = Query::select()
         .column("profile_id")
@@ -227,8 +236,13 @@ pub async fn admit(
     let Some(code) = arrival.code else {
         return Ok(Admission::Unknown);
     };
-    let profile = Uuid::new_v4();
-    if !join(change, code, profile, arrival.name).await? {
+    let profile = setup_profile.unwrap_or_else(Uuid::new_v4);
+    let expected = if setup_profile.is_some() {
+        Expr::col("kind").eq("setup")
+    } else {
+        Expr::col("kind").is_in(["invite", "admin_recovery"])
+    };
+    if !signup::join_with_kind(change, code, Some(expected), profile, arrival.name).await? {
         return Ok(Admission::CodeGone);
     }
     let insert = Query::insert()

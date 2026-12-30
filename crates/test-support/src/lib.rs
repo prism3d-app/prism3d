@@ -6,6 +6,7 @@ mod browser;
 mod catalog;
 pub mod dryer_trace;
 mod host;
+mod passkey;
 mod retired;
 mod rustfs;
 pub mod slicer;
@@ -33,6 +34,7 @@ pub use catalog::catalog;
 pub use catalog::pack as pack_catalog;
 pub use catalog::write as write_catalog;
 pub use host::{HostDatabase, host_database};
+pub use passkey::Authenticator;
 pub use rustfs::RustfsServer;
 
 /// Keep a paused Tokio clock from advancing automatically while waiting for

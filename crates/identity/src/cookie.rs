@@ -90,6 +90,9 @@ pub enum Way {
 pub struct Join {
     pub code: Uuid,
     pub name: String,
+    /// Captured before redirect. A competing setup must not turn this into
+    /// an ordinary sign-in for an account that has since been linked.
+    pub setup: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

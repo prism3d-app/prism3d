@@ -4,6 +4,7 @@
 //! because they are how a caller gets a session.
 
 mod returning;
+pub(super) mod setup;
 
 use crate::browser_sessions::{IssueError, Issued, Mode};
 use crate::cookie_headers::{CEREMONY_COOKIE, ceremony_cookie};
@@ -45,6 +46,8 @@ pub fn routes() -> Router<AppState> {
         .route("/login/passkey", post(returning::sign_in))
         .route("/login/passkey/join/options", post(join_options))
         .route("/login/passkey/join", post(join))
+        .route("/login/passkey/setup/options", post(setup::options))
+        .route("/login/passkey/setup", post(setup::complete))
         .route(
             "/login/passkey/add/options",
             post(super::passkey_codes::add_options),
@@ -63,6 +66,10 @@ pub(super) enum Ceremony {
         code: Uuid,
         name: String,
         profile: Uuid,
+        registration: PasskeyRegistration,
+    },
+    ProviderSetup {
+        setup: Uuid,
         registration: PasskeyRegistration,
     },
     /// A device or recovery code adds a passkey to `profile`, which exists.
@@ -179,8 +186,9 @@ pub(super) async fn made<T>(
     let denied = || refused(StatusCode::FORBIDDEN, "denied");
     let party = available(state)?;
     let ceremony = ceremony(state, headers).await.ok_or_else(denied)?;
-    let (Ceremony::Join { registration, .. } | Ceremony::AddPasskey { registration, .. }) =
-        &ceremony
+    let (Ceremony::Join { registration, .. }
+    | Ceremony::AddPasskey { registration, .. }
+    | Ceremony::ProviderSetup { registration, .. }) = &ceremony
     else {
         return Err(denied());
     };
@@ -248,7 +256,20 @@ async fn make_profile(
     if !profiles::join(&mut change, code, profile, &name).await? {
         return Ok(None);
     }
-    let id = passkey_store::add(&mut change, profile, &made.passkey, &made.label).await?;
+    commit_registration(state, headers, change, profile, &made.passkey, &made.label).await
+}
+
+/// For both local and provider-first enrollment the new session belongs to
+/// the passkey. No profile, link or code consumption survives a failed issue.
+async fn commit_registration(
+    state: &AppState,
+    headers: &HeaderMap,
+    mut change: prism3d_host_db::Transaction<'_>,
+    profile: Uuid,
+    passkey: &Passkey,
+    label: &str,
+) -> Result<Option<Issued>, IssueError> {
+    let id = passkey_store::add(&mut change, profile, passkey, label).await?;
     let issued = session::issue(state, headers, &mut change, Way::Passkey(id), profile, 0).await?;
     change.commit().await?;
     Ok(Some(issued))
