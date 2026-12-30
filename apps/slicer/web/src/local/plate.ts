@@ -1,0 +1,175 @@
+import type { SlicePin } from "@prism3d/extensions/slicer";
+import { createClient, type EngineSource, type JobOptions, SliceError } from "@prism3d/slicer-sdk";
+import {
+  type EngineDescription,
+  PlateError,
+  prepareRequest,
+  RecipeError,
+  type ResolvedSelection,
+} from "@prism3d/slicer-sdk/protocol";
+import { browserPicker } from "../availability/picker";
+import type { Input, Overrides } from "../open/plate-input";
+import type { PlatePlans, Selection } from "../open/plate-plans";
+
+async function digest(value: unknown) {
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(value)));
+  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function refused<T extends string>(reason: T) {
+  return { status: "refused", reason } as const;
+}
+
+// The verifier's combination excludes the build to avoid a circular manifest digest.
+// The editor key must include it: even an adapter-only update invalidates a plate.
+async function identify(selected: ResolvedSelection) {
+  const { build, distribution, profiles, target, format } = selected;
+  if (build.runtime !== "slice-v1") return refused("selection");
+  const pin: SlicePin = {
+    id: build.packageId,
+    version: build.packageVersion,
+    sha256: build.manifestSha256,
+    runtime: build.runtime,
+    adapterSha256: build.adapterSha256,
+    artifactSha256: build.artifactSha256,
+    distributionId: distribution.id,
+    catalogSha256: profiles.catalogSha256,
+    combinationSha256: await digest([distribution, profiles, target, format]),
+  };
+  const selection = { distributionId: distribution.id, key: await digest(selected), slots: profiles.filaments.length };
+  return { status: "ready", pin: Object.freeze(pin), selection: Object.freeze(selection) } as const;
+}
+
+/** Trusted metadata only. Neither the document nor this projection authorizes execution. */
+export async function describeLocal(engine: EngineDescription) {
+  try {
+    const listed = await prepareRequest('{"protocol":1,"id":"list","op":"describe"}', engine);
+    if (listed.op !== "describe") throw new Error("Unexpected SDK operation");
+    const identity = await identify(listed.description.selection);
+    if (identity.status === "refused") return identity;
+    const { description } = listed;
+    return {
+      ...identity,
+      async slice(plans: PlatePlans, plate: number, options: LocalJob) {
+        const { lifetime, cancel } = options;
+        if (!lifetime) return refused("access-lost");
+        const access = AbortSignal.any([lifetime, cancel]);
+        if (access.aborted) return interrupted(options);
+        const { decision } = browserPicker({
+          ...options.availability(),
+          target: description.selection.target,
+          saved: identity.selection,
+          preferred: null,
+        });
+        if (decision.status === "refused") return decision;
+        return execute(plans, plate, { ...identity, engine: description, access }, options);
+      },
+    };
+  } catch (error) {
+    return refused(error instanceof RecipeError ? "selection" : "unavailable");
+  }
+}
+
+export interface LocalJob extends Pick<JobOptions, "timeoutMs" | "onEvent"> {
+  /** Session and host grant lifetime, independent of cancellation of this one slice. */
+  readonly lifetime: AbortSignal | null;
+  readonly cancel: AbortSignal;
+  readonly availability: () => Pick<Parameters<typeof browserPicker>[0], "distributions" | "enabled">;
+  /** Trusted host only: recheck eligibility and verify assets on each access, including cache hits. */
+  readonly source: (pin: SlicePin) => EngineSource;
+}
+
+function invalidPlate(error: unknown) {
+  if (error instanceof SliceError && error.reason === "timeout") return refused("timeout");
+  if (!(error instanceof PlateError)) throw error;
+  if (error.reason === "limit") return refused("too-large");
+  if (error.reason === "invalid-geometry") return refused("geometry");
+  if (error.reason === "invalid-material") return refused("material");
+  if (error.reason === "invalid-profile") return refused("invalid-profile");
+  return { ...refused("settings"), at: error.at };
+}
+
+interface Candidate {
+  readonly engine: EngineDescription;
+  readonly selection: Selection;
+  readonly pin: SlicePin;
+  readonly access: AbortSignal;
+}
+
+type Client = ReturnType<typeof createClient>;
+
+function adapter({ engine, selection, access }: Candidate, client: Client, timeoutMs: number) {
+  const { features, tools, maxInputBytes } = engine;
+  return {
+    selection,
+    limits: { features, tools, maxInputBytes },
+    settings: engine.settings,
+    async validate(input: Input, overrides: Overrides, revision: AbortSignal) {
+      const signal = AbortSignal.any([revision, access]);
+      const plate: unknown = JSON.parse(input.plate);
+      const request = { protocol: 1, id: crypto.randomUUID(), plate, overrides };
+      const control = JSON.stringify({ ...request, op: "validate", selection: engine.selection });
+      const job = { signal, meshes: input.meshes, timeoutMs };
+      try {
+        const response = await client.request(control, job);
+        if (response.op !== "validate") throw new Error("Unexpected SDK operation");
+        const slice = JSON.stringify({ ...request, id: crypto.randomUUID(), op: "slice", recipe: response.recipe });
+        return { status: "ready" as const, checked: { slice, job } };
+      } catch (error) {
+        return invalidPlate(error);
+      }
+    },
+  };
+}
+
+function interrupted({ lifetime }: LocalJob) {
+  return refused(lifetime?.aborted ? "access-lost" : "cancelled");
+}
+
+type Reply = Awaited<ReturnType<Client["request"]>>;
+
+function accept(response: Reply, current: () => boolean, access: AbortSignal, options: LocalJob) {
+  if (response.op !== "slice") throw new Error("Unexpected SDK operation");
+  try {
+    if (!current()) return refused("stale");
+    if (access.aborted) return interrupted(options);
+    const { result, estimates, file } = response;
+    return {
+      status: "complete",
+      result,
+      estimates,
+      file: file.download(),
+      current: () => !access.aborted && current(),
+    } as const;
+  } finally {
+    response.file.dispose();
+  }
+}
+
+function failure(error: unknown) {
+  if (error instanceof PlateError) return refused(error.reason);
+  if (!(error instanceof SliceError)) return refused("unavailable");
+  if (error.diagnostic) return { ...refused(error.reason), diagnostic: error.diagnostic };
+  return refused(error.reason);
+}
+
+// Begin preparation synchronously so an older click cannot supersede a newer edit or request.
+async function execute(plans: PlatePlans, plate: number, candidate: Candidate, options: LocalJob) {
+  const { source, onEvent, timeoutMs } = options;
+  const { engine, pin, access } = candidate;
+  const client = createClient(engine, {
+    profiles: (selected, signal) => source(pin).profiles(selected, signal),
+    worker: (selected, signal) => source(pin).worker(selected, signal),
+  });
+  const prepared = await plans.prepare(plate, adapter(candidate, client, timeoutMs));
+  if (prepared.status === "refused") return access.aborted ? interrupted(options) : prepared;
+  const { slice, job } = prepared.checked;
+  try {
+    const response = await client.request(slice, onEvent ? { ...job, onEvent } : job);
+    return accept(response, prepared.current, access, options);
+  } catch (error) {
+    if (!prepared.current()) return refused("stale");
+    if (access.aborted) return interrupted(options);
+    return failure(error);
+  }
+}

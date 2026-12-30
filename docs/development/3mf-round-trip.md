@@ -333,10 +333,33 @@ An edit also invalidates that plate's pending or completed server result;
 the plain server serializer cannot represent these plans.
 
 The [round-trip tests](../../apps/slicer/web/src/open/__tests__/plate-plans.test.ts)
-use synthetic descriptions and stop at validation. This is in-memory editor
-state, not saved-project serialization, an engine picker, package approval
-or a browser executor. See [ADR 0034](../adr/0034-slicing.md#one-snapshot-per-plate)
-and [ADR 0037](../adr/0037-slicing-sdk.md#the-plate-contract).
+stop at validation. The [local plate adapter](../../apps/slicer/web/src/local/plate.ts)
+connects the same session to the pinned public SDK. The app workspace
+already uses `@prism3d/slicer`, so the SDK is installed as
+`@prism3d/slicer-sdk`. `describeLocal` normalizes trusted metadata without
+opening a catalog or starting a worker. Use its `selection` for the plan,
+not the verifier's combination digest alone: that digest excludes the
+build. Only the host can supply the independently approved source for
+the exact [slice-v1 pin](https://github.com/prism3d-app/prism3d-extensions/blob/b9fc6577a0f282d4cdd323e4928ddd48243ebe28/SLICE.md).
+
+Call `slice` explicitly with a current [availability snapshot](slicer-availability.md),
+the session and grant lifetime, a separate
+cancel signal and a timeout per SDK request. The trusted source must
+recheck eligibility, verify the selected catalog and inherited presets,
+and honor the SDK signal at every access. Validation and execution each
+resolve profiles; a changed recipe fails before worker dispatch. Before
+using retained bytes, check `current()` and recheck authorization. The
+returned Blob is untrusted data, not a verified server result.
+
+The [session tests](../../apps/slicer/web/src/local/__tests__/model.test.ts)
+run a real model worker and a separate signed synthetic mesh echo in
+Bun. The [two-package checks](../../apps/slicer/web/src/local/__tests__/plate.test.ts)
+use a test-only authority, profile source, delivery doubles and host
+binding. No engine, grant or delivery policy is installed in either
+shell. This does not prove browser composition, multipart orientation,
+toolpath validity or engine qualification. Keep `serial-v1` separate.
+See [ADR 0034](../adr/0034-slicing.md#one-snapshot-per-plate) and
+[ADR 0037](../adr/0037-slicing-sdk.md#the-plate-contract).
 
 ## Check Library storage
 

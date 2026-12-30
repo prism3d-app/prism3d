@@ -28,7 +28,7 @@ interface Plan {
 
 interface Refusal {
   readonly status: "refused";
-  readonly reason: Issue | "selection" | "settings" | "stale";
+  readonly reason: Issue | "selection" | "settings" | "invalid-profile" | "stale" | "timeout";
   readonly at?: string;
 }
 
