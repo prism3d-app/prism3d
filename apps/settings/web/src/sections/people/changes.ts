@@ -1,4 +1,5 @@
 import type { Access, Mutation, RequestContext } from "@prism3d/shared/runtime";
+import { browsers } from "../browsers/api";
 import { host, json, refusal } from "../sign-in/session";
 import { type NewInvite, newInvite, ownProfile, type PersonalCode, personalCode, type Roster, roster } from "./roster";
 
@@ -154,7 +155,12 @@ export const changeRoster: Mutation<Change, Result> = {
       const target = change.target === "passkey" ? ownProfile : roster;
       cache.replace(target, without(change.list, change.target, change.id));
     }
-    if (needsRefresh(result)) cache.invalidate(roster.key);
+    if (!needsRefresh(result)) return;
+    cache.invalidate(roster.key);
+    // A passkey's label and the sessions it established also appear in Your sign-in.
+    if (change.kind === "rename" || (change.kind === "remove" && change.target === "passkey")) {
+      cache.invalidate(browsers.key);
+    }
   },
 };
 

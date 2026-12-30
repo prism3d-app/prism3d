@@ -1,4 +1,4 @@
-import { html, type ReactiveController, type ReactiveControllerHost } from "lit";
+import { html, nothing, type ReactiveController, type ReactiveControllerHost, type TemplateResult } from "lit";
 import type { Notice, Target } from "./changes";
 import type { Passkey, Person } from "./roster";
 
@@ -6,8 +6,9 @@ let nextId = 0;
 
 interface Question {
   readonly title: string;
-  readonly detail: string;
+  readonly detail: string | TemplateResult;
   readonly action: string;
+  readonly kind?: "primary" | "danger";
   readonly waiting: string;
   readonly busy: boolean;
   readonly notice: { readonly code: string; readonly message: string } | undefined;
@@ -112,6 +113,7 @@ export class Confirmation implements ReactiveController {
   view(owner: "people" | "network", question: Question, visible: boolean) {
     this.visible = visible;
     this.question = question;
+    const primary = question.kind === "primary";
     return html`
       <dialog id=${this.id} role="alertdialog" class="settings-page-${owner}-confirm"
         aria-modal="true" aria-labelledby="${this.id}-title" aria-describedby="${this.id}-detail"
@@ -125,8 +127,10 @@ export class Confirmation implements ReactiveController {
               : ""
           }
           <div class="actions settings-page-${owner}-confirm-actions">
-            <button type="button" class="secondary" autofocus @click=${this.cancel}>Cancel</button>
-            <button type="button" class="danger" ?disabled=${question.busy} @click=${question.confirm}>
+            <button type="button" class=${primary ? nothing : "secondary"} data-action=${primary ? "secondary" : nothing}
+              autofocus @click=${this.cancel}>Cancel</button>
+            <button type="button" class=${primary ? nothing : "danger"} data-action=${primary ? "primary" : nothing}
+              ?disabled=${question.busy} @click=${question.confirm}>
               ${question.busy ? question.waiting : question.action}
             </button>
           </div>

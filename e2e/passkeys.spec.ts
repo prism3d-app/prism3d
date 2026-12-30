@@ -1,13 +1,13 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { suspendUser } from "./owner-passkey";
 import { assistant, connection } from "./place-sensors";
-import { signIn } from "./sign-in";
+import { expectUnauthorized, signIn } from "./sign-in";
 
 /** Gives the browser a place to keep passkeys, as a phone or password manager would, that says yes at once. */
 async function holdsPasskeys(page: Page) {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("WebAuthn.enable");
-  await cdp.send("WebAuthn.addVirtualAuthenticator", {
+  const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
     options: {
       protocol: "ctap2",
       transport: "internal",
@@ -17,6 +17,7 @@ async function holdsPasskeys(page: Page) {
       automaticPresenceSimulation: true,
     },
   });
+  return { cdp, authenticatorId };
 }
 
 async function extendSharedSignIn(page: Page) {
@@ -125,10 +126,54 @@ async function newDevice(browser: Browser) {
   const { baseURL } = test.info().project.use;
   const context = await browser.newContext(baseURL === undefined ? {} : { baseURL });
   const page = await context.newPage();
-  await holdsPasskeys(page);
+  const keys = await holdsPasskeys(page);
   await page.goto("/login");
-  return { context, page };
+  return { context, page, ...keys };
 }
+
+test("signing out a synced browser closes its Workshop and Projects access but keeps the passkey", async ({
+  page,
+  browser,
+}) => {
+  await signIn(page);
+  const invite = await page.request.post("/api/people/invites");
+  expect(invite.status()).toBe(201);
+  const owner = await newDevice(browser);
+  const other = await newDevice(browser);
+  try {
+    await owner.page.getByText("Have an invite code?").click();
+    await owner.page.getByRole("textbox", { name: "Invite code" }).fill((await invite.json()).code);
+    await owner.page.getByRole("textbox", { name: "Your name" }).fill("Lee");
+    await owner.page.getByRole("button", { name: "Join with a passkey" }).click();
+    await expect(owner.page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
+
+    const { credentials } = await owner.cdp.send("WebAuthn.getCredentials", { authenticatorId: owner.authenticatorId });
+    const [credential] = credentials;
+    if (!credential) throw new Error("No virtual passkey to sync");
+    await other.cdp.send("WebAuthn.addCredential", { authenticatorId: other.authenticatorId, credential });
+    await other.page.getByRole("button", { name: "Sign in with a passkey" }).click();
+    await expect(other.page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
+    const projects = "/api/projects/health";
+    expect((await other.page.request.get(projects)).status()).toBe(200);
+
+    await owner.page.goto("/settings?view=your-sign-in");
+    await owner.page.getByRole("link", { name: /1 other browser/ }).click();
+    const list = owner.page.getByRole("region", { name: "Signed-in browsers" });
+    await list.getByRole("button", { name: "Sign out", exact: true }).click();
+    await owner.page.getByRole("alertdialog").getByRole("button", { name: "Sign out that browser" }).click();
+    await expect(list.getByRole("status")).toHaveAttribute("data-code", "signed_out_one");
+    await expectUnauthorized(other.page.request, ["/api/session/permissions", projects]);
+    expect((await owner.page.request.get(projects)).status()).toBe(200);
+
+    await other.page.goto("/login");
+    await other.page.getByRole("button", { name: "Sign in with a passkey" }).click();
+    await expect(other.page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
+    expect((await other.page.request.get(projects)).status()).toBe(200);
+  } finally {
+    await other.context.close();
+    await owner.context.close();
+  }
+});
 
 test("suspension cuts off the same User session across all three services", async ({ page, browser }) => {
   await signIn(page);

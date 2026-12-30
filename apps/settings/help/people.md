@@ -11,6 +11,16 @@ On a remembered browser, sign in with your passkey and choose **Add a device** u
 
 Use **Rename** to give each passkey a name you recognize. If you lose a device, remove its passkey from the list. If you have only one passkey, add another before removing it.
 
+## Sign out another browser
+
+In **Your sign-in**, choose **This browser** under **Signed-in browsers** to open the list. Check the sign-in time as well as the name. Two browsers can use the same passkey, so its name alone doesn’t identify a device.
+
+On a remembered browser, choose **Sign out** beside another browser or **Sign out of all other browsers** and confirm. If asked to sign in again, use **Sign out** in the sidebar, sign in with your passkey and choose **Remember this browser for 14 days**. Return here within five minutes.
+
+Your current browser stays signed in. On a shared browser you can see only this session. Use the sidebar to sign out here.
+
+Signing out doesn’t remove a passkey or disconnect an online account. If someone else can use a lost passkey, remove it too. That ends every session using it, including those using synced copies.
+
 ## Recover your profile
 
 Choose **Recovery code** while you still have access. Save the code somewhere private, offline. It is shown once and replaces your previous code.

@@ -183,6 +183,7 @@ settings-page .settings-page-people-confirm-detail,
 settings-page .settings-page-network-confirm-detail {
   color: var(--muted);
   font: var(--type-body);
+  overflow-wrap: anywhere;
 }
 
 settings-page .settings-page-people-confirm-actions,

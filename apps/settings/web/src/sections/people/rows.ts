@@ -3,6 +3,7 @@ import { html, nothing, type TemplateResult } from "lit";
 import { learnMore, settingHelp } from "../../../../../../shared/web/src/help/controls";
 import type { SectionContext } from "../../../../../../shared/web/src/settings";
 import { settingsHelp } from "../../../manifest.json";
+import "../browsers/section";
 import type { Notice } from "./changes";
 import "./linked-accounts";
 import {
@@ -35,6 +36,12 @@ interface PersonRow {
 export function personRow(row: PersonRow) {
   const { person, divider, grants, passkeys, busy, personal } = row;
   return html`<article class="provider settings-page-people-row ${divider ? "settings-page-people-divider" : ""}" aria-label=${person.name}>
+    ${
+      personal
+        ? html`<settings-browsers .summary=${true} class="settings-page-browsers-summary"
+            .settings=${personal.settings} .runtime=${personal.runtime}></settings-browsers>`
+        : nothing
+    }
     ${personSummary(row)}
     ${personActions(row)}
     ${grants}
@@ -50,7 +57,9 @@ export function personRow(row: PersonRow) {
 
 function personSummary({ person, own, personal }: PersonRow) {
   const role = person.suspended ? "Suspended" : person.workshop_role === "admin" ? "Admin" : "User";
-  if (personal) return html`<p class="quiet">${signsInWith(person)}</p>`;
+  if (personal)
+    return html`<p class="quiet" id=${person.passkeys.length ? nothing : "passkeys"} tabindex="-1">
+    ${signsInWith(person)}</p>`;
   return html`
     <div>
       <p class="provider-name">${person.name}${own ? html`<span class="settings-page-people-you"> · You</span>` : nothing}
@@ -71,7 +80,8 @@ function personActions(row: PersonRow) {
 
 function personalActions({ busy, device, recovery }: PersonRow, remembered: boolean) {
   if (!remembered) {
-    return html`<p class="quiet">To manage passkeys or recovery, sign in with a passkey on a remembered browser.</p>`;
+    return html`<p class="quiet" role="note" data-code="remembered_required">
+      To manage passkeys or recovery, sign in with a passkey on a remembered browser.</p>`;
   }
   return html`<div class="settings-page-people-row-actions">
     <button type="button" class="secondary" ?disabled=${busy} @click=${device}>Add a device</button>
@@ -174,7 +184,7 @@ interface Passkeys {
 function ownPasskeys(props: Passkeys) {
   const { person } = props;
   if (!person.passkeys.length) return nothing;
-  return html`<ul class="settings-page-people-passkeys" aria-label="${person.name}'s passkeys">
+  return html`<ul id="passkeys" tabindex="-1" class="settings-page-people-passkeys" aria-label="${person.name}'s passkeys">
     ${person.passkeys.map((passkey) => {
       const draft = props.editing.get(passkey.id);
       return html`<li class="settings-page-people-passkey" aria-label=${passkey.label}>

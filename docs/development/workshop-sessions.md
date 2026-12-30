@@ -188,6 +188,25 @@ browser-local drafts and remembered edit locks only on verified personal
 browsers. Shared and unverified browsers keep open edits in memory and can
 still explicitly save a revision to Library.
 
+In **Settings → General → Your sign-in**, `GET /api/session/browsers` lists
+`current` and `others`. Each row contains a non-secret management ID, mode,
+sign-in time, effective deadline and a method label, not a device fingerprint.
+Only live sessions of the caller's installation, profile and grant version
+with a still-valid credential appear. A shared browser sees only itself.
+Neither the Admin role nor a management ID grants access to another profile.
+These local routes are not mounted for Home Assistant ingress.
+
+`POST /api/session/browsers/revoke` requires the configured origin,
+`X-Prism3D-Session-Action: sign-out-others` and fresh personal passkey proof.
+Send the reviewed `current` ID and either `scope: "one"` with `id`, or
+`scope: "all"` with `ids` naming the complete set of other sessions shown.
+The Host locks the profile before the credential and session, rechecks the
+selection and commits the revocations together. A stale selection returns
+409 `browser_list_changed`: reload the list and ask again. A 401 `signed_out`
+ends the visit. Only 403 `fresh_sign_in` asks for renewed proof; a refused
+origin or action returns 403 `invalid_action`. A 204 changes neither the current cookie
+nor any passkey or provider link. Only sidebar Sign out ends this browser.
+
 Settings → General → **Your sign-in** uses `GET /api/people?scope=self`.
 The Host limits that response to the caller and omits invitation rows even
 for an Admin. Personal credential changes still use the owner-only device

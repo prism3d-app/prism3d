@@ -264,6 +264,47 @@ async fn a_successful_hosted_sign_in_labels_an_existing_unlabeled_link() {
 }
 
 #[tokio::test]
+async fn ending_a_hosted_browser_does_not_disconnect_the_online_method() {
+    let (fixture, running) = working_broker().await;
+    let site = Site::new(&running, 2, HOME_ORIGIN).await;
+    let owner = local_passkey_session(&site.host).await;
+    let attempt = site.begin_link(&owner, 1).await;
+    confirm(&attempt.link, "google", &running, &fixture).await;
+    let link = finish(&site, &attempt, &owner).await;
+    let hosted = hosted_session(&site, &fixture, &running, 2).await;
+    running.server.stop().await;
+    let url = format!("{}/api/session/browsers", site.url);
+    let client = Client::new();
+    let browsers = client
+        .get(&url)
+        .headers(owner.clone())
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    let target = &browsers["others"][0];
+    assert_eq!(target["label"], "Prism3D Identity");
+    assert_eq!(target["mode"], "shared");
+    status_only(
+        client
+            .post(format!("{url}/revoke"))
+            .headers(owner.clone())
+            .header(header::ORIGIN, HOME_ORIGIN)
+            .header("X-Prism3D-Session-Action", "sign-out-others")
+            .json(&json!({"current": browsers["current"]["id"], "scope":"one", "id":target["id"]})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    assert_eq!(checked_session(&site.host, &hosted).await.unwrap(), None);
+    assert_eq!(
+        list(&site, &owner).await["links"],
+        json!([{"id":link,"provider":"google"}])
+    );
+}
+
+#[tokio::test]
 async fn settings_disconnect_works_offline_and_keeps_the_proven_passkey_session() {
     let (fixture, running) = working_broker().await;
     let site = Site::new(&running, 2, HOME_ORIGIN).await;
