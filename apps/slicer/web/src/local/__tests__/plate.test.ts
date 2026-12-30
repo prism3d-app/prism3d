@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { PlatePlans } from "../../open/plate-plans";
+import { PlatePlans, type Selection } from "../../open/plate-plans";
 import { describeLocal, type LocalJob } from "../plate";
-import { catalog, description } from "./metadata";
+import { catalog, description, job } from "./metadata";
 import { fixture, registry, restoreRegistry } from "./signed";
 
 afterEach(restoreRegistry);
@@ -68,22 +68,6 @@ test("the generic serial runtime and foreign or malformed profile pins are not s
   }
 });
 
-function job() {
-  const lifetime = new AbortController();
-  return {
-    lifetime: lifetime.signal,
-    cancel: new AbortController().signal,
-    timeoutMs: 5000,
-    onEvent: () => {},
-    source: () => ({
-      profiles: async () => catalog,
-      worker: async () => {
-        throw new Error("unexpected worker");
-      },
-    }),
-  };
-}
-
 test("a changed build cannot prepare a saved plate or request its profiles", async () => {
   const plans = session();
   const listed = await describeLocal(description);
@@ -98,7 +82,10 @@ test("a changed build cannot prepare a saved plate or request its profiles", asy
     reads.push("profiles");
     return job().source();
   };
-  expect(await other.slice(plans, 1, { ...job(), source })).toEqual({ status: "refused", reason: "selection" });
+  expect(await other.slice(plans, 1, { ...job(other.selection), source })).toEqual({
+    status: "refused",
+    reason: "selection",
+  });
   expect(reads).toEqual([]);
   expect(plans.read(1)?.selection).toEqual(listed.selection);
 });
@@ -117,9 +104,9 @@ function signedJobs() {
   const sessionAccess = new AbortController();
   const progress: number[] = [];
   const profilesRead: string[] = [];
-  function work(item: typeof alpha, allowed = true): LocalJob {
+  function work(item: typeof alpha, selections: Selection[], allowed = true): LocalJob {
     return {
-      ...job(),
+      ...job(...selections),
       lifetime: sessionAccess.signal,
       onEvent(event) {
         if (event.op === "progress") progress.push(event.percent);
@@ -144,7 +131,8 @@ test("only explicit use loads the chosen signed module; editing a sibling leaves
   const a = await select(plans, alpha.engine);
   const b = await select(plans, beta.engine, 2);
   expect([reads, profilesRead]).toEqual([[], []]);
-  const first = await a.slice(plans, 1, work(alpha));
+  const enabled = [a.selection, b.selection];
+  const first = await a.slice(plans, 1, work(alpha, enabled));
   if (first.status !== "complete") throw new Error(first.reason);
   expect(first.result.recipe.selection.distribution.id).toBe("one");
   expect(first.result.output).toEqual({ bytes: 36, sha256: createHash("sha256").update(triangle).digest("hex") });
@@ -152,7 +140,7 @@ test("only explicit use loads the chosen signed module; editing a sibling leaves
   expect(progress).toEqual([25]);
   expect(reads).toEqual([`/fixture/${alpha.pin.sha256}.bin`]);
   expect(profilesRead).toEqual(["one", "one"]);
-  const second = await b.slice(plans, 2, work(beta));
+  const second = await b.slice(plans, 2, work(beta, enabled));
   if (second.status !== "complete") throw new Error(second.reason);
   expect(second.result.recipe.selection.distribution.id).toBe("two");
   expect(reads).toEqual([`/fixture/${alpha.pin.sha256}.bin`, `/fixture/${beta.pin.sha256}.bin`]);
@@ -168,13 +156,13 @@ test("a signed catalog without qualification cannot dispatch, and an explicit re
   const plans = session();
   const { alpha, work, reads } = signedJobs();
   const listed = await select(plans, alpha.engine);
-  expect(await listed.slice(plans, 1, work(alpha, false))).toMatchObject({
+  expect(await listed.slice(plans, 1, work(alpha, [listed.selection], false))).toMatchObject({
     status: "refused",
     reason: "engine",
     diagnostic: { code: "unqualified" },
   });
   expect(reads).toEqual([]);
-  expect((await listed.slice(plans, 1, work(alpha))).status).toBe("complete");
+  expect((await listed.slice(plans, 1, work(alpha, [listed.selection]))).status).toBe("complete");
 });
 
 test("an edit, cancellation or session withdrawal while loading profiles cannot start a worker", async () => {
@@ -195,7 +183,7 @@ test("an edit, cancellation or session withdrawal while loading profiles cannot 
       },
     });
     const result = listed.slice(plans, 1, {
-      ...job(),
+      ...job(listed.selection),
       source,
       lifetime: lifetime.signal,
       cancel: cancel.signal,
@@ -215,7 +203,7 @@ test("the SDK validates overrides and rechecks resolved profiles before the work
   const { selection } = listed;
   const overrides = { distributionId: "one", machine: {}, process: { walls: 7 }, filaments: [{}], local: {} };
   plans.configure(1, selection, overrides);
-  expect(await listed.slice(plans, 1, job())).toEqual({
+  expect(await listed.slice(plans, 1, job(selection))).toEqual({
     status: "refused",
     reason: "settings",
     at: "process.walls",
@@ -223,7 +211,7 @@ test("the SDK validates overrides and rechecks resolved profiles before the work
   plans.configure(1, selection, { ...overrides, process: {} });
   const values = [catalog, { ...catalog, catalogSha256: "0".repeat(64) }];
   const source = () => ({ ...job().source(), profiles: async () => values.shift() ?? catalog });
-  expect(await listed.slice(plans, 1, { ...job(), source })).toEqual({
+  expect(await listed.slice(plans, 1, { ...job(selection), source })).toEqual({
     status: "refused",
     reason: "invalid-profile",
   });
@@ -236,8 +224,11 @@ test("profile mismatch, oversize input and an absent channel have distinct outco
     ...job().source(),
     profiles: async () => ({ ...catalog, distributionId: "two" }),
   });
-  expect(await listed.slice(plans, 1, { ...job(), source })).toEqual({ status: "refused", reason: "invalid-profile" });
+  expect(await listed.slice(plans, 1, { ...job(listed.selection), source })).toEqual({
+    status: "refused",
+    reason: "invalid-profile",
+  });
   const small = await select(plans, { ...description, maxInputBytes: 35 });
-  expect(await small.slice(plans, 1, job())).toEqual({ status: "refused", reason: "too-large" });
-  expect(await listed.slice(plans, 1, job())).toEqual({ status: "refused", reason: "unavailable" });
+  expect(await small.slice(plans, 1, job(small.selection))).toEqual({ status: "refused", reason: "too-large" });
+  expect(await listed.slice(plans, 1, job(listed.selection))).toEqual({ status: "refused", reason: "unavailable" });
 });

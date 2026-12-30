@@ -1,4 +1,5 @@
 import type { EngineDescription, ProfileCatalog } from "@prism3d/slicer-sdk/protocol";
+import type { Selection } from "../../open/plate-plans";
 
 const preset = (id: string) => ({ id, sha256: "a".repeat(64) });
 const machine = preset("machine");
@@ -39,3 +40,32 @@ export const catalog: ProfileCatalog = {
     { scope: "filament", ...filament, values: {} },
   ],
 };
+
+export function available(...selections: Selection[]) {
+  const distributions = new Map(
+    selections.map(({ distributionId, slots, key }) => {
+      const builds = [{ ...target, slots, key, approved: true, qualified: true, browserSupported: true }];
+      return [distributionId, { name: "Test", allowed: true, builds }] as const;
+    }),
+  );
+  return {
+    enabled: new Set(distributions.keys()),
+    distributions,
+  };
+}
+
+export function job(...selections: Selection[]) {
+  return {
+    availability: () => available(...selections),
+    lifetime: new AbortController().signal,
+    cancel: new AbortController().signal,
+    timeoutMs: 5000,
+    onEvent: () => {},
+    source: () => ({
+      profiles: async () => catalog,
+      worker: async () => {
+        throw new Error("unexpected worker");
+      },
+    }),
+  };
+}

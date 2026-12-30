@@ -3,7 +3,7 @@ import { Blob as NativeBlob } from "node:buffer";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
 import { ModelReader } from "../../open/open-model";
 import { describeLocal, type LocalJob } from "../plate";
-import { catalog, description } from "./metadata";
+import { available, catalog, description } from "./metadata";
 import { fixture, registry, restoreRegistry } from "./signed";
 
 afterEach(restoreRegistry);
@@ -31,6 +31,7 @@ async function setup() {
   const lifetime = runtime.sessionSignal;
   if (!lifetime) throw new Error("Expected test session");
   const options: LocalJob = {
+    availability: () => available(listed.selection),
     lifetime,
     cancel: cancel.signal,
     timeoutMs: 5000,
@@ -44,8 +45,29 @@ async function setup() {
   await model.opened;
   model.plans.select(1, listed.selection);
   const run = (changes: Partial<LocalJob> = {}) => listed.slice(model.plans, 1, { ...options, ...changes });
-  return { reader, model, run, runtime, cancel, reads };
+  return { reader, model, run, runtime, cancel, reads, listed };
 }
+
+test("disabling a selected engine after listing prevents even profile access", async () => {
+  const { reader, model, run, reads, listed } = await setup();
+  try {
+    const picker = available(listed.selection);
+    picker.enabled.clear();
+    const accesses: string[] = [];
+    const result = await run({
+      availability: () => picker,
+      source(pin) {
+        accesses.push(pin.id);
+        throw new Error("disabled engine accessed");
+      },
+    });
+    expect(result).toMatchObject({ status: "refused", reason: "disabled", action: "settings" });
+    expect([accesses, reads]).toEqual([[], []]);
+    expect(model.plans.read(1)?.selection).toEqual(listed.selection);
+  } finally {
+    reader.cancel();
+  }
+});
 
 test("a stopped worker cannot replace the editable STL or prevent an explicit retry", async () => {
   const { reader, model, run, cancel, reads } = await setup();

@@ -342,7 +342,8 @@ not the verifier's combination digest alone: that digest excludes the
 build. Only the host can supply the independently approved source for
 the exact [slice-v1 pin](https://github.com/prism3d-app/prism3d-extensions/blob/b9fc6577a0f282d4cdd323e4928ddd48243ebe28/SLICE.md).
 
-Call `slice` explicitly with the session and grant lifetime, a separate
+Call `slice` explicitly with a current [availability snapshot](slicer-availability.md),
+the session and grant lifetime, a separate
 cancel signal and a timeout per SDK request. The trusted source must
 recheck eligibility, verify the selected catalog and inherited presets,
 and honor the SDK signal at every access. Validation and execution each

@@ -7,6 +7,7 @@ import {
   RecipeError,
   type ResolvedSelection,
 } from "@prism3d/slicer-sdk/protocol";
+import { browserPicker } from "../availability/picker";
 import type { Input, Overrides } from "../open/plate-input";
 import type { PlatePlans, Selection } from "../open/plate-plans";
 
@@ -54,6 +55,13 @@ export async function describeLocal(engine: EngineDescription) {
         if (!lifetime) return refused("access-lost");
         const access = AbortSignal.any([lifetime, cancel]);
         if (access.aborted) return interrupted(options);
+        const { decision } = browserPicker({
+          ...options.availability(),
+          target: description.selection.target,
+          saved: identity.selection,
+          preferred: null,
+        });
+        if (decision.status === "refused") return decision;
         return execute(plans, plate, { ...identity, engine: description, access }, options);
       },
     };
@@ -66,6 +74,7 @@ export interface LocalJob extends Pick<JobOptions, "timeoutMs" | "onEvent"> {
   /** Session and host grant lifetime, independent of cancellation of this one slice. */
   readonly lifetime: AbortSignal | null;
   readonly cancel: AbortSignal;
+  readonly availability: () => Pick<Parameters<typeof browserPicker>[0], "distributions" | "enabled">;
   /** Trusted host only: recheck eligibility and verify assets on each access, including cache hits. */
   readonly source: (pin: SlicePin) => EngineSource;
 }
