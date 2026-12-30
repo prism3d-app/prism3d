@@ -4,9 +4,9 @@ import { LocalSettingsSection, type SectionSession, SettingsReadError, signIn } 
 import { type Change, changeRoster, type Notice, type Result, unknownChange } from "./changes";
 import { passkeyRemoval, profileRemoval } from "./confirmation";
 import { type Draft, draftFor, grantView, printerList } from "./grants";
-import { invites, revealInvite } from "./invite-view";
+import { Invitations } from "./invite-view";
 import { currentRoster, Reviews } from "./reviews";
-import { type NewInvite, ownProfile, type Person, type PersonalCode, type Roster, roster } from "./roster";
+import { ownProfile, type Person, type PersonalCode, type Roster, roster } from "./roster";
 import { issuedCode, peopleCard, personRow, rosterRows } from "./rows";
 
 export class SettingsPeople extends LocalSettingsSection {
@@ -22,8 +22,7 @@ export class SettingsPeople extends LocalSettingsSection {
   private notice: Notice | undefined;
   private sending = false;
   private code: PersonalCode | undefined;
-  private invite: NewInvite | undefined;
-  private inviteFocus: Element | null = null;
+  private readonly invitations = new Invitations(this);
   private lastList: Roster | undefined;
 
   private get admin() {
@@ -51,6 +50,10 @@ export class SettingsPeople extends LocalSettingsSection {
     const lease = this.sectionSession();
     if (lease?.session !== this.lease?.session) this.reset(lease);
     this.reviews.update();
+    this.invitations.update(
+      this.admin && !this.personal && !!this.settings?.visible && !this.reviews.recovering,
+      this.roster.value,
+    );
     this.refreshDrafts();
     const reading =
       this.admin &&
@@ -65,7 +68,6 @@ export class SettingsPeople extends LocalSettingsSection {
   private refreshDrafts() {
     const list = this.list;
     if (!list || list === this.lastList) return;
-    if (this.invite && !list.invites.some(({ id }) => this.invite?.id === id)) this.invite = undefined;
     for (const [id, draft] of this.grants) {
       if (!list.people.some((person) => person.id === id && person.access_version === draft.version))
         this.grants.delete(id);
@@ -78,7 +80,8 @@ export class SettingsPeople extends LocalSettingsSection {
       this.reviews.dismiss();
       signIn(this.ownerDocument, this.settings);
     }
-    this.inviteFocus = revealInvite(this, this.inviteFocus, this.invite, this.busy, this.roster.value, this.list);
+    const value = this.roster.value;
+    this.invitations.reveal(value?.status === "ready" && !!value.refreshing);
   }
 
   override disconnectedCallback() {
@@ -98,8 +101,7 @@ export class SettingsPeople extends LocalSettingsSection {
     this.notice = undefined;
     this.sending = false;
     this.code = undefined;
-    this.invite = undefined;
-    this.inviteFocus = null;
+    this.invitations.reset();
   }
 
   private beginChange(change: Change) {
@@ -107,6 +109,8 @@ export class SettingsPeople extends LocalSettingsSection {
     if (!lease || this.busy || this.reviews.recovering || this.expired || !this.isCurrent(lease)) return;
     this.sending = true;
     this.notice = undefined;
+    if (change.kind === "invite") this.invitations.begin();
+    if (change.kind === "remove" && change.target === "invite") this.invitations.withdraw(change.id);
     if (change.kind === "device" || change.kind === "recovery") this.code = undefined;
     this.requestUpdate();
     return lease;
@@ -131,10 +135,12 @@ export class SettingsPeople extends LocalSettingsSection {
   }
 
   private showResult(change: Change, result: Result) {
+    if (change.kind === "invite" && result.kind !== "invite") this.invitations.reset();
     if (result.kind === "sign-in" && this.settings) {
+      this.invitations.reset();
       this.reviews.dismiss();
       signIn(this.ownerDocument, this.settings);
-    } else if (result.kind === "invite") this.invite = result.data;
+    } else if (result.kind === "invite") this.invitations.issued(result.data);
     else if (result.kind === "code") this.code = result.data;
     else if (result.kind === "notice") {
       if (this.reviews.review) this.reviews.review.notice = result.notice;
@@ -144,8 +150,6 @@ export class SettingsPeople extends LocalSettingsSection {
 
   private changed(change: Change) {
     if (change.kind === "rename") this.renaming.delete(change.id);
-    if (change.kind === "remove" && change.target === "invite" && this.invite?.id === change.id)
-      this.invite = undefined;
     if (change.kind === "access" || (change.kind === "remove" && change.target !== "invite")) this.reviews.dismiss();
   }
 
@@ -190,8 +194,7 @@ export class SettingsPeople extends LocalSettingsSection {
   }
 
   private createInvite = () => {
-    if (this.busy) return;
-    this.inviteFocus = this.ownerDocument.activeElement;
+    if (!this.settings?.visible || this.ownerDocument.hidden) return;
     void this.change({ kind: "invite" });
   };
 
@@ -201,7 +204,7 @@ export class SettingsPeople extends LocalSettingsSection {
   };
 
   private contents(list: Roster) {
-    const { busy, invite, code } = this;
+    const { busy, code } = this;
     const own = list.people.find(({ id }) => id === list.you);
     return html`
       ${
@@ -215,7 +218,7 @@ export class SettingsPeople extends LocalSettingsSection {
             )
       }
       ${code ? issuedCode(code, this.dismissCode) : nothing}
-      ${this.admin && !this.personal ? invites(this.createInvite, invite, busy) : nothing}
+      ${this.admin && !this.personal ? this.invitations.view(this.createInvite, busy) : nothing}
       ${this.reviews.dialog(list, busy, this.settings?.visible ?? false, (change) => void this.change(change))}`;
   }
 
@@ -232,6 +235,7 @@ export class SettingsPeople extends LocalSettingsSection {
       this.roster.value?.status === "failed",
       this.reviews.review ? undefined : this.notice,
       list ? this.contents(list) : nothing,
+      () => this.roster.retry(),
     );
   }
 }

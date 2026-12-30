@@ -173,6 +173,33 @@ test("an invitation never signs out the current person without confirmation", as
   await expectUnauthorized(page.request, [peoplePath]);
 });
 
+test("withdrawing an invitation while the recipient creates a passkey cancels enrollment", async ({ page, browser }) => {
+  const { link, id } = await issueLink(page);
+  const visitor = await browser.newPage({ baseURL: new URL(page.url()).origin });
+  try {
+    await holdsPasskeys(visitor);
+    await visitor.goto("/login");
+    expect(await openInvitation(visitor, link)).toBe(200);
+    await visitor.getByRole("textbox", { name: "Your name" }).fill("Kai");
+    const finish = "/login/passkey/join";
+    await visitor.route(`**${finish}`, async (route) => {
+      // The prompt has succeeded; withdraw before the Host can commit the new profile.
+      const withdrawn = await page.request.delete(`${invitesPath}/${id}`);
+      expect(withdrawn.status()).toBe(204);
+      await route.continue();
+    });
+    const result = visitor.waitForResponse(responseTo("POST", finish));
+    await visitor.getByRole("button", { name: "Join with a passkey", exact: true }).click();
+    expect((await result).status()).toBe(409);
+    await expect(visitor.getByRole("alert")).toHaveAttribute("data-error", "invite_unavailable");
+    await expect(visitor.getByRole("textbox")).toHaveCount(0);
+    await expectUnauthorized(visitor.request, [peoplePath]);
+    expect(await pending(page, id)).toBe(false);
+  } finally {
+    await visitor.close();
+  }
+});
+
 test("the configured provider receives no invitation secret and a linked account leaves it pending", async ({
   page,
   browser,

@@ -29,7 +29,9 @@ export interface Invite {
 export interface NewInvite {
   readonly id: string;
   readonly code: string;
+  readonly link: string | null;
   readonly expires_at: string;
+  readonly deadline: number;
 }
 
 export interface PersonalCode {
@@ -40,7 +42,7 @@ export interface PersonalCode {
 export interface Roster {
   readonly you: string;
   readonly people: readonly Person[];
-  readonly invites: readonly Invite[];
+  readonly invites: readonly (Invite & { readonly deadline: number })[];
 }
 
 function passkey(value: unknown): value is Passkey {
@@ -79,22 +81,53 @@ function validGrants(value: Record<string, unknown>) {
 }
 
 function invite(value: unknown): value is Invite {
-  return record(value) && text(value["id"]) && text(value["created_at"]) && text(value["expires_at"]);
+  return record(value) && text(value["id"]) && timestamp(value["created_at"]) && timestamp(value["expires_at"]);
 }
 
-export function newInvite(value: unknown): value is NewInvite {
-  return record(value) && text(value["id"]) && text(value["code"]) && text(value["expires_at"]);
+function timestamp(value: unknown): value is string {
+  return text(value) && Number.isFinite(Date.parse(value));
+}
+
+/** Translate Host deadlines to the local clock for hiding stale UI, never for authorizing use. */
+function clockOffset(response: Response) {
+  const server = Date.parse(response.headers.get("Date") ?? "");
+  return Number.isFinite(server) ? Date.now() - server : 0;
+}
+
+type WorkshopLocation = Pick<Location, "origin" | "protocol" | "hostname">;
+
+function workshopLink(link: string | null, code: string, { origin, protocol, hostname }: WorkshopLocation) {
+  if (protocol !== "https:" && !(protocol === "http:" && hostname === "localhost")) return null;
+  // Compare the original bytes, not a normalized pathname, and only ever return the Host's value.
+  return link?.startsWith(origin) && link.slice(origin.length) === `/login/invite#${code}` ? link : null;
+}
+
+export async function newInvite(response: Response, workshop: WorkshopLocation): Promise<NewInvite | undefined> {
+  const offset = clockOffset(response);
+  const value = await json(response);
+  if (!record(value)) return;
+  const { id, code, link, expires_at } = value;
+  if (!text(id) || !id || !text(code) || !/^[A-Za-z0-9_-]+$/.test(code)) return;
+  if (!nullableText(link) || !timestamp(expires_at)) return;
+  return { id, code, link: workshopLink(link, code, workshop), expires_at, deadline: Date.parse(expires_at) + offset };
 }
 
 export function personalCode(value: unknown): value is PersonalCode {
   return record(value) && text(value["code"]) && nullableText(value["expires_at"]);
 }
 
-function decodeRoster(value: unknown) {
+function decodeRoster(value: unknown, offset: number) {
   if (!record(value) || !listOf(value["people"], person) || !listOf(value["invites"], invite)) {
     throw new Error("Invalid people list");
   }
-  return { you: value["you"], people: value["people"], invites: value["invites"] };
+  // Never retain extra fields from the wire (in particular, no invitation secrets or recipient metadata).
+  const invites = value["invites"].map(({ id, created_at, expires_at }) => ({
+    id,
+    created_at,
+    expires_at,
+    deadline: Date.parse(expires_at) + offset,
+  }));
+  return { you: value["you"], people: value["people"], invites };
 }
 
 function visibleRoster(packet: ReturnType<typeof decodeRoster>, access: Access, ownOnly: boolean): Roster {
@@ -118,7 +151,8 @@ function people(ownOnly: boolean): Resource<Roster> {
     async read({ request, session }) {
       const response = await request(ownOnly ? "people?scope=self" : "people");
       if (!response.ok) throw new SettingsReadError(response.status);
-      return visibleRoster(decodeRoster(await json(response)), session.access, ownOnly);
+      const offset = clockOffset(response);
+      return visibleRoster(decodeRoster(await json(response), offset), session.access, ownOnly);
     },
   };
 }
