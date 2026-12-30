@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 import { type Design, EMPTY_DESIGN, type Step } from "../../design/design";
+import { readDesign, writeDesign } from "../../design/document";
+import { STEP_TYPES } from "../../step-types";
 import { type RectangleInput, readRectangle, rectangleInputOf, rectangleProfile } from "../rectangle";
+import { readSketch, type SketchInput, sketchInputOf, writeSketchInput } from "../sketch";
 
 const INPUT: RectangleInput = { plane: "xz", x: "-3 mm", y: "1 in", width: " Side * 2 ", height: "8 mm" };
 const STEP: Step = {
@@ -39,6 +42,59 @@ test.each([
 test("rectangle formulas resolve named lengths and mixed units to millimetres", () => {
   expect(readRectangle(INPUT, DESIGN)).toEqual({ plane: "xz", x: -3, y: 25.4, width: 44, height: 8 });
 });
+
+const origin = { plane: "xz", x: "0 mm", y: "0 mm" } as const;
+const rectangle = { ...INPUT, ...origin, shape: "rectangle" } as const;
+const circle = { ...origin, shape: "circle", diameter: "4 mm" } as const;
+
+test.each([{ driving: "width" }, { anchor: "origin" }] as const)(
+  "a preview cannot carry rectangle constraints %j onto a circle",
+  (constraint) => {
+    const input = { ...circle, ...constraint };
+    expect(readSketch(input, DESIGN)).toBeUndefined();
+  },
+);
+
+test.each([
+  rectangle,
+  { ...rectangle, anchor: "origin" },
+  { ...rectangle, driving: "width" },
+  { ...rectangle, driving: "height" },
+  { ...rectangle, driving: "both", anchor: "origin" },
+] as const)("v13 preserves only the explicit constraints in %j, apart from the evaluated shape", (input) => {
+  const step = { ...STEP, version: 13, input: writeSketchInput(input) };
+  expect(sketchInputOf(step)).toStrictEqual(input);
+  expect(readSketch(input, DESIGN)).toStrictEqual({
+    shape: "rectangle",
+    plane: "xz",
+    x: 0,
+    y: 0,
+    width: 44,
+    height: 8,
+  });
+});
+
+test.each([
+  [{ ...rectangle, driving: "neither" }, "driving"],
+  [{ ...rectangle, anchor: "free" }, "anchor"],
+  [{ ...circle, driving: "width" }, "driving"],
+  [{ ...circle, anchor: "origin" }, "anchor"],
+  [{ ...rectangle, anchor: "origin", x: "1 mm" }, "x"],
+  [{ ...rectangle, anchor: "origin", y: "0 cm" }, "y"],
+] as const)("a saved sketch with inconsistent constraints %j is damaged at %s", (input, field) => {
+  const step = { ...STEP, version: 13, input };
+  const file = writeDesign({ ...DESIGN, steps: [step] });
+  expect(readDesign(file, STEP_TYPES)).toEqual({ status: "damaged", field: `steps.0.input.${field}` });
+  expect(sketchInputOf(step)).toBeUndefined();
+});
+
+test.each([{ x: "Side - 22 mm" }, { y: "0 mm " }, { y: "2 mm" }])(
+  "an origin anchor refuses a preview with a noncanonical source %j even if it evaluates to zero",
+  (change) => {
+    const input: SketchInput = { ...rectangle, ...change, anchor: "origin" };
+    expect(readSketch(input, DESIGN)).toBeUndefined();
+  },
+);
 
 const LARGE = `${"9".repeat(308)} mm`;
 

@@ -12,7 +12,13 @@ import { type PathAt, type PathShape, readPath } from "./path";
 import { type Placement, placedFrame, readPlacement } from "./placement";
 import { type PolygonAt, type PolygonShape, readPolygon } from "./polygon";
 import type { Projection } from "./projection";
-import { type RectangleInput, readRectangle, rectangleInputOf, rectangleProfile } from "./rectangle";
+import {
+  misplacedRectangleConstraint,
+  type RectangleInput,
+  readRectangle,
+  rectangleInputOf,
+  rectangleProfile,
+} from "./rectangle";
 import { type CornerRound, readRounds, roundedCurves } from "./round";
 import { sketchSteps } from "./sketch-steps";
 import { readSlot, type SlotAt, type SlotShape } from "./slot";
@@ -115,6 +121,7 @@ function whereOf({ face, placement, plane }: SketchInput, design: Design): Place
 }
 
 export function readSketch(input: SketchInput, design: Design): SketchShape | undefined {
+  if (misplacedRectangleConstraint(input)) return undefined;
   const shape = resolvedSketch(input, design);
   const construction = readConstruction(input.construction, design);
   const where = whereOf(input, design);

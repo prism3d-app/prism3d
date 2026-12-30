@@ -1,13 +1,19 @@
 import { buildStep } from "../build/build-step";
 import { StepFailure } from "../build/failure";
 import type { Design, Step } from "../design/design";
-import { readInput } from "../design/fields";
+import { type Input, readInput } from "../design/fields";
 import { evaluate } from "../design/formula/evaluate";
 import { parameterValues } from "../design/formula/parameters";
 import type { Plane, Profile } from "../engine/engine";
 import type { LineCurve } from "../engine/profile";
 
 export const RECTANGLE_SIDES = ["front", "right", "back", "left"] as const;
+export const RECTANGLE_CONSTRAINT_VERSION = 13;
+
+export const rectangleConstraintFields = {
+  driving: { kind: "choice", from: ["width", "height", "both"], optional: true },
+  anchor: { kind: "choice", from: ["origin"], optional: true },
+} as const;
 
 export type RectangleInput = {
   readonly plane: Plane;
@@ -15,7 +21,21 @@ export type RectangleInput = {
   readonly y: string;
   readonly width: string;
   readonly height: string;
+  readonly driving?: (typeof rectangleConstraintFields.driving.from)[number];
+  readonly anchor?: (typeof rectangleConstraintFields.anchor.from)[number];
 };
+
+/** A formula that happens to be zero today could move the anchor on a later build. */
+export function invalidAnchor({ anchor, x, y }: Input) {
+  if (anchor === undefined) return undefined;
+  if (x !== "0 mm") return "x";
+  return y !== "0 mm" ? "y" : undefined;
+}
+
+export function misplacedRectangleConstraint(input: object) {
+  if ("shape" in input && input.shape === "rectangle") return undefined;
+  return Object.keys(rectangleConstraintFields).find((field) => Object.hasOwn(input, field));
+}
 
 interface Rectangle {
   readonly plane: Plane;
@@ -69,6 +89,7 @@ function oppositeCorner({ x, y, width, height }: Rectangle) {
 
 /** Work out the plane-local lengths in millimetres for a preview. */
 export const readRectangle = (input: RectangleInput, design: Design): Rectangle | undefined => {
+  if (invalidAnchor(input)) return undefined;
   const worked = parameterValues(design.parameters);
   if (!worked.ok) return undefined;
   const length = (source: string) => {

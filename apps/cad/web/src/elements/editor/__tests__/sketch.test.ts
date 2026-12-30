@@ -7,7 +7,8 @@ import { OpenDesign } from "../../../open/open-design";
 import { element } from "../editor";
 import { nextLineId } from "../line-draft";
 import { nextId } from "../path-draft";
-import { byPoints, emptySketch } from "../sketch-input";
+import { opposite } from "../rectangle-draft";
+import { emptySketch } from "../sketch-input";
 import { pointOnSheet, sheetArea } from "../sketch-sheet";
 
 customElements.get("cad-editor") ?? customElements.define("cad-editor", element);
@@ -195,7 +196,7 @@ test("pointer mapping shares the SVG scale and excludes letterboxed space", () =
   expect(pointOnSheet({ ...viewport, height: 0 }, area, 290, 160)).toBeUndefined();
   const rectangle = emptySketch("rectangle", "xz");
   if (rectangle.shape !== "rectangle") throw new Error("Expected a rectangle draft");
-  expect(byPoints(rectangle, [10, 20], [-20, 4], "mm")).toEqual({
+  expect(opposite(rectangle, [10, 20], [-20, 4], EMPTY_DESIGN)).toEqual({
     shape: "rectangle",
     plane: "xz",
     x: "-20 mm",
@@ -292,7 +293,7 @@ test("circle sizing uses the center and radius, and placement is not a committed
   }
 });
 
-test("editing a version-one rectangle keeps its input format", async () => {
+test("typing a driving width upgrades a version-one rectangle without constraining its height", async () => {
   const step = {
     id: "s_rect",
     type: "sketch",
@@ -308,7 +309,11 @@ test("editing a version-one rectangle keeps its input format", async () => {
     await type("Width", "8 mm");
     await finish();
     await waitFor(() => expect(design.shown.state.design.steps[0]?.input["width"]).toBe("8 mm"));
-    expect(design.shown.state.design.steps[0]).toEqual({ ...step, input: { ...step.input, width: "8 mm" } });
+    expect(design.shown.state.design.steps[0]).toEqual({
+      ...step,
+      version: 13,
+      input: { ...step.input, shape: "rectangle", width: "8 mm", driving: "width" },
+    });
   } finally {
     design.close();
   }
@@ -885,7 +890,7 @@ test("four picks place a curve with its handles shown, and a line closes it with
     await waitFor(() =>
       expect(design.shown.state.design.steps[0]).toMatchObject({
         type: "sketch",
-        version: 12,
+        version: 13,
         input: {
           shape: "path",
           plane: "xy",

@@ -26,8 +26,15 @@ Choose **Edit on top** to make those solids the fixed first step of a new design
 ## Draw a rectangle
 
 1. Choose **Sketch**, choose **XY**, **XZ**, or **YZ**, then choose **Start sketch**. The flat grid shows which axes run across and up.
-2. Click opposite corners of the rectangle. Or tab through the corner coordinates, width, and height and type exact values. The fields use the design's units unless you include a unit such as `48 mm`. Enter a positive width and height. If the outline is offscreen, choose **Fit rectangle**.
-3. Choose **Finish sketch** to add it to **Steps**, or **Cancel** to leave the design unchanged. The rectangle is a closed outline, not a body.
+2. Click one corner. Type **Width** or **Height** to fix that size, then click the opposite corner to set the other size. You can also click both corners without typing, or type both sizes and press **Enter** to place the rectangle. With the keyboard alone, tab through the corner coordinates and sizes instead.
+3. Drag the rectangle or edit its corner coordinates to move it without resizing it. To keep its lower-left corner at the origin, choose **Anchor to origin**. Landing on the origin doesn't anchor it. When both sizes are fixed and the corner is anchored, the rectangle is **Fully defined**. Choose **Remove anchor** to move it again.
+4. Choose **Finish sketch** to add it to **Steps**, or **Cancel** to leave the design unchanged. The rectangle is a closed outline, not a body.
+
+Enter positive sizes. The fields use the design's units unless you include a unit such as `48 mm`.
+You can also use a named length or formula, such as `span / 2`. Moving keeps the width and height
+formulas. If a corner coordinate uses a formula, change it in the field instead of dragging.
+Replace both coordinates with numbers to allow dragging and anchoring. If the outline is offscreen,
+choose **Fit rectangle**.
 
 Choose the sketch's name in **Steps** to reopen it and change its position or size. **Undo** and **Redo** apply to completed changes. Changing the width or height does not move the corner; changing the corner does not resize the rectangle.
 

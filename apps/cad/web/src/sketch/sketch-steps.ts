@@ -24,6 +24,12 @@ import {
 import { PLANE_SKETCH_VERSION, placedFrame, placementField } from "./placement";
 import { invalidPolygon, polygonShape } from "./polygon";
 import { invalidProjections, PROJECTION_SKETCH_VERSION, projectionField } from "./projection";
+import {
+  invalidAnchor,
+  misplacedRectangleConstraint,
+  RECTANGLE_CONSTRAINT_VERSION,
+  rectangleConstraintFields,
+} from "./rectangle";
 import { type CornerRound, ROUND_SKETCH_VERSION, roundedCurves } from "./round";
 import { invalidRounds, roundsField } from "./round-input";
 import { curveSegments } from "./segments";
@@ -169,24 +175,39 @@ const constructionSketchStep = buildStep({
   run: buildGuidedSketch,
 });
 
-/** The same sketches, with model edges dropped onto the plane. Each is found again, and drawn again, on every build. */
+const projectedFields = { ...guidedFields, projections: projectionField } as const;
+const invalidProjectedSketch = (input: Input) => invalidGuidedSketch(input) ?? invalidProjections(input);
+
+/** Each projected edge is found again, and drawn again, on every build. */
+function buildProjectedSketch({ projections, ...input }: InputOf<typeof projectedFields>, site: Site) {
+  const { sketch } = buildGuidedSketch(input, site);
+  if (!projections) return { sketch };
+  const frame = frameOf(sketch);
+  const projected = projections.map(({ id, edge }, at) => {
+    const curve = site.edge(edge);
+    const drawn = curve && projectEdge(id, curve, frame);
+    // An edge that is found but has no exact curve here is never swapped for a nearby or approximate one.
+    if (!drawn) throw new StepFailure({ reason: "projection", field: `input.projections.${at}.edge` });
+    return drawn;
+  });
+  return { sketch: { ...sketch, projected } };
+}
+
 const projectionSketchStep = buildStep({
   type: "sketch",
   version: PROJECTION_SKETCH_VERSION,
-  fields: { ...guidedFields, projections: projectionField },
-  invalidField: (input) => invalidGuidedSketch(input) ?? invalidProjections(input),
-  run({ projections, ...input }, site) {
-    const { sketch } = buildGuidedSketch(input, site);
-    if (!projections) return { sketch };
-    const frame = frameOf(sketch);
-    const projected = projections.map(({ id, edge }, at) => {
-      const curve = site.edge(edge);
-      const drawn = curve && projectEdge(id, curve, frame);
-      // An edge that is found but has no exact curve here is never swapped for a nearby or approximate one.
-      if (!drawn) throw new StepFailure({ reason: "projection", field: `input.projections.${at}.edge` });
-      return drawn;
-    });
-    return { sketch: { ...sketch, projected } };
+  fields: projectedFields,
+  invalidField: invalidProjectedSketch,
+  run: buildProjectedSketch,
+});
+
+const constrainedSketchStep = buildStep({
+  type: "sketch",
+  version: RECTANGLE_CONSTRAINT_VERSION,
+  fields: { ...projectedFields, ...rectangleConstraintFields },
+  invalidField: (input) => invalidProjectedSketch(input) ?? misplacedRectangleConstraint(input) ?? invalidAnchor(input),
+  run({ driving, anchor, ...input }, site) {
+    return buildProjectedSketch(input, site);
   },
 });
 
@@ -202,4 +223,5 @@ export const sketchSteps = [
   placedSketchStep,
   constructionSketchStep,
   projectionSketchStep,
+  constrainedSketchStep,
 ] as const;
