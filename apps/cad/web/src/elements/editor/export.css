@@ -103,7 +103,7 @@ cad-editor .cad-editor-export-unavailable {
   font: var(--type-body);
 }
 
-cad-editor .cad-editor-export .chip:disabled {
+cad-editor .cad-editor-export-format:disabled {
   opacity: 0.4;
 }
 
