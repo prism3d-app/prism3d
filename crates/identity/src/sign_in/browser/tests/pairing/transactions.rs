@@ -227,6 +227,36 @@ async fn a_failed_session_insert_rolls_back_the_passkey_and_the_consumption() {
 }
 
 #[tokio::test]
+async fn cancellation_and_shared_redemption_have_only_one_winner() {
+    let pair = Approved::new(Purpose::Session).await;
+    let (finish, cancel) = tokio::join!(
+        pair.post("complete", &pair.attempt).send(),
+        pair.post("cancel", &pair.attempt).send(),
+    );
+    let finish = finish.unwrap();
+    let cancel = cancel.unwrap();
+    let state = match (finish.status(), cancel.status()) {
+        (StatusCode::NO_CONTENT, StatusCode::GONE) => State::Consumed,
+        (StatusCode::GONE, StatusCode::NO_CONTENT) => State::Cancelled,
+        statuses => panic!("expected one committed outcome: {statuses:?}"),
+    };
+    assert!(!cancel.headers().contains_key(header::SET_COOKIE));
+    assert_eq!(
+        finish.headers().contains_key(header::SET_COOKIE),
+        state == State::Consumed
+    );
+    let guest = headers(None);
+    let site = Pairing::new(&pair.world.host, &guest).unwrap();
+    assert_eq!(
+        site.status(&pair.device, pair.request, Purpose::Session)
+            .await
+            .unwrap(),
+        state
+    );
+    pair.refused(&pair.attempt, StatusCode::GONE).await;
+}
+
+#[tokio::test]
 async fn two_valid_passkey_prompts_cannot_enroll_two_credentials() {
     let pair = Approved::new(Purpose::Passkey).await;
     let (first, a) = pair.registration().await;
