@@ -308,6 +308,7 @@ test("standalone Projects publishes Workspace destinations without other worksho
     "@prism3d/projects/open-revision",
     "@prism3d/projects/save-file",
     "@prism3d/projects/save-revision",
+    "@prism3d/projects/save-export",
     "@prism3d/projects/settings",
     "@prism3d/projects/connected-account",
     "@prism3d/cad/page",

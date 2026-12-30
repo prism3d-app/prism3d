@@ -75,7 +75,7 @@ test("a mixed path keeps formula sources and named sides when its exact solid is
     await view(copy, 1, [solid]);
     const step = copy.shown.state.design.steps[0];
     if (!step) throw new Error("Expected the reopened path");
-    expect(step).toEqual({ ...saved(quarter), version: 13 });
+    expect(step).toEqual({ ...saved(quarter), version: 14 });
     expect(sketchInputOf(step)).toEqual(quarter);
 
     const measured = await copy.measure(1, [{ body: solid, kind: "body", index: 0 }]);
@@ -89,6 +89,39 @@ test("a mixed path keeps formula sources and named sides when its exact solid is
       "s_raise/side/rim",
       "s_raise/start",
     ]);
+  } finally {
+    copy?.close();
+    opened.close();
+  }
+});
+
+test("a reopened path keeps its vertical radius and driving length when a parameter rebuilds the solid", async () => {
+  const down = { ...line("radius", " r ", "-90 deg"), axis: "vertical", driving: "length" } as const;
+  const input: PathAt<string> = { ...quarter, segments: [arc, down] };
+  const opened = newOpen(withRadius(EMPTY_DESIGN));
+  let copy: ReturnType<typeof newOpen> | undefined;
+  try {
+    expect(await opened.run(add(input))).toEqual({ ok: true, value: [id] });
+    expect(await opened.run(raise(extrude))).toEqual({ ok: true, value: ["s_raise"] });
+    const packed = await opened.pack();
+    if (!packed) throw new Error("Expected a constrained path package");
+    copy = newOpen(packed);
+    await view(copy, 1, [solid]);
+    const sketch = { ...saved(input), version: 14 };
+    expect(copy.shown.state.design.steps[0]).toEqual(sketch);
+    expect(await copy.run({ type: "parameter.change", parameter: radius.id, value: "8 mm" })).toEqual({
+      ok: true,
+      value: [],
+    });
+    await view(copy, 2, [solid]);
+    expect(copy.shown.state.design.steps[0]).toEqual(sketch);
+    const measured = await copy.measure(2, [{ body: solid, kind: "body", index: 0 }]);
+    if (measured?.kind !== "body") throw new Error("Expected a rebuilt quarter cylinder");
+    expect(measured.volumeMm3).toBeCloseTo(48 * Math.PI, 6);
+    const points = copy.drawing.bodies[0]?.geometry.points ?? [];
+    const xs = points.filter((_, at) => at % 3 === 0);
+    const ys = points.filter((_, at) => at % 3 === 1);
+    expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]).toEqual([2, 10, 3, 11]);
   } finally {
     copy?.close();
     opened.close();

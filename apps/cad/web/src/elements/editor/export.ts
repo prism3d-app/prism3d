@@ -4,6 +4,7 @@ import { download, lastFormat, rememberFormat } from "../../export/preference";
 import type { ExportFile } from "../../export/write";
 import type { OpenDesign } from "../../open/open-design";
 import { type ExportChoices, type ExportView, exportDialog } from "./export-dialog";
+import { madeWith, type SaveForm, saveForm } from "./export-save";
 import { canExport, type ExportSource, exportsSaved, savedSource, shownSource } from "./export-source";
 import "./export.css";
 
@@ -21,6 +22,9 @@ export class CadExport implements ReactiveController {
   /** The menu has just opened, and its first item is to take the focus. */
   #opened = false;
   #view: ExportView | undefined;
+  /** From Projects, for a design that is in one. */
+  #form: SaveForm | undefined;
+  #isSaving = false;
 
   /** `openSaved` builds the revision in Library beside the open design. */
   constructor(
@@ -43,6 +47,7 @@ export class CadExport implements ReactiveController {
     const { source } = this.#view ?? {};
     if (typeof source === "object") source.close();
     this.#view = undefined;
+    this.#form = undefined;
     this.#hasMenu = false;
     this.host.requestUpdate();
   };
@@ -70,7 +75,12 @@ export class CadExport implements ReactiveController {
     const { design } = this.host;
     if (!design || !this.#view) return nothing;
     return html`<dialog class="cad-editor-export" aria-labelledby="cad-editor-export-title" @close=${this.close}>
-      ${exportDialog(design, this.#view, { choose: this.#choose, download: this.#download, cancel: this.close })}
+      ${exportDialog(design, this.#view, {
+        choose: this.#choose,
+        download: this.#download,
+        cancel: this.close,
+        save: this.#form && { form: this.#form.element, isSaving: this.#isSaving, start: this.#save },
+      })}
     </dialog>`;
   }
 
@@ -96,6 +106,7 @@ export class CadExport implements ReactiveController {
     if (!design) return;
     const choices = { format: lastFormat(), bodies: new Set<string>(), unit: "mm", detail: "fine" } as const;
     this.#hasMenu = false;
+    if (design.saved) void this.#loadForm();
     if (!exportsSaved(design)) return this.#from({ ...choices, source: "opening" }, shownSource(design));
     this.#show({ ...choices, source: "opening" });
     void this.#openSaved(design);
@@ -104,13 +115,25 @@ export class CadExport implements ReactiveController {
   /** The dialog can be closed, or be another one, by the time the revision is built. */
   async #openSaved(design: OpenDesign) {
     const waiting = this.#view;
-    const runtime = this.host.runtime ?? runtimeFor(this.host.ownerDocument);
-    const source = design.saved && (await this.openSaved(runtime, design.saved).catch(() => undefined));
+    const source = design.saved && (await this.openSaved(this.#runtime, design.saved).catch(() => undefined));
     if (this.#view !== waiting || !waiting) return source?.close();
     this.#from(waiting, source);
   }
 
+  get #runtime() {
+    return this.host.runtime ?? runtimeFor(this.host.ownerDocument);
+  }
+
+  /** Save to project is offered once Projects has given its form, if the dialog is still open. */
+  async #loadForm() {
+    const form = await saveForm(this.#runtime);
+    if (!this.#view) return;
+    this.#form = form;
+    this.host.requestUpdate();
+  }
+
   #show(view: ExportView) {
+    this.#form?.reset();
     this.#view = { ...view, made: undefined };
     this.host.requestUpdate();
     void this.#make(this.#view);
@@ -150,5 +173,28 @@ export class CadExport implements ReactiveController {
     download(this.host.ownerDocument, made.file, `${design.name}.${format}`);
     rememberFormat(format);
     this.close();
+  };
+
+  /** The form says how it went, so the dialog stays open. The file names the revision it was made from. */
+  #save = async () => {
+    const view = this.#view;
+    const { design } = this.host;
+    const form = this.#form;
+    if (typeof view?.made !== "object" || typeof view.source !== "object" || !design?.saved || !form) return;
+    const { file } = view.made;
+    Object.assign(form.element, {
+      runtime: this.#runtime,
+      from: view.source.revision ?? design.saved,
+      name: `${design.name}.${view.format}`,
+      tool: "Prism3D CAD",
+      settings: madeWith(view, view.source.bodies),
+      give: async () => file,
+    });
+    this.#isSaving = true;
+    this.host.requestUpdate();
+    const saved = await form.save();
+    this.#isSaving = false;
+    if (saved) rememberFormat(view.format);
+    this.host.requestUpdate();
   };
 }

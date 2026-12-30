@@ -25,6 +25,15 @@ interface Actions {
   readonly choose: (change: Partial<ExportChoices>) => void;
   readonly download: () => void;
   readonly cancel: () => void;
+  /** What saves the file to the design's project, once Projects has given it. */
+  readonly save: Saving | undefined;
+}
+
+interface Saving {
+  /** Says how the save went. */
+  readonly form: HTMLElement;
+  readonly isSaving: boolean;
+  readonly start: () => void;
 }
 
 const formats: readonly (readonly [ExportFormat, string])[] = [
@@ -108,7 +117,8 @@ function notice(design: OpenDesign, { source, made }: ExportView) {
 }
 
 /** The choices and what they lead to. The dialog around it belongs to the editor. */
-export function exportDialog(design: OpenDesign, view: ExportView, { choose, download, cancel }: Actions) {
+export function exportDialog(design: OpenDesign, view: ExportView, actions: Actions) {
+  const { choose, download, cancel, save } = actions;
   const { source, format, bodies, unit, detail, made } = view;
   const ready = typeof source === "object";
   return html`
@@ -134,11 +144,17 @@ export function exportDialog(design: OpenDesign, view: ExportView, { choose, dow
             ${list("cad-editor-export-detail", "Mesh detail", details, detail, (value) => choose({ detail: value }))}
           </div>`
     }
-    ${notice(design, view)}
+    ${notice(design, view)}${save?.form ?? nothing}
     <div class="cad-editor-export-actions">
       <button type="button" data-action="primary" ?disabled=${typeof made !== "object"} @click=${download}>
         Download
       </button>
+      ${
+        save
+          ? html`<button type="button" data-action="secondary"
+              ?disabled=${typeof made !== "object" || save.isSaving} @click=${save.start}>Save to project</button>`
+          : nothing
+      }
       <button type="button" data-action="secondary" @click=${cancel}>Cancel</button>
     </div>`;
 }

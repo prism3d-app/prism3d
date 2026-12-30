@@ -7,10 +7,10 @@ async function ready(page: Page) {
 }
 
 /** A 48 by 28 mm plate, 10 mm thick, made with the keyboard. */
-async function plate(page: Page) {
+async function plate(page: Page, address = "/workspace/cad") {
   await userSession(page);
   await page.setViewportSize({ width: 1024, height: 720 });
-  await page.goto("/workspace/cad");
+  await page.goto(address);
   await page.getByRole("button", { name: "Blank design" }).click();
   await ready(page);
   await page.getByRole("button", { name: "Sketch", exact: true }).press("Enter");
@@ -114,4 +114,33 @@ test("STEP has no mesh choices, needs a body, and holds one solid", async ({ pag
   const text = step.bytes.toString();
   expect(text.startsWith("ISO-10303-21;")).toBe(true);
   expect(text.match(/MANIFOLD_SOLID_BREP\(/g)).toHaveLength(1);
+});
+
+test("the keyboard saves the export of a design in a project to that project", async ({ page }, info) => {
+  await plate(page, "/workspace/cad?projects=stand-in");
+  await page.getByRole("button", { name: "Save", exact: true }).press("Enter");
+  const saving = page.getByRole("dialog", { name: "Save design" });
+  await saving.getByRole("textbox", { name: "Design name" }).fill("Sensor case");
+  await saving.getByRole("button", { name: "Save to project" }).press("Enter");
+  await expect(saving).toHaveCount(0);
+
+  const dialog = await exporting(page);
+  await expect(dialog.getByText("Sensor case.cad · Weather station · Revision 1")).toBeVisible();
+  await expect(dialog.getByText("Save the design to a project before exporting to Library.")).toHaveCount(0);
+  const save = dialog.getByRole("button", { name: "Save to project" });
+  await expect(dialog.getByRole("button")).toHaveText(["3MF", "STL", "STEP", "Download", "Save to project", "Cancel"]);
+  await expect(save).toBeEnabled();
+  await save.press("Enter");
+  await expect(dialog.getByRole("status")).toHaveText("Saved Sensor case.3mf to Weather station as revision 1.");
+  await expect(save).toBeEnabled();
+  await info.attach("Export design, saved to project", { body: await page.screenshot(), contentType: "image/png" });
+
+  // Another format is another file, so what was said about the last one goes.
+  await dialog.getByRole("button", { name: "STEP" }).press("Enter");
+  await expect(dialog.getByRole("status")).toHaveCount(0);
+  await expect(save).toBeEnabled();
+  await save.press("Enter");
+  await expect(dialog.getByRole("status")).toHaveText("Saved Sensor case.step to Weather station as revision 1.");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
 });

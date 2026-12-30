@@ -6,7 +6,7 @@ import { bezierCurve } from "../engine/bezier";
 import type { ArcCurve, BezierCurve, Flat, Plane, Profile } from "../engine/engine";
 import { SAME } from "../engine/outline";
 import { type LineCurve, usableLine } from "../engine/profile";
-import { type LineSegment, lineEnd, MAX_LINE_SEGMENTS } from "./line";
+import { invalidLineConstraint, type LineSegment, lineEnd, MAX_LINE_SEGMENTS, readLineSegment } from "./line";
 import { type CornerRound, readRounds, roundedCurves } from "./round";
 
 type ArcSegment<T> = {
@@ -109,12 +109,12 @@ function finishLoop(curves: PathCurve[], item: string) {
 }
 
 function readSegment(segment: PathSegment<string>, values: Values): PathSegment<number> | undefined {
-  if (segment.kind === "bezier") return readBezier(segment, values);
   if (segment.kind === "line") {
-    const length = evaluate(segment.length, "length", values);
-    const angle = evaluate(segment.angle, "angle", values);
-    return length.ok && angle.ok ? { ...segment, length: length.value, angle: angle.value } : undefined;
+    const line = readLineSegment(segment, values);
+    return line && { ...line, kind: "line" };
   }
+  if (invalidLineConstraint(segment)) return undefined;
+  if (segment.kind === "bezier") return readBezier(segment, values);
   const radius = evaluate(segment.radius, "length", values);
   const start = evaluate(segment.start, "angle", values);
   const sweep = evaluate(segment.sweep, "angle", values);

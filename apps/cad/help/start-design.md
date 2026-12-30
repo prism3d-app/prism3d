@@ -50,6 +50,21 @@ Start a sketch on a base plane, then choose **Circle** in the drawing tools. Pic
 
 Choose the sketch in **Steps** to see it again. You can continue an open chain or close it after reopening. **Extrude** and **Cut** require a closed outline with no crossings or overlaps. This tool does not edit individual lines once placed.
 
+### Keep a line horizontal or vertical
+
+With **Suggest constraints** on, a line close to either axis offers **Horizontal** or **Vertical**.
+Shift-click the endpoint, or choose **Accept Horizontal and place** or **Accept Vertical and place**
+to keep the suggested direction.
+**Place line**, Enter in a field, or clicking the endpoint places the line without adding the
+suggested constraint. Turning suggestions off keeps any length or angle you typed.
+
+A typed angle already controls the direction. If CAD reports a conflict, clear **Angle** before
+accepting the suggestion, or keep your angle and choose **Place line**. A typed length such as
+`span` can still drive the line along its axis.
+
+To release a direction, choose **Remove** beside the line's constraint, then **Finish sketch**.
+The line stays where it is. You can also do this after reopening the sketch or continuing with an arc.
+
 ## Draw a center arc
 
 Choose **Center arc** in the sketch drawing tools. Pick the center and a start point on the rim,
@@ -421,7 +436,7 @@ Export writes the bodies of a design as a file other programs can open. The desi
 2. Choose the **Format**. CAD starts on 3MF, and after that on the format you downloaded last in this browser.
 3. Under **Bodies**, choose **All bodies** or only the ones you want. The file needs at least one.
 4. For 3MF and STL, choose the **Units** and the **Mesh detail**. **Fine** follows round surfaces most closely and makes the largest file. **Coarse** makes the smallest. STEP needs neither, because it isn't made of triangles.
-5. Choose **Download**. The file takes the design's name.
+5. Choose **Download**, or **Save to project** to keep the file in Library. Either way the file takes the design's name.
 
 The formats differ in what they keep:
 
@@ -432,6 +447,10 @@ The formats differ in what they keep:
 CAD makes the file as soon as you choose, so **Download** can take a moment to become available for a large design.
 
 If CAD says a mesh **isn’t watertight**, the triangles of that body don't close completely. You can still download the file, but a slicer may leave gaps or refuse it. Try another **Mesh detail** first.
+
+**Save to project** puts the file in the same project as the design, and the dialog says which revision it became. The first export in a format starts a new file beside the design. After that, a file of the same name gets a new revision, so `Sensor case.3mf` keeps one history however often you export it. In Library, each of those revisions says which revision of the design it was made from, and with which mesh detail, units and bodies. The dialog stays open, so you can save another format or download the same file.
+
+**Save to project** is there only for a design that is saved to a project. For a design that is only in this browser, choose **Save** first.
 
 A design that has **Unsaved changes** exports its last saved revision, not what you see. The dialog says **Last saved result** and the revision number, and CAD opens that revision from Library first. Choose **Save revision** before you export if you want your changes in the file. A design that was never saved exports what you see.
 
