@@ -4,7 +4,7 @@ import type { Units } from "../../design/design";
 import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
 import type { Plane } from "../../engine/engine";
 import type { SketchInput } from "../../sketch/sketch";
-import { type Field, type Shape, type SizedInput, sizeIn, tools } from "./sketch-input";
+import { type Field, type SizedInput, sizeIn, type Tool, tools } from "./sketch-input";
 import { planeAxes, planes } from "./sketch-sheet";
 
 const fields = {
@@ -14,12 +14,7 @@ const fields = {
   polygon: ["x", "y", "sides", "radius", "angle"],
 } as const;
 
-export function drawTools(
-  active: Shape,
-  choose: (shape: Shape) => void,
-  pending: boolean,
-  available: readonly Shape[],
-) {
+export function drawTools(active: Tool, choose: (shape: Tool) => void, pending: boolean, available: readonly Tool[]) {
   return html`<div class="cad-editor-sketch-actions" role="group" aria-label="Draw tools">
     ${available.map(
       (shape) => html`
@@ -30,11 +25,11 @@ export function drawTools(
 }
 
 export function drawingMode(
-  shape: Shape | undefined,
-  change: ((shape: Shape) => void) | undefined,
+  shape: Tool | undefined,
+  change: ((shape: Tool) => void) | undefined,
   pending: boolean,
   cancel: () => void,
-  available: readonly Shape[],
+  available: readonly Tool[],
 ) {
   return html`
     ${shape && change ? drawTools(shape, change, pending, available) : nothing}

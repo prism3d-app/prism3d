@@ -14,7 +14,7 @@ import type { RoundDraft } from "./round-draft";
 import { roundWorkspace } from "./round-workspace";
 import { choosePlane, confirmFace, drawingStatus } from "./sketch-controls";
 import { type FaceChoice, type FaceOutline, faceOutline, pickedFace, selectedFlatFace } from "./sketch-face";
-import { emptySketch, type Shape, sizingIssue, sketchCommand, unitInput } from "./sketch-input";
+import { emptySketch, sizingIssue, sketchCommand, type Tool, unitInput } from "./sketch-input";
 import { changeTool, type Drawing, drawing, sketchToolRow } from "./sketch-mode";
 import { type Draft, drawWorkspace, placing, type SketchDraft, sizedActions } from "./sketch-workspace";
 import "./sketch.css";
@@ -127,7 +127,7 @@ export class CadSketch {
     this.#begin(open, emptySketch("rectangle", mode.plane));
   };
 
-  #tool = (shape: Shape) => {
+  #tool = (shape: Tool) => {
     const draft = this.#drawing;
     const next = draft && changeTool(draft, shape);
     if (next) this.#show(next.mode, next.focus);

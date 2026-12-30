@@ -5,12 +5,12 @@ import { readSketch, type SketchInput } from "../../sketch/sketch";
 import { finishFocus, lineSizeFocus, lineStartFocus } from "./line-actions";
 import { blankLineFields, canExtend, emptyLine, type LineDraft, lineIn } from "./line-draft";
 import { pathField, pathFinish, pathStart } from "./path-actions";
-import { convertLine, emptyPath, type PathDraft, resetPath } from "./path-draft";
+import { convertLine, emptyPath, type PathDraft, type PathTool, resetPath } from "./path-draft";
 import { type RoundDraft, startRound } from "./round-draft";
 import { roundTool } from "./round-workspace";
 import { drawingMode } from "./sketch-controls";
 import type { FaceOutline } from "./sketch-face";
-import { emptySketch, type Shape } from "./sketch-input";
+import { emptySketch, type Tool } from "./sketch-input";
 import { sheetArea } from "./sketch-sheet";
 import type { Draft } from "./sketch-workspace";
 
@@ -28,11 +28,17 @@ function linePlacement(mode: LineDraft): Placed {
   return { mode, focus: canExtend(mode) && lineIn(mode) ? lineSizeFocus : finishFocus };
 }
 
-export function drawing(open: OpenDesign, input: SketchInput, outline?: FaceOutline, step?: Step): Placed {
+export function drawing(
+  open: OpenDesign,
+  input: SketchInput,
+  outline?: FaceOutline,
+  step?: Step,
+  tool: PathTool = "arc",
+): Placed {
   const shared = drawingBase(open, input, outline, step);
   if (input.shape === "path") {
     return {
-      mode: { ...shared, phase: "path", input, tool: "arc", fields: {} },
+      mode: { ...shared, phase: "path", input, tool, fields: {} },
       focus: step ? pathFinish : pathStart,
     };
   }
@@ -44,15 +50,19 @@ export function drawing(open: OpenDesign, input: SketchInput, outline?: FaceOutl
   return { mode: { ...shared, phase: "draw", input, placed: !!step }, focus };
 }
 
-const all: readonly Shape[] = ["rectangle", "circle", "line", "path", "slot", "polygon"];
-const pathTools: readonly Shape[] = ["line", "path"];
+const all: readonly Tool[] = ["rectangle", "circle", "line", "path", "curve", "slot", "polygon"];
+const pathTools: readonly Tool[] = ["line", "path", "curve"];
+/** The tools that add a segment to a path, and the kind of segment each one adds. */
+const segmentTools = { line: "line", path: "arc", curve: "bezier" } as const;
+const toolNames = { line: "line", arc: "path", bezier: "curve" } as const;
+const addsSegment = (tool: Tool): tool is keyof typeof segmentTools => Object.hasOwn(segmentTools, tool);
 
 function canConvertLine({ input, step }: LineDraft) {
   // Only the current format can save an open line chain as a mixed path.
   return !input.close && (!step || step.version >= 5);
 }
 
-export function drawingTools(draft: Drawing | undefined): readonly Shape[] {
+export function drawingTools(draft: Drawing | undefined): readonly Tool[] {
   if (!draft) return [];
   if (draft.phase === "path") return draft.input.close ? [] : pathTools;
   if (draft.phase === "line" && draft.input.segments.length) {
@@ -63,7 +73,7 @@ export function drawingTools(draft: Drawing | undefined): readonly Shape[] {
 
 export function sketchToolRow(
   draft: Drawing | undefined,
-  switchTool: (shape: Shape) => void,
+  switchTool: (shape: Tool) => void,
   cancel: () => void,
   openRound: (mode: RoundDraft) => void,
 ) {
@@ -73,28 +83,26 @@ export function sketchToolRow(
   return html`${row}${round ? roundTool(() => openRound(round)) : nothing}`;
 }
 
-const activeTool = (draft: Drawing | undefined) =>
-  draft?.phase === "path" && draft.tool === "line" ? "line" : draft?.input.shape;
+const activeTool = (draft: Drawing | undefined): Tool | undefined =>
+  draft?.phase === "path" ? toolNames[draft.tool] : draft?.input.shape;
 
-function retargetPath(draft: PathDraft, shape: Shape): Placed {
-  const tool = shape === "line" ? "line" : "arc";
+function retargetPath(draft: PathDraft, tool: PathTool): Placed {
   const mode = { ...resetPath(draft), tool } as const;
   return { mode, focus: draft.input.x ? pathField(mode) : pathStart };
 }
 
-export function changeTool(draft: Drawing, shape: Shape): Placed | undefined {
+export function changeTool(draft: Drawing, shape: Tool): Placed | undefined {
   if (draft.pending || activeTool(draft) === shape || !drawingTools(draft).includes(shape)) return undefined;
-  if (draft.phase === "path") return retargetPath(draft, shape);
-  if (draft.phase === "line" && shape === "path" && draft.input.segments.length) {
-    return {
-      mode: { ...draft, phase: "path", input: convertLine(draft.input), tool: "arc", fields: {} },
-      focus: "#cad-path-radius",
-    };
+  const tool = addsSegment(shape) ? segmentTools[shape] : undefined;
+  if (draft.phase === "path" && tool) return retargetPath(draft, tool);
+  if (draft.phase === "line" && tool && tool !== "line" && draft.input.segments.length) {
+    const mode = { ...draft, phase: "path", input: convertLine(draft.input), tool, fields: {} } as const;
+    return { mode, focus: pathField(mode) };
   }
-  return drawing(draft.open, newSketch(shape, draft.input), draft.outline);
+  return drawing(draft.open, newSketch(shape, draft.input), draft.outline, undefined, tool);
 }
 
-function newSketch(shape: Shape, { plane, face }: SketchInput) {
-  if (shape === "path") return emptyPath(plane, face);
+function newSketch(shape: Tool, { plane, face }: SketchInput) {
+  if (shape === "path" || shape === "curve") return emptyPath(plane, face);
   return shape === "line" ? emptyLine(plane, face) : emptySketch(shape, plane, face);
 }

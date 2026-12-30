@@ -1,7 +1,8 @@
 import type { Sight, Vector } from "@prism3d/shared/viewport";
 import type { SketchFrame } from "../../build/build-step";
 import { pointOnArc } from "../../engine/arc";
-import type { ArcCurve } from "../../engine/engine";
+import { bezierReach, bezierSamples } from "../../engine/bezier";
+import type { ArcCurve, BezierCurve } from "../../engine/engine";
 import { directionOf, onPlane } from "../../engine/outline";
 import { along } from "../../section/plane";
 import type { SketchShape } from "../../sketch/sketch";
@@ -21,19 +22,31 @@ function arcInterior(arc: ArcCurve, pixelsPerMm: number) {
   return Array.from({ length: segments - 1 }, (_, index) => pointOnArc(arc, (index + 1) / segments));
 }
 
+function bezierInterior(curve: BezierCurve, pixelsPerMm: number) {
+  // Segments no longer than the square root of twice the length bend less than a quarter pixel.
+  const segments = Math.min(MAX_ARC_SEGMENTS, Math.max(2, Math.ceil(Math.sqrt(2 * bezierReach(curve) * pixelsPerMm))));
+  return bezierSamples(curve, segments).slice(1, -1);
+}
+
+/** Points along a curve between its ends, close enough to draw it. A line has none. */
+function interior(curve: { readonly kind: "line" } | ArcCurve | BezierCurve, pixelsPerMm: number) {
+  if (curve.kind === "line") return [];
+  return curve.kind === "arc" ? arcInterior(curve, pixelsPerMm) : bezierInterior(curve, pixelsPerMm);
+}
+
 function crossesRay([ax, ay]: Corner, [bx, by]: Corner, [x, y]: Corner) {
   // A ray to the right toggles once per crossing; the half-open interval counts a vertex only once.
   return ay > y !== by > y && x < ax + ((bx - ax) * (y - ay)) / (by - ay);
 }
 
-function oddArcCrossings(arc: ArcCurve, point: Corner, pixelsPerMm: number) {
-  let previous = arc.from;
+function oddCrossings(curve: ArcCurve | BezierCurve, point: Corner, pixelsPerMm: number) {
+  let previous = curve.from;
   let odd = false;
-  for (const vertex of arcInterior(arc, pixelsPerMm)) {
+  for (const vertex of interior(curve, pixelsPerMm)) {
     odd = odd !== crossesRay(previous, vertex, point);
     previous = vertex;
   }
-  return odd !== crossesRay(previous, arc.to, point);
+  return odd !== crossesRay(previous, curve.to, point);
 }
 
 export function inside(shape: SketchShape, point: Corner, pixelsPerMm = 1) {
@@ -41,7 +54,7 @@ export function inside(shape: SketchShape, point: Corner, pixelsPerMm = 1) {
     if ("open" in shape && shape.open) return false;
     return shape.curves.reduce((odd, curve) => {
       const crossedOddTimes =
-        curve.kind === "arc" ? oddArcCrossings(curve, point, pixelsPerMm) : crossesRay(curve.from, curve.to, point);
+        curve.kind === "line" ? crossesRay(curve.from, curve.to, point) : oddCrossings(curve, point, pixelsPerMm);
       return odd !== crossedOddTimes;
     }, false);
   }
@@ -68,9 +81,7 @@ function center(shape: SketchShape): Corner {
 
 function outline(shape: SketchShape, pixelsPerMm: number): readonly Corner[] {
   if ("curves" in shape) {
-    return shape.curves.flatMap((curve) =>
-      curve.kind === "arc" ? [curve.from, ...arcInterior(curve, pixelsPerMm)] : [curve.from],
-    );
+    return shape.curves.flatMap((curve) => [curve.from, ...interior(curve, pixelsPerMm)]);
   }
   const { x, y } = shape;
   if (shape.shape === "rectangle") {

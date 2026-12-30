@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { arcCurve } from "../../engine/arc";
+import { bezierCurve } from "../../engine/bezier";
 import type { Profile } from "../../engine/engine";
 import { SketchLines, sketchLines } from "../sketch-lines";
 
@@ -62,4 +63,15 @@ test("an excess outline does not grow the drawing past its line budget", () => {
   const dense: Profile = { plane: "xy", offset: 0, curves: Array.from({ length: 128 }, () => circle) };
   const sketches = new Map(Array.from({ length: 30 }, (_, at) => [`dense-${at}`, dense]));
   expect(new SketchLines().draw(sketches).size).toBe(20);
+});
+
+test("a curve is drawn through its own points from one exact end to the other", () => {
+  const curve = bezierCurve("curve", [0, 0], [0, 10], [10, 10], [10, 0]);
+  if (!curve) throw new Error("Expected a usable curve");
+  const lines = sketchLines({ plane: "xy", offset: 2, open: true, curves: [curve] });
+  if (!lines) throw new Error("Expected drawn segments");
+  expect(lines).toHaveLength(48 * 6);
+  expect(lines.slice(0, 3)).toEqual(new Float32Array([0, 0, 2]));
+  expect(lines.slice(-3)).toEqual(new Float32Array([10, 0, 2]));
+  expect(lines.slice(24 * 6, 24 * 6 + 3)).toEqual(new Float32Array([5, 7.5, 2]));
 });

@@ -2,12 +2,15 @@ import type { Design, Step, Units } from "../../design/design";
 import { unit } from "../../design/formula/quantity";
 import type { FaceReference } from "../../design/references";
 import type { Plane } from "../../engine/engine";
+import { BEZIER_SKETCH_VERSION } from "../../sketch/path";
 import { MAX_POLYGON_SIDES, MIN_POLYGON_SIDES } from "../../sketch/polygon";
 import { ROUND_SKETCH_VERSION } from "../../sketch/round";
 import { type SketchInput, writeSketchInput } from "../../sketch/sketch";
 
 export type Corner = readonly [x: number, y: number];
 export type Shape = SketchInput["shape"];
+/** A path is drawn with one tool for each kind of segment. */
+export type Tool = Shape | "curve";
 export type SizedInput = Exclude<SketchInput, { shape: "line" | "path" }>;
 export type LineInput = Extract<SketchInput, { shape: "line" }>;
 export type Field = "x" | "y" | "width" | "height" | "diameter" | "spacing" | "angle" | "sides" | "radius";
@@ -23,12 +26,19 @@ export const tools = {
   slot: "Slot",
   line: "Line",
   path: "Center arc",
+  curve: "Bézier curve",
 } as const;
+
+/** The first sketch version that can save what was drawn. */
+function neededVersion(input: SketchInput) {
+  if (input.shape === "path" && input.segments.some(({ kind }) => kind === "bezier")) return BEZIER_SKETCH_VERSION;
+  return "rounds" in input && input.rounds?.length ? ROUND_SKETCH_VERSION : 0;
+}
 
 export function sketchCommand(input: SketchInput, design: Design, step?: Step) {
   if (step) {
-    if (step.version < ROUND_SKETCH_VERSION && "rounds" in input && input.rounds?.length)
-      return { type: "step.change", step: step.id, version: ROUND_SKETCH_VERSION, input: writeSketchInput(input) };
+    const version = neededVersion(input);
+    if (step.version < version) return { type: "step.change", step: step.id, version, input: writeSketchInput(input) };
     return { type: "step.change", step: step.id, input: writeSketchInput(input, step) };
   }
   const names = new Set(design.steps.map(({ name }) => name));

@@ -10,12 +10,19 @@ import {
   resetPath,
   resolved,
 } from "./path-draft";
-import { pathPlacement, radialFields } from "./path-placement";
+import { pathPlacement, stagedPick } from "./path-placement";
 import { type Corner, withUnit } from "./sketch-input";
 
 export const pathStart = ".cad-editor-sketch-sheet";
 export const pathFinish = ".cad-editor-sketch-confirm";
-export const pathField = ({ tool }: PathDraft) => (tool === "arc" ? "#cad-path-radius" : "#cad-path-length");
+const firstField = { arc: "radius", line: "length", bezier: "startHandleX" } as const;
+export const pathField = ({ tool }: PathDraft) => `#cad-path-${firstField[tool]}`;
+
+const placementIssues = {
+  arc: "Enter a positive radius and a nonzero sweep smaller than 360°, or pick another point.",
+  line: "Enter a positive length and an angle, or pick a different endpoint.",
+  bezier: "Enter or pick both handles and an end that is away from the start.",
+} as const;
 
 const hasPendingPlacement = (draft: PathDraft) =>
   draft.edit || draft.radial || draft.hover || draft.issue || Object.keys(draft.fields).length;
@@ -42,11 +49,7 @@ export function pathActions(
     if (!draft.input.x) return placeCenter(draft, show);
     const made = pathPlacement(draft, point ?? draft.hover);
     if (!made) {
-      const issue =
-        draft.tool === "arc"
-          ? "Enter a positive radius and a nonzero sweep smaller than 360°, or pick another point."
-          : "Enter a positive length and an angle, or pick a different endpoint.";
-      show({ ...draft, issue }, pathField(draft));
+      show({ ...draft, issue: placementIssues[draft.tool] }, pathField(draft));
       return;
     }
     const issue = made.input.close && profileIssue(made.shape);
@@ -61,10 +64,11 @@ export function pathActions(
       const draft = current();
       if (!draft || !canPlace(draft) || draft.edit) return;
       if (!draft.input.x) show(resetPath(draft, atAnchor(draft.input, point)), pathField(draft));
-      else if (draft.tool === "arc" && !draft.radial) {
-        const fields = radialFields(draft, point);
-        if (fields) show({ ...draft, fields, radial: true, hover: undefined, issue: undefined }, "#cad-path-sweep");
-      } else place(point);
+      else {
+        const staged = stagedPick(draft, point);
+        if (staged === undefined) place(point);
+        else if (staged) show({ ...draft, ...staged.change, hover: undefined, issue: undefined }, staged.focus);
+      }
     },
     close() {
       const draft = current();
@@ -78,15 +82,13 @@ export function pathActions(
     edit(id: string) {
       const draft = current();
       if (!draft || draft.pending) return;
-      const arc = draft.input.segments.find((item) => item.id === id);
-      if (arc?.kind === "arc") {
-        const { radius, start, sweep } = arc;
-        const center = draft.input.segments[0] === arc ? { x: draft.input.x, y: draft.input.y } : {};
-        show(
-          { ...resetPath(draft), tool: "arc", edit: id, fields: { ...center, radius, start, sweep } },
-          "#cad-path-radius",
-        );
-      }
+      const segment = draft.input.segments.find((item) => item.id === id);
+      if (!segment || segment.kind === "line") return;
+      const { kind: tool, id: _, ...values } = segment;
+      // The first segment also owns where the path starts.
+      const anchor = draft.input.segments[0] === segment ? { x: draft.input.x, y: draft.input.y } : {};
+      const mode = { ...resetPath(draft), tool, edit: id, fields: { ...anchor, ...values } };
+      show(mode, pathField(mode));
     },
     field(field: PathField, value: string) {
       const draft = current();

@@ -80,7 +80,7 @@ describe("a profile with curves", () => {
     expect(profileIssue({ curves: [arch, weave] })).toBe("crossing");
     const sweep = arcCurve("sweep", [5, -5], Math.hypot(5, 5), 45, 90);
     if (!sweep) throw new Error("Expected a usable arc");
-    const hook = bezier("hook", sweep.to, [-4, 12], [14, 12], sweep.from);
+    const hook = bezier("hook", sweep.to, [3, 12], [7, -12], sweep.from);
     expect(profileIssue({ curves: [sweep, hook] })).toBe("crossing");
   });
 

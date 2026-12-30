@@ -1,12 +1,13 @@
 import { html, nothing } from "lit";
 import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
 import { profileIssue } from "../../engine/profile";
+import { BEZIER_FIELDS } from "../../sketch/path";
 import { outlineIssues } from "./line-workspace";
 import type { pathActions } from "./path-actions";
 import { canClosePath, canPlace, type PathDraft, type PathField, resolved } from "./path-draft";
 import { limitReached, pathPlacement } from "./path-placement";
 import { positionStart, startCursor } from "./sketch-cursor";
-import { sketchSheet } from "./sketch-sheet";
+import { type Segment, sketchSheet } from "./sketch-sheet";
 
 type Actions = ReturnType<typeof pathActions>;
 const names = {
@@ -17,13 +18,22 @@ const names = {
   sweep: "Sweep",
   length: "Length",
   angle: "Angle",
+  startHandleX: "First handle X",
+  startHandleY: "First handle Y",
+  endHandleX: "Second handle X",
+  endHandleY: "Second handle Y",
+  endX: "End X",
+  endY: "End Y",
 };
-const fields = { arc: ["radius", "start", "sweep"], line: ["length", "angle"], center: ["x", "y"] } as const;
-const heading = (draft: PathDraft) => (draft.tool === "arc" ? "Center arc" : "Line");
+const anchor = ["x", "y"] as const;
+const fields = { arc: ["radius", "start", "sweep"], line: ["length", "angle"], bezier: BEZIER_FIELDS } as const;
+const headings = { arc: "Center arc", line: "Line", bezier: "Bézier curve" } as const;
+const kinds = { arc: "arc", line: "line", bezier: "curve" } as const;
+const heading = (draft: PathDraft) => headings[draft.tool];
 
 function field(draft: PathDraft, name: PathField, actions: Actions) {
   const angle = name === "start" || name === "sweep" || name === "angle";
-  const label = draft.tool === "line" && (name === "x" || name === "y") ? `Start ${name.toUpperCase()}` : names[name];
+  const label = draft.tool !== "arc" && (name === "x" || name === "y") ? `Start ${name.toUpperCase()}` : names[name];
   return html`<label class="cad-editor-inspection-field">${label}
     <input class="cad-editor-inspection-input" id=${`cad-path-${name}`} type="text" autocomplete="off"
       maxlength=${MAX_FORMULA_LENGTH} placeholder=${angle ? "deg" : draft.base.design.units}
@@ -36,25 +46,27 @@ function field(draft: PathDraft, name: PathField, actions: Actions) {
 
 function hint(draft: PathDraft) {
   if (draft.pending) return "Finishing sketch…";
-  if (draft.edit) return "Change the arc’s values, then update it. Finish sketch saves the changes.";
+  if (draft.edit) return `Change the ${kinds[draft.tool]}’s values, then update it. Finish sketch saves the changes.`;
   if (draft.input.close) return "The outline is closed.";
   if (limitReached(draft)) return "This chain has reached the segment limit.";
   if (!draft.input.x)
     return "Pick the first point or enter its exact coordinates. On the canvas, use the arrows, then Enter.";
   if (draft.tool === "line") return "Pick the next endpoint, or enter a length and angle.";
+  if (draft.tool === "bezier")
+    return "Pick the first handle, the second handle, then the end. Or enter their exact positions.";
   if (draft.radial) return "Pick the endpoint or enter a sweep. Positive sweeps go counterclockwise.";
   if (draft.input.segments.length)
     return "Pick the center of the next arc, or enter its radius, start angle, and sweep.";
   return "Pick the start point, or enter the radius, start angle, and sweep.";
 }
 
-function arcEdits(draft: PathDraft, actions: Actions) {
-  const arcs = draft.input.segments.filter(({ kind }) => kind === "arc");
-  return arcs.length
-    ? html`<div class="cad-editor-sketch-actions" role="group" aria-label="Edit arcs">
-    ${arcs.map(
+function curveEdits(draft: PathDraft, actions: Actions, kind: "arc" | "bezier") {
+  const curves = draft.input.segments.filter((segment) => segment.kind === kind);
+  return curves.length
+    ? html`<div class="cad-editor-sketch-actions" role="group" aria-label=${`Edit ${kinds[kind]}s`}>
+    ${curves.map(
       ({ id }, at) => html`<button type="button" class="chip" aria-pressed=${draft.edit === id}
-      ?disabled=${draft.pending} @click=${() => actions.edit(id)}>Edit arc ${at + 1}</button>`,
+      ?disabled=${draft.pending} @click=${() => actions.edit(id)}>Edit ${kinds[kind]} ${at + 1}</button>`,
     )}
   </div>`
     : nothing;
@@ -65,11 +77,11 @@ function placement(draft: PathDraft, actions: Actions) {
     return html`
     <div class="cad-editor-sketch-fields">${field(draft, "x", actions)}${field(draft, "y", actions)}</div>
     <button type="submit" data-action="primary">${draft.tool === "arc" ? "Use center" : "Use start"}</button>`;
-  const names = draft.fields.x !== undefined ? [...fields.center, ...fields.arc] : fields[draft.tool];
+  const names = draft.fields.x !== undefined ? [...anchor, ...fields[draft.tool]] : fields[draft.tool];
   return html`
     <div class="cad-editor-sketch-fields">${names.map((name) => field(draft, name, actions))}</div>
     <div class="cad-editor-sketch-actions">
-      <button type="submit" data-action="primary">${draft.edit ? "Update arc" : draft.tool === "arc" ? "Place arc" : "Place line"}</button>
+      <button type="submit" data-action="primary">${draft.edit ? "Update" : "Place"} ${kinds[draft.tool]}</button>
       <button type="button" data-action="secondary" @click=${actions.cancel}>Cancel</button>
     </div>`;
 }
@@ -96,7 +108,7 @@ function pathCard(draft: PathDraft, actions: Actions, shape: ReturnType<typeof r
       ${issue ? html`<p role="status" class="cad-editor-sketch-note" data-outline=${issue}>${outlineIssues[issue]}</p>` : nothing}
       ${canPlace(draft) ? placement(draft, actions) : nothing}
       ${draft.issue ? html`<p role="alert" class="cad-editor-sketch-error">${draft.issue}</p>` : nothing}
-      ${arcEdits(draft, actions)}
+      ${curveEdits(draft, actions, "arc")}${curveEdits(draft, actions, "bezier")}
       ${finishControls(draft, actions, closing)}
     </form>`;
 }
@@ -108,6 +120,12 @@ function finishControls(draft: PathDraft, actions: Actions, closing: boolean) {
     <button type="button" class="cad-editor-sketch-confirm" data-action="primary"
       ?disabled=${draft.pending || !!draft.edit} @click=${actions.finish}>Finish sketch</button>
   </div>`;
+}
+
+/** Show the control polygon of the curve being placed or changed. */
+function handlesOf(draft: PathDraft, shape: ReturnType<typeof resolved>, preview: Segment | undefined) {
+  const curve = draft.edit ? shape?.curves.find(({ item }) => item === draft.edit) : preview;
+  return curve?.kind === "bezier" ? curve : undefined;
 }
 
 function pathCanvas(draft: PathDraft, actions: Actions, shape: ReturnType<typeof resolved>, closing: boolean) {
@@ -123,6 +141,7 @@ function pathCanvas(draft: PathDraft, actions: Actions, shape: ReturnType<typeof
     corner: findingStart ? startCursor(draft) : (shape?.curves.at(-1)?.to ?? (shape && [shape.x, shape.y])),
     pending: false,
     previewLine: preview,
+    handles: handlesOf(draft, shape, preview),
     close: closing ? actions.close : undefined,
     keyboard: findingStart ? (event) => positionStart(draft, actions, event) : undefined,
     sizeOnRelease: false,

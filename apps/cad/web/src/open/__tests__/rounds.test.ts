@@ -61,7 +61,7 @@ test("a closed rounded path replays its original formulas and extrudes named pla
     await view(copy, 1, [solid]);
     const step = copy.shown.state.design.steps[0];
     if (!step) throw new Error("Expected a reopened path");
-    expect(step).toMatchObject({ id, type: "sketch", version: 8 });
+    expect(step).toMatchObject({ id, type: "sketch", version: 9 });
     expect(sketchInputOf(step)).toEqual(rounded);
     await expectVolume(copy, 1, 300 - 27 * (1 - Math.PI / 4));
     expect(sideNames(copy)).toEqual(
