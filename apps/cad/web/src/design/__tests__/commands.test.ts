@@ -174,6 +174,23 @@ describe("steps", () => {
     expect(changed.steps[1]).toEqual({ ...step, name: "Base", input: { ...step.input, height: "9 mm" } });
   });
 
+  test("upgrade explicitly with replacement input, keeping the step ID and undo restoring its format", () => {
+    const step = plate.steps[1];
+    if (!step) throw new Error("Missing test step");
+    const old = { ...step, version: 1, input: { from: input.from, height: input.height } };
+    const design = { ...plate, steps: [plate.steps[0], old].filter((entry) => entry !== undefined) };
+    const history = open(design);
+    const change = { type: "step.change", step: block, version: 2, input } as const;
+    expect(send(history, change)).toEqual({ ok: true, value: [] });
+    expect(history.state.design.steps[1]).toEqual({ ...old, version: 2, input });
+    history.undo();
+    expect(history.state.design.steps[1]).toEqual(old);
+    expect(refusal({ ...change, input: undefined }, design)).toEqual({ code: "invalid", field: "version" });
+    expect(refusal({ ...change, version: 3 }, design)).toEqual({ code: "invalid", field: "version" });
+    expect(refusal({ ...change, input: old.input }, design)).toEqual({ code: "invalid", field: "input.result" });
+    expect(refusal({ ...change, version: 1 })).toEqual({ code: "invalid", field: "version" });
+  });
+
   test("are saved the same whatever order their fields were sent in", () => {
     const shuffled = { result: "join", height: "4 mm", from: { step: outline, kind: "step" } };
     const sent = after({ ...raise, id: "s_same", input });

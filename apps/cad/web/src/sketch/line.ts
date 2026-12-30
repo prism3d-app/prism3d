@@ -1,9 +1,10 @@
 import type { Design } from "../design/design";
 import { evaluate } from "../design/formula/evaluate";
 import { parameterValues } from "../design/formula/parameters";
-import type { Flat, Plane, Profile } from "../engine/engine";
+import type { ArcCurve, Flat, Plane, Profile } from "../engine/engine";
 import { SAME } from "../engine/outline";
 import { type LineCurve, usableLine } from "../engine/profile";
+import { type CornerRound, readRounds, roundedCurves } from "./round";
 
 export type LineSegment<T> = { readonly id: string; readonly length: T; readonly angle: T };
 
@@ -16,10 +17,11 @@ export type LineAt<T> = {
   readonly segments: readonly LineSegment<T>[];
   /** Explicitly close the chain. This is the ID of the closing line if one is needed. */
   readonly close?: string;
+  readonly rounds?: readonly CornerRound<T>[];
 };
 
 export type LineShape = Pick<LineAt<number>, "shape" | "plane" | "x" | "y"> &
-  Pick<Profile, "open"> & { readonly curves: readonly LineCurve[] };
+  Pick<Profile, "open"> & { readonly curves: readonly (LineCurve | ArcCurve)[] };
 
 export const MAX_LINE_SEGMENTS = 128;
 const cardinals: readonly Flat[] = [
@@ -40,7 +42,7 @@ export function lineEnd(from: Flat, length: number, angle: number): Flat | undef
   return usableLine(from, to) ? to : undefined;
 }
 
-export function lineShape({ shape, plane, x, y, segments, close }: LineAt<number>): LineShape | undefined {
+export function lineShape({ shape, plane, x, y, segments, close, rounds }: LineAt<number>): LineShape | undefined {
   const start: Flat = [x, y];
   const curves: LineCurve[] = [];
   let from = start;
@@ -54,7 +56,9 @@ export function lineShape({ shape, plane, x, y, segments, close }: LineAt<number
   // that chain must not add a zero-length edge; retain the ID for a future rebuild that needs it.
   if (close !== undefined && Math.hypot(from[0] - x, from[1] - y) >= SAME)
     curves.push({ kind: "line", item: close, from, to: start });
-  return { shape, plane, x, y, curves, ...(close === undefined && { open: true }) };
+  const open = close === undefined;
+  const rounded = roundedCurves(curves, open, rounds);
+  return rounded && { shape, plane, x, y, curves: rounded, ...(open && { open }) };
 }
 
 export function readLine(input: LineAt<string>, design: Design) {
@@ -70,5 +74,6 @@ export function readLine(input: LineAt<string>, design: Design) {
     if (!length.ok || !angle.ok) return undefined;
     segments.push({ id: segment.id, length: length.value, angle: angle.value });
   }
-  return lineShape({ ...input, x: x.value, y: y.value, segments });
+  const rounds = readRounds(input.rounds, parameters.values);
+  return rounds && lineShape({ ...input, x: x.value, y: y.value, segments, rounds });
 }

@@ -2,6 +2,7 @@ import type { Design, Step, Units } from "../../design/design";
 import { unit } from "../../design/formula/quantity";
 import type { FaceReference } from "../../design/references";
 import type { Plane } from "../../engine/engine";
+import { ROUND_SKETCH_VERSION } from "../../sketch/round";
 import { type SketchInput, writeSketchInput } from "../../sketch/sketch";
 
 export type Corner = readonly [x: number, y: number];
@@ -23,12 +24,15 @@ export const tools = {
 } as const;
 
 export function sketchCommand(input: SketchInput, design: Design, step?: Step) {
-  const saved = writeSketchInput(input, step);
-  if (step) return { type: "step.change", step: step.id, input: saved };
+  if (step) {
+    if (step.version < ROUND_SKETCH_VERSION && "rounds" in input && input.rounds?.length)
+      return { type: "step.change", step: step.id, version: ROUND_SKETCH_VERSION, input: writeSketchInput(input) };
+    return { type: "step.change", step: step.id, input: writeSketchInput(input, step) };
+  }
   const names = new Set(design.steps.map(({ name }) => name));
   let number = 1;
   while (names.has(`Sketch ${number}`)) number++;
-  return { type: "step.add", step: "sketch", name: `Sketch ${number}`, input: saved };
+  return { type: "step.add", step: "sketch", name: `Sketch ${number}`, input: writeSketchInput(input) };
 }
 
 export function emptySketch(shape: SizedInput["shape"], plane: Plane, face?: FaceReference): SizedInput {
@@ -52,6 +56,15 @@ export function unitInput(input: SizedInput, units: Units): SizedInput {
   return input.shape === "circle"
     ? { ...input, ...at, diameter: withUnit(input.diameter, units) }
     : { ...input, ...at, width: withUnit(input.width, units), height: withUnit(input.height, units) };
+}
+
+export function sizingIssue(input: SizedInput) {
+  if (input.shape === "slot")
+    return "Enter valid coordinates and angle, and a center spacing and width greater than zero.";
+  if (input.shape === "circle") return "Enter valid coordinates and a diameter greater than zero.";
+  return input.rounds?.length
+    ? "Enter valid coordinates and dimensions that still leave room for the rounded corners."
+    : "Enter valid coordinates and a width and height greater than zero.";
 }
 
 export function sizeIn(mm: number, units: Units) {

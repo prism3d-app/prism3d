@@ -56,6 +56,16 @@ the previous endpoint. You can finish an open sketch, or choose **Close with a l
 profile for Extrude or Cut. Reopen the sketch in **Steps**, choose **Edit arc**, and update its
 values before finishing the sketch again.
 
+## Round a sketch corner
+
+With a rectangle or a chain open in the sketch editor, choose **Round corner**. Pick where two
+straight edges meet on the canvas, or choose the corner by its coordinates. Enter a positive
+**Radius** to preview the trimmed edges and tangent arc. If the radius does not fit, enter a
+smaller one. Choose **Apply round**, then **Finish sketch** to save.
+
+Reopen the sketch to change or remove an existing round. Rounding does not add a sketch
+constraint, and an open chain must still be closed before you can use it for Extrude or Cut.
+
 ## Draw a slot
 
 Choose **Slot**, pick the centers of its two rounded ends, then pick a point on either side of the

@@ -45,8 +45,8 @@ export const atAnchor = (input: PathInput, [x, y]: Corner): PathInput => ({
   y: lengthText(y),
 });
 
-export function nextId({ segments, close }: PathInput) {
-  const used = new Set(segments.map(({ id }) => id)).add(close ?? "");
+export function nextId({ segments, close, rounds = [] }: PathInput) {
+  const used = new Set([...segments, ...rounds].map(({ id }) => id)).add(close ?? "");
   let number = segments.length + 1;
   while (used.has(`segment_${number}`)) number++;
   return `segment_${number}`;
