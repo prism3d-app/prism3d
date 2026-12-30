@@ -94,10 +94,11 @@ test.each([
   expect(slotShape({ ...horizontal, ...change })).toBeUndefined();
 });
 
-test("only v6 recognizes slots; a saved v5 arc path keeps its inputs", () => {
+test("slots start at v6 and stay available in v7; a saved v5 arc path keeps its inputs", () => {
   const v5 = STEP_TYPES.find({ type: "sketch", version: 5 });
+  const v6 = STEP_TYPES.find({ type: "sketch", version: 6 });
   const latest = STEP_TYPES.latest("sketch");
-  if (!v5 || !latest) throw new Error("Expected versioned sketch types");
+  if (!v5 || !v6 || !latest) throw new Error("Expected versioned sketch types");
   const { shape, plane, x, y } = formulas;
   const path = {
     shape: "path",
@@ -106,9 +107,10 @@ test("only v6 recognizes slots; a saved v5 arc path keeps its inputs", () => {
     y,
     segments: [{ kind: "arc", id: "rim", radius: "3 mm", start: "0 deg", sweep: "90 deg" }],
   };
-  expect(latest.version).toBe(6);
+  expect(latest.version).toBe(7);
   expect(readStepInput(v5, { shape, plane, x, y })).toEqual({ ok: false, field: "input.shape" });
   expect(readStepInput(v5, path)).toEqual({ ok: true, value: path });
+  expect(readStepInput(v6, formulas)).toEqual({ ok: true, value: formulas });
   expect(readStepInput(latest, path)).toEqual({ ok: true, value: path });
   expect(readStepInput(latest, formulas)).toEqual({ ok: true, value: formulas });
 });

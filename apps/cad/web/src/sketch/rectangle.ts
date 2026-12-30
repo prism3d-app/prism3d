@@ -5,6 +5,9 @@ import { readInput } from "../design/fields";
 import { evaluate } from "../design/formula/evaluate";
 import { parameterValues } from "../design/formula/parameters";
 import type { Plane, Profile } from "../engine/engine";
+import type { LineCurve } from "../engine/profile";
+
+export const RECTANGLE_SIDES = ["front", "right", "back", "left"] as const;
 
 export type RectangleInput = {
   readonly plane: Plane;
@@ -81,19 +84,22 @@ export const readRectangle = (input: RectangleInput, design: Design): Rectangle 
   return oppositeCorner(rectangle) ? rectangle : undefined;
 };
 
-export function rectangleProfile(rectangle: Rectangle): Profile | undefined {
+export function rectangleProfile(
+  rectangle: Rectangle,
+): (Omit<Profile, "curves"> & { readonly curves: readonly LineCurve[] }) | undefined {
   const opposite = oppositeCorner(rectangle);
   if (!opposite) return undefined;
   const { plane, x, y } = rectangle;
   const { right, back } = opposite;
+  const [frontSide, rightSide, backSide, leftSide] = RECTANGLE_SIDES;
   return {
     plane,
     offset: 0,
     curves: [
-      { kind: "line", item: "front", from: [x, y], to: [right, y] },
-      { kind: "line", item: "right", from: [right, y], to: [right, back] },
-      { kind: "line", item: "back", from: [right, back], to: [x, back] },
-      { kind: "line", item: "left", from: [x, back], to: [x, y] },
+      { kind: "line", item: frontSide, from: [x, y], to: [right, y] },
+      { kind: "line", item: rightSide, from: [right, y], to: [right, back] },
+      { kind: "line", item: backSide, from: [right, back], to: [x, back] },
+      { kind: "line", item: leftSide, from: [x, back], to: [x, y] },
     ],
   };
 }
