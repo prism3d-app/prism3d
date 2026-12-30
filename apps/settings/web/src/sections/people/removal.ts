@@ -119,8 +119,9 @@ function explanation(code: RemovalProblem["code"], name: string) {
         <p>You don’t have permission to remove ${name}. The profile was not removed.</p>`;
     case "removal_unconfirmed":
       return html`<h2 class="settings-page-card-title">We don’t know if this was saved</h2>
-        <p>The workshop didn’t confirm the removal of ${name}. It may or may not have happened, and it won’t be tried again automatically.</p>
-        <p>Check People to see whether ${name} is still listed before doing anything else.</p>`;
+        <p><span role="note" data-consequence="removal-may-have-completed">The workshop didn’t answer. ${name} may already have been removed.</span>
+          <span role="note" data-consequence="no-automatic-retry">We won’t try again automatically.</span></p>
+        <p role="note" data-recovery="check-people">Check People to see whether ${name} is still listed before doing anything else.</p>`;
     default:
       return code satisfies never;
   }

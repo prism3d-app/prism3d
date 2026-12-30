@@ -713,7 +713,15 @@ test.each(["lost", "503", "unknown conflict"])("%s requires Check People before 
     }),
   );
   await removeProfile();
-  expect((await screen.findByRole("alert")).dataset["code"]).toBe("removal_unconfirmed");
+  const warning = await screen.findByRole("alert");
+  expect(warning.dataset["code"]).toBe("removal_unconfirmed");
+  const advice = within(warning).getAllByRole("note");
+  expect(advice.map((note) => ({ ...note.dataset }))).toEqual([
+    { consequence: "removal-may-have-completed" },
+    { consequence: "no-automatic-retry" },
+    { recovery: "check-people" },
+  ]);
+  for (const note of advice) expect(note.textContent?.trim().length).toBeGreaterThan(0);
   expect(reads).toHaveLength(3);
   expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
   await click("Check People");

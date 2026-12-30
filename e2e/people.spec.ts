@@ -18,7 +18,7 @@ test("the person who set the workshop up invites someone, then withdraws the inv
   expect(profiles).toContainEqual(
     expect.objectContaining({ id: you, name: "Ada", workshop_role: "admin", sign_ins: ["Sandbox"] }),
   );
-  const people = page.locator("section.people");
+  const people = page.getByRole("region", { name: "People", exact: true });
   const ownActions = people.getByRole("article").filter({ has: page.getByRole("link", { name: "Your sign-in" }) });
   await expect(ownActions).toHaveCount(1);
   await expect(ownActions).toHaveAccessibleName("Ada");
@@ -85,7 +85,7 @@ test("removal needs a new review after a grant change and a roster check after a
     const { profile, version } = await joinWorkshop(page, user, "Ellis", "/settings");
     const path = `${peoplePath}/${profile}`;
     await page.goto("/settings");
-    const people = page.locator("section.people");
+    const people = page.getByRole("region", { name: "People", exact: true });
     const row = people.getByRole("article", { name: "Ellis", exact: true });
     const remove = row.getByRole("button", { name: "Remove" });
     const dialog = page.getByRole("alertdialog", { name: "Remove Ellis?" });
