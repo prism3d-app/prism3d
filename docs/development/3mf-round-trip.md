@@ -351,10 +351,15 @@ reopens that source and overlay, starts a fresh history and does not reuse
 results. Closing a model retires its result handles; leaving a page does not.
 Library sources require the original access. If access is lost, reopening
 from the Library reads the exact original again with verified credentials.
-This is an in-process
-boundary, not a save format or reload recovery. [#1139](https://github.com/prism3d-app/prism3d/issues/1139)
+This is an in-process boundary, not a save format or reload recovery.
+[#1139](https://github.com/prism3d-app/prism3d/issues/1139)
 owns durable editable saves and draft storage. Neither a selected-plate
 server upload nor an engine invocation is the editable document.
+
+Local capture and native preparation share one worker slot so they do not
+copy large geometry concurrently. A newer request waits cancellably for an
+obsolete worker reply to release the slot. Browsing the current plate does
+not wait for that slot.
 
 ### Switching engines without rewriting the model
 

@@ -149,7 +149,6 @@ function prepare(model: Model, file: Blob | null, plate: number): PreparedPlate 
 /** A worker lives for exactly one file. Closing or replacing it terminates even a synchronous parser. */
 export class WorkerSide {
   #opened: { name: string; model: Model; file: Blob | null; marked: ReadonlySet<number> } | undefined;
-  #preparing = false;
 
   constructor(private readonly send: (message: FromWorker, transfer?: Transferable[]) => void) {}
 
@@ -184,9 +183,6 @@ export class WorkerSide {
       if (type === "snapshot") this.send({ type, id, result: status });
       else this.send({ type, id, result: { status } });
     };
-    // Requests may overlap while reading or writing a ZIP. Keep only one preparation's buffers in flight.
-    if (this.#preparing) return refuse("unavailable");
-    this.#preparing = true;
     try {
       if (type === "prepare-plate") return this.send({ type, id, result: await prepare(model, file, plate) });
       const result = await snapshot(model, file, plate, message.editorPlate, message.plan);
@@ -195,8 +191,6 @@ export class WorkerSide {
     } catch (error) {
       const limited = error instanceof RangeError || (error instanceof ArchiveError && error.reason === "too-large");
       refuse(limited ? "too-large" : "unavailable");
-    } finally {
-      this.#preparing = false;
     }
   }
 

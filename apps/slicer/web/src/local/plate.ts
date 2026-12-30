@@ -220,7 +220,7 @@ async function execute(plans: PlatePlans, plate: EditorPlateId, candidate: Candi
   const { onEvent, timeoutMs } = options;
   const { access } = candidate;
   const client = checkedClient(candidate, options);
-  const prepared = await plans.prepare(plate, adapter(candidate, client, timeoutMs));
+  const prepared = await plans.prepare(plate, adapter(candidate, client, timeoutMs), access);
   if (prepared.status === "refused") return access.aborted ? interrupted(options) : (client.refusal() ?? prepared);
   const { slice, job } = prepared.checked;
   try {

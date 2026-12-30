@@ -345,6 +345,35 @@ test("the chooser offers the selected original file or a ZIP of only completed p
   expect(dialog().getAllByRole("link")).toHaveLength(1);
 });
 
+test("inserting an unsliced plate closes the download chooser without discarding completed results", async () => {
+  const fixture = await open();
+  const { page, runtime, submit, uploadReply } = fixture;
+  const model = new ModelReader(runtime.openWork).current;
+  if (!model) throw new Error("No open model");
+  const first = await submit();
+  uploadReply.resolve(job(first, sliced()));
+  await screen.findByRole("link", { name: "Download" });
+  select("Plate 02 Lid");
+  await page.updateComplete;
+  const second = await nextSlice(fixture, sliced());
+
+  select("Download");
+  const before = chooser();
+  expect(before.querySelector("[data-download-omitted]")).toBeNull();
+  expect(model.command({ type: "insert-plate", index: 2 })).toBe(true);
+  await page.updateComplete;
+  expect(before.isConnected).toBe(false);
+
+  select("Download");
+  const after = chooser();
+  expect(after.querySelector("[data-download-omitted]")?.getAttribute("data-download-omitted")).toBe("1");
+  const current = within(after).getByRole("link", { name: /^Download Plate 02 · Lid/ });
+  expect(current.getAttribute("href")).toBe(downloadUrl(second));
+  expect(model.plans.edit("plate3", { materials: [0], layerHeights: [{ z: 3, height: 0.12 }] })).toBe(true);
+  await page.updateComplete;
+  expect(chooser()).toBe(after);
+});
+
 test("a different plate completing or being edited refreshes totals without replacing the open preview", async () => {
   const fixture = await open();
   const { page, http } = fixture;

@@ -1,7 +1,9 @@
 import { expect, spyOn, test } from "bun:test";
 import { Blob as NativeBlob } from "node:buffer";
 import { writeArchive } from "@prism3d/shared/archive";
+import { readThreeMf } from "@prism3d/shared/three-mf";
 import { OpenModel } from "../open-model";
+import type { Input } from "../plate-input";
 import { type FromWorker, type ToWorker, WorkerSide } from "../worker-side";
 
 const core = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02";
@@ -31,6 +33,115 @@ function archive(items: number, resources = resource, extraItems = "") {
   if (!items) extra["Metadata/plate_1.gcode"] = "G1 X0";
   return modelArchive(`<resources>${resources}<unknown/></resources><build>${build}</build>`, extra);
 }
+
+async function heldPreparation(copies: number) {
+  const file = await modelArchive(
+    `<resources>${mesh(7, '<triangle v1="0" v2="1" v3="2"/>')}</resources>
+      <build>${'<item objectid="7"/>'.repeat(copies)}</build>`,
+    {},
+  );
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const preparations: ToWorker["type"][] = [];
+  let hold = false;
+  class DeferredArchive extends Blob {
+    override slice(...args: Parameters<Blob["slice"]>) {
+      const part = super.slice(...args);
+      if (!hold) return part;
+      hold = false;
+      const read = part.arrayBuffer.bind(part);
+      part.arrayBuffer = async () => {
+        started.resolve();
+        await release.promise;
+        return read();
+      };
+      return part;
+    }
+  }
+  // Keep the worker's actual asynchronous ZIP preparation, with a controllable Blob read.
+  class WorkerPort extends EventTarget {
+    readonly #side = new WorkerSide((data) => this.dispatchEvent(new MessageEvent("message", { data })));
+    postMessage(message: ToWorker) {
+      if (message.type === "prepare-plate" || message.type === "snapshot") preparations.push(message.type);
+      void this.#side.receive(message).catch(() => this.dispatchEvent(new Event("error")));
+    }
+    terminate() {}
+  }
+  const model = new OpenModel("copies.3mf", new DeferredArchive([await file.arrayBuffer()]), () => new WorkerPort());
+  expect(await model.opened).toMatchObject({ status: "ready", format: "3mf" });
+  hold = true;
+  const pending = model.preparePlate("plate1");
+  await started.promise;
+  return { model, pending, preparations, release: release.resolve };
+}
+
+test.each(["edit", "removal"] as const)(
+  "undoing a plate %s lets a fresh server preparation wait on the old 3MF read",
+  async (action) => {
+    const { model, pending, preparations, release } = await heldPreparation(2_049);
+    try {
+      if (action === "edit") {
+        expect(model.plans.edit("plate1", { materials: [0], layerHeights: [] })).toBe(true);
+      } else {
+        expect(model.command({ type: "insert-plate", index: 1 })).toBe(true);
+        expect(model.command({ type: "remove-plate", plate: "plate1" })).toBe(true);
+      }
+      expect(model.command({ type: "undo" })).toBe(true);
+      const cancel = new AbortController();
+      const abandoned = model.preparePlate("plate1", cancel.signal);
+      cancel.abort();
+      expect(await abandoned).toBeUndefined();
+      const retry = model.preparePlate("plate1");
+      expect(preparations).toEqual(["prepare-plate"]);
+      release();
+      expect(await pending).toEqual({ status: "unsupported" });
+      const prepared = await retry;
+      if (prepared?.status !== "ready") throw new Error(`Retry did not prepare the plate: ${prepared?.status}`);
+      expect(prepared.encoding).toBe("three_mf");
+      const result = await readThreeMf(prepared.file);
+      if (result.status !== "ready") throw new Error(`Retry did not create a readable 3MF: ${result.status}`);
+      expect(result.items).toHaveLength(2_049);
+      expect(preparations).toEqual(["prepare-plate", "prepare-plate"]);
+    } finally {
+      release();
+      model.close();
+    }
+  },
+);
+
+test("a browser capture can cancel or wait behind a server preparation on the same worker", async () => {
+  const { model, pending, preparations, release } = await heldPreparation(2);
+  try {
+    const selection = { distributionId: "local", key: "first", slots: 1 };
+    const adapter = {
+      selection,
+      limits: { tools: 1, maxInputBytes: 36, features: [] },
+      settings: [],
+      async validate({ meshes }: Input) {
+        return { status: "ready" as const, checked: meshes };
+      },
+    };
+    expect(model.plans.select("plate1", selection)).toBe(true);
+    const cancel = new AbortController();
+    const abandoned = model.plans.prepare("plate1", adapter, cancel.signal);
+    cancel.abort();
+    expect(await abandoned).toEqual({ status: "refused", reason: "stale" });
+
+    const capture = model.plans.prepare("plate1", adapter);
+    expect(await model.preview("plate1")).toMatchObject({ result: { status: "ready", bodies: [{}, {}] } });
+    expect(preparations).toEqual(["prepare-plate"]);
+    release();
+    expect(await pending).toEqual({ status: "unsupported" });
+    expect(await capture).toMatchObject({
+      status: "ready",
+      checked: new Map([["mesh0", new Uint8Array(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer)]]),
+    });
+    expect(preparations).toEqual(["prepare-plate", "snapshot"]);
+  } finally {
+    release();
+    model.close();
+  }
+});
 
 test("a Prusa export opens on both authored beds and projects the second part in bed coordinates", async () => {
   const file = await modelArchive(

@@ -64,12 +64,21 @@ type Selection = {
   readonly slice: ServerSlice;
   readonly current: CompletedSlice | undefined;
   readonly completed: readonly CompletedSlice[];
+  readonly context: Context;
 };
 
-function matches({ slice, current, completed }: Selection) {
+function sameResults({ slice, current, completed }: Selection) {
   if (current !== slice.selectedResult) return false;
   const next = slice.completed();
   return completed.length === next.length && completed.every((target, index) => target === next[index]);
+}
+
+function sameContext(before: Context, after: Context | undefined) {
+  return (
+    before.source === after?.source &&
+    before.plates.length === after.plates.length &&
+    before.plates.every(({ id, name }, index) => id === after.plates[index]?.id && name === after.plates[index]?.name)
+  );
 }
 
 export class DownloadSliceDialog {
@@ -77,7 +86,10 @@ export class DownloadSliceDialog {
   #selection: Selection | undefined;
   #opener: HTMLElement | undefined;
 
-  constructor(private readonly host: HTMLElement) {
+  constructor(
+    private readonly host: HTMLElement,
+    private readonly context: () => Context | undefined,
+  ) {
     this.#dialog = host.ownerDocument.createElement("dialog");
     this.#dialog.className = "slicer-page-download-dialog";
     this.#dialog.setAttribute("aria-label", "Download sliced files");
@@ -88,9 +100,9 @@ export class DownloadSliceDialog {
     });
   }
 
-  action(slice: ServerSlice, context: Context) {
+  action(slice: ServerSlice) {
     if (slice.completed().length > 1) {
-      return html`<button type="button" data-action="secondary" @click=${(event: Event) => this.#open(slice, context, event)}>
+      return html`<button type="button" data-action="secondary" @click=${(event: Event) => this.#open(slice, event)}>
         Download</button>`;
     }
     const target = slice.selectedResult;
@@ -98,7 +110,11 @@ export class DownloadSliceDialog {
   }
 
   sync() {
-    if (this.#selection && !matches(this.#selection)) this.close();
+    if (this.#selection && !this.#matches(this.#selection)) this.close();
+  }
+
+  #matches(selection: Selection) {
+    return sameResults(selection) && sameContext(selection.context, this.context());
   }
 
   close = () => {
@@ -111,12 +127,14 @@ export class DownloadSliceDialog {
     this.#opener = undefined;
   };
 
-  #open(slice: ServerSlice, context: Context, event: Event) {
-    const selection = { slice, current: slice.selectedResult, completed: slice.completed() };
-    if (this.#selection || selection.completed.length < 2) return;
+  #open(slice: ServerSlice, event: Event) {
+    const context = this.context();
+    if (!context || this.#selection) return;
+    const selection = { slice, current: slice.selectedResult, completed: slice.completed(), context };
+    if (selection.completed.length < 2) return;
     this.#selection = selection;
     if (event.currentTarget instanceof HTMLElement) this.#opener = event.currentTarget;
-    render(this.#contents(selection, context), this.#dialog);
+    render(this.#contents(selection), this.#dialog);
     this.host.append(this.#dialog);
     this.#dialog.showModal();
     this.#dialog.querySelector<HTMLElement>("a, button")?.focus();
@@ -127,7 +145,7 @@ export class DownloadSliceDialog {
     const base = slice.runtime.apiBase("slicer");
     if (!base) return nothing;
     const guard = (event: Event) => {
-      if (!matches(selection)) {
+      if (!this.#matches(selection)) {
         event.preventDefault();
         this.close();
       } else {
@@ -142,8 +160,8 @@ export class DownloadSliceDialog {
       ])}</a>`;
   }
 
-  #contents(selection: Selection, context: Context) {
-    const { slice, current, completed } = selection;
+  #contents(selection: Selection) {
+    const { slice, current, completed, context } = selection;
     const omitted = context.plates.length - completed.length;
     const individual = (target: CompletedSlice) =>
       directDownload(

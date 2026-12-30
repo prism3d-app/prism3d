@@ -36,7 +36,7 @@ export class PlateEditor {
     private readonly update: () => void,
   ) {
     this.#save = new SaveSliceDialog(host);
-    this.#download = new DownloadSliceDialog(host);
+    this.#download = new DownloadSliceDialog(host, () => this.#plates?.downloadContext);
   }
 
   connect() {
@@ -58,7 +58,10 @@ export class PlateEditor {
     this.#plates = plates;
     this.#source = model.library?.saved ?? (runtime.apiBase("projects") ? model.deviceFile : undefined);
     plates.update = this.update;
-    this.#unsubscribe = model.subscribe(() => plates.sync());
+    this.#unsubscribe = model.subscribe(() => {
+      plates.sync();
+      this.#download.sync();
+    });
     plates.sync();
     if (runtime.apiBase("slicer")) {
       plates.server = serverSliceFor(runtime, model);
@@ -207,6 +210,6 @@ export class PlateEditor {
 
   #downloadAction() {
     const plates = this.#plates;
-    return plates?.server ? this.#download.action(plates.server, plates.downloadContext) : nothing;
+    return plates?.server ? this.#download.action(plates.server) : nothing;
   }
 }

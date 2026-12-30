@@ -75,7 +75,7 @@ export class PlatePlans {
   constructor(
     source: SavedRevision | undefined,
     private readonly document: EditorDocument,
-    private readonly capture: (plate: EditorPlateId, plan: Projection) => Promise<unknown>,
+    private readonly capture: (plate: EditorPlateId, plan: Projection, signal: AbortSignal) => Promise<unknown>,
   ) {
     this.#source = Object.freeze(source ? { ...source } : { device: newId() });
   }
@@ -146,15 +146,16 @@ export class PlatePlans {
     return { signal, current };
   }
 
-  async prepare<T>(plate: EditorPlateId, adapter: Adapter<T>) {
+  async prepare<T>(plate: EditorPlateId, adapter: Adapter<T>, cancel?: AbortSignal) {
     const candidate = this.#candidate(plate, adapter);
     if (candidate.status === "refused") return candidate;
     const { selection, revision, edits, overrides, untilEdited } = candidate;
     const request = { limits: adapter.limits, edits, local: Object.keys(overrides.local) };
     const { signal, current } = this.#begin(plate, untilEdited);
     try {
-      const input = inputAnswer(await this.capture(plate, request));
-      if (!current()) return refused("stale");
+      const captureSignal = cancel ? AbortSignal.any([signal, cancel]) : signal;
+      const input = inputAnswer(await this.capture(plate, request, captureSignal));
+      if (!current() || cancel?.aborted) return refused("stale");
       if (typeof input === "string") return refused(input);
       const result = await adapter.validate(input, structuredClone(overrides), signal);
       if (!current()) return refused("stale");
