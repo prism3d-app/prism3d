@@ -315,6 +315,17 @@ to another edge or approximates the curve. The engine reports the same exact edg
 body's drawing, so the editor offers and draws projections with the function the build uses.
 Adding projections to an older sketch updates that step to version 12 in the same `step.change`.
 
+Trim and extend are edits to an open `line` or `path` sketch, not a new sketch version. The editor
+intersects the support of the first or last segment (the whole line, or the whole circle of an arc)
+with the other segments, the construction lines and the projected edges, and offers each crossing
+as a stop: a trim when it lies within the segment, an extension when it lies ahead of the free end.
+Applying a stop rewrites only that segment, as plain numbers: a line's `length`, or an arc's
+`sweep`, plus its `start` when the chain's first arc is cut at its start. Trimming or extending the
+start of a line also rewrites the sketch's `x` and `y`, so every later segment stays in place. All
+IDs are kept, and the result is saved by the ordinary `step.change` when the sketch is finished, so
+undo and replay need nothing new. A stop whose result `readSketch` refuses is not offered. Bézier
+segments are neither trimmed, extended nor used as boundaries.
+
 The built-in `extrude` version 1 takes a `profile` step reference to an earlier closed sketch and a
 strictly positive length formula `distance`. It creates a new solid in the positive normal of the sketch
 plane, leaving earlier bodies untouched. Its ID is `<step>/1`; the start and end faces and each profile

@@ -7,6 +7,7 @@ import type { SketchShape } from "../../sketch/sketch";
 import { constructionLines } from "./construction-lines";
 import { type ProjectedCurve, projectionLines } from "./projection-lines";
 import type { Corner } from "./sketch-input";
+import { stopMarks } from "./trim-marks";
 
 type Area = readonly [x: number, y: number, width: number, height: number];
 export type Segment = LineCurve | ArcCurve | BezierCurve;
@@ -93,6 +94,8 @@ interface Sheet {
   /** Model edges on the sketch plane. They are not in the outline either. */
   readonly projected?: readonly ProjectedCurve[] | undefined;
   readonly previewLine?: Segment | undefined;
+  /** Places where an end of the chain can stop. */
+  readonly marks?: Parameters<typeof stopMarks>[0];
   readonly handles?: BezierCurve | undefined;
   readonly pendingSegment?: string | undefined;
   readonly joints?: readonly { readonly after: string; readonly point: Corner }[] | undefined;
@@ -166,6 +169,7 @@ function drawing({ area: [, , width], shape, guide, corner, pending, previewLine
     ${previewLine ? drawSegment(previewLine, true) : nothing}
     ${handles ? handleLines(handles, width / 160) : nothing}
     ${startMarker(close, shape, width / 70)}
+    ${stopMarks(round.marks, width / 105)}
     ${jointMarkers(round, width / 105)}
       ${
         corner && shape?.shape !== "circle"

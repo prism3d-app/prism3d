@@ -3,7 +3,7 @@ import type { Step } from "../../design/design";
 import type { OpenDesign } from "../../open/open-design";
 import { readSketch, type SketchInput } from "../../sketch/sketch";
 import { constructionStart } from "./construction-actions";
-import { type ConstructionDraft, startConstruction } from "./construction-draft";
+import { startConstruction } from "./construction-draft";
 import { constructionTool } from "./construction-workspace";
 import { finishFocus, lineSizeFocus, lineStartFocus } from "./line-actions";
 import { blankLineFields, canExtend, emptyLine, type LineDraft, lineIn } from "./line-draft";
@@ -12,15 +12,19 @@ import { convertLine, emptyPath, type PathDraft, type PathTool, resetPath } from
 import { type PlaneDraft, planeFocus, replacePlane } from "./plane-draft";
 import { planeTool } from "./plane-workspace";
 import { projectionStart } from "./projection-actions";
-import { canProject, type ProjectionDraft, startProjection } from "./projection-draft";
+import { canProject, startProjection } from "./projection-draft";
 import { projectionTool } from "./projection-workspace";
 import { type RoundDraft, startRound } from "./round-draft";
 import { roundTool } from "./round-workspace";
 import { drawingMode } from "./sketch-controls";
 import type { FaceOutline } from "./sketch-face";
+import type { GuideDraft } from "./sketch-guide-modes";
 import { emptySketch, type Tool } from "./sketch-input";
 import { sheetArea } from "./sketch-sheet";
 import type { Draft, SketchDraft } from "./sketch-workspace";
+import { trimStart } from "./trim-actions";
+import { canTrim, startTrim } from "./trim-draft";
+import { trimTool } from "./trim-workspace";
 
 export type Drawing = Draft | LineDraft | PathDraft;
 
@@ -37,6 +41,7 @@ export const subModes: Readonly<Record<string, string>> = {
   round: "Round corner",
   construction: "Construction line",
   projection: "Project edges",
+  trim: "Trim or extend",
 };
 type Placed = { readonly mode: Drawing; readonly focus: string };
 
@@ -95,7 +100,7 @@ export function drawingTools(draft: Drawing | undefined): readonly Tool[] {
   return draft.step ? [] : all;
 }
 
-type OpenMode = (mode: RoundDraft | PlaneDraft | ConstructionDraft | ProjectionDraft, focus: string) => void;
+type OpenMode = (mode: RoundDraft | PlaneDraft | GuideDraft, focus: string) => void;
 
 /** The modes that change one part of the open sketch. */
 function modeTools(draft: Drawing, open: OpenMode) {
@@ -107,7 +112,11 @@ function modeTools(draft: Drawing, open: OpenMode) {
     const projection = startProjection(draft);
     if (projection) open(projection, projectionStart);
   };
-  return html`${round ? roundTool(() => open(round, ".cad-round-choice")) : nothing}${
+  const trim = () => {
+    const stops = startTrim(draft);
+    if (stops) open(stops, trimStart);
+  };
+  return html`${canTrim(draft) ? trimTool(trim) : nothing}${round ? roundTool(() => open(round, ".cad-round-choice")) : nothing}${
     construction ? constructionTool(() => open(construction, constructionStart)) : nothing
   }${canProject(draft) ? projectionTool(project) : nothing}${plane ? planeTool(() => open(plane, planeFocus)) : nothing}`;
 }

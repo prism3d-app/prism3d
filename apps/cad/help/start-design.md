@@ -117,6 +117,35 @@ its positions and choose **Update construction line**, or choose **Remove constr
 and an end that are apart. If a parameter change brings them together, the sketch reports a
 problem in **Steps** until you edit or remove that line.
 
+## Trim or extend the ends of a chain
+
+An open chain of lines and arcs has two ends. **Trim or extend** moves one of them to a place
+where it meets something else:
+
+- **Trim** cuts an end back to something it crosses.
+- **Extend** carries an end on to something ahead of it. A line carries on straight, and an arc
+  carries on round its own circle.
+
+An end can stop at another segment of the same chain, a construction line or a projected edge.
+
+While a line or arc chain is open, choose **Trim or extend**. CAD marks every place an end can
+stop. Click a mark, or choose a place under **Stop**. Before anything changes, the part that
+would be taken off or added is drawn dashed, and the card says where the end would be and which
+segment would change. Choose **Trim** or **Extend** to make the change. You can change both ends,
+one after the other, then choose **Done**. **Finish sketch** saves the chain.
+
+Only the segment at that end changes. Every other segment keeps its size, and trimming the start
+of a chain moves its first point without moving the rest. The new length or angle is saved as a
+number, so a formula in that segment is replaced. The end does not follow the thing it stopped at
+if that moves later.
+
+CAD never guesses. When an end meets the same thing in two places, such as a line through a
+circle, both are listed and you choose one. A place is not offered when the end is already there,
+when the two run side by side without crossing, or when the change would leave no room for a
+rounded corner. A closed chain has no ends, so it does not have this tool. Neither does a
+rectangle, circle, slot or polygon. An end that is a Bézier curve cannot be trimmed or extended
+yet, and a Bézier curve is not something to stop at.
+
 ## Project model edges into a sketch
 
 A projected edge is an edge of the model, drawn where it lands when dropped straight onto the
