@@ -2,10 +2,11 @@ import { html, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import type { Units } from "../../design/design";
 import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
-import type { SketchInput } from "../../sketch/sketch";
 import { linkedPosition, linkedRadius } from "./link-fields";
+import { movementStatus } from "./move-draft";
 import { definition, freedom, movable } from "./rectangle-draft";
 import { type Field, type SizedInput, sizeIn, type Tool, tools } from "./sketch-input";
+import type { Drawing } from "./sketch-mode";
 import { planeAxes } from "./sketch-sheet";
 
 const fields = {
@@ -38,12 +39,14 @@ export function drawingMode(
     <button type="button" class="chip" @click=${cancel} ?disabled=${pending}>Cancel sketch</button>`;
 }
 
-export function drawingStatus(input?: SketchInput, rectangleStatus?: string) {
+export function drawingStatus(draft?: Drawing, rectangleStatus?: string) {
   if (rectangleStatus) return html`<p class="cad-editor-selection">${rectangleStatus} · Closed outline</p>`;
+  const input = draft?.input;
+  const movement = movementStatus(draft);
   const base = `${input?.plane.toUpperCase()} plane`;
   const plane = input?.face ? "Selected face" : input?.placement ? `Moved ${base}` : base;
   const message = input ? `${plane} · ${tools[input.shape]}` : "Choose a sketch plane";
-  return html`<p class="cad-editor-selection">${message}</p>`;
+  return html`<p class="cad-editor-selection">${message}${movement ? ` · ${movement}` : nothing}</p>`;
 }
 
 function drawingHint(input: SizedInput, pickedPoint: boolean, pickedAxis: boolean) {

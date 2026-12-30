@@ -77,6 +77,15 @@ function orient(moves: readonly Move[], index = 0, budget = { remaining: MAX_DIR
 export class Directions {
   readonly #links = new Map<Line, Link[]>();
 
+  /** A relative angle only fixes direction if its connected group has an absolute direction. */
+  allFixed(lines: Iterable<Line>) {
+    const seen = new Set<Line>();
+    for (const line of lines) {
+      if (!seen.has(line) && !this.#group(line, seen).some((member) => member.fixedAngle)) return false;
+    }
+    return true;
+  }
+
   link(a: Line, b: Line, turn: Turn) {
     this.#links.set(a, [...(this.#links.get(a) ?? []), { other: b, turn }]);
     this.#links.set(b, [...(this.#links.get(b) ?? []), { other: a, turn }]);

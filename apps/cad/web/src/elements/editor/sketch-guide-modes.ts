@@ -10,6 +10,9 @@ import { linkWorkspace } from "./link-workspace";
 import { mirrorActions } from "./mirror-actions";
 import type { MirrorDraft } from "./mirror-draft";
 import { mirrorWorkspace } from "./mirror-workspace";
+import { moveLabels } from "./move-definition";
+import { type MoveDraft, moveActions } from "./move-draft";
+import { moveWorkspace } from "./move-workspace";
 import { offsetActions } from "./offset-actions";
 import type { OffsetDraft } from "./offset-draft";
 import { offsetWorkspace } from "./offset-workspace";
@@ -31,12 +34,14 @@ export type GuideDraft =
   | TrimDraft
   | OffsetDraft
   | MirrorDraft
+  | MoveDraft
   | DimensionDraft
   | RelationDraft
   | LinkDraft;
 type Phased = { readonly phase: string };
 
 export function selectionStatus(mode: GuideDraft) {
+  if (mode.phase === "move") return html`<p class="cad-editor-selection">Move sketch · ${moveLabels[mode.state]}</p>`;
   if (mode.phase === "links")
     return html`<p class="cad-editor-selection">Other constraints · ${mode.pair ? linkNames[mode.pair.kind] : "Check links"}</p>`;
   if (mode.phase === "relations")
@@ -64,12 +69,15 @@ export function guideModes(
   const dimension = dimensionActions(of("dimension"), show);
   const relations = relationActions(of("relations"), show);
   const links = linkActions(of("links"), show);
+  const move = moveActions(of("move"), show);
   function constraints(mode: Draft | GuideDraft) {
+    if (mode.phase === "move") return moveWorkspace(mode, move);
     if (mode.phase === "links") return linkWorkspace(mode, links);
     if (mode.phase === "relations") return relationWorkspace(mode, relations);
     return mode.phase === "dimension" ? dimensionWorkspace(mode, dimension) : undefined;
   }
   const leave = {
+    move: move.cancel,
     links: links.cancel,
     relations: relations.cancel,
     dimension: dimension.cancel,

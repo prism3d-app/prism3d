@@ -81,6 +81,7 @@ export interface Sheet {
   readonly corner: Corner | undefined;
   readonly pending: boolean;
   readonly sizeOnRelease: boolean;
+  readonly drag?: ((delta: Corner | undefined, done: boolean) => void) | undefined;
   /** Guides drawn with the sketch, which are not in its outline. Without these, the shape's own are drawn. */
   readonly construction?: readonly LineCurve[] | undefined;
   readonly constructionPreview?: LineCurve | undefined;
@@ -107,7 +108,7 @@ export function sketchSheet(sheet: Sheet) {
   const { pick, capture, release, hover, leave, cancel } = sheetPointer(sheet);
   return html`
     <svg class="cad-editor-sketch-sheet" role=${keyboard ? "application" : "img"} aria-label=${`${face ? "Face" : plane.toUpperCase()} sketch canvas`}
-      ?data-movable=${!!sheet.rectangle?.drag} ?data-anchored=${sheet.rectangle?.anchored}
+      ?data-movable=${!!(sheet.drag ?? sheet.rectangle?.drag)} ?data-anchored=${sheet.rectangle?.anchored}
       tabindex=${keyboard ? "0" : nothing} @keydown=${keyboard ?? nothing}
       aria-describedby=${keyboard ? "cad-line-hint" : nothing}
       viewBox=${area.join(" ")} @click=${sizeOnRelease ? nothing : pick} @pointerdown=${capture}

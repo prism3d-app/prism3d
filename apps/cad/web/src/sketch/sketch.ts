@@ -152,13 +152,14 @@ function sourceInput(step: Step) {
 }
 
 /** Collect only ancestors, then build each once in history order. A cycle or forward edge cannot resolve. */
-function ancestors(links: readonly SketchLink[], steps: readonly Step[]) {
-  const needed = new Set(links.map(({ target }) => target.step));
+export function sketchAncestors(ids: readonly string[], steps: readonly Step[]) {
+  const needed = new Set(ids);
   const earlier = new Map<string, SketchInput>();
   for (const step of steps.toReversed()) {
     if (!needed.has(step.id)) continue;
     const input = sourceInput(step);
-    if (!input || earlier.has(step.id)) return undefined;
+    if (earlier.has(step.id)) return undefined;
+    if (!input) continue;
     earlier.set(step.id, input);
     input.links?.forEach(({ target }) => {
       needed.add(target.step);
@@ -205,17 +206,25 @@ function shapeOf(input: SketchInput, solved: ReturnType<typeof solveLinks>): Ske
   return { ...base, shape: input.shape, curves, ...(open && { open }) };
 }
 
-function previewLinks(input: SketchInput, design: Design, values: Values) {
-  const earlier = ancestors(input.links ?? [], design.steps);
-  if (!earlier) return undefined;
+/** Resolve a set of base-plane outlines once in history order, including common ancestors. */
+export function sketchProfiles(earlier: Iterable<readonly [string, SketchInput]>, design: Design, values: Values) {
   const profiles = new Map<string, LinkProfile>();
   for (const [id, source] of earlier) {
-    const shape = source.links?.length ? linkedShape(source, values, profiles) : unlinked(source, design);
-    const profile = shape && outline(shape);
-    if (!profile) return undefined;
-    profiles.set(id, namedProfile(source, profile));
+    try {
+      const shape = source.links?.length ? linkedShape(source, values, profiles) : unlinked(source, design);
+      const profile = shape && outline(shape);
+      if (profile) profiles.set(id, namedProfile(source, profile));
+    } catch (error) {
+      if (!(error instanceof StepFailure)) throw error;
+    }
   }
-  return linkedShape(input, values, profiles);
+  return profiles;
+}
+
+function previewLinks(input: SketchInput, design: Design, values: Values) {
+  const earlier = sketchAncestors(input.links?.map(({ target }) => target.step) ?? [], design.steps);
+  if (!earlier) return undefined;
+  return linkedShape(input, values, sketchProfiles(earlier, design, values));
 }
 
 export function readSketch(input: SketchInput, design: Design): SketchShape | undefined {

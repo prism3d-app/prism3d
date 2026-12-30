@@ -45,8 +45,8 @@ export function opposite(input: Rectangle, [ax, ay]: Corner, [bx, by]: Corner, d
 
 // A pointer move must not silently replace a coordinate expression with a number.
 const coordinate = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*(?:mm|cm|in)?$/;
-export const movable = (input: Rectangle) =>
-  !input.anchor && coordinate.test(input.x.trim()) && coordinate.test(input.y.trim());
+export const literalCoordinate = (source: string) => coordinate.test(source.trim());
+export const movable = (input: Rectangle) => !input.anchor && literalCoordinate(input.x) && literalCoordinate(input.y);
 
 export function changeAnchor(input: Rectangle): Rectangle {
   const { anchor, ...rest } = input;

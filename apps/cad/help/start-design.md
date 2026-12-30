@@ -32,11 +32,29 @@ Choose **Edit on top** to make those solids the fixed first step of a new design
 
 Enter positive sizes. The fields use the design's units unless you include a unit such as `48 mm`.
 You can also use a named length or formula, such as `span / 2`. Moving keeps the width and height
-formulas. If a corner coordinate uses a formula, change it in the field instead of dragging.
-Replace both coordinates with numbers to allow dragging and anchoring. If the outline is offscreen,
+formulas. If one corner coordinate uses a formula, use **Move** to change the other coordinate.
+Replace both coordinates with numbers to allow direct dragging and anchoring. If the outline is offscreen,
 choose **Fit rectangle**.
 
 Choose the sketch's name in **Steps** to reopen it and change its position or size. **Undo** and **Redo** apply to completed changes. Changing the width or height does not move the corner; changing the corner does not resize the rectangle.
+
+## Move a sketch without resizing it
+
+After placing an outline or reopening it in **Steps**, choose **Move**. Drag inside a closed
+outline or on a line or curve. From the keyboard, enter **Across** and **Up** offsets from
+the original position. A negative offset moves left or down. The labels on the canvas show
+which axes you are using.
+
+The panel tells you which directions are free. A formula can fix one coordinate. A tangent
+can slide while the edges still touch. A fixed position does not necessarily fix the size:
+for example, concentric circles can have different diameters. **Fully defined** means there
+is no remaining movement. Change a driving dimension or release a constraint first.
+
+Check the preview. **Undo move** resets the offsets. Escape or **Cancel** returns to the
+unchanged sketch. **Apply move** keeps the new position in the sketch; **Finish sketch**
+saves the edit. If a move conflicts with a constraint, correct the offsets or cancel. A
+later sketch can also limit a move, for example when a circle must stay tangent to a short line.
+Moving an outline keeps its dimensions and links and leaves construction lines in place.
 
 ## Draw a circle
 
