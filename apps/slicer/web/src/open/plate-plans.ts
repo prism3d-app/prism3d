@@ -94,6 +94,7 @@ const empty: Plan = {
 export class PlatePlans {
   readonly #plans = new Map<number, Plan>();
   readonly #pending = new Map<number, AbortController>();
+  readonly #revisions = new Map<number, AbortController>();
   readonly #source: SavedRevision | { readonly device: string };
   invalidateServer: ((plate: number) => void) | undefined;
 
@@ -116,10 +117,21 @@ export class PlatePlans {
     return this.#plans.has(plate);
   }
 
+  /** Covers work before preparation and refusals that have no prepared result. */
+  untilEdited(plate: number) {
+    if (!this.available(plate)) return;
+    const revision = this.#revisions.get(plate) ?? new AbortController();
+    this.#revisions.set(plate, revision);
+    return revision.signal;
+  }
+
   #replace(plate: number, plan: Plan) {
     if (!this.available(plate)) return false;
     this.#plans.set(plate, { ...plan, revision: plan.revision + 1 });
+    const previous = this.#revisions.get(plate);
+    this.#revisions.delete(plate);
     this.#pending.get(plate)?.abort();
+    previous?.abort();
     this.invalidateServer?.(plate);
     return true;
   }
@@ -204,6 +216,8 @@ export class PlatePlans {
 
   close() {
     for (const operation of this.#pending.values()) operation.abort();
+    for (const revision of this.#revisions.values()) revision.abort();
+    this.#revisions.clear();
     this.#pending.clear();
     this.#plans.clear();
     this.invalidateServer = undefined;

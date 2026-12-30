@@ -375,6 +375,22 @@ resolve profiles; a changed recipe fails before worker dispatch. Before
 using retained bytes, check `current()` and recheck authorization. The
 returned Blob is untrusted data, not a verified server result.
 
+Use [`localJobsFor(model)`](../../apps/slicer/web/src/local/jobs.ts) to keep local work
+with an open model across editor visits. Read `busy` and `state(plate)` on attachment
+and on each `subscribe(changed)` notification. Call the returned unsubscribe function
+on detach; it does not cancel work. A plate is `idle`, `running` (percent is `null`
+until reported), `refused` (with the adapter's reason) or `complete`.
+
+`start(plate, readyEntry, options)` uses the already selected plan and the ready
+`describeLocal` entry. Supply `LocalJob` options except `cancel` and `onEvent`.
+One job can run per model; another start while busy is ignored, not queued.
+`cancel()` stops only that job. Retry explicitly. For a
+[preview](shared-viewport.md#toolpath-preview), pass the original `completed(plate)`
+result, not a copy. Retrying replaces that plate's prior attempt. Edits, engine
+changes, model close and withdrawal of the associated lifetime discard affected
+state and bytes; a sibling edit or failure leaves other current results alone.
+No session storage, upload or server fallback is involved.
+
 The [session tests](../../apps/slicer/web/src/local/__tests__/model.test.ts)
 run a real model worker and a separate signed synthetic mesh echo in
 Bun. The [two-package checks](../../apps/slicer/web/src/local/__tests__/plate.test.ts)
