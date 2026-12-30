@@ -106,6 +106,29 @@ async fn storage_failures_never_look_like_an_empty_selection_or_fall_back_to_sql
 }
 
 #[tokio::test]
+async fn preferences_retry_on_the_same_router_when_storage_becomes_available() {
+    let f = workspace_with(
+        (
+            JobMode::Omitted,
+            Ok(Selection::Sqlite("missing/slicer.sqlite3".into())),
+        ),
+        async { panic!("jobs disabled") },
+        None,
+        |_| (),
+        None,
+    )
+    .await;
+    let unavailable = exchange(&f.api, USER, None, StatusCode::SERVICE_UNAVAILABLE).await;
+    assert_eq!(unavailable["code"], "dependency");
+    tokio::fs::create_dir(f.root.join("missing")).await.unwrap();
+    let mut draft = read(&f.api, USER).await;
+    draft["enabled"] = json!(["vendor.one"]);
+    let saved = exchange(&f.api, USER, Some(draft), StatusCode::OK).await;
+    assert_eq!(saved["enabled"], json!(["vendor.one"]));
+    assert_eq!(read(&f.api, USER).await, saved);
+}
+
+#[tokio::test]
 async fn preferences_survive_a_restart_and_a_change_in_job_mode() {
     let pg = test_support::postgres().await;
     let db = Selection::Postgres(pg.url.clone());

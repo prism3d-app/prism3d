@@ -3,6 +3,7 @@ use std::{path::Path, time::Duration};
 use sea_query::{Expr, ExprTrait, Query};
 use sqlx::{
     ConnectOptions,
+    migrate::Migrate,
     postgres::{PgConnectOptions, PgPoolOptions},
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
@@ -29,9 +30,16 @@ pub enum StartError {
     Preallocation,
 }
 
-fn dedicated(tables: &[(String,)]) -> Result<(), StartError> {
-    let expected = ["_sqlx_migrations", HISTORY, JOBS, PLATES, PREFERENCES];
-    // Inventory before migration: empty, the exact first release, or that release plus 0002.
+async fn dedicated(conn: &mut impl Migrate, tables: &[(String,)]) -> Result<(), StartError> {
+    const MIGRATIONS: &str = "_sqlx_migrations";
+    // SQLx commits its own table before 0001. Resume only if no migration was
+    // recorded: a history without its application tables is a damaged store.
+    if matches!(tables, [(name,)] if name == MIGRATIONS)
+        && conn.list_applied_migrations(MIGRATIONS).await?.is_empty()
+    {
+        return Ok(());
+    }
+    let expected = [MIGRATIONS, HISTORY, JOBS, PLATES, PREFERENCES];
     let mut names: std::collections::BTreeSet<_> =
         tables.iter().map(|(name,)| name.as_str()).collect();
     names.remove(BROWSER_ENGINES);
@@ -57,12 +65,13 @@ impl Store {
             .and_where(Expr::col("type").is_in(["table", "view", "trigger"]))
             .and_where(Expr::col("name").is_not_in(["sqlite_stat1", "sqlite_stat4"]))
             .take();
-        dedicated(&fetch!(
+        let tables = fetch!(
             &mut conn,
             || sea_query::SqliteQueryBuilder,
             objects,
             fetch_all
-        ))?;
+        );
+        dedicated(&mut conn, &tables).await?;
         drop(conn);
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
@@ -112,7 +121,8 @@ impl Store {
             .from(("pg_catalog", "pg_class"))
             .and_where(Expr::cust("relnamespace <> 'information_schema'::regnamespace AND NOT starts_with(relnamespace::regnamespace::text, 'pg_')"))
             .and_where(Expr::cust("relkind IN ('r','p','f','m','v','S')")).take();
-        dedicated(&fetch!(&pool, builder, objects, fetch_all))?;
+        let tables = fetch!(&pool, builder, objects, fetch_all);
+        dedicated(&mut *pool.acquire().await?, &tables).await?;
         sqlx::migrate!("./migrations/postgres").run(&pool).await?;
         Ok(Self::Postgres(pool))
     }
