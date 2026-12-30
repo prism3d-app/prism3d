@@ -1,4 +1,4 @@
-import { bodyId, type ViewBody } from "@prism3d/shared/viewport";
+import { bodyId, type Stroke, type ViewBody } from "@prism3d/shared/viewport";
 import { isStepId, type Step } from "../design/design";
 
 const ink = [0.45, 0.76, 1] as const;
@@ -16,7 +16,8 @@ export class SketchVisibility {
     const next = new Map<string, ViewBody>();
     for (const [id, points] of entries) {
       if (!isStepId(id) || !isLineBuffer(points)) return;
-      next.set(id, { id: bodyId(id), geometry: { points, lines: true }, color: ink });
+      // Keep the outline in the scene's fit and depth bounds, but paint it through the strokes pass.
+      next.set(id, { id: bodyId(id), geometry: { points, lines: true }, linePrefix: 0 });
     }
     this.#outlines = next;
     this.#steps = undefined;
@@ -45,6 +46,13 @@ export class SketchVisibility {
     }
     return this.#visible;
   }
+}
+
+/** The depth-biased strokes pass keeps a coplanar outline from disappearing into its supporting face. */
+export function sketchStrokes(scene: readonly ViewBody[]): Stroke[] {
+  return scene.flatMap(({ geometry }) =>
+    geometry.lines ? [{ points: geometry.points, color: ink, width: 1.75 }] : [],
+  );
 }
 
 function isLineBuffer(points: unknown): points is Float32Array {

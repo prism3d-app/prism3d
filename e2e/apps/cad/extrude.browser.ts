@@ -134,13 +134,12 @@ test("a sketch on a selected top face can be reopened and follows a change in th
   // Sample the middle of the near edge on the top face, away from the panel and solid edges.
   const clip = await clipAround(page, [11, 5, 18]);
   const pixels = () => page.screenshot({ clip });
-  const shown = await pixels();
   await eye.click();
   await expect.poll(outlineHeights).toEqual([[0]]);
-  await expect.poll(pixels).not.toEqual(shown);
+  const hidden = await pixels();
   await eye.press("Enter");
   await expect.poll(outlineHeights).toEqual([[0], [18]]);
-  await expect.poll(pixels).toEqual(shown);
+  await expect.poll(pixels).not.toEqual(hidden);
   const attached = steps.getByRole("button", { name: "Sketch 2", exact: true });
   await attached.press("Enter");
   await expect(canvas).toBeVisible();

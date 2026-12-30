@@ -42,9 +42,13 @@ test("the Steps eye changes only the view, persists through disable and undo, an
     await waitFor(() => expect(shown()).toEqual([base.id, side.id]));
     const eye = button("Hide Side");
     const before = design.shown;
+    expect(model.marks.strokes.map(({ points }) => points)).toEqual(
+      model.bodies.map(({ geometry }) => geometry.points),
+    );
     await press("Hide Side");
     expect(button("Show Side")).toBe(eye);
     expect(shown()).toEqual([base.id]);
+    expect(model.marks.strokes).toHaveLength(1);
     expect(button("Hide Disabled")).toBeNull();
     expect(design.shown).toBe(before);
     expect(design.isUnkept).toBe(false);
