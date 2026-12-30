@@ -158,6 +158,20 @@ pending retries. Ignore late responses from prior session generations. On
 history restoration, hide private content until revalidated. No automatic
 replay of a write or transfer of a draft across profiles.
 
+The release shell retires a visit on persisted `pagehide`, before the browser
+freezes the document. It drops the page, open work and runtime session, and
+waits for `pageshow` and a fresh permission read before placing a new page.
+Even an identical profile and grant cannot prove that the same session
+survived. This differs from a brief verification outage during an active visit,
+which hides the page and allows a retry.
+
+The local sign-in entry sends a fixed, data-free `BroadcastChannel` message
+on the Host's `/login?stay=1` logout landing, not while the form POST can
+still fail. Other tabs end the visit and go to sign-in without automatically
+starting a provider. The signal grants nothing. Focus, history and periodic
+checks still apply when a message is missed or channels are unavailable.
+Supervisor ingress does not listen for local sign-out.
+
 Exclude session and pending proof material from backups. On restore invalidate
 all prior sessions, approvals, invitations and recovery codes, including those
 recorded as unused in the snapshot. Require fresh proof and replacement backup

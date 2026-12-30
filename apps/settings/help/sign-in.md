@@ -17,6 +17,11 @@ For returning sign-in with a passkey or Prism3D Identity, check **Remember this 
 
 The Workshop warns you two minutes before a shared session ends. Choose **Stay signed in** to reset the inactivity timer. This cannot extend the eight-hour limit. Save your work before the session ends.
 
+**Sign out** ends the visit in other tabs using this browser too. Save work in
+all tabs first. If you use Back or Forward to return to a workshop page, the
+workshop checks your access before showing it again. If it can't check, choose
+**Retry** when the connection returns. Unsaved edits may be gone.
+
 CAD edits on a shared browser are only in the open tab. Save to Library to keep them; they won’t be offered as drafts when you sign in again.
 
 You can’t change workshop access or manage passkeys or recovery from a shared session. To do that, sign out and use your local passkey on a trusted browser with **Remember this browser for 14 days** checked.

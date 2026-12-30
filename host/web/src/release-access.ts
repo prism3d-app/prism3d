@@ -3,6 +3,7 @@ import { accessEnding, leaveFor } from "../../../shared/web/src/unsaved";
 import { appHref, appPath, isIngress, loginPath } from "./app-path";
 import { BrowserSession, type BrowserWarning, type WarningActions } from "./release/browser-session";
 import { displayProfile } from "./release/requests";
+import { onSignOut } from "./sign-out";
 
 export type FailureStatus = 401 | 403 | 503;
 
@@ -26,6 +27,7 @@ export function trackAccess(
   runtime: BrowserRuntime,
   view: {
     show(access: Access): void;
+    checking(): void;
     failed(status: FailureStatus, retry: () => void): void;
     replaced(): void;
     warning?(warning: BrowserWarning | undefined, actions: WarningActions): void;
@@ -33,6 +35,7 @@ export function trackAccess(
 ) {
   let active: AbortController | undefined;
   let last: string | undefined;
+  let paused = false;
   const ingress = isIngress();
   const browser = !ingress && view.warning ? new BrowserSession(view.warning, () => failed(401)) : undefined;
 
@@ -68,6 +71,7 @@ export function trackAccess(
   }
 
   function checkAccess(checkBrowser: boolean) {
+    if (paused) return;
     active?.abort();
     const pending = new AbortController();
     active = pending;
@@ -86,29 +90,46 @@ export function trackAccess(
     failed(status === 403 || status === 503 ? status : 401);
   }
 
-  const refreshEvents = ["focus", "pageshow", "prism3d:refresh-access"];
+  const refreshEvents = ["focus", "prism3d:refresh-access"];
   for (const event of refreshEvents) window.addEventListener(event, refresh);
   if (ingress) window.addEventListener("prism3d:ingress-denied", denied);
   // Signing out, or going to sign-in, does not wait for the next document.
   const left = () => {
+    paused = true;
     active?.abort();
     browser?.reset();
     endAccess(runtime);
   };
+  const stopListening = ingress ? undefined : onSignOut(() => leaveFor(`${currentLogin()}&stay=1`));
   window.addEventListener(accessEnding, left);
   const timer = window.setInterval(() => checkAccess(false), 30_000);
   function dispose() {
     left();
+    stopListening?.();
     window.clearInterval(timer);
     for (const event of refreshEvents) window.removeEventListener(event, refresh);
     window.removeEventListener("prism3d:ingress-denied", denied);
     window.removeEventListener(accessEnding, left);
     window.removeEventListener("pagehide", close);
+    window.removeEventListener("pageshow", restore);
+  }
+  // The history cache can miss a sign-out and even a new sign-in as the
+  // same profile. Retire the visit before freezing, not after the first paint.
+  function retire() {
+    left();
+    view.checking();
   }
   function close(event: PageTransitionEvent) {
-    if (!event.persisted) dispose();
+    if (event.persisted) retire();
+    else dispose();
+  }
+  function restore(event: PageTransitionEvent) {
+    if (event.persisted && !paused) retire();
+    paused = false;
+    refresh();
   }
   window.addEventListener("pagehide", close);
+  window.addEventListener("pageshow", restore);
   refresh();
   return { dispose };
 }
