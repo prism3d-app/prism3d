@@ -26,6 +26,10 @@ async function describe(item: EchoEngine) {
 }
 
 type Policy = "allowed" | "denied" | "unavailable";
+interface RunOptions {
+  readonly stop?: "cancel" | "edit" | "logout" | "withdraw";
+  readonly source?: "release" | "cache";
+}
 
 export async function openPlate(
   engines: readonly EchoEngine[],
@@ -79,7 +83,7 @@ export async function openPlate(
       preferences?.unsubscribe();
       reader.cancel();
     },
-    async run(id: string, options: { stop?: "cancel" | "edit" | "logout"; source?: "release" | "cache" } = {}) {
+    async run(id: string, options: RunOptions = {}) {
       const { stop, source } = options;
       const channel = echoChannel(authority.publicKey, authority.approval, source);
       const entry = entries.find((entry) => entry.selection.distributionId === id);
@@ -95,6 +99,7 @@ export async function openPlate(
         source: (pin) => ({
           async profiles(selected) {
             profiles.push(selected.distribution.id);
+            if (stop === "withdraw") policy = "denied";
             return { ...catalog, distributionId: id };
           },
           worker: async () => channel(entry.item, pin, lifetime, entry.item.pin),

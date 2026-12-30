@@ -86,8 +86,12 @@ session cannot submit a new draft. Unsubscribe when the view closes.
 Pass the ready value's `availability` function to the local job, not a
 snapshot taken when opening the picker. A retired read, closed watch or
 missing host metadata returns `undefined`. While loading, refreshing or
-unavailable, do not start a job. This stops the job before plate
-preparation or asset access, without clearing the selection. The
+unavailable, do not start a job. The local adapter checks the exact
+selection before preparation, before each profile or worker request,
+when the worker arrives and before accepting output. A refusal ends that
+attempt without clearing the selection. The host must still revoke the
+grant lifetime to interrupt work in progress; these checks do not watch
+for changes or replace package verification. The
 [isolated browser tests](../../e2e/apps/slicer/local-plate.browser.ts) use a
 stand-in preference endpoint and signed test packages. They do not install
 engines or demonstrate Settings integration in either release.
