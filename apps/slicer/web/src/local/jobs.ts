@@ -15,6 +15,26 @@ interface Attempt {
   value: Running | Reply;
 }
 
+// Resolve only metadata here. The plate adapter will verify the host's exact
+// description against the plan before asking either asset reader for bytes.
+function resolve(model: OpenModel, plate: number, choices: Extract<EngineChoices, { status: "ready" }>) {
+  const { runtime } = choices;
+  const session = runtime.sessionSignal;
+  if (!session || !runtime.openWork.sessions.includes(model))
+    return { status: "refused", reason: "access-lost" } as const;
+  const saved = model.plans.read(plate)?.selection;
+  if (!saved) return { status: "refused", reason: "selection" } as const;
+  const input = choices.availability();
+  if (!input) return { status: "refused", reason: "unavailable" } as const;
+  const decision = checkSaved(input, saved);
+  if (decision.status === "refused") return decision;
+  const grant = runtime.resolveBrowserSlice(saved);
+  if (!grant) return { status: "refused", reason: "unavailable" } as const;
+  const lifetime = AbortSignal.any([session, grant.lifetime]);
+  if (lifetime.aborted) return { status: "refused", reason: "access-lost" } as const;
+  return { status: "ready", grant, lifetime } as const;
+}
+
 class LocalJobs {
   readonly #listeners = new Set<() => void>();
   readonly #plates = new Map<number, Attempt>();
@@ -101,21 +121,9 @@ class LocalJobs {
   async #run(attempt: Attempt, choices: EngineChoices): Promise<Reply> {
     const { plate, cancel } = attempt;
     if (choices.status !== "ready" || cancel.signal.aborted) return { status: "refused", reason: "unavailable" };
-    const { runtime, availability } = choices;
-    const session = runtime.sessionSignal;
-    if (!session || !runtime.openWork.sessions.includes(this.model))
-      return { status: "refused", reason: "access-lost" };
-    const saved = this.model.plans.read(plate)?.selection;
-    if (!saved) return { status: "refused", reason: "selection" };
-    const input = availability();
-    if (!input) return { status: "refused", reason: "unavailable" };
-    const decision = checkSaved(input, saved);
-    if (decision.status === "refused") return decision;
-
-    const grant = runtime.resolveBrowserSlice(saved);
-    if (!grant) return { status: "refused", reason: "unavailable" };
-    const lifetime = AbortSignal.any([session, grant.lifetime]);
-    if (lifetime.aborted) return { status: "refused", reason: "access-lost" };
+    const resolved = resolve(this.model, plate, choices);
+    if (resolved.status === "refused") return resolved;
+    const { grant, lifetime } = resolved;
     grant.lifetime.addEventListener("abort", () => this.#discard(attempt), {
       signal: attempt.watch.signal,
       once: true,
@@ -124,7 +132,7 @@ class LocalJobs {
     if (entry.status === "refused") return entry;
     return entry.slice(this.model.plans, plate, {
       lifetime,
-      availability,
+      availability: choices.availability,
       cancel: cancel.signal,
       source: grant.source,
       timeoutMs: grant.timeoutMs,

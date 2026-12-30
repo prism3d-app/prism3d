@@ -132,7 +132,7 @@ test("a new preparation invalidates only its plate, even without an edit", async
   expect(jobs.state(2)).toEqual({ status: "idle" });
 });
 
-test("edits release a pending capture immediately and its late reply cannot overwrite the next result", async () => {
+test("edits release a pending start immediately and its late reply cannot overwrite the next result", async () => {
   const { model, jobs, choices } = await setup();
   const pending = jobs.start(1, choices);
   model.plans.edit(1, { materials: [0], layerHeights: [] });
@@ -147,7 +147,7 @@ test("edits release a pending capture immediately and its late reply cannot over
   expect(jobs.completed(1)).toBeUndefined();
 });
 
-test("closing a model clears both a refusal and an in-flight capture and prevents restart", async () => {
+test("closing a model clears both a refusal and an in-flight start and prevents restart", async () => {
   const { model, jobs, choices, reads } = await setup();
   choices.runtime.setSession(null);
   await jobs.start(1, choices);
