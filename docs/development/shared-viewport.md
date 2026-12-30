@@ -155,8 +155,10 @@ shown as unclassified, not guessed from motion. This is a drawing of commanded d
 a printer profile, bed boundary, simulation, or safety check.
 
 Slicer owns one upper-layer selection (initially all layers) and derives the visible prefix of
-each immutable line buffer. Changing it does not reread, parse, upload geometry or move the
-camera. The shared view knows only independent segments, their colors and an optional prefix
+each immutable line buffer. **Line type** filters show only the categories in the decoded
+file. Hiding a type sets its draw count to zero without dropping its buffer. **Show all**
+restores all types at the current layer. Changing these controls does not reread, parse,
+upload geometry or move the camera. The shared view knows only independent segments, their colors and an optional prefix
 length. Fit frames the whole toolpath, not the selected layer. Without WebGL the source,
 layer readout and authorized download remain usable. Malformed, unsupported, oversized and
 inaccessible originals show distinct states; there is no fallback to another revision.
@@ -169,7 +171,7 @@ earlier layers using the same buffers. The app finds the visible prefix with a b
 within each batch's slice for the layer; it does not rescan the toolpath while scrubbing.
 
 BGCODE, toolpaths inside 3MF, ranges with a lower handle, printing, time and
-filament estimates, alternate color modes, travel and seam visibility, filters, stale-slice
+filament estimates, alternate color modes, travel and seam visibility, stale-slice
 tracking, device open, and browser-engine or server-job sources are follow-ups.
 
 ## Browser evidence

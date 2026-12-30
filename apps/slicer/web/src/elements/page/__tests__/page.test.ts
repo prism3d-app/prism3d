@@ -107,7 +107,8 @@ test("the preview shows the exact sliced revision and layer selection reuses the
     "/api/projects/library/bench/revisions/older/original",
   );
   expect(screen.queryByRole("region", { name: "Plates and parts" })).toBeNull();
-  expect(screen.getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual(["Outer wall", "Top surface"]);
+  expect(screen.getByRole("checkbox", { name: "Outer wall" })).toHaveProperty("checked", true);
+  expect(screen.getByRole("checkbox", { name: "Top surface" })).toHaveProperty("checked", true);
   const geometry = view.bodies[1]?.geometry;
   const camera = view.camera;
   fireEvent.input(slider, { target: { value: "1" } });
@@ -119,6 +120,38 @@ test("the preview shows the exact sliced revision and layer selection reuses the
   fireEvent.click(button("Hide results"));
   await page.updateComplete;
   expect(screen.queryByRole("complementary", { name: "Results" })).toBeNull();
+});
+
+test("line filters hide only selected batches and Show all keeps the current layer", async () => {
+  const view = new ViewportView();
+  const { page } = await toolpathPage(
+    () => view,
+    async () => new Response(twoLayers),
+  );
+  await waitFor(() => expect(worker.message).toBeInstanceOf(Blob));
+  worker.dispatchEvent(new MessageEvent("message", { data: parseToolpath(new TextEncoder().encode(twoLayers)) }));
+  const outer = await screen.findByRole("checkbox", { name: "Outer wall" });
+  await waitFor(() => expect(view.isConnected).toBe(true));
+  const camera = view.camera;
+  const bodies = view.bodies;
+  fireEvent.click(outer);
+  await page.updateComplete;
+  expect(view.bodies.map(({ linePrefix }) => linePrefix)).toEqual([0, 1]);
+  const slider = screen.getByRole("slider", { name: "Layer" });
+  fireEvent.input(slider, { target: { value: "1" } });
+  await page.updateComplete;
+  expect(view.bodies.map(({ linePrefix }) => linePrefix)).toEqual([0, 0]);
+  fireEvent.click(button("Hide results"));
+  await page.updateComplete;
+  fireEvent.click(button("Results"));
+  await page.updateComplete;
+  expect(screen.getByRole("checkbox", { name: "Outer wall" })).toHaveProperty("checked", false);
+  fireEvent.click(button("Show all"));
+  await page.updateComplete;
+  expect(screen.getByRole("checkbox", { name: "Outer wall" })).toHaveProperty("checked", true);
+  expect(view.bodies.map(({ linePrefix }) => linePrefix)).toEqual([1, 0]);
+  expect(view.bodies.every((body, index) => body.geometry === bodies[index]?.geometry)).toBe(true);
+  expect(view.camera).toBe(camera);
 });
 
 test("closing an opening preview aborts the revision read and returns to the chooser", async () => {

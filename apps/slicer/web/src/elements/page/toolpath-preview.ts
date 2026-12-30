@@ -29,9 +29,10 @@ function rangeValue(event: Event, max: number) {
   return Number.isInteger(value) && value >= 1 && value <= max ? value : undefined;
 }
 
-/** Layer state changes which segments draw, not the geometry buffers, file session or camera. */
+/** Layer, move and visibility controls change draw counts, not the geometry, file or camera. */
 export class ToolpathPreview {
-  readonly #bodies;
+  readonly #batches;
+  readonly #hidden = new Set<Purpose>();
   #layer;
   #move: number | null = null;
   #view: ViewportView | undefined;
@@ -42,7 +43,7 @@ export class ToolpathPreview {
     private readonly path: Toolpath,
     private readonly serverResult = false,
   ) {
-    this.#bodies = path.lines.map(drawBody);
+    this.#batches = path.lines.map((line) => ({ line, body: drawBody(line) }));
     this.#layer = path.heights.length;
   }
 
@@ -59,21 +60,22 @@ export class ToolpathPreview {
     const view = placed as ViewportView;
     view.label = "3D toolpath";
     this.#view = view;
-    this.#applyLayer();
+    this.#drawSelection();
   }
 
-  #applyLayer() {
+  #drawSelection() {
     if (!this.#view) return;
     const layer = this.#layer - 1;
     const ordinal = this.#move === null ? null : layerEnd(this.path.lines, layer - 1) + this.#move;
-    this.#view.bodies = this.#bodies.map((body, index) => ({
+    // Keep every buffer attached so hiding a line type cannot change Fit or need another upload.
+    this.#view.bodies = this.#batches.map(({ body, line }) => ({
       ...body,
-      linePrefix: this.#prefix(this.path.lines[index], layer, ordinal),
+      linePrefix: this.#prefix(line, layer, ordinal),
     }));
   }
 
-  #prefix(line: DrawLines | undefined, layer: number, ordinal: number | null) {
-    if (!line) return 0;
+  #prefix(line: DrawLines, layer: number, ordinal: number | null) {
+    if (this.#hidden.has(line.purpose)) return 0;
     return ordinal === null ? (line.ends[layer] ?? 0) : prefixThrough(line, layer, ordinal);
   }
 
@@ -82,7 +84,7 @@ export class ToolpathPreview {
     if (layer === undefined || layer === this.#layer) return;
     this.#layer = layer;
     this.#move = null;
-    this.#applyLayer();
+    this.#drawSelection();
     update();
   }
 
@@ -90,7 +92,7 @@ export class ToolpathPreview {
     const move = rangeValue(event, count);
     if (move === undefined) return;
     this.#move = move;
-    this.#applyLayer();
+    this.#drawSelection();
     update();
   }
 
@@ -106,16 +108,35 @@ export class ToolpathPreview {
     </label>`;
   }
 
-  #legend() {
+  #toggle(purpose: Purpose, update: () => void) {
+    if (!this.#hidden.delete(purpose)) this.#hidden.add(purpose);
+    this.#drawSelection();
+    update();
+  }
+
+  #legend(update: () => void) {
     return html`<aside class="slicer-page-path-results" aria-label="Results">
       <h2 class="slicer-page-path-heading">Preview only</h2>
       ${this.serverResult ? html`<p>Model toolpath, not a printer simulation.</p>` : nothing}
-      <p>Line type</p>
-      <ul class="slicer-page-path-key">${this.path.lines.map(({ purpose }) => {
-        const [label, color] = palette[purpose];
-        const css = color.map((channel) => Math.round(channel * 255)).join(" ");
-        return html`<li class="slicer-page-path-type">${label}<span class="slicer-page-path-swatch" style=${`--path-color: rgb(${css})`} aria-hidden="true"></span></li>`;
-      })}</ul>
+      <div role="group" aria-label="Line type">
+        <div class="slicer-page-path-key-header">
+          <span aria-hidden="true">Line type</span>
+          <button type="button" class="chip" @click=${() => {
+            this.#hidden.clear();
+            this.#drawSelection();
+            update();
+          }}>Show all</button>
+        </div>
+        <ul class="slicer-page-path-key">${this.path.lines.map(({ purpose }) => {
+          const [label, color] = palette[purpose];
+          const css = color.map((channel) => Math.round(channel * 255)).join(" ");
+          return html`<li class="slicer-page-path-type">
+            <label class="checkbox"><input type="checkbox" .checked=${live(!this.#hidden.has(purpose))}
+              @change=${() => this.#toggle(purpose, update)} />${label}</label>
+            <span class="slicer-page-path-swatch" style=${`--path-color: rgb(${css})`} aria-hidden="true"></span>
+          </li>`;
+        })}</ul>
+      </div>
     </aside>`;
   }
 
@@ -147,7 +168,7 @@ export class ToolpathPreview {
         </label>`
             : nothing
         }
-        ${this.#results ? this.#legend() : nothing}
+        ${this.#results ? this.#legend(update) : nothing}
       </div>
       <footer class="slicer-page-status slicer-page-path-status"><span>${layer} · Z ${height}</span><span>Preview only</span></footer>
     </section>`;
