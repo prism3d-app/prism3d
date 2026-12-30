@@ -1,7 +1,11 @@
 import { html, nothing, svg, type TemplateResult } from "lit";
 import type { Step } from "../../design/design";
-import type { Shown } from "../../open/worker-side";
+import type { OpenDesign } from "../../open/open-design";
+import type { SketchVisibility } from "../../open/sketch-visibility";
 import { STEP_TYPES } from "../../step-types";
+import type { BodyTree } from "./bodies";
+import type { FaceRepair } from "./face-repair";
+import { visibilityButton } from "./visibility-button";
 import "./panel.css";
 
 interface Row {
@@ -56,14 +60,30 @@ function section(title: string, rows: readonly TemplateResult[], empty: string, 
     </details>`;
 }
 
+interface PanelOptions {
+  readonly repair: FaceRepair;
+  readonly modeling: boolean;
+  readonly edit: (step: Step) => (() => void) | undefined;
+  readonly changed: () => void;
+}
+
+function sketchEye(sketches: SketchVisibility, { id, name }: Step, changed: () => void) {
+  return visibilityButton(name, sketches.isHidden(id), () => {
+    sketches.toggle(id);
+    changed();
+  });
+}
+
 /** The sizes, steps and bodies of the design, each in a section that folds. */
-export function panel(
-  shown: Shown,
-  bodies: readonly TemplateResult[],
-  repairing?: string,
-  edit?: (step: Step) => (() => void) | undefined,
-  visibility?: (step: Step) => TemplateResult | undefined,
-) {
+export function panel(open: OpenDesign, tree: BodyTree, { repair, modeling, edit, changed }: PanelOptions) {
+  const { shown, sketches } = open;
+  const preview = repair.drawing;
+  const bodies = tree.rows(
+    shown,
+    preview ?? open.drawing,
+    preview?.bodies.map(({ id }) => id),
+  );
+  const repairing = repair.phase ? repair.offer?.step : undefined;
   const { design } = shown.state;
   const { unavailable, failures } = shown;
   // Nothing is known of a newer format but its last result, which is not the same as having no steps.
@@ -87,8 +107,9 @@ export function panel(
                     ...(STEP_TYPES.find(step)?.fixedFirst && { value: "Fixed original" }),
                     isFailed: failures.has(step.id),
                     isRepairing: step.id === repairing,
-                    edit: edit?.(step),
-                    visibility: visibility?.(step),
+                    edit: modeling ? undefined : edit(step),
+                    visibility:
+                      !modeling && !repair.phase && sketches.has(step) ? sketchEye(sketches, step, changed) : undefined,
                   }),
                 ),
                 "No steps yet",

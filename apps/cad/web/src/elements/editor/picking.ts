@@ -109,16 +109,8 @@ export class Picking implements ReactiveController {
     const { models, picked, wanted } = selection;
     const pointed = this.focused ?? selection.pointed;
     const appearance = this.inspection.appearance;
-    const next: Displayed = {
-      view,
-      models,
-      picked,
-      pointed,
-      wanted,
-      preview: this.#preview,
-      appearance,
-      scene: view.bodies,
-    };
+    const { bodies: scene } = view;
+    const next: Displayed = { view, models, picked, pointed, wanted, preview: this.#preview, appearance, scene };
     if (drawInputs.every((input) => next[input] === this.#marked[input])) return;
     // What is under a resting pointer can be another part of another model now.
     this.#follow(next);
