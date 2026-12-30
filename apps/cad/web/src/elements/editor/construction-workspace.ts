@@ -4,6 +4,7 @@ import { CONSTRUCTION_FIELDS } from "../../sketch/construction";
 import { readSketch } from "../../sketch/sketch";
 import type { ConstructionActions } from "./construction-actions";
 import { type ConstructionDraft, type ConstructionField, placedCurves, previewCurve } from "./construction-draft";
+import { projectedOf } from "./projection-source";
 import { unitInput } from "./sketch-input";
 import { sketchSheet } from "./sketch-sheet";
 
@@ -72,6 +73,7 @@ export function constructionWorkspace(mode: ConstructionDraft, actions: Construc
       guide: draft.outline?.path,
       shape: readSketch(drawn, design),
       construction: placedCurves(mode),
+      projected: projectedOf(draft),
       constructionPreview: previewCurve(mode),
       corner: undefined,
       pending: false,

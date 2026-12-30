@@ -72,7 +72,7 @@ test("construction lines reopen with their formulas and never change the solid m
     await view(copy, 1, [solid]);
     const step = copy.shown.state.design.steps[0];
     if (!step) throw new Error("Expected the reopened sketch");
-    expect(step).toEqual(saved(guided, 11));
+    expect(step).toEqual(saved(guided, 12));
     expect(sketchInputOf(step)).toEqual(guided);
     await expectVolume(copy, 1, 60);
 
@@ -82,7 +82,7 @@ test("construction lines reopen with their formulas and never change the solid m
     await expectVolume(copy, 2, 60);
     expect(names(copy)).toEqual(names(initial));
     copy.undo();
-    await waitFor(() => expect(copy?.shown.state.design.steps[0]).toEqual(saved(guided, 11)));
+    await waitFor(() => expect(copy?.shown.state.design.steps[0]).toEqual(saved(guided, 12)));
   } finally {
     copy?.close();
     initial.close();

@@ -13,14 +13,17 @@ import { pathActions } from "./path-actions";
 import { pathWorkspace } from "./path-workspace";
 import { newPlane, type PlaneDraft, planeActions } from "./plane-draft";
 import { planeWorkspace } from "./plane-workspace";
+import { projectionActions } from "./projection-actions";
+import type { ProjectionDraft } from "./projection-draft";
+import { projectionWorkspace } from "./projection-workspace";
 import { roundActions } from "./round-actions";
 import type { RoundDraft } from "./round-draft";
 import { roundWorkspace } from "./round-workspace";
 import { confirmFace, drawingStatus } from "./sketch-controls";
 import { type FaceChoice, type FaceOutline, faceOutline, pickedFace, selectedFlatFace } from "./sketch-face";
 import { emptySketch, sizingIssue, sketchCommand, type Tool, unitInput } from "./sketch-input";
-import { changeTool, type Drawing, drawing, sketchToolRow } from "./sketch-mode";
-import { type Draft, drawWorkspace, placing, type SketchDraft, sizedActions } from "./sketch-workspace";
+import { available, changeTool, type Drawing, drawing, sketchToolRow, subModes, validDraft } from "./sketch-mode";
+import { type Draft, drawWorkspace, placing, sizedActions } from "./sketch-workspace";
 import "./sketch.css";
 
 type Mode =
@@ -28,18 +31,8 @@ type Mode =
   | { readonly phase: "face"; readonly choice: FaceChoice; readonly open: OpenDesign; readonly base: DesignState }
   | Drawing
   | RoundDraft
-  | ConstructionDraft;
-
-/** Modes that change one part of the open sketch and then go back to it. */
-const subModes: Partial<Record<Mode["phase"], string>> = { round: "Round corner", construction: "Construction line" };
-
-function available(design: OpenDesign | undefined): design is OpenDesign {
-  return !!design && !design.editing?.readOnly && !design.shown.unavailable && !design.shown.stopped;
-}
-
-function validDraft({ open, base }: Pick<SketchDraft, "open" | "base">, current: OpenDesign | undefined) {
-  return open === current && available(open) && open.shown.state.number === base.number;
-}
+  | ConstructionDraft
+  | ProjectionDraft;
 
 /** Holds only the unfinished sketch. Finish issues the same command used by other design clients. */
 export class CadSketch {
@@ -67,6 +60,10 @@ export class CadSketch {
 
   readonly #construction = constructionActions(
     () => (this.#mode?.phase === "construction" ? this.#mode : undefined),
+    (mode, focus) => this.#show(mode, focus),
+  );
+  readonly #projection = projectionActions(
+    () => (this.#mode?.phase === "projection" ? this.#mode : undefined),
     (mode, focus) => this.#show(mode, focus),
   );
   readonly #placing = planeActions(() => (this.#mode?.phase === "plane" ? this.#mode : undefined), {
@@ -158,6 +155,7 @@ export class CadSketch {
     else if (this.#mode.phase === "round") this.#round.cancel();
     else if (this.#mode.phase === "plane") this.#placing.cancel();
     else if (this.#mode.phase === "construction") this.#construction.cancel();
+    else if (this.#mode.phase === "projection") this.#projection.done();
     else if (this.#mode.phase === "draw" && this.#mode.first) {
       this.#show({ ...this.#mode, first: undefined, slotEnd: undefined, hover: undefined });
     } else this.cancel();
@@ -240,6 +238,7 @@ export class CadSketch {
     if (mode.phase === "path") return pathWorkspace(mode, this.#path);
     if (mode.phase === "round") return roundWorkspace(mode, this.#round);
     if (mode.phase === "construction") return constructionWorkspace(mode, this.#construction);
+    if (mode.phase === "projection") return projectionWorkspace(mode, this.#projection);
     return drawWorkspace(mode, {
       ...this.#sizing,
       finish: this.#finish,

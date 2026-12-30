@@ -60,7 +60,6 @@ test("a sketch draws its construction lines but its outline is only its shape", 
 test("only version 11 and later keep construction lines, each with its own ID and both ends", () => {
   const [v10, v11] = [10, 11].map((version) => STEP_TYPES.find({ type: "sketch", version }));
   if (!v10 || !v11) throw new Error("Expected registered sketch versions");
-  expect(STEP_TYPES.latest("sketch")?.version).toBe(11);
   const guided = { ...rectangle, construction: [axis, diagonal] };
   expect(readStepInput(v10, guided)).toEqual({ ok: false, field: "input.construction" });
   expect(readStepInput(v11, guided)).toEqual({ ok: true, value: guided });

@@ -5,6 +5,7 @@ import type { ArcCurve, BezierCurve, Plane } from "../../engine/engine";
 import type { LineCurve } from "../../engine/profile";
 import type { SketchShape } from "../../sketch/sketch";
 import { constructionLines } from "./construction-lines";
+import { type ProjectedCurve, projectionLines } from "./projection-lines";
 import type { Corner } from "./sketch-input";
 
 type Area = readonly [x: number, y: number, width: number, height: number];
@@ -89,6 +90,8 @@ interface Sheet {
   /** Guides drawn with the sketch, which are not in its outline. Without these, the shape's own are drawn. */
   readonly construction?: readonly LineCurve[] | undefined;
   readonly constructionPreview?: LineCurve | undefined;
+  /** Model edges on the sketch plane. They are not in the outline either. */
+  readonly projected?: readonly ProjectedCurve[] | undefined;
   readonly previewLine?: Segment | undefined;
   readonly handles?: BezierCurve | undefined;
   readonly pendingSegment?: string | undefined;
@@ -158,6 +161,7 @@ function drawing({ area: [, , width], shape, guide, corner, pending, previewLine
   return svg`
     ${guide ? svg`<path class="cad-editor-sketch-face-outline" aria-hidden="true" d=${guide} />` : nothing}
     ${constructionLines(round.construction ?? shape?.construction, round.constructionPreview)}
+    ${projectionLines(round.projected)}
     ${shape ? outline(shape, pending, width / 160, round.pendingSegment) : nothing}
     ${previewLine ? drawSegment(previewLine, true) : nothing}
     ${handles ? handleLines(handles, width / 160) : nothing}

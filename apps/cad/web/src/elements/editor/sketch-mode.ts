@@ -11,15 +11,33 @@ import { pathField, pathFinish, pathStart } from "./path-actions";
 import { convertLine, emptyPath, type PathDraft, type PathTool, resetPath } from "./path-draft";
 import { type PlaneDraft, planeFocus, replacePlane } from "./plane-draft";
 import { planeTool } from "./plane-workspace";
+import { projectionStart } from "./projection-actions";
+import { canProject, type ProjectionDraft, startProjection } from "./projection-draft";
+import { projectionTool } from "./projection-workspace";
 import { type RoundDraft, startRound } from "./round-draft";
 import { roundTool } from "./round-workspace";
 import { drawingMode } from "./sketch-controls";
 import type { FaceOutline } from "./sketch-face";
 import { emptySketch, type Tool } from "./sketch-input";
 import { sheetArea } from "./sketch-sheet";
-import type { Draft } from "./sketch-workspace";
+import type { Draft, SketchDraft } from "./sketch-workspace";
 
 export type Drawing = Draft | LineDraft | PathDraft;
+
+export function available(design: OpenDesign | undefined): design is OpenDesign {
+  return !!design && !design.editing?.readOnly && !design.shown.unavailable && !design.shown.stopped;
+}
+
+export function validDraft({ open, base }: Pick<SketchDraft, "open" | "base">, current: OpenDesign | undefined) {
+  return open === current && available(open) && open.shown.state.number === base.number;
+}
+
+/** Modes that change one part of the open sketch and then go back to it. */
+export const subModes: Readonly<Record<string, string>> = {
+  round: "Round corner",
+  construction: "Construction line",
+  projection: "Project edges",
+};
 type Placed = { readonly mode: Drawing; readonly focus: string };
 
 function drawingBase(open: OpenDesign, input: SketchInput, outline?: FaceOutline, step?: Step) {
@@ -81,16 +99,21 @@ export function sketchToolRow(
   draft: Drawing | undefined,
   switchTool: (shape: Tool) => void,
   cancel: () => void,
-  open: (mode: RoundDraft | PlaneDraft | ConstructionDraft, focus: string) => void,
+  open: (mode: RoundDraft | PlaneDraft | ConstructionDraft | ProjectionDraft, focus: string) => void,
 ) {
   const tools = drawingTools(draft);
   const row = drawingMode(activeTool(draft), tools.length ? switchTool : undefined, !!draft?.pending, cancel, tools);
   const round = draft && startRound(draft);
   const plane = draft && replacePlane(draft);
   const construction = draft && startConstruction(draft);
+  // The model's edges are only read when the mode is opened.
+  const project = () => {
+    const projection = draft && startProjection(draft);
+    if (projection) open(projection, projectionStart);
+  };
   return html`${row}${round ? roundTool(() => open(round, ".cad-round-choice")) : nothing}${
     construction ? constructionTool(() => open(construction, constructionStart)) : nothing
-  }${plane ? planeTool(() => open(plane, planeFocus)) : nothing}`;
+  }${draft && canProject(draft) ? projectionTool(project) : nothing}${plane ? planeTool(() => open(plane, planeFocus)) : nothing}`;
 }
 
 const activeTool = (draft: Drawing | undefined): Tool | undefined =>

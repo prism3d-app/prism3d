@@ -1,7 +1,13 @@
 import type { FileDigest } from "@prism3d/shared/cad";
 import { bodyStep } from "../design/design";
 import type { Leaf } from "../design/fields";
-import { type FaceReference, type PartReference, type Reference, sameReference } from "../design/references";
+import {
+  type EdgeReference,
+  type FaceReference,
+  type PartReference,
+  type Reference,
+  sameReference,
+} from "../design/references";
 import type { Body, Engine, Plane, Topology } from "../engine/engine";
 import { faceFrame } from "../engine/face-frame";
 import { find } from "../engine/find";
@@ -83,6 +89,11 @@ export class StepSite implements Site {
     const found = find([...this.bodies.values()].map(this.topologyOf), reference);
     if (!found.ok) return this.#lost(found.reason, reference);
     return { body: ids[found.part.body] ?? "", index: found.part.index };
+  }
+
+  edge(reference: EdgeReference) {
+    const { body, index } = this.find(reference);
+    return this.owner.edgeCurve(this.body({ kind: "body", body }), index);
   }
 
   frame(reference: FaceReference, plane: Plane) {

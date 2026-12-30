@@ -165,12 +165,21 @@ export class OtherEngine implements Engine {
       mesh,
       faces: swapped(faces.map((range) => ({ ...range, face: faces.length - 1 - range.face }))),
       forms: swapped(forms),
-      lines: { points: lines.points, edges: swapped(lines.edges), smooth: swapped(smooth) },
+      lines: {
+        points: lines.points,
+        edges: swapped(lines.edges),
+        smooth: swapped(smooth),
+        curves: swapped(lines.curves),
+      },
     };
   }
   flatFace(body: Body, index: number) {
     const part = this.#measurePart({ body, kind: "face", index });
     return part === undefined ? undefined : real.flatFace(part.body, part.index);
+  }
+  edgeCurve(body: Body, edge: number) {
+    const part = this.#measurePart({ body, kind: "edge", index: edge });
+    return part === undefined ? undefined : real.edgeCurve(part.body, part.index);
   }
   edgeLength(body: Body, edge: number) {
     const part = this.#measurePart({ body, kind: "edge", index: edge });

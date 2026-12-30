@@ -1,6 +1,7 @@
 import { html, nothing } from "lit";
 import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
 import { guidesOf } from "./construction-guides";
+import { projectedOf } from "./projection-source";
 import { type RoundDraft, tryRound } from "./round-draft";
 import { type Corner, sizeIn } from "./sketch-input";
 import { sketchSheet } from "./sketch-sheet";
@@ -70,6 +71,7 @@ export function roundWorkspace(mode: RoundDraft, actions: RoundActions) {
       face: !!input.face,
       moved: !!input.placement,
       construction: guidesOf(draft),
+      projected: projectedOf(draft),
       guide: draft.outline?.path,
       shape,
       corner: undefined,

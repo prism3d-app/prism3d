@@ -62,6 +62,20 @@ export interface FlatFace {
   readonly normal: Point;
 }
 
+/**
+ * The exact shape of a straight or circular edge, in space. A part of a circle has its two ends and a place between
+ * them, which says which way round it goes. Other kinds of edge have no such description.
+ */
+export type EdgeCurve =
+  | { readonly kind: "line"; readonly from: Point; readonly to: Point }
+  | {
+      readonly kind: "circle";
+      readonly centre: Point;
+      readonly axis: Point;
+      readonly radius: number;
+      readonly ends?: readonly [from: Point, through: Point, to: Point];
+    };
+
 /** A partial circle, in sketch coordinates. Angles are in radians; the sweep is signed. */
 export interface ArcCurve {
   readonly kind: "arc";
@@ -114,6 +128,8 @@ export interface EdgeLines {
   readonly edges: readonly { readonly first: number; readonly count: number }[];
   /** The edges that each one runs on into without a bend. */
   readonly smooth: readonly (readonly number[])[];
+  /** The exact shape of each edge that is straight or part of a circle. */
+  readonly curves: readonly (EdgeCurve | undefined)[];
 }
 
 export interface BodyDrawing extends Drawing {
@@ -165,6 +181,8 @@ export interface Engine {
   draw(body: Body, tolerance: number): BodyDrawing;
   /** Exact plane of this face in the body's topology, independent of the drawing. */
   flatFace(body: Body, index: number): FlatFace | undefined;
+  /** Exact shape of this edge in the body's topology, only when it is straight or part of a circle. */
+  edgeCurve(body: Body, edge: number): EdgeCurve | undefined;
   /** Length along the selected edge, in millimetres, or undefined if it cannot be measured. */
   edgeLength(body: Body, edge: number): number | undefined;
   /** Minimum distance between the selected parts, in millimetres, or undefined if it cannot be measured. */

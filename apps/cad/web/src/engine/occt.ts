@@ -1,8 +1,10 @@
 import { drawShape, type StepExchange, startKernel } from "@prism3d/shared/cad/kernel";
 import { BooleanOp, type OcctError, type OcctKernel, type ShapeHandle } from "occt-wasm";
+import { edgeCurveOf } from "./edge-curve";
 import {
   type Body,
   type BodyDrawing,
+  type EdgeCurve,
   type Engine,
   EngineFailure,
   type FlatFace,
@@ -113,6 +115,7 @@ export class OcctEngine implements Engine {
         lines: {
           ...linesOf(kernel, shape, places),
           smooth: smoothEdges(kernel, holders(kernel, shape, "vertex", "edge"), edges, places),
+          curves: places.map((place) => edgeCurveOf(kernel, edges[place] as ShapeHandle)),
         },
         forms: kernel.getSubShapes(shape, "face").map((face) => formOf(kernel, keep(face))),
       };
@@ -129,6 +132,13 @@ export class OcctEngine implements Engine {
       if (surface.kind !== "plane") return undefined;
       // The normal is constant on a plane, even outside the face's trim. surfaceData's normal ignores orientation.
       return { point: point(surface.location), normal: point(kernel.surfaceNormal(face, 0, 0)) };
+    });
+  }
+
+  edgeCurve(body: Body, edge: number): EdgeCurve | undefined {
+    return this.#run((keep) => {
+      const shape = this.#part({ body, kind: "edge", index: edge }, keep);
+      return shape === undefined ? undefined : edgeCurveOf(this.#kernel, shape);
     });
   }
 

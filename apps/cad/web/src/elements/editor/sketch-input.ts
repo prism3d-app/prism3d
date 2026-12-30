@@ -6,6 +6,7 @@ import { CONSTRUCTION_SKETCH_VERSION } from "../../sketch/construction";
 import { BEZIER_SKETCH_VERSION } from "../../sketch/path";
 import { PLANE_SKETCH_VERSION } from "../../sketch/placement";
 import { MAX_POLYGON_SIDES, MIN_POLYGON_SIDES } from "../../sketch/polygon";
+import { PROJECTION_SKETCH_VERSION } from "../../sketch/projection";
 import { ROUND_SKETCH_VERSION } from "../../sketch/round";
 import { type SketchInput, writeSketchInput } from "../../sketch/sketch";
 
@@ -33,6 +34,7 @@ export const tools = {
 
 /** The first sketch version that can save what was drawn. */
 function neededVersion(input: SketchInput) {
+  if (input.projections?.length) return PROJECTION_SKETCH_VERSION;
   if (input.construction?.length) return CONSTRUCTION_SKETCH_VERSION;
   if (input.placement) return PLANE_SKETCH_VERSION;
   if (input.shape === "path" && input.segments.some(({ kind }) => kind === "bezier")) return BEZIER_SKETCH_VERSION;
@@ -52,10 +54,11 @@ export function sketchCommand(input: SketchInput, design: Design, step?: Step) {
 }
 
 /** What a sketch keeps when its shape is started again. */
-export type Kept = Pick<SketchInput, "placement" | "construction">;
-export const keptOf = ({ placement, construction }: Kept = {}) => ({
+export type Kept = Pick<SketchInput, "placement" | "construction" | "projections">;
+export const keptOf = ({ placement, construction, projections }: Kept = {}) => ({
   ...(placement && { placement }),
   ...(construction && { construction }),
+  ...(projections && { projections }),
 });
 
 export function emptySketch(shape: SizedInput["shape"], plane: Plane, face?: FaceReference, kept?: Kept): SizedInput {

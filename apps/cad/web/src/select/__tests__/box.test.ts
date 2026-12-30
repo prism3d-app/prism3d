@@ -85,6 +85,7 @@ function sheet(
         points: new Float32Array(edges.flatMap(world)),
         edges: edges.length ? [{ first: 0, count: edges.length / 2 }] : [],
         smooth: [],
+        curves: [],
       },
     },
     isHidden: false,

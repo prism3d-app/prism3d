@@ -7,6 +7,7 @@ import { outlineIssues } from "./line-workspace";
 import type { pathActions } from "./path-actions";
 import { canClosePath, canPlace, type PathDraft, type PathField, resolved } from "./path-draft";
 import { limitReached, pathPlacement } from "./path-placement";
+import { projectedOf } from "./projection-source";
 import { positionStart, startCursor } from "./sketch-cursor";
 import { type Segment, sketchSheet } from "./sketch-sheet";
 
@@ -139,6 +140,7 @@ function pathCanvas(draft: PathDraft, actions: Actions, shape: ReturnType<typeof
     face: !!input.face,
     moved: !!input.placement,
     construction: guidesOf(draft),
+    projected: projectedOf(draft),
     guide: draft.outline?.path,
     shape,
     corner: findingStart ? startCursor(draft) : (shape?.curves.at(-1)?.to ?? (shape && [shape.x, shape.y])),
