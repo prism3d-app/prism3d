@@ -339,6 +339,15 @@ the drag restores the initial corner; release changes just the draft. Only plain
 are draggable or anchorable, so moving never silently replaces a coordinate expression. A rectangle
 with both dimensions driven still has two translational freedoms until explicitly anchored.
 
+**Dimension** edits a formula in the unfinished sketch, not a second copy of the geometry.
+The canvas and keyboard list point to the same profile items. Opposite rectangle edges share
+one width or height, even when rounds shorten the visible segments. A circle's rim selects its
+diameter, and a center arc selects the radius of its source segment by ID, not a generated round.
+The chooser uses evaluated positive length parameters for display and inserts the name as the
+formula. Preview resolves the whole sketch against the draft's parameter snapshot. An invalid
+value leaves the original outline in place. Set dimension returns to drawing; only Finish sketch
+issues the normal command, with the same revision and read-only checks as other sketch edits.
+
 Trim and extend are edits to an open `line` or `path` sketch, not a new sketch version. The editor
 intersects the support of the first or last segment (the whole line, or the whole circle of an arc)
 with the other segments, the construction lines and the projected edges, and offers each crossing

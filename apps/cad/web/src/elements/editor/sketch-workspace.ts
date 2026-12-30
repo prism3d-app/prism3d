@@ -6,6 +6,7 @@ import type { OpenDesign } from "../../open/open-design";
 import { readSketch } from "../../sketch/sketch";
 import { guidesOf } from "./construction-guides";
 import { projectedOf } from "./projection-source";
+import { dimensionNames } from "./rectangle-dimensions";
 import { changeAnchor, editedSize, freedom, movable, opposite, originInView, translated } from "./rectangle-draft";
 import { sketchForm } from "./sketch-controls";
 import type { FaceOutline } from "./sketch-face";
@@ -183,6 +184,7 @@ function rectangleSheet({ input, first, base, pending }: Draft, controls: Action
     units: base.design.units,
     anchored: !!input.anchor,
     label: first ? "" : input.anchor ? "Anchored" : freedom(input),
+    ...dimensionNames(input, base.design),
     ...(!first && !pending && movable(input) && { drag: controls.drag }),
   };
 }

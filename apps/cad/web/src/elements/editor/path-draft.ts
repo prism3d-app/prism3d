@@ -59,6 +59,9 @@ export function resolved({ input, base }: PathDraft, given = input) {
   return shape && shape.shape === "path" ? shape : undefined;
 }
 
+export const hasPendingPlacement = (draft: PathDraft) =>
+  draft.edit || draft.radial || draft.hover || draft.issue || Object.keys(draft.fields).length;
+
 export function canPlace({ input, edit, pending }: PathDraft) {
   return !pending && (!!edit || (input.close === undefined && input.segments.length < MAX_PATH_SEGMENTS));
 }

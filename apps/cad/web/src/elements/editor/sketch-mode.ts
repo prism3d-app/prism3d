@@ -5,6 +5,7 @@ import { readSketch, type SketchInput } from "../../sketch/sketch";
 import { constructionStart } from "./construction-actions";
 import { startConstruction } from "./construction-draft";
 import { constructionTool } from "./construction-workspace";
+import { dimensionTool } from "./dimension-workspace";
 import { finishFocus, lineSizeFocus, lineStartFocus } from "./line-actions";
 import { blankLineFields, canExtend, emptyLine, type LineDraft, lineIn } from "./line-draft";
 import { canMirror, mirrorStart, startMirror } from "./mirror-draft";
@@ -42,6 +43,7 @@ export function validDraft({ open, base }: Pick<SketchDraft, "open" | "base">, c
 
 /** Modes that change one part of the open sketch and then go back to it. */
 export const subModes: Readonly<Record<string, string>> = {
+  dimension: "Dimension",
   round: "Round corner",
   construction: "Construction line",
   projection: "Project edges",
@@ -130,7 +132,7 @@ function modeTools(draft: Drawing, open: OpenMode) {
     const mode = startOffset(draft);
     if (mode) open(mode, offsetStart);
   };
-  return html`${canTrim(draft) ? trimTool(trim) : nothing}${canOffset(draft) ? offsetTool(offset) : nothing}${canMirror(draft) ? mirrorTool(mirror) : nothing}${round ? roundTool(() => open(round, ".cad-round-choice")) : nothing}${
+  return html`${dimensionTool(draft, open)}${canTrim(draft) ? trimTool(trim) : nothing}${canOffset(draft) ? offsetTool(offset) : nothing}${canMirror(draft) ? mirrorTool(mirror) : nothing}${round ? roundTool(() => open(round, ".cad-round-choice")) : nothing}${
     construction ? constructionTool(() => open(construction, constructionStart)) : nothing
   }${canProject(draft) ? projectionTool(project) : nothing}${plane ? planeTool(() => open(plane, planeFocus)) : nothing}`;
 }
