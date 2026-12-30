@@ -88,26 +88,7 @@ impl Completions {
 
 impl Answer {
     fn append(mut self, choice: Choice) -> Result<(Phase, Option<Update>), &'static str> {
-        let delta = match choice.delta {
-            Some(delta) => delta,
-            None if choice.finish_reason.is_some() || choice.error.is_some() => Delta::default(),
-            None => return Err(INVALID),
-        };
-        if let Some(error) = choice.error.or(delta.error) {
-            return Err(provider_error(&error));
-        }
-        if choice.index != 0
-            || delta.function_call.is_some()
-            || delta
-                .role
-                .as_deref()
-                .is_some_and(|role| role != "assistant")
-        {
-            return Err(INVALID);
-        }
-        if delta.refusal.is_some() {
-            return Err("refused");
-        }
+        let (delta, finish) = choice.into_delta()?;
         if let Some(part) = delta.tool_call {
             self.call.get_or_insert_default().append(part)?;
         }
@@ -119,7 +100,7 @@ impl Answer {
             }
             self.has_words |= !text.trim().is_empty();
         }
-        let phase = match choice.finish_reason.as_deref() {
+        let phase = match finish.as_deref() {
             None => Phase::Reading(self),
             Some("stop") if self.has_words && self.call.is_none() => Phase::Finished(None),
             Some("tool_calls") => Phase::Finished(Some(self.call.ok_or(INVALID)?.complete()?)),
@@ -219,6 +200,32 @@ struct Choice {
     delta: Option<Delta>,
     finish_reason: Option<String>,
     error: Option<Value>,
+}
+
+impl Choice {
+    fn into_delta(self) -> Result<(Delta, Option<String>), &'static str> {
+        let delta = match self.delta {
+            Some(delta) => delta,
+            None if self.finish_reason.is_some() || self.error.is_some() => Delta::default(),
+            None => return Err(INVALID),
+        };
+        if let Some(error) = self.error.as_ref().or(delta.error.as_ref()) {
+            return Err(provider_error(error));
+        }
+        if self.index != 0
+            || delta.function_call.is_some()
+            || delta
+                .role
+                .as_deref()
+                .is_some_and(|role| role != "assistant")
+        {
+            return Err(INVALID);
+        }
+        if delta.refusal.is_some() {
+            return Err("refused");
+        }
+        Ok((delta, self.finish_reason))
+    }
 }
 
 #[derive(Default, Deserialize)]

@@ -159,19 +159,19 @@ impl Image {
 impl Turn {
     /// Check the whole history before constructing any provider messages.
     pub(super) fn valid(&self) -> bool {
-        if self.model.is_empty()
-            || self.model.len() > MAX_MODEL_BYTES
-            || self.model.trim() != self.model
-            || self.model.chars().any(char::is_control)
-            || !matches!(self.messages.first(), Some(Message::User { .. }))
-            || !matches!(
+        !self.model.is_empty()
+            && self.model.len() <= MAX_MODEL_BYTES
+            && self.model.trim() == self.model
+            && !self.model.chars().any(char::is_control)
+            && matches!(self.messages.first(), Some(Message::User { .. }))
+            && matches!(
                 self.messages.last(),
                 Some(Message::User { .. } | Message::Tool { .. })
             )
-        {
-            return false;
-        }
+            && self.valid_history()
+    }
 
+    fn valid_history(&self) -> bool {
         let mut pictures = 0;
         let mut calls = HashSet::new();
         self.messages.iter().all(|message| match message {
