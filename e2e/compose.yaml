@@ -24,6 +24,8 @@ services:
         aliases: [home-assistant]
     environment:
       PRISM3D_PROVIDERS_FILE: /etc/prism3d-sandbox-providers.toml
+      # The entrypoint creates this key in the disposable database volume.
+      PRISM3D_SETTINGS_KEY_FILE: /var/lib/prism3d/database/fixture-settings.key
       SANDBOX_CLIENT_SECRET: sandbox-secret
     configs:
       - source: providers
