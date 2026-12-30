@@ -8,6 +8,7 @@ export const ownerCategories = [
   { id: "printers", label: "Printers", section: "printers-settings" },
   { id: "filament", label: "Filament", section: "filament-settings" },
   { id: "projects", label: "Library", section: "projects-settings" },
+  { id: "slicer", label: "Slicer", section: "slicer-settings" },
 ] as const;
 export const categories = [
   { id: "general", label: "General" },
