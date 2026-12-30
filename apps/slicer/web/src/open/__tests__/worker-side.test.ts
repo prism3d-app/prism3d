@@ -32,7 +32,7 @@ function archive(items: number, resources = resource, extraItems = "") {
   return modelArchive(`<resources>${resources}<unknown/></resources><build>${build}</build>`, extra);
 }
 
-test("an exported Prusa project opens on both authored beds and supplies its source layer height", async () => {
+test("a Prusa export opens on both authored beds and projects the second part in bed coordinates", async () => {
   const file = await modelArchive(
     `<metadata name="Application">PrusaSlicer-2.9.2</metadata>
     <resources>${mesh(7, '<triangle v1="0" v2="1" v3="2"/>')}</resources>
@@ -55,7 +55,9 @@ test("an exported Prusa project opens on both authored beds and supplies its sou
       notes: 0,
     });
     expect(await session.items(2, 0)).toEqual([{ index: 1, name: "Block", printable: true }]);
-    expect(await session.preview(2)).toMatchObject({ settings: { process: "0.15 mm · From file" } });
+    const preview = await session.preview(2);
+    if (preview?.result.status !== "ready") throw new Error("Missing plate preview");
+    expect(preview.result.bodies.map(({ transform }) => transform?.[3])).toEqual([[10, 40, 0]]);
   } finally {
     session.close();
   }
