@@ -1,0 +1,15 @@
+projects-save-export {
+  display: block;
+  min-width: 0;
+}
+
+projects-save-export .projects-save-export-note {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-secondary);
+  overflow-wrap: anywhere;
+}
+
+projects-save-export .projects-save-export-failed {
+  color: var(--danger);
+}
