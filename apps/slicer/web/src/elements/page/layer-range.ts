@@ -25,12 +25,14 @@ export class LayerRange {
   button(update: () => void) {
     if (this.heights.length < 2) return nothing;
     const single = this.first === this.last;
+    const label = single ? "Single layer" : `${this.first}–${this.last}`;
+    const action = single ? "show layers from the start" : "show last layer only";
     return html`<button type="button" class="chip" ?disabled=${this.last === 1}
-      aria-label=${single ? "Show layers from the start" : "Show last layer only"}
+      aria-label=${`${label}: ${action}`}
       @click=${() => {
         this.first = single ? 1 : this.last;
         update();
-      }}>${single ? "Single layer" : `${this.first}–${this.last}`}</button>`;
+      }}>${label}</button>`;
   }
 
   #move(bound: Bound, event: Event, changed: (bound: Bound) => void) {

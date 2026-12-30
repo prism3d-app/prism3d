@@ -294,7 +294,7 @@ G1 X28 E1`;
     [0, 3],
     [1, 2],
   ]);
-  fireEvent.click(button("Show last layer only"));
+  fireEvent.click(button("2–3: show last layer only"));
   await page.updateComplete;
   expect(ranges()).toEqual([
     [2, 2],
@@ -304,7 +304,7 @@ G1 X28 E1`;
   await selectValue(last, 1);
   expect(last).toHaveProperty("value", "3");
   expect(move).toHaveProperty("value", "1");
-  fireEvent.click(button("Show layers from the start"));
+  fireEvent.click(button("Single layer: show layers from the start"));
   await page.updateComplete;
   await selectValue(last, 2);
   await selectValue(first, 3);
