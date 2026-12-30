@@ -179,7 +179,9 @@ test("standalone products do not opt into the Workshop hosted handoff", async ()
   await screen.findByRole("button", { name: "Sign in with a passkey" });
   expect(screen.getByRole("link", { name: "Continue with Workshop" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Google|GitHub/ })).toBeNull();
-  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Remember this browser for 14 days" }).checked).toBe(
+    false,
+  );
 });
 
 test.each(["not an address", "http://localhost/"])(

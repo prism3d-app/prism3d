@@ -14,9 +14,9 @@ export type Prompt = Pick<CredentialsContainer, "get" | "create">;
 export async function signInWithPasskey(
   credentials: Prompt = navigator.credentials,
   signal?: AbortSignal,
-  remember?: boolean,
+  remember = false,
 ): Promise<PasskeyResult> {
-  const options = await postJson("/login/passkey/options", remember === undefined ? {} : { remember }, signal);
+  const options = await postJson("/login/passkey/options", { remember }, signal);
   const publicKey = optionsOf(options);
   if (!publicKey || !isRequest(publicKey)) return refused(options.body);
   const credential = await ask(() =>

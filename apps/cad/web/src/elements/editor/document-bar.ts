@@ -10,13 +10,13 @@ interface Actions {
   readonly save: () => void;
 }
 
-function origin({ saved, isFromDevice, isAtRisk }: OpenDesign) {
+function origin({ saved, isFromDevice, isAtRisk, temporary }: OpenDesign) {
   if (saved) {
     const { projectTitle, revision, branchedFrom } = saved;
     const place = `${projectTitle} / Revision ${revision}`;
     return branchedFrom ? `${place} · Branched from revision ${branchedFrom}` : place;
   }
-  if (isAtRisk) return "Only in this tab";
+  if (isAtRisk || temporary) return "Only in this tab";
   return isFromDevice ? "From this device" : "Only in this browser";
 }
 

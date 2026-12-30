@@ -190,11 +190,25 @@ async fn preview(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<impl IntoResponse, ApiError> {
-    let access = current(&state, &headers)
+    let (caller, access) = session::checked_access(&state, &headers)
         .await
         .map_err(internal("read workshop permissions"))?
         .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
-    Ok(([(header::CACHE_CONTROL, "private, no-store")], Json(access)))
+    let browser_mode = if caller.personal() {
+        "personal"
+    } else {
+        "shared"
+    };
+    Ok((
+        [
+            (header::CACHE_CONTROL, "private, no-store"),
+            (
+                header::HeaderName::from_static("x-prism3d-browser-mode"),
+                browser_mode,
+            ),
+        ],
+        Json(access),
+    ))
 }
 
 /// Resolve access only from a current session, never from request identity headers.

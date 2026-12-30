@@ -55,7 +55,7 @@ export class LockSession {
 
   private constructor(
     readonly id: string,
-    private readonly key: string,
+    private readonly key?: string,
   ) {
     this.#channel.addEventListener("message", ({ data }: MessageEvent<Message>) => {
       if (data.type === "ask" && data.session === id) {
@@ -64,7 +64,8 @@ export class LockSession {
     });
   }
 
-  static async start(profile: string, file: string) {
+  static async start(profile: string, file: string, personal: boolean) {
+    if (!personal) return new LockSession(newId());
     const key = keyOf(profile, file);
     const before = remembered(key);
     const isFree = before !== undefined && !(await isInUse(before));
@@ -73,11 +74,11 @@ export class LockSession {
 
   /** It has the lock now. */
   keep() {
-    remember(this.key, this.id);
+    if (this.key) remember(this.key, this.id);
   }
 
   end() {
     this.#channel.close();
-    if (remembered(this.key) === this.id) remember(this.key, undefined);
+    if (this.key && remembered(this.key) === this.id) remember(this.key, undefined);
   }
 }

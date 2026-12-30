@@ -147,23 +147,27 @@ test("a temporary local access outage resumes the same verified visit only after
   expect(api.navigations()).toEqual([]);
 });
 
-test("a verified identity replacement discards the old session and reloads the protected visit", async () => {
-  const path = `GET ${permissions}`;
-  const api = fakeApi({ [path]: { body: user } });
-  const { runtime } = guard();
-  await settle();
-  const reload = window.location.reload;
-  let reloaded = false;
-  window.location.reload = () => {
-    reloaded = true;
-  };
-  try {
-    api.route(path, { body: { ...user, profile: "grace" } });
-    window.dispatchEvent(new Event("focus"));
+test.each([{ body: { ...user, profile: "grace" } }, { body: user, headers: { "X-Prism3D-Browser-Mode": "shared" } }])(
+  "a verified profile or browser-mode change discards the old visit",
+  async (replacement) => {
+    const path = `GET ${permissions}`;
+    const api = fakeApi({ [path]: { body: user, headers: { "X-Prism3D-Browser-Mode": "personal" } } });
+    const { runtime } = guard();
     await settle();
-    expect(runtime.session).toBeNull();
-    expect(reloaded).toBe(true);
-  } finally {
-    window.location.reload = reload;
-  }
-});
+    expect(runtime.session?.remembered).toBe(true);
+    const reload = window.location.reload;
+    let reloaded = false;
+    window.location.reload = () => {
+      reloaded = true;
+    };
+    try {
+      api.route(path, replacement);
+      window.dispatchEvent(new Event("focus"));
+      await settle();
+      expect(runtime.session).toBeNull();
+      expect(reloaded).toBe(true);
+    } finally {
+      window.location.reload = reload;
+    }
+  },
+);

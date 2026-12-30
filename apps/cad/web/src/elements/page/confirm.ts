@@ -31,9 +31,11 @@ export const resuming = ({ editedAt }: Draft, { fileName, revision, projectTitle
   otherwise: "Not now",
 });
 
-export const closing = (name: string): Question => ({
+export const closing = (name: string, temporary: boolean): Question => ({
   title: `Close ${name}?`,
-  detail: "This browser couldn’t keep your changes. Closing the design deletes them. You can’t undo this.",
+  detail: temporary
+    ? "Your changes are only in this tab. Save to Library to keep them before closing the design."
+    : "This browser couldn’t keep your changes. Closing the design deletes them. You can’t undo this.",
   action: "Close design",
 });
 

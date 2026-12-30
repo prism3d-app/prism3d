@@ -26,7 +26,9 @@ test.beforeEach(async ({ page }) => {
   };
   await page.route("**/api/**", (route) => {
     const json = answers[new URL(route.request().url()).pathname];
-    return json ? route.fulfill({ json }) : route.fulfill({ status: 404 });
+    return json
+      ? route.fulfill({ json, headers: { "X-Prism3D-Browser-Mode": "personal" } })
+      : route.fulfill({ status: 404 });
   });
 });
 

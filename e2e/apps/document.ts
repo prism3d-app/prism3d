@@ -49,7 +49,7 @@ startAppearance();
 if (route.tag !== "printers-overlay") {
   const result = await readAccess(ingressPath, new AbortController().signal);
   if (!("access" in result)) throw new Error(`Missing isolated app session: ${result.status}`);
-  runtime.setSession({ epoch: 1, access: result.access });
+  runtime.setSession({ epoch: 1, ...result });
 }
 // Mount the owner's contribution directly, without bringing in the Settings app.
 const contribution =

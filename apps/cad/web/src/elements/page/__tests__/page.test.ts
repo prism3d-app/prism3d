@@ -54,7 +54,7 @@ beforeEach(() => {
     fetch: () => library(),
     placeElement: (_, tag) => place(tag),
   });
-  runtime.setSession({ epoch: 1, access: maker });
+  runtime.setSession({ epoch: 1, access: maker, remembered: true });
 });
 
 afterEach(() => {
@@ -351,7 +351,6 @@ test("a design that is in the worker when access is lost is closed, and is not t
 const guide: Draft = { id: "a", profile: "maker", name: "Cable guide", editedAt: 1, writer: "w", stamp: "s" };
 
 async function askFor(event: "cad-draft" | "cad-discard", detail = guide) {
-  runtime.setSession({ epoch: 1, access: maker });
   visit();
   const heading = await screen.findByRole("heading", { name: "cad-start" });
   heading.dispatchEvent(new CustomEvent(event, { bubbles: true, detail }));
@@ -367,7 +366,6 @@ function openDesign() {
 }
 
 test("a changed blank design is kept for the profile that made it, also after signing out", async () => {
-  runtime.setSession({ epoch: 1, access: maker });
   visit();
   await startBlank();
   await openDesign().opened;
@@ -375,6 +373,32 @@ test("a changed blank design is kept for the profile that made it, also after si
   runtime.openWork.end();
   await waitFor(async () => expect(await listDrafts("maker")).toMatchObject([{ name: "Untitled design" }]));
   expect(await listDrafts("someone-else")).toEqual([]);
+});
+
+test("a shared browser keeps edits only in the worker and can still pack them for Library", async () => {
+  await keepDraft(guide, await saved(), "x");
+  runtime.setSession({ epoch: 1, access: maker });
+  const status = await askFor("cad-draft");
+  await waitFor(() => expect(status()).toMatchObject({ reason: "discarded" }));
+  await startBlank();
+  const design = openDesign();
+  await design.opened;
+  expect(await design.run(addSize)).toMatchObject({ ok: true });
+  expect(design.isUnkept).toBe(true);
+  expect(await settled(design)).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Open…" }));
+  await screen.findByRole("alertdialog", { name: "Close Untitled design?" });
+  expect(screen.getByText(/Your changes are only in this tab/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  const file = await design.pack();
+  expect(file).toBeInstanceOf(Blob);
+  if (!file) throw new Error("No Library package");
+  design.setSaved(revision, file);
+  expect(design.isSaved).toBe(true);
+  expect(await settled(design)).toBe(true);
+  runtime.openWork.end();
+  expect(workers.map(({ isEnded }) => isEnded)).toEqual([true]);
+  expect(await listDrafts("maker")).toEqual([guide]);
 });
 
 test("an unsaved design opens again under its own name", async () => {
@@ -424,7 +448,7 @@ const changed: Draft = { ...guide, name: "Case", editedAt: Date.now(), saved: re
 
 async function keepChanges(draft = changed) {
   await keepDraft(draft, await saved(), "x");
-  runtime.setSession({ epoch: 1, access: maker });
+  runtime.setSession({ epoch: 1, access: maker, remembered: true });
 }
 
 const question = () => screen.findByRole("alertdialog", { name: "Resume your changes?" });
@@ -498,7 +522,6 @@ test("discarding changes says that the revision stays", async () => {
 
 test("changes that the browser cannot list do not stop CAD", async () => {
   const log = spyOn(console, "error").mockImplementation(() => undefined);
-  runtime.setSession({ epoch: 1, access: maker });
   Object.assign(globalThis, { indexedDB: undefined });
   const file = await saved();
   await chooseSaved(async () => new Response(file));
@@ -517,7 +540,6 @@ test("the question goes away with the page", async () => {
 test("Open… asks before it loses changes that the browser could not keep", async () => {
   const log = spyOn(console, "error").mockImplementation(() => undefined);
   Object.assign(globalThis, { indexedDB: undefined });
-  runtime.setSession({ epoch: 1, access: maker });
   visit();
   await startBlank();
   await openDesign().opened;
@@ -536,7 +558,6 @@ test("Open… asks before it loses changes that the browser could not keep", asy
 
 test("Open… waits for the last change, and asks when that cannot be kept", async () => {
   const log = spyOn(console, "error").mockImplementation(() => undefined);
-  runtime.setSession({ epoch: 1, access: maker });
   visit();
   await startBlank();
   await openDesign().opened;
@@ -552,7 +573,6 @@ test("Open… waits for the last change, and asks when that cannot be kept", asy
 });
 
 test("a design that closes while its last change is awaited asks nothing", async () => {
-  runtime.setSession({ epoch: 1, access: maker });
   visit();
   await startBlank();
   const design = openDesign();

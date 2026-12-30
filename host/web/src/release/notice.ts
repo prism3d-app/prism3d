@@ -1,8 +1,24 @@
-/** The shell's own message above the page: loading, or why nothing is shown. */
+import type { BrowserWarning, WarningActions } from "./browser-session";
+import { showBrowserWarning } from "./browser-warning";
+import { takeFocus } from "./page";
+
+/** The shell's notices above the page, independent of the owning publication. */
 export class ShellNotice {
   #shown: HTMLElement | undefined;
+  readonly #browser: HTMLElement;
 
-  constructor(private readonly main: HTMLElement) {}
+  constructor(private readonly main: HTMLElement) {
+    this.#browser = main.ownerDocument.createElement("section");
+    this.#browser.className = "browser-warning";
+    this.#browser.hidden = true;
+    main.append(this.#browser);
+  }
+
+  warning = (warning: BrowserWarning | undefined, actions: WarningActions) => {
+    const hadFocus = this.#browser.contains(this.main.ownerDocument.activeElement);
+    showBrowserWarning(this.#browser, warning, actions);
+    if (!warning && hadFocus) takeFocus(this.main);
+  };
 
   status(text: string) {
     this.#text("status", text);

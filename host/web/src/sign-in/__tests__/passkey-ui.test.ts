@@ -36,6 +36,10 @@ test.each([
     const api = open(setup);
     const path = `/login/passkey/${kind}`;
     api.route(`POST ${path}/options`, { status: 409, body: { error: "code" } });
+    if (setup) {
+      await screen.findByRole("button", { name: submit });
+      expect(screen.queryByRole("checkbox")).toBeNull();
+    }
     if (disclosure) {
       const summary = await screen.findByText(disclosure);
       expect(summary.closest("details")?.open).toBe(false);
@@ -59,6 +63,7 @@ test("adding a device is not available without passkeys", async () => {
   fakeApi({ "GET /api/sign-in": { body: { passkeys: false, providers: [{ id: "one", name: "One" }], setup: false } } });
   mountSignIn(document.body);
   await screen.findByRole("link", { name: "Continue with One" });
+  expect(screen.queryByRole("checkbox")).toBeNull();
   expect(screen.queryByText("Adding a device?")).toBeNull();
   expect(screen.queryByRole("textbox", { name: "Device or recovery code" })).toBeNull();
 });
@@ -71,7 +76,7 @@ test("a pending sign-in cannot be submitted again and an unusable options reply 
   fireEvent.click(button);
   fireEvent.click(button);
   await waitFor(() => expect(button.disabled).toBe(true));
-  expect(api.sent("POST", "/login/passkey/options").map(({ body }) => body)).toEqual([{}]);
+  expect(api.sent("POST", "/login/passkey/options").map(({ body }) => body)).toEqual([{ remember: false }]);
   pending.resolve({ body: {} });
   expect((await screen.findByRole("alert")).dataset["error"]).toBe("unavailable");
   expect(button.disabled).toBe(false);
@@ -79,6 +84,18 @@ test("a pending sign-in cannot be submitted again and an unusable options reply 
   fireEvent.click(button);
   await waitFor(() => expect(screen.getByRole("alert").dataset["error"]).toBe("cancelled"));
   expect(api.navigations()).toEqual([]);
+});
+
+test("a passkey-only workshop can remember a personal browser without saving that choice", async () => {
+  const api = open();
+  api.route("POST /login/passkey/options", { status: 403, body: { error: "cancelled" } });
+  const remember = await screen.findByRole<HTMLInputElement>("checkbox", { name: "Remember this browser for 14 days" });
+  expect(remember.checked).toBe(false);
+  remember.click();
+  screen.getByRole("button", { name: "Sign in with a passkey" }).click();
+  expect(api.sent("POST", "/login/passkey/options").map(({ body }) => body)).toEqual([{ remember: true }]);
+  window.dispatchEvent(new Event("pagehide"));
+  expect(remember.checked).toBe(false);
 });
 
 test("a completed ceremony keeps the same origin, query and fragment unless the page left", async () => {

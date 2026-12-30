@@ -14,9 +14,11 @@ export interface Session {
   /** Host-owned generation. Advance it on a known session replacement, even for the same profile. */
   readonly epoch: number;
   readonly access: Access;
+  /** Only a Host-verified personal browser may retain private data locally. */
+  readonly remembered?: true;
 }
 
-export type SessionResult = { readonly access: Access } | { readonly status: 401 | 403 | 503 };
+export type SessionResult = Pick<Session, "access" | "remembered"> | { readonly status: 401 | 403 | 503 };
 
 function printerIds(value: unknown): readonly string[] | null | undefined {
   if (value === null) return null;
@@ -48,7 +50,8 @@ function accessOf(value: unknown): Access | undefined {
 async function permissionResult(response: Response): Promise<SessionResult> {
   if (response.status === 401 || response.status === 403) return { status: response.status };
   const access = response.ok ? accessOf(await response.json()) : undefined;
-  return access ? { access } : { status: 503 };
+  if (!access) return { status: 503 };
+  return response.headers.get("X-Prism3D-Browser-Mode") === "personal" ? { access, remembered: true } : { access };
 }
 
 /** Reads the existing permission preview; it does not expose a cookie/session identifier. */

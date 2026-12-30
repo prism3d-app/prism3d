@@ -1,6 +1,6 @@
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
-import { Editing } from "../../open/editing";
 import { OpenDesign } from "../../open/open-design";
+import { browserOrigin } from "../../open/opening";
 import type { StepRefused } from "../../open/worker-messages";
 import type { StepImportState } from "../../step/inspection";
 
@@ -27,11 +27,7 @@ export class StepImport {
     if (!access || !profile) return;
     const { name } = file;
     const title = name.replace(/(?<=.)\.st(?:e)?p$/i, "");
-    const design = new OpenDesign(
-      title,
-      { stepFile: file, sourceName: name },
-      { profile, editing: new Editing(runtime) },
-    );
+    const design = new OpenDesign(title, { stepFile: file, sourceName: name }, browserOrigin(runtime));
     const pending = { runtime, access, name, show, design };
     this.#pending = pending;
     access.addEventListener("abort", this.cancel, { once: true });

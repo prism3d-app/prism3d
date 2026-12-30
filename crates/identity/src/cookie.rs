@@ -65,10 +65,14 @@ impl Session {
         self.direct_proof_deadline(now).is_some()
     }
 
+    pub(crate) fn personal(&self) -> bool {
+        self.window.mode == Mode::Personal
+    }
+
     pub(crate) fn direct_proof_deadline(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
         let proof = self.direct_proof_at?;
         let expires = std::cmp::min(proof + DIRECT_PROOF_LIFETIME, self.window.deadline());
-        (self.window.mode == Mode::Personal && proof <= now && now < expires).then_some(expires)
+        (self.personal() && proof <= now && now < expires).then_some(expires)
     }
 }
 

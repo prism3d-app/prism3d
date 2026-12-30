@@ -3,6 +3,7 @@ import { LAST_WRITE } from "./requests";
 
 /** Whether this browser has every change of the design, once that is known. */
 export function settled(design: OpenDesign) {
+  if (design.temporary) return Promise.resolve(!design.isUnkept);
   return new Promise<boolean>((resolve) => {
     const finish = (isKept: boolean) => {
       clearTimeout(limit);

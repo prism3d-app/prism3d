@@ -12,28 +12,6 @@ export function isWorkshopSignup(provider: HostedProvider | null, button: HTMLEl
   return provider !== null || button?.hasAttribute("data-passkey");
 }
 
-export function rememberInput(card: HTMLElement) {
-  return card.querySelector<HTMLInputElement>("input[name='remember']");
-}
-
-export function clearSignInFields(card: HTMLElement) {
-  for (const input of card.querySelectorAll<HTMLInputElement>("input[name='code'], input[name='name']")) {
-    input.value = "";
-  }
-  const remember = rememberInput(card);
-  if (remember) remember.checked = false;
-}
-
-export function rememberBrowser(disabled: boolean) {
-  return html`
-    <label class="checkbox">
-      <input type="checkbox" name="remember" autocomplete="off" aria-describedby="remember-browser-hint" ?disabled=${disabled} />
-      Remember this browser for 14 days
-    </label>
-    <p id="remember-browser-hint">Leave off on a shared computer.</p>
-  `;
-}
-
 export function hostedMethods(verb: "Continue" | "Set up" | "Join", disabled: boolean, start?: (event: Event) => void) {
   return (["google", "github"] satisfies HostedProvider[]).map(
     (provider) => html`

@@ -3,7 +3,8 @@ import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type PropertyValues } from "lit";
 import { appHref } from "../../../../../../shared/web/src/app-path";
 import type { Draft } from "../../drafts/drafts";
-import { downloadHref, type FileStatus, profileOf, type SavedDesign } from "../../open/saved-design";
+import { draftProfile } from "../../open/draft-profile";
+import { downloadHref, type FileStatus, type SavedDesign } from "../../open/saved-design";
 import { canRunCad } from "../../open/support";
 import type { StepImportState } from "../../step/inspection";
 import picture from "./case-and-lid.svg?url&no-inline";
@@ -35,7 +36,6 @@ export class CadStart extends LitElement {
     drafts: { state: true },
   };
 
-  /** Defaults to the runtime installed by the release host. */
   declare runtime: BrowserRuntime | undefined;
   declare status: FileStatus | undefined;
   declare stepImport: StepImportState | undefined;
@@ -68,7 +68,7 @@ export class CadStart extends LitElement {
 
   #follow() {
     this.#unfollow?.();
-    const profile = profileOf(this.#runtime);
+    const profile = draftProfile(this.#runtime);
     // Until its own are read, nobody is shown another person's designs.
     if (profile !== this.#profile) this.drafts = [];
     this.#profile = profile;
