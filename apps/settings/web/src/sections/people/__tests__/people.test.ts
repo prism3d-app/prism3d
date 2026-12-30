@@ -31,7 +31,10 @@ function settings(
       path === "/api/session/browsers"
         ? Response.json({ current: { ...current, mode: remembered ? "personal" : "shared" }, others: [] })
         : fetch(path, init),
-    input,
+    {
+      installed: ["filament", "printers", "production"].map((id) => ({ id, settingsSections: [] })),
+      ...input,
+    },
     access,
     remembered,
   );
@@ -253,6 +256,7 @@ test("Admin edits a versioned User grant only over installed printers", async ()
     { role: "user", scope: "none" },
     { role: "user", scope: "selected" },
   ]);
+  expect(advice(dialog)).toContainEqual({ consequence: "hold-work" });
   const proposed = within(dialog).getByRole("group", { name: "Proposed access" });
   expect(within(proposed).getByText("Core").textContent).toBe("Core");
   fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
@@ -262,6 +266,19 @@ test("Admin edits a versioned User grant only over installed printers", async ()
   await saveAccess();
   await screen.findByRole("button", { name: "Change access for Grace" });
   expect(submitted).toEqual({ role: "user", suspended: false, version: 3, printer_ids: ["printer-a"] });
+});
+
+test("a release with Printers but no Print queue does not warn about holding work", async () => {
+  mount(
+    settings(async (url) => (url === "/api/people" ? list() : Response.json([])), {
+      installed: [{ id: "printers", settingsSections: [] }],
+    }),
+  );
+  await click("Change access for Grace");
+  await chooseRole("suspended");
+  const dialog = await reviewAccess();
+  expect(advice(dialog)).toContainEqual({ consequence: "suspend" });
+  expect(advice(dialog)).not.toContainEqual({ consequence: "hold-work" });
 });
 
 test("unlisted assignments and an empty subset require a new choice, never an implicit grant", async () => {
@@ -337,6 +354,7 @@ test("standalone Projects without Printers never looks up printers or grants fut
   expect(screen.queryByRole("checkbox")).toBeNull();
   const dialog = await reviewAccess();
   expect(within(dialog).getByRole("group", { name: "Proposed access" }).dataset["scope"]).toBeUndefined();
+  expect(advice(dialog)).not.toContainEqual({ consequence: "hold-work" });
   await click("Save access");
   expect(await submitted.promise).toEqual({ role: "user", suspended: false, version: 3, printer_ids: [] });
   expect(requests).not.toContainEqual("/api/printers");
@@ -469,6 +487,7 @@ test("promotion confirms the named subset and submits only the reviewed version 
     "promote",
     "end-sessions",
     "revoke-approvals-and-codes",
+    "hold-work",
   ]);
   target = { ...target, name: "Grace Hopper", access_version: 4 };
   const observer = runtime().watch(roster, () => {});
@@ -756,6 +775,7 @@ test("saving changes to your own access requires sign-in again", async () => {
       "demote",
       "end-own-sessions",
       "revoke-approvals-and-codes",
+      "hold-work",
     ]);
     await click("Save access");
   });

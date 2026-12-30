@@ -54,6 +54,7 @@ export function draftFor(person: Person, hasPrinters: boolean): Draft {
 interface Controls {
   readonly busy: boolean;
   readonly hasPrinters: boolean;
+  readonly hasQueue: boolean;
   readonly standaloneFilament: boolean;
   readonly printers: ReadValue<readonly Printer[]> | undefined;
   readonly changed: () => void;
@@ -123,7 +124,7 @@ function editGrant(form: Editor) {
   const choices = printers?.status === "ready" && !printers.refreshing ? printers.data : undefined;
   const change = proposal(form, choices);
   const review = (event: Event) => {
-    if (change && !busy) form.review(event, accessReview(person, change, form.hasPrinters, choices));
+    if (change && !busy) form.review(event, accessReview(person, change, form, choices));
   };
   return html`
     <fieldset ?disabled=${busy} class="settings-page-people-editor">

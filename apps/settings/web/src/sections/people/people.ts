@@ -163,6 +163,7 @@ export class SettingsPeople extends LocalSettingsSection {
             drafts: this.grants,
             busy: this.busy,
             hasPrinters: this.hasPrinters,
+            hasQueue: this.settings?.installed.some(({ id }) => id === "production") ?? false,
             standaloneFilament: this.settings?.standaloneFilament ?? false,
             printers: this.printers.value,
             changed: () => this.requestUpdate(),

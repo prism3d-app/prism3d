@@ -9,7 +9,7 @@ export const allPrinters = "All local printers, including future printers";
 export function accessReview(
   person: Person,
   change: AccessChange,
-  hasPrinters: boolean,
+  { hasPrinters, hasQueue }: { hasPrinters: boolean; hasQueue: boolean },
   printers: readonly Printer[] | undefined,
 ): Review {
   return {
@@ -18,7 +18,7 @@ export function accessReview(
     detail: html`<span class="settings-page-people-review">
       ${accessSummary(person, hasPrinters, printers)}
       ${summary("Proposed access", change, hasPrinters, printers)}
-      ${consequences(person, change, hasPrinters)}
+      ${consequences(person, change, hasQueue)}
     </span>`,
   };
 }
@@ -70,7 +70,7 @@ function roleChange(person: Person, change: AccessChange) {
   return roleEffect(change, change.role === "admin" ? "promote" : "demote");
 }
 
-function consequences(person: Person, change: AccessChange, hasPrinters: boolean) {
+function consequences(person: Person, change: AccessChange, hasQueue: boolean) {
   const { own, name, suspended } = change;
   if (person.suspended) {
     return html`<span role="note" data-consequence="restore">${name} can sign in again with only the access shown above.</span>
@@ -86,7 +86,7 @@ function consequences(person: Person, change: AccessChange, hasPrinters: boolean
     </span>
     <span role="note" data-consequence="revoke-approvals-and-codes">Approvals tied to the old grant stop. Invitations and access codes issued by or for ${target} are revoked.</span>
     ${
-      suspended && hasPrinters
+      hasQueue
         ? html`<span role="note" data-consequence="hold-work">Pending work is held for an Admin to review. Running machines aren’t stopped.</span>`
         : nothing
     }`;

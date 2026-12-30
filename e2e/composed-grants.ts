@@ -3,6 +3,7 @@ import { joinWorkshop } from "./owner-passkey";
 import { expectUnauthorized } from "./sign-in";
 
 const permissions = "/api/session/permissions";
+const signInForSettings = (url: URL) => url.pathname === "/login" && url.searchParams.get("next") === "/settings";
 const people = (page: Page) => page.getByRole("region", { name: "People", exact: true });
 const access = (profile: string) => `/api/people/${profile}/access`;
 const confirm = (page: Page) => page.getByRole("alertdialog").getByRole("button", { name: "Save access" });
@@ -24,6 +25,7 @@ async function review(page: Page, name: string, current: Role, role: Role) {
   const next = dialog.getByRole("group", { name: "Proposed access" });
   await expect(next).toHaveAttribute("data-role", role);
   if (role === "user") await expect(next).toHaveAttribute("data-scope", "none");
+  if (current !== "suspended") await expect(dialog.locator('[data-consequence="hold-work"]')).toBeVisible();
   await expect(confirm(page)).toBeEnabled();
   await confirm(page).scrollIntoViewIfNeeded();
   await expect(confirm(page)).toBeInViewport({ ratio: 1 });
@@ -110,7 +112,7 @@ export async function checkGrantReview(admin: Page, second: Page, user: Page) {
   expect(promoteSelf.status()).toBe(403);
   await review(second, "Drew", "admin", "user");
   await save(second, colleague);
-  await expect(second).toHaveURL(/\/login\?/);
+  await expect(second).toHaveURL(signInForSettings);
   await expectUnauthorized(second.request, [permissions]);
 }
 
@@ -129,7 +131,7 @@ export async function checkRevokedEditor(admin: Page, second: Page) {
     await route.continue();
   });
   await save(second, owner, 401);
-  await expect(second).toHaveURL(/\/login\?/);
+  await expect(second).toHaveURL(signInForSettings);
   await expectUnauthorized(second.request, [permissions]);
   const roster = await admin.request.get("/api/people");
   expect(roster.status()).toBe(200);

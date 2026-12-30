@@ -56,7 +56,9 @@ If Printers is installed, decide which local printers a User can operate:
 - **Only these printers** covers just the printers you select.
 - **No printers** allows monitoring without printer controls.
 
-Choose **Review access**. Compare the current and proposed access before you choose **Save access**. Saving signs the person out of every browser and cancels outstanding codes, including invitations they issued. If you change your own access, sign in again. The workshop won’t let you suspend or demote the only Admin who can sign in.
+Choose **Review access**. Compare the current and proposed access before you choose **Save access**. Saving signs the person out of every browser and cancels outstanding codes, including invitations they issued. If your workshop has a Print queue, pending work is held for an Admin to review. Running machines aren’t stopped.
+
+If you change your own access, sign in again. The workshop won’t let you suspend or demote the only Admin who can sign in.
 
 Choose **Suspended** to stop someone signing in without removing their profile or passkeys. To restore access, choose the role and printer access to give back. Earlier sessions and codes won’t work again.
 
