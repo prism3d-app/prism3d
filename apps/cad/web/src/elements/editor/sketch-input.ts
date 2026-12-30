@@ -3,6 +3,7 @@ import { unit } from "../../design/formula/quantity";
 import type { FaceReference } from "../../design/references";
 import type { Plane } from "../../engine/engine";
 import { CONSTRUCTION_SKETCH_VERSION } from "../../sketch/construction";
+import { LINE_CONSTRAINT_VERSION } from "../../sketch/line";
 import { BEZIER_SKETCH_VERSION } from "../../sketch/path";
 import { PLANE_SKETCH_VERSION } from "../../sketch/placement";
 import { MAX_POLYGON_SIDES, MIN_POLYGON_SIDES } from "../../sketch/polygon";
@@ -38,9 +39,17 @@ function outlineVersion(input: SketchInput) {
   return "rounds" in input && input.rounds?.length ? ROUND_SKETCH_VERSION : 0;
 }
 
+function constraintVersion(input: SketchInput) {
+  if (input.shape === "rectangle" && (input.driving || input.anchor)) return RECTANGLE_CONSTRAINT_VERSION;
+  if ("segments" in input && input.segments.some((segment) => "axis" in segment || "driving" in segment))
+    return LINE_CONSTRAINT_VERSION;
+  return undefined;
+}
+
 /** The first sketch version that can save what was drawn. */
 function neededVersion(input: SketchInput) {
-  if (input.shape === "rectangle" && (input.driving || input.anchor)) return RECTANGLE_CONSTRAINT_VERSION;
+  const constrained = constraintVersion(input);
+  if (constrained) return constrained;
   if (input.projections?.length) return PROJECTION_SKETCH_VERSION;
   if (input.construction?.length) return CONSTRUCTION_SKETCH_VERSION;
   if (input.placement) return PLANE_SKETCH_VERSION;

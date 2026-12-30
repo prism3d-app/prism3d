@@ -46,7 +46,7 @@ test("an open chain saves its formulas and stable segment IDs and can be closed 
     await view(copy, 1, []);
     const step = copy.shown.state.design.steps[0];
     if (!step) throw new Error("Missing saved line sketch");
-    expect(step).toEqual({ ...saved(onXz), version: 13 });
+    expect(step).toEqual({ ...saved(onXz), version: 14 });
     expect(sketchInputOf(step)).toEqual(onXz);
     expect(await copy.previewExtrude(1, extrude)).toBeUndefined();
     expect(await copy.run({ type: "step.change", step: id, input: { ...onXz, close: "line_3" } })).toEqual({
@@ -80,6 +80,41 @@ test("a closed chain on a named face previews and cuts inward without changing t
     const measurement = await opened.measure(2, [{ body, kind: "body", index: 0 }]);
     if (measurement?.kind !== "body") throw new Error("Expected one remaining solid");
     expect(measurement.volumeMm3).toBeCloseTo(5964, 6);
+  } finally {
+    opened.close();
+  }
+});
+
+test("adding axes to a v13 line requires one explicit, undoable upgrade and refuses a driving angle", async () => {
+  const old = { ...saved(openChain), version: 13 };
+  const opened = newOpen({ ...EMPTY_DESIGN, steps: [old] });
+  try {
+    await view(opened, 1, []);
+    const base = { ...leg, axis: "horizontal", angle: "180 deg", driving: "length" } as const;
+    const drop = { ...upright, axis: "vertical", angle: "-90 deg" } as const;
+    const input = { ...openChain, x: "0 mm", y: "0 mm", segments: [base, drop] };
+    const change = { type: "step.change", step: id, input };
+    expect(await opened.run(change)).toEqual({
+      ok: false,
+      refusal: { code: "invalid", field: "input.segments.0.axis" },
+    });
+    const conflict = { ...input, segments: [base, { ...drop, driving: "angle" }] };
+    expect(await opened.run({ ...change, version: 14, input: conflict })).toEqual({
+      ok: false,
+      refusal: { code: "invalid", field: "input.segments.1.axis" },
+    });
+    expect(opened.shown.state.design.steps).toEqual([old]);
+    expect(await opened.run({ ...change, version: 14 })).toEqual({ ok: true, value: [] });
+    const upgraded = { ...old, version: 14, input };
+    expect(opened.shown.state.design.steps).toEqual([upgraded]);
+    opened.undo();
+    await view(opened, 3, []);
+    expect(opened.shown.state.design.steps).toEqual([old]);
+    opened.redo();
+    await view(opened, 4, []);
+    expect(opened.shown.state.design.steps).toEqual([upgraded]);
+    const outline = opened.sketches.visible(opened.shown.state.design.steps)[0];
+    expect(outline?.geometry.points).toEqual(new Float32Array([0, 0, 0, -6, 0, 0, -6, 0, 0, -6, -4, 0]));
   } finally {
     opened.close();
   }

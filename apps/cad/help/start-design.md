@@ -50,6 +50,21 @@ Start a sketch on a base plane, then choose **Circle** in the drawing tools. Pic
 
 Choose the sketch in **Steps** to see it again. You can continue an open chain or close it after reopening. **Extrude** and **Cut** require a closed outline with no crossings or overlaps. This tool does not edit individual lines once placed.
 
+### Keep a line horizontal or vertical
+
+With **Suggest constraints** on, a line close to either axis offers **Horizontal** or **Vertical**.
+Shift-click the endpoint, or choose **Accept Horizontal and place** or **Accept Vertical and place**
+to keep the suggested direction.
+**Place line**, Enter in a field, or clicking the endpoint places the line without adding the
+suggested constraint. Turning suggestions off keeps any length or angle you typed.
+
+A typed angle already controls the direction. If CAD reports a conflict, clear **Angle** before
+accepting the suggestion, or keep your angle and choose **Place line**. A typed length such as
+`span` can still drive the line along its axis.
+
+To release a direction, choose **Remove** beside the line's constraint, then **Finish sketch**.
+The line stays where it is. You can also do this after reopening the sketch or continuing with an arc.
+
 ## Draw a center arc
 
 Choose **Center arc** in the sketch drawing tools. Pick the center and a start point on the rim,

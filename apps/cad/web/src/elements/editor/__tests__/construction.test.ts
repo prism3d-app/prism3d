@@ -107,7 +107,7 @@ test("picked and typed construction lines preview, stay through a tool change, a
     await waitFor(() =>
       expect(first(design)).toMatchObject({
         type: "sketch",
-        version: 13,
+        version: 14,
         input: {
           shape: "rectangle",
           width: "10 mm",

@@ -70,7 +70,7 @@ test("a named flat face stays selected through confirmation and is saved when dr
     fireEvent.submit(form());
     await waitFor(() => expect(open.shown.state.design.steps).toHaveLength(3));
     expect(open.shown.state.design.steps[2]).toMatchObject({
-      version: 13,
+      version: 14,
       input: {
         plane: "xy",
         shape: "circle",

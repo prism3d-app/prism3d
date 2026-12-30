@@ -88,13 +88,13 @@ test("a sketch on a moved and tilted plane builds there, follows a changed frame
     await view(copy, 1, [solid]);
     const step = copy.shown.state.design.steps[0];
     if (!step) throw new Error("Expected the reopened sketch");
-    expect(step).toEqual(saved({ ...flat, placement: leaning }, 13));
+    expect(step).toEqual(saved({ ...flat, placement: leaning }, 14));
     expect(sketchInputOf(step)).toEqual({ ...flat, placement: leaning });
     expect(extent(copy)).toEqual(extent(initial));
 
     initial.undo();
     await view(initial, 6, [solid]);
-    expect(initial.shown.state.design.steps[0]).toEqual(saved({ ...flat, placement: upright }, 13));
+    expect(initial.shown.state.design.steps[0]).toEqual(saved({ ...flat, placement: upright }, 14));
     expect(extent(initial)).toEqual([
       [0, -5, 0],
       [10, -2, 4],
