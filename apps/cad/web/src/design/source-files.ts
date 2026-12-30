@@ -51,13 +51,16 @@ function retained(earlier: readonly Revision[], current: Revision) {
   return all;
 }
 
+const validEntry = (digest: string, bytes: Uint8Array) =>
+  isDigest(digest) && bytes instanceof Uint8Array && bytes.byteLength > 0;
+
 /** Bound both the complete incoming batch and the distinct versions retained after a commit. */
 function fits(given: SourceFiles, all: SourceFiles, maxBytes: number) {
   let budget = maxBytes;
   for (const bytes of all.values()) budget -= bytes.byteLength;
   let incoming = 0;
   for (const [digest, bytes] of given) {
-    if (!isDigest(digest) || !(bytes instanceof Uint8Array) || !bytes.byteLength) return invalid("files");
+    if (!validEntry(digest, bytes)) return invalid("files");
     incoming += bytes.byteLength;
     if (!all.has(digest)) budget -= bytes.byteLength;
   }

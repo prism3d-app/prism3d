@@ -48,6 +48,11 @@ test("malformed and excessive payloads never produce an edit", () => {
   }
   const many = new Map(Array.from({ length: 1001 }, (_, i) => [String(i), first] as const));
   expect(history.run(add(first), 1, "agent", many)).toEqual({ ok: false, refusal: { code: "too-large" } });
+  const oversized = new Uint8Array(101);
+  expect(history.run(add(oversized), 1, "agent", files(oversized))).toEqual({
+    ok: false,
+    refusal: { code: "too-large" },
+  });
   expect(history.canUndo).toBe(false);
 });
 
