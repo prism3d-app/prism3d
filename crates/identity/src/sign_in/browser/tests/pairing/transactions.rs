@@ -193,7 +193,7 @@ async fn ambiguous_session_cookies_cannot_replace_a_signed_in_browser() {
 }
 
 #[tokio::test]
-async fn registration_cannot_switch_requests_or_tabs_after_options() {
+async fn registration_cannot_switch_ceremonies_or_tabs_after_options() {
     let pair = Approved::new(Purpose::Passkey).await;
     let (mut body, key) = pair.registration().await;
     body["tab_proof"] = json!(URL_SAFE_NO_PAD.encode([9; 32]));
@@ -221,6 +221,21 @@ async fn an_existing_credential_cannot_be_enrolled_again_or_spend_the_approval()
     body["credential"] = duplicate.create(&options);
     body["ceremony"] = options["ceremony"].clone();
     pair.refused(&body, StatusCode::FORBIDDEN).await;
+    // A different profile's credential isn't in the exclusion list. It
+    // can also arrive after options, so the final write must reject it.
+    let (competing, key) = pair.registration().await;
+    let other = Uuid::new_v4();
+    let id = Uuid::from_slice(&key.credential_id).unwrap();
+    save_person(&pair.world.host.pool, other, id).await;
+    pair.refused(&competing, StatusCode::FORBIDDEN).await;
+    let select = Query::select()
+        .column("profile_id")
+        .from("passkeys")
+        .and_where(Expr::col("credential_id").eq(key.credential_id))
+        .take();
+    let owners: Vec<Uuid> =
+        query_pool!(&pair.world.host.pool, select, query_scalar_with, fetch_all).unwrap();
+    assert_eq!(owners, [other]);
     let guest = headers(None);
     let site = Pairing::new(&pair.world.host, &guest).unwrap();
     assert_eq!(
