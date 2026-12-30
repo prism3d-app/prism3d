@@ -39,16 +39,28 @@ function jsonEntries(text: string): [string, unknown][] | null {
   return Object.entries(parsed);
 }
 
+function iniEntry(raw: string): [string, string] | "invalid" | null {
+  const line = raw.trim();
+  if (!line || line.startsWith("#")) return null;
+  // PrusaSlicer serializes profile options as "; key = value" (the same syntax used in G-code).
+  // Its header and prose comments don't have an option identifier before the first equals sign.
+  const comment = line.startsWith(";");
+  const option = comment ? line.slice(1).trimStart() : line;
+  const equal = option.indexOf("=");
+  const key = option.slice(0, equal).trimEnd();
+  if (equal > 0 && /^[a-z][a-z0-9_]*$/i.test(key)) return [key, option.slice(equal + 1).trim()];
+  return comment ? null : "invalid";
+}
+
 function iniEntries(text: string) {
   const entries: [string, string][] = [];
   for (const [raw] of text.matchAll(/[^\r\n]+/g)) {
-    const line = raw.trim();
-    if (!line || line.startsWith("#") || line.startsWith(";")) continue;
-    const equal = line.indexOf("=");
-    if (equal < 1 || entries.length === MAX_KEYS) return null;
-    entries.push([line.slice(0, equal).trim(), line.slice(equal + 1).trim()]);
+    const entry = iniEntry(raw);
+    if (!entry) continue;
+    if (entry === "invalid" || entries.length === MAX_KEYS) return null;
+    entries.push(entry);
   }
-  return entries;
+  return entries.length ? entries : null;
 }
 
 function setting(value: unknown): value is Setting | readonly Setting[] {
