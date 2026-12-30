@@ -57,6 +57,7 @@ test("the module worker opens a device STL without sending its vertices back to 
       format: "stl",
       plates: [{ number: 1, name: null, items: 1, outside: 0 }],
       warnings: 0,
+      notes: 0,
     });
     if (!shown) throw new Error("Session closed while opening");
     expect(session.shown).toBe(shown);
@@ -218,7 +219,10 @@ class ManualWorker extends EventTarget {
   }
 }
 
-const ready = { type: "opened", result: { status: "ready", format: "stl", warnings: 0, plates: [] } } as const;
+const ready = {
+  type: "opened",
+  result: { status: "ready", format: "stl", warnings: 0, notes: 0, plates: [] },
+} as const;
 
 const work = () => new BrowserRuntime({ installed: [] }).openWork;
 

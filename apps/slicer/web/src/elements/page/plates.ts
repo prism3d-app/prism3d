@@ -3,7 +3,8 @@ import type { OpenModel } from "../../open/open-model";
 import type { PlatePreview, SourceSettings } from "../../open/preview";
 import type { Item, Notice, Ready } from "../../open/worker-side";
 import type { ServerSlice } from "../../server/slice";
-import { type Group, notices, partCount } from "./notices";
+import { notes, partCount } from "./notices";
+import { warningsFor } from "./open-warnings";
 import { type Panel, Panels } from "./panels";
 import { serverChoice, serverPanel, sliceStatus } from "./server-slice";
 
@@ -41,12 +42,12 @@ function partRow(item: Item) {
 }
 
 class Plates {
-  readonly #dismissed = new Set<Group>();
-  readonly #notices: Notice[] = [];
+  #dismissedNotes = false;
+  readonly #notes: Notice[] = [];
   #parts: Item[] = [];
   #selected: Plate | undefined;
   #readingParts = false;
-  #readingNotices = false;
+  #readingNotes = false;
   #preview: PlatePreview | undefined;
   #settings: SourceSettings | undefined;
   #readingPreview = false;
@@ -60,7 +61,7 @@ class Plates {
   ) {
     const [first] = ready.plates;
     if (first) this.#select(first);
-    if (ready.warnings) void this.#moreNotices();
+    if (ready.notes) void this.#moreNotes();
   }
 
   #select(plate: Plate) {
@@ -124,14 +125,14 @@ class Plates {
     this.update?.();
   };
 
-  #moreNotices = async () => {
-    this.#readingNotices = true;
+  #moreNotes = async () => {
+    this.#readingNotes = true;
     this.update?.();
-    const rows = await this.model.warnings(this.#notices.length);
+    const rows = await this.model.warnings(this.ready.warnings + this.#notes.length);
+    this.#readingNotes = false;
     if (!rows) return;
-    this.#dismissed.clear();
-    this.#notices.push(...rows);
-    this.#readingNotices = false;
+    this.#dismissedNotes = false;
+    this.#notes.push(...rows);
     this.update?.();
   };
 
@@ -160,8 +161,8 @@ class Plates {
       }`;
   }
 
-  #dismiss = (group: Group) => {
-    this.#dismissed.add(group);
+  #dismissNotes = () => {
+    this.#dismissedNotes = true;
     this.update?.();
   };
 
@@ -217,11 +218,12 @@ class Plates {
             : nothing
         }
         ${this.panels.shows("settings") ? this.#settingsPanel() : nothing}
-        <div class="slicer-page-notices" aria-busy=${this.#readingNotices}>
-          ${notices(this.#notices, this.#dismissed, this.#dismiss)}
+        <div class="slicer-page-notices" aria-busy=${this.#readingNotes}>
+          ${warningsFor(this.model, this.ready)?.banner() ?? nothing}
+          ${this.#dismissedNotes ? nothing : notes(this.#notes, this.#dismissNotes)}
           ${
-            this.#notices.length < this.ready.warnings && !this.#readingNotices
-              ? html`<button type="button" data-action="secondary" @click=${this.#moreNotices}>Show more items</button>`
+            this.#notes.length < this.ready.notes && !this.#readingNotes
+              ? html`<button type="button" data-action="secondary" @click=${this.#moreNotes}>Show more notes</button>`
               : nothing
           }
         </div>

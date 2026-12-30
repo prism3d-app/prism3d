@@ -9,6 +9,7 @@ import { ModelReader, type OpenModel, type OpenResult } from "../../open/open-mo
 import { isToolpathRefusal } from "../../toolpath/format";
 import { failed, openedIdentity, opening, type Recovery, sources, tooNarrow } from "./file-cards";
 import { LibraryChoice } from "./library-choice";
+import { WarningGate } from "./open-warnings";
 import { PlateEditor } from "./plate-editor";
 import { failedToolpath, openingToolpath } from "./toolpath-cards";
 import { ToolpathMount, ToolpathPreview } from "./toolpath-preview";
@@ -27,6 +28,14 @@ export class SlicerPage extends LitElement {
   #preview: ToolpathPreview | undefined;
   readonly #previewMount = new ToolpathMount();
   readonly #editor = new PlateEditor(this, () => this.requestUpdate());
+  readonly #warnings = new WarningGate(
+    () => this.requestUpdate(),
+    (model, ready, continued) => {
+      if (continued) this.#focusNext = true;
+      this.#editor.show(this.#runtime, model, ready);
+    },
+    () => this.#cancelWarnings(),
+  );
   readonly #library = new LibraryChoice();
   readonly #handoff = new RevisionHandoff(this, "slicer");
   readonly #size = new ScreenSize(this, () => {
@@ -65,6 +74,7 @@ export class SlicerPage extends LitElement {
     this.#preview = undefined;
     this.#previewMount.disconnect();
     this.#shown = undefined;
+    this.#warnings.clear();
     this.#focusNext = false;
     this.#focusLibrary = false;
     this.removeEventListener("keydown", this.#panelKey);
@@ -79,7 +89,7 @@ export class SlicerPage extends LitElement {
     this.#editor.clear();
     this.#previewMount.disconnect();
     this.#preview = shown?.status === "toolpath" ? new ToolpathPreview(shown.path) : undefined;
-    if (model && shown?.status === "ready") this.#editor.show(this.#runtime, model, shown);
+    this.#warnings.sync(model);
     if (this.contains(this.ownerDocument.activeElement)) this.#focusNext = true;
     this.requestUpdate();
   };
@@ -96,7 +106,11 @@ export class SlicerPage extends LitElement {
   }
 
   #panelKey = (event: KeyboardEvent) => {
-    if (!this.#size.isPhone) this.#editor.key(event);
+    if (this.#size.isPhone) return;
+    if (event.key === "Escape" && this.#warnings.pending && !event.defaultPrevented) {
+      event.preventDefault();
+      this.#cancelWarnings();
+    } else this.#editor.key(event);
   };
 
   #choose = () => this.querySelector("input")?.click();
@@ -152,6 +166,11 @@ export class SlicerPage extends LitElement {
     this.requestUpdate();
   };
 
+  #cancelWarnings = () => {
+    this.#focusLibrary = this.#reader?.current?.library !== undefined;
+    this.#back();
+  };
+
   #body(model: OpenModel | undefined) {
     if (!model || model.shown.status === "closed") {
       return sources(this.#choose, this.#runtime.apiBase("projects") ? this.#chooseLibrary : undefined);
@@ -162,7 +181,9 @@ export class SlicerPage extends LitElement {
         ? openingToolpath(model, this.#backToLibrary)
         : opening(model.name, shown.receiving === true, this.#back);
     }
-    if (shown.status === "ready") return this.#editor.render();
+    if (shown.status === "ready") {
+      return this.#warnings.prompt() ?? this.#editor.render();
+    }
     if (shown.status === "toolpath") return this.#preview?.render(() => this.requestUpdate());
     return this.#refused(model, shown);
   }
@@ -200,7 +221,11 @@ export class SlicerPage extends LitElement {
       <input hidden type="file" aria-label="Device file" accept=${[...MODEL_EXTENSIONS, ...TOOLPATH_EXTENSIONS].map((extension) => `.${extension}`).join(",")} @change=${this.#chosen}>
       <header class="slicer-page-bar">
         <h1 class="slicer-page-heading">Slicer</h1>
-        ${model && (model.ready || (model.toolpath && model.shown.status !== "opening")) ? openedIdentity(model, this.#back) : nothing}
+        ${
+          model && !this.#warnings.pending && (model.ready || (model.toolpath && model.shown.status !== "opening"))
+            ? openedIdentity(model, this.#back)
+            : nothing
+        }
         ${this.#editor.actions()}
       </header>
       ${

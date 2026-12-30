@@ -1,0 +1,51 @@
+slicer-page .slicer-page-warning-prompt {
+  gap: var(--space-12);
+}
+
+slicer-page .slicer-page-warning-scroll {
+  width: 100%;
+  max-height: min(15rem, 36dvh);
+  min-height: 0;
+  overflow: auto;
+  text-align: start;
+}
+
+slicer-page .slicer-page-warning-list,
+slicer-page .slicer-page-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+slicer-page .slicer-page-warning-list {
+  display: grid;
+  gap: var(--space-8);
+}
+
+slicer-page .slicer-page-warning-row {
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-md);
+  background: var(--sunken);
+}
+
+slicer-page .slicer-page-warning-dialog {
+  width: min(29rem, 100% - var(--space-32));
+  padding: var(--space-24);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+slicer-page .slicer-page-warning-dialog[open] {
+  display: grid;
+  gap: var(--space-12);
+}
+
+slicer-page .slicer-page-warning-dialog::backdrop {
+  background: color-mix(in srgb, var(--scrim) 55%, transparent);
+}
+
+slicer-page .slicer-page-warning-actions {
+  justify-self: end;
+}
