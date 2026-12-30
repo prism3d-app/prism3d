@@ -13,7 +13,7 @@ import {
 } from "./library";
 import { ModelRequests } from "./model-requests";
 import { PlatePlans } from "./plate-plans";
-import { type PreparedPlate, preparedAnswer } from "./prepared-plate";
+import type { PreparedPlate } from "./prepared-plate";
 import { usablePreview } from "./preview";
 import { listenForFailure, type ModelWorker, readToolpath, startModelWorker, startToolpathWorker } from "./worker-port";
 import type { FromWorker, Item, Notice, Opened, ToWorker } from "./worker-side";
@@ -206,10 +206,10 @@ export class OpenModel implements OpenSession {
     if (plate == null || !revision) return { status: "unavailable" };
     // The native uploader cannot express a local plan. Never substitute the unedited original.
     if (this.plans.changed(id)) return { status: "unsupported" };
-    const answer = await this.#requests.prepare({ type: "prepare-plate", plate }, revision, cancel);
+    const answer = await this.#requests.native(plate, revision, cancel);
     if (!this.#readable() || cancel?.aborted) return undefined;
     if (revision.aborted) return { status: "unsupported" };
-    return answer?.type === "prepare-plate" ? preparedAnswer(answer.result) : undefined;
+    return answer;
   }
 
   #show(result: OpenResult) {

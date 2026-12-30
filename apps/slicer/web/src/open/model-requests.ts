@@ -1,3 +1,4 @@
+import { preparedAnswer } from "./prepared-plate";
 import type { FromWorker, ToWorker } from "./worker-side";
 
 type Reply = Exclude<FromWorker, { type: "opened" }>;
@@ -41,6 +42,11 @@ export class ModelRequests {
   receive(reply: Reply) {
     this.#replies.get(reply.id)?.(reply);
     this.#replies.delete(reply.id);
+  }
+
+  async native(plate: number, revision: AbortSignal, cancel?: AbortSignal) {
+    const answer = await this.prepare({ type: "prepare-plate", plate }, revision, cancel);
+    return answer?.type === "prepare-plate" ? preparedAnswer(answer.result) : undefined;
   }
 
   prepare(message: Preparation, revision: AbortSignal, cancel?: AbortSignal) {
