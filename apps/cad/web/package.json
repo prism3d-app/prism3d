@@ -7,7 +7,7 @@
   },
   "dependencies": {
     "@prism3d/shared": "workspace:*",
-    "earcut": "3.2.5",
+    "earcut": "3.3.0",
     "lit": "3.3.3",
     "occt-wasm": "catalog:"
   },
