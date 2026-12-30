@@ -30,10 +30,15 @@ export function pointOperation(selection: CadPin) {
   };
 }
 
-export function openFixtureOperation(selection: CadPin, catalog: SignedCatalog, publicKey: string) {
+export function openFixtureOperation(
+  selection: CadPin,
+  catalog: SignedCatalog,
+  publicKey: string,
+  lifetime = new AbortController().signal,
+) {
   const host = {
     assetBase: "/fixture/",
-    lifetime: new AbortController().signal,
+    lifetime,
     grant: selection,
     qualified: selection,
     limits: { inputBytes: 3, outputBytes: 3, timeoutMs: 5000 },

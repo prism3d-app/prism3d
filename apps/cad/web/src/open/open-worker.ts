@@ -5,7 +5,7 @@ import { type CutPreview, readCutPreview } from "./cut-preview";
 import type { Drawn } from "./drawing";
 import { LAST_WRITE, Requests } from "./requests";
 import type { DesignWorker } from "./start-worker";
-import type { Answer, FromWorker, SeparateDrawing, ToWorker } from "./worker-messages";
+import type { Answer, FromWorker, SeparateDrawing, Shown, ToWorker } from "./worker-messages";
 
 export type WorkerNote = Exclude<FromWorker, SeparateDrawing | { type: "measured" | "cut-preview-drawn" | "exported" }>;
 export type ExportRequest = Omit<Extract<ToWorker, { type: "export" }>, "type" | "id">;
@@ -20,6 +20,9 @@ export class OpenWorker {
   readonly #previews = new Requests<Drawn>();
   readonly #cutPreviews = new Requests<CutPreview>();
   readonly #measurements = new Requests<Measurement>();
+  #revision: { number: number; lifetime: AbortController } | undefined;
+  #shownNumber: number | undefined;
+  #ended = false;
   #lastWrite: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
@@ -35,6 +38,7 @@ export class OpenWorker {
       if (data.type === "exported") return this.#exports.answer(data.id, data.exported);
       if (data.type === "packed") this.#files.answer(data.id, data.file);
       if (data.type === "answer") this.#changes.answer(data.id, data.outcome);
+      this.#observeRevision(data);
       tell(data);
     });
     worker.addEventListener("error", fail);
@@ -44,10 +48,34 @@ export class OpenWorker {
     return this.#changes.isWaiting;
   }
 
+  /** Keep the lease alongside the transport that controls this generation. */
+  operationRevision(shown: Shown, readOnly: boolean) {
+    const { number } = shown.state;
+    if (readOnly || this.#ended || this.isChanging || this.#shownNumber !== number) return undefined;
+    this.#revision ??= { number, lifetime: new AbortController() };
+    return { number, signal: this.#revision.lifetime.signal };
+  }
+
+  invalidateOperation() {
+    const old = this.#revision;
+    this.#revision = undefined;
+    old?.lifetime.abort();
+  }
+
+  #observeRevision(note: WorkerNote) {
+    if (note.type !== "shown") return;
+    const { state, view, unavailable } = note.shown;
+    this.#shownNumber = !unavailable && view?.number === state.number ? state.number : undefined;
+    if (this.#revision?.number !== this.#shownNumber) this.invalidateOperation();
+  }
+
   send = (message: ToWorker) => this.worker.postMessage(message);
 
   change(message: (id: number) => ChangeRequest) {
-    return this.#changes.ask((id) => this.send(message(id)));
+    return this.#changes.ask((id) => {
+      this.invalidateOperation();
+      this.send(message(id));
+    });
   }
 
   pack() {
@@ -97,6 +125,8 @@ export class OpenWorker {
   }
 
   #dropAnswers() {
+    this.#ended = true;
+    this.invalidateOperation();
     this.#changes.drop();
     this.#files.drop();
     this.#exports.drop();
