@@ -7,6 +7,8 @@ export interface StepType {
   readonly fields: Fields;
   /** A seed set when the document is opened, not a modeling command. Its input and position are fixed. */
   readonly fixedFirst?: true | undefined;
+  /** What it makes is triangles and not an exact solid, and so is everything built on it. Such a design has no STEP. */
+  readonly mesh?: true | undefined;
   /** Extra rules involving more than one field, after the individual fields were read. */
   readonly invalidField?: ((input: Input) => string | undefined) | undefined;
 }

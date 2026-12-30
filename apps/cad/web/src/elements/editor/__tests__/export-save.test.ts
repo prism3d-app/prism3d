@@ -176,7 +176,7 @@ test(
     const { host, press, ready } = await exporting(design);
     const older = { ...revision, revisionId: "r2", revision: 2 };
     const bodies = [{ id: "s_plate/1", name: "Plate" }];
-    host.opening.resolve({ design: copy, seen: 1, bodies, revision: older, close: () => copy.close() });
+    host.opening.resolve({ design: copy, seen: 1, bodies, isMesh: false, revision: older, close: () => copy.close() });
     await ready();
 
     await press("Save to project");

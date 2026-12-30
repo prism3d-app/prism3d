@@ -73,6 +73,7 @@ export function buildStep<const F extends Fields>(step: {
   readonly version: number;
   readonly fields: F;
   readonly fixedFirst?: StepType["fixedFirst"];
+  readonly mesh?: StepType["mesh"];
   readonly invalidField?: StepType["invalidField"];
   run(input: InputOf<F>, site: Site): Made;
 }): BuildStep {
