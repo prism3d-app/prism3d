@@ -17,7 +17,7 @@ test("a sketch starts on an offset, tilted plane, reopens there, moves, and extr
   await chooser.getByLabel("Offset").press("Enter");
   await expect(chooser.getByRole("alert")).toBeVisible();
   await chooser.getByLabel("Offset").fill("12");
-  await chooser.getByLabel("Tilt").fill("30");
+  await chooser.getByLabel("Tilt", { exact: true }).fill("30");
   const around = chooser.getByRole("group", { name: "Tilt around" });
   await around.getByRole("button", { name: "Z axis" }).press("Enter");
   await expect(around.getByRole("button", { name: "Z axis" })).toHaveAttribute("aria-pressed", "true");
@@ -38,7 +38,7 @@ test("a sketch starts on an offset, tilted plane, reopens there, moves, and extr
   const plane = page.getByRole("form", { name: "Sketch plane" });
   await expect(plane.getByText("Base plane: XZ")).toBeVisible();
   await expect(plane.getByLabel("Offset")).toHaveValue("12 mm");
-  await expect(plane.getByLabel("Tilt")).toHaveValue("30 deg");
+  await expect(plane.getByLabel("Tilt", { exact: true })).toHaveValue("30 deg");
   await expect(plane.getByRole("button", { name: "Z axis" })).toHaveAttribute("aria-pressed", "true");
   await plane.getByLabel("Offset").press("Escape");
   await expect(plane).toBeHidden();
@@ -46,7 +46,7 @@ test("a sketch starts on an offset, tilted plane, reopens there, moves, and extr
 
   await page.getByRole("button", { name: "Sketch plane", exact: true }).press("Enter");
   await plane.getByLabel("Offset").fill("20 mm");
-  await plane.getByLabel("Tilt").fill("90");
+  await plane.getByLabel("Tilt", { exact: true }).fill("90");
   await plane.getByRole("button", { name: "Use this plane" }).press("Enter");
   await expect(rectangle.getByLabel("Width")).toHaveValue("24 mm");
   await rectangle.getByRole("button", { name: "Finish sketch" }).press("Enter");
@@ -67,7 +67,7 @@ test("a sketch starts on an offset, tilted plane, reopens there, moves, and extr
   await page.getByRole("button", { name: "Sketch 1", exact: true }).press("Enter");
   await page.getByRole("button", { name: "Sketch plane", exact: true }).press("Enter");
   await expect(plane.getByLabel("Offset")).toHaveValue("12 mm");
-  await expect(plane.getByLabel("Tilt")).toHaveValue("30 deg");
+  await expect(plane.getByLabel("Tilt", { exact: true })).toHaveValue("30 deg");
 });
 
 test("a pointer picks the base plane and tilt axis, and a plane left in place offers its own axes", async ({
