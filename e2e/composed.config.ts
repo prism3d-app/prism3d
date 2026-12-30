@@ -5,7 +5,7 @@ export default defineConfig({
   projects: [
     {
       name: "workshop",
-      testMatch: ["composed.browser.ts", "cad-provider.spec.ts"],
+      testMatch: ["composed.browser.ts", "cad-provider.spec.ts", "cad-operation.spec.ts"],
       use: { baseURL: composedSandbox().baseURL },
     },
     ...reductions.map((name) => ({

@@ -14,6 +14,9 @@ After each change CAD rebuilds the design in your browser, starting with the ste
 
 After **Stop**, CAD shows **Out of date**. You can make more changes and save, and CAD doesn't rebuild anything. Choose **Update** when you want to see the result. Undoing back to the design in view also removes the message.
 
+A saved edit and a rebuilt model are separate. Saving keeps your editable steps;
+an **Out of date** model still shows the last finished rebuild, not those edits.
+
 CAD finishes the calculation it's on before it handles your next change or **Undo**. With a very detailed part, that can take a moment.
 
 ## Make a slow design quicker
