@@ -11,6 +11,7 @@ const fields = {
   rectangle: ["x", "y", "width", "height"],
   circle: ["x", "y", "diameter"],
   slot: ["x", "y", "spacing", "width", "angle"],
+  polygon: ["x", "y", "sides", "radius", "angle"],
 } as const;
 
 export function drawTools(
@@ -48,6 +49,10 @@ export function drawingStatus(input?: SketchInput) {
 }
 
 function drawingHint(input: SizedInput, pickedPoint: boolean, pickedAxis: boolean) {
+  if (input.shape === "polygon")
+    return pickedPoint
+      ? "Pick a corner to set the radius and angle."
+      : "Pick a center and a corner, or enter exact dimensions.";
   if (input.shape === "slot") {
     if (pickedAxis) return "Pick either side of the slot to set its width.";
     return pickedPoint
@@ -129,6 +134,8 @@ function slotLength(shape: SizedInput["shape"], overallLength: number | undefine
   return html`<p class="cad-editor-sketch-note">Overall length: <output aria-label="Overall length">${value}</output></p>`;
 }
 
+const fieldPlaceholders: Partial<Record<Field, string>> = { angle: "deg", sides: "6" };
+
 export function sketchForm({
   sketch,
   units,
@@ -155,6 +162,8 @@ export function sketchForm({
     diameter: "Diameter",
     spacing: "Center spacing",
     angle: "Angle",
+    sides: "Sides",
+    radius: "Corner radius",
   };
   const value: Readonly<Partial<Record<Field, string>>> = { ...sketch };
   const change = (field: Field, { currentTarget }: Event) => {
@@ -170,7 +179,7 @@ export function sketchForm({
           (field) => field,
           (field) => html`<label class="cad-editor-inspection-field">${labels[field]}
             <input class="cad-editor-inspection-input" id=${`cad-sketch-${field}`} type="text"
-              autocomplete="off" maxlength=${MAX_FORMULA_LENGTH} placeholder=${field === "angle" ? "deg" : units} .value=${value[field] ?? ""}
+              autocomplete="off" maxlength=${MAX_FORMULA_LENGTH} placeholder=${fieldPlaceholders[field] ?? units} .value=${value[field] ?? ""}
               ?disabled=${pending} @input=${(event: Event) => change(field, event)}>
           </label>`,
         )}

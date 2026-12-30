@@ -76,6 +76,62 @@ async function mount(designValue = EMPTY_DESIGN, origin: ConstructorParameters<t
   return { design, editor, needs, button, press, start, type, finish };
 }
 
+test("a polygon previews from a picked center with the edited count and stays out of history until finish", async () => {
+  const { design, editor, needs, start, press, type } = await mount();
+  try {
+    await start("XY");
+    await press("Polygon");
+    const canvas = editor.querySelector(".cad-editor-sketch-sheet");
+    if (!canvas) throw new Error("Missing polygon canvas");
+    canvas.getBoundingClientRect = () => new DOMRect(40, 60, 500, 200);
+    const pick = async (clientX: number, clientY: number) => {
+      fireEvent.click(canvas, { clientX, clientY });
+      await editor.updateComplete;
+    };
+    await pick(290, 160);
+    await type("Sides", "5");
+    await pick(290, 160);
+    expect(needs.getByRole("alert", { hidden: true })).toBeTruthy();
+    fireEvent.pointerMove(canvas, { clientX: 290, clientY: 130 });
+    await editor.updateComplete;
+    expect(canvas.querySelectorAll("line[data-preview]")).toHaveLength(5);
+    await pick(290, 130);
+    expect(canvas.querySelectorAll("line[data-segment]")).toHaveLength(5);
+    expect(design.shown.state.design.steps).toHaveLength(0);
+    await press("Finish sketch");
+    await waitFor(() =>
+      expect(design.shown.state.design.steps[0]?.input).toEqual({
+        shape: "polygon",
+        plane: "xy",
+        x: "0 mm",
+        y: "0 mm",
+        sides: "5",
+        radius: "15 mm",
+        angle: "90 deg",
+      }),
+    );
+    expect(design.drawing.bodies).toHaveLength(0);
+  } finally {
+    design.close();
+  }
+});
+
+test("an invalid exact polygon stays editable and cannot be finished", async () => {
+  const { design, needs, start, press, type, finish } = await mount();
+  try {
+    await start("XZ");
+    await press("Polygon");
+    await type("Sides", "2");
+    await type("Corner radius", "5");
+    await finish();
+    expect(needs.getByRole("alert", { hidden: true })).toBeTruthy();
+    expect(needs.getByLabelText("Sides")).toHaveProperty("value", "2");
+    expect(design.shown.state.design.steps).toHaveLength(0);
+  } finally {
+    design.close();
+  }
+});
+
 test("exact input adds a native sketch and reopening edits the same step on its plane", async () => {
   const { design, editor, start, type, finish, press, needs } = await mount({ ...EMPTY_DESIGN, units: "in" });
   try {

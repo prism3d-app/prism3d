@@ -2,6 +2,7 @@ import type { Design, Step, Units } from "../../design/design";
 import { unit } from "../../design/formula/quantity";
 import type { FaceReference } from "../../design/references";
 import type { Plane } from "../../engine/engine";
+import { MAX_POLYGON_SIDES, MIN_POLYGON_SIDES } from "../../sketch/polygon";
 import { ROUND_SKETCH_VERSION } from "../../sketch/round";
 import { type SketchInput, writeSketchInput } from "../../sketch/sketch";
 
@@ -9,7 +10,7 @@ export type Corner = readonly [x: number, y: number];
 export type Shape = SketchInput["shape"];
 export type SizedInput = Exclude<SketchInput, { shape: "line" | "path" }>;
 export type LineInput = Extract<SketchInput, { shape: "line" }>;
-export type Field = "x" | "y" | "width" | "height" | "diameter" | "spacing" | "angle";
+export type Field = "x" | "y" | "width" | "height" | "diameter" | "spacing" | "angle" | "sides" | "radius";
 
 const bareNumber = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 export const withUnit = (text: string, units: Units | "deg") =>
@@ -18,6 +19,7 @@ export const withUnit = (text: string, units: Units | "deg") =>
 export const tools = {
   rectangle: "Rectangle",
   circle: "Circle",
+  polygon: "Polygon",
   slot: "Slot",
   line: "Line",
   path: "Center arc",
@@ -37,12 +39,15 @@ export function sketchCommand(input: SketchInput, design: Design, step?: Step) {
 
 export function emptySketch(shape: SizedInput["shape"], plane: Plane, face?: FaceReference): SizedInput {
   const origin = { plane, x: "0", y: "0", ...(face && { face }) };
+  if (shape === "polygon") return { ...origin, shape, sides: "6", radius: "", angle: "0" };
   if (shape === "slot") return { ...origin, shape, spacing: "", width: "", angle: "0" };
   return shape === "circle" ? { ...origin, shape, diameter: "" } : { ...origin, shape, width: "", height: "" };
 }
 
 export function unitInput(input: SizedInput, units: Units): SizedInput {
   const at = { x: withUnit(input.x, units), y: withUnit(input.y, units) };
+  if (input.shape === "polygon")
+    return { ...input, ...at, radius: withUnit(input.radius, units), angle: withUnit(input.angle, "deg") };
   if (input.shape === "slot") {
     const { spacing, width, angle } = input;
     return {
@@ -59,6 +64,8 @@ export function unitInput(input: SizedInput, units: Units): SizedInput {
 }
 
 export function sizingIssue(input: SizedInput) {
+  if (input.shape === "polygon")
+    return `Enter a positive corner radius, valid coordinates and angle, and a whole side count from ${MIN_POLYGON_SIDES} to ${MAX_POLYGON_SIDES}.`;
   if (input.shape === "slot")
     return "Enter valid coordinates and angle, and a center spacing and width greater than zero.";
   if (input.shape === "circle") return "Enter valid coordinates and a diameter greater than zero.";
@@ -73,8 +80,12 @@ export function sizeIn(mm: number, units: Units) {
 
 /** The first pick locates the center or a corner; it does not place a profile yet. */
 export function atPoint(input: SizedInput, [x, y]: Corner, units: Units): SizedInput {
-  return { ...emptySketch(input.shape, input.plane, input.face), x: sizeIn(x, units), y: sizeIn(y, units) };
+  const position = { x: sizeIn(x, units), y: sizeIn(y, units) };
+  if (input.shape === "polygon") return { ...input, ...position, radius: "", angle: "0" };
+  return { ...emptySketch(input.shape, input.plane, input.face), ...position };
 }
+
+const degrees = new Intl.NumberFormat("en-US", { useGrouping: false, maximumFractionDigits: 10 });
 
 export function byPoints(
   input: Exclude<SizedInput, { shape: "slot" }>,
@@ -82,6 +93,15 @@ export function byPoints(
   [bx, by]: Corner,
   units: Units,
 ): SizedInput {
+  if (input.shape === "polygon") {
+    return {
+      ...input,
+      x: sizeIn(ax, units),
+      y: sizeIn(ay, units),
+      radius: sizeIn(Math.hypot(bx - ax, by - ay), units),
+      angle: `${degrees.format((Math.atan2(by - ay, bx - ax) * 180) / Math.PI)} deg`,
+    };
+  }
   if (input.shape === "circle") {
     return {
       ...input,
