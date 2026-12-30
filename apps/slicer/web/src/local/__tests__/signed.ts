@@ -1,4 +1,3 @@
-import { afterEach } from "bun:test";
 import { Blob as NativeBlob } from "node:buffer";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import type { ExtensionManifest } from "@prism3d/extensions";
@@ -113,10 +112,11 @@ function replace(target: object, key: string, value: unknown) {
   });
 }
 
-afterEach(() => {
+// Bun scopes hooks to the importing test file, but caches this helper across files.
+export function restoreRegistry() {
   while (restore.length) restore.pop()?.();
   localStorage.clear();
-});
+}
 
 export function registry(fixtures: readonly Fixture[]) {
   const keys = generateKeyPairSync("ed25519");

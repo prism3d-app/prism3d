@@ -1,10 +1,12 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { Blob as NativeBlob } from "node:buffer";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
 import { ModelReader } from "../../open/open-model";
 import { describeLocal, type LocalJob } from "../plate";
 import { catalog, description } from "./metadata";
-import { fixture, registry } from "./signed";
+import { fixture, registry, restoreRegistry } from "./signed";
+
+afterEach(restoreRegistry);
 
 const file = new NativeBlob([
   `solid part

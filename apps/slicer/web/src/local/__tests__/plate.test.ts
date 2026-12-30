@@ -1,9 +1,11 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { PlatePlans } from "../../open/plate-plans";
 import { describeLocal, type LocalJob } from "../plate";
 import { catalog, description } from "./metadata";
-import { fixture, registry } from "./signed";
+import { fixture, registry, restoreRegistry } from "./signed";
+
+afterEach(restoreRegistry);
 
 const { distribution, profiles, target, build } = description.selection;
 const part = {
