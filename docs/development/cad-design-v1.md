@@ -56,7 +56,7 @@ A design that is not in Library, or that has changed since, is kept in IndexedDB
 
 **Save** shows [`projects-save-file`](../../apps/projects/web/src/elements/save-file/save-file.ts), which Projects publishes, in a dialog of the page. Projects asks for the name and the project and does the transfer. CAD only gives the file.
 
-- The worker packs the design once nothing is building, so the file has the last good shapes. The answer says which state of the design it holds.
+- A save captures the design and its source files together. It waits for that revision's build, not a later edit's build. If the build fails or is superseded, the file can still hold the last good shapes, marked as older. The answer identifies the captured state.
 - Once that state is in Library, the copy in this browser is discarded. If the design has changed since, or another tab has changed the same unsaved design, that copy stays.
 - The form belongs to the open design and not to the page. A save goes on while the person is in another section.
 - Every try uses the same import ID. Before it sends the design again, the form asks Library whether an earlier try arrived. If Library has it, that version is the one that was saved, even when the design has changed since.
@@ -587,9 +587,16 @@ history stacks alone. No preview or cancelled stroke calls this operation.
 Each revision retains its own file set, sharing identical bytes. A new branch can reclaim
 bytes owned only by discarded redo entries. A writer captures the matching design and a
 private copy of its files, not every version from undo. Preserve files from the opened
-package that no known field claimed. The archive layout is unchanged. This is the history
-contract for [#1818](https://github.com/prism3d-app/prism3d/issues/1818), not an enabled
-geometry provider or evidence of a printable result.
+package that no known field claimed. The archive layout is unchanged.
+
+The build reads the files of its own revision and does not transfer undo buffers. The
+worker sends immutable source snapshots alongside the design it publishes, only when the
+file set changes. If the worker stops before a draft is written, the page can give a
+replacement worker the latest design and its matching source snapshot. Recovery checks
+the source digests again; an invalid snapshot does not fall back to the original files.
+Undo and redo start over when the worker is replaced. A tab reload still starts from the
+last complete draft, so a quota failure leaves the newest changes at risk until a later
+save works.
 
 ### Undo
 

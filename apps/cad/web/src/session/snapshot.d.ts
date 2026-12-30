@@ -1,8 +1,12 @@
 import type { BuiltSketch, SketchFrame } from "../build/build-step";
 import type { BuiltBody } from "../build/builder";
-import type { FaceRepair } from "../build/face-repair";
+import type { FaceRepair, FaceRepairSite } from "../build/face-repair";
 import type { Failure } from "../build/failure";
 import type { DesignState } from "../design/history";
+
+export type BuildResult = Pick<Snapshot, "isBuilding" | "isPaused" | "view" | "failures" | "stopped"> & {
+  readonly repairSite?: FaceRepairSite | undefined;
+};
 
 export interface View {
   /** The state it was built from. It is older than the design while that builds, and when a step fails. */

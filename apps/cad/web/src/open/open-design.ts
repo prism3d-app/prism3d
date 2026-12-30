@@ -10,7 +10,7 @@ import { nameOf, type SavedDesign } from "./saved-design";
 import { SketchVisibility } from "./sketch-visibility";
 import { startWorker } from "./start-worker";
 import { StepOpening } from "./step-opening";
-import type { Refused, Shown } from "./worker-messages";
+import type { RecoveryFiles, Refused, Shown } from "./worker-messages";
 
 export type { CutPreview } from "./cut-preview";
 export const CAD_ADDRESS = "/workspace/cad";
@@ -27,6 +27,7 @@ export class OpenDesign implements OpenSession {
   #name: string;
   #worker: OpenWorker | undefined;
   #shown: Shown;
+  #sources: RecoveryFiles | undefined;
   #isClosed = false;
   #hasChanged = false;
   #place: Place | undefined;
@@ -124,7 +125,6 @@ export class OpenDesign implements OpenSession {
 
   run = this.#commands.run;
   measure = this.#commands.measure;
-  /** A file of bodies in view, in another format. */
   export = this.#commands.export;
   prepareFaceRepair = this.#commands.prepareFaceRepair;
   previewExtrude = this.#commands.previewExtrude;
@@ -167,11 +167,11 @@ export class OpenDesign implements OpenSession {
     this.#open(this.#shown.unavailable ? undefined : this.#shown.state.design);
   }
 
-  /** Nothing is heard from it after this. Its worker ends once the last change is kept. */
   close() {
     if (this.#isClosed) return;
     this.#isClosed = true;
     this.#input.finish();
+    this.#sources = undefined;
     this.drawing.clear();
     this.editing?.end();
     this.#listeners.clear();
@@ -188,7 +188,7 @@ export class OpenDesign implements OpenSession {
         () => worker === this.#worker && this.#fail("failed"),
       );
       this.#worker = worker;
-      worker.send(sourceInfo.openingMessage(this.#input.source, design, this.#shown, this.#place));
+      worker.send(sourceInfo.openingMessage(this.#input.source, design, this.#shown, this.#place, this.#sources));
     } catch (error) {
       console.error(error);
       this.#fail("failed");
@@ -208,16 +208,16 @@ export class OpenDesign implements OpenSession {
     }
     if (message.type === "drawn") return this.drawing.receive(message);
     if (message.type === "sketch-lines") return this.sketches.receive(message.outlines);
-    if (message.type === "shown") return this.#showWorker(message.shown);
+    if (message.type === "shown") return this.#showWorker(message);
     if (message.type === "changed") return this.#show({ ...this.#shown, ...message.change });
     if (message.type === "refused") return this.#fail(message.reason);
     if (message.type === "packed") return message.file && this.#library.packed(message.file, message.number);
     this.#tell();
   }
 
-  #showWorker(shown: Shown) {
+  #showWorker({ shown, sources }: Extract<WorkerNote, { type: "shown" }>) {
+    this.#sources = sources ?? this.#sources;
     if (this.#place && shown.draft) this.#place = { ...this.#place, id: shown.draft };
-    // While it is written again, changes that could not be kept are still only here.
     const next: Shown = this.isAtRisk && shown.kept !== "kept" ? { ...shown, kept: "failed" } : shown;
     this.#show(sourceInfo.keepDrawing(next, this.#shown, this.drawing.bodies.length > 0));
     this.#follow();

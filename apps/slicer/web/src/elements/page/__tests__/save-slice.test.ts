@@ -41,7 +41,7 @@ async function result(saved?: SavedRevision) {
   }
   ui.uploadReply.resolve(job(address, sliced()));
   fireEvent.click(await screen.findByRole("button", { name: "Preview" }));
-  await screen.findByRole("slider", { name: "Layer" });
+  await screen.findByRole("slider", { name: "Last layer" });
   return { ...ui, url, address, receipt: savedResult(address) };
 }
 

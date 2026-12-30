@@ -163,20 +163,21 @@ creates a layer. Recognized slicer purpose comments supply colors; unrecognized 
 shown as unclassified, not guessed from motion. This is a drawing of commanded deposition, not
 a printer profile, bed boundary, simulation, or safety check.
 
-Slicer owns one upper-layer selection (initially all layers) and derives the visible prefix of
+Slicer owns an inclusive first and last layer (initially all layers) and derives a half-open segment interval of
 each immutable line buffer. **Line type** filters show only the categories in the decoded
 file. Hiding a type sets its draw count to zero without dropping its buffer. **Show all**
 restores all types at the current layer. Changing these controls does not reread, parse,
-upload geometry or move the camera. The shared view knows only independent segments, their colors and an optional prefix
-length. Fit frames the whole toolpath, not the selected layer. Without WebGL the source,
+upload geometry or move the camera. The shared view knows only independent segments, their colors and an optional
+`lineRange` of `[start, end)` segment indices. An empty interval retains its geometry and bounds, and invalid
+intervals refuse the snapshot. Fit frames the whole toolpath, not the selected layers. Without WebGL the source,
 layer readout and authorized download remain usable. Malformed, unsupported, oversized and
 inaccessible originals show distinct states; there is no fallback to another revision.
 
 Each purpose batch carries one 32-bit ordinal per deposited segment, in original file order
 (at most 1 MB across all batches). The owner validates that the batch ordinals cover each
 layer's declared range exactly, without duplicates or skipped moves. A move selection applies
-only to the current layer and resets to the end when the layer changes. The view still draws
-earlier layers using the same buffers. The app finds the visible prefix with a binary search
+only to the last layer and resets to the end when the last layer changes. The view still draws
+earlier layers in the selected range using the same buffers. The app finds the interval's end with a binary search
 within each batch's slice for the layer; it does not rescan the toolpath while scrubbing.
 
 **Travel** is an optional separate batch. Record only explicit G0/G1 movements with no E,
@@ -184,13 +185,13 @@ known endpoints at the current deposition height and nonzero horizontal displace
 Commit a run only when a following deposited move confirms the same layer. Do not bridge
 unknown position, changing Z or extruding moves that produced no deposited line. The worker
 returns at most 25,000 travel segments (700,000 bytes) with the following deposition ordinal.
-The app validates those associations before rendering and binary-searches their prefix.
+The app validates those associations before rendering and binary-searches both ends of the selected travel interval.
 Travel never changes layer or deposition numbering. If it overflows its own limit or would
 exceed the shared scene budget, show all deposited moves and explain the omission in Results.
 An unanchored run does not count toward the limit, and a file without eligible travel
 has neither a toggle nor a limit message.
 
-BGCODE, toolpaths inside 3MF, ranges with a lower handle, printing, time and
+BGCODE, toolpaths inside 3MF, printing, time and
 filament estimates, alternate color modes, seams, stale-slice
 tracking, and browser-engine or additional server-job sources are follow-ups.
 

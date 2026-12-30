@@ -1,22 +1,18 @@
 import { Builder, type Built } from "../build/builder";
 import { CUT_UNAVAILABLE } from "../build/cut-preview";
-import type { FaceRepairSite } from "../build/face-repair";
 import type { Context } from "../design/change";
 import type { Design } from "../design/design";
 import { faceLeaf, replaceFaceInput } from "../design/fields";
 import { DesignHistory } from "../design/history";
 import type { PartReference } from "../design/references";
 import { invalid, refuse } from "../design/refusal";
+import type { SourceFiles } from "../design/source-files";
 import { EngineFailure } from "../engine/engine";
 import { type Part, referenceTo } from "../engine/find";
 import type { SessionOptions } from "./options";
-import type { Snapshot } from "./snapshot";
+import type { BuildResult, Snapshot } from "./snapshot";
 
 export type { Snapshot, View } from "./snapshot";
-
-type Result = Pick<Snapshot, "isBuilding" | "isPaused" | "view" | "failures" | "stopped"> & {
-  readonly repairSite?: FaceRepairSite | undefined;
-};
 
 /** One open design: it takes commands, and builds the newest state. It lasts until the design is closed. */
 export class DesignSession {
@@ -25,21 +21,28 @@ export class DesignSession {
   readonly #listeners = new Set<() => void>();
   #builder: Promise<Builder> | undefined;
   #failedBuilder: Builder | undefined;
-  #result: Result = { isBuilding: false, isPaused: false, failures: new Map() };
+  #result: BuildResult = { isBuilding: false, isPaused: false, failures: new Map() };
   #viewed: { readonly design: Design; readonly builder?: Builder } | undefined;
   #snapshot: Snapshot;
   #isClosed = false;
 
   constructor(options: SessionOptions) {
     this.#options = options;
-    this.#history = new DesignHistory(options.design, options, options.number);
+    this.#history = new DesignHistory(options.design, options, options.number, { files: options.files });
     this.#snapshot = this.#now();
     this.#rebuild();
   }
 
-  /** The same object until something changes. */
   get snapshot() {
     return this.#snapshot;
+  }
+
+  get recoveryFiles() {
+    return this.#history.recoveryFiles;
+  }
+
+  capture() {
+    return this.#history.capture();
   }
 
   subscribe(listener: () => void) {
@@ -48,8 +51,8 @@ export class DesignSession {
   }
 
   /** `seen` is the state the sender made the command from. */
-  run(command: unknown, seen: number, by: Context["by"]) {
-    const outcome = this.#history.run(command, seen, by);
+  run(command: unknown, seen: number, by: Context["by"], files?: SourceFiles) {
+    const outcome = this.#history.run(command, seen, by, files);
     if (outcome.ok) this.#rebuild();
     return outcome;
   }
@@ -184,12 +187,14 @@ export class DesignSession {
   }
 
   async #build(number: number, design: Design) {
-    this.#builder ??= this.#start();
+    const files = this.#history.readSources();
+    const { start, types } = this.#options;
+    this.#builder ??= (async () => new Builder(await start(), types))();
     const starting = this.#builder;
     try {
       const builder = await starting;
       if (!this.#isWanted(number)) return;
-      const built = await builder.build(design, this.#options.onStep);
+      const built = await builder.build(design, this.#options.onStep, files);
       if (built && this.#isWanted(number) && this.#builder === starting) this.#built(number, design, builder, built);
     } catch (error) {
       if (this.#builder === starting) this.#forgetEngine();
@@ -222,11 +227,6 @@ export class DesignSession {
     this.#publish({ isBuilding: false, failures: new Map(), stopped: isMemory ? "memory" : "fault" });
   }
 
-  async #start() {
-    const { start, types, files } = this.#options;
-    return new Builder(await start(), types, { files });
-  }
-
   #now(): Snapshot {
     const { state, canUndo, canRedo } = this.#history;
     const { repairSite, ...result } = this.#result;
@@ -241,7 +241,7 @@ export class DesignSession {
     }
   }
 
-  #publish(change: Partial<Result>) {
+  #publish(change: Partial<BuildResult>) {
     if (this.#isClosed) return;
     this.#result = { ...this.#result, repairSite: undefined, ...change };
     this.#snapshot = this.#now();
