@@ -43,7 +43,8 @@ export class ModelRequests {
     this.#replies.delete(reply.id);
   }
 
-  prepare(message: Preparation, signal: AbortSignal) {
+  prepare(message: Preparation, revision: AbortSignal, cancel?: AbortSignal) {
+    const signal = cancel ? AbortSignal.any([revision, cancel]) : revision;
     if (signal.aborted) return;
     if (!this.#preparing) return this.#prepare(message);
     if (this.#waiting.size === MAX_WAITING_PREPARATIONS) return;

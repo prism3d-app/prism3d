@@ -153,9 +153,8 @@ export class PlatePlans {
     const request = { limits: adapter.limits, edits, local: Object.keys(overrides.local) };
     const { signal, current } = this.#begin(plate, untilEdited);
     try {
-      const captureSignal = cancel ? AbortSignal.any([signal, cancel]) : signal;
-      const input = inputAnswer(await this.capture(plate, request, captureSignal));
-      if (!current() || cancel?.aborted) return refused("stale");
+      const input = await this.#input(plate, request, signal, cancel);
+      if (!current()) return refused("stale");
       if (typeof input === "string") return refused(input);
       const result = await adapter.validate(input, structuredClone(overrides), signal);
       if (!current()) return refused("stale");
@@ -173,6 +172,12 @@ export class PlatePlans {
     } catch {
       return refused(current() ? "unavailable" : "stale");
     }
+  }
+
+  async #input(plate: EditorPlateId, request: Projection, revision: AbortSignal, cancel?: AbortSignal) {
+    const signal = cancel ? AbortSignal.any([revision, cancel]) : revision;
+    const input = await this.capture(plate, request, signal);
+    return cancel?.aborted ? "stale" : inputAnswer(input);
   }
 
   close() {

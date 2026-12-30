@@ -59,15 +59,19 @@ export class OpenModel implements OpenSession {
     const worker = start ?? (this.toolpath ? startToolpathWorker : startModelWorker);
     const library = this.library;
     if (library) watchLibraryAccess(library, this.#read.signal, () => this.#show({ status: "library-access" }));
-    if (snapshot) {
-      const captured = capturedSnapshot(snapshot);
-      if (captured.source !== source || captured.name !== name) throw new TypeError("Invalid Slicer snapshot");
-      if (library && !sameLibraryAccess(library)) this.#show({ status: "library-access" });
-      else this.#start(captured.file, worker, kernelBase, structuredClone(captured.document));
-    } else if (isLibrarySource(source)) {
+    if (snapshot) this.#resume(snapshot, worker, kernelBase);
+    else if (isLibrarySource(source)) {
       this.#shown = { status: "opening", receiving: true };
       void this.#receive(source, worker, kernelBase);
     } else this.#start(source, worker, kernelBase);
+  }
+
+  #resume(snapshot: EditableSnapshot, start: () => ModelWorker, kernelBase: string | undefined) {
+    const captured = capturedSnapshot(snapshot);
+    if (captured.source !== this.source || captured.name !== this.name) throw new TypeError("Invalid Slicer snapshot");
+    const library = this.library;
+    if (library && !sameLibraryAccess(library)) this.#show({ status: "library-access" });
+    else this.#start(captured.file, start, kernelBase, structuredClone(captured.document));
   }
 
   get library() {
@@ -202,8 +206,7 @@ export class OpenModel implements OpenSession {
     if (plate == null || !revision) return { status: "unavailable" };
     // The native uploader cannot express a local plan. Never substitute the unedited original.
     if (this.plans.changed(id)) return { status: "unsupported" };
-    const signal = cancel ? AbortSignal.any([revision, cancel]) : revision;
-    const answer = await this.#requests.prepare({ type: "prepare-plate", plate }, signal);
+    const answer = await this.#requests.prepare({ type: "prepare-plate", plate }, revision, cancel);
     if (!this.#readable() || cancel?.aborted) return undefined;
     if (revision.aborted) return { status: "unsupported" };
     return answer?.type === "prepare-plate" ? preparedAnswer(answer.result) : undefined;
