@@ -55,16 +55,10 @@ export async function describeLocal(engine: EngineDescription) {
         if (!lifetime) return refused("access-lost");
         const access = AbortSignal.any([lifetime, cancel]);
         if (access.aborted) return interrupted(options);
-        const availability = options.availability();
-        if (!availability) return refused("unavailable");
-        const { decision } = browserPicker({
-          ...availability,
-          target: description.selection.target,
-          saved: identity.selection,
-          preferred: null,
-        });
-        if (decision.status === "refused") return decision;
-        return execute(plans, plate, { ...identity, engine: description, access }, options);
+        const candidate = { ...identity, engine: description, access };
+        const blocked = restriction(candidate, options);
+        if (blocked) return blocked;
+        return execute(plans, plate, candidate, options);
       },
     };
   } catch (error) {
@@ -100,6 +94,55 @@ interface Candidate {
 }
 
 type Client = ReturnType<typeof createClient>;
+
+function restriction({ selection, engine }: Candidate, options: LocalJob) {
+  let availability: Availability | undefined;
+  try {
+    availability = options.availability();
+  } catch {
+    return refused("unavailable");
+  }
+  if (!availability) return refused("unavailable");
+  const { decision } = browserPicker({
+    ...availability,
+    target: engine.selection.target,
+    saved: selection,
+    preferred: null,
+  });
+  return decision.status === "refused" ? decision : undefined;
+}
+
+// Both SDK operations can suspend before requesting assets. Keep the first refusal
+// for the caller even when the SDK or plate validation reports a generic failure.
+function checkedClient(candidate: Candidate, options: LocalJob) {
+  let blocked: ReturnType<typeof restriction>;
+  function check(discard?: () => void) {
+    blocked ??= restriction(candidate, options);
+    if (!blocked) return;
+    discard?.();
+    throw new SliceError("cancelled");
+  }
+  const client = createClient(candidate.engine, {
+    profiles(selected, signal) {
+      check();
+      return options.source(candidate.pin).profiles(selected, signal);
+    },
+    async worker(selected, signal) {
+      check();
+      const channel = await options.source(candidate.pin).worker(selected, signal);
+      check(() => channel.terminate());
+      return channel;
+    },
+  });
+  return {
+    refusal: () => blocked,
+    async request(...args: Parameters<Client["request"]>) {
+      const response = await client.request(...args);
+      if (response.op === "slice") check(() => response.file.dispose());
+      return response;
+    },
+  };
+}
 
 function adapter({ engine, selection, access }: Candidate, client: Client, timeoutMs: number) {
   const { features, tools, maxInputBytes } = engine;
@@ -173,14 +216,11 @@ function failure(error: unknown) {
 
 // Begin preparation synchronously so an older click cannot supersede a newer edit or request.
 async function execute(plans: PlatePlans, plate: number, candidate: Candidate, options: LocalJob) {
-  const { source, onEvent, timeoutMs } = options;
-  const { engine, pin, access } = candidate;
-  const client = createClient(engine, {
-    profiles: (selected, signal) => source(pin).profiles(selected, signal),
-    worker: (selected, signal) => source(pin).worker(selected, signal),
-  });
+  const { onEvent, timeoutMs } = options;
+  const { access } = candidate;
+  const client = checkedClient(candidate, options);
   const prepared = await plans.prepare(plate, adapter(candidate, client, timeoutMs));
-  if (prepared.status === "refused") return access.aborted ? interrupted(options) : prepared;
+  if (prepared.status === "refused") return access.aborted ? interrupted(options) : (client.refusal() ?? prepared);
   const { slice, job } = prepared.checked;
   try {
     const response = await client.request(slice, onEvent ? { ...job, onEvent } : job);
@@ -188,6 +228,6 @@ async function execute(plans: PlatePlans, plate: number, candidate: Candidate, o
   } catch (error) {
     if (!prepared.current()) return refused("stale");
     if (access.aborted) return interrupted(options);
-    return failure(error);
+    return client.refusal() ?? failure(error);
   }
 }
