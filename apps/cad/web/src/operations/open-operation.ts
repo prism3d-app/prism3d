@@ -28,6 +28,25 @@ interface Attempt {
   state: State;
 }
 
+function admit(design: OpenDesign, runtime: Runtime, purpose: AbortSignal, resolve: () => OperationGrant | undefined) {
+  const session = runtime.sessionSignal;
+  const held = () => runtime.sessionSignal === session && runtime.openWork.sessions.includes(design);
+  if (!session || session.aborted || !held()) return "withdrawn";
+  const revision = design.operationRevision();
+  if (!revision || purpose.aborted) return "stale";
+  const grant = resolve();
+  if (!grant) return "unavailable";
+  const attempt: Attempt = {
+    held,
+    authority: AbortSignal.any([session, grant.lifetime]),
+    revision: revision.signal,
+    purpose,
+    stop: new AbortController(),
+    state: { status: "running" },
+  };
+  return { grant, attempt, number: revision.number };
+}
+
 function invalid({ held, authority, revision, purpose, stop }: Attempt): State | undefined {
   if (authority.aborted || !held()) return { status: "refused", reason: "withdrawn" };
   if (revision.aborted || purpose.aborted) return { status: "refused", reason: "stale" };
@@ -64,29 +83,12 @@ class OpenOperation {
   ): Promise<void> {
     this.#attempt?.stop.abort();
     this.#attempt = undefined;
-    const session = runtime.sessionSignal;
-    const revision = this.design.operationRevision();
-    if (!session || session.aborted || !runtime.openWork.sessions.includes(this.design)) {
-      this.#refused = "withdrawn";
+    const admission = admit(this.design, runtime, purpose, resolve);
+    if (typeof admission === "string") {
+      this.#refused = admission;
       return;
     }
-    if (!revision || purpose.aborted) {
-      this.#refused = "stale";
-      return;
-    }
-    const grant = resolve();
-    if (!grant) {
-      this.#refused = "unavailable";
-      return;
-    }
-    const attempt: Attempt = {
-      held: () => runtime.sessionSignal === session && runtime.openWork.sessions.includes(this.design),
-      authority: AbortSignal.any([session, grant.lifetime]),
-      revision: revision.signal,
-      purpose,
-      stop: new AbortController(),
-      state: { status: "running" },
-    };
+    const { attempt, grant, number } = admission;
     this.#attempt = attempt;
     if (invalid(attempt)) return;
     const context = AbortSignal.any([attempt.authority, attempt.revision, attempt.purpose, attempt.stop.signal]);
@@ -94,16 +96,13 @@ class OpenOperation {
       "abort",
       () => {
         // Release completed blobs too; they are no longer eligible to be consumed.
-        const refused = invalid(attempt);
-        if (refused) attempt.state = refused;
+        attempt.state = { status: "idle" };
       },
       { once: true },
     );
     const result = await this.#evaluate(grant, context, recipe, sources);
     if (this.#attempt !== attempt || invalid(attempt)) return;
-    attempt.state = result.ok
-      ? { status: "complete", number: revision.number, result }
-      : { status: "refused", reason: result.reason };
+    attempt.state = result.ok ? { status: "complete", number, result } : { status: "refused", reason: result.reason };
   }
 
   async #evaluate(
