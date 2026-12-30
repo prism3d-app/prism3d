@@ -71,7 +71,10 @@ impl Pairing<'_> {
         let caller = session::presented(self.host, self.headers, (&mut tx).into())
             .await?
             .ok_or(Error::Denied)?;
-        if caller.session.id != review.approver || self.origin != review.origin {
+        if caller.session.id != review.approver
+            || self.origin != review.origin
+            || !crate::matches_profile(self.headers, caller.session.profile_id)
+        {
             return Err(Error::Denied);
         }
         let profile = caller.session.profile_id;
