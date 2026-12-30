@@ -17,11 +17,19 @@ contacts a workshop.
 
 Downloads are pinned by SHA-256, Debian packages by snapshot and Repowise by
 [`repowise-requirements.txt`](repowise-requirements.txt). When CI moves a version,
-change it in `cloud-tools.sh` too. To update the lock, set the new version and run:
+change it in `cloud-tools.sh` too.
+
+The Repowise lock pins only the wheel selected for each package on the runner.
+To update it, run this on **Debian 12 x86-64 with CPython 3.11**, changing the
+Repowise version as needed. `pip` and `jq` are only needed to regenerate the lock.
 
 ```sh
-echo repowise==0.66.0 | uv pip compile - --generate-hashes --python-version 3.11 \
-  --python-platform x86_64-unknown-linux-gnu -o .agents/repowise-requirements.txt
+lock=.agents/repowise-requirements.txt
+python3 -m pip install --quiet --dry-run --ignore-installed --only-binary=:all: \
+  --report - repowise==0.66.0 |
+  jq -er '.install | sort_by(.metadata.name | ascii_downcase)[] |
+    "\(.metadata.name)==\(.metadata.version) --hash=sha256:\(.download_info.archive_info.hashes.sha256)"' \
+    > "$lock.new" && mv "$lock.new" "$lock"
 ```
 
 Cloud Runner disks are small for this workspace. Build and test by package, and
