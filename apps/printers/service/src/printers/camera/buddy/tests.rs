@@ -7,7 +7,7 @@ use futures::StreamExt;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use tokio::time::Instant;
-use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 
 use super::*;
 
@@ -189,27 +189,39 @@ async fn stream_clip(writer: &mut tokio::net::tcp::OwnedWriteHalf, frames: &[Vec
     }
 }
 
-async fn websocket(cameras: Cameras, id: Uuid, url: Url, allowed: Arc<AtomicBool>) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let route = get(
-        move |Query(rate): Query<Rate>, upgrade: WebSocketUpgrade| async move {
-            upgrade.on_upgrade(move |socket| async move {
-                let check = || {
-                    ready(
-                        allowed
-                            .load(Ordering::SeqCst)
-                            .then(|| url.clone())
-                            .ok_or(ApiError::Status(StatusCode::NOT_FOUND)),
-                    )
-                };
-                playback(socket, &cameras, id, url.clone(), rate, check).await;
-            })
-        },
-    );
-    let app = Router::new().route("/", route);
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    format!("ws://127.0.0.1:{port}/")
+const ORIGIN: &str = "https://workshop.example";
+
+struct Target {
+    camera: Uuid,
+    url: Url,
+    allowed: AtomicBool,
+}
+
+impl BuddyTargets for Target {
+    fn current<'a>(
+        &'a self,
+        _: &'a HeaderMap,
+        _: Uuid,
+        camera: Uuid,
+    ) -> Pin<Box<dyn Future<Output = ApiResult<Url>> + Send + 'a>> {
+        Box::pin(ready(
+            (self.camera == camera && self.allowed.load(Ordering::SeqCst))
+                .then(|| self.url.clone())
+                .ok_or(ApiError::Status(StatusCode::NOT_FOUND)),
+        ))
+    }
+}
+
+async fn websocket(
+    base: &str,
+    query: &str,
+) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
+    let address = format!("{}/stream{query}", base.replacen("http:", "ws:", 1));
+    let mut request = address.into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert(header::ORIGIN, ORIGIN.parse().unwrap());
+    tokio_tungstenite::connect_async(request).await.unwrap().0
 }
 
 async fn reject_changed_snapshot(cameras: &Cameras, id: Uuid, url: &Url, revoked: bool) {
@@ -239,9 +251,18 @@ async fn a_private_socket_and_snapshot_share_one_live_feed_until_access_ends() {
     let camera = tokio::spawn(live(listener));
     let cameras = Cameras::new(Duration::from_secs(60));
     let id = Uuid::new_v4();
-    let allowed = Arc::new(AtomicBool::new(true));
-    let ws = websocket(cameras.clone(), id, url.clone(), allowed.clone()).await;
-    let (mut socket, _) = tokio_tungstenite::connect_async(&ws).await.unwrap();
+    let target = Arc::new(Target {
+        camera: id,
+        url: url.clone(),
+        allowed: AtomicBool::new(true),
+    });
+    let app = routes(cameras.clone(), ORIGIN.into(), target.clone());
+    let (origin, server) = crate::startup_tests::listener(app).await;
+    let base = format!(
+        "{origin}/api/printers/prusa-connect/{}/camera/{id}",
+        Uuid::new_v4()
+    );
+    let mut socket = websocket(&base, "").await;
     let codec = read_message(&mut socket).await;
     let Message::Text(codec) = codec else {
         panic!("expected the codec first");
@@ -264,9 +285,7 @@ async fn a_private_socket_and_snapshot_share_one_live_feed_until_access_ends() {
         .find(|nal| nal[0] & 0x1f == 5)
         .unwrap();
     assert!(first.ends_with(next_idr));
-    let response = capture(&cameras, id, || ready(Ok(url.clone())))
-        .await
-        .unwrap();
+    let response = reqwest::get(format!("{base}/snapshot")).await.unwrap();
     assert_eq!(response.status(), 200);
     assert_eq!(response.headers()["content-type"], "image/jpeg");
     assert_eq!(response.headers()["cache-control"], "no-store");
@@ -274,14 +293,10 @@ async fn a_private_socket_and_snapshot_share_one_live_feed_until_access_ends() {
         response.headers()["cross-origin-resource-policy"],
         "same-origin"
     );
-    let bytes = axum::body::to_bytes(response.into_body(), 65536)
-        .await
-        .unwrap();
+    let bytes = response.bytes().await.unwrap();
     assert!(bytes.starts_with(b"\xff\xd8\xff"));
 
-    let (mut limited, _) = tokio_tungstenite::connect_async(format!("{ws}?fps=2"))
-        .await
-        .unwrap();
+    let mut limited = websocket(&base, "?fps=2").await;
     // Require more than the two key frames in a single pass of the fixture.
     for _ in 0..3 {
         let picture = read_message(&mut limited).await;
@@ -291,10 +306,8 @@ async fn a_private_socket_and_snapshot_share_one_live_feed_until_access_ends() {
     reject_changed_snapshot(&cameras, id, &url, true).await;
     reject_changed_snapshot(&cameras, id, &url, false).await;
 
-    allowed.store(false, Ordering::SeqCst);
-    tokio::time::pause();
-    tokio::time::advance(RECHECK).await;
-    tokio::time::resume();
+    // Both readers must stop on the next piece, before the 5s idle check.
+    target.allowed.store(false, Ordering::SeqCst);
     timeout(Duration::from_secs(2), async {
         while let Some(Ok(_)) = socket.next().await {}
         while let Some(Ok(_)) = limited.next().await {}
@@ -302,6 +315,7 @@ async fn a_private_socket_and_snapshot_share_one_live_feed_until_access_ends() {
     })
     .await
     .expect("revoked socket and RTSP feed closed without lingering");
+    server.abort();
 }
 
 async fn read_message(
