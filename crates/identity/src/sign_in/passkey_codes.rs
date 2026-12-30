@@ -131,7 +131,7 @@ async fn revoke_lost_credentials(db: &mut Transaction<'_>, profile: Uuid) -> sql
         .returning_col("access_version")
         .take();
     let version = query_tx!(db, update, query_scalar_with, fetch_one)?;
-    super::profiles::revoke_codes(db, profile).await?;
+    super::profiles::retire_grant(db, profile).await?;
     let delete = Query::delete()
         .from_table("passkeys")
         .and_where(Expr::col("profile_id").eq(profile))

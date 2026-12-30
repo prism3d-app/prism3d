@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use super::cookie::Session;
 use super::permissions::{self, Action};
-use super::profiles::{locked_roster, new_code};
+use super::profiles::{locked_roster, new_code, retire_grant};
 use super::session::current_session;
 use crate::app::AppState;
 use crate::database::{printer_ids, sqlite_expiry};
@@ -367,6 +367,7 @@ async fn remove_profile(
     {
         return Err(permissions::LAST_ADMIN);
     }
+    retire_grant(&mut change, id).await.map_err(failed)?;
     let delete = Query::delete()
         .from_table("profiles")
         .and_where(Expr::col("id").eq(id))

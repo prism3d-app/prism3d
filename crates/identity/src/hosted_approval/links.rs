@@ -115,6 +115,36 @@ impl Identity {
     }
 }
 
+/// The caller holds the profile for update, so its set of links is stable
+/// through commit. Pending sign-ins have no local profile yet: fence each
+/// exact identity before the grant changes hands or its links cascade away.
+pub(crate) async fn retire_profile_approvals(
+    tx: &mut Transaction<'_>,
+    profile: Uuid,
+) -> sqlx::Result<()> {
+    let select = Query::select()
+        .columns(["registration_id", "issuer", "subject"])
+        .from("hosted_identity_links")
+        .and_where(Expr::col("profile_id").eq(profile))
+        .take();
+    let mut identities: Vec<Identity> = query_tx!(tx, select, query_as_with, fetch_all)?;
+    if identities.is_empty() {
+        return Ok(());
+    }
+    prune_cutoffs(tx, Utc::now()).await?;
+    // As for disconnect, take subject locks after the profile. Order by
+    // the lock key and sample one cutoff only after all waits have ended.
+    identities.sort_unstable_by_key(Identity::digest);
+    for identity in &identities {
+        identity.lock(tx).await?;
+    }
+    let now = Utc::now();
+    for identity in identities {
+        identity.record_cutoff(tx, now).await?;
+    }
+    Ok(())
+}
+
 /// Prune only strictly older history. No approval made at or before this
 /// boundary can still be live, even at the second-granularity deadline.
 pub(super) async fn prune_cutoffs(
