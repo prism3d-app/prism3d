@@ -3,6 +3,7 @@ import type { FacePick } from "../build/face-repair";
 import type { Measurement, ViewPart } from "../build/measurement";
 import type { Design } from "../design/design";
 import type { Outcome } from "../design/refusal";
+import type { RecoveryFiles, SourceFiles } from "../design/source-files";
 import type { ExportBody, Exported, ExportFile } from "../export/write";
 import type { Snapshot } from "../session/session";
 import type { StepInspection, StepRefused } from "../step/inspection";
@@ -19,6 +20,7 @@ interface Change {
   readonly id: number;
   readonly command: unknown;
   readonly seen: number;
+  readonly files?: SourceFiles | undefined;
 }
 
 /** Where to keep changes, and the starting number when a new worker takes over. */
@@ -28,15 +30,22 @@ export interface Keeping {
   readonly number?: number | undefined;
 }
 
+/** Immutable source bytes sent alongside their design, never inside a public snapshot. */
+export type { RecoveryFiles };
+
+interface Recovering {
+  readonly sources?: RecoveryFiles | undefined;
+}
+
 export type ToWorker =
-  | ({ readonly type: "open"; readonly design: Design } & Keeping)
+  | ({ readonly type: "open"; readonly design: Design } & Keeping & Recovering)
   | { readonly type: "inspect-step"; readonly file: Blob; readonly name: string }
   /** Accept the exchange already held in this worker. */
   | ({ readonly type: "open-step" } & Pick<Keeping, "place">)
   /** A replacement worker must recover the source attachment, but keep the current design and step IDs. */
   | ({ readonly type: "restore-step"; readonly file: Blob; readonly design: Design } & Keeping)
   /** A `.cad` file. It is copied only when it is read. `design` is what it has become since, when it was changed. */
-  | ({ readonly type: "read"; readonly file: Blob; readonly design?: Design | undefined } & Keeping)
+  | ({ readonly type: "read"; readonly file: Blob; readonly design?: Design | undefined } & Keeping & Recovering)
   | Change
   | { readonly type: "undo" | "redo"; readonly id: number }
   | { readonly type: "pause" }
@@ -96,7 +105,7 @@ export type Refused = "damaged" | "not-a-design" | "too-large" | "failed";
 export type { StepRefused } from "../step/inspection";
 
 export type FromWorker =
-  | { readonly type: "shown"; readonly shown: Shown }
+  | ({ readonly type: "shown"; readonly shown: Shown } & Recovering)
   | {
       readonly type: "step-inspected";
       readonly inspection: StepInspection;

@@ -28,9 +28,13 @@ export class PreparedStep {
 
   take(source: Uint8Array) {
     const prepared = this.#prepared;
-    // The fixed step gets the same immutable byte array through its attachment map.
-    if (prepared?.source !== source) return takeStepBodies(source, this.kernel);
     this.#prepared = undefined;
-    return { status: "ready", solids: prepared.solids } as const;
+    // The attachment reader gives the engine its own buffer, not the one kept for undo.
+    if (prepared && sameSource(prepared.source, source)) return { status: "ready", solids: prepared.solids } as const;
+    for (const shape of prepared?.solids ?? []) this.kernel.release(shape);
+    return takeStepBodies(source, this.kernel);
   }
 }
+
+const sameSource = (a: Uint8Array, b: Uint8Array) =>
+  a === b || (a.length === b.length && a.every((byte, index) => byte === b[index]));

@@ -5,16 +5,16 @@ import { type Design, randomId } from "../design/design";
 import type { StepTypes } from "../design/step-types";
 import type { discardSaved, keepDraft } from "../drafts/drafts";
 import type { Engine } from "../engine/engine";
-import { type PackageContent, readPackage, writePackage } from "../package/package";
 import { DesignSession } from "../session/session";
-import { followChanges } from "./changes";
+import { followChanges, packRevision } from "./changes";
 import { cutDrawing } from "./cut-preview";
 import { type Drawn, DrawPublication, drawnBody, standaloneDrawing } from "./drawing";
 import { Keeper, type Kept } from "./keeper";
 import { sendExport } from "./worker-export";
 import type { FromWorker, SeparateDrawing, Shown, ToWorker } from "./worker-messages";
+import { loadDesign, sourceUpdates } from "./worker-recovery";
 import { WorkerStep } from "./worker-step";
-import { beginWith, built, type Given, newer, type Ready, shown, viewOf } from "./worker-view";
+import { beginWith, type Given, shown } from "./worker-view";
 
 export type { FromWorker, Refused, Shown, ToWorker } from "./worker-messages";
 
@@ -31,7 +31,7 @@ export interface WorkerSideOptions {
 export class WorkerSide {
   #session: DesignSession | undefined;
   #keeper: Keeper | undefined;
-  #content: (() => PackageContent) | undefined;
+  #changes: ReturnType<typeof followChanges> | undefined;
   #keeping: Pick<Shown, "kept" | "draft"> = {};
   #step: string | undefined;
   #closed = false;
@@ -46,7 +46,7 @@ export class WorkerSide {
   receive(message: ToWorker) {
     switch (message.type) {
       case "open":
-        return this.#open(message.design, message);
+        return message.sources ? void this.#load(message) : this.#open(message.design, message);
       case "inspect-step":
         return void this.#import.inspect(message);
       case "restore-step":
@@ -54,7 +54,7 @@ export class WorkerSide {
       case "open-step":
         return this.#import.accept(message.place);
       case "read":
-        return void this.#read(message);
+        return void this.#load(message);
       case "close":
         return void this.#close();
       // A file that is still being read has nothing to stop.
@@ -84,7 +84,8 @@ export class WorkerSide {
     if (message.type === "saved") return void this.#release(session, message);
     const answer = { type: "answer", id: message.id } as const;
     if (message.type === "run") {
-      return this.options.send({ ...answer, outcome: session.run(message.command, message.seen, "person") });
+      const outcome = session.run(message.command, message.seen, "person", message.files);
+      return this.options.send({ ...answer, outcome });
     }
     session[message.type]();
     this.options.send(answer);
@@ -156,22 +157,23 @@ export class WorkerSide {
   }
 
   async #pack(session: DesignSession, id: number) {
-    await built(session);
     const { number } = session.snapshot.state;
-    let file: Blob | undefined;
     try {
-      file = this.#content && (await writePackage(this.#content()));
+      if (this.#changes) {
+        const packed = await packRevision(session, this.#changes);
+        return this.options.send({ type: "packed", id, ...packed });
+      }
     } catch (error) {
       this.options.onFault(error);
     }
-    this.options.send({ type: "packed", id, number, file });
+    this.options.send({ type: "packed", id, number });
   }
 
   async #release(session: DesignSession, { number, name, revision }: Extract<ToWorker, { type: "saved" }>) {
     this.#keeper?.follow(name, revision);
     const isChanged = () => session.snapshot.state.number !== number;
     // What is in the browser still belongs to the revision before it.
-    if (isChanged()) return this.#content && this.#keeper?.keep(this.#content());
+    if (isChanged()) return this.#changes && this.#keeper?.keep(this.#changes.content());
     await this.#keeper?.discard();
     // A change in the meantime has been kept again, or is about to be.
     if (isChanged()) return;
@@ -179,30 +181,20 @@ export class WorkerSide {
     this.options.send({ type: "changed", change: { kept: undefined } });
   }
 
-  async #read(message: Extract<ToWorker, { type: "read" }>) {
+  async #load(message: Extract<ToWorker, { type: "read" | "open" }>) {
     const { types, send, onFault } = this.options;
     try {
-      const read = await readPackage(message.file, types);
+      const read = await loadDesign(message, types);
       if (this.#closed) return;
-      if (read.status === "ready") this.#openRead(read, message);
-      else if (read.status === "newer") {
-        if (read.result) this.#draw(read.result.bodies);
-        send({ type: "shown", shown: newer(read, message.number ?? 1) });
-      } else send({ type: "refused", reason: read.status });
+      if ("reason" in read) return send({ type: "refused", reason: read.reason });
+      if (read.drawing) this.#draw(read.drawing);
+      if (read.shown) return send({ type: "shown", shown: read.shown });
+      this.#open(read.design, read.given);
     } catch (error) {
       if (this.#closed) return;
       onFault(error);
       send({ type: "refused", reason: "failed" });
     }
-  }
-
-  #openRead(read: Ready, { design: changed, place, isChanged, number = 1 }: Extract<ToWorker, { type: "read" }>) {
-    const { design, unavailable, result, files } = read;
-    // A replacement worker reads the file again, but its saved mesh can be older than the current drawing.
-    if (result && !changed) this.#draw(result.bodies);
-    const view = viewOf({ result, isCurrent: read.isCurrent && !changed }, number);
-    const saved = { view, unavailable: unavailable.length ? unavailable : undefined };
-    this.#open(changed ?? design, { place, isChanged, number, saved, result, files });
   }
 
   #open(design: Design, { saved = {}, engine, ...given }: Given) {
@@ -222,6 +214,7 @@ export class WorkerSide {
     });
     this.#session = session;
     let prior = session.snapshot.view;
+    const recovery = sourceUpdates(session);
     const tell = () => {
       const { view } = session.snapshot;
       if (view && view !== prior) {
@@ -231,7 +224,11 @@ export class WorkerSide {
         this.#draw(view.bodies.map(drawnBody));
       }
       if (!session.snapshot.isBuilding) this.#step = undefined;
-      send({ type: "shown", shown: { ...shown(session.snapshot, saved), step: this.#step, ...this.#keeping } });
+      send({
+        type: "shown",
+        shown: { ...shown(session.snapshot, saved), step: this.#step, ...this.#keeping },
+        sources: recovery(),
+      });
     };
     const { place } = given;
     if (place) {
@@ -241,7 +238,7 @@ export class WorkerSide {
       };
       this.#keeper = new Keeper({ place, keep, discard, onFault, tell: update });
     }
-    this.#content = followChanges(session, this.#keeper, given);
+    this.#changes = followChanges(session, this.#keeper, given);
     session.subscribe(tell);
     tell();
   }

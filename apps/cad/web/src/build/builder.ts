@@ -1,8 +1,7 @@
-import type { Design, Step } from "../design/design";
-import { faceLeaf, type Input, type Leaf, rewriteFormulas } from "../design/fields";
-import { evaluate, type Values } from "../design/formula/evaluate";
-import { parameterValues } from "../design/formula/parameters";
+import type { Design } from "../design/design";
+import { faceLeaf, type Leaf } from "../design/fields";
 import { sourcesOf } from "../design/references";
+import type { SourceReader } from "../design/source-files";
 import type { StepTypes } from "../design/step-types";
 import type { Body, BodyDrawing, Engine, Topology } from "../engine/engine";
 import { writeExport } from "../export/write";
@@ -12,6 +11,7 @@ import { CUT_UNAVAILABLE, cutPreviewSite, cutSites, drawCut } from "./cut-previe
 import { drawExtrusion } from "./extrude";
 import { FaceRepairSite } from "./face-repair";
 import { type Failure, failureOf } from "./failure";
+import { type Job, jobsFor } from "./jobs";
 import { measure } from "./measurement";
 import { NOTHING, type Shapes, StepSite, sketchFramesOf } from "./site";
 
@@ -30,15 +30,6 @@ export type Built =
       readonly repair?: FaceRepairSite | undefined;
     };
 
-/** A step that is ready to run. Two with the same key make the same thing from the same start. */
-interface Job {
-  readonly id: string;
-  readonly key: string;
-  readonly kind: BuildStep;
-  readonly input: Input;
-  readonly leaves: readonly Leaf[];
-}
-
 /** What one step left. */
 interface Layer {
   readonly id: string;
@@ -52,13 +43,6 @@ interface Layer {
 const DRAWN_WITHIN = 0.02;
 /** How long to work before looking whether something newer is wanted, in milliseconds. */
 const WORK_FOR = 20;
-
-function worthOf(formula: string, of: Parameters<typeof evaluate>[1], values: Values) {
-  const result = evaluate(formula, of, values);
-  // Commands and the reader refuse a design like this.
-  if (!result.ok) throw new Error(`A formula could not be worked out: ${result.problem.reason}`);
-  return result.value;
-}
 
 /**
  * Builds a design step by step, and keeps what each step left. The next design starts from the first step that differs.
@@ -85,16 +69,20 @@ export class Builder {
    * Undefined when another call or `cancel` came before this one was done. What it had built is used by the next one.
    * `onStep` hears of each step before it runs.
    */
-  async build(design: Design, onStep: (step: string) => void = () => undefined): Promise<Built | undefined> {
+  async build(
+    design: Design,
+    onStep: (step: string) => void = () => undefined,
+    files: SourceReader | undefined = this.options.files,
+  ): Promise<Built | undefined> {
     this.cancel();
     const run = this.#runs;
-    const jobs = this.#jobs(design);
+    const jobs = jobsFor(design, this.types, files);
     const changed = jobs.findIndex(({ key }, at) => this.#layers[at]?.key !== key);
     this.#dropFrom(changed < 0 ? jobs.length : changed);
     const pause = this.#pauses();
     for (const job of jobs.slice(this.#layers.length)) {
       onStep(job.id);
-      this.#layers = [...this.#layers, this.#layer(job)];
+      this.#layers = [...this.#layers, this.#layer(job, files)];
       await pause();
       if (run !== this.#runs) return undefined;
     }
@@ -161,26 +149,11 @@ export class Builder {
     };
   }
 
-  #jobs({ parameters, steps }: Design) {
-    const worked = parameterValues(parameters);
-    if (!worked.ok) throw new Error(`A parameter could not be worked out: ${worked.problem.reason}`);
-    return steps.filter(({ enabled }) => enabled).map((step) => this.#job(step, worked.values));
-  }
-
-  #job(step: Step, values: Values): Job {
-    const { id, type, version } = step;
-    const kind = this.types.find(step);
-    if (!kind) throw new Error(`Step type ${type} ${version} is not available`);
-    const input = rewriteFormulas(kind.fields, step.input, (formula, of) => worthOf(formula, of, values));
-    // A new name, or a formula that comes to the same size, changes nothing here.
-    return { id, key: JSON.stringify([id, type, version, input]), kind, input, leaves: this.types.leaves(step) };
-  }
-
-  #layer({ id, key, kind, input, leaves }: Job): Layer {
+  #layer({ id, key, kind, input, leaves }: Job, files: SourceReader | undefined): Layer {
     const before = this.#after;
     const unmet = this.#unmet(leaves);
     if (unmet) return { id, key, made: [], after: before, failure: unmet };
-    const site = new StepSite(id, before, leaves, this.engine, (body) => this.#topologyOf(body), this.options.files);
+    const site = new StepSite(id, before, leaves, this.engine, (body) => this.#topologyOf(body), files);
     try {
       return { id, key, ...site.finish(kind.run(input, site)) };
     } catch (error) {
