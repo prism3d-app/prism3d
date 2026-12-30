@@ -6,6 +6,65 @@ use serde_json::json;
 
 use super::*;
 
+#[tokio::test]
+async fn https_starts_keep_separate_host_only_proofs_but_share_the_browser_limit() {
+    let mut world = Workshop::start().await;
+    world.server.abort();
+    world.host.public_url = "https://workshop.invalid:443".into();
+    (world.url, world.server) = serve(world.host.clone()).await;
+    let mut cookies = Vec::new();
+    let mut attempts = Vec::new();
+    let post = |action: &str, body: &Value, cookies: &[String]| {
+        world
+            .client
+            .post(format!("{}/login/pairing/{action}", world.url))
+            .header(header::ORIGIN, "https://workshop.invalid")
+            .header("x-workshop-pairing", "browser")
+            .header(header::COOKIE, cookies.join("; "))
+            .json(body)
+    };
+    for tab in 1..=5 {
+        let mut body = json!({"purpose":"session","tab_proof":URL_SAFE_NO_PAD.encode([tab;32])});
+        let response = post("start", &body, &cookies).send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::CREATED);
+        for value in response.headers().get_all(header::SET_COOKIE) {
+            let mut parts = value.to_str().unwrap().split("; ");
+            let cookie = parts.next().unwrap();
+            let (name, _) = cookie.split_once('=').unwrap();
+            assert!(name.starts_with("__Host-"));
+            let flags: Vec<_> = parts.collect();
+            for required in [
+                "HttpOnly",
+                "SameSite=Strict",
+                "Secure",
+                "Path=/",
+                "Max-Age=300",
+            ] {
+                assert!(flags.contains(&required));
+            }
+            assert!(!flags.iter().any(|flag| flag.starts_with("Domain=")));
+            cookies.retain(|old| !old.starts_with(name));
+            cookies.push(cookie.to_owned());
+        }
+        let packet: Value = response.json().await.unwrap();
+        assert_eq!(packet["origin"], "https://workshop.invalid");
+        body["id"] = packet["id"].clone();
+        attempts.push(body);
+    }
+    let extra = json!({"purpose":"passkey","tab_proof":URL_SAFE_NO_PAD.encode([6;32])});
+    let refused = post("start", &extra, &cookies).send().await.unwrap();
+    assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(!refused.headers().contains_key(header::SET_COOKIE));
+    for attempt in attempts {
+        let response = post("status", &attempt, &cookies).send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.json::<Value>().await.unwrap(),
+            json!({"state":"pending"})
+        );
+    }
+}
+
 struct Approved {
     world: Workshop,
     person: Issued,
