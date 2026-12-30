@@ -6,6 +6,39 @@ in the current file, not the Design Archive. Follow the issue's links to the act
 desktop and phone frames. Check the page, section, state and incoming links, not just
 the frame name. If the link is stale or two designs disagree, ask which one to use.
 
+## How the files are organized
+
+Designs are moving from one large file into one file per product area. Until an issue's
+links point at a new file, **the Prism3D Design file is still the one to build from**.
+[Prism3D · Slicer](https://www.figma.com/design/M5ybfBmwgXVFpyKaE4ehn8?node-id=9-3) is
+the first area to move.
+
+| Level | What it holds |
+| --- | --- |
+| File | One product area, such as Slicer or CAD. An app's settings live with the app. |
+| Start here | The first page. Lists every workflow, its issue and its status, including those with no design yet. |
+| Page | One workflow, such as Arrange plates. Do not add an empty page for planned work. |
+| Section | One task, named in plain words, with its issue number. |
+| Screens | The main path in order, linked as a prototype. Other states are drawn once, as just the panel or dialog that changes. |
+
+Colors, text styles and shared controls come from the published **Prism3D · Library**.
+Parts used by only one area live on that file's Components page. Change either one there,
+not on a screen. Bars, navigation and panel sizes are drawn once, on the area's layout page.
+
+Draw the main screens at each size where the layout changes, not every state at every size:
+
+| Size | Window width | Draw at |
+| --- | --- | --- |
+| Phone | Under 720 | 390 wide |
+| Tablet | 720 to 1023 | 768 × 1024 |
+| Laptop | 1024 to 1439 | 1280 × 800 |
+| Desktop | 1440 to 1799 | 1440 × 900 |
+| Large screen | 1800 and up | 1920 × 1080 |
+
+Slicer is not offered on phones. Draw a screen twice for Prism3D and Workspace only when a
+person would see a difference. Otherwise note it beside the screen. If a page passes about
+100 screens, split the workflow.
+
 ## Start read-only
 
 For a question, audit or implementation comparison, leave the file alone. Compare the
@@ -48,7 +81,7 @@ key field does not make a hosted service shared.
 
 ## Check the result
 
-- Inspect renders at desktop and phone widths for wrapping, clipping, overlaps and
+- Inspect renders at each size the design supports for wrapping, clipping, overlaps and
   focus visibility. For shared controls, check Light and Dark on both `bg` and `surface`.
   Verify the actual paints as well as the bindings: a correct binding can still render
   with a stale color.
