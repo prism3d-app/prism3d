@@ -3,11 +3,12 @@ import type { Input } from "../design/fields";
 import { parameterValues } from "../design/formula/parameters";
 import type { FaceReference } from "../design/references";
 import { readStepInput } from "../design/step-types";
-import type { ArcCurve } from "../engine/engine";
+import type { ArcCurve, FaceFrame } from "../engine/engine";
 import type { LineCurve } from "../engine/profile";
 import { type CircleAt, readCircle } from "./circle";
 import { type LineAt, type LineShape, readLine } from "./line";
 import { type PathAt, type PathShape, readPath } from "./path";
+import { type Placement, placedFrame, readPlacement } from "./placement";
 import { type PolygonAt, type PolygonShape, readPolygon } from "./polygon";
 import { type RectangleInput, readRectangle, rectangleInputOf, rectangleProfile } from "./rectangle";
 import { type CornerRound, readRounds, roundedCurves } from "./round";
@@ -16,6 +17,13 @@ import { readSlot, type SlotAt, type SlotShape } from "./slot";
 
 interface FaceSupport {
   readonly face?: FaceReference;
+  /** Only a sketch on a base plane can be moved or tilted. */
+  readonly placement?: Placement<string>;
+}
+interface Placed {
+  readonly face?: FaceReference;
+  /** The axes of a moved or tilted base plane, or of a face, which comes from the built model with its body. */
+  readonly frame?: (FaceFrame & { readonly support?: string }) | undefined;
 }
 type RectangleSketch = RectangleInput & {
   readonly shape: "rectangle";
@@ -27,7 +35,7 @@ type SharpRectangle = NonNullable<ReturnType<typeof readRectangle>> & { readonly
 type RoundedRectangle = SharpRectangle & { readonly curves: readonly (LineCurve | ArcCurve)[] };
 type ResolvedSketch =
   SharpRectangle | RoundedRectangle | CircleAt<number> | LineShape | PathShape | SlotShape | PolygonShape;
-export type SketchShape = FaceSupport & ResolvedSketch;
+export type SketchShape = Placed & ResolvedSketch;
 
 /** Recognize all saved sketch versions without changing their formulas. */
 export function sketchInputOf(step: Step): SketchInput | undefined {
@@ -85,5 +93,8 @@ function resolvedSketch(input: SketchInput, design: Design): ResolvedSketch | un
 
 export function readSketch(input: SketchInput, design: Design): SketchShape | undefined {
   const shape = resolvedSketch(input, design);
-  return shape && (input.face ? { ...shape, face: input.face } : shape);
+  if (!shape || !input.placement) return shape && (input.face ? { ...shape, face: input.face } : shape);
+  const placement = readPlacement(input.placement, design);
+  const frame = placement && placedFrame(input.plane, placement);
+  return frame && { ...shape, frame };
 }

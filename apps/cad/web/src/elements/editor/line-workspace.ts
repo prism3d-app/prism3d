@@ -60,6 +60,7 @@ export function lineWorkspace(draft: LineDraft, actions: Actions) {
         area,
         plane: input.plane,
         face: !!input.face,
+        moved: !!input.placement,
         guide: draft.outline?.path,
         shape: line,
         corner: findingStart ? startCursor(draft) : (line?.curves.at(-1)?.to ?? (line && [line.x, line.y])),

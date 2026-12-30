@@ -14,6 +14,7 @@ import {
   sketchStep,
   type WithCurves,
 } from "./path-steps";
+import { PLANE_SKETCH_VERSION, placedFrame, placementField } from "./placement";
 import { invalidPolygon, polygonShape } from "./polygon";
 import { type CornerRound, ROUND_SKETCH_VERSION, roundedCurves } from "./round";
 import { invalidRounds, roundsField } from "./round-input";
@@ -110,11 +111,32 @@ const polygonSketchStep = buildStep({
 });
 
 /** The same sketches, whose paths can also hold Bézier curves. */
+const bezierFields = { ...polygonFields, segments: curveSegments } as const;
 const bezierSketchStep = buildStep({
   ...polygonSketchStep,
   version: BEZIER_SKETCH_VERSION,
-  fields: { ...polygonFields, segments: curveSegments },
+  fields: bezierFields,
   run: buildPolygonSketch,
+});
+
+/** A moved or tilted base plane cannot also be a face: a face already fixes where the sketch is. */
+function invalidPlacedSketch(input: Input) {
+  return input["placement"] !== undefined && input["face"] !== undefined ? "placement" : invalidPolygonSketch(input);
+}
+
+/** The same sketches, on a base plane that can be moved along its direction and turned about one of its axes. */
+const placedSketchStep = buildStep({
+  type: "sketch",
+  version: PLANE_SKETCH_VERSION,
+  fields: { ...bezierFields, placement: placementField },
+  invalidField: invalidPlacedSketch,
+  run({ placement, ...input }, site) {
+    const built = buildPolygonSketch(input, site);
+    if (!placement) return built;
+    const frame = placedFrame(input.plane, placement);
+    if (!frame) throw new StepFailure({ reason: "impossible", items: [] });
+    return { sketch: { ...built.sketch, frame } };
+  },
 });
 
 export const sketchSteps = [
@@ -126,4 +148,5 @@ export const sketchSteps = [
   roundSketchStep,
   polygonSketchStep,
   bezierSketchStep,
+  placedSketchStep,
 ] as const;

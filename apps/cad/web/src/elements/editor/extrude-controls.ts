@@ -44,7 +44,8 @@ export function profileChoice(
       ${sketchSheet({
         area: sheetArea(shape),
         plane: shape.plane,
-        face: !!shape.frame,
+        face: !!shape.face,
+        moved: !!shape.frame,
         shape,
         corner: undefined,
         pending: false,

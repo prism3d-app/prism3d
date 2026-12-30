@@ -23,10 +23,11 @@ export const blankLineFields = { length: "", angle: "" } as const;
 // Formula literals don't accept scientific notation. Keep pointer values without rounding to a grid.
 const decimal = new Intl.NumberFormat("en-US", { useGrouping: false, maximumSignificantDigits: 17 });
 
-export const emptyLine = (plane: Plane, face: LineInput["face"]): LineInput => ({
+export const emptyLine = (plane: Plane, face: LineInput["face"], placement?: LineInput["placement"]): LineInput => ({
   shape: "line",
   plane,
   ...(face && { face }),
+  ...(placement && { placement }),
   x: "",
   y: "",
   segments: [],
@@ -89,7 +90,7 @@ export function cancelLinePreview(draft: LineDraft): LineDraft | undefined {
   if (!input.segments.length && input.x)
     return {
       ...draft,
-      input: emptyLine(input.plane, input.face),
+      input: emptyLine(input.plane, input.face, input.placement),
       fields: blankLineFields,
       hover: undefined,
       issue: undefined,

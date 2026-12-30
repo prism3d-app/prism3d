@@ -79,6 +79,8 @@ interface Sheet {
   readonly plane: Plane;
   readonly shape: SketchShape | undefined;
   readonly face?: boolean | undefined;
+  /** A moved or tilted base plane has its own two axes, like a face. */
+  readonly moved?: boolean | undefined;
   readonly guide?: string | undefined;
   readonly corner: Corner | undefined;
   readonly pending: boolean;
@@ -96,8 +98,8 @@ interface Sheet {
 
 /** A flat workspace; pointer positions and the numeric fields use the same coordinates. */
 export function sketchSheet(sheet: Sheet) {
-  const { area, plane, face, keyboard, sizeOnRelease } = sheet;
-  const [across, up] = face ? ["U", "V"] : planeAxes[plane];
+  const { area, plane, face, moved, keyboard, sizeOnRelease } = sheet;
+  const [across, up] = face || moved ? ["U", "V"] : planeAxes[plane];
   const { pick, capture, release, hover, leave } = sheetPointer(sheet);
   return html`
     <svg class="cad-editor-sketch-sheet" role=${keyboard ? "application" : "img"} aria-label=${`${face ? "Face" : plane.toUpperCase()} sketch canvas`}

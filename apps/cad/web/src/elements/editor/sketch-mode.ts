@@ -6,6 +6,8 @@ import { finishFocus, lineSizeFocus, lineStartFocus } from "./line-actions";
 import { blankLineFields, canExtend, emptyLine, type LineDraft, lineIn } from "./line-draft";
 import { pathField, pathFinish, pathStart } from "./path-actions";
 import { convertLine, emptyPath, type PathDraft, type PathTool, resetPath } from "./path-draft";
+import { type PlaneDraft, replacePlane } from "./plane-draft";
+import { planeTool } from "./plane-workspace";
 import { type RoundDraft, startRound } from "./round-draft";
 import { roundTool } from "./round-workspace";
 import { drawingMode } from "./sketch-controls";
@@ -77,11 +79,15 @@ export function sketchToolRow(
   switchTool: (shape: Tool) => void,
   cancel: () => void,
   openRound: (mode: RoundDraft) => void,
+  openPlane: (mode: PlaneDraft) => void,
 ) {
   const tools = drawingTools(draft);
   const row = drawingMode(activeTool(draft), tools.length ? switchTool : undefined, !!draft?.pending, cancel, tools);
   const round = draft && startRound(draft);
-  return html`${row}${round ? roundTool(() => openRound(round)) : nothing}`;
+  const plane = draft && replacePlane(draft);
+  return html`${row}${round ? roundTool(() => openRound(round)) : nothing}${
+    plane ? planeTool(() => openPlane(plane)) : nothing
+  }`;
 }
 
 const activeTool = (draft: Drawing | undefined): Tool | undefined =>
@@ -110,7 +116,7 @@ export function changeTool(draft: Drawing, shape: Tool): Placed | undefined {
   return chain ?? drawing(draft.open, newSketch(shape, draft.input), draft.outline, undefined, tool);
 }
 
-function newSketch(shape: Tool, { plane, face }: SketchInput) {
-  if (shape === "path" || shape === "curve") return emptyPath(plane, face);
-  return shape === "line" ? emptyLine(plane, face) : emptySketch(shape, plane, face);
+function newSketch(shape: Tool, { plane, face, placement }: SketchInput) {
+  if (shape === "path" || shape === "curve") return emptyPath(plane, face, placement);
+  return shape === "line" ? emptyLine(plane, face, placement) : emptySketch(shape, plane, face, placement);
 }

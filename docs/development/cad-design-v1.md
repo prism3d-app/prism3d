@@ -282,6 +282,17 @@ that loops, has a cusp, crosses or touches another segment away from their share
 a join back along its neighbour. Curve ends cannot be rounded. Adding a curve to an older path
 updates that step to version 9 in the same `step.change`, as rounding does for version 7.
 
+Version 10 adds an optional `placement` to a sketch on a base plane: the length formula `distance`,
+the angle formula `angle` and `axis`, which is `across` or `up`. The base plane first turns by
+`angle`, right-handed, about its own across or up axis through the design origin. It then moves
+`distance` along its turned direction. The sketch's `x`, `y` and other inputs are positions on that
+plane, so they do not change when it moves. A step with both `placement` and `face` is invalid,
+because a face already fixes the frame. The build puts the resulting frame on the sketch, and
+Extrude, cuts and the drawn outline all use it. Quarter turns are exact. A sketch without
+`placement` is on its base plane, and the editor saves none when the distance is zero and the angle
+is a whole number of turns. Placing an older sketch updates that step to version 10 in the same
+`step.change`.
+
 The built-in `extrude` version 1 takes a `profile` step reference to an earlier closed sketch and a
 strictly positive length formula `distance`. It creates a new solid in the positive normal of the sketch
 plane, leaving earlier bodies untouched. Its ID is `<step>/1`; the start and end faces and each profile

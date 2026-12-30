@@ -3,6 +3,7 @@ import { unit } from "../../design/formula/quantity";
 import type { FaceReference } from "../../design/references";
 import type { Plane } from "../../engine/engine";
 import { BEZIER_SKETCH_VERSION } from "../../sketch/path";
+import { PLANE_SKETCH_VERSION } from "../../sketch/placement";
 import { MAX_POLYGON_SIDES, MIN_POLYGON_SIDES } from "../../sketch/polygon";
 import { ROUND_SKETCH_VERSION } from "../../sketch/round";
 import { type SketchInput, writeSketchInput } from "../../sketch/sketch";
@@ -31,6 +32,7 @@ export const tools = {
 
 /** The first sketch version that can save what was drawn. */
 function neededVersion(input: SketchInput) {
+  if (input.placement) return PLANE_SKETCH_VERSION;
   if (input.shape === "path" && input.segments.some(({ kind }) => kind === "bezier")) return BEZIER_SKETCH_VERSION;
   return "rounds" in input && input.rounds?.length ? ROUND_SKETCH_VERSION : 0;
 }
@@ -47,8 +49,13 @@ export function sketchCommand(input: SketchInput, design: Design, step?: Step) {
   return { type: "step.add", step: "sketch", name: `Sketch ${number}`, input: writeSketchInput(input) };
 }
 
-export function emptySketch(shape: SizedInput["shape"], plane: Plane, face?: FaceReference): SizedInput {
-  const origin = { plane, x: "0", y: "0", ...(face && { face }) };
+export function emptySketch(
+  shape: SizedInput["shape"],
+  plane: Plane,
+  face?: FaceReference,
+  placement?: SketchInput["placement"],
+): SizedInput {
+  const origin = { plane, x: "0", y: "0", ...(face && { face }), ...(placement && { placement }) };
   if (shape === "polygon") return { ...origin, shape, sides: "6", radius: "", angle: "0" };
   if (shape === "slot") return { ...origin, shape, spacing: "", width: "", angle: "0" };
   return shape === "circle" ? { ...origin, shape, diameter: "" } : { ...origin, shape, width: "", height: "" };
@@ -92,7 +99,7 @@ export function sizeIn(mm: number, units: Units) {
 export function atPoint(input: SizedInput, [x, y]: Corner, units: Units): SizedInput {
   const position = { x: sizeIn(x, units), y: sizeIn(y, units) };
   if (input.shape === "polygon") return { ...input, ...position, radius: "", angle: "0" };
-  return { ...emptySketch(input.shape, input.plane, input.face), ...position };
+  return { ...emptySketch(input.shape, input.plane, input.face, input.placement), ...position };
 }
 
 const degrees = new Intl.NumberFormat("en-US", { useGrouping: false, maximumFractionDigits: 10 });

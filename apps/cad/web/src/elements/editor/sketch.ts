@@ -1,7 +1,6 @@
 import { html, nothing } from "lit";
 import type { Step } from "../../design/design";
 import type { DesignState } from "../../design/history";
-import type { Plane } from "../../engine/engine";
 import type { OpenDesign } from "../../open/open-design";
 import { readSketch, type SketchInput, sketchInputOf } from "../../sketch/sketch";
 import type { CadEditor } from "./editor";
@@ -9,10 +8,12 @@ import { lineActions } from "./line-actions";
 import { lineWorkspace } from "./line-workspace";
 import { pathActions } from "./path-actions";
 import { pathWorkspace } from "./path-workspace";
+import { newPlane, type PlaneDraft, planeActions, planeFocus } from "./plane-draft";
+import { planeWorkspace } from "./plane-workspace";
 import { roundActions } from "./round-actions";
 import type { RoundDraft } from "./round-draft";
 import { roundWorkspace } from "./round-workspace";
-import { choosePlane, confirmFace, drawingStatus } from "./sketch-controls";
+import { confirmFace, drawingStatus } from "./sketch-controls";
 import { type FaceChoice, type FaceOutline, faceOutline, pickedFace, selectedFlatFace } from "./sketch-face";
 import { emptySketch, sizingIssue, sketchCommand, type Tool, unitInput } from "./sketch-input";
 import { changeTool, type Drawing, drawing, sketchToolRow } from "./sketch-mode";
@@ -20,7 +21,7 @@ import { type Draft, drawWorkspace, placing, type SketchDraft, sizedActions } fr
 import "./sketch.css";
 
 type Mode =
-  | { readonly phase: "plane"; readonly plane: Plane; readonly faceUnavailable?: boolean }
+  | PlaneDraft
   | { readonly phase: "face"; readonly choice: FaceChoice; readonly open: OpenDesign; readonly base: DesignState }
   | Drawing
   | RoundDraft;
@@ -56,6 +57,13 @@ export class CadSketch {
     () => (this.#mode?.phase === "round" ? this.#mode : undefined),
     (draft, focus) => this.#show(draft, focus),
   );
+
+  readonly #placing = planeActions(() => (this.#mode?.phase === "plane" ? this.#mode : undefined), {
+    design: () => (available(this.host.design) ? this.host.design.shown.state.design : undefined),
+    begin: (input) => available(this.host.design) && this.#begin(this.host.design, input),
+    show: (mode, focus) => this.#show(mode, focus),
+    cancel: () => this.cancel(),
+  });
 
   constructor(
     private readonly host: CadEditor,
@@ -96,10 +104,7 @@ export class CadSketch {
       this.#show({ phase: "face", choice, open, base: open.shown.state }, ".cad-editor-sketch-use-face");
       return;
     }
-    this.#show(
-      { phase: "plane", plane: "xy", faceUnavailable: !!selectedFlatFace(open) },
-      ".cad-editor-sketch-plane-choice",
-    );
+    this.#show(newPlane(!!selectedFlatFace(open)), ".cad-editor-sketch-plane-choice");
   };
 
   #useFace = () => {
@@ -118,14 +123,6 @@ export class CadSketch {
   };
 
   canEdit = (step: Step) => !!sketchInputOf(step) && available(this.host.design) && this.canStart();
-
-  #choose = (event: SubmitEvent) => {
-    event.preventDefault();
-    const open = this.host.design;
-    const mode = this.#mode;
-    if (mode?.phase !== "plane" || !available(open)) return;
-    this.#begin(open, emptySketch("rectangle", mode.plane));
-  };
 
   #tool = (shape: Tool) => {
     const draft = this.#drawing;
@@ -148,6 +145,7 @@ export class CadSketch {
     if (this.#mode.phase === "line") this.#line.cancel();
     else if (this.#mode.phase === "path") this.#path.cancel();
     else if (this.#mode.phase === "round") this.#round.cancel();
+    else if (this.#mode.phase === "plane") this.#placing.cancel();
     else if (this.#mode.phase === "draw" && this.#mode.first) {
       this.#show({ ...this.#mode, first: undefined, slotEnd: undefined, hover: undefined });
     } else this.cancel();
@@ -204,7 +202,13 @@ export class CadSketch {
       return html`<span class="cad-editor-sketch-mode">Round corner</span>
         <button type="button" class="chip" @click=${this.cancel}>Cancel sketch</button>`;
     if (this.#mode)
-      return sketchToolRow(this.#drawing, this.#tool, this.cancel, (round) => this.#show(round, ".cad-round-choice"));
+      return sketchToolRow(
+        this.#drawing,
+        this.#tool,
+        this.cancel,
+        (round) => this.#show(round, ".cad-round-choice"),
+        (plane) => this.#show(plane, planeFocus),
+      );
     if (!available(this.host.design)) return nothing;
     return html`<button type="button" class="chip cad-sketch-start"
       ?disabled=${!this.canStart()} @click=${this.#start}>Sketch</button>`;
@@ -215,24 +219,16 @@ export class CadSketch {
       ? html`<p class="cad-editor-selection">Selected flat face · ${this.#mode.choice.label}</p>`
       : drawingStatus(this.#drawing?.input);
 
-  #plane = (plane: Plane) => {
-    if (this.#mode?.phase === "plane") this.#show({ ...this.#mode, plane });
-  };
-
   render() {
     const mode = this.#mode;
     if (!mode) return nothing;
     if (mode.phase === "face") return confirmFace(mode.choice.label, this.#useFace, this.cancel);
     if (mode.phase === "plane")
-      return html`<div class="cad-editor-sketch-workspace">${choosePlane(
-        mode.plane,
-        this.#plane,
-        {
-          submit: this.#choose,
-          cancel: this.cancel,
-        },
-        mode.faceUnavailable,
-      )}</div>`;
+      return planeWorkspace(
+        mode,
+        mode.drawing?.base.design.units ?? this.host.design?.shown.state.design.units ?? "mm",
+        this.#placing,
+      );
     if (mode.phase === "line") return lineWorkspace(mode, this.#line);
     if (mode.phase === "path") return pathWorkspace(mode, this.#path);
     if (mode.phase === "round") return roundWorkspace(mode, this.#round);
