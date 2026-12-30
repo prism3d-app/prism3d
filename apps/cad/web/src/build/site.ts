@@ -67,8 +67,13 @@ export class StepSite implements Site {
     return this.before.bodies;
   }
 
+  attachment(file: FileDigest) {
+    const declared = this.leaves.some((leaf) => leaf.kind === "attachment" && leaf.digest === file);
+    return declared ? this.files?.get(file) : undefined;
+  }
+
   importStep(file: FileDigest) {
-    const bytes = this.files?.get(file);
+    const bytes = this.attachment(file);
     if (!bytes) throw new StepFailure({ reason: "attachment", problem: "missing" });
     const read = this.owner.importStep(this.step, bytes);
     if (read.status !== "ready") throw new StepFailure({ reason: "attachment", problem: read.status });

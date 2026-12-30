@@ -190,6 +190,7 @@ Steps run in order. A step may use only what earlier steps made. Turning a step 
 | `move`, `combine`, `split` | [#1220](https://github.com/prism3d-app/prism3d/issues/1220) |
 | `text`, `artwork` | [#1221](https://github.com/prism3d-app/prism3d/issues/1221) |
 | `import` | [#1226](https://github.com/prism3d-app/prism3d/issues/1226) |
+| `evaluation` v1 | Stores an adopted evaluation; no executor in this release ([#1821](https://github.com/prism3d-app/prism3d/issues/1821)) |
 
 Cutting and joining are not types. A step that makes a solid says what to do with it: start a new body, join, cut, or keep the overlap.
 
@@ -597,6 +598,29 @@ the source digests again; an invalid snapshot does not fall back to the original
 Undo and redo start over when the worker is replaced. A tab reload still starts from the
 last complete draft, so a quota failure leaves the newest changes at risk until a later
 save works.
+
+### Adopted evaluations
+
+An `evaluation` v1 step has two input fields. `recipe` names the original UTF-8
+JSON bytes of a checked [CAD SDK recipe](https://github.com/prism3d-app/prism3d-cad/blob/05b1bb4fb9885505204ba4bbecf895148711ab5b/docs/evaluation.md#recipe),
+up to 65,536 bytes. `sources` lists the file digests in operand order, up to 64
+entries. Two operands may name the same file. The list lets the native history
+keep the right attachments. The recipe remains the only source of truth for
+operand identities, exact build pins, references, units, transforms, tolerances
+and output names. Do not hash a reserialization, load code named in the file,
+or use a cached drawing as a source.
+
+A trusted host uses the exact recipe and matching source bytes from a checked
+evaluation when preparing an explicit edit. History retains them atomically
+under `files/<sha256>`. A preview or failed evaluation is not an edit. A future
+executor must verify that the ordered operands match the recipe before using
+them and use only the exact currently approved build. Pins are not grants.
+Undo can restore a recipe and its files, not permission or approval. The native
+envelope is checked when reading this version. When the step cannot be rebuilt,
+the document stays view only; CAD does not try another provider or assume
+other steps are safe to edit. The file and any saved drawing can still be read.
+The controlled rebuild in this task does not activate an SDK runner or qualify
+an engine.
 
 ### Undo
 
