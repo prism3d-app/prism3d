@@ -30,6 +30,7 @@ export function mount(options: Partial<SectionContext> = {}) {
     ingressPath: "",
     standaloneFilament: false,
     climate: true,
+    aiProviders: true,
     invoiceAi: true,
     visible: true,
     returnUrl: new URL("http://localhost/settings"),

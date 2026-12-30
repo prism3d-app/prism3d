@@ -12,6 +12,7 @@ export function capabilities(page = document) {
     identity: isIngress(page) ? ("home-assistant" as const) : ("local" as const),
     printers,
     climate: host,
+    aiProviders: host,
     invoiceAi: host,
   };
 }

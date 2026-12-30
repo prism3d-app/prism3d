@@ -54,7 +54,7 @@ export class SettingsAiProviders extends LitElement {
     if (!this.isConnected) return;
     const settings = this.settings;
     this.reportAvailability(settings);
-    if (!settings?.invoiceAi) {
+    if (!settings?.aiProviders) {
       this.observe();
       return;
     }
@@ -64,8 +64,8 @@ export class SettingsAiProviders extends LitElement {
   }
 
   private reportAvailability(settings: SectionContext | undefined) {
-    if (!settings || this.available === settings.invoiceAi) return;
-    this.available = settings.invoiceAi;
+    if (!settings || this.available === settings.aiProviders) return;
+    this.available = settings.aiProviders;
     settings.reportAvailable(this.available);
   }
 
@@ -102,7 +102,7 @@ export class SettingsAiProviders extends LitElement {
   }
 
   protected override render() {
-    if (!this.settings?.invoiceAi) return nothing;
+    if (!this.settings?.aiProviders) return nothing;
     return html`<section id="ai-providers" tabindex="-1"
       class="settings-card settings-page-card ai-settings" aria-label="AI providers">
       <header class="section-head">
@@ -149,6 +149,7 @@ export class SettingsAiProviders extends LitElement {
   private editorContent(editor: ProviderEditor, data: Providers, stale: Problem | undefined) {
     const { view } = editor;
     const admin = this.settings?.session.access.role === "admin";
+    const invoices = this.settings?.invoiceAi === true;
     const old = view.at !== "list" ? banner(stale) : nothing;
     switch (view.at) {
       case "choose":
@@ -158,11 +159,11 @@ export class SettingsAiProviders extends LitElement {
       case "confirm":
         return html`${old}${confirmHost(editor, view, admin)}`;
       case "provider":
-        return html`${old}${providerDetails(view, editor, admin, this.ids)}`;
+        return html`${old}${providerDetails(view, editor, { admin, invoices, id: this.ids })}`;
       case "chatgpt":
         return html`${old}${chatgpt(editor, view.flow)}`;
       case "list":
-        return providerList(data, editor, editor.listProblem ?? stale);
+        return providerList(data, editor, invoices, editor.listProblem ?? stale);
       default: {
         const exhaustive: never = view;
         return exhaustive;

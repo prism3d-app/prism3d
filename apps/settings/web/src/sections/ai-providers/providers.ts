@@ -9,7 +9,7 @@ const openAiHelp = "https://help.openai.com";
 const settingsKeyHelp =
   "This server cannot keep a provider key: it has no settings key, or not the one saved keys were sealed with. An Admin can fix this; the server’s log says which. A shared local service that needs no key still works.";
 
-export function providerList(saved: Providers, editor: ProviderEditor, stale: Problem | undefined) {
+export function providerList(saved: Providers, editor: ProviderEditor, invoices: boolean, stale: Problem | undefined) {
   return html`<div class="ai-panel settings-page-ai-panel">
     ${
       stale
@@ -17,7 +17,7 @@ export function providerList(saved: Providers, editor: ProviderEditor, stale: Pr
       <button type="button" class="secondary" ?disabled=${editor.busy} @click=${() => void editor.retry()}>Read again</button>`
         : nothing
     }
-    ${connections(saved.providers, editor)}
+    ${connections(saved.providers, editor, invoices)}
     ${saved.keeps_keys ? nothing : html`<p class="ai-warning settings-page-ai-warning" data-warning="no_settings_key">${settingsKeyHelp}</p>`}
     <div class="actions settings-page-ai-actions">
       <button type="button" ?disabled=${editor.busy} @click=${() => void editor.choose()}>Add a provider</button>
@@ -25,9 +25,11 @@ export function providerList(saved: Providers, editor: ProviderEditor, stale: Pr
   </div>`;
 }
 
-function connections(providers: readonly Provider[], editor: ProviderEditor) {
+function connections(providers: readonly Provider[], editor: ProviderEditor, invoices: boolean) {
   if (providers.length === 0)
-    return html`<p class="settings-page-ai-copy">No AI provider is connected. Invoice import can read with one once it is.</p>`;
+    return html`<p class="settings-page-ai-copy">No AI provider is connected.${
+      invoices ? " Invoice import can read with one once it is." : ""
+    }</p>`;
   return html`<ul class="ai-list settings-page-ai-list" aria-label="Connected providers">
     ${providers.map((provider) => {
       const status = saved(provider);
@@ -47,18 +49,23 @@ function saved(provider: Provider) {
 }
 
 type Details = Extract<ProviderEditor["view"], { at: "provider" }>;
+interface Controls {
+  readonly admin: boolean;
+  readonly invoices: boolean;
+  readonly id: string;
+}
 
-export function providerDetails(view: Details, editor: ProviderEditor, admin: boolean, id: string) {
+export function providerDetails(view: Details, editor: ProviderEditor, controls: Controls) {
   const { provider, dialog } = view;
-  const kept = keeping(provider);
+  const kept = keeping(provider, controls.invoices);
   return html`<div class="ai-panel settings-page-ai-panel">
     <h3 class="settings-page-ai-heading">${providerName(provider)}</h3>
     <p class="quiet settings-page-ai-copy">${audience(provider.shared)}</p>
     ${dialog === "remove" ? nothing : banner(editor.problem)}
     ${connectionStatus(view, kept)}
     <p class="settings-page-ai-copy">${kept.about}</p>
-    ${management(view, editor, admin, id, kept.change)}
-    ${dialog === "plan" ? planNotice(view, editor, id) : nothing}
+    ${management(view, editor, controls, kept.change)}
+    ${dialog === "plan" ? planNotice(view, editor, controls.id) : nothing}
   </div>`;
 }
 
@@ -83,9 +90,9 @@ function connectionStatus({ checked }: Details, kept: ReturnType<typeof keeping>
   }`;
 }
 
-function management(view: Details, editor: ProviderEditor, admin: boolean, id: string, changeLabel: string) {
+function management(view: Details, editor: ProviderEditor, controls: Controls, changeLabel: string) {
   const { provider, dialog } = view;
-  const canManage = admin || !provider.shared;
+  const canManage = controls.admin || !provider.shared;
   return html`
     <div class="actions settings-page-ai-actions">
       <button type="button" @click=${() => editor.list()}>Done</button>
@@ -97,24 +104,23 @@ function management(view: Details, editor: ProviderEditor, admin: boolean, id: s
           : nothing
       }
     </div>
-    ${canManage && dialog === "remove" ? removeDialog(view, editor, id) : nothing}`;
+    ${canManage && dialog === "remove" ? removeDialog(view, editor, controls) : nothing}`;
 }
 
-const shared =
-  "This local service is shared with the workshop. Each person chooses their own models in Settings → Filament. Removing it removes it for everyone.";
+const invoiceModels = " You choose your models in Settings → Filament.";
 
-function about(replaces: string) {
-  return `This connects the provider for you only. You choose your models in Settings → Filament.${replaces} Removing it affects only you.`;
+function about(invoices: boolean, replaces: string) {
+  return `This connects the provider for you only.${invoices ? invoiceModels : ""}${replaces} Removing it affects only you.`;
 }
 
-function keeping(provider: Provider) {
+function keeping(provider: Provider, invoices: boolean) {
   if (provider.kind === "chatgpt") {
     return {
       what: "Sign-in",
       saved: "Signed in · not shown again",
       checked: "Saved after a successful sign-in",
       change: "Sign in again",
-      about: about(" Sign in again replaces the saved sign-in only once the new one completes."),
+      about: about(invoices, " Sign in again replaces the saved sign-in only once the new one completes."),
       links: true,
     };
   }
@@ -123,14 +129,18 @@ function keeping(provider: Provider) {
     saved: provider.has_key ? "Key saved · not shown again" : "No key",
     checked: "Saved after a successful check",
     change: "Edit connection",
-    about: provider.shared ? shared : about(""),
+    about: provider.shared
+      ? `This local service is shared with the workshop.${
+          invoices ? " Each person chooses their own models in Settings → Filament." : ""
+        } Removing it removes it for everyone.`
+      : about(invoices, ""),
     links: false,
   };
 }
 
-function removeDialog(view: Details, editor: ProviderEditor, id: string) {
+function removeDialog(view: Details, editor: ProviderEditor, { id, invoices }: Controls) {
   const cancel = () => editor.closeDialog(view);
-  const warning = removalWarning(view.provider);
+  const warning = removalWarning(view.provider, invoices);
   return html`<dialog class="dialog settings-page-ai-dialog" role="alertdialog" aria-modal="true"
     aria-labelledby=${`${id}-dialog-title`} aria-describedby=${`${id}-dialog-description`}
     @cancel=${(event: Event) => {
@@ -146,7 +156,7 @@ function removeDialog(view: Details, editor: ProviderEditor, id: string) {
       ${banner(editor.problem)}
       <div class="actions settings-page-ai-dialog-actions">
         <button type="button" class="secondary" autofocus @click=${cancel}>Cancel</button>
-        <button type="button" class="danger" ?disabled=${editor.busy} @click=${() => void editor.remove(view.provider)}>
+        <button type="button" class=${invoices ? "danger" : nothing} ?disabled=${editor.busy} @click=${() => void editor.remove(view.provider)}>
           ${editor.busy ? "Removing…" : "Remove provider"}
         </button>
       </div>

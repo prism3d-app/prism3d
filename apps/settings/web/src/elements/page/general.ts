@@ -127,7 +127,7 @@ function integrations(context: SectionContext, showClimate: boolean) {
         ? html`<settings-home-assistant .settings=${context}></settings-home-assistant>`
         : nothing
     }
-    ${context.invoiceAi ? html`<settings-ai-providers .settings=${context}></settings-ai-providers>` : nothing}
+    ${context.aiProviders ? html`<settings-ai-providers .settings=${context}></settings-ai-providers>` : nothing}
   `;
 }
 

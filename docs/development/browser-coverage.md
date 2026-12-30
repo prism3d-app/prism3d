@@ -237,6 +237,7 @@ matches the newly registered drive's ID and name against the Storage catalog.
 | Ideas and saved links | [Project starts](../../e2e/projects-start.owner.browser.ts) check a title without a file, an idempotent retry after a lost response, cancel before file transfer and phone intake into the same project with its reference credit intact. |
 | History and storage | [Import](../../e2e/projects-import.owner.browser.ts) checks branch parents, exact downloads, recorded inputs, previews and snapshot export/restore. [Storage](../../e2e/projects-storage.owner.browser.ts) changes the default, moves the same project, downloads it after reload and captures manual and automatic external edits. |
 | Saved references | [Library history](../../e2e/projects-import.owner.browser.ts) checks exact earlier downloads, file branches and snapshots. The project detail tests verify the revision and snapshot links and that an unavailable reference cannot resolve to a different save. |
+| Workspace CAD provider access | [Provider check](../../e2e/projects-cad-provider.owner.browser.ts) uses the same disposable model service as Workshop. It connects the shared service in Settings, verifies personal and shared turn access, aborts a browser stream, suspends a member mid-turn, and checks there are no invoice routes. |
 
 This proves browser reload, not process restart. Keep bundled sign-in, profile switching, Settings
 navigation and real cross-app file handoffs in the [release suite](#crossings-that-need-a-release).

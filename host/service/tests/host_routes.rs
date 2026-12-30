@@ -687,6 +687,44 @@ async fn only_workshops_with_cad_admit_turn_requests() {
 }
 
 #[tokio::test]
+async fn workspace_registers_provider_and_cad_routes_but_not_invoice_routes() {
+    let database = database().await;
+    user(&database.pool, &[]).await;
+    let mut host = host(&database.pool).await;
+    host.product = prism3d_identity::Product::Workspace;
+    let server = Server::start(prism3d_ai::workspace_routes(host, None, Reach::default()))
+        .await
+        .with_session(&database.pool)
+        .await;
+
+    assert_eq!(
+        server.get("/api/ai/providers").await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        server.get_as_user("/api/ai/providers").await.status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        server.get_as_user("/api/ai/models/invoice").await.status(),
+        StatusCode::NOT_FOUND
+    );
+    for (path, status) in [
+        ("/api/ai/invoices/read", StatusCode::NOT_FOUND),
+        ("/api/ai/cad/turn", StatusCode::UNSUPPORTED_MEDIA_TYPE),
+    ] {
+        let answer = server
+            .client
+            .post(format!("{}{path}", server.origin))
+            .headers(server.session())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status(), status, "{path}");
+    }
+}
+
+#[tokio::test]
 async fn the_workshop_document_routes_follow_the_selected_profile() {
     let database = database().await;
     user(&database.pool, &[]).await;

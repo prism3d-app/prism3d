@@ -83,6 +83,7 @@ export function fixture<T extends HTMLElement & { settings: SectionContext | und
     ingressPath: "",
     standaloneFilament: false,
     climate: false,
+    aiProviders: false,
     invoiceAi: false,
     returnUrl: new URL("https://fixture.invalid/settings?category=printers"),
     reportAvailable: (value) => availability.push(value),
