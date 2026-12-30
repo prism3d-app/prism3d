@@ -86,9 +86,9 @@ export class BrowserPairing implements ReactiveController {
 
   private async poll(request: PairingRequest, signal: AbortSignal, next: string) {
     const result = await pairingStatus(request, signal);
-    if (signal.aborted || (this.view.kind !== "pending" && this.view.kind !== "approved")) return;
+    if (signal.aborted || !this.waiting) return;
     if ("problem" in result) {
-      this.end(result.problem === "ended" && this.view.kind === "approved" ? "approval-ended" : result.problem);
+      this.refused(result.problem);
       return;
     }
     if (result.value === "approved" && this.view.kind === "pending") {
@@ -99,6 +99,10 @@ export class BrowserPairing implements ReactiveController {
       }
     }
     this.schedule(request, signal, next);
+  }
+
+  private get waiting() {
+    return this.view.kind === "pending" || this.view.kind === "approved";
   }
 
   async finish(next: string) {
@@ -116,7 +120,7 @@ export class BrowserPairing implements ReactiveController {
       this.show({ kind: "approved", request, problem });
       this.schedule(request, activity.signal, next);
     } else {
-      this.end(problem === "ended" ? "approval-ended" : problem);
+      this.refused(problem);
     }
   }
 
@@ -136,6 +140,11 @@ export class BrowserPairing implements ReactiveController {
   private end(problem: PairingProblem) {
     this.stop();
     this.show({ kind: "ended", problem });
+  }
+
+  private refused(problem: PairingProblem) {
+    const hadApproval = this.view.kind === "approved" || this.view.kind === "finishing";
+    this.end(problem === "ended" && hadApproval ? "approval-ended" : problem);
   }
 
   private show(view: View) {

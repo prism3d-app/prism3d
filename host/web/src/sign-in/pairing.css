@@ -9,7 +9,6 @@ prism3d-sign-in .pairing-qr {
   inline-size: 6.5rem;
   block-size: 6.5rem;
   display: grid;
-  background: white;
   border-radius: var(--radius-lg);
   overflow: hidden;
 }
@@ -17,6 +16,10 @@ prism3d-sign-in .pairing-qr {
 prism3d-sign-in .pairing-qr svg {
   inline-size: 100%;
   block-size: 100%;
+  forced-color-adjust: none;
+  /* allow-raw-color: The QR quiet zone must stay light in every theme. */
+  background: white;
+  /* allow-raw-color: The QR modules must stay dark in every theme. */
   fill: black;
 }
 

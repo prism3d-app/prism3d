@@ -41,24 +41,33 @@ function refusal(status: number): PairingProblem {
   return "unavailable";
 }
 
+function validQrSize(size: unknown): size is number {
+  return typeof size === "number" && Number.isInteger(size) && size >= 29 && size <= 185;
+}
+
 function qrCode(value: unknown, origin: string, code: string): QR | null {
   if (!value || typeof value !== "object") return null;
   const { url, size, path } = value as Partial<QR>;
   const expected = new URL("/settings?view=approve-browser", origin);
   expected.hash = `pairing=${code}`;
-  if (url !== expected.href || typeof size !== "number" || !Number.isInteger(size) || size < 29 || size > 185) {
-    return null;
-  }
+  if (url !== expected.href || !validQrSize(size)) return null;
   return typeof path === "string" && path !== "" ? { url, size, path } : null;
 }
 
 export async function startPairing(purpose: Purpose, signal: AbortSignal): Promise<Result<PairingRequest>> {
   const tabProof = text(crypto.getRandomValues(new Uint8Array(32)));
   const { status, body } = await send("start", { purpose, tab_proof: tabProof }, signal);
-  if (status !== 201) return { problem: refusal(status) };
+  return status === 201 ? readStart(body, tabProof, purpose) : { problem: refusal(status) };
+}
+
+function deadlineOf(value: unknown) {
+  return typeof value === "string" ? Date.parse(value) : Number.NaN;
+}
+
+function readStart(body: Record<string, unknown>, tabProof: string, purpose: Purpose): Result<PairingRequest> {
   const { id, code, origin, expires_at: expires, qr } = body;
   if (origin !== window.location.origin || body["purpose"] !== purpose) return { problem: "wrong-workshop" };
-  const deadline = typeof expires === "string" ? Date.parse(expires) : Number.NaN;
+  const deadline = deadlineOf(expires);
   if (
     typeof id !== "string" ||
     typeof code !== "string" ||
@@ -86,19 +95,21 @@ export async function cancelPairing(request: PairingRequest, signal: AbortSignal
 }
 
 export async function completePairing(request: PairingRequest, signal: AbortSignal): Promise<PairingProblem | null> {
-  let input: object = request.proof;
-  if (request.proof.purpose === "passkey") {
-    const options = await send("options", input, signal);
-    if (options.status !== 200) return refusal(options.status);
-    const publicKey = passkeyCreationOptions(options.body);
-    const ceremony = options.body["ceremony"];
-    if (!publicKey || typeof ceremony !== "string") return "unavailable";
-    if (signal.aborted) return "prompt";
-    const created = await createPasskey(publicKey, navigator.credentials, signal);
-    if (created.kind === "refused") return created.error === "held" ? "held" : "prompt";
-    input = { ...request.proof, ceremony, credential: created.credential };
-  }
+  const input = request.proof.purpose === "passkey" ? await registration(request, signal) : { value: request.proof };
+  if ("problem" in input) return input.problem;
   if (signal.aborted) return "prompt";
-  const { status } = await send("complete", input, signal);
+  const { status } = await send("complete", input.value, signal);
   return status === 204 ? null : refusal(status);
+}
+
+async function registration(request: PairingRequest, signal: AbortSignal): Promise<Result<object>> {
+  const options = await send("options", request.proof, signal);
+  if (options.status !== 200) return { problem: refusal(options.status) };
+  const publicKey = passkeyCreationOptions(options.body);
+  const ceremony = options.body["ceremony"];
+  if (!publicKey || typeof ceremony !== "string") return { problem: "unavailable" };
+  if (signal.aborted) return { problem: "prompt" };
+  const created = await createPasskey(publicKey, navigator.credentials, signal);
+  if (created.kind === "refused") return { problem: created.error === "held" ? "held" : "prompt" };
+  return { value: { ...request.proof, ceremony, credential: created.credential } };
 }
