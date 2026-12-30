@@ -139,6 +139,10 @@ test("an invitation can be previewed, dismissed and used once on a second browse
     await visitor.goto("/login");
     const history = await cdp.send("Page.getNavigationHistory");
     expect(history.entries.some(({ url }) => url.includes(code))).toBe(false);
+    await visitor.goBack();
+    await expect(visitor.getByRole("alert")).toHaveAttribute("data-error", "invite_link");
+    await expect(visitor.getByRole("textbox")).toHaveCount(0);
+    await visitor.goto("/login");
     expect(await openInvitation(visitor, link)).toBe(200);
     await expect(join).toBeVisible();
     await visitor.getByRole("textbox", { name: "Your name" }).fill("Rae");
@@ -167,6 +171,39 @@ test("an invitation never signs out the current person without confirmation", as
   expect((await signedOut).status()).toBe(303);
   await expect(page.getByRole("heading", { name: "Join this workshop" })).toBeVisible();
   await expectUnauthorized(page.request, [peoplePath]);
+});
+
+test("the configured provider receives no invitation secret and a linked account leaves it pending", async ({
+  page,
+  browser,
+}) => {
+  const { link, code, id } = await issueLink(page);
+  const origin = new URL(page.url()).origin;
+  const visitor = await browser.newPage({ baseURL: origin });
+  try {
+    await visitor.goto("/login");
+    expect(await openInvitation(visitor, link)).toBe(200);
+    await visitor.getByRole("textbox", { name: "Your name" }).fill("A different display name");
+    const submitted = visitor.waitForRequest(
+      (request) => request.method() === "POST" && request.url() === `${origin}/login/join`,
+    );
+    let exposed = false;
+    visitor.on("request", (request) => {
+      exposed ||= request.url().includes(code) || !!request.headers()["referer"]?.includes(code);
+      if (new URL(request.url()).origin !== origin) exposed ||= !!request.postData()?.includes(code);
+    });
+    await visitor.getByRole("button", { name: "Join with Sandbox" }).click();
+    const request = await submitted;
+    expect(new URLSearchParams(request.postData() ?? "").get("code") === code).toBe(true);
+    await expect(visitor.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
+    const access = await (await visitor.request.get("/api/session/permissions")).json();
+    expect(access).toEqual(await (await page.request.get("/api/session/permissions")).json());
+    expect(await pending(page, id)).toBe(true);
+    expect(exposed).toBe(false);
+  } finally {
+    await visitor.close();
+    await page.request.delete(`${invitesPath}/${id}`);
+  }
 });
 
 test("removal needs a new review after a grant change and a roster check after a lost reply", async ({

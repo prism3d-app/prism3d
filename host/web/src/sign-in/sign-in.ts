@@ -199,19 +199,23 @@ class SignIn extends LitElement {
   }
 
   private joinForm(choices: SignInChoices) {
+    const visit = this.choices;
     return joinForm(choices, {
       next: this.next,
       busy: this.busy,
       error: this.join.error,
-      invite: this.choices.kind === "invite" ? this.choices.invite : null,
-      submit: this.submitJoin,
+      invite: visit.kind === "invite" ? visit.invite : null,
+      submit: (event) => {
+        if (this.busy || this.choices !== visit) event.preventDefault();
+        else this.submitJoin(event, choices.setup ? "setup" : "join");
+      },
     });
   }
 
-  private submitJoin(event: SubmitEvent) {
+  private submitJoin(event: SubmitEvent, purpose: "setup" | "join") {
     const choices = this.choices;
     const invite = choices.kind === "invite" ? choices.invite : null;
-    if (this.busy || (choices.kind !== "ready" && !invite?.joinCode)) {
+    if (invite && !invite.joinCode) {
       event.preventDefault();
       return;
     }
@@ -219,7 +223,6 @@ class SignIn extends LitElement {
     if (!input) return;
     const { provider, code, name } = input;
     if (provider) {
-      const purpose = choices.kind === "ready" && choices.data.setup ? "setup" : "join";
       this.hostedTrigger = event.submitter;
       void this.hosted.start({ provider, remember: false, next: this.next, enrollment: { purpose, code, name } });
       return;
