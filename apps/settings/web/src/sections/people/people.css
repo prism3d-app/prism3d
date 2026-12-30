@@ -75,7 +75,36 @@ settings-page .settings-page-people-access {
   padding: var(--space-12) var(--space-16);
   border-radius: var(--radius-lg);
   background: var(--sunken);
+  color: var(--ink);
   font: var(--type-body-strong);
+}
+
+settings-page .settings-page-people-review {
+  display: grid;
+  gap: var(--space-12);
+}
+
+settings-page .settings-page-people-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  cursor: pointer;
+}
+
+settings-page .settings-page-people-option,
+settings-page .settings-page-people-printer {
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-lg);
+  background: var(--sunken);
+  overflow-wrap: anywhere;
+}
+
+settings-page .settings-page-people-radio {
+  flex: none;
+  width: var(--space-20);
+  height: var(--space-20);
+  margin: 0;
+  accent-color: var(--ink);
 }
 
 settings-page .settings-page-people-access-value {
@@ -208,6 +237,10 @@ settings-page .settings-page-network-confirm-body {
 settings-page .settings-page-people-confirm-title,
 settings-page .settings-page-network-confirm-title {
   font: var(--type-headline);
+}
+
+settings-page .settings-page-people-confirm-title {
+  overflow-wrap: anywhere;
 }
 
 settings-page .settings-page-people-confirm-detail,

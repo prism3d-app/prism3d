@@ -48,11 +48,21 @@ Choose **Create invite code**. Give the code privately to one person. On the sig
 
 ## Change access
 
-Choose **Change access** beside a name. Everyone joins as a User after setup. Choose **Admin** only for someone who should also manage people, equipment and shared settings.
+On a remembered browser, choose **Change access** beside a name. Everyone joins as a User after setup. Choose **Admin** only for someone who should also manage people, equipment and shared settings.
 
-If Printers is installed, you can give a User access to all local printers, including future ones, or select specific printers. Select none to allow monitoring without operation.
+If Printers is installed, decide which local printers a User can operate:
 
-**Save access** signs that person out and revokes their outstanding codes.
+- **All local printers** includes printers you add later.
+- **Only these printers** covers just the printers you select.
+- **No printers** allows monitoring without printer controls.
+
+Choose **Review access**. Compare the current and proposed access before you choose **Save access**. Saving signs the person out of every browser and cancels outstanding codes, including invitations they issued. If your workshop has a Print queue, pending work is held for an Admin to review. Running machines aren’t stopped.
+
+If you change your own access, sign in again. The workshop won’t let you suspend or demote the only Admin who can sign in.
+
+Choose **Suspended** to stop someone signing in without removing their profile or passkeys. To restore access, choose the role and printer access to give back. Earlier sessions and codes won’t work again.
+
+If another Admin changed access first, review the current settings and decide again. If you don’t know whether the change was saved, choose **Check People**. Wait for the updated list before making another change.
 
 ## Remove someone
 

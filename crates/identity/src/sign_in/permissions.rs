@@ -32,6 +32,15 @@ pub use background::{BackgroundAdmin, GrantFences, hold_background_admin};
 pub(super) use grants::can_remove;
 pub use grants::{Grant, change};
 
+pub(super) const LAST_ADMIN: ApiError = ApiError::CodedStatus {
+    status: StatusCode::CONFLICT,
+    code: "last_admin",
+};
+pub(super) const STALE_ACCESS: ApiError = ApiError::CodedStatus {
+    status: StatusCode::CONFLICT,
+    code: "stale_access",
+};
+
 /// Only the server constructs an access decision. Neither a cookie nor an
 /// inbound profile header carries a role or printer scope.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -153,12 +162,8 @@ async fn update(
     match grants::assign(&state, &headers, target, body).await {
         Ok(()) => Ok(StatusCode::NO_CONTENT),
         Err(Error::Denied) => Err(ApiError::Status(StatusCode::FORBIDDEN)),
-        Err(Error::LastAdmin) => Err(ApiError::Conflict(
-            "Keep at least one Admin who can sign in.",
-        )),
-        Err(Error::Conflict) => Err(ApiError::Conflict(
-            "Access changed. Review the latest settings.",
-        )),
+        Err(Error::LastAdmin) => Err(LAST_ADMIN),
+        Err(Error::Conflict) => Err(STALE_ACCESS),
         Err(Error::Database(error)) => Err(ApiError::internal("change workshop access", error)),
     }
 }

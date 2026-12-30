@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { checkGrantReview, checkRevokedEditor } from "./composed-grants";
 import { composedState } from "./composed-setup.config";
 import { libraryEditorScenarios } from "./library-editor-handoff";
 import { restartWorkshopOwner } from "./owner-database";
@@ -229,6 +230,25 @@ admitted(
     expect(await readSettings(admin, path)).toMatchObject({ default_view: "cards" });
   },
 );
+
+admitted(
+  "two Admins review competing changes and reconcile a lost grant reply",
+  async ({ page, visitor, browser, baseURL }) => {
+    const user = await browser.newPage({
+      baseURL: required(baseURL, "the Workshop URL"),
+      storageState: { cookies: [], origins: [] },
+    });
+    try {
+      await checkGrantReview(page, visitor, user);
+    } finally {
+      await user.close();
+    }
+  },
+);
+
+admitted("a pending grant cannot outlive the editing Admin’s authority", async ({ page, visitor }) => {
+  await checkRevokedEditor(page, visitor);
+});
 
 admitted(
   "Library Settings restores a User's private community after Projects restarts without granting Storage administration",

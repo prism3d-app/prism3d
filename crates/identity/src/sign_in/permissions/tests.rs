@@ -322,6 +322,31 @@ async fn only_the_current_admin_manages_clients_and_a_stale_cookie_grants_nothin
 }
 
 #[tokio::test]
+async fn an_outdated_self_edit_and_a_last_admin_refusal_have_distinct_recovery() {
+    let database = HostDatabase::start().await;
+    let host = host(&database.pool);
+    let admin = signed_in(&host, ADMIN, "admin").await;
+    for (version, expected) in [(1, "stale_access"), (0, "last_admin")] {
+        let edit = Assignment::User {
+            version,
+            printer_ids: Some(vec![]),
+            suspended: false,
+        };
+        let reply = update(State(host.clone()), admin.clone(), Path(ADMIN), Json(edit)).await;
+        assert!(
+            matches!(reply, Err(ApiError::CodedStatus { status: StatusCode::CONFLICT, code }) if code == expected)
+        );
+        assert_eq!(
+            current(&host, &admin).await.unwrap(),
+            Some(Access::Admin {
+                profile: ADMIN,
+                version: 0
+            })
+        );
+    }
+}
+
+#[tokio::test]
 async fn suspension_is_separate_from_role_and_cannot_disable_the_last_admin() {
     let database = HostDatabase::start().await;
     let host = host(&database.pool);
