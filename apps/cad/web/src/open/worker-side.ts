@@ -1,5 +1,6 @@
 import type { BuildStep } from "../build/build-step";
 import { CUT_UNAVAILABLE } from "../build/cut-preview";
+import { SketchLines } from "../build/sketch-lines";
 import { type Design, randomId } from "../design/design";
 import type { StepTypes } from "../design/step-types";
 import type { discardSaved, keepDraft } from "../drafts/drafts";
@@ -35,6 +36,7 @@ export class WorkerSide {
   #closed = false;
   readonly #import: WorkerStep;
   readonly #drawing = new DrawPublication();
+  readonly #sketchLines = new SketchLines();
 
   constructor(private readonly options: WorkerSideOptions) {
     this.#import = new WorkerStep(options, (design, given) => this.#open(design, given));
@@ -221,6 +223,8 @@ export class WorkerSide {
     const tell = () => {
       const { view } = session.snapshot;
       if (view && view !== prior) {
+        if (view.sketches !== prior?.sketches)
+          send({ type: "sketch-lines", outlines: this.#sketchLines.draw(view.sketches) });
         prior = view;
         this.#draw(view.bodies.map(drawnBody));
       }

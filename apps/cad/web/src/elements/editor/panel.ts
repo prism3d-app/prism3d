@@ -11,6 +11,7 @@ interface Row {
   readonly isFailed?: boolean;
   readonly isRepairing?: boolean;
   readonly edit?: (() => void) | undefined;
+  readonly visibility?: TemplateResult | undefined;
 }
 
 const fold = svg`<path d="M6.75 13.5L11.25 9L6.75 4.5" />`;
@@ -23,7 +24,7 @@ const failedMark = html`
     Failed
   </span>`;
 
-const row = ({ number, name, value, isFailed, isRepairing, edit }: Row) => html`
+const row = ({ number, name, value, isFailed, isRepairing, edit, visibility }: Row) => html`
   <li class="cad-editor-row" ?data-repairing=${isRepairing}>
     ${number ? html`<span class="cad-editor-number">${number}</span>` : nothing}
     ${
@@ -33,6 +34,7 @@ const row = ({ number, name, value, isFailed, isRepairing, edit }: Row) => html`
     }
     ${value ? html`<span class="cad-editor-detail">${value}</span>` : nothing}
     ${isFailed ? failedMark : nothing}
+    ${visibility}
   </li>`;
 
 /** One with a count starts folded. */
@@ -60,6 +62,7 @@ export function panel(
   bodies: readonly TemplateResult[],
   repairing?: string,
   edit?: (step: Step) => (() => void) | undefined,
+  visibility?: (step: Step) => TemplateResult | undefined,
 ) {
   const { design } = shown.state;
   const { unavailable, failures } = shown;
@@ -85,6 +88,7 @@ export function panel(
                     isFailed: failures.has(step.id),
                     isRepairing: step.id === repairing,
                     edit: edit?.(step),
+                    visibility: visibility?.(step),
                   }),
                 ),
                 "No steps yet",

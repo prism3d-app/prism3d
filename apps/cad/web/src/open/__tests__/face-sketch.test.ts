@@ -51,11 +51,15 @@ test("a native sketch follows the named face when the body thickens, and the pad
     await view(opened, 3, [body, padId]);
     expect(opened.shown.sketchFrames).toEqual(new Map([[patch.id, topFrame(10)]]));
     const padPoints = () => opened.drawing.bodies.find(({ id }) => String(id) === padId)?.geometry.points;
+    const outline = () =>
+      opened.sketches.visible(opened.shown.state.design.steps).find(({ id }) => id === patch.id)?.geometry.points;
     expect(bounds(padPoints(), 2)).toEqual([10, 13]);
+    expect(bounds(outline(), 2)).toEqual([10, 10]);
 
     expect(await opened.run(change(plate, { ...plate.input, distance: "17 mm" }))).toEqual({ ok: true, value: [] });
     await view(opened, 4, [body, padId]);
     expect(opened.shown.sketchFrames).toEqual(new Map([[patch.id, topFrame(17)]]));
+    expect(bounds(outline(), 2)).toEqual([17, 17]);
     expect(bounds(padPoints(), 2)).toEqual([17, 20]);
     expect(bounds(padPoints(), 0)).toEqual([2, 5]);
     expect(bounds(padPoints(), 1)).toEqual([-12, -8]);
@@ -123,6 +127,8 @@ test("reopening gets the sketch frame from its place in history, before the fina
     if (!step) throw new Error("Expected a saved face sketch");
     expect(sketchInputOf(step)).toEqual(patchInput);
     expect(restored.shown.sketchFrames).toEqual(new Map([[patch.id, topFrame(10)]]));
+    const outline = restored.sketches.visible(restored.shown.state.design.steps).find(({ id }) => id === patch.id);
+    expect(bounds(outline?.geometry.points, 2)).toEqual([10, 10]);
     const preview = new DrawStore();
     preview.receive(await restored.previewExtrude(1, pad));
     expect(bounds(preview.bodies[0]?.geometry.points, 2)).toEqual([10, 13]);
@@ -137,6 +143,9 @@ test("ambiguous or missing face names leave the last good drawing and its frame 
   try {
     await view(opened, 1);
     const last = opened.drawing.bodies;
+    const outline = () => opened.sketches.visible(opened.shown.state.design.steps).find(({ id }) => id === patch.id);
+    const lastSketch = outline();
+    expect(lastSketch).toBeDefined();
     const move = { type: "step.move", step: patch.id };
     const absent = change(patch, { ...patch.input, face: { kind: "face", face: "s_plate/side/rim" } });
     for (const [command, reason] of [
@@ -149,6 +158,7 @@ test("ambiguous or missing face names leave the last good drawing and its frame 
       expect(prior?.number).toBe(state.number - 1);
       expect(sketchFrames).toEqual(new Map([[patch.id, topFrame(10)]]));
       expect(opened.drawing.bodies).toBe(last);
+      expect(outline()).toBe(lastSketch);
       expect(await opened.previewExtrude(state.number, pad)).toBeUndefined();
       opened.undo();
       await view(opened, state.number + 1);

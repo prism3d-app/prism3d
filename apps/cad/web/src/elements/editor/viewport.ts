@@ -1,4 +1,5 @@
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
+import { fitsScene, type ViewBody } from "@prism3d/shared/viewport";
 import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, nothing, type ReactiveController } from "lit";
 import type { OpenDesign } from "../../open/open-design";
@@ -17,6 +18,13 @@ export class CadViewport implements ReactiveController {
   #failed = false;
   #hasFit = false;
   #previewFit = false;
+  #scene:
+    | {
+        readonly bodies: readonly ViewBody[];
+        readonly sketches: readonly ViewBody[];
+        readonly all: readonly ViewBody[];
+      }
+    | undefined;
 
   constructor(
     private readonly host: CadEditor,
@@ -89,13 +97,22 @@ export class CadViewport implements ReactiveController {
     this.#insets();
     const { extruding, sketching } = this.host;
     const modeling = extruding || sketching;
-    view.bodies = this.host.viewBodies;
+    view.bodies = this.#sceneBodies(this.host.viewBodies, this.host.viewSketches);
     view.tools = modeling ? undefined : this.inspection.tools;
     view.boxSelection = !modeling && !this.repair.phase && !this.measure.active;
     view.partContext = !modeling && !this.repair.phase;
     view.appearance = this.inspection.appearance;
     view.toolPanel = this.measure.panel;
     if (this.#needsFit(view, extruding)) this.#fit(view, design);
+  }
+
+  #sceneBodies(bodies: readonly ViewBody[], sketches: readonly ViewBody[]) {
+    if (!sketches.length) return bodies;
+    if (this.#scene?.bodies === bodies && this.#scene.sketches === sketches) return this.#scene.all;
+    const combined = [...bodies, ...sketches];
+    const all = fitsScene(combined) ? combined : bodies;
+    this.#scene = { bodies, sketches, all };
+    return all;
   }
 
   #needsFit(view: ViewportView, extruding: boolean) {

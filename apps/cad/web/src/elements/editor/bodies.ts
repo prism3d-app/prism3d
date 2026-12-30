@@ -5,13 +5,10 @@ import { namesOf } from "../../select/names";
 import { type Model, type Parts, type Picked, wholeBody } from "../../select/parts";
 import type { Selection } from "../../select/selection";
 import { shiftActivate } from "./activation";
+import { visibilityButton } from "./visibility-button";
 import "./bodies.css";
 
 const cube = svg`<path d="M2.5 5.25 9 9m0 0 6.5-3.75M9 9v7.5M15.75 6A1.5 1.5 0 0 0 15 4.7l-5.25-3a1.5 1.5 0 0 0-1.5 0L3 4.7A1.5 1.5 0 0 0 2.25 6v6A1.5 1.5 0 0 0 3 13.3l5.25 3a1.5 1.5 0 0 0 1.5 0l5.25-3A1.5 1.5 0 0 0 15.75 12Z" />`;
-
-const eye = svg`<path d="M1.5 9c3-5.5 12-5.5 15 0-3 5.5-12 5.5-15 0Zm5 0c0-3.3 5-3.3 5 0s-5 3.3-5 0Z" />`;
-
-const crossed = svg`<path d="m3 2.5 12 13" />`;
 
 const fold = svg`<path d="M6.75 13.5L11.25 9L6.75 4.5" />`;
 
@@ -127,14 +124,10 @@ export class BodyTree {
   }
 
   #eye(drawing: DrawStore, id: string, name: string, isHidden: boolean) {
-    const toggle = () => {
+    return visibilityButton(name, isHidden, () => {
       drawing.setHidden(id, !isHidden);
       this.options.changed();
-    };
-    return html`<button type="button" class="cad-editor-eye" aria-label=${`${isHidden ? "Show" : "Hide"} ${name}`}
-      title=${isHidden ? "Show" : "Hide"} @click=${toggle}>
-      <svg class="cad-editor-glyph" viewBox="0 0 18 18" aria-hidden="true">${eye}${isHidden ? crossed : nothing}</svg>
-    </button>`;
+    });
   }
 
   #body(drawing: DrawStore, id: string, name: string, model: Model | undefined) {

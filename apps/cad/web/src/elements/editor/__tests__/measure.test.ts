@@ -29,7 +29,7 @@ async function edit() {
   );
   const editor = Object.assign(new element(), { design, runtime });
   document.body.append(editor);
-  await waitFor(() => expect(view.bodies).toHaveLength(1));
+  await waitFor(() => expect(view.bodies.filter(({ geometry }) => !geometry.lines)).toHaveLength(1));
   const page = within(editor);
   const button = (name: string) => page.getByRole("button", { name, hidden: true });
   const press = async (name: string) => {

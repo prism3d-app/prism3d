@@ -95,6 +95,7 @@ export type FromWorker =
     }
   | { readonly type: "step-refused"; readonly reason: StepRefused }
   | Drawn
+  | { readonly type: "sketch-lines"; readonly outlines: ReadonlyMap<string, Float32Array> }
   /** Only this is different: the step that is being built, or that the design is no longer kept in this browser. */
   | { readonly type: "changed"; readonly change: Pick<Shown, "step"> | Pick<Shown, "kept"> }
   | { readonly type: "refused"; readonly reason: Refused }

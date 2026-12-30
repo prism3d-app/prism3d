@@ -28,7 +28,7 @@ async function open() {
   );
   const editor = Object.assign(new element(), { runtime, design });
   document.body.append(editor);
-  await waitFor(() => expect(view.bodies).toHaveLength(1));
+  await waitFor(() => expect(view.bodies.map(({ id }) => String(id))).toEqual(["s_plate/1", "s_base"]));
   const canvas = view.querySelector("canvas");
   if (!canvas) throw new Error("Missing viewport canvas");
   Object.defineProperties(canvas, { clientWidth: { value: 900 }, clientHeight: { value: 600 } });
@@ -113,6 +113,7 @@ test("a flat face anchors a section on click and hiding the body removes its cap
   await settle();
   expect(view.appearance.caps).toHaveLength(0);
   expect(view.bodies[0]?.visible).toBe(false);
+  expect(view.bodies[1]?.geometry.lines).toBe(true);
   fireEvent.keyDown(canvas, { key: "Escape" });
   await settle();
   expect(view.appearance.clip).toBeUndefined();

@@ -123,7 +123,7 @@ export class Builder {
     for (const body of this.#detached) this.engine.release(body);
     this.#detached.clear();
     this.#shown = this.#after;
-    return sketchFramesOf(this.#shown);
+    return { ...sketchFramesOf(this.#shown), sketches: this.#shown.sketches };
   }
 
   measure(picks: unknown) {

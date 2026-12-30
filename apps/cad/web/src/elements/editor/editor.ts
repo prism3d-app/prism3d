@@ -1,5 +1,6 @@
 import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type PropertyValues } from "lit";
+import type { Step } from "../../design/design";
 import type { OpenDesign } from "../../open/open-design";
 import type { PartKind } from "../../select/parts";
 import { BodyTree } from "./bodies";
@@ -17,6 +18,7 @@ import { boxView } from "./selection-box";
 import { CadSketch } from "./sketch";
 import { SlowBuild } from "./slow-build";
 import { CadViewport } from "./viewport";
+import { visibilityButton } from "./visibility-button";
 import "./editor.css";
 
 const typing = "input, textarea, select, [contenteditable]";
@@ -95,6 +97,12 @@ export class CadEditor extends LitElement {
   }
   get viewBodies() {
     return this.#extrude.viewBodies(this.drawing?.bodies ?? []);
+  }
+  get viewSketches() {
+    const { design } = this;
+    if (design && !this.extruding && !this.sketching && !this.#repair.phase)
+      return design.sketches.visible(design.shown.state.design.steps);
+    return [];
   }
   #canModel() {
     return !this.#repair.phase && !this.#inspection.section && !this.#measure.active;
@@ -234,9 +242,21 @@ export class CadEditor extends LitElement {
       preview ?? design.drawing,
       preview?.bodies.map(({ id }) => id),
     );
-    return panel(design.shown, rows, this.#repair.phase ? this.#repair.offer?.step : undefined, (step) =>
-      this.extruding || this.sketching ? undefined : this.#stepAction(step),
+    return panel(
+      design.shown,
+      rows,
+      this.#repair.phase ? this.#repair.offer?.step : undefined,
+      (step) => (this.extruding || this.sketching ? undefined : this.#stepAction(step)),
+      (step) => this.#sketchVisibility(design, step),
     );
+  }
+
+  #sketchVisibility({ sketches }: OpenDesign, step: Step) {
+    if (this.extruding || this.sketching || this.#repair.phase || !sketches.has(step)) return undefined;
+    return visibilityButton(step.name, sketches.isHidden(step.id), () => {
+      sketches.toggle(step.id);
+      this.requestUpdate();
+    });
   }
 
   #stepAction(step: Parameters<CadSketch["canEdit"]>[0]) {

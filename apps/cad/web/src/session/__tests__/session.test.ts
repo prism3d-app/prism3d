@@ -75,7 +75,8 @@ describe("an open design", () => {
     expect(await settled(session)).toMatchObject({ view: { number: 3 }, canUndo: false, canRedo: true });
     session.redo();
     const again = await settled(session);
-    expect(again.view).toEqual({ number: 4, bodies: changed.view?.bodies ?? [] });
+    if (!changed.view) throw new Error("Expected a view after the change");
+    expect(again.view).toEqual({ ...changed.view, number: 4 });
   });
 
   test("does nothing for a refused command, or when there is nothing to undo or redo", async () => {

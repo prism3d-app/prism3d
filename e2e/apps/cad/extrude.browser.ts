@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import type { ViewportView } from "../../../shared/web/src/viewport/surface";
 import { userSession } from "../session";
 
 async function sketch(page: Page, circle = false) {
@@ -107,6 +108,20 @@ test("a sketch on a selected top face can be reopened and follows a change in th
   await page.getByLabel("Height").fill("8 mm");
   await info.attach("Drawing square to the selected face", { body: await page.screenshot(), contentType: "image/png" });
   await page.getByRole("button", { name: "Finish sketch" }).press("Enter");
+  const outlineHeights = () =>
+    page
+      .locator("viewport-view")
+      .evaluate((view: ViewportView) =>
+        view.bodies
+          .filter(({ geometry }) => geometry.lines)
+          .map(({ geometry }) => [...new Set(geometry.points.filter((_, at) => at % 3 === 2))]),
+      );
+  await expect.poll(outlineHeights).toEqual([[0], [18]]);
+  const eye = steps.getByRole("button", { name: /^(Hide|Show) Sketch 2$/ });
+  await eye.click();
+  await expect.poll(outlineHeights).toEqual([[0]]);
+  await eye.press("Enter");
+  await expect.poll(outlineHeights).toEqual([[0], [18]]);
   const attached = steps.getByRole("button", { name: "Sketch 2", exact: true });
   await attached.press("Enter");
   await expect(canvas).toBeVisible();
@@ -141,6 +156,7 @@ test("a sketch on a selected top face can be reopened and follows a change in th
   await depth.press("Enter");
   await ready(page);
   await expect.poll(heights).toEqual([24, 28]);
+  await expect.poll(outlineHeights).toEqual([[0], [24]]);
 });
 
 test("drag release extrudes a circle once, with no step while dragging", async ({ page }) => {

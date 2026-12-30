@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import type { ViewportView } from "../../../shared/web/src/viewport/surface";
 import { userSession } from "../session";
 
 async function blank(page: Page) {
@@ -68,6 +69,45 @@ test("two canvas clicks preview and place a rectangle without making a body", as
   await page.getByRole("button", { name: "Finish sketch" }).click();
   await expect(page.getByRole("button", { name: "Sketch 1" })).toBeVisible();
   await expect(page.getByText("0 bodies")).toBeVisible();
+});
+
+test("Steps can hide a visible XZ sketch by pointer and show it by keyboard without a history edit", async ({
+  page,
+}) => {
+  await blank(page);
+  await page.getByRole("button", { name: "Sketch", exact: true }).click();
+  await page.getByRole("button", { name: "XZ", exact: true }).click();
+  await page.getByRole("button", { name: "Start sketch" }).click();
+  await page.getByLabel("Width").fill("48 mm");
+  await page.getByLabel("Height").fill("28 mm");
+  await page.getByRole("button", { name: "Finish sketch" }).click();
+  const model = page.locator("viewport-view");
+  const points = () =>
+    model.evaluate((view: ViewportView) =>
+      Array.from(view.bodies.find(({ geometry }) => geometry.lines)?.geometry.points ?? []),
+    );
+  const xz = [0, 0, 0, 48, 0, 0, 48, 0, 0, 48, 0, 28, 48, 0, 28, 0, 0, 28, 0, 0, 28, 0, 0, 0];
+  await expect.poll(points).toEqual(xz);
+  const steps = page.getByRole("complementary", { name: "Steps" });
+  const eye = steps.getByRole("button", { name: /^(Hide|Show) Sketch 1$/ });
+  await eye.click();
+  await expect(eye).toHaveAccessibleName("Show Sketch 1");
+  await expect.poll(points).toEqual([]);
+  await eye.press("Space");
+  await expect(eye).toBeFocused();
+  await expect(eye).toHaveAccessibleName("Hide Sketch 1");
+  await expect.poll(points).toEqual(xz);
+  await eye.press("Enter");
+  await expect.poll(points).toEqual([]);
+
+  await page.getByRole("button", { name: "Extrude", exact: true }).press("Enter");
+  await expect(page.getByRole("button", { name: "Sketch 1 · Rectangle" })).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
+  await expect(steps.getByRole("button", { name: "Sketch 1", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Redo", exact: true }).press("Enter");
+  await expect(eye).toHaveAccessibleName("Show Sketch 1");
+  await expect.poll(points).toEqual([]);
 });
 
 test("a circle can be sized by pointer and reopened with an exact diameter on its plane", async ({ page }, info) => {
