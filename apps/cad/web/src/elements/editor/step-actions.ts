@@ -171,7 +171,7 @@ export class StepActions implements ReactiveController {
         aria-label="Step actions" @toggle=${this.#dismissMenu} @keydown=${this.#menuKey}>
         <button type="button" class="cad-editor-menu-item" role="menuitem" @click=${this.#rename}>Rename…</button>
       </div>`;
-    return html`<dialog class="cad-editor-rename-step cad-editor-export" aria-labelledby="cad-rename-step-title"
+    return html`<dialog class="cad-editor-rename-step" aria-labelledby="cad-rename-step-title"
       @cancel=${this.#cancel}>
       <h2 id="cad-rename-step-title">Rename step</h2>
       <p>The name changes; the model does not.</p>

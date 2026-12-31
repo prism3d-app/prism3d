@@ -5,7 +5,7 @@ import type { PartKind, Picked } from "../../select/parts";
 import type { Selection } from "../../select/selection";
 import { AgentPanel } from "./agent-panel";
 import { BodyTree } from "./bodies";
-import { documentBar, editorTools, isPanelShortcut } from "./document-bar";
+import { documentBar, editorStatus, editorTools, isPanelShortcut } from "./document-bar";
 import { editorPanels } from "./editor-panels";
 import type { EngineComparison } from "./engine-comparison";
 import { CadExport } from "./export";
@@ -136,7 +136,6 @@ export class CadEditor extends LitElement {
     if (changed.has("design") && this.isConnected) {
       this.#model.reset();
       this.#sizes.reset();
-      this.#stepActions.close();
       this.#bodies.clear();
       this.#menu.close(false);
       this.#export.close();
@@ -177,10 +176,7 @@ export class CadEditor extends LitElement {
   }
 
   #togglePanel = () => {
-    if (this.hasPanel) {
-      this.#sizes.reset();
-      this.#stepActions.close();
-    }
+    if (this.hasPanel) this.#sizes.reset();
     this.hasPanel = !this.hasPanel;
   };
 
@@ -242,21 +238,12 @@ export class CadEditor extends LitElement {
         </div>
         ${this.#model.sketch.render()}
       </section>
-      <footer class="cad-editor-status">
-        ${this.#status(design, isSlow)}
-        <p class="cad-editor-note cad-editor-shortcut">
-          <kbd class="cad-editor-key">Shift+H</kbd> ${hasPanel ? "Hide panels" : "Show panels"}
-        </p>
-        <p class="cad-editor-note">${shown.state.design.units}</p>
-      </footer>`;
+      ${editorStatus(hasPanel, shown.state.design.units, this.#model.status() ?? selectionStatus(design, isSlow, this.#picking, this.#inspection, this.#repair))}`;
   }
 
   #tools() {
     const model = this.#model.toolRow();
     return this.#model.active || this.#sizes.editing ? model : [...model, this.#measure.tool(), this.#export.tool()];
-  }
-  #status(design: OpenDesign, isSlow: boolean) {
-    return this.#model.status() ?? selectionStatus(design, isSlow, this.#picking, this.#inspection, this.#repair);
   }
 }
 export { CadEditor as element };
