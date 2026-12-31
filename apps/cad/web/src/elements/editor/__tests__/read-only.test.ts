@@ -50,7 +50,13 @@ test("a design that someone else edits can be looked at, exported and downloaded
     "Hide steps",
     "Measure",
     "More",
+    "Manage sizes",
   ]);
+  fireEvent.click(view.getByRole("button", { name: "Manage sizes" }));
+  const sizes = await view.findByRole("region", { name: "Sizes" });
+  expect(within(sizes).getByText("No sizes yet.")).toBeTruthy();
+  expect(within(sizes).queryByRole("button", { name: "Add size" })).toBeNull();
+  fireEvent.click(within(sizes).getByRole("button", { name: "Close" }));
   const measure = view.getByRole("button", { name: "Measure" });
   fireEvent.click(measure);
   await waitFor(() => expect(measure.getAttribute("aria-pressed")).toBe("true"));

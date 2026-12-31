@@ -31,28 +31,41 @@ const saveStatus = (view: ReturnType<typeof within>) =>
   within(view.getByRole("banner")).getByRole("status").textContent;
 
 test("an empty design has nothing to undo, no sizes, no steps and no bodies", async () => {
-  const { view } = await edit(EMPTY_DESIGN);
+  const { editor, view } = await edit(EMPTY_DESIGN);
   expect(view.getByText("Bracket")).toBeTruthy();
   for (const name of ["Undo", "Redo"]) expect(view.getByRole("button", { name }).hasAttribute("disabled")).toBe(true);
-  for (const empty of ["No sizes yet", "No steps yet", "0 bodies"]) expect(view.getByText(empty)).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: "Manage sizes" }));
+  await editor.updateComplete;
+  for (const empty of ["No sizes yet.", "No steps yet", "0 bodies"]) expect(view.getByText(empty)).toBeTruthy();
   expect(view.queryByRole("alert")).toBeNull();
 });
 
-test("the panel lists the sizes, the steps in order and the bodies by name", async () => {
-  const { view } = await edit({ ...slotted, bodies: [{ id: "s_plate/1", name: "Plate" }] });
-  const rows = view.getAllByRole("listitem").map((row) => row.textContent?.replaceAll(/\s+/g, " ").trim());
-  expect(rows).toEqual(["width 40 mm", "slot 15 mm", "01 s_base", "02 s_plate", "03 s_line", "04 s_slot", "Plate"]);
+test("the panel lists the steps in order and the bodies by name, beside Sizes", async () => {
+  const { editor, view } = await edit({ ...slotted, bodies: [{ id: "s_plate/1", name: "Plate" }] });
+  const rows = within(view.getByRole("complementary", { name: "Steps" }))
+    .getAllByRole("listitem")
+    .map((row) => row.textContent?.replaceAll(/\s+/g, " ").trim());
+  expect(rows).toEqual(["01 s_base", "02 s_plate", "03 s_line", "04 s_slot", "Plate"]);
+  fireEvent.click(view.getByRole("button", { name: "Manage sizes" }));
+  await editor.updateComplete;
+  expect(
+    within(view.getByRole("region", { name: "Sizes" }))
+      .getAllByRole("listitem")
+      .map((row) => row.textContent?.trim()),
+  ).toEqual(["width · 40 mm", "slot · 15 mm"]);
   expect(view.getByText("1 body")).toBeTruthy();
 });
 
 test("Undo and Redo follow the design", async () => {
-  const { opened, view } = await edit(slotted);
+  const { opened, editor, view } = await edit(slotted);
+  fireEvent.click(view.getByRole("button", { name: "Manage sizes" }));
+  await editor.updateComplete;
   await opened.run({ type: "parameter.change", parameter: "p_slot", value: "20 mm" });
-  await waitFor(() => expect(view.getByText("20 mm")).toBeTruthy());
+  await waitFor(() => expect(view.getByText("slot · 20 mm")).toBeTruthy());
   fireEvent.click(view.getByRole("button", { name: "Undo" }));
-  await waitFor(() => expect(view.getByText("15 mm")).toBeTruthy());
+  await waitFor(() => expect(view.getByText("slot · 15 mm")).toBeTruthy());
   fireEvent.click(view.getByRole("button", { name: "Redo" }));
-  await waitFor(() => expect(view.getByText("20 mm")).toBeTruthy());
+  await waitFor(() => expect(view.getByText("slot · 20 mm")).toBeTruthy());
 });
 
 test("Shift+H and the button hide and show the panel", async () => {
@@ -123,13 +136,16 @@ test.each([
 ])("a design that needs a newer version for %p can only be viewed", async (newer, reason) => {
   const file = await needing(...newer);
   if (!file) throw new Error("Too large");
-  const { view } = await edit(file);
+  const { editor, view } = await edit(file);
   await waitFor(() => expect(view.getByRole("note")).toBeTruthy());
   expect(within(view.getByRole("note")).getByText(reason)).toBeTruthy();
   expect(view.getByText("View only")).toBeTruthy();
   expect(view.getByText("From this device")).toBeTruthy();
   expect(view.queryByRole("button", { name: "Undo" })).toBeNull();
-  expect(view.getByText("15 mm")).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: "Manage sizes" }));
+  await editor.updateComplete;
+  expect(view.getByText("slot · 15 mm")).toBeTruthy();
+  expect(view.queryByRole("button", { name: "Add size" })).toBeNull();
 });
 
 test("a newer format does not claim that the design has no steps", async () => {

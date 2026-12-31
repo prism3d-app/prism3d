@@ -90,9 +90,12 @@ test("Stop keeps the change and marks the model out of date until Update", async
   await view.findByRole("heading", { name: "Out of date" });
   const update = view.getByRole("button", { name: "Update" });
   await waitFor(() => expect(document.activeElement === update).toBe(true));
-  expect(view.getByText("20 mm")).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: "Manage sizes" }));
+  await view.findByText("slot · 20 mm");
+  fireEvent.click(within(view.getByRole("region", { name: "Sizes" })).getByRole("button", { name: "Close" }));
   engine()?.resolve(new OtherEngine());
   await design.pack();
+  update.focus();
   fireEvent.click(update);
   await waitFor(() => expect(view.queryAllByText("1 body")).toHaveLength(1));
   expect(card()).toBeNull();
@@ -110,7 +113,8 @@ test("Undo in the message puts back the last change", async () => {
   await slow();
   await view.findByRole("button", { name: "Stop" });
   fireEvent.click(within(card() ?? document.body).getByRole("button", { name: "Undo" }));
-  await view.findByText("15 mm");
+  fireEvent.click(view.getByRole("button", { name: "Manage sizes" }));
+  await view.findByText("slot · 15 mm");
   design.close();
 });
 

@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { Design } from "../../../apps/cad/web/src/design/design";
 import { writePackage } from "../../../apps/cad/web/src/package/package";
+import { expectListedSize } from "../../cad-named-sizes";
 import { userSession } from "../session";
 
 test.beforeEach(({ page }) => userSession(page));
@@ -33,7 +34,7 @@ test("a design file from this device opens in the editor", async ({ page }) => {
   await page.goto("/workspace/cad");
   await choose(page, "From this device", await cadFile("Sensor case.cad", sized));
   await expect(page.getByText("Sensor case", { exact: true })).toBeVisible();
-  await expect(page.getByRole("listitem").filter({ hasText: "wall" })).toContainText("2 mm");
+  await expectListedSize(page, "wall", "2 mm");
   await expect(page.getByRole("region", { name: "Design", exact: true })).toHaveAttribute("aria-busy", "false");
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.getByRole("note")).toHaveCount(0);

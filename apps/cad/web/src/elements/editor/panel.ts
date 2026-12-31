@@ -63,6 +63,7 @@ function section(title: string, rows: readonly TemplateResult[], empty: string, 
 interface PanelOptions {
   readonly repair: FaceRepair;
   readonly modeling: boolean;
+  readonly sizes: TemplateResult;
   readonly edit: (step: Step) => (() => void) | undefined;
   readonly changed: () => void;
 }
@@ -80,7 +81,7 @@ function stepDetail(step: Step, { agentEdited }: OpenDesign["shown"]["state"]) {
 }
 
 /** The sizes, steps and bodies of the design, each in a section that folds. */
-export function panel(open: OpenDesign, tree: BodyTree, { repair, modeling, edit, changed }: PanelOptions) {
+export function panel(open: OpenDesign, tree: BodyTree, { repair, modeling, sizes, edit, changed }: PanelOptions) {
   const { shown, sketches } = open;
   const preview = repair.drawing;
   const bodies = tree.rows(
@@ -98,11 +99,7 @@ export function panel(open: OpenDesign, tree: BodyTree, { repair, modeling, edit
       ${
         isKnown
           ? [
-              section(
-                "Sizes",
-                design.parameters.map(({ name, value }) => row({ name, value })),
-                "No sizes yet",
-              ),
+              sizes,
               section(
                 "Steps",
                 design.steps.map((step, at) =>

@@ -122,11 +122,11 @@ export class CadSketch {
     this.#begin(mode.open, emptySketch("rectangle", plane, face), faceOutline(mode.choice));
   };
 
-  edit = (step: Step) => {
+  edit = (step: Step, focus?: string) => {
     const input = sketchInputOf(step);
     const open = this.host.design;
     if (!input || !available(open) || !this.canStart()) return;
-    this.#begin(open, input, undefined, step);
+    this.#begin(open, input, undefined, step, focus);
   };
 
   canEdit = (step: Step) => !!sketchInputOf(step) && available(this.host.design) && this.canStart();
@@ -137,9 +137,9 @@ export class CadSketch {
     if (next) this.#show(next.mode, next.focus);
   };
 
-  #begin(open: OpenDesign, input: SketchInput, outline?: FaceOutline, step?: Step) {
-    const { mode, focus } = drawing(open, input, outline, step);
-    this.#show(mode, focus);
+  #begin(open: OpenDesign, input: SketchInput, outline?: FaceOutline, step?: Step, focus?: string) {
+    const placed = drawing(open, input, outline, step);
+    this.#show(placed.mode, focus ?? placed.focus);
   }
 
   cancel = () => {

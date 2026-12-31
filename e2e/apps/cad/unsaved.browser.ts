@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectListedSize } from "../../cad-named-sizes";
 import { changeAndClose, signIn, unsaved } from "./unsaved";
 
 test("a changed design is offered after a reload, opens as it was, and is only the maker's", async ({ page }) => {
@@ -13,7 +14,7 @@ test("a changed design is offered after a reload, opens as it was, and is only t
   await expect(unsaved(page)).toContainText("just now");
   await page.reload();
   await page.getByRole("button", { name: "Open Cable guide" }).click();
-  await expect(page.getByRole("listitem").filter({ hasText: "wall" })).toContainText("2 mm");
+  await expectListedSize(page, "wall", "2 mm");
   await expect(page.getByText("Only in this browser", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Open…" }).click();
   await expect(unsaved(page).getByRole("listitem")).toHaveCount(1);

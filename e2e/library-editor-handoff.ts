@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
 import { strToU8, zipSync } from "fflate";
+import { expectListedSize } from "./cad-named-sizes";
 import { startBlankDesign } from "./cad-page";
 import { clipFile, importClip, originalLink } from "./projects-owner-files";
 import { workspaceLink } from "./shell-navigation";
@@ -144,8 +145,7 @@ async function opensEarlierAndReturns(page: Page, editor: Editor) {
   await openRevision(page, handoff, 200, confirm);
   if (editor === "CAD") {
     await expect(page.getByRole("region", { name: "Design", exact: true })).toHaveAttribute("aria-busy", "false");
-    const wall = page.getByRole("listitem").filter({ has: page.getByText("wall", { exact: true }) });
-    await expect(wall.getByText("2 mm", { exact: true })).toBeVisible();
+    await expectListedSize(page, "wall", "2 mm");
   } else {
     await expectClipWidth(page, 10);
   }

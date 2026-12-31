@@ -1,10 +1,13 @@
 import type { ViewBody } from "@prism3d/shared/viewport";
 import type { ViewportView } from "@prism3d/shared/viewport-view";
 import type { Step } from "../../design/design";
+import { sketchInputOf } from "../../sketch/sketch";
 import type { CadEditor } from "./editor";
 import { CadExtrude } from "./extrude";
 import { CadRevolve } from "./revolve";
+import type { SizeDestination } from "./sizes-card";
 import { CadSketch } from "./sketch";
+import { editableSizeField } from "./sketch-controls";
 
 /** Only one of the sketch and solid tools can own temporary editor interaction. */
 export class ModelTools {
@@ -63,4 +66,26 @@ export class ModelTools {
     if (this.revolve.canEdit(step)) return () => this.revolve.edit(step);
     return undefined;
   };
+
+  formulaDestination(step: Step, field: string, back: () => void): SizeDestination {
+    if (step.type === "extrude" && field === "input.distance")
+      return destination("Depth", this.extrude.canEdit(step), () => this.extrude.edit(step, back));
+    if (step.type === "revolve" && field === "input.angle")
+      return destination("Angle", this.revolve.canEdit(step), () => this.revolve.edit(step));
+    return this.#sketchDestination(step, field);
+  }
+
+  #sketchDestination(step: Step, field: string): SizeDestination {
+    const sketch = sketchInputOf(step);
+    if (sketch && sketch.shape !== "line" && sketch.shape !== "path") {
+      const size = editableSizeField(sketch, field);
+      if (size) return destination(size.label, this.sketch.canEdit(step), () => this.sketch.edit(step, size.selector));
+    }
+    // An exact saved path is more useful than a button that opens the wrong control.
+    return { label: field };
+  }
+}
+
+function destination(label: string, editable: boolean, open: () => void): SizeDestination {
+  return editable ? { label, open } : { label };
 }
