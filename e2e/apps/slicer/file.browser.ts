@@ -228,6 +228,7 @@ for (const [width, height] of workspaces) {
 
   test(`an omitted 3MF face marks the part until file replacement at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height });
+    await page.emulateMedia({ colorScheme: width > 1000 ? "light" : "dark" });
     await openKit(page, { extraFaces: '<triangle v1="0" v2="0" v3="2"/>' });
     const warning = warningPrompt(page);
     await expect(warning.locator('[data-notice="collapsed"]').getByText("3D/main.model")).toBeInViewport();

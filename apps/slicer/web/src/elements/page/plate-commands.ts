@@ -69,6 +69,7 @@ export class PlateCommands {
     const type = historyKey(event);
     if (!type) return false;
     event.preventDefault();
+    this.menus.close();
     this.model.command({ type });
     return true;
   }

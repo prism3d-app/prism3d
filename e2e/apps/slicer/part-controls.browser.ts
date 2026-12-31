@@ -15,8 +15,9 @@ endsolid`;
   return { name, mimeType: "model/stl", buffer: Buffer.from(mesh) };
 }
 
-test("plate and part overflow share an anchored hover menu without moving keyboard focus", async ({ page }) => {
+test("plate and part overflow share an anchored hover menu without moving keyboard focus", async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 800 });
+  await page.emulateMedia({ colorScheme: "dark" });
   await userSession(page);
   await page.goto("/workspace/slicer");
   await page.getByLabel("Device file").setInputFiles(file("Clip.stl", 0));
@@ -39,8 +40,12 @@ test("plate and part overflow share an anchored hover menu without moving keyboa
   expect(partAt.x).toBeCloseTo(plateAt.x, 0);
   expect(partAt.y).toBeCloseTo(triggerAt.y, 0);
   const copy = partMenu.getByRole("menuitem", { name: "Copy…" });
+  const color = await copy.evaluate((item) => getComputedStyle(item).color);
+  await expect(copy).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await copy.hover();
   await expect(selection).toBeFocused();
+  await expect(copy).toHaveCSS("color", color);
+  await page.screenshot({ path: info.outputPath("part-menu-dark.png") });
   await copy.click();
   await expect(page.getByRole("dialog", { name: "Copy parts" })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -54,6 +59,24 @@ test("plate and part overflow share an anchored hover menu without moving keyboa
   await expect(plateMenu).toBeVisible();
   await page.mouse.move(10, 10);
   await expect(plateMenu).toBeHidden();
+});
+
+test.describe("touch overflow menus", () => {
+  test.use({ hasTouch: true, colorScheme: "light", viewport: { width: 956, height: 720 } });
+
+  test("tap opens and dismisses the inline part menu", async ({ page }, info) => {
+    await userSession(page);
+    await page.goto("/workspace/slicer");
+    await page.getByLabel("Device file").setInputFiles(file("Clip.stl", 0));
+    const trigger = page.getByRole("button", { name: "Actions for Clip.stl" });
+    const menu = page.getByRole("menu", { name: "Actions for Clip.stl" });
+    await trigger.tap();
+    await expect(menu).toBeInViewport();
+    await expect(menu.getByRole("menuitem", { name: "Move to another plate…" })).toBeDisabled();
+    await page.screenshot({ path: info.outputPath("part-menu-light.png") });
+    await trigger.tap();
+    await expect(menu).toBeHidden();
+  });
 });
 
 test("add, move, remove and undo affect the chosen occurrences on the real editor", async ({ page }) => {

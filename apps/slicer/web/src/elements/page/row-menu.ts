@@ -61,7 +61,9 @@ export class RowMenu {
   }
 
   escape(event: KeyboardEvent) {
-    if (event.key !== "Escape" || event.defaultPrevented || !this.close(true)) return false;
+    const open = this.#open;
+    if (event.key !== "Escape" || event.defaultPrevented || !open) return false;
+    this.close(open.pinned);
     event.preventDefault();
     return true;
   }
