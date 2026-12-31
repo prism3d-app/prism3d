@@ -4,6 +4,7 @@ import type { compareDesignCandidate } from "../../operations/compare-design";
 
 export type Comparison = Awaited<ReturnType<typeof compareDesignCandidate>>;
 export type Report = Extract<ReturnType<Extract<Comparison, { ok: true }>["current"]>, { ok: true }>;
+export type ComparisonRefusal = Pick<Extract<Comparison, { ok: false }>, "reason"> & { readonly reference?: string };
 
 export interface BuildOption {
   readonly id: string;

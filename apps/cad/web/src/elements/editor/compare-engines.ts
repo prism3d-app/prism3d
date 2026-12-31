@@ -1,8 +1,8 @@
 import { fitsScene } from "@prism3d/shared/viewport";
 import { html, nothing, type ReactiveController, type ReactiveControllerHost } from "lit";
 import type { OpenDesign } from "../../open/open-design";
-import { compared, engineChoices } from "./compare-view";
-import type { BuildOption, Comparison, EngineChoices, EngineComparison } from "./engine-comparison";
+import { compared, engineChoices, recovery } from "./compare-view";
+import type { BuildOption, Comparison, ComparisonRefusal, EngineChoices, EngineComparison } from "./engine-comparison";
 import "./compare-engines.css";
 
 interface Host extends HTMLElement, ReactiveControllerHost {
@@ -10,14 +10,12 @@ interface Host extends HTMLElement, ReactiveControllerHost {
   readonly engineComparison?: EngineComparison | undefined;
 }
 
-type Refused = Extract<Comparison, { ok: false }>;
-type Refusal = Pick<Refused, "reason"> & { readonly reference?: string };
 type Success = Extract<Comparison, { ok: true }>;
 type Result = Awaited<ReturnType<EngineComparison["compare"]>>;
 
 type Phase =
   | { readonly status: "choices" | "running" | "adopting" }
-  | { readonly status: "refused"; readonly refusal: Refusal }
+  | { readonly status: "refused"; readonly refusal: ComparisonRefusal }
   | { readonly status: "result"; readonly report: Success; readonly preview: Result["preview"] };
 
 interface Visit {
@@ -30,17 +28,6 @@ interface Visit {
   phase: Phase;
   next: boolean;
 }
-
-const reasons: Partial<Record<Refused["reason"], string>> = {
-  "missing-reference": "A picked edge or face is missing.",
-  "ambiguous-reference": "A picked edge or face is ambiguous.",
-  "split-reference": "A picked edge or face has split.",
-  limit: "The comparison ran out of memory.",
-  timeout: "The comparison took too long.",
-  withdrawn: "The new engine was withdrawn.",
-  cancelled: "Comparison cancelled.",
-  stale: "Your design changed. Compare again before you switch.",
-};
 
 export class CompareEngines implements ReactiveController {
   #visit: Visit | undefined;
@@ -153,6 +140,10 @@ export class CompareEngines implements ReactiveController {
       .compare(visit.design, visit.choices, build, attempt.signal)
       .catch((): Result => ({ report: { ok: false, reason: "failed" } }));
     if (!this.#live(visit) || attempt.signal.aborted) return;
+    this.#finish(visit, result);
+  }
+
+  #finish(visit: Visit, result: Result) {
     if (!result.report.ok) return this.#refuse(visit, result.report);
     visit.next = true;
     const preview = result.preview && fitsScene(result.preview) ? result.preview : undefined;
@@ -160,7 +151,7 @@ export class CompareEngines implements ReactiveController {
     this.#changed(true);
   }
 
-  #refuse(visit: Visit, refusal: Refusal) {
+  #refuse(visit: Visit, refusal: ComparisonRefusal) {
     if (!this.#live(visit)) return;
     visit.phase = { status: "refused", refusal };
     this.#changed(true);
@@ -222,19 +213,9 @@ export class CompareEngines implements ReactiveController {
     }
   }
 
-  #recovery(visit: Visit, { reason, reference }: Refusal) {
+  #recovery(visit: Visit, refusal: ComparisonRefusal) {
     const choice = visit.selected;
-    return html`<p role="alert">${reasons[reason] ?? "The copy could not be built."}</p>
-      ${reference ? html`<p>Required reference: ${reference}</p>` : nothing}
-      ${
-        reason === "withdrawn"
-          ? html`<button type="button" data-action="primary" @click=${() => this.#keep(visit)}>Choose another</button>`
-          : choice
-            ? html`<button type="button" data-action="primary"
-        @click=${() => void this.#compare(visit, choice)}>${reason === "stale" ? "Compare again" : "Try again"}</button>`
-            : nothing
-      }
-      <button type="button" data-action="secondary" @click=${() => this.#keep(visit)}>Keep current</button>`;
+    return recovery(refusal, () => this.#keep(visit), choice && (() => void this.#compare(visit, choice)));
   }
 
   render() {

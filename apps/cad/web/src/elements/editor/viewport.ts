@@ -96,12 +96,13 @@ export class CadViewport implements ReactiveController {
   #update(view: ViewportView, design: OpenDesign) {
     this.#insets();
     const { extruding, sketching } = this.host;
-    const modeling = extruding || sketching;
     const preview = this.host.showingEnginePreview;
-    view.bodies = this.#sceneBodies(this.host.viewBodies, this.#sketches(design, modeling || preview));
-    view.tools = modeling || preview ? undefined : this.inspection.tools;
-    view.boxSelection = !modeling && !preview && !this.repair.phase && !this.measure.active;
-    view.partContext = !modeling && !preview && !this.repair.phase;
+    const temporary = extruding || sketching || preview;
+    const choosingParts = !temporary && !this.repair.phase;
+    view.bodies = this.#sceneBodies(this.host.viewBodies, this.#sketches(design, temporary));
+    view.tools = temporary ? undefined : this.inspection.tools;
+    view.boxSelection = choosingParts && !this.measure.active;
+    view.partContext = choosingParts;
     view.appearance = this.inspection.appearance;
     view.toolPanel = this.measure.panel;
     if (this.#needsFit(view, extruding)) this.#fit(view, design);

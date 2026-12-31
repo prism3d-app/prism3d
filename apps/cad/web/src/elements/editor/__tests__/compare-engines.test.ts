@@ -112,7 +112,7 @@ test("a compatible result previews independently and requires one explicit edit"
   await editor.updateComplete;
   expect(editor.showingEnginePreview).toBe(true);
   fireEvent.click(use);
-  await waitFor(() => expect(view.queryByRole("complementary", { name: "Compare engines" })).toBeNull());
+  await waitFor(() => expect(Boolean(view.queryByRole("complementary", { name: "Compare engines" }))).toBe(false));
   expect(design.shown.state.number).toBe(before + 1);
   expect(document.activeElement).toBe(more);
   expect(adoptedCount).toBe(1);

@@ -1,5 +1,25 @@
 import { html, nothing } from "lit";
-import type { BuildOption, EngineChoices, Report } from "./engine-comparison";
+import type { BuildOption, ComparisonRefusal, EngineChoices, Report } from "./engine-comparison";
+
+const reasons: Partial<Record<ComparisonRefusal["reason"], string>> = {
+  "missing-reference": "A picked edge or face is missing.",
+  "ambiguous-reference": "A picked edge or face is ambiguous.",
+  "split-reference": "A picked edge or face has split.",
+  limit: "The comparison ran out of memory.",
+  timeout: "The comparison took too long.",
+  withdrawn: "The new engine was withdrawn.",
+  cancelled: "Comparison cancelled.",
+  stale: "Your design changed. Compare again before you switch.",
+};
+
+export function recovery({ reason, reference }: ComparisonRefusal, keep: () => void, retry?: () => void) {
+  const again = reason === "withdrawn" ? keep : retry;
+  const label = reason === "withdrawn" ? "Choose another" : reason === "stale" ? "Compare again" : "Try again";
+  return html`<p role="alert">${reasons[reason] ?? "The copy could not be built."}</p>
+    ${reference ? html`<p>Required reference: ${reference}</p>` : nothing}
+    ${again ? html`<button type="button" data-action="primary" @click=${again}>${label}</button>` : nothing}
+    <button type="button" data-action="secondary" @click=${keep}>Keep current</button>`;
+}
 
 export function engineChoices(choices: EngineChoices, choose: (option: BuildOption) => void, close: () => void) {
   return html`<p>Saved with this design. Changing your settings never changes it.</p>
