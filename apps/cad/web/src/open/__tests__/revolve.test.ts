@@ -170,3 +170,39 @@ test("refuses a curved named edge rather than using its chord", async () => {
     model.close();
   }
 });
+
+test("does not silently use an outline edge when an axis item is ambiguous", async () => {
+  const axisGuide = { id: "left", startX: "0 mm", startY: "0 mm", endX: "0 mm", endY: "2 mm" };
+  const model = opened({ ...setup, steps: [{ ...sketch, input: { ...sketch.input, construction: [axisGuide] } }] });
+  try {
+    await visible(model, 1, []);
+    const axis = { kind: "item", step: sketch.id, item: "left" };
+    expect(await model.run({ ...add, input: { ...input, axis } })).toMatchObject({ ok: true });
+    await waitFor(() =>
+      expect(model.shown.failures.get("s_revolve")).toEqual({ reason: "ambiguous", field: "input.axis" }),
+    );
+  } finally {
+    model.close();
+  }
+});
+
+test("refuses a named curved sketch item as an axis without changing the current design", async () => {
+  const circular: Step = {
+    ...sketch,
+    id: "s_round",
+    version: 2,
+    input: { shape: "circle", plane: "xy", x: "1 mm", y: "1 mm", diameter: "2 mm" },
+  };
+  const model = opened({ ...setup, steps: [sketch, circular, unrelated] });
+  try {
+    await visible(model, 1, names.slice(0, 1));
+    const axis = { kind: "item", step: circular.id, item: "rim" };
+    expect(await model.run({ ...add, input: { ...input, axis } })).toMatchObject({ ok: true });
+    await waitFor(() =>
+      expect(model.shown.failures.get("s_revolve")).toEqual({ reason: "impossible", items: ["rim"] }),
+    );
+    expect(await volume(model, 1, names[0])).toBeCloseTo(24, 6);
+  } finally {
+    model.close();
+  }
+});

@@ -28,13 +28,14 @@ function forward(from: Point, to: Point) {
   return true;
 }
 
-function axisOf(site: Site, axis: AxisReference): StraightEdge {
-  if (axis.kind === "edge") {
-    const curve = site.edge(axis);
-    if (curve?.kind !== "line") throw new EngineFailure("impossible");
-    const { from, to } = curve;
-    return forward(from, to) ? curve : { kind: "line", from: to, to: from };
-  }
+function modelAxis(site: Site, axis: Extract<AxisReference, { kind: "edge" }>): StraightEdge {
+  const curve = site.edge(axis);
+  if (curve?.kind !== "line") throw new EngineFailure("impossible");
+  const { from, to } = curve;
+  return forward(from, to) ? curve : { kind: "line", from: to, to: from };
+}
+
+function sketchAxis(site: Site, axis: Extract<AxisReference, { kind: "item" }>): StraightEdge {
   const sketch = site.sketch(axis);
   const curves = [
     ...sketch.curves.filter(({ item }) => !sketch.authored || sketch.authored.has(item)),
@@ -52,7 +53,8 @@ export const revolveStep = buildStep({
   fields,
   run({ profile, axis, angle }, site) {
     const sketch = site.sketch(profile);
-    const body = site.engine.revolve(site.step, sketch, axisOf(site, axis), angle);
+    const line = axis.kind === "edge" ? modelAxis(site, axis) : sketchAxis(site, axis);
+    const body = site.engine.revolve(site.step, sketch, line, angle);
     return { bodies: new Map(site.bodies).set(`${site.step}/1`, body) };
   },
 });

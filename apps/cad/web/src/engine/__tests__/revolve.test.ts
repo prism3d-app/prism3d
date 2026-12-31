@@ -40,6 +40,21 @@ test("preserves the selected direction on a translated sketch plane", () => {
   }
 });
 
+test("sweeps around a named direction in the sketch's own tilted frame", () => {
+  const profile: Profile = {
+    ...ring,
+    frame: { origin: [20, -10, 5], right: [0, 0, -1], up: [0, 1, 0], normal: [1, 0, 0] },
+  };
+  const moving: StraightEdge = { kind: "line", from: [20, -9, 5], to: [20, -7, 5] };
+  const body = engine.revolve("s_sweep", profile, moving, 90);
+  try {
+    expect(engine.volume(body)).toBeCloseTo(39 * Math.PI, 6);
+    expect(engine.centre(body)[0]).toBeLessThan(20);
+  } finally {
+    engine.release(body);
+  }
+});
+
 test("a profile edge lying on the axis creates a cylinder without a phantom wall", () => {
   const body = engine.revolve("s_sweep", ring, { kind: "line", from: [5, 0, 0], to: [5, 1, 0] }, 360);
   try {
@@ -86,4 +101,24 @@ test("rejects crossings inside circles, arcs and Béziers, not just line endpoin
     rectangle({ x: -1, y: 2, width: 3, depth: 4 }),
   ];
   for (const profile of profiles) expect(() => engine.revolve("s_sweep", profile, axis, 90)).toThrow(EngineFailure);
+});
+
+test("uses the exact Bézier even when a control point crosses the axis", () => {
+  const curve = {
+    kind: "bezier",
+    item: "curved",
+    from: [2, 3],
+    to: [2, -3],
+    handles: [
+      [-1, 3],
+      [2, -3],
+    ],
+  } as const;
+  const closing = { kind: "line", item: "chord", from: curve.to, to: curve.from } as const;
+  const body = engine.revolve("s_sweep", { ...ring, curves: [curve, closing] }, axis, 90);
+  try {
+    expect(engine.volume(body)).toBeGreaterThan(0);
+  } finally {
+    engine.release(body);
+  }
 });
