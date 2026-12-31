@@ -201,7 +201,7 @@ test("a reopened extrusion retains both formula inputs and rebuilds a true circu
     const [sketch, extrude] = reading.shown.state.design.steps;
     expect(sketch).toMatchObject({ version: 16, input: CIRCLE });
     if (!extrude) throw new Error("Expected a saved extrusion");
-    expect(extrude).toMatchObject({ id: "s_solid", type: "extrude", version: 4 });
+    expect(extrude).toMatchObject({ id: "s_solid", type: "extrude", version: 5 });
     expect(extrudeInputOf(extrude)).toEqual(EXTRUDE);
     const measured = await reading.measure(1, [{ body: "s_solid/1", kind: "body", index: 0 }]);
     if (measured?.kind !== "body") throw new Error("Expected a body");

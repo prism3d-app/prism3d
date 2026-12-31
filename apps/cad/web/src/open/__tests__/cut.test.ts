@@ -42,7 +42,7 @@ test("a cut preserves the target name and solid ID through undo, redo and native
     reopened = copy;
     await view(copy, 1);
     expect(await volume(copy, 1)).toBeCloseTo(5500, 6);
-    expect(copy.shown.state.design.steps[3]).toMatchObject({ id: "s_cutout", version: 4, input: cut().input });
+    expect(copy.shown.state.design.steps[3]).toMatchObject({ id: "s_cutout", version: 5, input: cut().input });
   } finally {
     reopened?.close();
     open.close();

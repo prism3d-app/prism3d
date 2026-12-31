@@ -6,6 +6,7 @@ import { type Reference, readReference } from "../design/references";
 import { readStepInput, type StepType } from "../design/step-types";
 import { type Body, type Engine, EngineFailure, type Profile } from "../engine/engine";
 import { buildStep, type Site } from "./build-step";
+import { extrudeEndFace } from "./face-end";
 import { type Failure, StepFailure } from "./failure";
 import { throughDistance } from "./through";
 
@@ -77,14 +78,13 @@ export function cutTool(
   return typeof distance === "number" ? extrusionSolid(engine, step, profile, distance, reverse) : distance;
 }
 
-function runExtrusion(
+function makeExtrusion(
   site: Site,
-  profile: ExtrudeInput["profile"],
+  sketch: Profile,
   distance: number | "through",
   target?: CutInput["target"],
   reverse?: boolean,
 ) {
-  const sketch = site.sketch(profile);
   if (target) {
     const original = site.body(target);
     const tool = cutTool(site.engine, site.step, sketch, original, distance, reverse);
@@ -95,6 +95,14 @@ function runExtrusion(
   const body = extrusionSolid(site.engine, site.step, sketch, distance);
   return { bodies: new Map(site.bodies).set(`${site.step}/1`, body) };
 }
+
+const runExtrusion = (
+  site: Site,
+  profile: ExtrudeInput["profile"],
+  distance: number | "through",
+  target?: CutInput["target"],
+  reverse?: boolean,
+) => makeExtrusion(site, site.sketch(profile), distance, target, reverse);
 
 export const extrudeStep = buildStep({
   type: "extrude",
@@ -140,7 +148,14 @@ const endExtrusionStep = buildStep({
   },
 });
 
-export const extrusionSteps = [extrudeStep, targetExtrusionStep, directionalExtrusionStep, endExtrusionStep] as const;
+export const faceExtrusionStep = extrudeEndFace(makeExtrusion);
+export const extrusionSteps = [
+  extrudeStep,
+  targetExtrusionStep,
+  directionalExtrusionStep,
+  endExtrusionStep,
+  faceExtrusionStep,
+] as const;
 
 export const throughCutVersion = endExtrusionStep.version;
 

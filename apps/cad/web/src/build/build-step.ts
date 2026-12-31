@@ -2,7 +2,7 @@ import type { FileDigest } from "@prism3d/shared/cad";
 import type { Field, Fields, Input } from "../design/fields";
 import type { EdgeReference, FaceReference, PartReference, Reference } from "../design/references";
 import type { StepType } from "../design/step-types";
-import type { Body, Curve, EdgeCurve, Engine, FaceFrame, Plane, Profile } from "../engine/engine";
+import type { Body, Curve, EdgeCurve, Engine, FaceFrame, FlatFace, Plane, Profile } from "../engine/engine";
 import type { LineCurve } from "../engine/profile";
 
 type ValueOf<F extends Field> = F extends { readonly kind: "formula" }
@@ -58,6 +58,7 @@ export interface Site {
   find(reference: PartReference): { readonly body: string; readonly index: number };
   /** The exact shape of an edge, or nothing when it is neither straight nor part of a circle. */
   edge(reference: EdgeReference): EdgeCurve | undefined;
+  flatFace(reference: FaceReference): FlatFace | undefined;
   frame(reference: FaceReference, plane: Plane): { readonly frame: FaceFrame; readonly support: string };
 }
 

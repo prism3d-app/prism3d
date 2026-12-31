@@ -49,6 +49,12 @@ function reasonOf(step: Step, failure: Failure): string {
       return failure.problem === "not-planar"
         ? "This sketch’s face is no longer flat."
         : "This sketch’s plane can’t keep its direction on that face.";
+    case "extrude-end-face":
+      return {
+        "not-planar": "The end face is not flat.",
+        "not-parallel": "The end face is not parallel to the sketch.",
+        "not-ahead": "The end face is not ahead of the sketch in this direction.",
+      }[failure.problem];
     case "projection":
       return "A projected edge can’t be drawn on this sketch’s plane.";
     case "cut":

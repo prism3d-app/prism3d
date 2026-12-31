@@ -52,6 +52,11 @@ test.each<[Step, Failure, string]>([
     "This cut would split the body. Change the profile or depth to leave one solid.",
   ],
   [cut, { reason: "cut", outcome: "no-material" }, "This cut would not remove material from the chosen body."],
+  [
+    cut,
+    { reason: "extrude-end-face", field: "input.endFace", problem: "not-parallel" },
+    "The end face is not parallel to the sketch.",
+  ],
   [round, { reason: "attachment", problem: "missing" }, "The original STEP file is missing."],
   [round, { reason: "attachment", problem: "capacity" }, "The STEP file is too large or complex to build."],
   [round, { reason: "attachment", problem: "no-solids" }, "The STEP file contains no solids."],

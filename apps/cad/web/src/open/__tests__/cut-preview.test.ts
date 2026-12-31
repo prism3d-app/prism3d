@@ -87,7 +87,7 @@ test.each([
       kind: "body",
       volumeMm3: expect.closeTo(5800, 6),
     });
-    expect(open.shown.state.design.steps[3]).toMatchObject({ version: 4, input: reverse });
+    expect(open.shown.state.design.steps[3]).toMatchObject({ version: 5, input: reverse });
   } finally {
     open.close();
   }
@@ -135,7 +135,7 @@ test("through all reevaluates the supporting solid before the cut, not a saved d
       value: [],
     });
     await view(open, 3);
-    expect(open.shown.state.design.steps[3]).toMatchObject({ version: 4, input: through });
+    expect(open.shown.state.design.steps[3]).toMatchObject({ version: 5, input: through });
     const restored = meshes(await open.previewCut(3, through, command.id));
     expect(restored.map(({ mesh }) => meshVolume(mesh))).toEqual([expect.closeTo(13200, 6), expect.closeTo(1100, 6)]);
     expect(await open.measure(3, [{ body, kind: "body", index: 0 }])).toMatchObject({

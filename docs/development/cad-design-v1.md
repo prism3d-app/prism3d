@@ -498,6 +498,12 @@ or editing an existing operation uses its saved direction, including the forward
 and v2. It does not guess the side from which preview happens to remove material.
 
 Version 4 accepts `end: "through"` instead of `distance` for a cut with an explicit `target`.
+Version 5 also accepts `end: "face"` and `endFace`, instead of `distance`, for a new body
+or a cut. `endFace` is an exact named face in the steps before the extrusion and is independent
+of the cut's `target`. The face must be flat, parallel to the solved sketch plane, and ahead
+in the signed extrusion direction. The whole face plane defines the end, not the bounded face
+patch. Rebuild recomputes the extent; missing, ambiguous and unsuitable faces are refused
+without reusing the old extent or reversing direction. Existing cut refusals still apply.
 It keeps the same direction rule. Preview and rebuild project the target's exact pre-cut bounding
 box onto the requested direction and run a prism from the sketch plane past the farthest possible
 point. The projection bounds the tool; only the exact solid intersection is removed. The derived
