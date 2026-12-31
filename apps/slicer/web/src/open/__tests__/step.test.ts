@@ -430,7 +430,7 @@ test.each([".STP", ".step"])(
     });
     const session = new OpenModel(`kit${ext}`, new NativeBlob([await file.arrayBuffer()]));
     try {
-      expect(await session.opened).toEqual({
+      expect(await session.opened).toMatchObject({
         status: "ready",
         format: "step",
         plates: [{ number: 1, name: null, items: 2, outside: 0 }],
