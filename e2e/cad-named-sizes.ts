@@ -36,6 +36,11 @@ export async function showSizes(page: Page) {
   return sizes;
 }
 
+export async function expectListedSize(page: Page, name: string, value: string) {
+  const sizes = await showSizes(page);
+  await expect(sizes.getByText(`${name} · ${value}`, { exact: true })).toBeVisible();
+}
+
 export async function editSize(page: Page, name: string) {
   await sizeRow(await showSizes(page), name).click();
   const edit = sizeCard(page, "Edit size");
