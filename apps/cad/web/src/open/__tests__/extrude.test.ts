@@ -179,7 +179,7 @@ test("a preview that arrives after another design state opens is discarded", asy
   const delay = (event: Event) => {
     if (!(event instanceof MessageEvent)) return;
     const data: unknown = event.data;
-    if (!isRecord(data) || data["type"] !== "extrude-preview-drawn") return;
+    if (!isRecord(data) || data["type"] !== "solid-preview-drawn") return;
     event.stopImmediatePropagation();
     worker.removeEventListener("message", delay);
     held.resolve(() => worker.dispatchEvent(new MessageEvent("message", { data })));

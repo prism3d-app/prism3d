@@ -1,4 +1,5 @@
 import { beforeEach, expect, test } from "bun:test";
+import { isRecord } from "@prism3d/shared/cad/shape";
 import { waitFor } from "@testing-library/dom";
 import { OtherEngine } from "../../build/__tests__/steps";
 import type { RevolveInput } from "../../build/revolve";
@@ -6,6 +7,7 @@ import { type Design, EMPTY_DESIGN, type Step } from "../../design/design";
 import { freshStorage } from "../../drafts/__tests__/fresh";
 import { readPackage } from "../../package/package";
 import { STEP_TYPES } from "../../step-types";
+import { DrawStore } from "../drawing";
 import { OpenDesign } from "../open-design";
 import { LocalWorker } from "./workers";
 
@@ -49,8 +51,8 @@ const setup = {
 };
 const add = { type: "step.add", id: "s_revolve", step: "revolve", name: "Revolve 1", input };
 const names = [`${unrelated.id}/1`, "s_revolve/1"];
-const opened = (source: Design | Blob = setup) =>
-  new OpenDesign("Ring", source, {}, () => new LocalWorker({ start: async () => new OtherEngine() }));
+const local = (engine = new OtherEngine()) => new LocalWorker({ start: async () => engine });
+const opened = (source: Design | Blob = setup, worker = local()) => new OpenDesign("Ring", source, {}, () => worker);
 const visible = (model: OpenDesign, number: number, bodies = names) =>
   waitFor(() => expect(model.shown.view).toEqual({ number, bodies }));
 
@@ -202,6 +204,105 @@ test("refuses a named curved sketch item as an axis without changing the current
       expect(model.shown.failures.get("s_revolve")).toEqual({ reason: "impossible", items: ["rim"] }),
     );
     expect(await volume(model, 1, names[0])).toBeCloseTo(24, 6);
+  } finally {
+    model.close();
+  }
+});
+
+test("draws a disposable preview of one solid without changing history or retaining the temporary body", async () => {
+  const engine = new OtherEngine();
+  const model = opened(setup, local(engine));
+  try {
+    await visible(model, 1, names.slice(0, 1));
+    const original = model.drawing.bodies;
+    const draft = new DrawStore();
+    const packet = await model.previewRevolve(1, input);
+    if (!packet) throw new Error("Expected a Revolve preview");
+    draft.receive(packet);
+    expect(draft.status).toBe("ready");
+    expect(draft.bodies.map(({ id }) => String(id))).toEqual(["s_preview/1"]);
+    const points = draft.bodies[0]?.geometry.points ?? [];
+    const quarter = Array.from(points).filter((_, at) => at % 3 === 2);
+    expect(Math.min(...quarter)).toBeCloseTo(-8, 5);
+    expect(Math.max(...quarter)).toBeCloseTo(0, 5);
+    expect(engine.held).toBe(1);
+    expect(model.drawing.bodies).toBe(original);
+    expect(model.shown.state).toEqual({ number: 1, design: setup });
+    expect(model.shown.canUndo).toBe(false);
+    for (const angle of ["0 deg", "360.1 deg", "12 mm", "missing", "30"]) {
+      expect(await model.previewRevolve(1, { ...input, angle })).toBeUndefined();
+    }
+    expect(
+      await model.previewRevolve(1, { ...input, axis: { kind: "item", step: sketch.id, item: "lost" } }),
+    ).toBeUndefined();
+    expect(engine.held).toBe(1);
+    expect(model.drawing.bodies).toBe(original);
+  } finally {
+    model.close();
+  }
+});
+
+test("reopened Revolve previews against its own prefix after a cut removes the original model edge", async () => {
+  const cutter: Step = {
+    ...sketch,
+    id: "s_tool",
+    version: 2,
+    input: { shape: "rectangle", plane: "xy", x: "4 mm", y: "1 mm", width: "2 mm", height: "6 mm" },
+  };
+  const axis = { kind: "edge", faces: ["s_other/start", "s_other/side/left"] } as const;
+  const settings = { ...input, axis };
+  const model = opened({ ...setup, steps: [sketch, unrelated, cutter] });
+  try {
+    await visible(model, 1, names.slice(0, 1));
+    expect(await model.run({ ...add, input: settings })).toMatchObject({ ok: true });
+    await visible(model, 2);
+    expect(
+      await model.run({
+        type: "step.add",
+        step: "extrude",
+        id: "s_trim",
+        name: "Trim support",
+        input: {
+          profile: { kind: "step", step: cutter.id },
+          target: { kind: "body", body: names[0] },
+          distance: "2 mm",
+        },
+      }),
+    ).toMatchObject({ ok: true });
+    await visible(model, 3);
+    expect(await model.previewRevolve(3, settings)).toBeUndefined();
+    expect(await model.previewRevolve(3, settings, unrelated.id)).toBeUndefined();
+    expect(await model.previewRevolve(3, settings, "s_gone")).toBeUndefined();
+    expect(await model.previewRevolve(3, settings, add.id)).toMatchObject({ type: "drawn" });
+    expect(await volume(model, 3, names[0])).toBeCloseTo(16, 6);
+  } finally {
+    model.close();
+  }
+});
+
+test("discards a checked preview if the user edits before it arrives", async () => {
+  const worker = local();
+  const arrived = Promise.withResolvers<() => void>();
+  function wait(event: Event) {
+    if (!(event instanceof MessageEvent) || !isRecord(event.data) || event.data["type"] !== "solid-preview-drawn")
+      return;
+    event.stopImmediatePropagation();
+    worker.removeEventListener("message", wait);
+    arrived.resolve(() => worker.dispatchEvent(new MessageEvent("message", { data: event.data })));
+  }
+  worker.addEventListener("message", wait);
+  const model = opened(setup, worker);
+  try {
+    await visible(model, 1, names.slice(0, 1));
+    const old = model.previewRevolve(1, input);
+    const deliver = await arrived.promise;
+    const change = model.run({ type: "parameter.change", parameter: "p_turn", value: "360 deg" });
+    deliver();
+    expect(await old).toBeUndefined();
+    expect(await change).toMatchObject({ ok: true });
+    await visible(model, 2, names.slice(0, 1));
+    expect(await model.previewRevolve(1, input)).toBeUndefined();
+    expect(await model.previewRevolve(2, input)).toMatchObject({ type: "drawn" });
   } finally {
     model.close();
   }

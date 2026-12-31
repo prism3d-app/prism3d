@@ -1,6 +1,8 @@
 import type { CutInput, ExtrudeInput } from "../build/extrude";
 import type { FacePick } from "../build/face-repair";
 import type { ViewPart } from "../build/measurement";
+import type { RevolveInput } from "../build/revolve";
+import type { SolidPreview } from "../build/solid-preview";
 import type { SourceFiles } from "../design/source-files";
 import type { ExportRequest, OpenWorker } from "./open-worker";
 import { askCurrent } from "./requests";
@@ -45,15 +47,19 @@ export class DesignCommands {
       (worker) => worker.prepareFaceRepair(seen),
     );
 
-  previewExtrude = (seen: number, input: ExtrudeInput) =>
-    this.#readDrawing(
-      seen,
-      () => {
-        const shown = this.site.shown();
-        return shown.view?.number === seen && !shown.stopped;
-      },
-      (worker) => worker.previewExtrude(seen, input),
-    );
+  previewExtrude = (seen: number, input: ExtrudeInput) => this.#previewSolid(seen, { kind: "extrude", input });
+
+  previewRevolve = (seen: number, input: RevolveInput, editing?: string) =>
+    this.#previewSolid(seen, { kind: "revolve", input, editing });
+
+  #previewSolid(seen: number, request: SolidPreview) {
+    const current = () => {
+      const shown = this.site.shown();
+      const worker = this.site.worker();
+      return !!worker && !worker.isChanging && !shown.isBuilding && shown.view?.number === seen && !shown.stopped;
+    };
+    return this.#readDrawing(seen, current, (worker) => worker.previewSolid(seen, request));
+  }
 
   /** Separate mesh-only drawing: uncut target first, then the solids the cut would remove. */
   previewCut = (seen: number, input: CutInput, editing?: string) =>

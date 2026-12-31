@@ -9,8 +9,8 @@ import { freshStorage } from "../../drafts/__tests__/fresh";
 import { type Body, EngineFailure } from "../../engine/engine";
 import { readPackage, writePackage } from "../../package/package";
 import { STEP_TYPES } from "../../step-types";
-import { readCutPreview } from "../cut-preview";
-import type { CutPreview, OpenDesign } from "../open-design";
+import { type CutPreview, readCutPreview } from "../cut-preview";
+import type { OpenDesign } from "../open-design";
 import { body, cut, designWith, newOpen, plate, profile, view } from "./cut-fixture";
 import { LocalWorker } from "./workers";
 

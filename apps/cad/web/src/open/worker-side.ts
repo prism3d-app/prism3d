@@ -73,7 +73,7 @@ export class WorkerSide {
   ) {
     const session = this.#session;
     if (message.type === "measure") return this.#measure(message);
-    if (message.type === "preview-extrude") return this.#previewExtrude(message);
+    if (message.type === "preview-solid") return this.#previewSolid(message);
     if (message.type === "preview-cut") return this.#previewCut(message);
     if (message.type === "prepare-face-repair") return this.#prepareFaceRepair(message.id, message.seen);
     if (message.type === "replace-face") return this.#replaceFace(message);
@@ -109,9 +109,9 @@ export class WorkerSide {
     });
   }
 
-  #previewExtrude({ id, seen, input }: Extract<ToWorker, { type: "preview-extrude" }>) {
-    this.#sendDrawing("extrude-preview-drawn", id, () => {
-      const body = this.#session?.previewExtrude(seen, input);
+  #previewSolid({ id, seen, request }: Extract<ToWorker, { type: "preview-solid" }>) {
+    this.#sendDrawing("solid-preview-drawn", id, () => {
+      const body = this.#session?.previewSolid(seen, request);
       return body && standaloneDrawing([body]);
     });
   }

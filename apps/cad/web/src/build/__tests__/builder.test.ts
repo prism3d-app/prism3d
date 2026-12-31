@@ -157,8 +157,8 @@ describe("what the engine holds", () => {
     const { built } = await build(slotted);
     if (!built.ok) throw new Error("Expected a solid to show");
     builder.show(built.bodies);
-    const input = { profile: { kind: "step", step: "s_base" }, distance: "width / 2" };
-    const candidate = builder.previewExtrude(slotted, input);
+    const input = { profile: { kind: "step", step: "s_base" }, distance: "width / 2" } as const;
+    const candidate = builder.previewSolid(slotted, { kind: "extrude", input });
     expect(candidate?.id).toBe("s_preview/1");
     expect(engine.held).toBe(2);
     expect(builder.measure([{ body: "s_plate/1", kind: "body", index: 0 }])).toMatchObject({
