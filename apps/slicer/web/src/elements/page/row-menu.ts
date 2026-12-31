@@ -70,9 +70,9 @@ export class RowMenu {
     return true;
   }
 
-  item(label: string, act?: (opener: HTMLButtonElement) => void, danger = false) {
+  item(label: string, act?: (opener: HTMLButtonElement) => void, danger = false, shortcut?: string) {
     return html`<button type="button" class="slicer-page-row-menu-item" role="menuitem" tabindex="-1"
-      ?disabled=${!act} ?data-danger=${danger} @click=${() => {
+      aria-keyshortcuts=${shortcut ?? nothing} ?disabled=${!act} ?data-danger=${danger} @click=${() => {
         const opener = this.#open?.trigger;
         if (!opener) return;
         this.close(true);

@@ -1,6 +1,6 @@
 import type { ViewportView } from "@prism3d/shared/viewport-view";
 import type { PlacementControls } from "./placement-controls";
-import { plainKey, takesKeys, turnShortcut } from "./placement-keys";
+import { orientShortcut, plainKey, takesKeys, turnShortcut } from "./placement-keys";
 
 export type Panel = "plates" | "settings";
 
@@ -47,7 +47,7 @@ export function plateKeys(
   event: KeyboardEvent,
   placement?: PlacementControls,
 ) {
-  if (placement && (turnShortcut(page, event) || placement.key(event))) return;
+  if (placement && (turnShortcut(page, event) || orientShortcut(page, event) || placement.key(event))) return;
   if (view) usePanelKey(page, view, event);
 }
 

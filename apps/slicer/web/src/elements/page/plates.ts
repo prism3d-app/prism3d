@@ -244,6 +244,6 @@ class Plates {
         ${serverPanel(this.server, plate, download, plates)}
       </div>
       </div>
-      ${plateStatus(plate, this.ready.format, parts.placement?.lay.status, status)}`;
+      ${plateStatus(plate, this.ready.format, parts.placement?.lay.status, parts.orient.status, status)}`;
   }
 }

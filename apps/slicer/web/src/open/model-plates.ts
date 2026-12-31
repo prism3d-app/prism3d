@@ -10,6 +10,7 @@ import type { Projection } from "./plate-input";
 import { PlateVolume } from "./plate-volume";
 import type { PreparedPlate } from "./prepared-plate";
 import { usablePreview } from "./preview";
+import type { OrientProposal, TurnProposal } from "./turn-projection";
 import type { Ready } from "./worker-side";
 
 function project({ sourceNumber: plate, membership }: { sourceNumber: number | null; membership: PartMembership }) {
@@ -31,7 +32,7 @@ export class ModelPlates {
   readonly placement: ModelPlacement;
   readonly volume: PlateVolume;
   #issued = new WeakSet<PartRef>();
-  #turning = false;
+  #scanning = false;
 
   constructor(
     private readonly document: EditorDocument,
@@ -41,7 +42,7 @@ export class ModelPlates {
     accessLost: () => void,
     kernelBase?: string,
   ) {
-    this.placement = new ModelPlacement(document, this.#turn);
+    this.placement = new ModelPlacement(document, this.#turn, this.#orient);
     this.volume = new PlateVolume(document, async (id, { volume }) => {
       const selected = document.read(id);
       if (!selected) return;
@@ -68,16 +69,25 @@ export class ModelPlates {
     );
   }
 
-  #turn = async (id: EditorPlateId, keys: readonly string[]) => {
+  #ask = async (kind: "turn" | "orient", id: EditorPlateId, keys: readonly string[]) => {
     const selected = this.document.read(id);
-    if (!selected || this.#turning) return;
-    this.#turning = true;
+    if (!selected || this.#scanning) return;
+    this.#scanning = true;
     try {
-      const reply = await this.requests.page({ type: "turn", ...project(selected), keys });
-      return reply?.type === "turn" ? reply.result : undefined;
+      return await this.requests.page({ type: kind, ...project(selected), keys });
     } finally {
-      this.#turning = false;
+      this.#scanning = false;
     }
+  };
+
+  #turn = async (id: EditorPlateId, keys: readonly string[]): Promise<TurnProposal | undefined> => {
+    const reply = await this.#ask("turn", id, keys);
+    return reply?.type === "turn" ? reply.result : undefined;
+  };
+
+  #orient = async (id: EditorPlateId, keys: readonly string[]): Promise<OrientProposal | undefined> => {
+    const reply = await this.#ask("orient", id, keys);
+    return reply?.type === "orient" ? reply.result : undefined;
   };
 
   async items(id: EditorPlateId, offset: number) {

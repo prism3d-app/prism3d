@@ -23,7 +23,13 @@ export function plateRowHeading(plate: Plate, selected: boolean, select: () => v
   </button>`;
 }
 
-export function plateStatus(plate: Plate | undefined, format: string, layStatus: string | undefined, extra: unknown) {
+export function plateStatus(
+  plate: Plate | undefined,
+  format: string,
+  layStatus: string | undefined,
+  orient: { readonly code: string; readonly text: string } | undefined,
+  extra: unknown,
+) {
   return html`<footer class="slicer-page-status">
     ${
       plate
@@ -32,6 +38,7 @@ export function plateStatus(plate: Plate | undefined, format: string, layStatus:
         : nothing
     }
     <span class="slicer-page-caption slicer-page-lay-flat-status" aria-live="polite">${layStatus}</span>
+    <span class="slicer-page-caption slicer-page-auto-orient-status" data-orient-result=${orient?.code ?? nothing} aria-live="polite">${orient?.text}</span>
     <span class="slicer-page-caption">${format.toUpperCase()} · This browser</span>${extra}
   </footer>`;
 }

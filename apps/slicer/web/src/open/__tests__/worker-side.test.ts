@@ -26,6 +26,8 @@ test("turn estimates classify nonprintable geometry without affecting the model 
   expect(replies.at(-1)).toEqual({ type: "turn", id: 1, result: { edits: [], unverified: 1, unchanged: 0 } });
   await worker.receive({ type: "turn", id: 2, plate: null, keys: ["0:1:0"] });
   expect(replies.at(-1)).toEqual({ type: "turn", id: 2, result: undefined });
+  await worker.receive({ type: "orient", id: 3, plate: 1, keys: ["0:1:0"] });
+  expect(replies.at(-1)).toEqual({ type: "orient", id: 3, result: { edits: [], unverified: 1, unchanged: 0 } });
 });
 
 function modelArchive(model: string, extra: Record<string, string>) {
