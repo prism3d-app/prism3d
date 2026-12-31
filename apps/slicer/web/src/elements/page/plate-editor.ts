@@ -10,8 +10,9 @@ import type { ServerSlice } from "../../server/slice";
 import type { Toolpath } from "../../toolpath/format";
 import { DownloadSliceDialog } from "./download-slice-dialog";
 import { fitPanels, plateKeys } from "./panels";
-import { type PartControls, platePartControls } from "./part-controls";
+import type { PartControls } from "./part-controls";
 import { PlateCommands } from "./plate-commands";
+import { platePartControls } from "./plate-part-controls";
 import { PlateViewport } from "./plate-viewport";
 import { platesFor } from "./plates";
 import { SaveSliceDialog } from "./save-slice-dialog";
@@ -129,6 +130,8 @@ export class PlateEditor {
     if (event.target instanceof Element && event.target.closest("dialog[open]")) return;
     const slice = this.#plates?.server;
     if (!slice?.preview && this.#controls?.key(event)) return;
+    const plate = this.#plates?.selected?.id;
+    if (!slice?.preview && plate && this.#parts?.turn.key(event, plate)) return;
     if (event.key === "Escape" && slice?.screen.status === "confirm") {
       event.preventDefault();
       this.#focus = "[data-start-slice]";

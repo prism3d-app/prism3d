@@ -7,10 +7,12 @@ import { type CopySource, copySession } from "./model-copy";
 import type { PartMembership } from "./part-membership";
 import { type PartPlacement, partKey } from "./part-placements";
 import { drawablePlacement, type PlatePreview } from "./preview";
+import type { TurnProposal } from "./turn-projection";
 
 export type PlacementScene = Extract<PlatePreview, { status: "ready" }>;
 type Observed = { readonly plate: EditorPlateId; readonly membership: PartMembership; readonly revision: number };
 type Selected = CopySource & { readonly bodies: readonly ViewBody[] };
+type ReadTurns = (plate: EditorPlateId, keys: readonly string[]) => Promise<TurnProposal | undefined>;
 
 export interface PlacementSession {
   current(): boolean;
@@ -51,7 +53,10 @@ function placed(selected: readonly Selected[], edit: PlateTransformEdit) {
 export class ModelPlacement {
   readonly #scenes = new WeakMap<PlacementScene, Observed>();
 
-  constructor(private readonly document: EditorDocument) {}
+  constructor(
+    private readonly document: EditorDocument,
+    private readonly readTurns?: ReadTurns,
+  ) {}
 
   observe(result: PlatePreview, plate: EditorPlateId, membership: PartMembership) {
     if (result.status === "ready")
@@ -69,6 +74,60 @@ export class ModelPlacement {
     if (!membership || !keys.size) return;
     const selected = select(scene, keys, membership);
     return selected.length === keys.size ? copySession(this.document, plate, scene, selected) : undefined;
+  }
+
+  turn(plate: EditorPlateId, scene: PlacementScene, keys: ReadonlySet<string>) {
+    const membership = this.#active(plate, scene);
+    const snapshot = this.document.read(plate);
+    if (!membership || !snapshot || !keys.size) return;
+    const parts = select(scene, keys, membership);
+    const locks = new Set(snapshot.lockedParts.map(partKey));
+    const unlocked = snapshot.locked ? [] : parts.filter(({ part }) => !locks.has(partKey(part)));
+    if (!unlocked.length) return { status: snapshot.locked ? "plate-locked" : "part-locked" } as const;
+    const revision = this.document.revisions.geometry(plate);
+    const current = () => {
+      const plateNow = this.document.read(plate);
+      return (
+        !!plateNow &&
+        !plateNow.locked &&
+        plateNow.membership === membership &&
+        plateNow.lockedParts === snapshot.lockedParts &&
+        this.document.revisions.geometry(plate) === revision
+      );
+    };
+    const locked = parts.length - unlocked.length;
+    return {
+      status: "ready",
+      locked,
+      current,
+      estimate: async () => {
+        if (!current()) return;
+        const proposal = await this.readTurns?.(
+          plate,
+          unlocked.map(({ part }) => partKey(part)),
+        );
+        if (!proposal || !current()) return;
+        return {
+          ...proposal,
+          apply: () => current() && this.#applyTurns(plate, unlocked, proposal),
+        };
+      },
+    } as const;
+  }
+
+  #applyTurns(plate: EditorPlateId, unlocked: readonly Selected[], { edits }: TurnProposal) {
+    if (!edits.length) return false;
+    const available = new Map(unlocked.map((entry) => [partKey(entry.part), entry]));
+    const placements: PartPlacement[] = [];
+    for (const { part, correction } of edits) {
+      const key = partKey(part);
+      const occurrence = available.get(key);
+      const placement = occurrence && placed([occurrence], { type: "turn", correction })?.[0];
+      if (!placement) return false;
+      placements.push(placement);
+      available.delete(key);
+    }
+    return this.document.editParts({ type: "position-parts", from: plate, placements });
   }
 
   begin(plate: EditorPlateId, scene: PlacementScene, selectedKeys: ReadonlySet<string>): PlacementSession | undefined {

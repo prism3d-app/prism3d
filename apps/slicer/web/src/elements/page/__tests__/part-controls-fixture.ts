@@ -8,6 +8,7 @@ import type { PlacementScene } from "../../../open/model-placement";
 import { OpenModel } from "../../../open/open-model";
 import type { PartRef } from "../../../open/part-membership";
 import type { LoadParts } from "../../../open/staged-parts";
+import type { TurnProposal } from "../../../open/turn-projection";
 import type { FromWorker, Item, LoadedParts, Ready, ToWorker } from "../../../open/worker-side";
 import { PartControls } from "../part-controls";
 import { PartCopyControls } from "../part-copy-controls";
@@ -38,6 +39,7 @@ const ready: Ready = {
 class PartWorker extends EventTarget {
   readonly intake = Promise.withResolvers<LoadParts>();
   readonly discarded = Promise.withResolvers<number>();
+  readonly turning = Promise.withResolvers<Extract<ToWorker, { type: "turn" }>>();
 
   postMessage(message: ToWorker) {
     switch (message.type) {
@@ -50,6 +52,9 @@ class PartWorker extends EventTarget {
       case "load-parts":
         this.intake.resolve(message);
         return;
+      case "turn":
+        this.turning.resolve(message);
+        return;
       case "discard-parts":
         this.discarded.resolve(message.source);
         this.#send({ type: "discard-parts", id: message.id });
@@ -61,6 +66,10 @@ class PartWorker extends EventTarget {
 
   finish({ id }: LoadParts, result: LoadedParts) {
     this.#send({ type: "load-parts", id, result });
+  }
+
+  finishTurn(id: number, result: TurnProposal | undefined) {
+    this.#send({ type: "turn", id, result });
   }
 
   terminate() {}
@@ -117,6 +126,7 @@ export async function mountPartControls({ selected = "plate1", fetch, copying }:
   const source = model.plates[0];
   if (!source) throw new Error("Missing source plate");
   const items = await model.items(source.id, 0);
+  host.addEventListener("keydown", (event) => controls.turn.key(event, source.id));
   const membership = model.parts.membership(source.id);
   if (placement && membership) {
     const scene: PlacementScene = {
@@ -151,7 +161,7 @@ export async function mountPartControls({ selected = "plate1", fetch, copying }:
     render(
       html`
       ${controls.add(model.plates.find(({ id }) => id === selected))}
-      ${controls.duplicate(source)}
+      ${controls.tools(source)}
       ${model.plates.map((plate) => {
         const { over, drop } = plateDropHandlers(controls, plate.id);
         return html`<button data-plate-actions=${plate.id} @dragover=${over} @drop=${drop}>
@@ -166,6 +176,7 @@ export async function mountPartControls({ selected = "plate1", fetch, copying }:
     );
   draw();
   return {
+    controls,
     model,
     worker,
     draw,

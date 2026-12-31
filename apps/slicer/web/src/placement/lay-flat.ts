@@ -89,7 +89,7 @@ function rotateVector(vector: Vector, axis: Vector, sine: number, cosine: number
   return [component(0), component(1), component(2)];
 }
 
-function alignUp(normal: Vector): Transform {
+export function alignUp(normal: Vector): Transform {
   const axis = cross(normal, up);
   const sine = Math.hypot(...axis);
   const cosine = dot(normal, up);

@@ -31,6 +31,7 @@ export class ModelPlates {
   readonly placement: ModelPlacement;
   readonly volume: PlateVolume;
   #issued = new WeakSet<PartRef>();
+  #turning = false;
 
   constructor(
     private readonly document: EditorDocument,
@@ -40,7 +41,7 @@ export class ModelPlates {
     accessLost: () => void,
     kernelBase?: string,
   ) {
-    this.placement = new ModelPlacement(document);
+    this.placement = new ModelPlacement(document, this.#turn);
     this.volume = new PlateVolume(document, async (id, { volume }) => {
       const selected = document.read(id);
       if (!selected) return;
@@ -66,6 +67,18 @@ export class ModelPlates {
       accessLost,
     );
   }
+
+  #turn = async (id: EditorPlateId, keys: readonly string[]) => {
+    const selected = this.document.read(id);
+    if (!selected || this.#turning) return;
+    this.#turning = true;
+    try {
+      const reply = await this.requests.page({ type: "turn", ...project(selected), keys });
+      return reply?.type === "turn" ? reply.result : undefined;
+    } finally {
+      this.#turning = false;
+    }
+  };
 
   async items(id: EditorPlateId, offset: number) {
     const selected = this.document.read(id);
