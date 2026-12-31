@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { ViewportView } from "../../../shared/web/src/viewport/surface";
 import { chooseRevolve, ready, sketchRevolve, verifyRevolve } from "../../cad-revolve";
 import { userSession } from "../session";
 
@@ -15,7 +16,13 @@ test("Revolve captures the angular handle and commits on release", async ({ page
   await sketchRevolve(page);
   await chooseRevolve(page);
   const handle = page.getByRole("button", { name: "Revolve angle handle" });
-  await expect(handle).toBeVisible();
+  // The first preview fits the camera, which moves the projected handle.
+  await expect
+    .poll(() =>
+      page.locator("viewport-view").evaluate((view: ViewportView) => view.bodies.some((body) => body.translucent)),
+    )
+    .toBe(true);
+  await handle.hover();
   const rect = await handle.boundingBox();
   if (!rect) throw new Error("Revolve arc has no handle");
   const x = rect.x + rect.width / 2;
