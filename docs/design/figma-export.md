@@ -1,6 +1,6 @@
 # Exporting tokens and shared components from Figma
 
-The design file's Foundations page is the source of truth for color, type, spacing and radius ([ADR 0031](../adr/0031-figma-source-of-truth.md)). [`shared/web/figma-tokens.json`](../../shared/web/figma-tokens.json) is the committed export of it. Three files are generated from the export and are never edited by hand:
+The [Prism3D · Library](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=0-1) Foundations page is the source of truth for color, type, spacing and radius ([ADR 0031](../adr/0031-figma-source-of-truth.md)). [`shared/web/figma-tokens.json`](../../shared/web/figma-tokens.json) is the committed export of it. Three files are generated from the export and are never edited by hand:
 
 - [`shared/web/foundation-tokens.css`](../../shared/web/foundation-tokens.css), the token stylesheet.
 - The `--bg` values in [`shared/web/appearance-canvas.css`](../../shared/web/appearance-canvas.css). The rest of that file is written by hand.
@@ -18,7 +18,7 @@ A change to a token's use is a change to its description in Figma. The Use colum
 
 Any thread with Figma access can do this. Nothing in Figma is changed.
 
-1. Run the read-only script below in the Prism3D design file (`E9YEKj0NUFqlP2XJBoXli2`) using a tool that runs Figma Plugin API code in an async function and returns its result. If you cannot run the script, ask someone with access for its JSON output.
+1. Run the read-only script below in the Prism3D · Library file (`QCN6VVg3RJ1QcVu9jb6LkY`) using a tool that runs Figma Plugin API code in an async function and returns its result. If you cannot run the script, ask someone with access for its JSON output.
 
    With Figma MCP, load Figma's [figma-use guidance](https://github.com/figma/mcp-server-guide/blob/main/skills/figma-use/SKILL.md), call `create_session` once for the task and pass the session ID and file key to `use_figma`.
 2. Save the JSON it returns to a file outside the repository, exactly as returned.
@@ -96,7 +96,7 @@ The [exceptions in the design file](https://github.com/prism3d-app/prism3d/issue
 ## Component spec
 
 After a master or variant changes, run the following **read-only** script in the same
-[design file and script environment](#how-to-export). Save the returned JSON outside the checkout and run
+[library file and script environment](#how-to-export). Save the returned JSON outside the checkout and run
 `python3 -m tools.design.components import PATH_TO_JSON`. Review the diff of
 [`figma-components.json`](../../shared/web/figma-components.json), then run
 `python3 -m tools.design.components check --base origin/main` and `sh e2e/run-components.sh`.
@@ -106,9 +106,9 @@ unsupported layout at the source, not in the JSON.
 
 `components` keys each master by name and each variant by Figma's property list. It records the
 control and its named parts, not sample text or a screen's children. Printer card includes the
-card surface, name and model; other publications inside it are independent. The card set stays
-on Printers to preserve prototype links. `other` inventories the remaining Components masters,
-excluding prototype pages. Button is now Action. Badge `432:375` belongs to set `1235:1078`.
+card surface, name and model; other publications inside it are independent. The Printers
+screens use their own copy of the card set, so change both together. `other` inventories the
+remaining masters on the library's Components page.
 
 Padding is top, right, bottom, left. The `sizes` table gives the pixels observed at uses of Size
 variables. Each name and value must match the committed token export. Numbers are unbound values, including the
@@ -119,9 +119,8 @@ Text here hugs its content. Focus rings use the
 outline's stroke, thickness and distance from the control.
 
 ```js
-const ids = ["132:1247", "1235:1075", "1235:1078", "371:62", "1235:1077", "393:258",
-  "1235:1079", "1235:1080", "1235:1076", "1243:196218"];
-const page = await figma.getNodeByIdAsync("465:415");
+const ids = ["29:6", "5:36", "24:67", "60:25", "24:68", "24:69", "60:35", "60:66", "60:164", "60:365"];
+const page = await figma.getNodeByIdAsync("5:2");
 if (page?.type !== "PAGE") throw Error("Missing Components page");
 await figma.setCurrentPageAsync(page);
 const other = page.findAllWithCriteria({ types: ["COMPONENT_SET", "COMPONENT"] })

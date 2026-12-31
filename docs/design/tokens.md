@@ -1,6 +1,6 @@
 # Design tokens
 
-The colors, type, spacing and radius come from the Foundations page in the Prism3D design file. [`shared/web/foundation-tokens.css`](../../shared/web/foundation-tokens.css) defines them as custom properties, except for the page background in [`shared/web/appearance-canvas.css`](../../shared/web/appearance-canvas.css). Both and the tables below are generated from the [Figma export](figma-export.md): change a token in Figma and export it, not here. The Host inlines the canvas stylesheet in each packaged entry so the canvas already has the chosen color before the bundles load. Stylesheets use the property, never the hex value.
+The colors, type, spacing and radius come from the Foundations page in the [Prism3D · Library](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=0-1). [`shared/web/foundation-tokens.css`](../../shared/web/foundation-tokens.css) defines them as custom properties, except for the page background in [`shared/web/appearance-canvas.css`](../../shared/web/appearance-canvas.css). Both and the tables below are generated from the [Figma export](figma-export.md): change a token in Figma and export it, not here. The Host inlines the canvas stylesheet in each packaged entry so the canvas already has the chosen color before the bundles load. Stylesheets use the property, never the hex value.
 
 ## Color
 
@@ -51,7 +51,7 @@ The colors, type, spacing and radius come from the Foundations page in the Prism
 
 A status color always comes with its word ("Printing", "Paused"), never on its own. The spectrum is not a status palette or a chart palette.
 
-The [theme control](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=278-49) at the bottom of the expanded sidebar and the phone menu shows three labeled choices side by side: Light (sun), Dark (moon), and System (monitor). System is the default and follows the device's `prefers-color-scheme` live. Light and Dark override it immediately. The choice is saved in this browser and applies to the workshop, sign-in, Filament and Projects screens on the same origin. Both palettes use the same layouts and the Foundations page's tokens.
+The [theme control](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=60-205) at the bottom of the expanded sidebar and the phone menu shows three labeled choices side by side: Light (sun), Dark (moon), and System (monitor). System is the default and follows the device's `prefers-color-scheme` live. Light and Dark override it immediately. The choice is saved in this browser and applies to the workshop, sign-in, Filament and Projects screens on the same origin. Both palettes use the same layouts and the Foundations page's tokens.
 
 ## Type
 

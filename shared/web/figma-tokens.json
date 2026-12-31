@@ -1,5 +1,5 @@
 {
-  "$description": "Exported from the Prism3D design file. Do not edit by hand: docs/design/figma-export.md says how to refresh it.",
+  "$description": "Exported from the Prism3D Library file. Do not edit by hand: docs/design/figma-export.md says how to refresh it.",
   "color": {
     "$type": "color",
     "bg": {
