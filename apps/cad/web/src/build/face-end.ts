@@ -39,6 +39,17 @@ export function depthToFace(profile: Profile, face: FlatFace | undefined, revers
   return depth;
 }
 
+/** Reject the same faces in the repair picker that native replay would reject. */
+export function acceptsEndFace(profile: Profile, face: FlatFace | undefined, reverse: boolean) {
+  try {
+    depthToFace(profile, face, reverse);
+    return true;
+  } catch (error) {
+    if (error instanceof StepFailure && error.failure.reason === "extrude-end-face") return false;
+    throw error;
+  }
+}
+
 const fields = {
   profile: { kind: "reference", to: ["step"] },
   distance: { kind: "formula", of: "length", optional: true },
