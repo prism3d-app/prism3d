@@ -24,6 +24,13 @@ function extremes(points: readonly Vector[]) {
   return best;
 }
 
+function closerIndex(distance: number, best: number, i: number, j: number, a: number, b: number) {
+  if (distance > best) return true;
+  if (distance !== best) return false;
+  if (i !== a) return i < a;
+  return j < b;
+}
+
 function farthestPair(points: readonly Vector[]) {
   let a = 0;
   let b = 1;
@@ -33,13 +40,11 @@ function farthestPair(points: readonly Vector[]) {
       const pi = points[i];
       const pj = points[j];
       if (!pi || !pj || i === j) continue;
-      const gap = subtract(pi, pj);
-      const distance = dot(gap, gap);
-      if (distance > best || (distance === best && (i < a || (i === a && j < b)))) {
-        best = distance;
-        a = i;
-        b = j;
-      }
+      const distance = dot(subtract(pi, pj), subtract(pi, pj));
+      if (!closerIndex(distance, best, i, j, a, b)) continue;
+      best = distance;
+      a = i;
+      b = j;
     }
   }
   return { a, b, apart: best > OUTSIDE_MM * OUTSIDE_MM };
@@ -68,22 +73,31 @@ function lineDistance(points: readonly Vector[], a: number, b: number, index: nu
   return width <= OUTSIDE_MM ? 0 : Math.hypot(...cross(along, subtract(point, pa))) / width;
 }
 
+function unitNormal(pa: Vector, pb: Vector, pc: Vector): Vector | undefined {
+  const normal = cross(subtract(pb, pa), subtract(pc, pa));
+  const span = Math.hypot(...normal);
+  if (span <= OUTSIDE_MM) return;
+  return [normal[0] / span, normal[1] / span, normal[2] / span];
+}
+
+function baseOf(points: readonly Vector[], a: number, b: number, c: number) {
+  const pa = points[a];
+  const pb = points[b];
+  const pc = c < 0 ? undefined : points[c];
+  const unit = pa && pb && pc ? unitNormal(pa, pb, pc) : undefined;
+  return pa && unit ? { pa, unit } : undefined;
+}
+
 /** Four non-coplanar points, or nothing when the set is flat. Index order is deterministic. */
 export function simplex(points: readonly Vector[]): readonly [number, number, number, number] | undefined {
   const { a, b, apart } = farthestPair(points);
   if (!apart) return;
   const c = farthestFrom(points, (index) => lineDistance(points, a, b, index));
-  const pa = points[a];
-  const pb = points[b];
-  const pc = c < 0 ? undefined : points[c];
-  if (!pa || !pb || !pc) return;
-  const normal = cross(subtract(pb, pa), subtract(pc, pa));
-  const span = Math.hypot(...normal);
-  if (span <= OUTSIDE_MM) return;
-  const unit: Vector = [normal[0] / span, normal[1] / span, normal[2] / span];
+  const base = baseOf(points, a, b, c);
+  if (!base) return;
   const d = farthestFrom(points, (index) => {
     const point = points[index];
-    return point ? Math.abs(dot(unit, subtract(point, pa))) : 0;
+    return point ? Math.abs(dot(base.unit, subtract(point, base.pa))) : 0;
   });
   return d < 0 ? undefined : [a, b, c, d];
 }
@@ -137,21 +151,35 @@ function chain(sorted: readonly FlatPoint[], reverse: boolean) {
   return hull;
 }
 
+function placed(points: readonly Vector[], index: number | undefined) {
+  return index === undefined ? undefined : points[index];
+}
+
+function fan(points: readonly Vector[], start: Vector, ring: readonly number[], at: number): Triangle | undefined {
+  const b = placed(points, ring[at]);
+  const c = placed(points, ring[at + 1]);
+  return b && c ? [start, b, c] : undefined;
+}
+
+function ringEdge(points: readonly Vector[], ring: readonly number[], at: number): Segment | undefined {
+  const a = placed(points, ring[at]);
+  const b = placed(points, ring[(at + 1) % ring.length]);
+  return a && b ? [a, b] : undefined;
+}
+
 function ringFaces(points: readonly Vector[], ring: readonly number[]): HullModel {
-  const first = ring[0];
-  const start = first === undefined ? undefined : points[first];
-  if (first === undefined || !start) return emptyHull;
+  const start = placed(points, ring[0]);
+  if (!start) return emptyHull;
   const triangles: Triangle[] = [];
   for (let i = 1; i < ring.length - 1; i++) {
-    const b = points[ring[i] ?? -1];
-    const c = points[ring[i + 1] ?? -1];
-    if (b && c) triangles.push([start, b, c]);
+    const triangle = fan(points, start, ring, i);
+    if (triangle) triangles.push(triangle);
   }
-  const outline = ring.flatMap((index, at): Segment[] => {
-    const a = points[index];
-    const b = points[ring[(at + 1) % ring.length] ?? -1];
-    return a && b ? [[a, b]] : [];
-  });
+  const outline: Segment[] = [];
+  for (let at = 0; at < ring.length; at++) {
+    const edge = ringEdge(points, ring, at);
+    if (edge) outline.push(edge);
+  }
   return { faces: [{ triangles, outline }], edges: outline };
 }
 

@@ -5,18 +5,27 @@ import "./placement-inspector.css";
 const modes = ["hull", "triangle"] as const;
 const modeLabel = { hull: "Convex hull", triangle: "Triangular facet" } as const;
 
+function arrowStep(key: string) {
+  if (key === "ArrowRight" || key === "ArrowDown") return 1;
+  if (key === "ArrowLeft" || key === "ArrowUp") return -1;
+  return 0;
+}
+
+function focusMode(target: EventTarget | null, mode: FaceMode) {
+  if (!(target instanceof HTMLElement)) return;
+  queueMicrotask(() => target.querySelector<HTMLInputElement>(`input[value="${mode}"]`)?.focus());
+}
+
 function moveMode(event: KeyboardEvent, mode: FaceMode, setMode: (mode: FaceMode) => void) {
-  const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : 0;
-  const back = event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
-  if ((step === 0 && back === 0) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const step = arrowStep(event.key);
+  if (!step) return;
   event.preventDefault();
   event.stopPropagation();
-  const next = modes[(modes.indexOf(mode) + step + back + modes.length) % modes.length];
+  const next = modes[(modes.indexOf(mode) + step + modes.length) % modes.length];
   if (!next || next === mode) return;
   setMode(next);
-  const group = event.currentTarget;
-  if (group instanceof HTMLElement)
-    queueMicrotask(() => group.querySelector<HTMLInputElement>(`input[value="${next}"]`)?.focus());
+  focusMode(event.currentTarget, next);
 }
 
 export function layFlatPanel(

@@ -57,23 +57,34 @@ function adjacency(faces: readonly HullTri[]) {
   return edges;
 }
 
+function inFront(face: HullTri | undefined, at: Vector) {
+  return face !== undefined && dot(face.n, at) - face.d > OUTSIDE_MM;
+}
+
+function reveal(
+  faces: readonly HullTri[],
+  edges: Map<string, number[]>,
+  seen: Set<number>,
+  stack: number[],
+  at: Vector,
+  u: number,
+  v: number,
+) {
+  for (const next of edges.get(edgeKey(u, v)) ?? []) {
+    if (seen.has(next) || !inFront(faces[next], at)) continue;
+    seen.add(next);
+    stack.push(next);
+  }
+}
+
 function visibleFrom(points: readonly Vector[], faces: readonly HullTri[], start: number, point: number) {
   const edges = adjacency(faces);
   const at = points[point];
   const seen = new Set([start]);
   const stack = [start];
-  while (stack.length) {
-    const id = stack.pop();
-    const face = id === undefined ? undefined : faces[id];
-    if (!face || !at) continue;
-    eachEdge(face, (u, v) => {
-      for (const next of edges.get(edgeKey(u, v)) ?? []) {
-        const other = faces[next];
-        if (seen.has(next) || !other || dot(other.n, at) - other.d <= OUTSIDE_MM) continue;
-        seen.add(next);
-        stack.push(next);
-      }
-    });
+  while (stack.length && at) {
+    const face = faces[stack.pop() ?? -1];
+    if (face) eachEdge(face, (u, v) => reveal(faces, edges, seen, stack, at, u, v));
   }
   return [...seen];
 }
@@ -165,6 +176,29 @@ function coplanar(a: HullTri, b: HullTri, points: readonly Vector[]) {
   });
 }
 
+function rememberTriangle(face: HullTri, points: readonly Vector[], triangles: Triangle[]) {
+  const [a, b, c] = face.v;
+  const pa = points[a];
+  const pb = points[b];
+  const pc = points[c];
+  if (pa && pb && pc) triangles.push([pa, pb, pc]);
+}
+
+function rememberBoundary(
+  face: HullTri,
+  points: readonly Vector[],
+  edges: Map<string, number[]>,
+  member: ReadonlySet<number>,
+  outline: Segment[],
+) {
+  eachEdge(face, (u, v) => {
+    const alone = (edges.get(edgeKey(u, v)) ?? []).filter((other) => member.has(other)).length === 1;
+    const pu = points[u];
+    const pv = points[v];
+    if (alone && pu && pv) outline.push([pu, pv]);
+  });
+}
+
 function faceOf(
   ids: readonly number[],
   faces: readonly HullTri[],
@@ -177,19 +211,32 @@ function faceOf(
   for (const id of ids) {
     const face = faces[id];
     if (!face) continue;
-    const [a, b, c] = face.v;
-    const pa = points[a];
-    const pb = points[b];
-    const pc = points[c];
-    if (pa && pb && pc) triangles.push([pa, pb, pc]);
-    eachEdge(face, (u, v) => {
-      const users = (edges.get(edgeKey(u, v)) ?? []).filter((other) => member.has(other));
-      const pu = points[u];
-      const pv = points[v];
-      if (users.length === 1 && pu && pv) outline.push([pu, pv]);
-    });
+    rememberTriangle(face, points, triangles);
+    rememberBoundary(face, points, edges, member, outline);
   }
   return { triangles, outline };
+}
+
+function join(parent: Map<number, number>, find: (id: number) => number, left: number, right: number) {
+  const ra = find(left);
+  const rb = find(right);
+  if (ra !== rb) parent.set(rb, ra);
+}
+
+function uniteCoplanar(
+  edges: Map<string, number[]>,
+  faces: readonly HullTri[],
+  points: readonly Vector[],
+  parent: Map<number, number>,
+  find: (id: number) => number,
+) {
+  for (const ids of edges.values()) {
+    const [i, j] = ids;
+    const left = i === undefined ? undefined : faces[i];
+    const right = j === undefined ? undefined : faces[j];
+    if (i === undefined || j === undefined || !left || !right) continue;
+    if (ids.length === 2 && coplanar(left, right, points)) join(parent, find, i, j);
+  }
 }
 
 function grouped(faces: readonly HullTri[], points: readonly Vector[]): HullFace[] {
@@ -203,16 +250,7 @@ function grouped(faces: readonly HullTri[], points: readonly Vector[]): HullFace
     parent.set(id, root);
     return root;
   };
-  for (const ids of edges.values()) {
-    const [i, j] = ids;
-    const left = i === undefined ? undefined : faces[i];
-    const right = j === undefined ? undefined : faces[j];
-    if (ids.length === 2 && i !== undefined && j !== undefined && left && right && coplanar(left, right, points)) {
-      const ra = find(i);
-      const rb = find(j);
-      if (ra !== rb) parent.set(rb, ra);
-    }
-  }
+  uniteCoplanar(edges, faces, points, parent, find);
   const groups = new Map<number, number[]>();
   for (const id of alive) {
     const root = find(id);
