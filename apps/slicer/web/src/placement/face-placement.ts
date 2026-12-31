@@ -41,10 +41,14 @@ function readFace({ body, corners, tied }: Hit) {
   if (tied || corners.length >= MAX_FACE_HITS) return;
   const subset = dense(body) ? planeTopology(body, corners, MAX_FACE_TOPOLOGY) : { body, corners };
   if (!subset || subset === "limit") return subset;
-  const corner = subset.corners[0];
+  return connectedFace(subset);
+}
+
+function connectedFace({ body, corners }: Pick<Hit, "body" | "corners">) {
+  const corner = corners[0];
   if (corner === undefined) return;
-  const patch = planarRegion(subset.body, corner / 3);
-  return patch && subset.corners.every((at) => patch.members.has(at / 3)) ? patch : undefined;
+  const patch = planarRegion(body, corner / 3);
+  return patch && corners.every((at) => patch.members.has(at / 3)) ? patch : undefined;
 }
 
 function noticeFor(reason: ReturnType<typeof layFlat>) {
