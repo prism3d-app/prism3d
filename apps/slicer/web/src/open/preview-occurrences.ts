@@ -65,11 +65,15 @@ function* assemblyDraw(
   }
 }
 
+function bodyPrefix({ source, copy }: PartRef) {
+  const origin = source === 0 ? "" : `source:${source}:`;
+  return copy === undefined ? origin : `copy:${copy}:${origin}`;
+}
+
 export function* drawParts(parts: Iterable<Occurrence>): Iterable<Draw> {
   const geometry = new Map<Geometry, Geometry>();
   for (const part of parts) {
-    const { source } = part.ref;
-    const prefix = source === 0 ? "" : `source:${source}:`;
+    const prefix = bodyPrefix(part.ref);
     if (part.kind === "mesh") yield meshDraw(part, prefix);
     else yield* assemblyDraw(part, prefix, geometry);
   }

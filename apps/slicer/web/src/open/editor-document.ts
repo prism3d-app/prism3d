@@ -1,6 +1,8 @@
 import { editedMembership, type PartEdit } from "./edited-membership";
+import { type CopyRequest, copyMembership } from "./editor-copy";
 import { type StagePartMove, stagePartMove } from "./editor-move";
 import { changePlan, emptyPlan, type Plan, type PlanChange } from "./editor-plan";
+import { newPlate, plateViews } from "./editor-plates";
 import { EditorRevisions } from "./editor-revisions";
 import { emptyMembership, type PartMembership, type PartRef } from "./part-membership";
 
@@ -19,6 +21,7 @@ export interface Plate {
 export interface DocumentSnapshot {
   readonly plates: readonly Plate[];
   readonly nextPlate: number;
+  readonly nextCopy: number;
 }
 
 export type DocumentCommand =
@@ -43,10 +46,6 @@ const HISTORY_LIMIT = 100;
 const validName = (name: string | null) => name === null || (name.length > 0 && name.length <= MAX_PLATE_NAME);
 const affectedBy = (id: EditorPlateId, command: DocumentCommand) =>
   command.type === "rename-plate" || command.type === "set-plate-lock" ? [] : [id];
-
-function newPlate(id: EditorPlateId, name: string | null = null): Plate {
-  return { id, sourceNumber: null, name, locked: false, plan: null, membership: emptyMembership };
-}
 
 function reorder(before: readonly Plate[], plate: Plate, from: number, to: number): Change | undefined {
   if (from === to || !validIndex(to, before.length - 1)) return;
@@ -75,6 +74,7 @@ function updatePlate(
 export class EditorDocument {
   #plates: readonly Plate[] = [];
   #nextPlate = 1;
+  #nextCopy = 1;
   // Unlike a history snapshot, this identity never comes back after undo or redo.
   #moveStamp = {};
   readonly #past: Change[] = [];
@@ -94,6 +94,7 @@ export class EditorDocument {
       const { plates, nextPlate } = snapshot;
       this.#plates = plates;
       this.#nextPlate = nextPlate;
+      this.#nextCopy = snapshot.nextCopy;
     } else {
       this.#plates = imported.map(({ number, name }) => ({
         id: `plate${this.#nextPlate++}`,
@@ -107,19 +108,7 @@ export class EditorDocument {
   }
 
   view(imported: readonly { readonly number: number; readonly items: number }[]) {
-    if (!this.available()) return [];
-    const counts = new Map(imported.map(({ number, items }) => [number, items]));
-    return this.#plates.map(({ id, name, locked, sourceNumber, membership }, index) => ({
-      id,
-      name,
-      locked,
-      number: index + 1,
-      sourceNumber,
-      items:
-        (sourceNumber === null ? 0 : (counts.get(sourceNumber) ?? 0)) -
-        membership.excluded.length +
-        membership.added.length,
-    }));
+    return this.available() ? plateViews(this.#plates, imported) : [];
   }
 
   get history() {
@@ -131,7 +120,7 @@ export class EditorDocument {
   }
 
   snapshot(): DocumentSnapshot {
-    return structuredClone({ plates: this.#plates, nextPlate: this.#nextPlate });
+    return structuredClone({ plates: this.#plates, nextPlate: this.#nextPlate, nextCopy: this.#nextCopy });
   }
 
   untilEdited(id: EditorPlateId) {
@@ -161,6 +150,19 @@ export class EditorDocument {
     if (!this.available()) return false;
     const changes = editedMembership(this.#plates, edit);
     if (!changes) return false;
+    return this.#editMembership(changes);
+  }
+
+  copyParts(id: EditorPlateId, requests: readonly CopyRequest[]) {
+    const plate = this.read(id);
+    const copy = plate && copyMembership(plate, requests, this.#nextCopy);
+    if (!copy) return;
+    this.#nextCopy = copy.nextCopy;
+    this.#editMembership(new Map([[id, copy.membership]]));
+    return copy.refs;
+  }
+
+  #editMembership(changes: ReadonlyMap<EditorPlateId, PartMembership>) {
     const after = this.#plates.map((plate) => {
       const membership = changes.get(plate.id);
       return membership ? { ...plate, membership } : plate;
