@@ -238,7 +238,8 @@ test("the extrusion reader accepts only its own version and fields", () => {
   expect(extrudeInputOf({ ...SOLID, version: 2 })).toEqual({ ...INPUT, distance: "4 mm" });
   expect(extrudeInputOf({ ...SOLID, version: 3 })).toEqual({ ...INPUT, distance: "4 mm" });
   expect(extrudeInputOf({ ...SOLID, version: 4 })).toEqual({ ...INPUT, distance: "4 mm" });
-  expect(extrudeInputOf({ ...SOLID, version: 5 })).toBeUndefined();
+  expect(extrudeInputOf({ ...SOLID, version: 5 })).toEqual({ ...INPUT, distance: "4 mm" });
+  expect(extrudeInputOf({ ...SOLID, version: 6 })).toBeUndefined();
   expect(extrudeInputOf({ ...SOLID, input: { ...SOLID.input, cut: true } })).toBeUndefined();
   expect(
     extrudeInputOf({ ...SOLID, version: 2, input: { ...SOLID.input, target: { kind: "body", body: "s_base/1" } } }),

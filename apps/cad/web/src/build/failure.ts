@@ -8,6 +8,11 @@ export type Failure =
   | { readonly reason: "missing" | "ambiguous"; readonly field: string }
   /** A sketch's named face is not flat, or its saved seed cannot orient the sketch on it. */
   | { readonly reason: "sketch-plane"; readonly field: "input.face"; readonly problem: "not-planar" | "degenerate" }
+  | {
+      readonly reason: "extrude-end-face";
+      readonly field: "input.endFace";
+      readonly problem: "not-planar" | "not-parallel" | "not-ahead";
+    }
   /** A projected edge is not a line or a circle on the sketch's plane, so the sketch has no exact curve for it. */
   | { readonly reason: "projection"; readonly field: string }
   /** The first cut operation can only keep one solid and must remove material. */
