@@ -253,6 +253,73 @@ const ready = {
 
 const work = () => new BrowserRuntime({ installed: [] }).openWork;
 
+test("discard uses the same worker, drops staged sources, and rejects old requests and row handles", async () => {
+  const owner = work();
+  const other = {
+    name: "CAD",
+    address: "/workspace/cad",
+    state: "open" as const,
+    subscribe: () => () => {},
+    close() {},
+  };
+  owner.hold(other);
+  const worker = new ManualWorker();
+  const model = new ModelReader(owner).open("Original.stl", stl, () => worker);
+  try {
+    worker.send(ready);
+    const original = { index: 0, name: "Original.stl", printable: true, ref: { source: 0, plate: 1, index: 0 } };
+    const listing = model.items("plate1", 0);
+    worker.send({ type: "items", id: 1, rows: [original] });
+    expect(await listing).toEqual([original]);
+
+    const staging = model.parts.stage("plate1", new File(["part"], "Part.stl"), new AbortController().signal);
+    await Promise.resolve();
+    worker.send({
+      type: "load-parts",
+      id: 2,
+      result: { status: "ready", parts: [{ source: 1, plate: 1, index: 0 }], warnings: [], notes: [] },
+    });
+    expect((await staging).accept?.()).toBe(true);
+    const staleRows = model.items("plate1", 0);
+    const discard = model.stageDiscard();
+    expect(discard?.()).toBe(true);
+    expect(discard?.()).toBe(false);
+    expect(worker.messages.at(-1)).toEqual({ type: "discard-parts", id: 4, source: 1 });
+    worker.send({ type: "items", id: 3, rows: [original] });
+    expect(await staleRows).toBeUndefined();
+    expect(model.parts.edit({ type: "remove-part", from: "plate1", part: original.ref })).toBe(false);
+    expect(model.plates).toMatchObject([{ id: "plate1", items: 1, name: null }]);
+    expect(model.shown).toBe(ready.result);
+    expect(worker.messages.filter(({ type }) => type === "open")).toEqual([
+      { type: "open", name: "Original.stl", file: stl },
+    ]);
+    expect(worker.ended).toBe(false);
+    expect(owner.sessions).toEqual([other, model]);
+  } finally {
+    owner.end();
+  }
+});
+
+test("a confirmation from a replaced model cannot act on the new one", () => {
+  const owner = work();
+  const reader = new ModelReader(owner);
+  try {
+    const first = new ManualWorker();
+    const original = reader.open("Original.stl", stl, () => first);
+    first.send(ready);
+    original.command({ type: "insert-plate", index: 1 });
+    const discard = original.stageDiscard();
+    const second = new ManualWorker();
+    const replacement = reader.open("Replacement.stl", stl, () => second);
+    second.send(ready);
+    replacement.command({ type: "insert-plate", index: 1 });
+    expect(discard?.()).toBe(false);
+    expect(replacement.plates).toHaveLength(2);
+  } finally {
+    owner.end();
+  }
+});
+
 test.each([false, true])(
   "replacing a ready model closes the only held session, including after leaving: %s",
   (leave) => {

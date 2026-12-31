@@ -301,7 +301,7 @@ test("a locked destination is selectable; cancel and stale confirmation do not c
   expect(model.command({ type: "undo" })).toBe(true);
   fireEvent.click(move);
   dismissMoveRefusal();
-  expect(model.history).toEqual({ undo: false, redo: true });
+  expect(model.history).toEqual({ undo: false, redo: true, discard: false });
   expect(model.parts.membership("plate1")?.excluded).toEqual([]);
   expect(model.parts.membership("plate2")?.added).toEqual([]);
 });

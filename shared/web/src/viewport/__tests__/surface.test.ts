@@ -126,10 +126,13 @@ test("the dock, chooser and keyboard all navigate the same camera, and focus ret
     if (!canvas) throw new Error("Missing canvas");
     expect(canvas.getAttribute("aria-label")).toBe("Model in millimetres");
     expect(view.querySelector("p[role=status]")?.textContent).toBe("3D preview is unavailable.");
+    expect(view.dragMode).toBe("orbit");
     button(view, "Pan").click();
     await next(view);
     expect(button(view, "Pan").getAttribute("aria-pressed")).toBe("true");
+    expect(view.dragMode).toBe("pan");
     button(view, "Orbit").click();
+    expect(view.dragMode).toBe("orbit");
     button(view, "Fit").click();
     button(view, "Zoom in").click();
     button(view, "Zoom out").click();

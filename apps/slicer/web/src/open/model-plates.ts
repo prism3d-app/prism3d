@@ -21,7 +21,7 @@ function needsEditedExport({ plan, membership }: { plan: unknown; membership: Pa
 export class ModelPlates {
   readonly sources: PartSources;
   readonly placement: ModelPlacement;
-  readonly #issued = new WeakSet<PartRef>();
+  #issued = new WeakSet<PartRef>();
 
   constructor(
     private readonly document: EditorDocument,
@@ -74,6 +74,18 @@ export class ModelPlates {
 
   membership(id: EditorPlateId) {
     return this.document.read(id)?.membership;
+  }
+
+  stageDiscard() {
+    const discard = this.document.stageDiscard();
+    if (!discard) return;
+    return () => {
+      if (!discard()) return false;
+      // The worker keeps the primary source; only staged geometry belongs to the draft.
+      this.#issued = new WeakSet();
+      this.sources.discardRetained();
+      return true;
+    };
   }
 
   accepts(id: EditorPlateId) {

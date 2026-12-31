@@ -148,3 +148,24 @@ slicer-page .slicer-page-plate-history {
   flex-wrap: wrap;
   gap: var(--space-6);
 }
+
+slicer-page button.slicer-page-history-icon {
+  display: grid;
+  place-items: center;
+  padding-inline: var(--space-10);
+}
+
+slicer-page .slicer-page-history-glyph {
+  width: var(--space-16);
+  height: var(--space-16);
+}
+
+slicer-page .slicer-page-history-icon[aria-disabled="true"],
+slicer-page .slicer-page-discard[aria-disabled="true"] {
+  background: var(--sunken);
+  color: var(--muted);
+}
+
+slicer-page .slicer-page-discard {
+  white-space: nowrap;
+}

@@ -37,14 +37,6 @@ export class PlateMeasure {
     return this.#measuring !== undefined;
   }
 
-  pickBody(sight: NonNullable<ViewportView["sight"]>, detail: ViewportClick) {
-    return this.#picker?.status === "ready" ? this.#picker.pickBody(sight, detail) : undefined;
-  }
-
-  get canPickBody() {
-    return this.#picker?.status === "ready";
-  }
-
   constructor(
     private readonly view: ViewportView,
     private readonly updated?: () => void,

@@ -1,11 +1,13 @@
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
-import type { Transform } from "@prism3d/shared/viewport";
+import type { Sight, Transform } from "@prism3d/shared/viewport";
 import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, nothing } from "lit";
 import { unionBounds } from "../../../../../../shared/web/src/viewport/geometry";
+import { partPicker } from "../../measure/part-picker";
 import type { CopyDraft } from "../../open/model-copy";
 import type { PlatePreview } from "../../open/preview";
 import { plateLines } from "./grid";
+import { PartDrag } from "./part-drag";
 import type { PlacementControls } from "./placement-controls";
 import { PlacementGizmo } from "./placement-gizmo";
 import { PlateMeasure } from "./plate-measure";
@@ -24,6 +26,8 @@ export class PlateViewport {
   #view: ViewportView | undefined;
   #measure: PlateMeasure | undefined;
   #gizmo: PlacementGizmo | undefined;
+  #partDrag: PartDrag | undefined;
+  #picker: ReturnType<typeof partPicker> | undefined;
   #observer: ResizeObserver | undefined;
   #area: HTMLElement | undefined;
   #load: Promise<void> | undefined;
@@ -33,6 +37,12 @@ export class PlateViewport {
   #renderedCorrection: Transform | undefined;
   #copy: CopyDraft | undefined;
   #failed = false;
+
+  #sceneChanged(preview: PlatePreview | undefined) {
+    if (preview === this.#shown) return false;
+    this.#partDrag?.cancel();
+    return true;
+  }
 
   sync(
     runtime: BrowserRuntime,
@@ -49,7 +59,7 @@ export class PlateViewport {
     this.#insets();
     const selection = placement?.summary?.selectionKey;
     const correction = placement?.pending;
-    const changedScene = preview !== this.#shown;
+    const changedScene = this.#sceneChanged(preview);
     const draft = copy?.scene === preview ? copy : undefined;
     const changedCopy = draft !== this.#copy;
     if (
@@ -76,7 +86,13 @@ export class PlateViewport {
         view.label = "3D plate";
         this.#view = view;
         this.#gizmo = new PlacementGizmo(view, () => this.#draw(view, this.#shown, false));
-        this.#measure = new PlateMeasure(view, this.#gizmo.paint);
+        this.#measure = new PlateMeasure(view, this.#measureChanged);
+        this.#partDrag = new PartDrag(view, {
+          hit: (sight, [x, y]) => this.#draggable(sight, x, y),
+          select: (body) => this.#placement?.pick(body, false),
+          begin: (body) => this.#placement?.beginDrag(body),
+          redraw: () => this.#draw(view, this.#shown, false),
+        });
         view.addEventListener("viewport-click", this.#pick);
         view.addEventListener("keydown", this.#key, true);
         this.#observer = new ResizeObserver(() => {
@@ -97,12 +113,27 @@ export class PlateViewport {
 
   #pick = ({ detail }: HTMLElementEventMap["viewport-click"]) => {
     const sight = this.#view?.sight;
-    const measure = this.#measure;
-    if (!sight || !measure?.canPickBody || measure.active || detail.count > 1) return;
-    this.#placement?.pick(measure.pickBody(sight, detail)?.id, detail.isShift);
+    if (!sight || !this.#picker || this.#measure?.active || detail.count > 1) return;
+    this.#placement?.pick(this.#picker(sight, detail)?.id, detail.isShift);
+  };
+
+  #draggable(sight: Sight, x: number, y: number) {
+    if (this.#measure?.active) return;
+    const id = this.#picker?.(sight, { x, y })?.id;
+    return this.#placement?.partAt(id) ? id : undefined;
+  }
+
+  #measureChanged = () => {
+    if (this.#measure?.active) this.#partDrag?.cancel();
+    this.#gizmo?.paint();
   };
 
   #key = (event: KeyboardEvent) => {
+    if (this.#partDrag?.active) {
+      this.cancelDrag(event);
+      event.preventDefault();
+      return;
+    }
     if (event.target instanceof HTMLCanvasElement && !this.#measure?.active) {
       this.escape(event);
       this.#placement?.key(event);
@@ -114,13 +145,21 @@ export class PlateViewport {
     if (preview?.status !== "ready") {
       view.bodies = [];
       view.fitBounds = undefined;
+      this.#picker = undefined;
       return;
     }
-    const bodies = this.#placement?.decorate(preview, this.#gizmo?.draft) ?? preview.bodies;
+    const bodies = this.#placedBodies(preview);
     const copy = this.#copy;
     view.bodies = [...bodies, ...(copy?.bodies ?? []), ...plateLines(preview.bed, preview.area)];
     view.fitBounds = copy ? unionBounds(preview.area, copy.bounds) : preview.area;
     if (changedCopy || (changedScene && !this.#placement?.summary)) this.#fit(view, preview, copy);
+  }
+
+  #placedBodies(preview: Extract<PlatePreview, { status: "ready" }>) {
+    const draft = this.#partDrag?.draft ?? this.#gizmo?.draft;
+    const bodies = this.#placement?.decorate(preview, draft) ?? preview.bodies;
+    if (!this.#partDrag?.active) this.#picker = partPicker(bodies);
+    return bodies;
   }
 
   #fit(view: ViewportView, preview: PlatePreview, copy: CopyDraft | undefined) {
@@ -158,9 +197,9 @@ export class PlateViewport {
   }
 
   cancelDrag = (event: KeyboardEvent) => {
-    if (event.key === "Escape" && this.#gizmo?.cancel()) {
+    if (event.key === "Escape" && (this.#partDrag?.cancel() || this.#gizmo?.cancel())) {
       event.preventDefault();
-      this.#gizmo.paint();
+      this.#gizmo?.paint();
     }
   };
 
@@ -169,6 +208,9 @@ export class PlateViewport {
     this.#view?.removeEventListener("keydown", this.#key, true);
     this.#measure?.dispose();
     this.#measure = undefined;
+    this.#partDrag?.dispose();
+    this.#partDrag = undefined;
+    this.#picker = undefined;
     this.#gizmo?.dispose();
     this.#gizmo = undefined;
     this.#observer?.disconnect();

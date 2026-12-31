@@ -1,6 +1,7 @@
 import { html, render } from "lit";
 import { type EditorPlateId, MAX_PLATE_NAME } from "../../open/editor-document";
 import type { OpenModel } from "../../open/open-model";
+import { discardPrompt, discardTitle, documentActions, historyKey } from "./document-actions";
 import { partCount } from "./notices";
 import { RowMenu } from "./row-menu";
 import { plateLabel } from "./server-slice";
@@ -8,13 +9,6 @@ import "./plate-commands.css";
 
 type Plate = OpenModel["plates"][number];
 type Move = -1 | 1;
-
-function historyKey(event: KeyboardEvent) {
-  if (event.defaultPrevented || event.altKey || event.ctrlKey === event.metaKey) return;
-  if (event.target instanceof Element && event.target.closest("input,textarea,select,[contenteditable]")) return;
-  if (event.key.toLowerCase() !== "z") return;
-  return event.shiftKey ? "redo" : "undo";
-}
 
 /** View state only. The open model supplies all edits and both history actions. */
 export class PlateCommands {
@@ -31,6 +25,7 @@ export class PlateCommands {
 
   updated() {
     this.menus.updated();
+    if (!this.#dialog?.isConnected) this.#dialog = undefined;
     if (!this.#focus) return;
     this.host.querySelector<HTMLElement>(`[data-plate-actions="${this.#focus}"]`)?.focus();
     this.#focus = undefined;
@@ -51,13 +46,23 @@ export class PlateCommands {
     this.#focus = added.id;
   };
 
-  history() {
-    const { undo, redo } = this.model.history;
-    return html`<div class="slicer-page-plate-history" role="group" aria-label="Plate edit history">
-      <button type="button" data-action="secondary" aria-disabled=${!undo} @click=${() => this.model.command({ type: "undo" })}>Undo</button>
-      <button type="button" data-action="secondary" aria-disabled=${!redo} @click=${() => this.model.command({ type: "redo" })}>Redo</button>
-    </div>`;
+  documentActions() {
+    return documentActions(this.model, this.#discard);
   }
+
+  #discard = ({ currentTarget }: Event) => {
+    if (!(currentTarget instanceof HTMLButtonElement)) return;
+    const bar = currentTarget.closest(".slicer-page-bar");
+    if (!(bar instanceof HTMLElement)) return;
+    const discard = this.model.stageDiscard();
+    if (!discard) return;
+    this.#modal(
+      discardTitle,
+      (cancel) => discardPrompt(this.model, cancel, discard),
+      () => currentTarget,
+      bar,
+    );
+  };
 
   key(event: KeyboardEvent) {
     if (this.menus.escape(event)) return true;
@@ -92,15 +97,13 @@ export class PlateCommands {
 
   #rename(plate: Plate) {
     this.#modal(
-      plate,
       "Rename plate",
       (cancel) => html`<form class="slicer-page-plate-form" @submit=${(event: SubmitEvent) => {
         event.preventDefault();
         if (!(event.currentTarget instanceof HTMLFormElement)) return;
         const name = new FormData(event.currentTarget).get("name");
         if (typeof name !== "string" || !name.trim()) return;
-        this.model.command({ type: "rename-plate", plate: plate.id, name });
-        cancel();
+        if (cancel()) this.model.command({ type: "rename-plate", plate: plate.id, name });
       }}>
       <h2 class="slicer-page-name">Rename plate</h2>
       <label class="slicer-page-plate-input">Plate name <input name="name" required pattern=".*\\S.*"
@@ -109,6 +112,7 @@ export class PlateCommands {
       <div class="slicer-page-plate-dialog-actions"><button type="submit" data-action="primary">Rename</button>
       <button type="button" data-action="secondary" @click=${cancel}>Cancel</button></div>
     </form>`,
+      () => this.#plateOpener(plate.id),
     );
   }
 
@@ -116,16 +120,15 @@ export class PlateCommands {
     if (!plate.items) return this.#remove(plate.id);
     const title = `Delete ${plate.name ?? plateLabel(plate.number)}?`;
     this.#modal(
-      plate,
       title,
       (cancel) => html`
       <h2 class="slicer-page-name">${title}</h2>
       <p class="slicer-page-caption">This plate contains ${partCount(plate.items)}. Deleting it removes those parts from this open file. Other plates stay unchanged.</p>
       <div class="slicer-page-plate-dialog-actions"><button type="button" data-action="primary" @click=${cancel} autofocus>Cancel</button>
       <button type="button" data-action="secondary" @click=${() => {
-        cancel();
-        this.#remove(plate.id);
+        if (cancel()) this.#remove(plate.id);
       }}>Delete plate</button></div>`,
+      () => this.#plateOpener(plate.id),
     );
   }
 
@@ -141,17 +144,28 @@ export class PlateCommands {
     }
   }
 
-  #modal(plate: Plate, label: string, content: (cancel: () => void) => ReturnType<typeof html>) {
-    if (this.#dialog) return;
+  #plateOpener(plate: EditorPlateId) {
+    return this.host.querySelector<HTMLElement>(`[data-plate-actions="${plate}"]`);
+  }
+
+  #modal(
+    label: string,
+    content: (cancel: () => boolean) => ReturnType<typeof html>,
+    opener: () => HTMLElement | null,
+    parent = this.host,
+  ) {
+    if (this.#dialog?.isConnected) return;
     this.menus.close();
     const dialog = this.host.ownerDocument.createElement("dialog");
     dialog.className = "slicer-page-plate-dialog";
     dialog.setAttribute("aria-label", label);
     const cancel = () => {
+      if (this.#dialog !== dialog || !dialog.isConnected) return false;
       this.#dialog = undefined;
       dialog.close();
       dialog.remove();
-      this.host.querySelector<HTMLElement>(`[data-plate-actions="${plate.id}"]`)?.focus();
+      opener()?.focus();
+      return true;
     };
     dialog.addEventListener("cancel", (event) => {
       event.preventDefault();
@@ -159,7 +173,7 @@ export class PlateCommands {
     });
     render(content(cancel), dialog);
     this.#dialog = dialog;
-    this.host.append(dialog);
+    parent.append(dialog);
     dialog.showModal();
   }
 }

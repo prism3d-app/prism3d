@@ -44,6 +44,8 @@ You can edit and review the new arrangement now. Server slicing isn’t availabl
 
 ## Move, rotate, or scale parts on a plate
 
+Click a visible part to select it. Drag directly on its surface to move it along the plate without changing its height. If you drag a selected part, the whole selection moves together. Release to apply the move as one undo step, or press **Escape** to cancel. Drag empty space to orbit, or use **Pan** or the middle button to move the camera.
+
 Choose **Move**, **Rotate**, or **Scale**. If only one editable part is on the plate, Slicer selects it for you. Otherwise, select a part in the list or on the plate. Hold **Shift** while selecting to add or remove parts from the selection. Use the on-plate handles, or type a value in the inspector and press **Enter**. **Escape** discards an unconfirmed value or cancels a drag. In **Move**, the arrow keys move the selection by 1 mm when the plate or a part row has focus; hold **Shift** for 10 mm.
 
 Rotate and scale use the center of the whole selection. Scale shows both percentage and resulting dimensions; turn off **Uniform scale** to change one axis. **Reset** restores the placement from when you opened that Rotate or Scale tool. Each confirmed change is one **Undo** step, and changes do not touch the source file.
@@ -90,7 +92,7 @@ Preview supports a limited subset of planar text G-code, not every slicer or pri
 
 ## Look around a plate
 
-- Drag to orbit, middle-drag to pan, and scroll to zoom. On a trackpad, drag to orbit, slide two fingers to pan, and pinch to zoom.
+- Drag empty space to orbit, middle-drag to pan, and scroll to zoom. On a trackpad, drag empty space to orbit, slide two fingers to pan, and pinch to zoom.
 - With the view focused, use the arrow keys to orbit, hold Shift to pan, and use + or − to zoom. **Views** (V) offers standard angles. **Fit** (Z) frames the plate between the open panels; **Reset** (0) also restores the default angle.
 - **Show plates** and **Show settings** open the panels. Use `[` or `]` to toggle one, or Shift+H to hide or show both. A smaller window shows one at a time. Moving the camera briefly fades the panels, without moving the parts.
 
@@ -124,6 +126,8 @@ When Library has a previous result for the same prepared plate, **Compare slices
 Use **Download** if you only want the sliced files on your device. With multiple current results, choose one or download them together as a ZIP. Download does not save anything to Library. An out-of-date plate must be sliced again before saving or downloading. The preview size limit does not change the downloadable file.
 
 ## Return or start over
+
+A changed browser copy can be reset without closing the file. Choose **Discard changes**, then confirm to return to the device file or exact Library revision you opened. This clears the copy’s **Undo** and **Redo** history. It doesn’t write to the device file, save a Library revision, or open a newer one. **Cancel** keeps your changes and history.
 
 A file stays open while you visit other sections in this tab. Choose its name in the sidebar to return. **Open…** closes the browser copy so you can choose another file. Reloading or closing the tab, signing out or changing profile also closes it.
 
