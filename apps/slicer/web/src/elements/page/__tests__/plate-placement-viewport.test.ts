@@ -62,7 +62,7 @@ test("viewport selection resolves the actual body, without replacing geometry or
   const placement = new PlacementControls(model, draw);
   placement.sync("plate1", scene);
   function draw() {
-    render(html`${viewport.render(scene, placement)}`, area);
+    render(html`${placement.tools()}${viewport.render(scene, placement)}`, area);
     viewport.sync(runtime, area, scene, draw, placement);
   }
   function click(x: number, y: number, count = 1) {
@@ -88,6 +88,14 @@ test("viewport selection resolves the actual body, without replacing geometry or
     expect(placement.summary).toBeUndefined();
     expect(view.bodies[0]?.geometry).toBe(geometry);
     expect(fits).toBe(1);
+    click(52, 48);
+    within(area).getByRole("button", { name: "Move" }).click();
+    const canvas = view.querySelector("canvas");
+    if (!canvas) throw new Error("Missing keyboard target");
+    const event = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true });
+    canvas.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(view.bodies[0]?.transform?.[3]).toEqual([1, 0, 0]);
   } finally {
     viewport.disconnect();
     area.remove();
