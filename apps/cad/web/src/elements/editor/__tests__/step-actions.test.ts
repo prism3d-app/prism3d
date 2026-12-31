@@ -116,6 +116,21 @@ test("invalid and unchanged names do not add history; Escape restores the invoki
   expect(open.shown.state).toBe(before);
 });
 
+test("the native menu dismisses without a draft, and keyboard navigation can leave the menu", async () => {
+  const { view, editor, actions, menu } = await mount();
+  const anchor = actions(sketch.name);
+  const openedMenu = await menu(sketch.name);
+  expect(anchor.getAttribute("aria-expanded")).toBe("true");
+  fireEvent(openedMenu, Object.assign(new Event("toggle"), { newState: "closed" }));
+  await editor.updateComplete;
+  expect(anchor.getAttribute("aria-expanded")).toBe("false");
+  const again = await menu(sketch.name);
+  expect(fireEvent.keyDown(again, { key: "ArrowDown" })).toBe(true);
+  expect(fireEvent.keyDown(again, { key: "Tab" })).toBe(true);
+  await editor.updateComplete;
+  expect(view.queryByRole("menu")).toBeNull();
+});
+
 test("stale and refused changes keep the draft without replacing the saved name", async () => {
   const { open, view, rename, field, save } = await mount();
   const first = await rename(solid.name);

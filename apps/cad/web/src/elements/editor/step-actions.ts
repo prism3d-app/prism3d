@@ -131,6 +131,20 @@ export class StepActions implements ReactiveController {
 
   #save = async (event: SubmitEvent) => {
     event.preventDefault();
+    const submission = this.#submission();
+    if (!submission) return;
+    const { action, name } = submission;
+    const { open, step } = action.target;
+    const pending = { kind: "rename", target: action.target, name, pending: true } as const;
+    this.#action = pending;
+    this.host.requestUpdate();
+    const result = await open.run({ type: "step.change", step: step.id, name });
+    if (this.#action !== pending) return;
+    if (result?.ok) this.close(true);
+    else this.#refuse(action, "CAD couldn’t rename the step. Your entry is still here.");
+  };
+
+  #submission() {
     const action = this.#action;
     if (action?.kind !== "rename" || action.pending) return;
     const name = action.name.trim();
@@ -140,14 +154,8 @@ export class StepActions implements ReactiveController {
       return this.#refuse(action, "The design changed. Close this dialog and try again.");
     }
     if (name === step.name) return this.close(true);
-    const pending = { kind: "rename", target: action.target, name, pending: true } as const;
-    this.#action = pending;
-    this.host.requestUpdate();
-    const result = await open.run({ type: "step.change", step: step.id, name });
-    if (this.#action !== pending) return;
-    if (result?.ok) this.close(true);
-    else this.#refuse(action, "CAD couldn’t rename the step. Your entry is still here.");
-  };
+    return { action, name };
+  }
 
   #refuse(action: Extract<Action, { kind: "rename" }>, issue: string) {
     this.#action = { ...action, issue };
@@ -159,7 +167,7 @@ export class StepActions implements ReactiveController {
     const action = this.#action;
     if (!action) return nothing;
     if (action.kind === "menu")
-      return html`<div class="cad-editor-step-menu" popover="auto" role="menu"
+      return html`<div class="cad-editor-step-menu" .popover=${"auto"} role="menu"
         aria-label="Step actions" @toggle=${this.#dismissMenu} @keydown=${this.#menuKey}>
         <button type="button" class="cad-editor-menu-item" role="menuitem" @click=${this.#rename}>Rename…</button>
       </div>`;

@@ -163,7 +163,7 @@ export class CadEditor extends LitElement {
 
   #key = (event: KeyboardEvent) => {
     if (event.defaultPrevented || this.#stepActions.renaming) return;
-    if (this.#export.escape(event) || this.#model.escape(event) || this.#sizes.escape(event)) {
+    if (this.#dismissDraft(event)) {
       event.preventDefault();
       return;
     }
@@ -171,6 +171,10 @@ export class CadEditor extends LitElement {
     event.preventDefault();
     this.#togglePanel();
   };
+
+  #dismissDraft(event: KeyboardEvent) {
+    return this.#export.escape(event) || this.#model.escape(event) || this.#sizes.escape(event);
+  }
 
   #togglePanel = () => {
     if (this.hasPanel) {
