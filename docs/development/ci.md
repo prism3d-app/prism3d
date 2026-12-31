@@ -356,8 +356,8 @@ fonts; update it with the Playwright version in `e2e/package.json`.
 
 The [capture suite](../../e2e/site.capture.ts) starts with an empty workshop and the
 sandbox identity provider. Never point it at an existing installation. It uses no live
-printer, account or project. The [product page placeholders](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/?node-id=1175-149)
-name the same screens before and from the beta. Each has light and dark captures
+printer, account or project. The [product page designs](https://www.figma.com/design/BMOpeFzmFhxUEW9gp2Knns?node-id=1-2)
+use the same pictures before and from the beta. Each has light and dark captures
 from 1066 × 800 desk and 390 × 800 phone viewports. Cards are cropped to their
 content. The clock and displayed spool codes are fixed. Don't illustrate a screen
 that doesn't exist.
