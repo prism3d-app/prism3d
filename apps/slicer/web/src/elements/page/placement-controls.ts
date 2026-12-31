@@ -124,12 +124,16 @@ export class PlacementControls {
     this.lay.clear();
     this.update();
   }
-  copy(plate: EditorPlateId, part?: PartRef) {
+  target(plate: EditorPlateId, part?: PartRef) {
     const ready = this.#ready;
     if (ready?.plate !== plate || this.pending) return;
     const target = part ?? (this.#keys.size ? undefined : this.#sole);
     const key = target && partKey(target);
-    return this.model.beginCopy(plate, ready.scene, key && !this.#keys.has(key) ? new Set([key]) : this.#keys);
+    return { ...ready, keys: key && !this.#keys.has(key) ? new Set([key]) : this.#keys };
+  }
+  copy(plate: EditorPlateId, part?: PartRef) {
+    const target = this.target(plate, part);
+    return target && this.model.beginCopy(plate, target.scene, target.keys);
   }
 
   rowSelection(plate: EditorPlateId, part: PartRef): readonly PartRef[] {

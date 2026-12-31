@@ -18,6 +18,16 @@ const resource = mesh(7, '<triangle v1="0" v2="1" v3="2" paint_color="4" paint_s
 const settings = "Metadata/project_settings.config";
 const unsupported = "z".repeat(500);
 
+test("turn estimates classify nonprintable geometry without affecting the model worker", async () => {
+  const replies: FromWorker[] = [];
+  const worker = new WorkerSide((reply) => replies.push(reply));
+  await worker.receive({ type: "open", name: "Block.3mf", file: await archive(1) });
+  await worker.receive({ type: "turn", id: 1, plate: 1, keys: ["0:1:0"] });
+  expect(replies.at(-1)).toEqual({ type: "turn", id: 1, result: { edits: [], unverified: 1, unchanged: 0 } });
+  await worker.receive({ type: "turn", id: 2, plate: null, keys: ["0:1:0"] });
+  expect(replies.at(-1)).toEqual({ type: "turn", id: 2, result: undefined });
+});
+
 function modelArchive(model: string, extra: Record<string, string>) {
   const files: Record<string, string> = {
     "[Content_Types].xml": `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">

@@ -13,6 +13,7 @@ import { type PlatePreview, previewPlate, type SourceSettings, sourceSettings } 
 import { type Model, type Refused, readModel } from "./read-model";
 import { type Occurrence, PartSource, plateOrigin } from "./source-parts";
 import { type LoadedParts, type LoadParts, StagedParts } from "./staged-parts";
+import { projectTurns, type TurnProposal } from "./turn-projection";
 import { projectVolume, unverifiedFit, type VolumeFit } from "./volume-projection";
 
 export type { LoadedParts } from "./staged-parts";
@@ -40,6 +41,13 @@ export type ToWorker =
       readonly plate: number | null;
       readonly membership?: PartMembership;
       readonly volume: PrintVolume;
+    }
+  | {
+      readonly type: "turn";
+      readonly id: number;
+      readonly plate: number | null;
+      readonly membership?: PartMembership;
+      readonly keys: readonly string[];
     }
   | {
       readonly type: "snapshot";
@@ -86,6 +94,7 @@ export type FromWorker =
   | { readonly type: "items"; readonly id: number; readonly rows: readonly Item[] }
   | { readonly type: "preview"; readonly id: number; readonly result: PlatePreview; readonly settings: SourceSettings }
   | { readonly type: "fit"; readonly id: number; readonly result: VolumeFit }
+  | { readonly type: "turn"; readonly id: number; readonly result: TurnProposal | undefined }
   | { readonly type: "prepare-plate"; readonly id: number; readonly result: PreparedPlate }
   | { readonly type: "snapshot"; readonly id: number; readonly result: Input | Issue }
   | { readonly type: "warnings"; readonly id: number; readonly rows: readonly Notice[] };
@@ -133,6 +142,7 @@ export class WorkerSide {
     }
     if (type === "preview") return this.#preview(primary, message);
     if (type === "fit") return this.send({ type, id, result: this.#fit(primary, message) });
+    if (type === "turn") return this.send({ type, id, result: this.#turn(primary, message) });
     if (type === "prepare-plate" || type === "snapshot") return this.#prepare(model, file, message);
     const { offset } = message;
     if (type === "items") return this.send({ type, id, rows: this.#items(primary, message) });
@@ -151,6 +161,16 @@ export class WorkerSide {
     if (!plateOrigin(primary.model, plate)) return unverifiedFit;
     const parts = membership === undefined ? primary.on(plate) : this.#projection(primary, plate, membership);
     return parts ? projectVolume(parts, volume) : unverifiedFit;
+  }
+
+  #turn(primary: PartSource, { plate, membership, keys }: Extract<ToWorker, { type: "turn" }>) {
+    try {
+      const parts = membership === undefined ? primary.on(plate) : this.#projection(primary, plate, membership);
+      return parts && projectTurns(parts, keys);
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      return undefined;
+    }
   }
 
   #items(primary: PartSource, { plate, offset, membership }: Extract<ToWorker, { type: "items" }>) {

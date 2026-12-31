@@ -5,12 +5,9 @@ import type { ModelPlacement, PlacementScene } from "../../open/model-placement"
 import type { PartRef } from "../../open/part-membership";
 import { type FacePixel, FacePlacement } from "../../placement/face-placement";
 import { layFlatPanel } from "./lay-flat-panel";
+import { plainKey } from "./placement-keys";
 
 type Scope = { readonly plate: EditorPlateId; readonly scene: PlacementScene };
-
-export function plainKey(event: KeyboardEvent) {
-  return !event.defaultPrevented && !event.altKey && !event.ctrlKey && !event.metaKey;
-}
 
 export function layFlatShortcut(event: KeyboardEvent) {
   if (!plainKey(event) || event.key.toLowerCase() !== "f" || event.repeat) return false;
