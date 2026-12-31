@@ -10,6 +10,7 @@ export default defineConfig({
         "cad-provider.spec.ts",
         "cad-operation.spec.ts",
         "cad-engine-controls.spec.ts",
+        "cad-revolve.spec.ts",
       ],
       use: { baseURL: composedSandbox().baseURL },
     },

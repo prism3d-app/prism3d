@@ -210,7 +210,11 @@ Partial turns name the `start` and `end` caps; full turns have neither. Generate
 their sketch-item origins. The worker uses the same native step for a separate preview of the
 current build. When reopening a step it resolves the axis against the geometry immediately before
 that step, not against the final model. The preview retains no solid and cannot edit history.
-The editor controls are a separate delivery.
+The Revolve editor holds a draft against the current design revision. Its angular handle or
+formula field changes only that draft, with one preview in flight and no presentation of stale
+replies. A valid preview is checked again against the current revision before the editor sends
+one `step.add` or `step.change`. The worker still builds the step from its exact references;
+the display mesh is never its source. Escape cancels before the edit is sent.
 
 ### Importing STEP
 

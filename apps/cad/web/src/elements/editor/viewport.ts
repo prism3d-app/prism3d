@@ -70,7 +70,7 @@ export class CadViewport implements ReactiveController {
         this.#observer = new ResizeObserver(() => {
           this.#insets();
           this.inspection.reframe();
-          if (this.host.extruding) this.host.requestUpdate();
+          if (this.host.shaping) this.host.requestUpdate();
         });
         if (region) this.#observer.observe(region);
         this.host.requestUpdate();
@@ -99,9 +99,9 @@ export class CadViewport implements ReactiveController {
 
   #update(view: ViewportView, design: OpenDesign) {
     this.#insets();
-    const { extruding, sketching } = this.host;
+    const { shaping, sketching } = this.host;
     const preview = this.host.showingEnginePreview;
-    const temporary = extruding || sketching || preview;
+    const temporary = shaping || sketching || preview;
     const choosingParts = !temporary && !this.repair.phase;
     view.bodies = this.#sceneBodies(this.host.viewBodies, this.#sketches(design, temporary));
     view.tools = temporary ? undefined : this.inspection.tools;
@@ -109,7 +109,7 @@ export class CadViewport implements ReactiveController {
     view.partContext = choosingParts;
     view.appearance = this.inspection.appearance;
     view.toolPanel = this.measure.panel;
-    if (this.#needsFit(view, extruding)) this.#fit(view, design);
+    if (this.#needsFit(view, shaping)) this.#fit(view, design);
   }
 
   #sketches(design: OpenDesign, modeling: boolean) {
@@ -125,10 +125,10 @@ export class CadViewport implements ReactiveController {
     return all;
   }
 
-  #needsFit(view: ViewportView, extruding: boolean) {
-    if (!extruding) this.#previewFit = false;
-    if (!view.bodies.length || (extruding ? this.#previewFit : this.#hasFit)) return false;
-    if (extruding) {
+  #needsFit(view: ViewportView, shaping: boolean) {
+    if (!shaping) this.#previewFit = false;
+    if (!view.bodies.length || (shaping ? this.#previewFit : this.#hasFit)) return false;
+    if (shaping) {
       const committed = new Set(this.host.drawing?.bodies.map(({ id }) => id));
       if (view.bodies.every(({ id }) => committed.has(id))) return false;
       this.#previewFit = true;
