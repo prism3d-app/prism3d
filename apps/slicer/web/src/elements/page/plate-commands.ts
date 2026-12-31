@@ -8,6 +8,12 @@ import "./plate-commands.css";
 type Plate = OpenModel["plates"][number];
 type Move = -1 | 1;
 
+function historyKey(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.altKey || event.ctrlKey === event.metaKey) return;
+  if (event.target instanceof Element && event.target.closest("input,textarea,select,[contenteditable]")) return;
+  if (event.key.toLowerCase() === "z") return event.shiftKey ? "redo" : "undo";
+}
+
 function focusItem(menu: HTMLElement, key: string, from: EventTarget | null) {
   const items = Array.from(menu.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
   const at = from instanceof HTMLButtonElement ? items.indexOf(from) : -1;
@@ -68,12 +74,10 @@ export class PlateCommands {
       this.#menu.hidePopover();
       return true;
     }
-    if (event.defaultPrevented || event.altKey || event.ctrlKey === event.metaKey) return false;
-    if (event.target instanceof Element && event.target.closest("input,textarea,select,[contenteditable]"))
-      return false;
-    if (event.key.toLowerCase() !== "z") return false;
+    const type = historyKey(event);
+    if (!type) return false;
     event.preventDefault();
-    this.model.command({ type: event.shiftKey ? "redo" : "undo" });
+    this.model.command({ type });
     return true;
   }
 

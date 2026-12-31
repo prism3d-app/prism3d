@@ -86,6 +86,7 @@ function configure(plan: Plan, selection: BrowserSelection, overrides: Overrides
 const validIndex = (index: number, max: number) => Number.isInteger(index) && index >= 0 && index <= max;
 export const MAX_PLATE_NAME = 256;
 const HISTORY_LIMIT = 100;
+const editedGeometry = (id: EditorPlateId, command: DocumentCommand) => (command.type === "rename-plate" ? [] : [id]);
 
 function reorder(before: readonly Plate[], plate: Plate, from: number, to: number): Change | undefined {
   if (from === to || !validIndex(to, before.length - 1)) return;
@@ -212,7 +213,7 @@ export class EditorDocument {
     }
     const updated = updatePlate(command, plate);
     if (!updated) return;
-    return { before, after: before.with(index, updated), affected: command.type === "rename-plate" ? [] : affected };
+    return { before, after: before.with(index, updated), affected: editedGeometry(plate.id, command) };
   }
 
   #replay(from: Change[], to: Change[], state: "before" | "after") {
