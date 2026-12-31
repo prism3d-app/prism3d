@@ -3,13 +3,15 @@ import type { BrowserRuntime, Session } from "@prism3d/shared/runtime";
 import { html } from "lit";
 import { fileExtension, LIBRARY_EXTENSIONS } from "../../open/kinds";
 
-const choice: ChooseFiles = { extensions: LIBRARY_EXTENSIONS, noun: "file Slicer can open", history: true };
+const modelOrToolpath: ChooseFiles = { extensions: LIBRARY_EXTENSIONS, noun: "file Slicer can open", history: true };
 
 export class LibraryChoice {
   #pending: Promise<HTMLElement> | undefined;
   #chooser: HTMLElement | undefined;
   #session: Session | null = null;
   #failed = false;
+
+  constructor(private readonly choice: ChooseFiles = modelOrToolpath) {}
 
   get active() {
     return this.#pending !== undefined || this.#chooser !== undefined || this.#failed;
@@ -25,7 +27,7 @@ export class LibraryChoice {
     try {
       const chooser = await pending;
       if (pending === this.#pending && runtime.session === session) {
-        this.#chooser = Object.assign(chooser, { runtime, choice });
+        this.#chooser = Object.assign(chooser, { runtime, choice: this.choice });
       }
     } catch {
       if (pending === this.#pending) this.#failed = true;
@@ -48,7 +50,7 @@ export class LibraryChoice {
     if (!this.#chooser || event.target !== this.#chooser) return;
     if (runtime.session !== this.#session) return;
     const picked = event.detail;
-    if (!choice.extensions.some((extension) => extension === fileExtension(picked.fileName))) return;
+    if (!this.choice.extensions.some((extension) => extension === fileExtension(picked.fileName))) return;
     return picked;
   }
 

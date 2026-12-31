@@ -2,7 +2,9 @@ import { expect, spyOn, test } from "bun:test";
 import { Blob as NativeBlob } from "node:buffer";
 import { writeArchive } from "@prism3d/shared/archive";
 import { readThreeMf } from "@prism3d/shared/three-mf";
+import type { ViewBody } from "@prism3d/shared/viewport";
 import { OpenModel } from "../open-model";
+import type { PartMembership } from "../part-membership";
 import type { Input } from "../plate-input";
 import { type FromWorker, type ToWorker, WorkerSide } from "../worker-side";
 
@@ -167,7 +169,9 @@ test("a Prusa export opens on both authored beds and projects the second part in
     });
     const second = session.plates.find(({ sourceNumber }) => sourceNumber === 2)?.id;
     if (!second) throw new Error("Missing second authored plate");
-    expect(await session.items(second, 0)).toEqual([{ index: 1, name: "Block", printable: true }]);
+    expect(await session.items(second, 0)).toEqual([
+      { index: 1, name: "Block", printable: true, ref: { source: 0, plate: 2, index: 1 } },
+    ]);
     const preview = await session.preview(second);
     if (preview?.result.status !== "ready") throw new Error("Missing plate preview");
     expect(preview.result.bodies.map(({ transform }) => transform?.[3])).toEqual([[10, 40, 0]]);
@@ -193,7 +197,9 @@ test("only plate counts cross the worker boundary on opening, including a large 
       session.warnings(1),
     ]);
     expect(start).toHaveLength(100);
-    expect(end).toEqual([{ index: 9999, name: "Block", printable: false, warning: true }]);
+    expect(end).toEqual([
+      { index: 9999, name: "Block", printable: false, warning: true, ref: { source: 0, plate: 1, index: 9999 } },
+    ]);
     expect(warnings).toEqual([
       { kind: "paint", path, object: 7, attribute: "paint_seam", count: 1 },
       { kind: "feature", path, feature: "unknown" },
@@ -229,9 +235,9 @@ test("one omitted mesh face marks every assembly using it but not its intact sib
     type: "items",
     id: 2,
     rows: [
-      { index: 0, name: null, printable: false, warning: true },
-      { index: 1, name: null, printable: false, warning: true },
-      { index: 2, name: "Block", printable: true },
+      { index: 0, name: null, printable: false, warning: true, ref: { source: 0, plate: 1, index: 0 } },
+      { index: 1, name: null, printable: false, warning: true, ref: { source: 0, plate: 1, index: 1 } },
+      { index: 2, name: "Block", printable: true, ref: { source: 0, plate: 1, index: 2 } },
     ],
   });
 });
@@ -310,7 +316,7 @@ test("part and warning pages are bounded even with long source fields", async ()
   expect(replies[1]).toEqual({
     type: "items",
     id: 4,
-    rows: [{ index: 100, name: "Block", printable: false, warning: true }],
+    rows: [{ index: 100, name: "Block", printable: false, warning: true, ref: { source: 0, plate: 1, index: 100 } }],
   });
   expect(replies[2]).toEqual({
     type: "warnings",
@@ -329,6 +335,377 @@ test("a toolpath-only package never creates editable plate data", async () => {
   await side.receive({ type: "open", name: "sliced.3mf", file: await archive(0) });
   expect(replies).toEqual([{ type: "opened", result: { status: "sliced" } }]);
   await expect(side.receive({ type: "items", id: 2, plate: 1, offset: 0 })).rejects.toThrow();
+});
+
+function plate(number: number, ...instances: number[]) {
+  return `<plate><metadata key="plater_id" value="${number}"/>${instances
+    .map(
+      (index) => `<model_instance><metadata key="object_id" value="8"/>
+      <metadata key="instance_id" value="${index}"/></model_instance>`,
+    )
+    .join("")}</plate>`;
+}
+
+function authoredAssembly(second = 2) {
+  const triangle = mesh(7, '<triangle v1="0" v2="1" v3="2" paint_seam="C"/>');
+  return modelArchive(
+    `<resources>${triangle}<object id="8" name="Kit"><components>
+      <component objectid="7"/><component objectid="7" transform="-1 0 0 0 1 0 0 0 1 3 4 2"/>
+    </components></object></resources>
+    <build><item objectid="8" transform="1 0 0 0 1 0 0 0 1 9 12 0"/>
+      <item objectid="8" printable="0" transform="0 1 0 -1 0 0 0 0 1 137 34 5"/>
+      <item objectid="8" transform="1 0 0 0 1 0 0 0 1 170 50 1"/></build>`,
+    {
+      "Metadata/model_settings.config": `<config>${plate(1, 0)}${plate(second, 2, 1)}</config>`,
+      [settings]: JSON.stringify({ printable_area: ["0x0", "100x0", "100x70", "0x70"], printer_model: "Kit printer" }),
+    },
+  );
+}
+
+const stl = new Blob([
+  `solid Clip
+    facet normal 0 0 1
+      outer loop
+        vertex 2 3 4
+        vertex 4 3 4
+        vertex 2 5 4
+      endloop
+    endfacet
+  endsolid Clip`,
+]);
+
+function partWorker() {
+  const replies: FromWorker[] = [];
+  const side = new WorkerSide((reply) => replies.push(structuredClone(reply)));
+  return {
+    side,
+    async send(message: ToWorker) {
+      await side.receive(message);
+      const reply = replies.at(-1);
+      if (!reply) throw new Error("No worker reply");
+      return reply;
+    },
+  };
+}
+
+function vertices({ geometry: { points }, transform }: ViewBody) {
+  const out: number[][] = [];
+  for (let i = 0; i < points.length; i += 3) {
+    const point = Array.from(points.subarray(i, i + 3));
+    out.push(
+      transform
+        ? transform[3].map(
+            (at, axis) =>
+              at + point.reduce((sum, coordinate, column) => sum + coordinate * (transform[column]?.[axis] ?? 0), 0),
+          )
+        : point,
+    );
+  }
+  return out;
+}
+
+const movedVertices = [
+  [
+    [17, 34, 5],
+    [17, 35, 5],
+    [16, 34, 5],
+  ],
+  [
+    [13, 37, 7],
+    [13, 36, 7],
+    [12, 37, 7],
+  ],
+];
+
+test("moving a repeated 3MF assembly projects its exact source plate-local placement without editing either source", async () => {
+  const { send } = partWorker();
+  await send({ type: "open", name: "kit.3mf", file: await authoredAssembly() });
+  const ref = { source: 0, plate: 2, index: 1 };
+  const remaining = { added: [], excluded: [1] };
+  const moved = { added: [ref], excluded: [] };
+  expect(await send({ type: "items", plate: 2, offset: 0, id: 1, membership: remaining })).toEqual({
+    type: "items",
+    id: 1,
+    rows: [{ index: 2, name: "Kit", printable: true, warning: true, ref: { ...ref, index: 2 } }],
+  });
+  expect(await send({ type: "items", plate: 1, offset: 1, id: 2, membership: moved })).toEqual({
+    type: "items",
+    id: 2,
+    rows: [{ index: 1, name: "Kit", printable: false, warning: true, ref }],
+  });
+  const preview = await send({ type: "preview", id: 3, plate: 1, membership: moved });
+  if (preview.type !== "preview" || preview.result.status !== "ready") throw new Error("No projected plate");
+  expect(preview.result.bodies.map(({ id }) => String(id))).toEqual(["3mf:0:0", "3mf:0:1", "3mf:1:0", "3mf:1:1"]);
+  expect(preview.result.bodies.slice(2).map(vertices)).toEqual(movedVertices);
+  expect(preview.result.bodies[2]?.geometry).toBe(preview.result.bodies[3]?.geometry);
+  expect(preview.settings.printer).toBe("Kit printer");
+
+  const original = await send({ type: "preview", id: 4, plate: 2 });
+  if (original.type !== "preview" || original.result.status !== "ready") throw new Error("No source plate");
+  expect(original.result.bodies.map(({ id }) => String(id))).toEqual(["3mf:2:0", "3mf:2:1", "3mf:1:0", "3mf:1:1"]);
+  expect(original.result.bodies.slice(2).map(vertices)).toEqual(movedVertices);
+});
+
+test("removing the last occurrence returns a framed empty plate and undo can still read the original", async () => {
+  const { send } = partWorker();
+  await send({ type: "open", name: "Clip.stl", file: stl });
+  const membership = { excluded: [0], added: [] };
+  expect(await send({ type: "items", id: 1, plate: 1, offset: 0, membership })).toEqual({
+    type: "items",
+    id: 1,
+    rows: [],
+  });
+  expect(await send({ type: "preview", id: 2, plate: 1, membership })).toMatchObject({
+    result: {
+      status: "ready",
+      bodies: [],
+      area: [
+        [-0.15, -0.15, 0],
+        [1.15, 1.15, 0],
+      ],
+    },
+  });
+  const restored = await send({ type: "preview", id: 3, plate: 1 });
+  if (restored.type !== "preview" || restored.result.status !== "ready") throw new Error("No original plate");
+  expect(restored.result.bodies.map(vertices)).toEqual([
+    [
+      [2, 3, 4],
+      [4, 3, 4],
+      [2, 5, 4],
+    ],
+  ]);
+});
+
+test("an added 3MF retains its assembly geometry and reports warnings without adopting its printer settings", async () => {
+  const { send } = partWorker();
+  await send({ type: "open", name: "Clip.stl", file: stl });
+  const file = await authoredAssembly();
+  const first = { source: 4, plate: 1, index: 0 };
+  const second = { source: 4, plate: 2, index: 2 };
+  const third = { source: 4, plate: 2, index: 1 };
+  expect(await send({ type: "load-parts", id: 1, source: 4, name: "Kit.3mf", file })).toEqual({
+    type: "load-parts",
+    id: 1,
+    result: {
+      status: "ready",
+      parts: [first, second, third],
+      notes: [],
+      warnings: [{ kind: "paint", path, object: 7, attribute: "paint_seam", count: 1 }],
+    },
+  });
+  expect(await send({ type: "items", id: 2, plate: null, offset: 0 })).toEqual({ type: "items", id: 2, rows: [] });
+  const membership = { excluded: [], added: [third, first] };
+  expect(await send({ type: "items", id: 3, plate: null, offset: 0, membership })).toMatchObject({
+    rows: [
+      { ref: third, printable: false, warning: true },
+      { ref: first, printable: true, warning: true },
+    ],
+  });
+  const preview = await send({ type: "preview", id: 4, plate: null, membership });
+  if (preview.type !== "preview" || preview.result.status !== "ready") throw new Error("No added parts");
+  expect(preview.result.bodies.map(({ id }) => String(id))).toEqual([
+    "source:4:3mf:1:0",
+    "source:4:3mf:1:1",
+    "source:4:3mf:0:0",
+    "source:4:3mf:0:1",
+  ]);
+  expect(preview.result.bodies.slice(0, 2).map(vertices)).toEqual(movedVertices);
+  expect(preview.settings.printer).toBeNull();
+});
+
+test("projected pages apply exclusions first and then append new source occurrences in membership order", async () => {
+  const { send } = partWorker();
+  await send({ type: "open", name: "copies.3mf", file: await archive(102) });
+  const a = { source: 1, plate: 1, index: 0 };
+  const b = { source: 2, plate: 1, index: 0 };
+  await send({ type: "load-parts", id: 1, source: 1, name: "One.stl", file: stl });
+  await send({ type: "load-parts", id: 2, source: 2, name: "Two.stl", file: stl });
+  const membership = { excluded: [0, 101], added: [b, a] };
+  const page = await send({ type: "items", id: 3, plate: 1, offset: 0, membership });
+  if (page.type !== "items") throw new Error("No projected rows");
+  expect(page.rows).toHaveLength(100);
+  expect(page.rows[0]?.ref).toEqual({ source: 0, plate: 1, index: 1 });
+  expect(page.rows.at(-1)?.ref).toEqual({ source: 0, plate: 1, index: 100 });
+  expect(await send({ type: "items", id: 4, plate: 1, offset: 100, membership })).toEqual({
+    type: "items",
+    id: 4,
+    rows: [
+      { index: 0, name: "Two.stl", printable: true, ref: b },
+      { index: 0, name: "One.stl", printable: true, ref: a },
+    ],
+  });
+});
+
+test("an unresolved 3MF origin still displays originals but refuses to move or add that geometry", async () => {
+  const { send } = partWorker();
+  const file = await authoredAssembly(3);
+  expect(await send({ type: "open", name: "Kit.3mf", file })).toMatchObject({
+    result: { plates: [{ number: 1 }, { number: 3, acceptsParts: false }] },
+  });
+  expect(await send({ type: "items", id: 1, plate: 3, offset: 1 })).toEqual({
+    type: "items",
+    id: 1,
+    rows: [{ index: 1, name: "Kit", printable: false, warning: true }],
+  });
+  const original = await send({ type: "preview", id: 2, plate: 3 });
+  if (original.type !== "preview" || original.result.status !== "ready") throw new Error("No original projection");
+  expect(original.result.bodies[2]?.transform?.[3]).toEqual([137, 34, 5]);
+  const unknown = { added: [{ source: 0, plate: 3, index: 1 }], excluded: [] };
+  const known = { added: [{ source: 0, plate: 1, index: 0 }], excluded: [] };
+  expect(await send({ type: "preview", id: 3, plate: 1, membership: unknown })).toMatchObject({
+    result: { status: "unavailable" },
+  });
+  expect(await send({ type: "preview", id: 4, plate: 3, membership: known })).toMatchObject({
+    result: { status: "unavailable" },
+  });
+  expect(await send({ type: "load-parts", id: 5, source: 1, name: "Kit.3mf", file })).toEqual({
+    type: "load-parts",
+    id: 5,
+    result: { status: "unplaced" },
+  });
+});
+
+const stagedClip = { source: 1, plate: 1, index: 0 };
+const invalidProjections: readonly (readonly [string, PartMembership])[] = [
+  ["a duplicate addition", { excluded: [], added: [stagedClip, stagedClip] }],
+  ["a duplicate exclusion", { excluded: [0, 0], added: [stagedClip] }],
+  ["a sparse list", { excluded: new Array<number>(1), added: [stagedClip] }],
+  ["a missing occurrence", { excluded: [], added: [stagedClip, { ...stagedClip, index: 1 }] }],
+];
+
+test.each(invalidProjections)(
+  "membership with %s never exposes a partial projection or the originals",
+  async (_, membership) => {
+    const { send } = partWorker();
+    await send({ type: "open", name: "Main.stl", file: stl });
+    await send({ type: "load-parts", id: 1, source: 1, name: "Clip.stl", file: stl });
+    expect(await send({ type: "items", id: 2, plate: 1, offset: 0, membership })).toEqual({
+      type: "items",
+      id: 2,
+      rows: [],
+    });
+    expect(await send({ type: "preview", id: 3, plate: 1, membership })).toMatchObject({
+      result: { status: "unavailable" },
+    });
+  },
+);
+
+test("discarded staging frees the worker capacity without rebinding the source ID", async () => {
+  const { send } = partWorker();
+  await send({ type: "open", name: "Main.stl", file: stl });
+  for (let source = 1; source <= 16; source++) {
+    expect(await send({ type: "load-parts", id: source, source, name: "Clip.stl", file: stl })).toMatchObject({
+      result: { status: "ready" },
+    });
+  }
+  expect(await send({ type: "load-parts", id: 17, source: 17, name: "Clip.stl", file: stl })).toEqual({
+    type: "load-parts",
+    id: 17,
+    result: { status: "capacity" },
+  });
+  expect(await send({ type: "discard-parts", id: 18, source: 16 })).toEqual({ type: "discard-parts", id: 18 });
+  expect(await send({ type: "load-parts", id: 19, source: 16, name: "Clip.stl", file: stl })).toEqual({
+    type: "load-parts",
+    id: 19,
+    result: { status: "invalid-source" },
+  });
+  const membership = { excluded: [], added: [{ source: 16, plate: 1, index: 0 }] };
+  expect(await send({ type: "preview", id: 20, plate: 1, membership })).toMatchObject({
+    result: { status: "unavailable" },
+  });
+  expect(await send({ type: "load-parts", id: 21, source: 18, name: "Clip.stl", file: stl })).toMatchObject({
+    result: { status: "ready", parts: [{ source: 18, plate: 1, index: 0 }] },
+  });
+});
+
+test("discarding a pending read cannot leave its geometry available to a later projection", async () => {
+  const { send, side } = partWorker();
+  await send({ type: "open", name: "Main.stl", file: stl });
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  class HeldStl extends Blob {
+    override async arrayBuffer() {
+      started.resolve();
+      await release.promise;
+      return stl.arrayBuffer();
+    }
+  }
+  const pending = send({ type: "load-parts", id: 1, source: 1, name: "Clip.stl", file: new HeldStl([]) });
+  await started.promise;
+  try {
+    expect(await send({ type: "load-parts", id: 2, source: 2, name: "Clip.stl", file: stl })).toEqual({
+      type: "load-parts",
+      id: 2,
+      result: { status: "capacity" },
+    });
+    await side.receive({ type: "discard-parts", id: 3, source: 1 });
+  } finally {
+    release.resolve();
+  }
+  expect(await pending).toEqual({ type: "load-parts", id: 1, result: { status: "discarded" } });
+  expect(await send({ type: "load-parts", id: 4, source: 2, name: "Clip.stl", file: stl })).toMatchObject({
+    result: { status: "ready", parts: [{ source: 2, plate: 1, index: 0 }] },
+  });
+  expect(
+    await send({
+      type: "preview",
+      plate: null,
+      id: 5,
+      membership: { excluded: [], added: [{ source: 1, plate: 1, index: 0 }] },
+    }),
+  ).toMatchObject({ result: { status: "unavailable" } });
+});
+
+test("loading refuses an oversized review without truncating it or losing the primary model", async () => {
+  const { send } = partWorker();
+  await send({ type: "open", name: "Clip.stl", file: stl });
+  expect(await send({ type: "load-parts", id: 1, source: 1, name: "Many.3mf", file: await archive(1_025) })).toEqual({
+    type: "load-parts",
+    id: 1,
+    result: { status: "capacity" },
+  });
+  expect(
+    await send({ type: "load-parts", id: 2, source: 2, name: "Broken.stl", file: new Blob(["broken"]) }),
+  ).toMatchObject({
+    result: { status: "damaged" },
+  });
+  expect(await send({ type: "items", plate: 1, id: 3, offset: 0 })).toEqual({
+    type: "items",
+    id: 3,
+    rows: [{ index: 0, name: "Clip.stl", printable: true, ref: { source: 0, plate: 1, index: 0 } }],
+  });
+});
+
+test("staged read failures leave the original intact and the next source can load", async () => {
+  const { send, side } = partWorker();
+  await send({ type: "open", name: "Main.stl", file: stl });
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  class FailedRead extends Blob {
+    override async arrayBuffer(): Promise<ArrayBuffer> {
+      started.resolve();
+      await release.promise;
+      throw new RangeError("browser memory");
+    }
+  }
+  const broken = new FailedRead([]);
+  const pending = send({ type: "load-parts", id: 1, source: 1, name: "Clip.stl", file: broken });
+  await started.promise;
+  try {
+    await side.receive({ type: "discard-parts", id: 2, source: 1 });
+  } finally {
+    release.resolve();
+  }
+  expect(await pending).toMatchObject({ result: { status: "discarded" } });
+  expect(await send({ type: "load-parts", id: 3, source: 2, name: "Clip.stl", file: broken })).toMatchObject({
+    result: { status: "capacity" },
+  });
+  expect(await send({ type: "load-parts", id: 4, source: 3, name: "Clip.stl", file: stl })).toMatchObject({
+    result: { status: "ready", parts: [{ source: 3, plate: 1, index: 0 }] },
+  });
+  expect(await send({ type: "items", id: 5, plate: 1, offset: 0 })).toMatchObject({
+    rows: [{ name: "Main.stl", ref: { source: 0, plate: 1, index: 0 } }],
+  });
 });
 
 test("the worker entry point reports a capacity problem without diagnosing the cause of a RangeError", async () => {

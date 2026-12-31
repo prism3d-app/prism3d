@@ -405,6 +405,135 @@ test("a snapshot cannot be assembled from a different document's original file",
   }
 });
 
+test("model part edits only accept issued occurrences and affect both worker projections", async () => {
+  const open = new OpenModel("plates.3mf", await project(), () => new ModelPort());
+  try {
+    await open.opened;
+    const source = "plate2";
+    const destination = "plate1";
+    const refs = await open.items(source, 0);
+    const part = refs?.[0]?.ref;
+    if (!part) throw new Error("No editable part");
+    expect(open.parts.edit({ type: "move-part", from: source, to: destination, part: { ...part } })).toBe(false);
+    expect(open.parts.edit({ type: "move-part", from: source, to: "plate4", part })).toBe(false);
+    expect(open.parts.edit({ type: "move-part", from: source, to: destination, part })).toBe(true);
+    expect((await open.items(source, 0))?.map(({ ref }) => ref)).not.toContainEqual(part);
+    const moved = (await open.items(destination, 0))?.find(({ ref }) => ref?.index === part.index);
+    if (!moved?.ref) throw new Error("Moved occurrence is missing");
+    expect(moved.ref).toEqual(part);
+    expect(await open.preparePlate(destination)).toEqual({ status: "unsupported" });
+    expect(open.parts.edit({ type: "remove-part", from: destination, part: moved.ref })).toBe(true);
+    expect((await open.items(destination, 0))?.map(({ ref }) => ref)).not.toContainEqual(part);
+    expect(open.command({ type: "undo" })).toBe(true);
+    expect((await open.items(destination, 0))?.map(({ ref }) => ref)).toContainEqual(part);
+    expect(open.command({ type: "undo" })).toBe(true);
+    expect((await open.items(source, 0))?.map(({ ref }) => ref)).toContainEqual(part);
+  } finally {
+    open.close();
+  }
+});
+
+test("reopen replays the exact added Library source and keeps edited geometry out of old slice preparations", async () => {
+  const original = new NativeBlob([
+    "solid extra\nfacet normal 0 0 1\nouter loop\nvertex 30 2 3\nvertex 35 2 3\nvertex 30 8 3\nendloop\nendfacet\nendsolid extra",
+  ]);
+  const reads: string[] = [];
+  class Original extends Response {
+    override async blob() {
+      return original;
+    }
+  }
+  const runtime = new BrowserRuntime({
+    installed: [{ id: "projects", apiBase: "/api/projects/" }],
+    fetch: async (url) => {
+      reads.push(url);
+      return new Original();
+    },
+  });
+  runtime.setSession({ epoch: 1, access: { role: "admin", profile: "maker", version: 1 } });
+  const reader = new ModelReader(runtime.openWork);
+  const open = reader.open("plates.3mf", await project(), () => new ModelPort());
+  try {
+    await open.opened;
+    const staged = await open.parts.stage(
+      "plate1",
+      {
+        runtime,
+        session: runtime.session,
+        saved: {
+          projectId: "p",
+          projectTitle: "Kit",
+          fileId: "f",
+          revisionId: "earlier",
+          revision: 1,
+          fileName: "Added.stl",
+        },
+      },
+      new AbortController().signal,
+    );
+    if (!staged.accept) throw new Error(staged.status);
+    expect(staged.accept()).toBe(true);
+    expect(await open.preparePlate("plate1")).toEqual({ status: "unsupported" });
+    open.plans.select("plate1", { ...a, slots: 1 });
+    expect(await open.plans.prepare("plate1", adapter({ ...a, slots: 1 }))).toEqual({
+      status: "refused",
+      reason: "geometry",
+    });
+    const snapshot = open.editableSnapshot();
+    if (!snapshot) throw new Error("Missing editable snapshot");
+    const foreign = new ModelReader(new BrowserRuntime({ installed: [] }).openWork);
+    expect(() => foreign.reopen(snapshot)).toThrow("Invalid Slicer snapshot");
+    const reopened = reader.reopen(snapshot, () => new ModelPort());
+    expect(await reopened.opened).toMatchObject({ status: "ready" });
+    expect(await reopened.items("plate1", 0)).toContainEqual({
+      index: 0,
+      name: "Added.stl",
+      printable: true,
+      ref: { source: 1, plate: 1, index: 0 },
+    });
+    const preview = await reopened.preview("plate1");
+    if (preview?.result.status !== "ready") throw new Error("Missing edited preview");
+    expect(preview.result.bodies.some(({ geometry }) => geometry.points[0] === 30)).toBe(true);
+    expect(reads).toEqual(["/api/projects/library/p/revisions/earlier/original"]);
+    runtime.setSession(null);
+    expect(reopened.shown.status).toBe("library-access");
+    expect(await reopened.preview("plate1")).toBeUndefined();
+  } finally {
+    reader.cancel();
+  }
+});
+
+test("model cancellation discards staged geometry without giving the worker a document edit", async () => {
+  class Port extends ModelPort {
+    readonly sent: ToWorker[] = [];
+    override postMessage(message: ToWorker) {
+      this.sent.push(message);
+      super.postMessage(message);
+    }
+  }
+  const port = new Port();
+  const open = new OpenModel("plates.3mf", await project(), () => port);
+  try {
+    await open.opened;
+    const cancel = new AbortController();
+    const file = new File(
+      [
+        "solid extra\nfacet normal 0 0 1\nouter loop\nvertex 1 2 3\nvertex 5 2 3\nvertex 1 8 3\nendloop\nendfacet\nendsolid",
+      ],
+      "Added.stl",
+    );
+    const staged = await open.parts.stage("plate1", file, cancel.signal);
+    if (!staged.accept) throw new Error(staged.status);
+    cancel.abort();
+    expect(staged.accept()).toBe(false);
+    expect(port.sent).toContainEqual({ type: "discard-parts", id: 2, source: 1 });
+    expect(open.history.undo).toBe(false);
+    expect((await open.items("plate1", 0))?.map(({ ref }) => ref?.source)).not.toContain(1);
+  } finally {
+    open.close();
+  }
+});
+
 test("a Library snapshot names the selected earlier revision and becomes unusable on access loss", async () => {
   const file = await project();
   // As in the device tests the Blob must survive a real worker transfer, unlike happy-dom's Blob.

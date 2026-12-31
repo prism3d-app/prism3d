@@ -11,30 +11,37 @@ import {
   sameLibraryAccess,
   watchLibraryAccess,
 } from "./library";
+import { ModelPlates } from "./model-plates";
 import { ModelRequests } from "./model-requests";
+import { changedMembership } from "./part-membership";
+import type { IntakeSource } from "./part-sources";
 import { PlatePlans } from "./plate-plans";
-import type { PreparedPlate } from "./prepared-plate";
-import { usablePreview } from "./preview";
 import { listenForFailure, type ModelWorker, readToolpath, startModelWorker, startToolpathWorker } from "./worker-port";
-import type { FromWorker, Item, Notice, Opened, ToWorker } from "./worker-side";
+import type { FromWorker, Notice, Opened, ToWorker } from "./worker-side";
 
 export type OpenResult = Opened | ToolpathResult | { readonly status: LibraryError };
+
+interface Resume {
+  readonly document: DocumentSnapshot;
+  readonly sources: readonly IntakeSource[];
+}
 
 export class OpenModel implements OpenSession {
   readonly address = "/workspace/slicer";
   readonly plans: PlatePlans;
+  readonly parts: ModelPlates;
   readonly #document = new EditorDocument(
     () => this.#readable() !== undefined,
     () => this.#changed(),
   );
   readonly #listeners = new Set<() => void>();
+  readonly #read = new AbortController();
   readonly #requests = new ModelRequests(
-    () => (this.#readable() ? this.#worker : undefined),
+    () => this.#worker,
     (error) => this.#show({ status: error instanceof RangeError ? "capacity" : "failed" }),
   );
   #worker: ModelWorker | undefined;
   #file: Blob | undefined;
-  readonly #read = new AbortController();
   #shown: OpenResult | { readonly status: "opening"; readonly receiving?: true } | { readonly status: "closed" } = {
     status: "opening",
   };
@@ -50,9 +57,18 @@ export class OpenModel implements OpenSession {
     kernelBase?: string,
     snapshot?: EditableSnapshot,
   ) {
+    this.parts = new ModelPlates(
+      this.#document,
+      this.#requests,
+      () => this.#readable(),
+      this.signal,
+      () => this.#show({ status: "library-access" }),
+      kernelBase,
+    );
     this.plans = new PlatePlans(this.library?.saved, this.#document, async (editorPlate, plan, signal) => {
-      const plate = this.#document.read(editorPlate)?.sourceNumber;
-      if (plate == null) return "geometry";
+      const selected = this.#document.read(editorPlate);
+      if (selected?.sourceNumber == null || changedMembership(selected.membership)) return "geometry";
+      const plate = selected.sourceNumber;
       const reply = await this.#requests.prepare({ type: "snapshot", plate, editorPlate, plan }, signal);
       return reply?.type === "snapshot" ? reply.result : undefined;
     });
@@ -71,7 +87,7 @@ export class OpenModel implements OpenSession {
     if (captured.source !== this.source || captured.name !== this.name) throw new TypeError("Invalid Slicer snapshot");
     const library = this.library;
     if (library && !sameLibraryAccess(library)) this.#show({ status: "library-access" });
-    else this.#start(captured.file, start, kernelBase, structuredClone(captured.document));
+    else this.#start(captured.file, start, kernelBase, captured);
   }
 
   get library() {
@@ -100,7 +116,7 @@ export class OpenModel implements OpenSession {
     if (!this.#read.signal.aborted) this.#start(file, start, kernelBase);
   }
 
-  #start(file: Blob, start: () => ModelWorker, kernelBase: string | undefined, snapshot?: DocumentSnapshot) {
+  #start(file: Blob, start: () => ModelWorker, kernelBase: string | undefined, resume?: Resume) {
     try {
       const worker = start();
       this.#worker = worker;
@@ -111,25 +127,29 @@ export class OpenModel implements OpenSession {
         readToolpath(worker, file, (result) => {
           if (worker === this.#worker) this.#show(result);
         });
-      } else this.#startModel(worker, file, kernelBase, snapshot);
+      } else this.#startModel(worker, file, kernelBase, resume);
     } catch (error) {
       this.#show({ status: error instanceof RangeError ? "capacity" : "failed" });
     }
   }
 
-  #startModel(worker: ModelWorker, file: Blob, kernelBase: string | undefined, snapshot?: DocumentSnapshot) {
+  #startModel(worker: ModelWorker, file: Blob, kernelBase: string | undefined, resume?: Resume) {
     worker.addEventListener("message", ({ data }: MessageEvent<FromWorker>) => {
       if (worker !== this.#worker) return;
-      if (data.type === "opened") {
-        if (data.result.status === "ready") {
-          this.#file = file;
-          this.#document.open(data.result.plates, snapshot);
-        }
-        return this.#show(data.result);
-      }
+      if (data.type === "opened") return void this.#opened(data.result, file, resume);
       this.#requests.receive(data);
     });
     worker.postMessage({ type: "open", name: this.name, file, ...(kernelBase && { kernelBase }) } satisfies ToWorker);
+  }
+
+  async #opened(result: Opened, file: Blob, resume?: Resume) {
+    if (result.status !== "ready") return this.#show(result);
+    const status = resume?.sources.length ? await this.parts.sources.restore(resume.sources) : "ready";
+    if (this.signal.aborted) return;
+    if (status !== "ready") return this.#show({ status });
+    this.#file = file;
+    this.#document.open(result.plates, resume && structuredClone(resume.document));
+    this.#show(result);
   }
 
   get shown() {
@@ -164,11 +184,13 @@ export class OpenModel implements OpenSession {
 
   editableSnapshot(): EditableSnapshot | undefined {
     if (!this.#readable() || !this.#file) return;
+    const document = this.#document.snapshot();
     return rememberSnapshot({
       name: this.name,
       source: this.source,
       file: this.#file,
-      document: this.#document.snapshot(),
+      document,
+      sources: this.parts.sources.snapshot(document),
     });
   }
 
@@ -176,44 +198,19 @@ export class OpenModel implements OpenSession {
     this.#document.invalidateServer = invalidate;
   }
 
-  async items(id: EditorPlateId, offset: number): Promise<readonly Item[] | undefined> {
-    const selected = this.#document.read(id);
-    if (!selected) return undefined;
-    const plate = selected.sourceNumber;
-    if (plate === null) return [];
-    const answer = await this.#requests.page({ type: "items", plate, offset });
-    return answer?.type === "items" ? answer.rows : undefined;
-  }
+  items = (id: EditorPlateId, offset: number) => this.parts.items(id, offset);
+  preview = (id: EditorPlateId) => this.parts.preview(id);
+  preparePlate = (id: EditorPlateId, cancel?: AbortSignal) => this.parts.prepare(id, cancel);
 
   async warnings(offset: number): Promise<readonly Notice[] | undefined> {
+    if (!this.#readable()) return;
     const answer = await this.#requests.page({ type: "warnings", offset });
     return answer?.type === "warnings" ? answer.rows : undefined;
-  }
-
-  async preview(id: EditorPlateId) {
-    const selected = this.#document.read(id);
-    if (!selected) return;
-    const plate = selected.sourceNumber;
-    const answer = await this.#requests.page({ type: "preview", plate });
-    return answer?.type === "preview" ? { ...answer, result: usablePreview(answer.result) } : undefined;
   }
 
   #readable() {
     const { shown, library } = this;
     return shown.status === "ready" && (!library || sameLibraryAccess(library)) ? shown : undefined;
-  }
-
-  async preparePlate(id: EditorPlateId, cancel?: AbortSignal): Promise<PreparedPlate | undefined> {
-    if (!this.#readable()) return undefined;
-    const plate = this.#document.read(id)?.sourceNumber;
-    const revision = this.#document.untilEdited(id);
-    if (plate == null || !revision) return { status: "unavailable" };
-    // The native uploader cannot express a local plan. Never substitute the unedited original.
-    if (this.plans.changed(id)) return { status: "unsupported" };
-    const answer = await this.#requests.native(plate, revision, cancel);
-    if (!this.#readable() || cancel?.aborted) return undefined;
-    if (revision.aborted) return { status: "unsupported" };
-    return answer;
   }
 
   #show(result: OpenResult) {
@@ -230,6 +227,7 @@ export class OpenModel implements OpenSession {
   }
 
   #stop() {
+    this.parts.sources.close();
     this.plans.close();
     this.#document.close();
     this.#file = undefined;

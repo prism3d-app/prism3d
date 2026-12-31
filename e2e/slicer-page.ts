@@ -79,3 +79,23 @@ export async function checkPlateHistory(page: Page) {
   await expect(page.getByRole("button", { name: "Plate 02", exact: true })).toHaveCount(0);
   await expect(page.getByRole("list", { name: "Parts on plate 01" }).getByRole("listitem")).toHaveCount(1);
 }
+
+export async function checkPartHistory(page: Page) {
+  const file = "Spacer.stl";
+  await page.getByRole("button", { name: "Add plate" }).press("Enter");
+  await page.getByRole("button", { name: "Add part" }).press("Enter");
+  const picker = page.getByRole("dialog", { name: "Add part" }).getByLabel("Part file");
+  await picker.setInputFiles({
+    name: file,
+    mimeType: "model/stl",
+    buffer: Buffer.from(
+      "solid part\nfacet normal 0 0 1\nouter loop\nvertex 1 1 0\nvertex 4 1 0\nvertex 1 5 0\nendloop\nendfacet\nendsolid",
+    ),
+  });
+  await expect(page.getByRole("list", { name: "Parts on plate 02" }).getByText(file, { exact: true })).toBeVisible();
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  await undo.press("Enter");
+  await expect(page.getByText("Empty plate", { exact: true })).toBeVisible();
+  await undo.press("Enter");
+  await expect(page.getByRole("list", { name: "Parts on plate 01" }).getByRole("listitem")).toHaveCount(1);
+}

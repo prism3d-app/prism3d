@@ -432,8 +432,8 @@ test.each([".STP", ".step"])(
         notes: 2,
       });
       expect(await session.items("plate1", 0)).toEqual([
-        { index: 0, name: "Tray", printable: true },
-        { index: 1, name: "Lid", printable: true },
+        { index: 0, name: "Tray", printable: true, ref: { source: 0, plate: 1, index: 0 } },
+        { index: 1, name: "Lid", printable: true, ref: { source: 0, plate: 1, index: 1 } },
       ]);
       expect(await session.warnings(0)).toEqual([
         { kind: "step", geometry: "surface", count: 1, name: "Guide" },

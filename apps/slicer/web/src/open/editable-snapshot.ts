@@ -1,6 +1,7 @@
 import type { OpenWork } from "@prism3d/shared/runtime";
 import type { DocumentSnapshot } from "./editor-document";
 import { isLibrarySource, type LibraryModel } from "./library";
+import type { IntakeSource } from "./part-sources";
 
 export type Source = Blob | LibraryModel;
 const snapshotKey = Symbol("editable-snapshot");
@@ -13,6 +14,7 @@ interface Captured {
   readonly source: Source;
   readonly file: Blob;
   readonly document: DocumentSnapshot;
+  readonly sources: readonly IntakeSource[];
 }
 
 const snapshots = new WeakMap<EditableSnapshot, Captured>();
@@ -25,8 +27,11 @@ export function rememberSnapshot(captured: Captured): EditableSnapshot {
 
 export function capturedSnapshot(token: EditableSnapshot, work?: OpenWork): Captured {
   const captured = snapshots.get(token);
-  if (!captured || (work && isLibrarySource(captured.source) && captured.source.runtime.openWork !== work)) {
-    throw new TypeError("Invalid Slicer snapshot");
-  }
+  if (!captured || (work && !fromWork(captured, work))) throw new TypeError("Invalid Slicer snapshot");
   return captured;
+}
+
+function fromWork({ source, sources }: Captured, work: OpenWork) {
+  if (isLibrarySource(source) && source.runtime.openWork !== work) return false;
+  return sources.every(({ library }) => !library || library.runtime.openWork === work);
 }

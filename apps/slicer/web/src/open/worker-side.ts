@@ -1,7 +1,8 @@
 import { ArchiveError } from "@prism3d/shared/archive";
-import type { Project } from "../import/plates";
 import type { EditorPlateId } from "./editor-document";
-import { isNote } from "./notice-kind";
+import { label, notice, PAGE, summary } from "./model-summary";
+import type { PartMembership, PartRef } from "./part-membership";
+import { projectParts } from "./part-projection";
 import type { Input, Issue, Projection } from "./plate-input";
 import { snapshot } from "./plate-snapshot";
 import { prepareStl } from "./prepare-stl";
@@ -9,11 +10,28 @@ import { prepareThreeMf } from "./prepare-three-mf";
 import type { PreparedPlate } from "./prepared-plate";
 import { type PlatePreview, previewPlate, type SourceSettings, sourceSettings } from "./preview";
 import { type Model, type Refused, readModel } from "./read-model";
+import { type Occurrence, PartSource } from "./source-parts";
+import { type LoadedParts, type LoadParts, StagedParts } from "./staged-parts";
+
+export type { LoadedParts } from "./staged-parts";
 
 export type ToWorker =
   | { readonly type: "open"; readonly name: string; readonly file: Blob; readonly kernelBase?: string }
-  | { readonly type: "items"; readonly id: number; readonly plate: number; readonly offset: number }
-  | { readonly type: "preview"; readonly id: number; readonly plate: number | null }
+  | LoadParts
+  | { readonly type: "discard-parts"; readonly id: number; readonly source: number }
+  | {
+      readonly type: "items";
+      readonly id: number;
+      readonly plate: number | null;
+      readonly offset: number;
+      readonly membership?: PartMembership;
+    }
+  | {
+      readonly type: "preview";
+      readonly id: number;
+      readonly plate: number | null;
+      readonly membership?: PartMembership;
+    }
   | {
       readonly type: "snapshot";
       readonly id: number;
@@ -29,6 +47,7 @@ interface Plate {
   readonly name: string | null;
   readonly items: number;
   readonly outside: number;
+  readonly acceptsParts?: false;
 }
 
 export interface Item {
@@ -36,6 +55,7 @@ export interface Item {
   readonly name: string | null;
   readonly printable: boolean;
   readonly warning?: true;
+  readonly ref?: PartRef;
 }
 
 export type Notice = Model["warnings"][number];
@@ -52,103 +72,33 @@ export type Opened =
     };
 export type FromWorker =
   | { readonly type: "opened"; readonly result: Opened }
+  | { readonly type: "load-parts"; readonly id: number; readonly result: LoadedParts }
+  | { readonly type: "discard-parts"; readonly id: number }
   | { readonly type: "items"; readonly id: number; readonly rows: readonly Item[] }
   | { readonly type: "preview"; readonly id: number; readonly result: PlatePreview; readonly settings: SourceSettings }
   | { readonly type: "prepare-plate"; readonly id: number; readonly result: PreparedPlate }
   | { readonly type: "snapshot"; readonly id: number; readonly result: Input | Issue }
   | { readonly type: "warnings"; readonly id: number; readonly rows: readonly Notice[] };
 
-// One screenful plus room to scroll. Never clone thousands of names just to show a count.
-const PAGE = 100;
-const LABEL_LENGTH = 256;
-const label = (text: string | null) => text?.slice(0, LABEL_LENGTH) ?? null;
-
-function notice(row: Notice): Notice {
-  if (row.kind === "step") return { ...row, name: label(row.name) };
-  if (row.kind === "settings") return { ...row, key: label(row.key) };
-  if (row.kind === "feature") return { ...row, feature: row.feature.slice(0, LABEL_LENGTH) };
-  if (row.kind === "paint") return { ...row, attribute: row.attribute.slice(0, LABEL_LENGTH) };
-  return row;
-}
-
-function summary(model: Model): Opened {
-  const { format, warnings } = model;
-  const plates =
-    format === "3mf"
-      ? model.project.plates.map((p) => ({
-          number: p.number,
-          name: label(p.name),
-          items: p.items.length,
-          outside: p.outside.length,
-        }))
-      : [{ number: 1, name: null, items: format === "stl" ? 1 : model.bodies.length, outside: 0 }];
-  // STEP emits warnings before notes. Other readers only report warnings.
-  const notes = warnings.filter(isNote).length;
-  return { status: "ready", format, plates, warnings: warnings.length - notes, notes };
-}
-
-function markedItems(model: Model) {
-  if (model.format === "step") return model.marked;
-  if (model.format === "3mf") return markedBuildItems(model.project);
-  return new Set(model.format === "stl" && model.warnings.length ? [0] : []);
-}
-
-function warningTargets(warnings: Project["warnings"]) {
-  // A mesh warning belongs to a particular document and leaf, not necessarily the build object.
-  const meshes = new Set<string>();
-  const modifiers = new Set<number>();
-  for (const row of warnings) {
-    if (row.kind === "paint" || row.kind === "collapsed") meshes.add(`${row.path}:${row.object}`);
-    if (row.kind === "modifier" && row.object !== null) modifiers.add(row.object);
-  }
-  return { meshes, modifiers };
-}
-
-function markedBuildItems({ source, warnings }: Project) {
-  const { meshes, modifiers } = warningTargets(warnings);
-  const marked = new Set<number>();
-  for (const item of source.items) {
-    if (
-      modifiers.has(item.id) ||
-      item.parts.some((part) => meshes.has(`${source.paths.get(part.document)}:${part.id}`))
-    ) {
-      marked.add(item.index);
-    }
-  }
-  return marked;
-}
-
-function items(model: Model, name: string, plate: number, offset: number): Item[] {
-  if (model.format === "3mf") {
-    const { project } = model;
-    const selected = project.plates.find((p) => p.number === plate);
-    return (
-      selected?.items.slice(offset, offset + PAGE).map((item) => ({
-        index: item.index,
-        name: label(project.objects.get(item.id)?.name ?? item.name),
-        printable: item.printable,
-      })) ?? []
-    );
-  }
-  if (plate !== 1) return [];
-  if (model.format === "stl") return offset ? [] : [{ index: 0, name: label(name), printable: true }];
-  return model.bodies.slice(offset, offset + PAGE).map((body, i) => ({
-    index: offset + i,
-    name: label(body.name),
-    printable: true,
-  }));
-}
-
-function prepare(model: Model, file: Blob | null, plate: number): PreparedPlate | Promise<PreparedPlate> {
-  if (model.format === "3mf" && file) return prepareThreeMf(model.project, file, plate);
+function prepare(model: Model, file: Blob, plate: number): PreparedPlate | Promise<PreparedPlate> {
+  if (model.format === "3mf") return prepareThreeMf(model.project, file, plate);
   if (plate !== 1) return { status: "unavailable" };
-  if (model.format === "stl" && file) return prepareStl(model, file);
+  if (model.format === "stl") return prepareStl(model, file);
   return { status: "unsupported" };
 }
 
-/** A worker lives for exactly one file. Closing or replacing it terminates even a synchronous parser. */
+function* pageParts(parts: Iterable<Occurrence>, offset: number) {
+  let position = 0;
+  for (const part of parts) {
+    if (position >= offset + PAGE) break;
+    if (position++ >= offset) yield part;
+  }
+}
+
+/** One worker owns the primary and its staged sources. Closing it terminates even a synchronous parser. */
 export class WorkerSide {
-  #opened: { name: string; model: Model; file: Blob | null; marked: ReadonlySet<number> } | undefined;
+  #opened: PartSource | undefined;
+  readonly #staged = new StagedParts();
 
   constructor(private readonly send: (message: FromWorker, transfer?: Transferable[]) => void) {}
 
@@ -156,28 +106,56 @@ export class WorkerSide {
     const result = await readModel(name, file, kernelBase);
     if (result.status !== "ready") return this.send({ type: "opened", result });
     const { model } = result;
-    const source = model.format === "3mf" || model.format === "stl" ? file : null;
-    this.#opened = { name, file: source, model, marked: markedItems(model) };
+    this.#opened = new PartSource(0, name, file, model);
     this.send({ type: "opened", result: summary(model) });
   }
 
   async receive(message: ToWorker) {
     if (message.type === "open") return this.#open(message);
-    if (!this.#opened) throw new Error("No model is open");
-    const { name, model, file, marked } = this.#opened;
-    if (message.type === "preview") return this.#preview(model, message);
-    if (message.type === "prepare-plate" || message.type === "snapshot") return this.#prepare(model, file, message);
-    const { type, id, offset } = message;
-    if (type === "items") {
-      const rows = items(model, name, message.plate, offset).map(
-        (row): Item => (marked.has(row.index) ? { ...row, warning: true } : row),
-      );
-      return this.send({ type, id, rows });
+    const primary = this.#opened;
+    if (!primary) throw new Error("No model is open");
+    const { model, file } = primary;
+    const { type, id } = message;
+    if (type === "load-parts") return this.send({ type, id, result: await this.#staged.load(message) });
+    if (type === "discard-parts") {
+      this.#staged.discard(message.source);
+      return this.send({ type, id });
     }
+    if (type === "preview") return this.#preview(primary, message);
+    if (type === "prepare-plate" || type === "snapshot") return this.#prepare(model, file, message);
+    const { offset } = message;
+    if (type === "items") return this.send({ type, id, rows: this.#items(primary, message) });
     this.send({ type, id, rows: model.warnings.slice(offset, offset + PAGE).map(notice) });
   }
 
-  async #prepare(model: Model, file: Blob | null, message: Extract<ToWorker, { type: "prepare-plate" | "snapshot" }>) {
+  #source(id: number) {
+    return id === 0 ? this.#opened : this.#staged.get(id);
+  }
+
+  #projection(primary: PartSource, plate: number | null, membership: PartMembership) {
+    return projectParts(primary, plate, membership, (ref) => this.#source(ref.source)?.resolve(ref));
+  }
+
+  #items(primary: PartSource, { plate, offset, membership }: Extract<ToWorker, { type: "items" }>) {
+    if (!Number.isSafeInteger(offset) || offset < 0) return [];
+    const page =
+      membership === undefined
+        ? pageParts(primary.on(plate, offset), 0)
+        : pageParts(this.#projection(primary, plate, membership) ?? [], offset);
+    return Array.from(page, (part) => this.#item(part));
+  }
+
+  #item({ ref, origin, name, printable }: Occurrence): Item {
+    return {
+      index: ref.index,
+      name: label(name),
+      printable,
+      ...(origin && { ref }),
+      ...(this.#source(ref.source)?.marked.has(ref.index) && { warning: true }),
+    };
+  }
+
+  async #prepare(model: Model, file: Blob, message: Extract<ToWorker, { type: "prepare-plate" | "snapshot" }>) {
     const { type, id, plate } = message;
     const refuse = (status: "unavailable" | "too-large") => {
       if (type === "snapshot") this.send({ type, id, result: status });
@@ -194,10 +172,13 @@ export class WorkerSide {
     }
   }
 
-  #preview(model: Model, { id, plate }: Extract<ToWorker, { type: "preview" }>) {
+  #preview(primary: PartSource, { id, plate, membership }: Extract<ToWorker, { type: "preview" }>) {
+    const { model } = primary;
     const settings = sourceSettings(model);
     try {
-      this.send({ type: "preview", id, result: previewPlate(model, plate), settings });
+      const parts = membership === undefined ? primary.on(plate) : this.#projection(primary, plate, membership);
+      const result = parts ? previewPlate(model, plate, parts) : { status: "unavailable" as const };
+      this.send({ type: "preview", id, result, settings });
     } catch (error) {
       // The model still opens if a separate copy of its draw buffers cannot be made.
       this.send({

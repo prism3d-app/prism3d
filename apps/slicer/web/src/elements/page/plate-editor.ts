@@ -10,6 +10,7 @@ import type { ServerSlice } from "../../server/slice";
 import type { Toolpath } from "../../toolpath/format";
 import { DownloadSliceDialog } from "./download-slice-dialog";
 import { fitPanels, usePanelKey } from "./panels";
+import { PartControls } from "./part-controls";
 import { PlateCommands } from "./plate-commands";
 import { PlateViewport } from "./plate-viewport";
 import { platesFor } from "./plates";
@@ -22,6 +23,7 @@ import "./save-slice.css";
 export class PlateEditor {
   #plates: ReturnType<typeof platesFor> | undefined;
   #controls: PlateCommands | undefined;
+  #parts: PartControls | undefined;
   #unsubscribe: (() => void) | undefined;
   #serverPreview:
     | { readonly path: Toolpath; readonly target: CompletedSlice; readonly view: ToolpathPreview }
@@ -63,6 +65,7 @@ export class PlateEditor {
     const plates = platesFor(model, ready);
     this.#plates = plates;
     this.#controls = new PlateCommands(this.host, model, plates.select, () => plates.selected?.id);
+    this.#parts = new PartControls(this.host, runtime, model);
     this.#source = model.library?.saved ?? (runtime.apiBase("projects") ? model.deviceFile : undefined);
     plates.update = this.update;
     this.#unsubscribe = model.subscribe(() => {
@@ -83,6 +86,8 @@ export class PlateEditor {
     this.#unsubscribe = undefined;
     this.#controls?.close();
     this.#controls = undefined;
+    this.#parts?.close();
+    this.#parts = undefined;
     this.#save.close();
     this.#download.close();
     this.#source = undefined;
@@ -173,6 +178,7 @@ export class PlateEditor {
   render() {
     const plates = this.#plates;
     const controls = this.#controls;
+    const parts = this.#parts;
     const slice = plates?.server;
     const totals = plates && slice ? slicedPlateTotals(slice.completed(), plates.downloadContext.plates) : nothing;
     if (slice?.preview) {
@@ -181,8 +187,8 @@ export class PlateEditor {
         html`<div class="slicer-page-server-preview">${serverPreviewStatus(slice)}</div>`
       );
     }
-    return plates && controls
-      ? plates.render(this.#viewport.render(plates.preview), this.#downloadAction(), totals, controls)
+    return plates && controls && parts
+      ? plates.render(this.#viewport.render(plates.preview), this.#downloadAction(), totals, controls, parts)
       : nothing;
   }
 
@@ -201,6 +207,9 @@ export class PlateEditor {
     const plate = this.#plates?.selected;
     const history = this.#controls?.history() ?? nothing;
     if (!slice.choices.entries.length || plate?.sourceNumber == null) return html`${history}${save}`;
+    if (this.#plates?.hasPartEdits) {
+      return html`${history}${save}<span class="slicer-page-caption" role="status">Server slicing isn’t available for this edited plate yet.</span>`;
+    }
     const begin = () => {
       this.#focus = "[data-confirm-slice]";
       slice.confirm(plate.id);

@@ -1,0 +1,35 @@
+import { isNote } from "./notice-kind";
+import type { Model } from "./read-model";
+import type { Notice, Opened } from "./worker-side";
+
+// One screenful plus room to scroll. Never clone thousands of names just to show a count.
+export const PAGE = 100;
+const LABEL_LENGTH = 256;
+export const label = (text: string | null) => text?.slice(0, LABEL_LENGTH) ?? null;
+
+export function notice(row: Notice): Notice {
+  if ((row.kind === "step" || row.kind === "step-shape" || row.kind === "step-gaps") && row.name !== null) {
+    return { ...row, name: row.name.slice(0, LABEL_LENGTH) };
+  }
+  if (row.kind === "settings") return { ...row, key: label(row.key) };
+  if (row.kind === "feature") return { ...row, feature: row.feature.slice(0, LABEL_LENGTH) };
+  if (row.kind === "paint") return { ...row, attribute: row.attribute.slice(0, LABEL_LENGTH) };
+  return row;
+}
+
+export function summary(model: Model): Opened {
+  const { format, warnings } = model;
+  const plates =
+    format === "3mf"
+      ? model.project.plates.map((p) => ({
+          number: p.number,
+          name: label(p.name),
+          items: p.items.length,
+          outside: p.outside.length,
+          ...(p.origin === null && { acceptsParts: false as const }),
+        }))
+      : [{ number: 1, name: null, items: format === "stl" ? 1 : model.bodies.length, outside: 0 }];
+  // STEP emits warnings before notes. Other readers only report warnings.
+  const notes = warnings.filter(isNote).length;
+  return { status: "ready", format, plates, warnings: warnings.length - notes, notes };
+}
