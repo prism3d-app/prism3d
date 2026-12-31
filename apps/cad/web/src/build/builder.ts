@@ -1,5 +1,5 @@
 import type { Design } from "../design/design";
-import { faceLeaf, type Leaf } from "../design/fields";
+import type { Leaf } from "../design/fields";
 import { sourcesOf } from "../design/references";
 import type { SourceReader } from "../design/source-files";
 import type { StepTypes } from "../design/step-types";
@@ -9,7 +9,7 @@ import type { Files } from "../package/package";
 import type { BuildStep } from "./build-step";
 import { CUT_UNAVAILABLE, cutPreviewSite, cutSites, drawCut } from "./cut-preview";
 import { drawExtrusion } from "./extrude";
-import { FaceRepairSite } from "./face-repair";
+import { type FaceRepairSite, faceRepairSite } from "./face-repair";
 import { type Failure, failureOf } from "./failure";
 import { type Job, jobsFor } from "./jobs";
 import { measure } from "./measurement";
@@ -181,17 +181,15 @@ export class Builder {
     const failure = this.#layers[at]?.failure;
     const job = jobs[at];
     if (!job || !failure) return undefined;
-    if (failure.reason !== "missing" && failure.reason !== "ambiguous" && failure.reason !== "sketch-plane")
-      return undefined;
-    if (!faceLeaf(job.leaves, failure.field)) return undefined;
     const before = this.#layers[at - 1]?.after ?? NOTHING;
-    const repair = new FaceRepairSite(
-      { step: job.id, field: failure.field },
-      before.bodies,
+    return faceRepairSite(
+      job,
+      failure,
+      before,
+      this.engine,
       (body) => this.#topologyOf(body),
       (body) => this.#show(body),
     );
-    return repair.hasChoice() ? repair : undefined;
   }
 
   /** The first thing a step points at whose own step is not there or made nothing. */

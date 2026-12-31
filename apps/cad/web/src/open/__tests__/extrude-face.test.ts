@@ -116,6 +116,45 @@ test("reports a missing or unsuitable end face and leaves the last good drawing"
   }
 });
 
+test("repairing an end face rejects past and tilted planes without changing the design", async () => {
+  const model = opening();
+  try {
+    await model.run(add);
+    await measure(model, 2);
+    const last = model.drawing.bodies;
+    const change = {
+      type: "step.change",
+      step: add.id,
+      input: { ...input, endFace: { kind: "face", face: "s_solid/side/left" } },
+    };
+    expect(await model.run(change)).toMatchObject({ ok: true });
+    await waitFor(() => expect(model.shown.repair).toEqual({ step: add.id, field: "input.endFace" }));
+    const packet = await model.prepareFaceRepair(3);
+    if (packet?.status !== "ready") throw new Error("Expected the geometry before the failed step");
+    expect(packet.bodies.map(({ id }) => id)).toEqual(["s_solid/1"]);
+    const body = packet.bodies[0];
+    if (!body?.parts) throw new Error("Expected the stock topology");
+    const pick = (name: string) => {
+      const index = body.parts?.topology.faces.findIndex(({ names }) => names.includes(name)) ?? -1;
+      if (index < 0) throw new Error(`Expected ${name}`);
+      return { body: body.id, index };
+    };
+    for (const face of ["s_solid/start", "s_solid/side/left"]) {
+      expect(await model.replaceFace(3, pick(face))).toEqual({
+        ok: false,
+        refusal: { code: "invalid", field: "part" },
+      });
+      expect(model.shown.state.number).toBe(3);
+      expect(model.drawing.bodies).toBe(last);
+    }
+    expect(await model.replaceFace(3, pick("s_solid/end"))).toMatchObject({ ok: true });
+    expect((await measure(model, 4)).sizeMm).toEqual([3, 4, 6]);
+    expect(model.shown.state.design.steps.at(-1)).toMatchObject({ id: add.id, input });
+  } finally {
+    model.close();
+  }
+});
+
 test("a reversed cut from the stock cap uses the bottom plane and keeps the target’s identity", async () => {
   const onTop: Step = {
     ...outside,
