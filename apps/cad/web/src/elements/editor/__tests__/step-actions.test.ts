@@ -58,11 +58,13 @@ async function mount() {
   const actions = (step: string) => view.getByRole("button", { name: `Step actions for ${step}` });
   const menu = async (step: string) => {
     fireEvent.click(actions(step));
-    return await view.findByRole("menu", { name: "Step actions" });
+    await editor.updateComplete;
+    return view.getByRole("menu", { name: "Step actions" });
   };
   const rename = async (step: string) => {
     fireEvent.click(within(await menu(step)).getByRole("menuitem", { name: "Rename…" }));
-    return within(await view.findByRole("dialog", { name: "Rename step" }));
+    await editor.updateComplete;
+    return within(view.getByRole("dialog", { name: "Rename step" }));
   };
   const field = (dialog: ReturnType<typeof within>) => {
     const input = dialog.getByLabelText("Step name");
@@ -131,23 +133,30 @@ test("the native menu dismisses without a draft, and keyboard navigation can lea
   expect(view.queryByRole("menu")).toBeNull();
 });
 
-test("stale and refused changes keep the draft without replacing the saved name", async () => {
-  const { open, view, rename, field, save } = await mount();
+test("a stale rename keeps the draft without replacing the saved name", async () => {
+  const { open, editor, rename, field, save } = await mount();
   const first = await rename(solid.name);
   fireEvent.input(field(first), { target: { value: "First draft" } });
   await open.run({ type: "step.change", step: sketch.id, name: "Changed elsewhere" });
   save(first);
-  expect(await first.findByRole("alert")).toBeTruthy();
+  await editor.updateComplete;
+  expect(first.getByRole("alert")).toBeTruthy();
   expect(field(first).value).toBe("First draft");
-  fireEvent.click(first.getByRole("button", { name: "Cancel" }));
-  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  expect(open.shown.state.design.steps[1]).toEqual(solid);
+});
 
+test("a refused rename retains the draft and Cancel closes it", async () => {
+  const { open, view, editor, rename, field, save } = await mount();
   const second = await rename(solid.name);
-  const run = spyOn(open, "run").mockResolvedValue(undefined);
   fireEvent.input(field(second), { target: { value: "Second draft" } });
+  const run = spyOn(open, "run").mockResolvedValue(undefined);
   save(second);
   expect(await second.findByRole("alert")).toBeTruthy();
+  expect(run).toHaveBeenCalledTimes(1);
   expect(field(second).value).toBe("Second draft");
   expect(open.shown.state.design.steps[1]).toEqual(solid);
+  fireEvent.click(second.getByRole("button", { name: "Cancel" }));
+  await editor.updateComplete;
+  expect(view.queryByRole("dialog")).toBeNull();
   run.mockRestore();
 });

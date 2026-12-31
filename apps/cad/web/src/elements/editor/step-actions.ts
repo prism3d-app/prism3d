@@ -30,6 +30,7 @@ function canRename(open: OpenDesign) {
 /** Owns only the menu and the draft name. The worker owns the step and its history. */
 export class StepActions implements ReactiveController {
   #action: Action | undefined;
+  #returnFocus: HTMLButtonElement | undefined;
 
   constructor(private readonly host: CadEditor) {
     host.addController(this);
@@ -41,11 +42,12 @@ export class StepActions implements ReactiveController {
 
   hostDisconnected() {
     this.#action = undefined;
+    this.#returnFocus = undefined;
   }
 
   hostUpdated() {
     const action = this.#action;
-    if (!action) return;
+    if (!action) return this.#restoreFocus();
     if (action.target.open !== this.host.design) return this.close();
     if (action.kind === "menu") {
       const { trigger, open } = action.target;
@@ -92,10 +94,25 @@ export class StepActions implements ReactiveController {
   close = (focus = false) => {
     const action = this.#action;
     if (!action) return;
+    if (action.kind === "rename") this.host.querySelector<HTMLDialogElement>(".cad-editor-rename-step")?.close();
     this.#action = undefined;
+    this.#returnFocus = focus ? action.target.trigger : undefined;
     this.host.requestUpdate();
-    if (focus) void this.host.updateComplete.then(() => action.target.trigger.focus());
   };
+
+  #restoreFocus() {
+    const trigger = this.#returnFocus;
+    if (!trigger) return;
+    if (!trigger.isConnected) {
+      this.#returnFocus = undefined;
+      return;
+    }
+    // Worker acceptance and the settled render can arrive in separate updates.
+    if (trigger.disabled) return;
+    const { activeElement, body } = this.host.ownerDocument;
+    this.#returnFocus = undefined;
+    if (activeElement === body || activeElement === trigger) trigger.focus();
+  }
 
   #dismissMenu = (event: ToggleEvent) => {
     if (event.newState === "closed" && this.#action?.kind === "menu") this.close();
