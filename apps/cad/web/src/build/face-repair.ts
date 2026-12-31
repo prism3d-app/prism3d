@@ -36,6 +36,18 @@ function allowedEndFace(job: Job, before: Shapes, engine: Pick<Engine, "flatFace
     !!sketch && acceptsEndFace(sketch, engine.flatFace(body, index), job.input["reverse"] === true);
 }
 
+function repairField(failure: Failure) {
+  switch (failure.reason) {
+    case "missing":
+    case "ambiguous":
+    case "sketch-plane":
+    case "extrude-end-face":
+      return failure.field;
+    default:
+      return undefined;
+  }
+}
+
 export function faceRepairSite(
   job: Job,
   failure: Failure,
@@ -44,11 +56,8 @@ export function faceRepairSite(
   topology: (body: Body) => Topology,
   show: (body: Body) => Omit<BuiltBody, "id">,
 ) {
-  const { reason } = failure;
-  if (reason !== "missing" && reason !== "ambiguous" && reason !== "sketch-plane" && reason !== "extrude-end-face")
-    return undefined;
-  const { field } = failure;
-  if (!faceLeaf(job.leaves, field)) return undefined;
+  const field = repairField(failure);
+  if (!field || !faceLeaf(job.leaves, field)) return undefined;
   const allowed =
     job.kind.type === "extrude" && field === "input.endFace" ? allowedEndFace(job, before, engine) : undefined;
   const site = new FaceRepairSite({ step: job.id, field }, before.bodies, topology, show, allowed);
