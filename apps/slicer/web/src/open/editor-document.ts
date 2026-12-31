@@ -1,26 +1,16 @@
-import type { BrowserSelection } from "@prism3d/shared/runtime";
-import { CONTROL_BYTES, type Overrides, type PlateEdits, validEdits } from "./plate-input";
+import { editedMembership, type PartEdit } from "./edited-membership";
+import { changePlan, emptyPlan, type Plan, type PlanChange } from "./editor-plan";
+import { emptyMembership, type PartMembership } from "./part-membership";
 
 /** Allocated in the document, never read from 3MF or derived from display order. */
 export type EditorPlateId = `plate${number}`;
-
-export interface Plan {
-  readonly selection: BrowserSelection | null;
-  readonly edits: PlateEdits;
-  readonly settings: ReadonlyMap<string, Overrides>;
-}
-
-export const emptyPlan: Plan = {
-  selection: null,
-  edits: { materials: [0], layerHeights: [] },
-  settings: new Map(),
-};
 
 interface Plate {
   readonly id: EditorPlateId;
   readonly sourceNumber: number | null;
   readonly name: string | null;
   readonly plan: Plan | null;
+  readonly membership: PartMembership;
 }
 
 export interface DocumentSnapshot {
@@ -33,14 +23,7 @@ export type DocumentCommand =
   | { readonly type: "remove-plate"; readonly plate: EditorPlateId }
   | { readonly type: "reorder-plate"; readonly plate: EditorPlateId; readonly index: number }
   | { readonly type: "rename-plate"; readonly plate: EditorPlateId; readonly name: string | null }
-  | { readonly type: "select"; readonly plate: EditorPlateId; readonly selection: BrowserSelection }
-  | { readonly type: "edit"; readonly plate: EditorPlateId; readonly edits: PlateEdits }
-  | {
-      readonly type: "configure";
-      readonly plate: EditorPlateId;
-      readonly selection: BrowserSelection;
-      readonly overrides: Overrides;
-    }
+  | (PlanChange & { readonly plate: EditorPlateId })
   | { readonly type: "undo" }
   | { readonly type: "redo" };
 
@@ -49,39 +32,6 @@ type Change = {
   readonly after: readonly Plate[];
   readonly affected: readonly EditorPlateId[];
 };
-
-export function selectionKey({ distributionId, key, slots }: BrowserSelection) {
-  return JSON.stringify([distributionId, key, slots]);
-}
-
-function usableSelection({ distributionId, key, slots }: BrowserSelection) {
-  return distributionId && key && Number.isInteger(slots) && slots >= 1 && slots <= 256;
-}
-
-function changePlan(
-  command: Extract<DocumentCommand, { type: "select" | "edit" | "configure" }>,
-  plan: Plan,
-): Plan | undefined {
-  if (command.type === "select") {
-    return usableSelection(command.selection) ? { ...plan, selection: { ...command.selection } } : undefined;
-  }
-  if (command.type === "edit") {
-    const { edits } = command;
-    if (!validEdits(edits) || JSON.stringify(edits).length > CONTROL_BYTES) return;
-    return { ...plan, edits: structuredClone(edits) };
-  }
-  return configure(plan, command.selection, command.overrides);
-}
-
-function configure(plan: Plan, selection: BrowserSelection, overrides: Overrides): Plan | undefined {
-  const key = selectionKey(selection);
-  if (!plan.selection || selectionKey(plan.selection) !== key) return;
-  if (overrides.distributionId !== selection.distributionId || overrides.filaments.length !== selection.slots) return;
-  if (JSON.stringify(overrides).length > CONTROL_BYTES) return;
-  const settings = new Map(plan.settings);
-  settings.set(key, structuredClone(overrides));
-  return { ...plan, settings };
-}
 
 const validIndex = (index: number, max: number) => Number.isInteger(index) && index >= 0 && index <= max;
 export const MAX_PLATE_NAME = 256;
@@ -135,6 +85,7 @@ export class EditorDocument {
         sourceNumber: number,
         name,
         plan: null,
+        membership: emptyMembership,
       }));
     }
   }
@@ -149,12 +100,15 @@ export class EditorDocument {
 
   view(imported: readonly { readonly number: number; readonly items: number }[]) {
     const counts = new Map(imported.map(({ number, items }) => [number, items]));
-    return this.#current.map(({ id, name, sourceNumber }, index) => ({
+    return this.#current.map(({ id, name, sourceNumber, membership }, index) => ({
       id,
       name,
       number: index + 1,
       sourceNumber,
-      items: sourceNumber === null ? 0 : (counts.get(sourceNumber) ?? 0),
+      items:
+        (sourceNumber === null ? 0 : (counts.get(sourceNumber) ?? 0)) -
+        membership.excluded.length +
+        membership.added.length,
     }));
   }
 
@@ -185,7 +139,10 @@ export class EditorDocument {
     if (!this.available()) return false;
     if (command.type === "undo") return this.#replay(this.#past, this.#future, "before");
     if (command.type === "redo") return this.#replay(this.#future, this.#past, "after");
-    const change = this.#stage(command);
+    return this.#commit(this.#stage(command));
+  }
+
+  #commit(change: Change | undefined) {
     if (!change) return false;
     this.#future.length = 0;
     this.#past.push(change);
@@ -194,12 +151,29 @@ export class EditorDocument {
     return true;
   }
 
+  editParts(edit: PartEdit) {
+    if (!this.available()) return false;
+    const changes = editedMembership(this.#plates, edit);
+    if (!changes) return false;
+    const after = this.#plates.map((plate) => {
+      const membership = changes.get(plate.id);
+      return membership ? { ...plate, membership } : plate;
+    });
+    return this.#commit({ before: this.#plates, after, affected: Array.from(changes.keys()) });
+  }
+
   #stage(command: Exclude<DocumentCommand, { type: "undo" | "redo" }>): Change | undefined {
     const before = this.#plates;
     if (command.type === "insert-plate") {
       if (!validIndex(command.index, before.length)) return;
       const id = this.#allocate();
-      const after = before.toSpliced(command.index, 0, { id, sourceNumber: null, name: null, plan: null });
+      const after = before.toSpliced(command.index, 0, {
+        id,
+        sourceNumber: null,
+        name: null,
+        plan: null,
+        membership: emptyMembership,
+      });
       return { before, after, affected: [id] };
     }
     const index = before.findIndex(({ id }) => id === command.plate);

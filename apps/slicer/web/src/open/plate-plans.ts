@@ -1,7 +1,8 @@
 import type { SavedRevision } from "@prism3d/shared/library";
 import type { BrowserSelection } from "@prism3d/shared/runtime";
 import { newId } from "../server/wire";
-import { type EditorDocument, type EditorPlateId, emptyPlan, type Plan, selectionKey } from "./editor-document";
+import type { EditorDocument, EditorPlateId } from "./editor-document";
+import { emptyPlan, type Plan, selectionKey } from "./editor-plan";
 import {
   type Input,
   type Issue,
