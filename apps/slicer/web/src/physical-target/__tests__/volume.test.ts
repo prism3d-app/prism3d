@@ -9,16 +9,16 @@ function face(points: number[], transform?: Transform): ViewBody {
 }
 
 test("the stock footprint includes its boundary, but not outside XY, below the bed, or above Z", () => {
-  const fit = volumeFit(referenceVolume.volume);
-  expect(fit(face([0.5, 1, 0, 270.5, 1, 270.05, 0.5, 271, 0]))).toBe("inside");
-  expect(fit(face([0, 1, 0, 10, 1, 1, 1, 10, 0]))).toBe("outside");
-  expect(fit(face([1, 0, 0, 10, 1, 1, 1, 10, 0]))).toBe("outside");
-  expect(fit(face([1, 1, -0.01, 10, 1, 1, 1, 10, 0]))).toBe("outside");
-  expect(fit(face([271, 1, 0, 10, 1, 1, 1, 10, 0]))).toBe("outside");
-  expect(fit(face([1, 272, 0, 10, 1, 1, 1, 10, 0]))).toBe("outside");
-  expect(fit(face([1, 1, 270.06, 10, 1, 1, 1, 10, 0]))).toBe("outside");
-  expect(fit(face([]))).toBe("unverified");
-  expect(fit(face([NaN, 1, 0, 10, 1, 1, 1, 10, 0]))).toBe("unverified");
+  const check = volumeFit(referenceVolume.volume);
+  expect(check(face([0.5, 1, 0, 270.5, 1, 270.05, 0.5, 271, 0]))).toBe("inside");
+  expect(check(face([0, 1, 0, 10, 1, 1, 1, 10, 0]))).toBe("outside");
+  expect(check(face([1, 0, 0, 10, 1, 1, 1, 10, 0]))).toBe("outside");
+  expect(check(face([1, 1, -0.01, 10, 1, 1, 1, 10, 0]))).toBe("outside");
+  expect(check(face([271, 1, 0, 10, 1, 1, 1, 10, 0]))).toBe("outside");
+  expect(check(face([1, 272, 0, 10, 1, 1, 1, 10, 0]))).toBe("outside");
+  expect(check(face([1, 1, 270.06, 10, 1, 1, 1, 10, 0]))).toBe("outside");
+  expect(check(face([]))).toBe("unverified");
+  expect(check(face([NaN, 1, 0, 10, 1, 1, 1, 10, 0]))).toBe("unverified");
 });
 
 test("only used corners count and the current mirrored transform is applied", () => {

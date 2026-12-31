@@ -6,7 +6,8 @@ import { ModelPlacement } from "./model-placement";
 import type { ModelRequests } from "./model-requests";
 import { changedMembership, type PartMembership, type PartRef } from "./part-membership";
 import { acceptsParts, PartSources, type PartStage } from "./part-sources";
-import { PlateVolume, volumeRefusal } from "./plate-volume";
+import type { Projection } from "./plate-input";
+import { PlateVolume } from "./plate-volume";
 import type { PreparedPlate } from "./prepared-plate";
 import { usablePreview } from "./preview";
 import type { Ready } from "./worker-side";
@@ -17,6 +18,11 @@ function project({ sourceNumber: plate, membership }: { sourceNumber: number | n
 
 function needsEditedExport({ plan, membership }: { plan: unknown; membership: PartMembership }) {
   return Boolean(plan) || changedMembership(membership);
+}
+
+function prepared(answer: PreparedPlate | "stale" | "outside-volume" | undefined): PreparedPlate | undefined {
+  if (answer === "stale") return { status: "unsupported" };
+  return typeof answer === "string" ? { status: answer } : answer;
 }
 
 /** Reads the same membership for list, viewport and submission admission. */
@@ -126,14 +132,22 @@ export class ModelPlates {
     const selected = this.document.read(id);
     const revision = this.document.untilEdited(id);
     if (selected?.sourceNumber == null || !revision) return { status: "unavailable" };
-    const check = volume ? this.volume.check(id, volume) : undefined;
-    const blocked = check && (await volumeRefusal(check, revision));
+    const plate = selected.sourceNumber;
+    const answer = await this.volume.guard(id, volume, revision, async () => {
+      // Native preparation only has the original bytes. Do not substitute it for edited geometry.
+      if (needsEditedExport(selected)) return { status: "unsupported" as const };
+      return this.requests.native(plate, revision, cancel);
+    });
     if (!this.ready() || cancel?.aborted) return;
-    if (blocked === "outside-volume") return { status: blocked };
-    // Native preparation only has the original bytes. Do not submit a stale source after editing.
-    if (blocked || needsEditedExport(selected)) return { status: "unsupported" };
-    const answer = await this.requests.native(selected.sourceNumber, revision, cancel);
-    if (!this.ready() || cancel?.aborted) return;
-    return revision.aborted || check?.current() === false ? { status: "unsupported" } : answer;
+    return prepared(answer);
   }
+
+  capture = (editorPlate: EditorPlateId, plan: Projection, signal: AbortSignal, volume?: ValidationVolume | null) =>
+    this.volume.guard(editorPlate, volume, signal, async () => {
+      const selected = this.document.read(editorPlate);
+      if (selected?.sourceNumber == null || changedMembership(selected.membership)) return "geometry";
+      const plate = selected.sourceNumber;
+      const reply = await this.requests.prepare({ type: "snapshot", plate, editorPlate, plan }, signal);
+      return reply?.type === "snapshot" ? reply.result : undefined;
+    });
 }

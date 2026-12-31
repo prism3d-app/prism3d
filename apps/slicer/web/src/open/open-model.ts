@@ -14,10 +14,8 @@ import {
 } from "./library";
 import { ModelPlates } from "./model-plates";
 import { ModelRequests } from "./model-requests";
-import { changedMembership } from "./part-membership";
 import type { IntakeSource } from "./part-sources";
 import { PlatePlans } from "./plate-plans";
-import { volumeRefusal } from "./plate-volume";
 import { listenForFailure, type ModelWorker, readToolpath, startModelWorker, startToolpathWorker } from "./worker-port";
 import type { FromWorker, Notice, Opened, ToWorker } from "./worker-side";
 
@@ -67,17 +65,7 @@ export class OpenModel implements OpenSession {
       () => this.#show({ status: "library-access" }),
       kernelBase,
     );
-    this.plans = new PlatePlans(this.library?.saved, this.#document, async (editorPlate, plan, signal, volume) => {
-      const check = volume ? this.parts.volume.check(editorPlate, volume) : undefined;
-      const blocked = check && (await volumeRefusal(check, signal));
-      if (blocked) return blocked;
-      const selected = this.#document.read(editorPlate);
-      if (selected?.sourceNumber == null || changedMembership(selected.membership)) return "geometry";
-      const plate = selected.sourceNumber;
-      const reply = await this.#requests.prepare({ type: "snapshot", plate, editorPlate, plan }, signal);
-      if (check?.current() === false) return "stale";
-      return reply?.type === "snapshot" ? reply.result : undefined;
-    });
+    this.plans = new PlatePlans(this.library?.saved, this.#document, this.parts.capture);
     const worker = start ?? (this.toolpath ? startToolpathWorker : startModelWorker);
     const library = this.library;
     if (library) watchLibraryAccess(library, this.#read.signal, () => this.#show({ status: "library-access" }));

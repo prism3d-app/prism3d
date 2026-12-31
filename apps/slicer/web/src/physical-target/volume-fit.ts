@@ -38,23 +38,29 @@ function fitsFootprint({ geometry, transform = IDENTITY }: ViewBody, inside: Ret
   return true;
 }
 
+function containsBounds([low, high]: Bounds, [min, max]: Bounds) {
+  return (
+    low[0] >= min[0] - EDGE_MM &&
+    low[1] >= min[1] - EDGE_MM &&
+    low[2] >= min[2] - EDGE_MM &&
+    high[0] <= max[0] + EDGE_MM &&
+    high[1] <= max[1] + EDGE_MM &&
+    high[2] <= max[2] + EDGE_MM
+  );
+}
+
 /** Check the actual placed mesh, in machine millimetres with Z=0 at the plate. */
 export function volumeFit({ outlineMm, keepOutsMm, heightMm }: PrintVolume) {
   const box = boundsOfOutline(outlineMm);
+  const limits: Bounds = [
+    [box.left, box.front, 0],
+    [box.right, box.back, heightMm],
+  ];
   const inside = !keepOutsMm.length && rectangle(outlineMm, box) ? undefined : footprint(outlineMm, keepOutsMm);
   return (body: ViewBody, knownBounds?: Bounds | null): Fit => {
     const bounds = knownBounds ?? placedMeshBounds(body.geometry, body.transform ?? IDENTITY);
     if (!bounds?.every((point) => point.every(Number.isFinite))) return "unverified";
-    const [[x, y, z], [right, back, top]] = bounds;
-    if (
-      x < box.left - EDGE_MM ||
-      y < box.front - EDGE_MM ||
-      z < -EDGE_MM ||
-      right > box.right + EDGE_MM ||
-      back > box.back + EDGE_MM ||
-      top > heightMm + EDGE_MM
-    )
-      return "outside";
+    if (!containsBounds(bounds, limits)) return "outside";
     return inside && !fitsFootprint(body, inside) ? "outside" : "inside";
   };
 }

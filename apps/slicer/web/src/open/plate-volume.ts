@@ -8,12 +8,6 @@ export type VolumeCheck = {
   readonly result: Promise<VolumeFit | undefined>;
 };
 
-export async function volumeRefusal(check: VolumeCheck, revision: AbortSignal) {
-  const fit = await check.result;
-  if (revision.aborted || !check.current()) return "stale";
-  return fit?.outside.length ? "outside-volume" : undefined;
-}
-
 /** Share a single in-flight check for a plate's current geometry and input.
  * A no-op history or settings edit need not check the same mesh again. */
 export class PlateVolume {
@@ -38,5 +32,23 @@ export class PlateVolume {
     const answer = { input, current, result };
     this.#latest.set(plate, answer);
     return answer;
+  }
+
+  /** Both slice paths use the same check while preparing immutable input. */
+  async guard<T>(
+    plate: EditorPlateId,
+    input: ValidationVolume | null | undefined,
+    revision: AbortSignal,
+    capture: () => Promise<T>,
+  ) {
+    const check = input === undefined ? undefined : this.check(plate, input);
+    const stale = () => revision.aborted || check?.current() === false;
+    if (check?.input) {
+      const fit = await check.result;
+      if (stale()) return "stale" as const;
+      if (fit?.outside.length) return "outside-volume" as const;
+    }
+    const result = await capture();
+    return stale() ? ("stale" as const) : result;
   }
 }

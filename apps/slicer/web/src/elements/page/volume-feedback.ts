@@ -39,6 +39,10 @@ export function volumeNotice(fit: VolumeFit | undefined) {
 const outsideColor: Vector = [0.96, 0.25, 0.24];
 const selectedColor: Vector = [1, 0.46, 0.39];
 
+function warningBody(body: ViewBody): ViewBody {
+  return { ...body, color: body.highlighted ? selectedColor : outsideColor, highlighted: false };
+}
+
 export function markOutside(
   bodies: readonly ViewBody[],
   occurrences: Extract<PlatePreview, { status: "ready" }>["occurrences"],
@@ -48,10 +52,9 @@ export function markOutside(
   const marked = bodies.slice();
   for (const { part, start, end } of occurrences) {
     if (!outside.has(partKey(part))) continue;
-    for (let i = start; i < end; i++) {
-      const body = marked[i];
-      if (body) marked[i] = { ...body, color: body.highlighted ? selectedColor : outsideColor, highlighted: false };
-    }
+    bodies.slice(start, end).forEach((body, offset) => {
+      marked[start + offset] = warningBody(body);
+    });
   }
   return marked;
 }

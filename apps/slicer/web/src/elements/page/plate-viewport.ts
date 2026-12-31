@@ -23,6 +23,12 @@ function rightPanel(area: HTMLElement, box: DOMRect) {
   return area.querySelector(".slicer-page-settings")?.getBoundingClientRect();
 }
 
+function previewNote(preview: PlatePreview | undefined, failed: boolean) {
+  if (preview?.status === "too-large") return "This plate is too large to show in 3D.";
+  if (failed || preview?.status === "unavailable") return "3D preview is unavailable.";
+  return "";
+}
+
 /** One placement per visible plate workspace, independent of the retained file session. */
 export class PlateViewport {
   #view: ViewportView | undefined;
@@ -47,6 +53,16 @@ export class PlateViewport {
     return true;
   }
 
+  #sameDecoration(
+    selection: string | undefined,
+    correction: Transform | undefined,
+    outside: ReadonlySet<string> | undefined,
+  ) {
+    return (
+      selection === this.#renderedSelection && correction === this.#renderedCorrection && outside === this.#outside
+    );
+  }
+
   sync(
     runtime: BrowserRuntime,
     area: HTMLElement,
@@ -58,29 +74,33 @@ export class PlateViewport {
   ) {
     this.#area = area;
     this.#placement = placement;
-    if (!this.#load) this.#load = this.#place(runtime, update);
+    this.#load ??= this.#place(runtime, update);
     if (!this.#view) return;
     this.#insets();
+    this.#syncDraw(this.#view, preview, placement, copy, outside);
+    this.#gizmo?.sync(placement);
+  }
+
+  #syncDraw(
+    view: ViewportView,
+    preview: PlatePreview | undefined,
+    placement: PlacementControls | undefined,
+    copy: CopyDraft | undefined,
+    outside: ReadonlySet<string> | undefined,
+  ) {
     const selection = placement?.summary?.selectionKey;
     const correction = placement?.pending;
     const changedScene = this.#sceneChanged(preview);
     const draft = copy?.scene === preview ? copy : undefined;
     const changedCopy = draft !== this.#copy;
-    if (
-      changedScene ||
-      changedCopy ||
-      outside !== this.#outside ||
-      selection !== this.#renderedSelection ||
-      correction !== this.#renderedCorrection
-    ) {
+    if (changedScene || changedCopy || !this.#sameDecoration(selection, correction, outside)) {
       this.#renderedSelection = selection;
       this.#renderedCorrection = correction;
       this.#shown = preview;
       this.#copy = draft;
       this.#outside = outside;
-      this.#draw(this.#view, preview, changedScene, changedCopy);
+      this.#draw(view, preview, changedScene, changedCopy);
     }
-    this.#gizmo?.sync(placement);
   }
 
   #place(runtime: BrowserRuntime, update: () => void) {
@@ -190,9 +210,7 @@ export class PlateViewport {
   }
 
   render(preview: PlatePreview | undefined, placement?: PlacementControls, fit?: VolumeFit) {
-    let notice = "";
-    if (preview?.status === "too-large") notice = "This plate is too large to show in 3D.";
-    else if (this.#failed || preview?.status === "unavailable") notice = "3D preview is unavailable.";
+    const notice = previewNote(preview, this.#failed);
     return html`${this.#view ?? nothing}${this.#gizmo?.element ?? nothing}${placement?.panel() ?? nothing}
       ${volumeNotice(fit)}
       ${notice ? html`<p class="slicer-page-preview-note" role="status" data-preview=${preview?.status ?? "unavailable"}>${notice}</p>` : nothing}`;
