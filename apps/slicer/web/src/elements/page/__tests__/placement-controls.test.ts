@@ -7,7 +7,6 @@ import {
   bracketTab,
   enter,
   field,
-  insertBody,
   mountPlacement,
   row,
   siblingScene,
@@ -29,7 +28,7 @@ const zScale = "Z scale (percent)";
 
 test("row and viewport picks share occurrence selection, even for a multi-body part", () => {
   const { controls } = mountPlacement();
-  expect(tool("Move")).toHaveProperty("disabled", true);
+  expect(tool("Move")).toHaveProperty("disabled", false);
   expect(row("Hidden clip")).toHaveProperty("disabled", true);
   expect(screen.queryByRole("button", { name: "Select Reference" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Select Insert" })).toBeNull();
@@ -61,7 +60,7 @@ test("row and viewport picks share occurrence selection, even for a multi-body p
   expect(row("Bracket").getAttribute("aria-pressed")).toBe("true");
   controls.pick(bracketBase, true);
   expect(row("Bracket").getAttribute("aria-pressed")).toBe("false");
-  expect(tool("Move")).toHaveProperty("disabled", true);
+  expect(tool("Move")).toHaveProperty("disabled", false);
 
   row("Spacer").click();
   controls.pick(bodyId("plate-grid"), false);
@@ -322,7 +321,7 @@ test("Undo rejects a retained placement session and the inspector recovers when 
 });
 
 test("switching plates clears the tool and selection rather than carrying a draft to the new plate", () => {
-  const { controls, editor, placements, show } = mountPlacement();
+  const { editor, placements, show } = mountPlacement();
   row("Bracket").click();
   tool("Move").click();
   typeValue(field(xPosition), "17");
@@ -333,10 +332,10 @@ test("switching plates clears the tool and selection rather than carrying a draf
   show("plate2", siblingScene);
   expect(screen.queryByRole("region")).toBeNull();
   expect(tool("Select").getAttribute("aria-pressed")).toBe("true");
-  expect(tool("Move")).toHaveProperty("disabled", true);
+  expect(tool("Move")).toHaveProperty("disabled", false);
 
-  controls.pick(insertBody, false);
   tool("Move").click();
+  expect(row("Insert").getAttribute("aria-pressed")).toBe("true");
   expect(field(xPosition).valueAsNumber).toBe(2);
   expect(placements()).toEqual([]);
   expect(placements("plate2")).toEqual([]);
@@ -368,7 +367,20 @@ test("an occurrence removed from the preview no longer stays selected or editabl
   });
   expect(controls.bounds).toBeUndefined();
   expect(screen.queryByRole("region")).toBeNull();
-  expect(tool("Move")).toHaveProperty("disabled", true);
+  expect(tool("Move")).toHaveProperty("disabled", false);
+});
+
+test("choose a transform before selecting among multiple parts", () => {
+  const { controls, editor } = mountPlacement();
+  expect(controls.canDuplicate).toBe(false);
+  tool("Rotate").click();
+  expect(screen.getByText("Select a part to rotate.").isConnected).toBe(true);
+  expect(fireEvent.keyDown(tool("Rotate"), { key: "Escape" })).toBe(false);
+  tool("Scale").click();
+  row("Spacer").click();
+  expect(field(xScale).valueAsNumber).toBe(100);
+  expect(controls.canDuplicate).toBe(true);
+  expect(editor.history.undo).toBe(false);
 });
 
 test("a draft rotates all bodies of the selected occurrence without mutating the scene or document", () => {

@@ -30,6 +30,11 @@ function compatible(name: string) {
 export class PartSources {
   #next = 0;
   readonly #retained = new Map<number, IntakeSource>();
+  readonly #warnings = new Map<number, readonly Notice[]>();
+
+  warnings(id: number) {
+    return this.#warnings.get(id);
+  }
 
   constructor(
     private readonly document: EditorDocument,
@@ -52,7 +57,7 @@ export class PartSources {
       const result = await this.load(source);
       if (this.signal.aborted || result?.status !== "ready") return "failed";
       if (source.library && !sameLibraryAccess(source.library)) return "library-access";
-      this.#retain(source);
+      this.#retain(source, result.warnings);
       this.#next = source.id;
     }
     return "ready";
@@ -102,18 +107,20 @@ export class PartSources {
           drop();
           return false;
         }
-        this.#retain(source);
+        this.#retain(source, result.warnings);
         return true;
       },
     };
   }
 
-  #retain(source: IntakeSource) {
+  #retain(source: IntakeSource, warnings: readonly Notice[]) {
     this.#retained.set(source.id, source);
+    if (warnings.length) this.#warnings.set(source.id, warnings);
     if (source.library) watchLibraryAccess(source.library, this.signal, this.accessLost);
   }
 
   close() {
     this.#retained.clear();
+    this.#warnings.clear();
   }
 }

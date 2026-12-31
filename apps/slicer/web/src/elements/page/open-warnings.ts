@@ -1,4 +1,5 @@
 import { html, nothing } from "lit";
+import { createRef, ref } from "lit/directives/ref.js";
 import type { OpenModel } from "../../open/open-model";
 import type { Notice, Ready } from "../../open/worker-side";
 import { noticeRows } from "./notices";
@@ -61,8 +62,11 @@ export function warningsFor(model: OpenModel, ready: Ready) {
 
 export class OpenWarnings {
   readonly #rows: Notice[] = [];
+  readonly #dialog = createRef<HTMLDialogElement>();
   #reading = false;
   #accepted = false;
+  #dismissed = false;
+  #focusShortcut = false;
   update: (() => void) | undefined;
 
   constructor(
@@ -128,22 +132,45 @@ export class OpenWarnings {
   }
 
   banner() {
+    if (this.#dismissed) return nothing;
     return html`<section class="slicer-page-notice" role="status" data-group="warnings">
       <span>${this.#heading()}.</span>
-      <button type="button" class="chip" data-slicer-focus="review" @click=${openReview}>Review items</button>
-      <dialog class="slicer-page-warning-dialog" aria-label="Unreadable items">
+      <div class="slicer-page-plate-dialog-actions">
+        <button type="button" class="chip" data-slicer-focus="review" @click=${this.open}>Review items</button>
+        <button type="button" class="chip" aria-label="Dismiss warning" @click=${this.#dismiss}>Dismiss</button>
+      </div>
+    </section>`;
+  }
+
+  shortcut() {
+    return this.#dismissed
+      ? html`<button type="button" class="chip" ${ref(this.#restoreFocus)} @click=${this.open}>Review items</button>`
+      : nothing;
+  }
+
+  #dismiss = () => {
+    this.#dismissed = this.#focusShortcut = true;
+    this.update?.();
+  };
+
+  #restoreFocus = (element?: Element) => {
+    if (this.#focusShortcut && element instanceof HTMLElement) {
+      this.#focusShortcut = false;
+      // Lit may resolve the ref while the new template is still detached.
+      queueMicrotask(() => element.focus());
+    }
+  };
+
+  open = () => this.#dialog.value?.showModal();
+
+  dialog() {
+    return html`<dialog ${ref(this.#dialog)} class="slicer-page-warning-dialog" aria-label="Unreadable items">
         <h2 class="slicer-page-subtitle">${this.count} unreadable ${this.count === 1 ? "item" : "items"}</h2>
         ${this.#list()}
         <p class="slicer-page-note">The editor can’t use ${this.count === 1 ? "this item" : "these items"}. The original stays unchanged.</p>
         <form class="slicer-page-warning-actions" method="dialog">
           <button type="submit" data-action="primary" autofocus>Back to plate</button>
         </form>
-      </dialog>
-    </section>`;
+      </dialog>`;
   }
-}
-
-function openReview({ currentTarget }: Event) {
-  if (!(currentTarget instanceof HTMLElement)) return;
-  currentTarget.parentElement?.querySelector("dialog")?.showModal();
 }

@@ -152,6 +152,19 @@ slicer-page .slicer-page-mark {
   margin-inline-start: auto;
 }
 
+slicer-page .slicer-page-warning-trigger {
+  display: grid;
+  place-items: center;
+  min-width: var(--space-32);
+  min-height: var(--space-32);
+  border-radius: var(--radius-md);
+  color: var(--status-paused);
+}
+
+slicer-page .slicer-page-warning-trigger:hover {
+  background: var(--sunken);
+}
+
 slicer-page .slicer-page-source {
   margin-block-start: auto;
   padding-top: var(--space-12);
