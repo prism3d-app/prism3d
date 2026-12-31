@@ -1,16 +1,17 @@
 import { Builder, type Built } from "../build/builder";
 import { CUT_UNAVAILABLE } from "../build/cut-preview";
+import type { FacePreviewRequest } from "../build/extrude-face-preview";
 import type { SolidPreview } from "../build/solid-preview";
 import type { Context } from "../design/change";
 import type { Design } from "../design/design";
-import { faceLeaf, replaceFaceInput } from "../design/fields";
 import { DesignHistory } from "../design/history";
 import type { PartReference } from "../design/references";
-import { invalid, refuse } from "../design/refusal";
+import { refuse } from "../design/refusal";
 import type { SourceFiles } from "../design/source-files";
 import { EngineFailure } from "../engine/engine";
 import { type Part, referenceTo } from "../engine/find";
 import type { SessionOptions } from "./options";
+import { faceReplacement } from "./replace-face";
 import type { BuildResult, Snapshot } from "./snapshot";
 
 export type { Snapshot, View } from "./snapshot";
@@ -82,6 +83,15 @@ export class DesignSession {
     if (reason !== "cut" && reason !== "impossible") return CUT_UNAVAILABLE;
     return this.#preview(() => builder.previewCut(design, input, editing, "failed")) ?? CUT_UNAVAILABLE;
   }
+
+  extrudeFace(seen: number, request: FacePreviewRequest) {
+    const { number, design } = this.#history.state;
+    if (this.#isClosed || seen !== number || this.#result.isBuilding) return undefined;
+    const failed = this.#result.view?.number !== seen;
+    if (failed && !this.#result.failures.has(request.editing ?? "")) return undefined;
+    const builder = failed ? this.#failedBuilder : this.#viewed?.builder;
+    return this.#preview(() => builder?.extrudeFace(design, request, failed));
+  }
   #preview<T>(read: () => T): T | undefined {
     try {
       return read();
@@ -100,13 +110,8 @@ export class DesignSession {
     if (seen !== number) return refuse({ code: "changed", state: number });
     const repair = this.#result.repairSite;
     if (this.#isClosed || !repair) return undefined;
-    const step = design.steps.find(({ id }) => id === repair.target.step);
-    const leaf = step && faceLeaf(this.#options.types.leaves(step), repair.target.field);
-    if (!step || !leaf) return undefined;
-    const face = repair.referenceFor(picked);
-    if (!face) return invalid("part");
-    const input = replaceFaceInput(step.input, leaf, face);
-    return this.run({ type: "step.change", step: step.id, input }, seen, "person");
+    const replacement = faceReplacement(this.#options.types, design, repair, picked);
+    return replacement?.ok ? this.run(replacement.value, seen, "person") : replacement;
   }
 
   undo() {
@@ -137,12 +142,7 @@ export class DesignSession {
 
   /** What a command should say to point at something in view, or undefined when it could not be found again. */
   referenceTo(kind: PartReference["kind"], part: Part) {
-    const bodies = this.#result.view?.bodies ?? [];
-    return referenceTo(
-      bodies.map(({ topology }) => topology),
-      kind,
-      part,
-    );
+    return referenceTo(this.#result.view?.bodies.map(({ topology }) => topology) ?? [], kind, part);
   }
 
   /** Nothing is published after this. The worker that holds the engine is stopped by its owner. */

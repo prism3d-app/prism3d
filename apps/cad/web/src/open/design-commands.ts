@@ -1,5 +1,7 @@
 import { AgentTurn } from "../agent/turn";
 import type { CutInput, ExtrudeInput } from "../build/extrude";
+import type { FacePreviewRequest } from "../build/extrude-face-preview";
+import type { FaceExtrudeInput } from "../build/face-end";
 import type { FacePick } from "../build/face-repair";
 import type { ViewPart } from "../build/measurement";
 import type { RevolveInput } from "../build/revolve";
@@ -74,6 +76,24 @@ export class DesignCommands {
     );
 
   previewExtrude = (seen: number, input: ExtrudeInput) => this.#previewSolid(seen, { kind: "extrude", input });
+
+  prepareExtrudeFace = async (seen: number, editing?: string) => {
+    const reply = await this.#facePreview(seen, { kind: "prepare", editing });
+    return reply?.kind === "prepare" ? reply.drawing : undefined;
+  };
+
+  previewExtrudeFace = async (seen: number, input: FaceExtrudeInput, editing?: string) => {
+    const reply = await this.#facePreview(seen, { kind: "preview", input, editing });
+    return reply?.kind === "preview" ? reply.result : undefined;
+  };
+
+  #facePreview(seen: number, request: FacePreviewRequest) {
+    return this.#readDrawing(
+      seen,
+      () => !this.site.shown().isBuilding && !this.site.worker()?.isChanging,
+      (worker) => worker.extrudeFace(seen, request),
+    );
+  }
 
   previewRevolve = (seen: number, input: RevolveInput, editing?: string) =>
     this.#previewSolid(seen, { kind: "revolve", input, editing });

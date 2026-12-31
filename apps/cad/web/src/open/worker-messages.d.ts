@@ -1,4 +1,5 @@
 import type { SketchFrame } from "../build/build-step";
+import type { FacePreviewRequest } from "../build/extrude-face-preview";
 import type { FacePick } from "../build/face-repair";
 import type { Measurement, ViewPart } from "../build/measurement";
 import type { SolidPreview } from "../build/solid-preview";
@@ -10,6 +11,7 @@ import type { Snapshot } from "../session/session";
 import type { StepInspection, StepRefused } from "../step/inspection";
 import type { CutPreview } from "./cut-preview";
 import type { Drawn } from "./drawing";
+import type { FacePreviewReply } from "./extrude-face-preview";
 import type { Kept, Place } from "./keeper";
 import type { SavedDesign } from "./saved-design";
 
@@ -68,6 +70,7 @@ export type ToWorker =
       readonly editing?: unknown;
     }
   | { readonly type: "prepare-face-repair"; readonly id: number; readonly seen: number }
+  | { readonly type: "extrude-face"; readonly id: number; readonly seen: number; readonly request: FacePreviewRequest }
   | { readonly type: "replace-face"; readonly id: number; readonly seen: number; readonly part: FacePick }
   /** A file of these bodies of the view with that number. `title` is the design's name. */
   | {
@@ -135,6 +138,7 @@ export type FromWorker =
   | SeparateDrawing<"face-repair-drawn">
   | SeparateDrawing<"solid-preview-drawn">
   | { readonly type: "cut-preview-drawn"; readonly id: number; readonly preview: CutPreview | undefined }
+  | { readonly type: "extrude-face-result"; readonly id: number; readonly result: FacePreviewReply | undefined }
   /** An undo or redo has no outcome. */
   | { readonly type: "answer"; readonly id: number; readonly outcome?: Answer | undefined };
 
