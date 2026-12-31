@@ -2,7 +2,12 @@ import { afterEach, expect, test } from "bun:test";
 import type { Session } from "@prism3d/shared/runtime";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import type { SectionContext } from "../../../../../../../shared/web/src/settings";
-import type { Defaults, EnginePreferences, PreferenceSnapshot } from "../../../engines/preferences";
+import {
+  type Defaults,
+  type EnginePreferences,
+  type PreferenceSnapshot,
+  selectEngine,
+} from "../../../engines/preferences";
 import { element } from "../settings";
 
 customElements.define("cad-settings", element);
@@ -68,13 +73,15 @@ test("a fixture saves exact preferences for new designs and disables withdrawn c
   const picker = await screen.findByRole("dialog", { name: "Combining shapes" });
   const withdrawnButton = within(picker).getByRole<HTMLButtonElement>("button", { name: /Withdrawn fixture/ });
   expect(withdrawnButton.disabled).toBe(true);
-  fireEvent.click(within(picker).getByRole("button", { name: "Cancel" }));
+  fireEvent(picker, new Event("cancel", { cancelable: true }));
   await view.updateComplete;
   expect(document.activeElement).toBe(button);
   fireEvent.click(button);
   const opened = await screen.findByRole("dialog", { name: "Combining shapes" });
   const base = within(opened).getByRole("button", { name: "Fixture base 1" });
   base.focus();
+  fireEvent.keyDown(base, { key: "Tab" });
+  expect(document.activeElement).toBe(base);
   fireEvent.keyDown(base, { key: "ArrowDown" });
   expect(document.activeElement).toBe(within(opened).getByRole("button", { name: "Fixture alternative 3" }));
   fireEvent.click(within(opened).getByRole("button", { name: "Fixture alternative 3" }));
@@ -147,4 +154,12 @@ test("without a supplied settings port the publication renders no control", asyn
   const view = mount(undefined);
   await view.updateComplete;
   expect(screen.queryByRole("heading", { name: "Geometry engines" })).toBeNull();
+});
+
+test("a preference change refuses an unknown, withdrawn, already selected or non-custom build", () => {
+  const custom = { ...initial, preferences: { mode: "custom", custom: {} } as const };
+  expect(selectEngine(initial, "combine", other.build)).toBeUndefined();
+  expect(selectEngine(custom, "combine", "unknown@0")).toBeUndefined();
+  expect(selectEngine(custom, "combine", withdrawn.build)).toBeUndefined();
+  expect(selectEngine(custom, "combine", first.build)).toBeUndefined();
 });
