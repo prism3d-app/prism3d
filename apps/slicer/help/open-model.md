@@ -56,13 +56,15 @@ Use the **First layer** and **Last layer** handles to show just the layers betwe
 
 In **Results → Line type**, clear a checkbox to hide that type of line. Select **Show all** to restore all line types at the current layer. These controls only change what you see; **Download** still retrieves the original file.
 
+When a supported file identifies two filaments for every deposited move, choose **Color by → Filament** to see where each one is used. **Results** shows the filament color key. The colors identify filaments in the file, not actual spool colors, material, or inventory. Switching back to **Line type** keeps your layer range, move, filters, and camera. If the file doesn't identify two filaments reliably, the preview stays in **Line type**.
+
 Previewing does not start a print, connect to a printer or change the file. For a Library revision, **Download** retrieves the original when you still have access. A device file is already on your computer, so there's no download or save action. If 3D is unavailable, you can still read the layer information.
 
 Use **Move** to step through the last layer in the range while keeping the other layers in that range visible. The slider counts only deposited moves the preview can draw, in file order. Use the arrow keys for one move at a time, or Home and End to jump to the first or last move. Changing the last layer starts at its last move; changing the first layer keeps your current move.
 
 **Travel** appears when the preview can draw explicit horizontal moves between deposits on the same layer. It doesn’t guess a path through homing, Z hops or extrusion changes. A travel line appears when you reach its following deposited move; it doesn’t add a number to the **Move** slider. If travel exceeds the preview limits, **Results** tells you it’s hidden and Slicer keeps all the deposited lines. If there are no eligible travel lines, there is no Travel toggle or limit message.
 
-Preview supports some planar, single-extruder text G-code files, not every slicer or printer dialect. It does not draw seams. Arcs, machine-specific commands, binary G-code and toolpaths inside a 3MF cannot be previewed here. The preview also has size limits (including 16 MiB and 250,000 deposited lines). A preview is not a check that the file can be printed safely.
+Preview supports a limited subset of planar text G-code, not every slicer or printer dialect. Filament coloring uses manual-tool-change comments from OrcaSlicer 2.5.5 files that otherwise fit this subset. Preview does not draw seams or interpret executable tool changes, pauses, arcs, or machine-specific commands. Binary G-code and toolpaths inside a 3MF cannot be previewed here. The preview also has size limits (including 16 MiB and 250,000 deposited lines). A preview is not a check that the file can be printed safely.
 
 ## Look around a plate
 

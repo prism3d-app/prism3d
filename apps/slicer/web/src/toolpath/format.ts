@@ -7,6 +7,9 @@ export const TOOLPATH_AXIS_MM = 10_000;
 // A separate optional overlay may use at most 700,000 bytes (six floats and one ordinal per segment).
 export const TOOLPATH_TRAVEL_SEGMENTS = 25_000;
 
+export const FILAMENT_IDS = [0, 1] as const;
+export type FilamentId = (typeof FILAMENT_IDS)[number];
+
 export const PURPOSES = ["outer", "inner", "sparse", "solid", "top", "bottom", "support", "other"] as const;
 export type Purpose = (typeof PURPOSES)[number];
 
@@ -38,7 +41,9 @@ export function linePurpose(comment: string): Purpose | undefined {
 
 export interface DrawLines {
   readonly purpose: Purpose;
-  /** Two XYZ positions per segment, in deposition order within this purpose. */
+  /** Present on every batch only when two filaments are reliably attributed. */
+  readonly filament?: FilamentId;
+  /** Two XYZ positions per segment, in deposition order within the batch. */
   readonly points: Float32Array<ArrayBuffer>;
   /** Number of segments to draw at each layer, including earlier layers. */
   readonly ends: Uint32Array<ArrayBuffer>;

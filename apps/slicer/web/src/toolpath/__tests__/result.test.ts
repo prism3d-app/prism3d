@@ -31,6 +31,34 @@ test("accepts transferred arrays in place and preserves typed reading refusals",
 });
 
 test.each([
+  [
+    "missing second filament",
+    [
+      { ...line, filament: 0 },
+      { ...top, filament: 0 },
+    ],
+  ],
+  ["partial attribution", [{ ...line, filament: 0 }, top]],
+  [
+    "out of range",
+    [
+      { ...line, filament: 2 },
+      { ...top, filament: 0 },
+    ],
+  ],
+  [
+    "duplicate purpose and filament",
+    [
+      { ...line, filament: 0 },
+      { ...line, filament: 0 },
+      { ...top, filament: 1 },
+    ],
+  ],
+])("refuses %s in a worker packet", (_, lines) => {
+  expect(toolpathAnswer({ status: "toolpath", path: { heights, lines, travel: null } })).toEqual({ status: "failed" });
+});
+
+test.each([
   ["untyped", [1, 3]],
   ["absent", undefined],
   ["wrong length", new Uint32Array([1])],
@@ -82,7 +110,7 @@ test("rejects bad transferred response shapes instead of mounting an unbounded s
       false,
       [],
       [line, line],
-      Array(10).fill(line),
+      Array(17).fill(line),
       [{ ...line, purpose: "arbitrary" }],
       [{ ...line, ends: [1, 1, 2] }],
       [{ ...line, ends: new Uint32Array([1, 2]) }],
