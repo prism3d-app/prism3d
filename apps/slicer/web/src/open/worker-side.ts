@@ -13,7 +13,7 @@ import { type PlatePreview, previewPlate, type SourceSettings, sourceSettings } 
 import { type Model, type Refused, readModel } from "./read-model";
 import { type Occurrence, PartSource, plateOrigin } from "./source-parts";
 import { type LoadedParts, type LoadParts, StagedParts } from "./staged-parts";
-import { projectTurns, type TurnProposal } from "./turn-projection";
+import { type OrientProposal, projectOrients, projectTurns, type TurnProposal } from "./turn-projection";
 import { projectVolume, unverifiedFit, type VolumeFit } from "./volume-projection";
 import { type WriteDocument, type WriteResult, writeEditable } from "./write-editable";
 
@@ -43,13 +43,8 @@ export type ToWorker =
       readonly membership?: PartMembership;
       readonly volume: PrintVolume;
     }
-  | {
-      readonly type: "turn";
-      readonly id: number;
-      readonly plate: number | null;
-      readonly membership?: PartMembership;
-      readonly keys: readonly string[];
-    }
+  | ({ readonly type: "turn" } & PlacementQuery)
+  | ({ readonly type: "orient" } & PlacementQuery)
   | {
       readonly type: "snapshot";
       readonly id: number;
@@ -60,6 +55,13 @@ export type ToWorker =
   | { readonly type: "prepare-plate"; readonly id: number; readonly plate: number }
   | ({ readonly type: "write-editable"; readonly id: number } & WriteDocument)
   | { readonly type: "warnings"; readonly id: number; readonly offset: number };
+
+type PlacementQuery = {
+  readonly id: number;
+  readonly plate: number | null;
+  readonly membership?: PartMembership;
+  readonly keys: readonly string[];
+};
 
 interface Plate {
   readonly number: number;
@@ -99,6 +101,7 @@ export type FromWorker =
   | { readonly type: "preview"; readonly id: number; readonly result: PlatePreview; readonly settings: SourceSettings }
   | { readonly type: "fit"; readonly id: number; readonly result: VolumeFit }
   | { readonly type: "turn"; readonly id: number; readonly result: TurnProposal | undefined }
+  | { readonly type: "orient"; readonly id: number; readonly result: OrientProposal | undefined }
   | { readonly type: "prepare-plate"; readonly id: number; readonly result: PreparedPlate }
   | { readonly type: "snapshot"; readonly id: number; readonly result: Input | Issue }
   | { readonly type: "write-editable"; readonly id: number; readonly result: WriteResult }
@@ -147,7 +150,8 @@ export class WorkerSide {
     }
     if (type === "preview") return this.#preview(primary, message);
     if (type === "fit") return this.send({ type, id, result: this.#fit(primary, message) });
-    if (type === "turn") return this.send({ type, id, result: this.#turn(primary, message) });
+    if (type === "turn") return this.send({ type, id, result: this.#scan(primary, message, projectTurns) });
+    if (type === "orient") return this.send({ type, id, result: this.#scan(primary, message, projectOrients) });
     if (type === "write-editable") {
       return this.send({ type, id, result: await writeEditable(primary, (source) => this.#source(source), message) });
     }
@@ -171,10 +175,14 @@ export class WorkerSide {
     return parts ? projectVolume(parts, volume) : unverifiedFit;
   }
 
-  #turn(primary: PartSource, { plate, membership, keys }: Extract<ToWorker, { type: "turn" }>) {
+  #scan<Result>(
+    primary: PartSource,
+    { plate, membership, keys }: PlacementQuery,
+    project: (parts: Iterable<Occurrence>, keys: readonly string[]) => Result | undefined,
+  ): Result | undefined {
     try {
       const parts = membership === undefined ? primary.on(plate) : this.#projection(primary, plate, membership);
-      return parts && projectTurns(parts, keys);
+      return parts ? project(parts, keys) : undefined;
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
       return undefined;

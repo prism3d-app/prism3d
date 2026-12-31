@@ -55,6 +55,8 @@ export class ViewportFacePick {
   #focus(phase: Phase) {
     if (phase === "aim") {
       this.#aim = this.#pointer = undefined;
+      const active = this.view.ownerDocument.activeElement;
+      if (active instanceof Element && active.closest("[data-lay-on-face-mode]")) return;
       this.view.querySelector("canvas")?.focus();
     } else if (phase === "refused") {
       this.view.parentElement?.querySelector<HTMLElement>("[data-lay-flat-again]")?.focus();
