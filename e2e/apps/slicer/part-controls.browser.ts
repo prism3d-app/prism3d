@@ -131,6 +131,101 @@ test("adding from Library reads only the chosen revision and cancels without cha
   expect(requests).toEqual(Array(2).fill("/api/projects/library/fixture/revisions/early/original"));
 });
 
+test("copy a selected group by keyboard and commit exactly the preview in one undo step", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1024, height: 720 });
+  await userSession(page);
+  await page.goto("/workspace/slicer");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const rows = page.getByRole("list", { name: "Parts on plate 01" }).getByRole("listitem");
+  const first = "Bracket.stl";
+  const second = "Spacer.stl";
+  await page.getByLabel("Device file").setInputFiles(file(first, 0));
+  await button("Add part").press("Enter");
+  await page.getByRole("dialog", { name: "Add part" }).getByLabel("Part file").setInputFiles(file(second, 25));
+  await expect(button(`Select ${second}`)).toBeEnabled();
+  await button(`Select ${first}`).press("Enter");
+  await button(`Select ${second}`).press("Shift+Enter");
+  await expect(button(`Select ${second}`)).toHaveAttribute("aria-pressed", "true");
+  const action = button(`Actions for ${first}`);
+  const copy = page.getByRole("dialog", { name: "Copy parts" });
+  const count = copy.getByRole("spinbutton", { name: "Copies of each" });
+  const open = async () => {
+    await action.press("Enter");
+    await button("Copy…").press("Enter");
+    await expect(count).toBeFocused();
+  };
+  const view = page.locator("viewport-view");
+  const origins = (draft: boolean) =>
+    view.evaluate(
+      (element: ViewportView, pending) =>
+        element.bodies
+          .filter(({ geometry, id }) => !geometry.lines && id.startsWith("copy-draft:") === pending)
+          .map(({ transform }) => transform?.[3][0] ?? 0),
+      draft,
+    );
+  await open();
+  await expect.poll(() => origins(true)).toEqual([37, 37]);
+  await count.fill("0");
+  await expect(button("Copy")).toBeDisabled();
+  await expect.poll(() => origins(true)).toEqual([]);
+  await count.fill("2");
+  await expect(copy.getByRole("status")).toHaveText("4 new parts. 6 parts after copying.");
+  await expect.poll(() => origins(true)).toEqual([37, 74, 37, 74]);
+  await page.screenshot({ path: info.outputPath("copy-group-preview.png") });
+  await page.keyboard.press("Escape");
+  await expect(action).toBeFocused();
+  await expect.poll(() => origins(true)).toEqual([]);
+  await expect(rows).toHaveCount(2);
+  await open();
+  await count.fill("2");
+  await count.press("Enter");
+  await expect(rows).toHaveCount(6);
+  await expect(button("Plate 01 actions")).toBeFocused();
+  await expect.poll(() => origins(false)).toEqual([0, 0, 37, 74, 37, 74]);
+  await button("Undo").press("Enter");
+  await expect(rows).toHaveCount(2);
+  await button("Redo").press("Enter");
+  await expect(rows).toHaveCount(6);
+  const copied = `${first} (copy 1)`;
+  await button(`Actions for ${copied}`).press("Enter");
+  await button("Remove part").press("Enter");
+  await expect(rows).toHaveCount(5);
+  await expect(button(`Select ${first}`)).toBeVisible();
+});
+
+test("copy a part from an unselected row, flag a possible overlap, and copy it again independently", async ({
+  page,
+  info,
+}) => {
+  await page.setViewportSize({ width: 1360, height: 960 });
+  await userSession(page);
+  await page.goto("/workspace/slicer");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const first = "Bracket.stl";
+  const neighbour = "Neighbour.stl";
+  await page.getByLabel("Device file").setInputFiles(file(first, 0));
+  await button("Add part").press("Enter");
+  await page.getByRole("dialog", { name: "Add part" }).getByLabel("Part file").setInputFiles(file(neighbour, 13));
+  await expect(button(`Select ${neighbour}`)).toBeEnabled();
+  await button(`Select ${neighbour}`).press("Enter");
+  const openCopy = async (name: string) => {
+    await button(`Actions for ${name}`).press("Enter");
+    await button("Copy…").press("Enter");
+  };
+  await openCopy(first);
+  const copy = page.getByRole("dialog", { name: "Copy parts" });
+  await expect(copy.getByRole("status")).toHaveText("1 new part. 3 parts after copying.");
+  await expect(copy.getByText(/Copies may overlap/)).toBeVisible();
+  await page.screenshot({ path: info.outputPath("copy-single-warning.png") });
+  await button("Copy").press("Enter");
+  await expect(button(`Select ${first} (copy 1)`)).toBeEnabled();
+  await openCopy(`${first} (copy 1)`);
+  await button("Copy").press("Enter");
+  await expect(button(`Select ${first} (copy 2)`)).toBeEnabled();
+  await expect(button(`Select ${first} (copy 1)`)).toBeEnabled();
+  await expect(button(`Select ${neighbour}`)).toBeEnabled();
+});
+
 for (const layout of [
   { name: "desktop", width: 1360, height: 960, drag: false },
   { name: "smaller window", width: 1024, height: 720, drag: true },

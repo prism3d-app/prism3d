@@ -2,6 +2,8 @@ import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import type { Transform } from "@prism3d/shared/viewport";
 import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, nothing } from "lit";
+import { unionBounds } from "../../../../../../shared/web/src/viewport/geometry";
+import type { CopyDraft } from "../../open/model-copy";
 import type { PlatePreview } from "../../open/preview";
 import { plateLines } from "./grid";
 import type { PlacementControls } from "./placement-controls";
@@ -20,6 +22,7 @@ export class PlateViewport {
   #placement: PlacementControls | undefined;
   #renderedSelection: string | undefined;
   #renderedCorrection: Transform | undefined;
+  #copy: CopyDraft | undefined;
   #failed = false;
 
   sync(
@@ -28,6 +31,7 @@ export class PlateViewport {
     preview: PlatePreview | undefined,
     update: () => void,
     placement?: PlacementControls,
+    copy?: CopyDraft,
   ) {
     this.#area = area;
     this.#placement = placement;
@@ -37,11 +41,19 @@ export class PlateViewport {
     const selection = placement?.summary?.selectionKey;
     const correction = placement?.pending;
     const changedScene = preview !== this.#shown;
-    if (changedScene || selection !== this.#renderedSelection || correction !== this.#renderedCorrection) {
+    const draft = copy?.scene === preview ? copy : undefined;
+    const changedCopy = draft !== this.#copy;
+    if (
+      changedScene ||
+      changedCopy ||
+      selection !== this.#renderedSelection ||
+      correction !== this.#renderedCorrection
+    ) {
       this.#renderedSelection = selection;
       this.#renderedCorrection = correction;
       this.#shown = preview;
-      this.#draw(this.#view, preview, changedScene);
+      this.#copy = draft;
+      this.#draw(this.#view, preview, changedScene, changedCopy);
     }
     this.#gizmo?.sync(placement);
   }
@@ -88,7 +100,7 @@ export class PlateViewport {
     }
   };
 
-  #draw(view: ViewportView, preview: PlatePreview | undefined, changedScene: boolean) {
+  #draw(view: ViewportView, preview: PlatePreview | undefined, changedScene: boolean, changedCopy = false) {
     if (changedScene) this.#measure?.show(preview?.status === "ready" ? preview.bodies : undefined);
     if (preview?.status !== "ready") {
       view.bodies = [];
@@ -96,12 +108,13 @@ export class PlateViewport {
       return;
     }
     const bodies = this.#placement?.decorate(preview, this.#gizmo?.draft) ?? preview.bodies;
-    view.bodies = [...bodies, ...plateLines(preview.bed, preview.area)];
-    view.fitBounds = preview.area;
-    if (!changedScene || this.#placement?.summary) return;
+    const copy = this.#copy;
+    view.bodies = [...bodies, ...(copy?.bodies ?? []), ...plateLines(preview.bed, preview.area)];
+    view.fitBounds = copy ? unionBounds(preview.area, copy.bounds) : preview.area;
+    if (!changedCopy && (!changedScene || this.#placement?.summary)) return;
     void view.updateComplete.then(
       () => {
-        if (view === this.#view && preview === this.#shown) view.fit();
+        if (view === this.#view && preview === this.#shown && copy === this.#copy) view.fit();
       },
       () => undefined,
     );
@@ -114,8 +127,13 @@ export class PlateViewport {
     const box = area.getBoundingClientRect();
     const plates = area.querySelector(".slicer-page-panel")?.getBoundingClientRect();
     const settings = area.querySelector(".slicer-page-settings")?.getBoundingClientRect();
+    const copy = area
+      .closest("slicer-page")
+      ?.querySelector("dialog[open]:has([data-copy-parts])")
+      ?.getBoundingClientRect();
     const left = plates ? Math.max(0, plates.right - box.left) : 0;
-    const right = settings ? Math.max(0, box.right - settings.left) : 0;
+    const side = copy && copy.left >= box.left + box.width / 2 ? copy : settings;
+    const right = side ? Math.max(0, box.right - side.left) : 0;
     if (left !== view.insets.left || right !== view.insets.right) view.insets = { left, right };
   }
 
@@ -155,6 +173,7 @@ export class PlateViewport {
     this.#placement = undefined;
     this.#renderedSelection = undefined;
     this.#renderedCorrection = undefined;
+    this.#copy = undefined;
     this.#failed = false;
   }
 }

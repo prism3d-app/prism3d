@@ -72,5 +72,21 @@ transforms. It publishes the group edit as one command through the existing
 discards its temporary view transform. A correction follows the occurrence when it moves
 between plates, and goes away when that occurrence is deleted. The shared in-process snapshot
 retains committed corrections. Slice preparation refuses a plate with unexpressed corrections;
-it never falls through to the untouched file. Full Library serialization, copy and physical
+it never falls through to the untouched file. Full Library serialization and physical
 build-volume checks are separate from the geometry and placement controls.
+
+## Copying occurrences
+
+[#1913](https://github.com/prism3d-app/prism3d/issues/1913) uses the same active scene and
+geometry revision. Each new group is translated in plate-local +X by one selection width
+plus 2 mm from the previous group. The preview reuses the current draw bodies as translucent
+instances, with the translation composed after each leaf's placed transform. It is not an
+arrangement pass: intersecting XY bounds flag possible overlaps, but disjoint bounds do not
+establish physical clearance or build-volume fit.
+
+The count is bounded to 100 new occurrences per command and by the preview body and triangle
+budgets. Confirming commits the exact staged corrections against the same geometry revision.
+Each copy has a document-issued identity over the original source leaves; copies of copies
+still resolve the immutable source, not a chain of intermediate edits. Staging and cancellation
+allocate nothing. One undo removes all copies from that command, and redo restores their IDs.
+The in-process snapshot carries those identities and placements through reopen.

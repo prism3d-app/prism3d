@@ -111,17 +111,17 @@ export class PlateEditor {
   updated(runtime: BrowserRuntime) {
     this.#controls?.updated();
     const workspace = this.host.querySelector<HTMLElement>(".slicer-page-workspace");
-    if (workspace && this.#plates) {
-      this.#viewport.sync(runtime, workspace, this.#plates.preview, this.update, this.#parts?.placement);
-    } else {
+    const plates = this.#plates;
+    const { placement, copying } = this.#parts ?? {};
+    if (workspace && plates)
+      this.#viewport.sync(runtime, workspace, plates.preview, this.update, placement, copying?.draft);
+    else {
       this.#viewport.disconnect();
       this.host.removeAttribute("data-moving");
     }
     const focus = this.#focus;
-    if (focus) {
-      this.#focus = undefined;
-      this.host.querySelector<HTMLElement>(focus)?.focus();
-    }
+    this.#focus = undefined;
+    if (focus) this.host.querySelector<HTMLElement>(focus)?.focus();
   }
 
   key(event: KeyboardEvent) {

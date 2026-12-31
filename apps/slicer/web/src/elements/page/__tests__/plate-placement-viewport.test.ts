@@ -6,13 +6,14 @@ import { waitFor, within } from "@testing-library/dom";
 import { html, render } from "lit";
 import { HOME, sightOf, standardView } from "../../../../../../../shared/web/src/viewport/camera";
 import { EditorDocument } from "../../../open/editor-document";
+import type { CopyDraft } from "../../../open/model-copy";
 import { ModelPlacement, type PlacementScene } from "../../../open/model-placement";
 import { PlacementControls } from "../placement-controls";
 import { PlateViewport } from "../plate-viewport";
 
 if (!customElements.get("viewport-view")) customElements.define("viewport-view", ViewportView);
 
-test("viewport selection resolves the actual body, without replacing geometry or fitting the camera", async () => {
+function mountViewport() {
   const view = new ViewportView();
   let fits = 0;
   view.fit = () => {
@@ -60,20 +61,43 @@ test("viewport selection resolves the actual body, without replacing geometry or
   if (!opened) throw new Error("Missing plate");
   model.observe(scene, "plate1", opened.membership);
   const placement = new PlacementControls(model, draw);
+  let draft: CopyDraft | undefined;
   placement.sync("plate1", scene);
   function draw() {
     render(html`${placement.tools()}${viewport.render(scene, placement)}`, area);
-    viewport.sync(runtime, area, scene, draw, placement);
+    viewport.sync(runtime, area, scene, draw, placement, draft);
   }
   function click(x: number, y: number, count = 1) {
     view.dispatchEvent(
       new CustomEvent("viewport-click", { detail: { x, y, count, isShift: false, pointer: "mouse" } }),
     );
   }
+  return {
+    view,
+    area,
+    geometry,
+    documentModel,
+    placement,
+    draw,
+    click,
+    fits: () => fits,
+    copy(value: CopyDraft | undefined) {
+      draft = value;
+      draw();
+    },
+    cleanup() {
+      viewport.disconnect();
+      area.remove();
+    },
+  };
+}
+
+test("viewport selection resolves the actual body, without replacing geometry or fitting the camera", async () => {
+  const { view, area, geometry, placement, draw, click, fits, cleanup } = mountViewport();
   try {
     draw();
     await waitFor(() => expect(view.bodies[0]?.geometry).toBe(geometry));
-    await waitFor(() => expect(fits).toBe(1));
+    await waitFor(() => expect(fits()).toBe(1));
     click(52, 48, 2);
     expect(placement.summary).toBeUndefined();
     click(52, 48);
@@ -87,7 +111,7 @@ test("viewport selection resolves the actual body, without replacing geometry or
     click(75, 60);
     expect(placement.summary).toBeUndefined();
     expect(view.bodies[0]?.geometry).toBe(geometry);
-    expect(fits).toBe(1);
+    expect(fits()).toBe(1);
     click(52, 48);
     within(area).getByRole("button", { name: "Move" }).click();
     const canvas = view.querySelector("canvas");
@@ -97,7 +121,25 @@ test("viewport selection resolves the actual body, without replacing geometry or
     expect(event.defaultPrevented).toBe(true);
     expect(view.bodies[0]?.transform?.[3]).toEqual([1, 0, 0]);
   } finally {
-    viewport.disconnect();
-    area.remove();
+    cleanup();
+  }
+});
+
+test("the copy draft draws and fits uncommitted instances, then goes away on cancel", async () => {
+  const { view, geometry, documentModel, placement, draw, fits, copy, cleanup } = mountViewport();
+  try {
+    draw();
+    await waitFor(() => expect(fits()).toBe(1));
+    const part = { source: 0, plate: 1, index: 0 };
+    expect(placement.copy("plate2", part)).toBeUndefined();
+    copy(placement.copy("plate1", part)?.preview(1));
+    expect(view.bodies[1]?.transform?.[3]).toEqual([12, 0, 0]);
+    expect(view.bodies[1]?.geometry).toBe(geometry);
+    await waitFor(() => expect(fits()).toBe(2));
+    copy(undefined);
+    expect(view.bodies.some(({ id }) => id.startsWith("copy-draft:"))).toBe(false);
+    expect(documentModel.history.undo).toBe(false);
+  } finally {
+    cleanup();
   }
 });

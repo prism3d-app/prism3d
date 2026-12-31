@@ -87,17 +87,26 @@ slicer-page .slicer-page-workspace {
   anchor-name: --slicer-workspace;
 }
 
-slicer-page .slicer-page-plate-dialog:has([data-locked-move]) {
+slicer-page .slicer-page-plate-dialog:has(:is([data-locked-move], [data-copy-parts])) {
   width: min(16rem, calc(100% - var(--space-32)));
   padding: var(--space-12);
 }
 
-slicer-page .slicer-page-plate-dialog:has([data-locked-move])::backdrop {
+slicer-page .slicer-page-plate-dialog:has(:is([data-locked-move], [data-copy-parts]))::backdrop {
   background: transparent;
 }
 
+slicer-page .slicer-page-plate-dialog [data-copy-parts] {
+  padding: 0;
+  border: 0;
+}
+
+slicer-page .slicer-page-plate-dialog [data-copy-parts] p {
+  margin: 0;
+}
+
 @supports (position-anchor: --slicer-workspace) {
-  slicer-page .slicer-page-plate-dialog:has([data-locked-move]) {
+  slicer-page .slicer-page-plate-dialog:has(:is([data-locked-move], [data-copy-parts])) {
     position: fixed;
     position-anchor: --slicer-workspace;
     inset: calc(anchor(top) + var(--space-16)) auto auto anchor(center);
@@ -106,7 +115,7 @@ slicer-page .slicer-page-plate-dialog:has([data-locked-move])::backdrop {
   }
 
   @media (width <= 1024px) {
-    slicer-page .slicer-page-plate-dialog:has([data-locked-move]) {
+    slicer-page .slicer-page-plate-dialog:has(:is([data-locked-move], [data-copy-parts])) {
       inset: calc(anchor(top) + 6rem) calc(anchor(right) + var(--space-24)) auto auto;
       transform: none;
     }

@@ -62,6 +62,17 @@ test("undo and reopen never reuse a copy identity or turn a copy into its origin
   expect(reopened.view(originals).map(({ items }) => items)).toEqual([2, 1]);
 });
 
+test("a snapshot reopens placed copies with their labels' identities and does not reuse them", () => {
+  const document = editor();
+  const copies = document.copyParts("plate1", clipCopies);
+  const reopened = editor();
+  reopened.open(originals, document.snapshot());
+  expect(reopened.read("plate1")?.membership).toEqual(document.read("plate1")?.membership);
+  expect(reopened.view(originals).map(({ items }) => items)).toEqual([3, 1]);
+  expect(reopened.copyParts("plate1", clipCopies)?.map(({ copy }) => copy)).toEqual([3, 4]);
+  expect(reopened.read("plate1")?.membership.added.slice(0, 2)).toEqual(copies ?? []);
+});
+
 test("oversized, duplicate and stale copy requests do not consume a history entry or any identity", () => {
   const document = editor();
   const oversized = Array.from({ length: COPY_LIMIT + 1 }, () => translate(1));

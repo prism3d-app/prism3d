@@ -1,15 +1,16 @@
 import type { Transform, ViewBody } from "@prism3d/shared/viewport";
 import { IDENTITY } from "../../../../../shared/web/src/viewport/geometry";
 import { composePlacement, invertPlacement } from "../placement/affine";
-import { type PlateTransformEdit, type SelectedOccurrence, transformSelection } from "../placement/transform-selection";
+import { type PlateTransformEdit, transformSelection } from "../placement/transform-selection";
 import type { EditorDocument, EditorPlateId } from "./editor-document";
+import { type CopySource, copySession } from "./model-copy";
 import type { PartMembership } from "./part-membership";
 import { type PartPlacement, partKey } from "./part-placements";
 import { drawablePlacement, type PlatePreview } from "./preview";
 
 export type PlacementScene = Extract<PlatePreview, { status: "ready" }>;
 type Observed = { readonly plate: EditorPlateId; readonly membership: PartMembership; readonly revision: number };
-type Selected = SelectedOccurrence & Pick<PartPlacement, "part"> & { readonly bodies: readonly ViewBody[] };
+type Selected = CopySource & { readonly bodies: readonly ViewBody[] };
 
 export interface PlacementSession {
   current(): boolean;
@@ -20,11 +21,10 @@ function select(scene: PlacementScene, keys: ReadonlySet<string>, membership: Pa
   const existing = new Map(membership.placements?.map((entry) => [partKey(entry.part), entry.transform]));
   return scene.occurrences
     .filter(({ part }) => keys.has(partKey(part)))
-    .map(({ part, bounds, start, end }) => ({
-      part,
-      bounds,
-      transform: existing.get(partKey(part)) ?? IDENTITY,
-      bodies: scene.bodies.slice(start, end),
+    .map((occurrence) => ({
+      ...occurrence,
+      transform: existing.get(partKey(occurrence.part)) ?? IDENTITY,
+      bodies: scene.bodies.slice(occurrence.start, occurrence.end),
     }));
 }
 
@@ -62,6 +62,13 @@ export class ModelPlacement {
     const scope = this.#scenes.get(scene);
     if (scope?.plate !== plate || scope.revision !== this.document.revisions.geometry(plate)) return;
     return this.document.read(plate)?.membership === scope.membership ? scope.membership : undefined;
+  }
+
+  beginCopy(plate: EditorPlateId, scene: PlacementScene, keys: ReadonlySet<string>) {
+    const membership = this.#active(plate, scene);
+    if (!membership || !keys.size) return;
+    const selected = select(scene, keys, membership);
+    return selected.length === keys.size ? copySession(this.document, plate, scene, selected) : undefined;
   }
 
   begin(plate: EditorPlateId, scene: PlacementScene, selectedKeys: ReadonlySet<string>): PlacementSession | undefined {

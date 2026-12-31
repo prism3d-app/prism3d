@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import type { SavedRevision } from "@prism3d/shared/library";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import type { PartRef } from "../../../open/part-membership";
+import { partKey } from "../../../open/part-placements";
 import type { LoadedParts } from "../../../open/worker-side";
-import { partKey } from "../part-dialogs";
 import { chooseDevice, dialog, dialogButton, drag, mountPartControls, original } from "./part-controls-fixture";
 
 const spacer = () => new File(["intake fixture"], "Spacer.stl", { type: "model/stl" });
@@ -28,6 +28,21 @@ const destinations = () => {
   return within(dialog("Move to another plate"));
 };
 const plate = (number: number) => button(`Plate ${number} actions`);
+
+test("row actions stage and commit the current part without disturbing the plate order", async () => {
+  const { model } = await mountPartControls({ copying: true });
+  // Display indexing is distinct from the immutable build item key used in a preview.
+  fireEvent.click(partActions());
+  fireEvent.click(dialogButton("Actions for Part 1", "Copy…"));
+  expect(dialog("Copy parts").isConnected).toBe(true);
+  expect(model.history.undo).toBe(false);
+  const form = dialog("Copy parts").querySelector("form");
+  if (!form) throw new Error("Missing copy form");
+  fireEvent.submit(form);
+  expect(model.parts.membership("plate1")?.added).toEqual([{ ...original, copy: 1 }]);
+  expect(model.plates.map(({ id }) => id)).toEqual(["plate1", "plate2", "plate3", "plate4"]);
+  expect(document.activeElement).toBe(plate(1));
+});
 
 test("device intake opens the model-only file picker and adds a clean read to the selected plate", async () => {
   const { model, worker } = await mountPartControls({ selected: "plate2" });

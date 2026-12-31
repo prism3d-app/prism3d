@@ -19,7 +19,7 @@ export type PlatePreview =
 
 const MAX_DRAW_COPY_BYTES = 96 * 1024 * 1024;
 // Stop expanding a mixed-source projection at the viewport's body limit, before copying geometry.
-const MAX_PREVIEW_BODIES = 2_048;
+export const MAX_PREVIEW_BODIES = 2_048;
 // Far above import's coordinate limits, but small enough for grid arithmetic to advance.
 const MAX_PREVIEW_COORDINATE_MM = 1e12;
 

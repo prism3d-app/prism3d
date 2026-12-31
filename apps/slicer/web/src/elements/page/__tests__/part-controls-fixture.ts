@@ -1,14 +1,18 @@
 import { afterEach } from "bun:test";
 import { BrowserRuntime, type FetchApi } from "@prism3d/shared/runtime";
+import { bodyId } from "@prism3d/shared/viewport";
 import { fireEvent, screen, within } from "@testing-library/dom";
 import { html, render } from "lit";
 import type { EditorPlateId } from "../../../open/editor-document";
+import type { PlacementScene } from "../../../open/model-placement";
 import { OpenModel } from "../../../open/open-model";
 import type { PartRef } from "../../../open/part-membership";
 import type { LoadParts } from "../../../open/staged-parts";
 import type { FromWorker, Item, LoadedParts, Ready, ToWorker } from "../../../open/worker-side";
 import { PartControls } from "../part-controls";
+import { PartCopyControls } from "../part-copy-controls";
 import { partRow, plateDropHandlers } from "../part-row";
+import { PlacementControls } from "../placement-controls";
 
 export const original: PartRef = { source: 0, plate: 7, index: 5 };
 const rows: readonly Item[] = [
@@ -74,9 +78,10 @@ afterEach(() => {
 interface FixtureOptions {
   readonly selected?: EditorPlateId;
   readonly fetch?: FetchApi;
+  readonly copying?: boolean;
 }
 
-export async function mountPartControls({ selected = "plate1", fetch }: FixtureOptions = {}) {
+export async function mountPartControls({ selected = "plate1", fetch, copying }: FixtureOptions = {}) {
   const chooser = document.createElement("section");
   chooser.setAttribute("aria-label", "Projects revision chooser");
   const runtime = new BrowserRuntime({
@@ -91,7 +96,15 @@ export async function mountPartControls({ selected = "plate1", fetch }: FixtureO
   const worker = new PartWorker();
   const model = new OpenModel("Body.3mf", new File(["primary fixture"], "Body.3mf"), () => worker);
   const host = document.createElement("div");
-  const controls = new PartControls(host, runtime, model);
+  const placement = copying ? new PlacementControls(model.parts.placement, () => {}) : undefined;
+  const controls = new PartControls(
+    host,
+    runtime,
+    model,
+    undefined,
+    placement,
+    copying ? new PartCopyControls(() => {}) : undefined,
+  );
   document.body.append(host);
   cleanups.push(() => {
     controls.close();
@@ -104,6 +117,36 @@ export async function mountPartControls({ selected = "plate1", fetch }: FixtureO
   const source = model.plates[0];
   if (!source) throw new Error("Missing source plate");
   const items = await model.items(source.id, 0);
+  const membership = model.parts.membership(source.id);
+  if (placement && membership) {
+    const scene: PlacementScene = {
+      status: "ready",
+      area: [
+        [0, 0, 0],
+        [12, 12, 1],
+      ],
+      bed: [
+        [0, 0],
+        [12, 0],
+        [0, 12],
+      ],
+      bodies: [{ id: bodyId("primary"), geometry: { points: new Float32Array([0, 0, 0, 4, 0, 0, 0, 4, 1]) } }],
+      occurrences: [
+        {
+          part: original,
+          name: null,
+          bounds: [
+            [0, 0, 0],
+            [4, 4, 1],
+          ],
+          start: 0,
+          end: 1,
+        },
+      ],
+    };
+    model.parts.placement.observe(scene, source.id, membership);
+    placement.sync(source.id, scene);
+  }
   render(
     html`
       ${controls.add(model.plates.find(({ id }) => id === selected))}
