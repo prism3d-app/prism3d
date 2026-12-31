@@ -104,7 +104,7 @@ test("clicked mesh locations give copyable plate readings without editing the mo
       snapshot,
     ),
   ).toBe(true);
-  await expect(page.getByRole("button", { name: "Plate 01" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Plate 01", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("listitem").getByText("Ramp", { exact: true })).toBeVisible();
   expect(writes).toEqual([]);
 });
@@ -122,7 +122,7 @@ test("clear, Escape, and switching plates discard temporary picks", async ({ pag
   await toggle(page).click();
   await clickLocation(page, [24, 26, 4]);
   await expect(picks(page)).toHaveCount(1);
-  await page.getByRole("button", { name: "Plate 02" }).click();
+  await page.getByRole("button", { name: "Plate 02", exact: true }).click();
   await expect(card(page)).toHaveCount(0);
   await expect(toggle(page)).toHaveAttribute("aria-pressed", "false");
   await expect(toggle(page)).toBeEnabled();
@@ -168,5 +168,5 @@ test("face and edge modes measure mesh features, not tessellation diagonals or c
   await expect(card(page).getByText("Shortest distance", { exact: true })).toBeVisible();
   await expect(card(page).getByText("24.00 mm", { exact: true })).toBeVisible();
   await expect(card(page).getByText("Plane angle", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Plate 01" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Plate 01", exact: true })).toHaveAttribute("aria-pressed", "true");
 });

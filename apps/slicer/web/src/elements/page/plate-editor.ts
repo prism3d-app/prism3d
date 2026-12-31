@@ -10,6 +10,7 @@ import type { ServerSlice } from "../../server/slice";
 import type { Toolpath } from "../../toolpath/format";
 import { DownloadSliceDialog } from "./download-slice-dialog";
 import { fitPanels, usePanelKey } from "./panels";
+import { PlateCommands } from "./plate-commands";
 import { PlateViewport } from "./plate-viewport";
 import { platesFor } from "./plates";
 import { SaveSliceDialog } from "./save-slice-dialog";
@@ -20,6 +21,7 @@ import "./save-slice.css";
 
 export class PlateEditor {
   #plates: ReturnType<typeof platesFor> | undefined;
+  #controls: PlateCommands | undefined;
   #unsubscribe: (() => void) | undefined;
   #serverPreview:
     | { readonly path: Toolpath; readonly target: CompletedSlice; readonly view: ToolpathPreview }
@@ -35,7 +37,11 @@ export class PlateEditor {
     private readonly host: HTMLElement,
     private readonly update: () => void,
   ) {
-    this.#save = new SaveSliceDialog(host);
+    this.#save = new SaveSliceDialog(
+      host,
+      ({ editorPlate, number }) =>
+        this.#plates?.downloadContext.plates.find(({ id }) => id === editorPlate)?.number ?? number,
+    );
     this.#download = new DownloadSliceDialog(host, () => this.#plates?.downloadContext);
   }
 
@@ -56,6 +62,7 @@ export class PlateEditor {
   show(runtime: BrowserRuntime, model: OpenModel, ready: Ready) {
     const plates = platesFor(model, ready);
     this.#plates = plates;
+    this.#controls = new PlateCommands(this.host, model, plates.select, () => plates.selected?.id);
     this.#source = model.library?.saved ?? (runtime.apiBase("projects") ? model.deviceFile : undefined);
     plates.update = this.update;
     this.#unsubscribe = model.subscribe(() => {
@@ -74,6 +81,8 @@ export class PlateEditor {
   clear() {
     this.#unsubscribe?.();
     this.#unsubscribe = undefined;
+    this.#controls?.close();
+    this.#controls = undefined;
     this.#save.close();
     this.#download.close();
     this.#source = undefined;
@@ -91,6 +100,7 @@ export class PlateEditor {
   }
 
   updated(runtime: BrowserRuntime) {
+    this.#controls?.updated();
     const workspace = this.host.querySelector<HTMLElement>(".slicer-page-workspace");
     if (workspace && this.#plates) {
       this.#viewport.sync(runtime, workspace, this.#plates.preview, this.update);
@@ -108,6 +118,7 @@ export class PlateEditor {
   key(event: KeyboardEvent) {
     if (event.target instanceof Element && event.target.closest("dialog[open]")) return;
     const slice = this.#plates?.server;
+    if (!slice?.preview && this.#controls?.key(event)) return;
     if (event.key === "Escape" && slice?.screen.status === "confirm") {
       event.preventDefault();
       this.#focus = "[data-start-slice]";
@@ -150,7 +161,7 @@ export class PlateEditor {
   #setPreview(path: Toolpath, target: CompletedSlice) {
     if (this.#serverPreview?.path === path && this.#serverPreview.target === target) return;
     const name = this.#plates?.downloadContext.plates.find(({ id }) => id === target.editorPlate)?.name;
-    const label = plateLabel(target.number);
+    const label = plateLabel(this.#plates?.selected?.number ?? target.number);
     const details = sliceEstimates(target, name ? `${label} · ${name}` : label);
     this.#serverPreview = {
       path,
@@ -161,6 +172,7 @@ export class PlateEditor {
 
   render() {
     const plates = this.#plates;
+    const controls = this.#controls;
     const slice = plates?.server;
     const totals = plates && slice ? slicedPlateTotals(slice.completed(), plates.downloadContext.plates) : nothing;
     if (slice?.preview) {
@@ -169,12 +181,14 @@ export class PlateEditor {
         html`<div class="slicer-page-server-preview">${serverPreviewStatus(slice)}</div>`
       );
     }
-    return plates?.render(this.#viewport.render(plates.preview), this.#downloadAction(), totals);
+    return plates && controls
+      ? plates.render(this.#viewport.render(plates.preview), this.#downloadAction(), totals, controls)
+      : nothing;
   }
 
   actions() {
     const slice = this.#plates?.server;
-    if (!slice) return nothing;
+    if (!slice) return this.#controls?.history() ?? nothing;
     const save = this.#saveAction(slice);
     if (slice.preview) {
       const close = () => {
@@ -185,12 +199,13 @@ export class PlateEditor {
         @click=${close}>Back to plate</button>${save}${this.#downloadAction()}`;
     }
     const plate = this.#plates?.selected;
-    if (!slice.choices.entries.length || plate?.sourceNumber == null) return save;
+    const history = this.#controls?.history() ?? nothing;
+    if (!slice.choices.entries.length || plate?.sourceNumber == null) return html`${history}${save}`;
     const begin = () => {
       this.#focus = "[data-confirm-slice]";
       slice.confirm(plate.id);
     };
-    return html`${save}<button type="button" data-action="primary" data-start-slice
+    return html`${history}${save}<button type="button" data-action="primary" data-start-slice
       ?disabled=${!slice.choices.selected || slice.busy} @click=${begin}>Slice</button>`;
   }
 

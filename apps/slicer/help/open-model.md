@@ -28,6 +28,12 @@ If a triangle has no area, Slicer leaves it out. For a 3MF, the warning gives th
 
 You can inspect the plate and its parts. A sliced file has no parts to edit. Choose the original model for the plate view.
 
+## Manage plates
+
+Choose **+ Plate** in **Plates & parts** to add an empty plate. Open a plate’s **…** menu to rename it or move it up or down. The plate number follows its position in the list; its parts and current slice result stay with it.
+
+You can delete an empty plate directly. If a plate contains parts, Slicer asks before deleting it and its parts. The last plate can’t be deleted. Use **Undo** and **Redo** above the editor to reverse or repeat changes in the open file. Undo restores a deleted plate and its parts, not an old slice result. These edits don’t change the file on your device or the original Library revision.
+
 ## Slice a plate on your server
 
 To choose which approved engines appear for browser slicing, see [Choose browser slicing engines](help:slicer.browser-engines). Server slicing is a separate choice.

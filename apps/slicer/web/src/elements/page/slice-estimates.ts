@@ -96,15 +96,14 @@ export function sliceEstimates(target: CompletedSlice, plate: string) {
 
 export function slicedPlateTotals(
   targets: readonly CompletedSlice[],
-  plates: readonly { readonly id: EditorPlateId; readonly name: string | null }[],
+  plates: readonly { readonly id: EditorPlateId; readonly name: string | null; readonly number: number }[],
 ) {
   if (plates.length < 2 || !targets.length) return nothing;
-  const names = new Map(plates.map(({ id, name }) => [id, name]));
-  const rows = targets.map((target) => ({
-    number: target.number,
-    name: names.get(target.editorPlate),
-    ...summarize(target),
-  }));
+  const byId = new Map(targets.map((target) => [target.editorPlate, target]));
+  const rows = plates.flatMap(({ id, number, name }) => {
+    const target = byId.get(id);
+    return target ? [{ number, name, ...summarize(target) }] : [];
+  });
   const count = `${targets.length} of ${plates.length} plates sliced`;
   return html`<section class="slicer-page-slice-totals" aria-label="All sliced plates">
     <h3 class="slicer-page-slice-heading">All sliced plates</h3>

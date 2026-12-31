@@ -84,8 +84,9 @@ function configure(plan: Plan, selection: BrowserSelection, overrides: Overrides
 }
 
 const validIndex = (index: number, max: number) => Number.isInteger(index) && index >= 0 && index <= max;
-const MAX_PLATE_NAME = 256;
+export const MAX_PLATE_NAME = 256;
 const HISTORY_LIMIT = 100;
+const editedGeometry = (id: EditorPlateId, command: DocumentCommand) => (command.type === "rename-plate" ? [] : [id]);
 
 function reorder(before: readonly Plate[], plate: Plate, from: number, to: number): Change | undefined {
   if (from === to || !validIndex(to, before.length - 1)) return;
@@ -148,15 +149,17 @@ export class EditorDocument {
 
   view(imported: readonly { readonly number: number; readonly items: number }[]) {
     const counts = new Map(imported.map(({ number, items }) => [number, items]));
-    // Retain source labels (including gaps) so they match import notices and Library slice history.
-    let lastNumber = Math.max(0, ...counts.keys());
-    return this.#current.map(({ id, name, sourceNumber }) => ({
+    return this.#current.map(({ id, name, sourceNumber }, index) => ({
       id,
       name,
-      number: sourceNumber ?? ++lastNumber,
+      number: index + 1,
       sourceNumber,
       items: sourceNumber === null ? 0 : (counts.get(sourceNumber) ?? 0),
     }));
+  }
+
+  get history() {
+    return { undo: this.available() && this.#past.length > 0, redo: this.available() && this.#future.length > 0 };
   }
 
   read(id: EditorPlateId) {
@@ -209,7 +212,8 @@ export class EditorDocument {
       return { before, after: before.toSpliced(index, 1), affected };
     }
     const updated = updatePlate(command, plate);
-    return updated && { before, after: before.with(index, updated), affected };
+    if (!updated) return;
+    return { before, after: before.with(index, updated), affected: editedGeometry(plate.id, command) };
   }
 
   #replay(from: Change[], to: Change[], state: "before" | "after") {

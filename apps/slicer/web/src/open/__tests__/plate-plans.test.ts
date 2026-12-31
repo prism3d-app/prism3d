@@ -235,18 +235,22 @@ test("plate order and source numbers are independent of editor IDs, including af
     expect(await open.opened).toMatchObject({ status: "ready" });
     type Row = OpenModel["plates"][number];
     const first: Row = { id: "plate1", number: 1, sourceNumber: 1, items: 1, name: null };
-    const second: Row = { id: "plate2", number: 7, sourceNumber: 7, items: 2, name: null };
-    const empty: Row = { id: "plate3", number: 8, sourceNumber: null, items: 0, name: null };
+    const second: Row = { id: "plate2", number: 2, sourceNumber: 7, items: 2, name: null };
+    const empty: Row = { id: "plate3", number: 2, sourceNumber: null, items: 0, name: null };
     expect(open.plates).toEqual([first, second]);
     expect(open.command({ type: "insert-plate", index: 1 })).toBe(true);
-    expect(open.plates).toEqual([first, empty, second]);
+    expect(open.plates).toEqual([first, empty, { ...second, number: 3 }]);
     expect(await open.items("plate3", 0)).toEqual([]);
     expect((await open.preview("plate3"))?.result).toMatchObject({ status: "ready", bodies: [] });
     expect(await open.preparePlate("plate3")).toEqual({ status: "unavailable" });
 
     const lifetime = open.plans.untilEdited("plate2");
     expect(open.command({ type: "reorder-plate", plate: "plate2", index: 0 })).toBe(true);
-    expect(open.plates).toEqual([second, first, empty]);
+    expect(open.plates).toEqual([
+      { ...second, number: 1 },
+      { ...first, number: 2 },
+      { ...empty, number: 3 },
+    ]);
     expect(open.plans.read("plate2")?.revision).toBe(0);
     expect(lifetime?.aborted).toBe(false);
     expect(await open.items("plate2", 0)).toMatchObject([{ index: 1 }, { index: 2 }]);
@@ -256,13 +260,17 @@ test("plate order and source numbers are independent of editor IDs, including af
     });
 
     expect(open.command({ type: "undo" })).toBe(true);
-    expect(open.plates).toEqual([first, empty, second]);
+    expect(open.plates).toEqual([first, empty, { ...second, number: 3 }]);
     expect(open.command({ type: "undo" })).toBe(true);
     expect(open.plates).toEqual([first, second]);
     expect(open.command({ type: "redo" })).toBe(true);
-    expect(open.plates).toEqual([first, empty, second]);
+    expect(open.plates).toEqual([first, empty, { ...second, number: 3 }]);
     expect(open.command({ type: "redo" })).toBe(true);
-    expect(open.plates).toEqual([second, first, empty]);
+    expect(open.plates).toEqual([
+      { ...second, number: 1 },
+      { ...first, number: 2 },
+      { ...empty, number: 3 },
+    ]);
   } finally {
     open.close();
   }
@@ -362,9 +370,9 @@ test("reopening an editable snapshot restores every saved plate and both namespa
     expect(await reopened.opened).toMatchObject({ status: "ready" });
     expect(open.shown.status).toBe("closed");
     expect(reopened.plates).toEqual([
-      { id: "plate2", sourceNumber: 2, number: 2, name: "Upper", items: 2 },
-      { id: "plate3", sourceNumber: null, number: 3, name: null, items: 0 },
-      { id: "plate1", sourceNumber: 1, number: 1, name: null, items: 1 },
+      { id: "plate2", sourceNumber: 2, number: 1, name: "Upper", items: 2 },
+      { id: "plate3", sourceNumber: null, number: 2, name: null, items: 0 },
+      { id: "plate1", sourceNumber: 1, number: 3, name: null, items: 1 },
     ]);
     expect(reopened.source).toBe(open.source);
     expect(reopened.command({ type: "undo" })).toBe(false);
