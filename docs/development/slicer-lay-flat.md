@@ -6,8 +6,11 @@ geometry behind [Lay flat](https://www.figma.com/design/M5ybfBmwgXVFpyKaE4ehn8?n
 shared Slicer viewport and the existing placement history. The nearest drawn
 mesh occludes the others, even if its face is refused. The pick highlights a
 connected planar patch, not an individual tessellation triangle or a face
-inferred from the bounds. To keep mesh adjacency bounded, very dense leaves
-may occlude a face but are not eligible to be picked themselves.
+inferred from the bounds. On a dense leaf, an explicit pick builds topology
+only for triangles at the picked plane and their true edge neighbors, using
+the existing mesh chunk bounds and original vertices. The topology budget
+still applies to that subset; a patch over budget is refused, not truncated.
+Hover does not build this topology or guess which dense faces can be seated.
 
 [`layFlat`](../../apps/slicer/web/src/placement/lay-flat.ts) takes one pick
 in the active plate's coordinates: the triangles of the selected face and

@@ -108,7 +108,7 @@ const view = (page: Page) => page.locator("viewport-view");
 const canvas = (page: Page) => view(page).getByLabel("3D plate", { exact: true });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const picker = (page: Page) => page.getByRole("region", { name: "Choose a flat face", exact: true });
-const aim = (page: Page) => page.getByText(/^Choose a highlighted face\./);
+const aim = (page: Page) => page.getByText(/^Choose a flat face on the 3D plate\./);
 const start = (page: Page) =>
   page.getByRole("group", { name: "Part placement" }).getByRole("button", { name: "Lay flat", exact: true });
 const confirm = (page: Page) => picker(page).getByRole("button", { name: "Lay flat", exact: true });
@@ -219,8 +219,8 @@ test("Lay flat can select and confirm the actual roof of a dense STL", async ({ 
   await expect(button(page, "Undo")).toBeEnabled();
   await expect
     .poll(async () => {
-      const transform = await getPlacement(page, "stl:0");
-      return RAMP.slice(4).map(([x, y, z]) => placed([x + 32, y + 32, z + 32], transform)[2]);
+      const transform = await placement(page, "stl:0");
+      return transform && RAMP.slice(4).map(([x, y, z]) => placed([x + 32, y + 32, z + 32], transform)[2]);
     })
     .toEqual([0, 0, 0, 0].map((z) => expect.closeTo(z, 3)));
 });

@@ -4,7 +4,7 @@ import { type MeshEdge, type MeshTopology, topologyOf } from "./mesh-topology";
 import { cross, placeTriangle, type Segment, type Triangle, triangleNormal } from "./mesh-triangles";
 
 // Allow Float32 tessellation noise, not a gradually changing surface. Measure in placed millimetres.
-const PLANE_DISTANCE_MM = 0.0001;
+export const PLANE_DISTANCE_MM = 0.0001;
 const PLANE_ANGLE_SINE = 0.0001;
 // Do not offer the shallow joins of a tessellated curve as sharp mesh edges.
 const CREASE_COSINE = Math.cos((5 * Math.PI) / 180);

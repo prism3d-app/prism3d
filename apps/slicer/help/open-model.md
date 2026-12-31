@@ -60,7 +60,7 @@ Rotate and scale use the center of the whole selection. Scale shows both percent
 
 ## Lay a face flat
 
-Choose **Lay flat**, then point at a face. A blue outline shows a face the part can rest on. Orbit or choose another **View** if the face you want is hidden. Click the face, then confirm **Lay flat**, or choose **Cancel** or press **Escape** to leave the placement unchanged.
+Choose **Lay flat**, then click a flat face on the model. A blue outline shows the selected face if the part can rest on it. Smaller meshes can also show the outline before you click; on dense meshes Slicer checks the face after you click. Orbit or choose another **View** if the face you want is hidden. Confirm **Lay flat**, or choose **Cancel** or press **Escape** to leave the placement unchanged.
 
 With the 3D plate or a placement tool focused, press **F** to start. On the plate, use the arrow keys to aim the cursor, **Space** to choose the face, and **Enter** to confirm. Use **Views** (V, or keys 1–6) to see another side.
 

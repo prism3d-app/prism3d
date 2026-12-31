@@ -221,6 +221,35 @@ test("the clicked facet on a tessellated curved wall is not a flat support face"
   expect(document.history.undo).toBe(false);
 });
 
+function denseSolid(extra: readonly number[]) {
+  const triangles = new Uint32Array(100_001 * 3 + (solid.triangles?.length ?? 0));
+  if (solid.triangles) triangles.set(solid.triangles);
+  for (let at = solid.triangles?.length ?? 0; at < triangles.length; at += 3) triangles.set([4, 5, 6], at);
+  return { points: new Float32Array([...solid.points, ...extra]), triangles };
+}
+
+test("a dense leaf defers hover topology but picks the true supporting face on demand", () => {
+  const geometry = denseSolid([2, 2, -1, 3, 2, -1, 2, 3, -1]);
+  const { document, face } = open([body("dense", geometry)], [occurrence(0, 0, 1)]);
+  const pixel = { x: 4, y: 4 };
+  face.aim(vertical, pixel);
+  expect(face.marks.strokes).toHaveLength(0);
+  face.choose(vertical, pixel);
+  expect(face.chosen?.part.index).toBe(0);
+  expect(face.marks.strokes[0]?.points.length).toBe(18);
+  expect(face.confirm()).toBe(true);
+  expect(document.history.undo).toBe(true);
+});
+
+test("a face whose plane exceeds the topology budget is refused without a document edit", () => {
+  const geometry = denseSolid([20, 0, -8, 21, 0, -9, 20, 1, -9]);
+  const { document, face } = open([body("dense", geometry)], [occurrence(0, 0, 1)]);
+  face.choose(vertical, { x: 4, y: 4 });
+  expect(face.message).toBe("dense");
+  expect(face.confirm()).toBe(false);
+  expect(document.history.undo).toBe(false);
+});
+
 test("a miss clears aim and an already-seated face does not enter history", () => {
   const { document, face } = open([body("solid")], [occurrence(0, 0, 1)]);
   face.aim(vertical, { x: 4, y: 4 });
