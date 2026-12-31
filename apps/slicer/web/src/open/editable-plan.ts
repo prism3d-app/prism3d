@@ -2,7 +2,7 @@ import { ArchiveError } from "@prism3d/shared/archive";
 import type { SavedPlan } from "../import/saved-plan";
 import type { Plan } from "./editor-plan";
 import { partKey } from "./part-placements";
-import { type BoundOverrides, objectId, volumeId } from "./part-plan";
+import { type BoundOverrides, objectId, type PartSetting, volumeId } from "./part-plan";
 
 export interface SavedTarget {
   readonly item: number;
@@ -12,6 +12,14 @@ export interface SavedTarget {
 
 export type LocalPlanBudget = { remaining: number };
 
+function savedId(target: SavedTarget | undefined, volume: PartSetting["volume"]) {
+  if (!target?.printable) return;
+  if (!volume) return objectId(target.item);
+  // Compatible Core output has exactly one full-mesh volume per leaf, starting at face zero.
+  if (volume.part < target.leaves && volume.first === 0) return volumeId(target.item, volume.part, 0);
+  return undefined;
+}
+
 function localSettings(
   settings: BoundOverrides["local"],
   targets: ReadonlyMap<string, SavedTarget>,
@@ -19,12 +27,8 @@ function localSettings(
 ) {
   const values = new Map<string, (typeof settings)[number]["values"]>();
   for (const { ref, volume, values: properties } of settings) {
-    const target = targets.get(partKey(ref));
-    if (!target?.printable) return;
-    if (volume && (volume.part >= target.leaves || volume.first !== 0)) return;
-    // Compatible Core output has exactly one full-mesh volume per leaf, starting at face zero.
-    const id = volume ? volumeId(target.item, volume.part, 0) : objectId(target.item);
-    if (values.has(id)) return;
+    const id = savedId(targets.get(partKey(ref)), volume);
+    if (!id || values.has(id)) return;
     budget.remaining -= JSON.stringify(properties).length + id.length;
     if (budget.remaining < 0) throw new ArchiveError("too-large");
     values.set(id, properties);

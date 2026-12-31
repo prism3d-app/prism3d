@@ -40,32 +40,39 @@ function plainRange({ index, volume }: NativeTarget, bodies: number) {
   return { start: volume.part, count: 1, volume: { part: 0, first: 0 } };
 }
 
+function partSetting(plate: number, index: number, values: Values, volume?: VolumeTarget): PartSetting {
+  return { ref: { source: 0, plate, index }, ...(volume && { volume }), values };
+}
+
+type Bindings = { readonly entries: PartSetting[]; remaining: number };
+
+function bindPlain(bindings: Bindings, address: NativeTarget, bodies: number, plate: number, values: Values) {
+  const range = plainRange(address, bodies);
+  if (!range) return false;
+  // The original plain input groups all bodies under i0. On export each body is its own object.
+  bindings.remaining -= range.count * (JSON.stringify(values).length + 32);
+  if (bindings.remaining < 0) return false;
+  for (let body = range.start; body < range.start + range.count; body++) {
+    bindings.entries.push(partSetting(plate, body, values, range.volume));
+  }
+  return true;
+}
+
 /** Native IDs describe the original input. Keep occurrence references inside the editable document. */
 export function bindOverrides(
   { local, ...profile }: Overrides,
   plate: number | null,
   plainBodies?: number,
 ): BoundOverrides | undefined {
-  const bound: PartSetting[] = [];
-  let remaining = CONTROL_BYTES;
+  const bound: Bindings = { entries: [], remaining: CONTROL_BYTES };
   for (const [id, values] of Object.entries(local)) {
     const address = target(id);
     if (plate === null || !address) return;
-    const { index, volume } = address;
     if (plainBodies === undefined) {
-      bound.push({ ref: { source: 0, plate, index }, ...(volume && { volume }), values });
-      continue;
-    }
-    // The original plain input groups all bodies under i0. On export each body is its own object.
-    const range = plainRange(address, plainBodies);
-    if (!range) return;
-    remaining -= range.count * (JSON.stringify(values).length + 32);
-    if (remaining < 0) return;
-    for (let body = range.start; body < range.start + range.count; body++) {
-      bound.push({ ref: { source: 0, plate, index: body }, ...(range.volume && { volume: range.volume }), values });
-    }
+      bound.entries.push(partSetting(plate, address.index, values, address.volume));
+    } else if (!bindPlain(bound, address, plainBodies, plate, values)) return;
   }
-  return { ...profile, local: bound };
+  return { ...profile, local: bound.entries };
 }
 
 /** Slice preparation only accepts unmodified source membership. Use source IDs for that boundary. */

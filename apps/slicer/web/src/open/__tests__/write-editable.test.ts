@@ -5,8 +5,9 @@ import { readThreeMf } from "@prism3d/shared/three-mf";
 import type { Transform } from "@prism3d/shared/viewport";
 import { EDITABLE_KEY, EDITABLE_PATH } from "../../import/editable-manifest";
 import { readPlates } from "../../import/plates";
-import { EditorDocument } from "../editor-document";
+import { EditorDocument, type EditorPlateId } from "../editor-document";
 import { OpenModel } from "../open-model";
+import type { Overrides } from "../plate-input";
 import { type FromWorker, type ToWorker, WorkerSide } from "../worker-side";
 
 const modelPath = "3D/Plate.model";
@@ -106,6 +107,10 @@ const overrides = {
   local: {},
 };
 const edits = { materials: [0, 1], layerHeights: [{ z: 0, height: 0.3 }] };
+
+function configure(editor: EditorDocument, plate: EditorPlateId, overrides: Overrides) {
+  expect(editor.command({ type: "configure", plate, selection, overrides })).toBe(true);
+}
 
 async function edit({ send, editor }: Awaited<ReturnType<typeof side>>) {
   expect(editor.command({ type: "insert-plate", index: 0 })).toBe(true);
@@ -478,22 +483,12 @@ test("object and leaf settings follow moved copies through plate deletion, reord
   for (const id of ["plate1", "plate2"] as const)
     expect(editor.command({ type: "select", plate: id, selection })).toBe(true);
   expect(editor.command({ type: "edit", plate: "plate2", edits })).toBe(true);
-  expect(
-    editor.command({
-      type: "configure",
-      plate: "plate1",
-      selection,
-      overrides: { ...overrides, process: { irrelevant: 42 }, local: { i0: { walls: 3 }, "i0.p1.f0": { walls: 5 } } },
-    }),
-  ).toBe(true);
-  expect(
-    editor.command({
-      type: "configure",
-      plate: "plate2",
-      selection,
-      overrides: { ...overrides, local: { i1: { walls: 7 } } },
-    }),
-  ).toBe(true);
+  configure(editor, "plate1", {
+    ...overrides,
+    process: { irrelevant: 42 },
+    local: { i0: { walls: 3 }, "i0.p1.f0": { walls: 5 } },
+  });
+  configure(editor, "plate2", { ...overrides, local: { i1: { walls: 7 } } });
   const [copy, discarded] =
     editor.copyParts("plate1", [{ part: original, placements: [transform(12), transform(20)] }]) ?? [];
   if (!copy || !discarded) throw new Error("Missing copies");
@@ -501,14 +496,7 @@ test("object and leaf settings follow moved copies through plate deletion, reord
   expect(editor.beginMove("plate1", original)("plate2")?.apply()).toBe("plate2");
   expect(editor.beginMove("plate1", copy)("plate2")?.apply()).toBe("plate2");
   const changed = { ...overrides, process: { height: "0.3" } };
-  expect(
-    editor.command({
-      type: "configure",
-      plate: "plate2",
-      selection,
-      overrides: { ...changed, local: { i1: { walls: 7 } } },
-    }),
-  ).toBe(true);
+  configure(editor, "plate2", { ...changed, local: { i1: { walls: 7 } } });
   expect(editor.command({ type: "remove-plate", plate: "plate1" })).toBe(true);
   expect(editor.command({ type: "undo" })).toBe(true);
   expect(editor.command({ type: "redo" })).toBe(true);
