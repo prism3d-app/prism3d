@@ -138,10 +138,10 @@ function fixedField(input: SizedInput, field: Field) {
   return field === "diameter" ? linkedRadius(input, "rim") : linkedPosition(input);
 }
 
-function sizeFields({ sketch, input, units, pending }: SketchForm) {
+function sizeLabels(sketch: SizedInput) {
   const [x, y] = sketch.face || sketch.placement ? ["U", "V"] : planeAxes[sketch.plane];
   const position = sketch.shape === "rectangle" ? "Corner" : "Center";
-  const labels = {
+  return {
     x: `${position} ${x}`,
     y: `${position} ${y}`,
     width: "Width",
@@ -152,6 +152,17 @@ function sizeFields({ sketch, input, units, pending }: SketchForm) {
     sides: "Sides",
     radius: "Corner radius",
   };
+}
+
+export function editableSizeField(sketch: SizedInput, path: string) {
+  const field = fields[sketch.shape].find((field) => path === `input.${field}`);
+  if (field && !fixedField(sketch, field))
+    return { label: sizeLabels(sketch)[field], selector: `#cad-sketch-${field}` };
+  return undefined;
+}
+
+function sizeFields({ sketch, input, units, pending }: SketchForm) {
+  const labels = sizeLabels(sketch);
   const value: Readonly<Partial<Record<Field, string>>> = displayedFields(sketch);
   const change = (field: Field, { currentTarget }: Event) => {
     if (currentTarget instanceof HTMLInputElement) input(field, currentTarget.value);

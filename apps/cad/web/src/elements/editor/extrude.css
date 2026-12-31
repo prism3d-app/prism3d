@@ -22,6 +22,17 @@ cad-editor .cad-editor-extrude-fields {
   gap: var(--space-12);
 }
 
+cad-editor .cad-editor-extrude-card[data-fixed-edit] {
+  width: min(24.125rem, calc(100% - 16.25rem));
+  padding: var(--space-16);
+  overflow-wrap: anywhere;
+}
+
+cad-editor .cad-editor-extrude-fields[data-fixed-edit] {
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+}
+
 cad-editor .cad-editor-extrude-results {
   display: flex;
   gap: var(--space-8);

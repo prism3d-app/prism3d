@@ -13,7 +13,7 @@ On a computer, sign in and choose **Workspace → CAD**. You can also bookmark `
 
 To open an earlier saved version, find it in the project's [revision history](help:projects.revisions) and choose **Open in CAD** on that row. Browser **Back** returns to the same revision. If another design is open, CAD asks you to close it before opening the selected save.
 
-CAD can open a design, show its saved model, list its sizes, steps and bodies, and save it to Library. You can draw rectangles, circles, and connected lines, and extrude closed outlines into new bodies.
+CAD can open a design, show its saved model, and save it to Library. You can manage its named sizes, draw rectangles, circles, and connected lines, and extrude closed outlines into new bodies.
 
 ## Start from a STEP file
 
@@ -22,6 +22,15 @@ Choose a `.step` or `.stp` file under **From this device**. You can cancel while
 Choose **Edit on top** to make those solids the fixed first step of a new design. The original sizes and feature history aren't editable, but you can add new steps. If the file contains only open surfaces, join them into a solid in the app that made the file and export it again.
 
 **Save** creates a Prism3D `.cad` design in Library. It never writes to the STEP file.
+
+## Use named sizes and formulas
+
+1. In **Sizes**, choose **+ Add**. Enter a **Name**, such as `wall`, and an optional description.
+2. Choose **Length**, **Angle**, or **Number**. A Number has no unit. In **Value or formula**, enter `2 mm`, `0.125 in`, `45 deg`, or `3`, as appropriate. A bare length uses the design's units and a bare angle uses degrees. Choose **Add size**.
+3. In a size field such as **Depth**, type `wall` or a formula such as `wall * 2 + 1 mm`. You can also use a size in another named size's formula. Match the field's kind: a length field can't use an angle by itself, and a size can't refer to itself, even through another size.
+4. Choose **Manage sizes** and select a size to review or edit it. **Apply changes** saves the name, description, and value together. If you rename a size, CAD updates formulas that use it. Changing its value rebuilds the steps that depend on it. **Undo** restores the previous name, formulas, and result together. **Move up** and **Move down** change only the order in the list.
+
+To remove a size, open it and choose **Delete size**. If it's still in use, CAD lists the fields and their saved formulas without deleting anything. Choose **Open depth** to edit a fixed extrusion depth or **Open formula** to edit another named size. Where there is no open button, use the listed step and field to find the formula. Replace all references to the size with another formula or a fixed value, then try deleting it again.
 
 ## Draw a rectangle
 
@@ -397,8 +406,8 @@ Hiding an outline does not disable the sketch, change what **Extrude** or **Cut*
 ## Extrude a sketch
 
 1. Choose **Extrude**, then click inside a closed sketch or choose its name in the Extrude card.
-2. Drag the arrow to preview a depth and release to create a **New body**. Or type an exact **Depth** such as `18 mm` and press Enter. Esc cancels without changing the design.
-3. To change the depth later, reopen the **Extrude** step from **Steps**. **Undo** restores the previous result in one action.
+2. Drag the arrow to preview a depth and release to create a **New body**. Or type a **Depth** such as `18 mm` or `wall * 2` and press Enter. Esc cancels without changing the design.
+3. To change a fixed depth later, reopen the **Extrude** step from **Steps**. Press Enter or leave **Depth** to apply a changed value. If it's invalid, CAD keeps the text so you can correct it and leaves the last good model visible. **Undo** restores the previous result in one action.
 
 This tool makes a new body in one direction from the sketch plane. A depth must be greater than zero. If the sketch can't make a closed outline, edit the sketch before extruding it.
 

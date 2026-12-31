@@ -11,6 +11,7 @@ export default defineConfig({
         "cad-operation.spec.ts",
         "cad-engine-controls.spec.ts",
         "cad-revolve.spec.ts",
+        "cad-named-sizes.spec.ts",
       ],
       use: { baseURL: composedSandbox().baseURL },
     },

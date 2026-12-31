@@ -173,6 +173,25 @@ Every size, angle and count is a formula, saved as text: `12 mm`, `wall * 2 + 0.
 - Parameter names are unique, whatever their capitals. Renaming one rewrites every formula that uses it, in the same change.
 - Results are kept in millimetres and degrees. A result that is not a finite number is refused.
 
+### Editing named sizes
+
+The editor's **Sizes** section opens a card beside the tree. The add and edit forms send the existing
+parameter commands to the design worker. A rename and a value change in the same form submission are
+one `parameter.change` and one undo entry. The command preserves the parameter ID and rewrites matching
+references in parameter formulas and step formula fields. Direct and transitive dependents are evaluated
+against the changed design; rebuilding starts where the evaluated step inputs first differ. Moving a
+parameter changes its position in `design.parameters`, not the formula results or the model.
+
+Deleting a parameter that is still referenced does not commit a change. The card reports direct uses
+with the owning size or step, the field (a friendly label such as **Depth** or an exact schema path),
+and the saved formula. **Open formula** opens the dependent size; **Open depth** opens and focuses
+the existing fixed-depth editor. A site without a matching editor stays visible as a reference, not
+a jump to a different field.
+
+The fixed-depth editor keeps the source formula separate from the evaluated value in design units.
+An invalid formula keeps the draft and the last good geometry. Enter or leaving a changed fixed-depth
+field uses the same commit path, whether it was opened from the step tree or from a size use.
+
 ## Steps
 
 Steps run in order. A step may use only what earlier steps made. Turning a step off skips it, so a later step cannot use what it made.

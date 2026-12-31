@@ -169,6 +169,42 @@ const plate: Step = {
   input: { profile: { kind: "step", step: rectangle.id }, distance: "20 mm" },
 };
 
+test("leaving a changed saved depth validates the formula and commits only a usable preview", async () => {
+  const { open, editor, needs, press, depth, fill } = await start([rectangle, plate]);
+  try {
+    await press("Cancel Extrude");
+    await press("Plate");
+    const base = open.shown.state;
+    const bodies = open.drawing.bodies;
+    fireEvent.blur(depth());
+    expect(open.shown.state).toBe(base);
+    fill("20 mm + 30 deg");
+    fireEvent.blur(depth());
+    await editor.updateComplete;
+    expect(depth().getAttribute("aria-invalid")).toBe("true");
+    expect(depth().value).toBe("20 mm + 30 deg");
+    expect(open.drawing.bodies).toBe(bodies);
+    fill("1 in / 2");
+    await editor.updateComplete;
+    const arrow = needs.getByRole("button", { name: "Extrusion depth handle", hidden: true });
+    fireEvent.blur(depth(), { relatedTarget: arrow });
+    expect(editor.extruding).toBe(true);
+    expect(open.shown.state).toBe(base);
+    // Some platforms do not focus the button on pointer down.
+    spyOn(arrow, "setPointerCapture").mockImplementation(() => undefined);
+    fireEvent.pointerDown(arrow, { pointerId: 1, button: 0 });
+    fireEvent.blur(depth());
+    expect(editor.extruding).toBe(true);
+    expect(open.shown.state).toBe(base);
+    fireEvent.pointerCancel(arrow, { pointerId: 1 });
+    fireEvent.blur(depth());
+    await waitFor(() => expect(editor.extruding).toBe(false));
+    expect(open.shown.state.design.steps[1]?.input["distance"]).toBe("1 in / 2");
+  } finally {
+    open.close();
+  }
+});
+
 function circleAt(x: number): Step {
   return {
     ...rectangle,

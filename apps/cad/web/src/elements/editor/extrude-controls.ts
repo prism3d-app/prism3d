@@ -8,7 +8,7 @@ import { canChooseEnd, type Depth, depthOf, type PickProfile, reverseCut } from 
 import { extrusionGuide, inside, type PreviewShape } from "./extrude-geometry";
 import type { ExtrudeHandle } from "./extrude-handle";
 import { outlineIssues } from "./line-workspace";
-import { tools } from "./sketch-input";
+import { sizeIn, tools } from "./sketch-input";
 import { sheetArea, sketchSheet } from "./sketch-sheet";
 import "./extrude.css";
 
@@ -22,10 +22,13 @@ export function extrudeStatus(message: string) {
   return html`<p class="cad-editor-selection">${message}</p>`;
 }
 
+// Clicking Cancel must not commit a changed depth by blurring its input first.
+const keepDepthFocus = (event: PointerEvent) => event.preventDefault();
+
 export function extrudeTool(begin: () => void, cancel: (() => void) | undefined, disabled: boolean) {
   return cancel
     ? html`<button type="button" class="chip" aria-pressed="true" ?disabled=${disabled}
-        @click=${cancel}>Cancel Extrude</button>`
+        @pointerdown=${keepDepthFocus} @click=${cancel}>Cancel Extrude</button>`
     : html`<button type="button" class="chip cad-editor-extrude-start" ?disabled=${disabled}
         @click=${begin}>Extrude</button>`;
 }
@@ -85,6 +88,9 @@ interface DepthOptions {
   readonly issue?: string | undefined;
   readonly move: (depth: string) => void;
   readonly submit: () => void;
+  readonly leave: (event: FocusEvent) => void;
+  readonly cancel: () => void;
+  readonly fromSizes: boolean;
   readonly result: (cut: boolean) => void;
   readonly chooseEnd: (end: Depth["end"]) => void;
   readonly ready: boolean;
@@ -120,39 +126,79 @@ export function depthPreview(view: ViewportView | undefined, draft: Depth, handl
   `;
 }
 
-export function depthControls(draft: Depth, { issue, move, submit, result, chooseEnd, ready }: DepthOptions) {
-  const { step, target, end } = draft;
-  const pending = !!draft.committing;
+export function depthControls(draft: Depth, options: DepthOptions) {
+  const { issue, submit, fromSizes, ready } = options;
+  const { step, end } = draft;
+  const fixedEdit = !!step && end === undefined;
   return html`
-    <form class="cad-editor-extrude-card" aria-label="Extrude" @submit=${(event: SubmitEvent) => {
+    <form class="cad-editor-extrude-card" ?data-fixed-edit=${fixedEdit} aria-label="Extrude" @submit=${(
+      event: SubmitEvent,
+    ) => {
       event.preventDefault();
       submit();
     }}>
-      <h2 class="cad-editor-inspection-title">${step?.name ?? "Extrude"}</h2>
-      ${resultControl(target, !!step, pending, result)}
-      ${canChooseEnd(draft) ? endControl(end, pending, ready, chooseEnd, submit) : nothing}
-      <div class="cad-editor-extrude-fields">
-        ${end === "through" ? nothing : depthField(draft, !!issue, move)}
-        ${targetControl(target, !!step, pending, () => result(true))}
-      </div>
-      ${issue ? html`<p class="cad-editor-inspection-error" role="alert">${issue}</p>` : nothing}
-      ${
-        end === "through"
-          ? html`<p class="cad-editor-inspection-note">Red shows what is removed. There is no depth to drag. Choose Cut or press Enter to
-            ${step ? "update" : "add"} the step. Esc cancels.</p>
-          <button class="cad-editor-through-submit" type="submit" data-action="primary" aria-label="Cut through all"
-            ?disabled=${!ready}>Cut</button>`
-          : html`<p class="cad-editor-inspection-note">${target ? "Red shows what is removed." : "Drag the arrow or type a depth."}
-          Releasing or pressing Enter ${step ? "updates" : "adds"} the step. Esc cancels.</p>`
-      }
+      <h2 class="cad-editor-inspection-title">${step ? `${fromSizes ? "Review" : "Edit"} ${step.name}` : "Extrude"}</h2>
+      ${depthInputs(draft, options, fixedEdit)}
+      ${issue ? depthWarning(draft, issue) : nothing}
+      ${end === "through" ? throughHint(!!step, ready) : fixedDepthHint(draft, options)}
     </form>`;
 }
 
-function depthField({ text, base, committing }: Depth, invalid: boolean, move: DepthOptions["move"]) {
+function depthInputs(draft: Depth, options: DepthOptions, fixedEdit: boolean) {
+  const { step, target, end } = draft;
+  const { issue, move, leave, result, chooseEnd, ready, submit } = options;
+  const pending = !!draft.committing;
+  return html`
+    ${fixedEdit ? html`<p>${target ? "Cut" : "New body"} · Fixed distance</p>` : nothing}
+    ${resultControl(target, !!step, pending, result)}
+    ${canChooseEnd(draft) ? endControl(end, pending, ready, chooseEnd, submit) : nothing}
+    <div class="cad-editor-extrude-fields" ?data-fixed-edit=${fixedEdit}>
+      ${end === "through" ? nothing : depthField(draft, !!issue, move, leave)}
+      ${targetControl(target, !!step, pending, () => result(true))}
+    </div>`;
+}
+
+function depthWarning(draft: Depth, issue: string) {
+  const saved = draft.step?.input["distance"];
+  return html`<p class="cad-editor-inspection-error" id="cad-depth-error" role="alert">${issue}
+    ${typeof saved === "string" && depthOf(draft) === undefined ? `The saved depth stays ${saved}.` : nothing}</p>`;
+}
+
+function throughHint(editing: boolean, ready: boolean) {
+  return html`<p class="cad-editor-inspection-note">Red shows what is removed. There is no depth to drag. Choose Cut or press Enter to
+    ${editing ? "update" : "add"} the step. Esc cancels.</p>
+    <button class="cad-editor-through-submit" type="submit" data-action="primary" aria-label="Cut through all"
+      ?disabled=${!ready}>Cut</button>`;
+}
+
+function fixedDepthHint(draft: Depth, { cancel, fromSizes }: DepthOptions) {
+  const depth = depthOf(draft);
+  const instruction = draft.step
+    ? "Enter or leave the field to update."
+    : "Release the arrow or press Enter to add the step.";
+  return html`<p class="cad-editor-inspection-note" id="cad-depth-hint">
+      ${depth === undefined ? "Enter a value, size name or formula." : `= ${sizeIn(depth, draft.base.design.units)} ·`}
+      ${instruction}
+    </p>
+    ${
+      draft.step
+        ? html`<button type="button" data-action="secondary" ?disabled=${!!draft.committing}
+          @pointerdown=${keepDepthFocus} @click=${cancel}>${fromSizes ? "Back to Sizes" : "Cancel"}</button>`
+        : nothing
+    }`;
+}
+
+function depthField(
+  { text, base, committing }: Depth,
+  invalid: boolean,
+  move: DepthOptions["move"],
+  leave: DepthOptions["leave"],
+) {
   return html`<label class="cad-editor-inspection-field">Depth
     <input id="cad-extrude-depth" class="cad-editor-inspection-input" type="text" autocomplete="off"
       maxlength=${MAX_FORMULA_LENGTH} placeholder=${base.design.units} .value=${text} ?disabled=${!!committing}
-      aria-invalid=${invalid} @input=${(event: Event) => {
+      aria-invalid=${invalid} aria-describedby=${invalid ? "cad-depth-error cad-depth-hint" : "cad-depth-hint"}
+      @blur=${leave} @input=${(event: Event) => {
         if (event.currentTarget instanceof HTMLInputElement) move(event.currentTarget.value);
       }}>
   </label>`;
