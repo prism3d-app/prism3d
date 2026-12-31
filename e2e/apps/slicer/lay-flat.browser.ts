@@ -399,7 +399,22 @@ test("a faceted curved wall seats on the hull face under the pointer", async ({ 
   await info.attach("Curved wall face", { body: await page.screenshot(), contentType: "image/png" });
   await confirm(page).click();
   await expect(button(page, "Undo")).toBeEnabled();
-  await expect.poll(() => placement(page, "stl:0")).not.toEqual(before);
+  const sections = 120;
+  const wall = (i: number, z: number): Vector => {
+    const angle = (2 * Math.PI * (i % sections)) / sections;
+    return [32 + 24 * Math.cos(angle), 32 + 24 * Math.sin(angle), z];
+  };
+  const selected = [wall(91, 0), wall(92, 0), wall(91, 24), wall(92, 24)];
+  await expect
+    .poll(async () => {
+      const transform = await placement(page, "stl:0");
+      if (!transform || transform === before) return false;
+      const seated = selected.map((point) => placed(point, transform)[2]);
+      const ring = Array.from({ length: sections }, (_, i) => [wall(i, 0), wall(i, 24)]).flat();
+      const heights = ring.map((point) => placed(point, transform)[2]);
+      return Math.max(...seated.map(Math.abs)) < 1e-3 && heights.every((height) => height >= -1e-3);
+    })
+    .toBe(true);
 });
 
 test("keyboard face selection creates one undo step and the redone placement survives an in-session reopen", async ({

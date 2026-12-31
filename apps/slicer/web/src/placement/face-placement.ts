@@ -118,7 +118,7 @@ export class FacePlacement {
       this.#aimed = undefined;
       return;
     }
-    const key = `${this.#mode}:${hit.body.id}:${hit.corners.join(",")}:${hit.tied}`;
+    const key = this.#hoverKey(sight, pixel, hit);
     if (key === this.#aimed?.key) return;
     const result = this.#candidate(sight, pixel, hit);
     this.#aimed = result === "empty" ? undefined : { key, result };
@@ -148,6 +148,18 @@ export class FacePlacement {
     if (chosen.commit()) return true;
     this.message = "ambiguous";
     return false;
+  }
+
+  #hoverKey(sight: Sight, pixel: FacePixel, hit: Hit) {
+    const mesh = `${this.#mode}:${hit.body.id}:${hit.corners.join(",")}:${hit.tied}`;
+    if (this.#mode !== "hull" || hit.tied) return mesh;
+    const at = this.scene.bodies.indexOf(hit.body);
+    const occurrence = this.scene.occurrences.find(({ start, end }) => start <= at && at < end);
+    if (!occurrence) return mesh;
+    const hull = this.#hull(occurrence, this.scene.bodies.slice(occurrence.start, occurrence.end));
+    if (hull === "invalid") return `${mesh}:invalid`;
+    const picked = frontFace(hull.faces, { at: sight.under(pixel.x, pixel.y), toward: sight.toward });
+    return `${mesh}:${picked?.index ?? "none"}`;
   }
 
   #candidate(sight: Sight, pixel: FacePixel, hit: Hit): Seat {

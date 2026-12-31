@@ -61,6 +61,10 @@ export class ModelPlacement {
     private readonly readOrients?: ReadOrients,
   ) {}
 
+  geometryRevision(plate: EditorPlateId) {
+    return this.document.revisions.geometry(plate);
+  }
+
   observe(result: PlatePreview, plate: EditorPlateId, membership: PartMembership) {
     if (result.status === "ready")
       this.#scenes.set(result, { plate, membership, revision: this.document.revisions.geometry(plate) });

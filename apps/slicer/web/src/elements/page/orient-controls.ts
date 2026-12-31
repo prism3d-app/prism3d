@@ -5,6 +5,7 @@ import type { PartRef } from "../../open/part-membership";
 import { partKey } from "../../open/part-placements";
 import { PartDialog } from "./part-dialog-host";
 import type { PlacementControls } from "./placement-controls";
+import { overflowOpener } from "./placement-overflow";
 import type { RowMenu } from "./row-menu";
 
 const refusal = "Cannot orient automatically";
@@ -13,7 +14,23 @@ type Run = NonNullable<Awaited<ReturnType<Session["run"]>>>;
 export type OrientStatus = {
   readonly code: "oriented" | "unchanged" | "unverified" | "stale" | "unavailable";
   readonly text: string;
+  readonly plate: EditorPlateId;
 };
+
+function countPhrase(count: number, singular: string, plural: string) {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
+function mixedSentence(moved: number, unchanged: number, unverified: number, locked: number) {
+  const parts = [
+    moved ? countPhrase(moved, "part was oriented", "parts were oriented") : "",
+    unchanged ? countPhrase(unchanged, "part kept its orientation", "parts kept their orientation") : "",
+    unverified ? countPhrase(unverified, "part could not be checked", "parts could not be checked") : "",
+    locked ? countPhrase(locked, "locked part was left unchanged", "locked parts were left unchanged") : "",
+  ].filter(Boolean);
+  const text = parts.join(". ");
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
+}
 
 function sentence(code: OrientStatus["code"], plural: boolean) {
   switch (code) {
@@ -36,17 +53,20 @@ function sentence(code: OrientStatus["code"], plural: boolean) {
   }
 }
 
-function outcome({ moved, unchanged, unverified }: Run, locked: number): OrientStatus {
+function outcome({ moved, unchanged, unverified }: Run, locked: number) {
   const code = moved ? "oriented" : unchanged ? "unchanged" : "unverified";
-  const count = moved || unchanged || unverified;
-  return { code, text: sentence(code, count + locked > 1) };
+  const mixed = [moved, unchanged, unverified, locked].filter((count) => count > 0).length > 1;
+  const text = mixed
+    ? mixedSentence(moved, unchanged, unverified, locked)
+    : sentence(code, (moved || unchanged || unverified) > 1);
+  return { code, text };
 }
 
 /** Applies a plate orientation immediately. Locked work reuses the Reduce supports refusal. */
 export class OrientControls {
   readonly #dialog: PartDialog;
   #busy: object | undefined;
-  #status: OrientStatus | undefined;
+  #status: (OrientStatus & { readonly revision: number }) | undefined;
 
   constructor(
     private readonly host: HTMLElement,
@@ -58,11 +78,13 @@ export class OrientControls {
   }
 
   get status() {
+    const status = this.#status;
+    if (!status) return undefined;
+    if (this.model.geometryRevision(status.plate) !== status.revision) this.#status = undefined;
     return this.#status;
   }
 
   close = () => {
-    this.#busy = undefined;
     if (this.#dialog.element.open) this.#dialog.close();
   };
 
@@ -71,7 +93,7 @@ export class OrientControls {
       data-key-label="O"
       @click=${(event: Event) => {
         const opener = event.currentTarget;
-        if (opener instanceof HTMLElement) this.open(plate, opener);
+        if (opener instanceof HTMLElement) this.open(plate, overflowOpener(opener));
       }}>
       ${svg`<svg class="slicer-page-tool-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"
         fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -92,24 +114,27 @@ export class OrientControls {
     this.#dialog.opener = opener;
     const target = this.placement?.target(plate, part);
     const session = target && this.model.orient(plate, target.scene, target.keys);
-    if (!session) return this.#finish({ code: "unavailable", text: sentence("unavailable", false) });
+    if (!session) return this.#finish(plate, { code: "unavailable", text: sentence("unavailable", false) });
     if (session.status !== "ready") return this.#locked(plate, session.status === "plate-locked", part);
-    void this.#run(session);
+    void this.#run(plate, session);
   }
 
-  async #run(session: Session) {
+  async #run(plate: EditorPlateId, session: Session) {
     const token = {};
     this.#busy = token;
     const result = await session.run().catch(() => undefined);
     if (this.#busy !== token) return;
     this.#busy = undefined;
     // A successful edit advances the geometry revision, so current() is false afterwards.
-    if (!result) this.#finish({ code: "stale", text: sentence("stale", false) });
-    else this.#finish(outcome(result, session.locked));
+    if (result) this.#finish(plate, outcome(result, session.locked));
+    else {
+      const code = session.current() ? "unverified" : "stale";
+      this.#finish(plate, { code, text: sentence(code, false) });
+    }
   }
 
-  #finish(status: OrientStatus) {
-    this.#status = status;
+  #finish(plate: EditorPlateId, status: Omit<OrientStatus, "plate">) {
+    this.#status = { ...status, plate, revision: this.model.geometryRevision(plate) };
     this.update();
   }
 

@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import type { Vector } from "@prism3d/shared/viewport";
+import { IDENTITY } from "../../../../../../shared/web/src/viewport/geometry";
 import { convexHull } from "../convex-hull";
+import { layFlat } from "../lay-flat";
 
 const cube: Vector[] = [
   [0, 0, 0],
@@ -28,6 +30,41 @@ function signature(points: readonly Vector[]) {
     .sort()
     .join(";");
 }
+
+test("a shallow curved roof still has a hull face the part can rest on", () => {
+  const points: Vector[] = [];
+  const coordinates: number[] = [];
+  const indices: number[] = [];
+  for (let i = 0; i <= 15; i++) {
+    const z = 10 - 0.00003 * i * i;
+    points.push([i, 0, z], [i, 10, z]);
+    coordinates.push(i, 0, z, i, 10, z);
+  }
+  points.push([0, 0, 0], [15, 0, 0], [15, 10, 0], [0, 10, 0]);
+  coordinates.push(0, 0, 0, 15, 0, 0, 15, 10, 0, 0, 10, 0);
+  const roof = points.length - 4;
+  for (let i = 0; i < 15; i++) {
+    const a = i * 2;
+    indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+  }
+  indices.push(roof, roof + 1, roof + 2, roof, roof + 2, roof + 3);
+  const hull = convexHull(points);
+  const face = hull.faces.find((entry) => entry.triangles.some((triangle) => triangle.some((point) => point[2] > 1)));
+  if (!face) throw new Error("Expected a grouped roof face");
+  const [anchor] = face.triangles[0] ?? [];
+  if (!anchor) throw new Error("Missing roof anchor");
+  const result = layFlat({
+    face: face.triangles,
+    anchor,
+    bodies: [
+      {
+        geometry: { points: Float32Array.from(coordinates), triangles: Uint32Array.from(indices) },
+        transform: IDENTITY,
+      },
+    ],
+  });
+  expect(result.status).toBe("ready");
+});
 
 test("a cube is six faces and an interior or coplanar point does not add one", () => {
   const faces = convexHull(cube).faces;

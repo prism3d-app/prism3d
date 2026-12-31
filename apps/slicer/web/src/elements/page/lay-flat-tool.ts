@@ -24,6 +24,7 @@ export function layFlatShortcut(event: KeyboardEvent) {
 /** Temporary face choice, with no preview transforms and no history of its own. */
 export class LayFlatTool {
   #face: FacePlacement | undefined;
+  #mode: FaceMode = "hull";
   #laid = false;
 
   constructor(
@@ -48,6 +49,7 @@ export class LayFlatTool {
       return;
     }
     this.#face = new FacePlacement(this.model, scope.plate, scope.scene);
+    this.#face.mode = this.#mode;
     if (face?.chosen || face?.message === "stale") this.#face.stale();
   }
 
@@ -59,6 +61,7 @@ export class LayFlatTool {
   reset() {
     this.#face = undefined;
     this.#laid = false;
+    this.#mode = "hull";
   }
 
   get status() {
@@ -69,6 +72,7 @@ export class LayFlatTool {
   }
 
   setMode = (mode: FaceMode) => {
+    this.#mode = mode;
     const face = this.face;
     if (!face || face.mode === mode) return;
     face.mode = mode;

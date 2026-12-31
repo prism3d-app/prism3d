@@ -18,6 +18,44 @@ const resource = mesh(7, '<triangle v1="0" v2="1" v3="2" paint_color="4" paint_s
 const settings = "Metadata/project_settings.config";
 const unsupported = "z".repeat(500);
 
+test("orient corrects a closed tilted mesh instead of only reporting it unverified", async () => {
+  const tet = `<object id="7" name="Block"><mesh><vertices>
+    <vertex x="0" y="0" z="0"/><vertex x="2" y="0" z="0"/><vertex x="0" y="3" z="0"/><vertex x="0" y="0" z="4"/>
+    </vertices><triangles>
+    <triangle v1="0" v2="2" v3="1"/><triangle v1="0" v2="1" v3="3"/>
+    <triangle v1="0" v2="3" v3="2"/><triangle v1="1" v2="2" v3="3"/>
+    </triangles></mesh></object>`;
+  const replies: FromWorker[] = [];
+  const worker = new WorkerSide((reply) => replies.push(reply));
+  await worker.receive({
+    type: "open",
+    name: "Block.3mf",
+    file: await modelArchive(
+      `<resources>${tet}</resources><build><item objectid="7" transform="0 0 -1 0 1 0 1 0 0 0 0 4"/></build>`,
+      {},
+    ),
+  });
+  await worker.receive({ type: "orient", id: 1, plate: 1, keys: ["0:1:0"] });
+  const reply = replies.at(-1);
+  if (reply?.type !== "orient" || !reply.result?.edits.length)
+    throw new Error(`Expected a correction, got ${JSON.stringify(reply)}`);
+  const correction = reply.result.edits[0]?.correction;
+  if (!correction) throw new Error("Missing correction");
+  const placed = (point: readonly [number, number, number]) => {
+    const tilted = [point[2], point[1], -point[0] + 4] as const;
+    const [x, y, z, origin] = correction;
+    return origin[2] + tilted[0] * x[2] + tilted[1] * y[2] + tilted[2] * z[2];
+  };
+  const heights = [
+    [0, 0, 0],
+    [2, 0, 0],
+    [0, 3, 0],
+    [0, 0, 4],
+  ].map((point) => placed(point as [number, number, number]));
+  expect(Math.min(...heights)).toBeGreaterThanOrEqual(-1e-4);
+  expect(heights.filter((height) => height <= 1e-3).length).toBeGreaterThanOrEqual(3);
+});
+
 test("turn estimates classify nonprintable geometry without affecting the model worker", async () => {
   const replies: FromWorker[] = [];
   const worker = new WorkerSide((reply) => replies.push(reply));

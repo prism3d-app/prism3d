@@ -39,7 +39,7 @@ async function finish(
 }
 
 test("a part orients immediately, with one status and no dialog or percentage", async () => {
-  const { model, worker } = await mountPartControls({ copying: true });
+  const { model, worker, controls, draw } = await mountPartControls({ copying: true });
   orientButton().click();
   expect(screen.queryByRole("dialog")).toBeNull();
   const request = await finish(worker, moved, "oriented");
@@ -51,6 +51,9 @@ test("a part orients immediately, with one status and no dialog or percentage", 
   expect(model.parts.membership("plate1")?.placements).toEqual([{ part: original, transform: correction }]);
   expect(model.command({ type: "undo" })).toBe(true);
   expect(model.parts.membership("plate1")?.placements).toBeUndefined();
+  draw();
+  expect(controls.orient.status).toBeUndefined();
+  expect(document.querySelector("[data-orient-result]")).toBeNull();
 });
 
 test("an orientation that is already good does not move and does not open a dialog", async () => {
@@ -141,15 +144,35 @@ test("an unchecked part, a lost result, and a missing plate each leave the plate
   orientButton().click();
   const request = await lost.worker.orienting.promise;
   lost.worker.finishOrient(request.id, undefined);
-  await waitFor(() => expect(status().dataset["orientResult"]).toBe("stale"));
+  await waitFor(() => expect(status().dataset["orientResult"]).toBe("unverified"));
   expect(lost.model.history.undo).toBe(false);
+
+  document.body.replaceChildren();
+  const changed = await mountPartControls({ copying: true });
+  orientButton().click();
+  const pending = await changed.worker.orienting.promise;
+  expect(changed.model.command({ type: "set-plate-lock", plate: "plate1", locked: true })).toBe(true);
+  changed.worker.finishOrient(pending.id, undefined);
+  await waitFor(() => expect(status().dataset["orientResult"]).toBe("stale"));
+  expect(changed.model.history.undo).toBe(true);
 
   document.body.replaceChildren();
   const missing = await mountPartControls({ copying: true });
   missing.controls.orient.open("plate9", orientButton());
-  expect(status().dataset["orientResult"]).toBe("unavailable");
+  expect(missing.controls.orient.status).toMatchObject({ code: "unavailable", plate: "plate9" });
+  expect(document.querySelector("[data-orient-result]")).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(missing.model.history.undo).toBe(false);
+});
+
+test("closing Add part still reports an orientation that finishes", async () => {
+  const { worker } = await mountPartControls({ copying: true });
+  orientButton().click();
+  const request = await worker.orienting.promise;
+  fireEvent.click(screen.getByRole("button", { name: "Add part" }));
+  screen.getByRole("dialog", { name: "Add part" }).dispatchEvent(new Event("cancel", { cancelable: true }));
+  worker.finishOrient(request.id, moved);
+  await waitFor(() => expect(status().dataset["orientResult"]).toBe("oriented"));
 });
 
 test("Reduce supports still asks before it turns a part", async () => {

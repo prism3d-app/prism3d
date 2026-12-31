@@ -73,7 +73,7 @@ export function placementToolbar(mode: Tool, choose: (tool: Tool, event: Event) 
       @click=${(event: Event) => choose(tool, event)}>
       ${tool === "lay-flat" ? layIcon : nothing}<span>${labels[tool]}</span></button>`,
     )}${extra}<button type="button" class="chip slicer-page-placement-toggle" data-placement-more hidden
-      aria-haspopup="menu" aria-expanded="false" aria-controls="placement-more">More</button>
-    <div class="slicer-page-placement-menu" id="placement-more" data-placement-menu role="menu" aria-label="More placement actions" hidden></div>
+      aria-expanded="false" aria-controls="placement-more">More</button>
+    <div class="slicer-page-placement-menu" id="placement-more" data-placement-menu hidden></div>
   </slicer-placement-tools>`;
 }

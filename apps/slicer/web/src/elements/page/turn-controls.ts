@@ -7,6 +7,7 @@ import type { TurnProposal } from "../../open/turn-projection";
 import { PartDialog } from "./part-dialog-host";
 import { partRefusal } from "./part-dialogs";
 import type { PlacementControls } from "./placement-controls";
+import { overflowOpener } from "./placement-overflow";
 
 const title = "Reduce supports";
 const refusal = "Cannot turn automatically";
@@ -79,7 +80,7 @@ export class TurnControls {
   }
 
   open(plate: EditorPlateId, opener: HTMLElement, part?: PartRef) {
-    this.#dialog.opener = opener;
+    this.#dialog.opener = overflowOpener(opener);
     const target = this.placement?.target(plate, part);
     const session = target && this.model.turn(plate, target.scene, target.keys);
     if (!session) return this.#message(title, part ? "This part is not available to turn." : "Select a part to turn.");

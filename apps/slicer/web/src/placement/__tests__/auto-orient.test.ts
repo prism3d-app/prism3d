@@ -133,6 +133,41 @@ test("Auto Orient refuses the same unverified geometry as Reduce supports", () =
   ).toBeUndefined();
 });
 
+function brick(): Geometry {
+  const corners = [0, 0, 0, 60, 0, 0, 60, 40, 0, 0, 40, 0, 0, 0, 20, 60, 0, 20, 60, 40, 20, 0, 40, 20];
+  const faces = [
+    0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7,
+  ];
+  return { points: Float32Array.from(corners), triangles: Uint32Array.from(faces) };
+}
+
+function contacts(mesh: Geometry, transform: Transform) {
+  let onPlate = 0;
+  for (let index = 0; index < mesh.points.length; index += 3) {
+    const x = mesh.points[index];
+    const y = mesh.points[index + 1];
+    const z = mesh.points[index + 2];
+    if (x === undefined || y === undefined || z === undefined) throw new Error("Missing vertex");
+    const height = place([x, y, z], transform)[2];
+    expect(height).toBeGreaterThanOrEqual(-1e-4);
+    if (height <= 1e-3) onPlate += 1;
+  }
+  return onPlate;
+}
+
+test("a box tilted about X rests on a face and its exposure falls", () => {
+  const mesh = brick();
+  for (const degrees of [40, 60]) {
+    const pose = rotation([degrees, 0, 0]);
+    const before = exposure(pose, mesh);
+    const correction = orient(pose, mesh);
+    if (!correction) throw new Error(`Expected ${degrees}° to orient from exposure ${before}`);
+    const corrected = composePlacement(correction, pose);
+    expect(exposure(corrected, mesh)).toBeLessThan(before);
+    expect(contacts(mesh, corrected)).toBeGreaterThanOrEqual(3);
+  }
+});
+
 test("a tilt between the axis and face bins can beat those bins", () => {
   const mesh = bake(dentedOctahedron(30, 0.55), rotation([8, 0, 0]));
   const bounds = placedMeshBounds(mesh, IDENTITY);

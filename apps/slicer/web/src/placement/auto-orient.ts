@@ -7,7 +7,13 @@ import { alignUp } from "./lay-flat";
 import { FACET, turnSurface } from "./turn-surface";
 
 type Surface = NonNullable<ReturnType<typeof turnSurface>>;
-type Choice = { readonly up: Vector; readonly rotation: Transform; readonly score: number; readonly angle: number };
+type Choice = {
+  readonly up: Vector;
+  readonly rotation: Transform;
+  readonly score: number;
+  readonly angle: number;
+  readonly seated: boolean;
+};
 
 const UP: Vector = [0, 0, 1];
 const AXES: readonly Vector[] = [
@@ -71,20 +77,25 @@ function faceDirections({ facets, end }: Surface) {
   return [...bins.values()].sort((a, b) => b.area - a.area).map(({ axis }) => axis);
 }
 
-function upDirections(surface: Surface) {
+function seatedDirections(surface: Surface) {
   const directions: Vector[] = [...AXES];
   for (const axis of faceDirections(surface)) {
     if (!distinct(directions, axis)) continue;
     directions.push(axis);
     if (directions.length === AXES.length + MAX_FACE_DIRECTIONS) break;
   }
+  return directions;
+}
+
+function sampledTilts(seated: readonly Vector[]) {
+  const directions: Vector[] = [];
   for (const axis of [
     [1, 0, 0],
     [0, 1, 0],
   ] as const) {
     for (let step = 1; step < STEPS; step++) {
       const tilted = rotate(UP, axis, step * STEP);
-      if (distinct(directions, tilted)) directions.push(tilted);
+      if (distinct([...seated, ...directions], tilted)) directions.push(tilted);
     }
   }
   return directions;
@@ -115,22 +126,26 @@ function yawOnly(angle: number): Transform {
   return [[cosine, sine, 0], [-sine, cosine, 0], UP, IDENTITY[3]];
 }
 
-function prefer(score: number, angle: number, best: Choice | undefined) {
+function prefer(score: number, angle: number, seated: boolean, best: Choice | undefined) {
   if (!Number.isFinite(score) || !Number.isFinite(angle)) return false;
   if (!best || score < best.score - SCORE_EPSILON) return true;
-  return Math.abs(score - best.score) <= SCORE_EPSILON && angle < best.angle - 1e-9;
+  if (Math.abs(score - best.score) > SCORE_EPSILON) return false;
+  if (seated !== best.seated) return seated;
+  return angle < best.angle - 1e-9;
 }
 
 function choose(surface: Surface, before: number) {
   let best: Choice | undefined;
-  const accept = (up: Vector, rotation: Transform, score: number) => {
+  const accept = (up: Vector, rotation: Transform, score: number, seated: boolean) => {
     const angle = turnAngle(rotation);
-    if (!prefer(score, angle, best)) return;
-    best = { up, rotation, score, angle };
+    if (!prefer(score, angle, seated, best)) return;
+    best = { up, rotation, score, angle, seated };
   };
-  for (const up of upDirections(surface)) accept(up, smallestTwist(up), supportExposure(surface, up));
+  const seated = seatedDirections(surface);
+  for (const up of seated) accept(up, smallestTwist(up), supportExposure(surface, up), true);
+  for (const up of sampledTilts(seated)) accept(up, smallestTwist(up), supportExposure(surface, up), false);
   // A pure yaw leaves +Z in place, so exposure cannot improve. It is still a candidate.
-  for (let step = 1; step < STEPS; step++) accept(UP, yawOnly(step * STEP), before);
+  for (let step = 1; step < STEPS; step++) accept(UP, yawOnly(step * STEP), before, true);
   return best;
 }
 
@@ -151,6 +166,15 @@ export function orientPlacement(bodies: readonly ViewBody[], bounds: Bounds): Tr
   if (!Number.isFinite(before)) return;
   if (before <= SCORE_EPSILON) return null;
   const choice = choose(surface, before);
-  if (!choice || before - choice.score < Math.max(before * MIN_IMPROVEMENT, SCORE_EPSILON)) return null;
-  return seat(surface, bounds, choice.rotation, choice.up);
+  if (!choice) return null;
+  const correction = seat(surface, bounds, choice.rotation, choice.up);
+  const placed = bodies.map((body) => ({
+    ...body,
+    transform: composePlacement(correction, body.transform ?? IDENTITY),
+  }));
+  const checked = turnSurface(placed);
+  const after = checked && supportExposure(checked, UP);
+  if (after === undefined || !Number.isFinite(after)) return;
+  if (before - after < Math.max(before * MIN_IMPROVEMENT, SCORE_EPSILON)) return null;
+  return correction;
 }

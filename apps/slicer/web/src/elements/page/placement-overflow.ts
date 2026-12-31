@@ -13,6 +13,13 @@ export function overflows(tier: PlacementTier, action: "reduce" | "orient") {
   return tier === "medium" && action === "reduce";
 }
 
+/** A dialog opened from a hidden overflow action returns focus to More. */
+export function overflowOpener(opener: HTMLElement) {
+  if (!opener.hasAttribute("data-overflow")) return opener;
+  const more = opener.closest("slicer-placement-tools")?.querySelector<HTMLElement>("[data-placement-more]");
+  return more instanceof HTMLElement && !more.hidden ? more : opener;
+}
+
 const shortcut = (button: HTMLButtonElement) =>
   button.dataset["keyLabel"] || button.getAttribute("aria-keyshortcuts")?.replace("+", " + ") || "";
 
@@ -34,11 +41,31 @@ function hint(button: HTMLButtonElement) {
   node.classList.toggle("slicer-page-key-hint-shown", button.hasAttribute("data-overflow") && !button.hidden);
 }
 
-function present(button: HTMLButtonElement, icons: boolean, menu: boolean, index: number) {
+function present(button: HTMLButtonElement, icons: boolean, menu: boolean) {
   button.querySelector(".slicer-page-tool-icon")?.classList.toggle("slicer-page-tool-icon-active", icons);
   button.querySelector("span:not([data-key-hint])")?.classList.toggle("slicer-page-tool-label-hidden", icons);
   button.classList.toggle("slicer-page-overflow-action", menu);
-  button.style.insetBlockStart = menu ? `calc(100% + ${0.5 + index * 2.25}rem)` : "";
+  const name = button.querySelector("span:not([data-key-hint])")?.textContent?.trim();
+  if (icons && name) button.title = shortcut(button) ? `${name} (${shortcut(button)})` : name;
+  else button.removeAttribute("title");
+}
+
+function placeAction(
+  button: HTMLButtonElement,
+  folded: boolean,
+  open: boolean,
+  icons: boolean,
+  menu: HTMLElement | null,
+  more: HTMLButtonElement | null,
+  host: HTMLElement,
+) {
+  button.toggleAttribute("data-overflow", folded);
+  button.hidden = folded && !open;
+  present(button, icons, open);
+  if (open && menu) menu.append(button);
+  else if (more && button.parentElement !== host) host.insertBefore(button, more);
+  hint(button);
+  return folded;
 }
 
 /** Keep Reduce supports and Auto Orient on the bar, under More, or as icons. */
@@ -79,30 +106,27 @@ export class PlacementTools extends HTMLElement {
     const reduce = this.#button("[data-reduce-supports]");
     const orient = this.#button("[data-auto-orient]");
     const icons = tier === "icons";
-    let shown = 0;
-    const overflow = (button: HTMLButtonElement | null, action: "reduce" | "orient") => {
-      if (!button) return false;
-      const menu = overflows(tier, action);
-      const open = menu && this.#menuOpen;
-      button.toggleAttribute("data-overflow", menu);
-      button.hidden = menu && !open;
-      present(button, icons, open, shown);
-      if (open) shown += 1;
-      hint(button);
-      const name = button.querySelector("span:not([data-key-hint])")?.textContent?.trim();
-      if (icons && name) button.title = shortcut(button) ? `${name} (${shortcut(button)})` : name;
-      else button.removeAttribute("title");
-      return menu;
-    };
+    const menu = this.querySelector<HTMLElement>("[data-placement-menu]");
+    const more = this.#button("[data-placement-more]");
+    const overflow = (button: HTMLButtonElement | null, action: "reduce" | "orient") =>
+      button
+        ? placeAction(
+            button,
+            overflows(tier, action),
+            overflows(tier, action) && this.#menuOpen,
+            icons,
+            menu,
+            more,
+            this,
+          )
+        : false;
     const reduced = overflow(reduce, "reduce");
     const oriented = overflow(orient, "orient");
     const any = reduced || oriented;
     this.dataset["tier"] = tier;
     if (!any) this.#menuOpen = false;
     this.toggleAttribute("data-menu-open", this.#menuOpen);
-    const menu = this.querySelector<HTMLElement>("[data-placement-menu]");
     if (menu) menu.hidden = !this.#menuOpen;
-    const more = this.#button("[data-placement-more]");
     if (more) {
       more.hidden = !any;
       more.setAttribute("aria-expanded", String(this.#menuOpen));
@@ -110,11 +134,15 @@ export class PlacementTools extends HTMLElement {
     this.#changes?.observe(this, { childList: true });
   }
 
+  #actions() {
+    return [...this.querySelectorAll<HTMLButtonElement>("[data-overflow]:not([hidden])")];
+  }
+
   #open(focus: boolean) {
     this.#menuOpen = true;
     this.#apply();
     if (!focus) return;
-    this.querySelector<HTMLButtonElement>("[data-overflow]:not([hidden])")?.focus();
+    this.#actions()[0]?.focus();
   }
 
   #close(restore: boolean) {
@@ -133,8 +161,28 @@ export class PlacementTools extends HTMLElement {
       else this.#open(true);
       return;
     }
-    if (target.closest("[data-overflow]")) this.#close(false);
+    if (target.closest("[data-overflow]")) this.#close(!this.ownerDocument.querySelector("dialog[open]"));
   };
+
+  #move(event: KeyboardEvent) {
+    const actions = this.#actions();
+    const more = this.#button("[data-placement-more]");
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    if (target.closest("[data-placement-more]")) {
+      event.preventDefault();
+      if (!this.#menuOpen) this.#open(false);
+      const opened = this.#actions();
+      (event.key === "ArrowUp" ? opened.at(-1) : opened[0])?.focus();
+      return;
+    }
+    const index = actions.indexOf(target as HTMLButtonElement);
+    if (index < 0) return;
+    event.preventDefault();
+    const next = actions[index + (event.key === "ArrowDown" ? 1 : -1)];
+    if (next) next.focus();
+    else if (event.key === "ArrowUp") more?.focus();
+  }
 
   #key = (event: KeyboardEvent) => {
     if (event.key === "Escape" && this.#menuOpen) {
@@ -144,9 +192,9 @@ export class PlacementTools extends HTMLElement {
       return;
     }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    if (!(event.target instanceof Element) || !event.target.closest("[data-placement-more]")) return;
-    event.preventDefault();
-    this.#open(true);
+    if (!(event.target instanceof Element)) return;
+    if (!event.target.closest("[data-placement-more], [data-overflow]")) return;
+    this.#move(event);
   };
 
   #outside = (event: Event) => {

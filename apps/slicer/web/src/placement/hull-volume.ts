@@ -1,8 +1,11 @@
 import type { Vector } from "@prism3d/shared/viewport";
 import { dot, subtract } from "../../../../../shared/web/src/viewport/geometry";
 import { triangleNormal } from "../measure/mesh-triangles";
-import { adjacency, assemble } from "./hull-group";
+import { assemble } from "./hull-group";
 import { eachEdge, edgeKey, emptyHull, type HullTri, OUTSIDE_MM } from "./hull-model";
+
+/** Horizon tests use a tighter gap than seating, so a slightly proud vertex still splits the hull. */
+const VISIBLE_MM = 1e-8;
 
 function triOf(points: readonly Vector[], a: number, b: number, c: number): HullTri | undefined {
   const pa = points[a];
@@ -45,7 +48,21 @@ function seedFaces(points: readonly Vector[], ids: readonly [number, number, num
 }
 
 function inFront(face: HullTri | undefined, at: Vector) {
-  return face !== undefined && dot(face.n, at) - face.d > OUTSIDE_MM;
+  return face !== undefined && dot(face.n, at) - face.d > VISIBLE_MM;
+}
+
+function link(edges: Map<string, number[]>, face: HullTri, index: number, add: boolean) {
+  eachEdge(face, (u, v) => {
+    const key = edgeKey(u, v);
+    const list = edges.get(key) ?? [];
+    if (!add) {
+      const at = list.indexOf(index);
+      if (at >= 0) list.splice(at, 1);
+      return;
+    }
+    list.push(index);
+    edges.set(key, list);
+  });
 }
 
 function reveal(
@@ -64,8 +81,13 @@ function reveal(
   }
 }
 
-function visibleFrom(points: readonly Vector[], faces: readonly HullTri[], start: number, point: number) {
-  const edges = adjacency(faces);
+function visibleFrom(
+  points: readonly Vector[],
+  faces: readonly HullTri[],
+  edges: Map<string, number[]>,
+  start: number,
+  point: number,
+) {
   const at = points[point];
   const seen = new Set([start]);
   const stack = [start];
@@ -93,7 +115,8 @@ function horizon(faces: readonly HullTri[], visible: readonly number[]) {
   return edges;
 }
 
-function assign(points: readonly Vector[], faces: HullTri[], indices: readonly number[], targets: readonly number[]) {
+function assign(points: readonly Vector[], faces: HullTri[], indices: Iterable<number>, targets: readonly number[]) {
+  const queued: number[] = [];
   for (const index of indices) {
     const point = points[index];
     if (!point) continue;
@@ -101,8 +124,12 @@ function assign(points: readonly Vector[], faces: HullTri[], indices: readonly n
       const face = faces[candidate];
       return face !== undefined && !face.dead && dot(face.n, point) - face.d > OUTSIDE_MM;
     });
-    if (id !== undefined) faces[id]?.outside.push(index);
+    const face = id === undefined ? undefined : faces[id];
+    if (!face || id === undefined) continue;
+    if (!face.outside.length) queued.push(id);
+    face.outside.push(index);
   }
+  return queued;
 }
 
 function farthest(points: readonly Vector[], face: HullTri) {
@@ -116,12 +143,14 @@ function farthest(points: readonly Vector[], face: HullTri) {
   }, face.outside[0] ?? 0);
 }
 
-function retire(faces: readonly HullTri[], visible: readonly number[], point: number) {
+function retire(faces: readonly HullTri[], edges: Map<string, number[]>, visible: readonly number[], point: number) {
   const orphans = new Set<number>();
   for (const id of visible) {
     for (const index of faces[id]?.outside ?? []) if (index !== point) orphans.add(index);
     const dead = faces[id];
-    if (dead) dead.dead = true;
+    if (!dead || dead.dead) continue;
+    link(edges, dead, id, false);
+    dead.dead = true;
   }
   return orphans;
 }
@@ -144,13 +173,25 @@ function grow(
 }
 
 function expand(points: readonly Vector[], faces: HullTri[], interior: Vector) {
-  for (let guard = points.length; guard > 0; guard--) {
-    const start = faces.findIndex((face) => !face.dead && face.outside.length > 0);
-    const face = faces[start];
-    if (!face) return;
+  const edges = new Map<string, number[]>();
+  const pending: number[] = [];
+  faces.forEach((face, index) => {
+    if (face.dead) return;
+    link(edges, face, index, true);
+    if (face.outside.length) pending.push(index);
+  });
+  for (let guard = points.length; pending.length && guard > 0; guard--) {
+    const start = pending.pop();
+    const face = start === undefined ? undefined : faces[start];
+    if (start === undefined || !face || face.dead || !face.outside.length) continue;
     const point = farthest(points, face);
-    const visible = visibleFrom(points, faces, start, point);
-    assign(points, faces, [...retire(faces, visible, point)], grow(points, faces, point, visible, interior));
+    const visible = visibleFrom(points, faces, edges, start, point);
+    const created = grow(points, faces, point, visible, interior);
+    for (const id of created) {
+      const tri = faces[id];
+      if (tri) link(edges, tri, id, true);
+    }
+    pending.push(...assign(points, faces, retire(faces, edges, visible, point), created));
   }
 }
 
