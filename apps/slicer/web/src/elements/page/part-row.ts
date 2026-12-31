@@ -9,13 +9,15 @@ export function partRow(
   plate: Parameters<PartControls["row"]>[0],
   controls: PartControls,
   review?: () => void,
+  outside?: boolean,
 ) {
   return html`
-    <li class="slicer-page-part" draggable=${Boolean(item.ref)}
+    <li class="slicer-page-part" draggable=${Boolean(item.ref)} ?data-outside-volume=${outside}
       @dragstart=${(event: DragEvent) => controls.dragStart(plate, item, event)}
       @dragend=${controls.dragEnd}>
       ${controls.placement?.row(plate.id, item) ?? html`<span aria-hidden="true">○</span><bdi>${partName(item)}</bdi>`}
       ${item.printable ? nothing : html`<span class="slicer-page-caption">Not printable</span>`}
+      ${outside ? html`<span class="slicer-page-outside" aria-label="Outside build volume">Outside</span>` : nothing}
       ${item.warning ? warningMark(item, controls, review) : nothing}
       ${controls.row(plate, item)}
     </li>`;

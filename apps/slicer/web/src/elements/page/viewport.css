@@ -123,6 +123,21 @@ slicer-page .slicer-page-preview-note {
   background: var(--surface);
 }
 
+slicer-page .slicer-page-volume-notice {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: end;
+  justify-self: center;
+  position: relative;
+  z-index: 1;
+  margin: 0 var(--space-8) var(--space-48);
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+  color: var(--danger);
+  background: var(--surface);
+  font: var(--type-body);
+}
 slicer-page .slicer-page-measure-toggle[aria-pressed="true"] {
   background: var(--sunken);
   color: var(--ink);

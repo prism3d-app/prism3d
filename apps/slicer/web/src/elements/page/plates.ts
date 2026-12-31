@@ -4,8 +4,11 @@ import type { EditorPlateId } from "../../open/editor-document";
 import type { OpenModel } from "../../open/open-model";
 import { changedMembership, type PartMembership, samePartRows } from "../../open/part-membership";
 import { partKey } from "../../open/part-placements";
+import type { VolumeCheck } from "../../open/plate-volume";
 import type { PlatePreview, SourceSettings } from "../../open/preview";
+import type { VolumeFit } from "../../open/volume-projection";
 import type { Item, Notice, Ready } from "../../open/worker-side";
+import { profileVolume } from "../../server/choices";
 import type { ServerSlice } from "../../server/slice";
 import { notes, partCount } from "./notices";
 import { warningsFor } from "./open-warnings";
@@ -15,6 +18,7 @@ import { partRow, plateDropHandlers } from "./part-row";
 import type { PlateCommands } from "./plate-commands";
 import { serverPanel, sliceStatus } from "./server-slice";
 import { sourceSettings } from "./source-settings";
+import { volumeStatus } from "./volume-feedback";
 
 type Plate = OpenModel["plates"][number];
 const numberOf = (plate: Plate) => String(plate.number).padStart(2, "0");
@@ -40,6 +44,10 @@ class Plates {
   #readingParts = false;
   #readingNotes = false;
   #preview: PlatePreview | undefined;
+  #previewMembership: PartMembership | undefined;
+  #volume: VolumeCheck | undefined;
+  #fit: VolumeFit | undefined;
+  #outside: ReadonlySet<string> | undefined;
   #settings: SourceSettings | undefined;
   #readingPreview = false;
   readonly panels = new Panels();
@@ -63,7 +71,7 @@ class Plates {
   select = (plate: EditorPlateId | undefined) => {
     const membership = plate && this.model.parts.membership(plate);
     const samePlate = this.#selected === plate;
-    if (samePlate && this.#membership === membership) return;
+    if (samePlate && this.#membership === membership) return this.syncVolume();
     const sameRows = samePlate && samePartRows(this.#membership, membership);
     if (!sameRows) this.#parts = [];
     else if (this.#readingParts) this.#parts = this.#parts.slice();
@@ -72,15 +80,26 @@ class Plates {
     this.#readingParts = false;
     if (!samePlate) {
       this.#preview = this.#settings = undefined;
+      this.#previewMembership = undefined;
       this.server?.selectPlate(plate);
     }
     void this.#readPreview();
+    this.syncVolume();
     void this.#moreParts();
     this.update?.();
   };
 
   get preview() {
     return this.#preview;
+  }
+  get fit() {
+    return this.#fit;
+  }
+  get outsideForPreview() {
+    return this.#previewMembership === this.#membership ? this.#outside : undefined;
+  }
+  get volumePendingOrOutside() {
+    return Boolean(this.#volume?.input && (!this.#fit || this.#fit.outside.length));
   }
   get selected() {
     return this.model.plates.find(({ id }) => id === this.#selected);
@@ -108,7 +127,23 @@ class Plates {
     if (!answer) return;
     this.#settings = answer.settings;
     this.#preview = answer.result;
+    this.#previewMembership = membership;
     this.update?.();
+  }
+
+  syncVolume() {
+    const plate = this.#selected;
+    if (!plate) return;
+    const check = this.model.parts.volume.check(plate, profileVolume(this.server?.choices.selected));
+    if (check === this.#volume) return;
+    this.#volume = check;
+    this.#fit = this.#outside = undefined;
+    void check.result.then((fit) => {
+      if (this.#volume !== check || !check.current()) return;
+      this.#fit = fit;
+      this.#outside = fit && new Set(fit.outside.map(({ part }) => partKey(part)));
+      this.update?.();
+    });
   }
 
   toggle(panel: Panel | "both") {
@@ -163,7 +198,14 @@ class Plates {
         ${repeat(
           this.#parts,
           (row) => (row.ref ? partKey(row.ref) : row.index),
-          (row) => partRow(row, plate, parts, warningsFor(this.model, this.ready)?.open),
+          (row) =>
+            partRow(
+              row,
+              plate,
+              parts,
+              warningsFor(this.model, this.ready)?.open,
+              row.ref && this.#outside?.has(partKey(row.ref)),
+            ),
         )}
       </ul>
       ${
@@ -245,6 +287,7 @@ class Plates {
             : nothing
         }
         <span class="slicer-page-caption">${this.ready.format.toUpperCase()} · This browser</span>${warningsFor(model, this.ready)?.shortcut()}
+        ${plate ? volumeStatus(this.#volume?.input ?? null, this.#fit) : nothing}
       </footer>`;
   }
 }

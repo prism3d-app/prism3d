@@ -1,4 +1,11 @@
+import { engineVolume, referenceVolume } from "../physical-target/reference-volume";
 import type { Profile } from "./wire";
+
+export function profileVolume(profile: Profile | undefined) {
+  if (!profile) return referenceVolume;
+  const { maker, model, nozzle_microns } = profile.target;
+  return engineVolume(model, nozzle_microns, maker);
+}
 
 /** Compare what reaches the slicer, not catalog object identity or preview capabilities. */
 export function profileKey(profile: Profile) {

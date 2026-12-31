@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { Blob as NativeBlob } from "node:buffer";
 import { writeArchive } from "@prism3d/shared/archive";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
+import type { ValidationVolume } from "../../physical-target/reference-volume";
 import { ModelReader } from "../model-reader";
 import { OpenModel } from "../open-model";
 import { partKey } from "../part-placements";
@@ -108,6 +109,41 @@ async function session(...args: Parameters<typeof project>) {
   open.plans.select("plate2", a);
   return open;
 }
+
+test("a rotated multi-leaf occurrence is checked in the destination's plate-local space", async () => {
+  const open = await session();
+  const volume: ValidationVolume = {
+    kind: "target",
+    name: "Test volume",
+    volume: {
+      outlineMm: [
+        [0, 0],
+        [300, 0],
+        [300, 30],
+        [0, 30],
+      ],
+      heightMm: 300,
+      keepOutsMm: [
+        [
+          [16.5, 22],
+          [21, 22],
+          [21, 29],
+          [16.5, 29],
+        ],
+      ],
+    },
+  };
+  try {
+    const plate1 = await open.parts.volume.check("plate1", volume).result;
+    const plate2 = await open.parts.volume.check("plate2", volume).result;
+    expect(plate1).toEqual({ outside: [], unverified: false });
+    // A component, not its build origin, reaches the synthetic exclusion.
+    expect(plate2?.outside.map(({ part }) => part.index)).toEqual([1]);
+    expect(plate2?.unverified).toBe(false);
+  } finally {
+    open.close();
+  }
+});
 
 test("switching A → B → A keeps plate-local geometry, active settings and original worker meshes separate", async () => {
   const open = new OpenModel("plates.3mf", await project());

@@ -56,6 +56,8 @@ export function serverChoice(slice: ServerSlice) {
 
 function refusal(code: string) {
   switch (code) {
+    case "outside-volume":
+      return "Slicing blocked. Move the parts inside the checked build volume and try again.";
     case "unsupported":
       return "This plate contains geometry or features that can’t be prepared for server slicing.";
     case "limit":

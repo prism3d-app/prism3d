@@ -2,7 +2,7 @@ import type { BrowserRuntime, Session } from "@prism3d/shared/runtime";
 import type { EditorPlateId } from "../open/editor-document";
 import type { OpenModel } from "../open/open-model";
 import { cancel, type JobAddress, profiles } from "./api";
-import { Choices, profileKey } from "./choices";
+import { Choices, profileKey, profileVolume } from "./choices";
 import { JobWatch } from "./job-watch";
 import { type CompletedSlice, SliceResults } from "./results";
 import * as flow from "./state";
@@ -47,7 +47,13 @@ export class ServerSlice {
   }
 
   plateScreen(plate: EditorPlateId | undefined): flow.Screen {
-    return this.#sameSession() ? this.#results.screen(plate, this.#foreground) : flow.idle;
+    if (!this.#sameSession()) return flow.idle;
+    const screen = this.#results.screen(plate, this.#foreground);
+    if (screen.status === "failed" && screen.code === "outside-volume") {
+      const profile = this.choices.selected;
+      if (!profile || !profileVolume(profile)) return flow.idle;
+    }
+    return screen;
   }
 
   selectPlate(plate: EditorPlateId | undefined) {
@@ -171,6 +177,10 @@ export class ServerSlice {
     const answer = await this.#upload
       .send(screen, operation.signal, (active) => {
         if (!current()) throw new Error("The slice no longer belongs to this session");
+        if (this.choices.selectedKey !== profileKey(screen.profile)) {
+          this.#fail(screen.editorPlate, "profile_changed");
+          throw new Error("The slice profile changed during preparation");
+        }
         this.#foreground = { ...active, status: "tracking" };
         this.#changed();
       })

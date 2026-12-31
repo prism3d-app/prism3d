@@ -27,6 +27,7 @@ const issues = [
   "material",
   "face-attribute",
   "volume",
+  "outside-volume",
   "source-settings",
   ...features,
 ] as const;

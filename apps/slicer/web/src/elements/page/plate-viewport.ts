@@ -6,11 +6,13 @@ import { unionBounds } from "../../../../../../shared/web/src/viewport/geometry"
 import { partPicker } from "../../measure/part-picker";
 import type { CopyDraft } from "../../open/model-copy";
 import type { PlatePreview } from "../../open/preview";
+import type { VolumeFit } from "../../open/volume-projection";
 import { plateLines } from "./grid";
 import { PartDrag } from "./part-drag";
 import type { PlacementControls } from "./placement-controls";
 import { PlacementGizmo } from "./placement-gizmo";
 import { PlateMeasure } from "./plate-measure";
+import { markOutside, volumeNotice } from "./volume-feedback";
 
 function rightPanel(area: HTMLElement, box: DOMRect) {
   const copy = area
@@ -36,6 +38,7 @@ export class PlateViewport {
   #renderedSelection: string | undefined;
   #renderedCorrection: Transform | undefined;
   #copy: CopyDraft | undefined;
+  #outside: ReadonlySet<string> | undefined;
   #failed = false;
 
   #sceneChanged(preview: PlatePreview | undefined) {
@@ -51,6 +54,7 @@ export class PlateViewport {
     update: () => void,
     placement?: PlacementControls,
     copy?: CopyDraft,
+    outside?: ReadonlySet<string>,
   ) {
     this.#area = area;
     this.#placement = placement;
@@ -65,6 +69,7 @@ export class PlateViewport {
     if (
       changedScene ||
       changedCopy ||
+      outside !== this.#outside ||
       selection !== this.#renderedSelection ||
       correction !== this.#renderedCorrection
     ) {
@@ -72,6 +77,7 @@ export class PlateViewport {
       this.#renderedCorrection = correction;
       this.#shown = preview;
       this.#copy = draft;
+      this.#outside = outside;
       this.#draw(this.#view, preview, changedScene, changedCopy);
     }
     this.#gizmo?.sync(placement);
@@ -159,7 +165,7 @@ export class PlateViewport {
     const draft = this.#partDrag?.draft ?? this.#gizmo?.draft;
     const bodies = this.#placement?.decorate(preview, draft) ?? preview.bodies;
     if (!this.#partDrag?.active) this.#picker = partPicker(bodies);
-    return bodies;
+    return markOutside(bodies, preview.occurrences, this.#outside);
   }
 
   #fit(view: ViewportView, preview: PlatePreview, copy: CopyDraft | undefined) {
@@ -183,11 +189,12 @@ export class PlateViewport {
     if (left !== view.insets.left || right !== view.insets.right) view.insets = { left, right };
   }
 
-  render(preview: PlatePreview | undefined, placement?: PlacementControls) {
+  render(preview: PlatePreview | undefined, placement?: PlacementControls, fit?: VolumeFit) {
     let notice = "";
     if (preview?.status === "too-large") notice = "This plate is too large to show in 3D.";
     else if (this.#failed || preview?.status === "unavailable") notice = "3D preview is unavailable.";
     return html`${this.#view ?? nothing}${this.#gizmo?.element ?? nothing}${placement?.panel() ?? nothing}
+      ${volumeNotice(fit)}
       ${notice ? html`<p class="slicer-page-preview-note" role="status" data-preview=${preview?.status ?? "unavailable"}>${notice}</p>` : nothing}`;
   }
 
@@ -223,6 +230,7 @@ export class PlateViewport {
     this.#renderedSelection = undefined;
     this.#renderedCorrection = undefined;
     this.#copy = undefined;
+    this.#outside = undefined;
     this.#failed = false;
   }
 }

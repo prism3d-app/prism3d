@@ -11,6 +11,7 @@ import { type Availability, browserPicker } from "../availability/picker";
 import type { EditorPlateId } from "../open/editor-document";
 import type { Input, Overrides } from "../open/plate-input";
 import type { PlatePlans, Selection } from "../open/plate-plans";
+import { engineVolume } from "../physical-target/reference-volume";
 
 async function digest(value: unknown) {
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(value)));
@@ -149,6 +150,7 @@ function adapter({ engine, selection, access }: Candidate, client: Client, timeo
   const { features, tools, maxInputBytes } = engine;
   return {
     selection,
+    volume: engineVolume(engine.selection.target.printer, engine.selection.target.nozzleMicrons),
     limits: { features, tools, maxInputBytes },
     settings: engine.settings,
     async validate(input: Input, overrides: Overrides, revision: AbortSignal) {

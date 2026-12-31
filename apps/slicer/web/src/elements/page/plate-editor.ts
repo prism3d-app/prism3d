@@ -114,7 +114,15 @@ export class PlateEditor {
     const plates = this.#plates;
     const { placement, copying } = this.#parts ?? {};
     if (workspace && plates)
-      this.#viewport.sync(runtime, workspace, plates.preview, this.update, placement, copying?.draft);
+      this.#viewport.sync(
+        runtime,
+        workspace,
+        plates.preview,
+        this.update,
+        placement,
+        copying?.draft,
+        plates.outsideForPreview,
+      );
     else {
       this.#viewport.disconnect();
       this.host.removeAttribute("data-moving");
@@ -153,6 +161,7 @@ export class PlateEditor {
   #serverChanged = () => {
     const plates = this.#plates;
     const slice = plates?.server;
+    plates?.syncVolume();
     this.#save.keepOnly(slice?.selectedResult, slice?.completed());
     this.#download.sync();
     if (this.host.ownerDocument.activeElement?.hasAttribute("data-dismiss-slice")) {
@@ -194,7 +203,7 @@ export class PlateEditor {
     }
     return plates && controls && parts
       ? plates.render(
-          this.#viewport.render(plates.preview, parts.placement),
+          this.#viewport.render(plates.preview, parts.placement, plates.fit),
           this.#downloadAction(),
           totals,
           controls,
@@ -223,7 +232,8 @@ export class PlateEditor {
     if (this.#plates?.hasPartEdits)
       return html`<span class="slicer-page-caption" role="status">Server slicing isn’t available for this edited plate yet.</span>`;
     return html`<button type="button" data-action="primary" data-start-slice
-      ?disabled=${!slice.choices.selected || slice.busy} @click=${() => {
+      ?disabled=${!slice.choices.selected || slice.busy || this.#plates?.volumePendingOrOutside}
+      aria-describedby="slicer-build-volume-status" @click=${() => {
         this.#focus = "[data-confirm-slice]";
         slice.confirm(plate.id);
       }}>Slice</button>`;

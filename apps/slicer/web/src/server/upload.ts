@@ -1,6 +1,7 @@
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import type { OpenModel } from "../open/open-model";
 import { submit } from "./api";
+import { profileVolume } from "./choices";
 import type { Active, Draft } from "./state";
 import { newId, type Source } from "./wire";
 
@@ -25,7 +26,7 @@ export class PlateUpload {
   }
 
   async send(draft: Draft, signal: AbortSignal, tracking: (active: Active) => void) {
-    const prepared = await this.model.preparePlate(draft.editorPlate, signal);
+    const prepared = await this.model.preparePlate(draft.editorPlate, signal, profileVolume(draft.profile));
     signal.throwIfAborted();
     if (prepared?.status !== "ready") return { status: "refused" as const, code: prepared?.status ?? "unsupported" };
     const address = { id: newId(), plate: newId() };

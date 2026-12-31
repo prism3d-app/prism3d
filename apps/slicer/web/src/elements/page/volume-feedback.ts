@@ -1,0 +1,57 @@
+import type { Vector, ViewBody } from "@prism3d/shared/viewport";
+import { html, nothing } from "lit";
+import { partKey } from "../../open/part-placements";
+import type { PlatePreview } from "../../open/preview";
+import type { VolumeFit } from "../../open/volume-projection";
+import type { ValidationVolume } from "../../physical-target/reference-volume";
+import { partName } from "./part-dialogs";
+
+function fitText(fit: VolumeFit | undefined, reference: boolean) {
+  if (fit?.outside.length) return "Slicing blocked · Outside build volume.";
+  if (!fit) return "Checking build volume…";
+  if (fit.unverified) return "Part fit could not be checked.";
+  return reference ? "Parts fit the reference volume." : "Parts fit the build volume.";
+}
+
+function statusText(input: ValidationVolume, fit: VolumeFit | undefined) {
+  const reference = input.kind === "reference";
+  const check = fitText(fit, reference);
+  return reference
+    ? html`${check} <span>Reference only</span>: ${input.name}. <span>Printer fit is unknown.</span>`
+    : html`${check} ${input.name}.`;
+}
+
+export function volumeStatus(input: ValidationVolume | null, fit: VolumeFit | undefined) {
+  return html`<span id="slicer-build-volume-status" class="slicer-page-volume-status" role="status" tabindex="0" data-volume-status
+    ?data-invalid=${Boolean(fit?.outside.length)}>${input ? statusText(input, fit) : html`<span>Printer fit is unknown.</span>`}</span>`;
+}
+
+export function volumeNotice(fit: VolumeFit | undefined) {
+  if (!fit?.outside.length) return nothing;
+  const names = fit.outside.slice(0, 3).map(({ part, name }) => partName({ index: part.index, ref: part, name }));
+  const more = fit.outside.length - names.length;
+  return html`<div class="slicer-page-volume-notice" data-volume-notice tabindex="0">
+    <strong>Outside build volume</strong> · ${names.join(", ")}${more ? ` and ${more} more` : ""}
+  </div>`;
+}
+
+// Mesh colors live in the 3D renderer's RGB space, not the CSS UI palette.
+const outsideColor: Vector = [0.96, 0.25, 0.24];
+const selectedColor: Vector = [1, 0.46, 0.39];
+
+export function markOutside(
+  bodies: readonly ViewBody[],
+  occurrences: Extract<PlatePreview, { status: "ready" }>["occurrences"],
+  outside: ReadonlySet<string> | undefined,
+) {
+  if (!outside?.size) return bodies;
+  const marked = bodies.slice();
+  for (const { part, start, end } of occurrences) {
+    if (!outside.has(partKey(part))) continue;
+    for (let i = start; i < end; i++) {
+      const body = marked[i];
+      if (body) marked[i] = { ...body, color: body.highlighted ? selectedColor : outsideColor, highlighted: false };
+    }
+  }
+  return marked;
+}
