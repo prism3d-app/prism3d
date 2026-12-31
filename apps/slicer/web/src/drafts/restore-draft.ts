@@ -17,11 +17,13 @@ const owner = { id: "projects" };
 let nextRead = 0;
 type History = { readonly exact: SavedRevision; readonly latest: boolean };
 
-function matchingRevision(files: unknown, saved: SavedRevision): History | undefined {
-  if (!isList(files)) return;
-  const file = files.find((entry) => isRecord(entry) && entry["id"] === saved.fileId);
-  if (!isRecord(file) || !isList(file["revisions"])) return;
-  const revisions = file["revisions"];
+function fileRevisions(files: unknown, id: string) {
+  if (!isList(files)) return [];
+  const file = files.find((entry) => isRecord(entry) && entry["id"] === id);
+  return isRecord(file) && isList(file["revisions"]) ? file["revisions"] : [];
+}
+
+function matchingRevision(revisions: readonly unknown[], saved: SavedRevision): History | undefined {
   const index = revisions.findIndex((entry) => isRecord(entry) && entry["id"] === saved.revisionId);
   const row = revisions[index];
   if (!isRecord(row)) return;
@@ -45,7 +47,7 @@ export async function draftRevision(access: DraftAccess, saved: SavedRevision, c
       });
       if (!response.ok) return null;
       const reply: unknown = await response.json();
-      return (isRecord(reply) && matchingRevision(reply["files"], saved)) || null;
+      return (isRecord(reply) && matchingRevision(fileRevisions(reply["files"], saved.fileId), saved)) || null;
     },
   };
   return new Promise<History | undefined>((resolve) => {
@@ -64,12 +66,22 @@ export async function draftRevision(access: DraftAccess, saved: SavedRevision, c
   });
 }
 
-async function load(access: DraftAccess, source: DraftSource, cancel: AbortSignal, exact?: SavedRevision) {
+async function load(
+  access: DraftAccess,
+  source: DraftSource,
+  cancel: AbortSignal,
+  exact?: SavedRevision,
+): Promise<Pick<IntakeSource, "file" | "library"> | undefined> {
   if (cancel.aborted) return;
   if (source instanceof Blob) return { file: source };
   const saved = exact && sameRevision(source, exact) ? exact : (await draftRevision(access, source, cancel))?.exact;
+  if (!saved) return;
+  return loadOriginal(access, saved, cancel);
+}
+
+async function loadOriginal(access: DraftAccess, saved: SavedRevision, cancel: AbortSignal) {
   const { runtime } = access;
-  if (!saved || !access.current() || cancel.aborted) return;
+  if (!access.current() || cancel.aborted) return;
   const library: LibraryModel = { runtime, session: runtime.session, saved };
   const file = await readLibraryModel(library, cancel);
   return typeof file === "string" ? undefined : { file, library };
@@ -86,20 +98,44 @@ async function parts(access: DraftAccess, draft: Draft, cancel: AbortSignal, rem
   return sources;
 }
 
+const unavailable = { status: "unavailable" } as const;
+
 /** Device data is local, while every Library source is fetched anew after resolving the exact identity. */
 export async function restoreDraft(access: DraftAccess, draft: Draft, cancel: AbortSignal, now = Date.now) {
-  if (!availableDraft(access, draft.info, now()) || cancel.aborted) return { status: "unavailable" } as const;
+  if (!availableDraft(access, draft.info, now()) || cancel.aborted) return unavailable;
   const { base } = draft.info;
-  const head = base && (await draftRevision(access, base, cancel));
-  if (base && !head) return { status: "unavailable" } as const;
-  if (head && !head.latest) return { status: "base-changed" } as const;
-  const opened = await load(access, draft.payload.source, cancel, head?.exact);
-  if (!opened || opened.file.size > MAX_DRAFT_BYTES) return { status: "unavailable" } as const;
+  if (!base) return restoreInputs(access, draft, cancel, now);
+  const head = await draftRevision(access, base, cancel);
+  if (!head) return unavailable;
+  return head.latest ? restoreInputs(access, draft, cancel, now, head.exact) : ({ status: "base-changed" } as const);
+}
+
+async function restoreInputs(
+  access: DraftAccess,
+  draft: Draft,
+  cancel: AbortSignal,
+  now: () => number,
+  base?: SavedRevision,
+) {
+  const opened = await load(access, draft.payload.source, cancel, base);
+  if (!opened || opened.file.size > MAX_DRAFT_BYTES) return unavailable;
   const sources = await parts(access, draft, cancel, MAX_DRAFT_BYTES - opened.file.size);
-  if (!sources || cancel.aborted) return { status: "unavailable" } as const;
+  if (!sources || cancel.aborted) return unavailable;
   const source = opened.library ?? new File([opened.file], draft.info.name, { type: opened.file.type });
+  return reopenToken(access, draft, source, opened.file, sources, now(), base);
+}
+
+function reopenToken(
+  access: DraftAccess,
+  draft: Draft,
+  source: Blob | LibraryModel,
+  file: Blob,
+  sources: readonly IntakeSource[],
+  now: number,
+  base?: SavedRevision,
+) {
   const { runtime } = access;
-  const current = head && { saved: head.exact, runtime, session: runtime.session };
-  const token = draftSnapshot(access, draft, source, opened.file, sources, now(), current);
-  return token ? ({ status: "ready", token, current: current?.saved } as const) : ({ status: "unavailable" } as const);
+  const current = base && { saved: base, runtime, session: runtime.session };
+  const token = draftSnapshot(access, draft, source, file, sources, now, current);
+  return token ? ({ status: "ready", token, current: base } as const) : unavailable;
 }

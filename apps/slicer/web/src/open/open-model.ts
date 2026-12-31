@@ -3,12 +3,12 @@ import type { ValidationVolume } from "../physical-target/reference-volume";
 import type { ToolpathResult } from "../toolpath/format";
 import { saveEditable } from "./editable-save";
 import {
-  admittedResume,
   bindRecoveredSession,
   capturedSnapshot,
   captureEditorSnapshot,
   type EditableSnapshot,
   openEditableDocument,
+  prepareReopen,
   type Resume,
   type Source,
 } from "./editable-snapshot";
@@ -145,14 +145,12 @@ export class OpenModel implements OpenSession {
 
   async #opened(result: Opened, file: Blob, resume?: Resume) {
     if (result.status !== "ready") return this.#show(result);
-    const admitted = this.library || resume?.scope?.base ? await admittedResume(this, resume) : resume;
+    const preparing = prepareReopen(this, resume);
+    const restored = preparing instanceof Promise ? await preparing : preparing;
     if (this.signal.aborted) return;
-    if (resume?.baseline && !admitted) return this.#show({ status: "library-unavailable" });
-    const status = admitted?.sources.length ? await this.parts.sources.restore(admitted.sources) : "ready";
-    if (this.signal.aborted) return;
-    if (status !== "ready") return this.#show({ status });
+    if (typeof restored === "string") return this.#show({ status: restored });
     this.#file = file;
-    openEditableDocument(this.#document, result, admitted);
+    openEditableDocument(this.#document, result, restored.resume);
     this.#show(result);
   }
 

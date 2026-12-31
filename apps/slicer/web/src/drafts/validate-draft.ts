@@ -1,4 +1,4 @@
-import { isList, isRecord } from "@prism3d/shared/cad/shape";
+import { type Check, isFlag, isGiven, isList, isRecord, optional, readShape } from "@prism3d/shared/cad/shape";
 import { type SavedRevision, sameRevision } from "@prism3d/shared/library";
 import type { DocumentSnapshot } from "../open/editor-document";
 import { selectionKey } from "../open/editor-plan";
@@ -7,6 +7,7 @@ import { isPartRef, isPlacement, partIndex } from "../open/part-placements";
 import { CONTROL_BYTES, validEdits } from "../open/plate-input";
 import {
   type DraftInfo,
+  type DraftPart,
   type DraftPayload,
   type DraftSource,
   localBytes,
@@ -22,51 +23,62 @@ const name = (value: unknown): value is string => typeof value === "string" && v
 const count = (value: unknown, limit: number): value is number => partIndex(value) && value > 0 && value <= limit;
 const modelName = (value: unknown): value is string =>
   name(value) && MODEL_EXTENSIONS.some((extension) => extension === fileExtension(value));
+const nullable =
+  <T>(check: Check<T>): Check<T | null> =>
+  (value): value is T | null =>
+    value === null || check(value);
+const draftVersion = (value: unknown): value is 1 => value === 1;
+const deviceBytes = (value: unknown): value is number => partIndex(value) && value <= MAX_DRAFT_BYTES;
+const plateId = (value: unknown): value is string => typeof value === "string" && /^plate[1-9]\d{0,9}$/.test(value);
+const plateName = (value: unknown): value is string => typeof value === "string" && value.length <= 256;
+const ordinal = (value: unknown): value is number => count(value, 0xffffffff);
 
 function libraryRevision(value: unknown): value is SavedRevision {
-  if (!isRecord(value)) return false;
-  const { projectId, projectTitle, fileId, revisionId, revision, fileName } = value;
-  return (
-    key(projectId) &&
-    name(projectTitle) &&
-    key(fileId) &&
-    key(revisionId) &&
-    count(revision, 0xffffffff) &&
-    modelName(fileName)
-  );
+  return readShape(value, {
+    projectId: key,
+    projectTitle: name,
+    fileId: key,
+    revisionId: key,
+    revision: ordinal,
+    fileName: modelName,
+    branchedFrom: optional(ordinal),
+  }).ok;
 }
 const isSource = (value: unknown): value is DraftSource =>
   value instanceof Blob ? value.size > 0 : libraryRevision(value);
 
 export function draftInfo(value: unknown): value is DraftInfo {
-  return (
-    isRecord(value) &&
-    value["version"] === 1 &&
-    key(value["id"]) &&
-    key(value["stamp"]) &&
-    key(value["profile"]) &&
-    modelName(value["name"]) &&
-    partIndex(value["bytes"]) &&
-    value["bytes"] <= MAX_DRAFT_BYTES &&
-    partIndex(value["editedAt"]) &&
-    (value["base"] === undefined || libraryRevision(value["base"]))
-  );
+  return readShape(value, {
+    version: draftVersion,
+    id: key,
+    stamp: key,
+    profile: key,
+    name: modelName,
+    bytes: deviceBytes,
+    editedAt: partIndex,
+    base: optional(libraryRevision),
+  }).ok;
 }
+
+const part = { id: ordinal, name: modelName, source: isSource } satisfies Record<keyof DraftPart, Check<unknown>>;
 
 function draftParts(value: unknown): value is DraftPayload["sources"] {
   if (!isList(value) || value.length > MAX_DRAFT_SOURCES) return false;
   let previous = 0;
-  for (const source of value) {
-    if (!isRecord(source) || !partIndex(source["id"]) || source["id"] <= previous) return false;
-    if (!modelName(source["name"]) || !isSource(source["source"])) return false;
-    previous = source["id"];
+  for (const entry of value) {
+    const parsed = readShape(entry, part);
+    if (!parsed.ok || parsed.value.id <= previous) return false;
+    previous = parsed.value.id;
   }
   return true;
 }
 
 const scalar = (value: unknown) =>
   typeof value === "boolean" || typeof value === "string" || (typeof value === "number" && Number.isFinite(value));
-const values = (value: unknown) => isRecord(value) && Object.values(value).every(scalar);
+const values = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  isRecord(value) && Object.values(value).every(scalar);
+const filaments = (value: unknown): value is readonly unknown[] =>
+  isList(value) && value.length <= 256 && Array.from(value).every(values);
 
 function volume(value: unknown) {
   return value === undefined || (isRecord(value) && partIndex(value["part"]) && partIndex(value["first"]));
@@ -80,9 +92,12 @@ function selection(value: unknown) {
 
 type Budget = { remaining: number };
 
-function limited(value: readonly unknown[], budget: Budget, valid: (value: unknown) => boolean) {
-  budget.remaining -= value.length;
-  return budget.remaining >= 0 && Array.from(value).every(valid);
+function limited(budget: Budget, valid: (value: unknown) => boolean): Check<readonly unknown[]> {
+  return (value): value is readonly unknown[] => {
+    if (!isList(value)) return false;
+    budget.remaining -= value.length;
+    return budget.remaining >= 0 && Array.from(value).every(valid);
+  };
 }
 
 function profile(
@@ -90,30 +105,27 @@ function profile(
   ref: (value: unknown) => boolean,
   budget: Budget,
 ): value is { distributionId: string; filaments: readonly unknown[] } {
-  if (!isRecord(value)) return false;
-  const { machine, process, filaments, local } = value;
-  return (
-    name(value["distributionId"]) &&
-    values(machine) &&
-    values(process) &&
-    isList(filaments) &&
-    filaments.length <= 256 &&
-    filaments.every(values) &&
-    isList(local) &&
-    limited(
-      local,
+  return readShape(value, {
+    distributionId: name,
+    machine: values,
+    process: values,
+    filaments,
+    local: limited(
       budget,
       (entry) => isRecord(entry) && ref(entry["ref"]) && values(entry["values"]) && volume(entry["volume"]),
-    )
-  );
+    ),
+  }).ok;
 }
+
+const selectedPlan: Check<unknown> = (value): value is unknown => !!selection(value);
+const settingsMap: Check<ReadonlyMap<unknown, unknown>> = (value): value is ReadonlyMap<unknown, unknown> =>
+  value instanceof Map && value.size <= 256;
 
 function plan(value: unknown, ref: (value: unknown) => boolean, budget: Budget) {
   if (value === null) return true;
-  if (!isRecord(value) || !validEdits(value["edits"])) return false;
-  const { selection: selected, settings } = value;
-  if (selected !== null && !selection(selected)) return false;
-  if (!(settings instanceof Map) || settings.size > 256) return false;
+  const parsed = readShape(value, { selection: nullable(selectedPlan), edits: validEdits, settings: settingsMap });
+  if (!parsed.ok) return false;
+  const { settings } = parsed.value;
   for (const [id, override] of settings) {
     if (typeof id !== "string" || !profile(override, ref, budget)) return false;
     if (!validProfileKey(id, override)) return false;
@@ -138,33 +150,23 @@ function validProfileKey(id: string, override: { distributionId: string; filamen
   }
 }
 
-function membership(value: unknown, ref: (value: unknown) => boolean, budget: Budget) {
-  if (!isRecord(value)) return false;
-  const { excluded, added, placements } = value;
-  return (
-    isList(excluded) &&
-    limited(excluded, budget, partIndex) &&
-    isList(added) &&
-    limited(added, budget, ref) &&
-    (placements === undefined ||
-      (isList(placements) && limited(placements, budget, (entry) => isPlacement(entry) && ref(entry.part))))
-  );
-}
-
 function plate(value: unknown, ref: (value: unknown) => boolean, budget: Budget) {
-  if (!isRecord(value)) return false;
-  const { id, sourceNumber, name, locked, lockedParts } = value;
-  return (
-    typeof id === "string" &&
-    /^plate[1-9]\d{0,9}$/.test(id) &&
-    (sourceNumber === null || count(sourceNumber, 0xffffffff)) &&
-    (name === null || (typeof name === "string" && name.length <= 256)) &&
-    typeof locked === "boolean" &&
-    isList(lockedParts) &&
-    limited(lockedParts, budget, ref) &&
-    membership(value["membership"], ref, budget) &&
-    plan(value["plan"], ref, budget)
-  );
+  const parsed = readShape(value, {
+    id: plateId,
+    sourceNumber: nullable(ordinal),
+    name: nullable(plateName),
+    locked: isFlag,
+    lockedParts: limited(budget, ref),
+    membership: isRecord,
+    plan: isGiven,
+  });
+  if (!parsed.ok) return false;
+  const membership = readShape(parsed.value.membership, {
+    excluded: limited(budget, partIndex),
+    added: limited(budget, ref),
+    placements: optional(limited(budget, (entry) => isPlacement(entry) && ref(entry.part))),
+  });
+  return membership.ok && plan(parsed.value.plan, ref, budget);
 }
 
 function document(value: unknown, sources: DraftPayload["sources"]): value is DocumentSnapshot {
@@ -207,15 +209,27 @@ function boundedDocument(value: unknown, sources: DraftPayload["sources"]): valu
   }
 }
 
+function validBaseline(
+  { source, sources, baseline }: Pick<DraftPayload, "source" | "sources"> & { baseline: unknown },
+  base: DraftInfo["base"],
+) {
+  if (!base) return source instanceof Blob && baseline === undefined;
+  if (!(source instanceof Blob) && sameRevision(source, base)) return baseline === undefined;
+  return boundedDocument(baseline, sources);
+}
+
 export function draftPayload(value: unknown, { base, bytes }: DraftInfo): value is DraftPayload {
-  if (!isRecord(value)) return false;
-  const { source, sources, baseline } = value;
-  if (!isSource(source) || !draftParts(sources)) return false;
-  if (!base && !(source instanceof Blob)) return false;
-  const checkpoint = !!base && (source instanceof Blob || !sameRevision(source, base));
-  if (checkpoint ? !boundedDocument(baseline, sources) : baseline !== undefined) return false;
+  const parsed = readShape(value, {
+    source: isSource,
+    sources: draftParts,
+    document: isRecord,
+    baseline: optional(isRecord),
+  });
+  if (!parsed.ok) return false;
+  const { source, sources, document } = parsed.value;
   return (
     localBytes(source) + sources.reduce((total, entry) => total + localBytes(entry.source), 0) === bytes &&
-    boundedDocument(value["document"], sources)
+    boundedDocument(document, sources) &&
+    validBaseline(parsed.value, base)
   );
 }

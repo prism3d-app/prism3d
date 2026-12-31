@@ -97,6 +97,28 @@ function fits(info: DraftInfo, entries: readonly DraftInfo[], before: DraftInfo 
   return used - (before?.bytes ?? 0) + info.bytes <= MAX_STORED_BYTES;
 }
 
+async function replace(
+  index: IDBObjectStore,
+  data: IDBObjectStore,
+  { info, payload }: Draft,
+  previous: string | undefined,
+  now: number,
+): Promise<DraftWrite> {
+  if (!draftIsCurrent(info, now)) return "stale";
+  const entries = await live(index, data, now);
+  const before = entries.find(({ id }) => id === info.id);
+  if (!replaces(info, before, previous)) return "stale";
+  if (!fits(info, entries, before)) return "full";
+  await result(data.put(payload, info.id));
+  await result(index.put(info));
+  return "saved";
+}
+
+function writeFailure(access: DraftAccess, error: unknown): DraftWrite {
+  if (!access.current() || error instanceof AccessChanged) return "stale";
+  return error instanceof DOMException && error.name === "QuotaExceededError" ? "full" : "unavailable";
+}
+
 /** Index records are read separately from geometry. No browser storage operation makes a network request. */
 export class DraftStore {
   constructor(
@@ -122,24 +144,16 @@ export class DraftStore {
     });
   }
 
-  async put(access: DraftAccess, { info, payload }: Draft, previous?: string): Promise<DraftWrite> {
+  async put(access: DraftAccess, draft: Draft, previous?: string): Promise<DraftWrite> {
     if (!access.current()) return "stale";
+    const { info, payload } = draft;
     if (info.profile !== access.profile || !draftInfo(info) || !draftPayload(payload, info)) return "unavailable";
     try {
-      return await transaction(this.factory, access, async (index, data) => {
-        const now = this.now();
-        if (!draftIsCurrent(info, now)) return "stale";
-        const entries = await live(index, data, now);
-        const before = entries.find(({ id }) => id === info.id);
-        if (!replaces(info, before, previous)) return "stale";
-        if (!fits(info, entries, before)) return "full";
-        await result(data.put(payload, info.id));
-        await result(index.put(info));
-        return "saved";
-      });
+      return await transaction(this.factory, access, (index, data) =>
+        replace(index, data, draft, previous, this.now()),
+      );
     } catch (error) {
-      if (!access.current() || error instanceof AccessChanged) return "stale";
-      return error instanceof DOMException && error.name === "QuotaExceededError" ? "full" : "unavailable";
+      return writeFailure(access, error);
     }
   }
 

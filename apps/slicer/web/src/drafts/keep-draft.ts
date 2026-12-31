@@ -78,13 +78,22 @@ class KeepDraft {
     const dirty = model.history.discard;
     const edit = model.editStamp;
     const base = access && currentLibraryRevision(model, access.runtime)?.revisionId;
-    if (this.#edit === edit && this.#dirty === dirty && this.#base === base) return;
     const first = !this.#edit;
+    if (!this.#track(edit, dirty, base)) return;
+    if (first && this.#kept) return this.#acceptOpen(dirty);
+    this.#afterChange(dirty, access);
+  };
+
+  #track(edit: object, dirty: boolean, base: string | undefined) {
+    if (this.#edit === edit && this.#dirty === dirty && this.#base === base) return false;
     if (this.#edit !== edit) this.#editedAt = Date.now();
     this.#edit = edit;
     this.#base = base;
     this.#dirty = dirty;
-    if (first && this.#kept) return this.#acceptOpen(dirty);
+    return true;
+  }
+
+  #afterChange(dirty: boolean, access: DraftAccess | undefined) {
     if (!dirty) {
       if (this.#running || this.#kept) this.#queue("clear");
       else this.#show(undefined);
@@ -92,7 +101,7 @@ class KeepDraft {
     }
     if (!access) return this.#show("temporary");
     this.#capture(access);
-  };
+  }
 
   #acceptOpen(dirty: boolean) {
     if (dirty) return this.#show("kept");

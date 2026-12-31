@@ -149,23 +149,29 @@ export class DraftRecovery {
       if (draft?.info.stamp !== reviewed.stamp) return this.#failed("That draft expired or changed in another tab.");
       const restored = await restoreDraft(access, draft, attempt.signal);
       if (!valid()) return;
-      if (restored.status === "base-changed")
-        return this.#failed(
-          "A newer Library revision exists. This draft was kept, but wasn’t applied to that revision.",
-        );
-      if (restored.status !== "ready")
-        return this.#failed("Couldn’t reopen every source for this draft. The copy was not discarded.");
-      this.#close();
-      const model = reader.reopen(restored.token);
-      draftKeeper(model)?.adopt(reviewed);
-      await model.opened;
-      if (access.current() && reader.current === model && libraryEditing(model)?.state === "locked") {
-        if (!model.ready && restored.current) reader.openLibrary(access.runtime, restored.current, true);
-        this.#failed("The Library file is held by another editor. Your draft was kept in this browser.");
-      }
+      await this.#apply(access, reader, reviewed, restored);
     } catch {
       if (valid()) this.#failed("Couldn’t reopen this draft. The copy was not discarded.");
     }
+  }
+
+  async #apply(
+    access: DraftAccess,
+    reader: ModelReader,
+    reviewed: DraftInfo,
+    restored: Awaited<ReturnType<typeof restoreDraft>>,
+  ) {
+    if (restored.status === "base-changed")
+      return this.#failed("A newer Library revision exists. This draft was kept, but wasn’t applied to that revision.");
+    if (restored.status !== "ready")
+      return this.#failed("Couldn’t reopen every source for this draft. The copy was not discarded.");
+    this.#close();
+    const model = reader.reopen(restored.token);
+    draftKeeper(model)?.adopt(reviewed);
+    await model.opened;
+    if (!access.current() || reader.current !== model || libraryEditing(model)?.state !== "locked") return;
+    if (!model.ready && restored.current) reader.openLibrary(access.runtime, restored.current, true);
+    this.#failed("The Library file is held by another editor. Your draft was kept in this browser.");
   }
 
   #failed(notice: string) {

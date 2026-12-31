@@ -1,6 +1,6 @@
 import type { OpenWork } from "@prism3d/shared/runtime";
 import type { DocumentSnapshot, EditorDocument } from "./editor-document";
-import { isLibrarySource, type LibraryModel } from "./library";
+import { isLibrarySource, type LibraryError, type LibraryModel } from "./library";
 import { followLibraryRevision, libraryEditing } from "./library-editing";
 import type { OpenModel } from "./open-model";
 import type { IntakeSource, PartSources } from "./part-sources";
@@ -31,14 +31,25 @@ export function openEditableDocument(editor: EditorDocument, { plates, document,
   editor.open(plates, resume && structuredClone(resume.document), baseline, format !== "3mf");
 }
 
-/** Recovery only reads the lock. A conflict opens the saved base, not the pending overlay. */
-export async function admittedResume(model: OpenModel, resume?: Resume) {
+type Reopened = { readonly resume?: Resume | undefined } | LibraryError | "failed";
+
+/** Ordinary device opens stay synchronous. Recovery only reads a Library lock before restoring the overlay. */
+export function prepareReopen(model: OpenModel, resume?: Resume): Reopened | Promise<Reopened> {
   const library = resume?.scope?.base ?? model.library;
-  if (!library) return resume;
+  return library ? prepareLibraryReopen(model, library, resume) : restoreParts(model, resume);
+}
+
+async function prepareLibraryReopen(model: OpenModel, library: LibraryModel, resume?: Resume): Promise<Reopened> {
   const preview = !!resume?.scope || library.readOnlyOnOpen === true;
   await followLibraryRevision(model, library.runtime, library.saved, model.editingChanged, preview);
-  if (resume?.scope && libraryEditing(model)?.state !== "preview") return undefined;
-  return resume;
+  if (model.signal.aborted) return "library-access";
+  if (resume?.scope && libraryEditing(model)?.state !== "preview") return resume.baseline ? "library-unavailable" : {};
+  return restoreParts(model, resume);
+}
+
+function restoreParts(model: OpenModel, resume?: Resume): Reopened | Promise<Reopened> {
+  if (!resume?.sources.length) return { resume };
+  return model.parts.sources.restore(resume.sources).then((status) => (status === "ready" ? { resume } : status));
 }
 
 export function rememberSnapshot(

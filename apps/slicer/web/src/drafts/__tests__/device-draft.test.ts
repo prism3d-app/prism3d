@@ -10,6 +10,7 @@ import { type FromWorker, type ToWorker, WorkerSide } from "../../open/worker-si
 import { captureDraft, DRAFT_TTL, type DraftIdentity, personalDraftAccess } from "../draft";
 import { DraftStore } from "../indexed-drafts";
 import { restoreDraft } from "../restore-draft";
+import { draftPayload } from "../validate-draft";
 
 const start = 1_780_000_000_000;
 const identity: DraftIdentity = { id: "bracket", stamp: "one", editedAt: start };
@@ -248,6 +249,49 @@ test("a damaged overlay cannot displace a valid draft", async () => {
   const invalid = { info: { ...draft.info, stamp: "invalid" }, payload: { ...draft.payload, document } };
   expect(await store.put(access, invalid, draft.info.stamp)).toBe("unavailable");
   expect(await store.list(access)).toEqual([draft.info]);
+});
+
+test("the persisted overlay validates profile identities, placements and complete part references", async () => {
+  const { draft } = await edited();
+  const [plate, second] = draft.payload.document.plates;
+  const ref = plate?.membership.added[0];
+  const [configured] = plate?.plan?.settings ?? [];
+  if (!plate?.plan || !ref || !configured || !second) throw new Error("Missing edited plate");
+  const [key, profile] = configured;
+  const membership = {
+    ...plate.membership,
+    placements: [
+      {
+        part: ref,
+        transform: [
+          [1, 0, 0],
+          [0, 1, 0],
+          [0, 0, 1],
+          [3, 0, 0],
+        ],
+      },
+    ],
+  };
+  const valid = {
+    ...plate,
+    plan: {
+      ...plate.plan,
+      settings: new Map([[key, { ...profile, local: [{ ref, values: { walls: 2 }, volume: { part: 0, first: 0 } }] }]]),
+    },
+    membership,
+  };
+  const validate = (row: unknown, sibling: unknown = second) =>
+    draftPayload({ ...draft.payload, document: { ...draft.payload.document, plates: [row, sibling] } }, draft.info);
+  expect(validate(valid)).toBe(true);
+  expect(validate({ ...valid, plan: { ...valid.plan, settings: new Map([["not JSON", profile]]) } })).toBe(false);
+  expect(
+    validate({
+      ...valid,
+      plan: { ...valid.plan, settings: new Map([[key, { ...profile, distributionId: "other" }]]) },
+    }),
+  ).toBe(false);
+  expect(validate({ ...valid, membership: { ...membership, added: [{ ...ref, source: 333 }] } })).toBe(false);
+  expect(validate(valid, valid)).toBe(false);
 });
 
 test("later edits recover against the revision actually saved, with the saved overlay as discard baseline", async () => {

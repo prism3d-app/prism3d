@@ -66,31 +66,38 @@ export type DraftCapture =
 
 const draftSource = (file: Blob, library?: LibraryModel): DraftSource => (library ? library.saved : file);
 
+function captureInputs(access: DraftAccess, model: OpenModel) {
+  const base = currentLibraryRevision(model, access.runtime);
+  const checkpoint = !!base && !sameRevision(base, model.library?.saved);
+  const snapshot = model.editableSnapshot(checkpoint);
+  return snapshot && { captured: capturedSnapshot(snapshot, access.runtime.openWork), base };
+}
+
 /** Store the document as edited, plus device bytes or an inert Library revision reference for each input. */
 export function captureDraft(access: DraftAccess, model: OpenModel, identity: DraftIdentity): DraftCapture {
   const { runtime } = access;
   if (!openedInSession(model, access.signal) || !runtime.openWork.sessions.includes(model) || !model.history.discard)
     return { status: "unavailable" };
-  const base = currentLibraryRevision(model, runtime);
-  const checkpoint = !!base && !sameRevision(base, model.library?.saved);
-  const snapshot = model.editableSnapshot(checkpoint);
-  if (!snapshot) return { status: "unavailable" };
-  const { name, source, file, document, sources, baseline } = capturedSnapshot(snapshot, runtime.openWork);
-  const original = draftSource(file, isLibrarySource(source) ? source : undefined);
+  const inputs = captureInputs(access, model);
+  if (!inputs) return { status: "unavailable" };
+  const { file, sources } = inputs.captured;
   const inputBytes = file.size + sources.reduce((sum, entry) => sum + entry.file.size, 0);
   if (inputBytes > MAX_DRAFT_BYTES || sources.length > MAX_DRAFT_SOURCES) return { status: "too-large" };
-  const bytes = localBytes(original) + sources.reduce((sum, entry) => sum + (entry.library ? 0 : entry.file.size), 0);
+  return { status: "ready", draft: record(access.profile, identity, inputs) };
+}
+
+function record(
+  profile: string,
+  identity: DraftIdentity,
+  { captured, base }: NonNullable<ReturnType<typeof captureInputs>>,
+): Draft {
+  const { name, source, file, document, sources, baseline } = captured;
+  const original = draftSource(file, isLibrarySource(source) ? source : undefined);
+  const parts = sources.map(({ id, name, file, library }) => ({ id, name, source: draftSource(file, library) }));
+  const bytes = localBytes(original) + parts.reduce((sum, part) => sum + localBytes(part.source), 0);
   return {
-    status: "ready",
-    draft: {
-      info: { ...identity, version: 1, profile: access.profile, name, bytes, ...(base && { base }) },
-      payload: {
-        source: original,
-        document,
-        sources: sources.map(({ id, name, file, library }) => ({ id, name, source: draftSource(file, library) })),
-        ...(baseline && { baseline }),
-      },
-    },
+    info: { ...identity, version: 1, profile, name, bytes, ...(base && { base }) },
+    payload: { source: original, document, sources: parts, ...(baseline && { baseline }) },
   };
 }
 
