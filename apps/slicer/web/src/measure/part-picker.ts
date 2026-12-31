@@ -7,31 +7,39 @@ import { cornerOffset } from "./mesh-triangles";
 
 type Vertex = [number, number, number];
 type TriangleBuffer = readonly [Vertex, Vertex, Vertex];
-type DepthTest = (line: SightLine, best: number, scratch: TriangleBuffer) => number | undefined;
+type MeshHit = { readonly depth: number; readonly corners: readonly number[] };
+type DepthTest = (line: SightLine, best: number, scratch: TriangleBuffer) => MeshHit | undefined;
+// Mesh vertices can meet many faces. More than this many coincident hits are too ambiguous to pick.
+export const MAX_FACE_HITS = 9;
 
-/** Pick the frontmost visible mesh in a draw snapshot, independently of Measure's topology budget. */
 export function partPicker(bodies: readonly ViewBody[]) {
+  const pick = meshPicker(bodies);
+  return (sight: Sight, at: Pick<ViewportPoint, "x" | "y">) => pick(sight, at)?.body;
+}
+
+/** The same exact, frontmost ray serves part selection and face picking. */
+export function meshPicker(bodies: readonly ViewBody[]) {
   const meshes: { readonly body: ViewBody; readonly depth: DepthTest }[] = [];
   for (const body of bodies) {
     if (body.geometry.lines || body.visible === false) continue;
     const depth = meshDepth(body);
     if (depth) meshes.push({ body, depth });
   }
-  return (sight: Sight, { x, y }: Pick<ViewportPoint, "x" | "y">): ViewBody | undefined => {
+  return (sight: Sight, { x, y }: Pick<ViewportPoint, "x" | "y">) => {
     const line = { at: sight.under(x, y), toward: sight.toward };
     const scratch: TriangleBuffer = [
       [0, 0, 0],
       [0, 0, 0],
       [0, 0, 0],
     ];
-    let front: ViewBody | undefined;
+    let front: (MeshHit & { readonly body: ViewBody; readonly tied: boolean }) | undefined;
     let best = -Infinity;
     for (const { body, depth } of meshes) {
       const hit = depth(line, best, scratch);
       // The opaque viewport draws later bodies over earlier ones at equal depth.
       if (hit === undefined) continue;
-      best = hit;
-      front = body;
+      front = { ...hit, body, tied: hit.depth === best };
+      best = hit.depth;
     }
     return front;
   };
@@ -43,12 +51,12 @@ function meshDepth({ geometry, transform }: ViewBody): DepthTest | undefined {
   const inMesh: DepthTest = (line, best, scratch) => {
     if (!reachesBox(line, mesh.bounds, best)) return;
     if (mesh.chunks.length === 1) return scan(geometry, line, best, scratch, 0, mesh.end);
-    let nearest: number | undefined;
+    let nearest: MeshHit | undefined;
     let start = 0;
     for (const box of mesh.chunks) {
       const end = Math.min(start + CHUNK_CORNERS, mesh.end);
-      const from = nearest ?? best;
-      if (reachesBox(line, box, from)) nearest = scan(geometry, line, from, scratch, start, end) ?? nearest;
+      const from = nearest?.depth ?? best;
+      if (reachesBox(line, box, from)) nearest = mergeHits(nearest, scan(geometry, line, from, scratch, start, end));
       start = end;
     }
     return nearest;
@@ -68,6 +76,13 @@ function meshDepth({ geometry, transform }: ViewBody): DepthTest | undefined {
     bounds && reachesBox(line, bounds, best) ? scan(geometry, line, best, scratch, 0, mesh.end, transform) : undefined;
 }
 
+function mergeHits(previous: MeshHit | undefined, hit: MeshHit | undefined) {
+  if (!hit) return previous;
+  return hit.depth === previous?.depth
+    ? { ...hit, corners: previous.corners.concat(hit.corners).slice(0, MAX_FACE_HITS) }
+    : hit;
+}
+
 function scan(
   { points, triangles }: Geometry,
   line: SightLine,
@@ -76,16 +91,20 @@ function scan(
   start: number,
   end: number,
   transform?: Transform,
-): number | undefined {
-  let nearest: number | undefined;
+): MeshHit | undefined {
+  let nearest = from;
+  const corners: number[] = [];
   for (let i = start; i < end; i += 3) {
     readVertex(points, cornerOffset(triangles, i), scratch[0], transform);
     readVertex(points, cornerOffset(triangles, i + 1), scratch[1], transform);
     readVertex(points, cornerOffset(triangles, i + 2), scratch[2], transform);
     const depth = intersectTriangle(line, scratch);
-    if (depth !== null && depth >= (nearest ?? from)) nearest = depth;
+    if (depth === null || depth < nearest) continue;
+    if (depth > nearest) corners.length = 0;
+    nearest = depth;
+    if (corners.length < MAX_FACE_HITS) corners.push(i);
   }
-  return nearest;
+  return corners.length ? { depth: nearest, corners } : undefined;
 }
 
 function readVertex(points: Float32Array, offset: number, out: Vertex, transform?: Transform) {

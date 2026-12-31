@@ -315,6 +315,63 @@ for (const width of [1360, 1024]) {
   });
 }
 
+test("Lay flat retires only the edited plate's slice and never uploads the original for it", async ({ page }) => {
+  let requests = 0;
+  await offerStock(page);
+  await page.route(`**${paths}`, async (route) => {
+    requests++;
+    const { id, plate } = await submitted(route, "three_mf");
+    const result = {
+      size: Buffer.byteLength(stockU1),
+      checksum: checksum(Buffer.from(stockU1)),
+      summary: {
+        format: "gcode",
+        estimates: { print_seconds: 3600, filaments: [] },
+        messages: [],
+      },
+    };
+    await route.fulfill({ json: job(id, plate, { sliced: result }) });
+  });
+  await openTwoPlates(page);
+  const slice = page.getByRole("button", { name: "Slice", exact: true });
+  const submit = page.getByRole("button", { name: "Slice on your Prism3D server" });
+  const first = page.getByRole("button", { name: "Plate 01", exact: true });
+  const second = page.getByRole("button", { name: "Plate 02", exact: true });
+  const totals = page.getByRole("region", { name: "All sliced plates" });
+  await slice.click();
+  await submit.click();
+  await expect(totals.getByText("1 of 2 plates sliced")).toBeVisible();
+  await second.click();
+  await slice.click();
+  await submit.click();
+  await expect(totals.getByText("2 of 2 plates sliced")).toBeVisible();
+  const download = page.getByRole("link", { name: "Download", exact: true });
+  await page.getByRole("button", { name: "Download", exact: true }).click();
+  const files = page.getByRole("dialog", { name: "Download sliced files" });
+  const originalSecondResult = await files.getByRole("link", { name: /^Download Plate 02/ }).getAttribute("href");
+  expect(originalSecondResult).toBeTruthy();
+  await files.getByRole("button", { name: "Cancel", exact: true }).click();
+  await first.click();
+  const view = page.locator("viewport-view");
+  const canvas = view.locator("canvas");
+  await page.getByRole("group", { name: "Part placement" }).getByRole("button", { name: "Lay flat" }).click();
+  await canvas.press("1");
+  const point = await view.evaluate((el: ViewportView) => {
+    const projected = el.sight?.place([13, 13, 4]);
+    if (!projected) throw new Error("No projection of the tetrahedron roof");
+    return { x: projected[0], y: projected[1] };
+  });
+  await canvas.click({ position: point });
+  await page.getByRole("region", { name: "Choose a flat face" }).getByRole("button", { name: "Lay flat" }).click();
+  await expect(totals.getByText("1 of 2 plates sliced")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Preview", exact: true })).toHaveCount(0);
+  await expect(slice).toHaveCount(0);
+  await expect(download).toHaveCount(0);
+  await second.click();
+  await expect(download).toHaveAttribute("href", originalSecondResult ?? "");
+  expect(requests).toBe(2);
+});
+
 test("a model can still be inspected when the server has no qualified profiles", async ({ page }) => {
   await page.route("**/api/slicer/profiles", (route) => route.fulfill({ json: [] }));
   await open(page);

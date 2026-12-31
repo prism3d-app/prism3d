@@ -11,6 +11,7 @@ import { PartDrag } from "./part-drag";
 import type { PlacementControls } from "./placement-controls";
 import { PlacementGizmo } from "./placement-gizmo";
 import { PlateMeasure } from "./plate-measure";
+import { ViewportFacePick } from "./viewport-face-pick";
 
 function rightPanel(area: HTMLElement, box: DOMRect) {
   const copy = area
@@ -27,6 +28,7 @@ export class PlateViewport {
   #measure: PlateMeasure | undefined;
   #gizmo: PlacementGizmo | undefined;
   #partDrag: PartDrag | undefined;
+  #facePick: ViewportFacePick | undefined;
   #picker: ReturnType<typeof partPicker> | undefined;
   #observer: ResizeObserver | undefined;
   #area: HTMLElement | undefined;
@@ -75,6 +77,13 @@ export class PlateViewport {
       this.#draw(this.#view, preview, changedScene, changedCopy);
     }
     this.#gizmo?.sync(placement);
+    this.#measure?.block(!!placement?.lay.face);
+    this.#facePick?.sync(placement, this.#faceScene());
+  }
+
+  #faceScene() {
+    if (this.#copy || this.#placement?.pending || this.#partDrag?.draft || this.#gizmo?.draft) return;
+    return this.#shown?.status === "ready" ? this.#shown : undefined;
   }
 
   #place(runtime: BrowserRuntime, update: () => void) {
@@ -87,6 +96,7 @@ export class PlateViewport {
         this.#view = view;
         this.#gizmo = new PlacementGizmo(view, () => this.#draw(view, this.#shown, false));
         this.#measure = new PlateMeasure(view, this.#measureChanged);
+        this.#facePick = new ViewportFacePick(view);
         this.#partDrag = new PartDrag(view, {
           hit: (sight, [x, y]) => this.#draggable(sight, x, y),
           select: (body) => this.#placement?.pick(body, false),
@@ -114,11 +124,12 @@ export class PlateViewport {
   #pick = ({ detail }: HTMLElementEventMap["viewport-click"]) => {
     const sight = this.#view?.sight;
     if (!sight || !this.#picker || this.#measure?.active || detail.count > 1) return;
+    if (this.#facePick?.pick(sight, detail)) return;
     this.#placement?.pick(this.#picker(sight, detail)?.id, detail.isShift);
   };
 
   #draggable(sight: Sight, x: number, y: number) {
-    if (this.#measure?.active) return;
+    if (this.#measure?.active || this.#placement?.lay.face) return;
     const id = this.#picker?.(sight, { x, y })?.id;
     return this.#placement?.partAt(id) ? id : undefined;
   }
@@ -136,6 +147,7 @@ export class PlateViewport {
     }
     if (event.target instanceof HTMLCanvasElement && !this.#measure?.active) {
       this.escape(event);
+      this.#facePick?.key(event);
       this.#placement?.key(event);
     }
   };
@@ -210,6 +222,8 @@ export class PlateViewport {
     this.#measure = undefined;
     this.#partDrag?.dispose();
     this.#partDrag = undefined;
+    this.#facePick?.dispose();
+    this.#facePick = undefined;
     this.#picker = undefined;
     this.#gizmo?.dispose();
     this.#gizmo = undefined;

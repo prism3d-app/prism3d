@@ -61,3 +61,30 @@ slicer-page .slicer-page-placement-handle {
 slicer-page .slicer-page-placement-handle:active {
   cursor: grabbing;
 }
+
+slicer-page .slicer-page-lay-flat-note {
+  margin: 0;
+}
+
+slicer-page .slicer-page-lay-flat-status:empty {
+  position: absolute;
+}
+
+slicer-page .slicer-page-lay-flat-refusal {
+  padding: var(--space-8);
+  border-radius: var(--radius-md);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+slicer-page .slicer-page-lay-flat-cursor {
+  position: absolute;
+  z-index: 1;
+  inline-size: 15px;
+  block-size: 15px;
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--on-scrim);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--scrim);
+  pointer-events: none;
+}
