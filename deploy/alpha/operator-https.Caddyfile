@@ -1,0 +1,10 @@
+# Example for a separate Caddy on the same machine as the product's Compose proxy.
+{
+	auto_https off
+}
+
+https://{$WORKSHOP_HTTPS_HOST:workshop.invalid} {
+	bind {$WORKSHOP_HTTPS_BIND:127.0.0.1}
+	tls {$WORKSHOP_TLS_CERT:/etc/caddy/workshop/fullchain.pem} {$WORKSHOP_TLS_KEY:/etc/caddy/workshop/privkey.pem}
+	reverse_proxy {$WORKSHOP_HTTP_UPSTREAM:127.0.0.1:8080}
+}
