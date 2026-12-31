@@ -84,8 +84,8 @@ export class PartControls {
     this.#dialog.querySelector<HTMLElement>("[autofocus]")?.focus();
   }
 
-  add(plate: Plate) {
-    return this.model.parts.accepts(plate.id)
+  add(plate: Plate | undefined) {
+    return plate && this.model.parts.accepts(plate.id)
       ? html`<button type="button" class="chip" aria-label="Add part" @click=${(event: Event) => this.#add(plate, event)}>+ Part</button>`
       : nothing;
   }

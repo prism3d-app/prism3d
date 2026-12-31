@@ -219,7 +219,7 @@ class Plates {
             (entry, index) => this.#plate(entry, controls.menu(entry, index, plates.length), parts),
           )}
           <div class="slicer-page-plate-dialog-actions">
-            ${plate ? parts.add(plate) : nothing}
+            ${parts.add(plate)}
             <button type="button" class="chip slicer-page-add-plate" aria-label="Add plate" @click=${controls.add}>+ Plate</button>
           </div>
           ${totals}

@@ -12,6 +12,10 @@ function project({ sourceNumber: plate, membership }: { sourceNumber: number | n
   return changedMembership(membership) ? { plate, membership } : { plate };
 }
 
+function needsEditedExport({ plan, membership }: { plan: unknown; membership: PartMembership }) {
+  return Boolean(plan) || changedMembership(membership);
+}
+
 /** Reads the same membership for list, viewport and submission admission. */
 export class ModelPlates {
   readonly sources: PartSources;
@@ -89,7 +93,7 @@ export class ModelPlates {
     const revision = this.document.untilEdited(id);
     if (selected?.sourceNumber == null || !revision) return { status: "unavailable" };
     // Native preparation only has the original bytes. Do not submit a stale source after editing.
-    if (selected.plan || changedMembership(selected.membership)) return { status: "unsupported" };
+    if (needsEditedExport(selected)) return { status: "unsupported" };
     const answer = await this.requests.native(selected.sourceNumber, revision, cancel);
     if (!this.ready() || cancel?.aborted) return;
     return revision.aborted ? { status: "unsupported" } : answer;
