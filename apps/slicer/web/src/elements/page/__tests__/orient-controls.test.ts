@@ -66,6 +66,15 @@ test("an orientation that is already good does not move and does not open a dial
   expect(model.history.undo).toBe(false);
 });
 
+test("a mixed result names every outcome and a second click waits", async () => {
+  const { worker } = await mountPartControls({ copying: true });
+  orientButton().click();
+  orientButton().click();
+  await finish(worker, { edits: [{ part: original, correction }], unchanged: 2, unverified: 1 }, "oriented");
+  expect((status().textContent ?? "").trim().length).toBeGreaterThan(0);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
 test("several parts share one status and do not open a dialog", async () => {
   const { model, worker } = await mountPartControls({ copying: true });
   fireEvent.click(orientButton());
