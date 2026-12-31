@@ -107,13 +107,12 @@ function rampFile(assembly: boolean) {
 const view = (page: Page) => page.locator("viewport-view");
 const canvas = (page: Page) => view(page).getByLabel("3D plate", { exact: true });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
-const picker = (page: Page) => page.getByRole("region", { name: "Choose a flat face", exact: true });
-const aim = (page: Page) => page.getByText(/^Choose a flat face on the 3D plate\./);
+const picker = (page: Page) => page.getByRole("region", { name: "Lay on Face", exact: true });
 const start = (page: Page) =>
   page.getByRole("group", { name: "Part placement" }).getByRole("button", { name: "Lay flat", exact: true });
-const confirm = (page: Page) => picker(page).getByRole("button", { name: "Lay flat", exact: true });
+const confirm = (page: Page) => picker(page).getByRole("button", { name: "Lay on face", exact: true });
 const activeConfirm = (page: Page) =>
-  picker(page).getByRole("button", { name: "Lay flat", exact: true, disabled: false });
+  picker(page).getByRole("button", { name: "Lay on face", exact: true, disabled: false });
 
 function placement(page: Page, id = RAMP_BODY) {
   return view(page).evaluate(
@@ -190,7 +189,7 @@ test("a pointer pick seats the nearest oblique roof and keeps the picked locatio
 }, info) => {
   await openRamp(page);
   await start(page).click();
-  await expect(aim(page)).toBeVisible();
+  await expect(picker(page)).toBeVisible();
   await expect(activeConfirm(page)).toHaveCount(0);
   const [x, y] = await clickRoof(page);
   await expect(confirm(page)).toBeEnabled();
@@ -211,7 +210,7 @@ test("Lay flat can select and confirm the actual roof of a dense STL", async ({ 
   await view(page).getByRole("button", { name: "Top", exact: true }).click();
   await view(page).getByRole("button", { name: "Fit", exact: true }).click();
   await start(page).click();
-  await expect(aim(page)).toBeVisible();
+  await expect(picker(page)).toBeVisible();
   await clickModel(page, [56.04, 62.07, 60.03]);
   await expect(activeConfirm(page)).toBeEnabled();
   await expect(button(page, "Undo")).toBeDisabled();
@@ -243,7 +242,7 @@ test("Lay flat moves both leaves of a locked, mirrored part on a locked plate", 
     .press("Enter");
   await expect(part).toHaveAccessibleDescription("Locked");
   await start(page).click();
-  await expect(aim(page)).toBeVisible();
+  await expect(picker(page)).toBeVisible();
   await clickRoof(page);
   await confirm(page).click();
   await expect(picker(page)).toBeHidden();
@@ -270,7 +269,8 @@ test("a face that cannot support the whole occurrence is refused, then Choose ag
   const original = await getPlacement(page);
   const leaf = await getPlacement(page, SECOND_LEAF);
   await start(page).click();
-  await expect(aim(page)).toBeVisible();
+  await expect(picker(page)).toBeVisible();
+  await picker(page).getByRole("radio", { name: "Triangular facet", exact: true }).check();
   await clickRoof(page, SECOND_LEAF);
   const retry = picker(page).getByRole("button", { name: "Choose again", exact: true });
   await expect(retry).toBeVisible();
@@ -292,7 +292,7 @@ for (const dismiss of ["Escape", "Cancel"]) {
     await openRamp(page);
     const before = await getPlacement(page);
     await start(page).click();
-    await expect(aim(page)).toBeVisible();
+    await expect(picker(page)).toBeVisible();
     await clickRoof(page);
     await expect(confirm(page)).toBeEnabled();
     if (dismiss === "Escape") await page.keyboard.press("Escape");
@@ -301,7 +301,7 @@ for (const dismiss of ["Escape", "Cancel"]) {
     await expect.poll(() => placement(page)).toEqual(before);
     await expect(button(page, "Undo")).toBeDisabled();
     await start(page).click();
-    await expect(aim(page)).toBeVisible();
+    await expect(picker(page)).toBeVisible();
     await expect(activeConfirm(page)).toHaveCount(0);
   });
 }
@@ -314,7 +314,7 @@ test("switching plates discards a staged face instead of applying it to either p
   await expect.poll(() => placement(page)).toEqual(before);
   await button(page, "Select Ramp").click();
   await start(page).click();
-  await expect(aim(page)).toBeVisible();
+  await expect(picker(page)).toBeVisible();
   await clickRoof(page);
   await expect(confirm(page)).toBeEnabled();
   const other = button(page, "Plate 02");
@@ -385,18 +385,21 @@ function cylinderFile() {
   };
 }
 
-test("the faceted surface of a curved wall shows the refusal card", async ({ page }, info) => {
+test("a faceted curved wall seats on the hull face under the pointer", async ({ page }, info) => {
   await page.getByLabel("Device file").setInputFiles(cylinderFile());
   await expect(start(page)).toBeVisible();
   await view(page).getByRole("button", { name: "Views", exact: true }).click();
   await view(page).getByRole("button", { name: "Front", exact: true }).click();
   await view(page).getByRole("button", { name: "Fit", exact: true }).click();
   await start(page).click();
+  const before = await placement(page, "stl:0");
   await clickModel(page, [34, 8, 12]);
-  await expect(picker(page).getByText("This surface is curved. Choose a flat surface instead.")).toBeVisible();
-  await expect(confirm(page)).toHaveCount(0);
+  await expect(confirm(page)).toBeEnabled();
   await expect(button(page, "Undo")).toBeDisabled();
-  await info.attach("Curved surface refused", { body: await page.screenshot(), contentType: "image/png" });
+  await info.attach("Curved wall face", { body: await page.screenshot(), contentType: "image/png" });
+  await confirm(page).click();
+  await expect(button(page, "Undo")).toBeEnabled();
+  await expect.poll(() => placement(page, "stl:0")).not.toEqual(before);
 });
 
 test("keyboard face selection creates one undo step and the redone placement survives an in-session reopen", async ({
@@ -405,7 +408,7 @@ test("keyboard face selection creates one undo step and the redone placement sur
   await openRamp(page);
   const before = await getPlacement(page);
   await start(page).press("Enter");
-  await expect(aim(page)).toBeVisible();
+  await expect(picker(page)).toBeVisible();
   // Activating the tool may focus the canvas; otherwise reach it by ordinary Tab navigation.
   for (let tabs = 0; tabs < 12 && !(await canvas(page).evaluate((element) => element.matches(":focus"))); tabs++) {
     await page.keyboard.press("Tab");

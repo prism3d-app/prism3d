@@ -118,7 +118,7 @@ async function layFlatViewport() {
   const region = within(fixture.area);
   const tool = within(region.getByRole("group", { name: "Part placement" })).getByRole("button", { name: "Lay flat" });
   const confirm = () =>
-    within(region.getByRole("region", { name: "Choose a flat face" })).getByRole("button", { name: "Lay flat" });
+    within(region.getByRole("region", { name: "Lay on Face" })).getByRole("button", { name: "Lay on face" });
   return {
     ...fixture,
     canvas,
@@ -148,14 +148,14 @@ test("Lay flat shares the viewer with Measure, shows the nearest face on aim, an
     const move = new PointerEvent("pointermove", { bubbles: true, clientX: 54, clientY: 46 });
     Object.defineProperties(move, { offsetX: { value: 54 }, offsetY: { value: 46 } });
     fireEvent(canvas, move);
-    await waitFor(() => expect(view.marks.strokes).toHaveLength(1));
+    await waitFor(() => expect(view.marks.strokes).toHaveLength(2));
     fireEvent.pointerOut(canvas);
     expect(view.marks.strokes).toHaveLength(0);
     fireEvent.keyDown(canvas, { key: "ArrowRight" });
     const cursor = view.querySelector<HTMLElement>("[data-lay-flat-cursor]");
     expect(cursor?.hidden).toBe(false);
     fireEvent(view, new CustomEvent("viewport-camera"));
-    expect(view.marks.strokes).toHaveLength(1);
+    expect(view.marks.strokes).toHaveLength(2);
 
     fireEvent.keyDown(canvas, { key: " " });
     expect(confirm().isConnected).toBe(true);
@@ -198,6 +198,41 @@ test("refusal, retry and geometry refresh keep old face actions out of history",
     fireEvent.keyDown(canvas, { key: "Escape" });
     expect(placement.lay.face).toBeUndefined();
     expect(document.activeElement).toBe(tool);
+    expect(documentModel.history.undo).toBe(false);
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+test("the mode control changes only while it has focus, and switching clears an unconfirmed pick", async () => {
+  const fixture = await layFlatViewport();
+  const { canvas, documentModel, placement, region, tool, view } = fixture;
+  try {
+    tool.click();
+    const modes = region.getByRole("radiogroup", { name: "Mode" });
+    const hull = within(modes).getByRole("radio", { name: "Convex hull" }) as HTMLInputElement;
+    const facet = () => within(modes).getByRole("radio", { name: "Triangular facet" }) as HTMLInputElement;
+    expect(hull.checked).toBe(true);
+    expect(facet().checked).toBe(false);
+    expect(region.getByRole("button", { name: "Cancel" })).toBeTruthy();
+    hull.focus();
+    expect(fireEvent.keyDown(hull, { key: "ArrowRight" })).toBe(false);
+    await waitFor(() => expect(facet().checked).toBe(true));
+    expect(placement.lay.face?.mode).toBe("triangle");
+    expect(view.querySelector<HTMLElement>("[data-lay-flat-cursor]")?.hidden).not.toBe(false);
+    fireEvent.keyDown(facet(), { key: "ArrowLeft" });
+    await waitFor(() => expect(hull.checked).toBe(true));
+    expect(placement.lay.face?.mode).toBe("hull");
+    canvas.focus();
+    fireEvent.keyDown(canvas, { key: "ArrowRight" });
+    expect(placement.lay.face?.mode).toBe("hull");
+    expect(view.querySelector<HTMLElement>("[data-lay-flat-cursor]")?.hidden).toBe(false);
+    fireEvent.keyDown(canvas, { key: " " });
+    expect(fixture.confirm().isConnected).toBe(true);
+    hull.focus();
+    fireEvent.keyDown(hull, { key: "ArrowRight" });
+    await waitFor(() => expect(placement.lay.face?.chosen).toBeUndefined());
+    expect(placement.lay.face?.mode).toBe("triangle");
     expect(documentModel.history.undo).toBe(false);
   } finally {
     fixture.cleanup();

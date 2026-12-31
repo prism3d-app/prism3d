@@ -62,6 +62,20 @@ slicer-page .slicer-page-placement-handle:active {
   cursor: grabbing;
 }
 
+slicer-page .slicer-page-lay-flat-modes {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+slicer-page .slicer-page-lay-flat-mode {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
 slicer-page .slicer-page-lay-flat-note {
   margin: 0;
 }

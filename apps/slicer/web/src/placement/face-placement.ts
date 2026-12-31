@@ -1,64 +1,71 @@
 import { type Marks, NO_MARKS, type Sight, type Vector, type ViewportPoint } from "@prism3d/shared/viewport";
-import { MAX_FACE_HITS, meshPicker } from "../measure/part-picker";
-import { planarRegion } from "../measure/planar-region";
-import { planeTopology } from "../measure/plane-topology";
+import { placeTriangle, type Segment, type Triangle, triangleAt, triangleNormal } from "../measure/mesh-triangles";
+import { meshPicker } from "../measure/part-picker";
 import type { EditorPlateId } from "../open/editor-document";
-import type { ModelPlacement, PlacementScene } from "../open/model-placement";
+import type { ModelPlacement, PlacementScene, PlacementSession } from "../open/model-placement";
 import { partKey } from "../open/part-placements";
 import type { PreviewOccurrence } from "../open/preview-selection";
+import { frontFace, type HullModel, occurrenceHull } from "./convex-hull";
 import { layFlat } from "./lay-flat";
 
 export type FacePixel = Pick<ViewportPoint, "x" | "y">;
+export type FaceMode = "hull" | "triangle";
 export const faceMessages = {
   miss: "No model face there. Choose a flat surface instead.",
-  curved: "This surface is curved. Choose a flat surface instead.",
   ambiguous: "This face could not be verified. Choose a flat surface instead.",
-  dense: "This surface is too complex to verify. Choose another face or simplify the mesh.",
   unsupported: "The part cannot rest on this face. Choose another flat surface.",
+  below: "The part can't rest on this triangle. Some of it would be below the plate.",
   unchanged: "This face is already flat on the plate.",
   stale: "The plate geometry changed. Choose a face again.",
 } as const;
 export type FaceMessage = keyof typeof faceMessages;
 
+const blue = [0.1, 0.63, 0.92] as const;
+type Hit = NonNullable<ReturnType<ReturnType<typeof meshPicker>>>;
 type Candidate = {
   readonly occurrence: PreviewOccurrence;
   readonly marks: Marks;
   readonly current: () => boolean;
   readonly commit: () => boolean;
 };
+type Seat = Candidate | FaceMessage | "empty";
 
-// Bound adjacency allocations. A dense body can still be selected by checking
-// only the triangles on the picked plane and their edge neighbors.
-const MAX_FACE_TOPOLOGY = 100_000;
-const blue = [0.1, 0.63, 0.92] as const;
-
-type Hit = NonNullable<ReturnType<ReturnType<typeof meshPicker>>>;
-function dense(body: Hit["body"]) {
-  return (body.geometry.triangles?.length ?? body.geometry.points.length / 3) > 3 * MAX_FACE_TOPOLOGY;
-}
-
-function readFace({ body, corners, tied }: Hit) {
-  if (tied || corners.length >= MAX_FACE_HITS) return;
-  const subset = dense(body) ? planeTopology(body, corners, MAX_FACE_TOPOLOGY) : { body, corners };
-  if (!subset || subset === "limit") return subset;
-  return connectedFace(subset);
-}
-
-function connectedFace({ body, corners }: Pick<Hit, "body" | "corners">) {
-  const corner = corners[0];
-  if (corner === undefined) return;
-  const patch = planarRegion(body, corner / 3);
-  return patch && corners.every((at) => patch.members.has(at / 3)) ? patch : undefined;
-}
-
-function noticeFor(reason: ReturnType<typeof layFlat>) {
+function noticeFor(reason: ReturnType<typeof layFlat>, mode: FaceMode): FaceMessage {
   if (reason.status === "unchanged") return "unchanged";
-  if (reason.status === "refused" && reason.reason === "unsupported-face") return "unsupported";
-  return "ambiguous";
+  if (reason.status !== "refused") return "ambiguous";
+  if (reason.reason === "below-plate") return mode === "triangle" ? "below" : "unsupported";
+  return reason.reason === "unsupported-face" ? "unsupported" : "ambiguous";
+}
+
+function anchorAt(sight: Sight, pixel: FacePixel, depth: number): Vector {
+  const [x, y, z] = sight.under(pixel.x, pixel.y);
+  const [dx, dy, dz] = sight.toward;
+  return [x + depth * dx, y + depth * dy, z + depth * dz];
+}
+
+function stroke(segments: readonly Segment[], width: number) {
+  const points = new Float32Array(segments.length * 6);
+  for (const [index, [a, b]] of segments.entries()) points.set([...a, ...b], index * 6);
+  return { points, color: blue, width };
+}
+
+function triangleOutline([a, b, c]: Triangle): Segment[] {
+  return [
+    [a, b],
+    [b, c],
+    [c, a],
+  ];
+}
+
+function leadTriangle(triangles: readonly Triangle[], triangle: number): readonly Triangle[] {
+  const hit = triangles[triangle];
+  return hit ? [hit, ...triangles.filter((_, index) => index !== triangle)] : triangles;
 }
 
 export class FacePlacement {
   readonly #pick;
+  readonly #hulls = new WeakMap<PreviewOccurrence, HullModel | "invalid">();
+  #mode: FaceMode = "hull";
   #aimed: { readonly key: string; readonly result: Candidate | FaceMessage } | undefined;
   #chosen: Candidate | undefined;
   message: FaceMessage | undefined;
@@ -69,6 +76,16 @@ export class FacePlacement {
     readonly scene: PlacementScene,
   ) {
     this.#pick = meshPicker(scene.bodies);
+  }
+
+  get mode() {
+    return this.#mode;
+  }
+
+  set mode(next: FaceMode) {
+    if (next === this.#mode) return;
+    this.#mode = next;
+    this.clear();
   }
 
   get marks(): Marks {
@@ -97,21 +114,25 @@ export class FacePlacement {
   aim(sight: Sight, pixel: FacePixel | undefined) {
     if (this.#chosen || this.message) return;
     const hit = pixel && this.#pick(sight, pixel);
-    // Dense topology is built on an explicit pick, not on every pointer frame.
-    if (!pixel || !hit || dense(hit.body)) {
+    if (!pixel || !hit) {
       this.#aimed = undefined;
       return;
     }
-    // Moving within one triangle does not change its eligibility. Only confirmation
-    // needs a correction computed from the exact point the person picked.
-    const key = JSON.stringify([hit.body.id, hit.corners, hit.tied]);
-    if (key !== this.#aimed?.key) this.#aimed = { key, result: this.#candidate(sight, pixel, hit) };
+    const key = `${this.#mode}:${hit.body.id}:${hit.corners.join(",")}:${hit.tied}`;
+    if (key === this.#aimed?.key) return;
+    const result = this.#candidate(sight, pixel, hit);
+    this.#aimed = result === "empty" ? undefined : { key, result };
   }
 
   choose(sight: Sight, pixel: FacePixel) {
     this.clear();
     const hit = this.#pick(sight, pixel);
-    const result = hit ? this.#candidate(sight, pixel, hit) : "miss";
+    if (!hit) {
+      this.message = "miss";
+      return;
+    }
+    const result = this.#candidate(sight, pixel, hit);
+    if (result === "empty") return;
     if (typeof result === "string") this.message = result;
     else this.#chosen = result;
   }
@@ -129,27 +150,85 @@ export class FacePlacement {
     return false;
   }
 
-  #candidate(sight: Sight, pixel: FacePixel, hit: Hit): FaceMessage | Candidate {
+  #candidate(sight: Sight, pixel: FacePixel, hit: Hit): Seat {
+    if (hit.tied) return "ambiguous";
     const at = this.scene.bodies.indexOf(hit.body);
     const occurrence = this.scene.occurrences.find(({ start, end }) => start <= at && at < end);
     if (!occurrence) return "ambiguous";
     const session = this.model.begin(this.plate, this.scene, new Set([partKey(occurrence.part)]));
     if (!session) return "stale";
-    const patch = readFace(hit);
-    if (patch === "limit") return "dense";
-    if (!patch) return "ambiguous";
-    // A tangent join between patches indicates a tessellated surface, not a supporting face.
-    if (patch.outline.some(({ sharp }) => !sharp)) return "curved";
-    const [x, y, z] = sight.under(pixel.x, pixel.y);
-    const [dx, dy, dz] = sight.toward;
-    const anchor: Vector = [x + hit.depth * dx, y + hit.depth * dy, z + hit.depth * dz];
     const bodies = this.scene.bodies.slice(occurrence.start, occurrence.end);
-    const result = layFlat({ face: patch.triangles, bodies, anchor });
-    if (result.status !== "ready") return noticeFor(result);
-    const points = new Float32Array(patch.outline.flatMap(({ ends: [a, b] }) => [...a, ...b]));
+    return this.#mode === "triangle"
+      ? this.#triangle(sight, pixel, hit, occurrence, session, bodies)
+      : this.#hullFace(sight, pixel, occurrence, session, bodies);
+  }
+
+  #triangle(
+    sight: Sight,
+    pixel: FacePixel,
+    hit: Hit,
+    occurrence: PreviewOccurrence,
+    session: PlacementSession,
+    bodies: PlacementScene["bodies"],
+  ): Seat {
+    const corner = hit.corners.length === 1 ? hit.corners[0] : undefined;
+    if (corner === undefined) return "ambiguous";
+    const triangle = placeTriangle(triangleAt(hit.body.geometry, corner), hit.body.transform);
+    if (!triangleNormal(triangle)) return "empty";
+    return this.#seat(sight, pixel, hit.depth, [triangle], triangleOutline(triangle), occurrence, session, bodies);
+  }
+
+  #hullFace(
+    sight: Sight,
+    pixel: FacePixel,
+    occurrence: PreviewOccurrence,
+    session: PlacementSession,
+    bodies: PlacementScene["bodies"],
+  ): Seat {
+    const hull = this.#hull(occurrence, bodies);
+    if (hull === "invalid") return "ambiguous";
+    const line = { at: sight.under(pixel.x, pixel.y), toward: sight.toward };
+    const picked = frontFace(hull.faces, line);
+    const face = picked && hull.faces[picked.index];
+    if (!picked || !face) return "ambiguous";
+    return this.#seat(
+      sight,
+      pixel,
+      picked.depth,
+      leadTriangle(face.triangles, picked.triangle),
+      face.outline,
+      occurrence,
+      session,
+      bodies,
+      hull.edges,
+    );
+  }
+
+  #hull(occurrence: PreviewOccurrence, bodies: PlacementScene["bodies"]) {
+    const cached = this.#hulls.get(occurrence);
+    if (cached) return cached;
+    const hull = occurrenceHull(bodies);
+    this.#hulls.set(occurrence, hull);
+    return hull;
+  }
+
+  #seat(
+    sight: Sight,
+    pixel: FacePixel,
+    depth: number,
+    triangles: readonly Triangle[],
+    outline: readonly Segment[],
+    occurrence: PreviewOccurrence,
+    session: PlacementSession,
+    bodies: PlacementScene["bodies"],
+    hullEdges?: readonly Segment[],
+  ): Candidate | FaceMessage {
+    const result = layFlat({ face: triangles, bodies, anchor: anchorAt(sight, pixel, depth) });
+    if (result.status !== "ready") return noticeFor(result, this.#mode);
+    const strokes = hullEdges?.length ? [stroke(hullEdges, 1), stroke(outline, 3)] : [stroke(outline, 3)];
     return {
       occurrence,
-      marks: { tints: [], strokes: [{ points, color: blue, width: 3 }] },
+      marks: { tints: [], strokes },
       current: session.current,
       commit: () => session.commit({ type: "lay-flat", correction: result.correction }),
     };

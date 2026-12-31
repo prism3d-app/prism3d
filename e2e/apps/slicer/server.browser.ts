@@ -362,7 +362,7 @@ test("Lay flat retires only the edited plate's slice and never uploads the origi
     return { x: projected[0], y: projected[1] };
   });
   await canvas.click({ position: point });
-  await page.getByRole("region", { name: "Choose a flat face" }).getByRole("button", { name: "Lay flat" }).click();
+  await page.getByRole("region", { name: "Lay on Face" }).getByRole("button", { name: "Lay on face" }).click();
   await expect(totals.getByText("1 of 2 plates sliced")).toBeVisible();
   await expect(page.getByRole("button", { name: "Preview", exact: true })).toHaveCount(0);
   await expect(slice).toHaveCount(0);
