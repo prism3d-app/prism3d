@@ -411,6 +411,15 @@ This tool makes a new body in one direction from the sketch plane. A depth must 
 
 The cut keeps the body's name. If it misses the body, only touches it, would remove it entirely, or would split it into several bodies, change the sketch, depth, or target and try again.
 
+## Revolve a sketch
+
+1. Choose **Revolve**, then click inside a closed sketch or choose it in the Revolve card.
+2. Choose a straight sketch or construction line in the sketch plane. To use a solid's edge instead, choose **Model edge** and pick a straight edge on the model. With the keyboard, expand its body and face under **Bodies**, then choose the edge.
+3. Drag the arc and release, or type an **Angle** such as `120 deg` and press Enter. CAD adds one **New body**; it does not change the sketch or the axis. Esc cancels the preview.
+4. Reopen the **Revolve** step to change the angle or axis. **Undo** restores the previous result in one action.
+
+The angle must be above 0° and at most 360°. The axis can touch the profile but must not cross it. If a preview cannot make a solid, change the axis or angle, or cancel to keep the last good model. This tool creates a new body only.
+
 ## Look around a model
 
 Moving the camera never changes a body or the design.

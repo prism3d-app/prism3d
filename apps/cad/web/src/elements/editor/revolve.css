@@ -1,0 +1,33 @@
+cad-editor .cad-editor-revolve-card {
+  width: min(17.375rem, calc(100% - 16rem));
+}
+
+cad-editor .cad-editor-revolve-axes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+cad-editor .cad-editor-revolve-arc {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+cad-editor .cad-editor-revolve-handle {
+  position: absolute;
+  width: 2.75rem;
+  height: 2.75rem;
+  translate: -50% -50%;
+  padding: var(--space-8);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--on-scrim);
+  cursor: grab;
+  touch-action: none;
+}
+
+cad-editor .cad-editor-revolve-handle:active {
+  cursor: grabbing;
+}

@@ -70,6 +70,19 @@ sh e2e/run-projects-standalone.sh --config owner.config.ts projects-cad-engine-c
 python3 -m tools.e2e.sandbox composed cad-engine-controls.spec.ts
 ```
 
+## CAD Revolve
+
+The [CAD browser tests](../../e2e/apps/cad/revolve.browser.ts) exercise exact angle entry and
+angular dragging in the built editor. The [installed scenario](../../e2e/cad-revolve.ts) uses
+a real sketch and construction line in Workspace and Workshop, checks an invalid angle
+without an edit, and verifies reopen, Escape, and one-step Undo. The source sketch stays in
+history. The worker tests separately check native shape and axis resolution.
+
+```sh
+sh e2e/run-projects-standalone.sh --config owner.config.ts projects-cad-revolve.owner.browser.ts
+python3 -m tools.e2e.sandbox composed cad-revolve.spec.ts
+```
+
 ## Bare-host contract
 
 The [#550](https://github.com/prism3d-app/prism3d/issues/550) fixture's checks now use shipped publications:

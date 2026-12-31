@@ -97,7 +97,7 @@ export class Picking implements ReactiveController {
 
   hostUpdated() {
     const view = this.host.querySelector<ViewportView>("viewport-view") ?? undefined;
-    if (this.host.extruding || this.host.showingEnginePreview) {
+    if (this.host.shaping || this.host.showingEnginePreview) {
       if (view && this.#marked.view) {
         view.marks = NO_MARKS;
         this.#marked = {};
@@ -182,7 +182,7 @@ export class Picking implements ReactiveController {
   };
 
   #click = ({ detail }: CustomEvent<ViewportClick>) => {
-    if (this.host.sketching || this.host.extruding) return;
+    if (this.host.sketching || this.host.shaping) return;
     const part = this.#partAt(detail);
     if (this.repair.phase) {
       this.repair.pick(part);
@@ -211,7 +211,7 @@ export class Picking implements ReactiveController {
   };
 
   #context = (event: CustomEvent<ViewportPoint>) => {
-    if (this.repair.phase || this.host.sketching || this.host.extruding) return;
+    if (this.repair.phase || this.host.sketching || this.host.shaping) return;
     const view = this.#view;
     const selection = this.#selection;
     const canvas = view?.querySelector("canvas");
@@ -226,7 +226,7 @@ export class Picking implements ReactiveController {
   };
 
   #key = (event: KeyboardEvent) => {
-    if (this.host.sketching || this.host.extruding || !isClear(event)) return;
+    if (this.host.sketching || this.host.shaping || !isClear(event)) return;
     if (this.#closeTool() || this.#clearSelection()) event.preventDefault();
   };
 
