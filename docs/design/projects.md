@@ -31,8 +31,8 @@ The [approved Workspace addresses](https://www.figma.com/design/E9YEKj0NUFqlP2XJ
 
 Library and [Discover](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=945-12116) ([phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=945-14740)) have separate titles and active links under Workspace. Do not duplicate that navigation as tabs in either page. Library search reads saved project metadata only. Discover searches the selected model sites and keeps its provider controls and recovery on its own page.
 
-Use the [Slicer opening card](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=710-138)
-with the system file picker. Show [progress and Cancel](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1390-12616)
+Use the [Slicer opening card](https://www.figma.com/design/M5ybfBmwgXVFpyKaE4ehn8?node-id=20-3101)
+with the system file picker. Show [progress and Cancel](https://www.figma.com/design/M5ybfBmwgXVFpyKaE4ehn8?node-id=20-3344)
 without an invented percentage. Use the [refusal variants](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1561-175)
 for unreadable files, STEP and CAD problems, unsupported types, worker failures and sliced files.
 Dismiss [warnings and notes](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1567-417)
@@ -94,7 +94,7 @@ For [#426](https://github.com/prism3d-app/prism3d/issues/426), use the [desktop 
 - **Search with** picks one provider. **Search in** selects community sites. Keep the query, sites and current results when the provider changes; only Search submits the new selection. Label the results with the provider that answered. Load more and retry belong to that search, even after the controls change. Don't automatically spend credits.
 - Show each distinct listing once, retaining MakerWorld profile links. Count loaded results, not a guessed total. Leave existing results visible when a later page fails.
 - [Model details](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=960-14344) uses only the selected search result. Multiple trusted pictures have Previous, Next and a count; [one](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=962-14416) stands alone; [no picture](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=960-14458) needs neither an empty box nor an error. Preserve the query, scroll and keyboard focus on close.
-- [Settings → Library](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=452-339) manages each hosted search key independently. The built-in default needs no key. Link to [Connected accounts](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=966-17978) in Settings → General for personal manufacturer and community sign-ins. When no integration is authorized, offer no sign-in action or credential field. Searching and the existing file handoff do not require a connected community account.
+- [Settings → Library](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=452-339) manages each hosted search key independently. The built-in default needs no key. Link to [Connected accounts](https://www.figma.com/design/Z7MXitaLnrxE3HT156ipxG?node-id=3-10402) in Settings → General for personal manufacturer and community sign-ins. When no integration is authorized, offer no sign-in action or credential field. Searching and the existing file handoff do not require a connected community account.
 
 **From a saved revision** starts an independent project or model. Require an exact save, not a filename or the latest revision. Distinguish a missing original from a missing project. Keep the source unchanged. Show inherited credit even when the server no longer provides a source link.
 

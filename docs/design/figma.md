@@ -1,6 +1,7 @@
 # Working in Figma
 
 Start with [which designs to use](README.md#which-designs-to-use) and the issue. Open the
+[area's own file](#how-the-files-are-organized) if it has moved, or the
 [Prism3D design index](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=474-6051)
 in the current file, not the Design Archive. Follow the issue's links to the actual
 desktop and phone frames. Check the page, section, state and incoming links, not just
@@ -8,13 +9,17 @@ the frame name. If the link is stale or two designs disagree, ask which one to u
 
 ## How the files are organized
 
-Designs are moving from one large file into one file per product area. Until an issue's
-links point at a new file, **the Prism3D Design file is still the one to build from**.
+Designs are moving from one large file into one file per product area. These have moved:
 [Prism3D · Slicer](https://www.figma.com/design/M5ybfBmwgXVFpyKaE4ehn8?node-id=9-3),
 [Prism3D · CAD](https://www.figma.com/design/0AOgMd0RY0AQcjdOnunCO8?node-id=5-5),
 [Prism3D · Settings](https://www.figma.com/design/Z7MXitaLnrxE3HT156ipxG?node-id=0-1),
 [Prism3D · Automations & devices](https://www.figma.com/design/MAiRrfrQp2MLPBEcNGhAsO?node-id=0-1) and
-[Prism3D · Sign-in & people](https://www.figma.com/design/dgyTjVxnIN3QneyLD4AjOM?node-id=1-22) have moved.
+[Prism3D · Sign-in & people](https://www.figma.com/design/dgyTjVxnIN3QneyLD4AjOM?node-id=1-22).
+
+Build these areas from the new file, even if an issue still links to the old one. If the new
+file is missing a state the old one shows, say so on
+[#1954](https://github.com/prism3d-app/prism3d/issues/1954). Everything else is still built
+from **Prism3D Design**.
 
 | Level | What it holds |
 | --- | --- |

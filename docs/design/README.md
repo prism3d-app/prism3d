@@ -8,7 +8,7 @@ Start with the [Prism3D design index](https://www.figma.com/design/E9YEKj0NUFqlP
 
 Do not implement from **Prism3D — Design Archive**, reference or superseded pages, or hidden earlier layouts. Proposals and explorations need explicit approval. If an issue links to an old design or the intended frame is unclear, ask which current design to follow.
 
-Designs are moving into [one file per product area](figma.md#how-the-files-are-organized). Keep following the issue's links until they point at the new file.
+Designs are moving into [one file per product area](figma.md#how-the-files-are-organized). For an area that has moved, build from its new file even if an issue still links to the old one. For the rest, follow the issue's links.
 
 Rebuilding a screen from [Lit elements](../adr/0008-frontend-composition.md#the-element-contract) without changing what people see or do needs no Figma work. Take changes to navigation, appearance or behavior to the dedicated Figma thread first. See [Working in Figma](figma.md) for how to review, edit and hand off a design.
 
@@ -31,7 +31,7 @@ Only external text links (`external-link`) are underlined and marked ↗. Use ac
 a visit and ink on hover or focus. Let long addresses break. Give both links and chips a 2 px
 accent keyboard focus ring with 2 px clearance.
 
-The workshop keeps navigation in view while pages scroll. The [expanded sidebar and icon rail](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=797-698) show the same primary destinations in the same order and keep the mark at the top. The width button stays at the bottom even in a [short window](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=797-701), where the middle can scroll independently. Rail links and the expand button keep their accessible names and show labels on hover or keyboard focus. Below the divider, the [expanded sidebar](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1201-1402) shows About Prism3D (About Filament in standalone Filament) with the GitHub icon on its right, then Help, then [Automations](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1519-684706) for Admins, then Settings, then [Sign out](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1359-883), then the [theme](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=278-49). The About row is 44px high, with a 2px gap before the 40px Help row. To reach Help, Automations, Settings, Sign out or the theme from the rail, expand it first.
+The workshop keeps navigation in view while pages scroll. The [expanded sidebar and icon rail](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=797-698) show the same primary destinations in the same order and keep the mark at the top. The width button stays at the bottom even in a [short window](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=797-701), where the middle can scroll independently. Rail links and the expand button keep their accessible names and show labels on hover or keyboard focus. Below the divider, the [expanded sidebar](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1201-1402) shows About Prism3D (About Filament in standalone Filament) with the GitHub icon on its right, then Help, then [Automations](https://www.figma.com/design/MAiRrfrQp2MLPBEcNGhAsO?node-id=3-818) for Admins, then Settings, then [Sign out](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1359-883), then the [theme](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=278-49). The About row is 44px high, with a 2px gap before the 40px Help row. To reach Help, Automations, Settings, Sign out or the theme from the rail, expand it first.
 
 A design that stays open while the person is in another destination has [one link after the main destinations](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1368-3976), with its name and state. Compare the active child, not its group: Library shows the link to CAD even with Workspace closed, and CAD itself does not show it. The shortcut is never shown as selected. The [rail](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1368-5088) shows its icon, and its full label on hover or keyboard focus. A [phone-width window](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1369-4771) shows a status pinned under the header instead, without a link. An agent that [stopped on an error](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1368-4194) uses the danger colors in all three.
 
@@ -170,16 +170,16 @@ view or action contacts equipment or blocks, delays or pauses a print.
 
 Settings opens at `/settings`. CAD and Slicer are their own apps, in Workspace by Prism3D and the full bundle. Neither is offered at phone screen size. Compose the tools from small elements, not iframe panels. Slicer has one plate editor and preview. Show the chosen engine separately from where it runs. Default to this device; explain what will be uploaded before a person chooses an optional server job ([ADR 0034](../adr/0034-slicing.md)). WebAssembly runs the browser engines, not the pages ([ADR 0008](../adr/0008-frontend-composition.md#one-slicer-interface-two-execution-locations)).
 
-In [Settings](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=451-365), `/settings` opens **General** (sign-in, people, Home Assistant, and network). The Sign-in card shows local Admins the configured providers, not a switch. Settings has no Sign out button and no Appearance card: [both are in the sidebar](#the-screen). **Printers** (`/settings?category=printers`) holds [Default view and Cameras view](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=844-37851) for the signed-in profile. Cameras starts with all open tiles live and shows printers without cameras. In **A set number**, the default is two live feeds (including any floating feed), allocated in display order; the rest refresh snapshots every ten seconds by default. **Paused until played** opens a feed only after Play or Float. **Filament** (`/settings?category=filament`) holds Filament API clients and Spoolman access. **Library** (`/settings?category=projects`) holds storage, Discover, and **Project configuration** for [revision policy editing](projects.md#revision-policies). Omit a category with no available sections. Mark browser, workshop, and profile settings where they appear; changing the category neither saves nor discards an open editor. Reload and sign-in returns keep the requested category.
+In [Settings](https://www.figma.com/design/Z7MXitaLnrxE3HT156ipxG?node-id=5-1853), `/settings` opens **General** (sign-in, people, Home Assistant, and network). The Sign-in card shows local Admins the configured providers, not a switch. Settings has no Sign out button and no Appearance card: [both are in the sidebar](#the-screen). **Printers** (`/settings?category=printers`) holds [Default view and Cameras view](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=844-37851) for the signed-in profile. Cameras starts with all open tiles live and shows printers without cameras. In **A set number**, the default is two live feeds (including any floating feed), allocated in display order; the rest refresh snapshots every ten seconds by default. **Paused until played** opens a feed only after Play or Float. **Filament** (`/settings?category=filament`) holds Filament API clients and Spoolman access. **Library** (`/settings?category=projects`) holds storage, Discover, and **Project configuration** for [revision policy editing](projects.md#revision-policies). Omit a category with no available sections. Mark browser, workshop, and profile settings where they appear; changing the category neither saves nor discards an open editor. Reload and sign-in returns keep the requested category.
 
 **Maximum frame rate** in the Cameras view card limits each live feed for that profile across Cards, Compact, Cameras and floating playback. Original is the default. Lower limits don't change the snapshot interval or anyone else's feed. Explain that limited RTSP and WebRTC playback uses only key frames.
 
 The [Streaming overlays workflow](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1120-27146) is a workshop-level Admin tool under Printers. Use the same artwork in preview and the OBS source, with transparent graphics when camera video is off. Keep the file name off by default. Confirm the scope and expiry before creating the link, show its URL once, and keep revocation available separately under **Overlay tokens**.
 
-**Storage** (`/settings?category=storage`) is the [installation-wide catalog](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1150-4794)
-([phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1150-4963)).
+**Storage** (`/settings?category=storage`) is the [installation-wide catalog](https://www.figma.com/design/Z7MXitaLnrxE3HT156ipxG?node-id=3-5606)
+([phone](https://www.figma.com/design/Z7MXitaLnrxE3HT156ipxG?node-id=5-2909)).
 Only Admins can see destinations, check access or edit quotas, warnings and policies.
-Keep the [new-content suggestion](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1309-49667)
+Keep the [new-content suggestion](https://www.figma.com/design/Z7MXitaLnrxE3HT156ipxG?node-id=3-6536)
 distinct from the default for new projects. Show unavailable storage separately from low space.
 Review a reusable rule without private content. A writer reviews and approves a
 whole project in Library ([desktop](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1311-15842)
@@ -191,29 +191,27 @@ insets and place each card below the shorter of two columns. On narrow pages, us
 and stack the cards in reading order. Keep the same reading and keyboard order at either width.
 
 Leave 12 px between groups: title and scope, description, optional **Learn more**, fields with
-hints, then wrapping actions. As in [Home Assistant](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=562-6850),
+hints, then wrapping actions. As in [Home Assistant](https://www.figma.com/design/Z7MXitaLnrxE3HT156ipxG?node-id=3-940),
 keep setup, checking, errors, the saved summary and editing on the same surface. An embedded
 form adds no background, border, shadow or second inset. Keep field outlines, focus and feedback visible.
 
-In General, put [Release updates](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/?node-id=1283-32508)
-([phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/?node-id=1283-35794)) after Network.
+In General, put [Release updates](https://www.figma.com/design/Z7MXitaLnrxE3HT156ipxG?node-id=3-11427) after Network.
 Leave About and the installed-version line unchanged. Only a local Admin can turn on manual
-checks. Show [consent](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/?node-id=1283-32866)
+checks. Show [consent](https://www.figma.com/design/Z7MXitaLnrxE3HT156ipxG?node-id=3-11444)
 inside the card, with the switch still off. Explain that GitHub sees the server's network
 address but receives no workshop data, credentials, installed product, channel or version.
 Turning on does not check. Only **Check now**, **Check again** or **Try again** may request
 public release metadata. A User sees a disabled control, never the result. In a Home
 Assistant App, defer to Supervisor.
 
-Show a [newer release](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/?node-id=1283-34338)
-([phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/?node-id=1283-37384)) only for
+Show a [newer release](https://www.figma.com/design/Z7MXitaLnrxE3HT156ipxG?node-id=3-11552) only for
 the installed product and channel. Link its release notes and show backup, migration and
 fresh-install requirements. Treat the Workshop as one unit. Do not offer software downloads,
 installation or restart actions. Show the last successful check time and mark results stale
 after seven days, without refreshing in the background. A failed check is not evidence of
 being up to date. Keep Help usable offline. Turning off removes the stored result.
 
-Home Assistant and Discover search use the [saved connection pattern](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=873-13794). Test and save a new connection before storing it. Show status and actions, never a form, for a saved connection. While connected, leave out the address and secret details; keep the provider name. In Edit, use an explicit Replace action to open a blank secret field. Cancel and failed draft tests leave the saved connection unchanged. A confirmed removal returns the card to setup.
+Home Assistant and Discover search use the [saved connection pattern](https://www.figma.com/design/Z7MXitaLnrxE3HT156ipxG?node-id=3-940). Test and save a new connection before storing it. Show status and actions, never a form, for a saved connection. While connected, leave out the address and secret details; keep the provider name. In Edit, use an explicit Replace action to open a blank secret field. Cancel and failed draft tests leave the saved connection unchanged. A confirmed removal returns the card to setup.
 
 Home Assistant shows Connected, Disconnected, or Not connected in words beside the status icon. Disconnected means Prism3D is trying again; Try now makes an immediate check. Not connected means the saved check was refused or failed and the operator should check the settings. Show the address and that the token was saved (never the token itself) only when they help diagnose a failure.
 
