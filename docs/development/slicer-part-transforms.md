@@ -1,0 +1,67 @@
+# Slicer part transforms
+
+[#1900](https://github.com/prism3d-app/prism3d/issues/1900) supplies the geometry for
+[#1140](https://github.com/prism3d-app/prism3d/issues/1140):
+[Move placement](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1420-140467),
+[Rotate](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1420-141986),
+[Rotate several parts](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1420-148084),
+[Scale evenly](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1420-143505)
+and [Scale per axis](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1420-145028).
+It does not add any controls.
+
+## Inputs and outcomes
+
+[`transformSelection`](../../apps/slicer/web/src/placement/transform-selection.ts) takes
+an ordered selection from **one active plate**. Each occurrence supplies its current affine
+placement and its **already placed**, axis-aligned min/max bounds in plate-local millimetres.
+Use the same plate frame for both; for an imported multi-plate 3MF, account for the plate
+origin once at the adapter, as in the [viewport projection](shared-viewport.md#model-ownership).
+An untransformed draw body must be supplied an explicit identity placement.
+
+| Edit | Input in X, Y, Z order |
+| --- | --- |
+| `translate` | Signed `deltaMm` from the starting placement, each component in ±10,000,000 mm. |
+| `rotate` | Signed `degrees` relative to the starting placement, each component in ±360°. |
+| `scale` | Positive `factors` relative to the starting placement, each in [0.000001, 1,000,000]. Uniform scaling repeats the factor on every axis. |
+
+Success (`ready`) returns one shared viewport `Transform` per input, in the same order:
+three linear columns followed by the translation. This is the same affine convention as the
+four successive rows of a 3MF placement; no transform is decomposed into separate part angles
+or scale values. A refusal returns no transforms and never changes the input.
+
+| Refusal | Meaning |
+| --- | --- |
+| `empty-selection` | There were no occurrences. |
+| `invalid-edit` | An edit value is non-finite or outside the edit's range. |
+| `invalid-bounds` | An input box has reversed extrema or coordinates outside the finite numeric envelope. |
+| `invalid-transform` | An input placement is singular, non-finite or outside the numeric envelope. |
+| `invalid-result` | The composed placement no longer fits the numeric envelope, loses its original handedness, or moves an occurrence's bound beyond the envelope. |
+
+An occurrence-specific refusal carries its zero-based input `index`. The numeric envelope is
+±10,000,000 mm for coordinates and ±10,000,000 for linear coefficients, following the
+3MF reader's numeric limits. Output bounds are checked conservatively using the transformed
+corners of each supplied plate-local box. These checks are not build-volume validation;
+flat bounds and parts above, below, or outside a physical bed are not inherently invalid.
+
+## Pivot, axes and composition
+
+The pivot is the center of the union of the supplied bounds, on all three axes, computed once
+from the starting selection. It is not the average of the individual part centers or origins.
+Axes are fixed to the right-handed, Z-up plate, not the camera or each part. Positive angles
+follow the right-hand rule; a multi-axis edit applies X, then Y, then Z about those same plate
+axes. For example, +90° about Z turns +X toward +Y. Translation adds a common plate-space
+displacement. Rotation and scale move each existing plate-space point relative to the common
+pivot, so their edit is composed **after** the occurrence's existing placement. There is no
+drop-to-bed correction. Per-axis scale of an already rotated part can produce a non-orthogonal
+basis; the affine result keeps it instead of rounding it to a different placement.
+
+## Integration
+
+The parent editor resolves the selected occurrences and their current bounds, retaining the
+IDs in the same order. It converts typed positions to deltas and percentages to factors
+relative to the same starting snapshot used by the gesture. On success it can preview or
+submit the complete set of replacements as one command through the existing
+[document history](3mf-round-trip.md#editable-document-identity-and-history).
+On refusal it submits nothing. Recompute placed bounds from the committed geometry before
+starting a new edit. Selection, copy and ID allocation, slice invalidation, save/reopen and
+physical build-volume checks stay with the editor; the geometry module owns none of them.
