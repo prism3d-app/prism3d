@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
+import { BrowserRuntime } from "@prism3d/shared/runtime";
 import { bodyId } from "@prism3d/shared/viewport";
+import { ViewportView } from "@prism3d/shared/viewport-view";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { OtherEngine, slotted, types } from "../../../build/__tests__/steps";
 import { LocalWorker } from "../../../open/__tests__/workers";
@@ -8,6 +10,7 @@ import { element } from "../editor";
 import type { Comparison, EngineComparison, Report } from "../engine-comparison";
 
 customElements.get("cad-editor") ?? customElements.define("cad-editor", element);
+customElements.get("viewport-view") ?? customElements.define("viewport-view", ViewportView);
 afterEach(() => document.body.replaceChildren());
 
 const adopted = { id: "base@1", title: "Fixture base 1" };
@@ -57,6 +60,11 @@ async function open(compare?: EngineComparison["compare"]) {
       }),
   );
   const editor = new element();
+  const viewport = new ViewportView();
+  editor.runtime = new BrowserRuntime({
+    installed: [{ id: "host", apiBase: "/api/" }],
+    placeElement: async () => viewport,
+  });
   const grant = new AbortController();
   if (compare) {
     editor.engineComparison = {
@@ -83,7 +91,7 @@ async function open(compare?: EngineComparison["compare"]) {
     fireEvent.click(view.getByRole("button", { name: candidate.title }));
     await editor.updateComplete;
   };
-  return { editor, design, grant, view, more, engines };
+  return { editor, design, grant, view, more, engines, viewport };
 }
 
 test("ordinary CAD exposes no engines menu item", async () => {
@@ -94,7 +102,7 @@ test("ordinary CAD exposes no engines menu item", async () => {
 
 test("a compatible result previews independently and requires one explicit edit", async () => {
   let adoptedCount = 0;
-  const { editor, design, view, more, engines } = await open(async (design) =>
+  const { editor, design, view, more, engines, viewport } = await open(async (design) =>
     compared(true, async () => {
       adoptedCount += 1;
       return design.run({ type: "parameter.change", parameter: "p_slot", value: "20 mm" });
@@ -105,9 +113,16 @@ test("a compatible result previews independently and requires one explicit edit"
   const use = await view.findByRole("button", { name: "Use new engine" });
   expect(design.shown.state.number).toBe(before);
   expect(editor.viewBodies).toEqual(preview);
+  const panel = view.getByRole("complementary", { name: "Compare engines" });
+  Object.defineProperty(panel, "offsetWidth", { value: 200 });
+  editor.requestUpdate();
+  await editor.updateComplete;
+  expect(viewport.bodies).toEqual(preview);
+  expect(viewport.insets.right).toBe(200);
   fireEvent.click(view.getByRole("button", { name: "Current" }));
   await editor.updateComplete;
   expect(editor.showingEnginePreview).toBe(false);
+  expect(viewport.bodies.filter(({ geometry }) => !geometry.lines)).toEqual(design.drawing.bodies);
   fireEvent.keyDown(view.getByRole("button", { name: "Current" }), { key: "ArrowRight" });
   await editor.updateComplete;
   expect(editor.showingEnginePreview).toBe(true);
@@ -116,6 +131,7 @@ test("a compatible result previews independently and requires one explicit edit"
   expect(design.shown.state.number).toBe(before + 1);
   expect(document.activeElement).toBe(more);
   expect(adoptedCount).toBe(1);
+  expect(viewport.insets.right).toBeUndefined();
   design.close();
 });
 

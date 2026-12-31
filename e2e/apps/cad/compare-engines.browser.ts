@@ -39,7 +39,7 @@ test("the fixture comparison panel preserves the design and restores focus when 
   const panel = page.getByRole("complementary", { name: "Compare engines" });
   await expect(panel.getByRole("heading")).toBeFocused();
   await panel.getByRole("button", { name: "New", exact: true }).press("ArrowLeft");
-  await expect(panel.getByRole("button", { name: "Current" })).toHaveAttribute("aria-pressed", "true");
+  await expect(panel.getByRole("button", { name: "Current", exact: true })).toHaveAttribute("aria-pressed", "true");
   await panel.getByRole("button", { name: "Keep current" }).press("Enter");
   await expect(panel).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Engines", exact: true })).toBeFocused();
