@@ -1,5 +1,5 @@
 import type { BodyId, Transform, Vector, ViewBody } from "@prism3d/shared/viewport";
-import { html, nothing } from "lit";
+import { type html, nothing } from "lit";
 import type { EditorPlateId } from "../../open/editor-document";
 import type { ModelPlacement, PlacementScene } from "../../open/model-placement";
 import type { PartRef } from "../../open/part-membership";
@@ -8,12 +8,19 @@ import type { PlatePreview } from "../../open/preview";
 import type { PreviewOccurrence } from "../../open/preview-selection";
 import type { Item } from "../../open/worker-side";
 import { composePlacement, correctedBounds } from "../../placement/affine";
+import { LayFlatTool, layFlatShortcut } from "./lay-flat-tool";
 import { partName } from "./part-dialogs";
-import { placementInspector } from "./placement-inspector";
-import { placementToolbar, selectionButton, selectionSummary, type Tool } from "./placement-selection-view";
+import {
+  placementPanel,
+  placementToolbar,
+  selectionButton,
+  selectionSummary,
+  type Tool,
+} from "./placement-selection-view";
 import {
   decorateSelection,
   directMove,
+  keepSelected,
   nudgeSelection,
   type PlacementAxis,
   PlacementState,
@@ -22,7 +29,12 @@ import {
 import "./placement-overlay.css";
 
 export class PlacementControls {
+  readonly lay: LayFlatTool;
   readonly #keys = new Set<string>();
+  #selectOnly = (part: PartRef) => {
+    this.#keys.clear();
+    this.#keys.add(partKey(part));
+  };
   #plate: EditorPlateId | undefined;
   #scene: PlacementScene | undefined;
   #mode: Tool = "select";
@@ -40,29 +52,26 @@ export class PlacementControls {
   constructor(
     private readonly model: ModelPlacement,
     private readonly update: () => void,
-  ) {}
+  ) {
+    this.lay = new LayFlatTool(model, update, this.#selectOnly, this.close);
+  }
 
   sync(plate: EditorPlateId | undefined, preview: PlatePreview | undefined) {
     if (this.#plate !== plate) this.#clear();
     this.#plate = plate;
     this.#scene = preview?.status === "ready" ? preview : undefined;
-    this.#syncPending();
-    if (!this.#scene) return;
-    const available = new Set(this.#scene.occurrences.map(({ part }) => partKey(part)));
-    const selected = this.#keys.size;
-    for (const key of this.#keys) if (!available.has(key)) this.#keys.delete(key);
-    if (selected && !this.#keys.size) this.#clear();
+    this.#pending = this.#activePending;
+    if (this.#mode === "lay-flat") this.lay.sync(this.#ready);
+    if (!this.#scene || !this.#keys.size) return;
+    keepSelected(this.#keys, this.#scene.occurrences);
+    if (!this.#keys.size) this.#clear();
   }
 
   #clear() {
     this.#keys.clear();
     this.#mode = "select";
     this.#state = this.#opener = this.#pending = undefined;
-  }
-
-  #syncPending() {
-    const pending = this.#pending;
-    if (pending && (pending.scene !== this.#scene || !pending.state.current)) this.#pending = undefined;
+    this.lay.reset();
   }
 
   get #ready() {
@@ -86,7 +95,7 @@ export class PlacementControls {
   get state() {
     if (this.#state?.current) return this.#state;
     const ready = this.#ready;
-    if (!ready || this.#mode === "select") return undefined;
+    if (!ready || this.#mode === "select" || this.#mode === "lay-flat") return undefined;
     this.#state = PlacementState.open(this.model, ready.plate, ready.scene, this.#selected, this.#mode);
     return this.#state;
   }
@@ -99,8 +108,12 @@ export class PlacementControls {
     return correctedBounds(selectionBounds(this.#selected) ?? null, this.pending) ?? undefined;
   }
 
+  get #activePending() {
+    const pending = this.#pending;
+    return pending?.scene === this.#scene && pending?.state.current ? pending : undefined;
+  }
   get pending() {
-    return this.#pending?.state.current ? this.#pending.transform : undefined;
+    return this.#activePending?.transform;
   }
 
   #choose(part: PartRef | undefined, append: boolean) {
@@ -108,6 +121,7 @@ export class PlacementControls {
     if (!append) this.#keys.clear();
     if (key) this.#keys.has(key) ? this.#keys.delete(key) : this.#keys.add(key);
     this.#state = this.#pending = undefined;
+    this.lay.clear();
     this.update();
   }
   copy(plate: EditorPlateId, part?: PartRef) {
@@ -153,39 +167,30 @@ export class PlacementControls {
 
   tools(duplicate?: ReturnType<typeof html>) {
     if (!this.#scene?.occurrences.length) return nothing;
-    return placementToolbar(this.#mode, (tool, event) => this.#tool(tool, event), duplicate);
+    const mode = this.lay.face?.message ? "select" : this.#mode;
+    return placementToolbar(mode, (tool, event) => this.#tool(tool, event), duplicate);
   }
 
   panel() {
-    const summary = this.summary;
-    if (!summary && this.#mode !== "select" && this.#scene?.occurrences.length) {
-      return html`<div class="slicer-page-placement-overlay">
-        <p class="slicer-page-notice" role="status">Select a part to ${this.#mode}.</p>
-      </div>`;
-    }
-    const state = this.state;
-    if (!summary || !state) return nothing;
-    const view = { ...summary, values: state.values };
-    return html`<div class="slicer-page-placement-overlay">${placementInspector(
-      state.mode === "scale"
-        ? { ...view, mode: state.mode, dimensionsMm: state.dimensionsMm, uniform: state.uniform }
-        : { ...view, mode: state.mode },
-      this,
-    )}</div>`;
+    if (this.#mode === "lay-flat") return this.lay.panel();
+    return placementPanel(this.#mode, this.summary, this.state, !!this.#scene?.occurrences.length, this);
   }
 
   #tool(tool: Tool, event: Event) {
     this.#mode = tool;
+    this.lay.reset();
     const sole = this.#sole;
     if (tool !== "select" && !this.#keys.size && sole) this.#keys.add(partKey(sole));
     this.#opener = event.currentTarget instanceof HTMLElement ? event.currentTarget : undefined;
     this.#state = undefined;
+    if (tool === "lay-flat") this.lay.sync(this.#ready);
     this.update();
   }
 
   close = () => {
     this.#mode = "select";
     this.#state = undefined;
+    this.lay.reset();
     this.#opener?.focus();
     this.#opener = undefined;
     this.update();
@@ -198,6 +203,7 @@ export class PlacementControls {
       event.preventDefault();
       return true;
     }
+    if (layFlatShortcut(event)) return true;
     return this.#mode === "move" && nudgeSelection(event, this.state, this.commitGesture);
   }
 

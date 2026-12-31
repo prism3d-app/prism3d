@@ -2,8 +2,12 @@
 
 [#1914](https://github.com/prism3d-app/prism3d/issues/1914) implements the
 geometry behind [Lay flat](https://www.figma.com/design/M5ybfBmwgXVFpyKaE4ehn8?node-id=23-2825).
-It does not expose a control or commit a document edit. That integration is
-part of [#1871](https://github.com/prism3d-app/prism3d/issues/1871).
+[#1917](https://github.com/prism3d-app/prism3d/issues/1917) connects it to the
+shared Slicer viewport and the existing placement history. The nearest drawn
+mesh occludes the others, even if its face is refused. The pick highlights a
+connected planar patch, not an individual tessellation triangle or a face
+inferred from the bounds. To keep mesh adjacency bounded, very dense leaves
+may occlude a face but are not eligible to be picked themselves.
 
 [`layFlat`](../../apps/slicer/web/src/placement/lay-flat.ts) takes one pick
 in the active plate's coordinates: the triangles of the selected face and
@@ -25,7 +29,8 @@ The result is one plate-space correction for the entire occurrence. Rotate
 the inward direction to +Z with the shortest turn; when exactly opposite,
 use a half-turn about plate X. Translate so the picked point keeps its X
 and Y and lands at Z=0. This keeps all leaf relationships intact. The
-editor can compose the correction after the existing placement in one
-undoable command, or do nothing on a refusal or already-seated result.
-Automatic orientation, lock gating, physical build-volume checks, and
-durable Library serialization are separate from this calculation.
+editor composes the correction after the existing placement in one undoable
+command. Changing geometry before confirmation, canceling, refusal, and an
+already-seated result do not enter history. This manual tool does not consult
+plate or part locks. Automatic orientation, physical build-volume checks, and
+durable Library serialization are separate.

@@ -21,7 +21,8 @@ export interface SelectedOccurrence {
 export type PlateTransformEdit =
   | { readonly type: "translate"; readonly deltaMm: Vector }
   | { readonly type: "rotate"; readonly degrees: Vector }
-  | { readonly type: "scale"; readonly factors: Vector };
+  | { readonly type: "scale"; readonly factors: Vector }
+  | { readonly type: "lay-flat"; readonly correction: Transform };
 
 type TransformSelectionResult =
   | { readonly status: "ready"; readonly transforms: readonly Transform[] }
@@ -99,6 +100,8 @@ function editMatrix(edit: PlateTransformEdit): Transform | null {
       return within(edit.deltaMm, MAX_COORDINATE_MM) ? [IDENTITY[0], IDENTITY[1], IDENTITY[2], edit.deltaMm] : null;
     case "rotate":
       return within(edit.degrees, MAX_ROTATION_DEGREES) ? rotation(edit.degrees) : null;
+    case "lay-flat":
+      return boundedPlacement(edit.correction) ? edit.correction : null;
     case "scale": {
       const [x, y, z] = edit.factors;
       if (!edit.factors.every((factor) => MIN_SCALE_FACTOR <= factor && factor <= MAX_SCALE_FACTOR)) return null;
@@ -122,7 +125,7 @@ function resultFits(placement: Transform, { transform, bounds }: SelectedOccurre
 /** The same pivot correction is used for a transient drag preview and its committed edit. */
 export function plateSpaceEdit(edit: PlateTransformEdit, bounds: Bounds): Transform | null {
   const matrix = editMatrix(edit);
-  if (!matrix || edit.type === "translate") return matrix;
+  if (!matrix || edit.type === "translate" || edit.type === "lay-flat") return matrix;
   const pivot = center(bounds);
   return [matrix[0], matrix[1], matrix[2], subtract(pivot, place(pivot, matrix))];
 }
