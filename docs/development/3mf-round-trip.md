@@ -371,6 +371,75 @@ copy large geometry concurrently. A newer request waits cancellably for an
 obsolete worker reply to release the slot. Browsing the current plate does
 not wait for that slot.
 
+### Writing an editable Slicer project
+
+[`OpenModel.writeEditable`](../../apps/slicer/web/src/open/open-model.ts)
+captures the whole ordered document, including plates never loaded in the
+viewport. It sends the overlay and inert source revision references to the
+same browser worker that holds the immutable inputs. It returns a new 3MF
+`Blob`, not an upload, revision, download action, engine input, or draft.
+Projects still controls revision access and persistence. [Save to Library
+(#1920)](https://github.com/prism3d-app/prism3d/issues/1920) will own the
+review and explicit write; [#1921](https://github.com/prism3d-app/prism3d/issues/1921)
+owns reload recovery.
+
+The file uses a standard Core 3MF build in millimeters. Each occurrence,
+including each copy, is a build item whose component transforms are relative
+to its editor plate. Geometry is reusable. Core readers can read the meshes
+without the Slicer metadata, but see all populated plates' items together in
+their plate-local coordinates. An all-empty document has an empty Core build,
+not a dummy mesh or G-code entry.
+
+`Metadata/prism3d-slicer.json` version 1 binds every Core build index and
+its object ID exactly once to an ordered plate and records plate IDs and names, next identity
+counters, locks, supported browser plans, and per-source file names,
+revision IDs and available 3MF credit and license metadata. On reopen this
+is untrusted data, not a source of Library reads, authentication or engine
+authority. Bad versions, invalid counts or references, and incomplete or
+duplicate bindings refuse the open. The saved document opens as the clean
+baseline without undo, redo, or slice results.
+
+The writer supports plain STL meshes and compatible, single-model Core
+3MF, including a layout-only Bambu/Orca plate table when the original plate
+origins can be resolved. It preserves supported face paint, a primary inert
+project profile and app plan choices, material/layer edits and
+machine/process/filament overrides. It does not treat those profiles as
+validated slice inputs. Per-part overrides are attached to the editor's part
+references, including copy identity. Moving a part carries only its local
+overrides, not the source plate's global settings. Copying inherits the
+source occurrence's overrides; removing a part removes only its own
+overrides. The writer rebinds object and full-leaf overrides to the final
+Core build indices, and refuses a setting it cannot bind to a real target.
+
+STEP and CAD conversion uses the same placed meshes as the editor, including
+each solid or saved CAD body. It keeps the source file name, the exact Library
+revision when known, and plain-text STEP header authors when available. It does
+not save parametric solids, CAD history, STEP assembly structure or other STEP
+exchange metadata. The original bytes are unchanged.
+
+The writer returns deterministic `review` entries without writing a file.
+The caller can confirm known omissions: STEP/CAD conversion, ignored STEP
+surfaces or wire geometry, STL material data, and recognized plate thumbnails
+or finished toolpaths. Confirmation is bound to the reviewed document and its
+source access. The worker checks the complete list again and returns
+`converted` with the omissions, not `ready` (which means no reported loss).
+Unknown extensions, object data, nested or cross-document components, mixed
+paint versions, unplaced definitions, unverified origins and unresolved geometry
+remain refusals even after confirmation. STL's stored normals are not used
+in the mesh representation. Legacy slicer project metadata may remain readable
+even when the writer cannot save the file.
+
+The writer uses the same worker slot as plate preparation and caps output at
+256 plates, 250,000 distinct vertices and 250,000 distinct faces,
+32 MiB of Core XML and 4 MiB for the Slicer manifest, subject to the
+readers' stricter per-field and expanded-build limits. Input ZIP scanning
+is bounded by the existing importer. The worker verifies the generated
+file through the ordinary importer before returning it. `too-large` and
+`unavailable` are typed refusals. Editing, closing, or losing source access
+invalidates a pending write (`stale`), and callers may cancel (`cancelled`).
+A running worker operation still holds the slot until its reply or worker
+termination; stale or cancelled output is not delivered as a file.
+
 ### Adding and moving part occurrences
 
 Part commands identify a build occurrence by source ID, its original plate

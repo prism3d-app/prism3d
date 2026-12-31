@@ -4,6 +4,7 @@ import type { ValidationVolume } from "../physical-target/reference-volume";
 import { newId } from "../server/wire";
 import type { EditorDocument, EditorPlateId } from "./editor-document";
 import { emptyPlan, type Plan, selectionKey } from "./editor-plan";
+import { nativeOverrides } from "./part-plan";
 import {
   type Input,
   type Issue,
@@ -54,16 +55,17 @@ function unsupported(overrides: Overrides, settings: Adapter<unknown>["settings"
   return undefined;
 }
 
-function native(plan: Plan, selection: Selection): Overrides {
-  return (
-    plan.settings.get(selectionKey(selection)) ?? {
-      distributionId: selection.distributionId,
-      machine: {},
-      process: {},
-      local: {},
-      filaments: Array.from({ length: selection.slots }, () => ({})),
-    }
-  );
+function native(plan: Plan, selection: Selection, source: number | null, plain: boolean): Overrides {
+  const profile = plan.settings.get(selectionKey(selection));
+  return profile
+    ? nativeOverrides(profile, source, plain)
+    : {
+        distributionId: selection.distributionId,
+        machine: {},
+        process: {},
+        local: {},
+        filaments: Array.from({ length: selection.slots }, () => ({})),
+      };
 }
 
 function refused(reason: Refusal["reason"]): Refusal {
@@ -94,7 +96,8 @@ export class PlatePlans {
     const plan = entry.plan ?? emptyPlan;
     const { selection, edits } = plan;
     const revision = this.document.revisions.slice(plate);
-    return structuredClone({ revision, selection, edits, overrides: selection && native(plan, selection) });
+    const overrides = selection && native(plan, selection, entry.sourceNumber, this.document.plainSource);
+    return structuredClone({ revision, selection, edits, overrides });
   }
 
   changed(plate: EditorPlateId) {
@@ -121,11 +124,12 @@ export class PlatePlans {
   #candidate(plate: EditorPlateId, adapter: Adapter<unknown>) {
     const untilEdited = this.untilEdited(plate);
     if (!untilEdited) return refused("selection");
-    const plan = this.document.read(plate)?.plan;
-    if (!plan?.selection || selectionKey(plan.selection) !== selectionKey(adapter.selection))
+    const entry = this.document.read(plate);
+    const plan = entry?.plan;
+    if (!entry || !plan?.selection || selectionKey(plan.selection) !== selectionKey(adapter.selection))
       return refused("selection");
     if (plan.selection.slots !== plan.edits.materials.length) return refused("material");
-    const overrides = native(plan, plan.selection);
+    const overrides = native(plan, plan.selection, entry.sourceNumber, this.document.plainSource);
     const at = unsupported(overrides, adapter.settings);
     if (at) return { ...refused("settings"), at };
     return {

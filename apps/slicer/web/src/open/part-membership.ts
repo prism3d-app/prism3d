@@ -31,7 +31,7 @@ interface PartPlate {
   readonly membership: PartMembership;
 }
 
-function belongsToOriginal(sourcePlate: number | null, part: PartRef) {
+export function belongsToOriginal(sourcePlate: number | null, part: PartRef) {
   return part.copy === undefined && part.source === 0 && part.plate === sourcePlate;
 }
 

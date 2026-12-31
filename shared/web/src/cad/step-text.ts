@@ -43,3 +43,51 @@ export function stepText(source: Uint8Array): string | { readonly status: "damag
   if (text.includes("\0") || hasReferences(text)) return { status: "unsafe" };
   return text;
 }
+
+// Part 21 permits comments and quoted strings (with doubled apostrophes) between
+// statement separators. Do not read unit- or header-looking text inside either.
+export function* stepStatements(text: string) {
+  const delimiters = /\/\*|'|;/g;
+  let start = 0;
+  let beforeComment = "";
+  for (let token = delimiters.exec(text); token; token = delimiters.exec(text)) {
+    if (token[0] === ";") {
+      yield beforeComment + text.slice(start, token.index);
+      start = delimiters.lastIndex;
+      beforeComment = "";
+      continue;
+    }
+    const close = token[0] === "'" ? "'" : "*/";
+    const end = text.indexOf(close, delimiters.lastIndex);
+    if (end < 0) return;
+    delimiters.lastIndex = end + close.length;
+    if (close === "*/") {
+      beforeComment += `${text.slice(start, token.index)} `;
+      start = delimiters.lastIndex;
+    }
+  }
+}
+
+/** Read only a bounded header. FILE_NAME's third field is the author list. */
+export function stepAuthors(source: Uint8Array): string | undefined {
+  const quoted = "'(?:''|[^'])*'";
+  const authors = `(${quoted}(?:\\s*,\\s*${quoted})*)?`;
+  const header = new RegExp(
+    `^\\s*FILE_NAME\\s*\\(\\s*${quoted}\\s*,\\s*${quoted}\\s*,\\s*\\(\\s*${authors}\\s*\\)\\s*,`,
+    "i",
+  );
+  for (const statement of stepStatements(decode(source.subarray(0, 8192)))) {
+    if (/^\s*(ENDSEC|DATA)\b/i.test(statement)) break;
+    if (!/^\s*FILE_NAME\b/i.test(statement)) continue;
+    const names = header.exec(statement)?.[1];
+    const author = names
+      ?.match(new RegExp(quoted, "g"))
+      ?.map((name) => name.slice(1, -1).replaceAll("''", "'").trim())
+      .filter(Boolean)
+      .join(", ");
+    if (author && author.length <= 4096 && !author.includes("\\") && !Array.from(author).some((c) => c < " "))
+      return author;
+    break;
+  }
+  return undefined;
+}

@@ -97,6 +97,11 @@ interface ReadLimits extends Limits {
   readonly paint?: Partial<typeof FACE_LIMITS>;
 }
 
+interface ReadOptions {
+  /** The owning editor validates this entry for an otherwise empty build. */
+  readonly emptyBuildMetadata?: string;
+}
+
 function refusal(error: unknown): Exclude<ReadThreeMf, { status: "ready" }> {
   if (!(error instanceof ArchiveError)) throw error;
   if (error.reason === "too-large") {
@@ -105,7 +110,7 @@ function refusal(error: unknown): Exclude<ReadThreeMf, { status: "ready" }> {
   return { status: error.reason, at: error.path };
 }
 
-export async function readThreeMf(file: Blob, limits?: ReadLimits): Promise<ReadThreeMf> {
+export async function readThreeMf(file: Blob, limits?: ReadLimits, options?: ReadOptions): Promise<ReadThreeMf> {
   const budget = { ...GEOMETRY_LIMITS, ...limits?.geometry };
   const paint = { ...FACE_LIMITS, ...limits?.paint };
   const documents = new Map<string, ModelDocument>();
@@ -118,7 +123,8 @@ export async function readThreeMf(file: Blob, limits?: ReadLimits): Promise<Read
       limits,
     );
     const items = new Build(source, documents, { ...BUILD_LIMITS, ...limits?.build }).items();
-    if (!items.length && ![...source.paths.keys()].some((path) => path.endsWith(".gcode"))) {
+    const emptyEditor = options?.emptyBuildMetadata !== undefined && source.metadata.has(options.emptyBuildMetadata);
+    if (!items.length && !emptyEditor && ![...source.paths.keys()].some((path) => path.endsWith(".gcode"))) {
       throw new ArchiveError("damaged", source.model);
     }
     return { status: "ready", ...source, items, documents };

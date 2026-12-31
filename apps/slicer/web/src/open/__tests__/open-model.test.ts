@@ -4,6 +4,7 @@ import { writeArchive } from "@prism3d/shared/archive";
 import { digestOf, writeResult } from "@prism3d/shared/cad/result";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
 import { readStl } from "@prism3d/shared/stl";
+import { readPlates } from "../../import/plates";
 import { ModelReader } from "../model-reader";
 import { OpenModel } from "../open-model";
 import { previewPlate, usablePreview } from "../preview";
@@ -47,6 +48,56 @@ function cad(result: "ready" | "stale" | "absent") {
   }
   return writeArchive(files);
 }
+
+test("converts both CAD bodies from the exact authorized revision without changing the source", async () => {
+  const file = await cad("ready");
+  const original = await file.arrayBuffer();
+  const runtime = new BrowserRuntime({
+    installed: [{ id: "projects", apiBase: "/api/projects/" }],
+    // The in-memory response in the test DOM may produce a Blob that the module worker cannot clone.
+    fetch: async () => Object.assign(new Response(), { blob: async () => new NativeBlob([original]) }),
+  });
+  const session = { epoch: 1, access: { role: "user", profile: "maker", version: 2, printer_ids: null } } as const;
+  runtime.setSession(session);
+  const revision = { projectId: "p1", fileId: "f2", revisionId: "r3" };
+  const saved = { ...revision, projectTitle: "Fixture", revision: 3, fileName: "Fixture.cad" };
+  const model = new OpenModel("Fixture.cad", { runtime, session, saved });
+  try {
+    expect(await model.opened).toMatchObject({ status: "ready" });
+    const selection = { distributionId: "app-orca", key: "fixture", slots: 1 };
+    expect(model.plans.select("plate1", selection)).toBe(true);
+    expect(
+      model.plans.configure("plate1", selection, {
+        distributionId: "app-orca",
+        machine: {},
+        process: {},
+        filaments: [{}],
+        local: { i0: { walls: 3 }, "i0.p1.f0": { walls: 5 } },
+      }),
+    ).toBe(true);
+    const review = await model.writeEditable();
+    if (review.status !== "review" || !review.confirm) throw new Error(JSON.stringify(review));
+    expect(review).not.toHaveProperty("file");
+    const converted = await review.confirm();
+    if (converted.status !== "converted") throw new Error(JSON.stringify(converted));
+    expect(converted.losses).toEqual(review.losses);
+    const reopened = await readPlates(converted.file);
+    if (reopened.status !== "ready") throw new Error(JSON.stringify(reopened));
+    expect(reopened.editable?.origins).toEqual([{ name: "Fixture.cad", revision }]);
+    expect(reopened.source.items.map(({ name }) => name)).toEqual(["Base", "Clip"]);
+    expect(reopened.source.items.map(({ parts }) => parts[0]?.mesh.points[0])).toEqual([0, 30]);
+    expect(reopened.editable?.plates[0]?.plan?.settings.values().next().value?.local).toEqual([
+      { ref: { source: 0, plate: 1, index: 0 }, values: { walls: 3 } },
+      { ref: { source: 0, plate: 1, index: 1 }, values: { walls: 3 } },
+      { ref: { source: 0, plate: 1, index: 1 }, volume: { part: 0, first: 0 }, values: { walls: 5 } },
+    ]);
+    expect(await file.arrayBuffer()).toEqual(original);
+    runtime.setSession(null);
+    expect(await review.confirm()).toEqual({ status: "stale" });
+  } finally {
+    model.close();
+  }
+});
 
 test("the module worker opens a device STL without sending its vertices back to the page", async () => {
   const session = new OpenModel("clip.STL", stl);

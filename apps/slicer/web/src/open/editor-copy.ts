@@ -1,5 +1,6 @@
 import type { Transform } from "@prism3d/shared/viewport";
 import type { Plate } from "./editor-document";
+import type { PlanCopy } from "./editor-part-plans";
 import { containsPart, type PartMembership, type PartRef } from "./part-membership";
 import { type PartPlacement, partKey, replacePlacements } from "./part-placements";
 
@@ -29,11 +30,13 @@ export function copyMembership(plate: Plate, requests: readonly CopyRequest[], f
   const count = selected(plate, requests);
   if (!count || count > COPY_LIMIT || !Number.isSafeInteger(firstCopy + count)) return;
   const copies: PartPlacement[] = [];
-  for (const {
-    part: { source, plate, index },
-    placements,
-  } of requests) {
-    for (const transform of placements) copies.push({ part: { source, plate, index, copy: firstCopy++ }, transform });
+  const planCopies: PlanCopy[] = [];
+  for (const { part, placements } of requests) {
+    for (const transform of placements) {
+      const ref = { ...part, copy: firstCopy++ };
+      copies.push({ part: ref, transform });
+      planCopies.push({ from: part, to: ref });
+    }
   }
   const refs = copies.map(({ part }) => part);
   const placements = replacePlacements(plate.membership.placements, copies);
@@ -42,5 +45,5 @@ export function copyMembership(plate: Plate, requests: readonly CopyRequest[], f
     added: [...plate.membership.added, ...refs],
     ...(placements && { placements }),
   };
-  return { membership, refs, nextCopy: firstCopy };
+  return { membership, refs, planCopies, nextCopy: firstCopy };
 }

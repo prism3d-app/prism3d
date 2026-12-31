@@ -1,6 +1,7 @@
 import type { EditorPlateId, Plate } from "./editor-document";
 import { newPlate } from "./editor-plates";
 import { changedMembership } from "./part-membership";
+import { samePart } from "./part-placements";
 
 export interface PlateChange {
   readonly before: readonly Plate[];
@@ -16,11 +17,13 @@ export class EditorHistory {
   readonly #past: PlateChange[] = [];
   readonly #future: PlateChange[] = [];
 
-  open(imported: readonly { readonly number: number; readonly name: string | null }[]) {
-    this.#original = imported.map(({ number, name }, index) => ({
-      ...newPlate(`plate${index + 1}`, name),
-      sourceNumber: number,
-    }));
+  open(imported: readonly { readonly number: number; readonly name: string | null }[], saved?: readonly Plate[]) {
+    this.#original =
+      saved ??
+      imported.map(({ number, name }, index) => ({
+        ...newPlate(`plate${index + 1}`, name),
+        sourceNumber: number,
+      }));
     return this.#original;
   }
 
@@ -77,9 +80,27 @@ function matchesOriginal(
     original?.id === id &&
     original.sourceNumber === sourceNumber &&
     original.name === name &&
-    !locked &&
-    lockedParts.length === 0 &&
-    plan === null &&
+    original.locked === locked &&
+    sameLocks(original.lockedParts, lockedParts) &&
+    samePlan(original.plan, plan) &&
     !changedMembership(membership)
   );
+}
+
+function sameLocks(a: Plate["lockedParts"], b: Plate["lockedParts"]) {
+  return (
+    a.length === b.length &&
+    a.every((part, index) => {
+      const candidate = b[index];
+      return candidate !== undefined && samePart(part, candidate);
+    })
+  );
+}
+
+function samePlan(a: Plate["plan"], b: Plate["plan"]) {
+  return a === b || JSON.stringify(a, withSettings) === JSON.stringify(b, withSettings);
+}
+
+function withSettings(_key: string, value: unknown) {
+  return value instanceof Map ? Array.from(value) : value;
 }

@@ -5,11 +5,17 @@ import { startKernel } from "@prism3d/shared/cad/kernel";
 import type { Mesh } from "@prism3d/shared/cad/result";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
 import { OcctError, OcctErrorCode, OcctKernel, type XCAFDocument } from "occt-wasm";
+import { readPlates } from "../../import/plates";
 import { closed } from "../closed";
+import { EditorDocument } from "../editor-document";
 import { ModelReader } from "../model-reader";
+import { summary } from "../model-summary";
 import { OpenModel } from "../open-model";
+import { PartSource } from "../source-parts";
 import { readStep } from "../step";
+import { stepNotices } from "../step-notices";
 import { type ToWorker, WorkerSide } from "../worker-side";
+import { writeEditable } from "../write-editable";
 
 const wasm = await Bun.file(fileURLToPath(import.meta.resolve("occt-wasm/dist/occt-wasm.wasm"))).arrayBuffer();
 const start = () => startKernel(wasm);
@@ -445,6 +451,41 @@ test.each([".STP", ".step"])(
   },
   15_000,
 );
+
+test("STEP conversion lists ignored surfaces and curves while preserving every placed solid", async () => {
+  const file = await exported((kernel, doc) => {
+    doc.addShape(kernel.makeBox(20, 12, 6), { name: "Tray" });
+    doc.addShape(kernel.makeBox(20, 12, 1), { name: "Lid" });
+    surface(kernel, doc);
+    doc.addShape(kernel.makeLineEdge({ x: 30, y: 0, z: 0 }, { x: 30, y: 1, z: 0 }), { name: "Axis" });
+  });
+  const imported = await ready(file);
+  const source = new PartSource(0, "kit.step", file, {
+    ...imported,
+    marked: new Set(),
+    warnings: stepNotices(imported.warnings),
+  });
+  const editor = new EditorDocument(
+    () => true,
+    () => {},
+  );
+  const opened = summary(source.model);
+  if (opened.status !== "ready") throw new Error(JSON.stringify(opened));
+  editor.open(opened.plates, undefined);
+  const draft = { document: editor.snapshot(), revisions: [] };
+  const review = await writeEditable(source, () => source, draft);
+  if (review.status !== "review" || !review.canSave) throw new Error(JSON.stringify(review));
+  expect(review.losses.map(({ detail }) => detail)).toEqual([
+    "STEP curves and points",
+    "STEP open surfaces: Guide (1)",
+    "Triangle meshes replace STEP solids; assembly structure and other exchange metadata are not saved",
+  ]);
+  const converted = await writeEditable(source, () => source, { ...draft, approved: review.losses });
+  if (converted.status !== "converted") throw new Error(JSON.stringify(converted));
+  const reopened = await readPlates(converted.file);
+  if (reopened.status !== "ready") throw new Error(JSON.stringify(reopened));
+  expect(reopened.source.items.map(({ name }) => name)).toEqual(["Tray", "Lid"]);
+});
 
 test("capacity limits count all placed solids and triangles together", async () => {
   const file = await exported((kernel, doc) => {

@@ -1,10 +1,12 @@
 import type { BrowserSelection } from "@prism3d/shared/runtime";
+import { belongsToOriginal } from "./part-membership";
+import { type BoundOverrides, bindOverrides } from "./part-plan";
 import { CONTROL_BYTES, type Overrides, type PlateEdits, validEdits } from "./plate-input";
 
 export interface Plan {
   readonly selection: BrowserSelection | null;
   readonly edits: PlateEdits;
-  readonly settings: ReadonlyMap<string, Overrides>;
+  readonly settings: ReadonlyMap<string, BoundOverrides>;
 }
 
 export const emptyPlan: Plan = {
@@ -26,7 +28,12 @@ function usableSelection({ distributionId, key, slots }: BrowserSelection) {
   return distributionId && key && Number.isInteger(slots) && slots >= 1 && slots <= 256;
 }
 
-export function changePlan(command: PlanChange, plan: Plan): Plan | undefined {
+export function changePlan(
+  command: PlanChange,
+  plan: Plan,
+  plate: number | null,
+  plainBodies?: number,
+): Plan | undefined {
   if (command.type === "select") {
     return usableSelection(command.selection) ? { ...plan, selection: { ...command.selection } } : undefined;
   }
@@ -35,15 +42,26 @@ export function changePlan(command: PlanChange, plan: Plan): Plan | undefined {
     if (!validEdits(edits) || JSON.stringify(edits).length > CONTROL_BYTES) return;
     return { ...plan, edits: structuredClone(edits) };
   }
-  return configure(plan, command.selection, command.overrides);
+  return configure(plan, command.selection, command.overrides, plate, plainBodies);
 }
 
-function configure(plan: Plan, selection: BrowserSelection, overrides: Overrides): Plan | undefined {
+function configure(
+  plan: Plan,
+  selection: BrowserSelection,
+  overrides: Overrides,
+  plate: number | null,
+  plainBodies?: number,
+): Plan | undefined {
   const key = selectionKey(selection);
   if (!plan.selection || selectionKey(plan.selection) !== key) return;
   if (overrides.distributionId !== selection.distributionId || overrides.filaments.length !== selection.slots) return;
   if (JSON.stringify(overrides).length > CONTROL_BYTES) return;
+  const bound = bindOverrides(overrides, plate, plainBodies);
+  if (!bound) return;
   const settings = new Map(plan.settings);
-  settings.set(key, structuredClone(overrides));
+  // The source projection cannot address additions or copies until they have been saved.
+  const carried = settings.get(key)?.local.filter(({ ref }) => !belongsToOriginal(plate, ref)) ?? [];
+  const { local, ...profile } = structuredClone(bound);
+  settings.set(key, { ...profile, local: [...local, ...carried] });
   return { ...plan, settings };
 }

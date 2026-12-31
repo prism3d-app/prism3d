@@ -6,6 +6,7 @@
     "./archive": "./src/archive.ts",
     "./cad": "./src/cad/package.ts",
     "./cad/kernel": "./src/cad/kernel.ts",
+    "./cad/step-text": "./src/cad/step-text.ts",
     "./cad/shape": "./src/cad/shape.ts",
     "./cad/result": "./src/cad/result.ts",
     "./elements": "./src/element-loader.ts",

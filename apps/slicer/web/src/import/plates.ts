@@ -1,7 +1,8 @@
 import { ArchiveError } from "@prism3d/shared/archive";
 import { type ReadThreeMf, readThreeMf } from "@prism3d/shared/three-mf";
 import { assignments } from "./assignments";
-import { locatePlates, type Plate, prusaPlates, singlePlate } from "./layout";
+import { EDITABLE_KEY, type RestoredManifest, readEditableManifest } from "./editable-manifest";
+import { editorPlate, locatePlates, type Plate, prusaPlates, singlePlate } from "./layout";
 import { type Painting, painting } from "./paint";
 import { type Bed, type Model, projectParts, type Settings, settings, type Warning } from "./settings";
 import type { ObjectSettings } from "./volumes";
@@ -17,6 +18,7 @@ export interface Project {
   readonly paint: Painting;
   readonly plates: readonly Plate[];
   readonly warnings: readonly Warning[];
+  readonly editable?: RestoredManifest;
 }
 
 type Opened = Project | { readonly status: "sliced" } | Exclude<ReadThreeMf, { status: "ready" }>;
@@ -55,14 +57,29 @@ function documentWarnings(source: Model, warnings: Warning[]) {
   }
 }
 
-function project(source: Model): Project {
+function editorLayout(source: Model, editable: RestoredManifest, bed: Bed | null) {
+  const items = new Map(source.items.map((item) => [item.index, item]));
+  return editable.plates.map(({ name, parts }, index) => {
+    const selected: (typeof source.items)[number][] = [];
+    for (const { item } of parts) {
+      const entry = items.get(item);
+      if (!entry) throw new ArchiveError("damaged", EDITABLE_KEY);
+      selected.push(entry);
+    }
+    return editorPlate({ number: index + 1, name, items: selected, settings: new Map() }, bed);
+  });
+}
+
+function project(source: Model, editable?: RestoredManifest): Project {
   const warnings: Warning[] = [];
   const parts = projectParts(source, warnings);
   const { values, bed } = settings(parts.profile, warnings);
   const application = source.documents.get(source.model)?.metadata.get("Application") ?? null;
   const { listed, objects } = assignments(source, parts.table, warnings);
   const paint = painting(source, warnings);
-  const plates = layout(source, bed, parts.profile?.format === "ini", application, listed);
+  const plates = editable
+    ? editorLayout(source, editable, bed)
+    : layout(source, bed, parts.profile?.format === "ini", application, listed);
   const unknown = plates.filter(({ origin }) => !origin).map(({ number }) => number);
   if (unknown.length) warnings.push({ kind: "layout", plates: unknown });
   documentWarnings(source, warnings);
@@ -77,16 +94,18 @@ function project(source: Model): Project {
     paint,
     plates,
     warnings,
+    ...(editable && { editable }),
   };
 }
 
 /** Local worker entry. G-code alongside editable geometry is not a reason to discard the build. */
 export async function readPlates(file: Blob): Promise<Opened> {
-  const model = await readThreeMf(file);
+  const model = await readThreeMf(file, undefined, { emptyBuildMetadata: EDITABLE_KEY });
   if (model.status !== "ready") return model;
-  if (!model.items.length) return { status: "sliced" };
   try {
-    return project(model);
+    const editable = readEditableManifest(model);
+    if (!model.items.length && !editable) return { status: "sliced" };
+    return project(model, editable);
   } catch (error) {
     if (!(error instanceof ArchiveError)) throw error;
     if (error.reason === "too-large") return { status: "too-large", at: error.path, limit: "metadata" };

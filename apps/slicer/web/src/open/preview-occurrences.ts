@@ -12,7 +12,7 @@ export type Draw = {
   readonly name: string | null;
 };
 
-function transform(matrix: readonly number[], [x, y]: Point): Transform {
+export function plateTransform(matrix: readonly number[], [x, y]: Point): Transform {
   const [a = 1, b = 0, c = 0, d = 0, e = 1, f = 0, g = 0, h = 0, i = 1, u = 0, v = 0, w = 0] = matrix;
   return [
     [a, b, c],
@@ -51,7 +51,7 @@ function* assemblyDraw(
   for (const [leaf, { mesh, matrix, bounds }] of item.parts.entries()) {
     const draw = geometry.get(mesh) ?? { points: mesh.points, triangles: mesh.triangles };
     geometry.set(mesh, draw);
-    const base = transform(matrix, offset);
+    const base = plateTransform(matrix, offset);
     yield {
       ...(origin && { part: ref }),
       name,
