@@ -199,6 +199,12 @@ async function verifySaved(file: Blob, source: string, losses: readonly WriteLos
   return losses ? { status: "converted", file, losses } : { status: "ready", file };
 }
 
+function unapproved(review: ReturnType<ReturnType<typeof lossReport>["review"]>, approved: WriteDocument["approved"]) {
+  if (!review) return approved ? ({ status: "stale" } as const) : undefined;
+  if (!review.canSave || JSON.stringify(review.losses) !== JSON.stringify(approved)) return review;
+  return undefined;
+}
+
 async function buildEditable(
   primary: PartSource,
   sources: Map<number, PartSource>,
@@ -210,13 +216,13 @@ async function buildEditable(
   const versions = style(sources.values(), loss);
   const projected = projection(primary, document, (id) => sources.get(id), loss);
   const review = loss.review();
-  if (review && (!review.canSave || JSON.stringify(review.losses) !== JSON.stringify(approved))) return review;
-  if (approved && !review) return { status: "stale" };
+  const refusal = unapproved(review, approved);
+  if (refusal) return refusal;
   const author = new EditableOrigins(sources.values(), new Map(revisions));
   const write = new EditablePackage([...credit(primary), ...versions]);
   const plates = projected.map((plate) => placements(plate, sources, write, author, loss));
   const unsupported = loss.review();
-  if (unsupported && !unsupported.canSave) return unsupported;
+  if (unsupported?.canSave === false) return unsupported;
   const { nextPlate, nextCopy } = document;
   const file = await write.finish(
     { version: 1, nextPlate, nextCopy, plates, origins: author.entries },

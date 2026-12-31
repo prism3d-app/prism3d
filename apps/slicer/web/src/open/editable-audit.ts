@@ -205,15 +205,22 @@ function keptSidecar(key: string, primary: boolean) {
   return packageParts.has(key) || (primary && [jsonProfile, iniProfile].includes(key));
 }
 
+function omittedSidecar(key: string) {
+  if (/^metadata\/(plate_[0-9]+|thumbnail)\.png$/.test(key)) return "Thumbnail image";
+  return /^metadata\/plate_[0-9]+\.(gcode|bgcode)$/.test(key) ? "Previously sliced toolpath" : undefined;
+}
+
 function auditSidecars(project: Project, primary: boolean, { block, omit }: Audit) {
   const { model, metadata: sidecars, paths } = project.source;
   for (const [key, path] of paths) {
     if (key === model || keptSidecar(key, primary)) continue;
     const part = sidecars.get(key);
     if (key === tablePath && part && !project.editable) auditLayout(path, part.bytes, block);
-    else if (/^metadata\/(plate_[0-9]+|thumbnail)\.png$/.test(key)) omit(path, "Thumbnail image");
-    else if (/^metadata\/plate_[0-9]+\.(gcode|bgcode)$/.test(key)) omit(path, "Previously sliced toolpath");
-    else block(path, "package entry");
+    else {
+      const detail = omittedSidecar(key);
+      if (detail) omit(path, detail);
+      else block(path, "package entry");
+    }
   }
 }
 
