@@ -88,37 +88,48 @@ function loadInput({ name, file, kernelBase }: LoadParts) {
   );
 }
 
+interface PendingLoad {
+  readonly id: number;
+  discarded: boolean;
+}
+
 /** Parse and stage without changing the document. Only a later membership references this data. */
 export class StagedParts {
   readonly #sources = new Map<number, { readonly source: PartSource; readonly bytes: number }>();
   #bytes = 0;
   #last = 0;
-  #loading: { readonly id: number; discarded: boolean } | undefined;
+  #loading: PendingLoad | undefined;
 
   get(id: number) {
     return this.#sources.get(id)?.source;
   }
 
   async load(request: LoadParts): Promise<LoadedParts> {
-    const { source: id, name, file, kernelBase } = request;
+    const { source: id, file } = request;
     // A high-water mark prevents stale refs from resolving to different geometry, without tombstones.
     if (!Number.isSafeInteger(id) || id <= this.#last) return { status: "invalid-source" };
     if (this.#loading) return { status: "capacity" };
     this.#last = id;
+    if (!loadInput(request)) return { status: "failed" };
+    if (this.#sources.size >= ADDED_SOURCES || file.size > ADDED_BYTES - this.#bytes) return { status: "capacity" };
 
     const loading = { id, discarded: false };
     this.#loading = loading;
     try {
-      if (!loadInput(request)) return { status: "failed" };
-      if (this.#sources.size >= ADDED_SOURCES || file.size > ADDED_BYTES - this.#bytes) return { status: "capacity" };
+      return await this.#read(request, loading);
+    } finally {
+      this.#loading = undefined;
+    }
+  }
+
+  async #read({ name, file, kernelBase }: LoadParts, loading: PendingLoad): Promise<LoadedParts> {
+    try {
       const result = await readModel(name, file, kernelBase);
       if (loading.discarded) return { status: "discarded" };
-      return result.status === "ready" ? this.#stage(id, name, file, result.model) : result;
+      return result.status === "ready" ? this.#stage(loading.id, name, file, result.model) : result;
     } catch (error) {
       if (loading.discarded) return { status: "discarded" };
       return { status: error instanceof RangeError ? "capacity" : "failed" };
-    } finally {
-      this.#loading = undefined;
     }
   }
 

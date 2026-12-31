@@ -4,6 +4,7 @@ import { writeArchive } from "@prism3d/shared/archive";
 import { readThreeMf } from "@prism3d/shared/three-mf";
 import type { ViewBody } from "@prism3d/shared/viewport";
 import { OpenModel } from "../open-model";
+import type { PartMembership } from "../part-membership";
 import type { Input } from "../plate-input";
 import { type FromWorker, type ToWorker, WorkerSide } from "../worker-side";
 
@@ -563,6 +564,31 @@ test("an unresolved 3MF origin still displays originals but refuses to move or a
     result: { status: "unplaced" },
   });
 });
+
+const stagedClip = { source: 1, plate: 1, index: 0 };
+const invalidProjections: readonly (readonly [string, PartMembership])[] = [
+  ["a duplicate addition", { excluded: [], added: [stagedClip, stagedClip] }],
+  ["a duplicate exclusion", { excluded: [0, 0], added: [stagedClip] }],
+  ["a sparse list", { excluded: new Array<number>(1), added: [stagedClip] }],
+  ["a missing occurrence", { excluded: [], added: [stagedClip, { ...stagedClip, index: 1 }] }],
+];
+
+test.each(invalidProjections)(
+  "membership with %s never exposes a partial projection or the originals",
+  async (_, membership) => {
+    const { send } = partWorker();
+    await send({ type: "open", name: "Main.stl", file: stl });
+    await send({ type: "load-parts", id: 1, source: 1, name: "Clip.stl", file: stl });
+    expect(await send({ type: "items", id: 2, plate: 1, offset: 0, membership })).toEqual({
+      type: "items",
+      id: 2,
+      rows: [],
+    });
+    expect(await send({ type: "preview", id: 3, plate: 1, membership })).toMatchObject({
+      result: { status: "unavailable" },
+    });
+  },
+);
 
 test("discarded staging frees the worker capacity without rebinding the source ID", async () => {
   const { send } = partWorker();
