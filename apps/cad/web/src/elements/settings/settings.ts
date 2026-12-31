@@ -170,7 +170,7 @@ class CadSettings extends LitElement {
     return html`
       <div class="cad-settings-modes" role="group" aria-label="Choose geometry engines">
         ${(["recommended", "custom"] as const).map(
-          (mode) => html`<button type="button" class="link-chip" aria-pressed=${preferences.mode === mode}
+          (mode) => html`<button type="button" class="chip" aria-pressed=${preferences.mode === mode}
             aria-disabled=${visit.saving}
             @click=${() => preferences.mode !== mode && void this.#save(visit, { ...preferences, mode })}
           >${mode === "recommended" ? "Recommended" : "Choose yourself"}</button>`,

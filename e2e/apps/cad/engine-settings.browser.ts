@@ -73,4 +73,9 @@ test("the fixture engine settings picker is operable with the keyboard and does 
   const next = card.getByRole("button", { name: "Combining shapes engine: Fixture alternative 3" });
   await expect(next).toBeVisible();
   await expect(next).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const bounds = await card.boundingBox();
+  if (!bounds) throw new Error("The engine settings card is not laid out");
+  expect(bounds.x).toBeGreaterThanOrEqual(0);
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
 });
