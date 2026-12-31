@@ -1,8 +1,9 @@
 import type { SavedRevision } from "@prism3d/shared/library";
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import { html, nothing, render, type TemplateResult } from "lit";
-import type { PartMoveOrRemoval } from "../../open/edited-membership";
+import type { RemovePart } from "../../open/edited-membership";
 import type { EditorPlateId } from "../../open/editor-document";
+import type { StagePartMove } from "../../open/editor-move";
 import type { LibraryModel } from "../../open/library";
 import type { OpenModel } from "../../open/open-model";
 import type { PartRef } from "../../open/part-membership";
@@ -10,38 +11,44 @@ import type { PartStage } from "../../open/part-sources";
 import type { Item } from "../../open/worker-side";
 import { LibraryChoice } from "./library-choice";
 import { noticeRows } from "./notices";
-import { addPartOptions, modelAccept, movePartOptions, partFileChoice, partName } from "./part-dialogs";
+import {
+  addPartOptions,
+  intakeMessage,
+  modelAccept,
+  movePartOptions,
+  type PlateChoice as Plate,
+  partActions,
+  partFileChoice,
+  partName,
+  partRefusal,
+} from "./part-dialogs";
+import { confirmPlateMove, moveRefusal } from "./part-move-dialog";
 import { PlacementControls } from "./placement-controls";
 
-type Plate = { readonly id: EditorPlateId; readonly number: number; readonly name: string | null };
+interface Move {
+  readonly from: Plate;
+  readonly part: Item;
+  readonly stage: StagePartMove;
+}
 
-export function platePartControls(host: HTMLElement, runtime: BrowserRuntime, model: OpenModel, update: () => void) {
-  return new PartControls(host, runtime, model, new PlacementControls(model.parts.placement, update));
+export function platePartControls(
+  host: HTMLElement,
+  runtime: BrowserRuntime,
+  model: OpenModel,
+  update: () => void,
+  show: (plate: EditorPlateId) => void,
+) {
+  return new PartControls(host, runtime, model, show, new PlacementControls(model.parts.placement, update));
 }
 
 interface DocumentParts {
   readonly plates: readonly Plate[];
   readonly parts: {
     accepts(plate: EditorPlateId): boolean;
-    edit(edit: PartMoveOrRemoval): boolean;
+    beginMove(from: EditorPlateId, part: PartRef): StagePartMove | undefined;
+    edit(edit: RemovePart): boolean;
     stage(plate: EditorPlateId, source: File | LibraryModel, cancel: AbortSignal): Promise<PartStage>;
   };
-}
-
-const capacity = "This file or the combined model exceeds what Slicer can hold.";
-
-function message(status: string) {
-  switch (status) {
-    case "too-large":
-    case "capacity":
-      return capacity;
-    case "unplaced":
-      return "Slicer couldn’t determine the part positions in this file.";
-    case "library-access":
-      return "You no longer have access to this Library revision.";
-    default:
-      return "Slicer couldn’t add parts from this file.";
-  }
 }
 
 /** Dialog state only. A staged file or unconfirmed move never changes the document. */
@@ -50,12 +57,13 @@ export class PartControls {
   readonly #library = new LibraryChoice(partFileChoice);
   #opener: HTMLElement | undefined;
   #loading: AbortController | undefined;
-  #drag: { from: EditorPlateId; part: PartRef } | undefined;
+  #drag: (Move & { readonly opener: HTMLElement | null }) | undefined;
 
   constructor(
     private readonly host: HTMLElement,
     private readonly runtime: BrowserRuntime,
     private readonly model: DocumentParts,
+    private readonly showDestination: (plate: EditorPlateId) => void = () => {},
     readonly placement?: PlacementControls,
   ) {
     this.#dialog = host.ownerDocument.createElement("dialog");
@@ -164,13 +172,7 @@ export class PartControls {
   }
 
   #refused(status: string) {
-    this.#show(
-      "Parts not added",
-      html`
-      <h2 class="slicer-page-name">Parts not added</h2>
-      <p class="slicer-page-caption" role="alert">${message(status)}</p>
-      <button type="button" data-action="primary" @click=${this.close} autofocus>Back to plate</button>`,
-    );
+    this.#show("Parts not added", partRefusal("Parts not added", intakeMessage(status), this.close));
   }
 
   row(plate: Plate, part: Item & { readonly ref?: PartRef }) {
@@ -180,9 +182,12 @@ export class PartControls {
       @click=${(event: Event) => this.#actions(plate, part, ref, event)}>⋯</button>`;
   }
 
-  dragStart(from: EditorPlateId, part: PartRef | undefined, event: DragEvent) {
-    if (!part || !event.dataTransfer) return;
-    this.#drag = { from, part };
+  dragStart(plate: Plate, part: Item, event: DragEvent) {
+    if (!event.dataTransfer) return;
+    const move = this.#beginMove(plate, part);
+    if (!move) return;
+    const row = event.currentTarget;
+    this.#drag = { ...move, opener: row instanceof HTMLElement ? row.querySelector("button") : null };
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("application/x-prism3d-part", "move");
   }
@@ -192,7 +197,7 @@ export class PartControls {
   };
 
   #dropTarget(to: EditorPlateId) {
-    return this.#drag && this.#drag.from !== to && this.model.parts.accepts(to) ? this.#drag : undefined;
+    return this.#drag && this.#drag.from.id !== to && this.model.parts.accepts(to) ? this.#drag : undefined;
   }
 
   #afterEdit(plate: Plate) {
@@ -211,36 +216,48 @@ export class PartControls {
     if (!drag) return;
     this.dragEnd();
     event.preventDefault();
-    this.model.parts.edit({ type: "move-part", ...drag, to });
+    this.#move(drag, to, drag.opener);
+  }
+
+  #beginMove(from: Plate, part: Item): Move | undefined {
+    const stage = part.ref && this.model.parts.beginMove(from.id, part.ref);
+    return stage && { from, part, stage };
+  }
+
+  #move(move: Move, to: EditorPlateId | null, opener?: HTMLElement | null) {
+    if (opener) this.#opener = opener;
+    const staged = move.stage(to);
+    const refuse = () => this.#show("Part not moved", moveRefusal(this.close));
+    if (!staged) return refuse();
+    const apply = () => {
+      const destination = staged.apply();
+      if (!destination) return refuse();
+      if (staged.confirmation) {
+        this.close();
+        this.showDestination(destination);
+      } else this.#afterEdit(move.from);
+    };
+    if (!staged.confirmation) return apply();
+    const target = this.model.plates.find(({ id }) => id === to);
+    const confirm = confirmPlateMove(staged.confirmation, move.part, move.from, target, apply, this.close);
+    this.#show(confirm.title, confirm.content);
   }
 
   #actions(plate: Plate, part: Item, ref: PartRef, event: Event) {
+    const move = this.#beginMove(plate, part);
     const destinations = this.model.plates.filter(({ id }) => id !== plate.id && this.model.parts.accepts(id));
-    const move = () =>
+    const choose = () => {
+      if (!move) return;
       this.#show(
         "Move to another plate",
-        movePartOptions(
-          part,
-          plate,
-          destinations,
-          (to) => {
-            if (this.model.parts.edit({ type: "move-part", from: plate.id, to, part: ref })) this.#afterEdit(plate);
-            else this.#refused("unplaced");
-          },
-          this.close,
-        ),
+        movePartOptions(part, plate, destinations, (to) => this.#move(move, to), this.close),
       );
-    this.#show(
-      `Actions for ${partName(part)}`,
-      html`
-      <h2 class="slicer-page-name"><bdi>${partName(part)}</bdi></h2>
-      <button type="button" data-action="secondary" ?disabled=${!destinations.length} @click=${move}>Move to another plate…</button>
-      <button type="button" data-action="secondary" @click=${() => {
-        this.model.parts.edit({ type: "remove-part", from: plate.id, part: ref });
-        this.#afterEdit(plate);
-      }}>Remove part</button>
-      <button type="button" data-action="secondary" @click=${this.close} autofocus>Cancel</button>`,
-      event,
-    );
+    };
+    const remove = () => {
+      this.model.parts.edit({ type: "remove-part", from: plate.id, part: ref });
+      this.#afterEdit(plate);
+    };
+    const canMove = !!move && (destinations.length > 0 || plate.locked);
+    this.#show(`Actions for ${partName(part)}`, partActions(part, canMove, choose, remove, this.close), event);
   }
 }

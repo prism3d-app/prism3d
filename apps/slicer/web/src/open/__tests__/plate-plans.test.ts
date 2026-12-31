@@ -235,9 +235,9 @@ test("plate order and source numbers are independent of editor IDs, including af
   try {
     expect(await open.opened).toMatchObject({ status: "ready" });
     type Row = OpenModel["plates"][number];
-    const first: Row = { id: "plate1", number: 1, sourceNumber: 1, items: 1, name: null };
-    const second: Row = { id: "plate2", number: 2, sourceNumber: 7, items: 2, name: null };
-    const empty: Row = { id: "plate3", number: 2, sourceNumber: null, items: 0, name: null };
+    const first: Row = { id: "plate1", number: 1, sourceNumber: 1, items: 1, name: null, locked: false };
+    const second: Row = { id: "plate2", number: 2, sourceNumber: 7, items: 2, name: null, locked: false };
+    const empty: Row = { id: "plate3", number: 2, sourceNumber: null, items: 0, name: null, locked: false };
     expect(open.plates).toEqual([first, second]);
     expect(open.command({ type: "insert-plate", index: 1 })).toBe(true);
     expect(open.plates).toEqual([first, empty, { ...second, number: 3 }]);
@@ -272,6 +272,24 @@ test("plate order and source numbers are independent of editor IDs, including af
       { ...first, number: 2 },
       { ...empty, number: 3 },
     ]);
+  } finally {
+    open.close();
+  }
+});
+
+test("lock metadata and history retain a prepared plan and its current revision", async () => {
+  const open = await session();
+  try {
+    const before = open.plans.read("plate2");
+    const prepared = await open.plans.prepare("plate2", adapter(a));
+    if (prepared.status !== "ready") throw new Error(prepared.reason);
+    expect(open.command({ type: "set-plate-lock", plate: "plate2", locked: true })).toBe(true);
+    expect(open.plans.read("plate2")).toEqual(before);
+    expect(prepared.current()).toBe(true);
+    expect(open.command({ type: "undo" })).toBe(true);
+    expect(open.command({ type: "redo" })).toBe(true);
+    expect(open.plans.read("plate2")).toEqual(before);
+    expect(prepared.current()).toBe(true);
   } finally {
     open.close();
   }
@@ -361,6 +379,7 @@ test("reopening an editable snapshot restores every saved plate and both namespa
     plans.select("plate2", b);
     const beta = { ...settings, distributionId: "beta", process: { walls: 8 } };
     plans.configure("plate2", b, beta);
+    expect(open.command({ type: "set-plate-lock", plate: "plate2", locked: true })).toBe(true);
     expect(open.command({ type: "rename-plate", plate: "plate2", name: "Upper" })).toBe(true);
     expect(open.command({ type: "insert-plate", index: 0 })).toBe(true);
     expect(open.command({ type: "reorder-plate", plate: "plate2", index: 0 })).toBe(true);
@@ -371,9 +390,9 @@ test("reopening an editable snapshot restores every saved plate and both namespa
     expect(await reopened.opened).toMatchObject({ status: "ready" });
     expect(open.shown.status).toBe("closed");
     expect(reopened.plates).toEqual([
-      { id: "plate2", sourceNumber: 2, number: 1, name: "Upper", items: 2 },
-      { id: "plate3", sourceNumber: null, number: 2, name: null, items: 0 },
-      { id: "plate1", sourceNumber: 1, number: 3, name: null, items: 1 },
+      { id: "plate2", sourceNumber: 2, number: 1, name: "Upper", items: 2, locked: true },
+      { id: "plate3", sourceNumber: null, number: 2, name: null, items: 0, locked: false },
+      { id: "plate1", sourceNumber: 1, number: 3, name: null, items: 1, locked: false },
     ]);
     expect(reopened.source).toBe(open.source);
     expect(reopened.command({ type: "undo" })).toBe(false);
@@ -415,9 +434,10 @@ test("model part edits only accept issued occurrences and affect both worker pro
     const refs = await open.items(source, 0);
     const part = refs?.[0]?.ref;
     if (!part) throw new Error("No editable part");
-    expect(open.parts.edit({ type: "move-part", from: source, to: destination, part: { ...part } })).toBe(false);
-    expect(open.parts.edit({ type: "move-part", from: source, to: "plate4", part })).toBe(false);
-    expect(open.parts.edit({ type: "move-part", from: source, to: destination, part })).toBe(true);
+    expect(open.parts.beginMove(source, { ...part })).toBeUndefined();
+    const stage = open.parts.beginMove(source, part);
+    expect(stage?.("plate4")).toBeUndefined();
+    expect(stage?.(destination)?.apply()).toBe(destination);
     expect((await open.items(source, 0))?.map(({ ref }) => ref)).not.toContainEqual(part);
     const moved = (await open.items(destination, 0))?.find(({ ref }) => ref?.index === part.index);
     if (!moved?.ref) throw new Error("Moved occurrence is missing");

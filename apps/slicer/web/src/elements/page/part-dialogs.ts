@@ -5,18 +5,58 @@ import type { PartRef } from "../../open/part-membership";
 import type { Item } from "../../open/worker-side";
 import { plateLabel } from "./server-slice";
 
-type PlateChoice = { readonly id: EditorPlateId; readonly number: number; readonly name: string | null };
+export interface PlateChoice {
+  readonly id: EditorPlateId;
+  readonly number: number;
+  readonly name: string | null;
+  readonly locked: boolean;
+}
 type NamedPart = Pick<Item, "name" | "index">;
 
 export const partName = ({ name, index }: NamedPart) => name || `Part ${index + 1}`;
 export const modelAccept = MODEL_EXTENSIONS.map((extension) => `.${extension}`).join(",");
 export const partFileChoice = { extensions: MODEL_EXTENSIONS, noun: "model to add", history: true };
 
+export function intakeMessage(status: string) {
+  switch (status) {
+    case "too-large":
+    case "capacity":
+      return "This file or the combined model exceeds what Slicer can hold.";
+    case "unplaced":
+      return "Slicer couldn’t determine the part positions in this file.";
+    case "library-access":
+      return "You no longer have access to this Library revision.";
+    default:
+      return "Slicer couldn’t add parts from this file.";
+  }
+}
+
+export function partRefusal(title: string, message: string, close: () => void) {
+  return html`
+    <h2 class="slicer-page-name">${title}</h2>
+    <p class="slicer-page-caption" role="alert">${message}</p>
+    <button type="button" data-action="primary" @click=${close} autofocus>Back to plate</button>`;
+}
+
+export function partActions(
+  part: NamedPart,
+  canMove: boolean,
+  choose: () => void,
+  remove: () => void,
+  close: () => void,
+) {
+  return html`
+    <h2 class="slicer-page-name"><bdi>${partName(part)}</bdi></h2>
+    <button type="button" data-action="secondary" ?disabled=${!canMove} @click=${choose}>Move to another plate…</button>
+    <button type="button" data-action="secondary" @click=${remove}>Remove part</button>
+    <button type="button" data-action="secondary" @click=${close} autofocus>Cancel</button>`;
+}
+
 export function movePartOptions(
   part: NamedPart,
   source: PlateChoice,
   destinations: readonly PlateChoice[],
-  move: (id: EditorPlateId) => void,
+  move: (id: EditorPlateId | null) => void,
   close: () => void,
 ): TemplateResult {
   return html`
@@ -25,9 +65,10 @@ export function movePartOptions(
     <p class="slicer-page-caption">Select a destination.</p>
     <div class="slicer-page-plate-dialog-actions">
       ${destinations.map(
-        ({ id, number, name }) => html`<button type="button" class="chip" @click=${() => move(id)}>
-          ${plateLabel(number)} ${name ?? ""}</button>`,
+        ({ id, number, name, locked }) => html`<button type="button" class="chip" @click=${() => move(id)}>
+          ${plateLabel(number)} ${name ?? ""}${locked ? " · Locked" : ""}</button>`,
       )}
+      ${source.locked ? html`<button type="button" class="chip" @click=${() => move(null)}>New plate</button>` : ""}
     </div>
     <button type="button" data-action="primary" @click=${close} autofocus>Cancel</button>`;
 }

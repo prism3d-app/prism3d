@@ -83,6 +83,36 @@ slicer-page .slicer-page-plate-input {
   gap: var(--space-8);
 }
 
+slicer-page .slicer-page-workspace {
+  anchor-name: --slicer-workspace;
+}
+
+slicer-page .slicer-page-plate-dialog:has([data-locked-move]) {
+  width: min(16rem, calc(100% - var(--space-32)));
+  padding: var(--space-12);
+}
+
+slicer-page .slicer-page-plate-dialog:has([data-locked-move])::backdrop {
+  background: transparent;
+}
+
+@supports (position-anchor: --slicer-workspace) {
+  slicer-page .slicer-page-plate-dialog:has([data-locked-move]) {
+    position: fixed;
+    position-anchor: --slicer-workspace;
+    inset: calc(anchor(top) + var(--space-16)) auto auto anchor(center);
+    margin: 0;
+    transform: translateX(-50%);
+  }
+
+  @media (width <= 1024px) {
+    slicer-page .slicer-page-plate-dialog:has([data-locked-move]) {
+      inset: calc(anchor(top) + 6rem) calc(anchor(right) + var(--space-24)) auto auto;
+      transform: none;
+    }
+  }
+}
+
 slicer-page .slicer-page-plate-dialog-actions,
 slicer-page .slicer-page-plate-history {
   display: flex;

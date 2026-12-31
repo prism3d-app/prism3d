@@ -854,6 +854,39 @@ test("the selected plate and its next page win over a late reply from the first 
   expect(parts.getAllByRole("listitem")).toHaveLength(2);
 });
 
+test("a confirmed move out of a locked plate selects and focuses the newly created plate", async () => {
+  const page = await visit();
+  select(new File([], "Kit.3mf"));
+  worker.finish({
+    status: "ready",
+    format: "3mf",
+    warnings: 0,
+    notes: 0,
+    plates: [{ number: 1, name: "Holder", items: 1, outside: 0 }],
+  });
+  await page.updateComplete;
+  const items = worker.message;
+  if (items?.type !== "items") throw new Error("Missing original plate request");
+  worker.reply({
+    type: "items",
+    id: items.id,
+    rows: [{ index: 0, name: "Clip", printable: true, ref: { source: 0, plate: 1, index: 0 } }],
+  });
+  const actions = await screen.findByRole("button", { name: "Actions for Clip" });
+  fireEvent.click(screen.getByRole("menuitem", { name: "Lock", hidden: true }));
+  await page.updateComplete;
+  fireEvent.click(actions);
+  fireEvent.click(button("Move to another plate…"));
+  fireEvent.click(button("New plate"));
+  const confirmation = screen.getByRole("dialog", { name: "Move out of locked plate" });
+  expect(within(confirmation).getByText(/Plate 01 stays locked/).isConnected).toBe(true);
+  fireEvent.click(within(confirmation).getByRole("button", { name: "Move" }));
+  await page.updateComplete;
+  expect(button("Plate 02 Holder").getAttribute("aria-pressed")).toBe("true");
+  expect(document.activeElement).toBe(button("Plate 02 actions"));
+  expect(button("Plate 01 Holder").getAttribute("aria-describedby")).toBe("plate1-lock");
+});
+
 test("unsupported items stay identifiable as the next page of notices arrives", async () => {
   const page = await visit();
   select(new File([], "Kit.3mf"));

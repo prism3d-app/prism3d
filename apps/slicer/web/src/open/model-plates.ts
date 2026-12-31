@@ -1,4 +1,4 @@
-import type { PartMoveOrRemoval } from "./edited-membership";
+import type { RemovePart } from "./edited-membership";
 import type { EditorDocument, EditorPlateId } from "./editor-document";
 import type { LibraryModel } from "./library";
 import { ModelPlacement } from "./model-placement";
@@ -85,10 +85,15 @@ export class ModelPlates {
     return this.accepts(id) ? this.sources.stage(id, source, cancel) : Promise.resolve({ status: "unplaced" } as const);
   }
 
-  edit(edit: PartMoveOrRemoval) {
+  edit(edit: RemovePart) {
     if (!this.#issued.has(edit.part)) return false;
-    if (edit.type === "move-part" && !this.accepts(edit.to)) return false;
     return this.document.editParts(edit);
+  }
+
+  beginMove(from: EditorPlateId, part: PartRef) {
+    if (!this.#issued.has(part)) return;
+    const stage = this.document.beginMove(from, part);
+    return (to: EditorPlateId | null) => (to === null || this.accepts(to) ? stage(to) : undefined);
   }
 
   async prepare(id: EditorPlateId, cancel?: AbortSignal): Promise<PreparedPlate | undefined> {

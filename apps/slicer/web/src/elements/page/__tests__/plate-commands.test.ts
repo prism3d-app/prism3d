@@ -47,6 +47,8 @@ test("add, rename and reorder use model history, not the clicked row's position"
   fireEvent.keyDown(command(menu, "Rename"), { key: "End" });
   expect(document.activeElement === command(menu, "Delete empty plate")).toBe(true);
   fireEvent.keyDown(command(menu, "Delete empty plate"), { key: "ArrowUp" });
+  expect(document.activeElement === command(menu, "Lock")).toBe(true);
+  fireEvent.keyDown(command(menu, "Lock"), { key: "ArrowUp" });
   expect(document.activeElement === command(menu, "Move up")).toBe(true);
   fireEvent.click(menu);
   expect(menu.getAttribute("aria-expanded")).toBe("false");
@@ -74,6 +76,28 @@ test("add, rename and reorder use model history, not the clicked row's position"
   fireEvent.keyDown(button("Plate 03 Spare"), { key: "Z", metaKey: true, shiftKey: true });
   await page.updateComplete;
   expect(model.plates[1]?.id).toBe(added);
+});
+
+test("Lock and Unlock update the selected plate label and replay through keyboard history", async () => {
+  const { page } = await open();
+  const menu = options("01");
+  const row = button("Plate 01 Housing");
+  fireEvent.click(menu);
+  fireEvent.click(command(menu, "Lock"));
+  await page.updateComplete;
+  expect(row.getAttribute("aria-describedby")).toBe("plate1-lock");
+  expect(within(row).getByText("Locked").id).toBe("plate1-lock");
+  expect(document.activeElement).toBe(menu);
+  fireEvent.click(menu);
+  fireEvent.click(command(menu, "Unlock"));
+  await page.updateComplete;
+  expect(row.hasAttribute("aria-describedby")).toBe(false);
+  fireEvent.keyDown(menu, { key: "z", ctrlKey: true });
+  await page.updateComplete;
+  expect(row.getAttribute("aria-describedby")).toBe("plate1-lock");
+  fireEvent.keyDown(menu, { key: "z", ctrlKey: true, shiftKey: true });
+  await page.updateComplete;
+  expect(row.hasAttribute("aria-describedby")).toBe(false);
 });
 
 test("removing an inactive plate never changes the selection, including when undo restores it", async () => {
