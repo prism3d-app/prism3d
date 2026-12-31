@@ -29,11 +29,11 @@ test("only used corners count and the current mirrored transform is applied", ()
     [270.5, 10, 0],
   ];
   const original = face([0, 0, 0, 8, 0, 0, 0, 8, 0, -50_000, 0, 0], transform);
-  const fit = volumeFit(referenceVolume.volume);
-  expect(fit({ ...original, geometry: { ...original.geometry, triangles: new Uint32Array([0, 1, 2]) } })).toBe(
+  const check = volumeFit(referenceVolume.volume);
+  expect(check({ ...original, geometry: { ...original.geometry, triangles: new Uint32Array([0, 1, 2]) } })).toBe(
     "inside",
   );
-  expect(fit(face([-1, 0, 0, 8, 0, 0, 0, 8, 0], transform))).toBe("outside");
+  expect(check(face([-1, 0, 0, 8, 0, 0, 0, 8, 0], transform))).toBe("outside");
 });
 
 const square: PolygonMm = [
@@ -60,19 +60,19 @@ const hole: PolygonMm = [
 ];
 
 test("a concave footprint checks edges, not just vertices or the enclosing box", () => {
-  const fit = volumeFit({ outlineMm: notch, keepOutsMm: [], heightMm: 10 });
-  expect(fit(face([0, 10, 0, 10, 10, 0, 5, 2, 3]))).toBe("outside");
-  expect(fit(face([3, 10, 0, 3, 6, 0, 0, 7, 1]))).toBe("inside");
-  expect(fit(face([5, 9, 0, 3, 6, 0, 0, 7, 1]))).toBe("outside");
-  expect(fit(face([3, 5, 0, 3, 5, 1, 7, 5, 1]))).toBe("inside");
+  const check = volumeFit({ outlineMm: notch, keepOutsMm: [], heightMm: 10 });
+  expect(check(face([0, 10, 0, 10, 10, 0, 5, 2, 3]))).toBe("outside");
+  expect(check(face([3, 10, 0, 3, 6, 0, 0, 7, 1]))).toBe("inside");
+  expect(check(face([5, 9, 0, 3, 6, 0, 0, 7, 1]))).toBe("outside");
+  expect(check(face([3, 5, 0, 3, 5, 1, 7, 5, 1]))).toBe("inside");
 });
 
 test("a face may touch a keep-out edge, but cannot cover or cross the excluded area", () => {
-  const fit = volumeFit({ outlineMm: square, keepOutsMm: [hole], heightMm: 10 });
-  expect(fit(face([0, 0, 0, 9, 0, 0, 5, 10, 1]))).toBe("outside");
-  expect(fit(face([0, 4, 0, 10, 4, 0, 5, 1, 1]))).toBe("inside");
-  expect(fit(face([4, 4, 0, 6, 4, 0, 5, 6, 1]))).toBe("outside");
-  expect(fit(face([2, 5, 0, 8, 5, 0, 8, 5, 5]))).toBe("outside");
+  const check = volumeFit({ outlineMm: square, keepOutsMm: [hole], heightMm: 10 });
+  expect(check(face([0, 0, 0, 9, 0, 0, 5, 10, 1]))).toBe("outside");
+  expect(check(face([0, 4, 0, 10, 4, 0, 5, 1, 1]))).toBe("inside");
+  expect(check(face([4, 4, 0, 6, 4, 0, 5, 6, 1]))).toBe("outside");
+  expect(check(face([2, 5, 0, 8, 5, 0, 8, 5, 5]))).toBe("outside");
 });
 
 test("only the supported engine tuple receives the U1 reference", () => {

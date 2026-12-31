@@ -236,6 +236,19 @@ class Plates {
       }
     </div>`;
   }
+
+  #statusBar(plate: Plate | undefined) {
+    return html`<footer class="slicer-page-status">
+      ${
+        plate
+          ? html`<span>Plate ${numberOf(plate)} ${plate.name ? ` / ${plate.name}` : nothing}</span>
+        <span class="slicer-page-caption">${partCount(plate.items)}</span>`
+          : nothing
+      }
+      <span class="slicer-page-caption">${this.ready.format.toUpperCase()} · This browser</span>${warningsFor(this.model, this.ready)?.shortcut()}
+      ${plate ? volumeStatus(this.#volume?.input ?? null, this.#fit) : nothing}
+    </footer>`;
+  }
   render(
     viewport: TemplateResult,
     download: TemplateResult | typeof nothing,
@@ -279,15 +292,6 @@ class Plates {
         ${serverPanel(this.server, plate, download, plates)}
       </div>
       </div>
-      <footer class="slicer-page-status">
-        ${
-          plate
-            ? html`<span>Plate ${numberOf(plate)} ${plate.name ? ` / ${plate.name}` : nothing}</span>
-          <span class="slicer-page-caption">${partCount(plate.items)}</span>`
-            : nothing
-        }
-        <span class="slicer-page-caption">${this.ready.format.toUpperCase()} · This browser</span>${warningsFor(model, this.ready)?.shortcut()}
-        ${plate ? volumeStatus(this.#volume?.input ?? null, this.#fit) : nothing}
-      </footer>`;
+      ${this.#statusBar(plate)}`;
   }
 }

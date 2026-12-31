@@ -79,12 +79,7 @@ export function buildVolumeFile() {
   return { name: "Volume check.3mf", mimeType: "model/3mf", buffer };
 }
 
-async function submission(route: Route) {
-  const request = route.request();
-  const body = request.postDataBuffer();
-  const contentType = request.headers()["content-type"];
-  if (!body || !contentType) throw new Error("Expected a multipart slice submission");
-  const form = await new Response(new Uint8Array(body), { headers: { "content-type": contentType } }).formData();
+function submittedPlan(form: FormData) {
   const metadata = form.get("plan");
   if (typeof metadata !== "string") throw new Error("Missing slice plan");
   const plan: unknown = JSON.parse(metadata);
@@ -96,11 +91,21 @@ async function submission(route: Route) {
   if (typeof id !== "string" || !isRecord(plate) || typeof plate["id"] !== "string") {
     throw new Error("Missing slice job or plate ID");
   }
-  const file = form.get(plate["id"]);
+  return { id, plan, plate: plate["id"] };
+}
+
+async function submission(route: Route) {
+  const request = route.request();
+  const body = request.postDataBuffer();
+  const contentType = request.headers()["content-type"];
+  if (!body || !contentType) throw new Error("Expected a multipart slice submission");
+  const form = await new Response(new Uint8Array(body), { headers: { "content-type": contentType } }).formData();
+  const address = submittedPlan(form);
+  const file = form.get(address.plate);
   if (!(file instanceof Blob)) throw new Error("Missing prepared plate");
   const model = unzipSync(new Uint8Array(await file.arrayBuffer()))["3D/3dmodel.model"];
   if (!model) throw new Error("Missing prepared 3MF model");
-  return { id, plan, plate: plate["id"], fields: [...form.keys()], model: strFromU8(model) };
+  return { ...address, fields: [...form.keys()], model: strFromU8(model) };
 }
 
 export async function interceptBuildVolumeJobs(page: Page) {
