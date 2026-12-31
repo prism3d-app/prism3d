@@ -11,17 +11,15 @@ Choose a name people can keep using, before making passkeys or printing labels. 
 2. Forward the whole site from `/` to the bundled proxy. Preserve the host name, cookies, redirects, uploads, WebSockets and streaming responses. Keep the app and database ports private.
 3. Tell Prism3D the exact address people open, including a nonstandard port if needed. Use an origin like `https://workshop.example.com`, without a path. This setting does not install a certificate.
 
-With **Compose**, send traffic from a proxy on the same machine to `127.0.0.1:8080` for the workshop or `127.0.0.1:18080` for standalone Filament by default. For example, a separate Caddy running on the workshop host can use:
-
-```caddyfile
-workshop.example.com {
-    reverse_proxy 127.0.0.1:8080
-}
-```
-
-Set `PRISM3D_PUBLIC_URL` for the workshop or `FILAMENT_STANDALONE_PUBLIC_URL` for standalone Filament. With **Helm**, route your HTTPS ingress to port 80 of the chart's Service and set `publicUrl` for either product.
+With **Compose**, send traffic from a proxy on the same machine to `127.0.0.1:8080` for the workshop or `127.0.0.1:18080` for standalone Filament by default. Set `PRISM3D_PUBLIC_URL` for the workshop or `FILAMENT_STANDALONE_PUBLIC_URL` for standalone Filament. Your existing proxy or certificate manager can keep handling issuance and renewal. With **Helm**, route your HTTPS ingress to port 80 of the chart's Service and set `publicUrl` for either product.
 
 Apply the settings by [recreating the same installation](help:help.upgrades). Open `/login` at the chosen address on another device. Check the name and certificate before entering a code. If asked to go to another address, compare the configured origin with the browser address.
+
+## Use a private CA on an offline network
+
+A certificate from a publicly trusted issuer is preferred because it doesn't need extra setup on phones. If your network is offline, resolve a stable hostname in your local DNS. For a dedicated Caddy serving the workshop, set `auto_https disable_redirects` in the global options and `tls internal` in the HTTPS site instead of loading certificate files. Caddy issues the certificate locally without opening HTTP or contacting a public issuer. Keep Caddy's data directory so its local CA survives restarts.
+
+Before signing in, install **only the public CA certificate** on each device, obtained from your workshop operator through a trusted channel. On iPhone or iPad, after installing the certificate profile, go to **Settings → General → About → Certificate Trust Settings** and enable full trust for that root certificate. Do not copy the CA's private key or click through a browser certificate warning. If you can't install the public CA certificate, use in-person `localhost` access on the workshop machine or have the operator configure a publicly trusted certificate.
 
 ## Why are passkeys missing?
 
