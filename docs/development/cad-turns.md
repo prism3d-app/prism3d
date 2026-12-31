@@ -5,10 +5,24 @@ It never executes a tool. The [CAD session](../adr/0033-browser-cad.md#working-w
 owns the design, conversation, edit lock and decision to ask again. The Host does not save
 the request, reply or conversation. A provider's retention policy is separate.
 
-This is the Workshop API for a release with Workspace installed.
-Standalone Workspace wiring and the CAD panel are separate tasks under
-[#1228](https://github.com/prism3d-app/prism3d/issues/1228) and
-[#1229](https://github.com/prism3d-app/prism3d/issues/1229).
+This Host API is mounted in releases with the CAD editor. In the
+[#1972 first CAD Agent turn](https://github.com/prism3d-app/prism3d/issues/1972),
+the person selects a connected model and one existing, enabled, one-sided New body
+Extrude that no other step references. The browser sends one user message with the person's request, the
+selected step's name, step and sketch IDs, current depth and design units, plus
+instructions for proposing the existing `step.change` command. It sends no
+geometry, attachments, measurements or previous messages.
+
+CAD holds the browser edit lock across the request and command. A Library design
+also needs confirmation of its existing file lock before Send and before applying
+the command. The worker checks the exact open state number. Only a completed
+`cad_command` with a positive, explicitly dimensioned new depth, the same step
+and profile, and no other fields can enter history. Before applying it, the browser asks the
+current CAD worker to build and release the proposed prism with the normal Extrude preview.
+An unbuildable proposal leaves history untouched. The CAD session records the
+edit's attribution alongside its normal Undo/Redo state, not in the saved design.
+Stop aborts a pending request; it cannot undo a command already given to the
+worker. There is no continuation, automatic retry or fallback.
 
 ## Request
 

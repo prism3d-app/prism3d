@@ -90,8 +90,7 @@ export class CadViewport implements ReactiveController {
       this.host.querySelector<HTMLElement>(".cad-editor-extrude-card") ??
       this.host.querySelector<HTMLElement>(".cad-editor-panel");
     const left = panel ? panel.offsetLeft + panel.offsetWidth : 0;
-    const comparison = this.host.querySelector<HTMLElement>(".cad-editor-engines");
-    const right = comparison?.offsetWidth ?? 0;
+    const right = this.host.querySelector<HTMLElement>(".cad-editor-engines, .cad-editor-agent")?.offsetWidth ?? 0;
     if (this.#view.insets.left !== left || (this.#view.insets.right ?? 0) !== right) {
       this.#view.insets = right ? { left, right } : { left };
     }

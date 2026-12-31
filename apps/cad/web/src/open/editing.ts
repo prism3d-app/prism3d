@@ -69,6 +69,11 @@ export class Editing {
     if (!this.#readOnly && Date.now() - this.#renewed > RENEW) void this.#take();
   }
 
+  /** Unlike local human editing, a model turn needs positive confirmation from Library. */
+  async confirmAgentLock() {
+    return !this.#isOver && !this.#readOnly && this.#renewed > 0 && (await this.#take()) === true;
+  }
+
   /** Once the other has finished. It stays read-only when someone was faster. */
   async start() {
     const before = this.#readOnly;
@@ -107,9 +112,11 @@ export class Editing {
       if (this.#isOver) return leaveLock(this.runtime, saved, session.id);
       this.#renewed = Date.now();
       session.keep();
-      return this.#show(undefined);
+      this.#show(undefined);
+      return true;
     }
     if (answer) await this.#watch(answer.by);
+    return false;
   }
 
   async #watch(by: string) {

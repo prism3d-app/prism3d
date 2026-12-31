@@ -402,6 +402,20 @@ Hiding an outline does not disable the sketch, change what **Extrude** or **Cut*
 
 This tool makes a new body in one direction from the sketch plane. A depth must be greater than zero. If the sketch can't make a closed outline, edit the sketch before extruding it.
 
+### Ask the CAD Agent to change a depth
+
+If you already have a connection in **Settings → General → AI providers**, choose
+**Show agent**. Select a connection and model and an existing one-sided **New
+body** Extrude that no other step uses. Ask for one new depth, then choose **Send**.
+CAD shows what will go to that provider before you send. It does not send the
+rest of the design, files, images, measurements or any earlier chat.
+
+You can still look around and measure while the agent works. **Stop** ends a
+pending request without changing the step. If the edit was already applied, use
+**Undo** in the document bar. An accepted edit appears in **Steps** as **Edited
+by Agent** while this design is open. **Review change** shows the before and after
+depths. CAD never retries the request or changes models on its own.
+
 ### Cut a body
 
 1. Choose **Extrude** and select a closed sketch. Under **Result**, choose **Cut**, then select the body to cut in the card or on the model. CAD asks even when there is only one body.

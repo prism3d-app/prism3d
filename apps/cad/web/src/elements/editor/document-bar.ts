@@ -44,7 +44,7 @@ function last(design: OpenDesign, runtime: () => BrowserRuntime, { canSave, mode
     return href ? html`<a class="cad-editor-download" href=${href} download=${saved.fileName}>Download</a>` : nothing;
   }
   if (!canSave) return nothing;
-  return html`<button type="button" data-action="primary" ?disabled=${design.isSaved || modeling} @click=${save}>
+  return html`<button type="button" data-action="primary" ?disabled=${design.isSaved || modeling || design.agent.busy} @click=${save}>
     ${saved ? "Save revision" : "Save"}
   </button>`;
 }
@@ -58,7 +58,7 @@ export function documentBar(design: OpenDesign, runtime: () => BrowserRuntime, a
         <p class="cad-editor-name">${design.name}</p>
         <p class="cad-editor-note">${origin(design)}</p>
       </div>
-      ${changes(design, actions.modeling)}
+      ${changes(design, actions.modeling || design.agent.busy)}
       <button type="button" data-action="secondary" ?disabled=${actions.modeling} @click=${actions.open}>Open…</button>
       ${last(design, runtime, actions)}
     </header>`;

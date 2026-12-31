@@ -11,7 +11,7 @@ import "./panel.css";
 interface Row {
   readonly number?: string;
   readonly name: string;
-  readonly value?: string;
+  readonly value?: string | undefined;
   readonly isFailed?: boolean;
   readonly isRepairing?: boolean;
   readonly edit?: (() => void) | undefined;
@@ -104,7 +104,11 @@ export function panel(open: OpenDesign, tree: BodyTree, { repair, modeling, edit
                   row({
                     number: String(at + 1).padStart(2, "0"),
                     name: step.name,
-                    ...(STEP_TYPES.find(step)?.fixedFirst && { value: "Fixed original" }),
+                    value: shown.state.agentEdited?.includes(step.id)
+                      ? "Edited by Agent"
+                      : STEP_TYPES.find(step)?.fixedFirst
+                        ? "Fixed original"
+                        : undefined,
                     isFailed: failures.has(step.id),
                     isRepairing: step.id === repairing,
                     edit: modeling ? undefined : edit(step),

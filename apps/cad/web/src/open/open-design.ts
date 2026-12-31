@@ -15,7 +15,6 @@ import type { RecoveryFiles, Refused, Shown } from "./worker-messages";
 /** The handle to one open design. Its worker holds the design and the engine, and runs until this is closed. */
 export class OpenDesign implements OpenSession {
   readonly address = "/workspace/cad";
-  readonly state = "open";
   readonly temporary: boolean;
   readonly drawing = new DrawStore();
   readonly sketches = new SketchVisibility();
@@ -34,12 +33,15 @@ export class OpenDesign implements OpenSession {
     worker: () => this.#worker,
     shown: () => this.shown,
     readOnly: () => this.#isClosed || Boolean(this.editing?.readOnly),
+    confirmAgentAccess: () => !this.saved || (this.editing?.confirmAgentLock() ?? false),
+    notify: () => this.#tell(),
     hasDrawing: () => !this.#isClosed && this.drawing.status === "ready",
     changed: () => {
       this.#hasChanged = true;
       this.editing?.touch();
     },
   });
+  readonly agent = this.#commands.agent;
   /** Settles once there is a design to show, with why there is not when the file cannot be opened. */
   readonly opened = this.#opening.promise;
 
@@ -63,6 +65,10 @@ export class OpenDesign implements OpenSession {
     return this.#name;
   }
 
+  get state(): OpenSession["state"] {
+    return this.agent.busy ? "working" : this.agent.state.status === "refused" ? "stopped" : "open";
+  }
+
   get saved() {
     return this.#library.revision;
   }
@@ -70,7 +76,6 @@ export class OpenDesign implements OpenSession {
   get isSaved() {
     return this.#library.has(this.#shown.state.number);
   }
-
   get isFromDevice() {
     const { source } = this.#input;
     return (source instanceof Blob || "stepFile" in source) && !this.origin.saved && !this.origin.draft;
@@ -93,7 +98,6 @@ export class OpenDesign implements OpenSession {
     return true;
   }
 
-  /** Has changes that this browser could not keep, so they end with this design. */
   get isAtRisk() {
     return this.#shown.kept === "failed";
   }
@@ -120,8 +124,7 @@ export class OpenDesign implements OpenSession {
     return () => void this.#listeners.delete(listener);
   }
 
-  operationRevision = () =>
-    this.#worker?.operationRevision(this.#shown, this.#isClosed || Boolean(this.editing?.readOnly));
+  operationRevision = this.#commands.operationRevision;
   run = this.#commands.run;
   measure = this.#commands.measure;
   export = this.#commands.export;
@@ -136,28 +139,25 @@ export class OpenDesign implements OpenSession {
   pack = () => this.#worker?.pack() ?? Promise.resolve(undefined);
   /** `file` is in Library now as that revision. Changes since it was packed stay unsaved. */
   setSaved(saved: SavedDesign, file: Blob) {
+    if (this.agent.busy) this.#worker?.invalidateOperation();
     const number = this.#library.save(saved, file);
     this.#name = nameOf(saved.fileName);
     this.#place &&= { ...this.#place, name: this.#name, saved };
     this.#worker?.send({ type: "saved", number, name: this.#name, revision: saved });
-    this.#follow();
+    if (!this.#shown.unavailable) void this.editing?.follow(saved, this.#tell);
     this.#tell();
-  }
-
-  #follow() {
-    if (this.saved && !this.#shown.unavailable) void this.editing?.follow(this.saved, () => this.#tell());
   }
 
   /** Stop building and leave the design as it is. The worker hears of it once the engine has done what it is doing. */
   pause() {
-    if (!this.#shown.isBuilding) return;
+    if (this.agent.busy || !this.#shown.isBuilding) return;
     this.#show({ ...this.#shown, isBuilding: false, isPaused: true });
     this.#worker?.send({ type: "pause" });
   }
 
   /** Build again after a pause, or after the engine stopped. When the worker itself is gone, another one opens the design as it was. */
   retry() {
-    if (this.#isClosed) return;
+    if (this.agent.busy || this.#isClosed) return;
     if (this.#worker) return this.#worker.send({ type: "retry" });
     const next = sourceInfo.reopening(this.#shown);
     this.#library.restart(this.#shown.state.number, next.state.number);
@@ -168,11 +168,12 @@ export class OpenDesign implements OpenSession {
   close() {
     if (this.#isClosed) return;
     this.#isClosed = true;
+    this.#listeners.clear();
+    this.agent.close();
     this.#input.finish();
     this.#sources = undefined;
     this.drawing.clear();
     this.editing?.end();
-    this.#listeners.clear();
     globalThis.removeEventListener("beforeunload", this.#warn);
     if (!this.#place || !this.#hasChanged || !this.#worker) return this.#end();
     this.#worker.finish(() => this.#end());
@@ -218,7 +219,7 @@ export class OpenDesign implements OpenSession {
     if (this.#place && shown.draft) this.#place = { ...this.#place, id: shown.draft };
     const next: Shown = this.isAtRisk && shown.kept !== "kept" ? { ...shown, kept: "failed" } : shown;
     this.#show(sourceInfo.keepDrawing(next, this.#shown, this.drawing.bodies.length > 0));
-    this.#follow();
+    if (this.saved && !shown.unavailable) void this.editing?.follow(this.saved, this.#tell);
     this.#opening.resolve(undefined);
   }
 
@@ -242,8 +243,8 @@ export class OpenDesign implements OpenSession {
     this.#tell();
   }
 
-  #tell() {
+  #tell = () => {
     if (this.editing?.readOnly) this.#worker?.invalidateOperation();
     for (const listener of this.#listeners) listener();
-  }
+  };
 }
