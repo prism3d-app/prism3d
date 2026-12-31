@@ -62,7 +62,7 @@ export interface Recovery {
 }
 
 function primary(status: OpenResult["status"], { retry, cadHref }: Recovery) {
-  if (status === "failed" || status === "library-unavailable") {
+  if (status === "failed" || status === "library-unavailable" || status === "library-access") {
     return html`<button type="button" data-action="primary" @click=${retry}>Try again</button>`;
   }
   if ((status === "no-result" || status === "out-of-date") && cadHref) {

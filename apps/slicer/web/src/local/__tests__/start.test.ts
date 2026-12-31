@@ -57,7 +57,7 @@ async function setup() {
     access,
     runtime,
     distributions,
-    start: () => jobs.start(1, choices),
+    start: () => jobs.start("plate1", choices),
     supply(value: BrowserSliceGrant | undefined) {
       grant = value;
     },
@@ -67,17 +67,17 @@ async function setup() {
 test("no selection, a foreign model or a retired preference cannot request a grant", async () => {
   const { model, jobs, entry, choices, start, resolutions, runtime } = await setup();
   await start();
-  expect(jobs.state(1)).toEqual({ status: "refused", reason: "selection" });
-  expect(model.plans.changed(1)).toBe(false);
+  expect(jobs.state("plate1")).toEqual({ status: "refused", reason: "selection" });
+  expect(model.plans.changed("plate1")).toBe(false);
   const other = await twoPlates();
   cleanup.push(() => other.close());
-  other.plans.select(1, entry.selection);
-  await localJobsFor(other).start(1, choices);
-  expect(localJobsFor(other).state(1)).toEqual({ status: "refused", reason: "access-lost" });
-  model.plans.select(1, entry.selection);
+  other.plans.select("plate1", entry.selection);
+  await localJobsFor(other).start("plate1", choices);
+  expect(localJobsFor(other).state("plate1")).toEqual({ status: "refused", reason: "access-lost" });
+  model.plans.select("plate1", entry.selection);
   runtime.setSession({ epoch: 2, access: { role: "admin", profile, version: 2 } });
   await start();
-  expect(jobs.state(1)).toEqual({ status: "refused", reason: "unavailable" });
+  expect(jobs.state("plate1")).toEqual({ status: "refused", reason: "unavailable" });
   expect(resolutions).toEqual([]);
 });
 
@@ -92,7 +92,7 @@ test("the host cannot substitute another eligible build or profile, even within 
   const original = stock?.builds[0];
   if (!stock || !original) throw new Error("Missing fixture build");
   stock.builds.push({ ...original, key: other.selection.key });
-  model.plans.select(1, entry.selection);
+  model.plans.select("plate1", entry.selection);
   const reads: string[] = [];
   supply({
     ...options,
@@ -103,29 +103,29 @@ test("the host cannot substitute another eligible build or profile, even within 
     },
   });
   await start();
-  expect(jobs.state(1)).toEqual({ status: "refused", reason: "selection" });
-  expect(model.plans.read(1)?.selection).toEqual(entry.selection);
+  expect(jobs.state("plate1")).toEqual({ status: "refused", reason: "selection" });
+  expect(model.plans.read("plate1")?.selection).toEqual(entry.selection);
   expect(reads).toEqual([]);
 });
 
 test("missing, malformed or expired grants refuse without fallback; only an explicit retry can recover", async () => {
   const { model, jobs, entry, options, start, resolutions, supply, access } = await setup();
-  model.plans.select(1, entry.selection);
+  model.plans.select("plate1", entry.selection);
   supply(undefined);
   await start();
-  expect(jobs.state(1)).toEqual({ status: "refused", reason: "unavailable" });
+  expect(jobs.state("plate1")).toEqual({ status: "refused", reason: "unavailable" });
   supply({ ...options, engine: { ...options.engine, maxOutputBytes: 0 } });
   await start();
-  expect(jobs.state(1)).toEqual({ status: "refused", reason: "unavailable" });
+  expect(jobs.state("plate1")).toEqual({ status: "refused", reason: "unavailable" });
   supply({ ...options, lifetime: AbortSignal.abort() });
   await start();
-  expect(jobs.state(1)).toEqual({ status: "refused", reason: "access-lost" });
+  expect(jobs.state("plate1")).toEqual({ status: "refused", reason: "access-lost" });
   supply(options);
-  expect(jobs.completed(1)).toBeUndefined();
+  expect(jobs.completed("plate1")).toBeUndefined();
   await start();
-  expect(jobs.state(1)).toEqual({ status: "complete" });
+  expect(jobs.state("plate1")).toEqual({ status: "complete" });
   expect(resolutions).toEqual(Array(4).fill(entry.selection));
   access.abort();
-  expect(jobs.state(1)).toEqual({ status: "idle" });
-  expect(jobs.completed(1)).toBeUndefined();
+  expect(jobs.state("plate1")).toEqual({ status: "idle" });
+  expect(jobs.completed("plate1")).toBeUndefined();
 });

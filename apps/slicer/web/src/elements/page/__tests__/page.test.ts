@@ -605,6 +605,53 @@ test("choosing from the published Library keeps provenance and a damaged file's 
   await waitFor(() => expect(document.activeElement).toBe(button("From Library")));
 });
 
+test("a held Library model asks to reopen the exact revision after access is reverified", async () => {
+  const chooser = document.createElement("div");
+  const reads: string[] = [];
+  runtime = new BrowserRuntime({
+    installed: [{ id: "projects", apiBase: "/api/projects/" }],
+    placeElement: async () => chooser,
+    fetch: async (url) => {
+      reads.push(url);
+      return new Response("source mesh");
+    },
+  });
+  const session = { epoch: 1, access: { role: "admin" as const, profile: "maker", version: 1 } };
+  runtime.setSession(session);
+  const page = await visit();
+  fireEvent.click(button("From Library"));
+  await waitFor(() => expect(chooser.isConnected).toBe(true));
+  chooser.dispatchEvent(
+    new CustomEvent("projects-file-chosen", { bubbles: true, detail: { ...savedToolpath, fileName: "Frame.stl" } }),
+  );
+  await waitFor(() => expect(worker.message).toMatchObject({ type: "open", name: "Frame.stl" }));
+  const result = {
+    status: "ready",
+    format: "stl",
+    plates: [{ number: 1, name: null, items: 1, outside: 0 }],
+    warnings: 0,
+    notes: 0,
+  } as const;
+  worker.finish(result);
+  await screen.findByRole("region", { name: "Plates and parts" });
+  const previous = worker;
+  page.remove();
+  runtime.setSession(null);
+  runtime.setSession(session);
+  document.body.append(page);
+  expect((await screen.findByRole("alert")).dataset["error"]).toBe("library-access");
+  expect(previous.ended).toBe(true);
+  expect(screen.queryByRole("region", { name: "Plates and parts" })).toBeNull();
+  expect(reads).toEqual(["/api/projects/library/bench/revisions/older/original"]);
+
+  fireEvent.click(button("Try again"));
+  await waitFor(() => expect(worker).not.toBe(previous));
+  expect(worker.message).toMatchObject({ type: "open", name: "Frame.stl" });
+  worker.finish(result);
+  await screen.findByRole("region", { name: "Plates and parts" });
+  expect(reads).toEqual(Array(2).fill("/api/projects/library/bench/revisions/older/original"));
+});
+
 function select(file?: File) {
   const input = screen.getByLabelText("Device file");
   fireEvent.change(input, { target: { files: file ? [file] : [] } });

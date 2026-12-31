@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { Blob as NativeBlob } from "node:buffer";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
-import { ModelReader } from "../../open/open-model";
+import { ModelReader } from "../../open/model-reader";
 import { describeLocal, type LocalJob } from "../plate";
 import { registry, restoreRegistry } from "./bun-registry";
 import { available, catalog, description } from "./metadata";
@@ -44,8 +44,8 @@ async function setup() {
   const reader = new ModelReader(runtime.openWork);
   const model = reader.open("part.stl", file);
   await model.opened;
-  model.plans.select(1, listed.selection);
-  const run = (changes: Partial<LocalJob> = {}) => listed.slice(model.plans, 1, { ...options, ...changes });
+  model.plans.select("plate1", listed.selection);
+  const run = (changes: Partial<LocalJob> = {}) => listed.slice(model.plans, "plate1", { ...options, ...changes });
   return { reader, model, run, runtime, cancel, reads, listed, source: options.source };
 }
 
@@ -53,7 +53,7 @@ test("unavailable preferences stop a slice before reading packages and a fresh c
   const { reader, model, run, reads, listed } = await setup();
   try {
     expect(await run({ availability: () => undefined })).toEqual({ status: "refused", reason: "unavailable" });
-    expect(model.plans.read(1)?.selection).toEqual(listed.selection);
+    expect(model.plans.read("plate1")?.selection).toEqual(listed.selection);
     expect(reads).toEqual([]);
     expect(await run()).toMatchObject({ status: "complete" });
   } finally {
@@ -76,7 +76,7 @@ test("disabling a selected engine after listing prevents even profile access", a
     });
     expect(result).toMatchObject({ status: "refused", reason: "disabled", action: "settings" });
     expect([accesses, reads]).toEqual([[], []]);
-    expect(model.plans.read(1)?.selection).toEqual(listed.selection);
+    expect(model.plans.read("plate1")?.selection).toEqual(listed.selection);
   } finally {
     reader.cancel();
   }
@@ -124,7 +124,7 @@ for (const after of [1, 2]) {
       expect(result).toMatchObject({ status: "refused", reason: "disabled", action: "settings" });
       expect(accesses).toEqual(Array(after).fill(listed.pin.id));
       expect(reads).toEqual([]);
-      expect(model.plans.read(1)?.selection).toEqual(listed.selection);
+      expect(model.plans.read("plate1")?.selection).toEqual(listed.selection);
       picker.enabled.add(listed.selection.distributionId);
       expect(await run({ availability: () => picker })).toMatchObject({ status: "complete" });
     } finally {
@@ -186,11 +186,11 @@ test("a completed worker cannot return output after its exact build is withdrawn
 test("a stopped worker cannot replace the editable STL or prevent an explicit retry", async () => {
   const { reader, model, run, cancel, reads } = await setup();
   try {
-    const before = await model.preview(1);
+    const before = await model.preview("plate1");
     const result = await run({ onEvent: () => cancel.abort() });
     expect(result).toEqual({ status: "refused", reason: "cancelled" });
     expect(before?.result.status).toBe("ready");
-    expect((await model.preview(1))?.result).toEqual(before?.result);
+    expect((await model.preview("plate1"))?.result).toEqual(before?.result);
     const retry = await run({ cancel: new AbortController().signal });
     if (retry.status !== "complete") throw new Error(retry.reason);
     expect(new Float32Array(await retry.file.arrayBuffer())).toEqual(new Float32Array([1, 2, 3, 4, 2, 3, 1, 8, 3]));
@@ -220,9 +220,9 @@ test("signed-out and cancelled requests never load assets; logout on progress di
 test("an edit after dispatch invalidates the in-flight recipe even if the selected build stays the same", async () => {
   const { reader, model, run } = await setup();
   try {
-    const result = await run({ onEvent: () => model.plans.edit(1, { materials: [0], layerHeights: [] }) });
+    const result = await run({ onEvent: () => model.plans.edit("plate1", { materials: [0], layerHeights: [] }) });
     expect(result).toEqual({ status: "refused", reason: "stale" });
-    expect(model.plans.read(1)?.revision).toBe(2);
+    expect(model.plans.read("plate1")?.revision).toBe(2);
   } finally {
     reader.cancel();
   }

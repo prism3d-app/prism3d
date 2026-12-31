@@ -8,6 +8,7 @@ import {
   type ResolvedSelection,
 } from "@prism3d/slicer-sdk/protocol";
 import { type Availability, browserPicker } from "../availability/picker";
+import type { EditorPlateId } from "../open/editor-document";
 import type { Input, Overrides } from "../open/plate-input";
 import type { PlatePlans, Selection } from "../open/plate-plans";
 
@@ -50,7 +51,7 @@ export async function describeLocal(engine: EngineDescription) {
     const { description } = listed;
     return {
       ...identity,
-      async slice(plans: PlatePlans, plate: number, options: LocalJob) {
+      async slice(plans: PlatePlans, plate: EditorPlateId, options: LocalJob) {
         const { lifetime, cancel } = options;
         if (!lifetime) return refused("access-lost");
         const access = AbortSignal.any([lifetime, cancel]);
@@ -176,7 +177,7 @@ type Reply = Awaited<ReturnType<Client["request"]>>;
 
 interface Origin {
   readonly plans: PlatePlans;
-  readonly plate: number;
+  readonly plate: EditorPlateId;
   readonly current: () => boolean;
   readonly signal: AbortSignal;
 }
@@ -196,8 +197,8 @@ function accept(response: Reply, { plans, plate, current, signal }: Origin, opti
       file: file.download(),
       signal,
       // A copy with another Blob is not the SDK completion, even if its recipe matches.
-      belongsTo(owner: PlatePlans, number: number): boolean {
-        return this === complete && owner === plans && number === plate;
+      belongsTo(owner: PlatePlans, id: EditorPlateId): boolean {
+        return this === complete && owner === plans && id === plate;
       },
       current: () => !signal.aborted && current(),
     });
@@ -215,11 +216,11 @@ function failure(error: unknown) {
 }
 
 // Begin preparation synchronously so an older click cannot supersede a newer edit or request.
-async function execute(plans: PlatePlans, plate: number, candidate: Candidate, options: LocalJob) {
+async function execute(plans: PlatePlans, plate: EditorPlateId, candidate: Candidate, options: LocalJob) {
   const { onEvent, timeoutMs } = options;
   const { access } = candidate;
   const client = checkedClient(candidate, options);
-  const prepared = await plans.prepare(plate, adapter(candidate, client, timeoutMs));
+  const prepared = await plans.prepare(plate, adapter(candidate, client, timeoutMs), access);
   if (prepared.status === "refused") return access.aborted ? interrupted(options) : (client.refusal() ?? prepared);
   const { slice, job } = prepared.checked;
   try {

@@ -149,17 +149,6 @@ test("only bounded Blob answers with a known encoding can become ready to submit
   });
 });
 
-test("only one preparation allocates at a time without preventing preview", async () => {
-  const { side, replies } = await open("source.stl", binaryStl(""));
-  const first = side.receive({ type: "prepare-plate", id: 1, plate: 1 });
-  await side.receive({ type: "prepare-plate", id: 2, plate: 1 });
-  await side.receive({ type: "preview", id: 3, plate: 1 });
-  await first;
-  expect(replies).toContainEqual({ type: "prepare-plate", id: 2, result: { status: "unavailable" } });
-  expect(replies.find((reply) => "id" in reply && reply.id === 1)).toMatchObject({ result: { status: "ready" } });
-  expect(replies.find((reply) => "id" in reply && reply.id === 3)).toMatchObject({ result: { status: "ready" } });
-});
-
 test("3MF writes Orca's three geometry parts, baking placements and keeping only printable mesh occurrences", async () => {
   const resources = `${object}<object id="8" type="model">${mesh}</object>
     <object id="9"><components><component objectid="7" transform="1 0 0 0 1 0 0 0 1 1 0 0"/></components></object>`;

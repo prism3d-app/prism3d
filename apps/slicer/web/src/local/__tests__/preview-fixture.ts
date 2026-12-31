@@ -1,3 +1,4 @@
+import { EditorDocument, type EditorPlateId } from "../../open/editor-document";
 import { PlatePlans } from "../../open/plate-plans";
 import { describeLocal } from "../plate";
 import { LocalPreview } from "../preview";
@@ -13,20 +14,24 @@ const part = {
 };
 
 export function previewFixture(changed = () => {}) {
-  const plans = new PlatePlans(
-    undefined,
-    (plate) => plate === 1 || plate === 2,
-    async (plate) => {
-      const objects = [{ id: "object", parts: [part] }];
-      const triangle = new Float32Array([1, 2, 3, plate * 10, 2, 3, 1, 8, 3]);
-      return {
-        plate: JSON.stringify({ id: `plate${plate}`, units: "mm", materials: [0], objects, layerHeights: [] }),
-        meshes: new Map([["triangle", new Uint8Array(triangle.buffer)]]),
-      };
-    },
+  const document = new EditorDocument(
+    () => true,
+    () => {},
   );
+  document.open([
+    { number: 1, name: null },
+    { number: 2, name: null },
+  ]);
+  const plans = new PlatePlans(undefined, document, async (plate) => {
+    const objects = [{ id: "object", parts: [part] }];
+    const triangle = new Float32Array([1, 2, 3, plate === "plate1" ? 10 : 20, 2, 3, 1, 8, 3]);
+    return {
+      plate: JSON.stringify({ id: plate, units: "mm", materials: [0], objects, layerHeights: [] }),
+      meshes: new Map([["triangle", new Uint8Array(triangle.buffer)]]),
+    };
+  });
   const preview = new LocalPreview(plans, changed);
-  async function slice(plate: number, format = "gcode", maxOutputBytes = 128) {
+  async function slice(plate: EditorPlateId, format = "gcode", maxOutputBytes = 128) {
     const selection = { ...description.selection, format };
     const engine = await describeLocal({ ...description, selection, maxOutputBytes });
     if (engine.status !== "ready") throw new Error(engine.reason);

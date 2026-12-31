@@ -1,4 +1,5 @@
 import { html, nothing } from "lit";
+import type { EditorPlateId } from "../../open/editor-document";
 import type { CompletedSlice } from "../../server/results";
 import "./slice-estimates.css";
 
@@ -95,11 +96,15 @@ export function sliceEstimates(target: CompletedSlice, plate: string) {
 
 export function slicedPlateTotals(
   targets: readonly CompletedSlice[],
-  plates: readonly { readonly number: number; readonly name: string | null }[],
+  plates: readonly { readonly id: EditorPlateId; readonly name: string | null }[],
 ) {
   if (plates.length < 2 || !targets.length) return nothing;
-  const names = new Map(plates.map(({ number, name }) => [number, name]));
-  const rows = targets.map((target) => ({ number: target.number, ...summarize(target) }));
+  const names = new Map(plates.map(({ id, name }) => [id, name]));
+  const rows = targets.map((target) => ({
+    number: target.number,
+    name: names.get(target.editorPlate),
+    ...summarize(target),
+  }));
   const count = `${targets.length} of ${plates.length} plates sliced`;
   return html`<section class="slicer-page-slice-totals" aria-label="All sliced plates">
     <h3 class="slicer-page-slice-heading">All sliced plates</h3>
@@ -111,9 +116,8 @@ export function slicedPlateTotals(
       ${metric("Purge", grams(sumKnown(rows.map(({ purge }) => purge))))}
     </dl>
     <ul class="slicer-page-slice-totals-list" aria-label="Sliced plates">
-      ${rows.map(({ number, seconds, total }) => {
+      ${rows.map(({ number, name, seconds, total }) => {
         const label = `Plate ${String(number).padStart(2, "0")}`;
-        const name = names.get(number);
         return html`<li><strong>${name ? `${label} · ${name}` : label}</strong>
           <div>${printTime(seconds)} · ${grams(total)}</div></li>`;
       })}

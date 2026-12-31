@@ -5,7 +5,8 @@ import { appHref } from "../../../../../../shared/web/src/app-path";
 import { RevisionHandoff } from "../../../../../../shared/web/src/revision-handoff";
 import { ScreenSize } from "../../../../../../shared/web/src/screen-size";
 import { MODEL_EXTENSIONS, TOOLPATH_EXTENSIONS } from "../../open/kinds";
-import { ModelReader, type OpenModel, type OpenResult } from "../../open/open-model";
+import { ModelReader } from "../../open/model-reader";
+import type { OpenModel, OpenResult } from "../../open/open-model";
 import { isToolpathRefusal } from "../../toolpath/format";
 import { failed, openedIdentity, opening, type Recovery, sources, tooNarrow } from "./file-cards";
 import { LibraryChoice } from "./library-choice";
@@ -197,9 +198,11 @@ export class SlicerPage extends LitElement {
   }
 
   #refused(model: OpenModel, shown: Exclude<OpenResult, { status: "ready" | "toolpath" }>) {
+    const saved = model.library?.saved;
     const actions: Recovery = {
-      retry: () => this.#reader?.open(model.name, model.source),
-      choose: model.library ? this.#chooseLibrary : this.#choose,
+      retry: () =>
+        saved ? this.#reader?.openLibrary(this.#runtime, saved) : this.#reader?.open(model.name, model.source),
+      choose: saved ? this.#chooseLibrary : this.#choose,
       back: this.#back,
       cadHref: this.#runtime.apiBase("cad") ? appHref("/workspace/cad", this.ownerDocument) : undefined,
     };

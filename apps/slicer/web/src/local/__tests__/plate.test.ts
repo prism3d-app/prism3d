@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { EditorDocument, type EditorPlateId } from "../../open/editor-document";
 import { PlatePlans, type Selection } from "../../open/plate-plans";
 import { describeLocal, type LocalJob } from "../plate";
 import { registry, restoreRegistry } from "./bun-registry";
@@ -26,14 +27,18 @@ const snapshot = {
 };
 const triangle = new Uint8Array(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer);
 function session() {
-  return new PlatePlans(
-    undefined,
+  const document = new EditorDocument(
     () => true,
-    async () => ({
-      plate: JSON.stringify(snapshot),
-      meshes: new Map([["mesh0", triangle.slice()]]),
-    }),
+    () => {},
   );
+  document.open([
+    { number: 1, name: null },
+    { number: 2, name: null },
+  ]);
+  return new PlatePlans(undefined, document, async () => ({
+    plate: JSON.stringify(snapshot),
+    meshes: new Map([["mesh0", triangle.slice()]]),
+  }));
 }
 
 test("the exact plate key and verifier pin use SDK-normalized metadata, not JSON insertion order", async () => {
@@ -73,7 +78,7 @@ test("a changed build cannot prepare a saved plate or request its profiles", asy
   const plans = session();
   const listed = await describeLocal(description);
   if (listed.status !== "ready") throw new Error(listed.reason);
-  plans.select(1, listed.selection);
+  plans.select("plate1", listed.selection);
   const changed = { ...build, adapterSha256: "7".repeat(64) };
   const engine = { ...description, selection: { ...description.selection, build: changed } };
   const other = await describeLocal(engine);
@@ -83,15 +88,15 @@ test("a changed build cannot prepare a saved plate or request its profiles", asy
     reads.push("profiles");
     return job().source();
   };
-  expect(await other.slice(plans, 1, { ...job(other.selection), source })).toEqual({
+  expect(await other.slice(plans, "plate1", { ...job(other.selection), source })).toEqual({
     status: "refused",
     reason: "selection",
   });
   expect(reads).toEqual([]);
-  expect(plans.read(1)?.selection).toEqual(listed.selection);
+  expect(plans.read("plate1")?.selection).toEqual(listed.selection);
 });
 
-async function select(plans: PlatePlans, engine = description, plate = 1) {
+async function select(plans: PlatePlans, engine = description, plate: EditorPlateId = "plate1") {
   const listed = await describeLocal(engine);
   if (listed.status !== "ready") throw new Error(listed.reason);
   plans.select(plate, listed.selection);
@@ -130,10 +135,10 @@ test("only explicit use loads the chosen signed module; editing a sibling leaves
   const plans = session();
   const { alpha, beta, work, progress, reads, profilesRead, sessionAccess } = signedJobs();
   const a = await select(plans, alpha.engine);
-  const b = await select(plans, beta.engine, 2);
+  const b = await select(plans, beta.engine, "plate2");
   expect([reads, profilesRead]).toEqual([[], []]);
   const enabled = [a.selection, b.selection];
-  const first = await a.slice(plans, 1, work(alpha, enabled));
+  const first = await a.slice(plans, "plate1", work(alpha, enabled));
   if (first.status !== "complete") throw new Error(first.reason);
   expect(first.result.recipe.selection.distribution.id).toBe("one");
   expect(first.result.output).toEqual({ bytes: 36, sha256: createHash("sha256").update(triangle).digest("hex") });
@@ -141,12 +146,12 @@ test("only explicit use loads the chosen signed module; editing a sibling leaves
   expect(progress).toEqual([25]);
   expect(reads).toEqual([`/fixture/${alpha.pin.sha256}.bin`]);
   expect(profilesRead).toEqual(["one", "one"]);
-  const second = await b.slice(plans, 2, work(beta, enabled));
+  const second = await b.slice(plans, "plate2", work(beta, enabled));
   if (second.status !== "complete") throw new Error(second.reason);
   expect(second.result.recipe.selection.distribution.id).toBe("two");
   expect(reads).toEqual([`/fixture/${alpha.pin.sha256}.bin`, `/fixture/${beta.pin.sha256}.bin`]);
   expect(progress).toEqual([25, 50]);
-  plans.edit(2, { materials: [0], layerHeights: [] });
+  plans.edit("plate2", { materials: [0], layerHeights: [] });
   expect(second.current()).toBe(false);
   expect(first.current()).toBe(true);
   sessionAccess.abort();
@@ -157,13 +162,13 @@ test("a signed catalog without qualification cannot dispatch, and an explicit re
   const plans = session();
   const { alpha, work, reads } = signedJobs();
   const listed = await select(plans, alpha.engine);
-  expect(await listed.slice(plans, 1, work(alpha, [listed.selection], false))).toMatchObject({
+  expect(await listed.slice(plans, "plate1", work(alpha, [listed.selection], false))).toMatchObject({
     status: "refused",
     reason: "engine",
     diagnostic: { code: "unqualified" },
   });
   expect(reads).toEqual([]);
-  expect((await listed.slice(plans, 1, work(alpha, [listed.selection]))).status).toBe("complete");
+  expect((await listed.slice(plans, "plate1", work(alpha, [listed.selection]))).status).toBe("complete");
 });
 
 test("an edit, cancellation or session withdrawal while loading profiles cannot start a worker", async () => {
@@ -183,14 +188,14 @@ test("an edit, cancellation or session withdrawal while loading profiles cannot 
         return catalog;
       },
     });
-    const result = listed.slice(plans, 1, {
+    const result = listed.slice(plans, "plate1", {
       ...job(listed.selection),
       source,
       lifetime: lifetime.signal,
       cancel: cancel.signal,
     });
     await ready.promise;
-    if (reason === "stale") plans.edit(1, { materials: [0], layerHeights: [] });
+    if (reason === "stale") plans.edit("plate1", { materials: [0], layerHeights: [] });
     else if (reason === "cancelled") cancel.abort();
     else lifetime.abort();
     expect(await result).toEqual({ status: "refused", reason });
@@ -203,16 +208,16 @@ test("the SDK validates overrides and rechecks resolved profiles before the work
   const listed = await select(plans);
   const { selection } = listed;
   const overrides = { distributionId: "one", machine: {}, process: { walls: 7 }, filaments: [{}], local: {} };
-  plans.configure(1, selection, overrides);
-  expect(await listed.slice(plans, 1, job(selection))).toEqual({
+  plans.configure("plate1", selection, overrides);
+  expect(await listed.slice(plans, "plate1", job(selection))).toEqual({
     status: "refused",
     reason: "settings",
     at: "process.walls",
   });
-  plans.configure(1, selection, { ...overrides, process: {} });
+  plans.configure("plate1", selection, { ...overrides, process: {} });
   const values = [catalog, { ...catalog, catalogSha256: "0".repeat(64) }];
   const source = () => ({ ...job().source(), profiles: async () => values.shift() ?? catalog });
-  expect(await listed.slice(plans, 1, { ...job(selection), source })).toEqual({
+  expect(await listed.slice(plans, "plate1", { ...job(selection), source })).toEqual({
     status: "refused",
     reason: "invalid-profile",
   });
@@ -225,11 +230,14 @@ test("profile mismatch, oversize input and an absent channel have distinct outco
     ...job().source(),
     profiles: async () => ({ ...catalog, distributionId: "two" }),
   });
-  expect(await listed.slice(plans, 1, { ...job(listed.selection), source })).toEqual({
+  expect(await listed.slice(plans, "plate1", { ...job(listed.selection), source })).toEqual({
     status: "refused",
     reason: "invalid-profile",
   });
   const small = await select(plans, { ...description, maxInputBytes: 35 });
-  expect(await small.slice(plans, 1, job(small.selection))).toEqual({ status: "refused", reason: "too-large" });
-  expect(await listed.slice(plans, 1, job(listed.selection))).toEqual({ status: "refused", reason: "unavailable" });
+  expect(await small.slice(plans, "plate1", job(small.selection))).toEqual({ status: "refused", reason: "too-large" });
+  expect(await listed.slice(plans, "plate1", job(listed.selection))).toEqual({
+    status: "refused",
+    reason: "unavailable",
+  });
 });

@@ -1,0 +1,32 @@
+import type { OpenWork } from "@prism3d/shared/runtime";
+import type { DocumentSnapshot } from "./editor-document";
+import { isLibrarySource, type LibraryModel } from "./library";
+
+export type Source = Blob | LibraryModel;
+const snapshotKey = Symbol("editable-snapshot");
+
+/** A token for a captured source and its edits, not a Library save format. */
+export type EditableSnapshot = { readonly [snapshotKey]: true };
+
+interface Captured {
+  readonly name: string;
+  readonly source: Source;
+  readonly file: Blob;
+  readonly document: DocumentSnapshot;
+}
+
+const snapshots = new WeakMap<EditableSnapshot, Captured>();
+
+export function rememberSnapshot(captured: Captured): EditableSnapshot {
+  const token: EditableSnapshot = Object.freeze({ [snapshotKey]: true });
+  snapshots.set(token, captured);
+  return token;
+}
+
+export function capturedSnapshot(token: EditableSnapshot, work?: OpenWork): Captured {
+  const captured = snapshots.get(token);
+  if (!captured || (work && isLibrarySource(captured.source) && captured.source.runtime.openWork !== work)) {
+    throw new TypeError("Invalid Slicer snapshot");
+  }
+  return captured;
+}

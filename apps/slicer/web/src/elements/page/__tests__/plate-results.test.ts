@@ -1,7 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { ViewportView } from "@prism3d/shared/viewport-view";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
-import { ModelReader } from "../../../open/open-model";
+import { ModelReader } from "../../../open/model-reader";
 import { serverSliceFor } from "../../../server/open-slice";
 import {
   button,
@@ -80,19 +80,76 @@ test("local plate changes invalidate only their own downloads, including late se
   await fixture.page.updateComplete;
   select("Slice on your Prism3D server");
   const second = await posted.promise;
-  model.plans.select(2, { distributionId: "local", key: "first", slots: 1 });
+  model.plans.select("plate2", { distributionId: "local", key: "first", slots: 1 });
+  expect(model.command({ type: "undo" })).toBe(true);
+  expect(model.plans.changed("plate2")).toBe(false);
   delayed.resolve(job(second, sliced()));
   await settle();
   expect(controller(fixture).busy).toBe(false);
-  expect(controller(fixture).completed()).toMatchObject([{ ...first, number: 1 }]);
+  expect(controller(fixture).completed()).toMatchObject([{ ...first, editorPlate: "plate1", number: 1 }]);
   select("Plate 01 Housing");
   await fixture.page.updateComplete;
   expect(direct().getAttribute("href")).toBe(downloadUrl(first));
-  model.plans.edit(1, { materials: [0], layerHeights: [{ z: 3, height: 0.12 }] });
+  model.plans.edit("plate1", { materials: [0], layerHeights: [{ z: 3, height: 0.12 }] });
   await fixture.page.updateComplete;
   expect(controller(fixture).completed()).toEqual([]);
   expect(screen.queryByRole("link", { name: "Download" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Preview" })).toBeNull();
+});
+
+test("reordering the open document keeps the selected download; removing its plate discards it through undo", async () => {
+  const fixture = await open();
+  const { page } = fixture;
+  const model = new ModelReader(fixture.runtime.openWork).current;
+  if (!model) throw new Error("No open model");
+  const address = await fixture.submit();
+  fixture.uploadReply.resolve(job(address, sliced()));
+  await screen.findByRole("link", { name: "Download" });
+  expect(model.command({ type: "reorder-plate", plate: "plate1", index: 1 })).toBe(true);
+  await page.updateComplete;
+  expect(button("Plate 01 Housing").getAttribute("aria-pressed")).toBe("true");
+  expect(direct().getAttribute("href")).toBe(downloadUrl(address));
+
+  expect(model.command({ type: "remove-plate", plate: "plate1" })).toBe(true);
+  await page.updateComplete;
+  expect(button("Plate 02 Lid").getAttribute("aria-pressed")).toBe("true");
+  expect(model.command({ type: "undo" })).toBe(true);
+  await page.updateComplete;
+  select("Plate 01 Housing");
+  await page.updateComplete;
+  expect(controller(fixture).completed("plate1")).toBeUndefined();
+  expect(screen.queryByRole("link", { name: "Download" })).toBeNull();
+});
+
+test("attachment changes keep a result, but reopening the document retires its old controller", async () => {
+  const fixture = await open();
+  const { page, runtime } = fixture;
+  const reader = new ModelReader(runtime.openWork);
+  const model = reader.current;
+  if (!model) throw new Error("No open model");
+  const original = controller(fixture);
+  const address = await fixture.submit();
+  fixture.uploadReply.resolve(job(address, sliced()));
+  await screen.findByRole("link", { name: "Download" });
+  const handle = original.selectedResult;
+  expect(handle).toBeDefined();
+
+  page.remove();
+  document.body.append(page);
+  await screen.findByRole("link", { name: "Download" });
+  expect(controller(fixture)).toBe(original);
+  expect(original.selectedResult).toBe(handle);
+
+  const snapshot = model.editableSnapshot();
+  if (!snapshot) throw new Error("No editable snapshot");
+  const reopened = reader.reopen(snapshot);
+  expect(reader.current).toBe(reopened);
+  expect(original.completed()).toEqual([]);
+  expect(original.selectedResult).toBeUndefined();
+  original.attach(() => {});
+  expect(original.completed("plate1")).toBeUndefined();
+  expect(controller(fixture)).not.toBe(original);
+  reader.cancel();
 });
 
 test("a background completion belongs only to its own plate and supplies an exact save target", async () => {
@@ -237,7 +294,7 @@ test("two completed preview summaries stay with their exact result and preserve 
   // Editing this plate makes its saved estimates and preview unavailable together.
   const model = new ModelReader(fixture.runtime.openWork).current;
   if (!model) throw new Error("No open model");
-  model.plans.edit(1, { materials: [0], layerHeights: [{ z: 3, height: 0.12 }] });
+  model.plans.edit("plate1", { materials: [0], layerHeights: [{ z: 3, height: 0.12 }] });
   await page.updateComplete;
   expect(screen.queryByRole("region", { name: "Plate estimates" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Preview" })).toBeNull();
@@ -286,6 +343,35 @@ test("the chooser offers the selected original file or a ZIP of only completed p
   select("Download");
   expect(page.querySelector("[data-download-unavailable]") !== null).toBe(true);
   expect(dialog().getAllByRole("link")).toHaveLength(1);
+});
+
+test("inserting an unsliced plate closes the download chooser without discarding completed results", async () => {
+  const fixture = await open();
+  const { page, runtime, submit, uploadReply } = fixture;
+  const model = new ModelReader(runtime.openWork).current;
+  if (!model) throw new Error("No open model");
+  const first = await submit();
+  uploadReply.resolve(job(first, sliced()));
+  await screen.findByRole("link", { name: "Download" });
+  select("Plate 02 Lid");
+  await page.updateComplete;
+  const second = await nextSlice(fixture, sliced());
+
+  select("Download");
+  const before = chooser();
+  expect(before.querySelector("[data-download-omitted]")).toBeNull();
+  expect(model.command({ type: "insert-plate", index: 2 })).toBe(true);
+  await page.updateComplete;
+  expect(before.isConnected).toBe(false);
+
+  select("Download");
+  const after = chooser();
+  expect(after.querySelector("[data-download-omitted]")?.getAttribute("data-download-omitted")).toBe("1");
+  const current = within(after).getByRole("link", { name: /^Download Plate 02 · Lid/ });
+  expect(current.getAttribute("href")).toBe(downloadUrl(second));
+  expect(model.plans.edit("plate3", { materials: [0], layerHeights: [{ z: 3, height: 0.12 }] })).toBe(true);
+  await page.updateComplete;
+  expect(chooser()).toBe(after);
 });
 
 test("a different plate completing or being edited refreshes totals without replacing the open preview", async () => {
@@ -358,7 +444,7 @@ test("a different plate completing or being edited refreshes totals without repl
   await page.updateComplete;
   const model = new ModelReader(fixture.runtime.openWork).current;
   if (!model) throw new Error("No open model");
-  model.plans.edit(2, { materials: [0], layerHeights: [{ z: 3, height: 0.12 }] });
+  model.plans.edit("plate2", { materials: [0], layerHeights: [{ z: 3, height: 0.12 }] });
   await screen.findByText("1 of 2 plates sliced");
   expect(totals().queryByText("Plate 02 · Lid")).toBeNull();
   expect(screen.getByRole("slider", { name: "Last layer" })).toBe(layer);
