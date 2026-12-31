@@ -11,7 +11,8 @@ type Move = -1 | 1;
 function historyKey(event: KeyboardEvent) {
   if (event.defaultPrevented || event.altKey || event.ctrlKey === event.metaKey) return;
   if (event.target instanceof Element && event.target.closest("input,textarea,select,[contenteditable]")) return;
-  if (event.key.toLowerCase() === "z") return event.shiftKey ? "redo" : "undo";
+  if (event.key.toLowerCase() !== "z") return;
+  return event.shiftKey ? "redo" : "undo";
 }
 
 function focusItem(menu: HTMLElement, key: string, from: EventTarget | null) {

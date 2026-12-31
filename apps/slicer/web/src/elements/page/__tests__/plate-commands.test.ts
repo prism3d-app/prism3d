@@ -5,7 +5,7 @@ import { offer, open, resetServerSlice } from "./server-slice-fixture";
 
 afterEach(resetServerSlice);
 
-const button = (name: string) => screen.getByRole("button", { name, exact: true });
+const button = (name: string) => screen.getByRole("button", { name });
 function menuFor(option: HTMLElement) {
   const menu = option.nextElementSibling;
   if (!(menu instanceof HTMLElement)) throw new Error("Missing plate menu");
@@ -25,7 +25,7 @@ function options(number: string) {
 }
 
 function command(option: HTMLElement, name: string) {
-  return within(menuFor(option)).getByRole("menuitem", { name, exact: true, hidden: true });
+  return within(menuFor(option)).getByRole("menuitem", { name, hidden: true });
 }
 
 test("add, rename and reorder use model history, not the clicked row's position", async () => {
