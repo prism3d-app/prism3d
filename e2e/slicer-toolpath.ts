@@ -109,7 +109,8 @@ export async function pathColors(canvas: Locator) {
     const isBlue = (r: number, g: number, b: number) => r < 65 && g > r + 18 && b > g + 17;
     const isOrange = (r: number, g: number, b: number) => r > 140 && r > g + 30 && g > b + 25;
     const isPurple = (r: number, g: number, b: number) => b > 140 && b > g + 30 && r > g + 20;
-    const isGold = (r: number, g: number, b: number) => r > 150 && g > 125 && r > g && g > r - 65 && g > b + 40;
+    // Test the hue as well as the intensity: a half-covered gold pixel on the dark stage is not bright yellow.
+    const isGold = (r: number, g: number, b: number) => r > 90 && r > g + 5 && r - g < (g - b) * 0.6 && g > b + 24;
     let orange = 0;
     let purple = 0;
     let blue = 0;

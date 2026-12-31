@@ -49,12 +49,12 @@ async function variedSpeed(page: Page, info: TestInfo) {
   await expect(travel).not.toBeChecked();
   const labels = ["30 mm/s", "70 mm/s", "110–111 mm/s", "150 mm/s", "200 mm/s"];
   await expect(legend.getByRole("listitem")).toHaveText(labels);
+  await expect.poll(async () => (await pathColors(canvas)).gold).toBeGreaterThan(10);
   const early = await pathColors(canvas);
-  expect(early.gold).toBeGreaterThan(10);
   await move.press("ArrowRight");
   await expect(move).toHaveValue("2");
   await expect(legend.getByRole("listitem")).toHaveText(labels);
-  expect((await pathColors(canvas)).orange).toBeGreaterThan(early.orange + 10);
+  await expect.poll(async () => (await pathColors(canvas)).orange).toBeGreaterThan(early.orange + 10);
   const capture = info.outputPath("slicer-commanded-speed.png");
   await page.screenshot({ path: capture });
   await info.attach("Commanded feed in Slicer", { path: capture, contentType: "image/png" });
@@ -84,5 +84,5 @@ export async function previewDeviceSpeed(page: Page, info: TestInfo) {
   await speed.press("Enter");
   await expect(speed).toHaveAttribute("aria-pressed", "true");
   await expect(legend.getByRole("listitem")).toHaveText(["42 mm/s"]);
-  expect((await pathColors(canvas)).blue).toBeGreaterThan(before.blue + 10);
+  await expect.poll(async () => (await pathColors(canvas)).blue).toBeGreaterThan(before.blue + 10);
 }
