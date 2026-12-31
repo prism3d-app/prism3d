@@ -1,5 +1,6 @@
 import { isRecord } from "@prism3d/shared/cad/shape";
 import type { Bounds, ViewBody } from "@prism3d/shared/viewport";
+import { label } from "./model-summary";
 import type { PartRef } from "./part-membership";
 import { isPartRef, partKey, samePart } from "./part-placements";
 import type { Draw } from "./preview-occurrences";
@@ -7,6 +8,7 @@ import type { Draw } from "./preview-occurrences";
 /** A consecutive range of draw bodies belonging to one editable build occurrence. */
 export interface PreviewOccurrence {
   readonly part: PartRef;
+  readonly name: string | null;
   readonly bounds: Bounds;
   readonly start: number;
   readonly end: number;
@@ -22,7 +24,7 @@ export class PreviewSelection {
     const end = index + 1;
     if (last && last.end === index && samePart(last.part, part)) {
       this.occurrences[this.occurrences.length - 1] = { ...last, bounds: union(last.bounds, bounds), end };
-    } else this.occurrences.push({ part, bounds, start: index, end });
+    } else this.occurrences.push({ part, name: label(row.name), bounds, start: index, end });
   }
 }
 
@@ -32,10 +34,21 @@ function offset(value: unknown): value is number {
 
 function group(value: unknown, limit: number, bounds: (value: unknown) => boolean): value is PreviewOccurrence {
   if (!isRecord(value)) return false;
-  const { part, start, end } = value;
-  return isPartRef(part) && offset(start) && offset(end) && start < end && end <= limit && bounds(value["bounds"]);
+  const { part, start, end, name } = value;
+  return (
+    validName(name) &&
+    isPartRef(part) &&
+    offset(start) &&
+    offset(end) &&
+    start < end &&
+    end <= limit &&
+    bounds(value["bounds"])
+  );
 }
 
+function validName(name: unknown) {
+  return name === null || (typeof name === "string" && label(name) === name);
+}
 export function validSelection(value: unknown, bodies: readonly ViewBody[], bounds: (value: unknown) => boolean) {
   if (!Array.isArray(value) || value.length > bodies.length) return false;
   const keys = new Set<string>();

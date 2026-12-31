@@ -33,7 +33,22 @@ export class PlateMeasure {
   #measuring: Measuring | undefined;
   #kind: PickKind = "point";
 
-  constructor(private readonly view: ViewportView) {
+  get active() {
+    return this.#measuring !== undefined;
+  }
+
+  pickBody(sight: NonNullable<ViewportView["sight"]>, detail: ViewportClick) {
+    return this.#picker?.status === "ready" ? this.#picker.pickBody(sight, detail) : undefined;
+  }
+
+  get canPickBody() {
+    return this.#picker?.status === "ready";
+  }
+
+  constructor(
+    private readonly view: ViewportView,
+    private readonly updated?: () => void,
+  ) {
     this.#tools = view.ownerDocument.createElement("div");
     this.#tools.className = "slicer-page-measure-tools";
     this.#panel = view.ownerDocument.createElement("div");
@@ -169,6 +184,7 @@ export class PlateMeasure {
     );
     this.view.classList.toggle("slicer-page-measuring", !!measuring && this.#picker?.status === "ready");
     this.view.toolPanel = measuring ? this.#panel : undefined;
+    this.updated?.();
     if (!measuring) return;
     const { picks, values, copied } = measuring;
     render(

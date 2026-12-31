@@ -62,16 +62,21 @@ class Plates {
 
   select = (plate: EditorPlateId | undefined) => {
     const membership = plate && this.model.parts.membership(plate);
-    if (this.#selected === plate && this.#membership === membership) return;
-    this.#parts = [];
+    const samePlate = this.#selected === plate;
+    if (samePlate && this.#membership === membership) return;
+    const sameRows =
+      samePlate && this.#membership?.excluded === membership?.excluded && this.#membership?.added === membership?.added;
+    if (!sameRows) this.#parts = [];
+    else if (this.#readingParts) this.#parts = this.#parts.slice();
     this.#selected = plate;
     this.#membership = membership;
     this.#readingParts = false;
-    this.#settings = undefined;
-    this.#preview = undefined;
-    this.server?.selectPlate(plate);
+    if (!samePlate) {
+      this.#preview = this.#settings = undefined;
+      this.server?.selectPlate(plate);
+    }
     void this.#readPreview();
-    if (this.selected?.items) void this.#moreParts();
+    if ((this.selected?.items ?? 0) > this.#parts.length) void this.#moreParts();
     this.update?.();
   };
 
@@ -81,11 +86,9 @@ class Plates {
   get selected() {
     return this.model.plates.find(({ id }) => id === this.#selected);
   }
-
   get hasPartEdits() {
     return this.#membership && changedMembership(this.#membership);
   }
-
   get downloadContext() {
     const saved = this.model.library?.saved;
     return {
@@ -203,9 +206,7 @@ class Plates {
     const plates = model.plates;
     return html`
       <div class="slicer-page-editor">
-      <div class="slicer-page-tools" role="group" aria-label="Side panels">
-        ${this.#toggleButton("plates")} ${this.#toggleButton("settings")}
-      </div>
+      <div class="slicer-page-tools" role="group" aria-label="Plate tools">${this.#toggleButton("plates")} ${parts.placement?.tools()} ${this.#toggleButton("settings")}</div>
       <div class="slicer-page-workspace" ?data-plates=${this.panels.shows("plates")} ?data-settings=${this.panels.shows("settings")}>
         ${viewport}
         ${plate?.items === 0 ? html`<p class="slicer-page-empty-plate">Empty plate</p>` : nothing}

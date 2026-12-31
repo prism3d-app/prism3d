@@ -5,7 +5,12 @@ import type { PartRef } from "./part-membership";
 import type { Occurrence } from "./source-parts";
 
 const zero: Point = [0, 0];
-export type Draw = { readonly body: ViewBody; readonly bounds: Bounds | null; readonly part?: PartRef };
+export type Draw = {
+  readonly body: ViewBody;
+  readonly bounds: Bounds | null;
+  readonly part?: PartRef;
+  readonly name: string | null;
+};
 
 function transform(matrix: readonly number[], [x, y]: Point): Transform {
   const [a = 1, b = 0, c = 0, d = 0, e = 1, f = 0, g = 0, h = 0, i = 1, u = 0, v = 0, w = 0] = matrix;
@@ -27,16 +32,17 @@ function shiftedBounds(
   ];
 }
 
-function meshDraw({ id, mesh, correction, ref }: Extract<Occurrence, { kind: "mesh" }>, prefix: string): Draw {
+function meshDraw({ id, mesh, correction, ref, name }: Extract<Occurrence, { kind: "mesh" }>, prefix: string): Draw {
   return {
     part: ref,
+    name,
     body: { id: bodyId(prefix + id), geometry: mesh, ...(correction && { transform: correction }) },
     bounds: correction ? correctedBounds(boundsOf(mesh), correction) : null,
   };
 }
 
 function* assemblyDraw(
-  { item, origin, correction, ref }: Extract<Occurrence, { kind: "3mf" }>,
+  { item, origin, correction, ref, name }: Extract<Occurrence, { kind: "3mf" }>,
   prefix: string,
   geometry: Map<Geometry, Geometry>,
 ): Iterable<Draw> {
@@ -48,6 +54,7 @@ function* assemblyDraw(
     const base = transform(matrix, offset);
     yield {
       ...(origin && { part: ref }),
+      name,
       body: {
         id: bodyId(`${prefix}3mf:${ref.index}:${leaf}`),
         geometry: draw,

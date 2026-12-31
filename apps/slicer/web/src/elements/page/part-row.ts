@@ -9,8 +9,7 @@ export function partRow(item: Item, plate: Parameters<PartControls["row"]>[0], c
     <li class="slicer-page-part" draggable=${Boolean(item.ref)}
       @dragstart=${(event: DragEvent) => controls.dragStart(plate.id, item.ref, event)}
       @dragend=${controls.dragEnd}>
-      <span aria-hidden="true">○</span>
-      <bdi>${partName(item)}</bdi>
+      ${controls.placement?.row(plate.id, item) ?? html`<span aria-hidden="true">○</span><bdi>${partName(item)}</bdi>`}
       ${item.printable ? nothing : html`<span class="slicer-page-caption">Not printable</span>`}
       ${
         item.warning

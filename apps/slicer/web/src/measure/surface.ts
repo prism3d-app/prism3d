@@ -89,6 +89,7 @@ type SurfacePicker =
   | {
       readonly status: "ready";
       readonly pick: SurfacePick;
+      readonly pickBody: (sight: Sight, at: Pixel) => ViewBody | undefined;
       readonly pickFeature: PickFeature;
       readonly pickRim: PickRim;
     };
@@ -99,13 +100,15 @@ export function surfacePicker(bodies: readonly ViewBody[]): SurfacePicker {
   const vertices = meshes.reduce((total, { geometry }) => total + cornerCount(geometry), 0);
   if (!vertices) return { status: "empty" };
   if (vertices > 3 * MAX_PICK_TRIANGLES) return { status: "too-dense" };
+  const ray = (sight: Sight, { x, y }: Pixel) => ({ at: sight.under(x, y), toward: sight.toward });
   return {
     status: "ready",
     pick: (sight, { x, y }) => {
-      const line = { at: sight.under(x, y), toward: sight.toward };
+      const line = ray(sight, { x, y });
       const hit = frontmost(meshes, line);
       return hit && surfacePoint(line, hit);
     },
+    pickBody: (sight, at) => frontmost(meshes, ray(sight, at))?.body,
     pickFeature: (sight, at, kind) => pickMeshFeature(meshes, sight, at, kind),
     pickRim: (sight, at) => pickRim(meshes, sight, at),
   };

@@ -1,8 +1,10 @@
 import {
   type Bounds,
   corners,
+  dot,
   IDENTITY,
   place,
+  subtract,
   type Transform,
   unionBounds,
 } from "../../../../../shared/web/src/viewport/geometry";
@@ -21,4 +23,20 @@ export function correctedBounds(bounds: Bounds | null, correction: Transform | u
     result = result ? unionBounds(result, [point, point]) : [point, point];
   }
   return result;
+}
+
+export function invertPlacement([x, y, z, origin]: Transform): Transform | undefined {
+  const row = ([a, b, c]: Transform[0], [d, e, f]: Transform[0]): Transform[0] => [
+    b * f - c * e,
+    c * d - a * f,
+    a * e - b * d,
+  ];
+  const a = row(y, z);
+  const b = row(z, x);
+  const c = row(x, y);
+  const determinant = dot(x, a);
+  if (!Number.isFinite(determinant) || determinant === 0) return;
+  const column = (i: 0 | 1 | 2): Transform[0] => [a[i] / determinant, b[i] / determinant, c[i] / determinant];
+  const inverse: Transform = [column(0), column(1), column(2), IDENTITY[3]];
+  return [inverse[0], inverse[1], inverse[2], subtract(IDENTITY[3], place(origin, inverse))];
 }

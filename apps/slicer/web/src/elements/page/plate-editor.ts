@@ -11,6 +11,7 @@ import type { Toolpath } from "../../toolpath/format";
 import { DownloadSliceDialog } from "./download-slice-dialog";
 import { fitPanels, usePanelKey } from "./panels";
 import { PartControls } from "./part-controls";
+import { PlacementControls } from "./placement-controls";
 import { PlateCommands } from "./plate-commands";
 import { PlateViewport } from "./plate-viewport";
 import { platesFor } from "./plates";
@@ -18,6 +19,7 @@ import { SaveSliceDialog } from "./save-slice-dialog";
 import { plateLabel, serverPreviewStatus } from "./server-slice";
 import { slicedPlateTotals, sliceEstimates } from "./slice-estimates";
 import { ToolpathPreview } from "./toolpath-preview";
+import "./placement-overlay.css";
 import "./save-slice.css";
 
 export class PlateEditor {
@@ -65,7 +67,12 @@ export class PlateEditor {
     const plates = platesFor(model, ready);
     this.#plates = plates;
     this.#controls = new PlateCommands(this.host, model, plates.select, () => plates.selected?.id);
-    this.#parts = new PartControls(this.host, runtime, model);
+    this.#parts = new PartControls(
+      this.host,
+      runtime,
+      model,
+      new PlacementControls(model.parts.placement, this.update),
+    );
     this.#source = model.library?.saved ?? (runtime.apiBase("projects") ? model.deviceFile : undefined);
     plates.update = this.update;
     this.#unsubscribe = model.subscribe(() => {
@@ -108,7 +115,7 @@ export class PlateEditor {
     this.#controls?.updated();
     const workspace = this.host.querySelector<HTMLElement>(".slicer-page-workspace");
     if (workspace && this.#plates) {
-      this.#viewport.sync(runtime, workspace, this.#plates.preview, this.update);
+      this.#viewport.sync(runtime, workspace, this.#plates.preview, this.update, this.#parts?.placement);
     } else {
       this.#viewport.disconnect();
       this.host.removeAttribute("data-moving");
@@ -131,6 +138,7 @@ export class PlateEditor {
       return;
     }
     this.#viewport.escape(event);
+    if (!slice?.preview && this.#parts?.placement?.key(event)) return;
     if (this.#plates) usePanelKey(this.host, this.#plates, event);
   }
 
@@ -179,6 +187,7 @@ export class PlateEditor {
     const plates = this.#plates;
     const controls = this.#controls;
     const parts = this.#parts;
+    parts?.placement?.sync(plates?.selected?.id, plates?.preview);
     const slice = plates?.server;
     const totals = plates && slice ? slicedPlateTotals(slice.completed(), plates.downloadContext.plates) : nothing;
     if (slice?.preview) {

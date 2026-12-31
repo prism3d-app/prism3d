@@ -446,7 +446,7 @@ test("a preview placement moves the rendered occurrence and refuses stale or for
     const selected = new Set([partKey(part.part)]);
     const move = { type: "translate", deltaMm: [6, 4, 2] } as const;
     const edit = (id: "plate1" | "plate2", scene: typeof before) =>
-      open.parts.placement.edit(id, scene, selected, move);
+      open.parts.placement.begin(id, scene, selected)?.commit(move) ?? false;
     expect(edit("plate1", before)).toBe(false);
     expect(edit(plate, { ...before })).toBe(false);
     expect(edit(plate, before)).toBe(true);

@@ -10,6 +10,7 @@ import type { Item } from "../../open/worker-side";
 import { LibraryChoice } from "./library-choice";
 import { noticeRows } from "./notices";
 import { addPartOptions, modelAccept, movePartOptions, partFileChoice, partName } from "./part-dialogs";
+import type { PlacementControls } from "./placement-controls";
 
 type Plate = { readonly id: EditorPlateId; readonly number: number; readonly name: string | null };
 
@@ -50,6 +51,7 @@ export class PartControls {
     private readonly host: HTMLElement,
     private readonly runtime: BrowserRuntime,
     private readonly model: DocumentParts,
+    readonly placement?: PlacementControls,
   ) {
     this.#dialog = host.ownerDocument.createElement("dialog");
     this.#dialog.className = "slicer-page-plate-dialog";

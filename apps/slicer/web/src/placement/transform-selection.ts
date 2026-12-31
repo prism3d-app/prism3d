@@ -119,6 +119,14 @@ function resultFits(placement: Transform, { transform, bounds }: SelectedOccurre
   );
 }
 
+/** The same pivot correction is used for a transient drag preview and its committed edit. */
+export function plateSpaceEdit(edit: PlateTransformEdit, bounds: Bounds): Transform | null {
+  const matrix = editMatrix(edit);
+  if (!matrix || edit.type === "translate") return matrix;
+  const pivot = center(bounds);
+  return [matrix[0], matrix[1], matrix[2], subtract(pivot, place(pivot, matrix))];
+}
+
 /** Apply one plate-space edit after all existing placements. Results correspond to the input order. */
 export function transformSelection(
   selected: readonly SelectedOccurrence[],
@@ -126,9 +134,6 @@ export function transformSelection(
 ): TransformSelectionResult {
   const [first] = selected;
   if (!first) return { status: "refused", reason: "empty-selection" };
-  const matrix = editMatrix(edit);
-  if (!matrix) return { status: "refused", reason: "invalid-edit" };
-
   let bounds = first.bounds;
   for (const [index, occurrence] of selected.entries()) {
     const reason = occurrenceIssue(occurrence);
@@ -136,10 +141,8 @@ export function transformSelection(
     bounds = unionBounds(bounds, occurrence.bounds);
   }
 
-  // T(pivot) * matrix * T(-pivot): rotate or scale around one shared center, not around each part's origin.
-  const pivot = center(bounds);
-  const plateEdit: Transform =
-    edit.type === "translate" ? matrix : [matrix[0], matrix[1], matrix[2], subtract(pivot, place(pivot, matrix))];
+  const plateEdit = plateSpaceEdit(edit, bounds);
+  if (!plateEdit) return { status: "refused", reason: "invalid-edit" };
   const transforms: Transform[] = [];
   for (const [index, occurrence] of selected.entries()) {
     const placement = composePlacement(plateEdit, occurrence.transform);

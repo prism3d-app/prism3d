@@ -1,0 +1,61 @@
+slicer-page .slicer-page-placement-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-4);
+}
+
+slicer-page .slicer-page-placement-tools .chip[aria-pressed="true"] {
+  background: var(--sunken);
+  color: var(--ink);
+}
+
+slicer-page .slicer-page-part-select {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-4);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ink);
+  text-align: start;
+  font: inherit;
+}
+
+slicer-page .slicer-page-part-select[aria-pressed="true"] {
+  background: var(--sunken);
+}
+
+slicer-page .slicer-page-placement-overlay {
+  grid-area: 1 / 2;
+  z-index: 1;
+  justify-self: center;
+  align-self: start;
+  max-width: 100%;
+}
+
+slicer-page .slicer-page-placement-gizmo {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+slicer-page .slicer-page-placement-gizmo svg {
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+slicer-page .slicer-page-placement-handle {
+  touch-action: none;
+  pointer-events: stroke;
+  cursor: grab;
+}
+
+slicer-page .slicer-page-placement-handle:active {
+  cursor: grabbing;
+}
