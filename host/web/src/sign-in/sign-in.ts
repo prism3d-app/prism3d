@@ -7,6 +7,8 @@ import { HostedSignIn } from "./hosted";
 import { hostedProvider, hostedStatus } from "./hosted-card";
 import { Invite } from "./invite";
 import { joinForm, localJoin } from "./join-form";
+import { BrowserPairing } from "./pairing";
+import { pairingCard, pairingTrigger } from "./pairing-card";
 import { addPasskey, joinWithPasskey, signInWithPasskey } from "./passkey";
 import { type Product, signInProduct } from "./product";
 import { canMakePasskey, ProviderSetup } from "./provider-setup";
@@ -32,6 +34,7 @@ class SignIn extends LitElement {
   private readonly join = new Ceremony(this);
   private readonly add = new Ceremony(this);
   private readonly hosted = new HostedSignIn(this);
+  private readonly pairing = new BrowserPairing(this);
   private hostedTrigger: HTMLElement | null = null;
   private lastHostedView: HostedSignIn["view"]["kind"] = "idle";
 
@@ -86,6 +89,7 @@ class SignIn extends LitElement {
     this.signIn.reset();
     this.join.reset();
     this.add.reset();
+    this.pairing.reset();
     for (const input of this.querySelectorAll<HTMLInputElement>("input[name='code'], input[name='name']")) {
       input.value = "";
     }
@@ -140,6 +144,8 @@ class SignIn extends LitElement {
     if (choices.kind === "unsupported") return setupUnavailable(product);
     if (choices.kind === "provider") return choices.setup.render(product);
     const data = choices.kind === "ready" ? choices.data : null;
+    const pairing = data && pairingCard(this.pairing, this.next, canMakePasskey());
+    if (pairing) return pairing;
     return html`
       ${intro(product, data, this.next)}
       ${sessionNotice(data, this.queryError)}
@@ -166,8 +172,9 @@ class SignIn extends LitElement {
         error: this.signIn.error,
         passkey: this.startPasskey,
         hosted: this.startHosted,
-        direct: this.guardDirectProvider,
+        direct: (event) => this.busy && event.preventDefault(),
       })}
+      ${passkeys ? pairingTrigger(this.pairing, this.busy) : nothing}
       <details class="join" ?open=${joinError(this.queryError)}>
         <summary>Have an invite code?</summary>
         ${this.joinForm(choices)}
@@ -184,10 +191,6 @@ class SignIn extends LitElement {
 
   private get busy() {
     return this.hosted.busy || this.signIn.busy || this.join.busy || this.add.busy;
-  }
-
-  private guardDirectProvider(event: Event) {
-    if (this.busy) event.preventDefault();
   }
 
   private startHosted(event: Event) {

@@ -20,7 +20,7 @@ export const categories = [
 ] as const;
 export type Category = (typeof categories)[number]["id"];
 export type OwnerCategory = (typeof ownerCategories)[number];
-export type PersonalView = "your-sign-in" | "signed-in-browsers" | "link-google" | "link-github";
+export type PersonalView = "your-sign-in" | "signed-in-browsers" | "link-google" | "link-github" | "approve-browser";
 
 interface SettingsAddress {
   readonly category: Category;
@@ -64,7 +64,8 @@ function personalAddress(url: URL): SettingsAddress | undefined {
     personal !== "your-sign-in" &&
     personal !== "signed-in-browsers" &&
     personal !== "link-google" &&
-    personal !== "link-github"
+    personal !== "link-github" &&
+    personal !== "approve-browser"
   )
     return;
   const target = personal === "your-sign-in" && url.hash === "#passkeys" ? "passkeys" : personal;
@@ -103,13 +104,28 @@ function bookmark({ hash, searchParams }: URL) {
 
 /** Capture the original URL first. Back and reload must not replay account notices. */
 export function cleanReturn(url: URL) {
-  const clean = new URL(url);
+  const clean = pairingReturn(url);
   if (bookmark(url) === "connected-accounts") {
     clean.searchParams.set("category", "general");
     clean.hash = "connected-accounts";
   }
   for (const key of ["community", "prusa", "prusa_id"]) clean.searchParams.delete(key);
   return clean;
+}
+
+export function pairingReturn(url: URL) {
+  const clean = new URL(url);
+  if (clean.searchParams.get("view") === "approve-browser") clean.hash = "";
+  return clean;
+}
+
+export function readPairingCode(personal: PersonalView | undefined, hash: string) {
+  return personal === "approve-browser" ? /^#pairing=([A-Z0-9]{4}-[A-Z0-9]{4})$/.exec(hash)?.[1] : undefined;
+}
+
+/** A popstate handler may already have normalized the address for this hash event. */
+export function staleHashChange(event: Event | undefined, current: string) {
+  return event instanceof HashChangeEvent && event.newURL !== current;
 }
 
 /** Another app's address is not this page's to read or tidy. */

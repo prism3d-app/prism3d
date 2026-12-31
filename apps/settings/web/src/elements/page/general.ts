@@ -4,6 +4,7 @@ import { type StoreView, storeHref, storeList } from "../../sections/stores/addr
 import { storesEntry } from "../../sections/stores/view";
 import { type Category, categories, categoryHref, type PersonalView } from "./address";
 import "../../sections/ai-providers/section";
+import "../../sections/approve-browser/section";
 import "../../sections/capture/section";
 import "../../sections/devices/section";
 import "../../sections/home-assistant/section";
@@ -58,8 +59,9 @@ export function generalPane(
   privateAccounts: HTMLElement | undefined,
   view: StoreView | undefined,
   personal: PersonalView | undefined,
+  pairingCode: string | undefined,
 ) {
-  if (personal && context.visible) return personalPane(context, personal);
+  if (personal && context.visible) return personalPane(context, personal, pairingCode);
   const stores = storeView(context, view);
   const visible = context.visible && !stores;
   return html`<div ?hidden=${!visible}>${general({ ...context, visible }, privateAccounts)}</div>
@@ -71,7 +73,9 @@ export function generalPane(
     }`;
 }
 
-function personalPane(context: SectionContext, view: PersonalView) {
+function personalPane(context: SectionContext, view: PersonalView, pairingCode: string | undefined) {
+  if (view === "approve-browser")
+    return html`<settings-approve-browser .settings=${context} .code=${pairingCode}></settings-approve-browser>`;
   if (view === "signed-in-browsers") return html`<settings-browsers .settings=${context}></settings-browsers>`;
   if (view === "your-sign-in") return html`<settings-people .personal=${true} .settings=${context}></settings-people>`;
   return html`<settings-link-account .settings=${context} .provider=${view === "link-google" ? "google" : "github"}>
