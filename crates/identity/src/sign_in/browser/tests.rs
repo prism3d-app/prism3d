@@ -304,6 +304,7 @@ async fn storage_outage_is_not_reported_as_a_successful_renewal_or_sign_out() {
     let logout = workshop
         .request(Method::POST, "/logout", &shared)
         .header(header::ORIGIN, ORIGIN)
+        .header(header::ACCEPT, "application/json")
         .send()
         .await
         .unwrap();
@@ -316,4 +317,36 @@ async fn storage_outage_is_not_reported_as_a_successful_renewal_or_sign_out() {
         assert!(response.status().is_server_error());
         assert!(!response.headers().contains_key(header::SET_COOKIE));
     }
+}
+
+#[tokio::test]
+async fn sign_out_confirmation_revokes_only_the_current_browser_after_origin_verification() {
+    let workshop = Workshop::start().await;
+    let leaving = workshop.issue(Mode::Personal, Duration::zero()).await;
+    let other = workshop.issue(Mode::Personal, Duration::zero()).await;
+    let sign_out = |origin| {
+        workshop
+            .request(Method::POST, "/logout", &leaving)
+            .header(header::ACCEPT, "application/json")
+            .header(header::ORIGIN, origin)
+    };
+    let refused = sign_out("https://other.invalid").send().await.unwrap();
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    assert!(!refused.headers().contains_key(header::SET_COOKIE));
+    workshop.status(&leaving).await;
+
+    let confirmed = sign_out(ORIGIN).send().await.unwrap();
+    assert_eq!(confirmed.status(), StatusCode::NO_CONTENT);
+    assert!(!confirmed.headers().contains_key(header::LOCATION));
+    assert_eq!(
+        confirmed.headers()[header::SET_COOKIE],
+        crate::cookie_headers::clear_session(ORIGIN)
+    );
+    let previous = workshop
+        .request(Method::GET, ROUTE, &leaving)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(previous.status(), StatusCode::UNAUTHORIZED);
+    workshop.status(&other).await;
 }

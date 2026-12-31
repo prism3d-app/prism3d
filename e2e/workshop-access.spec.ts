@@ -34,13 +34,40 @@ test("Workshop sidebar sign-out ends the other tab's private view without focus 
     (reply) => reply.url().endsWith("/logout") && reply.request().method() === "POST",
   );
   await signOut.click();
-  expect((await logout).status()).toBe(303);
+  expect((await logout).status()).toBe(204);
   await expect(other).toHaveURL("/login?stay=1");
   await expect(page.locator(profile)).toBeHidden();
   await expectSignedOut(page);
   // Restoring the original cookie must not restore the revoked session.
   await context.addCookies(previous);
   expect((await page.request.get("/api/session/permissions")).status()).toBe(401);
+});
+
+test("Slicer keeps a retry after failed sign-out and a sign-in link after interrupted navigation", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/workspace/slicer");
+  const signOut = page.getByRole("button", { name: "Sign out", exact: true });
+  await page.route("**/logout", (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await signOut.click();
+  await expect(page.getByRole("alert").and(page.locator("[data-sign-out-error]"))).toBeVisible();
+  await expect(signOut).toBeEnabled();
+  await expect(page).toHaveURL("/workspace/slicer");
+  expect((await page.request.get("/api/session/permissions")).status()).toBe(200);
+
+  // Cancel just the first navigation after revocation, not the later click.
+  await page.evaluate(() => {
+    const { navigation } = window as Window & { navigation?: EventTarget };
+    if (!navigation) throw new Error("Chromium did not expose the Navigation API");
+    navigation.addEventListener("navigate", (event) => event.preventDefault(), { once: true });
+  });
+  await signOut.click();
+  const login = page.getByRole("main").getByRole("link", { name: "Sign in", exact: true });
+  await expect(login).toBeVisible();
+  await expect(page).toHaveURL("/workspace/slicer");
+  await expect(signOut).toHaveCount(0);
+  expect((await page.request.get("/api/session/permissions")).status()).toBe(401);
+  await login.click();
+  await expectSignedOut(page);
 });
 
 // Playwright disables Chromium's back/forward cache. Simulate the persisted lifecycle,
