@@ -638,6 +638,11 @@ result is reviewable but cannot be adopted. Fixtures exercise this contract with
 engine or any new Settings or editor controls. This is not a design-wide migration, solid
 comparison, or manufacturing validation.
 
+The [new-design preferences card](../../apps/cad/web/src/elements/settings/settings.ts)
+is a separately published CAD element. Its fixture supplies profile-scoped preferences and
+compatible build metadata; that port cannot change an open design, resolve an execution grant
+or authorize an engine. The shipping release does not mount this Settings contribution.
+
 ### Source recovery in Workspace and Workshop
 
 The [shared browser scenario](../../e2e/cad-source-recovery.ts) runs the same

@@ -291,6 +291,7 @@ test("standalone Projects publishes Workspace destinations without other worksho
   const standalone = await readDocument("projects-standalone", "/projects/");
   const { manifest, importMap } = standalone;
   expect(manifest.apps.map(({ id }) => id)).toEqual(["projects", "cad", "slicer", "help", "settings"]);
+  expect(manifest.apps.find(({ id }) => id === "cad")?.settingsSections).toEqual([]);
   expect(manifest.apps.find(({ id }) => id === "slicer")?.settingsSections).toEqual(["slicer-settings"]);
   expect(manifest.apps.flatMap(({ sidebar }) => sidebar.map(({ path }) => path))).toEqual([
     "/workspace/library",
@@ -323,6 +324,7 @@ test("standalone Projects publishes Workspace destinations without other worksho
     "@prism3d/cad/page",
     "@prism3d/cad/start",
     "@prism3d/cad/editor",
+    "@prism3d/cad/settings",
     "@prism3d/slicer/page",
     "@prism3d/slicer/settings",
     "@prism3d/help/page",
