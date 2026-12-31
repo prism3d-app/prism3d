@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import { ModelReader } from "../../../open/model-reader";
+import { stubMenu } from "./row-menu-fixture";
 import { offer, open, resetServerSlice } from "./server-slice-fixture";
 
 afterEach(resetServerSlice);
@@ -12,15 +13,9 @@ function menuFor(option: HTMLElement) {
   return menu;
 }
 
-// Native top-layer behavior is covered in Chromium. Happy DOM only needs the events the controller consumes.
 function options(number: string) {
   const option = button(`Plate ${number} actions`);
-  const menu = menuFor(option);
-  const set = (newState: string) => menu.dispatchEvent(Object.assign(new Event("beforetoggle"), { newState }));
-  Object.defineProperties(menu, {
-    showPopover: { value: () => set("open") },
-    hidePopover: { value: () => set("closed") },
-  });
+  stubMenu(option);
   return option;
 }
 

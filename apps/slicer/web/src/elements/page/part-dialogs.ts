@@ -72,19 +72,6 @@ export function reviewParts(
     </div>`;
 }
 
-export function partActions(
-  part: NamedPart,
-  { move, copy, remove }: { move: (() => void) | undefined; copy: (() => void) | undefined; remove: () => void },
-  close: () => void,
-) {
-  return html`
-    <h2 class="slicer-page-name"><bdi>${partName(part)}</bdi></h2>
-    ${copy ? html`<button type="button" data-action="secondary" @click=${copy}>Copy…</button>` : ""}
-    <button type="button" data-action="secondary" ?disabled=${!move} @click=${move}>Move to another plate…</button>
-    <button type="button" data-action="secondary" @click=${remove}>Remove part</button>
-    <button type="button" data-action="secondary" @click=${close} autofocus>Cancel</button>`;
-}
-
 export function movePartOptions(
   part: NamedPart,
   source: PlateChoice,

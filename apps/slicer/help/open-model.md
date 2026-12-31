@@ -30,13 +30,13 @@ You can inspect the plate and its parts. A sliced file has no parts to edit. Cho
 
 ## Manage plates
 
-Choose **+ Plate** in **Plates & parts** to add an empty plate. Open a plate’s **…** menu to rename it or move it up or down. The plate number follows its position in the list; its parts and current slice result stay with it.
+Choose **+ Plate** in **Plates & parts** to add an empty plate. Hover over a plate’s **…** button or activate it to open the menu beside the row. Use it to rename the plate or move it up or down. The plate number follows its position in the list; its parts and current slice result stay with it.
 
 Choose **Lock** in the plate menu to mark it **Locked**, or **Unlock** to remove the mark. Locking doesn’t move parts, change your slicing settings or discard a slice result.
 
 You can delete an empty plate directly. If a plate contains parts, Slicer asks before deleting it and its parts. The last plate can’t be deleted. Use **Undo** and **Redo** above the editor to reverse or repeat changes in the open file. Undo restores a deleted plate and its parts, not an old slice result. These edits don’t change the file on your device or the original Library revision.
 
-Choose **+ Part** to add models from your device or an exact Library revision to the selected plate. Review any items that couldn’t be read before continuing. A part’s **…** button lets you remove it or move it to another plate. You can also drag its row onto a different plate. The part keeps its position relative to the build plate, and one undo step reverses the move on both plates. If Slicer can’t determine a file’s plate positions, it won’t guess them.
+Choose **+ Part** to add models from your device or an exact Library revision to the selected plate. Review any items that couldn’t be read before continuing. A part’s **…** menu opens the same way and lets you remove it or move it to another plate. You can also drag its row onto a different plate. The part keeps its position relative to the build plate, and one undo step reverses the move on both plates. If Slicer can’t determine a file’s plate positions, it won’t guess them.
 
 Moving a part into or out of a locked plate asks you to confirm. No other parts move and the plate stays locked. To move out to a new plate, choose **Move to another plate… → New plate**. **Cancel** or Escape leaves both plates unchanged.
 

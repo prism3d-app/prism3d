@@ -7,6 +7,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import type { FromWorker, Opened, ToWorker } from "../../../open/worker-side";
 import { parseToolpath } from "../../../toolpath/parse";
 import { element } from "../page";
+import { stubMenu } from "./row-menu-fixture";
 
 if (!customElements.get("slicer-page")) customElements.define("slicer-page", element);
 if (!customElements.get("viewport-view")) customElements.define("viewport-view", ViewportView);
@@ -873,10 +874,14 @@ test("a confirmed move out of a locked plate selects and focuses the newly creat
     rows: [{ index: 0, name: "Clip", printable: true, ref: { source: 0, plate: 1, index: 0 } }],
   });
   const actions = await screen.findByRole("button", { name: "Actions for Clip" });
-  fireEvent.click(screen.getByRole("menuitem", { name: "Lock", hidden: true }));
+  const plateActions = button("Plate 01 actions");
+  const plateMenu = within(stubMenu(plateActions));
+  fireEvent.click(plateActions);
+  fireEvent.click(plateMenu.getByRole("menuitem", { name: "Lock", hidden: true }));
   await page.updateComplete;
+  const partMenu = within(stubMenu(actions));
   fireEvent.click(actions);
-  fireEvent.click(button("Move to another plate…"));
+  fireEvent.click(partMenu.getByRole("menuitem", { name: "Move to another plate…", hidden: true }));
   fireEvent.click(button("New plate"));
   const confirmation = screen.getByRole("dialog", { name: "Move out of locked plate" });
   expect(within(confirmation).getByText(/Plate 01 stays locked/).isConnected).toBe(true);

@@ -228,6 +228,7 @@ for (const [width, height] of workspaces) {
 
   test(`an omitted 3MF face marks the part until file replacement at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height });
+    await page.emulateMedia({ colorScheme: width > 1000 ? "light" : "dark" });
     await openKit(page, { extraFaces: '<triangle v1="0" v2="0" v3="2"/>' });
     const warning = warningPrompt(page);
     await expect(warning.locator('[data-notice="collapsed"]').getByText("3D/main.model")).toBeInViewport();
@@ -235,6 +236,11 @@ for (const [width, height] of workspaces) {
     const parts = page.getByRole("list", { name: "Parts on plate 01" });
     const mark = parts.getByRole("button", { name: "Review warnings for Frame" });
     await expect(mark).toBeInViewport();
+    const iconColor = () => mark.evaluate((button) => getComputedStyle(button).color);
+    const color = await iconColor();
+    await mark.hover();
+    await expect(mark).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    expect(await iconColor()).toBe(color);
     await page.getByRole("button", { name: "Dismiss warning" }).press("Enter");
     await expect(page.locator('[data-group="warnings"]')).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Review items" })).toBeFocused();
@@ -243,6 +249,8 @@ for (const [width, height] of workspaces) {
     await expect(dialog.locator('[data-notice="collapsed"]').getByText("3D/main.model")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(mark).toBeFocused();
+    await expect(mark).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    expect(await iconColor()).toBe(color);
     await expect(page.locator('[data-group="warnings"]')).toHaveCount(0);
     await page.getByRole("button", { name: "Open…" }).press("Enter");
     await openKit(page);

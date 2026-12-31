@@ -16,7 +16,6 @@ import {
   modelAccept,
   movePartOptions,
   type PlateChoice as Plate,
-  partActions,
   partFileChoice,
   partName,
   partRefusal,
@@ -26,6 +25,7 @@ import {
 } from "./part-dialogs";
 import { confirmPlateMove, moveRefusal } from "./part-move-dialog";
 import { PlacementControls } from "./placement-controls";
+import { RowMenu } from "./row-menu";
 
 interface Move {
   readonly from: Plate;
@@ -39,6 +39,7 @@ export function platePartControls(
   model: OpenModel,
   update: () => void,
   show: (plate: EditorPlateId) => void,
+  menus: RowMenu,
 ) {
   return new PartControls(
     host,
@@ -47,6 +48,7 @@ export function platePartControls(
     show,
     new PlacementControls(model.parts.placement, update),
     new PartCopyControls(update),
+    menus,
   );
 }
 
@@ -64,11 +66,13 @@ export class PartControls {
     private readonly showDestination: (plate: EditorPlateId) => void = () => {},
     readonly placement?: PlacementControls,
     readonly copying?: PartCopyControls,
+    private readonly menus = new RowMenu(),
   ) {
     this.#dialog = new PartDialog(host, this.close);
   }
 
   close = () => {
+    this.menus.close();
     this.#drag = undefined;
     this.#loading?.abort();
     this.#loading = undefined;
@@ -154,10 +158,8 @@ export class PartControls {
   row(plate: Plate & { readonly items: number }, part: Item & { readonly ref?: PartRef }) {
     const ref = part.ref;
     if (!ref) return nothing;
-    return html`<button type="button" class="chip slicer-page-part-more" data-part-actions aria-label=${`Actions for ${partName(part)}`}
-      @click=${(event: Event) => this.#actions(plate, part, ref, event)}>⋯</button>`;
+    return this.menus.render(`Actions for ${partName(part)}`, undefined, () => this.#actions(plate, part, ref));
   }
-
   dragStart(plate: Plate, part: Item, event: DragEvent) {
     if (!event.dataTransfer) return;
     const move = this.#beginMove(plate, part);
@@ -219,11 +221,12 @@ export class PartControls {
     this.#dialog.show(confirm.title, confirm.content);
   }
 
-  #actions(plate: Plate & { readonly items: number }, part: Item, ref: PartRef, event: Event) {
+  #actions(plate: Plate & { readonly items: number }, part: Item, ref: PartRef) {
     const move = this.#beginMove(plate, part);
     const destinations = this.model.plates.filter(({ id }) => id !== plate.id && this.model.parts.accepts(id));
-    const choose = () => {
+    const choose = (opener: HTMLElement) => {
       if (!move) return;
+      this.#dialog.opener = opener;
       this.#dialog.show(
         "Move to another plate",
         movePartOptions(part, plate, destinations, (to) => this.#move(move, to), this.close),
@@ -233,15 +236,15 @@ export class PartControls {
       this.model.parts.edit({ type: "remove-part", from: plate.id, part: ref });
       this.#afterEdit(plate);
     };
-    const canMove = move && (destinations.length > 0 || plate.locked);
     const session = this.copying && this.placement?.copy(plate.id, ref);
-    const copy = session
-      ? () => this.copying?.open(session, plate.items, this.#dialog, this.close, () => this.#afterEdit(plate))
-      : undefined;
-    this.#dialog.show(
-      `Actions for ${partName(part)}`,
-      partActions(part, { move: canMove ? choose : undefined, copy, remove }, this.close),
-      event,
-    );
+    return [
+      session &&
+        this.menus.item("Copy…", (opener) => {
+          this.#dialog.opener = opener;
+          this.copying?.open(session, plate.items, this.#dialog, this.close, () => this.#afterEdit(plate));
+        }),
+      this.menus.item("Move to another plate…", move && (destinations.length || plate.locked) ? choose : undefined),
+      this.menus.item("Remove part", remove, true),
+    ];
   }
 }

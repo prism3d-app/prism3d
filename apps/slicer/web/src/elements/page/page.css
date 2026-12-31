@@ -152,17 +152,21 @@ slicer-page .slicer-page-mark {
   margin-inline-start: auto;
 }
 
-slicer-page .slicer-page-warning-trigger {
+slicer-page button.slicer-page-warning-trigger {
   display: grid;
   place-items: center;
-  min-width: var(--space-32);
-  min-height: var(--space-32);
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
   border-radius: var(--radius-md);
+  background: transparent;
   color: var(--status-paused);
 }
 
-slicer-page .slicer-page-warning-trigger:hover {
-  background: var(--sunken);
+slicer-page button.slicer-page-warning-trigger:focus-visible {
+  outline: var(--space-2) solid var(--accent);
+  outline-offset: var(--space-2);
 }
 
 slicer-page .slicer-page-source {
