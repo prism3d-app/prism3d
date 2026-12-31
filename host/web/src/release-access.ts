@@ -100,7 +100,11 @@ export function trackAccess(
     browser?.reset();
     endAccess(runtime);
   };
-  const stopListening = ingress ? undefined : onSignOut(() => leaveFor(`${currentLogin()}&stay=1`));
+  const stopListening = ingress
+    ? undefined
+    : onSignOut(() => {
+        if (!paused) leaveFor(`${currentLogin()}&stay=1`);
+      });
   window.addEventListener(accessEnding, left);
   const timer = window.setInterval(() => checkAccess(false), 30_000);
   function dispose() {

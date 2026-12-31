@@ -1,3 +1,6 @@
+import { appPath, isIngress, loginPath } from "../app-path";
+import type { FailureStatus } from "../release-access";
+import { showAccessFailure } from "./access-failure";
 import type { BrowserWarning, WarningActions } from "./browser-session";
 import { showBrowserWarning } from "./browser-warning";
 import { takeFocus } from "./page";
@@ -22,6 +25,21 @@ export class ShellNotice {
 
   status(text: string) {
     this.#text("status", text);
+  }
+
+  leavingAccess() {
+    if (isIngress()) return;
+    const notice = this.#text("status", "Sign in again to return to the workshop. ");
+    const link = this.main.ownerDocument.createElement("a");
+    link.setAttribute("href", `${loginPath(appPath() + location.search)}&stay=1`);
+    link.textContent = "Sign in";
+    notice.append(link);
+  }
+
+  failure(status: FailureStatus, retry: () => void, ingress: boolean) {
+    const message = this.main.ownerDocument.createElement("div");
+    this.replace(message);
+    showAccessFailure(message, status, retry, ingress);
   }
 
   unavailable(label: string) {

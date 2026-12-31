@@ -251,7 +251,7 @@ flowchart TD
 
 | Event | Atomic effect |
 | --- | --- |
-| Sidebar **Sign out** | Revoke the current session and its unfinished approvals, clear the cookie and stay signed out. No redirect straight back to a provider. |
+| Sidebar **Sign out** | Revoke the current session and its unfinished approvals, clear the cookie and stay signed out. The shell waits for Host confirmation before clearing the visit and navigating. A refused or unreachable request can be retried; if navigation is interrupted after confirmation, the cleared shell offers a sign-in link. No redirect straight back to a provider. |
 | Revoke other browsers in Settings → General | End one or all **other** sessions for this profile. Keep the current browser, passkeys and links. A shared session sees only itself and cannot revoke others. |
 | Remove a method | Revoke every session and pending operation using that credential, including synced copies. Do not delete unrelated methods or profiles. |
 | Change access or suspend | Increment `access_version`, end target sessions, cancel pending approvals and revoke codes issued by or for that profile. Restore only explicitly approved grants and require fresh sign-in. Withdrawal of one invite alone does not remove a joined User. |
