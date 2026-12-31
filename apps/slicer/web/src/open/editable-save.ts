@@ -8,12 +8,16 @@ import type { WriteDocument, WriteResult } from "./write-editable";
 type Review = Extract<WriteResult, { status: "review" }>;
 type Written = Extract<WriteResult, { status: "ready" | "converted" }>;
 export type EditableWriteResult = Exclude<WriteResult, Written> | (Written & { readonly current: () => boolean });
-type EditableWrite =
+export type EditableWrite =
   | Exclude<EditableWriteResult, Review>
   | (Review & { readonly confirm?: (cancel?: AbortSignal) => Promise<EditableWriteResult> });
 
 function reference({ saved: { projectId, fileId, revisionId } }: LibraryModel): RevisionSelection {
   return { projectId, fileId, revisionId };
+}
+
+function saveSignal(review?: AbortSignal, confirmation?: AbortSignal) {
+  return review && confirmation ? AbortSignal.any([review, confirmation]) : (confirmation ?? review);
 }
 
 /** Capture the current document and authorizations once. Do not reread sources,
@@ -42,11 +46,10 @@ export async function saveEditable(
   async function write(cancel?: AbortSignal, approved?: WriteDocument["approved"]): Promise<EditableWriteResult> {
     const before = stopped(cancel);
     if (before) return { status: before };
-    const signal = cancel && reviewSignal ? AbortSignal.any([reviewSignal, cancel]) : (cancel ?? reviewSignal);
     const result = await requests.prepare(
       { type: "write-editable", document, revisions, ...(approved && { approved }) },
       model.signal,
-      signal,
+      saveSignal(reviewSignal, cancel),
     );
     const after = stopped(cancel);
     if (after) return { status: after };

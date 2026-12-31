@@ -1,7 +1,7 @@
 import type { SavedRevision } from "@prism3d/shared/library";
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import type { WriteLoss } from "./editable-audit";
-import type { EditableWriteResult } from "./editable-save";
+import type { EditableWrite } from "./editable-save";
 import { sameLibraryAccess } from "./library";
 import type { OpenModel } from "./open-model";
 
@@ -42,9 +42,26 @@ function transferFor(model: OpenModel): Transfer | undefined {
   return { destination, fileName, plateCount: model.plates.length };
 }
 
-function reviewed(result: EditableWriteResult, transfer: Transfer, current: () => boolean): Ready | Review | Refused {
+function reviewStep(
+  result: Extract<EditableWrite, { status: "review" }>,
+  transfer: Transfer,
+  current: () => boolean,
+): Review {
+  const step = { status: "review", transfer, losses: result.losses } as const;
+  const { confirm } = result;
+  if (!confirm) return step;
+  return {
+    ...step,
+    confirm: async (cancel) => {
+      if (!current()) return { status: "stale" };
+      return reviewed(await confirm(cancel), transfer, current);
+    },
+  };
+}
+
+function reviewed(result: EditableWrite, transfer: Transfer, current: () => boolean): Ready | Review | Refused {
   if (!current()) return { status: "stale" };
-  if (result.status === "review") return { status: "review", transfer, losses: result.losses };
+  if (result.status === "review") return reviewStep(result, transfer, current);
   if (result.status !== "ready" && result.status !== "converted") return result;
   return {
     status: "ready",
@@ -67,16 +84,5 @@ export async function prepareLibrarySave(
   const transfer = transferFor(model);
   if (!transfer) return { status: "unavailable" };
   const current = () => runtime.session === session && !model.signal.aborted;
-  const result = await model.writeEditable(cancel);
-  if (result.status !== "review" || !result.confirm || !current()) return reviewed(result, transfer, current);
-  const confirm = result.confirm;
-  return {
-    status: "review",
-    transfer,
-    losses: result.losses,
-    confirm: async (cancel) => {
-      if (!current()) return { status: "stale" };
-      return reviewed(await confirm(cancel), transfer, current);
-    },
-  };
+  return reviewed(await model.writeEditable(cancel), transfer, current);
 }
