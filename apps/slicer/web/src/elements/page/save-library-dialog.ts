@@ -1,6 +1,7 @@
 import type { SavedRevision } from "@prism3d/shared/library";
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, render } from "lit";
+import type { WriteLoss } from "../../open/editable-audit";
 import { takeSaveLease } from "../../open/library-lease";
 import {
   currentLibraryRevision,
@@ -148,12 +149,7 @@ export class LibraryRevisionDialog {
     return html`<h2 class="slicer-page-library-title">${title}</h2>
       <p><bdi>${from.fileName}</bdi> · Revision ${from.revision}<br>
         ${from.projectTitle} · Whole file · ${transfer.plateCount} ${transfer.plateCount === 1 ? "plate" : "plates"}</p>
-      ${
-        losses.length
-          ? html`<div><p>${removable ? "Not supported, so removed from the saved copy:" : "This copy cannot be saved:"}</p>
-        <ul>${losses.map(({ source, path, detail }) => html`<li>${source}${path ? ` · ${path}` : ""}: ${detail}</li>`)}</ul></div>`
-          : nothing
-      }
+      ${omissions(losses, removable)}
       <p class="slicer-page-caption">The original stays unchanged. The new revision keeps the source revision and its credit.</p>
       <div class="slicer-page-library-actions">
         ${removable ? html`<button type="button" data-action="primary" @click=${() => void this.#confirm(run, review)}>Save revision</button>` : nothing}
@@ -191,4 +187,13 @@ function blocked(locked: boolean, close: () => void) {
   return html`<h2 class="slicer-page-library-title">Could not save</h2><p role="alert">
     ${locked ? "Read only · Someone else is editing this file." : "The reviewed file could not be saved. Your edits are still here."}
     </p><button type="button" data-action="secondary" autofocus @click=${close}>Keep editing</button>`;
+}
+
+function omissions(losses: readonly WriteLoss[], removable: boolean) {
+  if (!losses.length) return nothing;
+  return html`<div><p>${removable ? "Not supported, so removed from the saved copy:" : "This copy cannot be saved:"}</p>
+    <ul>
+      ${losses.map(({ source, path, detail }) => html`<li>${source}${path ? ` · ${path}` : ""}: ${detail}</li>`)}
+    </ul>
+  </div>`;
 }
