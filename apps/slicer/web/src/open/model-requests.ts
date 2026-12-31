@@ -4,8 +4,9 @@ import type { FromWorker, ToWorker } from "./worker-side";
 type Reply = Exclude<FromWorker, { type: "opened" }>;
 type Identified = Exclude<ToWorker, { type: "open" }>;
 type WithoutId<T> = T extends { readonly id: number } ? Omit<T, "id"> : never;
-type Preparation = WithoutId<Extract<Identified, { type: "snapshot" | "prepare-plate" }>>;
-type Page = WithoutId<Exclude<Identified, { type: "snapshot" | "prepare-plate" }>>;
+type PreparationType = { type: "snapshot" | "prepare-plate" | "write-editable" };
+type Preparation = WithoutId<Extract<Identified, PreparationType>>;
+type Page = WithoutId<Exclude<Identified, PreparationType>>;
 
 // One foreground browser slice and one foreground server slice may wait for an obsolete worker read.
 const MAX_WAITING_PREPARATIONS = 2;

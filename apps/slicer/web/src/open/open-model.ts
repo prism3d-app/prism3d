@@ -1,6 +1,7 @@
 import type { OpenSession } from "@prism3d/shared/runtime";
 import type { ValidationVolume } from "../physical-target/reference-volume";
 import type { ToolpathResult } from "../toolpath/format";
+import { saveEditable } from "./editable-save";
 import { capturedSnapshot, type EditableSnapshot, rememberSnapshot, type Source } from "./editable-snapshot";
 import { type DocumentCommand, type DocumentSnapshot, EditorDocument, type EditorPlateId } from "./editor-document";
 import { isTextToolpath } from "./kinds";
@@ -142,7 +143,7 @@ export class OpenModel implements OpenSession {
     if (this.signal.aborted) return;
     if (status !== "ready") return this.#show({ status });
     this.#file = file;
-    this.#document.open(result.plates, resume && structuredClone(resume.document));
+    this.#document.open(result.plates, resume && structuredClone(resume.document), result.document);
     this.#show(result);
   }
 
@@ -189,6 +190,9 @@ export class OpenModel implements OpenSession {
       sources: this.parts.sources.snapshot(document),
     });
   }
+
+  writeEditable = (cancel?: AbortSignal) =>
+    saveEditable(this, this.#document, this.parts.sources, this.#requests, cancel);
 
   onPlateInvalidated(invalidate: (plate: EditorPlateId) => void) {
     this.#document.invalidateServer = invalidate;

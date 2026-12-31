@@ -2,8 +2,8 @@ import { editedMembership, type PartEdit } from "./edited-membership";
 import { type CopyRequest, copyMembership } from "./editor-copy";
 import { EditorHistory, type PlateChange } from "./editor-history";
 import { type StagePartMove, stagePartMove } from "./editor-move";
-import { changePlan, emptyPlan, type Plan, type PlanChange } from "./editor-plan";
-import { newPlate, plateViews } from "./editor-plates";
+import type { Plan, PlanChange } from "./editor-plan";
+import { newPlate, plateViews, updatePlate } from "./editor-plates";
 import { EditorRevisions } from "./editor-revisions";
 import { changePartLocks } from "./part-locks";
 import { containsPart, type PartMembership, type PartRef } from "./part-membership";
@@ -38,8 +38,8 @@ export type DocumentCommand =
   | { readonly type: "redo" };
 
 const validIndex = (index: number, max: number) => Number.isInteger(index) && index >= 0 && index <= max;
-export const MAX_PLATE_NAME = 256;
-const validName = (name: string | null) => name === null || (name.length > 0 && name.length <= MAX_PLATE_NAME);
+
+export { MAX_PLATE_NAME } from "./editor-plates";
 
 function reorder(before: readonly Plate[], plate: Plate, from: number, to: number): PlateChange | undefined {
   if (from === to || !validIndex(to, before.length - 1)) return;
@@ -48,22 +48,6 @@ function reorder(before: readonly Plate[], plate: Plate, from: number, to: numbe
   return { before, after, affected: [] };
 }
 const changedPlans = (before: Plate, after: Plate) => (before.plan === after.plan ? [] : [before.id]);
-
-function updatePlate(
-  command: Extract<DocumentCommand, { type: "rename-plate" | "set-plate-lock" | "select" | "edit" | "configure" }>,
-  plate: Plate,
-): Plate | undefined {
-  if (command.type === "rename-plate") {
-    const name = command.name === null ? null : command.name.trim();
-    if (!validName(name) || name === plate.name) return;
-    return { ...plate, name };
-  }
-  if (command.type === "set-plate-lock") {
-    return command.locked === plate.locked ? undefined : { ...plate, locked: command.locked };
-  }
-  const plan = changePlan(command, plate.plan ?? emptyPlan);
-  return plan && { ...plate, plan };
-}
 
 /** The app owns an ordered overlay on immutable worker source data. One history covers the overlay and plans. */
 export class EditorDocument {
@@ -82,12 +66,16 @@ export class EditorDocument {
     private readonly changed: () => void,
   ) {}
 
-  open(imported: readonly { readonly number: number; readonly name: string | null }[], snapshot?: DocumentSnapshot) {
+  open(
+    imported: readonly { readonly number: number; readonly name: string | null }[],
+    snapshot?: DocumentSnapshot,
+    saved?: DocumentSnapshot,
+  ) {
     this.#editStamp = {};
-    const opened = this.#history.open(imported);
+    const opened = this.#history.open(imported, saved?.plates);
     this.#plates = snapshot?.plates ?? opened;
-    this.#nextPlate = snapshot?.nextPlate ?? opened.length + 1;
-    this.#nextCopy = snapshot?.nextCopy ?? 1;
+    this.#nextPlate = snapshot?.nextPlate ?? saved?.nextPlate ?? opened.length + 1;
+    this.#nextCopy = snapshot?.nextCopy ?? saved?.nextCopy ?? 1;
   }
 
   view(imported: readonly { readonly number: number; readonly items: number }[]) {
@@ -119,6 +107,11 @@ export class EditorDocument {
 
   snapshot(): DocumentSnapshot {
     return structuredClone({ plates: this.#plates, nextPlate: this.#nextPlate, nextCopy: this.#nextCopy });
+  }
+
+  capture() {
+    const stamp = this.#editStamp;
+    return { document: this.snapshot(), current: () => this.available() && this.#editStamp === stamp };
   }
 
   untilEdited(id: EditorPlateId) {

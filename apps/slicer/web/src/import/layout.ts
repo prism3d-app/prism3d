@@ -67,6 +67,11 @@ export function singlePlate(items: readonly BuildItem[], bed: Bed | null, number
   return { number, name: null, items, settings: new Map(), origin: off.length ? null : FIRST, outside: off };
 }
 
+/** Saved editor plates already use plate-local coordinates, including parts outside the bed. */
+export function editorPlate(plate: Assignment, bed: Bed | null): Plate {
+  return { ...plate, origin: FIRST, outside: bed ? outside(plate.items, bounds(bed), FIRST) : [] };
+}
+
 export function locatePlates(plates: readonly Assignment[], shape: Bed | null) {
   const bed = shape && bounds(shape);
   const columns = Math.ceil(Math.sqrt(plates.length));
