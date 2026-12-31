@@ -185,7 +185,7 @@ A standard browser API, such as `navigator.credentials` for passkeys, is a contr
 
 ### Appearance
 
-[ADR 0031](../adr/0031-figma-source-of-truth.md) makes the design file the source of truth for tokens and shared components. The first two checks cover color, type, spacing and radius. [#877](https://github.com/prism3d-app/prism3d/issues/877) tracks the remaining checks.
+[ADR 0031](../adr/0031-figma-source-of-truth.md) makes the [Prism3D · Library](../design/figma.md#how-the-files-are-organized) the source of truth for tokens and shared components. The first two checks cover color, type, spacing and radius. [#877](https://github.com/prism3d-app/prism3d/issues/877) tracks the remaining checks.
 
 | Check | Proven by |
 | --- | --- |
@@ -230,7 +230,7 @@ the checked tick's size and paint; in forced colors the browser draws the native
 instead. An input with no wrapping label has no group to measure; an ARIA name alone has no text
 layer. Missing parts are reported, not replaced by test markup.
 
-The [Field master](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1235-1077)
+The [Field master](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=24-68)
 shows a 320 px example, not a maximum. Check the wrapping label and input with 320 px of
 available space and at their normal desktop widths. The [Places form](https://www.figma.com/design/m6XoSIBt4NFzCOuzzFQovm?node-id=10-6405)
 and [printer editor](https://www.figma.com/design/ugBMYXIk9L3y9HSLT2YZ9e?node-id=15-1718)
@@ -242,14 +242,14 @@ The isolated fleet reserves the workshop sidebar and page insets, not a fixed ca
 At 390, 820, 1280 and 1920 px the real grid produces 358, 376, 480 and 526⅔ px tracks.
 [Compact](https://www.figma.com/design/ugBMYXIk9L3y9HSLT2YZ9e?node-id=6-1526)
 collapses the same cards. Also check the 492 px Compact component sample at a wider viewport.
-The [Core card](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=490-50)
+The [Core card](https://www.figma.com/design/ugBMYXIk9L3y9HSLT2YZ9e?node-id=4-708)
 grew by 2 px when **Plate cleared** changed from 38 to 40 px. Check the primary Action,
 not a fixed card height: the card grows with its contents.
 
-Measure the [detail Reading tiles](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1235-1080)
+Measure the [detail Reading tiles](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=60-66)
 inside 480 px and 358 px printer cards. The isolated fleet has no sidebar, so check the actual
-card width. The tiles fill their tracks on [wider cards](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=547-11870);
-the master widths are not maximums. Match the [active nozzle](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=547-9830)
+card width. The tiles fill their tracks on [wider cards](https://www.figma.com/design/ugBMYXIk9L3y9HSLT2YZ9e?node-id=6-4797);
+the master widths are not maximums. Match the [active nozzle](https://www.figma.com/design/ugBMYXIk9L3y9HSLT2YZ9e?node-id=4-1038)
 while heating. The dot marks the active tool; the caption color reports heating, cooling or a steady temperature.
 
 Only in the isolated test document, the suite requests reduced motion, disables animations and

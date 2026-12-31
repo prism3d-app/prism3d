@@ -1,15 +1,14 @@
 # Working in Figma
 
 Start with [which designs to use](README.md#which-designs-to-use) and the issue. Open the
-[area's own file](#how-the-files-are-organized) if it has moved, or the
-[Prism3D design index](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=474-6051)
-in the current file, not the Design Archive. Follow the issue's links to the actual
+[area's own file](#how-the-files-are-organized), not the original Prism3D Design file or the
+Design Archive. Follow the issue's links to the actual
 desktop and phone frames. Check the page, section, state and incoming links, not just
 the frame name. If the link is stale or two designs disagree, ask which one to use.
 
 ## How the files are organized
 
-Designs are moving from one large file into one file per product area. These have moved:
+Each product area has its own file:
 [Prism3D · Slicer](https://www.figma.com/design/M5ybfBmwgXVFpyKaE4ehn8?node-id=9-3),
 [Prism3D · CAD](https://www.figma.com/design/0AOgMd0RY0AQcjdOnunCO8?node-id=5-5),
 [Prism3D · Settings](https://www.figma.com/design/Z7MXitaLnrxE3HT156ipxG?node-id=0-1),
@@ -21,10 +20,11 @@ Designs are moving from one large file into one file per product area. These hav
 [Prism3D · Help](https://www.figma.com/design/MMXkQPgyoyGtva2IuSgU4s?node-id=0-1) and
 [Prism3D · Website](https://www.figma.com/design/BMOpeFzmFhxUEW9gp2Knns?node-id=0-1).
 
-Build these areas from the new file, even if an issue still links to the old one. If the new
-file is missing a state the old one shows, say so on
-[#1954](https://github.com/prism3d-app/prism3d/issues/1954). Everything else is still built
-from **Prism3D Design**.
+Shared styles, controls and navigation are in the
+[Prism3D · Library](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=0-1).
+
+Do not build from the original **Prism3D Design** file, even if an issue still links to it. If
+an area's file is missing a state the original shows, say so on the issue.
 
 | Level | What it holds |
 | --- | --- |
@@ -34,7 +34,7 @@ from **Prism3D Design**.
 | Section | One task, named in plain words, with its issue number. |
 | Screens | The main path in order, linked as a prototype. Other states are drawn once, as just the panel or dialog that changes. |
 
-Colors, text styles and shared controls come from the published **Prism3D · Library**.
+Colors, text styles and shared controls come from the published library.
 Parts used by only one area live on that file's Components page. Change either one there,
 not on a screen. Figma cannot link prototype screens on different pages, so keep each
 task's path on one page. Bars, navigation and panel sizes are drawn once, on the area's layout page.
@@ -77,8 +77,9 @@ do not reconstruct a missing state from the archive.
    Describe the **current design** and the choices still open, not a draft awaiting sign-off.
 3. Reuse the shell, component instances, auto layout, Color and Size variables and text
    styles. Preserve master and variant IDs, overrides and named parts used by the
-   [component export](figma-export.md#component-spec). The Printer card set lives on
-   Printers to preserve its prototype links. Do not move it to Components.
+   [component export](figma-export.md#component-spec). The Printers screens
+   use their own copy of the Printer card set, and the export reads the library's. Change
+   both together.
 4. Wire the states into the existing walkthrough. Follow the entry, action, cancel or
    error path and return on each affected layout. Preserve linked frame IDs where
    possible. If replacement is necessary, redirect incoming interactions and update
@@ -105,8 +106,8 @@ key field does not make a hosted service shared.
 - Check default, hover, pressed, focus and disabled for each Action kind, Field and
   both selections of Toggle and Checkbox. Pressed is a held press, not a selection
   change. Keep the focus ring visible when pressing a focused field.
-- Preserve the [Checkbox](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=393-258)
-  label style and its 18 px single-line control height. For [Fleet status](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1235-1076),
+- Preserve the [Checkbox](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=24-69)
+  label style and its 18 px single-line control height. For [Fleet status](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=60-164),
   check selected and unselected label styles on both pills and tiles.
 
 ## Hand off the change
