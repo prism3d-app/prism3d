@@ -215,14 +215,19 @@ test("applies separate byte and line budgets and never returns truncated paths",
   expect(parseToolpath(encode(`${relative}G1 X11 E1\n${planes}`))).toEqual({ status: "toolpath-large" });
 });
 
-test("the deposition ceiling bounds feed data even when every move has a different commanded feed", () => {
+test("a path at the deposition ceiling with a different feed on every move uses just five batches", () => {
   const moves = Array.from({ length: 250_000 }, (_, i) => `G1 X${11 - (i % 2)} E1 F${60 + i}\n`).join("");
   const gcode = relative + moves;
   const result = parseToolpath(encode(gcode));
   if (result.status !== "toolpath") throw new Error(result.status);
-  expect(result.path.lines).toHaveLength(1);
-  expect(result.path.commandedFeedMmPerSecond?.byteLength).toBe(2_000_000);
-  expect(result.path.commandedFeedMmPerSecond?.[0]).toBe(1);
-  expect(result.path.commandedFeedMmPerSecond?.at(-1)).toBe(250_059 / 60);
+  expect(result.path.lines.map(({ speedSlot, points }) => [speedSlot, points.byteLength])).toEqual([
+    [0, 1_200_000],
+    [1, 1_200_000],
+    [2, 1_200_000],
+    [3, 1_200_000],
+    [4, 1_200_000],
+  ]);
+  expect(result.path.speedBands?.[0]?.low).toBe(1);
+  expect(result.path.speedBands?.at(-1)?.high).toBe(250_059 / 60);
   expect(parseToolpath(encode(`${gcode}G1 X11 E1\n`))).toEqual({ status: "toolpath-large" });
 });

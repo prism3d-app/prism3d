@@ -1,9 +1,10 @@
 import { commandText, readBlock } from "./block";
 import { CommandedFeeds } from "./commanded-feeds";
-import { filamentLines } from "./filament-lines";
 import {
+  FILAMENT_IDS,
   linePurpose,
   type Purpose,
+  SPEED_SLOTS,
   TOOLPATH_BYTES,
   TOOLPATH_LINE_BYTES,
   TOOLPATH_LINES,
@@ -12,11 +13,15 @@ import {
 import { ManualFilaments } from "./manual-filaments";
 import { Motion, type Segment } from "./motion";
 import { OrcaU1Plan, type ReadLine } from "./orca-u1";
+import { partitionLines } from "./partition-lines";
 import { Paths } from "./paths";
+import { speedBands } from "./speed-bands";
 
 const LF = 10;
 const CR = 13;
 const TAB = 9;
+const filamentGroups = FILAMENT_IDS.map((filament) => ({ filament }));
+const speedGroups = SPEED_SLOTS.map((speedSlot) => ({ speedSlot }));
 
 function decode(decoder: TextDecoder, bytes: Uint8Array, first: boolean) {
   if (bytes.at(-1) === CR) bytes = bytes.subarray(0, -1);
@@ -75,11 +80,12 @@ class Reader {
     const path = this.paths.finish();
     if (!path) return;
     const ids = this.#filaments?.finish();
-    return {
-      ...path,
-      lines: ids ? filamentLines(path.lines, ids) : path.lines,
-      commandedFeedMmPerSecond: this.#feeds?.finish() ?? null,
-    };
+    const rates = this.#feeds?.finish();
+    const speed = rates ? speedBands(rates) : null;
+    let lines = path.lines;
+    if (ids) lines = partitionLines(lines, ids, filamentGroups);
+    if (speed) lines = partitionLines(lines, speed.slots, speedGroups);
+    return { ...path, lines, speedBands: speed?.bands ?? null };
   }
 }
 

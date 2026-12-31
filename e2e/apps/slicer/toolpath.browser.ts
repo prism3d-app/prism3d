@@ -137,7 +137,7 @@ function patch(layers: number) {
       gcode.push(`G0 Y${10 + 2 * row}`);
       for (let step = 1; step <= 30; step++) {
         const x = 10 + (row % 2 ? 30 - step : step) * 2;
-        gcode.push(`G1 X${x} E0.1`);
+        gcode.push(`G1 X${x} E0.1 F${1800 + (step % 5) * 2400}`);
       }
     }
   }
@@ -167,6 +167,7 @@ for (const layers of [50, 350]) {
     const view = page.locator("viewport-view");
     await expect(view.locator("canvas")).toBeVisible({ timeout: 20_000 });
     const open = await frames.evaluate(({ gaps, start }) => ({ readyMs: performance.now() - start, gaps }));
+    await page.getByRole("button", { name: "Speed", exact: true }).press("Enter");
     const navigate = await view.evaluate(async (element: ViewportView) => {
       const canvas = element.querySelector("canvas");
       const slider = document.querySelector<HTMLInputElement>('input[aria-label="Last layer"]');

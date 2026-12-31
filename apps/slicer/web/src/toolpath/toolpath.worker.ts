@@ -4,17 +4,11 @@ import { parseToolpath, type ToolpathSource } from "./parse";
 
 type WorkerResult = ToolpathResult | { readonly status: "failed" | "capacity" };
 
-function transfers({
-  heights,
-  lines,
-  travel,
-  commandedFeedMmPerSecond,
-}: Extract<ToolpathResult, { status: "toolpath" }>["path"]) {
+function transfers({ heights, lines, travel }: Extract<ToolpathResult, { status: "toolpath" }>["path"]) {
   const buffers = [
     heights.buffer,
     ...lines.flatMap(({ points, ends, ordinals }) => [points.buffer, ends.buffer, ordinals.buffer]),
   ];
-  if (commandedFeedMmPerSecond) buffers.push(commandedFeedMmPerSecond.buffer);
   if (travel && travel !== "omitted") buffers.push(travel.points.buffer, travel.before.buffer);
   return buffers;
 }

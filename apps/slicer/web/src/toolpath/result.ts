@@ -3,6 +3,9 @@ import {
   FILAMENT_IDS,
   isToolpathFailure,
   PURPOSES,
+  SPEED_SLOTS,
+  type SpeedBand,
+  type SpeedSlot,
   TOOLPATH_LAYERS,
   TOOLPATH_SEGMENTS,
   type Toolpath,
@@ -35,9 +38,10 @@ function validEnds(ends: Uint32Array, layers: number, count: number) {
 
 function drawLines(value: unknown, layers: number): value is DrawLines {
   if (!fields(value) || !PURPOSES.some((purpose) => purpose === value["purpose"])) return false;
-  const { filament, points, ends, ordinals } = value;
+  const { filament, speedSlot, points, ends, ordinals } = value;
   return (
     (filament === undefined || FILAMENT_IDS.some((id) => id === filament)) &&
+    (speedSlot === undefined || isSpeedSlot(speedSlot)) &&
     points instanceof Float32Array &&
     ends instanceof Uint32Array &&
     validSegments(points, ends, layers) &&
@@ -65,15 +69,18 @@ function layerHeights(value: unknown): value is Float64Array<ArrayBuffer> {
   return true;
 }
 
-function validBatches(lines: readonly DrawLines[]) {
+function validBatches(lines: readonly DrawLines[], bands: readonly SpeedBand[] | null) {
   const filaments = new Set(lines.map(({ filament }) => filament));
   if (filaments.has(undefined) ? filaments.size !== 1 : filaments.size !== FILAMENT_IDS.length) return false;
-  const keys = new Set(lines.map(({ purpose, filament }) => `${purpose}:${filament}`));
+  const slots = new Set(lines.map(({ speedSlot }) => speedSlot));
+  const expected = bands?.map(({ slot }) => slot) ?? [undefined];
+  if (slots.size !== expected.length || !expected.every((slot) => slots.has(slot))) return false;
+  const keys = new Set(lines.map(({ purpose, filament, speedSlot }) => `${purpose}:${filament}:${speedSlot}`));
   return keys.size === lines.length;
 }
 
-function buffers(lines: readonly unknown[], length: number) {
-  if (!lines.length || lines.length > PURPOSES.length * FILAMENT_IDS.length) return;
+function buffers(lines: readonly unknown[], length: number, bands: readonly SpeedBand[] | null) {
+  if (!lines.length || lines.length > PURPOSES.length * FILAMENT_IDS.length * (bands?.length ?? 1)) return;
   const parsed: DrawLines[] = [];
   let segments = 0;
   for (const line of lines) {
@@ -82,28 +89,43 @@ function buffers(lines: readonly unknown[], length: number) {
     if (segments > TOOLPATH_SEGMENTS) return;
     parsed.push(line);
   }
-  return validBatches(parsed) && validMoveOrder(parsed, length, segments) ? { lines: parsed, segments } : undefined;
+  return validBatches(parsed, bands) && validMoveOrder(parsed, length, segments) ? parsed : undefined;
 }
 
-function validCommandedFeed(value: unknown, segments: number): value is Toolpath["commandedFeedMmPerSecond"] {
-  if (value === null) return true;
-  return (
-    value instanceof Float64Array &&
-    value.buffer instanceof ArrayBuffer &&
-    value.length === segments &&
-    value.buffer.byteLength === value.byteLength &&
-    value.every((rate) => Number.isFinite(rate) && rate > 0)
-  );
+function isSpeedSlot(value: unknown): value is SpeedSlot {
+  return SPEED_SLOTS.some((slot) => value === slot);
+}
+
+function readBand(value: unknown): SpeedBand | undefined {
+  if (!fields(value)) return;
+  const { slot, low, high } = value;
+  if (!isSpeedSlot(slot) || typeof low !== "number" || typeof high !== "number") return;
+  if (!Number.isFinite(low) || !Number.isFinite(high) || low <= 0 || high < low) return;
+  return { slot, low, high };
+}
+
+function readBands(value: unknown) {
+  if (value === null) return null;
+  if (!Array.isArray(value) || !value.length || value.length > SPEED_SLOTS.length) return;
+  const bands: SpeedBand[] = [];
+  for (const raw of value) {
+    const band = readBand(raw);
+    const prior = bands.at(-1);
+    if (!band || (prior && (band.slot <= prior.slot || band.low <= prior.high))) return;
+    bands.push(band);
+  }
+  return bands;
 }
 
 function parsePath(path: unknown): Toolpath | undefined {
   if (!fields(path)) return;
-  const { heights, lines, travel, commandedFeedMmPerSecond } = path;
+  const { heights, lines, travel } = path;
   if (!layerHeights(heights) || !Array.isArray(lines)) return;
-  const parsed = buffers(lines, heights.length);
-  if (!parsed || !validTravel(travel, heights, parsed.lines)) return;
-  if (!validCommandedFeed(commandedFeedMmPerSecond, parsed.segments)) return;
-  return { heights, lines: parsed.lines, travel, commandedFeedMmPerSecond };
+  const bands = readBands(path["speedBands"]);
+  if (bands === undefined) return;
+  const parsed = buffers(lines, heights.length, bands);
+  if (!parsed || !validTravel(travel, heights, parsed)) return;
+  return { heights, lines: parsed, travel, speedBands: bands };
 }
 
 export function toolpathAnswer(value: unknown): WorkerResult {

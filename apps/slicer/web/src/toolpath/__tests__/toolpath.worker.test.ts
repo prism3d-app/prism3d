@@ -43,7 +43,7 @@ test("the one-shot worker transfers only the bounded draw packet and classifies 
     const first = result.path.lines[0];
     if (!first) throw new Error("Missing drawn line");
     expect(first.points).toEqual(new Float32Array([0, 0, 1, 12, 0, 1]));
-    expect(result.path.commandedFeedMmPerSecond).toBeNull();
+    expect(result.path.speedBands).toBeNull();
     expect(transfer).toEqual([
       result.path.heights.buffer,
       first.points.buffer,
@@ -57,11 +57,22 @@ test("the one-shot worker transfers only the bounded draw packet and classifies 
       traveled.result.path.travel === "omitted"
     )
       throw new Error("Missing travel");
-    const { travel, commandedFeedMmPerSecond } = traveled.result.path;
+    const { travel, speedBands } = traveled.result.path;
     const { points, before } = travel;
-    if (!commandedFeedMmPerSecond) throw new Error("Missing commanded feed");
-    expect(commandedFeedMmPerSecond).toEqual(new Float64Array([30, 60]));
-    expect(traveled.transfer.slice(-3)).toEqual([commandedFeedMmPerSecond.buffer, points.buffer, before.buffer]);
+    expect(speedBands).toEqual([
+      { slot: 0, low: 30, high: 30 },
+      { slot: 4, low: 60, high: 60 },
+    ]);
+    expect(traveled.transfer).toEqual([
+      traveled.result.path.heights.buffer,
+      ...traveled.result.path.lines.flatMap(({ points, ends, ordinals }) => [
+        points.buffer,
+        ends.buffer,
+        ordinals.buffer,
+      ]),
+      points.buffer,
+      before.buffer,
+    ]);
     expect(before).toEqual(new Uint32Array([2]));
     expect(await read(new Oversized())).toEqual({ result: { status: "toolpath-large" }, transfer: [] });
     expect(await read(new Unreadable(new DOMException("file moved", "NotReadableError")))).toEqual({
@@ -81,7 +92,7 @@ test("the one-shot worker transfers only the bounded draw packet and classifies 
     expect(await read(stock)).toEqual({ result: { status: "toolpath-unsupported" }, transfer: [] });
     const server = await read({ kind: "server-orca-u1", file: stock });
     if (server.result.status !== "toolpath") throw new Error(server.result.status);
-    const { heights, lines, commandedFeedMmPerSecond: serverFeed } = server.result.path;
+    const { heights, lines, speedBands: serverFeed } = server.result.path;
     expect([...heights]).toEqual([0.25, 0.45]);
     expect(serverFeed).toBeNull();
     expect(server.transfer).toEqual([

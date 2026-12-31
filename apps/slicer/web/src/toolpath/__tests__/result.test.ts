@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { TOOLPATH_LAYERS, TOOLPATH_SEGMENTS } from "../format";
+import { type SpeedBand, TOOLPATH_LAYERS, TOOLPATH_SEGMENTS } from "../format";
 import { toolpathAnswer } from "../result";
 
 const heights = new Float64Array([0.2, 0.45, 0.7]);
@@ -15,17 +15,26 @@ const top = {
   ends: new Uint32Array([0, 1, 1]),
   ordinals: new Uint32Array([2]),
 };
-const path = { heights, lines: [line, top], travel: null, commandedFeedMmPerSecond: null };
+const path = { heights, lines: [line, top], travel: null, speedBands: null };
+const slow: SpeedBand = { slot: 0, low: 30, high: 42.5 };
+const fast: SpeedBand = { slot: 4, low: 60, high: 60 };
+const speedPath = {
+  ...path,
+  lines: [
+    { ...line, speedSlot: 0 },
+    { ...top, speedSlot: 4 },
+  ],
+  speedBands: [slow, fast],
+};
 
 test("accepts transferred arrays in place and preserves typed reading refusals", () => {
-  const commandedFeedMmPerSecond = new Float64Array([30, 60, 42.5]);
-  const answer = toolpathAnswer({ status: "toolpath", path: { ...path, commandedFeedMmPerSecond } });
+  const answer = toolpathAnswer({ status: "toolpath", path: speedPath });
   expect(answer.status).toBe("toolpath");
   if (answer.status !== "toolpath") throw new Error(answer.status);
   expect(answer.path.heights).toBe(heights);
   expect(answer.path.lines[0]?.points).toBe(line.points);
   expect(answer.path.lines[0]?.ordinals).toBe(line.ordinals);
-  expect(answer.path.commandedFeedMmPerSecond).toBe(commandedFeedMmPerSecond);
+  expect(answer.path.speedBands).toEqual([slow, fast]);
   for (const status of ["toolpath-invalid", "toolpath-unsupported", "toolpath-empty", "toolpath-large"] as const) {
     expect(toolpathAnswer({ status }).status).toBe(status);
   }
@@ -34,19 +43,32 @@ test("accepts transferred arrays in place and preserves typed reading refusals",
 
 test.each([
   ["absent", undefined],
-  ["untyped", [30, 60, 42.5]],
-  ["wrong typed array", new Float32Array([30, 60, 42.5])],
-  ["too short", new Float64Array([30, 60])],
-  ["too long", new Float64Array([30, 60, 42.5, 35])],
-  ["larger backing buffer", new Float64Array([30, 60, 42.5, 35]).subarray(0, 3)],
-  ["infinite", new Float64Array([30, Infinity, 42.5])],
-  ["not a number", new Float64Array([30, 60, NaN])],
-  ["zero", new Float64Array([0, 60, 42.5])],
-  ["negative", new Float64Array([30, -60, 42.5])],
-])("refuses %s commanded feed data from the worker", (_, commandedFeedMmPerSecond) => {
-  expect(toolpathAnswer({ status: "toolpath", path: { ...path, commandedFeedMmPerSecond } })).toEqual({
+  ["not an array", 30],
+  ["empty", []],
+  ["too many", Array(6).fill(slow)],
+  ["non-record", [0]],
+  ["bad slot", [{ ...slow, slot: 5 }, fast]],
+  ["nonnumeric", [{ ...slow, low: "30" }, fast]],
+  ["infinite", [slow, { ...fast, high: Infinity }]],
+  ["not a number", [{ ...slow, low: NaN }, fast]],
+  ["zero", [{ ...slow, low: 0 }, fast]],
+  ["reversed", [{ ...slow, high: 20 }, fast]],
+  ["repeated slot", [slow, { ...fast, slot: 0 }]],
+  ["overlapping", [slow, { ...fast, low: 40 }]],
+  ["unoccupied", [slow, { slot: 1, low: 45, high: 45 }, fast]],
+  ["missing batch band", [slow, { ...fast, slot: 3 }]],
+])("refuses %s speed bands in a worker packet", (_, speedBands) => {
+  expect(toolpathAnswer({ status: "toolpath", path: { ...speedPath, speedBands } })).toEqual({
     status: "failed",
   });
+});
+
+test.each([undefined, 2, 7])("refuses a deposit batch referring to speed slot %s outside the legend", (speedSlot) => {
+  const lines = [
+    { ...line, speedSlot: 0 },
+    { ...top, speedSlot },
+  ];
+  expect(toolpathAnswer({ status: "toolpath", path: { ...speedPath, lines } })).toEqual({ status: "failed" });
 });
 
 test.each([

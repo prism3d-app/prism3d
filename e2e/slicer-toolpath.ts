@@ -92,7 +92,7 @@ async function chooseEarlier(page: Page) {
   await chooser.getByRole("button", { name: /Frame\.gcode Sliced file · Revision 1 · Preview only/ }).click();
 }
 
-async function pathColors(canvas: Locator) {
+export async function pathColors(canvas: Locator) {
   await canvas.evaluate(
     () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
   );
@@ -107,18 +107,23 @@ async function pathColors(canvas: Locator) {
     const channel = (offset: number) => data[offset] ?? 0;
     // A one-pixel filament line can land between rows and be blended with the dark stage.
     const isBlue = (r: number, g: number, b: number) => r < 65 && g > r + 18 && b > g + 17;
+    const isOrange = (r: number, g: number, b: number) => r > 140 && r > g + 30 && g > b + 25;
+    const isPurple = (r: number, g: number, b: number) => b > 140 && b > g + 30 && r > g + 20;
+    const isGold = (r: number, g: number, b: number) => r > 150 && g > 125 && r > g && g > r - 65 && g > b + 40;
     let orange = 0;
     let purple = 0;
     let blue = 0;
+    let gold = 0;
     for (let i = 0; i < data.length; i += 4) {
       const r = channel(i);
       const g = channel(i + 1);
       const b = channel(i + 2);
-      if (r > 140 && r > g + 30 && g > b + 25) orange++;
-      if (b > 140 && b > g + 30 && r > g + 20) purple++;
-      if (isBlue(r, g, b)) blue++;
+      orange += Number(isOrange(r, g, b));
+      purple += Number(isPurple(r, g, b));
+      blue += Number(isBlue(r, g, b));
+      gold += Number(isGold(r, g, b));
     }
-    return { orange, purple, blue };
+    return { orange, purple, blue, gold };
   }, screenshot.toString("base64"));
 }
 
