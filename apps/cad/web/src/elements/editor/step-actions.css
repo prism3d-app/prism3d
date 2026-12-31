@@ -1,0 +1,27 @@
+cad-editor .cad-editor-step-actions {
+  flex: none;
+  margin-inline-start: auto;
+  padding-inline: var(--space-6);
+}
+
+cad-editor .cad-editor-step-menu {
+  width: 9rem;
+}
+
+cad-editor .cad-editor-rename-step {
+  width: min(21rem, 100vw - 2 * var(--space-16));
+}
+
+cad-editor .cad-editor-rename-form {
+  display: grid;
+  gap: var(--space-12);
+}
+
+cad-editor .cad-editor-rename-buttons {
+  display: flex;
+  gap: var(--space-8);
+}
+
+cad-editor .cad-editor-step-name-error {
+  color: var(--danger);
+}

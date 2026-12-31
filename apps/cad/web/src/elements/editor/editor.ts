@@ -19,6 +19,7 @@ import { selectionStatus } from "./selected";
 import { boxView } from "./selection-box";
 import { CadSizes } from "./sizes";
 import { SlowBuild } from "./slow-build";
+import { StepActions } from "./step-actions";
 import { CadViewport } from "./viewport";
 import "./editor.css";
 
@@ -48,6 +49,7 @@ export class CadEditor extends LitElement {
   );
   readonly #model = new ModelTools(this, () => this.#canModel());
   readonly #sizes = new CadSizes(this, (step, field, back) => this.#model.formulaDestination(step, field, back));
+  readonly #stepActions = new StepActions(this);
   readonly #viewport = new CadViewport(this, this.#inspection, this.#repair, this.#measure);
   readonly #menu = new PartMenu(this, this.#inspection);
   readonly #picking = new Picking(this, this.#menu, this.#inspection, this.#repair);
@@ -134,6 +136,7 @@ export class CadEditor extends LitElement {
     if (changed.has("design") && this.isConnected) {
       this.#model.reset();
       this.#sizes.reset();
+      this.#stepActions.close();
       this.#bodies.clear();
       this.#menu.close(false);
       this.#export.close();
@@ -159,7 +162,7 @@ export class CadEditor extends LitElement {
   }
 
   #key = (event: KeyboardEvent) => {
-    if (event.defaultPrevented) return;
+    if (event.defaultPrevented || this.#stepActions.renaming) return;
     if (this.#export.escape(event) || this.#model.escape(event) || this.#sizes.escape(event)) {
       event.preventDefault();
       return;
@@ -170,7 +173,10 @@ export class CadEditor extends LitElement {
   };
 
   #togglePanel = () => {
-    if (this.hasPanel) this.#sizes.reset();
+    if (this.hasPanel) {
+      this.#sizes.reset();
+      this.#stepActions.close();
+    }
     this.hasPanel = !this.hasPanel;
   };
 
@@ -218,6 +224,7 @@ export class CadEditor extends LitElement {
             repair: this.#repair,
             model: this.#model,
             sizes: this.#sizes,
+            stepActions: this.#stepActions,
             visible: hasPanel,
             sizesVisible: hasPanel && !this.showingEnginePreview,
             canModel: this.#canModel(),
@@ -225,6 +232,7 @@ export class CadEditor extends LitElement {
             editRevision: this.#edit,
           })}
           ${this.#menu.render()}
+          ${this.#stepActions.render()}
           ${this.#export.render()}
           ${this.#agent.view(design, drafting || this.showingEnginePreview, !this.#repair.phase)}
         </div>
