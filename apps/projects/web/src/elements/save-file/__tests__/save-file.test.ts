@@ -106,8 +106,13 @@ async function toNew(name: string) {
   await press("Create and save");
 }
 
-test("a converted copy goes to the exact source project with atomic ancestry, not as a revision of the STL", async () => {
+test.each(["success", "lost reply", "refusal"] as const)("a converted copy records ancestry on %s", async (result) => {
   const endpoint = "/api/projects/library/p1/files";
+  const receipt = { status: 201, body: { file_id: "new-3mf", revision_id: "new-first" } };
+  const failure =
+    result === "lost reply"
+      ? { status: 201, body: { file_id: original.fileId, revision_id: original.revisionId } }
+      : { status: 403, body: { error: "Source access was lost." } };
   const { api, view, events } = setUp(
     {
       [`GET ${endpoint}`]: {
@@ -135,13 +140,24 @@ test("a converted copy goes to the exact source project with atomic ancestry, no
           ],
         },
       },
-      [`POST ${endpoint}`]: { status: 201, body: { file_id: "new-3mf", revision_id: "new-first" } },
+      [`POST ${endpoint}`]: result === "success" ? receipt : failure,
     },
     { derivedFrom: original, extension: "3mf", name: "Bracket" },
   );
   await view.save();
+  if (result === "refusal") {
+    await screen.findByRole("alert");
+    expect(events).toEqual([]);
+    return;
+  }
+  if (result === "lost reply") {
+    await screen.findByRole("alert");
+    expect(events).toEqual([]);
+    api.route(`POST ${endpoint}`, receipt);
+    await view.save();
+  }
   await waitFor(() => expect(events).toMatchObject([{ fileId: "new-3mf", revisionId: "new-first", revision: 1 }]));
-  const [sent] = api.sent("POST", endpoint);
+  const [sent, retried] = api.sent("POST", endpoint);
   if (!(sent?.body instanceof FormData)) throw new Error("Expected upload");
   expect(sent.body.get("parent_revision_id")).toBeNull();
   expect(sent.body.get("model_id")).toBe("same-model");
@@ -150,6 +166,11 @@ test("a converted copy goes to the exact source project with atomic ancestry, no
     tool: "Prism3D Slicer",
     settings: null,
   });
+  if (result === "lost reply") {
+    if (!(retried?.body instanceof FormData)) throw new Error("Expected replay");
+    expect(retried.body.get("save_id")).toBe(sent.body.get("save_id"));
+    expect(await (retried.body.get("file") as File).text()).toBe("version 1");
+  }
 });
 
 test("a device copy reviews its destination and omissions before the first write", async () => {

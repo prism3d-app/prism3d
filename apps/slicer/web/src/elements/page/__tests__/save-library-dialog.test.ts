@@ -1,10 +1,11 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { Blob as NativeBlob } from "node:buffer";
 import { writeArchive } from "@prism3d/shared/archive";
 import type { SavedRevision } from "@prism3d/shared/library";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import { LitElement, render } from "lit";
+import { libraryEditing } from "../../../open/library-editing";
 import { currentLibraryRevision } from "../../../open/library-save";
 import { OpenModel } from "../../../open/open-model";
 import { libraryReadOnly } from "../library-read-only";
@@ -282,4 +283,34 @@ test("a re-opened review uses the same Projects form, so it can resolve a lost u
   await confirm();
   await waitFor(() => expect(form.isConnected).toBe(true));
   expect(placements).toBe(1);
+});
+
+test("confirmed removals cannot be applied after the edits change behind the review", async () => {
+  const { model, locks, action, review, confirm } = await setup({ sidecar: "Metadata/plate_1.gcode" });
+  action();
+  await within(review()).findByText(/Previously sliced toolpath/);
+  model.command({ type: "rename-plate", plate: "plate1", name: "A newer edit" });
+  const current = await confirm();
+  await within(current).findByRole("alert");
+  expect(locks).toEqual(["PUT"]);
+  expect(model.history.discard).toBe(true);
+});
+
+test("editing activity renews a live lease, and a returning cached page reacquires it", async () => {
+  const { model, locks } = await setup();
+  const now = spyOn(Date, "now").mockReturnValue(Date.now() + 6 * 60_000);
+  const unload = spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 204 }));
+  try {
+    model.command({ type: "insert-plate", index: 0 });
+    await waitFor(() => expect(locks).toEqual(["PUT", "PUT"]));
+    await libraryEditing(model)?.confirm();
+    globalThis.dispatchEvent(new Event("pagehide"));
+    expect(unload).toHaveBeenCalled();
+    const returned = Object.assign(new Event("pageshow"), { persisted: true });
+    globalThis.dispatchEvent(returned);
+    await waitFor(() => expect(locks).toEqual(["PUT", "PUT", "PUT"]));
+  } finally {
+    now.mockRestore();
+    unload.mockRestore();
+  }
 });

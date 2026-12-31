@@ -12,7 +12,7 @@ class LibraryEditing {
   state: State = "checking";
   #lease: Held | undefined;
   #pending: Promise<string | undefined> | undefined;
-  #lastHeld = 0;
+  #lastTried = 0;
 
   constructor(
     readonly runtime: BrowserRuntime,
@@ -26,6 +26,7 @@ class LibraryEditing {
       () => {
         this.#lease?.release(true);
         this.#lease = undefined;
+        if (this.state === "held") this.state = "checking";
       },
       { signal },
     );
@@ -46,7 +47,9 @@ class LibraryEditing {
   }
 
   touch() {
-    if (this.state === "held" && this.#lastHeld + refreshAfter < Date.now()) void this.confirm();
+    if (this.state === "held" || this.state === "unavailable") {
+      if (this.#lastTried + refreshAfter < Date.now()) void this.confirm();
+    }
   }
 
   stop() {
@@ -56,9 +59,9 @@ class LibraryEditing {
   async #check() {
     if (this.lifetime.signal.aborted) return;
     const previous = this.state;
+    this.#lastTried = Date.now();
     this.state = await this.#refresh();
     if (this.lifetime.signal.aborted) return;
-    if (this.state === "held") this.#lastHeld = Date.now();
     if (this.state !== previous) this.changed();
     return this.state === "held" ? this.#lease?.id : undefined;
   }

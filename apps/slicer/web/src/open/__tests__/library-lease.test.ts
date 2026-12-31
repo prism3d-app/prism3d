@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { BrowserRuntime, type FetchApi } from "@prism3d/shared/runtime";
 import { takeSaveLease } from "../library-lease";
 
@@ -50,4 +50,23 @@ test("a lease granted after closing is released without handing it to the save",
   });
   expect(await takeSaveLease(runtime, exact, close.signal)).toEqual({ status: "unavailable" });
   await released.promise;
+});
+
+test("a tab going away leaves its exact lease with a keepalive request", async () => {
+  const unload = spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 204 }));
+  const runtime = host(async () => new Response(null, { status: 204 }));
+  try {
+    const lease = await takeSaveLease(runtime, exact, new AbortController().signal);
+    if (lease.status !== "held") throw new Error("No file lease");
+    lease.release(true);
+    expect(unload).toHaveBeenCalledWith(`${endpoint}${lease.id}`, {
+      method: "DELETE",
+      keepalive: true,
+      credentials: "same-origin",
+    });
+    runtime.setSession(null);
+    expect(await lease.renew()).toBe("unavailable");
+  } finally {
+    unload.mockRestore();
+  }
 });
