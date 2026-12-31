@@ -33,11 +33,11 @@ Library and [Discover](https://www.figma.com/design/BpIQNcPHnKLVqNVuayhFCG?node-
 
 Use the [Slicer opening card](https://www.figma.com/design/M5ybfBmwgXVFpyKaE4ehn8?node-id=20-3101)
 with the system file picker. Show [progress and Cancel](https://www.figma.com/design/M5ybfBmwgXVFpyKaE4ehn8?node-id=20-3344)
-without an invented percentage. Use the [refusal variants](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1561-175)
+without an invented percentage. Use the [refusal variants](https://www.figma.com/design/M5ybfBmwgXVFpyKaE4ehn8?node-id=131-3084)
 for unreadable files, STEP and CAD problems, unsupported types, worker failures and sliced files.
-Dismiss [warnings and notes](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1567-417)
+Dismiss [warnings and notes](https://www.figma.com/design/M5ybfBmwgXVFpyKaE4ehn8?node-id=131-3165)
 separately. Keep the warning marks on the affected parts.
-A [phone bookmark](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1564-1269)
+A [phone bookmark](https://www.figma.com/design/M5ybfBmwgXVFpyKaE4ehn8?node-id=8-16)
 offers Library and Help, not the editor or a download for an unsaved device file.
 
 Check saved links with direct loads, reload, Back and Forward. Mark the containing destination active, including on detail pages. Return a signed-out visitor to the requested local destination after sign-in. Never replay a write. Do not turn an unavailable project into an unrelated Discover page. Restore selection, scroll position and focus to the invoking control when returning from a detail or cancelling an action. Test keyboard and phone navigation as well as pointer input.
