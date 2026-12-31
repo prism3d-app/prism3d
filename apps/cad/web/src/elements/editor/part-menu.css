@@ -1,4 +1,5 @@
-cad-editor .cad-editor-part-menu {
+cad-editor .cad-editor-part-menu,
+cad-editor .cad-editor-step-menu {
   position: fixed;
   inset: auto;
   z-index: 1;

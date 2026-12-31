@@ -16,6 +16,7 @@ interface Row {
   readonly isRepairing?: boolean;
   readonly edit?: (() => void) | undefined;
   readonly visibility?: TemplateResult | undefined;
+  readonly actions?: TemplateResult | typeof nothing;
 }
 
 const fold = svg`<path d="M6.75 13.5L11.25 9L6.75 4.5" />`;
@@ -28,7 +29,7 @@ const failedMark = html`
     Failed
   </span>`;
 
-const row = ({ number, name, value, isFailed, isRepairing, edit, visibility }: Row) => html`
+const row = ({ number, name, value, isFailed, isRepairing, edit, visibility, actions }: Row) => html`
   <li class="cad-editor-row" ?data-repairing=${isRepairing}>
     ${number ? html`<span class="cad-editor-number">${number}</span>` : nothing}
     ${
@@ -39,6 +40,7 @@ const row = ({ number, name, value, isFailed, isRepairing, edit, visibility }: R
     ${value ? html`<span class="cad-editor-detail">${value}</span>` : nothing}
     ${isFailed ? failedMark : nothing}
     ${visibility}
+    ${actions}
   </li>`;
 
 /** One with a count starts folded. */
@@ -65,6 +67,7 @@ interface PanelOptions {
   readonly modeling: boolean;
   readonly sizes: TemplateResult;
   readonly edit: (step: Step) => (() => void) | undefined;
+  readonly actions: (step: Step) => TemplateResult | typeof nothing;
   readonly changed: () => void;
 }
 
@@ -81,7 +84,8 @@ function stepDetail(step: Step, { agentEdited }: OpenDesign["shown"]["state"]) {
 }
 
 /** The sizes, steps and bodies of the design, each in a section that folds. */
-export function panel(open: OpenDesign, tree: BodyTree, { repair, modeling, sizes, edit, changed }: PanelOptions) {
+export function panel(open: OpenDesign, tree: BodyTree, opts: PanelOptions) {
+  const { repair, modeling, sizes, edit, changed, actions } = opts;
   const { shown, sketches } = open;
   const preview = repair.drawing;
   const bodies = tree.rows(
@@ -110,6 +114,7 @@ export function panel(open: OpenDesign, tree: BodyTree, { repair, modeling, size
                     isFailed: failures.has(step.id),
                     isRepairing: step.id === repairing,
                     edit: modeling ? undefined : edit(step),
+                    actions: actions(step),
                     visibility:
                       !modeling && !repair.phase && sketches.has(step) ? sketchEye(sketches, step, changed) : undefined,
                   }),

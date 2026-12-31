@@ -196,6 +196,9 @@ field uses the same commit path, whether it was opened from the step tree or fro
 
 Steps run in order. A step may use only what earlier steps made. Turning a step off skips it, so a later step cannot use what it made.
 
+Renaming from the Steps tree sends a name-only `step.change`. The step ID and inputs stay the same,
+so references and evaluated geometry stay the same. The change is one ordinary undo entry.
+
 `type` and `version` say how to read `input`. A built-in type is one word. A plugin's type is `<plugin>/<type>`. The feature that adds a type writes down its inputs here before building it, and gives it a new `version` when their meaning changes. In code, a type is its fields and a `run` function, made with `buildStep`. `run` gets the input with its formulas worked out.
 
 | Type | Feature |

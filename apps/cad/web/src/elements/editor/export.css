@@ -56,9 +56,9 @@ cad-editor .cad-editor-more-note {
   font: var(--type-secondary);
 }
 
-cad-editor .cad-editor-export {
+cad-editor .cad-editor-export,
+cad-editor .cad-editor-rename-step {
   box-sizing: border-box;
-  width: min(28.75rem, 100vw - 2 * var(--space-16));
   max-width: none;
   padding: var(--space-24);
   border: 0;
@@ -67,12 +67,18 @@ cad-editor .cad-editor-export {
   color: var(--ink);
 }
 
-cad-editor .cad-editor-export[open] {
+cad-editor .cad-editor-export {
+  width: min(28.75rem, 100vw - 2 * var(--space-16));
+}
+
+cad-editor .cad-editor-export[open],
+cad-editor .cad-editor-rename-step[open] {
   display: grid;
   gap: var(--space-16);
 }
 
-cad-editor .cad-editor-export::backdrop {
+cad-editor .cad-editor-export::backdrop,
+cad-editor .cad-editor-rename-step::backdrop {
   background: color-mix(in srgb, var(--scrim) 45%, transparent);
 }
 

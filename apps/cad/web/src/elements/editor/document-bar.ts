@@ -79,6 +79,16 @@ export function editorTools(
   </div>`;
 }
 
+export function editorStatus(hasPanel: boolean, units: string, details: TemplateResult | typeof nothing) {
+  return html`<footer class="cad-editor-status">
+    ${details}
+    <p class="cad-editor-note cad-editor-shortcut">
+      <kbd class="cad-editor-key">Shift+H</kbd> ${hasPanel ? "Hide panels" : "Show panels"}
+    </p>
+    <p class="cad-editor-note">${units}</p>
+  </footer>`;
+}
+
 const typing = "input, textarea, select, [contenteditable]";
 
 export function isPanelShortcut({ key, shiftKey, ctrlKey, altKey, metaKey, repeat, target }: KeyboardEvent) {
