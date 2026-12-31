@@ -10,7 +10,7 @@ import { prepareThreeMf } from "./prepare-three-mf";
 import type { PreparedPlate } from "./prepared-plate";
 import { type PlatePreview, previewPlate, type SourceSettings, sourceSettings } from "./preview";
 import { type Model, type Refused, readModel } from "./read-model";
-import { PartSource } from "./source-parts";
+import { type Occurrence, PartSource } from "./source-parts";
 import { type LoadedParts, type LoadParts, StagedParts } from "./staged-parts";
 
 export type { LoadedParts } from "./staged-parts";
@@ -87,6 +87,14 @@ function prepare(model: Model, file: Blob, plate: number): PreparedPlate | Promi
   return { status: "unsupported" };
 }
 
+function* pageParts(parts: Iterable<Occurrence>, offset: number) {
+  let position = 0;
+  for (const part of parts) {
+    if (position >= offset + PAGE) break;
+    if (position++ >= offset) yield part;
+  }
+}
+
 /** One worker owns the primary and its staged sources. Closing it terminates even a synchronous parser. */
 export class WorkerSide {
   #opened: PartSource | undefined;
@@ -129,26 +137,22 @@ export class WorkerSide {
   }
 
   #items(primary: PartSource, { plate, offset, membership }: Extract<ToWorker, { type: "items" }>) {
-    const rows: Item[] = [];
-    if (!Number.isSafeInteger(offset) || offset < 0) return rows;
-    const parts = membership === undefined ? primary.on(plate, offset) : this.#projection(primary, plate, membership);
-    if (!parts) return rows;
-    let skip = membership === undefined ? 0 : offset;
-    for (const { ref, origin, name, printable } of parts) {
-      if (skip > 0) {
-        skip--;
-        continue;
-      }
-      rows.push({
-        index: ref.index,
-        name: label(name),
-        printable,
-        ...(origin && { ref }),
-        ...(this.#source(ref.source)?.marked.has(ref.index) && { warning: true }),
-      });
-      if (rows.length === PAGE) break;
-    }
-    return rows;
+    if (!Number.isSafeInteger(offset) || offset < 0) return [];
+    const page =
+      membership === undefined
+        ? pageParts(primary.on(plate, offset), 0)
+        : pageParts(this.#projection(primary, plate, membership) ?? [], offset);
+    return Array.from(page, (part) => this.#item(part));
+  }
+
+  #item({ ref, origin, name, printable }: Occurrence): Item {
+    return {
+      index: ref.index,
+      name: label(name),
+      printable,
+      ...(origin && { ref }),
+      ...(this.#source(ref.source)?.marked.has(ref.index) && { warning: true }),
+    };
   }
 
   async #prepare(model: Model, file: Blob, message: Extract<ToWorker, { type: "prepare-plate" | "snapshot" }>) {

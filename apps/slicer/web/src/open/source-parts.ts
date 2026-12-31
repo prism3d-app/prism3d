@@ -81,14 +81,19 @@ export function* originalParts(model: Model, source: number, plate: number | nul
   }
 }
 
-function markedAssemblies({ source, warnings }: Project) {
-  // A mesh warning belongs to a document and leaf, not necessarily the build object.
+// A mesh warning belongs to a document and leaf, not necessarily the build object.
+function warningTargets(warnings: Project["warnings"]) {
   const meshes = new Set<string>();
   const modifiers = new Set<number>();
   for (const row of warnings) {
     if (row.kind === "paint" || row.kind === "collapsed") meshes.add(`${row.path}:${row.object}`);
     if (row.kind === "modifier" && row.object !== null) modifiers.add(row.object);
   }
+  return { meshes, modifiers };
+}
+
+function markedAssemblies({ source, warnings }: Project) {
+  const { meshes, modifiers } = warningTargets(warnings);
   const marked = new Set<number>();
   for (const item of source.items) {
     if (

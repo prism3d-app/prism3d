@@ -3,7 +3,7 @@ import type { EditorDocument, EditorPlateId } from "./editor-document";
 import type { LibraryModel } from "./library";
 import type { ModelRequests } from "./model-requests";
 import { changedMembership, type PartMembership, type PartRef } from "./part-membership";
-import { acceptsParts, PartSources } from "./part-sources";
+import { acceptsParts, PartSources, type PartStage } from "./part-sources";
 import type { PreparedPlate } from "./prepared-plate";
 import { usablePreview } from "./preview";
 import type { Ready } from "./worker-side";
@@ -77,7 +77,7 @@ export class ModelPlates {
     return !!plate && acceptsParts(this.ready(), plate.sourceNumber);
   }
 
-  stage(id: EditorPlateId, source: File | LibraryModel, cancel: AbortSignal) {
+  stage(id: EditorPlateId, source: File | LibraryModel, cancel: AbortSignal): Promise<PartStage> {
     return this.accepts(id) ? this.sources.stage(id, source, cancel) : Promise.resolve({ status: "unplaced" } as const);
   }
 
