@@ -31,6 +31,7 @@ export class PartSources {
   #next = 0;
   readonly #retained = new Map<number, IntakeSource>();
   readonly #warnings = new Map<number, readonly Notice[]>();
+  #retainedAccess = new AbortController();
 
   warnings(id: number) {
     return this.#warnings.get(id);
@@ -107,7 +108,7 @@ export class PartSources {
           drop();
           return false;
         }
-        this.#retain(source, result.warnings);
+        if (this.#retained.has(source.id)) this.#retain(source, result.warnings);
         return true;
       },
     };
@@ -116,10 +117,18 @@ export class PartSources {
   #retain(source: IntakeSource, warnings: readonly Notice[]) {
     this.#retained.set(source.id, source);
     if (warnings.length) this.#warnings.set(source.id, warnings);
-    if (source.library) watchLibraryAccess(source.library, this.signal, this.accessLost);
+    if (source.library) watchLibraryAccess(source.library, this.#retainedAccess.signal, this.accessLost);
+  }
+
+  discardRetained() {
+    const ids = [...this.#retained.keys()];
+    this.close();
+    this.#retainedAccess = new AbortController();
+    for (const id of ids) this.discard(id);
   }
 
   close() {
+    this.#retainedAccess.abort();
     this.#retained.clear();
     this.#warnings.clear();
   }

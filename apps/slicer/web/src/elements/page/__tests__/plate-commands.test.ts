@@ -78,6 +78,33 @@ test("add, rename and reorder use model history, not the clicked row's position"
   expect(model.plates[1]?.id).toBe(added);
 });
 
+test("discard is disabled on a clean document and confirmation alone clears its edits and history", async () => {
+  const { page, runtime } = await open();
+  const model = new ModelReader(runtime.openWork).current;
+  if (!model) throw new Error("Missing open document");
+  const original = model.plates;
+  const discard = button("Discard changes");
+  expect(discard.getAttribute("aria-disabled")).toBe("true");
+  expect(button("Undo").querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+  expect(button("Redo").querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+  fireEvent.click(discard);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.click(button("Add plate"));
+  await page.updateComplete;
+  expect(discard.getAttribute("aria-disabled")).toBe("false");
+  fireEvent.click(discard);
+  const prompt = () => within(screen.getByRole("dialog", { name: "Discard changes?" }));
+  fireEvent.click(prompt().getByRole("button", { name: "Cancel" }));
+  expect(model.plates).toHaveLength(original.length + 1);
+  expect(document.activeElement).toBe(discard);
+  expect(model.history.undo).toBe(true);
+  fireEvent.click(discard);
+  fireEvent.click(prompt().getByRole("button", { name: "Discard changes" }));
+  await page.updateComplete;
+  expect(model.plates).toEqual(original);
+  expect(model.history).toEqual({ undo: false, redo: false, discard: false });
+});
+
 test("Lock and Unlock update the selected plate label and replay through keyboard history", async () => {
   const { page } = await open();
   const menu = options("01");

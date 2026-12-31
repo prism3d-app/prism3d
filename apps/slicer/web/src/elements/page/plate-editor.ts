@@ -205,9 +205,8 @@ export class PlateEditor {
 
   actions() {
     const slice = this.#plates?.server;
-    if (!slice) return this.#controls?.history() ?? nothing;
-    const save = this.#saveAction(slice);
-    if (slice.preview) {
+    const save = slice ? this.#saveAction(slice) : nothing;
+    if (slice?.preview) {
       const close = () => {
         this.#focus = "[data-preview-slice]";
         slice.closePreview();
@@ -215,18 +214,19 @@ export class PlateEditor {
       return html`<button type="button" data-action="secondary" data-close-slice-preview
         @click=${close}>Back to plate</button>${save}${this.#downloadAction()}`;
     }
+    return html`${this.#controls?.documentActions() ?? nothing}${save}${slice ? this.#sliceAction(slice) : nothing}`;
+  }
+
+  #sliceAction(slice: ServerSlice) {
     const plate = this.#plates?.selected;
-    const history = this.#controls?.history() ?? nothing;
-    if (!slice.choices.entries.length || plate?.sourceNumber == null) return html`${history}${save}`;
-    if (this.#plates?.hasPartEdits) {
-      return html`${history}${save}<span class="slicer-page-caption" role="status">Server slicing isn’t available for this edited plate yet.</span>`;
-    }
-    const begin = () => {
-      this.#focus = "[data-confirm-slice]";
-      slice.confirm(plate.id);
-    };
-    return html`${history}${save}<button type="button" data-action="primary" data-start-slice
-      ?disabled=${!slice.choices.selected || slice.busy} @click=${begin}>Slice</button>`;
+    if (!slice.choices.entries.length || plate?.sourceNumber == null) return nothing;
+    if (this.#plates?.hasPartEdits)
+      return html`<span class="slicer-page-caption" role="status">Server slicing isn’t available for this edited plate yet.</span>`;
+    return html`<button type="button" data-action="primary" data-start-slice
+      ?disabled=${!slice.choices.selected || slice.busy} @click=${() => {
+        this.#focus = "[data-confirm-slice]";
+        slice.confirm(plate.id);
+      }}>Slice</button>`;
   }
 
   #saveAction(slice: ServerSlice) {

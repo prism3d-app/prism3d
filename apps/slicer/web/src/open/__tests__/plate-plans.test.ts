@@ -526,8 +526,11 @@ test("reopening a placed assembly replays its corrections without reviving earli
     const reopened = reader.reopen(snapshot, () => new ModelPort());
     await reopened.opened;
     expect((await reopened.preview(id))?.result).toEqual(changed);
-    expect(reopened.history).toEqual({ undo: false, redo: false });
+    expect(reopened.history).toEqual({ undo: false, redo: false, discard: true });
     expect(await reopened.preparePlate(id)).toEqual({ status: "unsupported" });
+    expect(reopened.stageDiscard()?.()).toBe(true);
+    expect((await reopened.preview(id))?.result).toEqual(scene);
+    expect(reopened.history).toEqual({ undo: false, redo: false, discard: false });
   } finally {
     reader.cancel();
   }

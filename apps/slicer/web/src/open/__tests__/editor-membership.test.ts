@@ -9,6 +9,62 @@ const imported = [
 ];
 const part = { source: 0, plate: 3, index: 8 };
 
+test("discard restores the opened order, names, membership and plans even after history is truncated or detached", () => {
+  const document = new EditorDocument(
+    () => true,
+    () => {},
+  );
+  document.open(imported);
+  const original = document.view(imported);
+  const nextId = document.snapshot().nextPlate;
+  expect(document.stageDiscard()).toBeUndefined();
+  document.command({ type: "remove-plate", plate: "plate1" });
+  document.command({ type: "reorder-plate", plate: "plate3", index: 0 });
+  document.command({ type: "insert-plate", index: 1 });
+  document.command({ type: "set-plate-lock", plate: "plate2", locked: true });
+  expect(document.command({ type: "edit", plate: "plate3", edits: { materials: [0], layerHeights: [] } })).toBe(true);
+  document.editParts({ type: "add-parts", to: "plate3", parts: [{ source: 1, plate: 1, index: 0 }] });
+  for (let turn = 0; turn < 101; turn++) {
+    document.command({ type: "rename-plate", plate: "plate2", name: `Draft ${turn}` });
+  }
+  const resumed = new EditorDocument(
+    () => true,
+    () => {},
+  );
+  resumed.open(imported, document.snapshot());
+  for (const draft of [document, resumed]) {
+    const signal = draft.untilEdited("plate3");
+    const revision = draft.revisions.geometry("plate3");
+    expect(draft.stageDiscard()?.()).toBe(true);
+    expect(draft.view(imported)).toEqual(original);
+    expect(draft.read("plate3")?.plan).toBeNull();
+    expect(draft.history).toEqual({ undo: false, redo: false });
+    expect(signal?.aborted).toBe(true);
+    expect(draft.revisions.geometry("plate3")).toBeGreaterThan(revision);
+    expect(draft.hasChanges).toBe(false);
+    expect(draft.snapshot().nextPlate).toBeGreaterThan(nextId);
+  }
+});
+
+test("a clean draft keeps redo, and a stale confirmation cannot discard intervening edits", () => {
+  const document = new EditorDocument(
+    () => true,
+    () => {},
+  );
+  document.open(imported);
+  document.command({ type: "rename-plate", plate: "plate1", name: "Draft" });
+  const confirm = document.stageDiscard();
+  document.command({ type: "undo" });
+  expect(document.stageDiscard()).toBeUndefined();
+  expect(document.history).toEqual({ undo: false, redo: true });
+  document.command({ type: "redo" });
+  expect(confirm?.()).toBe(false);
+  expect(document.read("plate1")?.name).toBe("Draft");
+  document.command({ type: "rename-plate", plate: "plate1", name: "First" });
+  expect(document.stageDiscard()).toBeUndefined();
+  expect(document.history.undo).toBe(true);
+});
+
 test("one move edits both plates, keeps sibling state, and never rewinds their revisions", () => {
   const changes: string[] = [];
   const document = new EditorDocument(

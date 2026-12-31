@@ -175,8 +175,10 @@ export class OpenModel implements OpenSession {
   }
 
   get history() {
-    return this.#document.history;
+    return { ...this.#document.history, discard: this.#document.hasChanges };
   }
+
+  stageDiscard = () => this.parts.stageDiscard();
 
   command(command: DocumentCommand) {
     return this.#document.command(command);

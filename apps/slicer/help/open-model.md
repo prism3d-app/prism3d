@@ -125,6 +125,8 @@ Use **Download** if you only want the sliced files on your device. With multiple
 
 ## Return or start over
 
+A changed browser copy can be reset without closing the file. Choose **Discard changes**, then confirm to return to the device file or exact Library revision you opened. This clears the copy’s **Undo** and **Redo** history. It doesn’t write to the device file, save a Library revision, or open a newer one. **Cancel** keeps your changes and history.
+
 A file stays open while you visit other sections in this tab. Choose its name in the sidebar to return. **Open…** closes the browser copy so you can choose another file. Reloading or closing the tab, signing out or changing profile also closes it.
 
 On a phone, use [Library](help:projects.find-project) to browse saved projects. To use Slicer, widen the window or open it on a computer.
