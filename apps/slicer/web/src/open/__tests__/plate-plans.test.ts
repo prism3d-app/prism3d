@@ -405,6 +405,34 @@ test("a snapshot cannot be assembled from a different document's original file",
   }
 });
 
+test("model part edits only accept issued occurrences and affect both worker projections", async () => {
+  const open = new OpenModel("plates.3mf", await project(), () => new ModelPort());
+  try {
+    await open.opened;
+    const source = "plate2";
+    const destination = "plate1";
+    const refs = await open.items(source, 0);
+    const part = refs?.[0]?.ref;
+    if (!part) throw new Error("No editable part");
+    expect(open.parts.edit({ type: "move-part", from: source, to: destination, part: { ...part } })).toBe(false);
+    expect(open.parts.edit({ type: "move-part", from: source, to: "plate4", part })).toBe(false);
+    expect(open.parts.edit({ type: "move-part", from: source, to: destination, part })).toBe(true);
+    expect((await open.items(source, 0))?.map(({ ref }) => ref)).not.toContainEqual(part);
+    const moved = (await open.items(destination, 0))?.find(({ ref }) => ref?.index === part.index);
+    if (!moved?.ref) throw new Error("Moved occurrence is missing");
+    expect(moved.ref).toEqual(part);
+    expect(await open.preparePlate(destination)).toEqual({ status: "unsupported" });
+    expect(open.parts.edit({ type: "remove-part", from: destination, part: moved.ref })).toBe(true);
+    expect((await open.items(destination, 0))?.map(({ ref }) => ref)).not.toContainEqual(part);
+    expect(open.command({ type: "undo" })).toBe(true);
+    expect((await open.items(destination, 0))?.map(({ ref }) => ref)).toContainEqual(part);
+    expect(open.command({ type: "undo" })).toBe(true);
+    expect((await open.items(source, 0))?.map(({ ref }) => ref)).toContainEqual(part);
+  } finally {
+    open.close();
+  }
+});
+
 test("reopen replays the exact added Library source and keeps edited geometry out of old slice preparations", async () => {
   const original = new NativeBlob([
     "solid extra\nfacet normal 0 0 1\nouter loop\nvertex 30 2 3\nvertex 35 2 3\nvertex 30 8 3\nendloop\nendfacet\nendsolid extra",

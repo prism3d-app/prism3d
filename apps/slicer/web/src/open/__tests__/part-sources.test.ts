@@ -63,3 +63,24 @@ test("acceptance is one edit, and reopen replays only sources in the captured me
   expect(await replay.sources.restore(saved)).toBe("ready");
   expect(replay.requests).toEqual(requests);
 });
+
+test("a stage that cannot be committed releases its source without making a history entry", async () => {
+  const { document, discarded } = setup();
+  // A protocol bug or duplicate does not leave a partial command or consume retained document state.
+  const sources = new PartSources(
+    document,
+    new AbortController().signal,
+    async (input) => {
+      const part = { source: input.id, plate: 1, index: 0 };
+      return { status: "ready", parts: [part, part], warnings: [], notes: [] };
+    },
+    (id) => discarded.push(id),
+    () => {},
+  );
+  const staged = await sources.stage("plate1", new File(["fixture"], "Part.stl"), new AbortController().signal);
+  if (!staged.accept) throw new Error(staged.status);
+  expect(staged.accept()).toBe(false);
+  expect(discarded).toEqual([1]);
+  expect(document.command({ type: "undo" })).toBe(false);
+  expect(sources.snapshot(document.snapshot())).toEqual([]);
+});

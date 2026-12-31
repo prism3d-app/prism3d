@@ -11,7 +11,7 @@ import { warningsFor } from "./open-warnings";
 import { type Panel, Panels } from "./panels";
 import type { PartControls } from "./part-controls";
 import { partKey } from "./part-dialogs";
-import { plateDropHandlers, partRow } from "./part-row";
+import { partRow, plateDropHandlers } from "./part-row";
 import type { PlateCommands } from "./plate-commands";
 import { serverPanel, sliceStatus } from "./server-slice";
 import { sourceSettings } from "./source-settings";

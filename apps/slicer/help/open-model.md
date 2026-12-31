@@ -34,7 +34,7 @@ Choose **+ Plate** in **Plates & parts** to add an empty plate. Open a plate’s
 
 You can delete an empty plate directly. If a plate contains parts, Slicer asks before deleting it and its parts. The last plate can’t be deleted. Use **Undo** and **Redo** above the editor to reverse or repeat changes in the open file. Undo restores a deleted plate and its parts, not an old slice result. These edits don’t change the file on your device or the original Library revision.
 
-Choose **+ Part** to add models from your device or an exact Library revision to the selected plate. Review any items that couldn’t be read before continuing. A part’s **…** button lets you remove it or move it to another plate without changing its position relative to the build plate. Moves affect both plates in a single undo step. If Slicer can’t determine a file’s plate positions, it won’t guess them.
+Choose **+ Part** to add models from your device or an exact Library revision to the selected plate. Review any items that couldn’t be read before continuing. A part’s **…** button lets you remove it or move it to another plate. You can also drag its row onto a different plate. The part keeps its position relative to the build plate, and one undo step reverses the move on both plates. If Slicer can’t determine a file’s plate positions, it won’t guess them.
 
 You can edit and review the new arrangement now. Server slicing isn’t available for a plate with part changes yet: Slicer won’t upload the original in place of your edited plate.
 
