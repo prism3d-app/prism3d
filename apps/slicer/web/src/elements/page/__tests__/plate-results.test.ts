@@ -378,6 +378,28 @@ test("inserting an unsliced plate closes the download chooser without discarding
   expect(chooser()).toBe(after);
 });
 
+test("save uses current row labels and closes if a result in its scope is removed", async () => {
+  const fixture = await open(undefined, undefined, true);
+  const { page, runtime, submit, uploadReply } = fixture;
+  const model = new ModelReader(runtime.openWork).current;
+  if (!model) throw new Error("No open model");
+  uploadReply.resolve(job(await submit(), sliced()));
+  await screen.findByRole("link", { name: "Download" });
+  select("Plate 02 Lid");
+  await page.updateComplete;
+  const second = await nextSlice(fixture, sliced());
+  expect(model.command({ type: "reorder-plate", plate: "plate2", index: 0 })).toBe(true);
+  await page.updateComplete;
+
+  select("Save to Library…");
+  const dialog = screen.getByRole("dialog", { name: "Save to Library" });
+  expect(within(dialog).getByRole("button", { name: "Save Plate 01" }).isConnected).toBe(true);
+  expect(model.command({ type: "remove-plate", plate: "plate1" })).toBe(true);
+  await page.updateComplete;
+  expect(dialog.isConnected).toBe(false);
+  expect(direct().getAttribute("href")).toBe(downloadUrl(second));
+});
+
 test("a different plate completing or being edited refreshes totals without replacing the open preview", async () => {
   const fixture = await open();
   const { page, http } = fixture;
