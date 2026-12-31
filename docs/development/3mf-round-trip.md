@@ -449,9 +449,13 @@ whole-document transfer: a revision of the exact open Library 3MF, a new
 copy that still needs an explicit project choice. It exposes a byte
 supplier only after required removals are approved, and checks the same
 document, login and source access again when the caller asks for the bytes.
-The next step is to connect that supplier to the approved confirmation
-screens and Projects' existing authorized writes and edit locks. No
-project creation, upload or change to the source is part of preparation.
+The [revision review](https://www.figma.com/design/M5ybfBmwgXVFpyKaE4ehn8?node-id=20-4025)
+uses the published `projects-save-revision` element after explicit approval.
+At confirmation, Slicer takes the Projects file lease and passes its session
+to the revision writer. When Projects returns a receipt for the reviewed
+bytes, the saved snapshot becomes the discard baseline and the returned
+revision becomes the base of the next save. Later local edits remain dirty.
+No project creation, upload or change to the source is part of preparation.
 
 ### Adding and moving part occurrences
 

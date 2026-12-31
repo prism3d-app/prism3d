@@ -10,6 +10,7 @@ import { expectLogin, expectUnauthorized } from "./sign-in";
 import { checkStandaloneTarget } from "./slice-target";
 import { checkBuildVolume } from "./slicer-build-volume";
 import { openEarlierFromLibrary } from "./slicer-library";
+import { checkSlicerLibrarySave } from "./slicer-library-save";
 import { checkPartHistory, checkPlateHistory, openStep } from "./slicer-page";
 import { checkBrowserEngineSettings } from "./slicer-settings";
 import { previewDeviceSpeed } from "./slicer-speed";
@@ -204,6 +205,8 @@ test("standalone Workspace uses verified identity, its own brand and Settings se
   await previewDeviceSpeed(page, info);
   await test.step("the standalone Slicer admits only the plate within its selected build volume", () =>
     checkBuildVolume(page));
+  await test.step("the standalone Slicer saves whole documents as exact Library revisions", () =>
+    checkSlicerLibrarySave(page));
 });
 
 async function underPrefix(page: Page) {

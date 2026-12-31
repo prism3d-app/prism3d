@@ -2,6 +2,7 @@ import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
 import { appHref } from "../../../../../../shared/web/src/app-path";
 import { libraryDownload } from "../../open/library";
+import { currentLibraryRevision } from "../../open/library-save";
 import type { OpenModel, OpenResult } from "../../open/open-model";
 import type { ToolpathResult } from "../../toolpath/format";
 import { refusal } from "./refusal";
@@ -95,8 +96,8 @@ export function failed(
     </section>`;
 }
 
-export function openedIdentity(model: OpenModel, back: () => void) {
-  const saved = model.library?.saved;
+export function openedIdentity(model: OpenModel, runtime: BrowserRuntime, back: () => void) {
+  const saved = currentLibraryRevision(model, runtime);
   const original = model.toolpath && model.library && libraryDownload(model.library);
   return html`
     <div class="slicer-page-identity">

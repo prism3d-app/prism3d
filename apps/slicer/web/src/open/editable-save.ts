@@ -7,7 +7,8 @@ import type { WriteDocument, WriteResult } from "./write-editable";
 
 type Review = Extract<WriteResult, { status: "review" }>;
 type Written = Extract<WriteResult, { status: "ready" | "converted" }>;
-export type EditableWriteResult = Exclude<WriteResult, Written> | (Written & { readonly current: () => boolean });
+type Captured = { readonly current: () => boolean; readonly checkpoint: () => void };
+export type EditableWriteResult = Exclude<WriteResult, Written> | (Written & Captured);
 export type EditableWrite =
   | Exclude<EditableWriteResult, Review>
   | (Review & { readonly confirm?: (cancel?: AbortSignal) => Promise<EditableWriteResult> });
@@ -29,7 +30,7 @@ export async function saveEditable(
   requests: ModelRequests,
   reviewSignal?: AbortSignal,
 ): Promise<EditableWrite> {
-  const { document, current } = editor.capture();
+  const { document, current, checkpoint } = editor.capture();
   const referenced = sources.snapshot(document);
   const allowed = () =>
     (!model.library || sameLibraryAccess(model.library)) &&
@@ -56,7 +57,7 @@ export async function saveEditable(
     if (result?.type !== "write-editable") return { status: "unavailable" };
     const written = result.result;
     return written.status === "ready" || written.status === "converted"
-      ? { ...written, current: () => stopped(cancel) === undefined }
+      ? { ...written, current: () => stopped(cancel) === undefined, checkpoint }
       : written;
   }
   const result = await write();

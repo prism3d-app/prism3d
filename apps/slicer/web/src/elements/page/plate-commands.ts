@@ -1,9 +1,12 @@
+import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import { html, render } from "lit";
 import { type EditorPlateId, MAX_PLATE_NAME } from "../../open/editor-document";
+import { currentLibraryRevision } from "../../open/library-save";
 import type { OpenModel } from "../../open/open-model";
 import { discardPrompt, discardTitle, documentActions, historyKey } from "./document-actions";
 import { partCount } from "./notices";
 import { RowMenu } from "./row-menu";
+import { LibraryRevisionDialog } from "./save-library-dialog";
 import { plateLabel } from "./server-slice";
 import "./plate-commands.css";
 
@@ -15,13 +18,17 @@ export class PlateCommands {
   readonly menus = new RowMenu();
   #dialog: HTMLDialogElement | undefined;
   #focus: EditorPlateId | undefined;
+  readonly #librarySave: LibraryRevisionDialog;
 
   constructor(
     private readonly host: HTMLElement,
+    private readonly runtime: BrowserRuntime,
     private readonly model: OpenModel,
     private readonly select: (plate: EditorPlateId) => void,
     private readonly selected: () => EditorPlateId | undefined,
-  ) {}
+  ) {
+    this.#librarySave = new LibraryRevisionDialog(host);
+  }
 
   updated() {
     this.menus.updated();
@@ -33,6 +40,7 @@ export class PlateCommands {
 
   close() {
     this.menus.close();
+    this.#librarySave.close();
     this.#dialog?.remove();
     this.#dialog = undefined;
   }
@@ -47,7 +55,7 @@ export class PlateCommands {
   };
 
   documentActions() {
-    return documentActions(this.model, this.#discard);
+    return html`${documentActions(this.model, this.#discard)}${this.#librarySave.action(this.runtime, this.model)}`;
   }
 
   #discard = ({ currentTarget }: Event) => {
@@ -58,7 +66,8 @@ export class PlateCommands {
     if (!discard) return;
     this.#modal(
       discardTitle,
-      (cancel) => discardPrompt(this.model, cancel, discard),
+      (cancel) =>
+        discardPrompt(this.model, currentLibraryRevision(this.model, this.runtime)?.revision, cancel, discard),
       () => currentTarget,
       bar,
     );

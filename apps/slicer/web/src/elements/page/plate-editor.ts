@@ -66,7 +66,7 @@ export class PlateEditor {
   show(runtime: BrowserRuntime, model: OpenModel, ready: Ready) {
     const plates = platesFor(model, ready);
     this.#plates = plates;
-    this.#controls = new PlateCommands(this.host, model, plates.select, () => plates.selected?.id);
+    this.#controls = new PlateCommands(this.host, runtime, model, plates.select, () => plates.selected?.id);
     const show = (plate: Parameters<typeof plates.select>[0]) => {
       this.#focus = `[data-plate-actions="${plate}"]`;
       plates.select(plate);

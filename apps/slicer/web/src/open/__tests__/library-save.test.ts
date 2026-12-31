@@ -4,7 +4,7 @@ import { Archive, writeArchive } from "@prism3d/shared/archive";
 import type { SavedRevision } from "@prism3d/shared/library";
 import { BrowserRuntime, type FetchApi } from "@prism3d/shared/runtime";
 import { readPlates } from "../../import/plates";
-import { prepareLibrarySave } from "../library-save";
+import { currentLibraryRevision, prepareLibrarySave } from "../library-save";
 import { OpenModel } from "../open-model";
 
 const selected: SavedRevision = {
@@ -184,5 +184,36 @@ test("the Library flow requires Projects and an open editable model", async () =
     expect(await prepareLibrarySave(opening, runtime().host)).toEqual({ status: "unavailable" });
   } finally {
     opening.close();
+  }
+});
+
+test("a receipt checkpoints only the uploaded draft, and the next save uses that receipt", async () => {
+  const file = await source3mf();
+  const { host } = runtime(async () => Object.assign(new Response(), { blob: async () => file }));
+  const model = new OpenModel(selected.fileName, { runtime: host, session: host.session, saved: selected });
+  try {
+    await model.opened;
+    model.command({ type: "rename-plate", plate: "plate1", name: "First saved name" });
+    const review = await prepareLibrarySave(model, host);
+    if (review.status !== "ready") throw new Error(JSON.stringify(review));
+    const uploaded = await review.give();
+    if (!uploaded) throw new Error("No reviewed bytes");
+
+    model.command({ type: "rename-plate", plate: "plate1", name: "Later name" });
+    const saved = { ...selected, revisionId: "next-revision", revision: 3 };
+    expect(review.accept({ ...saved, fileId: "another-file" }, uploaded)).toBe(false);
+    expect(review.accept(saved, new Blob())).toBe(false);
+    expect(review.accept(saved, uploaded)).toBe(true);
+    expect(currentLibraryRevision(model, host)).toEqual(saved);
+    expect(model.plates[0]?.name).toBe("Later name");
+    expect(model.history.discard).toBe(true);
+    expect(await prepareLibrarySave(model, host)).toMatchObject({
+      transfer: { destination: { kind: "revision", from: saved } },
+    });
+    expect(model.stageDiscard()?.()).toBe(true);
+    expect(model.plates[0]?.name).toBe("First saved name");
+    expect(model.history.discard).toBe(false);
+  } finally {
+    model.close();
   }
 });

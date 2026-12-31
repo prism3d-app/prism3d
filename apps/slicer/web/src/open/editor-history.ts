@@ -1,6 +1,5 @@
 import type { EditorPlateId, Plate } from "./editor-document";
 import { newPlate } from "./editor-plates";
-import { changedMembership } from "./part-membership";
 import { samePart } from "./part-placements";
 
 export interface PlateChange {
@@ -56,7 +55,7 @@ export class EditorHistory {
   discard(previous: readonly Plate[]) {
     const affected = new Set([...previous, ...this.#original].map(({ id }) => id));
     // Fresh memberships invalidate pending reads and rendered rows, even on an unchanged plate.
-    this.#original = this.#original.map((plate) => ({ ...plate, membership: { excluded: [], added: [] } }));
+    this.#original = this.#original.map((plate) => ({ ...plate, membership: structuredClone(plate.membership) }));
     this.#clear();
     return { plates: this.#original, affected };
   }
@@ -64,6 +63,13 @@ export class EditorHistory {
   close() {
     this.#original = [];
     this.#clear();
+  }
+
+  prepareCheckpoint(plates: readonly Plate[], changed: () => void) {
+    return () => {
+      this.#original = plates;
+      changed();
+    };
   }
 
   #clear() {
@@ -83,7 +89,7 @@ function matchesOriginal(
     original.locked === locked &&
     sameLocks(original.lockedParts, lockedParts) &&
     samePlan(original.plan, plan) &&
-    !changedMembership(membership)
+    (membership === original.membership || JSON.stringify(membership) === JSON.stringify(original.membership))
   );
 }
 

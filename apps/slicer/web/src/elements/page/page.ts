@@ -234,7 +234,7 @@ export class SlicerPage extends LitElement {
         <h1 class="slicer-page-heading">Slicer</h1>
         ${
           model && !this.#warnings.pending && (model.ready || (model.toolpath && model.shown.status !== "opening"))
-            ? openedIdentity(model, model.deviceToolpath ? this.#returnToSource : this.#back)
+            ? openedIdentity(model, this.#runtime, model.deviceToolpath ? this.#returnToSource : this.#back)
             : nothing
         }
         ${this.#editor.actions()}

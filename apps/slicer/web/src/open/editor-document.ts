@@ -111,7 +111,11 @@ export class EditorDocument {
 
   capture() {
     const stamp = this.#editStamp;
-    return { document: this.snapshot(), current: () => this.available() && this.#editStamp === stamp };
+    return {
+      document: this.snapshot(),
+      current: () => this.available() && this.#editStamp === stamp,
+      checkpoint: this.#history.prepareCheckpoint(this.#plates, this.changed),
+    };
   }
 
   untilEdited(id: EditorPlateId) {

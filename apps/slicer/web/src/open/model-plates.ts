@@ -118,9 +118,8 @@ export class ModelPlates {
     if (!discard) return;
     return () => {
       if (!discard()) return false;
-      // The worker keeps the primary source; only staged geometry belongs to the draft.
       this.#issued = new WeakSet();
-      this.sources.discardRetained();
+      this.sources.discardRetained(this.document.snapshot());
       return true;
     };
   }
