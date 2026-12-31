@@ -23,7 +23,7 @@ function clearance(draft: CopyDraft | undefined) {
   const note = draft.possibleOverlap
     ? "Copies may overlap another part. Check clearance before slicing."
     : "Print clearance has not been checked.";
-  return html`<p class="slicer-page-caption">${note}</p>`;
+  return html`<p class="slicer-page-caption slicer-page-copy-caption">${note}</p>`;
 }
 
 export class PartCopyControls {
@@ -62,14 +62,14 @@ export class PartCopyControls {
       };
       dialog.show(
         "Copy parts",
-        html`<form class="slicer-page-plate-form" data-copy-parts @submit=${submit}>
+        html`<form class="slicer-page-plate-form slicer-page-copy-form" data-copy-parts @submit=${submit}>
           <h2 class="slicer-page-name">Copy parts</h2>
-          <p class="slicer-page-caption">${selected.length} selected · <bdi>${description}</bdi></p>
+          <p class="slicer-page-caption slicer-page-copy-caption">${selected.length} selected · <bdi>${description}</bdi></p>
           <label class="slicer-page-plate-input">Copies of each
             <input type="number" data-field min="1" max=${max} step="1" value="1" required autofocus
               aria-describedby="slicer-copy-count" @input=${(event: Event) => show(copyCount(event))} />
           </label>
-          <p class="slicer-page-caption" id="slicer-copy-count" role="status">
+          <p class="slicer-page-caption slicer-page-copy-caption" id="slicer-copy-count" role="status">
             ${countMessage(count, max, selected.length, plateItems, draft)}</p>
           ${clearance(draft)}
           <div class="slicer-page-plate-dialog-actions">

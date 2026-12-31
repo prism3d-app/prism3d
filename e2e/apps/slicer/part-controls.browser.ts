@@ -195,8 +195,7 @@ test("copy a selected group by keyboard and commit exactly the preview in one un
 
 test("copy a part from an unselected row, flag a possible overlap, and copy it again independently", async ({
   page,
-  info,
-}) => {
+}, info) => {
   await page.setViewportSize({ width: 1360, height: 960 });
   await userSession(page);
   await page.goto("/workspace/slicer");

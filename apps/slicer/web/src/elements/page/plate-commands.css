@@ -96,12 +96,12 @@ slicer-page .slicer-page-plate-dialog:has(:is([data-locked-move], [data-copy-par
   background: transparent;
 }
 
-slicer-page .slicer-page-plate-dialog [data-copy-parts] {
+slicer-page .slicer-page-copy-form {
   padding: 0;
   border: 0;
 }
 
-slicer-page .slicer-page-plate-dialog [data-copy-parts] p {
+slicer-page .slicer-page-copy-caption {
   margin: 0;
 }
 
