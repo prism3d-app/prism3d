@@ -17,7 +17,7 @@ test("pick parts in the viewport and list, then nudge only the selected group wi
   await page.goto("/workspace/slicer");
   await page.getByLabel("Device file").setInputFiles(triangle("Bracket.stl", 0, 0));
   const tools = page.getByRole("group", { name: "Part placement" });
-  await expect(tools.getByRole("button", { name: "Move" })).toBeDisabled();
+  await expect(tools.getByRole("button", { name: "Move" })).toBeEnabled();
   await page.getByRole("button", { name: "Add part", exact: true }).click();
   await page
     .getByRole("dialog", { name: "Add part" })
@@ -81,9 +81,9 @@ test("a move handle previews on drag, Escape cancels, and release makes one undo
   await userSession(page);
   await page.goto("/workspace/slicer");
   await page.getByLabel("Device file").setInputFiles(triangle("Bracket.stl", 0, 0));
-  await page.getByRole("button", { name: "Select Bracket.stl" }).click();
   const move = page.getByRole("group", { name: "Part placement" }).getByRole("button", { name: "Move" });
   await move.click();
+  await expect(page.getByRole("button", { name: "Select Bracket.stl" })).toHaveAttribute("aria-pressed", "true");
   const handle = page.locator('[data-placement-axis="x"] .slicer-page-placement-handle');
   const start = () =>
     handle.evaluate((path: SVGGeometryElement) => {

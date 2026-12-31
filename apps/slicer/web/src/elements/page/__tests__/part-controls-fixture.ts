@@ -150,6 +150,7 @@ export async function mountPartControls({ selected = "plate1", fetch, copying }:
   render(
     html`
       ${controls.add(model.plates.find(({ id }) => id === selected))}
+      ${controls.duplicate(source)}
       ${model.plates.map((plate) => {
         const { over, drop } = plateDropHandlers(controls, plate.id);
         return html`<button data-plate-actions=${plate.id} @dragover=${over} @drop=${drop}>
@@ -159,7 +160,11 @@ export async function mountPartControls({ selected = "plate1", fetch, copying }:
       <ul aria-label="Parts on source plate">${items?.map((item) => partRow(item, source, controls))}</ul>`,
     host,
   );
-  return { model, worker };
+  return {
+    model,
+    worker,
+    showAddedWarning: (item: Item) => render(html`<ul>${partRow(item, source, controls)}</ul>`, host),
+  };
 }
 
 export function dialog(name: string) {

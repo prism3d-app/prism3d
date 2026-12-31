@@ -1,13 +1,11 @@
 import type { SavedRevision } from "@prism3d/shared/library";
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
-import type { RemovePart } from "../../open/edited-membership";
 import type { EditorPlateId } from "../../open/editor-document";
 import type { StagePartMove } from "../../open/editor-move";
 import type { LibraryModel } from "../../open/library";
 import type { OpenModel } from "../../open/open-model";
 import type { PartRef } from "../../open/part-membership";
-import type { PartStage } from "../../open/part-sources";
 import type { Item } from "../../open/worker-side";
 import { LibraryChoice } from "./library-choice";
 import { PartCopyControls } from "./part-copy-controls";
@@ -23,6 +21,7 @@ import {
   partName,
   partRefusal,
   readingParts,
+  reviewAddedPart,
   reviewParts,
 } from "./part-dialogs";
 import { confirmPlateMove, moveRefusal } from "./part-move-dialog";
@@ -51,16 +50,6 @@ export function platePartControls(
   );
 }
 
-interface DocumentParts {
-  readonly plates: readonly Plate[];
-  readonly parts: {
-    accepts(plate: EditorPlateId): boolean;
-    beginMove(from: EditorPlateId, part: PartRef): StagePartMove | undefined;
-    edit(edit: RemovePart): boolean;
-    stage(plate: EditorPlateId, source: File | LibraryModel, cancel: AbortSignal): Promise<PartStage>;
-  };
-}
-
 /** Dialog state only. A staged file or unconfirmed move never changes the document. */
 export class PartControls {
   readonly #dialog: PartDialog;
@@ -71,7 +60,7 @@ export class PartControls {
   constructor(
     private readonly host: HTMLElement,
     private readonly runtime: BrowserRuntime,
-    private readonly model: DocumentParts,
+    private readonly model: OpenModel,
     private readonly showDestination: (plate: EditorPlateId) => void = () => {},
     readonly placement?: PlacementControls,
     readonly copying?: PartCopyControls,
@@ -148,6 +137,18 @@ export class PartControls {
 
   #refused(status: string) {
     this.#dialog.show("Parts not added", partRefusal("Parts not added", intakeMessage(status), this.close));
+  }
+
+  review(part: Item, source: number) {
+    const warnings = this.model.parts.sources.warnings(source);
+    return (
+      warnings &&
+      ((event: Event) => this.#dialog.show("Unreadable items", reviewAddedPart(part, warnings, this.close), event))
+    );
+  }
+
+  duplicate(plate: (Plate & { readonly items: number }) | undefined) {
+    return plate && this.copying?.button(this.placement, plate, this.#dialog, this.close, () => this.#afterEdit(plate));
   }
 
   row(plate: Plate & { readonly items: number }, part: Item & { readonly ref?: PartRef }) {

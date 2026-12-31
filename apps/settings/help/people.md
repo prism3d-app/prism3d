@@ -31,6 +31,14 @@ If your workshop uses Prism3D Identity, you can add an online way to sign in wit
 
 If the request expires, start again. If the connection drops, check **Your sign-in** before retrying. An account already linked to another profile can’t merge the two. You can still sign in with your local passkey when the online service is down.
 
+## Disconnect an online sign-in
+
+Sign in with a local passkey on a personal browser and select **Remember this browser for 14 days**. Within five minutes, open **Your sign-in → Linked accounts**, choose **Disconnect** beside the account you want to remove, then confirm.
+
+This Workshop stops accepting that online account for your profile and ends sessions that used it here. Your current passkey session, profile and other sign-in methods stay intact. Nothing changes at Google or GitHub, and you can disconnect even if the provider is unavailable.
+
+If you can’t use your local passkey, [regain access](help:help.regain-access) before trying to disconnect.
+
 ## Recover your profile
 
 Choose **Recovery code** while you still have access. Save the code somewhere private, offline. It is shown once and replaces your previous code.

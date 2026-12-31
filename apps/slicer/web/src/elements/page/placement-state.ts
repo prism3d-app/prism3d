@@ -1,5 +1,5 @@
-import type { Bounds, Vector } from "@prism3d/shared/viewport";
-import { center, subtract, unionBounds } from "../../../../../../shared/web/src/viewport/geometry";
+import type { Bounds, Transform, Vector } from "@prism3d/shared/viewport";
+import { center, IDENTITY, subtract, unionBounds } from "../../../../../../shared/web/src/viewport/geometry";
 import type { EditorPlateId } from "../../open/editor-document";
 import type { ModelPlacement, PlacementScene, PlacementSession } from "../../open/model-placement";
 import { partKey } from "../../open/part-placements";
@@ -14,6 +14,30 @@ export type PlacementAxis = "x" | "y" | "z";
 export const placementAxes = ["x", "y", "z"] as const;
 const zero: Vector = [0, 0, 0];
 const full: Vector = [100, 100, 100];
+const nudgeKeys = { ArrowLeft: ["x", -1], ArrowRight: ["x", 1], ArrowDown: ["y", -1], ArrowUp: ["y", 1] } as const;
+
+function nudgeDirection(event: KeyboardEvent) {
+  if (event.ctrlKey || event.altKey || event.metaKey) return;
+  const target = event.target;
+  if (!(target instanceof Element) || !target.closest("viewport-view canvas,.slicer-page-part-select")) return;
+  return Object.hasOwn(nudgeKeys, event.key) ? nudgeKeys[event.key as keyof typeof nudgeKeys] : undefined;
+}
+
+export function nudgeSelection(
+  event: KeyboardEvent,
+  state: PlacementState | undefined,
+  commit: (values: Vector) => void,
+) {
+  const direction = nudgeDirection(event);
+  if (!direction || !state) return false;
+  event.preventDefault();
+  if (!event.repeat) {
+    const [axis, sign] = direction;
+    const current = state.values[axis === "x" ? 0 : 1];
+    commit(state.with(axis, current + sign * (event.shiftKey ? 10 : 1)));
+  }
+  return true;
+}
 
 export function directMove(
   state: PlacementState,
@@ -39,6 +63,24 @@ function setAxis(values: Vector, axis: PlacementAxis, value: number): Vector {
 export function selectionBounds(occurrences: readonly PreviewOccurrence[]): Bounds | undefined {
   const [first, ...rest] = occurrences;
   return first && rest.reduce((bounds, part) => unionBounds(bounds, part.bounds), first.bounds);
+}
+
+export function decorateSelection(
+  scene: PlacementScene,
+  selected: readonly PreviewOccurrence[],
+  transform?: Transform,
+) {
+  const bodies = [...scene.bodies];
+  for (const { start, end } of selected) {
+    for (let index = start; index < end; index++) {
+      const body = bodies[index];
+      if (!body) continue;
+      bodies[index] = transform
+        ? { ...body, highlighted: true, transform: composePlacement(transform, body.transform ?? IDENTITY) }
+        : { ...body, highlighted: true };
+    }
+  }
+  return bodies;
 }
 
 function position(bounds: Bounds): Vector {

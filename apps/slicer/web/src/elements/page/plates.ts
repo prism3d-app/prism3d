@@ -163,7 +163,7 @@ class Plates {
         ${repeat(
           this.#parts,
           (row) => (row.ref ? partKey(row.ref) : row.index),
-          (row) => partRow(row, plate, parts),
+          (row) => partRow(row, plate, parts, warningsFor(this.model, this.ready)?.open),
         )}
       </ul>
       ${
@@ -183,9 +183,9 @@ class Plates {
       @click=${() => this.toggle(panel)}>${shown ? "Hide" : "Show"} ${panel}</button>`;
   }
 
-  #noticePanel() {
+  #noticePanel(review = warningsFor(this.model, this.ready)) {
     return html`<div class="slicer-page-notices" aria-busy=${this.#readingNotes}>
-      ${warningsFor(this.model, this.ready)?.banner() ?? nothing}
+      ${review?.banner()}${review?.dialog()}
       ${this.#dismissedNotes ? nothing : notes(this.#notes, this.#dismissNotes)}
       ${
         this.#notes.length < this.ready.notes && !this.#readingNotes
@@ -206,7 +206,7 @@ class Plates {
     const plates = model.plates;
     return html`
       <div class="slicer-page-editor">
-      <div class="slicer-page-tools" role="group" aria-label="Plate tools">${this.#toggleButton("plates")} ${parts.placement?.tools()} ${this.#toggleButton("settings")}</div>
+      <div class="slicer-page-tools" role="group" aria-label="Plate tools">${this.#toggleButton("plates")} ${parts.placement?.tools(parts.duplicate(plate))} ${this.#toggleButton("settings")}</div>
       <div class="slicer-page-workspace" ?data-plates=${this.panels.shows("plates")} ?data-settings=${this.panels.shows("settings")}>
         ${viewport}
         ${plate?.items === 0 ? html`<p class="slicer-page-empty-plate">Empty plate</p>` : nothing}
@@ -244,7 +244,7 @@ class Plates {
           <span class="slicer-page-caption">${partCount(plate.items)}</span>`
             : nothing
         }
-        <span class="slicer-page-caption">${this.ready.format.toUpperCase()} · This browser</span>
+        <span class="slicer-page-caption">${this.ready.format.toUpperCase()} · This browser</span>${warningsFor(model, this.ready)?.shortcut()}
       </footer>`;
   }
 }

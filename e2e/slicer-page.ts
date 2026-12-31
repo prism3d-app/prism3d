@@ -117,8 +117,9 @@ export async function checkPartHistory(page: Page) {
 }
 
 async function checkCopyHistory(page: Page, file: string) {
-  await page.getByRole("button", { name: `Actions for ${file}`, exact: true }).press("Enter");
-  await page.getByRole("button", { name: "Copy…", exact: true }).press("Enter");
+  const duplicate = page.getByRole("button", { name: "Duplicate…", exact: true });
+  await expect(duplicate).toBeEnabled();
+  await duplicate.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Copy parts" });
   await expect(dialog.getByRole("spinbutton", { name: "Copies of each" })).toBeFocused();
   await dialog.getByRole("button", { name: "Copy", exact: true }).press("Enter");

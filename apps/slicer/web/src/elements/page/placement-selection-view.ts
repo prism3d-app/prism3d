@@ -29,16 +29,11 @@ export function selectionButton(
     <span aria-hidden="true">${selected ? "●" : "○"}</span> <bdi>${name}</bdi></button>`;
 }
 
-export function placementToolbar(
-  mode: Tool,
-  choose: (tool: Tool, event: Event) => void,
-  disabled: boolean,
-  extra?: unknown,
-) {
+export function placementToolbar(mode: Tool, choose: (tool: Tool, event: Event) => void, extra?: unknown) {
   return html`<div class="slicer-page-placement-tools" role="group" aria-label="Part placement">
     ${tools.map(
       (tool) => html`<button type="button" class="chip slicer-page-placement-toggle" aria-pressed=${mode === tool}
-      ?disabled=${tool !== "select" && disabled} @click=${(event: Event) => choose(tool, event)}>
+      @click=${(event: Event) => choose(tool, event)}>
       ${labels[tool]}</button>`,
     )}${extra}</div>`;
 }

@@ -50,7 +50,7 @@ installation approval flow, not a request for Google or GitHub to implement a
 device grant. All messages use authenticated HTTPS.
 
 1. **Start locally.** The Host issues a pending operation for `setup`, `join`,
-   `sign-in`, `link` or `unlink`. Bind a fresh request ID and nonce to the
+   `sign-in` or `link`. Bind a fresh request ID and nonce to the
    installation, exact origin, purpose, initiating browser cookie and a separate
    per-tab proof kept only for the pending operation. Keep the code reference,
    profile/version preconditions and validated destination local. Require direct
@@ -120,7 +120,10 @@ issuers to the workshop.
 | Sign in | Require an active exact link and current profile. Unknown identity needs an invitation or explicit linking; no automatic signup. |
 | Setup / join | Require the corresponding current local code, authority and [local enrollment checks](workshop-sessions.md#setup-and-invitations). An already linked identity cannot create a duplicate or spend the code. First setup requires a local passkey for the Admin; an invitation creates a User. |
 | Link | Require current personal session, fresh proof of this profile and online account, and matching local version. Attach only to this profile. Refuse conflicts without revealing the other profile. |
-| Unlink | Confirm the exact link and consequences, require both proofs and test another usable method first. Protect the last Admin. Revoke dependent sessions and pending requests, not unrelated workshops. Lost provider: use independent local recovery and a fresh local passkey to disable that link without taking over the hosted account. |
+
+Disconnect is not a hosted approval purpose. It is a local Workshop action
+with the same local passkey requirement whether the provider is up or down.
+See [architecture review #17](https://github.com/prism3d-app/prism3d-architecture/issues/17).
 
 ### Personal link endpoints
 
@@ -158,19 +161,19 @@ connection to Identity.
 
 After confirming which link to remove, Settings can send
 `DELETE /api/session/hosted-links/{link}` with the same origin and action
-header. This requires a fresh local passkey session, but no connection to
-Identity. A missing or foreign link returns the same `404`. Success reports
+header. This requires a fresh local passkey session, not a new hosted approval
+or a call to Identity, Google or GitHub. A missing or foreign link returns the same `404`. Success reports
 `{ "ended_browsers": <count> }` for this Workshop without setting a cookie.
 
 Identity can correlate online login times, installations, network addresses
 and linked provider accounts even with pairwise subjects. A compromised broker
 could impersonate a linked identity. Limit access to those records; do not
 collect provider profiles, email addresses or workshop activity. Discard upstream
-tokens after identification. On disconnect, disable the affected link and
-reject old pending approvals. Deliver revocations through authenticated outbound
-sync and apply them locally on receipt. Offline hosts cannot promise immediate
-remote invalidation. A provider outage stops new hosted approvals, not working
-local sessions, local passkeys or local recovery. Never admit an unverified visitor.
+tokens after identification. Local disconnect disables the affected link and
+rejects old pending approvals without contacting the broker. This is separate
+from upstream revocations, which can only be applied locally once received.
+A provider outage stops new hosted approvals, not working local sessions,
+local passkeys or local recovery. Never admit an unverified visitor.
 
 ### Provider boundary
 
@@ -398,6 +401,11 @@ uses a stand-in review page; the [Workshop HTTP tests](../../crates/identity/src
 exercise the real handlers with disposable providers.
 
 ### Disconnect an online sign-in method
+
+In **Settings → General → Your sign-in → Linked accounts**, confirm **Disconnect**
+on the selected link. If the current session does not prove a working local
+passkey, sign in again with a passkey on a remembered browser before retrying.
+If no passkey is available, use the existing local recovery instructions.
 
 The Workshop's `hosted_approval::disconnect::disconnect` requires the
 owner's fresh proof of their alternative local passkey in a remembered

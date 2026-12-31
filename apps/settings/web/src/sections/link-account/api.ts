@@ -45,6 +45,51 @@ export const linkedAccounts: Resource<Accounts | null> = {
   },
 };
 
+export type DisconnectOutcome = "disconnected" | "local_proof" | "changed" | "unconfirmed";
+
+export const disconnectAccount: Mutation<LinkedAccount, DisconnectOutcome> = {
+  owner: host,
+  record: () => linkedAccounts.key,
+  transient: true,
+  async write({ id }, context) {
+    const response = await context
+      .request(`${PATH}/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        mode: "same-origin",
+        redirect: "error",
+        signal: AbortSignal.any([context.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
+        headers: hostedHeaders(context),
+      })
+      .catch(() => null);
+    if (response?.status === 200) {
+      const body = await json(response);
+      if (
+        record(body) &&
+        typeof body["ended_browsers"] === "number" &&
+        Number.isSafeInteger(body["ended_browsers"]) &&
+        body["ended_browsers"] >= 0
+      )
+        return "disconnected";
+    }
+    if (response?.status === 404) return "changed";
+    if (response?.status === 422) {
+      const body = await json(response);
+      if (record(body) && body["code"] === "local_proof") return "local_proof";
+    }
+    return "unconfirmed";
+  },
+  effects(_outcome, _account, cache) {
+    cache.invalidate(linkedAccounts.key);
+  },
+};
+
+function hostedHeaders({ session }: RequestContext) {
+  return {
+    "X-Prism3D-Hosted-Action": "browser",
+    "X-Filament-If-Profile": session.access.profile,
+  };
+}
+
 type Start = { readonly kind: "start"; readonly provider: HostedProvider; readonly prompt: boolean };
 export type Command = Start | { readonly kind: "poll" | "cancel"; readonly proof: HostedProof };
 type Input = { readonly command: Command; readonly signal: AbortSignal };
@@ -65,8 +110,7 @@ function post(context: RequestContext, signal: AbortSignal, path: string, body: 
     signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
     headers: {
       "Content-Type": "application/json",
-      "X-Prism3D-Hosted-Action": "browser",
-      "X-Filament-If-Profile": context.session.access.profile,
+      ...hostedHeaders(context),
     },
     body: JSON.stringify(body),
   });

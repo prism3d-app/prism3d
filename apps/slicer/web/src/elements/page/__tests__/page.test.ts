@@ -1016,15 +1016,20 @@ test("continued STEP warnings stay reviewable, with only the affected occurrence
   if (!noteGroup) throw new Error("Missing grouped notes");
   expect(noticeKinds(noteGroup)).toEqual(["step-gaps", "step", "step-lines"]);
   expect(button("Review items")).toBeDefined();
-  expect(screen.getAllByRole("img", { name: "Warning" })).toHaveLength(1);
+  expect(screen.getAllByRole("button", { name: "Review warnings for Screw" })).toHaveLength(1);
   fireEvent.click(dismiss);
   await page.updateComplete;
   expect(screen.queryByRole("button", { name: "Dismiss notes" })).toBeNull();
+  fireEvent.click(button("Dismiss warning"));
+  await page.updateComplete;
+  expect(screen.queryByRole("button", { name: "Dismiss warning" })).toBeNull();
   page.remove();
   await visit();
   expect(screen.queryByRole("region", { name: "Opening with warnings" })).toBeNull();
   expect(button("Review items")).toBeDefined();
-  expect(screen.getAllByRole("img", { name: "Warning" })).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: "Dismiss warning" })).toBeNull();
+  fireEvent.click(button("Review warnings for Screw"));
+  expect(noticeKinds(screen.getByRole("dialog", { name: "Unreadable items" }))).toEqual(["step-shape"]);
 });
 
 test("leaving keeps a ready browser copy, but Open… releases it before starting the next", async () => {
