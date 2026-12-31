@@ -1,27 +1,24 @@
-import { bodyId, fitsScene, type Vector, type ViewBody } from "@prism3d/shared/viewport";
+import { bodyId, fitsScene, type ViewBody } from "@prism3d/shared/viewport";
 import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, nothing, type TemplateResult } from "lit";
 import { live } from "lit/directives/live.js";
-import type { DrawLines, Purpose, Toolpath, Travel } from "../../toolpath/format";
+import type { DrawLines, FilamentId, Toolpath, Travel } from "../../toolpath/format";
 import { countThrough, layerEnd, prefixThrough } from "../../toolpath/move-order";
 import { LayerRange } from "./layer-range";
+import {
+  type ColorMode,
+  colorTools,
+  depositionColor,
+  filamentKey,
+  type LineType,
+  lineColors,
+  swatch,
+} from "./toolpath-colors";
 import "./toolpath.css";
 
-type LineType = Purpose | "travel";
-const palette: Record<LineType, readonly [string, Vector]> = {
-  outer: ["Outer wall", [1, 0.48, 0.13]],
-  inner: ["Inner wall", [1, 0.75, 0.22]],
-  sparse: ["Sparse infill", [0.16, 0.66, 0.83]],
-  solid: ["Internal solid infill", [0.16, 0.55, 1]],
-  top: ["Top surface", [0.73, 0.48, 0.95]],
-  bottom: ["Bottom surface", [1, 0.38, 0.43]],
-  support: ["Support", [0.26, 0.81, 0.57]],
-  other: ["Unclassified", [0.83, 0.86, 0.91]],
-  travel: ["Travel", [0.55, 0.63, 0.72]],
-};
-
-function drawBody(purpose: LineType, points: Float32Array): ViewBody {
-  return { id: bodyId(`path:${purpose}`), geometry: { points, lines: true }, color: palette[purpose][1] };
+function drawBody(purpose: LineType, points: Float32Array, filament?: FilamentId): ViewBody {
+  const key = filament === undefined ? purpose : `${purpose}:${filament}`;
+  return { id: bodyId(`path:${key}`), geometry: { points, lines: true }, color: lineColors[purpose][1] };
 }
 
 function travelBatch(travel: Travel, bodies: readonly ViewBody[]) {
@@ -50,6 +47,7 @@ export class ToolpathPreview {
   readonly #types: readonly LineType[];
   readonly #hidden = new Set<LineType>();
   readonly #layers;
+  #colorMode: ColorMode | undefined;
   #move: number | null = null;
   #view: ViewportView | undefined;
   #failed = false;
@@ -64,12 +62,13 @@ export class ToolpathPreview {
       readonly showPlates?: boolean;
     } = {},
   ) {
-    this.#batches = path.lines.map((line) => ({ line, body: drawBody(line.purpose, line.points) }));
+    this.#batches = path.lines.map((line) => ({ line, body: drawBody(line.purpose, line.points, line.filament) }));
+    this.#colorMode = path.lines.some(({ filament }) => filament !== undefined) ? "Line type" : undefined;
     this.#travel = travelBatch(
       path.travel,
       this.#batches.map(({ body }) => body),
     );
-    const purposes: LineType[] = path.lines.map(({ purpose }) => purpose);
+    const purposes: LineType[] = [...new Set(path.lines.map(({ purpose }) => purpose))];
     if (this.#travel) purposes.push("travel");
     this.#types = purposes;
     this.#layers = new LayerRange(path.heights);
@@ -101,6 +100,7 @@ export class ToolpathPreview {
     // Keep every buffer attached so hiding a line type cannot change Fit or need another upload.
     const bodies: ViewBody[] = this.#batches.map(({ body, line }) => ({
       ...body,
+      color: depositionColor(this.#colorMode, line),
       lineRange: this.#lineRange(line, prior, layer, ordinal),
     }));
     const travel = this.#travelRange(prior, layer, ordinal);
@@ -160,6 +160,7 @@ export class ToolpathPreview {
       <h2 class="slicer-page-path-heading">Preview only</h2>
       ${this.options.details ? html`<p>Model toolpath, not a printer simulation.</p>${this.options.details}` : nothing}
       ${this.path.travel && !this.#travel ? html`<p>Travel omitted: exceeds preview limits.</p>` : nothing}
+      ${this.#colorMode === "Filament" ? filamentKey() : nothing}
       <div role="group" aria-label="Line type">
         <div class="slicer-page-path-key-header">
           <span aria-hidden="true">Line type</span>
@@ -170,12 +171,11 @@ export class ToolpathPreview {
           }}>Show all</button>
         </div>
         <ul class="slicer-page-path-key">${this.#types.map((purpose) => {
-          const [label, color] = palette[purpose];
-          const css = color.map((channel) => Math.round(channel * 255)).join(" ");
+          const [label, color] = lineColors[purpose];
           return html`<li class="slicer-page-path-type">
             <label class="checkbox"><input type="checkbox" .checked=${live(!this.#hidden.has(purpose))}
               @change=${() => this.#toggle(purpose, update)} />${label}</label>
-            <span class="slicer-page-path-swatch" style=${`--path-color: rgb(${css})`} aria-hidden="true"></span>
+            ${this.#colorMode !== "Filament" || purpose === "travel" ? swatch(color) : nothing}
           </li>`;
         })}</ul>
       </div>
@@ -194,7 +194,11 @@ export class ToolpathPreview {
               })
             : nothing
         }
-        <span>Color by <strong>Line type</strong></span>
+        ${colorTools(this.#colorMode, (mode) => {
+          this.#colorMode = mode;
+          this.#drawSelection();
+          update();
+        })}
         ${this.#layers.button(() => {
           this.#drawSelection();
           update();

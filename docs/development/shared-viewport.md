@@ -190,6 +190,26 @@ only to the last layer and resets to the end when the last layer changes. The vi
 earlier layers in the selected range using the same buffers. The app finds the interval's end with a binary search
 within each batch's slice for the layer; it does not rescan the toolpath while scrubbing.
 
+**Filament** recolors the same geometry for a bounded subset of loose text G-code. OrcaSlicer
+2.5.5 emits `; MANUAL_TOOL_CHANGE T<filament_id>` in manual mode (optionally followed by
+` ; change extruder`); its own preview reads the tag as a filament selection when that mode is enabled.
+See the pinned [writer](https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/libslic3r/GCodeWriter.cpp#L795-L830)
+and [reader](https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/libslic3r/GCode/GCodeProcessor.cpp#L4687-L4694).
+Slicer requires the matching version header, one complete config block with
+`manual_filament_change = 1`, and explicit attribution before the first deposit. Only IDs 0 and 1
+are supported, and both must have deposited moves. Missing, malformed or conflicting metadata
+leaves the line-type drawing intact. These comments are labels in the file, not proof of producer
+identity, material, spool color, inventory or printer state. The existing motion subset still applies:
+executable tool selects, pause commands and macros are refused; the verified server U1 projection
+remains single-filament.
+
+The worker uses at most one byte per allowed deposited move to track filament ID. For a complete
+attribution it partitions purpose batches by filament, with at most two batches per purpose, and
+transfers just one draw packet with no duplicate geometry. The owner validates both IDs and
+unique purpose/filament batches along with the existing layer, ordinal and travel checks. The color
+mode changes body colors only; both modes retain line-type filters, draw intervals, travel and
+the camera. The deterministic test fixture uses the upstream comment syntax without machine hooks.
+
 **Travel** is an optional separate batch. Record only explicit G0/G1 movements with no E,
 known endpoints at the current deposition height and nonzero horizontal displacement.
 Commit a run only when a following deposited move confirms the same layer. Do not bridge
@@ -202,7 +222,7 @@ An unanchored run does not count toward the limit, and a file without eligible t
 has neither a toggle nor a limit message.
 
 BGCODE, toolpaths inside 3MF, printing, time and
-filament estimates, alternate color modes, seams, stale-slice
+filament estimates, speed and fan coloring, seams, stale-slice
 indicators, and editor controls for browser-engine results are follow-ups.
 
 ## Browser evidence

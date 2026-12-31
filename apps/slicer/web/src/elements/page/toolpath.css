@@ -9,6 +9,19 @@ slicer-page .slicer-page-path-tools {
   font: var(--type-body);
 }
 
+slicer-page .slicer-page-path-colors {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+slicer-page .slicer-page-path-color[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--sunken);
+  color: var(--ink);
+}
+
 slicer-page .slicer-page-path-stage {
   position: relative;
   display: grid;
