@@ -5,6 +5,6 @@
   "routes": [{ "path": "/workspace/cad", "element": "cad-page", "returnsWithout": ["project", "file", "revision"] }],
   "sidebar": [{ "path": "/workspace/cad", "label": "CAD", "group": "workspace", "desktopOnly": true }],
   "settingsSections": [],
-  "elements": [{ "tag": "cad-page" }, { "tag": "cad-start" }, { "tag": "cad-editor" }],
+  "elements": [{ "tag": "cad-page" }, { "tag": "cad-start" }, { "tag": "cad-editor" }, { "tag": "cad-settings" }],
   "uses": ["projects"]
 }
