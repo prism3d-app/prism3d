@@ -1,5 +1,6 @@
 import type { SavedRevision } from "@prism3d/shared/library";
 import type { BrowserSelection } from "@prism3d/shared/runtime";
+import type { ValidationVolume } from "../physical-target/reference-volume";
 import { newId } from "../server/wire";
 import type { EditorDocument, EditorPlateId } from "./editor-document";
 import { emptyPlan, type Plan, selectionKey } from "./editor-plan";
@@ -26,6 +27,7 @@ interface Refusal {
  * It returns its checked recipe and captured inputs, not a running engine or permission to start one. */
 interface Adapter<T> {
   readonly selection: Selection;
+  readonly volume?: ValidationVolume | null;
   readonly limits: Limits;
   readonly settings: readonly { readonly scope: "machine" | "process" | "filament"; readonly key: string }[];
   validate(input: Input, overrides: Overrides, signal: AbortSignal): Promise<{ status: "ready"; checked: T } | Refusal>;
@@ -76,7 +78,12 @@ export class PlatePlans {
   constructor(
     source: SavedRevision | undefined,
     private readonly document: EditorDocument,
-    private readonly capture: (plate: EditorPlateId, plan: Projection, signal: AbortSignal) => Promise<unknown>,
+    private readonly capture: (
+      plate: EditorPlateId,
+      plan: Projection,
+      signal: AbortSignal,
+      volume?: ValidationVolume | null,
+    ) => Promise<unknown>,
   ) {
     this.#source = Object.freeze(source ? { ...source } : { device: newId() });
   }
@@ -154,7 +161,7 @@ export class PlatePlans {
     const request = { limits: adapter.limits, edits, local: Object.keys(overrides.local) };
     const { signal, current } = this.#begin(plate, untilEdited);
     try {
-      const input = await this.#input(plate, request, signal, cancel);
+      const input = await this.#input(plate, request, signal, cancel, adapter.volume);
       if (!current()) return refused("stale");
       if (typeof input === "string") return refused(input);
       const result = await adapter.validate(input, structuredClone(overrides), signal);
@@ -175,10 +182,16 @@ export class PlatePlans {
     }
   }
 
-  async #input(plate: EditorPlateId, request: Projection, revision: AbortSignal, cancel?: AbortSignal) {
+  async #input(
+    plate: EditorPlateId,
+    request: Projection,
+    revision: AbortSignal,
+    cancel?: AbortSignal,
+    volume?: ValidationVolume | null,
+  ) {
     const signal = cancel ? AbortSignal.any([revision, cancel]) : revision;
-    const input = await this.capture(plate, request, signal);
-    return cancel?.aborted ? "stale" : inputAnswer(input);
+    const input = await this.capture(plate, request, signal, volume);
+    return cancel?.aborted || input === "stale" ? "stale" : inputAnswer(input);
   }
 
   close() {

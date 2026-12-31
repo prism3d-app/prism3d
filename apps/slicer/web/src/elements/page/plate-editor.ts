@@ -15,7 +15,7 @@ import { PlateCommands } from "./plate-commands";
 import { PlateViewport } from "./plate-viewport";
 import { platesFor } from "./plates";
 import { SaveSliceDialog } from "./save-slice-dialog";
-import { plateLabel, serverPreviewStatus } from "./server-slice";
+import { plateLabel, serverPreviewStatus, startSliceButton } from "./server-slice";
 import { slicedPlateTotals, sliceEstimates } from "./slice-estimates";
 import { ToolpathPreview } from "./toolpath-preview";
 import "./save-slice.css";
@@ -113,9 +113,10 @@ export class PlateEditor {
     const workspace = this.host.querySelector<HTMLElement>(".slicer-page-workspace");
     const plates = this.#plates;
     const { placement, copying } = this.#parts ?? {};
-    if (workspace && plates)
-      this.#viewport.sync(runtime, workspace, plates.preview, this.update, placement, copying?.draft);
-    else {
+    if (workspace && plates) {
+      const { preview, outsideForPreview: outside } = plates;
+      this.#viewport.sync(runtime, workspace, preview, this.update, placement, copying?.draft, outside);
+    } else {
       this.#viewport.disconnect();
       this.host.removeAttribute("data-moving");
     }
@@ -153,6 +154,7 @@ export class PlateEditor {
   #serverChanged = () => {
     const plates = this.#plates;
     const slice = plates?.server;
+    plates?.syncVolume();
     this.#save.keepOnly(slice?.selectedResult, slice?.completed());
     this.#download.sync();
     if (this.host.ownerDocument.activeElement?.hasAttribute("data-dismiss-slice")) {
@@ -194,7 +196,7 @@ export class PlateEditor {
     }
     return plates && controls && parts
       ? plates.render(
-          this.#viewport.render(plates.preview, parts.placement),
+          this.#viewport.render(plates.preview, parts.placement, plates.volume.fit),
           this.#downloadAction(),
           totals,
           controls,
@@ -218,15 +220,9 @@ export class PlateEditor {
   }
 
   #sliceAction(slice: ServerSlice) {
-    const plate = this.#plates?.selected;
-    if (!slice.choices.entries.length || plate?.sourceNumber == null) return nothing;
-    if (this.#plates?.hasPartEdits)
-      return html`<span class="slicer-page-caption" role="status">Server slicing isn’t available for this edited plate yet.</span>`;
-    return html`<button type="button" data-action="primary" data-start-slice
-      ?disabled=${!slice.choices.selected || slice.busy} @click=${() => {
-        this.#focus = "[data-confirm-slice]";
-        slice.confirm(plate.id);
-      }}>Slice</button>`;
+    return startSliceButton(slice, this.#plates, () => {
+      this.#focus = "[data-confirm-slice]";
+    });
   }
 
   #saveAction(slice: ServerSlice) {

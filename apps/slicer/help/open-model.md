@@ -72,6 +72,28 @@ Select the parts to copy, then choose **Duplicate…** in the toolbar or **… �
 
 The preview flags possible overlaps with other parts, but it does not check print clearance. **Copy** adds the entire group as one **Undo** step. **Cancel** or **Escape** leaves the plate unchanged. Each copy can be moved or removed separately from the original.
 
+## Check build volume before slicing
+
+The status bar names the volume Slicer is checking. **Reference only** means
+Slicer is using the stock Snapmaker U1 (0.4 mm) envelope from OrcaSlicer, not
+checking a connected printer. Its printable area is 270 × 270 mm: X is
+0.5–270.5 mm, Y is 1–271 mm, and Z is 0–270.05 mm. The plate coordinates start
+at the machine origin `(0, 0, 0)`; the printable area begins slightly to the
+right and behind it. The reference has no fixed cut-outs.
+
+Parts outside the checked volume are marked **Outside** in the list and
+highlighted in the plate view. Tab to the status at the bottom of the editor
+to read whether slicing is blocked. Only the affected plate is blocked. Move,
+rotate, scale, remove or undo the placement to clear the warning; Slicer
+never moves parts for you. Other slicing requirements still apply, including
+the current restriction on server slicing after part edits.
+
+Fitting the reference is not evidence that a different or unknown printer can
+print the plate. If the chosen profile is for a different target and Slicer
+doesn’t have its geometry, it reports unknown fit rather than using the U1
+limits. The check uses the placed printable model, not the preview grid. It
+doesn’t check spacing, supports, brims, purge features or printer moves.
+
 ## Slice a plate on your server
 
 To choose which approved engines appear for browser slicing, see [Choose browser slicing engines](help:slicer.browser-engines). Server slicing is a separate choice.

@@ -8,6 +8,7 @@ import { samePage } from "./same-page";
 import { destinations, workspaceButton, workspaceLink } from "./shell-navigation";
 import { expectLogin, expectUnauthorized } from "./sign-in";
 import { checkStandaloneTarget } from "./slice-target";
+import { checkBuildVolume } from "./slicer-build-volume";
 import { openEarlierFromLibrary } from "./slicer-library";
 import { checkPartHistory, checkPlateHistory, openStep } from "./slicer-page";
 import { checkBrowserEngineSettings } from "./slicer-settings";
@@ -201,6 +202,8 @@ test("standalone Workspace uses verified identity, its own brand and Settings se
   await previewDeviceFilaments(page, info);
   await page.getByRole("button", { name: "Open…", exact: true }).press("Enter");
   await previewDeviceSpeed(page, info);
+  await test.step("the standalone Slicer admits only the plate within its selected build volume", () =>
+    checkBuildVolume(page));
 });
 
 async function underPrefix(page: Page) {

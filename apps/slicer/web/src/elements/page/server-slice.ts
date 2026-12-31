@@ -6,6 +6,26 @@ import { type JobState, serverName } from "../../server/wire";
 
 export const plateLabel = (number: number) => `Plate ${String(number).padStart(2, "0")}`;
 
+type SliceActionPlate = {
+  readonly selected?: { readonly id: EditorPlateId; readonly sourceNumber: number | null } | undefined;
+  readonly hasPartEdits?: boolean | undefined;
+  readonly volume: { readonly pendingOrOutside: boolean };
+};
+
+export function startSliceButton(slice: ServerSlice, context: SliceActionPlate | undefined, focusConsent: () => void) {
+  const plate = context?.selected;
+  if (!slice.choices.entries.length || plate?.sourceNumber == null) return nothing;
+  if (context?.hasPartEdits)
+    return html`<span class="slicer-page-caption" role="status">Server slicing isn’t available for this edited plate yet.</span>`;
+  const confirm = () => {
+    focusConsent();
+    slice.confirm(plate.id);
+  };
+  return html`<button type="button" data-action="primary" data-start-slice
+    ?disabled=${!slice.choices.selected || slice.busy || context?.volume.pendingOrOutside}
+    aria-describedby="slicer-build-volume-status" @click=${confirm}>Slice</button>`;
+}
+
 const resultLabels = { ready: "Sliced", stale: "Profile changed", expired: "Expired" } as const;
 
 export function sliceStatus(slice: ServerSlice | undefined, plate: EditorPlateId) {
@@ -56,6 +76,8 @@ export function serverChoice(slice: ServerSlice) {
 
 function refusal(code: string) {
   switch (code) {
+    case "outside-volume":
+      return "Slicing blocked. Move the parts inside the checked build volume and try again.";
     case "unsupported":
       return "This plate contains geometry or features that can’t be prepared for server slicing.";
     case "limit":
