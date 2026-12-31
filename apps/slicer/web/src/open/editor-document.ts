@@ -1,10 +1,11 @@
 import { editedMembership, type PartEdit } from "./edited-membership";
 import { type CopyRequest, copyMembership } from "./editor-copy";
+import { EditorHistory, type PlateChange } from "./editor-history";
 import { type StagePartMove, stagePartMove } from "./editor-move";
 import { changePlan, emptyPlan, type Plan, type PlanChange } from "./editor-plan";
 import { newPlate, plateViews } from "./editor-plates";
 import { EditorRevisions } from "./editor-revisions";
-import { emptyMembership, type PartMembership, type PartRef } from "./part-membership";
+import type { PartMembership, PartRef } from "./part-membership";
 
 /** Allocated in the document, never read from 3MF or derived from display order. */
 export type EditorPlateId = `plate${number}`;
@@ -34,20 +35,13 @@ export type DocumentCommand =
   | { readonly type: "undo" }
   | { readonly type: "redo" };
 
-type Change = {
-  readonly before: readonly Plate[];
-  readonly after: readonly Plate[];
-  readonly affected: readonly EditorPlateId[];
-};
-
 const validIndex = (index: number, max: number) => Number.isInteger(index) && index >= 0 && index <= max;
 export const MAX_PLATE_NAME = 256;
-const HISTORY_LIMIT = 100;
 const validName = (name: string | null) => name === null || (name.length > 0 && name.length <= MAX_PLATE_NAME);
 const affectedBy = (id: EditorPlateId, command: DocumentCommand) =>
   command.type === "rename-plate" || command.type === "set-plate-lock" ? [] : [id];
 
-function reorder(before: readonly Plate[], plate: Plate, from: number, to: number): Change | undefined {
+function reorder(before: readonly Plate[], plate: Plate, from: number, to: number): PlateChange | undefined {
   if (from === to || !validIndex(to, before.length - 1)) return;
   const after = before.toSpliced(from, 1).toSpliced(to, 0, plate);
   // Order changes neither the moved plate nor its siblings' slice input.
@@ -75,10 +69,9 @@ export class EditorDocument {
   #plates: readonly Plate[] = [];
   #nextPlate = 1;
   #nextCopy = 1;
-  // Unlike a history snapshot, this identity never comes back after undo or redo.
-  #moveStamp = {};
-  readonly #past: Change[] = [];
-  readonly #future: Change[] = [];
+  // Unlike a history entry, this identity never comes back after undo or redo.
+  #editStamp = {};
+  readonly #history = new EditorHistory();
   readonly revisions = new EditorRevisions();
   readonly #signals = new Map<EditorPlateId, AbortController>();
   invalidateServer: ((plate: EditorPlateId) => void) | undefined;
@@ -89,22 +82,11 @@ export class EditorDocument {
   ) {}
 
   open(imported: readonly { readonly number: number; readonly name: string | null }[], snapshot?: DocumentSnapshot) {
-    this.#moveStamp = {};
-    if (snapshot) {
-      const { plates, nextPlate } = snapshot;
-      this.#plates = plates;
-      this.#nextPlate = nextPlate;
-      this.#nextCopy = snapshot.nextCopy;
-    } else {
-      this.#plates = imported.map(({ number, name }) => ({
-        id: `plate${this.#nextPlate++}`,
-        sourceNumber: number,
-        name,
-        locked: false,
-        plan: null,
-        membership: emptyMembership,
-      }));
-    }
+    this.#editStamp = {};
+    const opened = this.#history.open(imported);
+    this.#plates = snapshot?.plates ?? opened;
+    this.#nextPlate = snapshot?.nextPlate ?? opened.length + 1;
+    this.#nextCopy = snapshot?.nextCopy ?? 1;
   }
 
   view(imported: readonly { readonly number: number; readonly items: number }[]) {
@@ -112,7 +94,22 @@ export class EditorDocument {
   }
 
   get history() {
-    return { undo: this.available() && this.#past.length > 0, redo: this.available() && this.#future.length > 0 };
+    return this.#history.controls(this.available());
+  }
+
+  get hasChanges() {
+    return this.available() && this.#history.hasChanges(this.#plates);
+  }
+
+  stageDiscard() {
+    if (!this.hasChanges) return;
+    const stamp = this.#editStamp;
+    return () => {
+      if (stamp !== this.#editStamp || !this.available()) return false;
+      const { plates, affected } = this.#history.discard(this.#plates);
+      this.#apply(plates, affected);
+      return true;
+    };
   }
 
   read(id: EditorPlateId) {
@@ -132,16 +129,18 @@ export class EditorDocument {
 
   command(command: DocumentCommand): boolean {
     if (!this.available()) return false;
-    if (command.type === "undo") return this.#replay(this.#past, this.#future, "before");
-    if (command.type === "redo") return this.#replay(this.#future, this.#past, "after");
+    if (command.type === "undo" || command.type === "redo") {
+      const replay = this.#history.replay(command.type);
+      if (!replay) return false;
+      this.#apply(replay.plates, replay.affected);
+      return true;
+    }
     return this.#commit(this.#stage(command));
   }
 
-  #commit(change: Change | undefined) {
+  #commit(change: PlateChange | undefined) {
     if (!change) return false;
-    this.#future.length = 0;
-    this.#past.push(change);
-    if (this.#past.length > HISTORY_LIMIT) this.#past.shift();
+    this.#history.record(change);
     this.#apply(change.after, change.affected);
     return true;
   }
@@ -171,8 +170,8 @@ export class EditorDocument {
   }
 
   beginMove(from: EditorPlateId, part: PartRef): StagePartMove {
-    const stamp = this.#moveStamp;
-    const current = () => this.available() && this.#moveStamp === stamp;
+    const stamp = this.#editStamp;
+    const current = () => this.available() && this.#editStamp === stamp;
     return (to) => {
       if (!current()) return;
       const source = this.read(from);
@@ -193,7 +192,7 @@ export class EditorDocument {
     };
   }
 
-  #stage(command: Exclude<DocumentCommand, { type: "undo" | "redo" }>): Change | undefined {
+  #stage(command: Exclude<DocumentCommand, { type: "undo" | "redo" }>): PlateChange | undefined {
     const before = this.#plates;
     if (command.type === "insert-plate") {
       if (!validIndex(command.index, before.length)) return;
@@ -214,18 +213,10 @@ export class EditorDocument {
     return { before, after: before.with(index, updated), affected: affectedBy(plate.id, command) };
   }
 
-  #replay(from: Change[], to: Change[], state: "before" | "after") {
-    const change = from.pop();
-    if (!change) return false;
-    to.push(change);
-    this.#apply(change[state], change.affected);
-    return true;
-  }
-
-  #apply(plates: readonly Plate[], affected: readonly EditorPlateId[]) {
+  #apply(plates: readonly Plate[], affected: Iterable<EditorPlateId>) {
     const previousPlates = this.#plates;
     this.#plates = plates;
-    this.#moveStamp = {};
+    this.#editStamp = {};
     for (const id of affected) {
       this.revisions.advance(id, previousPlates, plates);
       const previous = this.#signals.get(id);
@@ -241,9 +232,8 @@ export class EditorDocument {
     this.#signals.clear();
     this.revisions.clear();
     this.#plates = [];
-    this.#moveStamp = {};
-    this.#past.length = 0;
-    this.#future.length = 0;
+    this.#editStamp = {};
+    this.#history.close();
     this.invalidateServer = undefined;
   }
 }
