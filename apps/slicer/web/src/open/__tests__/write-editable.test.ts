@@ -223,6 +223,31 @@ test("serializes the edited document through the worker and reopens all plates, 
   }
 });
 
+test("saving a plain mesh doesn't make the reopened file unsliceable", async () => {
+  const file = await save(await side(stl(), "Bracket.stl"));
+  const { send } = await side(file);
+  expect(await send({ type: "prepare-plate", id: 1, plate: 1 })).toMatchObject({
+    type: "prepare-plate",
+    result: { status: "ready", encoding: "three_mf" },
+  });
+  expect(
+    await send({
+      type: "snapshot",
+      id: 2,
+      plate: 1,
+      editorPlate: "plate1",
+      plan: {
+        edits: { materials: [0], layerHeights: [] },
+        local: [],
+        limits: { features: [], tools: 1, maxInputBytes: 36 },
+      },
+    }),
+  ).toMatchObject({
+    type: "snapshot",
+    result: { meshes: new Map([["mesh0", expect.any(Uint8Array)]]) },
+  });
+});
+
 test("all-empty output stays editable, without adding a dummy mesh", async () => {
   const model = new OpenModel("Bracket.stl", stl(), () => new ModelPort());
   try {
@@ -286,6 +311,10 @@ test("only an explicit, fully bound and supported manifest can change imported p
     expect(await check({ ...registry, plates })).toEqual({ status: "damaged", at: EDITABLE_PATH });
   }
   expect(await check({ ...registry, version: 2, plates: [one] })).toMatchObject({ status: "damaged" });
+  for (const key of ["not a selection", '["engine","build",0]', JSON.stringify(["different", "test", 2])]) {
+    const plan = { selection, edits, settings: [[key, overrides]] };
+    expect(await check({ ...registry, plates: [{ ...one, plan }] })).toMatchObject({ status: "damaged" });
+  }
   expect(await check({ ...registry, plates: [one], origins: [{ name: "x".repeat(4 * 1024 * 1024) }] })).toMatchObject({
     status: "too-large",
     limit: "metadata",
@@ -356,7 +385,10 @@ test("keeps namespaced paint and refuses unsafe XML or relationships before publ
     'paint_color="4"',
     'xmlns:s="http://schemas.slic3r.org/3mf/2017/06" s:mmu_segmentation="4"',
   );
-  const file = await packageOf(`<resources>${marked}</resources><build><item objectid="7"/></build>`);
+  const file = await packageOf(
+    `<metadata xmlns:p="http://schemas.slic3r.org/3mf/2017/06" name="p:MmPaintingVersion">2</metadata>
+    <resources>${marked}</resources><build><item objectid="7"/></build>`,
+  );
   const saved = await save(await side(file));
   const reopened = await readPlates(saved);
   if (reopened.status !== "ready") throw new Error(JSON.stringify(reopened));
@@ -364,6 +396,11 @@ test("keeps namespaced paint and refuses unsafe XML or relationships before publ
   expect([...(attributes?.values() ?? [])].map((column) => [column.name, [...column]])).toEqual([
     ["slic3r:mmu_segmentation", [[0, "4"]]],
   ]);
+  expect(
+    reopened.source.documents
+      .get(reopened.source.model)
+      ?.metadata.get("{http://schemas.slic3r.org/3mf/2017/06}MmPaintingVersion"),
+  ).toBe("2");
   const unsafe = await packageOf("<!DOCTYPE model SYSTEM 'https://invalid.example/model.dtd'>");
   expect(await readPlates(unsafe)).toMatchObject({ status: "unsafe" });
   const model = `<resources>${triangle}</resources><build><item objectid="7"/></build>`;
@@ -396,6 +433,24 @@ test("a valid source with unplaced definitions, extra relationships and nested g
         { detail: "Unplaced object 11" },
         { detail: "Additional relationship: urn:fixture" },
       ],
+    },
+  });
+});
+
+test("unsupported profile XML and unknown face data are reported, not stripped", async () => {
+  const marked = triangle.replace('paint_color="4"', 'unknown_faces="4"');
+  const model = `<metadata name="PrivateTag">fixture</metadata><resources>${marked}</resources><build><item objectid="7"/></build>`;
+  const table = `<config>${plate(1, member(7))}Opaque source text</config>`;
+  const { send, editor } = await side(await packageOf(model, { "Metadata/model_settings.config": table }));
+  const reply = await send({ type: "write-editable", id: 1, document: editor.snapshot(), revisions: [] });
+  expect(reply).toMatchObject({
+    result: {
+      status: "review",
+      losses: expect.arrayContaining([
+        { source: "model.3mf", path: modelPath, detail: "triangle:unknown_faces" },
+        { source: "model.3mf", path: modelPath, detail: "metadata:PrivateTag" },
+        { source: "model.3mf", path: "Metadata/model_settings.config", detail: "additional layout text" },
+      ]),
     },
   });
 });
