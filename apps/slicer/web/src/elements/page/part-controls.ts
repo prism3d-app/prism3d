@@ -163,7 +163,7 @@ export class PartControls {
   row(plate: Plate, part: Item & { readonly ref?: PartRef }) {
     const ref = part.ref;
     if (!ref) return nothing;
-    return html`<button type="button" class="chip slicer-page-part-more" aria-label=${`Actions for ${partName(part)}`}
+    return html`<button type="button" class="chip slicer-page-part-more" data-part-actions aria-label=${`Actions for ${partName(part)}`}
       @click=${(event: Event) => this.#actions(plate, part, ref, event)}>⋯</button>`;
   }
 
@@ -172,7 +172,7 @@ export class PartControls {
     const move = this.#beginMove(plate, part);
     if (!move) return;
     const row = event.currentTarget;
-    this.#drag = { ...move, opener: row instanceof HTMLElement ? row.querySelector("button") : null };
+    this.#drag = { ...move, opener: row instanceof HTMLElement ? row.querySelector("[data-part-actions]") : null };
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("application/x-prism3d-part", "move");
   }

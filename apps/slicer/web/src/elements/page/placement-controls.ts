@@ -52,7 +52,7 @@ export class PlacementControls {
     if (this.#plate !== plate) this.#clear();
     this.#plate = plate;
     this.#scene = preview?.status === "ready" ? preview : undefined;
-    if (this.#pending?.scene !== this.#scene || !this.#pending?.state.current) this.#pending = undefined;
+    this.#syncPending();
     if (!this.#scene) return;
     const available = new Set(this.#scene.occurrences.map(({ part }) => partKey(part)));
     for (const key of this.#keys) if (!available.has(key)) this.#keys.delete(key);
@@ -63,6 +63,11 @@ export class PlacementControls {
     this.#keys.clear();
     this.#mode = "select";
     this.#state = this.#opener = this.#pending = undefined;
+  }
+
+  #syncPending() {
+    const pending = this.#pending;
+    if (pending && (pending.scene !== this.#scene || !pending.state.current)) this.#pending = undefined;
   }
 
   get #ready(): Ready | undefined {
