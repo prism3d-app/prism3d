@@ -1,8 +1,13 @@
 import { isBodyId, readShape } from "@prism3d/shared/cad/shape";
+import { faceLeaf } from "../design/fields";
 import { readReference } from "../design/references";
-import type { Body, Topology } from "../engine/engine";
+import type { Body, Engine, Topology } from "../engine/engine";
 import { find, referenceTo } from "../engine/find";
 import type { BuiltBody } from "./builder";
+import { acceptsEndFace } from "./face-end";
+import type { Failure } from "./failure";
+import type { Job } from "./jobs";
+import type { Shapes } from "./site";
 
 export interface FaceRepair {
   readonly step: string;
@@ -22,6 +27,34 @@ function readFacePick(value: unknown): FacePick | undefined {
   return read.ok ? read.value : undefined;
 }
 
+type FaceAllowed = (body: Body, index: number) => boolean;
+
+function allowedEndFace(job: Job, before: Shapes, engine: Pick<Engine, "flatFace">): FaceAllowed {
+  const reference = readReference(job.input["profile"]);
+  const sketch = reference?.kind === "step" ? before.sketches.get(reference.step) : undefined;
+  return (body, index) =>
+    !!sketch && acceptsEndFace(sketch, engine.flatFace(body, index), job.input["reverse"] === true);
+}
+
+export function faceRepairSite(
+  job: Job,
+  failure: Failure,
+  before: Shapes,
+  engine: Pick<Engine, "flatFace">,
+  topology: (body: Body) => Topology,
+  show: (body: Body) => Omit<BuiltBody, "id">,
+) {
+  const { reason } = failure;
+  if (reason !== "missing" && reason !== "ambiguous" && reason !== "sketch-plane" && reason !== "extrude-end-face")
+    return undefined;
+  const { field } = failure;
+  if (!faceLeaf(job.leaves, field)) return undefined;
+  const allowed =
+    job.kind.type === "extrude" && field === "input.endFace" ? allowedEndFace(job, before, engine) : undefined;
+  const site = new FaceRepairSite({ step: job.id, field }, before.bodies, topology, show, allowed);
+  return site.hasChoice() ? site : undefined;
+}
+
 /** The exact bodies the failed step saw. The session keeps this only for that build's design state. */
 export class FaceRepairSite {
   readonly #topologies: readonly Topology[];
@@ -32,6 +65,7 @@ export class FaceRepairSite {
     bodies: ReadonlyMap<string, Body>,
     topologyOf: (body: Body) => Topology,
     private readonly show: (body: Body) => Omit<BuiltBody, "id">,
+    private readonly allowed: FaceAllowed | undefined,
   ) {
     this.#bodies = [...bodies];
     this.#topologies = this.#bodies.map(([, body]) => topologyOf(body));
@@ -40,7 +74,7 @@ export class FaceRepairSite {
   hasChoice() {
     // Surface form comes from the engine's drawing. Stop as soon as one usable face is known.
     return this.#bodies.some(([, body], at) =>
-      this.show(body).drawing.forms.some((form, index) => form.kind === "flat" && this.#reference(at, index)),
+      this.show(body).drawing.forms.some((_, index) => this.#choice(body, at, index)),
     );
   }
 
@@ -54,7 +88,12 @@ export class FaceRepairSite {
     const { body, index } = part;
     const at = this.#bodies.findIndex(([id]) => id === body);
     const entry = this.#bodies[at];
-    if (!entry || this.show(entry[1]).drawing.forms[index]?.kind !== "flat") return undefined;
+    return entry ? this.#choice(entry[1], at, index) : undefined;
+  }
+
+  #choice(body: Body, at: number, index: number) {
+    if (this.show(body).drawing.forms[index]?.kind !== "flat" || this.allowed?.(body, index) === false)
+      return undefined;
     return this.#reference(at, index);
   }
 

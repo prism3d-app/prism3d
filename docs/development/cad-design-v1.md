@@ -532,6 +532,10 @@ of the cut's `target`. The face must be flat, parallel to the solved sketch plan
 in the signed extrusion direction. The whole face plane defines the end, not the bounded face
 patch. Rebuild recomputes the extent; missing, ambiguous and unsuitable faces are refused
 without reusing the old extent or reversing direction. Existing cut refusals still apply.
+For a failed end-face reference, the existing face-repair workflow shows the geometry before the
+Extrude. The worker checks a replacement against the same sketch plane and direction as replay
+before changing the saved reference. An unsuitable pick leaves both the design and last good
+result unchanged.
 
 Version 6 adds `oppositeDistance` to a fixed-distance Extrude. When it is present, `distance`
 is Side 1 along the solved sketch normal and `oppositeDistance` is Side 2 against it. Both
