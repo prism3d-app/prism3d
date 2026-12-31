@@ -155,6 +155,27 @@ function contacts(mesh: Geometry, transform: Transform) {
   return onPlate;
 }
 
+function boat(): Geometry {
+  const corners = [0, 0, 0, 70, 0, 0, 70, 40, 0, 0, 40, 0, -12, 4, 18, 70, 4, 18, 70, 36, 18, -12, 36, 18];
+  const faces = [
+    0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7,
+  ];
+  return { points: Float32Array.from(corners), triangles: Uint32Array.from(faces) };
+}
+
+test("a broad hull with a bow overhang keeps the upright pose", () => {
+  const mesh = boat();
+  expect(orient(IDENTITY, mesh)).toBeNull();
+  const tipped = rotation([0, 30, 0]);
+  const correction = orient(tipped, mesh);
+  if (!correction) throw new Error("Expected the hull to return upright");
+  const placed = composePlacement(correction, tipped);
+  for (const index of [0, 3, 6, 9]) {
+    const point = place([mesh.points[index] ?? 0, mesh.points[index + 1] ?? 0, mesh.points[index + 2] ?? 0], placed);
+    expect(point[2]).toBeCloseTo(0, 2);
+  }
+});
+
 test("a box tilted about X rests on a face and its exposure falls", () => {
   const mesh = brick();
   for (const degrees of [40, 60]) {
