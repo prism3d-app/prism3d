@@ -82,6 +82,7 @@ export function buildStep<const F extends Fields>(step: {
   readonly mesh?: StepType["mesh"];
   readonly invalidField?: StepType["invalidField"];
   run(input: InputOf<F>, site: Site): Made;
-}): BuildStep {
-  return { ...step, run: (input, site) => step.run(input as Input & InputOf<F>, site) };
+}): BuildStep & { readonly fields: F; run(input: InputOf<F>, site: Site): Made } {
+  // The builder has already read and evaluated this input according to these fields.
+  return { ...step, run: (input: Input | InputOf<F>, site: Site) => step.run(input as InputOf<F>, site) };
 }

@@ -498,17 +498,38 @@ or editing an existing operation uses its saved direction, including the forward
 and v2. It does not guess the side from which preview happens to remove material.
 
 Version 4 accepts `end: "through"` instead of `distance` for a cut with an explicit `target`.
+It keeps the same direction rule. Preview and rebuild project the target's exact pre-cut bounding
+box onto the requested direction and run a prism from the sketch plane past the farthest possible
+point. The projection bounds the tool; only the exact solid intersection is removed. The derived
+distance isn't saved. A thicker target needs no edit to the cut, and the operation never changes
+direction or targets another body to find material.
+
 Version 5 also accepts `end: "face"` and `endFace`, instead of `distance`, for a new body
 or a cut. `endFace` is an exact named face in the steps before the extrusion and is independent
 of the cut's `target`. The face must be flat, parallel to the solved sketch plane, and ahead
 in the signed extrusion direction. The whole face plane defines the end, not the bounded face
 patch. Rebuild recomputes the extent; missing, ambiguous and unsuitable faces are refused
 without reusing the old extent or reversing direction. Existing cut refusals still apply.
-It keeps the same direction rule. Preview and rebuild project the target's exact pre-cut bounding
-box onto the requested direction and run a prism from the sketch plane past the farthest possible
-point. The projection bounds the tool; only the exact solid intersection is removed. The derived
-distance isn't saved. A thicker target needs no edit to the cut, and the operation never changes
-direction or targets another body to find material.
+
+Version 6 adds `oppositeDistance` to a fixed-distance Extrude. When it is present, `distance`
+is Side 1 along the solved sketch normal and `oppositeDistance` is Side 2 against it. Both
+are required, independently evaluated length formulas; each must be finite and strictly
+positive. Two-sided input cannot include `reverse`, `end`, or `endFace`. With neither a second
+distance nor a change of end condition, the one-sided rules are unchanged.
+
+Replay and preview use one prism of the closed profile over `[-oppositeDistance, distance]`,
+measured from the solved sketch plane. New body makes one solid at `<step>/1`, with `start`
+on Side 2 and `end` on Side 1; side faces still follow the profile curve names. Cut subtracts
+the same prism once from the explicit `target` and applies the same no-material, empty, and
+split refusals as one-sided Cut. A refused preview changes neither the step nor the published
+geometry. A failed rebuild, including one caused by a parameter now evaluating to a nonpositive
+length on either side, leaves the last good geometry visible.
+
+The two formulas are saved on the same Extrude step, not as evaluated lengths or separate steps.
+New steps use version 6; adding `oppositeDistance` to an older step requires an explicit upgrade
+to version 6 in the same `step.change` as the complete replacement input. Ordinary edits and
+opening/saving keep the saved version. Removing `oppositeDistance` in a version 6 edit returns
+to one-sided behavior without downgrading the step.
 
 Cut previews render the intersection of the tool and the explicitly selected target, not the whole
 tool. When editing an existing cut, preview uses the target immediately before that step so it does
