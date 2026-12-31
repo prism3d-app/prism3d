@@ -223,6 +223,15 @@ function join(parent: Map<number, number>, find: (id: number) => number, left: n
   if (ra !== rb) parent.set(rb, ra);
 }
 
+function sharedPair(ids: readonly number[], faces: readonly HullTri[]) {
+  const [i, j] = ids;
+  if (ids.length !== 2 || i === undefined || j === undefined) return;
+  const left = faces[i];
+  const right = faces[j];
+  if (!left || !right) return;
+  return { i, j, left, right };
+}
+
 function uniteCoplanar(
   edges: Map<string, number[]>,
   faces: readonly HullTri[],
@@ -231,11 +240,8 @@ function uniteCoplanar(
   find: (id: number) => number,
 ) {
   for (const ids of edges.values()) {
-    const [i, j] = ids;
-    const left = i === undefined ? undefined : faces[i];
-    const right = j === undefined ? undefined : faces[j];
-    if (i === undefined || j === undefined || !left || !right) continue;
-    if (ids.length === 2 && coplanar(left, right, points)) join(parent, find, i, j);
+    const pair = sharedPair(ids, faces);
+    if (pair && coplanar(pair.left, pair.right, points)) join(parent, find, pair.i, pair.j);
   }
 }
 
