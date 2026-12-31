@@ -32,19 +32,32 @@ export async function takeSaveLease(runtime: BrowserRuntime, file: RevisionSelec
   const status = await runtime.mutate(editLock, { file, id, method: "PUT" }).catch(() => "unavailable" as const);
   if (status !== "held") return { status };
   let held = true;
-  const release = () => {
+  const release = (pageExit = false) => {
     if (!held) return;
     held = false;
-    untilClosed.removeEventListener("abort", release);
+    untilClosed.removeEventListener("abort", closed);
     if (session === runtime.session) {
       // A failed release is bounded by the service's lease expiry.
-      void runtime.mutate(editLock, { file, id, method: "DELETE" }).catch(() => undefined);
+      if (pageExit) {
+        const base = runtime.apiBase("projects");
+        if (base)
+          void fetch(base + lockPath(file, id), {
+            method: "DELETE",
+            keepalive: true,
+            credentials: "same-origin",
+          }).catch(() => undefined);
+      } else void runtime.mutate(editLock, { file, id, method: "DELETE" }).catch(() => undefined);
     }
   };
+  const closed = () => release();
   if (untilClosed.aborted || session !== runtime.session) {
     release();
     return { status: "unavailable" } as const;
   }
-  untilClosed.addEventListener("abort", release, { once: true });
-  return { status, id, release } as const;
+  untilClosed.addEventListener("abort", closed, { once: true });
+  const renew = () =>
+    session !== runtime.session || untilClosed.aborted
+      ? Promise.resolve("unavailable" as const)
+      : runtime.mutate(editLock, { file, id, method: "PUT" }).catch(() => "unavailable" as const);
+  return { status, id, release, renew } as const;
 }

@@ -58,6 +58,7 @@ export class EditorDocument {
   constructor(
     private readonly available: () => boolean,
     private readonly changed: () => void,
+    private readonly writable: () => boolean = available,
   ) {}
 
   open(
@@ -126,7 +127,7 @@ export class EditorDocument {
   }
 
   command(command: DocumentCommand): boolean {
-    if (!this.available()) return false;
+    if (!this.writable()) return false;
     if (command.type === "undo" || command.type === "redo") {
       const replay = this.#history.replay(command.type);
       if (!replay) return false;
@@ -144,13 +145,13 @@ export class EditorDocument {
   }
 
   editParts(edit: PartEdit) {
-    if (!this.available()) return false;
+    if (!this.writable()) return false;
     const changes = editedMembership(this.#plates, edit);
     return !!changes && this.#editMembership(changes, edit.type === "remove-part" ? [edit.part] : []);
   }
 
   setPartLock(id: EditorPlateId, parts: readonly PartRef[], locked: boolean) {
-    const plate = this.read(id);
+    const plate = this.writable() ? this.read(id) : undefined;
     if (!plate || !parts.every((part) => containsPart(plate, part))) return false;
     const lockedParts = changePartLocks(plate.lockedParts, parts, locked);
     if (lockedParts === plate.lockedParts) return false;
@@ -160,7 +161,7 @@ export class EditorDocument {
   }
 
   copyParts(id: EditorPlateId, requests: readonly CopyRequest[]) {
-    const plate = this.read(id);
+    const plate = this.writable() ? this.read(id) : undefined;
     const copy = plate && copyMembership(plate, requests, this.#nextCopy);
     if (!copy) return;
     this.#nextCopy = copy.nextCopy;
@@ -182,7 +183,7 @@ export class EditorDocument {
 
   beginMove(from: EditorPlateId, part: PartRef): StagePartMove {
     const stamp = this.#editStamp;
-    const current = () => this.available() && this.#editStamp === stamp;
+    const current = () => this.writable() && this.#editStamp === stamp;
     return (to) => {
       if (!current()) return;
       const source = this.read(from);

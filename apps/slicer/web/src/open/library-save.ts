@@ -3,16 +3,19 @@ import type { BrowserRuntime, Session } from "@prism3d/shared/runtime";
 import type { WriteLoss } from "./editable-audit";
 import type { EditableWrite } from "./editable-save";
 import { sameLibraryAccess } from "./library";
+import { canEditLibrary, followLibraryRevision } from "./library-editing";
 import type { OpenModel } from "./open-model";
 
-type Destination =
+export type SaveDestination =
   | { readonly kind: "revision"; readonly from: SavedRevision }
   | { readonly kind: "derived"; readonly from: SavedRevision }
   | { readonly kind: "choose-project" };
 
 type Transfer = {
-  readonly destination: Destination;
+  readonly destination: SaveDestination;
   readonly fileName: string;
+  readonly originalName: string;
+  readonly credit?: string;
   readonly plateCount: number;
 };
 
@@ -43,15 +46,27 @@ export function currentLibraryRevision(model: OpenModel, runtime: BrowserRuntime
 function transferFor(model: OpenModel, runtime: BrowserRuntime): Transfer | undefined {
   if (model.shown.status !== "ready") return;
   const from = currentLibraryRevision(model, runtime);
-  const destination: Destination = from
+  const destination: SaveDestination = from
     ? { kind: savedHere.has(model) || model.shown.format === "3mf" ? "revision" : "derived", from: { ...from } }
     : { kind: "choose-project" };
   const fileName =
     destination.kind === "revision" ? destination.from.fileName : `${model.name.replace(/(?<=.)\.[^.]+$/, "")}.3mf`;
-  return { destination, fileName, plateCount: model.plates.length };
+  const { credit } = model.shown;
+  return {
+    destination,
+    fileName,
+    originalName: from?.fileName ?? model.name,
+    plateCount: model.plates.length,
+    ...(credit && { credit }),
+  };
 }
 
-type Attempt = { readonly model: OpenModel; readonly session: Session; readonly current: () => boolean };
+type Attempt = {
+  readonly model: OpenModel;
+  readonly runtime: BrowserRuntime;
+  readonly session: Session;
+  readonly current: () => boolean;
+};
 
 function reviewStep(
   result: Extract<EditableWrite, { status: "review" }>,
@@ -70,14 +85,17 @@ function reviewStep(
   };
 }
 
-function sameDestination(destination: Destination, saved: SavedRevision) {
-  if (destination.kind !== "revision") return false;
+function sameDestination(destination: SaveDestination, saved: SavedRevision) {
+  if (destination.kind === "choose-project") return saved.revision === 1;
   const { from } = destination;
-  return from.projectId === saved.projectId && from.fileId === saved.fileId && from.revisionId !== saved.revisionId;
+  if (from.projectId !== saved.projectId || from.revisionId === saved.revisionId) return false;
+  return destination.kind === "revision"
+    ? from.fileId === saved.fileId
+    : saved.revision === 1 && from.fileId !== saved.fileId;
 }
 
 function reviewed(result: EditableWrite, transfer: Transfer, attempt: Attempt): LibrarySaveReview {
-  const { model, session, current } = attempt;
+  const { model, runtime, session, current } = attempt;
   if (!current()) return { status: "stale" };
   if (result.status === "review") return reviewStep(result, transfer, attempt);
   if (result.status !== "ready" && result.status !== "converted") return result;
@@ -96,6 +114,7 @@ function reviewed(result: EditableWrite, transfer: Transfer, attempt: Attempt): 
       given = false;
       savedHere.set(model, { session, saved });
       result.checkpoint();
+      void followLibraryRevision(model, runtime, saved, model.editingChanged);
       return true;
     },
   };
@@ -116,7 +135,12 @@ export async function prepareLibrarySave(
   const original = currentLibraryRevision(model, runtime);
   const current = () => {
     const now = currentLibraryRevision(model, runtime);
-    return runtime.session === session && !model.signal.aborted && (original ? sameRevision(original, now) : !now);
+    return (
+      runtime.session === session &&
+      !model.signal.aborted &&
+      canEditLibrary(model) &&
+      (original ? sameRevision(original, now) : !now)
+    );
   };
-  return reviewed(await model.writeEditable(cancel), transfer, { model, session, current });
+  return reviewed(await model.writeEditable(cancel), transfer, { model, runtime, session, current });
 }

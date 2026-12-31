@@ -72,6 +72,7 @@ interface Options {
   readonly lease?: () => Promise<Response>;
   readonly place?: () => Promise<HTMLElement>;
   readonly device?: boolean;
+  readonly locked?: boolean;
 }
 
 const cleanup: (() => void)[] = [];
@@ -94,6 +95,7 @@ async function setup(options: Options = {}) {
     fetch: async (_url, { method }) => {
       if (method === "PUT") {
         locks.push(method);
+        if (locks.length === 1) return new Response(null, { status: options.locked ? 409 : 204 });
         return options.lease?.() ?? new Response(null, { status: 204 });
       }
       if (method === "DELETE") {
@@ -140,15 +142,15 @@ test("approval hands the reviewed copy and file lease to Projects, then checkpoi
   expect(within(toolbar).getByRole("button", { name: button })).toHaveProperty("disabled", true);
   action();
   await within(review()).findByText(/Previously sliced toolpath/);
-  expect(locks).toEqual([]);
+  expect(locks).toEqual(["PUT"]);
   await confirm();
   const bytes = await form.handed.promise;
   if (!bytes) throw new Error("The published form received no reviewed data");
   expect(form.from).toEqual(from);
   expect(form.lockSession).toEqual(expect.any(String));
-  expect(locks).toEqual(["PUT"]);
+  expect(locks).toEqual(["PUT", "PUT"]);
   form.complete(bytes);
-  await waitFor(() => expect(locks).toEqual(["PUT", "DELETE"]));
+  expect(locks).toEqual(["PUT", "PUT"]);
   expect(screen.queryByRole("dialog", { name: title })).toBeNull();
   expect(currentLibraryRevision(model, runtime)).toEqual(saved);
   expect(model.history.discard).toBe(false);
@@ -156,8 +158,13 @@ test("approval hands the reviewed copy and file lease to Projects, then checkpoi
 });
 
 test("a device 3MF cannot accidentally start the revision form", async () => {
-  const { toolbar, locks } = await setup({ device: true });
+  const { model, toolbar, locks, form } = await setup({ device: true });
   expect(within(toolbar).queryByRole("button", { name: button })).toBeNull();
+  fireEvent.click(within(toolbar).getByRole("button", { name: "Save 3MF…" }));
+  await waitFor(() => expect(form.isConnected).toBe(true));
+  const copy = await form.give();
+  if (!copy) throw new Error("Missing whole device copy");
+  expect(model.library).toBeUndefined();
   expect(locks).toEqual([]);
 });
 
@@ -170,7 +177,7 @@ test("unrecognized content has no confirm button and Cancel returns focus", asyn
   fireEvent(current, new Event("cancel", { cancelable: true }));
   expect(current.isConnected).toBe(false);
   expect(document.activeElement).toBe(opener);
-  expect(locks).toEqual([]);
+  expect(locks).toEqual(["PUT"]);
 });
 
 test("a blocked lease or unavailable Projects form keeps the draft and exits without upload", async () => {
@@ -191,25 +198,32 @@ test("a blocked lease or unavailable Projects form keeps the draft and exits wit
   }
 });
 
-test("cancel on the published form releases the acquired lease without accepting a receipt", async () => {
+test("cancel on the published form keeps the edit lease without accepting a receipt", async () => {
   const { model, action, confirm, locks, form } = await setup();
   action();
   const current = await confirm();
   await form.handed.promise;
   fireEvent(current, new Event("cancel", { cancelable: true }));
-  await waitFor(() => expect(locks).toEqual(["PUT", "DELETE"]));
+  expect(locks).toEqual(["PUT", "PUT"]);
   expect(model.history.discard).toBe(true);
 });
 
-test("a late lease is released when the editor has already left review", async () => {
+test("leaving review during lease renewal never hands bytes to Projects", async () => {
   const lease = Promise.withResolvers<Response>();
-  const { action, confirm, dialog, locks } = await setup({ lease: () => lease.promise });
+  const { action, confirm, dialog, locks, form } = await setup({ lease: () => lease.promise });
   action();
   const current = await confirm();
-  await waitFor(() => expect(locks).toEqual(["PUT"]));
+  await waitFor(() => expect(locks).toEqual(["PUT", "PUT"]));
   fireEvent(current, new Event("cancel", { cancelable: true }));
   expect(current.isConnected).toBe(true);
   dialog.close();
   lease.resolve(new Response(null, { status: 204 }));
-  await waitFor(() => expect(locks).toEqual(["PUT", "DELETE"]));
+  expect(form.isConnected).toBe(false);
+});
+
+test("opening an already held file allows inspection and blocks edits until explicitly retried", async () => {
+  const { model, toolbar } = await setup({ locked: true });
+  expect(model.plates).toHaveLength(1);
+  expect(model.command({ type: "insert-plate", index: 0 })).toBe(false);
+  expect(within(toolbar).getByRole("button", { name: button })).toHaveProperty("disabled", true);
 });

@@ -10,7 +10,7 @@ import { expectLogin, expectUnauthorized } from "./sign-in";
 import { checkStandaloneTarget } from "./slice-target";
 import { checkBuildVolume } from "./slicer-build-volume";
 import { openEarlierFromLibrary } from "./slicer-library";
-import { checkSlicerLibrarySave } from "./slicer-library-save";
+import { checkSlicerConversion, checkSlicerDeviceSave, checkSlicerLibrarySave } from "./slicer-library-save";
 import { checkPartHistory, checkPlateHistory, openStep } from "./slicer-page";
 import { checkBrowserEngineSettings } from "./slicer-settings";
 import { previewDeviceSpeed } from "./slicer-speed";
@@ -207,6 +207,9 @@ test("standalone Workspace uses verified identity, its own brand and Settings se
     checkBuildVolume(page));
   await test.step("the standalone Slicer saves whole documents as exact Library revisions", () =>
     checkSlicerLibrarySave(page));
+  await test.step("the standalone Slicer preserves conversion ancestry and credit", () => checkSlicerConversion(page));
+  await test.step("the standalone Slicer waits for confirmation before saving a device file", () =>
+    checkSlicerDeviceSave(page));
 });
 
 async function underPrefix(page: Page) {

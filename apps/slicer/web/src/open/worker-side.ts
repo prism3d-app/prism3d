@@ -88,6 +88,7 @@ export type Opened =
       readonly plates: readonly Plate[];
       readonly warnings: number;
       readonly notes: number;
+      readonly credit?: string;
       readonly document?: DocumentSnapshot;
     };
 export type FromWorker =

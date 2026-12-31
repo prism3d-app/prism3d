@@ -1,6 +1,7 @@
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import { html, render } from "lit";
 import { type EditorPlateId, MAX_PLATE_NAME } from "../../open/editor-document";
+import { canEditLibrary } from "../../open/library-editing";
 import { currentLibraryRevision } from "../../open/library-save";
 import type { OpenModel } from "../../open/open-model";
 import { discardPrompt, discardTitle, documentActions, historyKey } from "./document-actions";
@@ -58,6 +59,10 @@ export class PlateCommands {
     return html`${documentActions(this.model, this.#discard)}${this.#librarySave.action(this.runtime, this.model)}`;
   }
 
+  get readOnly() {
+    return !canEditLibrary(this.model);
+  }
+
   #discard = ({ currentTarget }: Event) => {
     if (!(currentTarget instanceof HTMLButtonElement)) return;
     const bar = currentTarget.closest(".slicer-page-bar");
@@ -84,6 +89,7 @@ export class PlateCommands {
   }
 
   menu(plate: Plate, index: number, count: number) {
+    if (this.readOnly) return html``;
     const { id, items, locked } = plate;
     const label = plateLabel(plate.number);
     return this.menus.render(`${label} actions`, id, () => [

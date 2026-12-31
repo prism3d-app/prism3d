@@ -74,6 +74,17 @@ pub(super) async fn record_slice(
     record_with_sources(tx, revision, "server_slice", None, embedded, sources).await
 }
 
+pub(super) async fn record_derived_upload(
+    tx: &mut Transaction<'_>,
+    revision: Uuid,
+    embedded: Option<&Embedded>,
+    project: Uuid,
+    input: Uuid,
+) -> Result<(), ApiError> {
+    let sources = inherited::read(tx, project, input).await?.sources;
+    record_with_sources(tx, revision, "device", None, embedded, sources).await
+}
+
 async fn record_with_sources(
     tx: &mut Transaction<'_>,
     revision: Uuid,

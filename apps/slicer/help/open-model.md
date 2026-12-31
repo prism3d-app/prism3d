@@ -50,11 +50,13 @@ Part locks mark individual parts to keep in place when automatic arrangement bec
 
 You can edit and review the new arrangement now. Server slicing isn’t available for a plate with part changes yet: Slicer won’t upload the original in place of your edited plate.
 
-## Save changes to a Library 3MF
+## Save edits to Library
 
 Open an editable 3MF from Library and make a change, then choose **Save revision**. Check the source revision and number of plates before confirming. The upload is the whole edited 3MF, not just the active plate or a sliced result. The earlier revision stays unchanged.
 
-If Slicer can keep the model but must omit something such as an old toolpath, the review lists it before you confirm. **Cancel** keeps editing without uploading. If another session holds the file’s edit lock, Slicer doesn’t save over it; your changes stay in this tab.
+If you opened a Library STL, STEP, or CAD design, choose **Save 3MF…** to create a new file in the same project. The 3MF keeps a link to the source revision and its credit. If you opened a device file, choose an existing project or name a new one; Library does not create the project until you confirm. The file on your device stays unchanged.
+
+If Slicer can keep the model but must omit something such as an old toolpath, the review lists it before you confirm. **Cancel** keeps editing without uploading. A Library file held by another editing session opens read-only. Use **Try editing** after the other session finishes; Slicer does not switch to a newer revision by itself.
 
 ## Move, rotate, or scale parts on a plate
 

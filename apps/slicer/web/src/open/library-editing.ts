@@ -1,0 +1,102 @@
+import type { SavedRevision } from "@prism3d/shared/library";
+import type { BrowserRuntime } from "@prism3d/shared/runtime";
+import { takeSaveLease } from "./library-lease";
+import type { OpenModel } from "./open-model";
+
+type Held = Extract<Awaited<ReturnType<typeof takeSaveLease>>, { status: "held" }>;
+type State = "checking" | "held" | "locked" | "unavailable";
+const refreshAfter = 5 * 60_000;
+const edits = new WeakMap<OpenModel, LibraryEditing>();
+
+class LibraryEditing {
+  state: State = "checking";
+  #lease: Held | undefined;
+  #pending: Promise<string | undefined> | undefined;
+  #lastHeld = 0;
+
+  constructor(
+    readonly runtime: BrowserRuntime,
+    readonly from: SavedRevision,
+    private readonly lifetime: AbortController,
+    private readonly changed: () => void,
+  ) {
+    const { signal } = lifetime;
+    globalThis.addEventListener?.(
+      "pagehide",
+      () => {
+        this.#lease?.release(true);
+        this.#lease = undefined;
+      },
+      { signal },
+    );
+    globalThis.addEventListener?.(
+      "pageshow",
+      (event) => {
+        if ((event as PageTransitionEvent).persisted && this.state !== "locked") void this.confirm();
+      },
+      { signal },
+    );
+  }
+
+  confirm() {
+    this.#pending ??= this.#check().finally(() => {
+      this.#pending = undefined;
+    });
+    return this.#pending;
+  }
+
+  touch() {
+    if (this.state === "held" && this.#lastHeld + refreshAfter < Date.now()) void this.confirm();
+  }
+
+  stop() {
+    this.lifetime.abort();
+  }
+
+  async #check() {
+    if (this.lifetime.signal.aborted) return;
+    const previous = this.state;
+    if (this.#lease) {
+      this.state = await this.#lease.renew();
+      if (this.state === "locked") this.#lease = undefined;
+    } else {
+      const answer = await takeSaveLease(this.runtime, this.from, this.lifetime.signal);
+      this.state = answer.status;
+      if (answer.status === "held") this.#lease = answer;
+    }
+    if (this.lifetime.signal.aborted) return;
+    if (this.state === "held") this.#lastHeld = Date.now();
+    if (this.state !== previous) this.changed();
+    return this.state === "held" ? this.#lease?.id : undefined;
+  }
+}
+
+export function canEditLibrary(model: OpenModel) {
+  const state = edits.get(model)?.state;
+  return state !== "locked" && state !== "checking";
+}
+
+export function libraryEditing(model: OpenModel) {
+  return edits.get(model);
+}
+
+/** Hold the server's edit lease for the open session, including visits to other Workspace pages. */
+export function followLibraryRevision(
+  model: OpenModel,
+  runtime: BrowserRuntime,
+  saved: SavedRevision,
+  changed: () => void,
+) {
+  const before = edits.get(model);
+  if (before?.from.fileId === saved.fileId && before.from.projectId === saved.projectId) return;
+  before?.stop();
+  if (model.signal.aborted) return;
+  const lifetime = new AbortController();
+  const stop = () => lifetime.abort();
+  const cleanup = { once: true, signal: lifetime.signal };
+  model.signal.addEventListener("abort", stop, cleanup);
+  runtime.sessionSignal?.addEventListener("abort", stop, cleanup);
+  const edit = new LibraryEditing(runtime, saved, lifetime, changed);
+  edits.set(model, edit);
+  return edit.confirm();
+}

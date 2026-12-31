@@ -1,3 +1,4 @@
+import { retainedMetadata } from "./editable-audit";
 import { isNote } from "./notice-kind";
 import type { Model } from "./read-model";
 import { restoredDocument } from "./restore-editable";
@@ -18,6 +19,19 @@ export function notice(row: Notice): Notice {
   return row;
 }
 
+function creditOf(model: Model) {
+  if (model.format === "step") return label(model.authors ?? null) ?? undefined;
+  if (model.format !== "3mf") return;
+  const metadata = new Map(retainedMetadata(model.project));
+  const creator = metadata.get("Creator") ?? metadata.get("Author") ?? metadata.get("Designer");
+  const license = metadata.get("LicenseTerms") ?? metadata.get("License");
+  const line = [creator, license]
+    .filter(Boolean)
+    .map((value) => label(value ?? null))
+    .join(" · ");
+  return line || undefined;
+}
+
 export function summary(model: Model): Opened {
   const { format, warnings } = model;
   const plates =
@@ -33,12 +47,14 @@ export function summary(model: Model): Opened {
   // STEP emits warnings before notes. Other readers only report warnings.
   const notes = warnings.filter(isNote).length;
   const saved = model.format === "3mf" && model.project.editable;
+  const credit = creditOf(model);
   return {
     status: "ready",
     format,
     plates,
     warnings: warnings.length - notes,
     notes,
+    ...(credit && { credit }),
     ...(saved && { document: restoredDocument(saved) }),
   };
 }

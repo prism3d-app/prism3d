@@ -32,3 +32,12 @@ slicer-page .slicer-page-save-status {
   color: var(--muted);
   font: var(--type-caption);
 }
+
+slicer-page .slicer-page-library-read-only {
+  background: var(--sunken);
+  padding: var(--space-8) var(--space-16);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+}

@@ -2,8 +2,14 @@ import type { OpenSession } from "@prism3d/shared/runtime";
 import type { ValidationVolume } from "../physical-target/reference-volume";
 import type { ToolpathResult } from "../toolpath/format";
 import { saveEditable } from "./editable-save";
-import { capturedSnapshot, type EditableSnapshot, rememberSnapshot, type Source } from "./editable-snapshot";
-import { type DocumentCommand, type DocumentSnapshot, EditorDocument, type EditorPlateId } from "./editor-document";
+import {
+  capturedSnapshot,
+  type EditableSnapshot,
+  type Resume,
+  rememberSnapshot,
+  type Source,
+} from "./editable-snapshot";
+import { type DocumentCommand, EditorDocument, type EditorPlateId } from "./editor-document";
 import { isTextToolpath } from "./kinds";
 import {
   isLibrarySource,
@@ -13,27 +19,25 @@ import {
   sameLibraryAccess,
   watchLibraryAccess,
 } from "./library";
+import { canEditLibrary, followLibraryRevision, libraryEditing } from "./library-editing";
 import { ModelPlates } from "./model-plates";
 import { ModelRequests } from "./model-requests";
-import type { IntakeSource } from "./part-sources";
 import { PlatePlans } from "./plate-plans";
 import { listenForFailure, type ModelWorker, readToolpath, startModelWorker, startToolpathWorker } from "./worker-port";
 import type { FromWorker, Notice, Opened, ToWorker } from "./worker-side";
 
 export type OpenResult = Opened | ToolpathResult | { readonly status: LibraryError };
-
-interface Resume {
-  readonly document: DocumentSnapshot;
-  readonly sources: readonly IntakeSource[];
-}
-
 export class OpenModel implements OpenSession {
   readonly address = "/workspace/slicer";
   readonly plans: PlatePlans;
   readonly parts: ModelPlates;
   readonly #document = new EditorDocument(
     () => this.#readable() !== undefined,
-    () => this.#changed(),
+    () => {
+      libraryEditing(this)?.touch();
+      this.#changed();
+    },
+    () => !!this.#readable() && canEditLibrary(this),
   );
   readonly #listeners = new Set<() => void>();
   readonly #read = new AbortController();
@@ -91,7 +95,6 @@ export class OpenModel implements OpenSession {
   get deviceFile() {
     return this.source instanceof File ? this.source : undefined;
   }
-
   get toolpath() {
     return isTextToolpath(this.name);
   }
@@ -145,6 +148,9 @@ export class OpenModel implements OpenSession {
     this.#file = file;
     const { plates, document: baseline, format } = result;
     this.#document.open(plates, resume && structuredClone(resume.document), baseline, format !== "3mf");
+    const library = this.library;
+    if (library) await followLibraryRevision(this, library.runtime, library.saved, this.editingChanged);
+    if (this.signal.aborted) return;
     this.#show(result);
   }
 
@@ -183,13 +189,7 @@ export class OpenModel implements OpenSession {
   editableSnapshot(): EditableSnapshot | undefined {
     if (!this.#readable() || !this.#file) return;
     const document = this.#document.snapshot();
-    return rememberSnapshot({
-      name: this.name,
-      source: this.source,
-      file: this.#file,
-      document,
-      sources: this.parts.sources.snapshot(document),
-    });
+    return rememberSnapshot(this, this.#file, document, this.parts.sources.snapshot(document));
   }
 
   writeEditable = (cancel?: AbortSignal) =>
@@ -223,6 +223,8 @@ export class OpenModel implements OpenSession {
     if (this.#shown.status !== "ready") this.#stop();
     this.#changed();
   }
+
+  editingChanged = () => this.#changed();
 
   #changed() {
     for (const listener of this.#listeners) listener();

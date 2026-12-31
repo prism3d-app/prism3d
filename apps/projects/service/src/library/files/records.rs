@@ -221,6 +221,21 @@ impl Save<'_> {
                 return credit::record_slice(tx, revision, self.file.embedded.as_ref(), local)
                     .await;
             }
+            Source::Upload(_)
+                if let Some(input) = self
+                    .derivation
+                    .as_ref()
+                    .and_then(|d| d.revision_ids.first()) =>
+            {
+                return credit::record_derived_upload(
+                    tx,
+                    revision,
+                    self.file.embedded.as_ref(),
+                    self.project,
+                    *input,
+                )
+                .await;
+            }
             Source::Upload(_) | Source::Slice(..) | Source::Artifact(_) => "device",
         };
         credit::record(tx, revision, method, None, self.file.embedded.as_ref()).await

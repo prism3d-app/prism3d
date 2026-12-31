@@ -1,3 +1,4 @@
+import type { SavedRevision } from "@prism3d/shared/library";
 import type { Mutation, RequestContext } from "@prism3d/shared/runtime";
 import { filesResource, refreshFilesKeys } from "../project-files/file-api";
 import {
@@ -12,6 +13,7 @@ import { projectsOwner } from "../screen/owner";
 import { upload } from "../screen/upload";
 import { groupTimeout } from "./import-attempts";
 import { confirmedMiss, groupProjectId, object, receipt } from "./receipt";
+import { saveDerived } from "./save-derived-file";
 
 /** One new file, in a project that is there or in one that the save creates. */
 export interface NewFile {
@@ -20,6 +22,7 @@ export interface NewFile {
   readonly entry: string;
   readonly file: File;
   readonly isOwnDesign: boolean;
+  readonly derivedFrom?: SavedRevision;
   readonly destination: { readonly project: string } | { readonly title: string };
   /** An earlier try may have been saved. Its answer never came. */
   readonly isUnconfirmed: boolean;
@@ -156,7 +159,7 @@ export const saveNewFile: Mutation<SaveNewFile, SaveOutcome> = {
     const { save: file } = input;
     if (!file) throw new TypeError("There is no file to save");
     try {
-      return await save(context, file);
+      return await (file.derivedFrom ? saveDerived(context, file, file.derivedFrom) : save(context, file));
     } catch (error) {
       // Nothing was sent yet, so what is known of an earlier try is still the same.
       return failed(file.isUnconfirmed, reason(error));

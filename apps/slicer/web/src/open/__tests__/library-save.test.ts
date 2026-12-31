@@ -69,6 +69,7 @@ test.each(["3mf", "stl"] as const)("a Library %s uses only the exact authorized 
     expect(review.transfer).toEqual({
       destination: { kind: kind === "3mf" ? "revision" : "derived", from: saved },
       fileName: kind === "3mf" ? saved.fileName : "Bracket.3mf",
+      originalName: saved.fileName,
       plateCount: 2,
     });
     const bytes = await review.give();
@@ -89,7 +90,7 @@ test.each(["3mf", "stl"] as const)("a Library %s uses only the exact authorized 
         ]),
       },
     });
-    expect(requests).toEqual([
+    expect(requests.filter(({ method }) => method === "GET")).toEqual([
       { url: "/api/projects/library/fixture-project/revisions/older-revision/original", method: "GET" },
     ]);
     const other = runtime().host;
@@ -114,6 +115,7 @@ test.each(["edit", "cancel", "close", "sign out"] as const)(
       expect(review.transfer).toEqual({
         destination: { kind: "choose-project" },
         fileName: "Bracket.3mf",
+        originalName: "Bracket.stl",
         plateCount: 1,
       });
       if (action === "edit") model.command({ type: "rename-plate", plate: "plate1", name: "Changed" });
