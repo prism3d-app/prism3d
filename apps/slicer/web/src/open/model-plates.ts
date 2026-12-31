@@ -1,6 +1,7 @@
 import type { PartMoveOrRemoval } from "./edited-membership";
 import type { EditorDocument, EditorPlateId } from "./editor-document";
 import type { LibraryModel } from "./library";
+import { ModelPlacement } from "./model-placement";
 import type { ModelRequests } from "./model-requests";
 import { changedMembership, type PartMembership, type PartRef } from "./part-membership";
 import { acceptsParts, PartSources, type PartStage } from "./part-sources";
@@ -19,6 +20,7 @@ function needsEditedExport({ plan, membership }: { plan: unknown; membership: Pa
 /** Reads the same membership for list, viewport and submission admission. */
 export class ModelPlates {
   readonly sources: PartSources;
+  readonly placement: ModelPlacement;
   readonly #issued = new WeakSet<PartRef>();
 
   constructor(
@@ -29,6 +31,7 @@ export class ModelPlates {
     accessLost: () => void,
     kernelBase?: string,
   ) {
+    this.placement = new ModelPlacement(document);
     this.sources = new PartSources(
       document,
       signal,
@@ -63,9 +66,10 @@ export class ModelPlates {
     const selected = this.document.read(id);
     if (!selected) return;
     const answer = await this.requests.page({ type: "preview", ...project(selected) });
-    return answer?.type === "preview" && this.membership(id) === selected.membership
-      ? { ...answer, result: usablePreview(answer.result) }
-      : undefined;
+    if (answer?.type !== "preview" || this.membership(id) !== selected.membership) return;
+    const result = usablePreview(answer.result);
+    this.placement.observe(result, id, selected.membership);
+    return { ...answer, result };
   }
 
   membership(id: EditorPlateId) {

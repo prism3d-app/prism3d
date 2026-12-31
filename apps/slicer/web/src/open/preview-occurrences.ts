@@ -1,10 +1,11 @@
 import { type Bounds, bodyId, boundsOf, type Geometry, type Transform, type ViewBody } from "@prism3d/shared/viewport";
 import type { Point } from "../import/settings";
 import { composePlacement, correctedBounds } from "../placement/affine";
+import type { PartRef } from "./part-membership";
 import type { Occurrence } from "./source-parts";
 
 const zero: Point = [0, 0];
-type Draw = { readonly body: ViewBody; readonly bounds: Bounds | null };
+export type Draw = { readonly body: ViewBody; readonly bounds: Bounds | null; readonly part?: PartRef };
 
 function transform(matrix: readonly number[], [x, y]: Point): Transform {
   const [a = 1, b = 0, c = 0, d = 0, e = 1, f = 0, g = 0, h = 0, i = 1, u = 0, v = 0, w = 0] = matrix;
@@ -26,8 +27,9 @@ function shiftedBounds(
   ];
 }
 
-function meshDraw({ id, mesh, correction }: Extract<Occurrence, { kind: "mesh" }>, prefix: string): Draw {
+function meshDraw({ id, mesh, correction, ref }: Extract<Occurrence, { kind: "mesh" }>, prefix: string): Draw {
   return {
+    part: ref,
     body: { id: bodyId(prefix + id), geometry: mesh, ...(correction && { transform: correction }) },
     bounds: correction ? correctedBounds(boundsOf(mesh), correction) : null,
   };
@@ -45,6 +47,7 @@ function* assemblyDraw(
     geometry.set(mesh, draw);
     const base = transform(matrix, offset);
     yield {
+      ...(origin && { part: ref }),
       body: {
         id: bodyId(`${prefix}3mf:${ref.index}:${leaf}`),
         geometry: draw,

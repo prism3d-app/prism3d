@@ -17,6 +17,16 @@ export function samePart(a: PartRef, b: PartRef) {
   return a.source === b.source && a.plate === b.plate && a.index === b.index;
 }
 
+export function partIndex(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+export function isPartRef(value: unknown): value is PartRef {
+  if (!isRecord(value)) return false;
+  const { source, plate, index } = value;
+  return partIndex(source) && partIndex(plate) && plate > 0 && partIndex(index);
+}
+
 function sameTransform(a: Transform, b: Transform) {
   return a.every((axis, i) => axis.every((coordinate, j) => coordinate === b[i]?.[j]));
 }
@@ -30,8 +40,8 @@ function triple(value: unknown) {
   return true;
 }
 
-export function isPlacement(value: unknown, ref: (part: unknown) => part is PartRef): value is PartPlacement {
-  if (!isRecord(value) || !ref(value["part"])) return false;
+export function isPlacement(value: unknown): value is PartPlacement {
+  if (!isRecord(value) || !isPartRef(value["part"])) return false;
   const transform = value["transform"];
   return Array.isArray(transform) && transform.length === 4 && [...transform].every(triple);
 }

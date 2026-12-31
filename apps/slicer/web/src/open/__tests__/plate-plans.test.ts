@@ -4,6 +4,7 @@ import { writeArchive } from "@prism3d/shared/archive";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
 import { ModelReader } from "../model-reader";
 import { OpenModel } from "../open-model";
+import { partKey } from "../part-placements";
 import { type Input, inputAnswer, type Limits, type Overrides } from "../plate-input";
 import type { Selection } from "../plate-plans";
 import { type ToWorker, WorkerSide } from "../worker-side";
@@ -428,6 +429,37 @@ test("model part edits only accept issued occurrences and affect both worker pro
     expect((await open.items(destination, 0))?.map(({ ref }) => ref)).toContainEqual(part);
     expect(open.command({ type: "undo" })).toBe(true);
     expect((await open.items(source, 0))?.map(({ ref }) => ref)).toContainEqual(part);
+  } finally {
+    open.close();
+  }
+});
+
+test("a preview placement moves the rendered occurrence and refuses stale or foreign scenes", async () => {
+  const open = new OpenModel("plates.3mf", await project(), () => new ModelPort());
+  try {
+    await open.opened;
+    const plate = "plate2";
+    const before = (await open.preview(plate))?.result;
+    if (before?.status !== "ready") throw new Error("Missing original plate");
+    const [part] = before.occurrences;
+    if (!part) throw new Error("Missing original occurrence");
+    const selected = new Set([partKey(part.part)]);
+    const move = { type: "translate", deltaMm: [6, 4, 2] } as const;
+    const edit = (id: "plate1" | "plate2", scene: typeof before) =>
+      open.parts.placement.edit(id, scene, selected, move);
+    expect(edit("plate1", before)).toBe(false);
+    expect(edit(plate, { ...before })).toBe(false);
+    expect(edit(plate, before)).toBe(true);
+    expect(edit(plate, before)).toBe(false);
+    expect(await open.preparePlate(plate)).toEqual({ status: "unsupported" });
+    const after = (await open.preview(plate))?.result;
+    if (after?.status !== "ready") throw new Error("Missing edited plate");
+    const [x, y, z] = part.bounds[0];
+    expect(after.occurrences[0]?.bounds[0]).toEqual([x + 6, y + 4, z + 2]);
+    expect(after.bodies[part.start]?.id).toBe(before.bodies[part.start]?.id);
+    expect(open.command({ type: "undo" })).toBe(true);
+    expect(edit(plate, before)).toBe(false);
+    expect((await open.preview(plate))?.result).toEqual(before);
   } finally {
     open.close();
   }

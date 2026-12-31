@@ -1,20 +1,11 @@
 import { isList, isRecord } from "@prism3d/shared/cad/shape";
-import type { PartMembership, PartRef } from "./part-membership";
-import { isPlacement, partKey } from "./part-placements";
+import { changedMembership, type PartMembership, type PartRef } from "./part-membership";
+import { isPartRef, isPlacement, partIndex, partKey } from "./part-placements";
 import { type Occurrence, type PartSource, plateOrigin } from "./source-parts";
 
 // The file readers bound occurrence counts; leave room for both the primary and staged sources.
 const MAX_MEMBERSHIP_ENTRIES = 40_000;
 type ResolvePart = (ref: PartRef) => Occurrence | undefined;
-
-const integer = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value);
-const partIndex = (value: unknown) => integer(value) && value >= 0;
-
-function partRef(value: unknown): value is PartRef {
-  if (!isRecord(value)) return false;
-  const { source, plate, index } = value;
-  return partIndex(source) && integer(plate) && plate > 0 && partIndex(index);
-}
 
 function everyEntry(values: readonly unknown[], valid: (entry: unknown) => boolean) {
   // Array.every would skip holes in a malformed wire array.
@@ -32,14 +23,13 @@ function membershipShape(value: unknown): value is PartMembership {
     isList(added) &&
     excluded.length + added.length <= MAX_MEMBERSHIP_ENTRIES &&
     everyEntry(excluded, partIndex) &&
-    everyEntry(added, partRef)
+    everyEntry(added, isPartRef)
   );
 }
 
 function placementShape(value: unknown) {
   return (
-    value === undefined ||
-    (isList(value) && value.length <= MAX_MEMBERSHIP_ENTRIES && everyEntry(value, (row) => isPlacement(row, partRef)))
+    value === undefined || (isList(value) && value.length <= MAX_MEMBERSHIP_ENTRIES && everyEntry(value, isPlacement))
   );
 }
 
@@ -91,7 +81,7 @@ export function projectParts(primary: PartSource, plate: number | null, membersh
   if (!membershipShape(membership)) return;
   const { excluded, added, placements } = membership;
   if (!placementShape(placements)) return;
-  if (!excluded.length && !added.length && !placements?.length) return primary.on(plate);
+  if (!changedMembership(membership)) return primary.on(plate);
   if (!plateOrigin(primary.model, plate)) return;
   const removed = exclusions(primary, plate, excluded);
   if (!removed) return;

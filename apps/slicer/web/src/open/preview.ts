@@ -1,12 +1,19 @@
 import { isRecord } from "@prism3d/shared/cad/shape";
 import { type Bounds, boundsOf, fitsScene, type ViewBody } from "@prism3d/shared/viewport";
 import type { Bed, Settings } from "../import/settings";
-import { drawParts } from "./preview-occurrences";
+import { type Draw, drawParts } from "./preview-occurrences";
+import { type PreviewOccurrence, PreviewSelection, validSelection } from "./preview-selection";
 import type { Model } from "./read-model";
 import { type Occurrence, originalParts, plateOrigin } from "./source-parts";
 
 export type PlatePreview =
-  | { readonly status: "ready"; readonly bodies: readonly ViewBody[]; readonly area: Bounds; readonly bed: Bed }
+  | {
+      readonly status: "ready";
+      readonly bodies: readonly ViewBody[];
+      readonly area: Bounds;
+      readonly bed: Bed;
+      readonly occurrences: readonly PreviewOccurrence[];
+    }
   | { readonly status: "too-large" | "unavailable" };
 
 const MAX_DRAW_COPY_BYTES = 96 * 1024 * 1024;
@@ -75,16 +82,18 @@ function boundedPolygon(bed: unknown) {
   return Array.isArray(bed) && bed.length >= 3 && bed.length <= 256 && bed.every((value) => coordinates(value, 2));
 }
 
-function drawable(result: Extract<PlatePreview, { status: "ready" }>) {
-  const { bodies, bed, area } = result;
+function boundedArea(area: unknown) {
+  return Array.isArray(area) && area.length === 2 && area.every((value) => coordinates(value, 3));
+}
+
+function drawable({ bodies, bed, area, occurrences }: Extract<PlatePreview, { status: "ready" }>) {
   return (
     Array.isArray(bodies) &&
     bodies.every(drawBody) &&
     fitsCopy(bodies) &&
     boundedPolygon(bed) &&
-    Array.isArray(area) &&
-    area.length === 2 &&
-    area.every((value) => coordinates(value, 3))
+    boundedArea(area) &&
+    validSelection(occurrences, bodies, boundedArea)
   );
 }
 
@@ -144,18 +153,20 @@ function bedBounds(bed: Bed, height: readonly [number, number] = [0, 0]): Bounds
   ];
 }
 
-function drawBounds(bodies: readonly ViewBody[], bounds: readonly (Bounds | null)[]) {
-  let box: Bounds | null = null;
-  for (const [index, { geometry }] of bodies.entries()) {
-    const bound = bounds[index] ?? boundsOf(geometry);
-    if (bound) box = expand(box, bound);
+function describe(rows: readonly Draw[]) {
+  const selection = new PreviewSelection();
+  let occupied: Bounds | null = null;
+  for (const [index, row] of rows.entries()) {
+    const bounds = row.bounds ?? boundsOf(row.body.geometry);
+    if (!bounds) continue;
+    selection.add(row, index, bounds, expand);
+    occupied = expand(occupied, bounds);
   }
-  return (
-    box ?? [
-      [0, 0, 0],
-      [1, 1, 0],
-    ]
-  );
+  const box: Bounds = occupied ?? [
+    [0, 0, 0],
+    [1, 1, 0],
+  ];
+  return { box, occurrences: selection.occurrences };
 }
 
 function hasPlate(model: Model, plate: number | null) {
@@ -169,17 +180,16 @@ export function previewPlate(
   parts: Iterable<Occurrence> = originalParts(model, 0, number, ""),
 ): PlatePreview {
   if (!hasPlate(model, number)) return { status: "unavailable" };
-  const bodies: ViewBody[] = [];
-  const bounds: (Bounds | null)[] = [];
+  const rows: Draw[] = [];
   for (const row of drawParts(parts)) {
-    if (bodies.length >= MAX_PREVIEW_BODIES) return { status: "too-large" };
-    bodies.push(row.body);
-    bounds.push(row.bounds);
+    if (rows.length >= MAX_PREVIEW_BODIES) return { status: "too-large" };
+    rows.push(row);
   }
+  const bodies = rows.map(({ body }) => body);
   if (!fitsCopy(bodies)) return { status: "too-large" };
-  const box = drawBounds(bodies, bounds);
+  const { box, occurrences } = describe(rows);
   const bed = (model.format === "3mf" && plateOrigin(model, number) && model.project.bed) || rectangularBed(box);
   const low = Math.min(0, box[0][2]);
   const high = Math.max(0, box[1][2]);
-  return { status: "ready", bodies, bed, area: bedBounds(bed, [low, high]) };
+  return { status: "ready", bodies, bed, area: bedBounds(bed, [low, high]), occurrences };
 }

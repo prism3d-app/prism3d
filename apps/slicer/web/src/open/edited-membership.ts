@@ -29,22 +29,13 @@ function append(plate: Plate | undefined, parts: readonly PartRef[]) {
   return new Map([[plate.id, membership]]);
 }
 
-export function editedMembership(plates: readonly Plate[], edit: PartEdit) {
-  const find = (key: EditorPlateId) => plates.find(({ id }) => id === key);
-  if (edit.type === "add-parts") return append(find(edit.to), edit.parts);
-  const from = find(edit.from);
-  if (!from) return;
-  if (edit.type === "position-parts") {
-    const membership = positioned(from, edit.placements);
-    return membership && new Map([[from.id, membership]]);
-  }
-  if (edit.type === "remove-part") {
-    const remaining = takePart(from.membership, from.sourceNumber, edit.part);
-    return remaining && new Map([[from.id, remaining]]);
-  }
-  const to = find(edit.to);
+function mapMembership(plate: Plate, membership: PartMembership | undefined) {
+  return membership && new Map([[plate.id, membership]]);
+}
+
+function relocate(from: Plate, to: Plate | undefined, part: PartRef) {
   if (!to || to === from) return;
-  const moved = transferPart(from, to, edit.part);
+  const moved = transferPart(from, to, part);
   return (
     moved &&
     new Map([
@@ -52,4 +43,14 @@ export function editedMembership(plates: readonly Plate[], edit: PartEdit) {
       [to.id, moved.placed],
     ])
   );
+}
+
+export function editedMembership(plates: readonly Plate[], edit: PartEdit) {
+  const find = (key: EditorPlateId) => plates.find(({ id }) => id === key);
+  if (edit.type === "add-parts") return append(find(edit.to), edit.parts);
+  const from = find(edit.from);
+  if (!from) return;
+  if (edit.type === "position-parts") return mapMembership(from, positioned(from, edit.placements));
+  if (edit.type === "remove-part") return mapMembership(from, takePart(from.membership, from.sourceNumber, edit.part));
+  return relocate(from, find(edit.to), edit.part);
 }
