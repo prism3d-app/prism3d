@@ -3,8 +3,8 @@ import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { center } from "../../../../../../shared/web/src/viewport/geometry";
 import type { PlacementScene } from "../../open/model-placement";
 import type { FacePixel, FacePlacement } from "../../placement/face-placement";
-import { plainKey } from "./lay-flat-tool";
 import type { PlacementControls } from "./placement-controls";
+import { plainKey } from "./placement-keys";
 
 type Phase = "aim" | "confirm" | "refused" | undefined;
 const arrows = { ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, -8], ArrowDown: [0, 8] } as const;

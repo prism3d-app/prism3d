@@ -8,7 +8,7 @@ import type { OpenModel } from "../../open/open-model";
 import type { PartRef } from "../../open/part-membership";
 import type { Item } from "../../open/worker-side";
 import { LibraryChoice } from "./library-choice";
-import { PartCopyControls } from "./part-copy-controls";
+import type { PartCopyControls } from "./part-copy-controls";
 import { PartDialog } from "./part-dialog-host";
 import {
   addPartOptions,
@@ -24,8 +24,9 @@ import {
 } from "./part-dialogs";
 import { partLockActions } from "./part-lock-menu";
 import { confirmPlateMove, moveRefusal } from "./part-move-dialog";
-import { PlacementControls } from "./placement-controls";
+import type { PlacementControls } from "./placement-controls";
 import { RowMenu } from "./row-menu";
+import { TurnControls } from "./turn-controls";
 
 type Plate = OpenModel["plates"][number];
 interface Move {
@@ -34,27 +35,9 @@ interface Move {
   readonly stage: StagePartMove;
 }
 
-export function platePartControls(
-  host: HTMLElement,
-  runtime: BrowserRuntime,
-  model: OpenModel,
-  update: () => void,
-  show: (plate: EditorPlateId) => void,
-  menus: RowMenu,
-) {
-  return new PartControls(
-    host,
-    runtime,
-    model,
-    show,
-    new PlacementControls(model.parts.placement, update),
-    new PartCopyControls(update),
-    menus,
-  );
-}
-
 /** Dialog state only. A staged file or unconfirmed move never changes the document. */
 export class PartControls {
+  readonly turn: TurnControls;
   readonly #dialog: PartDialog;
   readonly #library = new LibraryChoice(partFileChoice);
   #loading: AbortController | undefined;
@@ -70,6 +53,7 @@ export class PartControls {
     private readonly menus = new RowMenu(),
   ) {
     this.#dialog = new PartDialog(host, this.close);
+    this.turn = new TurnControls(host, model.parts.placement, placement);
   }
 
   close = () => {
@@ -80,6 +64,7 @@ export class PartControls {
     this.#library.clear();
     this.copying?.clear();
     this.#dialog.close();
+    this.turn.close();
   };
 
   add(plate: Plate | undefined) {
@@ -152,8 +137,10 @@ export class PartControls {
     );
   }
 
-  duplicate(plate: Plate | undefined) {
-    return plate && this.copying?.button(this.placement, plate, this.#dialog, this.close, () => this.#afterEdit(plate));
+  tools(plate: Plate | undefined) {
+    if (!plate) return;
+    const copy = this.copying?.button(this.placement, plate, this.#dialog, this.close, () => this.#afterEdit(plate));
+    return this.placement?.tools(html`${this.turn.button(plate.id)}${copy}`);
   }
 
   row(plate: Plate, part: Item, ref: PartRef) {
@@ -243,6 +230,10 @@ export class PartControls {
           this.copying?.open(session, plate.items, this.#dialog, this.close, () => this.#afterEdit(plate));
         }),
       this.menus.item("Move to another plate…", move && (destinations.length || plate.locked) ? choose : undefined),
+      this.menus.item(
+        "Reduce supports",
+        this.placement?.target(plate.id, ref) && ((opener) => this.turn.open(plate.id, opener, ref)),
+      ),
       ...partLockActions(this.menus, this.model.parts, plate.id, this.placement?.rowSelection(plate.id, ref) ?? [ref]),
       this.menus.item("Remove part", remove, true),
     ];

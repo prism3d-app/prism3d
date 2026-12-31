@@ -58,6 +58,12 @@ Choose **Move**, **Rotate**, or **Scale**. If only one editable part is on the p
 
 Rotate and scale use the center of the whole selection. Scale shows both percentage and resulting dimensions; turn off **Uniform scale** to change one axis. **Reset** restores the placement from when you opened that Rotate or Scale tool. Each confirmed change is one **Undo** step, and changes do not touch the source file.
 
+## Turn parts to reduce supports
+
+Select a part or a group of parts on the active plate, then choose **Reduce supports** or press **Shift+R**. Slicer shows an estimate before changing any placement. **Apply turn** turns the parts with a clear improvement and rests them on the plate without arranging their positions. Locked parts are skipped, and a locked plate is not turned. You can still use **Rotate** by hand.
+
+The estimate compares the amount of downward-facing surface away from the plate. It does not measure support material or check print quality, fit, or clearance. Check the result before slicing. **Cancel** or **Escape** makes no change. **Undo** restores the previous orientations together. The change stays with the open file in this tab and invalidates only the edited plate’s slice result.
+
 ## Lay a face flat
 
 Choose **Lay flat**, then click a flat face on the model. A blue outline shows the selected face if the part can rest on it. Smaller meshes can also show the outline before you click; on dense meshes Slicer checks the face after you click. Orbit or choose another **View** if the face you want is hidden. Confirm **Lay flat**, or choose **Cancel** or press **Escape** to leave the placement unchanged.

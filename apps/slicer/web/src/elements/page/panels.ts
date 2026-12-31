@@ -1,5 +1,6 @@
 import type { ViewportView } from "@prism3d/shared/viewport-view";
 import type { PlacementControls } from "./placement-controls";
+import { plainKey, takesKeys, turnShortcut } from "./placement-keys";
 
 export type Panel = "plates" | "settings";
 
@@ -33,13 +34,8 @@ export class Panels {
   }
 }
 
-function takesKeys(event: KeyboardEvent) {
-  const target = event.target;
-  return target instanceof Element && target.closest("input,textarea,select,[contenteditable],dialog") !== null;
-}
-
 export function panelKey(event: KeyboardEvent): Panel | "both" | undefined {
-  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
+  if (!plainKey(event) || event.repeat) return;
   return takesKeys(event) ? undefined : shortcut(event);
 }
 
@@ -51,7 +47,7 @@ export function plateKeys(
   event: KeyboardEvent,
   placement?: PlacementControls,
 ) {
-  if (placement?.key(event)) return;
+  if (placement && (turnShortcut(page, event) || placement.key(event))) return;
   if (view) usePanelKey(page, view, event);
 }
 

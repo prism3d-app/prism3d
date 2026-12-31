@@ -213,7 +213,7 @@ class Plates {
     const status = html`${warningsFor(model, this.ready)?.shortcut()}${plate ? this.volume.status() : nothing}`;
     return html`
       <div class="slicer-page-editor">
-      <div class="slicer-page-tools" role="group" aria-label="Plate tools">${this.#toggleButton("plates")} ${parts.placement?.tools(parts.duplicate(plate))} ${this.#toggleButton("settings")}</div>
+      <div class="slicer-page-tools" role="group" aria-label="Plate tools">${this.#toggleButton("plates")} ${parts.tools(plate)} ${this.#toggleButton("settings")}</div>
       <div class="slicer-page-workspace" ?data-plates=${this.panels.shows("plates")} ?data-settings=${this.panels.shows("settings")}>
         ${viewport}${this.#lockBadge(plate)}
         ${plate?.items === 0 ? html`<p class="slicer-page-empty-plate">Empty plate</p>` : nothing}
