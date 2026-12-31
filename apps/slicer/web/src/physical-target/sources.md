@@ -61,6 +61,24 @@ geometry or option is inferred, and factory defaults never fill unknown facts.
 This catalog is not a claim that a slicing build is installed or supports a
 particular setup.
 
+## Editor reference: Snapmaker U1
+
+The [editor reference input](reference-volume.ts) is not a catalog row or an
+equipment assignment. It records the qualified stock U1 0.4 mm envelope from
+[OrcaSlicer v2.5.5, commit `3c88cf7`][u1-profile]. Its resolved XY polygon is
+`(0.5, 1)`, `(270.5, 1)`, `(270.5, 271)`, `(0.5, 271)` mm and Z is
+`0–270.05` mm, as checked in the [stock resolver proof][u1-proof]. The inherited
+`bed_exclude_area` in [the toolchanger base][u1-base] is a single `0x0` sentinel,
+not a polygon; there are no fixed XY keep-outs. The [profile inventory][u1-pin]
+pins the machine row and its ancestors by digest. Only geometry facts are copied.
+
+The printable front-left is offset from the plate-local machine origin
+`(0, 0, 0)`. STL has no plate offset. For 3MF, use the same recovered source-plate
+translation as plate preparation and the viewport. Do not derive the validation
+envelope from imported bed dimensions or the preview grid. A different engine
+target with no assigned geometry gets an unknown fit, not the U1 reference as a
+substitute.
+
 ## Maintenance and redistribution
 
 Keep factual dimensions, compatibility and identifiers only. The source
@@ -93,3 +111,7 @@ contracts here.
 [mini-nozzle]: https://us.store.bambulab.com/products/bambu-hotend-a1-a2
 [p1s-nozzle]: https://us.store.bambulab.com/products/bambu-hotend-p1-series
 [nozzles]: https://wiki.bambulab.com/en/filament-acc/acc/nozzles
+[u1-profile]: https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/resources/profiles/Snapmaker/machine/Snapmaker%20U1%20%280.4%20nozzle%29.json
+[u1-base]: https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/resources/profiles/Snapmaker/machine/fdm_toolchanger.json
+[u1-proof]: ../../../service/src/orca/u1_reference.rs
+[u1-pin]: ../../../service/src/orca/stock/u1.sha256

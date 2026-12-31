@@ -33,7 +33,6 @@ export class ServerSlice {
   get screen() {
     return this.plateScreen(this.#results.selected);
   }
-
   get foreground() {
     return this.#sameSession() ? this.#foreground : flow.idle;
   }
@@ -47,7 +46,8 @@ export class ServerSlice {
   }
 
   plateScreen(plate: EditorPlateId | undefined): flow.Screen {
-    return this.#sameSession() ? this.#results.screen(plate, this.#foreground) : flow.idle;
+    if (!this.#sameSession()) return flow.idle;
+    return flow.forProfile(this.#results.screen(plate, this.#foreground), this.choices.selected);
   }
 
   selectPlate(plate: EditorPlateId | undefined) {
@@ -74,7 +74,6 @@ export class ServerSlice {
   resultStatus(plate: EditorPlateId) {
     return this.#sameSession() ? this.#results.status(plate, this.choices.selectedKey) : "incomplete";
   }
-
   completed(): readonly CompletedSlice[];
   completed(plate: EditorPlateId): CompletedSlice | undefined;
   completed(plate?: EditorPlateId): readonly CompletedSlice[] | CompletedSlice | undefined {
@@ -171,6 +170,10 @@ export class ServerSlice {
     const answer = await this.#upload
       .send(screen, operation.signal, (active) => {
         if (!current()) throw new Error("The slice no longer belongs to this session");
+        if (this.choices.selectedKey !== profileKey(screen.profile)) {
+          this.#fail(screen.editorPlate, "profile_changed");
+          throw new Error("The slice profile changed during preparation");
+        }
         this.#foreground = { ...active, status: "tracking" };
         this.#changed();
       })
@@ -186,7 +189,6 @@ export class ServerSlice {
   #fail(editorPlate: EditorPlateId, code: string) {
     this.#finish({ status: "failed", editorPlate, code });
   }
-
   #finish(screen: flow.TerminalScreen) {
     this.#poll.stop();
     this.#foreground = flow.idle;
@@ -195,9 +197,8 @@ export class ServerSlice {
   }
 
   #received(active: flow.Active, job: Job) {
-    if (job.server !== active.profile.server || job.version !== active.profile.version) {
+    if (job.server !== active.profile.server || job.version !== active.profile.version)
       return this.#fail(active.editorPlate, "invalid_reply");
-    }
     const { editorPlate, number, address, profile } = active;
     const screen = { editorPlate, number, address, profile, status: "tracking" as const, job };
     this.#results.accept(active, job);
@@ -238,12 +239,10 @@ export class ServerSlice {
       }
     }
   }
-
   openPreview() {
     const target = this.selectedResult;
     return target && this.#results.openPreview(target);
   }
-
   closePreview() {
     this.#results.preview.close();
   }

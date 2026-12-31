@@ -1,4 +1,5 @@
 import { ArchiveError } from "@prism3d/shared/archive";
+import type { PrintVolume } from "../physical-target/catalog";
 import type { EditorPlateId } from "./editor-document";
 import { label, notice, PAGE, summary } from "./model-summary";
 import type { PartMembership, PartRef } from "./part-membership";
@@ -10,8 +11,9 @@ import { prepareThreeMf } from "./prepare-three-mf";
 import type { PreparedPlate } from "./prepared-plate";
 import { type PlatePreview, previewPlate, type SourceSettings, sourceSettings } from "./preview";
 import { type Model, type Refused, readModel } from "./read-model";
-import { type Occurrence, PartSource } from "./source-parts";
+import { type Occurrence, PartSource, plateOrigin } from "./source-parts";
 import { type LoadedParts, type LoadParts, StagedParts } from "./staged-parts";
+import { projectVolume, unverifiedFit, type VolumeFit } from "./volume-projection";
 
 export type { LoadedParts } from "./staged-parts";
 
@@ -31,6 +33,13 @@ export type ToWorker =
       readonly id: number;
       readonly plate: number | null;
       readonly membership?: PartMembership;
+    }
+  | {
+      readonly type: "fit";
+      readonly id: number;
+      readonly plate: number | null;
+      readonly membership?: PartMembership;
+      readonly volume: PrintVolume;
     }
   | {
       readonly type: "snapshot";
@@ -76,6 +85,7 @@ export type FromWorker =
   | { readonly type: "discard-parts"; readonly id: number }
   | { readonly type: "items"; readonly id: number; readonly rows: readonly Item[] }
   | { readonly type: "preview"; readonly id: number; readonly result: PlatePreview; readonly settings: SourceSettings }
+  | { readonly type: "fit"; readonly id: number; readonly result: VolumeFit }
   | { readonly type: "prepare-plate"; readonly id: number; readonly result: PreparedPlate }
   | { readonly type: "snapshot"; readonly id: number; readonly result: Input | Issue }
   | { readonly type: "warnings"; readonly id: number; readonly rows: readonly Notice[] };
@@ -122,6 +132,7 @@ export class WorkerSide {
       return this.send({ type, id });
     }
     if (type === "preview") return this.#preview(primary, message);
+    if (type === "fit") return this.send({ type, id, result: this.#fit(primary, message) });
     if (type === "prepare-plate" || type === "snapshot") return this.#prepare(model, file, message);
     const { offset } = message;
     if (type === "items") return this.send({ type, id, rows: this.#items(primary, message) });
@@ -134,6 +145,12 @@ export class WorkerSide {
 
   #projection(primary: PartSource, plate: number | null, membership: PartMembership) {
     return projectParts(primary, plate, membership, (ref) => this.#source(ref.source)?.resolve(ref));
+  }
+
+  #fit(primary: PartSource, { plate, membership, volume }: Extract<ToWorker, { type: "fit" }>) {
+    if (!plateOrigin(primary.model, plate)) return unverifiedFit;
+    const parts = membership === undefined ? primary.on(plate) : this.#projection(primary, plate, membership);
+    return parts ? projectVolume(parts, volume) : unverifiedFit;
   }
 
   #items(primary: PartSource, { plate, offset, membership }: Extract<ToWorker, { type: "items" }>) {

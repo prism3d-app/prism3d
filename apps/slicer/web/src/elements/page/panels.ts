@@ -1,3 +1,4 @@
+import type { ViewportView } from "@prism3d/shared/viewport-view";
 import type { PlacementControls } from "./placement-controls";
 
 export type Panel = "plates" | "settings";
@@ -55,6 +56,25 @@ export function plateKeys(
 }
 
 const panelTargets = { plates: ".slicer-page-panel", settings: ".slicer-page-settings" };
+
+export function viewportInsets(view: ViewportView | undefined, area: HTMLElement | undefined) {
+  if (!view || !area) return;
+  const box = area.getBoundingClientRect();
+  const plates = area.querySelector(panelTargets.plates)?.getBoundingClientRect();
+  const left = plates ? Math.max(0, plates.right - box.left) : 0;
+  const side = rightPanel(area, box);
+  const right = side ? Math.max(0, box.right - side.left) : 0;
+  if (left !== view.insets.left || right !== view.insets.right) view.insets = { left, right };
+}
+
+function rightPanel(area: HTMLElement, box: DOMRect) {
+  const copy = area
+    .closest("slicer-page")
+    ?.querySelector("dialog[open]:has([data-copy-parts])")
+    ?.getBoundingClientRect();
+  if (copy && copy.left >= box.left + box.width / 2) return copy;
+  return area.querySelector(panelTargets.settings)?.getBoundingClientRect();
+}
 
 function focusPanel(page: HTMLElement, panel: Panel) {
   page.querySelector<HTMLElement>(`[data-panel="${panel}"]`)?.focus();

@@ -1,10 +1,10 @@
 export type PrinterModelId = string;
 export type SurfaceId = string;
 export type NozzleDiameterMicrons = number;
-type PointMm = readonly [x: number, y: number];
-type PolygonMm = readonly [PointMm, PointMm, PointMm, ...PointMm[]];
+export type PointMm = readonly [x: number, y: number];
+export type PolygonMm = readonly [PointMm, PointMm, PointMm, ...PointMm[]];
 
-interface PrintVolume {
+export interface PrintVolume {
   // Coordinates are relative to the model's machine (0, 0), not a centered viewport.
   readonly outlineMm: PolygonMm;
   /** Empty means the stock envelope has no fixed XY keep-outs. */

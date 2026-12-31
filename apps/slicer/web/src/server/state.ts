@@ -1,5 +1,6 @@
 import type { EditorPlateId } from "../open/editor-document";
 import type { JobAddress } from "./api";
+import { profileVolume } from "./choices";
 import { type Job, jobInProgress, type Profile } from "./wire";
 
 export type Draft = { readonly editorPlate: EditorPlateId; readonly number: number; readonly profile: Profile };
@@ -14,6 +15,13 @@ export type Screen =
 
 export const idle: Screen = { status: "idle" };
 export type TerminalScreen = Exclude<Screen, { status: "idle" | "confirm" | "preparing" }>;
+
+export function forProfile(screen: Screen, profile: Profile | undefined): Screen {
+  if (screen.status === "failed" && screen.code === "outside-volume" && (!profile || !profileVolume(profile))) {
+    return idle;
+  }
+  return screen;
+}
 
 export function tracking(screen: Screen, address: JobAddress) {
   return screen.status === "tracking" && screen.address === address ? screen : undefined;

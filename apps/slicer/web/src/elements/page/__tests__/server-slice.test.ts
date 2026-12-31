@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { fireEvent, screen, within } from "@testing-library/dom";
+import { ModelReader } from "../../../open/model-reader";
+import { serverSliceFor } from "../../../server/open-slice";
 import type { Profile } from "../../../server/wire";
 import {
   attempt,
@@ -219,6 +221,25 @@ test.each(["unsupported", "too-large"] as const)(
     expect(uploads()).toEqual([]);
   },
 );
+
+test("server consent still refuses a known outside occurrence if Slice is invoked directly", async () => {
+  const stock: Profile = { ...offer, target: { maker: "other", model: "Snapmaker U1", nozzle_microns: 400 } };
+  const { page, runtime, uploads } = await open([stock], undefined, false, undefined, {
+    unverified: false,
+    outside: [{ part: { source: 0, plate: 1, index: 0 }, name: "Fixture" }],
+  });
+  expect(slice().hasAttribute("disabled")).toBe(true);
+  // Bypass the disabled button to exercise the real preparation boundary.
+  const model = new ModelReader(runtime.openWork).current;
+  if (!model) throw new Error("Expected the open model");
+  serverSliceFor(runtime, model).confirm("plate1");
+  await page.updateComplete;
+  fireEvent.click(consent());
+  const alert = await serverPanel().findByRole("alert");
+  expect(alert.getAttribute("data-error")).toBe("outside-volume");
+  expect(within(alert).getByText(/Move the parts inside/)).toBeDefined();
+  expect(uploads()).toEqual([]);
+});
 
 test.each([
   { code: "unavailable", status: 422, reason: "version_changed" },

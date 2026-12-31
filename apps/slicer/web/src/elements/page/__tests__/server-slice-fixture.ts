@@ -7,6 +7,7 @@ import { fireEvent, screen } from "@testing-library/dom";
 import { fakeApi, resetFakeApi } from "../../../../../../../shared/web/__tests__/fake-api";
 import { ModelReader } from "../../../open/model-reader";
 import type { PreparedPlate } from "../../../open/prepared-plate";
+import type { VolumeFit } from "../../../open/volume-projection";
 import type { FromWorker, Ready, ToWorker } from "../../../open/worker-side";
 import type { Format, Profile } from "../../../server/wire";
 import { parseToolpath } from "../../../toolpath/parse";
@@ -96,7 +97,7 @@ const twoPlates: Ready["plates"] = [
   { number: 2, name: "Lid", items: 0, outside: 0 },
 ];
 
-function useWorkers(plates = twoPlates) {
+function useWorkers(plates: Ready["plates"], fit: VolumeFit) {
   const { Worker } = globalThis;
   const requested = Promise.withResolvers<number>();
   const prepared = Promise.withResolvers<PreparedPlate>();
@@ -110,6 +111,7 @@ function useWorkers(plates = twoPlates) {
       };
     }
     if (message.type === "items") return { type: "items", id: message.id, rows: [] };
+    if (message.type === "fit") return { type: "fit", id: message.id, result: fit };
     if (message.type === "warnings") return { type: "warnings", id: message.id, rows: [] };
     return {
       type: "opened",
@@ -175,8 +177,9 @@ export async function open(
   saved?: SavedRevision,
   projects = Boolean(saved),
   plates = twoPlates,
+  fit: VolumeFit = { outside: [], unverified: false },
 ) {
-  const worker = useWorkers(plates);
+  const worker = useWorkers(plates, fit);
   const submitted = Promise.withResolvers<ReturnType<typeof readPlan>>();
   const uploadReply = Promise.withResolvers<ReturnType<typeof job> | { status: number; body: unknown }>();
   const http = fakeApi({

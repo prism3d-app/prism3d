@@ -5,18 +5,19 @@ import type { OpenModel } from "../../open/open-model";
 import { changedMembership, type PartMembership, samePartRows } from "../../open/part-membership";
 import type { PlatePreview, SourceSettings } from "../../open/preview";
 import type { Item, Notice, Ready } from "../../open/worker-side";
+import { profileVolume } from "../../server/choices";
 import type { ServerSlice } from "../../server/slice";
-import { notes, partCount } from "./notices";
+import { notes } from "./notices";
 import { warningsFor } from "./open-warnings";
 import { type Panel, Panels } from "./panels";
 import type { PartControls } from "./part-controls";
-import { partLockBadge, partRows, plateDropHandlers } from "./part-row";
+import { partLockBadge, partRows, plateDropHandlers, platePartList, plateRowHeading, plateStatus } from "./part-row";
 import type { PlateCommands } from "./plate-commands";
 import { serverPanel, sliceStatus } from "./server-slice";
 import { sourceSettings } from "./source-settings";
+import { PlateVolumeFeedback } from "./volume-feedback";
 
 type Plate = OpenModel["plates"][number];
-const numberOf = (plate: Plate) => String(plate.number).padStart(2, "0");
 
 // Keep the selection and dismissals with this browser copy, not with the page or the file name.
 const views = new WeakMap<OpenModel, Plates>();
@@ -39,6 +40,8 @@ class Plates {
   #readingParts = false;
   #readingNotes = false;
   #preview: PlatePreview | undefined;
+  #previewMembership: PartMembership | undefined;
+  readonly volume = new PlateVolumeFeedback();
   #settings: SourceSettings | undefined;
   #readingPreview = false;
   readonly panels = new Panels();
@@ -62,7 +65,7 @@ class Plates {
   select = (plate: EditorPlateId | undefined) => {
     const membership = plate && this.model.parts.membership(plate);
     const samePlate = this.#selected === plate;
-    if (samePlate && this.#membership === membership) return;
+    if (samePlate && this.#membership === membership) return this.syncVolume();
     const sameRows = samePlate && samePartRows(this.#membership, membership);
     if (!sameRows) this.#parts = [];
     else if (this.#readingParts) this.#parts = this.#parts.slice();
@@ -71,15 +74,20 @@ class Plates {
     this.#readingParts = false;
     if (!samePlate) {
       this.#preview = this.#settings = undefined;
+      this.#previewMembership = undefined;
       this.server?.selectPlate(plate);
     }
     void this.#readPreview();
+    this.syncVolume();
     void this.#moreParts();
     this.update?.();
   };
 
   get preview() {
     return this.#preview;
+  }
+  get outsideForPreview() {
+    return this.#previewMembership === this.#membership ? this.volume.outside : undefined;
   }
   get selected() {
     return this.model.plates.find(({ id }) => id === this.#selected);
@@ -107,7 +115,14 @@ class Plates {
     if (!answer) return;
     this.#settings = answer.settings;
     this.#preview = answer.result;
+    this.#previewMembership = membership;
     this.update?.();
+  }
+
+  syncVolume() {
+    const plate = this.#selected;
+    const check = plate && this.model.parts.volume.check(plate, profileVolume(this.server?.choices.selected));
+    this.volume.sync(check, () => this.update?.());
   }
 
   toggle(panel: Panel | "both") {
@@ -142,36 +157,26 @@ class Plates {
 
   #plate(plate: Plate, options: TemplateResult, parts: PartControls) {
     const selected = this.#selected === plate.id;
-    const label = plate.name ? `Plate ${numberOf(plate)} ${plate.name}` : `Plate ${numberOf(plate)}`;
     const { over, drop } = plateDropHandlers(parts, plate.id);
     return html`
       <div class="slicer-page-plate-row" @dragover=${over} @drop=${drop}>
-      <button type="button" class="slicer-page-plate" aria-pressed=${selected}
-        aria-label=${label} aria-describedby=${plate.locked ? `${plate.id}-lock` : nothing}
-        @click=${() => this.select(plate.id)}>
-        <span>${plate.name ? `${numberOf(plate)}　${plate.name}` : `Plate ${numberOf(plate)}`}</span>
-        <span class="slicer-page-caption" id=${plate.locked ? `${plate.id}-lock` : nothing}>${plate.locked ? "Locked" : plate.items}</span>
-        <span class="slicer-page-caption">${sliceStatus(this.server, plate.id)}</span>
-      </button>${options}</div>
+      ${plateRowHeading(plate, selected, () => this.select(plate.id), sliceStatus(this.server, plate.id))}${options}</div>
       ${selected ? this.#list(plate, parts) : nothing}`;
   }
 
   #list(plate: Plate, parts: PartControls) {
-    return html`
-      <ul class="slicer-page-parts" aria-label="Parts on plate ${numberOf(plate)}" aria-busy=${this.#readingParts}>
-        ${partRows(this.#parts, plate, parts, this.model.parts.lockedParts(plate.id), warningsFor(this.model, this.ready)?.open)}
-      </ul>
-      ${
-        this.#parts.length < plate.items && !this.#readingParts
-          ? html`<button type="button" data-action="text" @click=${this.#moreParts}>Show more parts</button>`
-          : nothing
-      }`;
+    const locks = this.model.parts.lockedParts(plate.id);
+    const review = warningsFor(this.model, this.ready)?.open;
+    const rows = partRows(this.#parts, plate, parts, locks, review, this.volume.outside);
+    const more = this.#parts.length < plate.items && !this.#readingParts ? this.#moreParts : undefined;
+    return platePartList({ plate, rows, reading: this.#readingParts, more });
   }
 
   #dismissNotes = () => {
     this.#dismissedNotes = true;
     this.update?.();
   };
+
   #toggleButton(panel: Panel) {
     const shown = this.panels.shows(panel);
     return html`<button type="button" class="chip" data-panel=${panel} aria-expanded=${shown}
@@ -194,6 +199,7 @@ class Plates {
       }
     </div>`;
   }
+
   render(
     viewport: TemplateResult,
     download: TemplateResult | typeof nothing,
@@ -204,6 +210,7 @@ class Plates {
     const { selected: plate, model } = this;
     const saved = model.library?.saved;
     const plates = model.plates;
+    const status = html`${warningsFor(model, this.ready)?.shortcut()}${plate ? this.volume.status() : nothing}`;
     return html`
       <div class="slicer-page-editor">
       <div class="slicer-page-tools" role="group" aria-label="Plate tools">${this.#toggleButton("plates")} ${parts.placement?.tools(parts.duplicate(plate))} ${this.#toggleButton("settings")}</div>
@@ -237,14 +244,6 @@ class Plates {
         ${serverPanel(this.server, plate, download, plates)}
       </div>
       </div>
-      <footer class="slicer-page-status">
-        ${
-          plate
-            ? html`<span>Plate ${numberOf(plate)} ${plate.name ? ` / ${plate.name}` : nothing}</span>
-          <span class="slicer-page-caption">${partCount(plate.items)}</span>`
-            : nothing
-        }
-        <span class="slicer-page-caption slicer-page-lay-flat-status" aria-live="polite">${parts.placement?.lay.status}</span><span class="slicer-page-caption">${this.ready.format.toUpperCase()} · This browser</span>${warningsFor(model, this.ready)?.shortcut()}
-      </footer>`;
+      ${plateStatus(plate, this.ready.format, parts.placement?.lay.status, status)}`;
   }
 }

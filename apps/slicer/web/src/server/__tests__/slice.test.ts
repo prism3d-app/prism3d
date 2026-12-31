@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { BrowserRuntime, type FetchApi } from "@prism3d/shared/runtime";
 import { waitFor } from "@testing-library/dom";
+import { referenceVolume } from "../../physical-target/reference-volume";
 import { ServerSlice } from "../slice";
 import type { Profile } from "../wire";
 
@@ -42,12 +43,13 @@ function fixture(
     file: new Blob(["plate"]),
     encoding: "stl",
   }),
+  offers = [offer],
 ) {
   const runtime = new BrowserRuntime({
     ingressPath: "/workshop",
     installed: [{ id: "slicer", apiBase: "/api/slicer/" }],
     fetch: (url, init) =>
-      url === "/workshop/api/slicer/profiles" ? Promise.resolve(Response.json([offer])) : request(url, init),
+      url === "/workshop/api/slicer/profiles" ? Promise.resolve(Response.json(offers)) : request(url, init),
   });
   runtime.setSession({ epoch: 1, access: { role: "user", profile: "maker", version: 0, printer_ids: null } });
   const slice = new ServerSlice(runtime, {
@@ -63,6 +65,41 @@ function fixture(
   slice.attach(() => undefined);
   return { runtime, slice };
 }
+
+test("outside-volume admission refuses a direct start for one plate before any upload", async () => {
+  const stock: Profile = { ...offer, target: { ...offer.target, model: "Snapmaker U1" } };
+  const uploads: string[] = [];
+  const { slice } = fixture(
+    async (_, init) => {
+      const address = posted(init);
+      uploads.push(address.plate);
+      return status(address, "cancelled");
+    },
+    async (plate, _signal, volume) => {
+      if (plate === "plate1" && volume === referenceVolume) return { status: "outside-volume" };
+      return { status: "ready", encoding: "stl", file: new Blob(["prepared"]) };
+    },
+    [stock, offer],
+  );
+  try {
+    await waitFor(() => expect(slice.choices.entries).toHaveLength(2));
+    slice.choose(0);
+    slice.confirm("plate1");
+    await slice.start("plate1");
+    expect(slice.screen).toMatchObject({ status: "failed", code: "outside-volume" });
+    expect(uploads).toEqual([]);
+
+    slice.selectPlate("plate2");
+    slice.confirm("plate2");
+    await slice.start("plate2");
+    expect(uploads).toHaveLength(1);
+    slice.selectPlate("plate1");
+    slice.choose(1);
+    expect(slice.screen).toEqual({ status: "idle" });
+  } finally {
+    slice.detach();
+  }
+});
 
 test("if plate preparation refuses, the user sees the refusal without sending the original", async () => {
   const requests: string[] = [];
@@ -109,6 +146,31 @@ test("a session change while preparing cannot send the previous session's plate"
     await start;
     expect(slice.screen.status).toBe("idle");
     expect(methods).toEqual([]);
+  } finally {
+    slice.detach();
+  }
+});
+
+test("a qualification refresh while preparing cannot submit the old profile", async () => {
+  const preparation =
+    Promise.withResolvers<Awaited<ReturnType<ConstructorParameters<typeof ServerSlice>[1]["preparePlate"]>>>();
+  const writes: string[] = [];
+  const { slice } = fixture(
+    async (url) => {
+      writes.push(url);
+      return new Response(null, { status: 500 });
+    },
+    () => preparation.promise,
+  );
+  try {
+    await waitFor(() => expect(slice.choices.selected).toEqual(offer));
+    slice.confirm("plate1");
+    const start = slice.start("plate1");
+    slice.choices.replace([{ ...offer, version: "fixture+new" }]);
+    preparation.resolve({ status: "ready", file: new Blob(["prepared"]), encoding: "stl" });
+    await start;
+    expect(slice.screen).toMatchObject({ status: "failed", code: "profile_changed" });
+    expect(writes).toEqual([]);
   } finally {
     slice.detach();
   }
