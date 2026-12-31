@@ -6,7 +6,10 @@ import type { PartSource } from "./source-parts";
 type SourceRecord = { original: number; items: ReadonlyMap<number, number> };
 
 export function credit(source: PartSource) {
-  return source.model.format === "3mf" ? retainedMetadata(source.model.project) : [];
+  const { model } = source;
+  if (model.format === "3mf") return retainedMetadata(model.project);
+  if (model.format === "step" && model.authors) return [["Designer", model.authors] as const];
+  return [];
 }
 
 /** Retain inert source credit on resaves, even when a plate is now empty. */

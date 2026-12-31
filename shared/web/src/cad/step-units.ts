@@ -1,3 +1,5 @@
+import { stepStatements } from "./step-text";
+
 const prefixes: Readonly<Record<string, string>> = {
   $: "m",
   ".KILO.": "km",
@@ -8,34 +10,10 @@ const prefixes: Readonly<Record<string, string>> = {
   ".NANO.": "nm",
 };
 
-// Part 21 permits comments and quoted strings (with doubled apostrophes) between
-// statement separators. Do not read unit-looking text inside either as an entity.
-function* statements(text: string) {
-  const delimiters = /\/\*|'|;/g;
-  let start = 0;
-  let beforeComment = "";
-  for (let token = delimiters.exec(text); token; token = delimiters.exec(text)) {
-    if (token[0] === ";") {
-      yield beforeComment + text.slice(start, token.index);
-      start = delimiters.lastIndex;
-      beforeComment = "";
-      continue;
-    }
-    const close = token[0] === "'" ? "'" : "*/";
-    const end = text.indexOf(close, delimiters.lastIndex);
-    if (end < 0) return;
-    delimiters.lastIndex = end + close.length;
-    if (close === "*/") {
-      beforeComment += `${text.slice(start, token.index)} `;
-      start = delimiters.lastIndex;
-    }
-  }
-}
-
 function lengthContexts(text: string) {
   const inContext = new Set<string>();
   const lengths = new Map<string, string>();
-  for (const statement of statements(text)) {
+  for (const statement of stepStatements(text)) {
     const entity = /^\s*#(\d+)\s*=\s*\(/.exec(statement);
     const id = entity?.[1];
     if (!id) continue;

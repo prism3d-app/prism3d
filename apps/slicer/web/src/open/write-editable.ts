@@ -5,9 +5,10 @@ import { EDITABLE_PLATES, type SavedPlate } from "../import/editable-manifest";
 import { readPlates } from "../import/plates";
 import { projectParts, type Warning } from "../import/settings";
 import { composePlacement } from "../placement/affine";
-import { auditSource, PRUSA_PAINT, paintVersions, type WriteLoss } from "./editable-audit";
+import { PRUSA_PAINT, paintVersions, type WriteLoss } from "./editable-audit";
 import { credit, EditableOrigins } from "./editable-origins";
 import { EditablePackage, type Leaf } from "./editable-package";
+import { auditSource } from "./editable-source-audit";
 import type { DocumentSnapshot, Plate } from "./editor-document";
 import { partKey } from "./part-placements";
 import { projectParts as placedParts } from "./part-projection";
@@ -17,12 +18,14 @@ import { type Occurrence, type PartSource, plateOrigin } from "./source-parts";
 
 export type WriteResult =
   | { readonly status: "ready"; readonly file: Blob }
-  | { readonly status: "review"; readonly losses: readonly WriteLoss[] }
+  | { readonly status: "converted"; readonly file: Blob; readonly losses: readonly WriteLoss[] }
+  | { readonly status: "review"; readonly losses: readonly WriteLoss[]; readonly canSave: boolean }
   | { readonly status: "stale" | "cancelled" | "too-large" | "unavailable" };
 
 export interface WriteDocument {
   readonly document: DocumentSnapshot;
   readonly revisions: readonly (readonly [number, RevisionSelection])[];
+  readonly approved?: readonly WriteLoss[];
 }
 
 type SourceAt = (id: number) => PartSource | undefined;
@@ -31,17 +34,30 @@ const maxLosses = 256;
 
 function lossReport() {
   const rows = new Map<string, WriteLoss>();
+  let blocked = false;
+  const record = (source: string, path: string, detail: string) => {
+    const row = { source: source.slice(0, 4096), path, detail: detail.slice(0, 4096) };
+    const key = JSON.stringify(row);
+    if (rows.size >= maxLosses && !rows.has(key)) throw new ArchiveError("too-large");
+    rows.set(key, row);
+  };
+  const source = (name: string) => (path: string, detail: string) => {
+    blocked = true;
+    record(name, path, detail);
+  };
   return {
-    rows: () =>
-      Array.from(rows.values()).sort(
+    review() {
+      if (!rows.size) return;
+      const losses = Array.from(rows.values()).sort(
         (a, b) => order(a.source, b.source) || order(a.path, b.path) || order(a.detail, b.detail),
-      ),
-    source: (source: string) => (path: string, detail: string) => {
-      const row = { source: source.slice(0, 4096), path, detail: detail.slice(0, 4096) };
-      const key = JSON.stringify(row);
-      if (rows.size >= maxLosses && !rows.has(key)) throw new ArchiveError("too-large");
-      rows.set(key, row);
+      );
+      return { status: "review", canSave: !blocked, losses } as const;
     },
+    source,
+    audit: (name: string) => ({
+      block: source(name),
+      omit: (path: string, detail: string) => record(name, path, detail),
+    }),
   };
 }
 
@@ -171,35 +187,42 @@ function auditPlans(document: DocumentSnapshot, loss: (path: string, detail: str
   }
 }
 
-async function verifySaved(file: Blob, source: string): Promise<WriteResult> {
+async function verifySaved(file: Blob, source: string, losses: readonly WriteLoss[] | undefined): Promise<WriteResult> {
   const reread = await readPlates(file);
   if (reread.status === "too-large") return { status: "too-large" };
   if (reread.status !== "ready" || reread.warnings.length)
-    return { status: "review", losses: [{ source, path: "", detail: "Generated 3MF did not reopen cleanly" }] };
-  return { status: "ready", file };
+    return {
+      status: "review",
+      canSave: false,
+      losses: [{ source, path: "", detail: "Generated 3MF did not reopen cleanly" }],
+    };
+  return losses ? { status: "converted", file, losses } : { status: "ready", file };
 }
 
 async function buildEditable(
   primary: PartSource,
   sources: Map<number, PartSource>,
-  { document, revisions }: WriteDocument,
+  { document, revisions, approved }: WriteDocument,
 ): Promise<WriteResult> {
   const loss = lossReport();
-  for (const source of sources.values()) await auditSource(source, loss.source(source.name));
+  for (const source of sources.values()) await auditSource(source, loss.audit(source.name));
   auditPlans(document, loss.source(primary.name));
   const versions = style(sources.values(), loss);
   const projected = projection(primary, document, (id) => sources.get(id), loss);
-  if (loss.rows().length) return { status: "review", losses: loss.rows() };
+  const review = loss.review();
+  if (review && (!review.canSave || JSON.stringify(review.losses) !== JSON.stringify(approved))) return review;
+  if (approved && !review) return { status: "stale" };
   const author = new EditableOrigins(sources.values(), new Map(revisions));
   const write = new EditablePackage([...credit(primary), ...versions]);
   const plates = projected.map((plate) => placements(plate, sources, write, author, loss));
-  if (loss.rows().length) return { status: "review", losses: loss.rows() };
+  const unsupported = loss.review();
+  if (unsupported && !unsupported.canSave) return unsupported;
   const { nextPlate, nextCopy } = document;
   const file = await write.finish(
     { version: 1, nextPlate, nextCopy, plates, origins: author.entries },
     originalProfile(primary),
   );
-  return verifySaved(file, primary.name);
+  return verifySaved(file, primary.name, review?.losses);
 }
 
 export async function writeEditable(

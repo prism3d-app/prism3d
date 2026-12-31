@@ -1,5 +1,6 @@
 import { readStepExchange, type StepLimits, startKernel } from "@prism3d/shared/cad/kernel";
 import type { Mesh } from "@prism3d/shared/cad/result";
+import { stepAuthors } from "@prism3d/shared/cad/step-text";
 import type { OcctKernel, ShapeHandle } from "occt-wasm";
 import { stepMesh } from "./step-mesh";
 
@@ -27,6 +28,7 @@ type StepModel =
       readonly model: {
         readonly format: "step";
         readonly group: "file";
+        readonly authors?: string;
         readonly bodies: readonly Body[];
         readonly warnings: readonly Notice[];
       };
@@ -79,6 +81,8 @@ export function readStep(file: Blob, load = start, limits: Limits = {}) {
         return true;
       },
     });
-    return status === "ready" ? { status, model: { format: "step", group: "file", bodies, warnings } } : { status };
+    if (status !== "ready") return { status };
+    const authors = stepAuthors(exchange.source);
+    return { status, model: { format: "step", group: "file", bodies, warnings, ...(authors && { authors }) } };
   });
 }

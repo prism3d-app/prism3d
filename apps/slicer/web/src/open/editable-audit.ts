@@ -3,7 +3,6 @@ import { expandedName, type QualifiedTag, xmlReader } from "@prism3d/shared/mode
 import { EDITABLE_KEY } from "../import/editable-manifest";
 import type { Project } from "../import/plates";
 import { CORE } from "./plain-three-mf";
-import { hasMaterialHeader } from "./prepare-stl";
 import type { PartSource } from "./source-parts";
 
 export const EDITABLE_XML_BYTES = 32 * 1024 * 1024;
@@ -47,6 +46,7 @@ const attributes: ReadonlyMap<string, readonly string[]> = new Map([
 
 export type WriteLoss = { readonly source: string; readonly path: string; readonly detail: string };
 type RecordLoss = (path: string, detail: string) => void;
+export type Audit = { readonly block: RecordLoss; readonly omit: RecordLoss };
 
 function paintAttribute(uri: string, local: string) {
   if (uri === "" && paint.has(local)) return local;
@@ -138,14 +138,16 @@ const jsonProfile = "metadata/project_settings.config";
 const iniProfile = "metadata/slic3r_pe.config";
 const OPC_RELATIONSHIPS = "http://schemas.openxmlformats.org/package/2006/relationships";
 const MODEL_RELATION = "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel";
+const THUMBNAIL_RELATION = "http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail";
 
-async function auditRelationships(archive: Archive, key: string, loss: RecordLoss) {
+async function auditRelationships(archive: Archive, key: string, { block, omit }: Audit) {
   const bytes = await archive.read(key, 1024 * 1024);
   const reader = xmlReader(key, {
     open(tag, depth) {
       if (depth !== 2 || tag.uri !== OPC_RELATIONSHIPS) return;
       const link = tag.attributes["Type"]?.value;
-      if (link !== MODEL_RELATION) loss(key, `Additional relationship: ${link ?? ""}`);
+      if (link === THUMBNAIL_RELATION) omit(key, "Thumbnail relationship");
+      else if (link !== MODEL_RELATION) block(key, `Additional relationship: ${link ?? ""}`);
     },
   });
   reader.write(bytes);
@@ -203,37 +205,28 @@ function keptSidecar(key: string, primary: boolean) {
   return packageParts.has(key) || (primary && [jsonProfile, iniProfile].includes(key));
 }
 
-function auditSidecars(project: Project, primary: boolean, loss: RecordLoss) {
+function auditSidecars(project: Project, primary: boolean, { block, omit }: Audit) {
   const { model, metadata: sidecars, paths } = project.source;
   for (const [key, path] of paths) {
     if (key === model || keptSidecar(key, primary)) continue;
     const part = sidecars.get(key);
-    if (key === tablePath && part && !project.editable) auditLayout(path, part.bytes, loss);
-    else loss(path, "package entry");
+    if (key === tablePath && part && !project.editable) auditLayout(path, part.bytes, block);
+    else if (/^metadata\/(plate_[0-9]+|thumbnail)\.png$/.test(key)) omit(path, "Thumbnail image");
+    else if (/^metadata\/plate_[0-9]+\.(gcode|bgcode)$/.test(key)) omit(path, "Previously sliced toolpath");
+    else block(path, "package entry");
   }
 }
 
-async function auditPackage(source: PartSource, project: Project, loss: RecordLoss) {
+export async function auditThreeMf(source: PartSource, project: Project, audit: Audit) {
   const { model, documents, paths } = project.source;
-  if (documents.size !== 1) loss("", "3MF Production or additional model documents");
-  auditSidecars(project, source.id === 0, loss);
+  if (documents.size !== 1) audit.block("", "3MF Production or additional model documents");
+  auditSidecars(project, source.id === 0, audit);
   const path = paths.get(model);
   if (!path) throw new ArchiveError("damaged");
   const document = documents.get(model);
-  if (document && documents.size === 1) auditDefinitions(document, loss);
+  if (document && documents.size === 1) auditDefinitions(document, audit.block);
   const archive = await Archive.open(source.file, { entries: 2048, bytes: 512 * 1024 * 1024, allowFolders: true });
   const root = paths.get("_rels/.rels");
-  if (root) await auditRelationships(archive, root, loss);
-  await auditModel(archive, path, loss);
-}
-
-export async function auditSource(source: PartSource, loss: RecordLoss) {
-  const model = source.model;
-  for (const warning of model.warnings) {
-    loss("path" in warning ? warning.path : "", JSON.stringify(warning));
-  }
-  if (model.format === "3mf") await auditPackage(source, model.project, loss);
-  if (model.format === "stl" && (await hasMaterialHeader(source.file))) loss("", "STL material header");
-  if (model.format === "cad" || model.format === "step")
-    loss("", "Parametric source cannot be preserved as editable 3MF");
+  if (root) await auditRelationships(archive, root, audit);
+  await auditModel(archive, path, audit.block);
 }

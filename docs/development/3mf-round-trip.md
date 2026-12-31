@@ -399,22 +399,30 @@ authority. Bad versions, invalid counts or references, and incomplete or
 duplicate bindings refuse the open. The saved document opens as the clean
 baseline without undo, redo, or slice results.
 
-The first writer supports plain STL meshes and compatible, single-model Core
+The writer supports plain STL meshes and compatible, single-model Core
 3MF, including a layout-only Bambu/Orca plate table when the original plate
 origins can be resolved. It preserves supported face paint, a primary inert
 project profile and app plan choices, material/layer edits and
 machine/process/filament overrides. It does not treat those profiles as
 validated slice inputs. Per-part overrides still need index rebinding.
 
-Parts, paint, object data, or members that cannot be represented are not
-silently omitted. The writer returns deterministic `review` entries and no
-file for unsupported content, including attachments/thumbnails or toolpaths,
-unknown model attributes, nested or cross-document components, unplaced
-definitions, mixed paint versions, external object/volume settings, staged
-source profiles, unverified origins and parametric STEP/CAD sources. The
-original bytes are unchanged. STL's stored normals are not used in the
-mesh representation. Known legacy slicer project metadata remains readable
-even when this writer cannot save the file.
+STEP and CAD conversion uses the same placed meshes as the editor, including
+each solid or saved CAD body. It keeps the source file name, the exact Library
+revision when known, and plain-text STEP header authors when available. It does
+not save parametric solids, CAD history, STEP assembly structure or other STEP
+exchange metadata. The original bytes are unchanged.
+
+The writer returns deterministic `review` entries without writing a file.
+The caller can confirm known omissions: STEP/CAD conversion, ignored STEP
+surfaces or wire geometry, STL material data, and recognized plate thumbnails
+or finished toolpaths. Confirmation is bound to the reviewed document and its
+source access. The worker checks the complete list again and returns
+`converted` with the omissions, not `ready` (which means no reported loss).
+Unknown extensions, object data, nested or cross-document components, mixed
+paint versions, unplaced definitions, unverified origins and unresolved geometry
+remain refusals even after confirmation. STL's stored normals are not used
+in the mesh representation. Legacy slicer project metadata may remain readable
+even when the writer cannot save the file.
 
 The writer uses the same worker slot as plate preparation and caps output at
 256 plates, 250,000 distinct vertices and 250,000 distinct faces,

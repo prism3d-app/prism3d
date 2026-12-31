@@ -56,7 +56,7 @@ function input() {
   });
 }
 
-function stl(faces = 1, header = "") {
+function stl(faces = 1, header = "", attributes = 0) {
   const buffer = new ArrayBuffer(84 + 50 * faces);
   const view = new DataView(buffer);
   new Uint8Array(buffer).set(text.encode(header));
@@ -64,6 +64,7 @@ function stl(faces = 1, header = "") {
   for (let i = 0; i < faces; i++) {
     view.setFloat32(108 + 50 * i, 1, true);
     view.setFloat32(124 + 50 * i, 1, true);
+    view.setUint16(132 + 50 * i, attributes, true);
   }
   return new File([buffer], "Bracket.stl");
 }
@@ -270,20 +271,28 @@ test("all-empty output stays editable, without adding a dummy mesh", async () =>
 
 test("refuses unknown data deterministically without returning an archive", async () => {
   const raw = `<resources>${triangle.replace('name="Square &amp; leg"', 'name="Square" partnumber="Private"')}</resources><build><item objectid="7"/></build>`;
-  const file = await packageOf(raw, { "Metadata/unknown.bin": "opaque" });
+  const file = await packageOf(raw, {
+    "Metadata/unknown.bin": "opaque",
+    "Metadata/plate_1.gcode": "G1 X3",
+  });
   const { send, editor } = await side(file);
-  const result = await send({ type: "write-editable", id: 1, document: editor.snapshot(), revisions: [] });
+  const request = { type: "write-editable", id: 1, document: editor.snapshot(), revisions: [] } as const;
+  const result = await send(request);
   expect(result).toEqual({
     type: "write-editable",
     id: 1,
     result: {
       status: "review",
+      canSave: false,
       losses: [
         { source: "model.3mf", path: modelPath, detail: "object:partnumber" },
+        { source: "model.3mf", path: "Metadata/plate_1.gcode", detail: "Previously sliced toolpath" },
         { source: "model.3mf", path: "Metadata/unknown.bin", detail: "package entry" },
       ],
     },
   });
+  if (result.type !== "write-editable" || result.result.status !== "review") throw new Error(JSON.stringify(result));
+  expect(await send({ ...request, approved: result.result.losses })).toEqual(result);
 });
 
 test("only an explicit, fully bound and supported manifest can change imported plate identity", async () => {
@@ -489,19 +498,65 @@ test("an unverified source bed or unresolved membership does not produce substit
   });
 });
 
-test("file-size checks refuse before expanding oversize mesh XML and reject STL materials", async () => {
+test("file-size checks refuse before expanding oversize mesh XML", async () => {
   const dense = await side(stl(83_334), "Dense.stl");
   expect(
     await dense.send({ type: "write-editable", id: 1, revisions: [], document: dense.editor.snapshot() }),
   ).toMatchObject({
     result: { status: "too-large" },
   });
-  const colored = await side(stl(1, "COLOR="), "Color.stl");
-  expect(
-    await colored.send({ type: "write-editable", id: 1, revisions: [], document: colored.editor.snapshot() }),
-  ).toMatchObject({
-    result: { status: "review", losses: [{ detail: "STL material header" }] },
+});
+
+test("the worker only omits known toolpaths and thumbnails after an exact review", async () => {
+  const root = `<resources>${triangle}</resources><build><item objectid="7"/></build>`;
+  const file = await packageOf(root, {
+    "Metadata/plate_1.gcode": "G1 X3",
+    "Metadata/plate_1.png": "thumbnail",
+    "_rels/.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+      <Relationship Id="start" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" Target="/${modelPath}"/>
+      <Relationship Id="thumbnail" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail" Target="/Metadata/plate_1.png"/>
+      </Relationships>`,
   });
+  const { send, editor } = await side(file);
+  const request = { type: "write-editable", id: 1, document: editor.snapshot(), revisions: [] } as const;
+  const reply = await send(request);
+  if (reply.type !== "write-editable" || reply.result.status !== "review") throw new Error(JSON.stringify(reply));
+  const { losses } = reply.result;
+  expect(reply.result.canSave).toBe(true);
+  expect(reply.result).not.toHaveProperty("file");
+  expect(losses.map(({ detail }) => detail)).toEqual([
+    "Previously sliced toolpath",
+    "Thumbnail image",
+    "Thumbnail relationship",
+  ]);
+  expect(await send({ ...request, approved: losses.slice(1) })).toEqual(reply);
+  const converted = await send({ ...request, approved: losses });
+  if (converted.type !== "write-editable" || converted.result.status !== "converted")
+    throw new Error(JSON.stringify(converted));
+  const reopened = await readPlates(converted.result.file);
+  expect(reopened).toMatchObject({ status: "ready", plates: [{ items: [{ printable: true }] }] });
+  const archive = await Archive.open(converted.result.file, { entries: 10, bytes: 1024 * 1024 });
+  expect(archive.paths).toEqual(["[Content_Types].xml", "_rels/.rels", "3D/3dmodel.model", EDITABLE_PATH]);
+});
+
+test("reviewing an STL material header does not authorize a later document or a cancelled write", async () => {
+  const model = new OpenModel("Color.stl", stl(1, "COLOR=", 0x8001), () => new ModelPort());
+  try {
+    expect(await model.opened).toMatchObject({ status: "ready" });
+    const review = await model.writeEditable();
+    if (review.status !== "review" || !review.confirm) throw new Error(JSON.stringify(review));
+    expect(review.losses).toEqual([
+      { source: "Color.stl", path: "", detail: "STL facet attributes" },
+      { source: "Color.stl", path: "", detail: "STL material header" },
+    ]);
+    const cancel = new AbortController();
+    cancel.abort();
+    expect(await review.confirm(cancel.signal)).toEqual({ status: "cancelled" });
+    expect(model.command({ type: "rename-plate", plate: "plate1", name: "Changed after review" })).toBe(true);
+    expect(await review.confirm()).toEqual({ status: "stale" });
+  } finally {
+    model.close();
+  }
 });
 
 test("an edited placement whose extent exceeds the 3MF reader's limit is refused", async () => {

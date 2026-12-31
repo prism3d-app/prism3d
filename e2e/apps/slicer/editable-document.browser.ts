@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { OpenModel } from "../../../apps/slicer/web/src/open/open-model";
 import type * as Runtime from "../../../shared/web/src/runtime";
+import { openStep } from "../../slicer-page";
 import { userSession } from "../session";
 
 const stl = Buffer.from(`solid Bracket
@@ -53,4 +54,28 @@ test("the published Slicer worker writes a document the app can reopen as editab
     ],
     history: { undo: false, redo: false, discard: false },
   });
+});
+
+test("the published worker converts a reviewed STEP and reopens the printable solid", async ({ page }) => {
+  await userSession(page);
+  await page.goto("/workspace/slicer");
+  await openStep(page);
+  const saved = await page.evaluate(async () => {
+    const specifier = "@prism3d/shared/runtime";
+    const { runtimeFor }: typeof Runtime = await import(specifier);
+    const { openWork } = runtimeFor(document);
+    const model = openWork.sessions.find(({ name }) => name === "Pyramid.step") as OpenModel | undefined;
+    if (!model) throw new Error("Missing STEP session");
+    const review = await model.writeEditable();
+    if (review.status !== "review" || !review.confirm || "file" in review) throw new Error(JSON.stringify(review));
+    const converted = await review.confirm();
+    if (converted.status !== "converted") throw new Error(JSON.stringify(converted));
+    openWork.close(model);
+    return [...new Uint8Array(await converted.file.arrayBuffer())];
+  });
+  const file = Buffer.from(saved);
+  await page.getByLabel("Device file").setInputFiles({ name: "Pyramid.3mf", mimeType: "model/3mf", buffer: file });
+  const parts = page.getByRole("list", { name: "Parts on plate 01" });
+  await expect(parts.getByText("Pyramid", { exact: true })).toBeVisible();
+  await expect(parts.getByRole("listitem")).toHaveCount(1);
 });
