@@ -232,7 +232,7 @@ layer. Missing parts are reported, not replaced by test markup.
 
 The [Field master](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1235-1077)
 shows a 320 px example, not a maximum. Check the wrapping label and input with 320 px of
-available space and at their normal desktop widths. The [Places form](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=505-5615)
+available space and at their normal desktop widths. The [Places form](https://www.figma.com/design/m6XoSIBt4NFzCOuzzFQovm?node-id=10-6405)
 and [printer editor](https://www.figma.com/design/ugBMYXIk9L3y9HSLT2YZ9e?node-id=15-1718)
 resize the field. Check entered [search queries](https://www.figma.com/design/ugBMYXIk9L3y9HSLT2YZ9e?node-id=7-5107)
 and [snapshot names](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=695-12456)
