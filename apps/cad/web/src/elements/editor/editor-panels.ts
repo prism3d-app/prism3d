@@ -7,6 +7,7 @@ import { messages } from "./messages";
 import type { ModelTools } from "./model-tools";
 import { panel } from "./panel";
 import type { CadSizes } from "./sizes";
+import type { StepActions } from "./step-actions";
 
 interface Panels {
   readonly design: OpenDesign;
@@ -14,6 +15,7 @@ interface Panels {
   readonly repair: FaceRepair;
   readonly model: ModelTools;
   readonly sizes: CadSizes;
+  readonly stepActions: StepActions;
   readonly changed: () => void;
   readonly editRevision: () => void;
   readonly view: ViewportView | undefined;
@@ -30,13 +32,25 @@ export function editorPanels(panels: Panels) {
   return [designTree(panels), cards, sizesVisible && !model.active && !repair.phase ? sizes.render(design) : nothing];
 }
 
-function designTree({ design, bodies, repair, model, sizes, drafting, canModel, changed, visible }: Panels) {
+function designTree({
+  design,
+  bodies,
+  repair,
+  model,
+  sizes,
+  stepActions,
+  drafting,
+  canModel,
+  changed,
+  visible,
+}: Panels) {
   if (!visible && !model.solid) return nothing;
   return panel(design, bodies, {
     repair,
     modeling: drafting,
     sizes: sizes.trigger(design, model.active || !canModel),
     edit: model.stepAction,
+    actions: (step) => (drafting || !canModel ? nothing : stepActions.trigger(design, step)),
     changed,
   });
 }

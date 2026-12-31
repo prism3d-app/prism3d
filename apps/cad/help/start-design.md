@@ -32,6 +32,10 @@ Choose **Edit on top** to make those solids the fixed first step of a new design
 
 To remove a size, open it and choose **Delete size**. If it's still in use, CAD lists the fields and their saved formulas without deleting anything. Choose **Open depth** to edit a fixed extrusion depth or **Open formula** to edit another named size. Where there is no open button, use the listed step and field to find the formula. Replace all references to the size with another formula or a fixed value, then try deleting it again.
 
+## Rename a step
+
+In **Steps**, open **Step actions** next to the step and choose **Rename…**. Type the new name and press Enter or choose **Save name**. Use Escape or **Cancel** to leave it as it was. Renaming changes only the label, not the model or the references from other steps. **Undo** and **Redo** work the same as for a model edit.
+
 ## Draw a rectangle
 
 1. Choose **Sketch**, choose **XY**, **XZ**, or **YZ**, then choose **Start sketch**. The flat grid shows which axes run across and up.

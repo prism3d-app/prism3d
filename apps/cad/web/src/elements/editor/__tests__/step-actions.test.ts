@@ -1,0 +1,162 @@
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { fireEvent, waitFor, within } from "@testing-library/dom";
+import { OtherEngine } from "../../../build/__tests__/steps";
+import { EMPTY_DESIGN, type Step } from "../../../design/design";
+import { LocalWorker } from "../../../open/__tests__/workers";
+import { OpenDesign } from "../../../open/open-design";
+import { element } from "../editor";
+
+customElements.get("cad-editor") ?? customElements.define("cad-editor", element);
+
+const sketch: Step = {
+  id: "s_base",
+  name: "Sketch 1",
+  type: "sketch",
+  version: 2,
+  enabled: true,
+  madeBy: "person",
+  input: { plane: "xy", shape: "rectangle", x: "0 mm", y: "0 mm", width: "22 mm", height: "14 mm" },
+};
+const solid: Step = {
+  id: "s_solid",
+  name: "Extrude 1",
+  type: "extrude",
+  version: 1,
+  enabled: true,
+  madeBy: "person",
+  input: { profile: { kind: "step", step: sketch.id }, distance: "12 mm" },
+};
+
+const opened: OpenDesign[] = [];
+const popoverMethods = ["showPopover", "hidePopover"] as const;
+const originals = popoverMethods.map((method) => Object.getOwnPropertyDescriptor(HTMLElement.prototype, method));
+beforeEach(() => {
+  // Happy DOM doesn't implement the top layer. The browser suite exercises the native popover.
+  for (const method of popoverMethods)
+    Object.defineProperty(HTMLElement.prototype, method, { configurable: true, value() {} });
+});
+afterEach(() => {
+  for (const open of opened.splice(0)) open.close();
+  document.body.replaceChildren();
+  for (const [index, method] of popoverMethods.entries()) {
+    const original = originals[index];
+    if (original) Object.defineProperty(HTMLElement.prototype, method, original);
+    else Reflect.deleteProperty(HTMLElement.prototype, method);
+  }
+});
+
+async function mount() {
+  const design = { ...EMPTY_DESIGN, steps: [sketch, solid] };
+  const open = new OpenDesign("Bracket", design, {}, () => new LocalWorker({ start: async () => new OtherEngine() }));
+  opened.push(open);
+  const editor = Object.assign(new element(), { design: open });
+  document.body.append(editor);
+  await open.opened;
+  await waitFor(() => expect(open.shown.isBuilding).toBe(false));
+  await editor.updateComplete;
+  const view = within(editor);
+  const actions = (step: string) => view.getByRole("button", { name: `Step actions for ${step}` });
+  const menu = async (step: string) => {
+    fireEvent.click(actions(step));
+    await editor.updateComplete;
+    return view.getByRole("menu", { name: "Step actions" });
+  };
+  const rename = async (step: string) => {
+    fireEvent.click(within(await menu(step)).getByRole("menuitem", { name: "Rename…" }));
+    await editor.updateComplete;
+    return within(view.getByRole("dialog", { name: "Rename step" }));
+  };
+  const field = (dialog: ReturnType<typeof within>) => {
+    const input = dialog.getByLabelText("Step name");
+    if (!(input instanceof HTMLInputElement)) throw new Error("Missing step name input");
+    return input;
+  };
+  const save = (dialog: ReturnType<typeof within>) => {
+    const form = field(dialog).form;
+    if (!form) throw new Error("Missing rename form");
+    fireEvent.submit(form);
+  };
+  return { open, view, editor, actions, menu, rename, field, save };
+}
+
+test("renames only the step, retaining the same reference and model through ordinary Undo and Redo", async () => {
+  const { open, view, actions, rename, field, save } = await mount();
+  const before = open.shown.state;
+  const drawn = open.drawing.bodies;
+  const dialog = await rename(sketch.name);
+  expect(field(dialog).value).toBe(sketch.name);
+  fireEvent.input(field(dialog), { target: { value: "  Mount outline  " } });
+  save(dialog);
+  await waitFor(() => expect(open.shown.state.design.steps).toEqual([{ ...sketch, name: "Mount outline" }, solid]));
+  await waitFor(() => expect(document.activeElement === actions("Mount outline")).toBe(true));
+  expect(open.shown.state.number).toBe(before.number + 1);
+  expect(open.drawing.bodies).toBe(drawn);
+  fireEvent.click(view.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(open.shown.state.design.steps).toEqual([sketch, solid]));
+  fireEvent.click(view.getByRole("button", { name: "Redo" }));
+  await waitFor(() => expect(open.shown.state.design.steps[0]?.name).toBe("Mount outline"));
+  expect(open.drawing.bodies).toBe(drawn);
+});
+
+test("invalid and unchanged names do not add history; Escape restores the invoking control", async () => {
+  const { open, view, actions, menu, rename, field, save } = await mount();
+  const before = open.shown.state;
+  const popover = await menu(solid.name);
+  fireEvent.keyDown(popover, { key: "Escape" });
+  await waitFor(() => expect(document.activeElement === actions(solid.name)).toBe(true));
+  const dialog = await rename(solid.name);
+  fireEvent.input(field(dialog), { target: { value: " ".repeat(3) } });
+  save(dialog);
+  expect(await dialog.findByRole("alert")).toBeTruthy();
+  expect(field(dialog).value).toBe(" ".repeat(3));
+  expect(field(dialog).getAttribute("aria-invalid")).toBe("true");
+  fireEvent(view.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+  await waitFor(() => expect(document.activeElement === actions(solid.name)).toBe(true));
+  const clean = await rename(solid.name);
+  save(clean);
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  expect(open.shown.state).toBe(before);
+});
+
+test("the native menu dismisses without a draft, and keyboard navigation can leave the menu", async () => {
+  const { view, editor, actions, menu } = await mount();
+  const anchor = actions(sketch.name);
+  const openedMenu = await menu(sketch.name);
+  expect(anchor.getAttribute("aria-expanded")).toBe("true");
+  fireEvent(openedMenu, Object.assign(new Event("toggle"), { newState: "closed" }));
+  await editor.updateComplete;
+  expect(anchor.getAttribute("aria-expanded")).toBe("false");
+  const again = await menu(sketch.name);
+  expect(fireEvent.keyDown(again, { key: "ArrowDown" })).toBe(true);
+  expect(fireEvent.keyDown(again, { key: "Tab" })).toBe(true);
+  await editor.updateComplete;
+  expect(view.queryByRole("menu")).toBeNull();
+});
+
+test("a stale rename keeps the draft without replacing the saved name", async () => {
+  const { open, editor, rename, field, save } = await mount();
+  const first = await rename(solid.name);
+  fireEvent.input(field(first), { target: { value: "First draft" } });
+  await open.run({ type: "step.change", step: sketch.id, name: "Changed elsewhere" });
+  save(first);
+  await editor.updateComplete;
+  expect(first.getByRole("alert")).toBeTruthy();
+  expect(field(first).value).toBe("First draft");
+  expect(open.shown.state.design.steps[1]).toEqual(solid);
+});
+
+test("a refused rename retains the draft and Cancel closes it", async () => {
+  const { open, view, editor, rename, field, save } = await mount();
+  const second = await rename(solid.name);
+  fireEvent.input(field(second), { target: { value: "Second draft" } });
+  const run = spyOn(open, "run").mockResolvedValue(undefined);
+  save(second);
+  expect(await second.findByRole("alert")).toBeTruthy();
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(field(second).value).toBe("Second draft");
+  expect(open.shown.state.design.steps[1]).toEqual(solid);
+  fireEvent.click(second.getByRole("button", { name: "Cancel" }));
+  await editor.updateComplete;
+  expect(view.queryByRole("dialog")).toBeNull();
+  run.mockRestore();
+});
