@@ -14,7 +14,7 @@ workshop, `just filament-up`, `just projects-up` and `just printers-up` for one 
 servers and `just site` for prism3d.app.
 
 The [shared 3D viewport](shared-viewport.md) describes the draw contract and where the editors
-place it.
+place it. [Slicer part transforms](slicer-part-transforms.md) defines the plate-local placement math.
 
 The [bundled extension contract](browser-extensions.md) covers approval, package pins and offline verification.
 
