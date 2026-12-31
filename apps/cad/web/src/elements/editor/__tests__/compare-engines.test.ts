@@ -122,7 +122,7 @@ test("a compatible result previews independently and requires one explicit edit"
   fireEvent.click(view.getByRole("button", { name: "Current" }));
   await editor.updateComplete;
   expect(editor.showingEnginePreview).toBe(false);
-  expect(viewport.bodies.filter(({ geometry }) => !geometry.lines)).toEqual(design.drawing.bodies);
+  expect(viewport.bodies.filter(({ geometry }) => !geometry.lines)).toEqual([...design.drawing.bodies]);
   fireEvent.keyDown(view.getByRole("button", { name: "Current" }), { key: "ArrowRight" });
   await editor.updateComplete;
   expect(editor.showingEnginePreview).toBe(true);
