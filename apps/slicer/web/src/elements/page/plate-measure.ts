@@ -32,6 +32,7 @@ export class PlateMeasure {
   #picker: ReturnType<typeof surfacePicker> | undefined;
   #measuring: Measuring | undefined;
   #kind: PickKind = "point";
+  #blocked = false;
 
   get active() {
     return this.#measuring !== undefined;
@@ -58,6 +59,13 @@ export class PlateMeasure {
   dispose() {
     this.#listeners.abort();
     this.show(undefined);
+  }
+
+  block(blocked: boolean) {
+    if (blocked === this.#blocked) return;
+    this.#blocked = blocked;
+    if (blocked) this.#close(false);
+    else this.#draw();
   }
 
   escape(event: KeyboardEvent) {
@@ -160,7 +168,7 @@ export class PlateMeasure {
     const measuring = this.#measuring;
     render(
       html`<button type="button" class="chip slicer-page-measure-toggle" aria-pressed=${!!measuring}
-        ?disabled=${!this.#picker} @click=${this.#toggle}>Measure</button>
+        ?disabled=${!this.#picker || this.#blocked} @click=${this.#toggle}>Measure</button>
         ${
           measuring && this.#picker?.status === "ready"
             ? html`<select class="slicer-page-measure-kind" aria-label="Measure pick type"

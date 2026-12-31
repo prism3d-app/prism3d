@@ -50,6 +50,14 @@ Choose **Move**, **Rotate**, or **Scale**. If only one editable part is on the p
 
 Rotate and scale use the center of the whole selection. Scale shows both percentage and resulting dimensions; turn off **Uniform scale** to change one axis. **Reset** restores the placement from when you opened that Rotate or Scale tool. Each confirmed change is one **Undo** step, and changes do not touch the source file.
 
+## Lay a face flat
+
+Choose **Lay flat**, then point at a face. A blue outline shows a face the part can rest on. Orbit or choose another **View** if the face you want is hidden. Click the face, then confirm **Lay flat**, or choose **Cancel** or press **Escape** to leave the placement unchanged.
+
+With the 3D plate or a placement tool focused, press **F** to start. On the plate, use the arrow keys to aim the cursor, **Space** to choose the face, and **Enter** to confirm. Use **Views** (V, or keys 1–6) to see another side.
+
+A curved face, or a face the whole part can’t rest on, won’t move the part. Choose **Choose again** to try another flat face. Lay flat works on one part at a time, including all of its pieces, and a plate or part lock doesn’t stop this manual edit. One **Undo** restores the previous placement. The edit stays with the open file in this tab and invalidates only that plate’s slice result.
+
 ## Copy parts on a plate
 
 Select the parts to copy, then choose **Duplicate…** in the toolbar or **… → Copy…** on a selected row. **Duplicate…** also works without a selection when the plate has one editable part. Opening Copy from an unselected row copies just that part. Enter **Copies of each** to preview the new parts on the same plate. Every group is offset in the plate’s X direction; the parts keep their relative positions, rotations, and sizes. Copy does not look for room, move originals, or create a plate.

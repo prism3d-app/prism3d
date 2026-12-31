@@ -244,7 +244,7 @@ class Plates {
           <span class="slicer-page-caption">${partCount(plate.items)}</span>`
             : nothing
         }
-        <span class="slicer-page-caption">${this.ready.format.toUpperCase()} · This browser</span>${warningsFor(model, this.ready)?.shortcut()}
+        <span class="slicer-page-caption slicer-page-lay-flat-status" aria-live="polite">${parts.placement?.lay.status}</span><span class="slicer-page-caption">${this.ready.format.toUpperCase()} · This browser</span>${warningsFor(model, this.ready)?.shortcut()}
       </footer>`;
   }
 }

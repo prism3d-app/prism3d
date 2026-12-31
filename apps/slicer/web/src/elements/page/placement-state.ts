@@ -60,6 +60,11 @@ function setAxis(values: Vector, axis: PlacementAxis, value: number): Vector {
   return [x, y, value];
 }
 
+export function keepSelected(keys: Set<string>, occurrences: readonly PreviewOccurrence[]) {
+  const available = new Set(occurrences.map(({ part }) => partKey(part)));
+  for (const key of keys) if (!available.has(key)) keys.delete(key);
+}
+
 export function selectionBounds(occurrences: readonly PreviewOccurrence[]): Bounds | undefined {
   const [first, ...rest] = occurrences;
   return first && rest.reduce((bounds, part) => unionBounds(bounds, part.bounds), first.bounds);
