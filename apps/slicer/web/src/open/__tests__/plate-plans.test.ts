@@ -488,6 +488,31 @@ test("selecting a slicing plan does not expire a placement session on unchanged 
   }
 });
 
+test("reopening a placed assembly replays its corrections without reviving earlier undo entries", async () => {
+  const runtime = new BrowserRuntime({ installed: [] });
+  const reader = new ModelReader(runtime.openWork);
+  const open = reader.open("plates.3mf", await project(), () => new ModelPort());
+  try {
+    await open.opened;
+    const id = "plate2";
+    const scene = (await open.preview(id))?.result;
+    if (scene?.status !== "ready" || !scene.occurrences[0]) throw new Error("Missing placement scene");
+    const selected = new Set([partKey(scene.occurrences[0].part)]);
+    const session = open.parts.placement.begin(id, scene, selected);
+    expect(session?.commit({ type: "rotate", degrees: [0, 0, 90] })).toBe(true);
+    const changed = (await open.preview(id))?.result;
+    const snapshot = open.editableSnapshot();
+    if (!snapshot) throw new Error("Missing editable snapshot");
+    const reopened = reader.reopen(snapshot, () => new ModelPort());
+    await reopened.opened;
+    expect((await reopened.preview(id))?.result).toEqual(changed);
+    expect(reopened.history).toEqual({ undo: false, redo: false });
+    expect(await reopened.preparePlate(id)).toEqual({ status: "unsupported" });
+  } finally {
+    reader.cancel();
+  }
+});
+
 test("reopen replays the exact added Library source and keeps edited geometry out of old slice preparations", async () => {
   const original = new NativeBlob([
     "solid extra\nfacet normal 0 0 1\nouter loop\nvertex 30 2 3\nvertex 35 2 3\nvertex 30 8 3\nendloop\nendfacet\nendsolid extra",

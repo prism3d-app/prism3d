@@ -609,6 +609,24 @@ const invalidProjections: readonly (readonly [string, PartMembership])[] = [
   ["a duplicate exclusion", { excluded: [0, 0], added: [stagedClip] }],
   ["a sparse list", { excluded: new Array<number>(1), added: [stagedClip] }],
   ["a missing occurrence", { excluded: [], added: [stagedClip, { ...stagedClip, index: 1 }] }],
+  [
+    "a non-finite placement",
+    {
+      excluded: [],
+      added: [stagedClip],
+      placements: [
+        {
+          part: stagedClip,
+          transform: [
+            [1, 0, 0],
+            [0, 1, 0],
+            [0, 0, 1],
+            [Infinity, 0, 0],
+          ],
+        },
+      ],
+    },
+  ],
 ];
 
 test.each(invalidProjections)(

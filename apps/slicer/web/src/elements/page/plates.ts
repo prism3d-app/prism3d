@@ -75,7 +75,7 @@ class Plates {
       this.server?.selectPlate(plate);
     }
     void this.#readPreview();
-    if ((this.selected?.items ?? 0) > this.#parts.length) void this.#moreParts();
+    void this.#moreParts();
     this.update?.();
   };
 
@@ -119,7 +119,7 @@ class Plates {
 
   #moreParts = async () => {
     const parts = this.#parts;
-    if (!this.#selected || this.#readingParts) return;
+    if (!this.#selected || this.#readingParts || parts.length >= (this.selected?.items ?? 0)) return;
     this.#readingParts = true;
     this.update?.();
     const rows = await this.model.items(this.#selected, parts.length);

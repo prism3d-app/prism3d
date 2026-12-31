@@ -117,7 +117,7 @@ test("a move handle previews on drag, Escape cancels, and release makes one undo
   await expect(undo).toBeDisabled();
 });
 
-test("scale shows millimetre dimensions and discards a canceled typed edit", async ({ page }) => {
+test("scale shows millimetre dimensions and discards a canceled typed edit", async ({ page }, info) => {
   await userSession(page);
   await page.goto("/workspace/slicer");
   await page.getByLabel("Device file").setInputFiles(triangle("Bracket.stl", 0, 0));
@@ -137,6 +137,9 @@ test("scale shows millimetre dimensions and discards a canceled typed edit", asy
   await expect
     .poll(() => page.locator("viewport-view").evaluate((view: ViewportView) => view.bodies[0]?.transform?.[0]))
     .toEqual([2, 0, 0]);
+  const screenshot = info.outputPath("scale-inspector.png");
+  await page.screenshot({ path: screenshot });
+  await info.attach("scale-inspector", { path: screenshot, contentType: "image/png" });
   await page.getByRole("button", { name: "Close placement inspector" }).press("Enter");
   await expect(scale).toBeFocused();
 });
