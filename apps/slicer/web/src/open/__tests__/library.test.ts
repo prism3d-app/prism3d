@@ -4,7 +4,7 @@ import { BrowserRuntime, type FetchApi } from "@prism3d/shared/runtime";
 import { TOOLPATH_BYTES } from "../../toolpath/format";
 import { parseToolpath } from "../../toolpath/parse";
 import { type LibraryModel, libraryDownload, readLibraryModel } from "../library";
-import { ModelReader } from "../open-model";
+import { ModelReader } from "../model-reader";
 import type { FromWorker } from "../worker-side";
 
 const chosen: SavedRevision = {

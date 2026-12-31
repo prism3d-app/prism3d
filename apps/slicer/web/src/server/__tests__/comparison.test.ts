@@ -28,6 +28,7 @@ const prior = {
 const target: SliceSaveTarget = {
   id: "job",
   plate: "plate",
+  editorPlate: "plate2",
   number: 2,
   server: "orca_slicer",
   version: "2.5+new",

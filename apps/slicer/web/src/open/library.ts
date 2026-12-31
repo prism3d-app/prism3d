@@ -12,6 +12,14 @@ export interface LibraryModel {
   readonly saved: SavedRevision;
 }
 
+export function isLibrarySource(source: Blob | LibraryModel): source is LibraryModel {
+  return "saved" in source;
+}
+
+export function watchLibraryAccess(model: LibraryModel, wait: AbortSignal, lost: () => void) {
+  model.runtime.sessionSignal?.addEventListener("abort", lost, { signal: wait, once: true });
+}
+
 const owner = { id: "projects" };
 let nextRead = 0;
 // The Projects original service has this absolute file ceiling. Format-specific budgets are checked by the reader.

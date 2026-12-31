@@ -25,6 +25,7 @@ const digest = sha256(toolpath);
 const target = (number: number): SliceSaveTarget => ({
   id: `job-${number}`,
   plate: `plate-${number}`,
+  editorPlate: `plate${number}`,
   number,
   profile: offer,
   server: offer.server,
@@ -55,7 +56,7 @@ function open(...targets: SliceSaveTarget[]) {
     ],
   });
   runtime.setSession({ epoch: 1, access: { role: "admin", profile: "maker", version: 1 } });
-  const slice = new ServerSlice(runtime, { library: undefined, preparePlate: async () => undefined });
+  const slice = new ServerSlice(runtime, { library: undefined, plates: [], preparePlate: async () => undefined });
   const host = document.createElement("div");
   const button = document.createElement("button");
   host.append(button);
