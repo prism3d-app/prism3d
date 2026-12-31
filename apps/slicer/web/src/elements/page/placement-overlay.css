@@ -5,7 +5,7 @@ slicer-page .slicer-page-placement-tools {
   gap: var(--space-4);
 }
 
-slicer-page .slicer-page-placement-tools .chip[aria-pressed="true"] {
+slicer-page .slicer-page-placement-toggle[aria-pressed="true"] {
   background: var(--sunken);
   color: var(--ink);
 }
@@ -45,7 +45,7 @@ slicer-page .slicer-page-placement-gizmo {
   overflow: hidden;
 }
 
-slicer-page .slicer-page-placement-gizmo svg {
+slicer-page .slicer-page-placement-projection {
   inline-size: 100%;
   block-size: 100%;
 }

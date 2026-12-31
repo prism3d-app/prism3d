@@ -10,6 +10,7 @@ import type { PreviewOccurrence } from "../../open/preview-selection";
 import type { Item } from "../../open/worker-side";
 import { composePlacement } from "../../placement/affine";
 import { partName } from "./part-dialogs";
+import { placementInspector } from "./placement-inspector";
 import { type PlacementAxis, PlacementState, selectionBounds } from "./placement-state";
 
 type Ready = { readonly plate: EditorPlateId; readonly scene: PlacementScene };
@@ -111,10 +112,25 @@ export class PlacementControls {
     if (!this.#scene?.occurrences.length) return nothing;
     return html`<div class="slicer-page-placement-tools" role="group" aria-label="Part placement">
       ${tools.map(
-        (tool) => html`<button type="button" class="chip" aria-pressed=${this.#mode === tool}
+        (
+          tool,
+        ) => html`<button type="button" class="chip slicer-page-placement-toggle" aria-pressed=${this.#mode === tool}
           ?disabled=${tool !== "select" && !this.#keys.size} @click=${(event: Event) => this.#tool(tool, event)}>
           ${labels[tool]}</button>`,
       )}</div>`;
+  }
+
+  panel() {
+    const summary = this.summary;
+    const state = this.state;
+    if (!summary || !state) return nothing;
+    const view = { ...summary, values: state.values };
+    return html`<div class="slicer-page-placement-overlay">${placementInspector(
+      state.mode === "scale"
+        ? { ...view, mode: state.mode, dimensionsMm: state.dimensionsMm, uniform: state.uniform }
+        : { ...view, mode: state.mode },
+      this,
+    )}</div>`;
   }
 
   #tool(tool: Tool, event: Event) {

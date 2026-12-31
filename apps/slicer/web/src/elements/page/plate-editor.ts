@@ -197,7 +197,13 @@ export class PlateEditor {
       );
     }
     return plates && controls && parts
-      ? plates.render(this.#viewport.render(plates.preview), this.#downloadAction(), totals, controls, parts)
+      ? plates.render(
+          this.#viewport.render(plates.preview, parts.placement),
+          this.#downloadAction(),
+          totals,
+          controls,
+          parts,
+        )
       : nothing;
   }
 

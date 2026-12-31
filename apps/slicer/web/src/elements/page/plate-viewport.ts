@@ -109,11 +109,11 @@ export class PlateViewport {
     if (left !== view.insets.left || right !== view.insets.right) view.insets = { left, right };
   }
 
-  render(preview: PlatePreview | undefined) {
+  render(preview: PlatePreview | undefined, placement?: PlacementControls) {
     let notice = "";
     if (preview?.status === "too-large") notice = "This plate is too large to show in 3D.";
     else if (this.#failed || preview?.status === "unavailable") notice = "3D preview is unavailable.";
-    return html`${this.#view ?? nothing}${this.#gizmo?.element ?? nothing}
+    return html`${this.#view ?? nothing}${this.#gizmo?.element ?? nothing}${placement?.panel() ?? nothing}
       ${notice ? html`<p class="slicer-page-preview-note" role="status" data-preview=${preview?.status ?? "unavailable"}>${notice}</p>` : nothing}`;
   }
 

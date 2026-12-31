@@ -59,4 +59,84 @@ test("pick parts in the viewport and list, then nudge only the selected group wi
     [1, 0, 0],
     [1, 0, 0],
   ]);
+  await tools.getByRole("button", { name: "Rotate", exact: true }).press("Enter");
+  const angle = page.getByRole("spinbutton", { name: "Z rotation (degrees)" });
+  await angle.fill("90");
+  await angle.press("Enter");
+  await expect.poll(placements).toEqual([
+    [28, -1, 0],
+    [28, -1, 0],
+  ]);
+  await page
+    .getByRole("region", { name: "Rotate · 2 parts" })
+    .getByRole("button", { name: "Reset", exact: true })
+    .click();
+  await expect.poll(placements).toEqual([
+    [1, 0, 0],
+    [1, 0, 0],
+  ]);
+});
+
+test("a move handle previews on drag, Escape cancels, and release makes one undo entry", async ({ page }) => {
+  await userSession(page);
+  await page.goto("/workspace/slicer");
+  await page.getByLabel("Device file").setInputFiles(triangle("Bracket.stl", 0, 0));
+  await page.getByRole("button", { name: "Select Bracket.stl" }).click();
+  const move = page.getByRole("group", { name: "Part placement" }).getByRole("button", { name: "Move" });
+  await move.click();
+  const handle = page.locator('[data-placement-axis="x"] .slicer-page-placement-handle');
+  const start = () =>
+    handle.evaluate((path: SVGGeometryElement) => {
+      const matrix = path.getScreenCTM();
+      if (!matrix) throw new Error("No handle projection");
+      const a = path.getPointAtLength(29).matrixTransform(matrix);
+      const b = path.getPointAtLength(49).matrixTransform(matrix);
+      return { x: a.x, y: a.y, dx: b.x - a.x, dy: b.y - a.y };
+    });
+  const current = () =>
+    page.locator("viewport-view").evaluate((view: ViewportView) => view.bodies[0]?.transform?.[3][0] ?? 0);
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  const drag = async () => {
+    const { x, y, dx, dy } = await start();
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 4 });
+    await expect.poll(current).toBeGreaterThan(0);
+  };
+  await drag();
+  await expect(undo).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect.poll(current).toBe(0);
+  await expect(undo).toBeDisabled();
+  await drag();
+  await page.mouse.up();
+  await expect(undo).toBeEnabled();
+  await undo.click();
+  await expect.poll(current).toBe(0);
+  await expect(undo).toBeDisabled();
+});
+
+test("scale shows millimetre dimensions and discards a canceled typed edit", async ({ page }) => {
+  await userSession(page);
+  await page.goto("/workspace/slicer");
+  await page.getByLabel("Device file").setInputFiles(triangle("Bracket.stl", 0, 0));
+  await page.getByRole("button", { name: "Select Bracket.stl" }).click();
+  const scale = page.getByRole("group", { name: "Part placement" }).getByRole("button", { name: "Scale" });
+  await scale.press("Enter");
+  const factor = page.getByRole("spinbutton", { name: "X scale (percent)" });
+  await factor.fill("200");
+  await factor.press("Escape");
+  await expect(factor).toHaveValue("100");
+  await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeDisabled();
+  await page.getByRole("checkbox", { name: "Uniform scale" }).uncheck();
+  await factor.fill("200");
+  await factor.press("Enter");
+  await expect(page.getByRole("group", { name: "Resulting dimensions in millimetres" })).toContainText("16 mm");
+  await expect(page.getByRole("spinbutton", { name: "Y scale (percent)" })).toHaveValue("100");
+  await expect
+    .poll(() => page.locator("viewport-view").evaluate((view: ViewportView) => view.bodies[0]?.transform?.[0]))
+    .toEqual([2, 0, 0]);
+  await page.getByRole("button", { name: "Close placement inspector" }).press("Enter");
+  await expect(scale).toBeFocused();
 });

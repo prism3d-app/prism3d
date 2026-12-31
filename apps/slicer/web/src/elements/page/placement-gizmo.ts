@@ -78,7 +78,7 @@ export class PlacementGizmo {
     const bounds = correctedBounds(frame.bounds, this.#draft) ?? frame.bounds;
     const handles = placementHandles(sight, bounds, state.mode);
     render(
-      html`<svg aria-hidden="true">
+      html`<svg class="slicer-page-placement-projection" aria-hidden="true">
         ${state.mode === "scale" ? scaleOutline(frame, bounds) : nothing}
         ${handles.map(
           ({ axis, color, d }) => svg`<g data-placement-axis=${axis}>
