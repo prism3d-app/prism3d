@@ -807,7 +807,7 @@ On open the relay resolves the selected identity again and checks it before rele
 
 ## Moonraker cameras
 
-[Add printer](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=1079-51595) ([phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=1079-51751)) defaults to **Automatic** for new Moonraker connections. To share a feed, use **Printers → … → Edit printer → Camera** ([desktop](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=1079-52097), [phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=1079-52269)). A signed-in User can watch the shared camera without permission to operate the printer.
+[Add printer](https://www.figma.com/design/ugBMYXIk9L3y9HSLT2YZ9e?node-id=10-158) ([phone](https://www.figma.com/design/ugBMYXIk9L3y9HSLT2YZ9e?node-id=10-564)) defaults to **Automatic** for new Moonraker connections. To share a feed, use **Printers → … → Edit printer → Camera** ([camera choices](https://www.figma.com/design/ugBMYXIk9L3y9HSLT2YZ9e?node-id=15-2181)). A signed-in User can watch the shared camera without permission to operate the printer.
 
 - The existing HTTP session reads [Moonraker’s configured webcams](https://moonraker.readthedocs.io/en/latest/external_api/webcams/) after connecting, on reconnect and every minute. This is not USB discovery or a LAN scan. Only the list gets the printer key. The metadata request has a one-second timeout; a missing, invalid or unavailable report withdraws discovered URLs without failing printer monitoring. No automatic finish photos are taken from discovered cameras.
 - `camera_source` on add/edit accepts `automatic`, `custom` (manual `camera` URL) or `disabled`. An edit may also pin `uid:<id>` from the admin-only `camera_choices`. Omit unchanged fields. Switching away from Custom removes its saved URL; forgetting a URL disables the camera. Automatic keeps its first compatible enabled UID across reordering. A pinned camera that disappears or stops being usable stays unavailable until it returns or someone changes the selection.
@@ -824,7 +824,7 @@ The catalogue offered no camera list. Neither `printer_list` nor the matching `p
 
 ## Snapmaker U1 monitoring
 
-The [U1 card](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=1077-51522) ([phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=1077-52037)) uses the existing Moonraker session, not a Snapmaker account. Select **Moonraker · on your network** for the [connection panel](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=1077-58886). **Cloud mode** and **LAN mode** are printer settings, not Prism3D connection states. Neither proves the cloud is reachable. No setting is changed.
+The [U1 card](https://www.figma.com/design/ugBMYXIk9L3y9HSLT2YZ9e?node-id=75-11277) uses the existing Moonraker session, not a Snapmaker account. Select **Moonraker · on your network** for the [connection panel](https://www.figma.com/design/ugBMYXIk9L3y9HSLT2YZ9e?node-id=75-11682). **Cloud mode** and **LAN mode** are printer settings, not Prism3D connection states. Neither proves the cloud is reachable. No setting is changed.
 
 On a successful U1 poll with heater readings, the session checks two optional LAN reports on first use and every five minutes. Each has a one-second deadline. A lost connection clears the cache. Missing or unsupported reports do not fail an ordinary poll.
 
