@@ -54,8 +54,21 @@ mounts the released editor with an explicit fixture port and uses keyboard navig
 compare and keep the current design. Ordinary editor visits have no such port or menu item.
 The [editor owner tests](../../apps/cad/web/src/elements/editor/__tests__/compare-engines.test.ts)
 verify that the candidate drawing stays separate, and that cancellation, a changed source
-revision or a lost grant stops the comparison and restores the current scene. Installed-shell
-verification and qualified-provider comparison remain separate.
+revision or a lost grant stops the comparison and restores the current scene.
+
+The [installed scenario](../../e2e/cad-engine-controls.ts) uses the published CAD editor and
+Settings card in disposable Workspace and Workshop. Its Playwright-only driver supplies an
+in-memory profile preference, an original `.cad` fixture, and a bounded comparison adapter.
+The test reads the actual packaged recipe: changing the preference and previewing a candidate
+both leave the saved pins alone. Explicit adoption changes only one step's pin, and one Undo
+restores it without restoring withdrawn authority. The release manifest does not mount a CAD
+Settings tab or supply the comparison port. This proof is not provider qualification or
+production enablement.
+
+```sh
+sh e2e/run-projects-standalone.sh --config owner.config.ts projects-cad-engine-controls.owner.browser.ts
+python3 -m tools.e2e.sandbox composed cad-engine-controls.spec.ts
+```
 
 ## Bare-host contract
 
