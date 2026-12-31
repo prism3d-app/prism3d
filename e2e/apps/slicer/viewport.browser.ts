@@ -72,9 +72,9 @@ for (const profile of [
     await expect(page.locator("slicer-page")).not.toHaveAttribute("data-moving");
     const box = await canvas(page).boundingBox();
     if (!box) throw new Error("Missing canvas geometry");
-    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.53);
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.2);
     await page.mouse.down();
-    await page.mouse.move(box.x + box.width * 0.5 + 60, box.y + box.height * 0.53, { steps: 3 });
+    await page.mouse.move(box.x + box.width * 0.5 + 60, box.y + box.height * 0.2, { steps: 3 });
     await expect(parts).toHaveCSS("opacity", "0.1");
     await page.mouse.up();
     await expect(parts).toHaveCSS("opacity", "1");
@@ -112,6 +112,50 @@ test("opening a model is independent of WebGL availability", async ({ page }) =>
   await expect(page.getByRole("listitem").getByText("Collar.stl")).toBeVisible();
   await page.getByRole("button", { name: "Open…" }).click();
   await expect(page.getByRole("button", { name: "From this device" })).toBeVisible();
+});
+
+test("click and drag a dense mesh directly, without orbiting or needing the Move tool", async ({ page }) => {
+  await open(page, shell(384, 256));
+  await canvas(page).press("1");
+  await plate(page).getByRole("button", { name: "Fit", exact: true }).click();
+  const handle = async () =>
+    canvas(page).evaluate((element) => {
+      const view = element.closest<ViewportView>("viewport-view");
+      if (!view?.sight) throw new Error("No view");
+      const [x, y] = view.sight.place([25, 0, 8]);
+      const box = element.getBoundingClientRect();
+      return { x: box.left + x, y: box.top + y };
+    });
+  const point = await handle();
+  const row = page.getByRole("button", { name: "Select Collar.stl" });
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  const translation = () => plate(page).evaluate((view: ViewportView) => view.bodies[0]?.transform?.[3] ?? [0, 0, 0]);
+  await page.mouse.click(point.x, point.y);
+  await expect(row).toHaveAttribute("aria-pressed", "true");
+  const previousCamera = await camera(page);
+  const drag = async () => {
+    await page.mouse.move(point.x, point.y);
+    await page.mouse.down();
+    await page.mouse.move(point.x + 40, point.y, { steps: 4 });
+    await expect.poll(async () => (await translation())[0]).toBeGreaterThan(0);
+    await expect(undo).toBeDisabled();
+  };
+  await drag();
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect.poll(translation).toEqual([0, 0, 0]);
+  await expect(undo).toBeDisabled();
+  await drag();
+  const draft = await translation();
+  expect(draft[2]).toBe(0);
+  await page.mouse.up();
+  await expect(undo).toBeEnabled();
+  await expect.poll(translation).toEqual(draft);
+  await expect(page.getByRole("button", { name: "Select", exact: true })).toHaveAttribute("aria-pressed", "true");
+  expect(await camera(page)).toEqual(previousCamera);
+  await undo.press("Enter");
+  await expect.poll(translation).toEqual([0, 0, 0]);
+  await expect(undo).toBeDisabled();
 });
 
 test("a curved STL with 196,608 facets can be turned using the same draw buffers", async ({ page }, info) => {

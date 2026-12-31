@@ -6,6 +6,7 @@ import { partKey } from "../../open/part-placements";
 import type { PreviewOccurrence } from "../../open/preview-selection";
 import { composePlacement, invertPlacement } from "../../placement/affine";
 import { type PlateTransformEdit, plateSpaceEdit } from "../../placement/transform-selection";
+import type { DirectMove } from "./part-drag";
 import { turnOnPlate } from "./placement-turn";
 
 export type PlacementMode = "move" | "rotate" | "scale";
@@ -13,6 +14,20 @@ export type PlacementAxis = "x" | "y" | "z";
 export const placementAxes = ["x", "y", "z"] as const;
 const zero: Vector = [0, 0, 0];
 const full: Vector = [100, 100, 100];
+
+export function directMove(
+  state: PlacementState,
+  currentScene: () => boolean,
+  submit: (values: Vector) => void,
+): DirectMove {
+  const [x, y, z] = state.values;
+  const values = ([dx, dy]: Vector): Vector => [x + dx, y + dy, z];
+  return {
+    current: () => currentScene() && state.current,
+    preview: (delta) => state.preview(values(delta)),
+    commit: (delta) => submit(values(delta)),
+  };
+}
 
 function setAxis(values: Vector, axis: PlacementAxis, value: number): Vector {
   const [x, y, z] = values;

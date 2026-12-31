@@ -11,13 +11,11 @@ import type { Item } from "../../open/worker-side";
 import { composePlacement, correctedBounds } from "../../placement/affine";
 import { partName } from "./part-dialogs";
 import { placementInspector } from "./placement-inspector";
-import { type PlacementAxis, PlacementState, selectionBounds } from "./placement-state";
+import { placementToolbar, selectionButton, selectionSummary, type Tool } from "./placement-selection-view";
+import { directMove, type PlacementAxis, PlacementState, selectionBounds } from "./placement-state";
 import "./placement-overlay.css";
 
 type Ready = { readonly plate: EditorPlateId; readonly scene: PlacementScene };
-const tools = ["select", "move", "rotate", "scale"] as const;
-type Tool = (typeof tools)[number];
-const labels: Record<Tool, string> = { select: "Select", move: "Move", rotate: "Rotate", scale: "Scale" };
 const nudgeKeys = { ArrowLeft: ["x", -1], ArrowRight: ["x", 1], ArrowDown: ["y", -1], ArrowUp: ["y", 1] } as const;
 
 function nudge(event: KeyboardEvent) {
@@ -89,14 +87,7 @@ export class PlacementControls {
   }
 
   get summary() {
-    const selected = this.#selected;
-    const first = selected[0];
-    if (!first) return undefined;
-    return {
-      selectionTitle: partName({ name: first.name, index: first.part.index, ref: first.part }),
-      selectionCount: selected.length,
-      selectionKey: `${this.#plate ?? ""}/${selected.map(({ part }) => partKey(part)).join(",")}`,
-    };
+    return selectionSummary(this.#plate, this.#selected);
   }
 
   get bounds() {
@@ -121,10 +112,23 @@ export class PlacementControls {
     const key = partKey(part);
     return this.model.beginCopy(plate, ready.scene, this.#keys.has(key) ? this.#keys : new Set([key]));
   }
-  pick(body: BodyId | undefined, append: boolean) {
+  partAt(body: BodyId | undefined) {
     const index = this.#scene?.bodies.findIndex(({ id }) => id === body) ?? -1;
-    const occurrence = this.#scene?.occurrences.find(({ start, end }) => start <= index && index < end);
-    this.#choose(occurrence?.part, append);
+    return this.#scene?.occurrences.find(({ start, end }) => start <= index && index < end)?.part;
+  }
+  pick(body: BodyId | undefined, append: boolean) {
+    this.#choose(this.partAt(body), append);
+  }
+  beginDrag(body: BodyId) {
+    const ready = this.#ready;
+    const part = this.partAt(body);
+    if (!ready || !part) return;
+    if (!this.#keys.has(partKey(part))) this.#choose(part, false);
+    const active = this.#mode === "move" ? this.state : undefined;
+    const state = active ?? PlacementState.open(this.model, ready.plate, ready.scene, this.#selected, "move");
+    if (!state) return;
+    const submit = (values: Vector) => this.#apply(state, ready.scene, values);
+    return directMove(state, () => this.#scene === ready.scene, submit);
   }
 
   row(plate: EditorPlateId, item: Item) {
@@ -134,21 +138,12 @@ export class PlacementControls {
     const name = partName(item);
     const selected = this.#keys.has(key);
     const enabled = this.#scene?.occurrences.some((entry) => partKey(entry.part) === key);
-    return html`<button type="button" class="slicer-page-part-select" aria-label=${`Select ${name}`}
-      aria-pressed=${selected} ?disabled=${!enabled} @click=${(event: MouseEvent) => this.#choose(part, event.shiftKey)}>
-      <span aria-hidden="true">${selected ? "●" : "○"}</span> <bdi>${name}</bdi></button>`;
+    return selectionButton(name, selected, !!enabled, (event) => this.#choose(part, event.shiftKey));
   }
 
   tools() {
     if (!this.#scene?.occurrences.length) return nothing;
-    return html`<div class="slicer-page-placement-tools" role="group" aria-label="Part placement">
-      ${tools.map(
-        (
-          tool,
-        ) => html`<button type="button" class="chip slicer-page-placement-toggle" aria-pressed=${this.#mode === tool}
-          ?disabled=${tool !== "select" && !this.#keys.size} @click=${(event: Event) => this.#tool(tool, event)}>
-          ${labels[tool]}</button>`,
-      )}</div>`;
+    return placementToolbar(this.#mode, (tool, event) => this.#tool(tool, event), !this.#keys.size);
   }
 
   panel() {
@@ -211,12 +206,15 @@ export class PlacementControls {
   commitGesture = (values: Vector) => {
     const state = this.state;
     const scene = this.#scene;
-    if (!state || !scene) return;
+    if (state && scene) this.#apply(state, scene, values);
+  };
+
+  #apply(state: PlacementState, scene: PlacementScene, values: Vector) {
     const baseline = this.#pending?.state === state ? this.#pending.baseline : state.values;
     const transform = state.preview(values, baseline);
     if (transform && state.apply(values)) this.#pending = { baseline, scene, state, transform };
     this.update();
-  };
+  }
 
   reset = () => {
     const state = this.state;
