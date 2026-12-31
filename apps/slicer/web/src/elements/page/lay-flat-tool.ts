@@ -67,7 +67,7 @@ export class LayFlatTool {
   get status() {
     if (this.#laid) return "Face laid flat.";
     return this.face && !this.face.chosen && !this.face.message
-      ? "Choose a highlighted face. On the 3D plate, use arrows to aim and Space to pick."
+      ? "Choose a flat face on the 3D plate. Use arrows to aim and Space to pick."
       : undefined;
   }
 

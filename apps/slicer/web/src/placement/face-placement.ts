@@ -1,6 +1,7 @@
 import { type Marks, NO_MARKS, type Sight, type Vector, type ViewportPoint } from "@prism3d/shared/viewport";
 import { MAX_FACE_HITS, meshPicker } from "../measure/part-picker";
 import { planarRegion } from "../measure/planar-region";
+import { planeTopology } from "../measure/plane-topology";
 import type { EditorPlateId } from "../open/editor-document";
 import type { ModelPlacement, PlacementScene } from "../open/model-placement";
 import { partKey } from "../open/part-placements";
@@ -12,6 +13,7 @@ export const faceMessages = {
   miss: "No model face there. Choose a flat surface instead.",
   curved: "This surface is curved. Choose a flat surface instead.",
   ambiguous: "This face could not be verified. Choose a flat surface instead.",
+  dense: "This surface is too complex to verify. Choose another face or simplify the mesh.",
   unsupported: "The part cannot rest on this face. Choose another flat surface.",
   unchanged: "This face is already flat on the plate.",
   stale: "The plate geometry changed. Choose a face again.",
@@ -25,17 +27,26 @@ type Candidate = {
   readonly commit: () => boolean;
 };
 
-// Building mesh adjacency is more expensive than scanning the ray. Bound only the
-// topology of the hit leaf, not occlusion or the geometry checked for seating.
-const MAX_FACE_TRIANGLES = 100_000;
+// Bound adjacency allocations. A dense body can still be selected by checking
+// only the triangles on the picked plane and their edge neighbors.
+const MAX_FACE_TOPOLOGY = 100_000;
 const blue = [0.1, 0.63, 0.92] as const;
 
 type Hit = NonNullable<ReturnType<ReturnType<typeof meshPicker>>>;
+function dense(body: Hit["body"]) {
+  return (body.geometry.triangles?.length ?? body.geometry.points.length / 3) > 3 * MAX_FACE_TOPOLOGY;
+}
+
 function readFace({ body, corners, tied }: Hit) {
   if (tied || corners.length >= MAX_FACE_HITS) return;
-  const count = (body.geometry.triangles?.length ?? body.geometry.points.length / 3) / 3;
+  const subset = dense(body) ? planeTopology(body, corners, MAX_FACE_TOPOLOGY) : { body, corners };
+  if (!subset || subset === "limit") return subset;
+  return connectedFace(subset);
+}
+
+function connectedFace({ body, corners }: Pick<Hit, "body" | "corners">) {
   const corner = corners[0];
-  if (count > MAX_FACE_TRIANGLES || corner === undefined) return;
+  if (corner === undefined) return;
   const patch = planarRegion(body, corner / 3);
   return patch && corners.every((at) => patch.members.has(at / 3)) ? patch : undefined;
 }
@@ -86,7 +97,8 @@ export class FacePlacement {
   aim(sight: Sight, pixel: FacePixel | undefined) {
     if (this.#chosen || this.message) return;
     const hit = pixel && this.#pick(sight, pixel);
-    if (!pixel || !hit) {
+    // Dense topology is built on an explicit pick, not on every pointer frame.
+    if (!pixel || !hit || dense(hit.body)) {
       this.#aimed = undefined;
       return;
     }
@@ -124,6 +136,7 @@ export class FacePlacement {
     const session = this.model.begin(this.plate, this.scene, new Set([partKey(occurrence.part)]));
     if (!session) return "stale";
     const patch = readFace(hit);
+    if (patch === "limit") return "dense";
     if (!patch) return "ambiguous";
     // A tangent join between patches indicates a tessellated surface, not a supporting face.
     if (patch.outline.some(({ sharp }) => !sharp)) return "curved";
