@@ -1,15 +1,15 @@
 import type { SavedRevision } from "@prism3d/shared/library";
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import { html, nothing, render, type TemplateResult } from "lit";
-import type { PartEdit } from "../../open/edited-membership";
+import type { RemovePart } from "../../open/edited-membership";
 import type { EditorPlateId } from "../../open/editor-document";
 import type { StagePartMove } from "../../open/editor-move";
 import type { LibraryModel } from "../../open/library";
+import type { OpenModel } from "../../open/open-model";
 import type { PartRef } from "../../open/part-membership";
 import type { PartStage } from "../../open/part-sources";
 import type { Item } from "../../open/worker-side";
 import { LibraryChoice } from "./library-choice";
-import { noticeRows } from "./notices";
 import {
   addPartOptions,
   intakeMessage,
@@ -20,8 +20,11 @@ import {
   partFileChoice,
   partName,
   partRefusal,
+  readingParts,
+  reviewParts,
 } from "./part-dialogs";
 import { confirmPlateMove, moveRefusal } from "./part-move-dialog";
+import { PlacementControls } from "./placement-controls";
 
 interface Move {
   readonly from: Plate;
@@ -29,12 +32,22 @@ interface Move {
   readonly stage: StagePartMove;
 }
 
+export function platePartControls(
+  host: HTMLElement,
+  runtime: BrowserRuntime,
+  model: OpenModel,
+  update: () => void,
+  show: (plate: EditorPlateId) => void,
+) {
+  return new PartControls(host, runtime, model, show, new PlacementControls(model.parts.placement, update));
+}
+
 interface DocumentParts {
   readonly plates: readonly Plate[];
   readonly parts: {
     accepts(plate: EditorPlateId): boolean;
     beginMove(from: EditorPlateId, part: PartRef): StagePartMove | undefined;
-    edit(edit: Exclude<PartEdit, { type: "add-parts" }>): boolean;
+    edit(edit: RemovePart): boolean;
     stage(plate: EditorPlateId, source: File | LibraryModel, cancel: AbortSignal): Promise<PartStage>;
   };
 }
@@ -52,6 +65,7 @@ export class PartControls {
     private readonly runtime: BrowserRuntime,
     private readonly model: DocumentParts,
     private readonly showDestination: (plate: EditorPlateId) => void = () => {},
+    readonly placement?: PlacementControls,
   ) {
     this.#dialog = host.ownerDocument.createElement("dialog");
     this.#dialog.className = "slicer-page-plate-dialog";
@@ -131,13 +145,7 @@ export class PartControls {
     const load = new AbortController();
     this.#loading = load;
     const name = source instanceof File ? source.name : source.saved.fileName;
-    this.#show(
-      "Reading parts",
-      html`
-      <h2 class="slicer-page-name">Reading <bdi>${name}</bdi>…</h2>
-      <progress aria-label="Reading parts"></progress>
-      <button type="button" data-action="secondary" @click=${this.close} autofocus>Cancel</button>`,
-    );
+    this.#show("Reading parts", readingParts(name, this.close));
     const staged = await this.model.parts
       .stage(plate.id, source, load.signal)
       .catch(() => ({ status: "failed" }) as const);
@@ -145,17 +153,7 @@ export class PartControls {
     if (!("accept" in staged) || !staged.accept) return this.#refused(staged.status);
     const accept = () => (staged.accept() ? this.close() : this.#refused("unplaced"));
     if (!staged.warnings.length) return accept();
-    this.#show(
-      "Review imported parts",
-      html`
-      <h2 class="slicer-page-name">Review imported parts</h2>
-      <p class="slicer-page-caption"><bdi>${name}</bdi> · ${staged.count} ${staged.count === 1 ? "part" : "parts"}</p>
-      <ul class="slicer-page-warning-list">${noticeRows(staged.warnings)}</ul>
-      <div class="slicer-page-plate-dialog-actions">
-        <button type="button" data-action="primary" @click=${accept}>Continue with warnings</button>
-        <button type="button" data-action="secondary" @click=${this.close} autofocus>Cancel</button>
-      </div>`,
-    );
+    this.#show("Review imported parts", reviewParts(name, staged, accept, this.close));
   }
 
   #refused(status: string) {
@@ -165,7 +163,7 @@ export class PartControls {
   row(plate: Plate, part: Item & { readonly ref?: PartRef }) {
     const ref = part.ref;
     if (!ref) return nothing;
-    return html`<button type="button" class="chip slicer-page-part-more" aria-label=${`Actions for ${partName(part)}`}
+    return html`<button type="button" class="chip slicer-page-part-more" data-part-actions aria-label=${`Actions for ${partName(part)}`}
       @click=${(event: Event) => this.#actions(plate, part, ref, event)}>⋯</button>`;
   }
 
@@ -174,7 +172,7 @@ export class PartControls {
     const move = this.#beginMove(plate, part);
     if (!move) return;
     const row = event.currentTarget;
-    this.#drag = { ...move, opener: row instanceof HTMLElement ? row.querySelector("button") : null };
+    this.#drag = { ...move, opener: row instanceof HTMLElement ? row.querySelector("[data-part-actions]") : null };
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("application/x-prism3d-part", "move");
   }

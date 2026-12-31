@@ -1,3 +1,5 @@
+import type { PlacementControls } from "./placement-controls";
+
 export type Panel = "plates" | "settings";
 
 const BOTH: readonly Panel[] = ["plates", "settings"];
@@ -41,6 +43,16 @@ export function panelKey(event: KeyboardEvent): Panel | "both" | undefined {
 }
 
 type PanelView = { panels: Panels; toggle(panel: Panel | "both"): void };
+
+export function plateKeys(
+  page: HTMLElement,
+  view: PanelView | undefined,
+  event: KeyboardEvent,
+  placement?: PlacementControls,
+) {
+  if (placement?.key(event)) return;
+  if (view) usePanelKey(page, view, event);
+}
 
 const panelTargets = { plates: ".slicer-page-panel", settings: ".slicer-page-settings" };
 

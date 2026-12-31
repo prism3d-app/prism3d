@@ -1,0 +1,63 @@
+slicer-page .slicer-page-placement-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-4);
+}
+
+slicer-page .slicer-page-placement-toggle[aria-pressed="true"] {
+  background: var(--sunken);
+  color: var(--ink);
+}
+
+slicer-page .slicer-page-part-select {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-4);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ink);
+  text-align: start;
+  font: inherit;
+}
+
+slicer-page .slicer-page-part-select[aria-pressed="true"] {
+  background: var(--sunken);
+}
+
+slicer-page .slicer-page-placement-overlay {
+  position: absolute;
+  inset-block-start: var(--space-12);
+  inset-inline: calc(var(--left-panel) + var(--space-24)) calc(var(--right-panel) + var(--space-24));
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+slicer-page .slicer-page-placement-gizmo {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+slicer-page .slicer-page-placement-projection {
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+slicer-page .slicer-page-placement-handle {
+  touch-action: none;
+  pointer-events: stroke;
+  cursor: grab;
+}
+
+slicer-page .slicer-page-placement-handle:active {
+  cursor: grabbing;
+}

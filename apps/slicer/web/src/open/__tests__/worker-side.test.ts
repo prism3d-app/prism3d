@@ -3,6 +3,7 @@ import { Blob as NativeBlob } from "node:buffer";
 import { writeArchive } from "@prism3d/shared/archive";
 import { readThreeMf } from "@prism3d/shared/three-mf";
 import type { ViewBody } from "@prism3d/shared/viewport";
+import { plateSpaceEdit } from "../../placement/transform-selection";
 import { OpenModel } from "../open-model";
 import type { PartMembership } from "../part-membership";
 import type { Input } from "../plate-input";
@@ -566,11 +567,104 @@ test("an unresolved 3MF origin still displays originals but refuses to move or a
 });
 
 const stagedClip = { source: 1, plate: 1, index: 0 };
+
+test.each(["stl", "3mf"] as const)(
+  "a non-quarter turn of a %s preview fits the transformed vertices, not the old box",
+  async (format) => {
+    const { send } = partWorker();
+    const file =
+      format === "3mf"
+        ? await modelArchive(
+            `<resources><object id="7"><mesh><vertices>
+        <vertex x="0" y="0" z="10"/><vertex x="10" y="10" z="0"/><vertex x="0" y="10" z="10"/>
+        <vertex x="0" y="1000" z="-1000"/>
+        </vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>
+        </resources><build><item objectid="7"/></build>`,
+            {},
+          )
+        : new Blob([
+            "solid wedge\nfacet normal 0 0 1\nouter loop\nvertex 0 0 10\nvertex 10 10 0\nvertex 0 10 10\nendloop\nendfacet\nendsolid",
+          ]);
+    await send({ type: "open", name: `wedge.${format}`, file });
+    const transform = plateSpaceEdit({ type: "rotate", degrees: [45, 0, 0] }, [
+      [0, 0, 0],
+      [10, 10, 10],
+    ]);
+    if (!transform) throw new Error("Missing quarter-half correction");
+    const part = { source: 0, plate: 1, index: 0 };
+    const reply = await send({
+      type: "preview",
+      id: 1,
+      plate: 1,
+      membership: { excluded: [], added: [], placements: [{ part, transform }] },
+    });
+    if (reply.type !== "preview" || reply.result.status !== "ready") throw new Error("Missing rotated wedge");
+    const bounds = reply.result.occurrences[0]?.bounds;
+    expect(bounds?.[0][2]).toBeCloseTo(5, 8);
+    expect(bounds?.[1][2]).toBeCloseTo(5 + Math.sqrt(50), 8);
+  },
+);
+
+test("a document correction composes after each assembly leaf without moving its siblings", async () => {
+  const { send } = partWorker();
+  await send({ type: "open", name: "Kit.3mf", file: await authoredAssembly() });
+  const original = await send({ type: "preview", id: 1, plate: 2 });
+  const placement = {
+    part: { source: 0, plate: 2, index: 1 },
+    transform: [
+      [0, 1, 0],
+      [-1, 0, 0],
+      [0, 0, 1],
+      [10, 20, 0],
+    ],
+  } as const;
+  const changed = await send({
+    type: "preview",
+    id: 2,
+    plate: 2,
+    membership: { excluded: [], added: [], placements: [placement] },
+  });
+  if (original.type !== "preview" || original.result.status !== "ready") throw new Error("Missing source preview");
+  if (changed.type !== "preview" || changed.result.status !== "ready") throw new Error("Missing edited preview");
+  const before = original.result.bodies;
+  const after = changed.result.bodies;
+  expect(after.filter(({ id }) => String(id).startsWith("3mf:2:"))).toEqual(
+    before.filter(({ id }) => String(id).startsWith("3mf:2:")),
+  );
+  expect(after.find(({ id }) => id === "3mf:1:0")?.transform?.[3]).toEqual([-24, 37, 5]);
+  expect(after.map(({ id }) => id)).toEqual(before.map(({ id }) => id));
+  const absent = await send({
+    type: "preview",
+    id: 3,
+    plate: 2,
+    membership: { excluded: [1], added: [], placements: [placement] },
+  });
+  expect(absent).toMatchObject({ result: { status: "unavailable" } });
+});
+
 const invalidProjections: readonly (readonly [string, PartMembership])[] = [
   ["a duplicate addition", { excluded: [], added: [stagedClip, stagedClip] }],
   ["a duplicate exclusion", { excluded: [0, 0], added: [stagedClip] }],
   ["a sparse list", { excluded: new Array<number>(1), added: [stagedClip] }],
   ["a missing occurrence", { excluded: [], added: [stagedClip, { ...stagedClip, index: 1 }] }],
+  [
+    "a non-finite placement",
+    {
+      excluded: [],
+      added: [stagedClip],
+      placements: [
+        {
+          part: stagedClip,
+          transform: [
+            [1, 0, 0],
+            [0, 1, 0],
+            [0, 0, 1],
+            [Infinity, 0, 0],
+          ],
+        },
+      ],
+    },
+  ],
 ];
 
 test.each(invalidProjections)(

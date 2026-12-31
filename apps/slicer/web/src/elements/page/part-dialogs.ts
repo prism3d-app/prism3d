@@ -2,7 +2,8 @@ import { html, type TemplateResult } from "lit";
 import type { EditorPlateId } from "../../open/editor-document";
 import { MODEL_EXTENSIONS } from "../../open/kinds";
 import type { PartRef } from "../../open/part-membership";
-import type { Item } from "../../open/worker-side";
+import type { Item, Notice } from "../../open/worker-side";
+import { noticeRows } from "./notices";
 import { plateLabel } from "./server-slice";
 
 export interface PlateChoice {
@@ -36,6 +37,29 @@ export function partRefusal(title: string, message: string, close: () => void) {
     <h2 class="slicer-page-name">${title}</h2>
     <p class="slicer-page-caption" role="alert">${message}</p>
     <button type="button" data-action="primary" @click=${close} autofocus>Back to plate</button>`;
+}
+
+export function readingParts(name: string, close: () => void) {
+  return html`
+    <h2 class="slicer-page-name">Reading <bdi>${name}</bdi>…</h2>
+    <progress aria-label="Reading parts"></progress>
+    <button type="button" data-action="secondary" @click=${close} autofocus>Cancel</button>`;
+}
+
+export function reviewParts(
+  name: string,
+  staged: { count: number; warnings: readonly Notice[] },
+  accept: () => void,
+  close: () => void,
+) {
+  return html`
+    <h2 class="slicer-page-name">Review imported parts</h2>
+    <p class="slicer-page-caption"><bdi>${name}</bdi> · ${staged.count} ${staged.count === 1 ? "part" : "parts"}</p>
+    <ul class="slicer-page-warning-list">${noticeRows(staged.warnings)}</ul>
+    <div class="slicer-page-plate-dialog-actions">
+      <button type="button" data-action="primary" @click=${accept}>Continue with warnings</button>
+      <button type="button" data-action="secondary" @click=${close} autofocus>Cancel</button>
+    </div>`;
 }
 
 export function partActions(

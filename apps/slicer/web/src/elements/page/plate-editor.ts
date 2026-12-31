@@ -9,8 +9,8 @@ import type { CompletedSlice } from "../../server/results";
 import type { ServerSlice } from "../../server/slice";
 import type { Toolpath } from "../../toolpath/format";
 import { DownloadSliceDialog } from "./download-slice-dialog";
-import { fitPanels, usePanelKey } from "./panels";
-import { PartControls } from "./part-controls";
+import { fitPanels, plateKeys } from "./panels";
+import { type PartControls, platePartControls } from "./part-controls";
 import { PlateCommands } from "./plate-commands";
 import { PlateViewport } from "./plate-viewport";
 import { platesFor } from "./plates";
@@ -51,6 +51,7 @@ export class PlateEditor {
     this.#small = this.host.ownerDocument.defaultView?.matchMedia("(width <= 1024px)");
     this.#small?.addEventListener("change", this.#responsive);
     this.host.addEventListener("viewport-motion", this.#motion);
+    this.host.addEventListener("keydown", this.#viewport.cancelDrag, true);
   }
 
   disconnect() {
@@ -59,13 +60,14 @@ export class PlateEditor {
     this.host.removeAttribute("data-moving");
     this.#small?.removeEventListener("change", this.#responsive);
     this.host.removeEventListener("viewport-motion", this.#motion);
+    this.host.removeEventListener("keydown", this.#viewport.cancelDrag, true);
   }
 
   show(runtime: BrowserRuntime, model: OpenModel, ready: Ready) {
     const plates = platesFor(model, ready);
     this.#plates = plates;
     this.#controls = new PlateCommands(this.host, model, plates.select, () => plates.selected?.id);
-    this.#parts = new PartControls(this.host, runtime, model, (plate) => {
+    this.#parts = platePartControls(this.host, runtime, model, this.update, (plate) => {
       this.#focus = `[data-plate-actions="${plate}"]`;
       plates.select(plate);
     });
@@ -106,12 +108,11 @@ export class PlateEditor {
   get preview() {
     return this.#serverPreview?.view;
   }
-
   updated(runtime: BrowserRuntime) {
     this.#controls?.updated();
     const workspace = this.host.querySelector<HTMLElement>(".slicer-page-workspace");
     if (workspace && this.#plates) {
-      this.#viewport.sync(runtime, workspace, this.#plates.preview, this.update);
+      this.#viewport.sync(runtime, workspace, this.#plates.preview, this.update, this.#parts?.placement);
     } else {
       this.#viewport.disconnect();
       this.host.removeAttribute("data-moving");
@@ -134,7 +135,7 @@ export class PlateEditor {
       return;
     }
     this.#viewport.escape(event);
-    if (this.#plates) usePanelKey(this.host, this.#plates, event);
+    plateKeys(this.host, this.#plates, event, slice?.preview ? undefined : this.#parts?.placement);
   }
 
   #responsive = () => {
@@ -182,6 +183,7 @@ export class PlateEditor {
     const plates = this.#plates;
     const controls = this.#controls;
     const parts = this.#parts;
+    parts?.placement?.sync(plates?.selected?.id, plates?.preview);
     const slice = plates?.server;
     const totals = plates && slice ? slicedPlateTotals(slice.completed(), plates.downloadContext.plates) : nothing;
     if (slice?.preview) {
@@ -191,7 +193,13 @@ export class PlateEditor {
       );
     }
     return plates && controls && parts
-      ? plates.render(this.#viewport.render(plates.preview), this.#downloadAction(), totals, controls, parts)
+      ? plates.render(
+          this.#viewport.render(plates.preview, parts.placement),
+          this.#downloadAction(),
+          totals,
+          controls,
+          parts,
+        )
       : nothing;
   }
 

@@ -2,7 +2,7 @@ import { html, nothing, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import type { EditorPlateId } from "../../open/editor-document";
 import type { OpenModel } from "../../open/open-model";
-import { changedMembership, type PartMembership } from "../../open/part-membership";
+import { changedMembership, type PartMembership, samePartRows } from "../../open/part-membership";
 import type { PlatePreview, SourceSettings } from "../../open/preview";
 import type { Item, Notice, Ready } from "../../open/worker-side";
 import type { ServerSlice } from "../../server/slice";
@@ -62,16 +62,20 @@ class Plates {
 
   select = (plate: EditorPlateId | undefined) => {
     const membership = plate && this.model.parts.membership(plate);
-    if (this.#selected === plate && this.#membership === membership) return;
-    this.#parts = [];
+    const samePlate = this.#selected === plate;
+    if (samePlate && this.#membership === membership) return;
+    const sameRows = samePlate && samePartRows(this.#membership, membership);
+    if (!sameRows) this.#parts = [];
+    else if (this.#readingParts) this.#parts = this.#parts.slice();
     this.#selected = plate;
     this.#membership = membership;
     this.#readingParts = false;
-    this.#settings = undefined;
-    this.#preview = undefined;
-    this.server?.selectPlate(plate);
+    if (!samePlate) {
+      this.#preview = this.#settings = undefined;
+      this.server?.selectPlate(plate);
+    }
     void this.#readPreview();
-    if (this.selected?.items) void this.#moreParts();
+    void this.#moreParts();
     this.update?.();
   };
 
@@ -81,11 +85,9 @@ class Plates {
   get selected() {
     return this.model.plates.find(({ id }) => id === this.#selected);
   }
-
   get hasPartEdits() {
     return this.#membership && changedMembership(this.#membership);
   }
-
   get downloadContext() {
     const saved = this.model.library?.saved;
     return {
@@ -117,7 +119,7 @@ class Plates {
 
   #moreParts = async () => {
     const parts = this.#parts;
-    if (!this.#selected || this.#readingParts) return;
+    if (!this.#selected || this.#readingParts || parts.length >= (this.selected?.items ?? 0)) return;
     this.#readingParts = true;
     this.update?.();
     const rows = await this.model.items(this.#selected, parts.length);
@@ -204,9 +206,7 @@ class Plates {
     const plates = model.plates;
     return html`
       <div class="slicer-page-editor">
-      <div class="slicer-page-tools" role="group" aria-label="Side panels">
-        ${this.#toggleButton("plates")} ${this.#toggleButton("settings")}
-      </div>
+      <div class="slicer-page-tools" role="group" aria-label="Plate tools">${this.#toggleButton("plates")} ${parts.placement?.tools()} ${this.#toggleButton("settings")}</div>
       <div class="slicer-page-workspace" ?data-plates=${this.panels.shows("plates")} ?data-settings=${this.panels.shows("settings")}>
         ${viewport}
         ${plate?.items === 0 ? html`<p class="slicer-page-empty-plate">Empty plate</p>` : nothing}

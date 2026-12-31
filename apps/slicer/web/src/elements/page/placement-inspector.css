@@ -1,0 +1,103 @@
+slicer-page .slicer-page-placement-inspector {
+  display: grid;
+  gap: var(--space-6);
+  inline-size: min(16rem, 100%);
+  padding: var(--space-8) var(--space-10);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body);
+  pointer-events: auto;
+}
+
+slicer-page .slicer-page-placement-inspector[data-mode="rotate"] {
+  inline-size: min(14rem, 100%);
+}
+
+slicer-page .slicer-page-placement-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+}
+
+slicer-page .slicer-page-placement-title {
+  margin: 0;
+  font: var(--type-body-strong);
+  overflow-wrap: anywhere;
+}
+
+slicer-page .slicer-page-placement-close {
+  justify-content: center;
+  inline-size: calc(var(--space-32) + var(--space-2));
+  padding-inline: 0;
+}
+
+slicer-page .slicer-page-placement-axes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-6);
+  margin: 0;
+}
+
+slicer-page .slicer-page-placement-axis {
+  position: relative;
+  --placement-unit-width: var(--space-12);
+}
+
+slicer-page .slicer-page-placement-axis[data-unit="mm"] {
+  --placement-unit-width: var(--space-24);
+}
+
+slicer-page .slicer-page-placement-letter,
+slicer-page .slicer-page-placement-unit {
+  position: absolute;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+slicer-page .slicer-page-placement-letter {
+  inset-inline-start: var(--space-6);
+  font: var(--type-secondary-bold);
+}
+
+slicer-page .slicer-page-placement-unit {
+  inset-inline-end: var(--space-6);
+}
+
+slicer-page .slicer-page-placement-field.text-field {
+  appearance: textfield;
+  padding-block: var(--space-6);
+  padding-inline-start: var(--space-20);
+  padding-inline-end: calc(var(--space-6) + var(--placement-unit-width));
+  border-color: var(--line);
+  border-radius: var(--radius-sm);
+}
+
+slicer-page .slicer-page-placement-field::-webkit-inner-spin-button,
+slicer-page .slicer-page-placement-field::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+slicer-page .slicer-page-placement-dimension {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  padding: var(--space-6);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+
+slicer-page .slicer-page-placement-dimension-axis {
+  font: var(--type-secondary-bold);
+}
+
+slicer-page .slicer-page-placement-dimension-value {
+  min-inline-size: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}

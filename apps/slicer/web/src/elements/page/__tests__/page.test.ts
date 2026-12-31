@@ -1088,6 +1088,7 @@ test("only the newest selected plate is requested while a preview copy is in fli
         [1, 1, 0],
       ],
       bodies: [{ id: bodyId("old"), geometry: { points: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]) } }],
+      occurrences: [],
     },
   });
   await waitFor(() => expect(requests().map(({ plate }) => plate)).toEqual([1, 3]));
@@ -1135,6 +1136,7 @@ test("the placed view receives only the selected drawing and panels do not repla
         [0, 80],
       ],
       bodies: [{ id: bodyId("frame"), geometry: geom }],
+      occurrences: [],
     },
   });
   await waitFor(() => expect(view.bodies[0]?.geometry).toBe(geom));
