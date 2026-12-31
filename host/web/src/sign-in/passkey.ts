@@ -205,11 +205,12 @@ export async function postJson(
   path: string,
   body: unknown,
   signal?: AbortSignal,
+  headers?: Record<string, string>,
 ): Promise<{ ok: boolean; status: number; body: Json }> {
   try {
     const response = await fetch(path, {
       method: "POST",
-      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      headers: { Accept: "application/json", "Content-Type": "application/json", ...headers },
       body: JSON.stringify(body),
       mode: "same-origin",
       credentials: "same-origin",

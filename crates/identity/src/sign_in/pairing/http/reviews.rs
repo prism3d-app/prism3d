@@ -16,7 +16,8 @@ use uuid::Uuid;
 use webauthn_rs::prelude::PublicKeyCredential;
 
 use super::{
-    ApiError, ApiResult, Body, DENIED, DefaultBodyLimit, Host, MAX_BODY, Pairing, refusal, request,
+    ApiError, ApiResult, Body, DENIED, DefaultBodyLimit, Host, MAX_BODY, Pairing, refusal,
+    remaining_ms, request,
 };
 use crate::sign_in::pairing::Review;
 
@@ -90,6 +91,7 @@ async fn review(
     let mut packet = json!({
         "code": review.code(), "purpose": review.purpose(), "origin": review.origin(),
         "expires_at": review.expires_at(), "options": review.options(),
+        "remaining_ms": remaining_ms(review.expires_at()),
     });
     packet["review"] = json!(reviews.save(review).await?);
     Ok(Json(packet))

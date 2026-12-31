@@ -24,6 +24,7 @@ jsonwebtoken = { version = "12.0", features = ["rust_crypto"] }
 p256 = { version = "=0.14.0", default-features = false, features = ["arithmetic", "pem"] }
 prism3d-host-db = { path = "../host-db" }
 prism3d-http = { path = "../../shared/http" }
+qrcode = { version = "0.15.0", default-features = false }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots"] }
 sea-query.workspace = true
 sea-query-sqlx = { workspace = true, features = ["sqlx-postgres", "sqlx-sqlite", "with-uuid", "with-json", "postgres-array"] }
@@ -49,6 +50,7 @@ axum = { version = "0.8", features = ["ws"] }
 p256 = { version = "0.14", features = ["ecdsa"] }
 rand_chacha = "=0.10.0"
 rcgen = "0.14"
+rqrr = "0.11"
 rsa = { version = "=0.10.0", default-features = false, features = ["encoding"] }
 rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
 tempfile = "3"
