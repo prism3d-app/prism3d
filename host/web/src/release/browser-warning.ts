@@ -1,5 +1,5 @@
 import { html, nothing, render } from "lit";
-import { submitSignOut } from "../sign-out";
+import { signOutError, submitSignOut } from "../sign-out";
 import type { BrowserWarning, WarningActions } from "./browser-session";
 
 export function showBrowserWarning(
@@ -27,6 +27,7 @@ export function showBrowserWarning(
       <div class="browser-warning-actions">
         <form action="/logout" method="post" @submit=${submitSignOut}>
           <button type="submit" data-action="secondary">Sign out now</button>
+          ${signOutError()}
         </form>
         ${
           limit

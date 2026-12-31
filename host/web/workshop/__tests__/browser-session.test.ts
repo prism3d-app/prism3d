@@ -1,6 +1,6 @@
 import { afterEach, expect, jest, spyOn, test } from "bun:test";
 import { setImmediate } from "node:timers/promises";
-import { screen } from "@testing-library/dom";
+import { screen, within } from "@testing-library/dom";
 import { placePublished } from "../../src/release/document";
 import { openRelease } from "../../src/release/shell";
 import { fakeApi } from "./fake-api";
@@ -83,22 +83,52 @@ test("the shell warns at two minutes and only an explicit action extends idle ti
   expect(api.navigations()).toEqual([]);
 });
 
-test("Sign out now submits while the warning is connected and immediately clears the visit", async () => {
-  fakeApi({
+test("Sign out now keeps the visit until the Host confirms, then leaves a sign-in link", async () => {
+  const reply = Promise.withResolvers<{ status: number }>();
+  const api = fakeApi({
     [`GET ${permissions}`]: access(),
     [`GET ${browser}`]: () => windowEnding(minute),
+    "POST /logout": () => reply.promise,
+  });
+  const root = await open();
+  const button = screen.getByRole<HTMLButtonElement>("button", { name: "Sign out now" });
+  button.click();
+  button.click();
+  expect(button.disabled).toBe(true);
+  expect(api.sent("POST", "/logout")).toHaveLength(1);
+  expect(api.sent("POST", "/logout")[0]?.headers.get("Accept")).toBe("application/json");
+  expect(root.querySelector("settings-page")).not.toBeNull();
+  reply.resolve({ status: 204 });
+  await setImmediate();
+  expect(root.querySelector("settings-page")).toBeNull();
+  expect(api.navigations()).toEqual(["/login?stay=1"]);
+  expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe(
+    "/login?next=%2Fsettings%3Fcategory%3Dfilament&stay=1",
+  );
+});
+
+test("a refused sign-out keeps the private visit and lets the person retry", async () => {
+  const api = fakeApi({
+    [`GET ${permissions}`]: access(),
+    [`GET ${browser}`]: () => windowEnding(minute),
+    "POST /logout": { status: 503 },
   });
   const root = await open();
   const button = screen.getByRole<HTMLButtonElement>("button", { name: "Sign out now" });
   const form = button.form;
   if (!form) throw new Error("Missing sign-out form");
-  using submit = spyOn(HTMLFormElement.prototype, "submit").mockImplementation(() =>
-    expect(form.isConnected).toBe(true),
-  );
-  expect(form.dispatchEvent(new SubmitEvent("submit", { cancelable: true, submitter: button }))).toBe(false);
-  expect(submit).toHaveBeenCalledTimes(1);
-  expect(form.isConnected).toBe(false);
+  button.click();
+  await setImmediate();
+  expect(within(form).getByRole("alert").hasAttribute("data-sign-out-error")).toBe(true);
+  expect(button.disabled).toBe(false);
+  expect(root.querySelector("settings-page")).not.toBeNull();
+  expect(api.navigations()).toEqual([]);
+
+  api.route("POST /logout", { status: 204 });
+  button.click();
+  await setImmediate();
   expect(root.querySelector("settings-page")).toBeNull();
+  expect(api.navigations()).toEqual(["/login?stay=1"]);
 });
 
 test("the eight-hour warning cannot renew and dismissing it doesn't prevent sign-out", async () => {
@@ -178,6 +208,7 @@ test("sign-out cancels an in-flight renewal and ignores its late answer", async 
   const api = fakeApi({
     [`GET ${permissions}`]: access(),
     [`GET ${browser}`]: () => windowEnding(minute),
+    "POST /logout": { status: 204 },
     [`POST ${extend}`]: (_sent, init) => {
       pending = init?.signal;
       return reply.promise;
@@ -185,9 +216,8 @@ test("sign-out cancels an in-flight renewal and ignores its late answer", async 
   });
   const root = await open();
   screen.getByRole("button", { name: "Stay signed in" }).click();
-  const form = screen.getByRole<HTMLButtonElement>("button", { name: "Sign out now" }).form;
-  if (!form) throw new Error("Missing sign-out form");
-  form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+  screen.getByRole("button", { name: "Sign out now" }).click();
+  await setImmediate();
   expect(pending?.aborted).toBe(true);
   reply.resolve(windowEnding(15 * minute));
   await setImmediate();

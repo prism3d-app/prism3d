@@ -152,14 +152,15 @@ test("an editor's own Cancel leaves without asking", async () => {
 });
 
 test("a new document shows the browser's warning, unless the app itself has to leave", async () => {
-  const { field } = await editing();
+  const { api, field } = await editing();
+  api.route("POST /logout", { status: 204 });
   expect(warns()).toBe(true);
   leaveWithoutAsking();
   expect(warns()).toBe(false);
   fireEvent.input(field);
   expect(warns()).toBe(true);
   fireEvent.submit(screen.getByRole("button", { name: "Sign out" }));
-  expect(warns()).toBe(false);
+  await waitFor(() => expect(warns()).toBe(false));
 });
 
 test("losing access closes the prompt and goes to sign-in at once", async () => {

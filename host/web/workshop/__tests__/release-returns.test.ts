@@ -356,12 +356,13 @@ test("losing access forgets every page, and an outage does not", async () => {
 });
 
 test("signing out clears both nested destinations before the document is left", async () => {
-  helpApi({ [permissions]: { body: admin } });
+  helpApi({ [permissions]: { body: admin }, "POST /logout": { status: 204 } });
   await open("/workspace/library/projects/P1#revision-first");
   await choose("Discover");
   moveTo("/workspace/discover?view=web");
   await choose("Production");
   fireEvent.submit(screen.getByRole("button", { name: "Sign out" }));
+  await screen.findByRole("link", { name: "Sign in" });
   moveTo("/workspace/library/projects/old-profile");
   moveTo(queue);
   fireEvent(window, new Event("pageshow"));

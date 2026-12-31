@@ -1,8 +1,8 @@
 //! A browser may end its own session even if it has lost workshop access.
 
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::Response;
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use chrono::Utc;
 
 use crate::app::{AppState, see_other};
@@ -10,7 +10,10 @@ use crate::browser_sessions::{self, installation_id};
 use crate::cookie_headers::clear_session;
 use crate::error::{ApiError, ApiResult, internal};
 
-use super::{origin::same_origin, session::presented_secret};
+use super::{
+    origin::{header_is, same_origin},
+    session::presented_secret,
+};
 
 pub(super) async fn logout(
     State(state): State<AppState>,
@@ -35,8 +38,9 @@ pub(super) async fn logout(
         .map_err(internal("end browser session"))?;
         tx.commit().await.map_err(internal("commit sign-out"))?;
     }
-    Ok(see_other(
-        "/login?stay=1",
-        Some(clear_session(&state.public_url)),
-    ))
+    let cookie = clear_session(&state.public_url);
+    if header_is(&headers, header::ACCEPT, "application/json") {
+        return Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response());
+    }
+    Ok(see_other("/login?stay=1", Some(cookie)))
 }
