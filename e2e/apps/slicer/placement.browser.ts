@@ -137,6 +137,10 @@ test("scale shows millimetre dimensions and discards a canceled typed edit", asy
   await expect
     .poll(() => page.locator("viewport-view").evaluate((view: ViewportView) => view.bodies[0]?.transform?.[0]))
     .toEqual([2, 0, 0]);
+  const card = await page.getByRole("region", { name: "Scale · Bracket.stl" }).boundingBox();
+  const workspace = await page.locator(".slicer-page-workspace").boundingBox();
+  if (!card || !workspace) throw new Error("Inspector is not mounted in the plate workspace");
+  expect(Math.abs(card.x + card.width / 2 - (workspace.x + workspace.width / 2))).toBeLessThan(8);
   const screenshot = info.outputPath("scale-inspector.png");
   await page.screenshot({ path: screenshot });
   await info.attach("scale-inspector", { path: screenshot, contentType: "image/png" });

@@ -59,6 +59,7 @@ slicer-page .slicer-page-notices {
 slicer-page .slicer-page-panel,
 slicer-page .slicer-page-settings {
   padding: var(--space-12);
+  z-index: 2;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);
