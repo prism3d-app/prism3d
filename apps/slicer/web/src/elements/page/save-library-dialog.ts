@@ -202,9 +202,14 @@ function actionState(runtime: BrowserRuntime, model: OpenModel, printDocument: b
   const dirty = model.history.discard;
   return {
     label: revision ? "Save revision" : "Save 3MF…",
-    status: dirty ? "Unsaved changes" : newlySaved ? "Saved to Library" : nothing,
+    status: saveStatus(dirty, newlySaved),
     disabled: !canEditLibrary(model) || (revision && !dirty),
   };
+}
+
+function saveStatus(dirty: boolean, saved: boolean) {
+  if (dirty) return "Unsaved changes";
+  return saved ? "Saved to Library" : nothing;
 }
 
 function authorized(model: OpenModel, ready: ReadyLibrarySave, form: SaveForm, session: string, revision: boolean) {

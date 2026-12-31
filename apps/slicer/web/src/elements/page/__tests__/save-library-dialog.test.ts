@@ -7,6 +7,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import { LitElement, render } from "lit";
 import { currentLibraryRevision } from "../../../open/library-save";
 import { OpenModel } from "../../../open/open-model";
+import { libraryReadOnly } from "../library-read-only";
 import { LibraryRevisionDialog } from "../save-library-dialog";
 
 const from: SavedRevision = {
@@ -35,8 +36,8 @@ class SaveForm extends LitElement {
     this.dispatchEvent(new Event("projects-save-cancel"));
   }
 
-  complete(file: Blob) {
-    this.dispatchEvent(new CustomEvent("projects-file-saved", { detail: { ...saved, file } }));
+  complete(file: Blob, revision = saved) {
+    this.dispatchEvent(new CustomEvent("projects-file-saved", { detail: { ...revision, file } }));
   }
 }
 
@@ -73,6 +74,7 @@ interface Options {
   readonly place?: () => Promise<HTMLElement>;
   readonly device?: boolean;
   readonly locked?: boolean;
+  readonly derived?: boolean;
 }
 
 const cleanup: (() => void)[] = [];
@@ -87,7 +89,12 @@ async function setup(options: Options = {}) {
   document.body.append(host);
   const dialog = new LibraryRevisionDialog(host);
   const form = new SaveForm();
-  const file = await source(options.sidecar);
+  const file = options.derived
+    ? new NativeBlob([
+        "solid Bracket\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 4 0 0\nvertex 0 5 0\nendloop\nendfacet\nendsolid Bracket",
+      ])
+    : await source(options.sidecar);
+  const chosen = options.derived ? { ...from, fileName: "Bracket.stl" } : from;
   const locks: string[] = [];
   const runtime = new BrowserRuntime({
     installed: [{ id: "projects", apiBase: "/api/projects/" }],
@@ -108,8 +115,8 @@ async function setup(options: Options = {}) {
   });
   runtime.setSession({ epoch: 1, access: { role: "user", profile: "fixture", version: 1, printer_ids: null } });
   const model = new OpenModel(
-    from.fileName,
-    options.device ? file : { runtime, session: runtime.session, saved: from },
+    chosen.fileName,
+    options.device ? file : { runtime, session: runtime.session, saved: chosen },
   );
   cleanup.push(() => {
     dialog.close();
@@ -158,7 +165,7 @@ test("approval hands the reviewed copy and file lease to Projects, then checkpoi
 });
 
 test("a device 3MF cannot accidentally start the revision form", async () => {
-  const { model, toolbar, locks, form } = await setup({ device: true });
+  const { model, toolbar, locks, form, runtime } = await setup({ device: true });
   expect(within(toolbar).queryByRole("button", { name: button })).toBeNull();
   fireEvent.click(within(toolbar).getByRole("button", { name: "Save 3MF…" }));
   await waitFor(() => expect(form.isConnected).toBe(true));
@@ -166,6 +173,24 @@ test("a device 3MF cannot accidentally start the revision form", async () => {
   if (!copy) throw new Error("Missing whole device copy");
   expect(model.library).toBeUndefined();
   expect(locks).toEqual([]);
+  const first = { ...saved, projectId: "new-project", fileId: "device-copy", revision: 1 };
+  form.complete(copy, first);
+  expect(currentLibraryRevision(model, runtime)).toEqual(first);
+  expect(within(toolbar).getByRole("button", { name: button })).toHaveProperty("disabled", true);
+});
+
+test("an approved STL conversion configures a new-file publication pinned to the source", async () => {
+  const { model, toolbar, locks, form, runtime } = await setup({ derived: true });
+  fireEvent.click(within(toolbar).getByRole("button", { name: "Save 3MF…" }));
+  const review = screen.getByRole("dialog");
+  fireEvent.click(await within(review).findByRole("button", { name: "Save as 3MF" }));
+  const copy = await form.handed.promise;
+  if (!copy) throw new Error("Missing converted copy");
+  expect(form).toHaveProperty("derivedFrom", { ...from, fileName: "Bracket.stl" });
+  const converted = { ...saved, fileId: "new-3mf", revision: 1 };
+  form.complete(copy, converted);
+  expect(locks).toEqual(["PUT", "PUT"]);
+  expect(currentLibraryRevision(model, runtime)).toEqual(converted);
 });
 
 test("unrecognized content has no confirm button and Cancel returns focus", async () => {
@@ -222,8 +247,39 @@ test("leaving review during lease renewal never hands bytes to Projects", async 
 });
 
 test("opening an already held file allows inspection and blocks edits until explicitly retried", async () => {
-  const { model, toolbar } = await setup({ locked: true });
+  const { model, toolbar, runtime } = await setup({ locked: true });
+  const banner = document.createElement("div");
+  toolbar.after(banner);
+  const show = () => render(libraryReadOnly(runtime, model), banner);
+  model.subscribe(show);
+  show();
+  expect(within(banner).getByRole("status")).toBeTruthy();
+  expect(within(banner).getByRole("link", { name: "Download revision" }).getAttribute("href")).toBe(
+    "/api/projects/library/project/revisions/older/original",
+  );
   expect(model.plates).toHaveLength(1);
   expect(model.command({ type: "insert-plate", index: 0 })).toBe(false);
   expect(within(toolbar).getByRole("button", { name: button })).toHaveProperty("disabled", true);
+  fireEvent.click(within(banner).getByRole("button", { name: "Try editing" }));
+  await waitFor(() => expect(within(banner).queryByRole("status")).toBeNull());
+  expect(model.command({ type: "insert-plate", index: 0 })).toBe(true);
+});
+
+test("a re-opened review uses the same Projects form, so it can resolve a lost upload receipt", async () => {
+  const form = new SaveForm();
+  let placements = 0;
+  const { action, confirm } = await setup({
+    place: async () => {
+      placements++;
+      return form;
+    },
+  });
+  action();
+  const first = await confirm();
+  await form.handed.promise;
+  fireEvent(first, new Event("cancel", { cancelable: true }));
+  action();
+  await confirm();
+  await waitFor(() => expect(form.isConnected).toBe(true));
+  expect(placements).toBe(1);
 });
