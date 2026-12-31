@@ -1,4 +1,5 @@
 import { commandText, readBlock } from "./block";
+import { filamentLines } from "./filament-lines";
 import {
   linePurpose,
   type Purpose,
@@ -7,7 +8,8 @@ import {
   TOOLPATH_LINES,
   type ToolpathResult,
 } from "./format";
-import { Motion } from "./motion";
+import { ManualFilaments } from "./manual-filaments";
+import { Motion, type Segment } from "./motion";
 import { OrcaU1Plan, type ReadLine } from "./orca-u1";
 import { Paths } from "./paths";
 
@@ -30,10 +32,16 @@ function decode(decoder: TextDecoder, bytes: Uint8Array, first: boolean) {
 class Reader {
   readonly paths = new Paths();
   readonly #motion = new Motion();
+  readonly #filaments;
   #purpose: Purpose = "other";
+
+  constructor(source: ToolpathSource) {
+    this.#filaments = source === "file" ? new ManualFilaments() : undefined;
+  }
 
   line(text: string) {
     if (text.startsWith(";")) {
+      this.#filaments?.comment(text);
       this.#purpose = linePurpose(text.slice(1)) ?? this.#purpose;
       return;
     }
@@ -43,10 +51,23 @@ class Reader {
     if (typeof block === "string") return block;
     const move = this.#motion.accept(block);
     if (!move || typeof move === "string") return move;
-    if (!("kind" in move)) return this.paths.add(move, this.#purpose);
+    if (!("kind" in move)) return this.#deposit(move);
     if (move.kind === "travel") this.paths.travel(move.segment);
     else this.paths.breakTravel();
     return undefined;
+  }
+
+  #deposit(move: Segment) {
+    const status = this.paths.add(move, this.#purpose);
+    if (!status) this.#filaments?.deposit();
+    return status;
+  }
+
+  finish() {
+    const path = this.paths.finish();
+    if (!path) return;
+    const ids = this.#filaments?.finish();
+    return ids ? { ...path, lines: filamentLines(path.lines, ids) } : path;
   }
 }
 
@@ -71,12 +92,12 @@ export type ToolpathSource = "file" | "server-orca-u1";
 
 export function parseToolpath(bytes: Uint8Array, source: ToolpathSource = "file"): ToolpathResult {
   if (bytes.length > TOOLPATH_BYTES) return { status: "toolpath-large" };
-  const reader = new Reader();
+  const reader = new Reader(source);
   const read: ReadLine = (line) => reader.line(line);
   const plan = source === "server-orca-u1" ? new OrcaU1Plan(read) : undefined;
   const status = readLines(bytes, plan ? (line) => plan.line(line) : read);
   if (status) return { status };
   if (plan && !plan.complete) return { status: "toolpath-unsupported" };
-  const path = reader.paths.finish();
+  const path = reader.finish();
   return path ? { status: "toolpath", path } : { status: "toolpath-empty" };
 }

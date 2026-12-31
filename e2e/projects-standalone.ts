@@ -11,7 +11,7 @@ import { checkStandaloneTarget } from "./slice-target";
 import { openEarlierFromLibrary } from "./slicer-library";
 import { checkPartHistory, checkPlateHistory, openStep } from "./slicer-page";
 import { checkBrowserEngineSettings } from "./slicer-settings";
-import { previewEarlierToolpath, previewFromDevice } from "./slicer-toolpath";
+import { previewDeviceFilaments, previewEarlierToolpath, previewFromDevice } from "./slicer-toolpath";
 
 const library = "/workspace/library";
 const discover = "/workspace/discover";
@@ -197,6 +197,7 @@ test("standalone Workspace uses verified identity, its own brand and Settings se
   await previewEarlierToolpath(page, info, false);
   await page.getByRole("button", { name: "Open…", exact: true }).click();
   await previewFromDevice(page, false);
+  await previewDeviceFilaments(page, info);
 });
 
 async function underPrefix(page: Page) {

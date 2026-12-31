@@ -1,5 +1,6 @@
 import {
   type DrawLines,
+  FILAMENT_IDS,
   isToolpathFailure,
   PURPOSES,
   TOOLPATH_LAYERS,
@@ -34,8 +35,9 @@ function validEnds(ends: Uint32Array, layers: number, count: number) {
 
 function drawLines(value: unknown, layers: number): value is DrawLines {
   if (!fields(value) || !PURPOSES.some((purpose) => purpose === value["purpose"])) return false;
-  const { points, ends, ordinals } = value;
+  const { filament, points, ends, ordinals } = value;
   return (
+    (filament === undefined || FILAMENT_IDS.some((id) => id === filament)) &&
     points instanceof Float32Array &&
     ends instanceof Uint32Array &&
     validSegments(points, ends, layers) &&
@@ -63,17 +65,24 @@ function layerHeights(value: unknown): value is Float64Array<ArrayBuffer> {
   return true;
 }
 
+function validBatches(lines: readonly DrawLines[]) {
+  const filaments = new Set(lines.map(({ filament }) => filament));
+  if (filaments.has(undefined) ? filaments.size !== 1 : filaments.size !== FILAMENT_IDS.length) return false;
+  const keys = new Set(lines.map(({ purpose, filament }) => `${purpose}:${filament}`));
+  return keys.size === lines.length;
+}
+
 function buffers(lines: readonly unknown[], length: number) {
-  if (!lines.length || lines.length > PURPOSES.length) return;
+  if (!lines.length || lines.length > PURPOSES.length * FILAMENT_IDS.length) return;
   const parsed: DrawLines[] = [];
   let segments = 0;
   for (const line of lines) {
-    if (!drawLines(line, length) || parsed.some(({ purpose }) => purpose === line.purpose)) return;
+    if (!drawLines(line, length)) return;
     segments += line.points.length / 6;
     if (segments > TOOLPATH_SEGMENTS) return;
     parsed.push(line);
   }
-  return validMoveOrder(parsed, length, segments) ? parsed : undefined;
+  return validBatches(parsed) && validMoveOrder(parsed, length, segments) ? parsed : undefined;
 }
 
 function parsePath(path: unknown): Toolpath | undefined {

@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { strToU8, zipSync } from "fflate";
 import type { ViewportView } from "../../../shared/web/src/viewport/surface";
 import { openStep } from "../../slicer-page";
-import { framePath, previewFromDevice } from "../../slicer-toolpath";
+import { framePath, previewDeviceFilaments, previewFromDevice } from "../../slicer-toolpath";
 import { userSession } from "../session";
 import { leavePage, openPage, watchVisits } from "../visits";
 
@@ -263,6 +263,13 @@ for (const [width, height] of [
     await previewFromDevice(page, width < 1024);
   });
 }
+
+test("device G-code switches filament colors with the keyboard and resets on replacement", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1024, height: 720 });
+  await previewDeviceFilaments(page, info);
+  await page.getByRole("button", { name: "Open…", exact: true }).press("Enter");
+  await previewFromDevice(page, false);
+});
 
 test("Back to files stops a device toolpath whose worker has not loaded", async ({ page }) => {
   const requested = Promise.withResolvers<void>();

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { buffer } from "node:stream/consumers";
 import { expect, type Locator, type Page, type Route, type TestInfo } from "@playwright/test";
+import { manualFilamentPath } from "../apps/slicer/web/src/toolpath/__tests__/manual-filament-fixture";
 import type { ViewportView } from "../shared/web/src/viewport/surface";
 import { download, importClip, originalLink } from "./projects-owner-files";
 
@@ -25,6 +26,7 @@ export async function previewFromDevice(page: Page, tablet: boolean) {
     await expect(replace).toBeFocused();
     const preview = page.getByRole("region", { name: "Toolpath preview" });
     const results = page.getByRole("complementary", { name: "Results" });
+    await expect(preview.getByRole("button", { name: "Filament", exact: true })).toHaveCount(0);
     if (tablet) {
       await expect(results).toHaveCount(0);
       await page.getByRole("button", { name: "Results", exact: true }).press("Enter");
@@ -101,17 +103,103 @@ async function pathColors(canvas: Locator) {
     if (!context) throw new Error("Cannot inspect the canvas screenshot");
     context.drawImage(image, 0, 0);
     const { data } = context.getImageData(0, 0, image.width, image.height);
+    const channel = (offset: number) => data[offset] ?? 0;
+    // A one-pixel filament line can land between rows and be blended with the dark stage.
+    const isBlue = (r: number, g: number, b: number) => r < 65 && g > r + 18 && b > g + 17;
     let orange = 0;
     let purple = 0;
+    let blue = 0;
     for (let i = 0; i < data.length; i += 4) {
-      const r = data[i] ?? 0;
-      const g = data[i + 1] ?? 0;
-      const b = data[i + 2] ?? 0;
+      const r = channel(i);
+      const g = channel(i + 1);
+      const b = channel(i + 2);
       if (r > 140 && r > g + 30 && g > b + 25) orange++;
       if (b > 140 && b > g + 30 && r > g + 20) purple++;
+      if (isBlue(r, g, b)) blue++;
     }
-    return { orange, purple };
+    return { orange, purple, blue };
   }, screenshot.toString("base64"));
+}
+
+async function inspectFilamentPixels(canvas: Locator, results: Locator, info: TestInfo) {
+  const capture = info.outputPath("slicer-filament-toolpath.png");
+  await canvas.page().screenshot({ path: capture });
+  await info.attach("Filament-colored device G-code", { path: capture, contentType: "image/png" });
+  await results.getByRole("checkbox", { name: "Travel", exact: true }).press("Space");
+  const colored = await pathColors(canvas);
+  await results.getByRole("checkbox", { name: "Outer wall" }).press("Space");
+  const hidden = await pathColors(canvas);
+  expect(colored.orange).toBeGreaterThan(hidden.orange + 10);
+  expect(colored.blue).toBeGreaterThan(hidden.blue + 10);
+}
+
+/** Check the actual device picker, worker and shared viewport in either installed shell. */
+export async function previewDeviceFilaments(page: Page, info: TestInfo) {
+  const opening = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "From this device", exact: true }).click();
+  await (await opening).setFiles({
+    name: "Two filaments.gcode",
+    mimeType: "text/plain",
+    buffer: Buffer.from(manualFilamentPath),
+  });
+  const preview = page.getByRole("region", { name: "Toolpath preview" });
+  const view = preview.locator("viewport-view");
+  const canvas = view.locator("canvas");
+  const colors = preview.getByRole("group", { name: "Color by" });
+  const lineType = colors.getByRole("button", { name: "Line type" });
+  const filament = colors.getByRole("button", { name: "Filament" });
+  const results = preview.getByRole("complementary", { name: "Results" });
+  await expect(lineType).toHaveAttribute("aria-pressed", "true");
+  if (!(await results.count())) await preview.getByRole("button", { name: "Results", exact: true }).press("Enter");
+  const first = preview.getByRole("slider", { name: "First layer" });
+  const last = preview.getByRole("slider", { name: "Last layer" });
+  const move = preview.getByRole("slider", { name: "Deposited move" });
+  const top = results.getByRole("checkbox", { name: "Top surface" });
+  await first.press("End");
+  await move.press("Home");
+  await top.press("Space");
+  await canvas.press("1");
+  await view.getByRole("button", { name: "Fit", exact: true }).click();
+  const before = await view.evaluateHandle((element: ViewportView) => ({
+    element,
+    camera: element.camera,
+    bodies: element.bodies,
+  }));
+  await filament.press("Space");
+  await expect(filament).toBeFocused();
+  await expect(filament).toHaveAttribute("aria-pressed", "true");
+  await expect(results.getByRole("group", { name: "Filament" }).getByRole("listitem")).toHaveCount(2);
+  await expect(first).toHaveValue("2");
+  await expect(last).toHaveValue("2");
+  await expect(move).toHaveValue("1");
+  await expect(top).not.toBeChecked();
+  expect(await drawRanges(view)).toEqual([
+    [1, 1],
+    [1, 2],
+    [1, 1],
+    [1, 1],
+  ]);
+  expect(
+    await before.evaluate(
+      ({ element, camera, bodies }) =>
+        element.camera === camera &&
+        element.bodies.every(({ geometry }, index) => geometry === bodies[index]?.geometry),
+    ),
+  ).toBe(true);
+  await before.dispose();
+  await move.press("End");
+  expect(await drawRanges(view)).toEqual([
+    [1, 2],
+    [1, 2],
+    [1, 1],
+    [1, 2],
+  ]);
+  await inspectFilamentPixels(canvas, results, info);
+  await lineType.press("Enter");
+  await expect(lineType).toHaveAttribute("aria-pressed", "true");
+  await expect(results.getByRole("group", { name: "Filament" })).toHaveCount(0);
+  await expect(move).toHaveValue("3");
+  await expect(top).not.toBeChecked();
 }
 
 async function inspectLineFilters(page: Page, canvas: Locator) {

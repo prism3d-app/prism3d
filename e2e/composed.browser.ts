@@ -17,7 +17,7 @@ import { checkSliceTarget } from "./slice-target";
 import { openEarlierFromLibrary } from "./slicer-library";
 import { checkPartHistory, checkPlateHistory } from "./slicer-page";
 import { checkBrowserEngineSettings } from "./slicer-settings";
-import { previewEarlierToolpath, previewFromDevice } from "./slicer-toolpath";
+import { previewDeviceFilaments, previewEarlierToolpath, previewFromDevice } from "./slicer-toolpath";
 import { remainingWeight } from "./spool-reading";
 import { checkPrivatePrintUploads } from "./workshop-print-uploads";
 import { expectLiveSlotSpool, openSlotDetails, slotPrinter } from "./workshop-spool";
@@ -147,6 +147,8 @@ admitted("the installed Slicer draws the chosen saved G-code, never the newer re
   await page.getByRole("button", { name: "Open…", exact: true }).click();
   await page.setViewportSize({ width: 768, height: 1024 });
   await previewFromDevice(page, true);
+  await page.setViewportSize({ width: 1024, height: 720 });
+  await previewDeviceFilaments(page, info);
 });
 
 admitted(
