@@ -102,6 +102,11 @@ export class StepSite implements Site {
     return this.owner.edgeCurve(this.body({ kind: "body", body }), index);
   }
 
+  flatFace(reference: FaceReference) {
+    const { body, index } = this.find(reference);
+    return this.owner.flatFace(this.body({ kind: "body", body }), index);
+  }
+
   frame(reference: FaceReference, plane: Plane) {
     const { body, index } = this.find(reference);
     const flat = this.owner.flatFace(this.body({ kind: "body", body }), index);

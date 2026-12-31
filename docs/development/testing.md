@@ -233,14 +233,14 @@ layer. Missing parts are reported, not replaced by test markup.
 The [Field master](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1235-1077)
 shows a 320 px example, not a maximum. Check the wrapping label and input with 320 px of
 available space and at their normal desktop widths. The [Places form](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=505-5615)
-and [printer editor](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=493-7055)
-resize the field. Check entered [search queries](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=491-3785)
+and [printer editor](https://www.figma.com/design/ugBMYXIk9L3y9HSLT2YZ9e?node-id=15-1718)
+resize the field. Check entered [search queries](https://www.figma.com/design/ugBMYXIk9L3y9HSLT2YZ9e?node-id=7-5107)
 and [snapshot names](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=695-12456)
 in ink separately from the muted empty state.
 
 The isolated fleet reserves the workshop sidebar and page insets, not a fixed card width.
 At 390, 820, 1280 and 1920 px the real grid produces 358, 376, 480 and 526⅔ px tracks.
-[Compact](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=831-76170)
+[Compact](https://www.figma.com/design/ugBMYXIk9L3y9HSLT2YZ9e?node-id=6-1526)
 collapses the same cards. Also check the 492 px Compact component sample at a wider viewport.
 The [Core card](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=490-50)
 grew by 2 px when **Plate cleared** changed from 38 to 40 px. Check the primary Action,

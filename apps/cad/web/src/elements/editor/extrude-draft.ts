@@ -108,7 +108,7 @@ export function reverseCut({ step, target, shape, reverse }: Depth) {
   return target !== undefined && (step ? reverse === true : shape.frame?.support === target.id);
 }
 
-export const canChooseEnd = ({ target, step }: Depth) => !!target && (!step || step.version === throughCutVersion);
+export const canChooseEnd = ({ target, step }: Depth) => !!target && (!step || step.version >= throughCutVersion);
 
 export function inputOf(draft: Depth): ExtrudeInput | CutInput {
   const { source, text, base, target } = draft;
