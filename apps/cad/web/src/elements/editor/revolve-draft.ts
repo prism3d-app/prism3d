@@ -85,26 +85,41 @@ export function edgeAxis(open: OpenDesign, part: Picked): AxisPick | undefined {
   return reference?.kind === "edge" ? { reference, label: "Straight model edge", line } : undefined;
 }
 
-export function existingRevolve(open: OpenDesign, step: Step): AngleDraft | undefined {
+function savedInput(step: Step) {
   if (step.type !== revolveStep.type || step.version !== revolveStep.version || !step.enabled) return undefined;
   const input = readStepInput(revolveStep, step.input);
   if (!input.ok) return undefined;
-  const source = readReference(input.value["profile"]);
-  const ref = readReference(input.value["axis"]);
-  const text = input.value["angle"];
+  return input.value;
+}
+
+function readInput(step: Step): RevolveInput | undefined {
+  const input = savedInput(step);
+  if (!input) return undefined;
+  const source = readReference(input["profile"]);
+  const ref = readReference(input["axis"]);
+  const text = input["angle"];
   if (source?.kind !== "step" || (ref?.kind !== "item" && ref?.kind !== "edge") || typeof text !== "string")
     return undefined;
+  return { profile: source, axis: ref, angle: text };
+}
+
+function savedAxis(selection: ProfilePick, ref: RevolveInput["axis"]): AxisPick {
+  if (ref.kind === "edge") return { reference: ref, label: "Straight model edge" };
+  const authored =
+    ref.step === selection.step.id && sketchAxes(selection).find(({ reference }) => reference.item === ref.item);
+  return authored || { reference: ref, label: ref.item };
+}
+
+export function existingRevolve(open: OpenDesign, step: Step): AngleDraft | undefined {
+  const input = readInput(step);
+  if (!input) return undefined;
   const base = open.shown.state;
-  const sketch = base.design.steps.find(({ id }) => id === source.step);
+  const sketch = base.design.steps.find(({ id }) => id === input.profile.step);
   const shape = sketch && profile(sketch, open)?.shape;
   if (!sketch || !shape) return undefined;
   const selection = { step: sketch, shape };
-  const found =
-    ref.kind === "item" &&
-    ref.step === sketch.id &&
-    sketchAxes(selection).find(({ reference }) => reference.item === ref.item);
-  const axis = found || { reference: ref, label: ref.kind === "edge" ? "Straight model edge" : ref.item };
-  return { phase: "angle", open, base, profile: selection, axis, text, step };
+  const axis = savedAxis(selection, input.axis);
+  return { phase: "angle", open, base, profile: selection, axis, text: input.angle, step };
 }
 
 export function revolveInput({ profile, axis, text }: AngleDraft): RevolveInput {

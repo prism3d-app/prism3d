@@ -79,20 +79,29 @@ function sheet(
   </div>`;
 }
 
-export function profiles(
+function profileSheet(shown: Choice | undefined, choose: (choice: Choice) => void) {
+  const shape = shown?.shape;
+  return shown && shape
+    ? sheet(shape, (at, scale) => {
+        if (inside(shape, at, scale)) choose(shown);
+      })
+    : nothing;
+}
+
+function profileIssue(shown: Choice | undefined) {
+  if (!shown || shown.shape) return nothing;
+  const text = shown.issue ? outlineIssues[shown.issue] : "That sketch has no usable closed profile.";
+  return html`<p class="cad-editor-inspection-error" role="alert">${text}</p>`;
+}
+
+function profiles(
   choices: readonly Choice[],
   shown: Choice | undefined,
   pointTo: (choice: Choice) => void,
   choose: (choice: Choice) => void,
 ) {
   return html`
-    ${
-      shown?.shape
-        ? sheet(shown.shape, (at, scale) => {
-            if (shown.shape && inside(shown.shape, at, scale)) choose(shown);
-          })
-        : nothing
-    }
+    ${profileSheet(shown, choose)}
     <section class="cad-editor-extrude-card cad-editor-revolve-card" aria-label="Choose a Revolve profile">
       <h2 class="cad-editor-inspection-title">Revolve</h2>
       <p>${choices.length ? "Choose the area inside a closed sketch." : "Make a closed sketch first."}</p>
@@ -103,11 +112,7 @@ export function profiles(
           ${choice.step.name}${choice.shape ? ` · ${tools[choice.shape.shape]}` : ""}
         </button>`,
       )}
-      ${
-        shown && !shown.shape
-          ? html`<p class="cad-editor-inspection-error" role="alert">${shown.issue ? outlineIssues[shown.issue] : "That sketch has no usable closed profile."}</p>`
-          : nothing
-      }
+      ${profileIssue(shown)}
       <p class="cad-editor-inspection-note">Enter chooses the focused profile. Esc cancels.</p>
     </section>`;
 }
