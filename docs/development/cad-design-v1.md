@@ -622,6 +622,22 @@ other steps are safe to edit. The file and any saved drawing can still be read.
 The controlled rebuild in this task does not activate an SDK runner or qualify
 an engine.
 
+### Compare one adopted mesh evaluation
+
+The [comparison binding](../../apps/cad/web/src/operations/compare-design.ts)
+uses the SDK's [one-recipe mesh comparison](https://github.com/prism3d-app/prism3d-cad/blob/e0f07b0/docs/comparison.md).
+A trusted caller resolves one candidate, provides the original adopted receipt and source
+bytes, and supplies verified reference matches for that build. The app only compares a step
+that still names that recipe and its original sources. A different design revision, purpose,
+profile or grant invalidates the report and any prepared edit.
+
+A compatible comparison does not change the drawing, history or saved recipe. The caller can
+explicitly accept it as one `step.change`; the exact candidate recipe and operands enter
+history together. Undo restores the old recipe and source bytes, not a grant. An incompatible
+result is reviewable but cannot be adopted. Fixtures exercise this contract without enabling an
+engine or any new Settings or editor controls. This is not a design-wide migration, solid
+comparison, or manufacturing validation.
+
 ### Source recovery in Workspace and Workshop
 
 The [shared browser scenario](../../e2e/cad-source-recovery.ts) runs the same
