@@ -1,4 +1,4 @@
-import type { Vector, ViewBody } from "@prism3d/shared/viewport";
+import type { Geometry, Vector, ViewBody } from "@prism3d/shared/viewport";
 import { dot, IDENTITY, subtract } from "../../../../../shared/web/src/viewport/geometry";
 import { cornerCount, cross, placeTriangle, type Triangle, triangleAt } from "../measure/mesh-triangles";
 
@@ -27,9 +27,14 @@ function closedSurface(area: number, net: Vector, volume: number, extent: number
   return area > 0 && Math.hypot(...net) <= area * 1e-5 && Math.abs(volume) > area * extent * 1e-9;
 }
 
-function appendLeaf(surface: Float64Array, start: number, { geometry, transform = IDENTITY }: ViewBody) {
+function leafCorners(geometry: Geometry) {
   const count = cornerCount(geometry);
-  if (geometry.lines || !count || count % 3) return;
+  return !geometry.lines && count > 0 && count % 3 === 0 ? count : undefined;
+}
+
+function appendLeaf(surface: Float64Array, start: number, { geometry, transform = IDENTITY }: ViewBody) {
+  const count = leafCorners(geometry);
+  if (count === undefined) return;
   let end = start;
   let origin: Vector | undefined;
   let volume = 0;
