@@ -44,6 +44,43 @@ compare the browser's origin with the log and require normal browser
 certificate validation before entering a code. The log reports configuration,
 not whether the HTTPS proxy or its certificate is ready.
 
+## Use an operator-provided HTTPS certificate with Compose
+
+The [reference Caddyfile](operator-https.Caddyfile) is for a separate Caddy
+running on the same machine as the product's Compose proxy. It serves only
+HTTPS and loads the operator's certificate files without issuing its own.
+An existing reverse proxy can do the same job; do not run a second TLS proxy
+in front of it just for Prism3D.
+
+| Setting for the TLS proxy | Value |
+|---|---|
+| `WORKSHOP_HTTPS_HOST` | Your stable hostname, with `:port` only if using a nonstandard HTTPS port |
+| `WORKSHOP_HTTPS_BIND` | The proxy's private interface address; the example defaults to loopback |
+| `WORKSHOP_TLS_CERT` | The PEM file with the certificate followed by any intermediates |
+| `WORKSHOP_TLS_KEY` | The matching PEM private key, readable only by your proxy and certificate tooling |
+| `WORKSHOP_HTTP_UPSTREAM` | `127.0.0.1:8080` for bundled Workshop or `127.0.0.1:18080` for standalone Filament, unless you changed the Compose port |
+
+Point local DNS at the private proxy address. Set `PRISM3D_PUBLIC_URL` for the
+Workshop or `FILAMENT_STANDALONE_PUBLIC_URL` for standalone Filament to the
+exact `https://` origin people open, including the port if nonstandard. Leave
+the Compose proxy on loopback. Do not publish the upstream, forward a public
+port, or authenticate on bare-LAN HTTP. Without an HTTPS proxy, leave the
+default `localhost` configuration in place.
+
+Your existing ACME client or proxy can issue and renew using DNS-01. It
+contacts your DNS provider and certificate authority; those services do not
+need inbound access to the Workshop. DNS credentials belong with that client
+or proxy, not in the Workshop environment. With certificate files, configure
+your renewal job to validate the replacement and reload Caddy after renewal.
+If renewal fails, keep serving the last valid certificate and alert before it
+expires. After expiry, fix issuance instead of falling back to HTTP or
+bypassing the browser warning. If the private address changes, update local
+DNS and the proxy's bind address, not the sign-in hostname.
+
+After configuration, check that a trusted client can reach `/login` **at that
+exact origin** and that the certificate is valid there. Successful startup or
+configuration validation alone does not establish readiness.
+
 ## Server slicing requirements
 
 The Projects service runs the optional Slicer job queue. These packages do

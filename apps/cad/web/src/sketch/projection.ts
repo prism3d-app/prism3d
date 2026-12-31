@@ -1,8 +1,7 @@
-import type { Site } from "../build/build-step";
+import type { BuiltSketch, Site } from "../build/build-step";
 import { StepFailure } from "../build/failure";
 import type { Input } from "../design/fields";
 import { type EdgeReference, readReference, sameReference } from "../design/references";
-import type { Profile } from "../engine/engine";
 import { frameOf, projectEdge } from "../engine/project-edge";
 
 /** The first sketch version that can keep edges projected from the model. */
@@ -39,7 +38,7 @@ export function invalidProjections(input: Input) {
 }
 
 /** Each projected edge is found again, and drawn again, on every build. */
-export function withProjections(sketch: Profile, projections: readonly Projection[] | undefined, site: Site) {
+export function withProjections(sketch: BuiltSketch, projections: readonly Projection[] | undefined, site: Site) {
   if (!projections) return { sketch };
   const frame = frameOf(sketch);
   const projected = projections.map(({ id, edge }, at) => {

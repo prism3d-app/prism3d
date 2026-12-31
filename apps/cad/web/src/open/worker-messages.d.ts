@@ -1,6 +1,7 @@
 import type { SketchFrame } from "../build/build-step";
 import type { FacePick } from "../build/face-repair";
 import type { Measurement, ViewPart } from "../build/measurement";
+import type { SolidPreview } from "../build/solid-preview";
 import type { Design } from "../design/design";
 import type { Outcome } from "../design/refusal";
 import type { RecoveryFiles, SourceFiles } from "../design/source-files";
@@ -52,7 +53,12 @@ export type ToWorker =
   | { readonly type: "retry" }
   /** A query against the view's number, which need not be the current design number. */
   | { readonly type: "measure"; readonly id: number; readonly seen: number; readonly picks: readonly ViewPart[] }
-  | { readonly type: "preview-extrude"; readonly id: number; readonly seen: number; readonly input: unknown }
+  | {
+      readonly type: "preview-solid";
+      readonly id: number;
+      readonly seen: number;
+      readonly request: SolidPreview;
+    }
   | {
       readonly type: "preview-cut";
       readonly id: number;
@@ -126,12 +132,12 @@ export type FromWorker =
   | { readonly type: "measured"; readonly id: number; readonly measurement: Measurement | undefined }
   /** A separate draw packet, never part of the published drawing stream. */
   | SeparateDrawing<"face-repair-drawn">
-  | SeparateDrawing<"extrude-preview-drawn">
+  | SeparateDrawing<"solid-preview-drawn">
   | { readonly type: "cut-preview-drawn"; readonly id: number; readonly preview: CutPreview | undefined }
   /** An undo or redo has no outcome. */
   | { readonly type: "answer"; readonly id: number; readonly outcome?: Answer | undefined };
 
-type DrawingReply = "face-repair-drawn" | "extrude-preview-drawn";
+type DrawingReply = "face-repair-drawn" | "solid-preview-drawn";
 
 export interface SeparateDrawing<Type extends DrawingReply = DrawingReply> {
   readonly type: Type;

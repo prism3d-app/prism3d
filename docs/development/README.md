@@ -15,6 +15,7 @@ servers and `just site` for prism3d.app.
 
 The [shared 3D viewport](shared-viewport.md) describes the draw contract and where the editors
 place it. [Slicer part transforms](slicer-part-transforms.md) defines the plate-local placement math.
+[Slicer Lay flat](slicer-lay-flat.md) describes seating a selected planar face on the plate.
 
 The [bundled extension contract](browser-extensions.md) covers approval, package pins and offline verification.
 

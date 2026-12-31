@@ -12,8 +12,6 @@ import { startWorker } from "./start-worker";
 import { StepOpening } from "./step-opening";
 import type { RecoveryFiles, Refused, Shown } from "./worker-messages";
 
-export type { CutPreview } from "./cut-preview";
-
 /** The handle to one open design. Its worker holds the design and the engine, and runs until this is closed. */
 export class OpenDesign implements OpenSession {
   readonly address = "/workspace/cad";
@@ -130,6 +128,7 @@ export class OpenDesign implements OpenSession {
   prepareFaceRepair = this.#commands.prepareFaceRepair;
   previewExtrude = this.#commands.previewExtrude;
   previewCut = this.#commands.previewCut;
+  previewRevolve = this.#commands.previewRevolve;
   replaceFace = this.#commands.replaceFace;
   undo = this.#commands.undo;
   redo = this.#commands.redo;

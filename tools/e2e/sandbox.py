@@ -49,6 +49,8 @@ class Suite:
     prebuilt_services: tuple[str, ...] = ()
     # Dual-engine owners add database infrastructure, never different scenarios.
     postgres_overlay: str | None = None
+    # A TLS sandbox consumes a fresh operator-provisioned certificate, not ACME.
+    operator_certificate: bool = False
 
 
 BUNDLED = Suite(
@@ -189,6 +191,28 @@ SUITES = {
         config="ingress.config.ts",
     ),
 }
+
+
+def operator_https(base: Suite, origin: str, upstream_port: int, service: str) -> Suite:
+    return replace(
+        base,
+        files=(*base.files, "e2e/operator-https.compose.yaml"),
+        ports=(*base.ports, "PRISM3D_OPERATOR_HTTPS_PORT"),
+        environment={
+            **base.environment,
+            origin: "https://workshop.example.test:{PRISM3D_OPERATOR_HTTPS_PORT}",
+            "PRISM3D_OPERATOR_UPSTREAM": f"proxy:{upstream_port}",
+        },
+        setup_code=("PRISM3D_OPERATOR_SETUP_CODE", service),
+        config="operator-https.config.ts",
+        operator_certificate=True,
+    )
+
+
+SUITES["operator-https-workshop"] = operator_https(BUNDLED, "PRISM3D_PUBLIC_URL", 8080, "prism3d")
+SUITES["operator-https-filament"] = operator_https(
+    SUITES["standalone"], "FILAMENT_STANDALONE_PUBLIC_URL", 8081, "filament"
+)
 USAGE = f"Usage: python3 -m tools.e2e.sandbox {'|'.join(SUITES)} [--engine sqlite|postgres] [PLAYWRIGHT_ARGUMENT...]"
 
 
@@ -373,10 +397,38 @@ def start_upgrade_baseline(sandbox: Sandbox, cleanup: ExitStack) -> None:
     }
 
 
+def provision_operator_certificate(sandbox: Sandbox, cleanup: ExitStack) -> None:
+    directory = Path(cleanup.enter_context(TemporaryDirectory(prefix="prism3d-operator-tls-")))
+    run(
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=workshop.example.test",
+            "-addext",
+            "subjectAltName=DNS:workshop.example.test",
+            "-keyout",
+            str(directory / "privkey.pem"),
+            "-out",
+            str(directory / "fullchain.pem"),
+        ],
+        capture=True,
+    )
+    sandbox.env["PRISM3D_OPERATOR_CERT_DIR"] = str(directory)
+
+
 def run_sandbox(sandbox: Sandbox, arguments: Sequence[str]) -> None:
     print(f"Sandbox {sandbox.project}", flush=True)
     # The place outlives the sandbox: the next run may start only once this one's network is gone.
     with socket.socket() as place, ExitStack() as cleanup:
+        if sandbox.suite.operator_certificate:
+            provision_operator_certificate(sandbox, cleanup)
         if sandbox.name == "workspace-upgrade":
             image = sandbox.env["PRISM3D_E2E_WORKSPACE_IMAGE"]
             cleanup.callback(run, ["docker", "image", "rm", image], env=sandbox.env, capture=True, check=False)
@@ -395,7 +447,7 @@ def run_sandbox(sandbox: Sandbox, arguments: Sequence[str]) -> None:
 def run_browser(name: str, sandbox: Sandbox, arguments: Sequence[str]) -> None:
     """The capture suite supplies its own browser and always runs the complete set."""
     if name != "screenshots":
-        if "PW_TEST_CONNECT_WS_ENDPOINT" not in sandbox.env:
+        if "PW_TEST_CONNECT_WS_ENDPOINT" not in sandbox.env and not sandbox.suite.operator_certificate:
             run(["bunx", "playwright", "install", "chromium"], cwd=E2E)
         run_sandbox(sandbox, arguments)
         return

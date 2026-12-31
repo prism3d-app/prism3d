@@ -1,0 +1,17 @@
+# The ordinary bundled proxy stays loopback-published. The isolated edge uses
+# the same reference config but reaches the upstream by its test network name.
+services:
+  operator-https:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    environment:
+      WORKSHOP_HTTPS_HOST: workshop.example.test
+      WORKSHOP_HTTPS_BIND: 0.0.0.0
+      WORKSHOP_HTTP_UPSTREAM: ${PRISM3D_OPERATOR_UPSTREAM:?Choose the product proxy}
+    ports:
+      - "127.0.0.1:${PRISM3D_OPERATOR_HTTPS_PORT:?Choose an unused port}:443"
+    volumes:
+      - ./deploy/alpha/operator-https.Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${PRISM3D_OPERATOR_CERT_DIR:?Provide disposable certificate files}:/etc/caddy/workshop:ro
+    depends_on:
+      proxy:
+        condition: service_healthy

@@ -11,15 +11,17 @@ import {
   type MeasurePart,
   type Point,
   type Profile,
+  type StraightEdge,
   type Topology,
 } from "./engine";
 import { meshOf, stepOf } from "./export";
 import { extruded } from "./extrusion";
 import { followed, type Named, ownSolids, roundedNames } from "./history";
-import { formOf, linesOf, smoothEdges } from "./look";
+import { flatFaceOf, formOf, linesOf, smoothEdges } from "./look";
 import { angleBetween, boundsOf, measured, radiusOf, sizeOf } from "./measure";
 import { edgePlaces, holders, type KeepShape, pickedShape, point, topologyOf, withShapes } from "./parts";
 import { PreparedStep } from "./prepared-step";
+import { revolved } from "./revolve";
 import { namedStepSolids } from "./step-names";
 
 /** History is asked for by hash. The answers used here are by place, so two equal hashes do no harm. */
@@ -55,6 +57,10 @@ export class OcctEngine implements Engine {
 
   extrude(step: string, profile: Profile, length: number): Body {
     return this.#run((keep) => this.#hold(extruded(this.#kernel, keep, HASHES, step, profile, length)));
+  }
+
+  revolve(step: string, profile: Profile, axis: StraightEdge, angle: number): Body {
+    return this.#run((keep) => this.#hold(revolved(this.#kernel, keep, HASHES, step, profile, axis, angle)));
   }
 
   combine(how: "join" | "cut" | "keep", body: Body, tool: Body): readonly Body[] {
@@ -124,16 +130,7 @@ export class OcctEngine implements Engine {
   }
 
   flatFace(body: Body, index: number): FlatFace | undefined {
-    return this.#run((keep) => {
-      const face = this.#part({ body, kind: "face", index }, keep);
-      const kernel = this.#kernel;
-      // Avoid copying the data of a potentially large nonplanar surface.
-      if (face === undefined || kernel.surfaceType(face) !== "plane") return undefined;
-      const surface = kernel.surfaceData(face);
-      if (surface.kind !== "plane") return undefined;
-      // The normal is constant on a plane, even outside the face's trim. surfaceData's normal ignores orientation.
-      return { point: point(surface.location), normal: point(kernel.surfaceNormal(face, 0, 0)) };
-    });
+    return this.#run((keep) => flatFaceOf(this.#kernel, this.#part({ body, kind: "face", index }, keep)));
   }
 
   edgeCurve(body: Body, edge: number): EdgeCurve | undefined {

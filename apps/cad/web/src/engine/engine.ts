@@ -77,6 +77,8 @@ export type EdgeCurve =
       readonly ends?: readonly [from: Point, through: Point, to: Point];
     };
 
+export type StraightEdge = Extract<EdgeCurve, { readonly kind: "line" }>;
+
 /** A partial circle, in sketch coordinates. Angles are in radians; the sweep is signed. */
 export interface ArcCurve {
   readonly kind: "arc";
@@ -177,6 +179,8 @@ export interface Engine {
   importStep(step: string, source: Uint8Array): StepImport;
   /** Its faces are `start`, `end`, and `side` for each curve. */
   extrude(step: string, profile: Profile, distance: number): Body;
+  /** Sweep in degrees about the directed line. A full turn has no start or end face. */
+  revolve(step: string, profile: Profile, axis: StraightEdge, angle: number): Body;
   /** The bodies that are left, or none. */
   combine(how: "join" | "cut" | "keep", body: Body, tool: Body): readonly Body[];
   /**

@@ -1235,9 +1235,16 @@ Run the suites affected by your PR against the exact candidate commit. From the 
 | Bundled workshop browser behavior | `sh e2e/run.sh` |
 | Focused SQLite checks for the two reduced profiles included in each composed run | `python3 -m tools.e2e.sandbox without-projects` and `python3 -m tools.e2e.sandbox without-workflow` |
 | Standalone Filament browser behavior | `sh e2e/run-standalone.sh` |
+| Operator-provisioned HTTPS through Caddy | `python3 -m tools.e2e.sandbox operator-https-workshop` and `python3 -m tools.e2e.sandbox operator-https-filament` |
 | Home Assistant App ingress | `sh e2e/run-ingress.sh` |
 | Fresh package install, restart or restore | `python3 -m tools.packaging.recovery` |
 | Filament bare host (also in `app-browser`) | `bun install --frozen-lockfile && bun run build:bare && (cd e2e && bunx playwright test -c bare-host.filament.config.ts)` |
+
+The operator HTTPS suites use OpenSSL to provision a disposable certificate.
+A client resolves the fixture name to loopback, validates the certificate and
+reaches real sign-in through the reference Caddy configuration. It also checks
+that an untrusted client and a wrong sign-in origin are refused. No live DNS,
+certificate authority, LAN host or browser trust store is used.
 
 Run the isolated suites separately. Install frozen dependencies from the root and install Chromium as above:
 
