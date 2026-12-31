@@ -65,7 +65,10 @@ export class PlateEditor {
     const plates = platesFor(model, ready);
     this.#plates = plates;
     this.#controls = new PlateCommands(this.host, model, plates.select, () => plates.selected?.id);
-    this.#parts = new PartControls(this.host, runtime, model);
+    this.#parts = new PartControls(this.host, runtime, model, (plate) => {
+      this.#focus = `[data-plate-actions="${plate}"]`;
+      plates.select(plate);
+    });
     this.#source = model.library?.saved ?? (runtime.apiBase("projects") ? model.deviceFile : undefined);
     plates.update = this.update;
     this.#unsubscribe = model.subscribe(() => {

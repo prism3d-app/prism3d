@@ -83,7 +83,7 @@ export class PlateCommands {
   }
 
   menu(plate: Plate, index: number, count: number) {
-    const { id, items } = plate;
+    const { id, items, locked } = plate;
     const label = plateLabel(plate.number);
     return html`<div class="slicer-page-plate-actions">
       <button type="button" class="chip slicer-page-plate-more" data-plate-actions=${id} aria-label=${`${label} actions`}
@@ -93,6 +93,7 @@ export class PlateCommands {
         ${item("Rename", () => this.#rename(plate))}
         ${item("Move up", () => this.#move(id, -1), index === 0)}
         ${item("Move down", () => this.#move(id, 1), index === count - 1)}
+        ${item(locked ? "Unlock" : "Lock", () => this.#lock(id, !locked))}
         ${item(items ? "Delete" : "Delete empty plate", () => this.#delete(plate), count === 1, true)}
       </div>
     </div>`;
@@ -138,6 +139,11 @@ export class PlateCommands {
     const index = this.model.plates.findIndex(({ id }) => id === plate);
     if (index < 0) return;
     if (this.model.command({ type: "reorder-plate", plate, index: index + direction })) this.#focus = plate;
+  }
+
+  #lock(plate: EditorPlateId, locked: boolean) {
+    this.#menu?.hidePopover();
+    if (this.model.command({ type: "set-plate-lock", plate, locked })) this.#focus = plate;
   }
 
   #rename(plate: Plate) {

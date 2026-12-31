@@ -83,8 +83,13 @@ export class ModelPlates {
 
   edit(edit: Exclude<PartEdit, { type: "add-parts" }>) {
     if (!this.#issued.has(edit.part)) return false;
-    if (edit.type === "move-part" && !this.accepts(edit.to)) return false;
     return this.document.editParts(edit);
+  }
+
+  beginMove(from: EditorPlateId, part: PartRef) {
+    if (!this.#issued.has(part)) return;
+    const stage = this.document.beginMove(from, part);
+    return (to: EditorPlateId | null) => (to === null || this.accepts(to) ? stage(to) : undefined);
   }
 
   async prepare(id: EditorPlateId, cancel?: AbortSignal): Promise<PreparedPlate | undefined> {

@@ -19,7 +19,7 @@ test("one move edits both plates, keeps sibling state, and never rewinds their r
   const second = document.untilEdited("plate2");
   const sibling = document.untilEdited("plate3");
   const counts = () => document.view(imported).map(({ items }) => items);
-  expect(document.editParts({ type: "move-part", from: "plate2", to: "plate1", part })).toBe(true);
+  expect(document.beginMove("plate2", part)("plate1")?.apply()).toBe("plate1");
   expect(changes).toEqual(["changed"]);
   expect(counts()).toEqual([3, 0, 1]);
   expect(first?.aborted).toBe(true);
@@ -32,6 +32,68 @@ test("one move edits both plates, keeps sibling state, and never rewinds their r
   expect(document.revision("plate1")).toBe(3);
   expect(document.revision("plate2")).toBe(3);
   expect(document.revision("plate3")).toBe(0);
+});
+
+test("locked moves stage both sides and new plate allocation until one undoable confirmation", () => {
+  const document = new EditorDocument(
+    () => true,
+    () => {},
+  );
+  document.open(imported);
+  const before = document.snapshot();
+  expect(document.beginMove("plate2", part)(null)).toBeUndefined();
+  expect(document.beginMove("plate2", part)("plate2")).toBeUndefined();
+  expect(document.beginMove("plate4", part)("plate1")).toBeUndefined();
+  expect(document.snapshot()).toEqual(before);
+
+  expect(document.command({ type: "set-plate-lock", plate: "plate2", locked: true })).toBe(true);
+  expect(document.command({ type: "set-plate-lock", plate: "plate2", locked: true })).toBe(false);
+  const newPlate = document.beginMove("plate2", part)(null);
+  expect(newPlate?.confirmation).toBe("out-of");
+  expect(document.snapshot().nextPlate).toBe(4);
+  expect(document.view(imported).map(({ id, items, locked }) => [id, items, locked])).toEqual([
+    ["plate1", 2, false],
+    ["plate2", 1, true],
+    ["plate3", 1, false],
+  ]);
+  expect(newPlate?.apply()).toBe("plate4");
+  expect(newPlate?.apply()).toBeUndefined();
+  expect(document.read("plate4")).toMatchObject({ name: "Third", locked: false, membership: { added: [part] } });
+  expect(document.read("plate2")).toMatchObject({ locked: true, membership: { excluded: [8] } });
+  expect(document.command({ type: "undo" })).toBe(true);
+  expect(document.read("plate4")).toBeUndefined();
+  expect(document.read("plate2")?.locked).toBe(true);
+  expect(document.command({ type: "redo" })).toBe(true);
+  expect(document.read("plate4")?.membership.added).toEqual([part]);
+});
+
+test("lock changes and history replay never let an older move apply to an apparently identical document", () => {
+  const document = new EditorDocument(
+    () => true,
+    () => {},
+  );
+  document.open(imported);
+  const lock = (plate: "plate1" | "plate2") => document.command({ type: "set-plate-lock", plate, locked: true });
+  lock("plate1");
+  lock("plate2");
+  const before = document.snapshot();
+  const stage = document.beginMove("plate2", part);
+  const pending = stage("plate1");
+  expect(pending?.confirmation).toBe("between");
+  expect(document.command({ type: "undo" })).toBe(true);
+  expect(document.command({ type: "redo" })).toBe(true);
+  expect(document.snapshot()).toEqual(before);
+  expect(stage("plate1")).toBeUndefined();
+  expect(pending?.apply()).toBeUndefined();
+  expect(document.snapshot()).toEqual(before);
+
+  expect(document.beginMove("plate1", part)("plate2")).toBeUndefined();
+  expect(document.command({ type: "undo" })).toBe(true);
+  expect(document.history.redo).toBe(true);
+  const incoming = document.beginMove("plate2", part)("plate1");
+  expect(incoming?.confirmation).toBe("into");
+  document.close();
+  expect(incoming?.apply()).toBeUndefined();
 });
 
 test("membership survives a detached snapshot without using the earlier history", () => {
