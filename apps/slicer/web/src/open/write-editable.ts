@@ -179,31 +179,40 @@ async function verifySaved(file: Blob, source: string): Promise<WriteResult> {
   return { status: "ready", file };
 }
 
+async function buildEditable(
+  primary: PartSource,
+  sources: Map<number, PartSource>,
+  { document, revisions }: WriteDocument,
+): Promise<WriteResult> {
+  const loss = lossReport();
+  for (const source of sources.values()) await auditSource(source, loss.source(source.name));
+  auditPlans(document, loss.source(primary.name));
+  const versions = style(sources.values(), loss);
+  const projected = projection(primary, document, (id) => sources.get(id), loss);
+  if (loss.rows().length) return { status: "review", losses: loss.rows() };
+  const author = new EditableOrigins(sources.values(), new Map(revisions));
+  const write = new EditablePackage([...credit(primary), ...versions]);
+  const plates = projected.map((plate) => placements(plate, sources, write, author, loss));
+  if (loss.rows().length) return { status: "review", losses: loss.rows() };
+  const { nextPlate, nextCopy } = document;
+  const file = await write.finish(
+    { version: 1, nextPlate, nextCopy, plates, origins: author.entries },
+    originalProfile(primary),
+  );
+  return verifySaved(file, primary.name);
+}
+
 export async function writeEditable(
   primary: PartSource,
   sourceAt: SourceAt,
-  { document, revisions }: WriteDocument,
+  request: WriteDocument,
 ): Promise<WriteResult> {
+  const { document } = request;
   if (!document.plates.length || document.plates.length > EDITABLE_PLATES) return { status: "too-large" };
   const sources = sourceRefs(primary, document, sourceAt);
   if (!sources) return { status: "unavailable" };
-  const loss = lossReport();
   try {
-    for (const source of sources.values()) await auditSource(source, loss.source(source.name));
-    auditPlans(document, loss.source(primary.name));
-    const versions = style(sources.values(), loss);
-    const projected = projection(primary, document, (id) => sources.get(id), loss);
-    if (loss.rows().length) return { status: "review", losses: loss.rows() };
-    const author = new EditableOrigins(sources.values(), new Map(revisions));
-    const write = new EditablePackage([...credit(primary), ...versions]);
-    const plates = projected.map((plate) => placements(plate, sources, write, author, loss));
-    if (loss.rows().length) return { status: "review", losses: loss.rows() };
-    const { nextPlate, nextCopy } = document;
-    const file = await write.finish(
-      { version: 1, nextPlate, nextCopy, plates, origins: author.entries },
-      originalProfile(primary),
-    );
-    return await verifySaved(file, primary.name);
+    return await buildEditable(primary, sources, request);
   } catch (error) {
     if (error instanceof RangeError || (error instanceof ArchiveError && error.reason === "too-large"))
       return { status: "too-large" };

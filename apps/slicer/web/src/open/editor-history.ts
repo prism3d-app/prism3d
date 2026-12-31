@@ -81,14 +81,24 @@ function matchesOriginal(
     original.sourceNumber === sourceNumber &&
     original.name === name &&
     original.locked === locked &&
-    original.lockedParts.length === lockedParts.length &&
-    original.lockedParts.every((part, index) => {
-      const candidate = lockedParts[index];
-      return candidate !== undefined && samePart(part, candidate);
-    }) &&
-    (original.plan === plan || JSON.stringify(original.plan, withSettings) === JSON.stringify(plan, withSettings)) &&
+    sameLocks(original.lockedParts, lockedParts) &&
+    samePlan(original.plan, plan) &&
     !changedMembership(membership)
   );
+}
+
+function sameLocks(a: Plate["lockedParts"], b: Plate["lockedParts"]) {
+  return (
+    a.length === b.length &&
+    a.every((part, index) => {
+      const candidate = b[index];
+      return candidate !== undefined && samePart(part, candidate);
+    })
+  );
+}
+
+function samePlan(a: Plate["plan"], b: Plate["plan"]) {
+  return a === b || JSON.stringify(a, withSettings) === JSON.stringify(b, withSettings);
 }
 
 function withSettings(_key: string, value: unknown) {

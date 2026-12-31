@@ -36,12 +36,18 @@ function sourceIssue(project: Project): Issue | undefined {
   }
   // The importer retains sidecars it doesn't interpret. In particular don't erase native Z ranges or layer events.
   for (const path of project.source.metadata.keys()) {
-    if (path === EDITABLE_KEY && project.editable) continue;
-    if (!/^metadata\/(project_settings|model_settings|slic3r_pe|slic3r_pe_model)\.config$/.test(path)) {
+    if (!sliceMetadata(path)) {
       return "source-settings";
     }
   }
   return undefined;
+}
+
+function sliceMetadata(path: string) {
+  return (
+    path === EDITABLE_KEY ||
+    /^metadata\/(project_settings|model_settings|slic3r_pe|slic3r_pe_model)\.config$/.test(path)
+  );
 }
 
 function materialSlot(object: string | undefined, part: string | undefined) {

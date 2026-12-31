@@ -1,5 +1,5 @@
 import { ArchiveError } from "@prism3d/shared/archive";
-import { isRecord } from "@prism3d/shared/cad/shape";
+import { isFlag, isGiven, isList, isRecord, readShape } from "@prism3d/shared/cad/shape";
 import type { RevisionSelection } from "@prism3d/shared/library";
 import type { EditorPlateId } from "../open/editor-document";
 import type { Plan } from "../open/editor-plan";
@@ -91,23 +91,41 @@ function part(value: unknown, items: Map<number, number>, originCount: number): 
   );
 }
 
+const plateFields = {
+  id: plateId,
+  name: (value: unknown): value is string | null =>
+    value === null || (typeof value === "string" && value.length <= 256),
+  locked: isFlag,
+  parts: isList,
+  plan: isGiven,
+};
+
 function plate(value: unknown, items: Map<number, number>, originCount: number): RestoredPlate | undefined {
-  if (!isRecord(value) || !only(value, ["id", "name", "locked", "parts", "plan"])) return;
-  const { id, name, locked, parts, plan } = value;
-  if (!plateId(id) || (name !== null && (!text(name) || name.length > 256)) || typeof locked !== "boolean") return;
-  if (!Array.isArray(parts) || parts.length > items.size || !parts.every((entry) => part(entry, items, originCount)))
-    return;
+  const fields = readShape(value, plateFields);
+  if (!fields.ok) return;
+  const { id, name, locked, parts, plan } = fields.value;
+  if (parts.length > items.size) return;
+  const checked = parts.filter((entry) => part(entry, items, originCount));
+  if (checked.length !== parts.length) return;
   const restored = plan === null ? null : readSavedPlan(plan);
   if (restored === undefined) return;
-  return { id, name, locked, parts, plan: restored };
+  return { id, name, locked, parts: checked, plan: restored };
 }
 
+const manifestFields = {
+  version: (value: unknown): value is 1 => value === 1,
+  plates: (value: unknown): value is readonly unknown[] =>
+    isList(value) && value.length > 0 && value.length <= EDITABLE_PLATES,
+  origins: (value: unknown): value is readonly OriginCredit[] =>
+    isList(value) && value.length > 0 && value.length <= 20_001 && value.every(validOrigin),
+  nextPlate: counter,
+  nextCopy: counter,
+};
+
 function decode(value: unknown, items: Map<number, number>): RestoredManifest | undefined {
-  if (!isRecord(value) || !only(value, ["version", "plates", "origins", "nextPlate", "nextCopy"])) return;
-  const { version, plates, origins, nextPlate, nextCopy } = value;
-  if (version !== 1 || !counter(nextPlate) || !counter(nextCopy)) return;
-  if (!Array.isArray(plates) || !plates.length || plates.length > EDITABLE_PLATES) return;
-  if (!Array.isArray(origins) || !origins.length || origins.length > 20_001 || !origins.every(validOrigin)) return;
+  const fields = readShape(value, manifestFields);
+  if (!fields.ok) return;
+  const { version, plates, origins, nextPlate, nextCopy } = fields.value;
   const ids = new Set<EditorPlateId>();
   const restored: RestoredPlate[] = [];
   for (const value of plates) {

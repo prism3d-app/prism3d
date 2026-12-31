@@ -1,4 +1,4 @@
-import { isRecord, readShape } from "@prism3d/shared/cad/shape";
+import { isGiven, isList, isRecord, readShape } from "@prism3d/shared/cad/shape";
 import type { BrowserSelection } from "@prism3d/shared/runtime";
 import { type Plan, selectionKey } from "../open/editor-plan";
 import { type Overrides, validEdits } from "../open/plate-input";
@@ -41,29 +41,31 @@ function profile(key: string): BrowserSelection | undefined {
   }
 }
 
+function readOverride(key: string, value: unknown) {
+  const candidate = profile(key);
+  const result = readShape(value, overridesShape);
+  if (!candidate || !result.ok || selectionKey(candidate) !== key) return;
+  if (candidate.distributionId !== result.value.distributionId || candidate.slots !== result.value.filaments.length)
+    return;
+  return result.value;
+}
+
+function readSettings(rows: readonly unknown[]) {
+  const settings = new Map<string, Overrides>();
+  for (const row of rows) {
+    if (!Array.isArray(row) || row.length !== 2 || typeof row[0] !== "string" || settings.has(row[0])) return;
+    const overrides = readOverride(row[0], row[1]);
+    if (!overrides) return;
+    settings.set(row[0], overrides);
+  }
+  return settings;
+}
+
 /** These choices are inert references. An execution still needs the host's current pin and grant. */
 export function readSavedPlan(value: unknown): Plan | undefined {
-  if (
-    !isRecord(value) ||
-    Object.keys(value).length !== 3 ||
-    !validEdits(value["edits"]) ||
-    !Array.isArray(value["settings"])
-  )
-    return;
-  const selected = selection(value["selection"]);
-  if (selected === undefined) return;
-  const settings = new Map<string, Overrides>();
-  for (const row of value["settings"]) {
-    if (!Array.isArray(row) || row.length !== 2 || typeof row[0] !== "string" || settings.has(row[0])) return;
-    const candidate = profile(row[0]);
-    const overrides = readShape(row[1], overridesShape);
-    if (!candidate || !overrides.ok || selectionKey(candidate) !== row[0]) return;
-    if (
-      candidate.distributionId !== overrides.value.distributionId ||
-      candidate.slots !== overrides.value.filaments.length
-    )
-      return;
-    settings.set(row[0], overrides.value);
-  }
-  return { edits: value["edits"], selection: selected, settings };
+  const fields = readShape(value, { edits: validEdits, selection: isGiven, settings: isList });
+  if (!fields.ok) return;
+  const selected = selection(fields.value.selection);
+  const settings = readSettings(fields.value.settings);
+  return selected !== undefined && settings ? { edits: fields.value.edits, selection: selected, settings } : undefined;
 }

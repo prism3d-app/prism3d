@@ -3,6 +3,7 @@ import { changePlan, emptyPlan, type PlanChange } from "./editor-plan";
 import { emptyMembership } from "./part-membership";
 
 export const MAX_PLATE_NAME = 256;
+const validName = (name: string | null) => name === null || (name.length > 0 && name.length <= MAX_PLATE_NAME);
 export function updatePlate(
   command:
     | { readonly type: "rename-plate"; readonly name: string | null }
@@ -12,8 +13,7 @@ export function updatePlate(
 ): Plate | undefined {
   if (command.type === "rename-plate") {
     const name = command.name === null ? null : command.name.trim();
-    const valid = name === null || (name.length > 0 && name.length <= MAX_PLATE_NAME);
-    return valid && name !== plate.name ? { ...plate, name } : undefined;
+    return validName(name) && name !== plate.name ? { ...plate, name } : undefined;
   }
   if (command.type === "set-plate-lock") {
     return command.locked === plate.locked ? undefined : { ...plate, locked: command.locked };

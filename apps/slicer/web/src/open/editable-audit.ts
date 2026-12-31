@@ -86,15 +86,19 @@ function sourceAttributes(tag: QualifiedTag, allowed: readonly string[], path: s
   }
 }
 
+function knownMetadata(tag: QualifiedTag, name: string) {
+  if (metadata.has(name)) return true;
+  const [prefix, local] = name.split(":");
+  return !!prefix && !!local && tag.ns[prefix] === PRUSA_PAINT && prusaVersions.has(local);
+}
+
 function auditTag(tag: QualifiedTag, path: string, loss: RecordLoss) {
   const allowed = attributes.get(tag.local);
   if (tag.uri !== CORE || !allowed) return loss(path, tag.name);
   sourceAttributes(tag, allowed, path, loss);
   if (tag.local !== "metadata") return;
   const name = tag.attributes["name"]?.value ?? "";
-  const [prefix, local] = name.split(":");
-  if (metadata.has(name) || (prefix && local && tag.ns[prefix] === PRUSA_PAINT && prusaVersions.has(local))) return;
-  loss(path, `metadata:${name}`);
+  if (!knownMetadata(tag, name)) loss(path, `metadata:${name}`);
 }
 
 function layoutField(tag: QualifiedTag, parent: string) {
@@ -155,7 +159,7 @@ function compound(document: Document, id: number) {
   return shape && !("points" in shape);
 }
 
-function auditDefinitions(document: Document, loss: RecordLoss) {
+function reachableObjects(document: Document) {
   const reachable = new Set<number>();
   const pending = document.items.map(({ id }) => id);
   for (const id of pending) {
@@ -164,6 +168,11 @@ function auditDefinitions(document: Document, loss: RecordLoss) {
     const shape = document.objects.get(id)?.shape;
     if (shape && !("points" in shape)) for (const component of shape) pending.push(component.id);
   }
+  return reachable;
+}
+
+function auditDefinitions(document: Document, loss: RecordLoss) {
+  const reachable = reachableObjects(document);
   for (const { id, shape } of document.objects.values()) {
     if (!reachable.has(id)) loss(document.path, `Unplaced object ${id}`);
     else if (!("points" in shape) && shape.some(({ id }) => compound(document, id)))
@@ -190,13 +199,17 @@ async function auditModel(archive: Archive, path: string, loss: RecordLoss) {
   reader.end();
 }
 
+function keptSidecar(key: string, primary: boolean) {
+  return packageParts.has(key) || (primary && [jsonProfile, iniProfile].includes(key));
+}
+
 function auditSidecars(project: Project, primary: boolean, loss: RecordLoss) {
   const { model, metadata: sidecars, paths } = project.source;
   for (const [key, path] of paths) {
-    if (key === model || packageParts.has(key)) continue;
+    if (key === model || keptSidecar(key, primary)) continue;
     const part = sidecars.get(key);
     if (key === tablePath && part && !project.editable) auditLayout(path, part.bytes, loss);
-    else if (!primary || (key !== jsonProfile && key !== iniProfile)) loss(path, "package entry");
+    else loss(path, "package entry");
   }
 }
 
