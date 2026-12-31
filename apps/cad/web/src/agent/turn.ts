@@ -43,6 +43,15 @@ type State =
   | (Exchange & { readonly status: "finished"; readonly usage: Usage | null; readonly edit?: Edit });
 
 const MAX_MESSAGE_BYTES = 256 * 1024;
+type Target = NonNullable<ReturnType<typeof depthTarget>>;
+type Revision = NonNullable<ReturnType<Site["revision"]>>;
+
+function sessionFor(runtime: BrowserRuntime, { choice, message }: Send) {
+  const access = runtime.sessionSignal;
+  return access && !access.aborted && runtime.apiBase("host") && !choice.model.unsuitable && message.trim()
+    ? access
+    : undefined;
+}
 
 /** The open design, not the element, owns this exchange and the browser edit lock. */
 export class AgentTurn {
@@ -71,17 +80,10 @@ export class AgentTurn {
     this.#interrupt({ status: "idle" });
   }
 
-  async send(runtime: BrowserRuntime, { choice, step, message, seen }: Send) {
-    const access = runtime.sessionSignal;
-    if (
-      this.busy ||
-      !access ||
-      access.aborted ||
-      !runtime.apiBase("host") ||
-      choice.model.unsuitable ||
-      !message.trim()
-    )
-      return;
+  async send(runtime: BrowserRuntime, given: Send) {
+    const access = sessionFor(runtime, given);
+    if (this.busy || !access) return;
+    const { choice, step, message, seen } = given;
     const exchange = { message, provider: choice.connection.label, model: choice.model.name, text: "" };
     this.#watchAccess(access);
     const revision = this.site.revision();
@@ -92,7 +94,18 @@ export class AgentTurn {
     const text = turnText(message, target, base.design.units);
     if (new TextEncoder().encode(text).byteLength > MAX_MESSAGE_BYTES)
       return this.#show({ ...exchange, status: "refused", code: "too_large" });
+    await this.#exchange(runtime, choice, text, exchange, access, revision, target);
+  }
 
+  async #exchange(
+    runtime: BrowserRuntime,
+    choice: ModelChoice,
+    text: string,
+    exchange: Exchange & { text: string },
+    access: AbortSignal,
+    revision: Revision,
+    target: Target,
+  ) {
     const request = new AbortController();
     this.#request = request;
     const current = () => this.#request === request && !access.aborted;
@@ -137,7 +150,7 @@ export class AgentTurn {
   async #finish(
     result: Reply,
     exchange: Exchange,
-    target: NonNullable<ReturnType<typeof depthTarget>>,
+    target: Target,
     seen: number,
     current: () => boolean,
     refuse: (code: string) => void,

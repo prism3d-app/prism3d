@@ -43,9 +43,13 @@ function last(design: OpenDesign, runtime: () => BrowserRuntime, { canSave, mode
     const href = downloadHref(runtime(), saved);
     return href ? html`<a class="cad-editor-download" href=${href} download=${saved.fileName}>Download</a>` : nothing;
   }
-  if (!canSave) return nothing;
-  return html`<button type="button" data-action="primary" ?disabled=${design.isSaved || modeling || design.agent.busy} @click=${save}>
-    ${saved ? "Save revision" : "Save"}
+  return canSave ? saveButton(design, modeling, save) : nothing;
+}
+
+function saveButton(design: OpenDesign, modeling: boolean, save: () => void) {
+  const disabled = design.isSaved || modeling || design.agent.busy;
+  return html`<button type="button" data-action="primary" ?disabled=${disabled} @click=${save}>
+    ${design.saved ? "Save revision" : "Save"}
   </button>`;
 }
 

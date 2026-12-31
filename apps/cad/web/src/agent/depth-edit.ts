@@ -8,12 +8,13 @@ import { STEP_TYPES } from "../step-types";
 const depthInput = (step: Step) =>
   step.enabled && exact(step.input, ["profile", "distance"]) ? extrudeInputOf(step) : undefined;
 
+function namedSteps(step: Step) {
+  return STEP_TYPES.leaves(step).flatMap((leaf) => (leaf.kind === "reference" ? stepsNamedBy(leaf.reference) : []));
+}
+
 /** This first turn can check an independent prism without trial-building dependent history. */
 export function depthOptions({ steps }: Design) {
-  const referenced = new Set<string>();
-  for (const step of steps)
-    for (const leaf of STEP_TYPES.leaves(step))
-      if (leaf.kind === "reference") for (const source of stepsNamedBy(leaf.reference)) referenced.add(source);
+  const referenced = new Set(steps.flatMap(namedSteps));
   return steps.flatMap((step, index) => (!referenced.has(step.id) && depthInput(step) ? [{ step, index }] : []));
 }
 
@@ -41,16 +42,22 @@ const command = (step: string, input: Target["input"]) => ({ type: "step.change"
 const exact = (value: Record<string, unknown>, keys: readonly string[]) =>
   Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 
+const sameProfile = (given: unknown, id: string) =>
+  isRecord(given) && exact(given, ["kind", "step"]) && given["kind"] === "step" && given["step"] === id;
+
+function proposedDistance(target: Target, given: unknown) {
+  if (!isRecord(given) || !exact(given, ["profile", "distance"])) return undefined;
+  const { profile, distance } = given;
+  return sameProfile(profile, target.input.profile.step) && typeof distance === "string" ? distance : undefined;
+}
+
 /** An untrusted proposal can name only the selected step, and can change only its depth. */
-export function depthEdit({ step, input, depth }: Target, args: unknown) {
+export function depthEdit(target: Target, args: unknown) {
+  const { step, input, depth } = target;
   if (!isRecord(args) || !exact(args, ["type", "step", "input"])) return undefined;
   if (args["type"] !== "step.change" || args["step"] !== step.id) return undefined;
-  const proposed = args["input"];
-  if (!isRecord(proposed) || !exact(proposed, ["profile", "distance"])) return undefined;
-  const { profile, distance } = proposed;
-  if (!isRecord(profile) || !exact(profile, ["kind", "step"])) return undefined;
-  if (profile["kind"] !== "step" || profile["step"] !== input.profile.step || typeof distance !== "string")
-    return undefined;
+  const distance = proposedDistance(target, args["input"]);
+  if (distance === undefined) return undefined;
   const result = evaluate(distance, "length", new Map());
   if (!result.ok || result.value <= 0 || result.value === depth) return undefined;
   return command(step.id, { ...input, distance });

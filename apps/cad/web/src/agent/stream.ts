@@ -86,29 +86,32 @@ class HostEvents {
   }
 }
 
+async function readEvents(reader: ReadableStreamDefaultReader<Uint8Array>, signal: AbortSignal, events: HostEvents) {
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let bytes = 0;
+  while (true) {
+    signal.throwIfAborted();
+    const chunk = await reader.read();
+    signal.throwIfAborted();
+    if (chunk.done) return events.append(decoder.decode()) ? events.finish() : broken;
+    bytes += chunk.value.byteLength;
+    if (bytes > MAX_STREAM_BYTES || !events.append(decoder.decode(chunk.value, { stream: true }))) return broken;
+  }
+}
+
 /** Decode the Host's POST stream without EventSource's reconnect behavior. */
 export async function readReply(
   response: Response,
   signal: AbortSignal,
   text: (delta: string) => void,
 ): Promise<Reply> {
-  if (response.headers.get("content-type")?.split(";")[0]?.trim() !== "text/event-stream" || !response.body)
-    return broken;
+  const mediaType = response.headers.get("content-type")?.split(";")[0]?.trim();
+  if (mediaType !== "text/event-stream" || !response.body) return broken;
   const reader = response.body.getReader();
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  const events = new HostEvents(text);
-  let bytes = 0;
   const cancel = () => void reader.cancel().catch(() => undefined);
   signal.addEventListener("abort", cancel, { once: true });
   try {
-    while (true) {
-      signal.throwIfAborted();
-      const chunk = await reader.read();
-      signal.throwIfAborted();
-      if (chunk.done) return events.append(decoder.decode()) ? events.finish() : broken;
-      bytes += chunk.value.byteLength;
-      if (bytes > MAX_STREAM_BYTES || !events.append(decoder.decode(chunk.value, { stream: true }))) return broken;
-    }
+    return await readEvents(reader, signal, new HostEvents(text));
   } catch {
     return broken;
   } finally {

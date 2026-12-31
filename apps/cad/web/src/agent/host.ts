@@ -30,12 +30,13 @@ export type ModelChoice = {
   readonly model: Model;
 };
 
+const supplied = (value: unknown): value is string => typeof value === "string" && value.length > 0;
+
 function connection(given: unknown): Connection {
   if (!isRecord(given)) throw new TypeError("Invalid AI connection");
   const { id, updated_at, kind, address, shared } = given;
   const label = typeof kind === "string" && labels.get(kind);
-  if (typeof id !== "string" || !id || typeof updated_at !== "string" || !updated_at || !label)
-    throw new TypeError("Invalid AI connection");
+  if (!supplied(id) || !supplied(updated_at) || !label) throw new TypeError("Invalid AI connection");
   return {
     id,
     revision: updated_at,

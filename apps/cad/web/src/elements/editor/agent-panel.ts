@@ -14,6 +14,23 @@ const readError = (error: Error) => refusalMessage(error instanceof ListingError
 const fieldValue = (event: Event) =>
   event.target instanceof HTMLSelectElement || event.target instanceof HTMLTextAreaElement ? event.target.value : "";
 
+function modelNotice(listing: ReadValue<readonly ModelChoice["model"][]> | undefined, count: number) {
+  if (listing?.status === "loading") return html`<p role="status">Reading models…</p>`;
+  if (listing?.status === "failed") return html`<p role="alert">${readError(listing.error)}</p>`;
+  return listing?.status === "ready" && !listing.refreshing && !count ? html`<p>No models were listed.</p>` : nothing;
+}
+
+function maySend({ shown, agent, operationRevision }: OpenDesign) {
+  return (
+    !agent.busy &&
+    !shown.isBuilding &&
+    !shown.isPaused &&
+    !shown.stopped &&
+    !shown.failures.size &&
+    !!operationRevision()
+  );
+}
+
 interface Composer {
   readonly design: OpenDesign;
   readonly runtime: BrowserRuntime;
@@ -66,7 +83,7 @@ export class AgentPanel {
 
   view(design: OpenDesign, modeling: boolean, allowSend: boolean) {
     const runtime = this.#runtime;
-    const { state, busy, stop } = design.agent;
+    const { state, busy } = design.agent;
     if (!runtime || !this.#open || modeling || (!this.offered && state.status === "idle")) return nothing;
     return html`<aside class="cad-editor-agent" aria-label="Agent">
       <header class="cad-editor-agent-heading"><h2 class="cad-editor-agent-title" tabindex="-1">Agent</h2>
@@ -78,17 +95,17 @@ export class AgentPanel {
             : exchangeView(state, design.shown)
         }
       </div>
-      ${
-        state.status === "working"
-          ? html`<button type="button" class="cad-editor-agent-stop"
-        data-action="secondary" @click=${() => {
-          stop();
-          this.#focus("textarea.cad-editor-agent-field");
-        }}>Stop</button>`
-          : nothing
-      }
+      ${this.#stopControl(design.agent)}
       ${busy ? nothing : this.#composer({ design, runtime, allowSend })}
     </aside>`;
+  }
+
+  #stopControl(agent: OpenDesign["agent"]) {
+    if (agent.state.status !== "working") return nothing;
+    return html`<button type="button" class="cad-editor-agent-stop" data-action="secondary" @click=${() => {
+      agent.stop();
+      this.#focus("textarea.cad-editor-agent-field");
+    }}>Stop</button>`;
   }
 
   #choose(connection: Connection | undefined) {
@@ -119,36 +136,12 @@ export class AgentPanel {
     const model = offered.find(({ id, unsuitable }) => id === this.#model && !unsuitable);
     const { number: seen, design: source } = design.shown.state;
     const target = depthTarget(source, this.#step);
-    const { isBuilding, isPaused, stopped } = design.shown;
-    const canSend =
-      connection &&
-      model &&
-      target &&
-      this.#message.trim() &&
-      allowSend &&
-      !isBuilding &&
-      !isPaused &&
-      !stopped &&
-      design.operationRevision();
-    const send = (event: SubmitEvent) => {
+    const choice = connection && model && { connection, model };
+    const send = this.#sender({ design, runtime, allowSend }, seen, choice, target?.step.id);
+    return html`<form class="cad-editor-agent-form" @submit=${(event: SubmitEvent) => {
       event.preventDefault();
-      if (!canSend || !connection || !model || !target || design.agent.busy) return;
-      const request = design.agent.send(runtime, {
-        choice: { connection, model },
-        step: target.step.id,
-        message: this.#message,
-        seen,
-      });
-      this.#focus(".cad-editor-agent-stop");
-      void request.then(
-        () => {
-          if (this.host.ownerDocument.activeElement === this.host.ownerDocument.body)
-            this.#focus(".cad-editor-agent-title");
-        },
-        () => undefined,
-      );
-    };
-    return html`<form class="cad-editor-agent-form" @submit=${send}>
+      send?.();
+    }}>
       ${this.#picker(connections, connection, offered)}
       ${this.#target(depthOptions(source), target?.step.id)}
       <p><strong>What is sent</strong></p>
@@ -163,8 +156,23 @@ export class AgentPanel {
             this.host.requestUpdate();
           }}></textarea>
       </label>
-      <button type="submit" class="cad-editor-agent-send" data-action="primary" ?disabled=${!canSend}>Send</button>
+      <button type="submit" class="cad-editor-agent-send" data-action="primary" ?disabled=${!send}>Send</button>
     </form>`;
+  }
+
+  #sender({ design, runtime, allowSend }: Composer, seen: number, choice?: ModelChoice, step?: string) {
+    if (!allowSend || !choice || !step || !this.#message.trim() || !maySend(design)) return undefined;
+    return () => {
+      const request = design.agent.send(runtime, { choice, step, message: this.#message, seen });
+      this.#focus(".cad-editor-agent-stop");
+      void request.then(
+        () => {
+          if (this.host.ownerDocument.activeElement === this.host.ownerDocument.body)
+            this.#focus(".cad-editor-agent-title");
+        },
+        () => undefined,
+      );
+    };
   }
 
   #target(supported: ReturnType<typeof depthOptions>, selected: string | undefined) {
@@ -218,8 +226,6 @@ export class AgentPanel {
           )}
         </select>
       </label>
-      ${listing?.status === "loading" ? html`<p role="status">Reading models…</p>` : nothing}
-      ${listing?.status === "failed" ? html`<p role="alert">${readError(listing.error)}</p>` : nothing}
-      ${listing?.status === "ready" && !listing.refreshing && !offered.length ? html`<p>No models were listed.</p>` : nothing}`;
+      ${modelNotice(listing, offered.length)}`;
   }
 }
