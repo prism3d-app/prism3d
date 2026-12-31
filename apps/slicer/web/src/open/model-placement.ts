@@ -81,6 +81,7 @@ export class ModelPlacement {
     const snapshot = this.document.read(plate);
     if (!membership || !snapshot || !keys.size) return;
     const parts = select(scene, keys, membership);
+    if (parts.length !== keys.size) return;
     const locks = new Set(snapshot.lockedParts.map(partKey));
     const unlocked = snapshot.locked ? [] : parts.filter(({ part }) => !locks.has(partKey(part)));
     if (!unlocked.length) return { status: snapshot.locked ? "plate-locked" : "part-locked" } as const;

@@ -10,6 +10,7 @@ import type { PlacementControls } from "./placement-controls";
 
 const title = "Reduce supports";
 const refusal = "Cannot turn automatically";
+type TurnSession = Extract<ReturnType<ModelPlacement["turn"]>, { status: "ready" }>;
 
 function description({ edits, unchanged, unverified }: TurnProposal, locked: number) {
   const messages = [`${edits.length} to turn`];
@@ -45,26 +46,6 @@ export class TurnControls {
     <button type="button" class="chip slicer-page-placement-toggle" aria-keyshortcuts="Shift+R" data-reduce-supports
       @click=${(event: Event) => this.open(plate, event.currentTarget as HTMLElement)}>${title}</button>`;
 
-  key(event: KeyboardEvent, plate: EditorPlateId) {
-    if (
-      event.defaultPrevented ||
-      event.repeat ||
-      !event.shiftKey ||
-      event.altKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.key.toLowerCase() !== "r" ||
-      (event.target instanceof Element &&
-        event.target.closest("input, textarea, select, dialog[open], [contenteditable]:not([contenteditable=false])"))
-    )
-      return false;
-    const button = this.host.querySelector<HTMLElement>("[data-reduce-supports]");
-    if (!button) return false;
-    event.preventDefault();
-    this.open(plate, button);
-    return true;
-  }
-
   #message(title: string, message: string) {
     this.#dialog.show(title, partRefusal(title, message, this.close));
   }
@@ -96,9 +77,13 @@ export class TurnControls {
     this.#dialog.opener = opener;
     const target = this.placement?.target(plate, part);
     const session = target && this.model.turn(plate, target.scene, target.keys);
-    if (!session) return this.#message(title, "Select a part to turn.");
+    if (!session) return this.#message(title, part ? "This part is not available to turn." : "Select a part to turn.");
     if (session.status !== "ready") return this.#locked(plate, session.status === "plate-locked", part);
+    const current = () => this.placement?.target(plate, part)?.scene === target?.scene && session.current();
+    void this.#estimate(session, current);
+  }
 
+  async #estimate(session: TurnSession, current: () => boolean) {
     const token = {};
     this.#pending = token;
     this.#dialog.show(
@@ -108,22 +93,20 @@ export class TurnControls {
       <progress aria-label="Estimating support exposure"></progress>
       <button type="button" data-action="secondary" @click=${this.close} autofocus>Cancel</button>`,
     );
-    const current = () => this.placement?.target(plate, part)?.scene === target?.scene && session.current();
-    void session.estimate().then((result) => {
+    const result = await session.estimate();
+    if (this.#pending !== token) return;
+    if (!current()) return this.#stale();
+    if (!result) return this.#message(refusal, "The estimate is unavailable. Nothing was changed.");
+    if (!result.edits.length) {
+      return this.#message(
+        result.unchanged ? "No clear improvement" : refusal,
+        `${description(result, session.locked)}. Nothing was changed.`,
+      );
+    }
+    this.#review(result, session.locked, () => {
       if (this.#pending !== token) return;
-      if (!current()) return this.#stale();
-      if (!result) return this.#message(refusal, "The estimate is unavailable. Nothing was changed.");
-      if (!result.edits.length) {
-        return this.#message(
-          result.unchanged ? "No clear improvement" : refusal,
-          `${description(result, session.locked)}. Nothing was changed.`,
-        );
-      }
-      this.#review(result, session.locked, () => {
-        if (this.#pending !== token) return;
-        if (current() && result.apply()) this.close();
-        else this.#stale();
-      });
+      if (current() && result.apply()) this.close();
+      else this.#stale();
     });
   }
 

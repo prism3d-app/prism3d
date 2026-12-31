@@ -14,6 +14,7 @@ import { PartControls } from "../part-controls";
 import { PartCopyControls } from "../part-copy-controls";
 import { partLockBadge, partRow, partRows, plateDropHandlers } from "../part-row";
 import { PlacementControls } from "../placement-controls";
+import { turnShortcut } from "../placement-keys";
 
 export const original: PartRef = { source: 0, plate: 7, index: 5 };
 const rows: readonly Item[] = [
@@ -126,7 +127,7 @@ export async function mountPartControls({ selected = "plate1", fetch, copying }:
   const source = model.plates[0];
   if (!source) throw new Error("Missing source plate");
   const items = await model.items(source.id, 0);
-  host.addEventListener("keydown", (event) => controls.turn.key(event, source.id));
+  host.addEventListener("keydown", (event) => turnShortcut(host, event));
   const membership = model.parts.membership(source.id);
   if (placement && membership) {
     const scene: PlacementScene = {
@@ -176,7 +177,6 @@ export async function mountPartControls({ selected = "plate1", fetch, copying }:
     );
   draw();
   return {
-    controls,
     model,
     worker,
     draw,

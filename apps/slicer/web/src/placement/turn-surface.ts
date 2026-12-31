@@ -21,6 +21,12 @@ function facet([a, b, c]: Triangle) {
   return { crossProduct, twiceArea };
 }
 
+function closedSurface(area: number, net: Vector, volume: number, extent: number) {
+  // Refuse obviously open, degenerate, or inconsistently wound leaves. These
+  // balance checks are not a watertightness or manifold certification.
+  return area > 0 && Math.hypot(...net) <= area * 1e-5 && Math.abs(volume) > area * extent * 1e-9;
+}
+
 function appendLeaf(surface: Float64Array, start: number, { geometry, transform = IDENTITY }: ViewBody) {
   const count = cornerCount(geometry);
   if (geometry.lines || !count || count % 3) return;
@@ -57,9 +63,7 @@ function appendLeaf(surface: Float64Array, start: number, { geometry, transform 
     surface[end + 12] = twiceArea / 2;
     end += FACET;
   }
-  // Refuse obviously open, degenerate, or inconsistently wound leaves. These
-  // balance checks are not a watertightness or manifold certification.
-  if (!area || Math.hypot(netX, netY, netZ) > area * 1e-5 || Math.abs(volume) <= area * extent * 1e-9) return;
+  if (!closedSurface(area, [netX, netY, netZ], volume, extent)) return;
   if (volume < 0) flipNormals(surface, start, end);
   return end;
 }

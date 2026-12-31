@@ -230,7 +230,10 @@ export class PartControls {
           this.copying?.open(session, plate.items, this.#dialog, this.close, () => this.#afterEdit(plate));
         }),
       this.menus.item("Move to another plate…", move && (destinations.length || plate.locked) ? choose : undefined),
-      this.menus.item("Reduce supports", session ? (opener) => this.turn.open(plate.id, opener, ref) : undefined),
+      this.menus.item(
+        "Reduce supports",
+        this.placement?.target(plate.id, ref) && ((opener) => this.turn.open(plate.id, opener, ref)),
+      ),
       ...partLockActions(this.menus, this.model.parts, plate.id, this.placement?.rowSelection(plate.id, ref) ?? [ref]),
       this.menus.item("Remove part", remove, true),
     ];

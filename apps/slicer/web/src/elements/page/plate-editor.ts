@@ -130,8 +130,6 @@ export class PlateEditor {
     if (event.target instanceof Element && event.target.closest("dialog[open]")) return;
     const slice = this.#plates?.server;
     if (!slice?.preview && this.#controls?.key(event)) return;
-    const plate = this.#plates?.selected?.id;
-    if (!slice?.preview && plate && this.#parts?.turn.key(event, plate)) return;
     if (event.key === "Escape" && slice?.screen.status === "confirm") {
       event.preventDefault();
       this.#focus = "[data-start-slice]";
