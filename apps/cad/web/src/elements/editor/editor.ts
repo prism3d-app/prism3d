@@ -2,6 +2,7 @@ import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type PropertyValues } from "lit";
 import type { OpenDesign } from "../../open/open-design";
 import type { PartKind, Picked } from "../../select/parts";
+import type { Selection } from "../../select/selection";
 import { BodyTree } from "./bodies";
 import { documentBar, editorTools, isPanelShortcut } from "./document-bar";
 import type { EngineComparison } from "./engine-comparison";
@@ -53,7 +54,7 @@ export class CadEditor extends LitElement {
     menu: (event, part) => {
       if (!this.#model.active && !this.#repair.phase) this.#menu.fromList(event, part);
     },
-    allows: (part) => this.#allowsPart(part),
+    allows: (part, selection) => this.#allowsPart(part, selection),
     pick: (part) => {
       if (!this.#repair.phase) return this.#model.revolve.pick(part);
       this.#repair.pick(part);
@@ -98,9 +99,9 @@ export class CadEditor extends LitElement {
     return !this.showingEnginePreview && !this.#repair.phase && !this.#inspection.section && !this.#measure.active;
   }
 
-  #allowsPart(part: Picked) {
+  #allowsPart(part: Picked, selection: Selection) {
     if (this.#model.revolve.choosingEdge) return part.kind === "edge";
-    return !this.#model.active && (!this.#repair.phase || this.#repair.allows(part));
+    return !this.#model.active && selection.allows(part.kind) && (!this.#repair.phase || this.#repair.allows(part));
   }
 
   override connectedCallback() {

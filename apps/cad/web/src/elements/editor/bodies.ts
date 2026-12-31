@@ -29,7 +29,7 @@ interface TreeOptions {
   readonly changed: () => void;
   readonly focus: (part: Picked | undefined) => void;
   readonly menu: (event: MouseEvent | KeyboardEvent, part: Picked) => void;
-  readonly allows: (part: Picked) => boolean;
+  readonly allows: (part: Picked, selection: Selection) => boolean;
   /** True when a tool handled the click instead of selecting the part. */
   readonly pick: (part: Picked) => boolean;
 }
@@ -87,7 +87,7 @@ export class BodyTree {
     };
     return html`
       <button class="cad-editor-part" type="button" aria-pressed=${picked} ?data-row-focus=${part.kind !== "edge"}
-        ?disabled=${hidden || !selection.allows(part.kind) || !this.options.allows(part)}
+        ?disabled=${hidden || !this.options.allows(part, selection)}
         @click=${(event: MouseEvent) => choose(event.shiftKey)} @contextmenu=${menu} @keydown=${key}
         @focus=${focus} @blur=${this.#blur}>
         ${part.kind === "body" ? html`<svg class="cad-editor-glyph" viewBox="0 0 18 18" aria-hidden="true">${cube}</svg>` : nothing}

@@ -232,6 +232,7 @@ test("a refused save stays in the angle card and can be retried without adding t
 
 test("chooses a named straight model edge through the design tree", async () => {
   const { open, editor, press, openAxis, submit, ui } = await start([sketch, pad]);
+  open.drawing.selection.request("face");
   await openAxis();
   await press("Model edge");
   await press("Expand Body 1");
@@ -241,6 +242,31 @@ test("chooses a named straight model edge through the design tree", async () => 
   await waitFor(() => expect(editor.viewBodies).toHaveLength(2));
   submit();
   await waitFor(() => expect(open.shown.state.design.steps.at(-1)?.input["axis"]).toMatchObject({ kind: "edge" }));
+});
+
+test("routes a viewport click to the axis tool instead of the current inspection filter", async () => {
+  const { open, editor, press, openAxis, ui, view } = await start([sketch, pad]);
+  open.drawing.selection.request("face");
+  await openAxis();
+  await press("Model edge");
+  const sight = view.sight;
+  const model = open.drawing.selection.models[0];
+  const hit = model?.parts?.lines.curves.find((curve) => curve?.kind === "line");
+  if (!sight || hit?.kind !== "line") throw new Error("Expected an exact edge in the view");
+  const [x, y] = sight.place([
+    (hit.from[0] + hit.to[0]) / 2,
+    (hit.from[1] + hit.to[1]) / 2,
+    (hit.from[2] + hit.to[2]) / 2,
+  ]);
+  view.dispatchEvent(
+    new CustomEvent("viewport-click", {
+      bubbles: true,
+      detail: { x, y, pointer: "mouse", count: 1, isShift: false },
+    }),
+  );
+  await editor.updateComplete;
+  expect(ui.queryByLabelText("Angle")).not.toBeNull();
+  expect(open.drawing.selection.picked).toHaveLength(0);
 });
 
 test("an empty design and an open profile give guidance rather than starting a preview", async () => {
