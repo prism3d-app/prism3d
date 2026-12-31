@@ -150,8 +150,10 @@ const invalidGuidedSketch = (input: Input) => invalidPlacedSketch(input) ?? inva
 
 function buildGuidedSketch({ construction, ...input }: WithCurves<InputOf<typeof guidedFields>>, site: Site) {
   // A guide without a length is a mistake in the sketch, even though it would not change the outline.
-  if (!constructionCurves(construction)) throw new StepFailure({ reason: "impossible", items: [] });
-  return buildPlacedSketch(input, site);
+  const guides = constructionCurves(construction);
+  if (!guides) throw new StepFailure({ reason: "impossible", items: [] });
+  const { sketch } = buildPlacedSketch(input, site);
+  return { sketch: guides.length ? { ...sketch, construction: guides } : sketch };
 }
 
 /** The same sketches, with straight guides that are kept but never built into the outline. */
@@ -222,8 +224,8 @@ export const linkStep = buildStep({
   invalidField: (input) => relationStep.invalidField?.(input) ?? invalidLinks(input),
   run(input, site) {
     if (!input.links?.length) return buildRelated(input, site);
-    const { sketch } = solveLinks(input, (step) => site.sketch({ kind: "step", step }));
-    return withProjections(sketch, input.projections, site);
+    const { sketch, construction } = solveLinks(input, (step) => site.sketch({ kind: "step", step }));
+    return withProjections(construction.length ? { ...sketch, construction } : sketch, input.projections, site);
   },
 });
 

@@ -3,6 +3,7 @@ import type { Field, Fields, Input } from "../design/fields";
 import type { EdgeReference, FaceReference, PartReference, Reference } from "../design/references";
 import type { StepType } from "../design/step-types";
 import type { Body, Curve, EdgeCurve, Engine, FaceFrame, Plane, Profile } from "../engine/engine";
+import type { LineCurve } from "../engine/profile";
 
 type ValueOf<F extends Field> = F extends { readonly kind: "formula" }
   ? number
@@ -28,7 +29,7 @@ export type InputOf<F extends Fields> = {
 };
 
 /** The engine calls a step can make. What it makes on the way is let go for it. */
-export type Modeling = Pick<Engine, "extrude" | "combine" | "round" | "topology" | "volume" | "bounds">;
+export type Modeling = Pick<Engine, "extrude" | "revolve" | "combine" | "round" | "topology" | "volume" | "bounds">;
 
 export interface SketchFrame extends FaceFrame {
   /** The body that owns the selected face at this sketch's place in history. */
@@ -37,6 +38,8 @@ export interface SketchFrame extends FaceFrame {
 
 export type BuiltSketch = Profile & {
   readonly support?: string;
+  readonly authored?: ReadonlyMap<string, Curve["kind"]>;
+  readonly construction?: readonly LineCurve[];
   /** Model edges dropped onto the sketch plane. They are guides, and are not in the outline. */
   readonly projected?: readonly Curve[];
 };
@@ -50,7 +53,7 @@ export interface Site {
   attachment(file: FileDigest): Uint8Array | undefined;
   importStep(file: FileDigest): readonly Body[];
   body(reference: Extract<Reference, { readonly kind: "body" }>): Body;
-  sketch(reference: Extract<Reference, { readonly kind: "step" }>): Profile;
+  sketch(reference: Extract<Reference, { readonly kind: "step" | "item" }>): BuiltSketch;
   /** The body that a face, edge or corner is on, and its place in that body's topology. */
   find(reference: PartReference): { readonly body: string; readonly index: number };
   /** The exact shape of an edge, or nothing when it is neither straight nor part of a circle. */
