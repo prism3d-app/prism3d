@@ -73,7 +73,7 @@ does not change project organization, file history, or anyone's resume position.
 
 ### Print uploads
 
-[Printers → Print queue](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1157-3659) opens [Your print uploads](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1140-8916) ([phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1140-8960)) in a workflow-enabled Workshop. The list shows only the current profile's sliced files, how long each stays, and why one can't be discarded. Discarding asks first and can be undone for 7 days. Uploading doesn't schedule or start a print. Standalone Workspace has no upload destination; its existing Library saves and device downloads are unchanged.
+[Printers → Print queue](https://www.figma.com/design/ugBMYXIk9L3y9HSLT2YZ9e?node-id=24-2884) opens [Your print uploads](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1140-8916) ([phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1140-8960)) in a workflow-enabled Workshop. The list shows only the current profile's sliced files, how long each stays, and why one can't be discarded. Discarding asks first and can be undone for 7 days. Uploading doesn't schedule or start a print. Standalone Workspace has no upload destination; its existing Library saves and device downloads are unchanged.
 
 ## Library intake beyond one 3MF
 
