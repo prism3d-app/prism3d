@@ -68,12 +68,21 @@ export class ModelPlates {
     const answer = await this.requests.page({ type: "preview", ...project(selected) });
     if (answer?.type !== "preview" || this.membership(id) !== selected.membership) return;
     const result = usablePreview(answer.result);
+    if (result.status === "ready") for (const { part } of result.occurrences) this.#issued.add(part);
     this.placement.observe(result, id, selected.membership);
     return { ...answer, result };
   }
 
   membership(id: EditorPlateId) {
     return this.document.read(id)?.membership;
+  }
+
+  lockedParts(id: EditorPlateId): readonly PartRef[] {
+    return this.document.read(id)?.lockedParts ?? [];
+  }
+
+  setPartLock(id: EditorPlateId, parts: readonly PartRef[], locked: boolean) {
+    return parts.every((part) => this.#issued.has(part)) && this.document.setPartLock(id, parts, locked);
   }
 
   stageDiscard() {

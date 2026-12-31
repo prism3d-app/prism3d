@@ -1,4 +1,4 @@
-import { html } from "lit";
+import { html, nothing } from "lit";
 import type { EditorPlateId } from "../../open/editor-document";
 import { partKey } from "../../open/part-placements";
 import type { PreviewOccurrence } from "../../open/preview-selection";
@@ -23,9 +23,10 @@ export function selectionButton(
   selected: boolean,
   enabled: boolean,
   choose: (event: MouseEvent) => void,
+  description?: string,
 ) {
   return html`<button type="button" class="slicer-page-part-select" aria-label=${`Select ${name}`}
-    aria-pressed=${selected} ?disabled=${!enabled} @click=${choose}>
+    aria-describedby=${description ?? nothing} aria-pressed=${selected} ?disabled=${!enabled} @click=${choose}>
     <span aria-hidden="true">${selected ? "●" : "○"}</span> <bdi>${name}</bdi></button>`;
 }
 

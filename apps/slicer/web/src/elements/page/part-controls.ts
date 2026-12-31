@@ -15,7 +15,6 @@ import {
   intakeMessage,
   modelAccept,
   movePartOptions,
-  type PlateChoice as Plate,
   partFileChoice,
   partName,
   partRefusal,
@@ -23,10 +22,12 @@ import {
   reviewAddedPart,
   reviewParts,
 } from "./part-dialogs";
+import { partLockActions } from "./part-lock-menu";
 import { confirmPlateMove, moveRefusal } from "./part-move-dialog";
 import { PlacementControls } from "./placement-controls";
 import { RowMenu } from "./row-menu";
 
+type Plate = OpenModel["plates"][number];
 interface Move {
   readonly from: Plate;
   readonly part: Item;
@@ -151,13 +152,11 @@ export class PartControls {
     );
   }
 
-  duplicate(plate: (Plate & { readonly items: number }) | undefined) {
+  duplicate(plate: Plate | undefined) {
     return plate && this.copying?.button(this.placement, plate, this.#dialog, this.close, () => this.#afterEdit(plate));
   }
 
-  row(plate: Plate & { readonly items: number }, part: Item & { readonly ref?: PartRef }) {
-    const ref = part.ref;
-    if (!ref) return nothing;
+  row(plate: Plate, part: Item, ref: PartRef) {
     return this.menus.render(`Actions for ${partName(part)}`, undefined, () => this.#actions(plate, part, ref));
   }
   dragStart(plate: Plate, part: Item, event: DragEvent) {
@@ -221,7 +220,7 @@ export class PartControls {
     this.#dialog.show(confirm.title, confirm.content);
   }
 
-  #actions(plate: Plate & { readonly items: number }, part: Item, ref: PartRef) {
+  #actions(plate: Plate, part: Item, ref: PartRef) {
     const move = this.#beginMove(plate, part);
     const destinations = this.model.plates.filter(({ id }) => id !== plate.id && this.model.parts.accepts(id));
     const choose = (opener: HTMLElement) => {
@@ -244,6 +243,7 @@ export class PartControls {
           this.copying?.open(session, plate.items, this.#dialog, this.close, () => this.#afterEdit(plate));
         }),
       this.menus.item("Move to another plate…", move && (destinations.length || plate.locked) ? choose : undefined),
+      ...partLockActions(this.menus, this.model.parts, plate.id, this.placement?.rowSelection(plate.id, ref) ?? [ref]),
       this.menus.item("Remove part", remove, true),
     ];
   }

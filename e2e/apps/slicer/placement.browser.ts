@@ -12,7 +12,7 @@ function triangle(name: string, x: number, y: number) {
   };
 }
 
-test("pick parts in the viewport and list, then nudge only the selected group with undo", async ({ page }) => {
+test("move, rotate and scale a group containing a locked part", async ({ page }) => {
   await userSession(page);
   await page.goto("/workspace/slicer");
   await page.getByLabel("Device file").setInputFiles(triangle("Bracket.stl", 0, 0));
@@ -26,6 +26,11 @@ test("pick parts in the viewport and list, then nudge only the selected group wi
   const first = page.getByRole("button", { name: "Select Bracket.stl" });
   const second = page.getByRole("button", { name: "Select Spacer.stl" });
   await expect(second).toBeEnabled();
+  const actions = page.getByRole("button", { name: "Actions for Bracket.stl" });
+  await actions.press("Enter");
+  await page.getByRole("menuitem", { name: "Lock", exact: true }).press("Enter");
+  await expect(first).toHaveAccessibleDescription("Locked");
+  await expect(second).not.toHaveAccessibleDescription("Locked");
 
   const viewport = page.locator("viewport-view");
   const canvas = viewport.locator("canvas");
@@ -75,6 +80,21 @@ test("pick parts in the viewport and list, then nudge only the selected group wi
     [1, 0, 0],
     [1, 0, 0],
   ]);
+  await tools.getByRole("button", { name: "Scale", exact: true }).press("Enter");
+  const factor = page.getByRole("spinbutton", { name: "X scale (percent)" });
+  await factor.fill("200");
+  await factor.press("Enter");
+  await expect
+    .poll(() =>
+      viewport.evaluate((view: ViewportView) =>
+        view.bodies.filter(({ geometry }) => !geometry.lines).map(({ transform }) => transform?.[0]),
+      ),
+    )
+    .toEqual([
+      [2, 0, 0],
+      [2, 0, 0],
+    ]);
+  await expect(first).toHaveAccessibleDescription("Locked");
 });
 
 test("a move handle previews on drag, Escape cancels, and release makes one undo entry", async ({ page }) => {

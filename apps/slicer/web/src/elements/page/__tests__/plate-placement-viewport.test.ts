@@ -144,11 +144,13 @@ test("the copy draft draws and fits uncommitted instances, then goes away on can
   }
 });
 
-test("direct drags draw the candidate and Escape discards it without entering Move", async () => {
+test("a locked part can be dragged directly; Escape cancels and release commits without unlocking", async () => {
   const { view, documentModel, placement, draw, fits, cleanup } = mountViewport();
   try {
     draw();
     await waitFor(() => expect(fits()).toBe(1));
+    const part = { source: 0, plate: 1, index: 0 };
+    expect(documentModel.setPartLock("plate1", [part], true)).toBe(true);
     const canvas = view.querySelector("canvas");
     if (!canvas) throw new Error("Missing canvas");
     canvas.setPointerCapture = () => {};
@@ -170,13 +172,19 @@ test("direct drags draw the candidate and Escape discards it without entering Mo
     pointer("pointermove", 66);
     expect(view.bodies[0]?.transform?.[3][0]).toBeGreaterThan(0);
     expect(placement.state).toBeUndefined();
-    expect(documentModel.history.undo).toBe(false);
     const cancelKey = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
     canvas.dispatchEvent(cancelKey);
     expect(cancelKey.defaultPrevented).toBe(true);
     pointer("pointerup", 66);
     expect(view.bodies[0]?.transform).toBeUndefined();
-    expect(documentModel.history.undo).toBe(false);
+    expect(documentModel.command({ type: "undo" })).toBe(true);
+    expect(documentModel.read("plate1")?.lockedParts).toEqual([]);
+    expect(documentModel.command({ type: "redo" })).toBe(true);
+    expect(pointer("pointerdown", 52)).toBe(false);
+    pointer("pointermove", 66);
+    pointer("pointerup", 66);
+    expect(documentModel.read("plate1")?.membership.placements?.[0]?.transform[3][0]).toBeGreaterThan(0);
+    expect(documentModel.read("plate1")?.lockedParts).toEqual([part]);
   } finally {
     cleanup();
   }

@@ -40,6 +40,14 @@ Choose **+ Part** to add models from your device or an exact Library revision to
 
 Moving a part into or out of a locked plate asks you to confirm. No other parts move and the plate stays locked. To move out to a new plate, choose **Move to another plate… → New plate**. **Cancel** or Escape leaves both plates unchanged.
 
+## Lock individual parts
+
+Open the **…** menu beside a part and choose **Lock** or **Unlock**. With the menu button focused, press **Enter** to open it, use the arrow keys to choose an action, then press **Enter**. **Escape** closes the menu without changing anything.
+
+To lock or unlock several parts at once, hold **Shift** while selecting them and open the menu on one of the selected rows. For a mixed selection, **Lock** locks every selected part and **Unlock** unlocks every selected part. The menu on an unselected row changes only that part.
+
+Part locks mark individual parts to keep in place when automatic arrangement becomes available. They do not lock the plate, prevent you from dragging, moving, rotating or scaling parts by hand, or change an existing slice. A part keeps its lock if you move it to another plate. Copies start unlocked and can be locked independently. Use **Undo** or **Redo** to reverse or repeat a lock change in the open file.
+
 You can edit and review the new arrangement now. Server slicing isn’t available for a plate with part changes yet: Slicer won’t upload the original in place of your edited plate.
 
 ## Move, rotate, or scale parts on a plate

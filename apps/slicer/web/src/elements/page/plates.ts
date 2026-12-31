@@ -3,7 +3,6 @@ import { repeat } from "lit/directives/repeat.js";
 import type { EditorPlateId } from "../../open/editor-document";
 import type { OpenModel } from "../../open/open-model";
 import { changedMembership, type PartMembership, samePartRows } from "../../open/part-membership";
-import { partKey } from "../../open/part-placements";
 import type { PlatePreview, SourceSettings } from "../../open/preview";
 import type { Item, Notice, Ready } from "../../open/worker-side";
 import type { ServerSlice } from "../../server/slice";
@@ -11,7 +10,7 @@ import { notes, partCount } from "./notices";
 import { warningsFor } from "./open-warnings";
 import { type Panel, Panels } from "./panels";
 import type { PartControls } from "./part-controls";
-import { partRow, plateDropHandlers } from "./part-row";
+import { partLockBadge, partRows, plateDropHandlers } from "./part-row";
 import type { PlateCommands } from "./plate-commands";
 import { serverPanel, sliceStatus } from "./server-slice";
 import { sourceSettings } from "./source-settings";
@@ -160,11 +159,7 @@ class Plates {
   #list(plate: Plate, parts: PartControls) {
     return html`
       <ul class="slicer-page-parts" aria-label="Parts on plate ${numberOf(plate)}" aria-busy=${this.#readingParts}>
-        ${repeat(
-          this.#parts,
-          (row) => (row.ref ? partKey(row.ref) : row.index),
-          (row) => partRow(row, plate, parts, warningsFor(this.model, this.ready)?.open),
-        )}
+        ${partRows(this.#parts, plate, parts, this.model.parts.lockedParts(plate.id), warningsFor(this.model, this.ready)?.open)}
       </ul>
       ${
         this.#parts.length < plate.items && !this.#readingParts
@@ -181,6 +176,11 @@ class Plates {
     const shown = this.panels.shows(panel);
     return html`<button type="button" class="chip" data-panel=${panel} aria-expanded=${shown}
       @click=${() => this.toggle(panel)}>${shown ? "Hide" : "Show"} ${panel}</button>`;
+  }
+
+  #lockBadge(plate: Plate | undefined) {
+    if (!plate || this.#preview?.status !== "ready") return nothing;
+    return partLockBadge(this.model.parts.lockedParts(plate.id).length);
   }
 
   #noticePanel(review = warningsFor(this.model, this.ready)) {
@@ -208,7 +208,7 @@ class Plates {
       <div class="slicer-page-editor">
       <div class="slicer-page-tools" role="group" aria-label="Plate tools">${this.#toggleButton("plates")} ${parts.placement?.tools(parts.duplicate(plate))} ${this.#toggleButton("settings")}</div>
       <div class="slicer-page-workspace" ?data-plates=${this.panels.shows("plates")} ?data-settings=${this.panels.shows("settings")}>
-        ${viewport}
+        ${viewport}${this.#lockBadge(plate)}
         ${plate?.items === 0 ? html`<p class="slicer-page-empty-plate">Empty plate</p>` : nothing}
         ${
           this.panels.shows("plates")

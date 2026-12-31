@@ -82,6 +82,61 @@ test.describe("touch overflow menus", () => {
   });
 });
 
+test("keyboard lock and unlock apply to the selection behind the anchored part menu", async ({ page }, info) => {
+  await userSession(page);
+  await page.goto("/workspace/slicer");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.getByLabel("Device file").setInputFiles(file("Clip.stl", 0));
+  const actions = button("Actions for Clip.stl");
+  const menu = page.getByRole("menu", { name: "Actions for Clip.stl" });
+  const lock = menu.getByRole("menuitem", { name: "Lock", exact: true });
+  const unlock = menu.getByRole("menuitem", { name: "Unlock", exact: true });
+  const badge = page.getByRole("status", { name: "Part placement locks" });
+  await actions.press("ArrowUp");
+  await page.keyboard.press("ArrowUp");
+  await expect(lock).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(actions).toBeFocused();
+  await expect(badge).toBeInViewport();
+  const badgeAt = await badge.boundingBox();
+  const controlsAt = await button("Views").boundingBox();
+  if (!badgeAt || !controlsAt) throw new Error("Missing part lock status or viewport controls");
+  expect(badgeAt.y).toBeGreaterThanOrEqual(controlsAt.y + controlsAt.height);
+  await expect(button("Plate 01")).not.toHaveAccessibleDescription("Locked");
+  await button("Add part").press("Enter");
+  await page.getByRole("dialog", { name: "Add part" }).getByLabel("Part file").setInputFiles(file("Spacer.stl", 25));
+  const clip = button("Select Clip.stl");
+  const spacer = button("Select Spacer.stl");
+  await expect(spacer).toBeEnabled();
+  await clip.press("Enter");
+  await spacer.press("Shift+Enter");
+
+  await actions.press("Enter");
+  await expect(lock).toBeEnabled();
+  await expect(unlock).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(actions).toBeFocused();
+  await expect(clip).toHaveAccessibleDescription("Locked");
+  await expect(spacer).not.toHaveAccessibleDescription("Locked");
+  await page.screenshot({ path: info.outputPath("mixed-part-locks.png") });
+  await actions.press("Enter");
+  await unlock.press("Enter");
+  await expect(clip).not.toHaveAccessibleDescription("Locked");
+  await expect(badge).toHaveCount(0);
+  await actions.press("Control+z");
+  await expect(clip).toHaveAccessibleDescription("Locked");
+  await expect(spacer).not.toHaveAccessibleDescription("Locked");
+  await actions.press("Enter");
+  await lock.press("Enter");
+  await expect(clip).toHaveAccessibleDescription("Locked");
+  await expect(spacer).toHaveAccessibleDescription("Locked");
+  await actions.press("Control+z");
+  await expect(clip).toHaveAccessibleDescription("Locked");
+  await expect(spacer).not.toHaveAccessibleDescription("Locked");
+  await actions.press("Control+Shift+z");
+  await expect(spacer).toHaveAccessibleDescription("Locked");
+});
+
 test("add, move, remove and undo affect the chosen occurrences on the real editor", async ({ page }) => {
   await userSession(page);
   const writes: string[] = [];
@@ -274,6 +329,10 @@ test("copy a part from an unselected row, flag a possible overlap, and copy it a
   await page.getByRole("dialog", { name: "Add part" }).getByLabel("Part file").setInputFiles(file(neighbour, 13));
   await expect(button(`Select ${neighbour}`)).toBeEnabled();
   await button(`Select ${neighbour}`).press("Enter");
+  await button(`Actions for ${first}`).press("Enter");
+  await page.getByRole("menuitem", { name: "Lock", exact: true }).press("Enter");
+  await expect(button(`Select ${first}`)).toHaveAccessibleDescription("Locked");
+  await expect(button(`Select ${neighbour}`)).not.toHaveAccessibleDescription("Locked");
   const openCopy = async (name: string) => {
     await button(`Actions for ${name}`).press("Enter");
     await page.getByRole("menuitem", { name: "Copy…" }).press("Enter");
@@ -285,10 +344,12 @@ test("copy a part from an unselected row, flag a possible overlap, and copy it a
   await page.screenshot({ path: info.outputPath("copy-single-warning.png") });
   await button("Copy").press("Enter");
   await expect(button(`Select ${first} (copy 1)`)).toBeEnabled();
+  await expect(button(`Select ${first} (copy 1)`)).not.toHaveAccessibleDescription("Locked");
   await openCopy(`${first} (copy 1)`);
   await button("Copy").press("Enter");
   await expect(button(`Select ${first} (copy 2)`)).toBeEnabled();
   await expect(button(`Select ${first} (copy 1)`)).toBeEnabled();
+  await expect(button(`Select ${first}`)).toHaveAccessibleDescription("Locked");
   await expect(button(`Select ${neighbour}`)).toBeEnabled();
 });
 
@@ -308,7 +369,9 @@ for (const layout of [
     const target = button("Plate 02");
     const targetActions = button("Plate 02 actions");
     await page.getByLabel("Device file").setInputFiles(file(bracket, 0));
-    await expect(partActions).toBeVisible();
+    await partActions.press("Enter");
+    await page.getByRole("menuitem", { name: "Lock", exact: true }).press("Enter");
+    await expect(button(`Select ${bracket}`)).toHaveAccessibleDescription("Locked");
     await button("Add plate").press("Enter");
     await targetActions.press("Enter");
     await page.getByRole("menuitem", { name: "Lock", exact: true }).press("Enter");
@@ -335,6 +398,7 @@ for (const layout of [
     await incoming.getByRole("button", { name: "Move", exact: true }).press("Enter");
     await expect(target).toHaveAttribute("aria-pressed", "true");
     await expect(list("02").getByText(bracket, { exact: true })).toBeVisible();
+    await expect(button(`Select ${bracket}`)).toHaveAccessibleDescription("Locked");
 
     const outgoing = page.getByRole("dialog", { name: "Move out of locked plate" });
     if (layout.drag) {
@@ -351,6 +415,7 @@ for (const layout of [
     await outgoing.getByRole("button", { name: "Move", exact: true }).press("Enter");
     await expect(button("Plate 03")).toHaveAttribute("aria-pressed", "true");
     await expect(list("03").getByText(bracket, { exact: true })).toBeVisible();
+    await expect(button(`Select ${bracket}`)).toHaveAccessibleDescription("Locked");
     await expect(target).toHaveAccessibleDescription("Locked");
     await expect(button("Plate 03 actions")).toBeFocused();
     await page.keyboard.press("Control+z");

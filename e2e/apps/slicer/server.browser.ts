@@ -215,6 +215,17 @@ test("a confirmed slice uploads one checked plate, reports progress and previews
   }
   const link = page.getByRole("link", { name: "Download" });
   await expect(link).toHaveAttribute("download", "Plate-1.gcode");
+  const destination = await link.getAttribute("href");
+  const actions = page.getByRole("button", { name: "Actions for Wedge.stl" });
+  await actions.press("Enter");
+  await page.getByRole("menuitem", { name: "Lock", exact: true }).press("Enter");
+  await expect(page.getByRole("button", { name: "Select Wedge.stl" })).toHaveAccessibleDescription("Locked");
+  await expect(link).toHaveAttribute("href", destination ?? "");
+  await actions.press("Control+z");
+  await expect(page.getByRole("button", { name: "Select Wedge.stl" })).not.toHaveAccessibleDescription("Locked");
+  await expect(link).toHaveAttribute("href", destination ?? "");
+  await actions.press("Control+Shift+z");
+  await expect(link).toHaveAttribute("href", destination ?? "");
   await page.getByRole("button", { name: "Preview", exact: true }).click();
   await expect(page.getByRole("slider", { name: "Last layer" })).toHaveValue("2");
   await expect(page.getByRole("slider", { name: "Last layer" })).toHaveAttribute(

@@ -5,7 +5,8 @@ import { type StagePartMove, stagePartMove } from "./editor-move";
 import { changePlan, emptyPlan, type Plan, type PlanChange } from "./editor-plan";
 import { newPlate, plateViews } from "./editor-plates";
 import { EditorRevisions } from "./editor-revisions";
-import type { PartMembership, PartRef } from "./part-membership";
+import { changePartLocks } from "./part-locks";
+import { containsPart, type PartMembership, type PartRef } from "./part-membership";
 
 /** Allocated in the document, never read from 3MF or derived from display order. */
 export type EditorPlateId = `plate${number}`;
@@ -15,6 +16,7 @@ export interface Plate {
   readonly sourceNumber: number | null;
   readonly name: string | null;
   readonly locked: boolean;
+  readonly lockedParts: readonly PartRef[];
   readonly plan: Plan | null;
   readonly membership: PartMembership;
 }
@@ -38,8 +40,6 @@ export type DocumentCommand =
 const validIndex = (index: number, max: number) => Number.isInteger(index) && index >= 0 && index <= max;
 export const MAX_PLATE_NAME = 256;
 const validName = (name: string | null) => name === null || (name.length > 0 && name.length <= MAX_PLATE_NAME);
-const affectedBy = (id: EditorPlateId, command: DocumentCommand) =>
-  command.type === "rename-plate" || command.type === "set-plate-lock" ? [] : [id];
 
 function reorder(before: readonly Plate[], plate: Plate, from: number, to: number): PlateChange | undefined {
   if (from === to || !validIndex(to, before.length - 1)) return;
@@ -47,6 +47,7 @@ function reorder(before: readonly Plate[], plate: Plate, from: number, to: numbe
   // Order changes neither the moved plate nor its siblings' slice input.
   return { before, after, affected: [] };
 }
+const changedPlans = (before: Plate, after: Plate) => (before.plan === after.plan ? [] : [before.id]);
 
 function updatePlate(
   command: Extract<DocumentCommand, { type: "rename-plate" | "set-plate-lock" | "select" | "edit" | "configure" }>,
@@ -148,8 +149,17 @@ export class EditorDocument {
   editParts(edit: PartEdit) {
     if (!this.available()) return false;
     const changes = editedMembership(this.#plates, edit);
-    if (!changes) return false;
-    return this.#editMembership(changes);
+    return !!changes && this.#editMembership(changes, edit.type === "remove-part" ? [edit.part] : []);
+  }
+
+  setPartLock(id: EditorPlateId, parts: readonly PartRef[], locked: boolean) {
+    const plate = this.read(id);
+    if (!plate || !parts.every((part) => containsPart(plate, part))) return false;
+    const lockedParts = changePartLocks(plate.lockedParts, parts, locked);
+    if (lockedParts === plate.lockedParts) return false;
+    const before = this.#plates;
+    const after = before.map((entry) => (entry === plate ? { ...plate, lockedParts } : entry));
+    return this.#commit({ before, after, affected: [] });
   }
 
   copyParts(id: EditorPlateId, requests: readonly CopyRequest[]) {
@@ -161,10 +171,12 @@ export class EditorDocument {
     return copy.refs;
   }
 
-  #editMembership(changes: ReadonlyMap<EditorPlateId, PartMembership>) {
+  #editMembership(changes: ReadonlyMap<EditorPlateId, PartMembership>, removed: readonly PartRef[] = []) {
     const after = this.#plates.map((plate) => {
       const membership = changes.get(plate.id);
-      return membership ? { ...plate, membership } : plate;
+      return membership
+        ? { ...plate, membership, lockedParts: changePartLocks(plate.lockedParts, removed, false) }
+        : plate;
     });
     return this.#commit({ before: this.#plates, after, affected: Array.from(changes.keys()) });
   }
@@ -203,14 +215,13 @@ export class EditorDocument {
     const plate = before[index];
     if (!plate) return;
     if (command.type === "reorder-plate") return reorder(before, plate, index, command.index);
-    const affected = [plate.id];
     if (command.type === "remove-plate") {
       if (before.length === 1) return;
-      return { before, after: before.toSpliced(index, 1), affected };
+      return { before, after: before.toSpliced(index, 1), affected: [plate.id] };
     }
     const updated = updatePlate(command, plate);
     if (!updated) return;
-    return { before, after: before.with(index, updated), affected: affectedBy(plate.id, command) };
+    return { before, after: before.with(index, updated), affected: changedPlans(plate, updated) };
   }
 
   #apply(plates: readonly Plate[], affected: Iterable<EditorPlateId>) {

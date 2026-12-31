@@ -69,12 +69,16 @@ export class EditorHistory {
   }
 }
 
-function matchesOriginal({ id, sourceNumber, name, locked, plan, membership }: Plate, original: Plate | undefined) {
+function matchesOriginal(
+  { id, sourceNumber, name, locked, lockedParts, plan, membership }: Plate,
+  original: Plate | undefined,
+) {
   return (
     original?.id === id &&
     original.sourceNumber === sourceNumber &&
     original.name === name &&
     !locked &&
+    lockedParts.length === 0 &&
     plan === null &&
     !changedMembership(membership)
   );

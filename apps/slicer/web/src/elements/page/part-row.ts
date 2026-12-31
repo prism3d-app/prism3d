@@ -1,24 +1,48 @@
 import { html, nothing } from "lit";
+import { repeat } from "lit/directives/repeat.js";
 import type { EditorPlateId } from "../../open/editor-document";
+import type { PartRef } from "../../open/part-membership";
+import { partKey } from "../../open/part-placements";
 import type { Item } from "../../open/worker-side";
 import type { PartControls } from "./part-controls";
 import { partName } from "./part-dialogs";
 
-export function partRow(
-  item: Item,
-  plate: Parameters<PartControls["row"]>[0],
+type Plate = Parameters<PartControls["row"]>[0];
+
+export function partRows(
+  rows: readonly Item[],
+  plate: Plate,
   controls: PartControls,
+  locks: readonly PartRef[],
   review?: () => void,
 ) {
+  const locked = new Set(locks.map(partKey));
+  return repeat(
+    rows,
+    (row) => (row.ref ? partKey(row.ref) : row.index),
+    (row) => partRow(row, plate, controls, review, !!row.ref && locked.has(partKey(row.ref))),
+  );
+}
+
+export function partRow(item: Item, plate: Plate, controls: PartControls, review?: () => void, locked = false) {
+  const lock = locked && item.ref ? `slicer-lock-${partKey(item.ref)}` : undefined;
   return html`
     <li class="slicer-page-part" draggable=${Boolean(item.ref)}
       @dragstart=${(event: DragEvent) => controls.dragStart(plate, item, event)}
       @dragend=${controls.dragEnd}>
-      ${controls.placement?.row(plate.id, item) ?? html`<span aria-hidden="true">○</span><bdi>${partName(item)}</bdi>`}
+      ${controls.placement?.row(plate.id, item, lock) ?? html`<span aria-hidden="true">○</span><bdi>${partName(item)}</bdi>`}
+      ${lock ? html`<span class="slicer-page-caption" id=${lock}>Locked</span>` : nothing}
       ${item.printable ? nothing : html`<span class="slicer-page-caption">Not printable</span>`}
       ${item.warning ? warningMark(item, controls, review) : nothing}
-      ${controls.row(plate, item)}
+      ${item.ref ? controls.row(plate, item, item.ref) : nothing}
     </li>`;
+}
+
+export function partLockBadge(count: number) {
+  return count
+    ? html`<span class="slicer-page-part-locks" role="status" aria-label="Part placement locks">
+        ${count === 1 ? "Locked" : `${count} parts locked`}</span>`
+    : nothing;
 }
 
 function warningMark(item: Item, controls: PartControls, review: (() => void) | undefined) {

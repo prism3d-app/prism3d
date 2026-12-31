@@ -11,7 +11,7 @@ import type { LoadParts } from "../../../open/staged-parts";
 import type { FromWorker, Item, LoadedParts, Ready, ToWorker } from "../../../open/worker-side";
 import { PartControls } from "../part-controls";
 import { PartCopyControls } from "../part-copy-controls";
-import { partRow, plateDropHandlers } from "../part-row";
+import { partLockBadge, partRow, partRows, plateDropHandlers } from "../part-row";
 import { PlacementControls } from "../placement-controls";
 
 export const original: PartRef = { source: 0, plate: 7, index: 5 };
@@ -147,8 +147,9 @@ export async function mountPartControls({ selected = "plate1", fetch, copying }:
     model.parts.placement.observe(scene, source.id, membership);
     placement.sync(source.id, scene);
   }
-  render(
-    html`
+  const draw = () =>
+    render(
+      html`
       ${controls.add(model.plates.find(({ id }) => id === selected))}
       ${controls.duplicate(source)}
       ${model.plates.map((plate) => {
@@ -157,12 +158,17 @@ export async function mountPartControls({ selected = "plate1", fetch, copying }:
           Plate ${plate.number} actions
         </button>`;
       })}
-      <ul aria-label="Parts on source plate">${items?.map((item) => partRow(item, source, controls))}</ul>`,
-    host,
-  );
+      <ul aria-label="Parts on source plate">
+        ${partRows(items ?? [], source, controls, model.parts.lockedParts(source.id))}
+      </ul>
+      ${partLockBadge(model.parts.lockedParts(source.id).length)}`,
+      host,
+    );
+  draw();
   return {
     model,
     worker,
+    draw,
     showAddedWarning: (item: Item) => render(html`<ul>${partRow(item, source, controls)}</ul>`, host),
   };
 }

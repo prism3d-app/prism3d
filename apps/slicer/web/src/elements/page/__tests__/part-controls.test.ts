@@ -35,6 +35,23 @@ const destinations = () => {
 };
 const plate = (number: number) => button(`Plate ${number} actions`);
 
+test("the selected part's lock status is exposed on its row while the menu returns focus", async () => {
+  const { draw, model } = await mountPartControls({ copying: true });
+  const selection = button("Select Part 1");
+  fireEvent.click(selection);
+  fireEvent.click(openActions()("Lock"));
+  draw();
+  const mark = screen.getByRole("status", { name: "Part placement locks" });
+  expect(mark.isConnected).toBe(true);
+  expect(document.activeElement).toBe(partActions());
+  expect(screen.getByRole("button", { name: "Select Part 1", description: "Locked", pressed: true })).toBe(selection);
+  expect(model.parts.lockedParts("plate1")).toEqual([original]);
+  fireEvent.click(openActions()("Unlock"));
+  draw();
+  expect(screen.queryByRole("status", { name: "Part placement locks" })).toBeNull();
+  expect(selection.hasAttribute("aria-describedby")).toBe(false);
+});
+
 test("row actions stage and commit the current part without disturbing the plate order", async () => {
   const { model } = await mountPartControls({ copying: true });
   // Display indexing is distinct from the immutable build item key used in a preview.
