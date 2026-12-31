@@ -1,7 +1,7 @@
 import type { Vector } from "@prism3d/shared/viewport";
 import { dot, subtract } from "../../../../../shared/web/src/viewport/geometry";
 import type { Segment, Triangle } from "../measure/mesh-triangles";
-import { eachEdge, edgeKey, type HullFace, type HullModel, type HullTri, OUTSIDE_MM } from "./hull-model";
+import { eachEdge, edgeKey, type HullFace, type HullModel, type HullTri } from "./hull-model";
 
 export function adjacency(faces: readonly HullTri[]) {
   const edges = new Map<string, number[]>();
@@ -17,12 +17,16 @@ export function adjacency(faces: readonly HullTri[]) {
   return edges;
 }
 
+// Five degrees, and a quarter of a millimetre off the plane. A tessellated flat wall is one surface.
+const SAME_FACE = 0.996;
+const FLAT_MM = 0.25;
+
 function coplanar(a: HullTri, b: HullTri, points: readonly Vector[]) {
   const origin = points[a.v[0]];
-  if (!origin || Math.abs(dot(a.n, b.n)) < 1 - 1e-8) return false;
+  if (!origin || dot(a.n, b.n) < SAME_FACE) return false;
   return b.v.every((index) => {
     const point = points[index];
-    return point !== undefined && Math.abs(dot(a.n, subtract(point, origin))) <= OUTSIDE_MM;
+    return point !== undefined && Math.abs(dot(a.n, subtract(point, origin))) <= FLAT_MM;
   });
 }
 

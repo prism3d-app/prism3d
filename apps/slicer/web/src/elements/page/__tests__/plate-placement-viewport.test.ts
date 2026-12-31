@@ -150,14 +150,14 @@ test("Lay flat shares the viewer with Measure, shows the nearest face on aim, an
     const move = new PointerEvent("pointermove", { bubbles: true, clientX: 54, clientY: 46 });
     Object.defineProperties(move, { offsetX: { value: 54 }, offsetY: { value: 46 } });
     fireEvent(canvas, move);
-    await waitFor(() => expect(view.marks.strokes).toHaveLength(2));
+    await waitFor(() => expect(view.marks.strokes).toHaveLength(1));
     fireEvent.pointerOut(canvas);
     expect(view.marks.strokes).toHaveLength(0);
     fireEvent.keyDown(canvas, { key: "ArrowRight" });
     const cursor = view.querySelector<HTMLElement>("[data-lay-flat-cursor]");
     expect(cursor?.hidden).toBe(false);
     fireEvent(view, new CustomEvent("viewport-camera"));
-    expect(view.marks.strokes).toHaveLength(2);
+    expect(view.marks.strokes).toHaveLength(1);
 
     fireEvent.keyDown(canvas, { key: " " });
     expect(confirm().isConnected).toBe(true);

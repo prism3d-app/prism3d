@@ -90,9 +90,8 @@ test("the nearer occurrence is the only edit; a mirrored assembly keeps all leav
   );
   const pixel = { x: -4, y: 4 };
   face.aim(vertical, pixel);
-  expect(face.marks.strokes).toHaveLength(2);
-  expect(face.marks.strokes[1]?.points.length).toBe(18);
-  expect(face.marks.strokes[0]?.points.length).toBeGreaterThan(18);
+  expect(face.marks.strokes).toHaveLength(1);
+  expect(face.marks.strokes[0]?.points.length).toBe(18);
   expect(document.history.undo).toBe(false);
   face.choose(vertical, pixel);
   expect(face.chosen?.part.index).toBe(1);
@@ -300,7 +299,7 @@ test("a dense leaf still seats on a hull face and records one undo", () => {
   const { document, face } = open([body("dense", geometry)], [occurrence(0, 0, 1)]);
   const pixel = { x: 4, y: 4 };
   face.aim(vertical, pixel);
-  expect(face.marks.strokes).toHaveLength(2);
+  expect(face.marks.strokes).toHaveLength(1);
   face.choose(vertical, pixel);
   expect(face.chosen?.part.index).toBe(0);
   expect(face.confirm()).toBe(true);

@@ -56,6 +56,19 @@ function estimate(surface: Surface, axis: Vector) {
   return exposure;
 }
 
+/** Area sitting on the bed and facing it. A broad base should beat a low-overhang tip. */
+export function bedContact(surface: Surface, axis: Vector) {
+  const floor = range(surface, axis)[0] + 0.05;
+  const { facets, end } = surface;
+  let area = 0;
+  for (let at = 0; at < end; at += FACET) {
+    if (-scalar(facets, at + 9, axis) < 0.985) continue;
+    const high = Math.max(scalar(facets, at, axis), scalar(facets, at + 3, axis), scalar(facets, at + 6, axis));
+    if (high <= floor) area += facets[at + 12] ?? 0;
+  }
+  return area;
+}
+
 type Direction = { readonly axis: Vector; readonly largest: number; readonly area: number };
 
 function faceDirections({ facets, end }: Surface) {

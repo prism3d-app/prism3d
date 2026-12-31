@@ -59,8 +59,10 @@ test("a shallow curved roof still has a hull face the part can rest on", () => {
     at[1] + toward[1] * picked.depth,
     at[2] + toward[2] * picked.depth,
   ];
+  const triangle = face.triangles[picked.triangle] ?? face.triangles[0];
+  if (!triangle) throw new Error("Missing roof triangle");
   const result = layFlat({
-    face: face.triangles,
+    face: [triangle],
     anchor,
     bodies: [
       {
@@ -70,6 +72,22 @@ test("a shallow curved roof still has a hull face the part can rest on", () => {
     ],
   });
   expect(result.status).toBe("ready");
+});
+
+test("a slightly tessellated flat side is one surface, not one face per triangle", () => {
+  const points: Vector[] = [
+    [0, 0, 0],
+    [20, 0, 0],
+    [20, 20, 0],
+    [0, 20, 0],
+  ];
+  for (let i = 0; i <= 4; i++) {
+    for (let j = 0; j <= 4; j++) {
+      const interior = i > 0 && i < 4 && j > 0 && j < 4;
+      points.push([i * 5, j * 5, 10 + (interior ? 0.05 : 0)]);
+    }
+  }
+  expect(convexHull(points).faces.length).toBeLessThanOrEqual(6);
 });
 
 test("a cube is six faces and an interior or coplanar point does not add one", () => {

@@ -2,7 +2,7 @@ import type { Bounds, Transform, Vector, ViewBody } from "@prism3d/shared/viewpo
 import { center, dot, IDENTITY, subtract } from "../../../../../shared/web/src/viewport/geometry";
 import { cross } from "../measure/mesh-triangles";
 import { composePlacement } from "./affine";
-import { MIN_IMPROVEMENT, SCORE_EPSILON, supportExposure } from "./auto-turn";
+import { bedContact, MIN_IMPROVEMENT, SCORE_EPSILON, supportExposure } from "./auto-turn";
 import { alignUp } from "./lay-flat";
 import { FACET, turnSurface } from "./turn-surface";
 
@@ -28,6 +28,12 @@ const MAX_FACE_DIRECTIONS = 8;
 const STEP = Math.PI / 12;
 const STEPS = 24;
 const SAME_DIRECTION = 1 - 1e-8;
+// One square millimetre of bed contact offsets this much overhang. A Benchy stays on its hull.
+const CONTACT_WEIGHT = 0.5;
+
+function penalty(surface: Surface, up: Vector) {
+  return supportExposure(surface, up) - CONTACT_WEIGHT * bedContact(surface, up);
+}
 
 function scalar(data: Float64Array, i: number, [x, y, z]: Vector) {
   return x * (data[i] ?? NaN) + y * (data[i + 1] ?? NaN) + z * (data[i + 2] ?? NaN);
@@ -142,9 +148,9 @@ function choose(surface: Surface, before: number) {
     best = { up, rotation, score, angle, seated };
   };
   const seated = seatedDirections(surface);
-  for (const up of seated) accept(up, smallestTwist(up), supportExposure(surface, up), true);
-  for (const up of sampledTilts(seated)) accept(up, smallestTwist(up), supportExposure(surface, up), false);
-  // A pure yaw leaves +Z in place, so exposure cannot improve. It is still a candidate.
+  for (const up of seated) accept(up, smallestTwist(up), penalty(surface, up), true);
+  for (const up of sampledTilts(seated)) accept(up, smallestTwist(up), penalty(surface, up), false);
+  // A pure yaw leaves +Z in place, so the penalty cannot improve. It is still a candidate.
   for (let step = 1; step < STEPS; step++) accept(UP, yawOnly(step * STEP), before, true);
   return best;
 }
@@ -162,9 +168,9 @@ function seat(surface: Surface, bounds: Bounds, rotation: Transform, up: Vector)
 export function orientPlacement(bodies: readonly ViewBody[], bounds: Bounds): Transform | null | undefined {
   const surface = turnSurface(bodies);
   if (!surface) return;
-  const before = supportExposure(surface, UP);
+  const before = penalty(surface, UP);
   if (!Number.isFinite(before)) return;
-  if (before <= SCORE_EPSILON) return null;
+  if (supportExposure(surface, UP) <= SCORE_EPSILON) return null;
   const choice = choose(surface, before);
   if (!choice) return null;
   const correction = seat(surface, bounds, choice.rotation, choice.up);
@@ -173,8 +179,9 @@ export function orientPlacement(bodies: readonly ViewBody[], bounds: Bounds): Tr
     transform: composePlacement(correction, body.transform ?? IDENTITY),
   }));
   const checked = turnSurface(placed);
-  const after = checked && supportExposure(checked, UP);
-  if (after === undefined || !Number.isFinite(after)) return;
-  if (before - after < Math.max(before * MIN_IMPROVEMENT, SCORE_EPSILON)) return null;
+  if (!checked) return;
+  const after = penalty(checked, UP);
+  if (!Number.isFinite(after)) return;
+  if (before - after < Math.max(Math.abs(before) * MIN_IMPROVEMENT, SCORE_EPSILON)) return null;
   return correction;
 }

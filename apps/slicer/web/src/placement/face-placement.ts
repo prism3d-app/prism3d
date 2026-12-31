@@ -57,11 +57,6 @@ function triangleOutline([a, b, c]: Triangle): Segment[] {
   ];
 }
 
-function leadTriangle(triangles: readonly Triangle[], triangle: number): readonly Triangle[] {
-  const hit = triangles[triangle];
-  return hit ? [hit, ...triangles.filter((_, index) => index !== triangle)] : triangles;
-}
-
 export class FacePlacement {
   readonly #pick;
   readonly #hulls = new WeakMap<PreviewOccurrence, HullModel | "invalid">();
@@ -203,17 +198,9 @@ export class FacePlacement {
     const picked = frontFace(hull.faces, line);
     const face = picked && hull.faces[picked.index];
     if (!picked || !face) return "ambiguous";
-    return this.#seat(
-      sight,
-      pixel,
-      picked.depth,
-      leadTriangle(face.triangles, picked.triangle),
-      face.outline,
-      occurrence,
-      session,
-      bodies,
-      hull.edges,
-    );
+    const triangle = face.triangles[picked.triangle] ?? face.triangles[0];
+    if (!triangle) return "ambiguous";
+    return this.#seat(sight, pixel, picked.depth, [triangle], face.outline, occurrence, session, bodies);
   }
 
   #hull(occurrence: PreviewOccurrence, bodies: PlacementScene["bodies"]) {
@@ -233,11 +220,10 @@ export class FacePlacement {
     occurrence: PreviewOccurrence,
     session: PlacementSession,
     bodies: PlacementScene["bodies"],
-    hullEdges?: readonly Segment[],
   ): Candidate | FaceMessage {
     const result = layFlat({ face: triangles, bodies, anchor: anchorAt(sight, pixel, depth) });
     if (result.status !== "ready") return noticeFor(result, this.#mode);
-    const strokes = hullEdges?.length ? [stroke(hullEdges, 1), stroke(outline, 3)] : [stroke(outline, 3)];
+    const strokes = [stroke(outline, 3)];
     return {
       occurrence,
       marks: { tints: [], strokes },
