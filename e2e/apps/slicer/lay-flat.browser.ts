@@ -35,6 +35,40 @@ const RAMP_BODY = "3mf:0:0";
 const SECOND_LEAF = "3mf:0:1";
 const SPARE_BODY = "3mf:1:0";
 const ROOF_PICK: Vector = [24, 30, 28];
+const DENSE_DIVISIONS = 128;
+
+function* subdivide([a, b, c]: readonly number[]) {
+  const first = RAMP[a ?? -1];
+  const second = RAMP[b ?? -1];
+  const third = RAMP[c ?? -1];
+  if (!first || !second || !third) throw new Error("Missing ramp vertex");
+  const point = (u: number, v: number) =>
+    first.map((x, i) => 32 + x + (u * ((second[i] ?? 0) - x) + v * ((third[i] ?? 0) - x)) / DENSE_DIVISIONS);
+  for (let u = 0; u < DENSE_DIVISIONS; u++) {
+    for (let v = 0; v < DENSE_DIVISIONS - u; v++) {
+      yield [...point(u, v), ...point(u + 1, v), ...point(u, v + 1)];
+      if (u + v + 1 < DENSE_DIVISIONS) yield [...point(u + 1, v), ...point(u + 1, v + 1), ...point(u, v + 1)];
+    }
+  }
+}
+
+/** A planar roof on a closed 196,608-facet STL. Dyadic subdivision keeps
+ * vertices shared by the original triangles bit-identical. */
+function denseRamp() {
+  const count = FACES.length * DENSE_DIVISIONS ** 2;
+  const buffer = Buffer.alloc(84 + count * 50);
+  buffer.writeUInt32LE(count, 80);
+  let offset = 84;
+  for (const face of FACES) {
+    for (const facet of subdivide(face)) {
+      facet.forEach((x, i) => {
+        buffer.writeFloatLE(x, offset + 12 + i * 4);
+      });
+      offset += 50;
+    }
+  }
+  return { name: "Dense ramp.stl", mimeType: "model/stl", buffer };
+}
 
 function rampFile(assembly: boolean) {
   const vertices = RAMP.map(([x, y, z]) => `<vertex x="${x}" y="${y}" z="${z}"/>`).join("");
@@ -168,6 +202,27 @@ test("a pointer pick seats the nearest oblique roof and keeps the picked locatio
   const anchor = placed(ROOF_PICK, await getPlacement(page));
   // Pointer events round to screen pixels. Test the pick's XY within half a millimetre.
   expect(Math.hypot(anchor[0] - x, anchor[1] - y)).toBeLessThan(0.5);
+});
+
+test("Lay flat can select and confirm the actual roof of a dense STL", async ({ page }) => {
+  await page.getByLabel("Device file").setInputFiles(denseRamp());
+  await expect(button(page, "Select Dense ramp.stl")).toBeEnabled();
+  await view(page).getByRole("button", { name: "Views", exact: true }).click();
+  await view(page).getByRole("button", { name: "Top", exact: true }).click();
+  await view(page).getByRole("button", { name: "Fit", exact: true }).click();
+  await start(page).click();
+  await expect(aim(page)).toBeVisible();
+  await clickModel(page, [56.04, 62.07, 60.03]);
+  await expect(activeConfirm(page)).toBeEnabled();
+  await expect(button(page, "Undo")).toBeDisabled();
+  await confirm(page).click();
+  await expect(button(page, "Undo")).toBeEnabled();
+  await expect
+    .poll(async () => {
+      const transform = await getPlacement(page, "stl:0");
+      return RAMP.slice(4).map(([x, y, z]) => placed([x + 32, y + 32, z + 32], transform)[2]);
+    })
+    .toEqual([0, 0, 0, 0].map((z) => expect.closeTo(z, 3)));
 });
 
 test("Lay flat moves both leaves of a locked, mirrored part on a locked plate", async ({ page }) => {
