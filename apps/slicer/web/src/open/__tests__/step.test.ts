@@ -469,7 +469,9 @@ test("STEP conversion lists ignored surfaces and curves while preserving every p
     () => true,
     () => {},
   );
-  editor.open(summary(source.model).plates, undefined);
+  const opened = summary(source.model);
+  if (opened.status !== "ready") throw new Error(JSON.stringify(opened));
+  editor.open(opened.plates, undefined);
   const draft = { document: editor.snapshot(), revisions: [] };
   const review = await writeEditable(source, () => source, draft);
   if (review.status !== "review" || !review.canSave) throw new Error(JSON.stringify(review));
