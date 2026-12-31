@@ -1,7 +1,7 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { suspendUser } from "./owner-passkey";
 import { assistant, connection } from "./place-sensors";
-import { expectUnauthorized, holdsPasskeys, signIn } from "./sign-in";
+import { expectUnauthorized, holdsPasskeys, signIn, submitWithCode } from "./sign-in";
 
 async function extendSharedSignIn(page: Page) {
   const endpoint = "/api/session/browser";
@@ -296,4 +296,68 @@ test("a code from Add a device puts a second passkey on the profile, and a lost 
   await expect(first.page).toHaveURL(/\/login/);
   await first.context.close();
   await second.context.close();
+});
+
+test("a saved recovery code replaces a lost passkey without changing the workshop profile", async ({
+  page,
+  browser,
+}) => {
+  await signIn(page);
+  await page.goto("/settings");
+  const people = page.getByRole("region", { name: "People" });
+  await people.getByRole("button", { name: "Create invite code" }).click();
+  const invitation = await people.getByRole("status").getByRole("code").textContent();
+  if (!invitation) throw new Error("Missing workshop invitation");
+
+  const first = await newDevice(browser);
+  try {
+    await first.page.getByText("Have an invite code?").click();
+    await first.page.getByRole("textbox", { name: "Your name" }).fill("Nora");
+    await submitWithCode(first.page.getByRole("button", { name: "Join with a passkey" }), invitation);
+    await expect(first.page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
+    const before = await first.page.request.get("/api/session/permissions");
+    expect(before.status()).toBe(200);
+    const access = await before.json();
+    expect(access).toMatchObject({ role: "user", profile: expect.any(String) });
+
+    await first.page.goto("/settings?view=your-sign-in");
+    await first.page.getByRole("button", { name: "Recovery code" }).click();
+    const saved = first.page.getByRole("status").filter({ has: first.page.getByRole("button", { name: "Done" }) });
+    const backup = await saved.getByRole("code").textContent();
+    if (!backup) throw new Error("Missing personal recovery code");
+    await saved.getByRole("button", { name: "Done" }).click();
+    await expect(saved).toHaveCount(0);
+    await first.cdp.send("WebAuthn.clearCredentials", { authenticatorId: first.authenticatorId });
+
+    const replacement = await newDevice(browser);
+    try {
+      await replacement.page.getByText("Adding a device?").click();
+      await submitWithCode(replacement.page.getByRole("button", { name: "Add a passkey" }), backup);
+      await expect(replacement.page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
+      const after = await replacement.page.request.get("/api/session/permissions");
+      expect(after.status()).toBe(200);
+      expect(await after.json()).toMatchObject({
+        profile: access.profile,
+        role: access.role,
+        printer_ids: access.printer_ids,
+      });
+      await replacement.page.goto("/settings?view=your-sign-in");
+      await expect(replacement.page.getByRole("list", { name: "Nora's passkeys" }).getByRole("listitem")).toHaveCount(
+        1,
+      );
+      await expectUnauthorized(first.page.request, ["/api/session/permissions"]);
+
+      await replacement.page.getByRole("button", { name: "Sign out", exact: true }).click();
+      await expect(replacement.page).toHaveURL("/login?stay=1");
+      await replacement.page.getByRole("button", { name: "Sign in with a passkey" }).click();
+      await expect(replacement.page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
+      const signedIn = await replacement.page.request.get("/api/session/permissions");
+      expect(signedIn.status()).toBe(200);
+      expect(await signedIn.json()).toMatchObject({ profile: access.profile });
+    } finally {
+      await replacement.context.close();
+    }
+  } finally {
+    await first.context.close();
+  }
 });
