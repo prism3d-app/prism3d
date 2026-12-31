@@ -17,8 +17,9 @@ Designs are moving from one large file into one file per product area. These hav
 [Prism3D · Sign-in & people](https://www.figma.com/design/dgyTjVxnIN3QneyLD4AjOM?node-id=1-22),
 [Prism3D · Printers](https://www.figma.com/design/ugBMYXIk9L3y9HSLT2YZ9e?node-id=0-1),
 [Prism3D · Filament](https://www.figma.com/design/m6XoSIBt4NFzCOuzzFQovm?node-id=0-1),
-[Prism3D · Workspace](https://www.figma.com/design/BpIQNcPHnKLVqNVuayhFCG?node-id=0-1) and
-[Prism3D · Help](https://www.figma.com/design/MMXkQPgyoyGtva2IuSgU4s?node-id=0-1).
+[Prism3D · Workspace](https://www.figma.com/design/BpIQNcPHnKLVqNVuayhFCG?node-id=0-1),
+[Prism3D · Help](https://www.figma.com/design/MMXkQPgyoyGtva2IuSgU4s?node-id=0-1) and
+[Prism3D · Website](https://www.figma.com/design/BMOpeFzmFhxUEW9gp2Knns?node-id=0-1).
 
 Build these areas from the new file, even if an issue still links to the old one. If the new
 file is missing a state the old one shows, say so on
