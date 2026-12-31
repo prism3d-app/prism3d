@@ -1,0 +1,91 @@
+import type { PartEdit } from "./edited-membership";
+import type { EditorDocument, EditorPlateId } from "./editor-document";
+import type { LibraryModel } from "./library";
+import type { ModelRequests } from "./model-requests";
+import { changedMembership, type PartMembership, type PartRef } from "./part-membership";
+import { acceptsParts, PartSources } from "./part-sources";
+import type { PreparedPlate } from "./prepared-plate";
+import { usablePreview } from "./preview";
+import type { Ready } from "./worker-side";
+
+function project({ sourceNumber: plate, membership }: { sourceNumber: number | null; membership: PartMembership }) {
+  return changedMembership(membership) ? { plate, membership } : { plate };
+}
+
+/** Reads the same membership for list, viewport and submission admission. */
+export class ModelPlates {
+  readonly sources: PartSources;
+  readonly #issued = new WeakSet<PartRef>();
+
+  constructor(
+    private readonly document: EditorDocument,
+    private readonly requests: ModelRequests,
+    private readonly ready: () => Ready | undefined,
+    signal: AbortSignal,
+    accessLost: () => void,
+    kernelBase?: string,
+  ) {
+    this.sources = new PartSources(
+      document,
+      signal,
+      async ({ id, name, file }) => {
+        const answer = await requests.page({ type: "load-parts", source: id, name, file, kernelBase });
+        return answer?.type === "load-parts" ? answer.result : undefined;
+      },
+      (source) => {
+        void requests.page({ type: "discard-parts", source });
+      },
+      accessLost,
+    );
+  }
+
+  async items(id: EditorPlateId, offset: number) {
+    const selected = this.document.read(id);
+    if (!selected) return;
+    if (selected.sourceNumber === null && !changedMembership(selected.membership)) return [];
+    const reply = await this.requests.page({ type: "items", ...project(selected), offset });
+    if (reply?.type !== "items" || this.membership(id) !== selected.membership) return;
+    for (const row of reply.rows) if (row.ref) this.#issued.add(row.ref);
+    return reply.rows;
+  }
+
+  async preview(id: EditorPlateId) {
+    const selected = this.document.read(id);
+    if (!selected) return;
+    const answer = await this.requests.page({ type: "preview", ...project(selected) });
+    return answer?.type === "preview" && this.membership(id) === selected.membership
+      ? { ...answer, result: usablePreview(answer.result) }
+      : undefined;
+  }
+
+  membership(id: EditorPlateId) {
+    return this.document.read(id)?.membership;
+  }
+
+  accepts(id: EditorPlateId) {
+    const plate = this.document.read(id);
+    return !!plate && acceptsParts(this.ready(), plate.sourceNumber);
+  }
+
+  stage(id: EditorPlateId, source: File | LibraryModel, cancel: AbortSignal) {
+    return this.accepts(id) ? this.sources.stage(id, source, cancel) : Promise.resolve({ status: "unplaced" } as const);
+  }
+
+  edit(edit: Exclude<PartEdit, { type: "add-parts" }>) {
+    if (!this.#issued.has(edit.part)) return false;
+    if (edit.type === "move-part" && !this.accepts(edit.to)) return false;
+    return this.document.editParts(edit);
+  }
+
+  async prepare(id: EditorPlateId, cancel?: AbortSignal): Promise<PreparedPlate | undefined> {
+    if (!this.ready()) return;
+    const selected = this.document.read(id);
+    const revision = this.document.untilEdited(id);
+    if (selected?.sourceNumber == null || !revision) return { status: "unavailable" };
+    // Native preparation only has the original bytes. Do not submit a stale source after editing.
+    if (selected.plan || changedMembership(selected.membership)) return { status: "unsupported" };
+    const answer = await this.requests.native(selected.sourceNumber, revision, cancel);
+    if (!this.ready() || cancel?.aborted) return;
+    return revision.aborted ? { status: "unsupported" } : answer;
+  }
+}

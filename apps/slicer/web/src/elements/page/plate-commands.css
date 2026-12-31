@@ -20,6 +20,10 @@ slicer-page .slicer-page-add-plate {
   align-self: start;
 }
 
+slicer-page .slicer-page-part-more {
+  margin-inline-start: auto;
+}
+
 slicer-page .slicer-page-empty-plate {
   grid-area: 1 / 2;
   justify-self: center;

@@ -1,6 +1,7 @@
 import type { OpenWork } from "@prism3d/shared/runtime";
 import type { DocumentSnapshot } from "./editor-document";
 import { isLibrarySource, type LibraryModel } from "./library";
+import type { IntakeSource } from "./part-sources";
 
 export type Source = Blob | LibraryModel;
 const snapshotKey = Symbol("editable-snapshot");
@@ -13,6 +14,7 @@ interface Captured {
   readonly source: Source;
   readonly file: Blob;
   readonly document: DocumentSnapshot;
+  readonly sources: readonly IntakeSource[];
 }
 
 const snapshots = new WeakMap<EditableSnapshot, Captured>();

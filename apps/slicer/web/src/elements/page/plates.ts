@@ -2,12 +2,16 @@ import { html, nothing, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import type { EditorPlateId } from "../../open/editor-document";
 import type { OpenModel } from "../../open/open-model";
+import type { PartMembership } from "../../open/part-membership";
 import type { PlatePreview, SourceSettings } from "../../open/preview";
 import type { Item, Notice, Ready } from "../../open/worker-side";
 import type { ServerSlice } from "../../server/slice";
 import { notes, partCount } from "./notices";
 import { warningsFor } from "./open-warnings";
 import { type Panel, Panels } from "./panels";
+import type { PartControls } from "./part-controls";
+import { partKey } from "./part-dialogs";
+import { partRow } from "./part-row";
 import type { PlateCommands } from "./plate-commands";
 import { serverPanel, sliceStatus } from "./server-slice";
 import { sourceSettings } from "./source-settings";
@@ -27,29 +31,12 @@ export function platesFor(model: OpenModel, ready: Ready) {
   return view;
 }
 
-function partRow(item: Item) {
-  return html`
-    <li class="slicer-page-part">
-      <span aria-hidden="true">○</span>
-      <bdi>${item.name || `Part ${item.index + 1}`}</bdi>
-      ${item.printable ? nothing : html`<span class="slicer-page-caption">Not printable</span>`}
-      ${
-        item.warning
-          ? html`
-        <svg class="slicer-page-mark" role="img" aria-label="Warning" viewBox="0 0 16 16" width="16" height="16"
-          fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M8 1.5 15 14H1Z M8 6v3 M8 11.5v.1"></path>
-        </svg>`
-          : nothing
-      }
-    </li>`;
-}
-
 class Plates {
   #dismissedNotes = false;
   readonly #notes: Notice[] = [];
   #parts: Item[] = [];
   #selected: EditorPlateId | undefined;
+  #membership: PartMembership | undefined;
   #readingParts = false;
   #readingNotes = false;
   #preview: PlatePreview | undefined;
@@ -69,14 +56,16 @@ class Plates {
 
   sync() {
     const plates = this.model.plates;
-    if (plates.some(({ id }) => id === this.#selected)) this.update?.();
-    else this.select(plates[0]?.id);
+    this.select(plates.some(({ id }) => id === this.#selected) ? this.#selected : plates[0]?.id);
+    this.update?.();
   }
 
   select = (plate: EditorPlateId | undefined) => {
-    if (this.#selected === plate) return;
+    const membership = plate && this.model.parts.membership(plate);
+    if (this.#selected === plate && this.#membership === membership) return;
     this.#parts = [];
     this.#selected = plate;
+    this.#membership = membership;
     this.#readingParts = false;
     this.#settings = undefined;
     this.#preview = undefined;
@@ -103,12 +92,13 @@ class Plates {
 
   async #readPreview(): Promise<void> {
     const plate = this.#selected;
+    const membership = this.#membership;
     if (!plate || this.#readingPreview) return;
     this.#readingPreview = true;
     const answer = await this.model.preview(plate);
     this.#readingPreview = false;
     // A single bounded geometry copy may be in flight. Skip intermediate plate clicks.
-    if (plate !== this.#selected) return this.#readPreview();
+    if (plate !== this.#selected || membership !== this.#membership) return this.#readPreview();
     if (!answer) return;
     this.#settings = answer.settings;
     this.#preview = answer.result;
@@ -145,7 +135,7 @@ class Plates {
     this.update?.();
   };
 
-  #plate(plate: Plate, options: TemplateResult) {
+  #plate(plate: Plate, options: TemplateResult, parts: PartControls) {
     const selected = this.#selected === plate.id;
     const label = plate.name ? `Plate ${numberOf(plate)} ${plate.name}` : `Plate ${numberOf(plate)}`;
     return html`
@@ -156,13 +146,17 @@ class Plates {
         <span class="slicer-page-caption">${plate.items}</span>
         <span class="slicer-page-caption">${sliceStatus(this.server, plate.id)}</span>
       </button>${options}</div>
-      ${selected ? this.#list(plate) : nothing}`;
+      ${selected ? this.#list(plate, parts) : nothing}`;
   }
 
-  #list(plate: Plate) {
+  #list(plate: Plate, parts: PartControls) {
     return html`
       <ul class="slicer-page-parts" aria-label="Parts on plate ${numberOf(plate)}" aria-busy=${this.#readingParts}>
-        ${this.#parts.map(partRow)}
+        ${repeat(
+          this.#parts,
+          (row) => (row.ref ? partKey(row.ref) : row.index),
+          (row) => partRow(row, parts.row(plate, row)),
+        )}
       </ul>
       ${
         this.#parts.length < plate.items && !this.#readingParts
@@ -197,6 +191,7 @@ class Plates {
     download: TemplateResult | typeof nothing,
     totals: TemplateResult | typeof nothing,
     controls: PlateCommands,
+    parts: PartControls,
   ) {
     const { selected: plate, model } = this;
     const saved = model.library?.saved;
@@ -216,9 +211,12 @@ class Plates {
           ${repeat(
             plates,
             ({ id }) => id,
-            (entry, index) => this.#plate(entry, controls.menu(entry, index, plates.length)),
+            (entry, index) => this.#plate(entry, controls.menu(entry, index, plates.length), parts),
           )}
-          <button type="button" class="chip slicer-page-add-plate" aria-label="Add plate" @click=${controls.add}>+ Plate</button>
+          <div class="slicer-page-plate-dialog-actions">
+            ${plate ? parts.add(plate) : nothing}
+            <button type="button" class="chip slicer-page-add-plate" aria-label="Add plate" @click=${controls.add}>+ Plate</button>
+          </div>
           ${totals}
           <div class="slicer-page-source">
             <span class="slicer-page-caption">Source</span>

@@ -13,6 +13,10 @@ export interface PartMembership {
 
 export const emptyMembership: PartMembership = { excluded: [], added: [] };
 
+export function changedMembership({ excluded, added }: PartMembership) {
+  return excluded.length > 0 || added.length > 0;
+}
+
 interface PartPlate {
   readonly sourceNumber: number | null;
   readonly membership: PartMembership;
