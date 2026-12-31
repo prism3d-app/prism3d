@@ -64,13 +64,23 @@ Select a part or a group of parts on the active plate, then choose **Reduce supp
 
 The estimate compares the amount of downward-facing surface away from the plate. It does not measure support material or check print quality, fit, or clearance. Check the result before slicing. **Cancel** or **Escape** makes no change. **Undo** restores the previous orientations together. The change stays with the open file in this tab and invalidates only the edited plate’s slice result.
 
-## Lay a face flat
+On a shorter toolbar, **Reduce supports** is under **More**. On the shortest toolbar that still shows labels, **Auto Orient** is there too. On a wide toolbar, both are labelled. The shortcuts stay **Shift+R** and **O**.
 
-Choose **Lay flat**, then click a flat face on the model. A blue outline shows the selected face if the part can rest on it. Smaller meshes can also show the outline before you click; on dense meshes Slicer checks the face after you click. Orbit or choose another **View** if the face you want is hidden. Confirm **Lay flat**, or choose **Cancel** or press **Escape** to leave the placement unchanged.
+## Orient a part automatically
 
-With the 3D plate or a placement tool focused, press **F** to start. On the plate, use the arrow keys to aim the cursor, **Space** to choose the face, and **Enter** to confirm. Use **Views** (V, or keys 1–6) to see another side.
+Select a part or a group of parts on the active plate, then choose **Auto Orient** or press **O**. Slicer turns the parts immediately. It tries orientations about X, Y, and Z, then rests each part on the plate without moving it sideways. There is no estimate and no confirmation.
 
-A curved face, or a face the whole part can’t rest on, won’t move the part. Choose **Choose again** to try another flat face. Lay flat works on one part at a time, including all of its pieces, and a plate or part lock doesn’t stop this manual edit. One **Undo** restores the previous placement. The edit stays with the open file in this tab and invalidates only that plate’s slice result.
+If no orientation is clearly better, the part stays where it is and the status says so. Locked parts are skipped. A locked plate, or a selection with no unlocked part, is not turned. **Rotate by hand** opens Rotate, and **Back** closes that message. One **Undo** restores the previous orientations together. The result is not a slice. Check fit and clearance before slicing.
+
+## Lay a part on a face
+
+Choose **Lay on Face**, then pick a face. **Convex hull** is selected when the tool opens. The hull wraps the whole part, so a curved model can rest on a hull face. **Triangular facet** picks one triangle of the model, even when the surface around it is curved. Switching the choice clears a face you have not confirmed.
+
+A blue outline shows the face under the pointer. Confirm **Lay on face**, or choose **Cancel** or press **Escape** to leave the placement unchanged. The picked point keeps its place on the plate and lands on the bed.
+
+With the 3D plate or a placement tool focused, press **F** to start. On the plate, use the arrow keys to aim the cursor, **Space** to choose the face, and **Enter** to confirm. Tab to the choice to change it with the arrow keys. Use **Views** (V, or keys 1–6) to see another side.
+
+A triangle the part cannot rest on does not move the part. The message says some of it would be below the plate. Choose **Choose again** to try another face. A triangle with no area does not move the part and does not show that message. Lay on Face works on one part at a time, including all of its pieces, and a plate or part lock doesn’t stop this manual edit. One **Undo** restores the previous placement. The edit stays with the open file in this tab and invalidates only that plate’s slice result.
 
 ## Copy parts on a plate
 

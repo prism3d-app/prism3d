@@ -22,5 +22,6 @@ export function platePartControls(
     new PlacementControls(model.parts.placement, update),
     new PartCopyControls(update),
     menus,
+    update,
   );
 }

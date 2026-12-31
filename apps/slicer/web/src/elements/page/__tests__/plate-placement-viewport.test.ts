@@ -116,7 +116,9 @@ async function layFlatViewport() {
   if (!canvas) throw new Error("Missing canvas");
   Object.defineProperties(canvas, { clientWidth: { value: 100 }, clientHeight: { value: 100 } });
   const region = within(fixture.area);
-  const tool = within(region.getByRole("group", { name: "Part placement" })).getByRole("button", { name: "Lay flat" });
+  const tool = within(region.getByRole("group", { name: "Part placement" })).getByRole("button", {
+    name: "Lay on Face",
+  });
   const confirm = () =>
     within(region.getByRole("region", { name: "Lay on Face" })).getByRole("button", { name: "Lay on face" });
   return {

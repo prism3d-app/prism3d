@@ -8,6 +8,7 @@ import type { OpenModel } from "../../open/open-model";
 import type { PartRef } from "../../open/part-membership";
 import type { Item } from "../../open/worker-side";
 import { LibraryChoice } from "./library-choice";
+import { OrientControls } from "./orient-controls";
 import type { PartCopyControls } from "./part-copy-controls";
 import { PartDialog } from "./part-dialog-host";
 import {
@@ -38,6 +39,7 @@ interface Move {
 /** Dialog state only. A staged file or unconfirmed move never changes the document. */
 export class PartControls {
   readonly turn: TurnControls;
+  readonly orient: OrientControls;
   readonly #dialog: PartDialog;
   readonly #library = new LibraryChoice(partFileChoice);
   #loading: AbortController | undefined;
@@ -51,9 +53,11 @@ export class PartControls {
     readonly placement?: PlacementControls,
     readonly copying?: PartCopyControls,
     private readonly menus = new RowMenu(),
+    update: () => void = () => {},
   ) {
     this.#dialog = new PartDialog(host, this.close);
     this.turn = new TurnControls(host, model.parts.placement, placement);
+    this.orient = new OrientControls(host, model.parts.placement, placement, update);
   }
 
   close = () => {
@@ -65,6 +69,7 @@ export class PartControls {
     this.copying?.clear();
     this.#dialog.close();
     this.turn.close();
+    this.orient.close();
   };
 
   add(plate: Plate | undefined) {
@@ -140,7 +145,7 @@ export class PartControls {
   tools(plate: Plate | undefined) {
     if (!plate) return;
     const copy = this.copying?.button(this.placement, plate, this.#dialog, this.close, () => this.#afterEdit(plate));
-    return this.placement?.tools(html`${this.turn.button(plate.id)}${copy}`);
+    return this.placement?.tools(html`${this.turn.button(plate.id)}${this.orient.button(plate.id)}${copy}`);
   }
 
   row(plate: Plate, part: Item, ref: PartRef) {
@@ -234,6 +239,7 @@ export class PartControls {
         "Reduce supports",
         this.placement?.target(plate.id, ref) && ((opener) => this.turn.open(plate.id, opener, ref)),
       ),
+      this.orient.item(this.menus, plate.id, ref),
       ...partLockActions(this.menus, this.model.parts, plate.id, this.placement?.rowSelection(plate.id, ref) ?? [ref]),
       this.menus.item("Remove part", remove, true),
     ];

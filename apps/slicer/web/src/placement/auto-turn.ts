@@ -111,3 +111,5 @@ export function estimateTurn(bodies: readonly ViewBody[], bounds: Bounds): TurnE
   if (!choice || before - after < Math.max(before * MIN_IMPROVEMENT, SCORE_EPSILON)) return null;
   return { before, after, correction: seat(surface, bounds, choice) };
 }
+
+export { estimate as supportExposure, MIN_IMPROVEMENT, SCORE_EPSILON };

@@ -1,4 +1,4 @@
-import { html } from "lit";
+import { html, svg } from "lit";
 import type { EditorPlateId } from "../../open/editor-document";
 import type { ModelPlacement } from "../../open/model-placement";
 import type { PartRef } from "../../open/part-membership";
@@ -44,7 +44,12 @@ export class TurnControls {
 
   button = (plate: EditorPlateId) => html`
     <button type="button" class="chip slicer-page-placement-toggle" aria-keyshortcuts="Shift+R" data-reduce-supports
-      @click=${(event: Event) => this.open(plate, event.currentTarget as HTMLElement)}>${title}</button>`;
+      data-key-label="Shift + R"
+      @click=${(event: Event) => this.open(plate, event.currentTarget as HTMLElement)}>
+      ${svg`<svg class="slicer-page-tool-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"
+        fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"></path></svg>`}
+      <span>${title}</span></button>`;
 
   #message(title: string, message: string) {
     this.#dialog.show(title, partRefusal(title, message, this.close));

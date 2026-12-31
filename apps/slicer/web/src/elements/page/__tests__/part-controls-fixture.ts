@@ -2,19 +2,19 @@ import { afterEach } from "bun:test";
 import { BrowserRuntime, type FetchApi } from "@prism3d/shared/runtime";
 import { bodyId } from "@prism3d/shared/viewport";
 import { fireEvent, screen, within } from "@testing-library/dom";
-import { html, render } from "lit";
+import { html, nothing, render } from "lit";
 import type { EditorPlateId } from "../../../open/editor-document";
 import type { PlacementScene } from "../../../open/model-placement";
 import { OpenModel } from "../../../open/open-model";
 import type { PartRef } from "../../../open/part-membership";
 import type { LoadParts } from "../../../open/staged-parts";
-import type { TurnProposal } from "../../../open/turn-projection";
+import type { OrientProposal, TurnProposal } from "../../../open/turn-projection";
 import type { FromWorker, Item, LoadedParts, Ready, ToWorker } from "../../../open/worker-side";
+import { plateKeys } from "../panels";
 import { PartControls } from "../part-controls";
 import { PartCopyControls } from "../part-copy-controls";
-import { partLockBadge, partRow, partRows, plateDropHandlers } from "../part-row";
+import { partLockBadge, partRow, partRows, plateDropHandlers, plateStatus } from "../part-row";
 import { PlacementControls } from "../placement-controls";
-import { turnShortcut } from "../placement-keys";
 
 export const original: PartRef = { source: 0, plate: 7, index: 5 };
 const rows: readonly Item[] = [
@@ -41,6 +41,7 @@ class PartWorker extends EventTarget {
   readonly intake = Promise.withResolvers<LoadParts>();
   readonly discarded = Promise.withResolvers<number>();
   readonly turning = Promise.withResolvers<Extract<ToWorker, { type: "turn" }>>();
+  readonly orienting = Promise.withResolvers<Extract<ToWorker, { type: "orient" }>>();
 
   postMessage(message: ToWorker) {
     switch (message.type) {
@@ -55,6 +56,9 @@ class PartWorker extends EventTarget {
         return;
       case "turn":
         this.turning.resolve(message);
+        return;
+      case "orient":
+        this.orienting.resolve(message);
         return;
       case "discard-parts":
         this.discarded.resolve(message.source);
@@ -71,6 +75,10 @@ class PartWorker extends EventTarget {
 
   finishTurn(id: number, result: TurnProposal | undefined) {
     this.#send({ type: "turn", id, result });
+  }
+
+  finishOrient(id: number, result: OrientProposal | undefined) {
+    this.#send({ type: "orient", id, result });
   }
 
   terminate() {}
@@ -107,6 +115,7 @@ export async function mountPartControls({ selected = "plate1", fetch, copying }:
   const model = new OpenModel("Body.3mf", new File(["primary fixture"], "Body.3mf"), () => worker);
   const host = document.createElement("div");
   const placement = copying ? new PlacementControls(model.parts.placement, () => {}) : undefined;
+  let draw = () => {};
   const controls = new PartControls(
     host,
     runtime,
@@ -114,6 +123,8 @@ export async function mountPartControls({ selected = "plate1", fetch, copying }:
     undefined,
     placement,
     copying ? new PartCopyControls(() => {}) : undefined,
+    undefined,
+    () => draw(),
   );
   document.body.append(host);
   cleanups.push(() => {
@@ -127,7 +138,7 @@ export async function mountPartControls({ selected = "plate1", fetch, copying }:
   const source = model.plates[0];
   if (!source) throw new Error("Missing source plate");
   const items = await model.items(source.id, 0);
-  host.addEventListener("keydown", (event) => turnShortcut(host, event));
+  host.addEventListener("keydown", (event) => plateKeys(host, undefined, event, placement));
   const membership = model.parts.membership(source.id);
   if (placement && membership) {
     const scene: PlacementScene = {
@@ -158,7 +169,7 @@ export async function mountPartControls({ selected = "plate1", fetch, copying }:
     model.parts.placement.observe(scene, source.id, membership);
     placement.sync(source.id, scene);
   }
-  const draw = () =>
+  draw = () =>
     render(
       html`
       ${controls.add(model.plates.find(({ id }) => id === selected))}
@@ -172,13 +183,15 @@ export async function mountPartControls({ selected = "plate1", fetch, copying }:
       <ul aria-label="Parts on source plate">
         ${partRows(items ?? [], source, controls, model.parts.lockedParts(source.id))}
       </ul>
-      ${partLockBadge(model.parts.lockedParts(source.id).length)}`,
+      ${partLockBadge(model.parts.lockedParts(source.id).length)}
+      ${plateStatus(source, ready.format, placement?.lay.status, controls.orient.status, nothing)}`,
       host,
     );
   draw();
   return {
     model,
     worker,
+    controls,
     draw,
     showAddedWarning: (item: Item) => render(html`<ul>${partRow(item, source, controls)}</ul>`, host),
   };
