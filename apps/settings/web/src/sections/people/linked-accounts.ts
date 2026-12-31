@@ -60,6 +60,12 @@ interface Actions {
   readonly disconnect?: Disconnect;
 }
 
+function accountActions(data: Accounts, actions: Actions | undefined, disconnect: Disconnect | undefined) {
+  if (!actions) return nothing;
+  return html`${data.links.length && !disconnect ? passkeyAdvice() : nothing}
+    ${actions.disconnect ? html`${choice(data, "google")}${choice(data, "github")}` : nothing}`;
+}
+
 export function accountList(value: ReadValue<Accounts | null> | undefined, actions?: Actions) {
   if (value?.status === "failed") return unread(value.error);
   if (value?.status !== "ready" || !value.data) return nothing;
@@ -79,8 +85,7 @@ export function accountList(value: ReadValue<Accounts | null> | undefined, actio
       </ul>`
         : html`<p>No online sign-in accounts are linked to your profile.</p>`
     }
-    ${actions && data.links.length && !disconnect ? passkeyAdvice() : nothing}
-    ${actions?.disconnect ? html`${choice(data, "google")}${choice(data, "github")}` : nothing}
+    ${accountActions(data, actions, disconnect)}
   </section>`;
 }
 
