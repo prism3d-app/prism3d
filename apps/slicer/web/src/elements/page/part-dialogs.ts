@@ -1,7 +1,6 @@
 import { html, type TemplateResult } from "lit";
 import type { EditorPlateId } from "../../open/editor-document";
 import { MODEL_EXTENSIONS } from "../../open/kinds";
-import type { PartRef } from "../../open/part-membership";
 import type { Item, Notice } from "../../open/worker-side";
 import { noticeRows } from "./notices";
 import { plateLabel } from "./server-slice";
@@ -12,9 +11,12 @@ export interface PlateChoice {
   readonly name: string | null;
   readonly locked: boolean;
 }
-type NamedPart = Pick<Item, "name" | "index">;
+type NamedPart = Pick<Item, "name" | "index" | "ref">;
 
-export const partName = ({ name, index }: NamedPart) => name || `Part ${index + 1}`;
+export function partName({ name, index, ref }: NamedPart) {
+  const sourceName = name || `Part ${index + 1}`;
+  return ref?.copy === undefined ? sourceName : `${sourceName} (copy ${ref.copy})`;
+}
 export const modelAccept = MODEL_EXTENSIONS.map((extension) => `.${extension}`).join(",");
 export const partFileChoice = { extensions: MODEL_EXTENSIONS, noun: "model to add", history: true };
 
@@ -64,14 +66,13 @@ export function reviewParts(
 
 export function partActions(
   part: NamedPart,
-  canMove: boolean,
-  choose: () => void,
-  remove: () => void,
+  { move, copy, remove }: { move: (() => void) | undefined; copy: (() => void) | undefined; remove: () => void },
   close: () => void,
 ) {
   return html`
     <h2 class="slicer-page-name"><bdi>${partName(part)}</bdi></h2>
-    <button type="button" data-action="secondary" ?disabled=${!canMove} @click=${choose}>Move to another plate…</button>
+    ${copy ? html`<button type="button" data-action="secondary" @click=${copy}>Copy…</button>` : ""}
+    <button type="button" data-action="secondary" ?disabled=${!move} @click=${move}>Move to another plate…</button>
     <button type="button" data-action="secondary" @click=${remove}>Remove part</button>
     <button type="button" data-action="secondary" @click=${close} autofocus>Cancel</button>`;
 }
@@ -111,8 +112,4 @@ export function addPartOptions(
       <button type="button" data-action="primary" @click=${device}>From this device</button>
       <button type="button" data-action="secondary" @click=${close} autofocus>Cancel</button>
     </div>`;
-}
-
-export function partKey({ source, plate, index }: PartRef) {
-  return `${source}:${plate}:${index}`;
 }

@@ -48,6 +48,12 @@ Select a part in the list or on the plate. Hold **Shift** while selecting to add
 
 Rotate and scale use the center of the whole selection. Scale shows both percentage and resulting dimensions; turn off **Uniform scale** to change one axis. **Reset** restores the placement from when you opened that Rotate or Scale tool. Each confirmed change is one **Undo** step, and changes do not touch the source file.
 
+## Copy parts on a plate
+
+Select the parts to copy, then open **… → Copy…** on one of the selected rows. Opening Copy from an unselected row copies just that part. Enter **Copies of each** to preview the new parts on the same plate. Every group is offset in the plate’s X direction; the parts keep their relative positions, rotations, and sizes. Copy does not look for room, move originals, or create a plate.
+
+The preview flags possible overlaps with other parts, but it does not check print clearance. **Copy** adds the entire group as one **Undo** step. **Cancel** or **Escape** leaves the plate unchanged. Each copy can be moved or removed separately from the original.
+
 ## Slice a plate on your server
 
 To choose which approved engines appear for browser slicing, see [Choose browser slicing engines](help:slicer.browser-engines). Server slicing is a separate choice.

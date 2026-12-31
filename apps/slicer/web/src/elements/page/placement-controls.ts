@@ -93,7 +93,7 @@ export class PlacementControls {
     const first = selected[0];
     if (!first) return undefined;
     return {
-      selectionTitle: partName({ name: first.name, index: first.part.index }),
+      selectionTitle: partName({ name: first.name, index: first.part.index, ref: first.part }),
       selectionCount: selected.length,
       selectionKey: `${this.#plate ?? ""}/${selected.map(({ part }) => partKey(part)).join(",")}`,
     };
@@ -115,7 +115,12 @@ export class PlacementControls {
     if (!this.#keys.size) this.#mode = "select";
     this.update();
   }
-
+  copy(plate: EditorPlateId, part: PartRef) {
+    const ready = this.#ready;
+    if (ready?.plate !== plate || this.pending) return;
+    const key = partKey(part);
+    return this.model.beginCopy(plate, ready.scene, this.#keys.has(key) ? this.#keys : new Set([key]));
+  }
   pick(body: BodyId | undefined, append: boolean) {
     const index = this.#scene?.bodies.findIndex(({ id }) => id === body) ?? -1;
     const occurrence = this.#scene?.occurrences.find(({ start, end }) => start <= index && index < end);

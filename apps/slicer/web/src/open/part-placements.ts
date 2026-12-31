@@ -9,12 +9,12 @@ export interface PartPlacement {
   readonly transform: Transform;
 }
 
-export function partKey({ source, plate, index }: PartRef) {
-  return `${source}:${plate}:${index}`;
+export function partKey({ source, plate, index, copy }: PartRef) {
+  return copy === undefined ? `${source}:${plate}:${index}` : `copy:${copy}:${source}:${plate}:${index}`;
 }
 
 export function samePart(a: PartRef, b: PartRef) {
-  return a.source === b.source && a.plate === b.plate && a.index === b.index;
+  return a.source === b.source && a.plate === b.plate && a.index === b.index && a.copy === b.copy;
 }
 
 export function partIndex(value: unknown): value is number {
@@ -23,8 +23,12 @@ export function partIndex(value: unknown): value is number {
 
 export function isPartRef(value: unknown): value is PartRef {
   if (!isRecord(value)) return false;
-  const { source, plate, index } = value;
-  return partIndex(source) && partIndex(plate) && plate > 0 && partIndex(index);
+  const { source, plate, index, copy } = value;
+  return partIndex(source) && positiveIndex(plate) && partIndex(index) && (copy === undefined || positiveIndex(copy));
+}
+
+function positiveIndex(value: unknown) {
+  return partIndex(value) && value > 0;
 }
 
 function sameTransform(a: Transform, b: Transform) {

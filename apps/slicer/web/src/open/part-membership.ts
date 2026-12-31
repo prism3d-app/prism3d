@@ -1,10 +1,12 @@
 import { type PartPlacement, replacePlacements, samePart } from "./part-placements";
 
-/** An occurrence in one source model, not a mesh or a row position. */
+/** An occurrence backed by immutable source geometry, not a mesh or a row position. */
 export interface PartRef {
   readonly source: number;
   readonly plate: number;
   readonly index: number;
+  /** Document-issued occurrence number for a copy; absent on an original occurrence. */
+  readonly copy?: number;
 }
 
 /** Imported membership stays in the worker. Only the edits travel with the document. */
@@ -30,7 +32,7 @@ interface PartPlate {
 }
 
 function belongsToOriginal(sourcePlate: number | null, part: PartRef) {
-  return part.source === 0 && part.plate === sourcePlate;
+  return part.copy === undefined && part.source === 0 && part.plate === sourcePlate;
 }
 
 export function containsPart({ sourceNumber, membership }: PartPlate, part: PartRef) {

@@ -568,6 +568,31 @@ test("an unresolved 3MF origin still displays originals but refuses to move or a
 
 const stagedClip = { source: 1, plate: 1, index: 0 };
 
+test("a copied assembly shares its source meshes and keeps separate body and occurrence IDs", async () => {
+  const { send } = partWorker();
+  await send({ type: "open", name: "Kit.3mf", file: await authoredAssembly() });
+  const original = { source: 0, plate: 2, index: 1 };
+  const copy = { ...original, copy: 7 };
+  const transform = [
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+    [10, 0, 0],
+  ] as const;
+  const membership = { excluded: [], added: [copy], placements: [{ part: copy, transform }] };
+  const items = await send({ type: "items", id: 1, plate: 2, offset: 0, membership });
+  if (items.type !== "items") throw new Error("Missing occurrence list");
+  expect(items.rows.filter(({ index }) => index === 1).map(({ ref }) => ref)).toEqual([original, copy]);
+  const preview = await send({ type: "preview", id: 2, plate: 2, membership });
+  if (preview.type !== "preview" || preview.result.status !== "ready") throw new Error("Missing assembly preview");
+  const bodies = new Map(preview.result.bodies.map((body) => [String(body.id), body]));
+  const before = bodies.get("3mf:1:0");
+  const copied = bodies.get("copy:7:3mf:1:0");
+  expect(copied?.geometry).toBe(before?.geometry);
+  expect(before?.transform?.[3]).toEqual([17, 34, 5]);
+  expect(copied?.transform?.[3]).toEqual([27, 34, 5]);
+});
+
 test.each(["stl", "3mf"] as const)(
   "a non-quarter turn of a %s preview fits the transformed vertices, not the old box",
   async (format) => {

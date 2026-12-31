@@ -45,12 +45,12 @@ function exclusions(primary: PartSource, plate: number | null, indices: readonly
 function additions(plate: number | null, refs: readonly PartRef[], resolve: ResolvePart) {
   const placed = new Map<string, Occurrence>();
   for (const ref of refs) {
-    if (ref.source === 0 && ref.plate === plate) return;
+    if (ref.copy === undefined && ref.source === 0 && ref.plate === plate) return;
     const part = resolve(ref);
     if (!part?.origin) return;
     const key = partKey(ref);
     if (placed.has(key)) return;
-    placed.set(key, part);
+    placed.set(key, { ...part, ref });
   }
   return placed.values();
 }

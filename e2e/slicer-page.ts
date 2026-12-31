@@ -109,8 +109,22 @@ export async function checkPartHistory(page: Page) {
   await undo.press("Enter");
   await expect.poll(translation).toBe(0);
   await page.getByRole("button", { name: "Close placement inspector" }).press("Enter");
+  await checkCopyHistory(page, file);
   await undo.press("Enter");
   await expect(page.getByText("Empty plate", { exact: true })).toBeVisible();
   await undo.press("Enter");
   await expect(page.getByRole("list", { name: "Parts on plate 01" }).getByRole("listitem")).toHaveCount(1);
+}
+
+async function checkCopyHistory(page: Page, file: string) {
+  await page.getByRole("button", { name: `Actions for ${file}`, exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Copy…", exact: true }).press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Copy parts" });
+  await expect(dialog.getByRole("spinbutton", { name: "Copies of each" })).toBeFocused();
+  await dialog.getByRole("button", { name: "Copy", exact: true }).press("Enter");
+  const copy = page.getByRole("button", { name: `Select ${file} (copy 1)`, exact: true });
+  await expect(copy).toBeEnabled();
+  await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
+  await expect(copy).toHaveCount(0);
+  await expect(page.getByRole("button", { name: `Select ${file}`, exact: true })).toBeEnabled();
 }
