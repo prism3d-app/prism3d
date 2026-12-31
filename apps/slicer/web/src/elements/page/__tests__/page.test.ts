@@ -1105,8 +1105,48 @@ test("only the newest selected plate is requested while a preview copy is in fli
   const current = requests()[1];
   if (!current) throw new Error("Missing current plate request");
   worker.reply({ type: "preview", id: current.id, settings, result: { status: "too-large" } });
-  await waitFor(() => expect(screen.getByRole("status").getAttribute("data-preview")).toBe("too-large"));
+  await waitFor(() => expect(page.querySelector("[data-preview]")?.getAttribute("data-preview")).toBe("too-large"));
   expect(button("Plate 03").getAttribute("aria-pressed")).toBe("true");
+});
+
+test("fit feedback stays with the current plate and identifies the offending occurrence without relying on color", async () => {
+  const page = await visit();
+  select(new File([], "Kit.3mf"));
+  worker.finish({
+    status: "ready",
+    format: "3mf",
+    warnings: 0,
+    notes: 0,
+    plates: [1, 2].map((number) => ({ number, name: null, items: 1, outside: 0 })),
+  });
+  await page.updateComplete;
+  const requests = () => worker.requests.filter((request) => request.type === "fit");
+  const first = requests()[0];
+  const items = worker.requests.find(({ type }) => type === "items");
+  if (!first || items?.type !== "items") throw new Error("Missing plate requests");
+  const part = { source: 0, plate: 1, index: 0 };
+  worker.reply({ type: "items", id: items.id, rows: [{ index: 0, name: "Rail", printable: true, ref: part }] });
+  const fit = { unverified: false, outside: [{ part, name: "Rail" }] };
+  worker.reply({ type: "fit", id: first.id, result: fit });
+  const pageView = within(page);
+  const blocked = () => pageView.getByText(/Slicing blocked/, { selector: "[data-volume-status]" });
+  await waitFor(() => expect(blocked().tabIndex).toBe(0));
+  expect(within(blocked()).getByText("Reference only")).toBeDefined();
+  expect(within(blocked()).getByText("Printer fit is unknown.")).toBeDefined();
+  expect(pageView.getByText("Outside", { selector: '[aria-label="Outside build volume"]' })).toBeDefined();
+  expect(pageView.getByText(/Rail/, { selector: "[data-volume-notice]" })).toBeDefined();
+
+  fireEvent.click(button("Plate 02"));
+  await page.updateComplete;
+  const second = requests()[1];
+  if (!second) throw new Error("Missing sibling check");
+  expect(pageView.getByText(/Checking build volume/, { selector: "[data-volume-status]" })).toBeDefined();
+  expect(page.querySelector("[data-volume-notice]")).toBeNull();
+  fireEvent.click(button("Plate 01"));
+  worker.reply({ type: "fit", id: second.id, result: { outside: [], unverified: true } });
+  await waitFor(() => expect(blocked()).toBeDefined());
+  fireEvent.click(button("Plate 02"));
+  await pageView.findByText(/Part fit could not be checked/, { selector: "[data-volume-status]" });
 });
 
 test("the placed view receives only the selected drawing and panels do not replace it", async () => {

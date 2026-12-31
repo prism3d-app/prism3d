@@ -4,10 +4,37 @@ import type { EditorPlateId } from "../../open/editor-document";
 import type { PartRef } from "../../open/part-membership";
 import { partKey } from "../../open/part-placements";
 import type { Item } from "../../open/worker-side";
+import { partCount } from "./notices";
 import type { PartControls } from "./part-controls";
 import { partName } from "./part-dialogs";
 
 type Plate = Parameters<PartControls["row"]>[0];
+
+export const plateNumber = (plate: Plate) => String(plate.number).padStart(2, "0");
+
+export function plateRowHeading(plate: Plate, selected: boolean, select: () => void, status: unknown) {
+  const number = plateNumber(plate);
+  return html`<button type="button" class="slicer-page-plate" aria-pressed=${selected}
+    aria-label=${plate.name ? `Plate ${number} ${plate.name}` : `Plate ${number}`}
+    aria-describedby=${plate.locked ? `${plate.id}-lock` : nothing} @click=${select}>
+    <span>${plate.name ? `${number}　${plate.name}` : `Plate ${number}`}</span>
+    <span class="slicer-page-caption" id=${plate.locked ? `${plate.id}-lock` : nothing}>${plate.locked ? "Locked" : plate.items}</span>
+    <span class="slicer-page-caption">${status}</span>
+  </button>`;
+}
+
+export function plateStatus(plate: Plate | undefined, format: string, layStatus: string | undefined, extra: unknown) {
+  return html`<footer class="slicer-page-status">
+    ${
+      plate
+        ? html`<span>Plate ${plateNumber(plate)} ${plate.name ? ` / ${plate.name}` : nothing}</span>
+      <span class="slicer-page-caption">${partCount(plate.items)}</span>`
+        : nothing
+    }
+    <span class="slicer-page-caption slicer-page-lay-flat-status" aria-live="polite">${layStatus}</span>
+    <span class="slicer-page-caption">${format.toUpperCase()} · This browser</span>${extra}
+  </footer>`;
+}
 
 export function partRows(
   rows: readonly Item[],
@@ -15,24 +42,52 @@ export function partRows(
   controls: PartControls,
   locks: readonly PartRef[],
   review?: () => void,
+  outside?: ReadonlySet<string>,
 ) {
   const locked = new Set(locks.map(partKey));
   return repeat(
     rows,
     (row) => (row.ref ? partKey(row.ref) : row.index),
-    (row) => partRow(row, plate, controls, review, !!row.ref && locked.has(partKey(row.ref))),
+    (row) => {
+      const key = row.ref && partKey(row.ref);
+      return partRow(row, plate, controls, review, key ? locked.has(key) : false, key ? outside?.has(key) : false);
+    },
   );
 }
 
-export function partRow(item: Item, plate: Plate, controls: PartControls, review?: () => void, locked = false) {
+export function platePartList({
+  plate,
+  rows,
+  reading,
+  more,
+}: {
+  plate: Plate;
+  rows: unknown;
+  reading: boolean;
+  more?: (() => void) | undefined;
+}) {
+  return html`<ul class="slicer-page-parts" aria-label="Parts on plate ${plateNumber(plate)}" aria-busy=${reading}>
+    ${rows}
+  </ul>${more ? html`<button type="button" data-action="text" @click=${more}>Show more parts</button>` : nothing}`;
+}
+
+export function partRow(
+  item: Item,
+  plate: Plate,
+  controls: PartControls,
+  review?: () => void,
+  locked = false,
+  outside = false,
+) {
   const lock = locked && item.ref ? `slicer-lock-${partKey(item.ref)}` : undefined;
   return html`
-    <li class="slicer-page-part" draggable=${Boolean(item.ref)}
+    <li class="slicer-page-part" draggable=${Boolean(item.ref)} ?data-outside-volume=${outside}
       @dragstart=${(event: DragEvent) => controls.dragStart(plate, item, event)}
       @dragend=${controls.dragEnd}>
       ${controls.placement?.row(plate.id, item, lock) ?? html`<span aria-hidden="true">○</span><bdi>${partName(item)}</bdi>`}
       ${lock ? html`<span class="slicer-page-caption" id=${lock}>Locked</span>` : nothing}
       ${item.printable ? nothing : html`<span class="slicer-page-caption">Not printable</span>`}
+      ${outside ? html`<span class="slicer-page-outside" aria-label="Outside build volume">Outside</span>` : nothing}
       ${item.warning ? warningMark(item, controls, review) : nothing}
       ${item.ref ? controls.row(plate, item, item.ref) : nothing}
     </li>`;

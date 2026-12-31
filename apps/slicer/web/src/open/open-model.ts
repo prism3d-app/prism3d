@@ -1,4 +1,5 @@
 import type { OpenSession } from "@prism3d/shared/runtime";
+import type { ValidationVolume } from "../physical-target/reference-volume";
 import type { ToolpathResult } from "../toolpath/format";
 import { capturedSnapshot, type EditableSnapshot, rememberSnapshot, type Source } from "./editable-snapshot";
 import { type DocumentCommand, type DocumentSnapshot, EditorDocument, type EditorPlateId } from "./editor-document";
@@ -13,7 +14,6 @@ import {
 } from "./library";
 import { ModelPlates } from "./model-plates";
 import { ModelRequests } from "./model-requests";
-import { changedMembership } from "./part-membership";
 import type { IntakeSource } from "./part-sources";
 import { PlatePlans } from "./plate-plans";
 import { listenForFailure, type ModelWorker, readToolpath, startModelWorker, startToolpathWorker } from "./worker-port";
@@ -65,13 +65,7 @@ export class OpenModel implements OpenSession {
       () => this.#show({ status: "library-access" }),
       kernelBase,
     );
-    this.plans = new PlatePlans(this.library?.saved, this.#document, async (editorPlate, plan, signal) => {
-      const selected = this.#document.read(editorPlate);
-      if (selected?.sourceNumber == null || changedMembership(selected.membership)) return "geometry";
-      const plate = selected.sourceNumber;
-      const reply = await this.#requests.prepare({ type: "snapshot", plate, editorPlate, plan }, signal);
-      return reply?.type === "snapshot" ? reply.result : undefined;
-    });
+    this.plans = new PlatePlans(this.library?.saved, this.#document, this.parts.capture);
     const worker = start ?? (this.toolpath ? startToolpathWorker : startModelWorker);
     const library = this.library;
     if (library) watchLibraryAccess(library, this.#read.signal, () => this.#show({ status: "library-access" }));
@@ -202,7 +196,8 @@ export class OpenModel implements OpenSession {
 
   items = (id: EditorPlateId, offset: number) => this.parts.items(id, offset);
   preview = (id: EditorPlateId) => this.parts.preview(id);
-  preparePlate = (id: EditorPlateId, cancel?: AbortSignal) => this.parts.prepare(id, cancel);
+  preparePlate = (id: EditorPlateId, cancel?: AbortSignal, volume?: ValidationVolume | null) =>
+    this.parts.prepare(id, cancel, volume);
 
   async warnings(offset: number): Promise<readonly Notice[] | undefined> {
     if (!this.#readable()) return;

@@ -2,7 +2,7 @@ import { isRecord, oneOf } from "@prism3d/shared/cad/shape";
 
 export type PreparedPlate =
   | { readonly status: "ready"; readonly encoding: "stl" | "three_mf"; readonly file: Blob }
-  | { readonly status: "unavailable" | "too-large" | "unsupported" };
+  | { readonly status: "unavailable" | "too-large" | "unsupported" | "outside-volume" };
 
 // The worker already holds the decoded STL; cap the additional allocation for a submission.
 export const PREPARED_STL_BYTES = 32 * 1024 * 1024;

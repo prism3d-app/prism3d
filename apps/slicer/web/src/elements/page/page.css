@@ -146,6 +146,21 @@ slicer-page .slicer-page-part {
   padding-block: var(--space-4);
 }
 
+slicer-page .slicer-page-part[data-outside-volume] {
+  border-radius: var(--radius-md);
+  background: var(--danger-bg);
+}
+
+slicer-page .slicer-page-outside,
+slicer-page .slicer-page-volume-status[data-invalid] {
+  color: var(--danger);
+}
+
+slicer-page .slicer-page-outside {
+  flex: none;
+  font: var(--type-secondary);
+}
+
 slicer-page .slicer-page-mark {
   color: var(--status-paused);
   flex: none;
@@ -197,12 +212,24 @@ slicer-page .slicer-page-lines {
 
 slicer-page .slicer-page-status {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-16);
   padding: var(--space-12) var(--space-16);
   background: var(--surface);
   border-top: 1px solid var(--line);
   font: var(--type-body-strong);
+}
+
+slicer-page .slicer-page-volume-status {
+  margin-inline-start: auto;
+  font: var(--type-body);
+}
+
+slicer-page .slicer-page-volume-status:focus-visible,
+slicer-page .slicer-page-volume-notice:focus-visible {
+  outline: var(--space-2) solid var(--accent);
+  outline-offset: var(--space-2);
 }
 
 slicer-page .slicer-page-phone,

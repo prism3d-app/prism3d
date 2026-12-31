@@ -1,3 +1,4 @@
+import type { ValidationVolume } from "../physical-target/reference-volume";
 import type { RemovePart } from "./edited-membership";
 import type { EditorDocument, EditorPlateId } from "./editor-document";
 import type { LibraryModel } from "./library";
@@ -5,6 +6,8 @@ import { ModelPlacement } from "./model-placement";
 import type { ModelRequests } from "./model-requests";
 import { changedMembership, type PartMembership, type PartRef } from "./part-membership";
 import { acceptsParts, PartSources, type PartStage } from "./part-sources";
+import type { Projection } from "./plate-input";
+import { PlateVolume } from "./plate-volume";
 import type { PreparedPlate } from "./prepared-plate";
 import { usablePreview } from "./preview";
 import type { Ready } from "./worker-side";
@@ -17,10 +20,16 @@ function needsEditedExport({ plan, membership }: { plan: unknown; membership: Pa
   return Boolean(plan) || changedMembership(membership);
 }
 
+function prepared(answer: PreparedPlate | "stale" | "outside-volume" | undefined): PreparedPlate | undefined {
+  if (answer === "stale") return { status: "unsupported" };
+  return typeof answer === "string" ? { status: answer } : answer;
+}
+
 /** Reads the same membership for list, viewport and submission admission. */
 export class ModelPlates {
   readonly sources: PartSources;
   readonly placement: ModelPlacement;
+  readonly volume: PlateVolume;
   #issued = new WeakSet<PartRef>();
 
   constructor(
@@ -32,6 +41,12 @@ export class ModelPlates {
     kernelBase?: string,
   ) {
     this.placement = new ModelPlacement(document);
+    this.volume = new PlateVolume(document, async (id, { volume }) => {
+      const selected = document.read(id);
+      if (!selected) return;
+      const reply = await requests.page({ type: "fit", ...project(selected), volume });
+      return reply?.type === "fit" ? reply.result : undefined;
+    });
     this.sources = new PartSources(
       document,
       signal,
@@ -117,15 +132,31 @@ export class ModelPlates {
     return (to: EditorPlateId | null) => (to === null || this.accepts(to) ? stage(to) : undefined);
   }
 
-  async prepare(id: EditorPlateId, cancel?: AbortSignal): Promise<PreparedPlate | undefined> {
+  async prepare(
+    id: EditorPlateId,
+    cancel?: AbortSignal,
+    volume?: ValidationVolume | null,
+  ): Promise<PreparedPlate | undefined> {
     if (!this.ready()) return;
     const selected = this.document.read(id);
     const revision = this.document.untilEdited(id);
     if (selected?.sourceNumber == null || !revision) return { status: "unavailable" };
-    // Native preparation only has the original bytes. Do not submit a stale source after editing.
-    if (needsEditedExport(selected)) return { status: "unsupported" };
-    const answer = await this.requests.native(selected.sourceNumber, revision, cancel);
+    const plate = selected.sourceNumber;
+    const answer = await this.volume.guard(id, volume, revision, async () => {
+      // Native preparation only has the original bytes. Do not substitute it for edited geometry.
+      if (needsEditedExport(selected)) return { status: "unsupported" as const };
+      return this.requests.native(plate, revision, cancel);
+    });
     if (!this.ready() || cancel?.aborted) return;
-    return revision.aborted ? { status: "unsupported" } : answer;
+    return prepared(answer);
   }
+
+  capture = (editorPlate: EditorPlateId, plan: Projection, signal: AbortSignal, volume?: ValidationVolume | null) =>
+    this.volume.guard(editorPlate, volume, signal, async () => {
+      const selected = this.document.read(editorPlate);
+      if (selected?.sourceNumber == null || changedMembership(selected.membership)) return "geometry";
+      const plate = selected.sourceNumber;
+      const reply = await this.requests.prepare({ type: "snapshot", plate, editorPlate, plan }, signal);
+      return reply?.type === "snapshot" ? reply.result : undefined;
+    });
 }
