@@ -1,13 +1,15 @@
+import type { Transform, ViewBody } from "@prism3d/shared/viewport";
 import { IDENTITY } from "../../../../../shared/web/src/viewport/geometry";
+import { composePlacement, invertPlacement } from "../placement/affine";
 import { type PlateTransformEdit, type SelectedOccurrence, transformSelection } from "../placement/transform-selection";
 import type { EditorDocument, EditorPlateId } from "./editor-document";
 import type { PartMembership } from "./part-membership";
 import { type PartPlacement, partKey } from "./part-placements";
-import type { PlatePreview } from "./preview";
+import { drawablePlacement, type PlatePreview } from "./preview";
 
 export type PlacementScene = Extract<PlatePreview, { status: "ready" }>;
 type Observed = { readonly plate: EditorPlateId; readonly membership: PartMembership; readonly revision: number };
-type Selected = SelectedOccurrence & Pick<PartPlacement, "part">;
+type Selected = SelectedOccurrence & Pick<PartPlacement, "part"> & { readonly bodies: readonly ViewBody[] };
 
 export interface PlacementSession {
   current(): boolean;
@@ -18,17 +20,29 @@ function select(scene: PlacementScene, keys: ReadonlySet<string>, membership: Pa
   const existing = new Map(membership.placements?.map((entry) => [partKey(entry.part), entry.transform]));
   return scene.occurrences
     .filter(({ part }) => keys.has(partKey(part)))
-    .map(({ part, bounds }) => ({ part, bounds, transform: existing.get(partKey(part)) ?? IDENTITY }));
+    .map(({ part, bounds, start, end }) => ({
+      part,
+      bounds,
+      transform: existing.get(partKey(part)) ?? IDENTITY,
+      bodies: scene.bodies.slice(start, end),
+    }));
+}
+
+function fitsBodies(selected: Selected, correction: Transform) {
+  const inverse = invertPlacement(selected.transform);
+  if (!inverse) return false;
+  const delta = composePlacement(correction, inverse);
+  return selected.bodies.every(({ transform }) => drawablePlacement(composePlacement(delta, transform ?? IDENTITY)));
 }
 
 function placed(selected: readonly Selected[], edit: PlateTransformEdit) {
   const result = transformSelection(selected, edit);
   if (result.status !== "ready") return;
   const placements: PartPlacement[] = [];
-  for (const [index, { part }] of selected.entries()) {
+  for (const [index, occurrence] of selected.entries()) {
     const transform = result.transforms[index];
-    if (!transform) return;
-    placements.push({ part, transform });
+    if (!transform || !fitsBodies(occurrence, transform)) return;
+    placements.push({ part: occurrence.part, transform });
   }
   return placements;
 }
@@ -41,12 +55,12 @@ export class ModelPlacement {
 
   observe(result: PlatePreview, plate: EditorPlateId, membership: PartMembership) {
     if (result.status === "ready")
-      this.#scenes.set(result, { plate, membership, revision: this.document.geometryRevision(plate) });
+      this.#scenes.set(result, { plate, membership, revision: this.document.revisions.geometry(plate) });
   }
 
   #active(plate: EditorPlateId, scene: PlacementScene) {
     const scope = this.#scenes.get(scene);
-    if (scope?.plate !== plate || scope.revision !== this.document.geometryRevision(plate)) return;
+    if (scope?.plate !== plate || scope.revision !== this.document.revisions.geometry(plate)) return;
     return this.document.read(plate)?.membership === scope.membership ? scope.membership : undefined;
   }
 
@@ -55,15 +69,15 @@ export class ModelPlacement {
     if (!membership || !selectedKeys.size) return;
     const selected = select(scene, selectedKeys, membership);
     if (selected.length !== selectedKeys.size) return;
-    let revision = this.document.geometryRevision(plate);
-    const current = () => !!this.document.read(plate) && this.document.geometryRevision(plate) === revision;
+    let revision = this.document.revisions.geometry(plate);
+    const current = () => !!this.document.read(plate) && this.document.revisions.geometry(plate) === revision;
     return {
       current,
       commit: (edit) => {
         if (!current()) return false;
         const placements = placed(selected, edit);
         if (!placements || !this.document.editParts({ type: "position-parts", from: plate, placements })) return false;
-        revision = this.document.geometryRevision(plate);
+        revision = this.document.revisions.geometry(plate);
         return true;
       },
     };

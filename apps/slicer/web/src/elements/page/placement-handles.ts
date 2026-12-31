@@ -107,6 +107,10 @@ function turning(sight: Sight, start: Pixel, pivot: Vector, around: Vector, at: 
   return (Math.atan2(dot(around, cross(first, next)), dot(first, next)) * 180) / Math.PI;
 }
 
+export function dragStartValue(mode: PlacementMode, axis: PlacementAxis, values: Vector) {
+  return mode === "rotate" ? 0 : values[handleAxes.indexOf(axis) as AxisIndex];
+}
+
 export function dragValue(
   sight: Sight,
   bounds: Bounds,

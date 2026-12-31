@@ -86,7 +86,7 @@ export class PlatePlans {
     if (!entry) return;
     const plan = entry.plan ?? emptyPlan;
     const { selection, edits } = plan;
-    const revision = this.document.revision(plate);
+    const revision = this.document.revisions.slice(plate);
     return structuredClone({ revision, selection, edits, overrides: selection && native(plan, selection) });
   }
 
@@ -124,7 +124,7 @@ export class PlatePlans {
     return {
       status: "selected" as const,
       selection: plan.selection,
-      revision: this.document.revision(plate),
+      revision: this.document.revisions.slice(plate),
       edits: plan.edits,
       overrides,
       untilEdited,

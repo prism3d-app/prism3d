@@ -1,4 +1,5 @@
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
+import type { Transform } from "@prism3d/shared/viewport";
 import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, nothing } from "lit";
 import type { PlatePreview } from "../../open/preview";
@@ -18,6 +19,7 @@ export class PlateViewport {
   #shown: PlatePreview | undefined;
   #placement: PlacementControls | undefined;
   #renderedSelection: string | undefined;
+  #renderedCorrection: Transform | undefined;
   #failed = false;
 
   sync(
@@ -33,9 +35,11 @@ export class PlateViewport {
     if (!this.#view) return;
     this.#insets();
     const selection = placement?.summary?.selectionKey;
+    const correction = placement?.pending;
     const changedScene = preview !== this.#shown;
-    if (changedScene || selection !== this.#renderedSelection) {
+    if (changedScene || selection !== this.#renderedSelection || correction !== this.#renderedCorrection) {
       this.#renderedSelection = selection;
+      this.#renderedCorrection = correction;
       this.#shown = preview;
       this.#draw(this.#view, preview, changedScene);
     }
@@ -54,7 +58,10 @@ export class PlateViewport {
         this.#measure = new PlateMeasure(view, this.#gizmo.paint);
         view.addEventListener("viewport-click", this.#pick);
         view.addEventListener("keydown", this.#key, true);
-        this.#observer = new ResizeObserver(() => this.#insets());
+        this.#observer = new ResizeObserver(() => {
+          this.#insets();
+          this.#gizmo?.paint();
+        });
         if (this.#area) this.#observer.observe(this.#area);
         update();
       },
@@ -75,7 +82,10 @@ export class PlateViewport {
   };
 
   #key = (event: KeyboardEvent) => {
-    if (!this.#measure?.active && event.target instanceof HTMLCanvasElement) this.#placement?.key(event);
+    if (event.target instanceof HTMLCanvasElement && !this.#measure?.active) {
+      this.escape(event);
+      this.#placement?.key(event);
+    }
   };
 
   #draw(view: ViewportView, preview: PlatePreview | undefined, changedScene: boolean) {
@@ -119,11 +129,15 @@ export class PlateViewport {
 
   escape(event: KeyboardEvent) {
     this.#measure?.escape(event);
-    if (event.key === "Escape" && !event.defaultPrevented && this.#gizmo?.cancel()) {
+    this.cancelDrag(event);
+  }
+
+  cancelDrag = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && this.#gizmo?.cancel()) {
       event.preventDefault();
       this.#gizmo.paint();
     }
-  }
+  };
 
   disconnect() {
     this.#view?.removeEventListener("viewport-click", this.#pick);
@@ -140,6 +154,7 @@ export class PlateViewport {
     this.#shown = undefined;
     this.#placement = undefined;
     this.#renderedSelection = undefined;
+    this.#renderedCorrection = undefined;
     this.#failed = false;
   }
 }

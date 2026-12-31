@@ -6,6 +6,7 @@ import { partKey } from "../../open/part-placements";
 import type { PreviewOccurrence } from "../../open/preview-selection";
 import { composePlacement, invertPlacement } from "../../placement/affine";
 import { type PlateTransformEdit, plateSpaceEdit } from "../../placement/transform-selection";
+import { turnOnPlate } from "./placement-turn";
 
 export type PlacementMode = "move" | "rotate" | "scale";
 export type PlacementAxis = "x" | "y" | "z";
@@ -94,8 +95,12 @@ export class PlacementState {
     return this.mode === "scale" && this.uniform ? [value, value, value] : setAxis(this.#values, axis, value);
   }
 
-  preview(values: Vector) {
-    const current = plateSpaceEdit(editOf(this.mode, this.#values, this.start), this.bounds);
+  gesture(axis: PlacementAxis, value: number): Vector {
+    return this.mode === "rotate" ? turnOnPlate(this.#values, setAxis(zero, axis, value)) : this.with(axis, value);
+  }
+
+  preview(values: Vector, base = this.#values) {
+    const current = plateSpaceEdit(editOf(this.mode, base, this.start), this.bounds);
     const next = plateSpaceEdit(editOf(this.mode, values, this.start), this.bounds);
     const inverse = current && invertPlacement(current);
     return next && inverse ? composePlacement(next, inverse) : undefined;

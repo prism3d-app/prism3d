@@ -11,20 +11,23 @@ function stage(mode: PlacementMode = "move") {
   });
   const canvas = document.createElement("canvas");
   view.append(canvas);
-  const edits: Array<readonly [PlacementAxis, number]> = [];
+  const edits: Vector[] = [];
   const draws: Array<Transform | undefined> = [];
   const gizmo = new PlacementGizmo(view, () => draws.push(gizmo.draft));
   const state = {
     mode,
-    values: [0, 0, 0] as Vector,
-    with: (_axis: PlacementAxis, value: number): Vector => [value, 0, 0],
-    preview: (values: Vector): Transform => [IDENTITY[0], IDENTITY[1], IDENTITY[2], values],
+    values: (mode === "scale" ? [100, 100, 100] : [0, 0, 0]) as Vector,
+    gesture: (_axis: PlacementAxis, value: number): Vector => [value, 0, 0],
+    preview: (values: Vector): Transform =>
+      mode === "scale"
+        ? [[values[0] / 100, 0, 0], IDENTITY[1], IDENTITY[2], IDENTITY[3]]
+        : [IDENTITY[0], IDENTITY[1], IDENTITY[2], values],
   };
   const bounds: Bounds = [
     [0, 0, 0],
     [20, 12, 4],
   ];
-  const controls = { state, bounds, commit: (axis: PlacementAxis, value: number) => edits.push([axis, value]) };
+  const controls = { state, bounds, commitGesture: (values: Vector) => edits.push(values) };
   gizmo.sync(controls);
   const handle = gizmo.element.querySelector('[data-placement-axis="x"] .slicer-page-placement-handle');
   if (!handle) throw new Error("Missing x handle");
@@ -55,8 +58,7 @@ test("a pointer gesture draws snapshotted drafts and commits only its own releas
   pointer("pointerup", 72);
   expect(draws.at(-1)).toBeUndefined();
   expect(edits).toHaveLength(1);
-  expect(edits[0]?.[0]).toBe("x");
-  expect(edits[0]?.[1]).toBeCloseTo(22);
+  expect(edits[0]?.[0]).toBeCloseTo(22);
   gizmo.dispose();
   expect(gizmo.element.querySelector("svg")).toBeNull();
 });
@@ -67,10 +69,12 @@ test("lost capture or a new placement gesture removes the draft without a write"
   expect(gizmo.cancel()).toBe(false);
   pointer("pointerdown", 50);
   pointer("pointermove", 60);
+  expect(gizmo.draft?.[0][0]).toBeCloseTo(1 + 10 / 27);
   pointer("lostpointercapture", 60);
   expect(gizmo.draft).toBeUndefined();
   pointer("pointerdown", 50);
   pointer("pointermove", 60);
+  expect(gizmo.draft?.[0][0]).toBeCloseTo(1 + 10 / 27);
   gizmo.sync({ ...controls, state: { ...controls.state } });
   expect(gizmo.draft).toBeUndefined();
   pointer("pointerup", 70);

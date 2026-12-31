@@ -1,6 +1,6 @@
-import { type Bounds, bodyId, boundsOf, type Geometry, type Transform, type ViewBody } from "@prism3d/shared/viewport";
+import { type Bounds, bodyId, type Geometry, type Transform, type ViewBody } from "@prism3d/shared/viewport";
 import type { Point } from "../import/settings";
-import { composePlacement, correctedBounds } from "../placement/affine";
+import { composePlacement } from "../placement/affine";
 import type { PartRef } from "./part-membership";
 import type { Occurrence } from "./source-parts";
 
@@ -37,7 +37,7 @@ function meshDraw({ id, mesh, correction, ref, name }: Extract<Occurrence, { kin
     part: ref,
     name,
     body: { id: bodyId(prefix + id), geometry: mesh, ...(correction && { transform: correction }) },
-    bounds: correction ? correctedBounds(boundsOf(mesh), correction) : null,
+    bounds: null,
   };
 }
 
@@ -60,7 +60,7 @@ function* assemblyDraw(
         geometry: draw,
         transform: correction ? composePlacement(correction, base) : base,
       },
-      bounds: correctedBounds(shiftedBounds(bounds, offset), correction),
+      bounds: correction ? null : shiftedBounds(bounds, offset),
     };
   }
 }

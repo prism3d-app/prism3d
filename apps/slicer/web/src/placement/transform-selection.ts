@@ -82,7 +82,7 @@ function sinCos(degrees: number): readonly [sin: number, cos: number] {
   return degrees % 90 === 0 ? [Math.round(sine), Math.round(cosine)] : [sine, cosine];
 }
 
-function rotation([x, y, z]: Vector): Transform {
+export function rotation([x, y, z]: Vector): Transform {
   const [sx, cx] = sinCos(x);
   const [sy, cy] = sinCos(y);
   const [sz, cz] = sinCos(z);

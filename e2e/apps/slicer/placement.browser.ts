@@ -103,10 +103,25 @@ test("a move handle previews on drag, Escape cancels, and release makes one undo
     await page.mouse.move(x + dx, y + dy, { steps: 4 });
     await expect.poll(current).toBeGreaterThan(0);
   };
+  const canvas = page.locator("viewport-view canvas");
+  await canvas.focus();
+  const beforeResize = await start();
+  const viewSize = page.viewportSize();
+  if (!viewSize) throw new Error("Expected a fixed browser viewport");
+  await page.setViewportSize({ width: viewSize.width - 120, height: viewSize.height });
+  await expect.poll(async () => (await start()).x).toBeCloseTo(beforeResize.x - 60, 0);
   await drag();
   await expect(undo).toBeDisabled();
   await page.keyboard.press("Escape");
   await page.mouse.up();
+  await expect.poll(current).toBe(0);
+  await expect(undo).toBeDisabled();
+  const position = page.getByRole("spinbutton", { name: "X position (millimetres)" });
+  await position.fill("99");
+  await drag();
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(position).toHaveValue("4");
   await expect.poll(current).toBe(0);
   await expect(undo).toBeDisabled();
   await drag();
@@ -132,7 +147,10 @@ test("scale shows millimetre dimensions and discards a canceled typed edit", asy
   await page.getByRole("checkbox", { name: "Uniform scale" }).uncheck();
   await factor.fill("200");
   await factor.press("Enter");
-  await expect(page.getByRole("group", { name: "Resulting dimensions in millimetres" })).toContainText("16 mm");
+  const dimensions = page.getByRole("group", { name: "Resulting dimensions in millimetres" });
+  expect((await dimensions.locator("dd").allTextContents()).map((value) => Number.parseFloat(value))).toEqual([
+    16, 6, 0,
+  ]);
   await expect(page.getByRole("spinbutton", { name: "Y scale (percent)" })).toHaveValue("100");
   await expect
     .poll(() => page.locator("viewport-view").evaluate((view: ViewportView) => view.bodies[0]?.transform?.[0]))

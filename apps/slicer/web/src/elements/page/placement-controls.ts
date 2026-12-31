@@ -1,4 +1,4 @@
-import type { BodyId, Transform, ViewBody } from "@prism3d/shared/viewport";
+import type { BodyId, Transform, Vector, ViewBody } from "@prism3d/shared/viewport";
 import { html, nothing } from "lit";
 import { IDENTITY } from "../../../../../../shared/web/src/viewport/geometry";
 import type { EditorPlateId } from "../../open/editor-document";
@@ -8,7 +8,7 @@ import { partKey } from "../../open/part-placements";
 import type { PlatePreview } from "../../open/preview";
 import type { PreviewOccurrence } from "../../open/preview-selection";
 import type { Item } from "../../open/worker-side";
-import { composePlacement } from "../../placement/affine";
+import { composePlacement, correctedBounds } from "../../placement/affine";
 import { partName } from "./part-dialogs";
 import { placementInspector } from "./placement-inspector";
 import { type PlacementAxis, PlacementState, selectionBounds } from "./placement-state";
@@ -33,6 +33,14 @@ export class PlacementControls {
   #scene: PlacementScene | undefined;
   #mode: Tool = "select";
   #state: PlacementState | undefined;
+  #pending:
+    | {
+        readonly baseline: Vector;
+        readonly scene: PlacementScene;
+        readonly state: PlacementState;
+        readonly transform: Transform;
+      }
+    | undefined;
   #opener: HTMLElement | undefined;
 
   constructor(
@@ -44,6 +52,7 @@ export class PlacementControls {
     if (this.#plate !== plate) this.#clear();
     this.#plate = plate;
     this.#scene = preview?.status === "ready" ? preview : undefined;
+    if (this.#pending?.scene !== this.#scene || !this.#pending?.state.current) this.#pending = undefined;
     if (!this.#scene) return;
     const available = new Set(this.#scene.occurrences.map(({ part }) => partKey(part)));
     for (const key of this.#keys) if (!available.has(key)) this.#keys.delete(key);
@@ -53,7 +62,7 @@ export class PlacementControls {
   #clear() {
     this.#keys.clear();
     this.#mode = "select";
-    this.#state = this.#opener = undefined;
+    this.#state = this.#opener = this.#pending = undefined;
   }
 
   get #ready(): Ready | undefined {
@@ -86,14 +95,18 @@ export class PlacementControls {
   }
 
   get bounds() {
-    return selectionBounds(this.#selected);
+    return correctedBounds(selectionBounds(this.#selected) ?? null, this.pending) ?? undefined;
+  }
+
+  get pending() {
+    return this.#pending?.state.current ? this.#pending.transform : undefined;
   }
 
   #choose(part: PartRef | undefined, append: boolean) {
     const key = part && partKey(part);
     if (!append) this.#keys.clear();
     if (key) this.#keys.has(key) ? this.#keys.delete(key) : this.#keys.add(key);
-    this.#state = undefined;
+    this.#state = this.#pending = undefined;
     if (!this.#keys.size) this.#mode = "select";
     this.update();
   }
@@ -175,19 +188,29 @@ export class PlacementControls {
     event.preventDefault();
     if (event.repeat) return true;
     const current = state.values[axis === "x" ? 0 : 1];
-    state.set(axis, current + sign * (event.shiftKey ? 10 : 1));
+    this.commitGesture(state.with(axis, current + sign * (event.shiftKey ? 10 : 1)));
     return true;
   }
 
   commit = (axis: PlacementAxis, value: number) => {
-    this.state?.set(axis, value);
+    const state = this.state;
+    if (state) this.commitGesture(state.with(axis, value));
+    else this.update();
+  };
+
+  commitGesture = (values: Vector) => {
+    const state = this.state;
+    const scene = this.#scene;
+    if (!state || !scene) return;
+    const baseline = this.#pending?.state === state ? this.#pending.baseline : state.values;
+    const transform = state.preview(values, baseline);
+    if (transform && state.apply(values)) this.#pending = { baseline, scene, state, transform };
     this.update();
   };
 
   reset = () => {
     const state = this.state;
-    if (state) state.apply(state.start);
-    this.update();
+    if (state) this.commitGesture(state.start);
   };
 
   setUniform = (uniform: boolean) => {
@@ -198,13 +221,15 @@ export class PlacementControls {
 
   decorate(scene: PlacementScene, draft?: Transform): readonly ViewBody[] {
     if (!this.#keys.size) return scene.bodies;
+    const pending = this.pending;
+    const transform = draft && pending ? composePlacement(draft, pending) : (draft ?? pending);
     const bodies = [...scene.bodies];
     for (const { start, end } of this.#selected) {
       for (let index = start; index < end; index++) {
         const body = bodies[index];
         if (!body) continue;
-        bodies[index] = draft
-          ? { ...body, highlighted: true, transform: composePlacement(draft, body.transform ?? IDENTITY) }
+        bodies[index] = transform
+          ? { ...body, highlighted: true, transform: composePlacement(transform, body.transform ?? IDENTITY) }
           : { ...body, highlighted: true };
       }
     }

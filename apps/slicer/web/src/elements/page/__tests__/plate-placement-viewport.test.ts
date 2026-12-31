@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
 import { bodyId } from "@prism3d/shared/viewport";
 import { ViewportView } from "@prism3d/shared/viewport-view";
-import { waitFor } from "@testing-library/dom";
+import { waitFor, within } from "@testing-library/dom";
 import { html, render } from "lit";
 import { HOME, sightOf, standardView } from "../../../../../../../shared/web/src/viewport/camera";
 import { EditorDocument } from "../../../open/editor-document";
@@ -79,8 +79,7 @@ test("viewport selection resolves the actual body, without replacing geometry or
     click(52, 48);
     expect(placement.summary?.selectionTitle).toBe("Fixture");
     expect(view.bodies[0]).toMatchObject({ highlighted: true });
-    const measure = view.querySelector<HTMLButtonElement>(".slicer-page-measure-toggle");
-    if (!measure) throw new Error("Missing Measure control");
+    const measure = within(view).getByRole("button", { name: "Measure" });
     measure.click();
     click(75, 60);
     expect(placement.summary?.selectionTitle).toBe("Fixture");

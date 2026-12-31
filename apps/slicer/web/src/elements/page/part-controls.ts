@@ -10,7 +10,6 @@ import type { PartRef } from "../../open/part-membership";
 import type { PartStage } from "../../open/part-sources";
 import type { Item } from "../../open/worker-side";
 import { LibraryChoice } from "./library-choice";
-import { noticeRows } from "./notices";
 import {
   addPartOptions,
   intakeMessage,
@@ -21,6 +20,8 @@ import {
   partFileChoice,
   partName,
   partRefusal,
+  readingParts,
+  reviewParts,
 } from "./part-dialogs";
 import { confirmPlateMove, moveRefusal } from "./part-move-dialog";
 import { PlacementControls } from "./placement-controls";
@@ -144,13 +145,7 @@ export class PartControls {
     const load = new AbortController();
     this.#loading = load;
     const name = source instanceof File ? source.name : source.saved.fileName;
-    this.#show(
-      "Reading parts",
-      html`
-      <h2 class="slicer-page-name">Reading <bdi>${name}</bdi>…</h2>
-      <progress aria-label="Reading parts"></progress>
-      <button type="button" data-action="secondary" @click=${this.close} autofocus>Cancel</button>`,
-    );
+    this.#show("Reading parts", readingParts(name, this.close));
     const staged = await this.model.parts
       .stage(plate.id, source, load.signal)
       .catch(() => ({ status: "failed" }) as const);
@@ -158,17 +153,7 @@ export class PartControls {
     if (!("accept" in staged) || !staged.accept) return this.#refused(staged.status);
     const accept = () => (staged.accept() ? this.close() : this.#refused("unplaced"));
     if (!staged.warnings.length) return accept();
-    this.#show(
-      "Review imported parts",
-      html`
-      <h2 class="slicer-page-name">Review imported parts</h2>
-      <p class="slicer-page-caption"><bdi>${name}</bdi> · ${staged.count} ${staged.count === 1 ? "part" : "parts"}</p>
-      <ul class="slicer-page-warning-list">${noticeRows(staged.warnings)}</ul>
-      <div class="slicer-page-plate-dialog-actions">
-        <button type="button" data-action="primary" @click=${accept}>Continue with warnings</button>
-        <button type="button" data-action="secondary" @click=${this.close} autofocus>Cancel</button>
-      </div>`,
-    );
+    this.#show("Review imported parts", reviewParts(name, staged, accept, this.close));
   }
 
   #refused(status: string) {

@@ -30,9 +30,9 @@ test("one move edits both plates, keeps sibling state, and never rewinds their r
   expect(counts()).toEqual([2, 1, 1]);
   expect(document.command({ type: "redo" })).toBe(true);
   expect(counts()).toEqual([3, 0, 1]);
-  expect(document.revision("plate1")).toBe(3);
-  expect(document.revision("plate2")).toBe(3);
-  expect(document.revision("plate3")).toBe(0);
+  expect(document.revisions.slice("plate1")).toBe(3);
+  expect(document.revisions.slice("plate2")).toBe(3);
+  expect(document.revisions.slice("plate3")).toBe(0);
 });
 
 test("locked moves stage both sides and new plate allocation until one undoable confirmation", () => {

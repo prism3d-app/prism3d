@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Bounds, Sight, Vector } from "@prism3d/shared/viewport";
 import { HOME, sightOf, standardView } from "../../../../../../../shared/web/src/viewport/camera";
-import { dragValue, outline, placementHandles } from "../placement-handles";
+import { dragStartValue, dragValue, outline, placementHandles } from "../placement-handles";
 
 const bounds: Bounds = [
   [-10, -6, -2],
@@ -20,7 +20,8 @@ test("move projects onto the hit plate axis and ignores perpendicular drag", () 
 });
 
 test("rotate uses the projected plane of the visible ring and the shared center", () => {
-  expect(dragValue(top, bounds, "rotate", "z", 3, [70, 50], [50, 30])).toBeCloseTo(93);
+  const start = dragStartValue("rotate", "z", [0, 0, 300]);
+  expect(dragValue(top, bounds, "rotate", "z", start, [70, 50], [50, 30])).toBeCloseTo(90);
   expect(dragValue(top, bounds, "rotate", "z", 3, [70, 50], [50, 70])).toBeCloseTo(-87);
   expect(dragValue(top, bounds, "rotate", "x", 3, [70, 50], [50, 30])).toBe(3);
   const visible = placementHandles(top, bounds, "rotate").filter(({ d }) => d);

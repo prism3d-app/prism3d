@@ -1,6 +1,7 @@
 import { isRecord } from "@prism3d/shared/cad/shape";
 import { type Bounds, boundsOf, fitsScene, type ViewBody } from "@prism3d/shared/viewport";
 import type { Bed, Settings } from "../import/settings";
+import { placedMeshBounds } from "./placed-mesh-bounds";
 import { type Draw, drawParts } from "./preview-occurrences";
 import { type PreviewOccurrence, PreviewSelection, validSelection } from "./preview-selection";
 import type { Model } from "./read-model";
@@ -66,7 +67,7 @@ function geometry(value: unknown) {
   );
 }
 
-function placement(value: unknown) {
+export function drawablePlacement(value: unknown) {
   return (
     value === undefined || (Array.isArray(value) && value.length === 4 && value.every((axis) => coordinates(axis, 3)))
   );
@@ -74,7 +75,10 @@ function placement(value: unknown) {
 
 function drawBody(value: unknown) {
   return (
-    isRecord(value) && typeof value["id"] === "string" && geometry(value["geometry"]) && placement(value["transform"])
+    isRecord(value) &&
+    typeof value["id"] === "string" &&
+    geometry(value["geometry"]) &&
+    drawablePlacement(value["transform"])
   );
 }
 
@@ -157,7 +161,8 @@ function describe(rows: readonly Draw[]) {
   const selection = new PreviewSelection();
   let occupied: Bounds | null = null;
   for (const [index, row] of rows.entries()) {
-    const bounds = row.bounds ?? boundsOf(row.body.geometry);
+    const { geometry, transform } = row.body;
+    const bounds = row.bounds ?? (transform ? placedMeshBounds(geometry, transform) : boundsOf(geometry));
     if (!bounds) continue;
     selection.add(row, index, bounds, expand);
     occupied = expand(occupied, bounds);

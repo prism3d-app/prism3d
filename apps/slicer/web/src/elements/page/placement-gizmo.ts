@@ -3,10 +3,10 @@ import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, nothing, render, svg } from "lit";
 import { correctedBounds } from "../../placement/affine";
 import type { PlacementControls } from "./placement-controls";
-import { dragValue, handleAxes, outline, placementHandles } from "./placement-handles";
+import { dragStartValue, dragValue, outline, placementHandles } from "./placement-handles";
 import type { PlacementAxis, PlacementState } from "./placement-state";
 
-type HandleState = Pick<PlacementState, "mode" | "values" | "preview" | "with">;
+type HandleState = Pick<PlacementState, "mode" | "values" | "preview" | "gesture">;
 
 interface Frame {
   readonly canvas: HTMLCanvasElement;
@@ -15,7 +15,7 @@ interface Frame {
   readonly state: HandleState;
 }
 
-type GizmoControls = Pick<PlacementControls, "bounds" | "commit"> & { readonly state: HandleState | undefined };
+type GizmoControls = Pick<PlacementControls, "bounds" | "commitGesture"> & { readonly state: HandleState | undefined };
 type GizmoView = Pick<
   ViewportView,
   "ownerDocument" | "addEventListener" | "removeEventListener" | "classList" | "querySelector" | "sight"
@@ -103,7 +103,7 @@ export class PlacementGizmo {
 
   #begin(axis: PlacementAxis, frame: Frame, event: PointerEvent) {
     if (!event.isPrimary || event.button !== 0 || this.#drag || !(event.currentTarget instanceof Element)) return;
-    const value = frame.state.values[handleAxes.indexOf(axis)] ?? 0;
+    const value = dragStartValue(frame.state.mode, axis, frame.state.values);
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     this.#drag = { id: event.pointerId, frame, axis, start: cursor(event, frame.canvas), value, last: value };
@@ -114,7 +114,7 @@ export class PlacementGizmo {
     if (!drag || drag.id !== event.pointerId) return;
     const { sight, bounds, state, canvas } = drag.frame;
     drag.last = dragValue(sight, bounds, state.mode, drag.axis, drag.value, drag.start, cursor(event, canvas));
-    this.#draft = state.preview(state.with(drag.axis, drag.last));
+    this.#draft = state.preview(state.gesture(drag.axis, drag.last));
     this.redraw();
     this.paint();
   };
@@ -123,9 +123,10 @@ export class PlacementGizmo {
     const drag = this.#drag;
     if (!drag || drag.id !== event.pointerId) return;
     this.#move(event);
+    if (this.#drag !== drag) return;
     const changed = Math.abs(drag.value - drag.last) > 1e-6;
+    if (changed) this.#controls?.commitGesture(drag.frame.state.gesture(drag.axis, drag.last));
     this.cancel();
-    if (changed) this.#controls?.commit(drag.axis, drag.last);
     this.paint();
   };
 

@@ -9,7 +9,7 @@ import type { CompletedSlice } from "../../server/results";
 import type { ServerSlice } from "../../server/slice";
 import type { Toolpath } from "../../toolpath/format";
 import { DownloadSliceDialog } from "./download-slice-dialog";
-import { fitPanels, usePanelKey } from "./panels";
+import { fitPanels, plateKeys } from "./panels";
 import { type PartControls, platePartControls } from "./part-controls";
 import { PlateCommands } from "./plate-commands";
 import { PlateViewport } from "./plate-viewport";
@@ -51,6 +51,7 @@ export class PlateEditor {
     this.#small = this.host.ownerDocument.defaultView?.matchMedia("(width <= 1024px)");
     this.#small?.addEventListener("change", this.#responsive);
     this.host.addEventListener("viewport-motion", this.#motion);
+    this.host.addEventListener("keydown", this.#viewport.cancelDrag, true);
   }
 
   disconnect() {
@@ -59,6 +60,7 @@ export class PlateEditor {
     this.host.removeAttribute("data-moving");
     this.#small?.removeEventListener("change", this.#responsive);
     this.host.removeEventListener("viewport-motion", this.#motion);
+    this.host.removeEventListener("keydown", this.#viewport.cancelDrag, true);
   }
 
   show(runtime: BrowserRuntime, model: OpenModel, ready: Ready) {
@@ -133,14 +135,9 @@ export class PlateEditor {
       return;
     }
     this.#viewport.escape(event);
-    this.#plateKeys(event);
+    plateKeys(this.host, this.#plates, event, slice?.preview ? undefined : this.#parts?.placement);
   }
 
-  #plateKeys(event: KeyboardEvent) {
-    const plates = this.#plates;
-    if (plates && !plates.server?.preview && this.#parts?.placement?.key(event)) return;
-    if (plates) usePanelKey(this.host, plates, event);
-  }
   #responsive = () => {
     if (!this.#plates) return;
     fitPanels(this.host, this.#plates, this.#small?.matches ?? false);

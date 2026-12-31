@@ -410,12 +410,60 @@ test("a draft rotates all bodies of the selected occurrence without mutating the
 });
 
 test("after a typed placement, the next drag preview represents only the uncommitted delta", () => {
-  const { controls, placements } = mountPlacement();
+  const { controls, placements, show } = mountPlacement();
   row("Bracket").click();
   tool("Move").click();
   enter(xPosition, "13");
   const state = controls.state;
   if (!state) throw new Error("Missing move state");
-  expect(state.preview(state.with("x", 11))).toEqual(translation(-2, 0, 0));
+  expect(controls.decorate(sourceScene)[0]?.transform).toEqual(translation(5, 0, 0));
+  const draft = state.preview(state.with("x", 11));
+  expect(draft).toEqual(translation(-2, 0, 0));
+  expect(controls.decorate(sourceScene, draft)[0]?.transform).toEqual(translation(3, 0, 0));
   expect(placements()).toEqual([{ part: bracket, transform: translation(5, 0, 0) }]);
+  const fresh = { ...sourceScene, bodies: controls.decorate(sourceScene) };
+  show("plate1", fresh);
+  expect(controls.pending).toBeUndefined();
+  expect(controls.decorate(fresh)[0]?.transform).toEqual(translation(5, 0, 0));
+});
+
+test("an edit whose composed draw transform would exceed the renderer envelope makes no history entry", () => {
+  const { controls, editor, show, placements } = mountPlacement();
+  const first = sourceScene.bodies[0];
+  const occurrence = sourceScene.occurrences[0];
+  if (!first || !occurrence) throw new Error("Missing assembly");
+  show("plate1", {
+    ...sourceScene,
+    bodies: [
+      {
+        ...first,
+        transform: [
+          [1e7, 0, 0],
+          [0, 1, 0],
+          [0, 0, 1],
+          [0, 0, 0],
+        ],
+      },
+    ],
+    occurrences: [
+      {
+        ...occurrence,
+        start: 0,
+        end: 1,
+        bounds: [
+          [0, 0, 0],
+          [1, 1, 1],
+        ],
+      },
+    ],
+  });
+  row("Bracket").click();
+  tool("Scale").click();
+  controls.setUniform(false);
+  controls.commit("x", 1e8);
+  expect(placements()).toEqual([]);
+  expect(editor.history.undo).toBe(false);
+  controls.commit("x", 200);
+  expect(placements()[0]?.transform[0]).toEqual([2, 0, 0]);
+  expect(editor.history.undo).toBe(true);
 });

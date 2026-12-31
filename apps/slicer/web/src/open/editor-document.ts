@@ -1,6 +1,7 @@
 import { editedMembership, type PartEdit } from "./edited-membership";
 import { type StagePartMove, stagePartMove } from "./editor-move";
 import { changePlan, emptyPlan, type Plan, type PlanChange } from "./editor-plan";
+import { EditorRevisions } from "./editor-revisions";
 import { emptyMembership, type PartMembership, type PartRef } from "./part-membership";
 
 /** Allocated in the document, never read from 3MF or derived from display order. */
@@ -78,9 +79,7 @@ export class EditorDocument {
   #moveStamp = {};
   readonly #past: Change[] = [];
   readonly #future: Change[] = [];
-  // Revisions and signals are invocation state. History never rolls either back.
-  readonly #revisions = new Map<EditorPlateId, number>();
-  readonly #geometry = new Map<EditorPlateId, number>();
+  readonly revisions = new EditorRevisions();
   readonly #signals = new Map<EditorPlateId, AbortController>();
   invalidateServer: ((plate: EditorPlateId) => void) | undefined;
 
@@ -133,14 +132,6 @@ export class EditorDocument {
 
   snapshot(): DocumentSnapshot {
     return structuredClone({ plates: this.#plates, nextPlate: this.#nextPlate });
-  }
-
-  revision(id: EditorPlateId) {
-    return this.#revisions.get(id) ?? 0;
-  }
-
-  geometryRevision(id: EditorPlateId) {
-    return this.#geometry.get(id) ?? 0;
   }
 
   untilEdited(id: EditorPlateId) {
@@ -234,9 +225,7 @@ export class EditorDocument {
     this.#plates = plates;
     this.#moveStamp = {};
     for (const id of affected) {
-      const revision = this.revision(id) + 1;
-      this.#revisions.set(id, revision);
-      if (membershipOf(plates, id) !== membershipOf(previousPlates, id)) this.#geometry.set(id, revision);
+      this.revisions.advance(id, previousPlates, plates);
       const previous = this.#signals.get(id);
       this.#signals.delete(id);
       previous?.abort();
@@ -248,15 +237,11 @@ export class EditorDocument {
   close() {
     for (const controller of this.#signals.values()) controller.abort();
     this.#signals.clear();
-    this.#revisions.clear();
+    this.revisions.clear();
     this.#plates = [];
     this.#moveStamp = {};
     this.#past.length = 0;
     this.#future.length = 0;
     this.invalidateServer = undefined;
   }
-}
-
-function membershipOf(plates: readonly Plate[], id: EditorPlateId) {
-  return plates.find((plate) => plate.id === id)?.membership;
 }
