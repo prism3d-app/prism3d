@@ -1,6 +1,6 @@
 import { afterEach, expect, jest, spyOn, test } from "bun:test";
 import { setImmediate } from "node:timers/promises";
-import { screen } from "@testing-library/dom";
+import { screen, within } from "@testing-library/dom";
 import { placePublished } from "../../src/release/document";
 import { openRelease } from "../../src/release/shell";
 import { fakeApi } from "./fake-api";
@@ -115,9 +115,11 @@ test("a refused sign-out keeps the private visit and lets the person retry", asy
   });
   const root = await open();
   const button = screen.getByRole<HTMLButtonElement>("button", { name: "Sign out now" });
+  const form = button.form;
+  if (!form) throw new Error("Missing sign-out form");
   button.click();
   await setImmediate();
-  expect(screen.getByRole("alert").hasAttribute("data-sign-out-error")).toBe(true);
+  expect(within(form).getByRole("alert").hasAttribute("data-sign-out-error")).toBe(true);
   expect(button.disabled).toBe(false);
   expect(root.querySelector("settings-page")).not.toBeNull();
   expect(api.navigations()).toEqual([]);
