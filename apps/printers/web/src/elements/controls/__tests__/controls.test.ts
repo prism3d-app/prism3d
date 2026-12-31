@@ -56,7 +56,7 @@ test("a refused stop stays in the dialog and can be retried; its pending command
   expect(view.sent(controlWrite)).toEqual([{ control: "stop" }]);
   view.route(controlWrite, () => status(204));
   fireEvent.click(within(dialog).getByRole("button", { name: "Stop print" }));
-  await waitFor(() => expect(view.screen.queryByRole("alertdialog")).toBeNull());
+  await waitFor(() => expect(view.screen.queryByRole("alertdialog") === null).toBe(true));
   expect(view.sent(controlWrite)).toHaveLength(2);
 });
 
@@ -226,7 +226,7 @@ test("remove sends one delete while pending and closes when the service confirms
   expect((await dialog.findByRole<HTMLButtonElement>("button", { name: "Removing…" })).disabled).toBe(true);
   expect(view.sent(removal)).toHaveLength(1);
   pending.resolve(status(204));
-  await waitFor(() => expect(view.screen.queryByRole("alertdialog")).toBeNull());
+  await waitFor(() => expect(view.screen.queryByRole("alertdialog") === null).toBe(true));
 });
 
 test("an unsent removal prompt cannot remove a replacement record", async () => {
