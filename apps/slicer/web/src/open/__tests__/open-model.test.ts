@@ -446,6 +446,24 @@ test("one CAD body per list item, without copying mesh arrays into an answer", a
   expect(messages.at(-1)).toEqual({ type: "prepare-plate", id: 8, result: { status: "unsupported" } });
 });
 
+test("a staged CAD file retains its distinct bodies and native placements on an empty plate", async () => {
+  const messages: FromWorker[] = [];
+  const side = new WorkerSide((message) => messages.push(message));
+  await side.receive({ type: "open", name: "Main.stl", file: stl });
+  await side.receive({ type: "load-parts", id: 1, source: 1, name: "Added.cad", file: await cad("ready") });
+  const answer = messages.at(-1);
+  if (answer?.type !== "load-parts" || answer.result.status !== "ready") throw new Error("CAD intake failed");
+  const { parts } = answer.result;
+  expect(parts).toEqual([
+    { source: 1, plate: 1, index: 0 },
+    { source: 1, plate: 1, index: 1 },
+  ]);
+  await side.receive({ type: "preview", id: 2, plate: null, membership: { excluded: [], added: parts } });
+  const preview = messages.at(-1);
+  if (preview?.type !== "preview" || preview.result.status !== "ready") throw new Error("Missing CAD projection");
+  expect(preview.result.bodies.slice(0, 2).map(({ geometry }) => geometry.points[0])).toEqual([0, 30]);
+});
+
 test("a valid STL keeps usable geometry and lists the skipped facets and unsupported attributes", async () => {
   const binary = new Uint8Array(84 + 100);
   const view = new DataView(binary.buffer);

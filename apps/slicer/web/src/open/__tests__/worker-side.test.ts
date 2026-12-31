@@ -676,6 +676,38 @@ test("loading refuses an oversized review without truncating it or losing the pr
   });
 });
 
+test("staged read failures leave the original intact and the next source can load", async () => {
+  const { send, side } = partWorker();
+  await send({ type: "open", name: "Main.stl", file: stl });
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  class FailedRead extends Blob {
+    override async arrayBuffer(): Promise<ArrayBuffer> {
+      started.resolve();
+      await release.promise;
+      throw new RangeError("browser memory");
+    }
+  }
+  const broken = new FailedRead([]);
+  const pending = send({ type: "load-parts", id: 1, source: 1, name: "Clip.stl", file: broken });
+  await started.promise;
+  try {
+    await side.receive({ type: "discard-parts", id: 2, source: 1 });
+  } finally {
+    release.resolve();
+  }
+  expect(await pending).toMatchObject({ result: { status: "discarded" } });
+  expect(await send({ type: "load-parts", id: 3, source: 2, name: "Clip.stl", file: broken })).toMatchObject({
+    result: { status: "capacity" },
+  });
+  expect(await send({ type: "load-parts", id: 4, source: 3, name: "Clip.stl", file: stl })).toMatchObject({
+    result: { status: "ready", parts: [{ source: 3, plate: 1, index: 0 }] },
+  });
+  expect(await send({ type: "items", id: 5, plate: 1, offset: 0 })).toMatchObject({
+    rows: [{ name: "Main.stl", ref: { source: 0, plate: 1, index: 0 } }],
+  });
+});
+
 test("the worker entry point reports a capacity problem without diagnosing the cause of a RangeError", async () => {
   class Broken extends Blob {
     override slice() {
