@@ -1,5 +1,5 @@
 import type { BodyId, Transform, Vector, ViewBody } from "@prism3d/shared/viewport";
-import { html, nothing } from "lit";
+import { type html, nothing } from "lit";
 import type { EditorPlateId } from "../../open/editor-document";
 import type { ModelPlacement, PlacementScene } from "../../open/model-placement";
 import type { PartRef } from "../../open/part-membership";
@@ -10,8 +10,13 @@ import type { Item } from "../../open/worker-side";
 import { composePlacement, correctedBounds } from "../../placement/affine";
 import { LayFlatTool, layFlatShortcut } from "./lay-flat-tool";
 import { partName } from "./part-dialogs";
-import { placementInspector } from "./placement-inspector";
-import { placementToolbar, selectionButton, selectionSummary, type Tool } from "./placement-selection-view";
+import {
+  placementPanel,
+  placementToolbar,
+  selectionButton,
+  selectionSummary,
+  type Tool,
+} from "./placement-selection-view";
 import {
   decorateSelection,
   directMove,
@@ -168,21 +173,7 @@ export class PlacementControls {
 
   panel() {
     if (this.#mode === "lay-flat") return this.lay.panel();
-    const summary = this.summary;
-    if (!summary && this.#mode !== "select" && this.#scene?.occurrences.length) {
-      return html`<div class="slicer-page-placement-overlay">
-        <p class="slicer-page-notice" role="status">Select a part to ${this.#mode}.</p>
-      </div>`;
-    }
-    const state = this.state;
-    if (!summary || !state) return nothing;
-    const view = { ...summary, values: state.values };
-    return html`<div class="slicer-page-placement-overlay">${placementInspector(
-      state.mode === "scale"
-        ? { ...view, mode: state.mode, dimensionsMm: state.dimensionsMm, uniform: state.uniform }
-        : { ...view, mode: state.mode },
-      this,
-    )}</div>`;
+    return placementPanel(this.#mode, this.summary, this.state, !!this.#scene?.occurrences.length, this);
   }
 
   #tool(tool: Tool, event: Event) {

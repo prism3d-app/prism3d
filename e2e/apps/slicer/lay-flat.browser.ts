@@ -170,9 +170,7 @@ test("a pointer pick seats the nearest oblique roof and keeps the picked locatio
   expect(Math.hypot(anchor[0] - x, anchor[1] - y)).toBeLessThan(0.5);
 });
 
-test("Lay flat moves both leaves of a mirrored occurrence without moving its neighbour on a locked plate", async ({
-  page,
-}) => {
+test("Lay flat moves both leaves of a locked, mirrored part on a locked plate", async ({ page }) => {
   await openRamp(page, true);
   const spare = await getPlacement(page, SPARE_BODY);
   await button(page, "Plate 01 actions").press("Enter");
@@ -181,6 +179,14 @@ test("Lay flat moves both leaves of a mirrored occurrence without moving its nei
     .getByRole("menuitem", { name: "Lock", exact: true })
     .press("Enter");
   await expect(button(page, "Plate 01")).toHaveAccessibleDescription("Locked");
+  const partActions = "Actions for Mirrored ramp";
+  const part = button(page, "Select Mirrored ramp");
+  await button(page, partActions).press("Enter");
+  await page
+    .getByRole("menu", { name: partActions })
+    .getByRole("menuitem", { name: "Lock", exact: true })
+    .press("Enter");
+  await expect(part).toHaveAccessibleDescription("Locked");
   await start(page).click();
   await expect(aim(page)).toBeVisible();
   await clickRoof(page);
@@ -198,6 +204,7 @@ test("Lay flat moves both leaves of a mirrored occurrence without moving its nei
   const [leafX, leafY, leafZ] = (await getPlacement(page, SECOND_LEAF))[3];
   expect([leafX - x, leafY - y, leafZ - z]).toEqual([57.6, 20, 43.2].map((offset) => expect.closeTo(offset, 4)));
   expect(await placement(page, SPARE_BODY)).toEqual(spare);
+  await expect(part).toHaveAccessibleDescription("Locked");
   await expect(button(page, "Plate 01")).toHaveAccessibleDescription("Locked");
 });
 

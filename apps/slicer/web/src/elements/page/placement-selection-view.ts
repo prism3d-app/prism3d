@@ -3,6 +3,8 @@ import type { EditorPlateId } from "../../open/editor-document";
 import { partKey } from "../../open/part-placements";
 import type { PreviewOccurrence } from "../../open/preview-selection";
 import { partName } from "./part-dialogs";
+import { type PlacementInspectorActions, placementInspector } from "./placement-inspector";
+import type { PlacementState } from "./placement-state";
 
 export const tools = ["select", "move", "rotate", "scale", "lay-flat"] as const;
 export type Tool = (typeof tools)[number];
@@ -22,6 +24,28 @@ export function selectionSummary(plate: EditorPlateId | undefined, selected: rea
     selectionCount: selected.length,
     selectionKey: `${plate ?? ""}/${selected.map(({ part }) => partKey(part)).join(",")}`,
   };
+}
+
+export function placementPanel(
+  mode: Exclude<Tool, "lay-flat">,
+  summary: ReturnType<typeof selectionSummary>,
+  state: PlacementState | undefined,
+  hasParts: boolean,
+  actions: PlacementInspectorActions,
+) {
+  if (!summary && mode !== "select" && hasParts) {
+    return html`<div class="slicer-page-placement-overlay">
+      <p class="slicer-page-notice" role="status">Select a part to ${mode}.</p>
+    </div>`;
+  }
+  if (!summary || !state) return nothing;
+  const view = { ...summary, values: state.values };
+  return html`<div class="slicer-page-placement-overlay">${placementInspector(
+    state.mode === "scale"
+      ? { ...view, mode: state.mode, dimensionsMm: state.dimensionsMm, uniform: state.uniform }
+      : { ...view, mode: state.mode },
+    actions,
+  )}</div>`;
 }
 
 export function selectionButton(
