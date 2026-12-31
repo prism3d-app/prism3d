@@ -1,0 +1,65 @@
+import { expect, test } from "bun:test";
+import { EditorDocument } from "../editor-document";
+import { type IntakeSource, PartSources } from "../part-sources";
+
+function setup() {
+  const document = new EditorDocument(
+    () => true,
+    () => {},
+  );
+  document.open([{ number: 1, name: null, items: 1 }]);
+  const load = Promise.withResolvers<void>();
+  const requests: IntakeSource[] = [];
+  const discarded: number[] = [];
+  const controller = new AbortController();
+  const sources = new PartSources(
+    document,
+    controller.signal,
+    async (input) => {
+      requests.push(input);
+      await load.promise;
+      return { status: "ready", parts: [{ source: input.id, plate: 1, index: 0 }], warnings: [] };
+    },
+    (id) => discarded.push(id),
+    () => {},
+  );
+  return { document, load, requests, discarded, sources };
+}
+
+test("a canceled in-flight part read cannot make an undo step", async () => {
+  const { document, load, requests, discarded, sources } = setup();
+  const action = new AbortController();
+  const pending = sources.stage("plate1", new File(["fixture"], "Part.stl"), action.signal);
+  await Promise.resolve();
+  action.abort();
+  load.resolve();
+  expect(await pending).toEqual({ status: "discarded" });
+  expect(requests.map(({ id }) => id)).toEqual([1]);
+  expect(discarded).toEqual([1]);
+  expect(document.command({ type: "undo" })).toBe(false);
+  expect(sources.snapshot(document.snapshot())).toEqual([]);
+});
+
+test("acceptance is one edit, and reopen replays only sources in the captured membership", async () => {
+  const { document, load, requests, discarded, sources } = setup();
+  const action = new AbortController();
+  load.resolve();
+  const file = new File(["fixture"], "Part.stl");
+  const staged = await sources.stage("plate1", file, action.signal);
+  if (!staged.accept) throw new Error(staged.status);
+  expect(staged.accept()).toBe(true);
+  expect(staged.accept()).toBe(false);
+  action.abort();
+  const saved = sources.snapshot(document.snapshot());
+  expect(saved.map(({ id, file: stored }) => [id, stored])).toEqual([[1, file]]);
+  expect(discarded).toEqual([]);
+
+  expect(document.command({ type: "undo" })).toBe(true);
+  expect(sources.snapshot(document.snapshot())).toEqual([]);
+  expect(document.command({ type: "redo" })).toBe(true);
+  expect(sources.snapshot(document.snapshot())).toEqual(saved);
+  const replay = setup();
+  replay.load.resolve();
+  expect(await replay.sources.restore(saved)).toBe("ready");
+  expect(replay.requests).toEqual(requests);
+});
