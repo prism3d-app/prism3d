@@ -1,7 +1,7 @@
 # Seating an occurrence on a selected face
 
 [#1914](https://github.com/prism3d-app/prism3d/issues/1914) implements the
-geometry behind [Lay flat](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1421-143255).
+geometry behind [Lay flat](https://www.figma.com/design/M5ybfBmwgXVFpyKaE4ehn8?node-id=23-2825).
 It does not expose a control or commit a document edit. That integration is
 part of [#1871](https://github.com/prism3d-app/prism3d/issues/1871).
 

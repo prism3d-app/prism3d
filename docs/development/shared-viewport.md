@@ -127,8 +127,8 @@ acquire an edit lock or change the project.
 
 The first increment of [#1163](https://github.com/prism3d-app/prism3d/issues/1163) opens one loose
 `.gcode` Library revision in bundled Slicer and standalone Projects. Its
-[opening](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1392-20514)
-and [preview](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1507-1389016)
+[opening](https://www.figma.com/design/M5ybfBmwgXVFpyKaE4ehn8?node-id=31-5794)
+and [preview](https://www.figma.com/design/M5ybfBmwgXVFpyKaE4ehn8?node-id=31-5797)
 are read-only. The page retains the exact filename, project and sliced revision. The authorized
 original GET is the only file read; no settings, printer, queue, engine, or job is consulted.
 Projects' upload scanner identifies plausible sliced files for storage. It is not a modal parser

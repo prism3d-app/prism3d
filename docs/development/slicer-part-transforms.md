@@ -2,11 +2,11 @@
 
 [#1900](https://github.com/prism3d-app/prism3d/issues/1900) supplies the geometry for
 [#1140](https://github.com/prism3d-app/prism3d/issues/1140):
-[Move placement](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1420-140467),
-[Rotate](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1420-141986),
-[Rotate several parts](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1420-148084),
-[Scale evenly](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1420-143505)
-and [Scale per axis](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1420-145028).
+[Move placement](https://www.figma.com/design/M5ybfBmwgXVFpyKaE4ehn8?node-id=29-3619),
+[Rotate](https://www.figma.com/design/M5ybfBmwgXVFpyKaE4ehn8?node-id=29-3625),
+[Rotate several parts](https://www.figma.com/design/M5ybfBmwgXVFpyKaE4ehn8?node-id=29-3625),
+[Scale evenly](https://www.figma.com/design/M5ybfBmwgXVFpyKaE4ehn8?node-id=29-3628)
+and [Scale per axis](https://www.figma.com/design/M5ybfBmwgXVFpyKaE4ehn8?node-id=29-3631).
 It does not add any controls.
 
 ## Inputs and outcomes
