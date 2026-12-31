@@ -95,6 +95,8 @@ export class RowMenu {
   }
 
   #click(event: Event, items: () => unknown) {
+    // This button is the native popover invoker, but we own when it opens and takes focus.
+    event.preventDefault();
     const open = this.#open;
     if (open?.pinned && open.trigger === event.currentTarget) this.close(true);
     else this.#show(event.currentTarget, items, "Home");
@@ -116,8 +118,8 @@ export class RowMenu {
       const open = { trigger: target, menu, pinned: !!key };
       this.#open = open;
       render(items(), menu);
-      // Register the opener so native light dismissal doesn't intercept a tap on it.
-      menu.showPopover({ source: target });
+      target.popoverTargetElement = menu;
+      menu.showPopover();
       position(open);
       target.setAttribute("aria-expanded", "true");
     } else if (key) this.#open = { trigger: target, menu, pinned: true };
