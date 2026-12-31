@@ -24,7 +24,7 @@ export function partRow(
 function warningMark(item: Item, controls: PartControls, review: (() => void) | undefined) {
   const source = item.ref?.source;
   const open = source ? controls.review(item, source) : review;
-  const icon = html`<svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"
+  const icon = html`<svg aria-hidden="true" viewBox="0 0 16 16" width="18" height="18"
       fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path d="M8 1.5 15 14H1Z M8 6v3 M8 11.5v.1"></path>
     </svg>`;

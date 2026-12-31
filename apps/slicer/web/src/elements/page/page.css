@@ -155,8 +155,8 @@ slicer-page .slicer-page-mark {
 slicer-page button.slicer-page-warning-trigger {
   display: grid;
   place-items: center;
-  min-width: var(--space-32);
-  min-height: var(--space-32);
+  min-width: 26px;
+  min-height: 26px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-md);

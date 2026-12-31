@@ -9,12 +9,14 @@ type OpenMenu = {
 const LEAVE_DELAY_MS = 250;
 
 function position({ trigger, menu }: OpenMenu) {
-  const row = trigger.getBoundingClientRect();
+  const button = trigger.getBoundingClientRect();
+  const row = trigger.closest(".slicer-page-plate-row, .slicer-page-part")?.getBoundingClientRect();
   const panel = trigger.closest(".slicer-page-panel")?.getBoundingClientRect();
   const { clientWidth, clientHeight } = trigger.ownerDocument.documentElement;
   const { width, height } = menu.getBoundingClientRect();
-  menu.style.left = `${Math.max(0, Math.min(panel?.right ?? row.right, clientWidth - width))}px`;
-  menu.style.top = `${Math.max(0, Math.min(row.top, clientHeight - height))}px`;
+  const panelGap = 4;
+  menu.style.left = `${Math.max(0, Math.min((panel?.right ?? button.right) + panelGap, clientWidth - width))}px`;
+  menu.style.top = `${Math.max(0, Math.min(row?.top ?? button.top, clientHeight - height))}px`;
 }
 
 function focusItem(menu: HTMLElement, key: string, from?: EventTarget | null) {
@@ -114,7 +116,8 @@ export class RowMenu {
       const open = { trigger: target, menu, pinned: !!key };
       this.#open = open;
       render(items(), menu);
-      menu.showPopover();
+      // Register the opener so native light dismissal doesn't intercept a tap on it.
+      menu.showPopover({ source: target });
       position(open);
       target.setAttribute("aria-expanded", "true");
     } else if (key) this.#open = { trigger: target, menu, pinned: true };

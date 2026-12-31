@@ -35,10 +35,13 @@ test("plate and part overflow share an anchored hover menu without moving keyboa
   await expect(plateMenu).toBeHidden();
   await expect(partMenu).toBeVisible();
   const partAt = await partMenu.boundingBox();
-  const triggerAt = await part.boundingBox();
-  if (!plateAt || !partAt || !triggerAt) throw new Error("Missing row menu geometry");
+  const rowAt = await page.getByRole("listitem").filter({ has: part }).boundingBox();
+  const panelAt = await page.getByRole("region", { name: "Plates and parts" }).boundingBox();
+  if (!plateAt || !partAt || !rowAt || !panelAt) throw new Error("Missing row menu geometry");
   expect(partAt.x).toBeCloseTo(plateAt.x, 0);
-  expect(partAt.y).toBeCloseTo(triggerAt.y, 0);
+  expect(partAt.x).toBeCloseTo(panelAt.x + panelAt.width + 4, 0);
+  expect(partAt.y).toBeCloseTo(rowAt.y, 0);
+  expect(partAt.width).toBeCloseTo(200, 0);
   const copy = partMenu.getByRole("menuitem", { name: "Copy…" });
   const color = await copy.evaluate((item) => getComputedStyle(item).color);
   await expect(copy).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
