@@ -74,3 +74,10 @@ export function editorTools(
     ${tools}
   </div>`;
 }
+
+const typing = "input, textarea, select, [contenteditable]";
+
+export function isPanelShortcut({ key, shiftKey, ctrlKey, altKey, metaKey, repeat, target }: KeyboardEvent) {
+  if (key !== "H" || !shiftKey || ctrlKey || altKey || metaKey || repeat) return false;
+  return !(target instanceof Element && target.closest(typing));
+}

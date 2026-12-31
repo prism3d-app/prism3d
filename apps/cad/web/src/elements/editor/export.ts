@@ -5,6 +5,8 @@ import { download, lastFormat, rememberFormat } from "../../export/preference";
 import type { ExportFile } from "../../export/write";
 import type { OpenDesign } from "../../open/open-design";
 import { STEP_TYPES } from "../../step-types";
+import { CompareEngines } from "./compare-engines";
+import type { EngineComparison } from "./engine-comparison";
 import { type ExportChoices, type ExportView, exportDialog } from "./export-dialog";
 import { madeWith, type SaveForm, saveForm } from "./export-save";
 import { canExport, type ExportSource, exportsSaved, savedSource, shownSource } from "./export-source";
@@ -13,6 +15,7 @@ import "./export.css";
 interface Host extends ReactiveControllerHost, HTMLElement {
   readonly design: OpenDesign | undefined;
   readonly runtime: BrowserRuntime | undefined;
+  readonly engineComparison?: EngineComparison | undefined;
 }
 
 const fileOf = ({ format, unit, detail }: ExportChoices): ExportFile =>
@@ -20,6 +23,7 @@ const fileOf = ({ format, unit, detail }: ExportChoices): ExportFile =>
 
 /** The More menu of the toolbar, and the export it leads to. */
 export class CadExport implements ReactiveController {
+  readonly #engines: CompareEngines;
   #hasMenu = false;
   /** The menu has just opened, and its first item is to take the focus. */
   #opened = false;
@@ -34,7 +38,16 @@ export class CadExport implements ReactiveController {
     private readonly openSaved = savedSource,
     private readonly types: StepTypes = STEP_TYPES,
   ) {
+    this.#engines = new CompareEngines(host);
     host.addController(this);
+  }
+
+  get enginePreview() {
+    return this.#engines.preview;
+  }
+
+  escape(event: KeyboardEvent) {
+    return this.#engines.escape(event);
   }
 
   hostUpdated() {
@@ -42,11 +55,12 @@ export class CadExport implements ReactiveController {
     if (this.#view && dialog && !dialog.open) dialog.showModal();
     if (!this.#opened) return;
     this.#opened = false;
-    this.host.querySelector<HTMLElement>(".cad-editor-more-item")?.focus();
+    this.host.querySelector<HTMLElement>(".cad-editor-more-item:not(:disabled)")?.focus();
   }
 
   /** The design is gone, or another one is shown. */
   close = () => {
+    this.#engines.close(false);
     const { source } = this.#view ?? {};
     if (typeof source === "object") source.close();
     this.#view = undefined;
@@ -68,6 +82,7 @@ export class CadExport implements ReactiveController {
                 <span class="cad-editor-more-name">Export…</span>
                 <span class="cad-editor-more-note">3MF, STL or STEP</span>
               </button>
+              ${this.#engines.menuItem(() => this.#menu(false))}
             </div>`
           : nothing
       }
@@ -75,6 +90,10 @@ export class CadExport implements ReactiveController {
   }
 
   render() {
+    return html`${this.#renderExport()}${this.#engines.render()}`;
+  }
+
+  #renderExport() {
     const { design } = this.host;
     if (!design || !this.#view) return nothing;
     return html`<dialog class="cad-editor-export" aria-labelledby="cad-editor-export-title" @close=${this.close}>
@@ -98,11 +117,23 @@ export class CadExport implements ReactiveController {
   };
 
   #key = (event: KeyboardEvent) => {
-    if (event.key !== "Escape" || !this.#hasMenu) return;
+    if (!this.#hasMenu) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") return this.#moveFocus(event);
+    if (event.key !== "Escape") return;
     event.preventDefault();
     this.#menu(false);
     this.host.querySelector<HTMLElement>(".cad-editor-more-tool")?.focus();
   };
+
+  #moveFocus(event: KeyboardEvent) {
+    const items = Array.from(this.host.querySelectorAll(".cad-editor-more-item:not(:disabled)"));
+    const focused = this.host.ownerDocument.activeElement;
+    const at = focused ? items.indexOf(focused) : -1;
+    const direction = event.key === "ArrowDown" ? 1 : -1;
+    event.preventDefault();
+    const next = items[(at + direction + items.length) % items.length];
+    if (next instanceof HTMLElement) next.focus();
+  }
 
   #start = () => {
     const { design } = this.host;

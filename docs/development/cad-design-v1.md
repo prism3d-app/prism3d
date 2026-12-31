@@ -638,6 +638,11 @@ result is reviewable but cannot be adopted. Fixtures exercise this contract with
 engine or any new Settings or editor controls. This is not a design-wide migration, solid
 comparison, or manufacturing validation.
 
+The [editor comparison panel](../../apps/cad/web/src/elements/editor/compare-engines.ts)
+can be mounted with an explicit fixture port. It keeps the candidate drawing out of the
+open design's drawing, stops waiting when the source revision or grant changes, and restores
+the current view on cancellation. Ordinary editor visits have no such port or menu item.
+
 ### Source recovery in Workspace and Workshop
 
 The [shared browser scenario](../../e2e/cad-source-recovery.ts) runs the same
