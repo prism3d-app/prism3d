@@ -166,7 +166,7 @@ class CadSettings extends LitElement {
   }
 
   #controls(visit: Visit, snapshot: PreferenceSnapshot) {
-    const { preferences, catalog } = snapshot;
+    const { preferences } = snapshot;
     return html`
       <div class="cad-settings-modes" role="group" aria-label="Choose geometry engines">
         ${(["recommended", "custom"] as const).map(
@@ -177,30 +177,32 @@ class CadSettings extends LitElement {
         )}
       </div>
       <dl class="cad-settings-choices">
-        ${capabilities.map(({ id, label }) => {
-          const item = chosen(snapshot, id);
-          const name = item ? `${item.name} ${item.version}` : "Engine unavailable";
-          const alternatives = catalog[id].options.length > 1;
-          return html`<div class="cad-settings-row"><dt>${label}</dt><dd class="cad-settings-value">
-            ${
-              preferences.mode === "custom" && alternatives
-                ? html`<button type="button" class="cad-settings-pick" data-action="secondary" aria-label=${`${label} engine: ${name}`}
-                  aria-disabled=${visit.saving} @click=${(event: Event) => this.#open(id, event)}>${name}</button>`
-                : html`<span>${name}</span>`
-            }
-            ${item?.unavailable ? html`<small>${item.unavailable}</small>` : nothing}
-          </dd></div>`;
-        })}
+        ${capabilities.map((capability) => this.#choice(visit, snapshot, capability))}
       </dl>
-      ${
-        visit.failedSave
-          ? html`<p role="alert">Could not save. New designs still use your previous settings.
-          <button type="button" data-action="secondary" @click=${() => {
-            if (visit.failedSave) void this.#save(visit, visit.failedSave);
-          }}>Try again</button></p>`
-          : nothing
-      }
+      ${this.#saveError(visit)}
       ${this.#picker(visit, snapshot)}`;
+  }
+
+  #choice(visit: Visit, snapshot: PreferenceSnapshot, { id, label }: (typeof capabilities)[number]) {
+    const item = chosen(snapshot, id);
+    const name = item ? `${item.name} ${item.version}` : "Engine unavailable";
+    const canChoose = snapshot.preferences.mode === "custom" && snapshot.catalog[id].options.length > 1;
+    return html`<div class="cad-settings-row"><dt>${label}</dt><dd class="cad-settings-value">
+      ${
+        canChoose
+          ? html`<button type="button" class="cad-settings-pick" data-action="secondary" aria-label=${`${label} engine: ${name}`}
+            aria-disabled=${visit.saving} @click=${(event: Event) => this.#open(id, event)}>${name}</button>`
+          : html`<span>${name}</span>`
+      }
+      ${item?.unavailable ? html`<small>${item.unavailable}</small>` : nothing}
+    </dd></div>`;
+  }
+
+  #saveError(visit: Visit) {
+    const attempted = visit.failedSave;
+    if (!attempted) return nothing;
+    return html`<p role="alert">Could not save. New designs still use your previous settings.
+      <button type="button" data-action="secondary" @click=${() => void this.#save(visit, attempted)}>Try again</button></p>`;
   }
 
   protected override render() {
