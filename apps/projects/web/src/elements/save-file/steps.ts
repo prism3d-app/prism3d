@@ -2,6 +2,7 @@ import type { ReadValue } from "@prism3d/shared/runtime";
 import { html, nothing, type TemplateResult } from "lit";
 import type { Library, Project } from "../../screen/library";
 import { fileCount } from "../../screen/project-presentation";
+import type { DeviceCopy } from "./save-file";
 
 /** The project it goes to. Without an ID the save creates it. */
 export interface Destination {
@@ -13,6 +14,7 @@ export interface Destination {
 export interface Form {
   readonly noun: string;
   readonly summary: string;
+  readonly deviceCopy: DeviceCopy | undefined;
   readonly fileName: string;
   readonly nameProblem: string | undefined;
   readonly destination: Destination | undefined;
@@ -55,14 +57,18 @@ export function startStep(form: Form) {
   const { noun, nameProblem } = form;
   return html`
     ${title("Save to Library")}
-    <label class="projects-save-file-field">
+    ${
+      form.deviceCopy
+        ? about(form)
+        : html`<label class="projects-save-file-field">
       <span>${noun.charAt(0).toUpperCase()}${noun.slice(1)} name</span>
       <input class="projects-save-file-input" autofocus maxlength=${LONGEST} .value=${form.name}
         aria-invalid=${nameProblem ? "true" : nothing} aria-describedby=${nameProblem ? "projects-save-file-problem" : nothing}
         @input=${(event: Event) => {
           form.name = typed(event);
         }} />
-    </label>
+    </label>`
+    }
     ${nameProblem ? html`<p class="projects-save-file-problem" id="projects-save-file-problem" role="alert">${nameProblem}</p>` : nothing}
     ${note(`Choose a project for this ${noun}. Until you save, only you can open it in this browser.`)}
     <ul class="projects-save-file-list">
@@ -111,18 +117,36 @@ export function newStep(form: Form) {
         <input class="projects-save-file-input" autofocus required maxlength=${LONGEST} />
       </label>
       ${note("Your new project is created when you save.")}
-      ${actions(html`<button type="submit" data-action="primary">Create and save</button>`, button("Cancel", form.cancel))}
+      ${actions(
+        html`<button type="submit" data-action="primary">${form.deviceCopy ? "Review save" : "Create and save"}</button>`,
+        button("Cancel", form.cancel),
+      )}
     </form>`;
 }
 
 export function confirmStep(form: Form) {
+  const copy = form.deviceCopy;
   return html`
     ${title(`Save to ${form.destination?.title}?`)} ${about(form)}
-    ${note(`This saves the whole ${form.noun} to Library as revision 1.`)}
+    ${copy ? deviceReview(copy) : note(`This saves the whole ${form.noun} to Library as revision 1.`)}
     ${actions(
-      html`<button type="button" data-action="primary" autofocus @click=${form.save}>Save to project</button>`,
+      copy?.blocked
+        ? button("Back", () => form.go("start"))
+        : html`<button type="button" data-action="primary" autofocus @click=${form.save}>Save to project</button>`,
       button("Cancel", form.cancel),
     )}`;
+}
+
+function deviceReview(copy: DeviceCopy) {
+  return html`${note(`Original filename: ${copy.originalName}`)}
+    ${note("Library saves one file: the browser copy with all its plates. The file on this device stays unchanged.")}
+    ${note(copy.credit ?? "Author and license not supplied.")}
+    ${
+      copy.omitted.length
+        ? html`<p>${copy.blocked ? "This copy cannot be saved:" : "Not kept in the saved copy:"}</p>
+      <ul>${copy.omitted.map((line) => html`<li>${line}</li>`)}</ul>`
+        : nothing
+    }`;
 }
 
 export function savingStep({ noun, destination }: Form) {

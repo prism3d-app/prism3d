@@ -16,6 +16,7 @@ import { signIn } from "./sign-in";
 import { checkSliceTarget } from "./slice-target";
 import { checkBuildVolume } from "./slicer-build-volume";
 import { openEarlierFromLibrary } from "./slicer-library";
+import { checkSlicerConversion, checkSlicerDeviceSave, checkSlicerLibrarySave } from "./slicer-library-save";
 import { checkPartHistory, checkPlateHistory } from "./slicer-page";
 import { checkBrowserEngineSettings } from "./slicer-settings";
 import { previewDeviceSpeed } from "./slicer-speed";
@@ -135,6 +136,18 @@ admitted("a visible Machines target is usable for slicing without printer contro
 
 admitted("the installed Slicer submits only the plate within its selected build volume", ({ page }) =>
   checkBuildVolume(page),
+);
+
+admitted("the installed Slicer saves whole documents as exact Library revisions", ({ page }) =>
+  checkSlicerLibrarySave(page),
+);
+
+admitted("the installed Slicer saves a derived 3MF with its original Library credit", ({ page }) =>
+  checkSlicerConversion(page),
+);
+
+admitted("the installed Slicer saves a device file only after confirming the project", ({ page }) =>
+  checkSlicerDeviceSave(page),
 );
 
 admitted(

@@ -10,6 +10,7 @@ import type { OpenModel, OpenResult } from "../../open/open-model";
 import { isToolpathRefusal } from "../../toolpath/format";
 import { failed, openedIdentity, opening, type Recovery, sources, tooNarrow } from "./file-cards";
 import { LibraryChoice } from "./library-choice";
+import { libraryReadOnly } from "./library-read-only";
 import { WarningGate } from "./open-warnings";
 import { PlateEditor } from "./plate-editor";
 import { failedToolpath, openingToolpath } from "./toolpath-cards";
@@ -234,11 +235,11 @@ export class SlicerPage extends LitElement {
         <h1 class="slicer-page-heading">Slicer</h1>
         ${
           model && !this.#warnings.pending && (model.ready || (model.toolpath && model.shown.status !== "opening"))
-            ? openedIdentity(model, model.deviceToolpath ? this.#returnToSource : this.#back)
+            ? openedIdentity(model, this.#runtime, model.deviceToolpath ? this.#returnToSource : this.#back)
             : nothing
         }
         ${this.#editor.actions()}
-      </header>
+      </header>${libraryReadOnly(this.#runtime, model)}
       ${
         this.#library.active
           ? this.#library.render(this.#cancelLibrary, this.#chooseLibrary, this.#chosenLibrary)
@@ -246,5 +247,4 @@ export class SlicerPage extends LitElement {
       }`;
   }
 }
-
 export { SlicerPage as element };

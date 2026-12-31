@@ -371,8 +371,8 @@ test("the exact authorized Library revision is recorded without refetching the o
   const calls: string[] = [];
   const runtime = new BrowserRuntime({
     installed: [{ id: "projects", apiBase: "/api/projects/" }],
-    fetch: async (path) => {
-      calls.push(path);
+    fetch: async (path, { method }) => {
+      if (!method || method === "GET") calls.push(path);
       return new Response(stl());
     },
   });

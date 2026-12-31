@@ -440,6 +440,32 @@ invalidates a pending write (`stale`), and callers may cancel (`cancelled`).
 A running worker operation still holds the slot until its reply or worker
 termination; stale or cancelled output is not delivered as a file.
 
+### Preparing a Library save
+
+[`prepareLibrarySave`](../../apps/slicer/web/src/open/library-save.ts) is
+the browser's review boundary, not a Library write. It describes the
+whole-document transfer: a revision of the exact open Library 3MF, a new
+3MF derived from the exact Library STL, STEP or CAD revision, or a device
+copy that still needs an explicit project choice. It exposes a byte
+supplier only after required removals are approved, and checks the same
+document, login and source access again when the caller asks for the bytes.
+The [Open & save flow](https://www.figma.com/design/M5ybfBmwgXVFpyKaE4ehn8?node-id=20-4709)
+uses the published `projects-save-revision` and `projects-save-file` elements.
+Projects grants the edit lease when a Library model opens. The editor
+reinforces read-only mode when the lease is held elsewhere, and explicitly
+rechecks the lease before writing. The same file and revision IDs go to
+Projects; Slicer never substitutes a newer revision after a lock conflict.
+Device saves choose an existing or new project before confirming a grouped
+write. An STL, STEP, or CAD Library conversion creates a separate file in
+the exact source project and records the source input and its inherited
+credit in the same write.
+
+When Projects returns a receipt for the reviewed bytes, that snapshot becomes
+the discard baseline and the returned revision becomes the base of the next
+save. Later local edits remain dirty. The Projects element and its in-memory
+retry receipt stay with the open model. No project creation, upload or change
+to the source is part of preparation. Browser draft recovery is separate.
+
 ### Adding and moving part occurrences
 
 Part commands identify a build occurrence by source ID, its original plate

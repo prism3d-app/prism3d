@@ -31,11 +31,15 @@ export function documentActions(model: OpenModel, confirmDiscard: (event: Event)
 
 export const discardTitle = "Discard changes?";
 
-export function discardPrompt(model: OpenModel, cancel: () => boolean, discard: () => boolean) {
-  const revision = model.library?.saved.revision;
+export function discardPrompt(
+  model: OpenModel,
+  revision: number | undefined,
+  cancel: () => boolean,
+  discard: () => boolean,
+) {
   return html`
     <h2 class="slicer-page-name">${discardTitle}</h2>
-    <p class="slicer-page-caption">Restore <bdi>${model.name}</bdi>${revision === undefined ? "" : ` · Revision ${revision}`} to how it opened.
+    <p class="slicer-page-caption">Restore <bdi>${model.name}</bdi>${revision === undefined ? " to how it opened" : ` · Revision ${revision} to its saved state`}.
       This removes the changes in this browser. The ${revision === undefined ? "device file" : "Library revision"} stays unchanged.</p>
     <div class="slicer-page-plate-dialog-actions">
       <button type="button" data-action="primary" @click=${cancel} autofocus>Cancel</button>

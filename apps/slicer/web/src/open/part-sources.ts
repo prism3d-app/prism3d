@@ -120,11 +120,19 @@ export class PartSources {
     if (source.library) watchLibraryAccess(source.library, this.#retainedAccess.signal, this.accessLost);
   }
 
-  discardRetained() {
-    const ids = [...this.#retained.keys()];
-    this.close();
+  discardRetained(document: DocumentSnapshot) {
+    const kept = new Set(this.snapshot(document).map(({ id }) => id));
+    this.#retainedAccess.abort();
     this.#retainedAccess = new AbortController();
-    for (const id of ids) this.discard(id);
+    for (const [id, source] of this.#retained) {
+      if (kept.has(id)) {
+        if (source.library) watchLibraryAccess(source.library, this.#retainedAccess.signal, this.accessLost);
+      } else {
+        this.#retained.delete(id);
+        this.#warnings.delete(id);
+        this.discard(id);
+      }
+    }
   }
 
   close() {

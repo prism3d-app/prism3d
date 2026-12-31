@@ -19,6 +19,7 @@ const requests = (page: Page) => {
   const seen: string[] = [];
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
+    if (/\/files\/[^/]+\/lock\/[^/]+$/.test(path)) return;
     if (path.startsWith("/api/") && (path.endsWith("/original") || request.method() !== "GET")) {
       seen.push(`${request.method()} ${path}`);
     }

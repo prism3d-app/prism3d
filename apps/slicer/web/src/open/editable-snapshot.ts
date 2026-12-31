@@ -19,9 +19,16 @@ interface Captured {
 
 const snapshots = new WeakMap<EditableSnapshot, Captured>();
 
-export function rememberSnapshot(captured: Captured): EditableSnapshot {
+export type Resume = Pick<Captured, "document" | "sources">;
+
+export function rememberSnapshot(
+  { name, source }: Pick<Captured, "name" | "source">,
+  file: Blob,
+  document: DocumentSnapshot,
+  sources: readonly IntakeSource[],
+): EditableSnapshot {
   const token: EditableSnapshot = Object.freeze({ [snapshotKey]: true });
-  snapshots.set(token, captured);
+  snapshots.set(token, { name, source, file, document, sources });
   return token;
 }
 
