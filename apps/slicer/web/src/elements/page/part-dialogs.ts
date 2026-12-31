@@ -48,6 +48,14 @@ export function readingParts(name: string, close: () => void) {
     <button type="button" data-action="secondary" @click=${close} autofocus>Cancel</button>`;
 }
 
+export function reviewAddedPart(part: NamedPart, warnings: readonly Notice[], close: () => void) {
+  return html`<h2 class="slicer-page-name"><bdi>${partName(part)}</bdi></h2>
+    <div class="slicer-page-warning-scroll" role="region" aria-label="Unreadable items" tabindex="0">
+      <ul class="slicer-page-warning-list">${noticeRows(warnings)}</ul>
+    </div>
+    <button type="button" data-action="primary" @click=${close} autofocus>Back to plate</button>`;
+}
+
 export function reviewParts(
   name: string,
   staged: { count: number; warnings: readonly Notice[] },

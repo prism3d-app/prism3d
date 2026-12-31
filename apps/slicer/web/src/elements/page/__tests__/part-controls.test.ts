@@ -44,6 +44,40 @@ test("row actions stage and commit the current part without disturbing the plate
   expect(document.activeElement).toBe(plate(1));
 });
 
+test("the toolbar can duplicate the sole editable occurrence without selecting it first", async () => {
+  const { model } = await mountPartControls({ copying: true });
+  const duplicate = button("Duplicate…");
+  expect(duplicate).toHaveProperty("disabled", false);
+  duplicate.focus();
+  duplicate.click();
+  dialogButton("Copy parts", "Cancel").click();
+  expect(document.activeElement).toBe(duplicate);
+  expect(model.history.undo).toBe(false);
+  duplicate.click();
+  const form = dialog("Copy parts").querySelector("form");
+  if (!form) throw new Error("Missing copy form");
+  fireEvent.submit(form);
+  expect(model.parts.membership("plate1")?.added).toEqual([{ ...original, copy: 1 }]);
+});
+
+test("the caution on an added part reopens the warnings from that source", async () => {
+  const { model, worker, showAddedWarning } = await mountPartControls();
+  chooseDevice(clip());
+  const request = await worker.intake.promise;
+  worker.finish(request, withWarnings);
+  await screen.findByRole("dialog", { name: "Review imported parts" });
+  dialogButton("Review imported parts", "Continue with warnings").click();
+  showAddedWarning({ index: 0, name: "Clip", ref: imported, printable: true, warning: true });
+  const caution = button("Review warnings for Clip");
+  caution.focus();
+  caution.click();
+  const review = dialog("Unreadable items");
+  expect(within(review).getByRole("listitem").getAttribute("data-notice")).toBe("step-shape");
+  dialogButton("Unreadable items", "Back to plate").click();
+  expect(document.activeElement).toBe(caution);
+  expect(model.parts.membership("plate1")?.added).toEqual([imported]);
+});
+
 test("device intake opens the model-only file picker and adds a clean read to the selected plate", async () => {
   const { model, worker } = await mountPartControls({ selected: "plate2" });
   const opener = button("Add part");

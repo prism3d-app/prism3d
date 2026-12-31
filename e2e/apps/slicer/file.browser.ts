@@ -164,7 +164,7 @@ test("a two-plate 3MF lists skipped profiles and layer settings but marks only u
   await expect(page.getByRole("region", { name: "Plates and parts" })).toHaveCount(0);
   await continueWithWarnings(page);
   await expect(page.getByRole("listitem").getByText("Frame")).toBeVisible();
-  const mark = page.getByRole("img", { name: "Warning" });
+  const mark = page.getByRole("button", { name: /^Review warnings for/ });
   await expect(mark).toHaveCount(0);
   await page.getByRole("button", { name: "Plate 02", exact: true }).click();
   await expect(page.getByRole("listitem").getByText("Collar")).toBeVisible();
@@ -233,8 +233,17 @@ for (const [width, height] of workspaces) {
     await expect(warning.locator('[data-notice="collapsed"]').getByText("3D/main.model")).toBeInViewport();
     await continueWithWarnings(page);
     const parts = page.getByRole("list", { name: "Parts on plate 01" });
-    const mark = parts.getByRole("img", { name: "Warning" });
+    const mark = parts.getByRole("button", { name: "Review warnings for Frame" });
     await expect(mark).toBeInViewport();
+    await page.getByRole("button", { name: "Dismiss warning" }).press("Enter");
+    await expect(page.locator('[data-group="warnings"]')).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Review items" })).toBeFocused();
+    await mark.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Unreadable items" });
+    await expect(dialog.locator('[data-notice="collapsed"]').getByText("3D/main.model")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(mark).toBeFocused();
+    await expect(page.locator('[data-group="warnings"]')).toHaveCount(0);
     await page.getByRole("button", { name: "Open…" }).press("Enter");
     await openKit(page);
     await expect(warning.locator('[data-notice="settings"]')).toBeVisible();
@@ -322,7 +331,7 @@ test("a smaller dark window keeps accepted warnings after a phone-width detour",
   await page.setViewportSize({ width: 956, height: 720 });
   const degenerate = "facet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 0 0 0\nvertex 0 1 0\nendloop\nendfacet";
   await choose(page, "Plate.stl", model.replace("endsolid test", `${degenerate}\nendsolid test`));
-  const mark = page.getByRole("img", { name: "Warning" });
+  const mark = page.getByRole("button", { name: /^Review warnings for/ });
   await expect(warningPrompt(page)).toBeInViewport();
   await continueWithWarnings(page);
   await expect(mark).toBeVisible();

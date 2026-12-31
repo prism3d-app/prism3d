@@ -1,6 +1,5 @@
 import type { BodyId, Transform, Vector, ViewBody } from "@prism3d/shared/viewport";
 import { html, nothing } from "lit";
-import { IDENTITY } from "../../../../../../shared/web/src/viewport/geometry";
 import type { EditorPlateId } from "../../open/editor-document";
 import type { ModelPlacement, PlacementScene } from "../../open/model-placement";
 import type { PartRef } from "../../open/part-membership";
@@ -11,21 +10,18 @@ import type { Item } from "../../open/worker-side";
 import { composePlacement, correctedBounds } from "../../placement/affine";
 import { partName } from "./part-dialogs";
 import { placementInspector } from "./placement-inspector";
-import { type PlacementAxis, PlacementState, selectionBounds } from "./placement-state";
+import {
+  decorateSelection,
+  nudgeDirection,
+  type PlacementAxis,
+  PlacementState,
+  selectionBounds,
+} from "./placement-state";
 import "./placement-overlay.css";
 
-type Ready = { readonly plate: EditorPlateId; readonly scene: PlacementScene };
 const tools = ["select", "move", "rotate", "scale"] as const;
 type Tool = (typeof tools)[number];
 const labels: Record<Tool, string> = { select: "Select", move: "Move", rotate: "Rotate", scale: "Scale" };
-const nudgeKeys = { ArrowLeft: ["x", -1], ArrowRight: ["x", 1], ArrowDown: ["y", -1], ArrowUp: ["y", 1] } as const;
-
-function nudge(event: KeyboardEvent) {
-  if (event.ctrlKey || event.altKey || event.metaKey) return;
-  const target = event.target;
-  if (!(target instanceof Element) || !target.closest("viewport-view canvas,.slicer-page-part-select")) return;
-  return Object.hasOwn(nudgeKeys, event.key) ? nudgeKeys[event.key as keyof typeof nudgeKeys] : undefined;
-}
 
 export class PlacementControls {
   readonly #keys = new Set<string>();
@@ -55,8 +51,9 @@ export class PlacementControls {
     this.#syncPending();
     if (!this.#scene) return;
     const available = new Set(this.#scene.occurrences.map(({ part }) => partKey(part)));
+    const selected = this.#keys.size;
     for (const key of this.#keys) if (!available.has(key)) this.#keys.delete(key);
-    if (!this.#keys.size) this.#clear();
+    if (selected && !this.#keys.size) this.#clear();
   }
 
   #clear() {
@@ -70,7 +67,7 @@ export class PlacementControls {
     if (pending && (pending.scene !== this.#scene || !pending.state.current)) this.#pending = undefined;
   }
 
-  get #ready(): Ready | undefined {
+  get #ready() {
     const plate = this.#plate;
     const scene = this.#scene;
     return plate && scene ? { plate, scene } : undefined;
@@ -80,6 +77,14 @@ export class PlacementControls {
     return this.#scene?.occurrences.filter(({ part }) => this.#keys.has(partKey(part))) ?? [];
   }
 
+  get #sole() {
+    const rows = this.#scene?.occurrences;
+    return rows?.length === 1 ? rows[0]?.part : undefined;
+  }
+
+  get canDuplicate() {
+    return !this.pending && (this.#keys.size > 0 || !!this.#sole);
+  }
   get state() {
     if (this.#state?.current) return this.#state;
     const ready = this.#ready;
@@ -112,14 +117,14 @@ export class PlacementControls {
     if (!append) this.#keys.clear();
     if (key) this.#keys.has(key) ? this.#keys.delete(key) : this.#keys.add(key);
     this.#state = this.#pending = undefined;
-    if (!this.#keys.size) this.#mode = "select";
     this.update();
   }
-  copy(plate: EditorPlateId, part: PartRef) {
+  copy(plate: EditorPlateId, part?: PartRef) {
     const ready = this.#ready;
     if (ready?.plate !== plate || this.pending) return;
-    const key = partKey(part);
-    return this.model.beginCopy(plate, ready.scene, this.#keys.has(key) ? this.#keys : new Set([key]));
+    const target = part ?? (this.#keys.size ? undefined : this.#sole);
+    const key = target && partKey(target);
+    return this.model.beginCopy(plate, ready.scene, key && !this.#keys.has(key) ? new Set([key]) : this.#keys);
   }
   pick(body: BodyId | undefined, append: boolean) {
     const index = this.#scene?.bodies.findIndex(({ id }) => id === body) ?? -1;
@@ -139,20 +144,25 @@ export class PlacementControls {
       <span aria-hidden="true">${selected ? "●" : "○"}</span> <bdi>${name}</bdi></button>`;
   }
 
-  tools() {
+  tools(duplicate?: ReturnType<typeof html>) {
     if (!this.#scene?.occurrences.length) return nothing;
     return html`<div class="slicer-page-placement-tools" role="group" aria-label="Part placement">
       ${tools.map(
         (
           tool,
         ) => html`<button type="button" class="chip slicer-page-placement-toggle" aria-pressed=${this.#mode === tool}
-          ?disabled=${tool !== "select" && !this.#keys.size} @click=${(event: Event) => this.#tool(tool, event)}>
+          @click=${(event: Event) => this.#tool(tool, event)}>
           ${labels[tool]}</button>`,
-      )}</div>`;
+      )}${duplicate}</div>`;
   }
 
   panel() {
     const summary = this.summary;
+    if (!summary && this.#mode !== "select" && this.#scene?.occurrences.length) {
+      return html`<div class="slicer-page-placement-overlay">
+        <p class="slicer-page-notice" role="status">Select a part to ${this.#mode}.</p>
+      </div>`;
+    }
     const state = this.state;
     if (!summary || !state) return nothing;
     const view = { ...summary, values: state.values };
@@ -166,6 +176,8 @@ export class PlacementControls {
 
   #tool(tool: Tool, event: Event) {
     this.#mode = tool;
+    const sole = this.#sole;
+    if (tool !== "select" && !this.#keys.size && sole) this.#keys.add(partKey(sole));
     this.#opener = event.currentTarget instanceof HTMLElement ? event.currentTarget : undefined;
     this.#state = undefined;
     this.update();
@@ -180,7 +192,7 @@ export class PlacementControls {
   };
 
   key(event: KeyboardEvent) {
-    if (!this.#keys.size || event.defaultPrevented) return false;
+    if (event.defaultPrevented) return false;
     if (event.key === "Escape" && this.#mode !== "select") {
       this.close();
       event.preventDefault();
@@ -190,7 +202,7 @@ export class PlacementControls {
   }
 
   #nudge(event: KeyboardEvent) {
-    const direction = nudge(event);
+    const direction = nudgeDirection(event);
     if (!direction) return false;
     const [axis, sign] = direction;
     const state = this.state;
@@ -233,16 +245,6 @@ export class PlacementControls {
     if (!this.#keys.size) return scene.bodies;
     const pending = this.pending;
     const transform = draft && pending ? composePlacement(draft, pending) : (draft ?? pending);
-    const bodies = [...scene.bodies];
-    for (const { start, end } of this.#selected) {
-      for (let index = start; index < end; index++) {
-        const body = bodies[index];
-        if (!body) continue;
-        bodies[index] = transform
-          ? { ...body, highlighted: true, transform: composePlacement(transform, body.transform ?? IDENTITY) }
-          : { ...body, highlighted: true };
-      }
-    }
-    return bodies;
+    return decorateSelection(scene, this.#selected, transform);
   }
 }

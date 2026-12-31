@@ -1,7 +1,9 @@
 import { html } from "lit";
+import type { EditorPlateId } from "../../open/editor-document";
 import type { CopyDraft, CopySession } from "../../open/model-copy";
 import type { PartDialog } from "./part-dialog-host";
 import { partName, partRefusal } from "./part-dialogs";
+import type { PlacementControls } from "./placement-controls";
 
 function copyCount(input: Event) {
   const field = input.currentTarget;
@@ -39,6 +41,23 @@ export class PartCopyControls {
     if (!this.#copy) return;
     this.#copy = undefined;
     this.update();
+  }
+
+  button(
+    placement: PlacementControls | undefined,
+    plate: { id: EditorPlateId; items: number },
+    dialog: PartDialog,
+    close: () => void,
+    committed: () => void,
+  ) {
+    const duplicate = (event: Event) => {
+      const session = placement?.copy(plate.id);
+      if (!session) return;
+      if (event.currentTarget instanceof HTMLElement) dialog.opener = event.currentTarget;
+      this.open(session, plate.items, dialog, close, committed);
+    };
+    return html`<button type="button" class="chip slicer-page-placement-toggle" ?disabled=${!placement?.canDuplicate}
+      @click=${duplicate}>Duplicate…</button>`;
   }
 
   open(session: CopySession, plateItems: number, dialog: PartDialog, close: () => void, committed = close) {

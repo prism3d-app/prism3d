@@ -18,7 +18,7 @@ Opening from Library does not create a save or edit the saved file. Select **Can
 - **STL** starts on one plate. **STEP** (`.step` or `.stp`) keeps the solid parts together on one plate, in their original positions.
 - A **Prism3D CAD** file (`.cad`) needs a current saved shape. Each body appears as a separate part. If the shape is missing or out of date, [open and save the design in CAD](help:cad.start-design) first. Choose the design again in CAD; Slicer doesn't transfer it.
 
-If Slicer can’t fully read a model, check the items it lists before choosing **Continue with warnings**. The editor can’t use those items; the original stays unchanged. **Cancel** closes the browser copy. After continuing, choose **Review items** to see the list again. **Back to plate** or Escape returns to the plate without changing it. Warning marks remain on affected parts. STEP notes about small gaps or geometry left out can be dismissed separately.
+If Slicer can’t fully read a model, check the items it lists before choosing **Continue with warnings**. The editor can’t use those items; the original stays unchanged. **Cancel** closes the browser copy. After continuing, **Dismiss** hides the warning banner without clearing the warnings. Click the caution mark beside an affected part, or choose **Review items** in the status bar, to see the warnings again. **Back to plate** or Escape closes the review. STEP notes about small gaps or geometry left out can be dismissed separately.
 
 Some 3MF files store extra settings in separate files. Slicer lists recognized files it can't use, such as embedded printer, filament and process presets, variable layer heights, pauses, filament sequences and cut settings. The warnings don't mean those settings have been applied or their commands run. If you need them, open the original 3MF in the slicer that created it.
 
@@ -44,13 +44,13 @@ You can edit and review the new arrangement now. Server slicing isn’t availabl
 
 ## Move, rotate, or scale parts on a plate
 
-Select a part in the list or on the plate. Hold **Shift** while selecting to add or remove parts from the selection. Choose **Move**, **Rotate**, or **Scale**. Use the on-plate handles, or type a value in the inspector and press **Enter**. **Escape** discards an unconfirmed value or cancels a drag. In **Move**, the arrow keys move the selection by 1 mm when the plate or a part row has focus; hold **Shift** for 10 mm.
+Choose **Move**, **Rotate**, or **Scale**. If only one editable part is on the plate, Slicer selects it for you. Otherwise, select a part in the list or on the plate. Hold **Shift** while selecting to add or remove parts from the selection. Use the on-plate handles, or type a value in the inspector and press **Enter**. **Escape** discards an unconfirmed value or cancels a drag. In **Move**, the arrow keys move the selection by 1 mm when the plate or a part row has focus; hold **Shift** for 10 mm.
 
 Rotate and scale use the center of the whole selection. Scale shows both percentage and resulting dimensions; turn off **Uniform scale** to change one axis. **Reset** restores the placement from when you opened that Rotate or Scale tool. Each confirmed change is one **Undo** step, and changes do not touch the source file.
 
 ## Copy parts on a plate
 
-Select the parts to copy, then open **… → Copy…** on one of the selected rows. Opening Copy from an unselected row copies just that part. Enter **Copies of each** to preview the new parts on the same plate. Every group is offset in the plate’s X direction; the parts keep their relative positions, rotations, and sizes. Copy does not look for room, move originals, or create a plate.
+Select the parts to copy, then choose **Duplicate…** in the toolbar or **… → Copy…** on a selected row. **Duplicate…** also works without a selection when the plate has one editable part. Opening Copy from an unselected row copies just that part. Enter **Copies of each** to preview the new parts on the same plate. Every group is offset in the plate’s X direction; the parts keep their relative positions, rotations, and sizes. Copy does not look for room, move originals, or create a plate.
 
 The preview flags possible overlaps with other parts, but it does not check print clearance. **Copy** adds the entire group as one **Undo** step. **Cancel** or **Escape** leaves the plate unchanged. Each copy can be moved or removed separately from the original.
 
