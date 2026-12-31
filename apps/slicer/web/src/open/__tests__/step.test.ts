@@ -7,7 +7,9 @@ import { BrowserRuntime } from "@prism3d/shared/runtime";
 import { OcctError, OcctErrorCode, OcctKernel, type XCAFDocument } from "occt-wasm";
 import { readPlates } from "../../import/plates";
 import { closed } from "../closed";
+import { EditorDocument } from "../editor-document";
 import { ModelReader } from "../model-reader";
+import { summary } from "../model-summary";
 import { OpenModel } from "../open-model";
 import { PartSource } from "../source-parts";
 import { readStep } from "../step";
@@ -463,27 +465,24 @@ test("STEP conversion lists ignored surfaces and curves while preserving every p
     marked: new Set(),
     warnings: stepNotices(imported.warnings),
   });
-  const session = new OpenModel(source.name, new NativeBlob([await file.arrayBuffer()]));
-  try {
-    await session.opened;
-    const snapshot = session.editableSnapshot();
-    if (!snapshot) throw new Error("No STEP document");
-    const draft = { document: snapshot.document, revisions: [] };
-    const review = await writeEditable(source, () => source, draft);
-    if (review.status !== "review" || !review.canSave) throw new Error(JSON.stringify(review));
-    expect(review.losses.map(({ detail }) => detail)).toEqual([
-      "STEP curves and points",
-      "STEP open surfaces: Guide (1)",
-      "Triangle meshes replace STEP solids; assembly structure and other exchange metadata are not saved",
-    ]);
-    const converted = await writeEditable(source, () => source, { ...draft, approved: review.losses });
-    if (converted.status !== "converted") throw new Error(JSON.stringify(converted));
-    const reopened = await readPlates(converted.file);
-    if (reopened.status !== "ready") throw new Error(JSON.stringify(reopened));
-    expect(reopened.source.items.map(({ name }) => name)).toEqual(["Tray", "Lid"]);
-  } finally {
-    session.close();
-  }
+  const editor = new EditorDocument(
+    () => true,
+    () => {},
+  );
+  editor.open(summary(source.model).plates, undefined);
+  const draft = { document: editor.snapshot(), revisions: [] };
+  const review = await writeEditable(source, () => source, draft);
+  if (review.status !== "review" || !review.canSave) throw new Error(JSON.stringify(review));
+  expect(review.losses.map(({ detail }) => detail)).toEqual([
+    "STEP curves and points",
+    "STEP open surfaces: Guide (1)",
+    "Triangle meshes replace STEP solids; assembly structure and other exchange metadata are not saved",
+  ]);
+  const converted = await writeEditable(source, () => source, { ...draft, approved: review.losses });
+  if (converted.status !== "converted") throw new Error(JSON.stringify(converted));
+  const reopened = await readPlates(converted.file);
+  if (reopened.status !== "ready") throw new Error(JSON.stringify(reopened));
+  expect(reopened.source.items.map(({ name }) => name)).toEqual(["Tray", "Lid"]);
 });
 
 test("capacity limits count all placed solids and triangles together", async () => {
