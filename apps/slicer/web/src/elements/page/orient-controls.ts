@@ -53,7 +53,7 @@ function sentence(code: OrientStatus["code"], plural: boolean) {
   }
 }
 
-function outcome({ moved, unchanged, unverified }: Run, locked: number) {
+function outcome({ moved, unchanged, unverified }: Run, locked: number): Omit<OrientStatus, "plate"> {
   const code = moved ? "oriented" : unchanged ? "unchanged" : "unverified";
   const mixed = [moved, unchanged, unverified, locked].filter((count) => count > 0).length > 1;
   const text = mixed
