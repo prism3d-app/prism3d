@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Vector } from "@prism3d/shared/viewport";
 import { IDENTITY } from "../../../../../../shared/web/src/viewport/geometry";
-import { convexHull } from "../convex-hull";
+import { convexHull, frontFace } from "../convex-hull";
 import { layFlat } from "../lay-flat";
 
 const cube: Vector[] = [
@@ -49,10 +49,16 @@ test("a shallow curved roof still has a hull face the part can rest on", () => {
   }
   indices.push(roof, roof + 1, roof + 2, roof, roof + 2, roof + 3);
   const hull = convexHull(points);
-  const face = hull.faces.find((entry) => entry.triangles.some((triangle) => triangle.some((point) => point[2] > 1)));
-  if (!face) throw new Error("Expected a grouped roof face");
-  const [anchor] = face.triangles[0] ?? [];
-  if (!anchor) throw new Error("Missing roof anchor");
+  const at: Vector = [28 / 3, 20 / 3, 0];
+  const toward: Vector = [0, 0, 1];
+  const picked = frontFace(hull.faces, { at, toward });
+  const face = picked === undefined ? undefined : hull.faces[picked.index];
+  if (!picked || !face) throw new Error("Expected the hull face under the roof pick");
+  const anchor: Vector = [
+    at[0] + toward[0] * picked.depth,
+    at[1] + toward[1] * picked.depth,
+    at[2] + toward[2] * picked.depth,
+  ];
   const result = layFlat({
     face: face.triangles,
     anchor,
