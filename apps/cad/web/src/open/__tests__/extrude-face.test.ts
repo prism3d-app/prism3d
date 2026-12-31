@@ -83,7 +83,7 @@ test("rebuilds to the named plane as it moves even when the profile is outside t
     if (!file) throw new Error("Expected a CAD package");
     const packageRead = await readPackage(file, STEP_TYPES);
     if (packageRead.status !== "ready") throw new Error(packageRead.status);
-    expect(packageRead.design.steps.at(-1)).toMatchObject({ id: "s_face", version: 5, input });
+    expect(packageRead.design.steps.at(-1)).toMatchObject({ id: "s_face", version: 6, input });
     const reopened = opening(file);
     try {
       expect((await measure(reopened, 1)).sizeMm).toEqual([3, 4, 6]);

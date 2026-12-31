@@ -1,16 +1,9 @@
 import type { ResultBody } from "@prism3d/shared/cad/result";
+import { isRecord } from "@prism3d/shared/cad/shape";
 import type { Design, Step } from "../design/design";
 import { type Body, type Engine, EngineFailure, type Profile } from "../engine/engine";
-import {
-  type CutInput,
-  type CutRefusal,
-  cutRemainder,
-  cutTool,
-  extrusionDistance,
-  extrusionInputOf,
-  previewStep,
-  readCutInput,
-} from "./extrude";
+import { type CutInput, extrudeStep, fixedExtent, previewStep, readCutInput } from "./extrude";
+import { type CutRefusal, cutRemainder, cutTool } from "./extrusion-solid";
 import { NOTHING, type Shapes } from "./site";
 
 export type CutPreviewRefused = { readonly status: "refused"; readonly reason: CutRefusal | "unavailable" };
@@ -36,12 +29,21 @@ export function cutSites(steps: readonly Step[], layers: readonly { readonly aft
   const enabled = layers[Symbol.iterator]();
   let before = NOTHING;
   for (const step of steps) {
-    const input = extrusionInputOf(step);
-    const site = input && "target" in input && cutSite(input, before);
+    const input = step.type === extrudeStep.type && readCutInput(step.input, step.version);
+    const site = input && cutSite(input, before);
     if (site) sites.set(step.id, { ...site, version: step.version });
     if (step.enabled) before = enabled.next().value?.after ?? NOTHING;
   }
   return sites;
+}
+
+function editedCutSite(site: SavedCutSite, given: unknown) {
+  // A two-sided draft can preview an explicit upgrade; other edits keep the saved schema.
+  const upgrading = isRecord(given) && given["oppositeDistance"] !== undefined;
+  const input = readCutInput(given, upgrading ? undefined : site.version);
+  if (!input || site.input.target.body !== input.target.body || site.input.profile.step !== input.profile.step)
+    return undefined;
+  return { ...site, input };
 }
 
 export function cutPreviewSite(
@@ -55,11 +57,7 @@ export function cutPreviewSite(
     return input && cutSite(input, shown);
   }
   const site = typeof editing === "string" && sites.get(editing);
-  if (!site) return undefined;
-  const input = readCutInput(given, site.version);
-  if (!input || site.input.target.body !== input.target.body || site.input.profile.step !== input.profile.step)
-    return undefined;
-  return { ...site, input };
+  return site ? editedCutSite(site, given) : undefined;
 }
 
 export function drawCut(
@@ -68,7 +66,7 @@ export function drawCut(
   { input, original, profile }: CutSite,
   tolerance: number,
 ): { readonly status: "ready"; readonly bodies: readonly ResultBody[] } | CutPreviewRefused {
-  const end = "end" in input ? input.end : extrusionDistance(design, input);
+  const end = "end" in input ? input.end : fixedExtent(design, input);
   if (end === undefined) return CUT_UNAVAILABLE;
   const step = previewStep(design);
   const temporary: Body[] = [];
