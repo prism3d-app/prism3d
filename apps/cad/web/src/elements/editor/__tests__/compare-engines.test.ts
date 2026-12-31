@@ -100,6 +100,20 @@ test("ordinary CAD exposes no engines menu item", async () => {
   design.close();
 });
 
+test("unavailable fixture metadata leaves the menu closed and focus on More", async () => {
+  const { editor, design, view, more } = await open(async () => compared(true, async () => undefined));
+  editor.engineComparison = {
+    choices: () => undefined,
+    compare: async () => compared(true, async () => undefined),
+  };
+  await editor.updateComplete;
+  fireEvent.click(view.getByRole("menuitem", { name: "Engines…" }));
+  await editor.updateComplete;
+  expect(view.queryByRole("complementary", { name: "Engines" })).toBeNull();
+  expect(document.activeElement).toBe(more);
+  design.close();
+});
+
 test("a compatible result previews independently and requires one explicit edit", async () => {
   let adoptedCount = 0;
   const { editor, design, view, more, engines, viewport } = await open(async (design) =>
@@ -144,6 +158,11 @@ test("a refused comparison keeps the design and grant loss removes the panel", a
   await engines();
   const use = await view.findByRole<HTMLButtonElement>("button", { name: "Use new engine" });
   expect(use.disabled).toBe(true);
+  fireEvent.click(view.getByRole("button", { name: "Keep current" }));
+  await editor.updateComplete;
+  expect(view.getByRole("heading", { name: "Engines" })).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: candidate.title }));
+  await view.findByRole("heading", { name: "Compare engines" });
   grant.abort();
   await editor.updateComplete;
   expect(view.queryByRole("complementary", { name: "Compare engines" })).toBeNull();
