@@ -194,6 +194,23 @@ Steps run in order. A step may use only what earlier steps made. Turning a step 
 
 Cutting and joining are not types. A step that makes a solid says what to do with it: start a new body, join, cut, or keep the overlap.
 
+### Revolve a profile
+
+The native `revolve` version 1 step makes one new solid, `<step>/1`. Its `profile` is a reference
+to an earlier closed sketch, `axis` is a sketch-item or named model-edge reference, and `angle`
+is an angle formula greater than 0° and at most 360°. Construction lines remain separate from
+the outline: the step can use one as its axis without closing or modifying the sketch.
+
+Only a straight axis in the profile's plane is supported. A sketch line follows its authored
+direction. For an unordered model-edge reference, the directed line runs from the earlier endpoint
+in design X, Y, Z order to the later one; kernel enumeration does not set the direction. The
+solid sweeps about this line by the right-hand rule. An axis can touch the profile but cannot cross
+it. Lost or unsuitable axes and invalid profiles or angles leave the last good model in view.
+Partial turns name the `start` and `end` caps; full turns have neither. Generated walls carry
+their sketch-item origins. This is the native step only; the Revolve editor controls are separate.
+
+### Importing STEP
+
 The worker opens a STEP file as one fixed, enabled `import` version 1 step at the start of a new design.
 Its `file` is the SHA-256 of the original bytes. The bytes stay in the existing `.cad` attachment;
 the result mesh is not a source for modeling. Rebuilding reads the placed solids in millimetres

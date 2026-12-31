@@ -1,6 +1,6 @@
-import type { BuildStep, InputOf } from "../build/build-step";
+import type { BuildStep, BuiltSketch, InputOf } from "../build/build-step";
 import type { Input } from "../design/fields";
-import type { Curve, Profile } from "../engine/engine";
+import type { Curve } from "../engine/engine";
 import { RECTANGLE_SIDES } from "./rectangle";
 
 export const LINK_VERSION = 16;
@@ -115,9 +115,9 @@ export function invalidLinks(input: Input) {
 }
 
 // Only the build that made a profile can distinguish an authored edge from a generated edge with the same ID.
-export type LinkProfile = Profile & { readonly authored?: ReadonlyMap<string, Curve["kind"]> };
+export type LinkProfile = BuiltSketch;
 
-export function namedProfile(input: Outline, profile: Profile): LinkProfile {
+export function namedProfile(input: Outline, profile: BuiltSketch): LinkProfile {
   const derived = input.shape === "slot" || input.shape === "polygon" || input.close || input.rounds?.length;
   return derived ? { ...profile, authored: authored(input) } : profile;
 }
