@@ -11,7 +11,7 @@ slicer-page .slicer-page-plate-row:has([aria-pressed="true"]) {
   background: var(--sunken);
 }
 
-slicer-page .slicer-page-plate-more {
+slicer-page .slicer-page-row-more[data-plate-actions] {
   margin-inline-end: var(--space-4);
   min-width: var(--space-32);
 }
@@ -20,8 +20,13 @@ slicer-page .slicer-page-add-plate {
   align-self: start;
 }
 
-slicer-page .slicer-page-part-more {
+slicer-page .slicer-page-row-actions:has([data-part-actions]) {
   margin-inline-start: auto;
+}
+
+slicer-page .slicer-page-row-more[aria-expanded="true"] {
+  background: var(--sunken);
+  color: var(--ink);
 }
 
 slicer-page .slicer-page-empty-plate {
@@ -35,12 +40,15 @@ slicer-page .slicer-page-empty-plate {
   font: var(--type-body-strong);
 }
 
-slicer-page .slicer-page-plate-menu {
+slicer-page .slicer-page-row-menu {
   position: fixed;
-  inset: min(var(--plate-menu-top), max(0px, calc(100dvh - 13rem))) auto auto
-    min(var(--plate-menu-left), calc(100vw - 12rem));
+  inset: 0 auto auto 0;
   margin: 0;
-  min-width: 11rem;
+  box-sizing: border-box;
+  min-inline-size: min(11rem, 100vw);
+  max-inline-size: 100vw;
+  max-block-size: 100dvh;
+  overflow: auto;
   padding: var(--space-8);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -49,20 +57,32 @@ slicer-page .slicer-page-plate-menu {
   font: var(--type-body);
 }
 
-slicer-page .slicer-page-plate-menu:popover-open {
+slicer-page .slicer-page-row-menu:popover-open {
   display: grid;
 }
 
-slicer-page .slicer-page-plate-menu-item {
+slicer-page button.slicer-page-row-menu-item {
   padding: var(--space-8);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ink);
   text-align: start;
 }
 
-slicer-page .slicer-page-plate-menu-item:is(:hover, :focus-visible):not(:disabled) {
+slicer-page button.slicer-page-row-menu-item:is(:hover, :focus-visible):not(:disabled) {
   background: var(--sunken);
 }
 
-slicer-page .slicer-page-plate-menu-item[data-danger]:not(:disabled) {
+slicer-page button.slicer-page-row-menu-item:focus-visible {
+  outline: var(--space-2) solid var(--accent);
+  outline-offset: calc(-1 * var(--space-2));
+}
+
+slicer-page button.slicer-page-row-menu-item:disabled {
+  color: var(--muted);
+}
+
+slicer-page button.slicer-page-row-menu-item[data-danger]:not(:disabled) {
   color: var(--danger);
 }
 

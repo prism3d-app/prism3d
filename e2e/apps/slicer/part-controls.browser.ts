@@ -15,6 +15,47 @@ endsolid`;
   return { name, mimeType: "model/stl", buffer: Buffer.from(mesh) };
 }
 
+test("plate and part overflow share an anchored hover menu without moving keyboard focus", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await userSession(page);
+  await page.goto("/workspace/slicer");
+  await page.getByLabel("Device file").setInputFiles(file("Clip.stl", 0));
+  const plate = page.getByRole("button", { name: "Plate 01 actions", exact: true });
+  const part = page.getByRole("button", { name: "Actions for Clip.stl" });
+  const selection = page.getByRole("button", { name: "Select Clip.stl" });
+  const plateMenu = page.getByRole("menu", { name: "Plate 01 actions" });
+  const partMenu = page.getByRole("menu", { name: "Actions for Clip.stl" });
+  await selection.focus();
+  await plate.hover();
+  await expect(plateMenu).toBeVisible();
+  await expect(selection).toBeFocused();
+  const plateAt = await plateMenu.boundingBox();
+  await part.hover();
+  await expect(plateMenu).toBeHidden();
+  await expect(partMenu).toBeVisible();
+  const partAt = await partMenu.boundingBox();
+  const triggerAt = await part.boundingBox();
+  if (!plateAt || !partAt || !triggerAt) throw new Error("Missing row menu geometry");
+  expect(partAt.x).toBeCloseTo(plateAt.x, 0);
+  expect(partAt.y).toBeCloseTo(triggerAt.y, 0);
+  const copy = partMenu.getByRole("menuitem", { name: "Copy…" });
+  await copy.hover();
+  await expect(selection).toBeFocused();
+  await copy.click();
+  await expect(page.getByRole("dialog", { name: "Copy parts" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(part).toBeFocused();
+  await part.press("ArrowUp");
+  await expect(partMenu.getByRole("menuitem", { name: "Remove part" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(partMenu).toBeHidden();
+  await expect(part).toBeFocused();
+  await plate.hover();
+  await expect(plateMenu).toBeVisible();
+  await page.mouse.move(10, 10);
+  await expect(plateMenu).toBeHidden();
+});
+
 test("add, move, remove and undo affect the chosen occurrences on the real editor", async ({ page }) => {
   await userSession(page);
   const writes: string[] = [];
@@ -37,11 +78,11 @@ test("add, move, remove and undo affect the chosen occurrences on the real edito
 
   await button("Plate 01").click();
   await button(`Actions for ${first}`).press("Enter");
-  await button("Move to another plate…").press("Enter");
+  await page.getByRole("menuitem", { name: "Move to another plate…" }).press("Enter");
   await page.keyboard.press("Escape");
   await expect(parts("01").getByText(first, { exact: true })).toBeVisible();
   await button(`Actions for ${first}`).press("Enter");
-  await button("Move to another plate…").press("Enter");
+  await page.getByRole("menuitem", { name: "Move to another plate…" }).press("Enter");
   await page
     .getByRole("dialog", { name: "Move to another plate" })
     .getByRole("button", { name: "Plate 02" })
@@ -62,7 +103,7 @@ test("add, move, remove and undo affect the chosen occurrences on the real edito
     .toEqual([0, 25]);
 
   await button(`Actions for ${second}`).press("Enter");
-  await button("Remove part").press("Enter");
+  await page.getByRole("menuitem", { name: "Remove part" }).press("Enter");
   await expect(parts("02").getByText(second, { exact: true })).toHaveCount(0);
   await button("Undo").press("Enter");
   await expect(parts("02").getByText(second, { exact: true })).toBeVisible();
@@ -151,7 +192,7 @@ test("copy a selected group by keyboard and commit exactly the preview in one un
   const count = copy.getByRole("spinbutton", { name: "Copies of each" });
   const open = async () => {
     await action.press("Enter");
-    await button("Copy…").press("Enter");
+    await page.getByRole("menuitem", { name: "Copy…" }).press("Enter");
     await expect(count).toBeFocused();
   };
   const view = page.locator("viewport-view");
@@ -188,7 +229,7 @@ test("copy a selected group by keyboard and commit exactly the preview in one un
   await expect(rows).toHaveCount(6);
   const copied = `${first} (copy 1)`;
   await button(`Actions for ${copied}`).press("Enter");
-  await button("Remove part").press("Enter");
+  await page.getByRole("menuitem", { name: "Remove part" }).press("Enter");
   await expect(rows).toHaveCount(5);
   await expect(button(`Select ${first}`)).toBeVisible();
 });
@@ -209,7 +250,7 @@ test("copy a part from an unselected row, flag a possible overlap, and copy it a
   await button(`Select ${neighbour}`).press("Enter");
   const openCopy = async (name: string) => {
     await button(`Actions for ${name}`).press("Enter");
-    await button("Copy…").press("Enter");
+    await page.getByRole("menuitem", { name: "Copy…" }).press("Enter");
   };
   await openCopy(first);
   const copy = page.getByRole("dialog", { name: "Copy parts" });
@@ -254,7 +295,7 @@ for (const layout of [
 
     const choose = async (name: string) => {
       await partActions.press("Enter");
-      await button("Move to another plate…").press("Enter");
+      await page.getByRole("menuitem", { name: "Move to another plate…" }).press("Enter");
       await button(name).press("Enter");
     };
     const moveIn = () => (layout.drag ? list("01").getByRole("listitem").dragTo(target) : choose("Plate 02 · Locked"));

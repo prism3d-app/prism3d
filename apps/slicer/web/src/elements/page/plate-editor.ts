@@ -46,7 +46,6 @@ export class PlateEditor {
     );
     this.#download = new DownloadSliceDialog(host, () => this.#plates?.downloadContext);
   }
-
   connect() {
     this.#small = this.host.ownerDocument.defaultView?.matchMedia("(width <= 1024px)");
     this.#small?.addEventListener("change", this.#responsive);
@@ -67,10 +66,11 @@ export class PlateEditor {
     const plates = platesFor(model, ready);
     this.#plates = plates;
     this.#controls = new PlateCommands(this.host, model, plates.select, () => plates.selected?.id);
-    this.#parts = platePartControls(this.host, runtime, model, this.update, (plate) => {
+    const show = (plate: Parameters<typeof plates.select>[0]) => {
       this.#focus = `[data-plate-actions="${plate}"]`;
       plates.select(plate);
-    });
+    };
+    this.#parts = platePartControls(this.host, runtime, model, this.update, show, this.#controls.menus);
     this.#source = model.library?.saved ?? (runtime.apiBase("projects") ? model.deviceFile : undefined);
     plates.update = this.update;
     this.#unsubscribe = model.subscribe(() => {

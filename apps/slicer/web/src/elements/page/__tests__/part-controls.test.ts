@@ -5,6 +5,7 @@ import type { PartRef } from "../../../open/part-membership";
 import { partKey } from "../../../open/part-placements";
 import type { LoadedParts } from "../../../open/worker-side";
 import { chooseDevice, dialog, dialogButton, drag, mountPartControls, original } from "./part-controls-fixture";
+import { stubMenu } from "./row-menu-fixture";
 
 const spacer = () => new File(["intake fixture"], "Spacer.stl", { type: "model/stl" });
 const clip = () => new File(["warning fixture"], "Clip.step");
@@ -22,9 +23,14 @@ const withWarnings = {
 
 const button = (name: string) => screen.getByRole("button", { name });
 const partActions = () => button("Actions for Part 1");
+const openActions = () => {
+  const trigger = partActions();
+  const menu = stubMenu(trigger);
+  fireEvent.click(trigger);
+  return (name: string) => within(menu).getByRole("menuitem", { name, hidden: true });
+};
 const destinations = () => {
-  fireEvent.click(partActions());
-  fireEvent.click(dialogButton("Actions for Part 1", "Move to another plate…"));
+  fireEvent.click(openActions()("Move to another plate…"));
   return within(dialog("Move to another plate"));
 };
 const plate = (number: number) => button(`Plate ${number} actions`);
@@ -32,8 +38,7 @@ const plate = (number: number) => button(`Plate ${number} actions`);
 test("row actions stage and commit the current part without disturbing the plate order", async () => {
   const { model } = await mountPartControls({ copying: true });
   // Display indexing is distinct from the immutable build item key used in a preview.
-  fireEvent.click(partActions());
-  fireEvent.click(dialogButton("Actions for Part 1", "Copy…"));
+  fireEvent.click(openActions()("Copy…"));
   expect(dialog("Copy parts").isConnected).toBe(true);
   expect(model.history.undo).toBe(false);
   const form = dialog("Copy parts").querySelector("form");
@@ -304,8 +309,7 @@ test("a locked destination is selectable; cancel and stale confirmation do not c
 test("remove uses the occurrence ref rather than the row index and focuses the source plate's actions", async () => {
   const { model } = await mountPartControls();
   expect(screen.queryByRole("button", { name: "Actions for Read-only reference" })).toBeNull();
-  fireEvent.click(partActions());
-  fireEvent.click(dialogButton("Actions for Part 1", "Remove part"));
+  fireEvent.click(openActions()("Remove part"));
   expect(model.parts.membership("plate1")).toEqual({ excluded: [5], added: [] });
   expect(model.plates.find(({ id }) => id === "plate1")?.items).toBe(2);
   expect(screen.queryByRole("dialog")).toBeNull();
@@ -321,8 +325,7 @@ test("move is disabled if no other plate accepts parts", async () => {
   const { model } = await mountPartControls();
   model.command({ type: "remove-plate", plate: "plate2" });
   model.command({ type: "remove-plate", plate: "plate3" });
-  fireEvent.click(partActions());
-  expect(dialogButton("Actions for Part 1", "Move to another plate…")).toHaveProperty("disabled", true);
+  expect(openActions()("Move to another plate…")).toHaveProperty("disabled", true);
 });
 
 function sourceRow(action: string) {
