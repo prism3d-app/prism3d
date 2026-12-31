@@ -174,4 +174,18 @@ export async function checkSlicerDeviceSave(page: Page) {
   expect(files).toHaveLength(1);
   expect(files[0]?.revisions[0]).toMatchObject({ file_name: "Convert-me.3mf", parent_revision_id: null });
   await expect(page.getByRole("button", { name: "Save revision", exact: true })).toBeDisabled();
+
+  await page.goto("/workspace/slicer");
+  await page.getByLabel("Device file").setInputFiles({ ...bracket, name: "Second.stl" });
+  await open();
+  await dialog.getByRole("button", { name: /Existing project/ }).click();
+  await dialog.getByRole("button", { name: new RegExp(projectName) }).click();
+  await dialog.getByRole("button", { name: "Save to project" }).click();
+  await expect(page.getByText("Saved to Library", { exact: true })).toBeVisible();
+  expect((await projects()).filter(({ title }) => title === projectName)).toHaveLength(1);
+  const revisedProject = await history(page, `/api/projects/library/${project?.id}/files`);
+  expect(revisedProject.flatMap(({ revisions }) => revisions.map(({ file_name }) => file_name)).sort()).toEqual([
+    "Convert-me.3mf",
+    "Second.3mf",
+  ]);
 }
