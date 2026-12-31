@@ -51,12 +51,15 @@ function proposedDistance(target: Target, given: unknown) {
   return sameProfile(profile, target.input.profile.step) && typeof distance === "string" ? distance : undefined;
 }
 
+function commandInput(given: unknown, step: string) {
+  if (!isRecord(given) || !exact(given, ["type", "step", "input"])) return undefined;
+  return given["type"] === "step.change" && given["step"] === step ? given["input"] : undefined;
+}
+
 /** An untrusted proposal can name only the selected step, and can change only its depth. */
 export function depthEdit(target: Target, args: unknown) {
   const { step, input, depth } = target;
-  if (!isRecord(args) || !exact(args, ["type", "step", "input"])) return undefined;
-  if (args["type"] !== "step.change" || args["step"] !== step.id) return undefined;
-  const distance = proposedDistance(target, args["input"]);
+  const distance = proposedDistance(target, commandInput(args, step.id));
   if (distance === undefined) return undefined;
   const result = evaluate(distance, "length", new Map());
   if (!result.ok || result.value <= 0 || result.value === depth) return undefined;
