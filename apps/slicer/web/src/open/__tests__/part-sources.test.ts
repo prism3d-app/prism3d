@@ -84,3 +84,16 @@ test("a stage that cannot be committed releases its source without making a hist
   expect(document.command({ type: "undo" })).toBe(false);
   expect(sources.snapshot(document.snapshot())).toEqual([]);
 });
+
+test("a snapshot orders its sources by worker ID even if imports were confirmed out of order", async () => {
+  const { document, load, sources } = setup();
+  expect(document.command({ type: "insert-plate", index: 1 })).toBe(true);
+  load.resolve();
+  const cancel = new AbortController().signal;
+  const first = await sources.stage("plate1", new File(["first"], "First.stl"), cancel);
+  const second = await sources.stage("plate2", new File(["second"], "Second.stl"), cancel);
+  if (!first.accept || !second.accept) throw new Error("Sources did not stage");
+  expect(second.accept()).toBe(true);
+  expect(first.accept()).toBe(true);
+  expect(sources.snapshot(document.snapshot()).map(({ id }) => id)).toEqual([1, 2]);
+});

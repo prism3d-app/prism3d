@@ -503,6 +503,37 @@ test("reopen replays the exact added Library source and keeps edited geometry ou
   }
 });
 
+test("model cancellation discards staged geometry without giving the worker a document edit", async () => {
+  class Port extends ModelPort {
+    readonly sent: ToWorker[] = [];
+    override postMessage(message: ToWorker) {
+      this.sent.push(message);
+      super.postMessage(message);
+    }
+  }
+  const port = new Port();
+  const open = new OpenModel("plates.3mf", await project(), () => port);
+  try {
+    await open.opened;
+    const cancel = new AbortController();
+    const file = new File(
+      [
+        "solid extra\nfacet normal 0 0 1\nouter loop\nvertex 1 2 3\nvertex 5 2 3\nvertex 1 8 3\nendloop\nendfacet\nendsolid",
+      ],
+      "Added.stl",
+    );
+    const staged = await open.parts.stage("plate1", file, cancel.signal);
+    if (!staged.accept) throw new Error(staged.status);
+    cancel.abort();
+    expect(staged.accept()).toBe(false);
+    expect(port.sent).toContainEqual({ type: "discard-parts", id: 2, source: 1 });
+    expect(open.history.undo).toBe(false);
+    expect((await open.items("plate1", 0))?.map(({ ref }) => ref?.source)).not.toContain(1);
+  } finally {
+    open.close();
+  }
+});
+
 test("a Library snapshot names the selected earlier revision and becomes unusable on access loss", async () => {
   const file = await project();
   // As in the device tests the Blob must survive a real worker transfer, unlike happy-dom's Blob.

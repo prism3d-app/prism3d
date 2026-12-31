@@ -41,7 +41,9 @@ export class PartSources {
 
   snapshot(document: DocumentSnapshot) {
     const ids = new Set(document.plates.flatMap(({ membership }) => membership.added.map(({ source }) => source)));
-    return Array.from(this.#retained.values()).filter(({ id }) => ids.has(id));
+    return Array.from(this.#retained.values())
+      .filter(({ id }) => ids.has(id))
+      .sort((a, b) => a.id - b.id);
   }
 
   async restore(sources: readonly IntakeSource[]) {
@@ -59,12 +61,12 @@ export class PartSources {
   async stage(to: EditorPlateId, input: File | LibraryModel, cancel: AbortSignal): Promise<PartStage> {
     const revision = this.document.untilEdited(to);
     if (!revision) return { status: "unplaced" };
-    const incoming = await this.#source(input, AbortSignal.any([this.signal, revision, cancel]));
-    if (typeof incoming === "string") return { status: incoming };
     const signals = [this.signal, revision, cancel];
-    const lifetime = incoming.library?.runtime.sessionSignal;
+    const lifetime = input instanceof File ? undefined : input.runtime.sessionSignal;
     if (lifetime) signals.push(lifetime);
-    return this.#stage(to, incoming, AbortSignal.any(signals));
+    const signal = AbortSignal.any(signals);
+    const incoming = await this.#source(input, signal);
+    return typeof incoming === "string" ? { status: incoming } : this.#stage(to, incoming, signal);
   }
 
   async #source(input: File | LibraryModel, signal: AbortSignal): Promise<IntakeSource | string> {

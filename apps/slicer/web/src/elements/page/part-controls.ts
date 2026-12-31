@@ -5,22 +5,20 @@ import type { PartEdit } from "../../open/edited-membership";
 import type { EditorPlateId } from "../../open/editor-document";
 import type { LibraryModel } from "../../open/library";
 import type { PartRef } from "../../open/part-membership";
-import type { Item, Notice } from "../../open/worker-side";
+import type { PartStage } from "../../open/part-sources";
+import type { Item } from "../../open/worker-side";
 import { LibraryChoice } from "./library-choice";
 import { noticeRows } from "./notices";
 import { addPartOptions, modelAccept, movePartOptions, partFileChoice, partName } from "./part-dialogs";
 
 type Plate = { readonly id: EditorPlateId; readonly number: number; readonly name: string | null };
-type Stage =
-  | { readonly status: "ready"; readonly count: number; readonly warnings: readonly Notice[]; accept(): boolean }
-  | { readonly status: string; readonly accept?: never };
 
 interface DocumentParts {
   readonly plates: readonly Plate[];
   readonly parts: {
     accepts(plate: EditorPlateId): boolean;
     edit(edit: Exclude<PartEdit, { type: "add-parts" }>): boolean;
-    stage(plate: EditorPlateId, source: File | LibraryModel, cancel: AbortSignal): Promise<Stage>;
+    stage(plate: EditorPlateId, source: File | LibraryModel, cancel: AbortSignal): Promise<PartStage>;
   };
 }
 
