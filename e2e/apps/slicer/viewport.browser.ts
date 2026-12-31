@@ -114,8 +114,11 @@ test("opening a model is independent of WebGL availability", async ({ page }) =>
   await expect(page.getByRole("button", { name: "From this device" })).toBeVisible();
 });
 
-test("click and drag a dense mesh directly, without orbiting or needing the Move tool", async ({ page }) => {
+test("drag a locked dense mesh directly, without orbiting or needing the Move tool", async ({ page }) => {
   await open(page, shell(384, 256));
+  const menu = page.getByRole("button", { name: "Actions for Collar.stl" });
+  await menu.press("Enter");
+  await page.getByRole("menuitem", { name: "Lock", exact: true }).press("Enter");
   await canvas(page).press("1");
   await plate(page).getByRole("button", { name: "Fit", exact: true }).click();
   const handle = async () =>
@@ -128,6 +131,7 @@ test("click and drag a dense mesh directly, without orbiting or needing the Move
     });
   const point = await handle();
   const row = page.getByRole("button", { name: "Select Collar.stl" });
+  await expect(row).toHaveAccessibleDescription("Locked");
   const undo = page.getByRole("button", { name: "Undo", exact: true });
   const translation = () => plate(page).evaluate((view: ViewportView) => view.bodies[0]?.transform?.[3] ?? [0, 0, 0]);
   await page.mouse.click(point.x, point.y);
@@ -138,13 +142,11 @@ test("click and drag a dense mesh directly, without orbiting or needing the Move
     await page.mouse.down();
     await page.mouse.move(point.x + 40, point.y, { steps: 4 });
     await expect.poll(async () => (await translation())[0]).toBeGreaterThan(0);
-    await expect(undo).toBeDisabled();
   };
   await drag();
   await page.keyboard.press("Escape");
   await page.mouse.up();
   await expect.poll(translation).toEqual([0, 0, 0]);
-  await expect(undo).toBeDisabled();
   await drag();
   const draft = await translation();
   expect(draft[2]).toBe(0);
@@ -155,6 +157,9 @@ test("click and drag a dense mesh directly, without orbiting or needing the Move
   expect(await camera(page)).toEqual(previousCamera);
   await undo.press("Enter");
   await expect.poll(translation).toEqual([0, 0, 0]);
+  await expect(row).toHaveAccessibleDescription("Locked");
+  await undo.press("Enter");
+  await expect(row).not.toHaveAccessibleDescription("Locked");
   await expect(undo).toBeDisabled();
 });
 

@@ -73,6 +73,29 @@ test("a snapshot reopens placed copies with their labels' identities and does no
   expect(reopened.read("plate1")?.membership.added.slice(0, 2)).toEqual(copies ?? []);
 });
 
+test("a copy starts unlocked and retains only its own lock through a move and removal history", () => {
+  const document = editor();
+  expect(document.setPartLock("plate1", [clip], true)).toBe(true);
+  const [copy] = document.copyParts("plate1", clipCopies) ?? [];
+  if (!copy) throw new Error("Missing copied occurrence");
+  expect(document.read("plate1")?.lockedParts).toEqual([clip]);
+  expect(document.setPartLock("plate1", [copy], true)).toBe(true);
+  expect(document.setPartLock("plate1", [clip], false)).toBe(true);
+  const move = document.beginMove("plate1", copy)("plate2");
+  expect(move?.confirmation).toBe(null);
+  expect(move?.apply()).toBe("plate2");
+  expect(document.read("plate1")?.lockedParts).toEqual([]);
+  expect(document.read("plate2")?.lockedParts).toEqual([copy]);
+  expect(document.command({ type: "undo" })).toBe(true);
+  expect(document.read("plate1")?.lockedParts).toEqual([copy]);
+  expect(document.read("plate2")?.lockedParts).toEqual([]);
+  expect(document.command({ type: "redo" })).toBe(true);
+  expect(document.editParts({ type: "remove-part", from: "plate2", part: copy })).toBe(true);
+  expect(document.read("plate2")?.lockedParts).toEqual([]);
+  expect(document.command({ type: "undo" })).toBe(true);
+  expect(document.read("plate2")?.lockedParts).toEqual([copy]);
+});
+
 test("oversized, duplicate and stale copy requests do not consume a history entry or any identity", () => {
   const document = editor();
   const oversized = Array.from({ length: COPY_LIMIT + 1 }, () => translate(1));

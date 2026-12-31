@@ -123,6 +123,22 @@ slicer-page .slicer-page-preview-note {
   background: var(--surface);
 }
 
+slicer-page .slicer-page-part-locks {
+  position: relative;
+  grid-area: 1 / 2;
+  align-self: start;
+  justify-self: start;
+  margin: var(--space-8);
+  /* Keep the status below Views and Measure, outside their pointer targets. */
+  margin-block-start: calc(var(--space-48) + var(--space-8));
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body-strong);
+  pointer-events: none;
+}
+
 slicer-page .slicer-page-measure-toggle[aria-pressed="true"] {
   background: var(--sunken);
   color: var(--ink);

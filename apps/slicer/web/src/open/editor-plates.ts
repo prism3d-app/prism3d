@@ -2,7 +2,7 @@ import type { EditorPlateId, Plate } from "./editor-document";
 import { emptyMembership } from "./part-membership";
 
 export function newPlate(id: EditorPlateId, name: string | null = null): Plate {
-  return { id, sourceNumber: null, name, locked: false, plan: null, membership: emptyMembership };
+  return { id, sourceNumber: null, name, locked: false, lockedParts: [], plan: null, membership: emptyMembership };
 }
 
 export function plateViews(

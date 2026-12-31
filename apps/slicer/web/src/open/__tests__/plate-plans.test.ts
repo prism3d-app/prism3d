@@ -379,12 +379,16 @@ test("reopening an editable snapshot restores every saved plate and both namespa
     plans.select("plate2", b);
     const beta = { ...settings, distributionId: "beta", process: { walls: 8 } };
     plans.configure("plate2", b, beta);
+    const part = (await open.items("plate2", 0))?.[0]?.ref;
+    if (!part) throw new Error("Missing an editable occurrence");
+    expect(open.parts.setPartLock("plate2", [part], true)).toBe(true);
     expect(open.command({ type: "set-plate-lock", plate: "plate2", locked: true })).toBe(true);
     expect(open.command({ type: "rename-plate", plate: "plate2", name: "Upper" })).toBe(true);
     expect(open.command({ type: "insert-plate", index: 0 })).toBe(true);
     expect(open.command({ type: "reorder-plate", plate: "plate2", index: 0 })).toBe(true);
     const saved = open.editableSnapshot();
     if (!saved) throw new Error("No editable snapshot");
+    expect(open.parts.setPartLock("plate2", [part], false)).toBe(true);
     expect(open.command({ type: "remove-plate", plate: "plate2" })).toBe(true);
     const reopened = reader.reopen(saved);
     expect(await reopened.opened).toMatchObject({ status: "ready" });
@@ -394,6 +398,8 @@ test("reopening an editable snapshot restores every saved plate and both namespa
       { id: "plate3", sourceNumber: null, number: 2, name: null, items: 0, locked: false },
       { id: "plate1", sourceNumber: 1, number: 3, name: null, items: 1, locked: false },
     ]);
+    expect(reopened.parts.lockedParts("plate2")).toEqual([part]);
+    expect(reopened.parts.lockedParts("plate1")).toEqual([]);
     expect(reopened.source).toBe(open.source);
     expect(reopened.command({ type: "undo" })).toBe(false);
     expect(reopened.plans.read("plate2")).toEqual({ selection: b, edits, overrides: beta, revision: 0 });
@@ -406,6 +412,58 @@ test("reopening an editable snapshot restores every saved plate and both namespa
     expect(reopened.plates.map(({ id }) => id)).toEqual(["plate2", "plate3", "plate1", "plate4"]);
   } finally {
     reader.cancel();
+  }
+});
+
+test("part lock history keeps the same prepared slice revision and manual placement scene", async () => {
+  const open = await session();
+  try {
+    const id = "plate2";
+    const ready = await open.plans.prepare(id, adapter(a));
+    if (ready.status !== "ready") throw new Error(ready.reason);
+    const scene = (await open.preview(id))?.result;
+    if (scene?.status !== "ready") throw new Error("Missing placement scene");
+    const [first, second] = scene.occurrences;
+    if (!first || !second) throw new Error("Missing repeated occurrences of the source model");
+    const parts = [first.part, second.part];
+    const placement = open.parts.placement.begin(id, scene, new Set(parts.map(partKey)));
+    expect(open.parts.setPartLock(id, [first.part], true)).toBe(true);
+    expect(open.parts.lockedParts(id)).toEqual([first.part]);
+    expect(open.parts.setPartLock(id, parts, true)).toBe(true);
+    expect(open.parts.setPartLock(id, parts, true)).toBe(false);
+    expect(open.command({ type: "undo" })).toBe(true);
+    expect(open.parts.lockedParts(id)).toEqual([first.part]);
+    expect(open.command({ type: "redo" })).toBe(true);
+    expect(open.parts.lockedParts(id)).toEqual(parts);
+    expect(ready.current()).toBe(true);
+    expect((await open.preview(id))?.result).toEqual(scene);
+    expect(placement?.commit({ type: "translate", deltaMm: [5, 0, 0] })).toBe(true);
+    expect(ready.current()).toBe(false);
+  } finally {
+    open.close();
+  }
+});
+
+test("a part lock update refuses a stale, foreign or off-plate occurrence without changing any selected part", async () => {
+  const open = new OpenModel("plates.3mf", await project(), () => new ModelPort());
+  try {
+    await open.opened;
+    const part = (await open.items("plate2", 0))?.[0]?.ref;
+    const other = (await open.items("plate1", 0))?.[0]?.ref;
+    if (!part || !other) throw new Error("Missing editable parts on two plates");
+    expect(open.parts.setPartLock("plate2", [part, { ...part }], true)).toBe(false);
+    expect(open.parts.setPartLock("plate2", [part, other], true)).toBe(false);
+    expect(open.parts.setPartLock("plate2", [], true)).toBe(false);
+    expect(open.history).toEqual({ undo: false, redo: false, discard: false });
+    expect(open.parts.lockedParts("plate2")).toEqual([]);
+    expect(open.parts.lockedParts("plate3")).toEqual([]);
+    expect(open.parts.setPartLock("plate2", [part], true)).toBe(true);
+    expect(open.history.discard).toBe(true);
+    expect(open.stageDiscard()?.()).toBe(true);
+    expect(open.parts.lockedParts("plate2")).toEqual([]);
+    expect(open.parts.setPartLock("plate2", [part], true)).toBe(false);
+  } finally {
+    open.close();
   }
 });
 

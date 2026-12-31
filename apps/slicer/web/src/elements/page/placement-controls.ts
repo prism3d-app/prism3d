@@ -117,6 +117,11 @@ export class PlacementControls {
     const key = target && partKey(target);
     return this.model.beginCopy(plate, ready.scene, key && !this.#keys.has(key) ? new Set([key]) : this.#keys);
   }
+
+  rowSelection(plate: EditorPlateId, part: PartRef): readonly PartRef[] {
+    return this.#plate === plate && this.#keys.has(partKey(part)) ? this.#selected.map((entry) => entry.part) : [part];
+  }
+
   partAt(body: BodyId | undefined) {
     const index = this.#scene?.bodies.findIndex(({ id }) => id === body) ?? -1;
     return this.#scene?.occurrences.find(({ start, end }) => start <= index && index < end)?.part;
@@ -136,14 +141,14 @@ export class PlacementControls {
     return directMove(state, () => this.#scene === ready.scene, submit);
   }
 
-  row(plate: EditorPlateId, item: Item) {
+  row(plate: EditorPlateId, item: Item, description?: string) {
     const part = item.ref;
     if (!part || plate !== this.#plate) return;
     const key = partKey(part);
     const name = partName(item);
     const selected = this.#keys.has(key);
     const enabled = this.#scene?.occurrences.some((entry) => partKey(entry.part) === key);
-    return selectionButton(name, selected, !!enabled, (event) => this.#choose(part, event.shiftKey));
+    return selectionButton(name, selected, !!enabled, (event) => this.#choose(part, event.shiftKey), description);
   }
 
   tools(duplicate?: ReturnType<typeof html>) {

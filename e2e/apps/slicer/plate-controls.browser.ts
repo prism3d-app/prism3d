@@ -34,6 +34,9 @@ test("keyboard plate editing preserves the open document across visits", async (
   await expect(item(page, "Delete")).toBeDisabled();
   await item(page, "Rename").press("Escape");
   await expect(actions(page, "01")).toBeFocused();
+  await row(page, "Actions for Bracket.stl").press("Enter");
+  await item(page, "Lock").press("Enter");
+  await expect(row(page, "Select Bracket.stl")).toHaveAccessibleDescription("Locked");
 
   await row(page, "Add plate").press("Enter");
   await expect(actions(page, "02")).toBeFocused();
@@ -72,6 +75,8 @@ test("keyboard plate editing preserves the open document across visits", async (
   await openPage(page);
   await expect(row(page, "Plate 01 Spare")).toBeVisible();
   await expect(row(page, "Plate 02")).toBeVisible();
+  await row(page, "Plate 02").press("Enter");
+  await expect(row(page, "Select Bracket.stl")).toHaveAccessibleDescription("Locked");
 
   await show(page, "01");
   await item(page, "Delete empty plate").press("Enter");
