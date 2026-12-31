@@ -180,7 +180,7 @@ test("a two-plate 3MF lists skipped profiles and layer settings but marks only u
     [0, 0, 0],
     [200, 100, 0],
   ]);
-  await page.getByRole("button", { name: "Plate 01" }).click();
+  await page.getByRole("button", { name: "Plate 01", exact: true }).click();
   await expect
     .poll(() =>
       view.evaluate((element: ViewportView) =>
