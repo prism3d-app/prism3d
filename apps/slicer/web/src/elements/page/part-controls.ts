@@ -4,15 +4,20 @@ import { html, nothing, render, type TemplateResult } from "lit";
 import type { PartMoveOrRemoval } from "../../open/edited-membership";
 import type { EditorPlateId } from "../../open/editor-document";
 import type { LibraryModel } from "../../open/library";
+import type { OpenModel } from "../../open/open-model";
 import type { PartRef } from "../../open/part-membership";
 import type { PartStage } from "../../open/part-sources";
 import type { Item } from "../../open/worker-side";
 import { LibraryChoice } from "./library-choice";
 import { noticeRows } from "./notices";
 import { addPartOptions, modelAccept, movePartOptions, partFileChoice, partName } from "./part-dialogs";
-import type { PlacementControls } from "./placement-controls";
+import { PlacementControls } from "./placement-controls";
 
 type Plate = { readonly id: EditorPlateId; readonly number: number; readonly name: string | null };
+
+export function platePartControls(host: HTMLElement, runtime: BrowserRuntime, model: OpenModel, update: () => void) {
+  return new PartControls(host, runtime, model, new PlacementControls(model.parts.placement, update));
+}
 
 interface DocumentParts {
   readonly plates: readonly Plate[];

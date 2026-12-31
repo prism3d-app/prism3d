@@ -57,11 +57,20 @@ basis; the affine result keeps it instead of rounding it to a different placemen
 
 ## Integration
 
-The parent editor resolves the selected occurrences and their current bounds, retaining the
-IDs in the same order. It converts typed positions to deltas and percentages to factors
-relative to the same starting snapshot used by the gesture. On success it can preview or
-submit the complete set of replacements as one command through the existing
-[document history](3mf-round-trip.md#editable-document-identity-and-history).
-On refusal it submits nothing. Recompute placed bounds from the committed geometry before
-starting a new edit. Selection, copy and ID allocation, slice invalidation, save/reopen and
-physical build-volume checks stay with the editor; the geometry module owns none of them.
+The worker preview supplies a bounded occurrence index: each entry maps a stable
+source/plate/occurrence reference to a consecutive range of draw bodies and their combined
+plate-local bounds. It does not make meshes editable on the page. The editor accepts input
+against the active plate's current geometry revision, including after undo or redo; an unrelated
+slice-plan change does not age out the geometry. Move inputs use the center of the occupied X/Y
+bounds and the lowest Z of the selection. Rotate and Scale use values relative to the selection
+when that tool opens. They keep that baseline while a sequence of edits is confirmed, so entering
+the same XYZ values in different orders gives the same placement.
+
+The document stores a sparse plate-local correction, applied after the original assembly
+transforms. It publishes the group edit as one command through the existing
+[document history](3mf-round-trip.md#editable-document-identity-and-history). A canceled drag
+discards its temporary view transform. A correction follows the occurrence when it moves
+between plates, and goes away when that occurrence is deleted. The shared in-process snapshot
+retains committed corrections. Slice preparation refuses a plate with unexpressed corrections;
+it never falls through to the untouched file. Full Library serialization, copy and physical
+build-volume checks are separate from the geometry and placement controls.

@@ -66,6 +66,7 @@ export class EditorDocument {
   readonly #future: Change[] = [];
   // Revisions and signals are invocation state. History never rolls either back.
   readonly #revisions = new Map<EditorPlateId, number>();
+  readonly #geometry = new Map<EditorPlateId, number>();
   readonly #signals = new Map<EditorPlateId, AbortController>();
   invalidateServer: ((plate: EditorPlateId) => void) | undefined;
 
@@ -126,6 +127,10 @@ export class EditorDocument {
 
   revision(id: EditorPlateId) {
     return this.#revisions.get(id) ?? 0;
+  }
+
+  geometryRevision(id: EditorPlateId) {
+    return this.#geometry.get(id) ?? 0;
   }
 
   untilEdited(id: EditorPlateId) {
@@ -199,9 +204,12 @@ export class EditorDocument {
   }
 
   #apply(plates: readonly Plate[], affected: readonly EditorPlateId[]) {
+    const previousPlates = this.#plates;
     this.#plates = plates;
     for (const id of affected) {
-      this.#revisions.set(id, this.revision(id) + 1);
+      const revision = this.revision(id) + 1;
+      this.#revisions.set(id, revision);
+      if (membershipOf(plates, id) !== membershipOf(previousPlates, id)) this.#geometry.set(id, revision);
       const previous = this.#signals.get(id);
       this.#signals.delete(id);
       previous?.abort();
@@ -219,4 +227,8 @@ export class EditorDocument {
     this.#future.length = 0;
     this.invalidateServer = undefined;
   }
+}
+
+function membershipOf(plates: readonly Plate[], id: EditorPlateId) {
+  return plates.find((plate) => plate.id === id)?.membership;
 }

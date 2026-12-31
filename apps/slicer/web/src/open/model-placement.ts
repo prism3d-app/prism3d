@@ -41,12 +41,12 @@ export class ModelPlacement {
 
   observe(result: PlatePreview, plate: EditorPlateId, membership: PartMembership) {
     if (result.status === "ready")
-      this.#scenes.set(result, { plate, membership, revision: this.document.revision(plate) });
+      this.#scenes.set(result, { plate, membership, revision: this.document.geometryRevision(plate) });
   }
 
   #active(plate: EditorPlateId, scene: PlacementScene) {
     const scope = this.#scenes.get(scene);
-    if (scope?.plate !== plate || scope.revision !== this.document.revision(plate)) return;
+    if (scope?.plate !== plate || scope.revision !== this.document.geometryRevision(plate)) return;
     return this.document.read(plate)?.membership === scope.membership ? scope.membership : undefined;
   }
 
@@ -55,15 +55,15 @@ export class ModelPlacement {
     if (!membership || !selectedKeys.size) return;
     const selected = select(scene, selectedKeys, membership);
     if (selected.length !== selectedKeys.size) return;
-    let revision = this.document.revision(plate);
-    const current = () => !!this.document.read(plate) && this.document.revision(plate) === revision;
+    let revision = this.document.geometryRevision(plate);
+    const current = () => !!this.document.read(plate) && this.document.geometryRevision(plate) === revision;
     return {
       current,
       commit: (edit) => {
         if (!current()) return false;
         const placements = placed(selected, edit);
         if (!placements || !this.document.editParts({ type: "position-parts", from: plate, placements })) return false;
-        revision = this.document.revision(plate);
+        revision = this.document.geometryRevision(plate);
         return true;
       },
     };

@@ -2,7 +2,7 @@ import { html, nothing, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import type { EditorPlateId } from "../../open/editor-document";
 import type { OpenModel } from "../../open/open-model";
-import { changedMembership, type PartMembership } from "../../open/part-membership";
+import { changedMembership, type PartMembership, samePartRows } from "../../open/part-membership";
 import type { PlatePreview, SourceSettings } from "../../open/preview";
 import type { Item, Notice, Ready } from "../../open/worker-side";
 import type { ServerSlice } from "../../server/slice";
@@ -64,8 +64,7 @@ class Plates {
     const membership = plate && this.model.parts.membership(plate);
     const samePlate = this.#selected === plate;
     if (samePlate && this.#membership === membership) return;
-    const sameRows =
-      samePlate && this.#membership?.excluded === membership?.excluded && this.#membership?.added === membership?.added;
+    const sameRows = samePlate && samePartRows(this.#membership, membership);
     if (!sameRows) this.#parts = [];
     else if (this.#readingParts) this.#parts = this.#parts.slice();
     this.#selected = plate;

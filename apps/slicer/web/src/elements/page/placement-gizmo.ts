@@ -6,13 +6,20 @@ import type { PlacementControls } from "./placement-controls";
 import { dragValue, handleAxes, outline, placementHandles } from "./placement-handles";
 import type { PlacementAxis, PlacementState } from "./placement-state";
 
+type HandleState = Pick<PlacementState, "mode" | "values" | "preview" | "with">;
+
 interface Frame {
   readonly canvas: HTMLCanvasElement;
   readonly sight: Sight;
   readonly bounds: Bounds;
-  readonly state: PlacementState;
+  readonly state: HandleState;
 }
 
+type GizmoControls = Pick<PlacementControls, "bounds" | "commit"> & { readonly state: HandleState | undefined };
+type GizmoView = Pick<
+  ViewportView,
+  "ownerDocument" | "addEventListener" | "removeEventListener" | "classList" | "querySelector" | "sight"
+>;
 type Pixel = readonly [number, number];
 interface Drag {
   readonly id: number;
@@ -36,12 +43,12 @@ function scaleOutline(frame: Frame, bounds: Bounds) {
 /** Gesture feedback is a transient viewport transform. Only pointerup submits a document edit. */
 export class PlacementGizmo {
   readonly element: HTMLElement;
-  #controls: PlacementControls | undefined;
+  #controls: GizmoControls | undefined;
   #drag: Drag | undefined;
   #draft: Transform | undefined;
 
   constructor(
-    private readonly view: ViewportView,
+    private readonly view: GizmoView,
     private readonly redraw: () => void,
   ) {
     this.element = view.ownerDocument.createElement("div");
@@ -49,7 +56,7 @@ export class PlacementGizmo {
     view.addEventListener("viewport-camera", this.paint);
   }
 
-  sync(controls: PlacementControls | undefined) {
+  sync(controls: GizmoControls | undefined) {
     this.#controls = controls;
     this.paint();
   }

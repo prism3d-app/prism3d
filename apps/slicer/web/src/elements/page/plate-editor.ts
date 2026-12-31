@@ -10,8 +10,7 @@ import type { ServerSlice } from "../../server/slice";
 import type { Toolpath } from "../../toolpath/format";
 import { DownloadSliceDialog } from "./download-slice-dialog";
 import { fitPanels, usePanelKey } from "./panels";
-import { PartControls } from "./part-controls";
-import { PlacementControls } from "./placement-controls";
+import { type PartControls, platePartControls } from "./part-controls";
 import { PlateCommands } from "./plate-commands";
 import { PlateViewport } from "./plate-viewport";
 import { platesFor } from "./plates";
@@ -19,7 +18,6 @@ import { SaveSliceDialog } from "./save-slice-dialog";
 import { plateLabel, serverPreviewStatus } from "./server-slice";
 import { slicedPlateTotals, sliceEstimates } from "./slice-estimates";
 import { ToolpathPreview } from "./toolpath-preview";
-import "./placement-overlay.css";
 import "./save-slice.css";
 
 export class PlateEditor {
@@ -67,12 +65,7 @@ export class PlateEditor {
     const plates = platesFor(model, ready);
     this.#plates = plates;
     this.#controls = new PlateCommands(this.host, model, plates.select, () => plates.selected?.id);
-    this.#parts = new PartControls(
-      this.host,
-      runtime,
-      model,
-      new PlacementControls(model.parts.placement, this.update),
-    );
+    this.#parts = platePartControls(this.host, runtime, model, this.update);
     this.#source = model.library?.saved ?? (runtime.apiBase("projects") ? model.deviceFile : undefined);
     plates.update = this.update;
     this.#unsubscribe = model.subscribe(() => {
@@ -110,7 +103,6 @@ export class PlateEditor {
   get preview() {
     return this.#serverPreview?.view;
   }
-
   updated(runtime: BrowserRuntime) {
     this.#controls?.updated();
     const workspace = this.host.querySelector<HTMLElement>(".slicer-page-workspace");
@@ -138,10 +130,14 @@ export class PlateEditor {
       return;
     }
     this.#viewport.escape(event);
-    if (!slice?.preview && this.#parts?.placement?.key(event)) return;
-    if (this.#plates) usePanelKey(this.host, this.#plates, event);
+    this.#plateKeys(event);
   }
 
+  #plateKeys(event: KeyboardEvent) {
+    const plates = this.#plates;
+    if (plates && !plates.server?.preview && this.#parts?.placement?.key(event)) return;
+    if (plates) usePanelKey(this.host, plates, event);
+  }
   #responsive = () => {
     if (!this.#plates) return;
     fitPanels(this.host, this.#plates, this.#small?.matches ?? false);

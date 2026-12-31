@@ -465,6 +465,29 @@ test("a preview placement moves the rendered occurrence and refuses stale or for
   }
 });
 
+test("selecting a slicing plan does not expire a placement session on unchanged geometry", async () => {
+  const open = new OpenModel("plates.3mf", await project(), () => new ModelPort());
+  try {
+    await open.opened;
+    const id = "plate2";
+    const scene = (await open.preview(id))?.result;
+    if (scene?.status !== "ready" || !scene.occurrences[0]) throw new Error("Missing placement scene");
+    const keys = new Set([partKey(scene.occurrences[0].part)]);
+    const session = open.parts.placement.begin(id, scene, keys);
+    if (!session) throw new Error("Missing placement session");
+    expect(open.plans.select(id, a)).toBe(true);
+    expect(session.current()).toBe(true);
+    expect(open.parts.placement.begin(id, scene, keys)).toBeDefined();
+    expect(session.commit({ type: "translate", deltaMm: [5, 0, 0] })).toBe(true);
+    expect(open.plans.read(id)?.selection).toEqual(a);
+    expect(open.command({ type: "undo" })).toBe(true);
+    expect(session.current()).toBe(false);
+    expect(open.parts.placement.begin(id, scene, keys)).toBeUndefined();
+  } finally {
+    open.close();
+  }
+});
+
 test("reopen replays the exact added Library source and keeps edited geometry out of old slice preparations", async () => {
   const original = new NativeBlob([
     "solid extra\nfacet normal 0 0 1\nouter loop\nvertex 30 2 3\nvertex 35 2 3\nvertex 30 8 3\nendloop\nendfacet\nendsolid extra",

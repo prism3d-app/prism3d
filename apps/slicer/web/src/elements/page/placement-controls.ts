@@ -12,12 +12,20 @@ import { composePlacement } from "../../placement/affine";
 import { partName } from "./part-dialogs";
 import { placementInspector } from "./placement-inspector";
 import { type PlacementAxis, PlacementState, selectionBounds } from "./placement-state";
+import "./placement-overlay.css";
 
 type Ready = { readonly plate: EditorPlateId; readonly scene: PlacementScene };
 const tools = ["select", "move", "rotate", "scale"] as const;
 type Tool = (typeof tools)[number];
 const labels: Record<Tool, string> = { select: "Select", move: "Move", rotate: "Rotate", scale: "Scale" };
 const nudgeKeys = { ArrowLeft: ["x", -1], ArrowRight: ["x", 1], ArrowDown: ["y", -1], ArrowUp: ["y", 1] } as const;
+
+function nudge(event: KeyboardEvent) {
+  if (event.ctrlKey || event.altKey || event.metaKey) return;
+  const target = event.target;
+  if (!(target instanceof Element) || !target.closest("viewport-view canvas,.slicer-page-part-select")) return;
+  return Object.hasOwn(nudgeKeys, event.key) ? nudgeKeys[event.key as keyof typeof nudgeKeys] : undefined;
+}
 
 export class PlacementControls {
   readonly #keys = new Set<string>();
@@ -155,18 +163,19 @@ export class PlacementControls {
       event.preventDefault();
       return true;
     }
-    if (!(event.target instanceof Element) || !event.target.closest("viewport-view canvas,.slicer-page-part-select"))
-      return false;
-    if (event.ctrlKey || event.altKey || event.metaKey) return false;
-    const nudge = nudgeKeys[event.key as keyof typeof nudgeKeys];
-    if (!nudge || this.#mode !== "move") return false;
-    const [axis, direction] = nudge;
+    return this.#mode === "move" && this.#nudge(event);
+  }
+
+  #nudge(event: KeyboardEvent) {
+    const direction = nudge(event);
+    if (!direction) return false;
+    const [axis, sign] = direction;
     const state = this.state;
     if (!state) return false;
     event.preventDefault();
     if (event.repeat) return true;
     const current = state.values[axis === "x" ? 0 : 1];
-    state.set(axis, current + direction * (event.shiftKey ? 10 : 1));
+    state.set(axis, current + sign * (event.shiftKey ? 10 : 1));
     return true;
   }
 

@@ -38,6 +38,10 @@ function display(value: number) {
   return String(Number(value.toPrecision(DISPLAY_SIGNIFICANT_DIGITS)));
 }
 
+function accepted(value: number, mode: PlacementInspectorView["mode"], shown: string) {
+  return Number.isFinite(value) && value !== Number(shown) && (mode !== "scale" || value > 0);
+}
+
 function editAxis(
   event: KeyboardEvent,
   mode: PlacementInspectorView["mode"],
@@ -55,8 +59,7 @@ function editAxis(
   event.preventDefault();
   const value = input.valueAsNumber;
   input.value = shown;
-  if (!Number.isFinite(value) || (mode === "scale" && value <= 0) || value === Number(shown)) return;
-  commit(value);
+  if (accepted(value, mode, shown)) commit(value);
 }
 
 function axisField(

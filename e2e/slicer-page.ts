@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import type { ViewportView } from "../shared/web/src/viewport/surface";
 
 // A faceted tetrahedron. No second CAD engine or test-only API is needed to make the input.
 const pyramid = `ISO-10303-21;
@@ -94,6 +95,20 @@ export async function checkPartHistory(page: Page) {
   });
   await expect(page.getByRole("list", { name: "Parts on plate 02" }).getByText(file, { exact: true })).toBeVisible();
   const undo = page.getByRole("button", { name: "Undo", exact: true });
+  await page.getByRole("button", { name: `Select ${file}`, exact: true }).press("Enter");
+  await page
+    .getByRole("group", { name: "Part placement" })
+    .getByRole("button", { name: "Move", exact: true })
+    .press("Enter");
+  const position = page.getByRole("spinbutton", { name: "X position (millimetres)" });
+  await position.fill("12.5");
+  await position.press("Enter");
+  const translation = () =>
+    page.locator("viewport-view").evaluate((view: ViewportView) => view.bodies[0]?.transform?.[3][0] ?? 0);
+  await expect.poll(translation).toBe(10);
+  await undo.press("Enter");
+  await expect.poll(translation).toBe(0);
+  await page.getByRole("button", { name: "Close placement inspector" }).press("Enter");
   await undo.press("Enter");
   await expect(page.getByText("Empty plate", { exact: true })).toBeVisible();
   await undo.press("Enter");

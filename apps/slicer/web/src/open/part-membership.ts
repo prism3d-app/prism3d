@@ -20,6 +20,10 @@ export function changedMembership({ excluded, added, placements }: PartMembershi
   return excluded.length > 0 || added.length > 0 || !!placements?.length;
 }
 
+export function samePartRows(before: PartMembership | undefined, after: PartMembership | undefined) {
+  return before?.excluded === after?.excluded && before?.added === after?.added;
+}
+
 interface PartPlate {
   readonly sourceNumber: number | null;
   readonly membership: PartMembership;

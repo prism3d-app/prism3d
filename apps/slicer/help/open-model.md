@@ -38,6 +38,12 @@ Choose **+ Part** to add models from your device or an exact Library revision to
 
 You can edit and review the new arrangement now. Server slicing isn’t available for a plate with part changes yet: Slicer won’t upload the original in place of your edited plate.
 
+## Move, rotate, or scale parts on a plate
+
+Select a part in the list or on the plate. Hold **Shift** while selecting to add or remove parts from the selection. Choose **Move**, **Rotate**, or **Scale**. Use the on-plate handles, or type a value in the inspector and press **Enter**. **Escape** discards an unconfirmed value or cancels a drag. In **Move**, the arrow keys move the selection by 1 mm when the plate or a part row has focus; hold **Shift** for 10 mm.
+
+Rotate and scale use the center of the whole selection. Scale shows both percentage and resulting dimensions; turn off **Uniform scale** to change one axis. **Reset** restores the placement from when you opened that Rotate or Scale tool. Each confirmed change is one **Undo** step, and changes do not touch the source file.
+
 ## Slice a plate on your server
 
 To choose which approved engines appear for browser slicing, see [Choose browser slicing engines](help:slicer.browser-engines). Server slicing is a separate choice.
