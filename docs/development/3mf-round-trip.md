@@ -440,6 +440,19 @@ invalidates a pending write (`stale`), and callers may cancel (`cancelled`).
 A running worker operation still holds the slot until its reply or worker
 termination; stale or cancelled output is not delivered as a file.
 
+### Preparing a Library save
+
+[`prepareLibrarySave`](../../apps/slicer/web/src/open/library-save.ts) is
+the browser's review boundary, not a Library write. It describes the
+whole-document transfer: a revision of the exact open Library 3MF, a new
+3MF derived from the exact Library STL, STEP or CAD revision, or a device
+copy that still needs an explicit project choice. It exposes a byte
+supplier only after required removals are approved, and checks the same
+document, login and source access again when the caller asks for the bytes.
+The next step is to connect that supplier to the approved confirmation
+screens and Projects' existing authorized writes and edit locks. No
+project creation, upload or change to the source is part of preparation.
+
 ### Adding and moving part occurrences
 
 Part commands identify a build occurrence by source ID, its original plate
