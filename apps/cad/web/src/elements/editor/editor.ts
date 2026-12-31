@@ -3,7 +3,8 @@ import { html, LitElement, nothing, type PropertyValues } from "lit";
 import type { OpenDesign } from "../../open/open-design";
 import type { PartKind } from "../../select/parts";
 import { BodyTree } from "./bodies";
-import { documentBar, editorTools } from "./document-bar";
+import { documentBar, editorTools, isPanelShortcut } from "./document-bar";
+import type { EngineComparison } from "./engine-comparison";
 import { CadExport } from "./export";
 import { CadExtrude } from "./extrude";
 import { FaceRepair } from "./face-repair";
@@ -20,26 +21,18 @@ import { SlowBuild } from "./slow-build";
 import { CadViewport } from "./viewport";
 import "./editor.css";
 
-const typing = "input, textarea, select, [contenteditable]";
-
-function isPanelShortcut({ key, shiftKey, ctrlKey, altKey, metaKey, repeat, target }: KeyboardEvent) {
-  if (key !== "H" || !shiftKey || ctrlKey || altKey || metaKey || repeat) return false;
-  return !(target instanceof Element && target.closest(typing));
-}
-
-/** The open design, with its panel beside it. */
 export class CadEditor extends LitElement {
   static override properties = {
     runtime: { attribute: false },
     design: { attribute: false },
+    engineComparison: { attribute: false },
     canSave: { attribute: false },
     hasPanel: { state: true },
   };
 
-  /** Defaults to the runtime installed by the release host. */
   declare runtime: BrowserRuntime | undefined;
   declare design: OpenDesign | undefined;
-  /** There is a Library that this person can save to. */
+  declare engineComparison: EngineComparison | undefined;
   declare canSave: boolean;
   declare hasPanel: boolean;
   #unwatch: (() => void) | undefined;
@@ -47,7 +40,10 @@ export class CadEditor extends LitElement {
   readonly #export = new CadExport(this);
   readonly #repair = new FaceRepair(this);
   readonly #inspection = new CadInspection(this);
-  readonly #measure = new CadMeasure(this, () => !this.#repair.phase && !this.#inspection.section);
+  readonly #measure = new CadMeasure(
+    this,
+    () => !this.showingEnginePreview && !this.#repair.phase && !this.#inspection.section,
+  );
   readonly #sketch: CadSketch = new CadSketch(this, () => !this.#extrude.active && this.#canModel());
   readonly #extrude: CadExtrude = new CadExtrude(
     this,
@@ -86,7 +82,7 @@ export class CadEditor extends LitElement {
   }
 
   get drawing() {
-    return this.#repair.drawing ?? this.design?.drawing;
+    return this.showingEnginePreview ? undefined : (this.#repair.drawing ?? this.design?.drawing);
   }
 
   get extruding() {
@@ -96,10 +92,13 @@ export class CadEditor extends LitElement {
     return this.#sketch.active;
   }
   get viewBodies() {
-    return this.#extrude.viewBodies(this.drawing?.bodies ?? []);
+    return this.#export.enginePreview ?? this.#extrude.viewBodies(this.drawing?.bodies ?? []);
+  }
+  get showingEnginePreview() {
+    return Boolean(this.#export.enginePreview);
   }
   #canModel() {
-    return !this.#repair.phase && !this.#inspection.section && !this.#measure.active;
+    return !this.showingEnginePreview && !this.#repair.phase && !this.#inspection.section && !this.#measure.active;
   }
 
   override connectedCallback() {
@@ -131,7 +130,6 @@ export class CadEditor extends LitElement {
     this.#hadFocus = this.contains(activeElement) && Boolean(activeElement?.closest(".cad-editor-messages"));
   }
 
-  /** The button that was used can be gone with its message. */
   protected override updated() {
     if (!this.#hadFocus || this.contains(this.ownerDocument.activeElement)) return;
     const [next] = [".cad-editor-messages button", ".cad-editor-app"].flatMap((selector) => [
@@ -148,7 +146,7 @@ export class CadEditor extends LitElement {
 
   #key = (event: KeyboardEvent) => {
     if (event.defaultPrevented) return;
-    if (this.#sketch.escape(event) || this.#extrude.escape(event)) {
+    if (this.#export.escape(event) || this.#sketch.escape(event) || this.#extrude.escape(event)) {
       event.preventDefault();
       return;
     }
@@ -161,13 +159,11 @@ export class CadEditor extends LitElement {
     this.hasPanel = !this.hasPanel;
   };
 
-  /** A tool can ask for a kind until it is finished or cancelled. */
   requestParts(kind?: PartKind) {
     this.design?.drawing.selection.request(kind);
     this.requestUpdate();
   }
 
-  /** The panel fades while the camera moves. */
   #motion = (event: Event) => {
     if (event instanceof CustomEvent) this.toggleAttribute("data-moving", event.detail === true);
   };

@@ -47,6 +47,16 @@ sh e2e/run-projects-standalone.sh --config owner.config.ts projects-cad-operatio
 python3 -m tools.e2e.sandbox composed cad-operation.spec.ts
 ```
 
+## CAD engine comparison controls
+
+The [isolated CAD browser scenario](../../e2e/apps/cad/compare-engines.browser.ts)
+mounts the released editor with an explicit fixture port and uses keyboard navigation to
+compare and keep the current design. Ordinary editor visits have no such port or menu item.
+The [editor owner tests](../../apps/cad/web/src/elements/editor/__tests__/compare-engines.test.ts)
+verify that the candidate drawing stays separate, and that cancellation, a changed source
+revision or a lost grant stops the comparison and restores the current scene. Installed-shell
+verification and qualified-provider comparison remain separate.
+
 ## Bare-host contract
 
 The [#550](https://github.com/prism3d-app/prism3d/issues/550) fixture's checks now use shipped publications:

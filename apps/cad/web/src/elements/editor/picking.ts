@@ -97,7 +97,7 @@ export class Picking implements ReactiveController {
 
   hostUpdated() {
     const view = this.host.querySelector<ViewportView>("viewport-view") ?? undefined;
-    if (this.host.extruding) {
+    if (this.host.extruding || this.host.showingEnginePreview) {
       if (view && this.#marked.view) {
         view.marks = NO_MARKS;
         this.#marked = {};

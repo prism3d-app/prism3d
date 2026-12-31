@@ -90,17 +90,23 @@ export class CadViewport implements ReactiveController {
       this.host.querySelector<HTMLElement>(".cad-editor-extrude-card") ??
       this.host.querySelector<HTMLElement>(".cad-editor-panel");
     const left = panel ? panel.offsetLeft + panel.offsetWidth : 0;
-    if (this.#view.insets.left !== left) this.#view.insets = { left };
+    const comparison = this.host.querySelector<HTMLElement>(".cad-editor-engines");
+    const right = comparison?.offsetWidth ?? 0;
+    if (this.#view.insets.left !== left || (this.#view.insets.right ?? 0) !== right) {
+      this.#view.insets = right ? { left, right } : { left };
+    }
   }
 
   #update(view: ViewportView, design: OpenDesign) {
     this.#insets();
     const { extruding, sketching } = this.host;
-    const modeling = extruding || sketching;
-    view.bodies = this.#sceneBodies(this.host.viewBodies, this.#sketches(design, modeling));
-    view.tools = modeling ? undefined : this.inspection.tools;
-    view.boxSelection = !modeling && !this.repair.phase && !this.measure.active;
-    view.partContext = !modeling && !this.repair.phase;
+    const preview = this.host.showingEnginePreview;
+    const temporary = extruding || sketching || preview;
+    const choosingParts = !temporary && !this.repair.phase;
+    view.bodies = this.#sceneBodies(this.host.viewBodies, this.#sketches(design, temporary));
+    view.tools = temporary ? undefined : this.inspection.tools;
+    view.boxSelection = choosingParts && !this.measure.active;
+    view.partContext = choosingParts;
     view.appearance = this.inspection.appearance;
     view.toolPanel = this.measure.panel;
     if (this.#needsFit(view, extruding)) this.#fit(view, design);
