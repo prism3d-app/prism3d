@@ -69,3 +69,13 @@ export async function openStep(page: Page) {
   await expect(parts.getByRole("listitem")).toHaveCount(1);
   return new URL(kernel.url()).pathname;
 }
+
+/** Used after opening a one-plate file in each packaged shell. */
+export async function checkPlateHistory(page: Page) {
+  await page.getByRole("button", { name: "Add plate" }).press("Enter");
+  await expect(page.getByRole("button", { name: "Plate 02", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("Empty plate", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
+  await expect(page.getByRole("button", { name: "Plate 02", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Parts on plate 01" }).getByRole("listitem")).toHaveCount(1);
+}

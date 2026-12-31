@@ -107,15 +107,19 @@ test("reordering the open document keeps the selected download; removing its pla
   await screen.findByRole("link", { name: "Download" });
   expect(model.command({ type: "reorder-plate", plate: "plate1", index: 1 })).toBe(true);
   await page.updateComplete;
-  expect(button("Plate 01 Housing").getAttribute("aria-pressed")).toBe("true");
+  expect(button("Plate 02 Housing").getAttribute("aria-pressed")).toBe("true");
+  expect(direct().getAttribute("href")).toBe(downloadUrl(address));
+  expect(model.command({ type: "rename-plate", plate: "plate1", name: "Case" })).toBe(true);
+  await page.updateComplete;
+  expect(button("Plate 02 Case").getAttribute("aria-pressed")).toBe("true");
   expect(direct().getAttribute("href")).toBe(downloadUrl(address));
 
   expect(model.command({ type: "remove-plate", plate: "plate1" })).toBe(true);
   await page.updateComplete;
-  expect(button("Plate 02 Lid").getAttribute("aria-pressed")).toBe("true");
+  expect(button("Plate 01 Lid").getAttribute("aria-pressed")).toBe("true");
   expect(model.command({ type: "undo" })).toBe(true);
   await page.updateComplete;
-  select("Plate 01 Housing");
+  select("Plate 02 Case");
   await page.updateComplete;
   expect(controller(fixture).completed("plate1")).toBeUndefined();
   expect(screen.queryByRole("link", { name: "Download" })).toBeNull();

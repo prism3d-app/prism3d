@@ -9,7 +9,7 @@ import { destinations, workspaceButton, workspaceLink } from "./shell-navigation
 import { expectLogin, expectUnauthorized } from "./sign-in";
 import { checkStandaloneTarget } from "./slice-target";
 import { openEarlierFromLibrary } from "./slicer-library";
-import { openStep } from "./slicer-page";
+import { checkPlateHistory, openStep } from "./slicer-page";
 import { checkBrowserEngineSettings } from "./slicer-settings";
 import { previewEarlierToolpath, previewFromDevice } from "./slicer-toolpath";
 
@@ -134,6 +134,7 @@ test("standalone Workspace uses verified identity, its own brand and Settings se
   await (await workspaceLink(nav, "Slicer")).click();
   await expect(page).toHaveURL("/workspace/slicer");
   await openStep(page);
+  await checkPlateHistory(page);
   await page.getByRole("button", { name: "Open…" }).click();
   await openImportHelp(page);
   await (await workspaceLink(nav, "Library")).click();

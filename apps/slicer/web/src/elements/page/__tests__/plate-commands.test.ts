@@ -1,0 +1,117 @@
+import { afterEach, expect, test } from "bun:test";
+import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
+import { ModelReader } from "../../../open/model-reader";
+import { offer, open, resetServerSlice } from "./server-slice-fixture";
+
+afterEach(resetServerSlice);
+
+const button = (name: string) => screen.getByRole("button", { name, exact: true });
+function menuFor(option: HTMLElement) {
+  const menu = option.nextElementSibling;
+  if (!(menu instanceof HTMLElement)) throw new Error("Missing plate menu");
+  return menu;
+}
+
+// Native top-layer behavior is covered in Chromium. Happy DOM only needs the events the controller consumes.
+function options(number: string) {
+  const option = button(`Plate ${number} actions`);
+  const menu = menuFor(option);
+  const set = (newState: string) => menu.dispatchEvent(Object.assign(new Event("beforetoggle"), { newState }));
+  Object.defineProperties(menu, {
+    showPopover: { value: () => set("open") },
+    hidePopover: { value: () => set("closed") },
+  });
+  return option;
+}
+
+function command(option: HTMLElement, name: string) {
+  return within(menuFor(option)).getByRole("menuitem", { name, exact: true, hidden: true });
+}
+
+test("add, rename and reorder use model history, not the clicked row's position", async () => {
+  const { page, runtime } = await open();
+  const reader = new ModelReader(runtime.openWork);
+  const model = reader.current;
+  if (!model) throw new Error("Missing open document");
+  expect(button("Undo").getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(button("Add plate"));
+  await page.updateComplete;
+  const menu = options("03");
+  expect(document.activeElement === menu).toBe(true);
+  expect(button("Plate 03").getAttribute("aria-pressed")).toBe("true");
+  const added = model.plates[2]?.id;
+  expect(added).toBeDefined();
+
+  fireEvent.click(menu);
+  expect(document.activeElement === command(menu, "Rename")).toBe(true);
+  fireEvent.keyDown(command(menu, "Rename"), { key: "End" });
+  expect(document.activeElement === command(menu, "Delete empty plate")).toBe(true);
+  fireEvent.keyDown(command(menu, "Delete empty plate"), { key: "ArrowUp" });
+  expect(document.activeElement === command(menu, "Move up")).toBe(true);
+  fireEvent.click(menu);
+  expect(menu.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(menu);
+  fireEvent.click(command(menu, "Rename"));
+  const dialog = screen.getByRole("dialog", { name: "Rename plate" });
+  const input = within(dialog).getByRole("textbox", { name: "Plate name" });
+  const form = input.closest("form");
+  if (!form) throw new Error("Missing rename form");
+  fireEvent.change(input, { target: { value: "   " } });
+  fireEvent.submit(form);
+  expect(dialog.isConnected).toBe(true);
+  fireEvent.change(input, { target: { value: " Spare " } });
+  fireEvent.submit(form);
+  await page.updateComplete;
+  expect(button("Plate 03 Spare").getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(menu);
+  fireEvent.click(command(menu, "Move up"));
+  await page.updateComplete;
+  expect(button("Plate 02 Spare").getAttribute("aria-pressed")).toBe("true");
+  expect(model.plates[1]?.id).toBe(added);
+  fireEvent.keyDown(button("Plate 02 Spare"), { key: "z", ctrlKey: true });
+  await page.updateComplete;
+  expect(model.plates[2]?.id).toBe(added);
+  fireEvent.keyDown(button("Plate 03 Spare"), { key: "Z", metaKey: true, shiftKey: true });
+  await page.updateComplete;
+  expect(model.plates[1]?.id).toBe(added);
+});
+
+test("removing an inactive plate never changes the selection, including when undo restores it", async () => {
+  const { page, runtime } = await open([offer], undefined, false, [
+    { number: 1, name: "Housing", items: 1, outside: 0 },
+    { number: 2, name: "Lid", items: 1, outside: 0 },
+  ]);
+  const model = new ModelReader(runtime.openWork).current;
+  if (!model) throw new Error("Missing open document");
+  const remove = options("02");
+  fireEvent.click(remove);
+  fireEvent.keyDown(command(remove, "Rename"), { key: "Escape" });
+  expect(remove.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(remove);
+  fireEvent.keyDown(command(remove, "Rename"), { key: "Tab" });
+  expect(remove.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(remove);
+  fireEvent.click(command(remove, "Delete"));
+  const dialog = screen.getByRole("dialog", { name: "Delete Lid?" });
+  fireEvent(dialog, new Event("cancel", { cancelable: true }));
+  expect(model.plates).toHaveLength(2);
+  expect(document.activeElement === remove).toBe(true);
+  fireEvent.click(remove);
+  fireEvent.click(command(remove, "Delete"));
+  fireEvent.click(button("Delete plate"));
+  await page.updateComplete;
+  expect(model.plates).toHaveLength(1);
+  expect(button("Plate 01 Housing").getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(button("Undo"));
+  await waitFor(() => expect(button("Plate 02 Lid").isConnected).toBe(true));
+  expect(button("Plate 01 Housing").getAttribute("aria-pressed")).toBe("true");
+
+  fireEvent.click(button("Add plate"));
+  await page.updateComplete;
+  const empty = options("03");
+  fireEvent.click(empty);
+  fireEvent.click(command(empty, "Delete empty plate"));
+  await page.updateComplete;
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(model.plates).toHaveLength(2);
+});

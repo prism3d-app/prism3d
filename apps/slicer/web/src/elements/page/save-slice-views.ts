@@ -8,6 +8,7 @@ import { plateLabel } from "./server-slice";
 
 export const libraryTitle = "Save sliced file";
 export type SaveSource = SavedRevision | File;
+export type DisplayPlate = (target: SliceSaveTarget) => number;
 
 const errors = new Map([
   ["not_found", "The slice or its project is no longer available. If the slice expired, slice again."],
@@ -29,17 +30,18 @@ export function saveScope(options: {
   readonly source: SaveSource;
   readonly selected: SliceSaveTarget;
   readonly available: readonly SliceSaveTarget[];
+  readonly display: DisplayPlate;
   readonly choose: (targets: readonly SliceSaveTarget[]) => void;
   readonly dismiss: () => void;
 }) {
-  const { source, selected, available, choose, dismiss } = options;
+  const { source, selected, available, choose, dismiss, display } = options;
   return html`
     <h2 class="slicer-page-save-title">${source instanceof File ? saveTitle : libraryTitle}</h2>
     <p class="slicer-page-caption">${saveSubject(source)}</p>
     <p>Choose which sliced files to save. Earlier revisions stay unchanged.</p>
     <ul class="slicer-page-save-destinations">
       <li><button type="button" class="slicer-page-save-row" autofocus @click=${() => choose([selected])}>
-        Save ${plateLabel(selected.number)} <span aria-hidden="true">›</span>
+        Save ${plateLabel(display(selected))} <span aria-hidden="true">›</span>
       </button></li>
       <li><button type="button" class="slicer-page-save-row" @click=${() => choose(available)}>
         Save all sliced plates <span aria-hidden="true">›</span>
@@ -50,7 +52,7 @@ export function saveScope(options: {
     </div>`;
 }
 
-function plateSummary({ number, version, server, profile }: SliceSaveTarget) {
+function plateSummary({ version, server, profile }: SliceSaveTarget, number: number) {
   const { model, nozzle_microns } = profile.target;
   const { process, filaments } = profile.settings.profiles;
   return html`
@@ -58,11 +60,16 @@ function plateSummary({ number, version, server, profile }: SliceSaveTarget) {
     <p class="slicer-page-caption">${model} · ${nozzle_microns / 1_000} mm<br>${process} · ${filaments.join(", ")}</p>`;
 }
 
-export function saveSummary(source: SaveSource, targets: readonly SliceSaveTarget[], project?: string) {
+export function saveSummary(
+  source: SaveSource,
+  targets: readonly SliceSaveTarget[],
+  display: DisplayPlate,
+  project?: string,
+) {
   return html`
     <h2 class="slicer-page-save-title">${source instanceof File ? saveTitle : libraryTitle}</h2>
     <p class="slicer-page-caption">${saveSubject(source, project)}</p>
-    ${targets.map(plateSummary)}
+    ${targets.map((target) => plateSummary(target, display(target)))}
     <p class="slicer-page-caption">The source and earlier slices stay unchanged.</p>`;
 }
 
@@ -75,6 +82,7 @@ export function saveFinished(
   page: Document,
   { project, revisions }: SavedSlice,
   targets: readonly SliceSaveTarget[],
+  display: DisplayPlate,
   device: boolean,
   dismiss: () => void,
 ) {
@@ -87,7 +95,7 @@ export function saveFinished(
       others.length > 0
         ? html`<ul class="slicer-page-save-destinations">${revisions.map(
             (revision, i) =>
-              html`<li>${openRevision(page, project, revision, `Open ${plateLabel(targets[i]?.number ?? i + 1)} in Library`)}</li>`,
+              html`<li>${openRevision(page, project, revision, `Open ${plateLabel(targets[i] ? display(targets[i]) : i + 1)} in Library`)}</li>`,
           )}</ul>`
         : nothing
     }

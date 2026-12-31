@@ -1,0 +1,87 @@
+slicer-page .slicer-page-plate-row {
+  position: relative;
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  border-radius: var(--radius-lg);
+}
+
+slicer-page .slicer-page-plate-row:has([aria-pressed="true"]) {
+  background: var(--sunken);
+}
+
+slicer-page .slicer-page-plate-more {
+  margin-inline-end: var(--space-4);
+  min-width: var(--space-32);
+}
+
+slicer-page .slicer-page-add-plate {
+  align-self: start;
+}
+
+slicer-page .slicer-page-empty-plate {
+  grid-area: 1 / 2;
+  justify-self: center;
+  align-self: start;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body-strong);
+}
+
+slicer-page .slicer-page-plate-menu {
+  position: fixed;
+  inset: min(var(--plate-menu-top), max(0px, calc(100dvh - 13rem))) auto auto
+    min(var(--plate-menu-left), calc(100vw - 12rem));
+  margin: 0;
+  min-width: 11rem;
+  padding: var(--space-8);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body);
+}
+
+slicer-page .slicer-page-plate-menu:popover-open {
+  display: grid;
+}
+
+slicer-page .slicer-page-plate-menu-item {
+  padding: var(--space-8);
+  text-align: start;
+}
+
+slicer-page .slicer-page-plate-menu-item:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--sunken);
+}
+
+slicer-page .slicer-page-plate-menu-item[data-danger]:not(:disabled) {
+  color: var(--danger);
+}
+
+slicer-page .slicer-page-plate-dialog {
+  box-sizing: border-box;
+  width: min(22rem, calc(100% - var(--space-32)));
+  padding: var(--space-16);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  color: var(--ink);
+  background: var(--surface);
+}
+
+slicer-page .slicer-page-plate-dialog[open],
+slicer-page .slicer-page-plate-form,
+slicer-page .slicer-page-plate-input {
+  display: grid;
+  gap: var(--space-8);
+}
+
+slicer-page .slicer-page-plate-dialog-actions,
+slicer-page .slicer-page-plate-history {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+}
