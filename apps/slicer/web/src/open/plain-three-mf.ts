@@ -1,5 +1,6 @@
 import { Archive } from "@prism3d/shared/archive";
 import { type QualifiedTag, xmlReader } from "@prism3d/shared/model-xml";
+import { EDITABLE_KEY } from "../import/editable-manifest";
 import type { Project } from "../import/plates";
 import { bedPath, membersPath, plainPlateLayout } from "./plain-plate-layout";
 import { PREPARED_3MF_BYTES } from "./prepared-plate";
@@ -61,6 +62,7 @@ function geometryParts(project: Project) {
     (name) =>
       name === model ||
       packagingParts.has(name) ||
+      (name === EDITABLE_KEY && project.editable !== undefined) ||
       layoutParts.includes(name) ||
       /^metadata\/thumbnail\.(png|jpe?g)$/.test(name),
   );

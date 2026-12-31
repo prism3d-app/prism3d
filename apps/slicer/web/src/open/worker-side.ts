@@ -1,6 +1,6 @@
 import { ArchiveError } from "@prism3d/shared/archive";
 import type { PrintVolume } from "../physical-target/catalog";
-import type { EditorPlateId } from "./editor-document";
+import type { DocumentSnapshot, EditorPlateId } from "./editor-document";
 import { label, notice, PAGE, summary } from "./model-summary";
 import type { PartMembership, PartRef } from "./part-membership";
 import { projectParts } from "./part-projection";
@@ -14,6 +14,7 @@ import { type Model, type Refused, readModel } from "./read-model";
 import { type Occurrence, PartSource, plateOrigin } from "./source-parts";
 import { type LoadedParts, type LoadParts, StagedParts } from "./staged-parts";
 import { projectVolume, unverifiedFit, type VolumeFit } from "./volume-projection";
+import { type WriteDocument, type WriteResult, writeEditable } from "./write-editable";
 
 export type { LoadedParts } from "./staged-parts";
 
@@ -49,6 +50,7 @@ export type ToWorker =
       readonly plan: Projection;
     }
   | { readonly type: "prepare-plate"; readonly id: number; readonly plate: number }
+  | ({ readonly type: "write-editable"; readonly id: number } & WriteDocument)
   | { readonly type: "warnings"; readonly id: number; readonly offset: number };
 
 interface Plate {
@@ -78,6 +80,7 @@ export type Opened =
       readonly plates: readonly Plate[];
       readonly warnings: number;
       readonly notes: number;
+      readonly document?: DocumentSnapshot;
     };
 export type FromWorker =
   | { readonly type: "opened"; readonly result: Opened }
@@ -88,6 +91,7 @@ export type FromWorker =
   | { readonly type: "fit"; readonly id: number; readonly result: VolumeFit }
   | { readonly type: "prepare-plate"; readonly id: number; readonly result: PreparedPlate }
   | { readonly type: "snapshot"; readonly id: number; readonly result: Input | Issue }
+  | { readonly type: "write-editable"; readonly id: number; readonly result: WriteResult }
   | { readonly type: "warnings"; readonly id: number; readonly rows: readonly Notice[] };
 
 function prepare(model: Model, file: Blob, plate: number): PreparedPlate | Promise<PreparedPlate> {
@@ -133,6 +137,9 @@ export class WorkerSide {
     }
     if (type === "preview") return this.#preview(primary, message);
     if (type === "fit") return this.send({ type, id, result: this.#fit(primary, message) });
+    if (type === "write-editable") {
+      return this.send({ type, id, result: await writeEditable(primary, (source) => this.#source(source), message) });
+    }
     if (type === "prepare-plate" || type === "snapshot") return this.#prepare(model, file, message);
     const { offset } = message;
     if (type === "items") return this.send({ type, id, rows: this.#items(primary, message) });
