@@ -1,0 +1,215 @@
+import { afterEach, expect, test } from "bun:test";
+import { Blob as NativeBlob } from "node:buffer";
+import { writeArchive } from "@prism3d/shared/archive";
+import type { SavedRevision } from "@prism3d/shared/library";
+import { BrowserRuntime } from "@prism3d/shared/runtime";
+import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
+import { LitElement, render } from "lit";
+import { currentLibraryRevision } from "../../../open/library-save";
+import { OpenModel } from "../../../open/open-model";
+import { LibraryRevisionDialog } from "../save-library-dialog";
+
+const from: SavedRevision = {
+  projectId: "project",
+  projectTitle: "Fixtures",
+  fileId: "file",
+  revisionId: "older",
+  revision: 2,
+  fileName: "Bracket.3mf",
+};
+const saved = { ...from, revision: 3, revisionId: "saved" };
+const button = "Save revision";
+const title = "Save a new revision?";
+
+class SaveForm extends LitElement {
+  declare from: SavedRevision;
+  declare lockSession: string;
+  declare give: () => Promise<Blob | undefined>;
+  readonly handed = Promise.withResolvers<Blob | undefined>();
+
+  async save() {
+    this.handed.resolve(await this.give());
+  }
+
+  cancel() {
+    this.dispatchEvent(new Event("projects-save-cancel"));
+  }
+
+  complete(file: Blob) {
+    this.dispatchEvent(new CustomEvent("projects-file-saved", { detail: { ...saved, file } }));
+  }
+}
+
+customElements.define("slicer-test-save-form", SaveForm);
+
+async function source(sidecar?: string) {
+  const text = new TextEncoder();
+  const model = `<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" unit="millimeter">
+    <resources><object id="1" type="model"><mesh><vertices>
+      <vertex x="0" y="0" z="0"/><vertex x="4" y="0" z="0"/><vertex x="0" y="5" z="0"/>
+    </vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources>
+    <build><item objectid="1"/></build></model>`;
+  const entries = new Map([
+    [
+      "[Content_Types].xml",
+      text.encode(`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+      <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>`),
+    ],
+    [
+      "_rels/.rels",
+      text.encode(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+      <Relationship Id="model" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"
+        Target="/3D/3dmodel.model"/></Relationships>`),
+    ],
+    ["3D/3dmodel.model", text.encode(model)],
+  ]);
+  if (sidecar) entries.set(sidecar, text.encode("G1 X3"));
+  return new NativeBlob([await (await writeArchive(entries)).arrayBuffer()]);
+}
+
+interface Options {
+  readonly sidecar?: string;
+  readonly lease?: () => Promise<Response>;
+  readonly place?: () => Promise<HTMLElement>;
+  readonly device?: boolean;
+}
+
+const cleanup: (() => void)[] = [];
+afterEach(() => {
+  for (const close of cleanup.splice(0)) close();
+});
+
+async function setup(options: Options = {}) {
+  const host = document.createElement("div");
+  const toolbar = document.createElement("header");
+  host.append(toolbar);
+  document.body.append(host);
+  const dialog = new LibraryRevisionDialog(host);
+  const form = new SaveForm();
+  const file = await source(options.sidecar);
+  const locks: string[] = [];
+  const runtime = new BrowserRuntime({
+    installed: [{ id: "projects", apiBase: "/api/projects/" }],
+    placeElement: options.place ?? (async () => form),
+    fetch: async (_url, { method }) => {
+      if (method === "PUT") {
+        locks.push(method);
+        return options.lease?.() ?? new Response(null, { status: 204 });
+      }
+      if (method === "DELETE") {
+        locks.push(method);
+        return new Response(null, { status: 204 });
+      }
+      // Use a native Blob so Bun's real model worker can clone it.
+      return Object.assign(new Response(), { blob: async () => file });
+    },
+  });
+  runtime.setSession({ epoch: 1, access: { role: "user", profile: "fixture", version: 1, printer_ids: null } });
+  const model = new OpenModel(
+    from.fileName,
+    options.device ? file : { runtime, session: runtime.session, saved: from },
+  );
+  cleanup.push(() => {
+    dialog.close();
+    model.close();
+    host.remove();
+  });
+  const show = () => render(dialog.action(runtime, model), toolbar);
+  model.subscribe(show);
+  expect(await model.opened).toMatchObject({ status: "ready" });
+  show();
+  const action = () => {
+    model.command({ type: "insert-plate", index: 0 });
+    const opener = within(toolbar).getByRole("button", { name: button });
+    fireEvent.click(opener);
+    return opener;
+  };
+  const review = () => screen.getByRole("dialog", { name: title });
+  const confirm = async () => {
+    const current = review();
+    fireEvent.click(await within(current).findByRole("button", { name: button }));
+    return current;
+  };
+  return { model, form, dialog, runtime, toolbar, locks, action, review, confirm };
+}
+
+test("approval hands the reviewed copy and file lease to Projects, then checkpoints its receipt", async () => {
+  const { model, form, runtime, toolbar, locks, action, review, confirm } = await setup({
+    sidecar: "Metadata/plate_1.gcode",
+  });
+  expect(within(toolbar).getByRole("button", { name: button })).toHaveProperty("disabled", true);
+  action();
+  await within(review()).findByText(/Previously sliced toolpath/);
+  expect(locks).toEqual([]);
+  await confirm();
+  const bytes = await form.handed.promise;
+  if (!bytes) throw new Error("The published form received no reviewed data");
+  expect(form.from).toEqual(from);
+  expect(form.lockSession).toEqual(expect.any(String));
+  expect(locks).toEqual(["PUT"]);
+  form.complete(bytes);
+  await waitFor(() => expect(locks).toEqual(["PUT", "DELETE"]));
+  expect(screen.queryByRole("dialog", { name: title })).toBeNull();
+  expect(currentLibraryRevision(model, runtime)).toEqual(saved);
+  expect(model.history.discard).toBe(false);
+  expect(within(toolbar).getByRole("status").textContent?.trim()).toBe("Saved to Library");
+});
+
+test("a device 3MF cannot accidentally start the revision form", async () => {
+  const { toolbar, locks } = await setup({ device: true });
+  expect(within(toolbar).queryByRole("button", { name: button })).toBeNull();
+  expect(locks).toEqual([]);
+});
+
+test("unrecognized content has no confirm button and Cancel returns focus", async () => {
+  const { action, review, locks } = await setup({ sidecar: "Metadata/opaque.bin" });
+  const opener = action();
+  const current = review();
+  await within(current).findByText(/opaque\.bin/);
+  expect(within(current).queryByRole("button", { name: button })).toBeNull();
+  fireEvent(current, new Event("cancel", { cancelable: true }));
+  expect(current.isConnected).toBe(false);
+  expect(document.activeElement).toBe(opener);
+  expect(locks).toEqual([]);
+});
+
+test("a blocked lease or unavailable Projects form keeps the draft and exits without upload", async () => {
+  for (const options of [
+    { lease: async () => new Response(null, { status: 409 }) },
+    {
+      place: async () => {
+        throw new Error("Element failed to load");
+      },
+    },
+  ]) {
+    const { model, action, confirm } = await setup(options);
+    action();
+    const current = await confirm();
+    fireEvent.click(await within(current).findByRole("button", { name: "Keep editing" }));
+    expect(model.history.discard).toBe(true);
+    expect(current.isConnected).toBe(false);
+  }
+});
+
+test("cancel on the published form releases the acquired lease without accepting a receipt", async () => {
+  const { model, action, confirm, locks, form } = await setup();
+  action();
+  const current = await confirm();
+  await form.handed.promise;
+  fireEvent(current, new Event("cancel", { cancelable: true }));
+  await waitFor(() => expect(locks).toEqual(["PUT", "DELETE"]));
+  expect(model.history.discard).toBe(true);
+});
+
+test("a late lease is released when the editor has already left review", async () => {
+  const lease = Promise.withResolvers<Response>();
+  const { action, confirm, dialog, locks } = await setup({ lease: () => lease.promise });
+  action();
+  const current = await confirm();
+  await waitFor(() => expect(locks).toEqual(["PUT"]));
+  fireEvent(current, new Event("cancel", { cancelable: true }));
+  expect(current.isConnected).toBe(true);
+  dialog.close();
+  lease.resolve(new Response(null, { status: 204 }));
+  await waitFor(() => expect(locks).toEqual(["PUT", "DELETE"]));
+});
