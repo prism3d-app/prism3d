@@ -56,7 +56,7 @@ export class DesignCommands {
     const current = () => {
       const shown = this.site.shown();
       const worker = this.site.worker();
-      return worker && !worker.isChanging && !shown.isBuilding && shown.view?.number === seen && !shown.stopped;
+      return !!worker && !worker.isChanging && !shown.isBuilding && shown.view?.number === seen && !shown.stopped;
     };
     return this.#readDrawing(seen, current, (worker) => worker.previewSolid(seen, request));
   }
