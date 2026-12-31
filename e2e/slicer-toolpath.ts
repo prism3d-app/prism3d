@@ -27,6 +27,7 @@ export async function previewFromDevice(page: Page, tablet: boolean) {
     const preview = page.getByRole("region", { name: "Toolpath preview" });
     const results = page.getByRole("complementary", { name: "Results" });
     await expect(preview.getByRole("button", { name: "Filament", exact: true })).toHaveCount(0);
+    await expect(preview.getByRole("button", { name: "Speed", exact: true })).toHaveCount(0);
     if (tablet) {
       await expect(results).toHaveCount(0);
       await page.getByRole("button", { name: "Results", exact: true }).press("Enter");
@@ -49,7 +50,7 @@ export async function previewFromDevice(page: Page, tablet: boolean) {
   }
 }
 
-// An original two-layer fixture. The separate, purple upper stroke is visible from above.
+// An original two-layer fixture with no feed for the first deposit. The separate, purple upper stroke is visible from above.
 export function framePath(right = 40) {
   return `G21
 G90
@@ -57,7 +58,7 @@ M83
 G0 X10 Y10 Z0.2
 ;TYPE:Outer wall
 G1 X${right} E1
-G1 Y40 E1
+G1 Y40 E1 F1800
 G1 X10 E1
 G1 Y10 E1
 G0 Z0.4
@@ -91,7 +92,7 @@ async function chooseEarlier(page: Page) {
   await chooser.getByRole("button", { name: /Frame\.gcode Sliced file · Revision 1 · Preview only/ }).click();
 }
 
-async function pathColors(canvas: Locator) {
+export async function pathColors(canvas: Locator) {
   await canvas.evaluate(
     () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
   );
@@ -106,18 +107,24 @@ async function pathColors(canvas: Locator) {
     const channel = (offset: number) => data[offset] ?? 0;
     // A one-pixel filament line can land between rows and be blended with the dark stage.
     const isBlue = (r: number, g: number, b: number) => r < 65 && g > r + 18 && b > g + 17;
+    const isOrange = (r: number, g: number, b: number) => r > 140 && r > g + 30 && g > b + 25;
+    const isPurple = (r: number, g: number, b: number) => b > 140 && b > g + 30 && r > g + 20;
+    // Test the hue as well as the intensity: a half-covered gold pixel on the dark stage is not bright yellow.
+    const isGold = (r: number, g: number, b: number) => r > 90 && r > g + 5 && r - g < (g - b) * 0.6 && g > b + 24;
     let orange = 0;
     let purple = 0;
     let blue = 0;
+    let gold = 0;
     for (let i = 0; i < data.length; i += 4) {
       const r = channel(i);
       const g = channel(i + 1);
       const b = channel(i + 2);
-      if (r > 140 && r > g + 30 && g > b + 25) orange++;
-      if (b > 140 && b > g + 30 && r > g + 20) purple++;
-      if (isBlue(r, g, b)) blue++;
+      orange += Number(isOrange(r, g, b));
+      purple += Number(isPurple(r, g, b));
+      blue += Number(isBlue(r, g, b));
+      gold += Number(isGold(r, g, b));
     }
-    return { orange, purple, blue };
+    return { orange, purple, blue, gold };
   }, screenshot.toString("base64"));
 }
 

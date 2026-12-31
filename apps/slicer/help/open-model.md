@@ -70,7 +70,9 @@ Use the **First layer** and **Last layer** handles to show just the layers betwe
 
 In **Results → Line type**, clear a checkbox to hide that type of line. Select **Show all** to restore all line types at the current layer. These controls only change what you see; **Download** still retrieves the original file.
 
-When a supported file identifies two filaments for every deposited move, choose **Color by → Filament** to see where each one is used. **Results** shows the filament color key. The colors identify filaments in the file, not actual spool colors, material, or inventory. Switching back to **Line type** keeps your layer range, move, filters, and camera. If the file doesn't identify two filaments reliably, the preview stays in **Line type**.
+When a supported file identifies two filaments for every deposited move, choose **Color by → Filament** to see where each one is used. **Results** shows the filament color key. The colors identify filaments in the file, not actual spool colors, material, or inventory. **Filament** is not offered when the file doesn't identify two filaments reliably.
+
+Choose **Color by → Speed** when a supported text G-code file supplies a reliable feed for every deposited move. **Results** shows up to five color bands in mm/s for the whole file, or one value if the commanded feed is constant. These are the speeds commanded by the file, not speeds measured at the printer or an estimate of print time. Travel keeps its own color. Changing color modes keeps your layer range, move, filters, and camera; filtering and stepping don't change the speed bands.
 
 Previewing does not start a print, connect to a printer or change the file. For a Library revision, **Download** retrieves the original when you still have access. A device file is already on your computer, so there's no download or save action. If 3D is unavailable, you can still read the layer information.
 

@@ -10,6 +10,16 @@ export const TOOLPATH_TRAVEL_SEGMENTS = 25_000;
 export const FILAMENT_IDS = [0, 1] as const;
 export type FilamentId = (typeof FILAMENT_IDS)[number];
 
+export const SPEED_SLOTS = [0, 1, 2, 3, 4] as const;
+export type SpeedSlot = (typeof SPEED_SLOTS)[number];
+
+export interface SpeedBand {
+  readonly slot: SpeedSlot;
+  /** Actual commanded-feed extremes in mm/s among deposits assigned to this swatch. */
+  readonly low: number;
+  readonly high: number;
+}
+
 export const PURPOSES = ["outer", "inner", "sparse", "solid", "top", "bottom", "support", "other"] as const;
 export type Purpose = (typeof PURPOSES)[number];
 
@@ -43,6 +53,8 @@ export interface DrawLines {
   readonly purpose: Purpose;
   /** Present on every batch only when two filaments are reliably attributed. */
   readonly filament?: FilamentId;
+  /** Present on every batch only when all deposits have reliable commanded feed. */
+  readonly speedSlot?: SpeedSlot;
   /** Two XYZ positions per segment, in deposition order within the batch. */
   readonly points: Float32Array<ArrayBuffer>;
   /** Number of segments to draw at each layer, including earlier layers. */
@@ -64,6 +76,7 @@ export interface Toolpath {
   readonly heights: Float64Array<ArrayBuffer>;
   readonly lines: readonly DrawLines[];
   readonly travel: Travel;
+  readonly speedBands: readonly SpeedBand[] | null;
 }
 
 export type ToolpathFailure =

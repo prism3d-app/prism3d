@@ -1,8 +1,10 @@
 import { commandText, readBlock } from "./block";
-import { filamentLines } from "./filament-lines";
+import { CommandedFeeds } from "./commanded-feeds";
 import {
+  FILAMENT_IDS,
   linePurpose,
   type Purpose,
+  SPEED_SLOTS,
   TOOLPATH_BYTES,
   TOOLPATH_LINE_BYTES,
   TOOLPATH_LINES,
@@ -11,11 +13,15 @@ import {
 import { ManualFilaments } from "./manual-filaments";
 import { Motion, type Segment } from "./motion";
 import { OrcaU1Plan, type ReadLine } from "./orca-u1";
+import { partitionLines } from "./partition-lines";
 import { Paths } from "./paths";
+import { speedBands } from "./speed-bands";
 
 const LF = 10;
 const CR = 13;
 const TAB = 9;
+const filamentGroups = FILAMENT_IDS.map((filament) => ({ filament }));
+const speedGroups = SPEED_SLOTS.map((speedSlot) => ({ speedSlot }));
 
 function decode(decoder: TextDecoder, bytes: Uint8Array, first: boolean) {
   if (bytes.at(-1) === CR) bytes = bytes.subarray(0, -1);
@@ -33,10 +39,12 @@ class Reader {
   readonly paths = new Paths();
   readonly #motion = new Motion();
   readonly #filaments;
+  readonly #feeds;
   #purpose: Purpose = "other";
 
   constructor(source: ToolpathSource) {
     this.#filaments = source === "file" ? new ManualFilaments() : undefined;
+    this.#feeds = source === "file" ? new CommandedFeeds() : undefined;
   }
 
   line(text: string) {
@@ -50,7 +58,9 @@ class Reader {
     const block = readBlock(code);
     if (typeof block === "string") return block;
     const move = this.#motion.accept(block);
-    if (!move || typeof move === "string") return move;
+    if (typeof move === "string") return move;
+    this.#feeds?.observe(block);
+    if (!move) return;
     if (!("kind" in move)) return this.#deposit(move);
     if (move.kind === "travel") this.paths.travel(move.segment);
     else this.paths.breakTravel();
@@ -59,7 +69,10 @@ class Reader {
 
   #deposit(move: Segment) {
     const status = this.paths.add(move, this.#purpose);
-    if (!status) this.#filaments?.deposit();
+    if (!status) {
+      this.#filaments?.deposit();
+      this.#feeds?.deposit();
+    }
     return status;
   }
 
@@ -67,7 +80,12 @@ class Reader {
     const path = this.paths.finish();
     if (!path) return;
     const ids = this.#filaments?.finish();
-    return ids ? { ...path, lines: filamentLines(path.lines, ids) } : path;
+    const rates = this.#feeds?.finish();
+    const speed = rates ? speedBands(rates) : null;
+    let lines = path.lines;
+    if (ids) lines = partitionLines(lines, ids, filamentGroups);
+    if (speed) lines = partitionLines(lines, speed.slots, speedGroups);
+    return { ...path, lines, speedBands: speed?.bands ?? null };
   }
 }
 

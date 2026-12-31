@@ -2,6 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { strToU8, zipSync } from "fflate";
 import type { ViewportView } from "../../../shared/web/src/viewport/surface";
 import { openStep } from "../../slicer-page";
+import { previewDeviceSpeed } from "../../slicer-speed";
 import { framePath, previewDeviceFilaments, previewFromDevice } from "../../slicer-toolpath";
 import { userSession } from "../session";
 import { leavePage, openPage, watchVisits } from "../visits";
@@ -269,6 +270,12 @@ test("device G-code switches filament colors with the keyboard and resets on rep
   await previewDeviceFilaments(page, info);
   await page.getByRole("button", { name: "Open…", exact: true }).press("Enter");
   await previewFromDevice(page, false);
+});
+
+test("device G-code colors commanded feed with the keyboard and shows a single swatch for constant feed", async ({
+  page,
+}, info) => {
+  await previewDeviceSpeed(page, info);
 });
 
 test("Back to files stops a device toolpath whose worker has not loaded", async ({ page }) => {

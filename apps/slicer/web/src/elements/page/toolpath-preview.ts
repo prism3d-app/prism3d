@@ -2,7 +2,7 @@ import { bodyId, fitsScene, type ViewBody } from "@prism3d/shared/viewport";
 import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, nothing, type TemplateResult } from "lit";
 import { live } from "lit/directives/live.js";
-import type { DrawLines, FilamentId, Toolpath, Travel } from "../../toolpath/format";
+import type { DrawLines, FilamentId, SpeedSlot, Toolpath, Travel } from "../../toolpath/format";
 import { countThrough, layerEnd, prefixThrough } from "../../toolpath/move-order";
 import { LayerRange } from "./layer-range";
 import {
@@ -12,12 +12,15 @@ import {
   filamentKey,
   type LineType,
   lineColors,
+  speedKey,
   swatch,
 } from "./toolpath-colors";
 import "./toolpath.css";
 
-function drawBody(purpose: LineType, points: Float32Array, filament?: FilamentId): ViewBody {
-  const key = filament === undefined ? purpose : `${purpose}:${filament}`;
+function drawBody(purpose: LineType, points: Float32Array, filament?: FilamentId, speedSlot?: SpeedSlot): ViewBody {
+  const key = [purpose, filament, speedSlot === undefined ? undefined : `speed${speedSlot}`]
+    .filter((part) => part !== undefined)
+    .join(":");
   return { id: bodyId(`path:${key}`), geometry: { points, lines: true }, color: lineColors[purpose][1] };
 }
 
@@ -47,7 +50,8 @@ export class ToolpathPreview {
   readonly #types: readonly LineType[];
   readonly #hidden = new Set<LineType>();
   readonly #layers;
-  #colorMode: ColorMode | undefined;
+  readonly #colorModes: ColorMode[] = ["Line type"];
+  #colorMode: ColorMode = "Line type";
   #move: number | null = null;
   #view: ViewportView | undefined;
   #failed = false;
@@ -62,8 +66,12 @@ export class ToolpathPreview {
       readonly showPlates?: boolean;
     } = {},
   ) {
-    this.#batches = path.lines.map((line) => ({ line, body: drawBody(line.purpose, line.points, line.filament) }));
-    this.#colorMode = path.lines.some(({ filament }) => filament !== undefined) ? "Line type" : undefined;
+    this.#batches = path.lines.map((line) => ({
+      line,
+      body: drawBody(line.purpose, line.points, line.filament, line.speedSlot),
+    }));
+    if (path.speedBands) this.#colorModes.push("Speed");
+    if (path.lines.some(({ filament }) => filament !== undefined)) this.#colorModes.push("Filament");
     this.#travel = travelBatch(
       path.travel,
       this.#batches.map(({ body }) => body),
@@ -155,12 +163,18 @@ export class ToolpathPreview {
     update();
   }
 
+  #colorKey() {
+    if (this.#colorMode === "Filament") return filamentKey();
+    if (this.#colorMode === "Speed" && this.path.speedBands) return speedKey(this.path.speedBands);
+    return nothing;
+  }
+
   #legend(update: () => void) {
     return html`<aside class="slicer-page-path-results" aria-label="Results">
       <h2 class="slicer-page-path-heading">Preview only</h2>
       ${this.options.details ? html`<p>Model toolpath, not a printer simulation.</p>${this.options.details}` : nothing}
       ${this.path.travel && !this.#travel ? html`<p>Travel omitted: exceeds preview limits.</p>` : nothing}
-      ${this.#colorMode === "Filament" ? filamentKey() : nothing}
+      ${this.#colorKey()}
       <div role="group" aria-label="Line type">
         <div class="slicer-page-path-key-header">
           <span aria-hidden="true">Line type</span>
@@ -175,7 +189,7 @@ export class ToolpathPreview {
           return html`<li class="slicer-page-path-type">
             <label class="checkbox"><input type="checkbox" .checked=${live(!this.#hidden.has(purpose))}
               @change=${() => this.#toggle(purpose, update)} />${label}</label>
-            ${this.#colorMode !== "Filament" || purpose === "travel" ? swatch(color) : nothing}
+            ${this.#colorMode === "Line type" || purpose === "travel" ? swatch(color) : nothing}
           </li>`;
         })}</ul>
       </div>
@@ -194,7 +208,7 @@ export class ToolpathPreview {
               })
             : nothing
         }
-        ${colorTools(this.#colorMode, (mode) => {
+        ${colorTools(this.#colorModes, this.#colorMode, (mode) => {
           this.#colorMode = mode;
           this.#drawSelection();
           update();
