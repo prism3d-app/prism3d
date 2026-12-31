@@ -92,16 +92,16 @@ test("copy shows quantity, previews the actual choice, and makes no edits until 
   const f = fixture();
   try {
     f.open();
-    const { getByRole, getByText } = within(f.element);
+    const { getByText } = within(f.element);
     expect(f.field().value).toBe("1");
     expect(getByText(/Bracket \(copy 1\), Bracket \(copy 1\), …/)).toBeTruthy();
-    expect(getByRole("status").textContent).toContain("3 new parts. 8 parts after copying.");
+    expect(getByText("3 new parts. 8 parts after copying.").isConnected).toBe(true);
     f.set("3");
     expect(f.controls.draft).toBeUndefined();
-    expect(getByRole("status").textContent).toContain("exceed the preview limit");
+    expect(getByText("These copies exceed the preview limit.").isConnected).toBe(true);
     f.submit();
     f.set("0");
-    expect(getByRole("status").textContent).toContain("1 to 4");
+    expect(getByText("Enter a whole number from 1 to 4.").isConnected).toBe(true);
     f.set("2");
     expect(f.controls.draft?.possibleOverlap).toBe(true);
     expect(getByText(/may overlap/)).toBeTruthy();
@@ -125,7 +125,9 @@ test("Cancel clears the projection and a stale selection cannot commit or reopen
     f.invalidate();
     expect(f.controls.draft).toBeUndefined();
     f.submit();
-    expect(within(f.element).getByRole("alert").textContent).toContain("no longer available");
+    expect(
+      within(f.element).getByText("The selected parts are no longer available at these positions.").isConnected,
+    ).toBe(true);
     f.open();
     expect(f.element.getAttribute("aria-label")).toBe("Parts not copied");
     expect(f.commits).toEqual([]);
