@@ -5,7 +5,6 @@ import { appPath, isIngress } from "../app-path";
 import { Prism3dFrame, type Product } from "../frame/frame";
 import { type FailureStatus, trackAccess } from "../release-access";
 import { readReleaseManifest } from "../release-manifest";
-import { showAccessFailure } from "./access-failure";
 import { placePublished, releaseRuntime } from "./document";
 import { LastPages, whenMissing } from "./last-pages";
 import { ShellNotice } from "./notice";
@@ -69,7 +68,7 @@ class ReleaseShell {
     document.addEventListener("click", this.#follow, { signal });
     window.addEventListener("popstate", this.#return, { signal });
     window.addEventListener("filament:navigate", this.#select, { signal });
-    window.addEventListener(accessEnding, this.#forget, { signal });
+    window.addEventListener(accessEnding, this.#leavingAccess, { signal });
   }
 
   dispose() {
@@ -164,15 +163,13 @@ class ReleaseShell {
 
   #failed(status: FailureStatus, retry: () => void, runtime: BrowserRuntime) {
     const ingress = isIngress();
-    if (status !== 503) this.#forget();
-    else {
+    if (status === 401 && !ingress) return; // The navigation already showed a sign-in link.
+    if (status === 503) {
       this.#unverified();
       if (ingress) this.#discard();
       else this.#suspend(runtime);
-    }
-    const message = this.root.ownerDocument.createElement("div");
-    this.notice.replace(message);
-    showAccessFailure(message, status, retry, ingress && this.product === "filament");
+    } else this.#forget();
+    this.notice.failure(status, retry, ingress && this.product === "filament");
   }
 
   /** A short outage hides the visit. The same page returns once access is verified again. */
@@ -239,6 +236,10 @@ class ReleaseShell {
     this.#frame.accessRole = null;
   }
 
+  #leavingAccess = () => {
+    this.#forget();
+    this.notice.leavingAccess();
+  };
   #forget = () => {
     this.#unverified();
     this.#session = undefined;
