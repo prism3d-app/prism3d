@@ -79,3 +79,58 @@ test("the published worker converts a reviewed STEP and reopens the printable so
   await expect(parts.getByText("Pyramid", { exact: true })).toBeVisible();
   await expect(parts.getByRole("listitem")).toHaveCount(1);
 });
+
+test("save and reopen keep slicing settings on the part after its original plate is deleted", async ({ page }) => {
+  await userSession(page);
+  await page.goto("/workspace/slicer");
+  await page.getByLabel("Device file").setInputFiles({ name: "Bracket.stl", mimeType: "model/stl", buffer: stl });
+  await expect(page.getByRole("button", { name: "Add plate" })).toBeVisible();
+  const saved = await page.evaluate(async () => {
+    const specifier = "@prism3d/shared/runtime";
+    const { runtimeFor }: typeof Runtime = await import(specifier);
+    const { openWork } = runtimeFor(document);
+    const model = openWork.sessions.find(({ name }) => name === "Bracket.stl") as OpenModel | undefined;
+    if (!model) throw new Error("Missing Slicer session");
+    const [bracket] = (await model.items("plate1", 0)) ?? [];
+    if (!bracket?.ref) throw new Error("Missing bracket");
+    const selection = { distributionId: "app-orca", key: "fixture", slots: 1 };
+    model.plans.select("plate1", selection);
+    if (
+      !model.plans.configure("plate1", selection, {
+        distributionId: "app-orca",
+        machine: {},
+        process: {},
+        filaments: [{}],
+        local: { i0: { walls: 3 }, "i0.p0.f0": { walls: 4 } },
+      })
+    )
+      throw new Error("Couldn't configure bracket");
+    model.command({ type: "insert-plate", index: 0 });
+    model.plans.select("plate2", selection);
+    if (!model.parts.beginMove("plate1", bracket.ref)?.("plate2")?.apply()) throw new Error("Couldn't move bracket");
+    if (!model.command({ type: "remove-plate", plate: "plate1" })) throw new Error("Couldn't remove the source plate");
+    const result = await model.writeEditable();
+    if (result.status !== "ready") throw new Error(JSON.stringify(result));
+    openWork.close(model);
+    return [...new Uint8Array(await result.file.arrayBuffer())];
+  });
+  await page.getByLabel("Device file").setInputFiles({
+    name: "Saved.3mf",
+    mimeType: "model/3mf",
+    buffer: Buffer.from(saved),
+  });
+  await expect(page.getByRole("list", { name: "Parts on plate 01" }).getByRole("listitem")).toHaveCount(1);
+  const restored = await page.evaluate(async () => {
+    const specifier = "@prism3d/shared/runtime";
+    const { runtimeFor }: typeof Runtime = await import(specifier);
+    const model = runtimeFor(document).openWork.sessions.find(({ name }) => name === "Saved.3mf") as OpenModel;
+    return {
+      plates: model.plates.map(({ id, items }) => ({ id, items })),
+      local: model.plans.read("plate2")?.overrides?.local,
+    };
+  });
+  expect(restored).toEqual({
+    plates: [{ id: "plate2", items: 1 }],
+    local: { i0: { walls: 3 }, "i0.p0.f0": { walls: 4 } },
+  });
+});

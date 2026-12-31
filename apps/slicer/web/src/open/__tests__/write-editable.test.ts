@@ -85,7 +85,7 @@ async function side(file: Blob, name = "model.3mf") {
     () => true,
     () => {},
   );
-  editor.open(opened.result.plates, undefined, opened.result.document);
+  editor.open(opened.result.plates, undefined, opened.result.document, opened.result.format !== "3mf");
   return { send, editor };
 }
 
@@ -198,7 +198,7 @@ test("serializes the edited document through the worker and reopens all plates, 
     expect(plan).toEqual({
       selection,
       edits,
-      settings: new Map([[JSON.stringify(["app-orca", "test", 2]), overrides]]),
+      settings: new Map([[JSON.stringify(["app-orca", "test", 2]), { ...overrides, local: [] }]]),
     });
     expect(model.command({ type: "insert-plate", index: 1 })).toBe(true);
     expect(model.plates[1]?.id).toBe("plate5");
@@ -320,6 +320,9 @@ test("only an explicit, fully bound and supported manifest can change imported p
     expect(await check({ ...registry, plates })).toEqual({ status: "damaged", at: EDITABLE_PATH });
   }
   expect(await check({ ...registry, version: 2, plates: [one] })).toMatchObject({ status: "damaged" });
+  const wrongPart = { ...overrides, local: { i1: { walls: 3 } } };
+  const foreignPlan = { selection, edits, settings: [[JSON.stringify(["app-orca", "test", 2]), wrongPart]] };
+  expect(await check({ ...registry, plates: [{ ...one, plan: foreignPlan }] })).toMatchObject({ status: "damaged" });
   for (const key of ["not a selection", '["engine","build",0]', JSON.stringify(["different", "test", 2])]) {
     const plan = { selection, edits, settings: [[key, overrides]] };
     expect(await check({ ...registry, plates: [{ ...one, plan }] })).toMatchObject({ status: "damaged" });
@@ -464,20 +467,150 @@ test("unsupported profile XML and unknown face data are reported, not stripped",
   });
 });
 
-test("refuses a plan with local overrides rather than binding it to reindexed parts", async () => {
-  const { send, editor } = await side(stl(), "Bracket.stl");
+test("object and leaf settings follow moved copies through plate deletion, reorder, and save", async () => {
+  const worker = await side(
+    await packageOf(multi.replace('paint_color="4"', "").replace('printable="0"', 'printable="1"'), {
+      [profilePath]: profile,
+      "Metadata/model_settings.config": `<config>${plate(1, member(8))}${plate(2, member(7))}</config>`,
+    }),
+  );
+  const { editor } = worker;
+  for (const id of ["plate1", "plate2"] as const)
+    expect(editor.command({ type: "select", plate: id, selection })).toBe(true);
+  expect(editor.command({ type: "edit", plate: "plate2", edits })).toBe(true);
+  expect(
+    editor.command({
+      type: "configure",
+      plate: "plate1",
+      selection,
+      overrides: { ...overrides, process: { irrelevant: 42 }, local: { i0: { walls: 3 }, "i0.p1.f0": { walls: 5 } } },
+    }),
+  ).toBe(true);
+  expect(
+    editor.command({
+      type: "configure",
+      plate: "plate2",
+      selection,
+      overrides: { ...overrides, local: { i1: { walls: 7 } } },
+    }),
+  ).toBe(true);
+  const [copy, discarded] =
+    editor.copyParts("plate1", [{ part: original, placements: [transform(12), transform(20)] }]) ?? [];
+  if (!copy || !discarded) throw new Error("Missing copies");
+  expect(editor.editParts({ type: "remove-part", from: "plate1", part: discarded })).toBe(true);
+  expect(editor.beginMove("plate1", original)("plate2")?.apply()).toBe("plate2");
+  expect(editor.beginMove("plate1", copy)("plate2")?.apply()).toBe("plate2");
+  const changed = { ...overrides, process: { height: "0.3" } };
+  expect(
+    editor.command({
+      type: "configure",
+      plate: "plate2",
+      selection,
+      overrides: { ...changed, local: { i1: { walls: 7 } } },
+    }),
+  ).toBe(true);
+  expect(editor.command({ type: "remove-plate", plate: "plate1" })).toBe(true);
+  expect(editor.command({ type: "undo" })).toBe(true);
+  expect(editor.command({ type: "redo" })).toBe(true);
+  expect(editor.command({ type: "insert-plate", index: 0 })).toBe(true);
+  expect(editor.command({ type: "reorder-plate", plate: "plate2", index: 0 })).toBe(true);
+  const file = await save(worker);
+  const model = new OpenModel("settings.3mf", file, () => new ModelPort());
+  try {
+    expect(await model.opened).toMatchObject({ status: "ready" });
+    expect(await model.items("plate2", 0)).toMatchObject([
+      { name: "Square & leg", index: 0 },
+      { name: "Assembly", index: 1 },
+      { name: "Assembly (copy 1)", index: 2 },
+    ]);
+    const local = {
+      i0: { walls: 7 },
+      i1: { walls: 3 },
+      "i1.p1.f0": { walls: 5 },
+      i2: { walls: 3 },
+      "i2.p1.f0": { walls: 5 },
+    };
+    expect(model.plans.read("plate2")?.overrides).toEqual({ ...changed, local });
+    const result = await model.plans.prepare("plate2", {
+      selection,
+      limits: { features: ["localSettings", "multiMaterial", "layerHeights"], tools: 2, maxInputBytes: 1024 },
+      settings: [
+        { scope: "machine", key: "nozzle" },
+        { scope: "process", key: "height" },
+        { scope: "filament", key: "temp" },
+        { scope: "process", key: "walls" },
+      ],
+      async validate(input, actual) {
+        expect(actual.local).toEqual(local);
+        expect(JSON.parse(input.plate).objects).toMatchObject([
+          { id: "i0", parts: [{ id: "i0.p0.f0" }] },
+          { id: "i1", parts: [{ id: "i1.p0.f0" }, { id: "i1.p1.f0" }] },
+          { id: "i2", parts: [{ id: "i2.p0.f0" }, { id: "i2.p1.f0" }] },
+        ]);
+        return { status: "ready", checked: true };
+      },
+    });
+    expect(result).toMatchObject({ status: "ready", checked: true });
+    const [square] = (await model.items("plate2", 0)) ?? [];
+    if (!square?.ref) throw new Error("Missing square");
+    expect(model.parts.edit({ type: "remove-part", from: "plate2", part: square.ref })).toBe(true);
+    const rewritten = await model.writeEditable();
+    if (rewritten.status !== "ready") throw new Error(JSON.stringify(rewritten));
+    const reopened = await side(rewritten.file);
+    expect(reopened.editor.read("plate2")?.plan?.settings.values().next().value?.local).toEqual([
+      { ref: { source: 0, plate: 1, index: 0 }, values: { walls: 3 } },
+      { ref: { source: 0, plate: 1, index: 0 }, volume: { part: 1, first: 0 }, values: { walls: 5 } },
+      { ref: { source: 0, plate: 1, index: 1 }, values: { walls: 3 } },
+      { ref: { source: 0, plate: 1, index: 1 }, volume: { part: 1, first: 0 }, values: { walls: 5 } },
+    ]);
+  } finally {
+    model.close();
+  }
+});
+
+test("a moved part carries its local profile to an unconfigured plate without copying global settings", async () => {
+  const worker = await side(stl(), "Bracket.stl");
+  const { editor } = worker;
   expect(editor.command({ type: "select", plate: "plate1", selection })).toBe(true);
   expect(
     editor.command({
       type: "configure",
       plate: "plate1",
       selection,
-      overrides: { ...overrides, local: { i0: { multiplier: 2 } } },
+      overrides: { ...overrides, local: { i0: { walls: 3 } } },
     }),
   ).toBe(true);
-  expect(await send({ type: "write-editable", id: 1, revisions: [], document: editor.snapshot() })).toMatchObject({
-    result: { status: "review", losses: [{ detail: "Part-specific plan overrides on plate1" }] },
+  expect(editor.command({ type: "insert-plate", index: 0 })).toBe(true);
+  expect(editor.beginMove("plate1", original)("plate2")?.apply()).toBe("plate2");
+  expect(editor.command({ type: "remove-plate", plate: "plate1" })).toBe(true);
+  const reopened = await side(await save(worker));
+  const plan = reopened.editor.read("plate2")?.plan;
+  expect(plan?.selection).toBeNull();
+  expect(plan?.settings.values().next().value).toEqual({
+    distributionId: selection.distributionId,
+    machine: {},
+    process: {},
+    filaments: [{}, {}],
+    local: [{ ref: original, values: { walls: 3 } }],
   });
+});
+
+test("only real part and volume addresses can become saved overrides", async () => {
+  const { send, editor } = await side(await input());
+  expect(editor.command({ type: "select", plate: "plate1", selection })).toBe(true);
+  for (const id of ["i99", "i0.p2.f0", "i0.p1.f1"]) {
+    expect(
+      editor.command({
+        type: "configure",
+        plate: "plate1",
+        selection,
+        overrides: { ...overrides, local: { [id]: { walls: 3 } } },
+      }),
+    ).toBe(true);
+    expect(await send({ type: "write-editable", id: 1, revisions: [], document: editor.snapshot() })).toMatchObject({
+      result: { status: "review", canSave: false, losses: [{ detail: "Unresolved part settings on plate1" }] },
+    });
+  }
 });
 
 test("an unverified source bed or unresolved membership does not produce substitute geometry", async () => {

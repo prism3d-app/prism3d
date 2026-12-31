@@ -64,6 +64,17 @@ test("converts both CAD bodies from the exact authorized revision without changi
   const model = new OpenModel("Fixture.cad", { runtime, session, saved });
   try {
     expect(await model.opened).toMatchObject({ status: "ready" });
+    const selection = { distributionId: "app-orca", key: "fixture", slots: 1 };
+    expect(model.plans.select("plate1", selection)).toBe(true);
+    expect(
+      model.plans.configure("plate1", selection, {
+        distributionId: "app-orca",
+        machine: {},
+        process: {},
+        filaments: [{}],
+        local: { i0: { walls: 3 }, "i0.p1.f0": { walls: 5 } },
+      }),
+    ).toBe(true);
     const review = await model.writeEditable();
     if (review.status !== "review" || !review.confirm) throw new Error(JSON.stringify(review));
     expect(review).not.toHaveProperty("file");
@@ -75,6 +86,11 @@ test("converts both CAD bodies from the exact authorized revision without changi
     expect(reopened.editable?.origins).toEqual([{ name: "Fixture.cad", revision }]);
     expect(reopened.source.items.map(({ name }) => name)).toEqual(["Base", "Clip"]);
     expect(reopened.source.items.map(({ parts }) => parts[0]?.mesh.points[0])).toEqual([0, 30]);
+    expect(reopened.editable?.plates[0]?.plan?.settings.values().next().value?.local).toEqual([
+      { ref: { source: 0, plate: 1, index: 0 }, values: { walls: 3 } },
+      { ref: { source: 0, plate: 1, index: 1 }, values: { walls: 3 } },
+      { ref: { source: 0, plate: 1, index: 1 }, volume: { part: 0, first: 0 }, values: { walls: 5 } },
+    ]);
     expect(await file.arrayBuffer()).toEqual(original);
     runtime.setSession(null);
     expect(await review.confirm()).toEqual({ status: "stale" });

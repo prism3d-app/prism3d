@@ -404,7 +404,12 @@ The writer supports plain STL meshes and compatible, single-model Core
 origins can be resolved. It preserves supported face paint, a primary inert
 project profile and app plan choices, material/layer edits and
 machine/process/filament overrides. It does not treat those profiles as
-validated slice inputs. Per-part overrides still need index rebinding.
+validated slice inputs. Per-part overrides are attached to the editor's part
+references, including copy identity. Moving a part carries only its local
+overrides, not the source plate's global settings. Copying inherits the
+source occurrence's overrides; removing a part removes only its own
+overrides. The writer rebinds object and full-leaf overrides to the final
+Core build indices, and refuses a setting it cannot bind to a real target.
 
 STEP and CAD conversion uses the same placed meshes as the editor, including
 each solid or saved CAD body. It keeps the source file name, the exact Library

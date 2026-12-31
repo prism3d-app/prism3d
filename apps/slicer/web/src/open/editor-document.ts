@@ -2,8 +2,9 @@ import { editedMembership, type PartEdit } from "./edited-membership";
 import { type CopyRequest, copyMembership } from "./editor-copy";
 import { EditorHistory, type PlateChange } from "./editor-history";
 import { type StagePartMove, stagePartMove } from "./editor-move";
+import type { PlanCopy } from "./editor-part-plans";
 import type { Plan, PlanChange } from "./editor-plan";
-import { newPlate, plateViews, updatePlate } from "./editor-plates";
+import { newPlate, plateViews, reorder, updateMembership, updatePlate, validIndex } from "./editor-plates";
 import { EditorRevisions } from "./editor-revisions";
 import { changePartLocks } from "./part-locks";
 import { containsPart, type PartMembership, type PartRef } from "./part-membership";
@@ -37,16 +38,8 @@ export type DocumentCommand =
   | { readonly type: "undo" }
   | { readonly type: "redo" };
 
-const validIndex = (index: number, max: number) => Number.isInteger(index) && index >= 0 && index <= max;
-
 export { MAX_PLATE_NAME } from "./editor-plates";
 
-function reorder(before: readonly Plate[], plate: Plate, from: number, to: number): PlateChange | undefined {
-  if (from === to || !validIndex(to, before.length - 1)) return;
-  const after = before.toSpliced(from, 1).toSpliced(to, 0, plate);
-  // Order changes neither the moved plate nor its siblings' slice input.
-  return { before, after, affected: [] };
-}
 const changedPlans = (before: Plate, after: Plate) => (before.plan === after.plan ? [] : [before.id]);
 
 /** The app owns an ordered overlay on immutable worker source data. One history covers the overlay and plans. */
@@ -54,6 +47,7 @@ export class EditorDocument {
   #plates: readonly Plate[] = [];
   #nextPlate = 1;
   #nextCopy = 1;
+  #plainBodies: number | undefined;
   // Unlike a history entry, this identity never comes back after undo or redo.
   #editStamp = {};
   readonly #history = new EditorHistory();
@@ -67,15 +61,21 @@ export class EditorDocument {
   ) {}
 
   open(
-    imported: readonly { readonly number: number; readonly name: string | null }[],
+    imported: readonly { readonly number: number; readonly name: string | null; readonly items?: number }[],
     snapshot?: DocumentSnapshot,
     saved?: DocumentSnapshot,
+    plain = false,
   ) {
     this.#editStamp = {};
+    this.#plainBodies = plain ? (imported[0]?.items ?? 0) : undefined;
     const opened = this.#history.open(imported, saved?.plates);
     this.#plates = snapshot?.plates ?? opened;
     this.#nextPlate = snapshot?.nextPlate ?? saved?.nextPlate ?? opened.length + 1;
     this.#nextCopy = snapshot?.nextCopy ?? saved?.nextCopy ?? 1;
+  }
+
+  get plainSource() {
+    return this.#plainBodies !== undefined;
   }
 
   view(imported: readonly { readonly number: number; readonly items: number }[]) {
@@ -160,16 +160,18 @@ export class EditorDocument {
     const copy = plate && copyMembership(plate, requests, this.#nextCopy);
     if (!copy) return;
     this.#nextCopy = copy.nextCopy;
-    this.#editMembership(new Map([[id, copy.membership]]));
+    this.#editMembership(new Map([[id, copy.membership]]), [], copy.planCopies);
     return copy.refs;
   }
 
-  #editMembership(changes: ReadonlyMap<EditorPlateId, PartMembership>, removed: readonly PartRef[] = []) {
+  #editMembership(
+    changes: ReadonlyMap<EditorPlateId, PartMembership>,
+    removed: readonly PartRef[] = [],
+    copies: readonly PlanCopy[] = [],
+  ) {
     const after = this.#plates.map((plate) => {
       const membership = changes.get(plate.id);
-      return membership
-        ? { ...plate, membership, lockedParts: changePartLocks(plate.lockedParts, removed, false) }
-        : plate;
+      return membership ? updateMembership(plate, membership, removed, copies) : plate;
     });
     return this.#commit({ before: this.#plates, after, affected: Array.from(changes.keys()) });
   }
@@ -212,7 +214,7 @@ export class EditorDocument {
       if (before.length === 1) return;
       return { before, after: before.toSpliced(index, 1), affected: [plate.id] };
     }
-    const updated = updatePlate(command, plate);
+    const updated = updatePlate(command, plate, this.#plainBodies);
     if (!updated) return;
     return { before, after: before.with(index, updated), affected: changedPlans(plate, updated) };
   }

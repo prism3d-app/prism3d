@@ -100,14 +100,19 @@ const plateFields = {
   plan: isGiven,
 };
 
-function plate(value: unknown, items: Map<number, number>, originCount: number): RestoredPlate | undefined {
+function plate(
+  value: unknown,
+  items: Map<number, number>,
+  originCount: number,
+  number: number,
+): RestoredPlate | undefined {
   const fields = readShape(value, plateFields);
   if (!fields.ok) return;
   const { id, name, locked, parts, plan } = fields.value;
   if (parts.length > items.size) return;
   const checked = parts.filter((entry) => part(entry, items, originCount));
   if (checked.length !== parts.length) return;
-  const restored = plan === null ? null : readSavedPlan(plan);
+  const restored = plan === null ? null : readSavedPlan(plan, number, new Set(checked.map(({ item }) => item)));
   if (restored === undefined) return;
   return { id, name, locked, parts: checked, plan: restored };
 }
@@ -129,7 +134,7 @@ function decode(value: unknown, items: Map<number, number>): RestoredManifest | 
   const ids = new Set<EditorPlateId>();
   const restored: RestoredPlate[] = [];
   for (const value of plates) {
-    const entry = plate(value, items, origins.length);
+    const entry = plate(value, items, origins.length, restored.length + 1);
     if (!entry || ids.has(entry.id) || Number(entry.id.slice(5)) >= nextPlate) return;
     ids.add(entry.id);
     restored.push(entry);

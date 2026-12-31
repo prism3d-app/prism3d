@@ -1,13 +1,14 @@
 import { ArchiveError } from "@prism3d/shared/archive";
 import type { RevisionSelection } from "@prism3d/shared/library";
 import { IDENTITY } from "../../../../../shared/web/src/viewport/geometry";
-import { EDITABLE_PLATES, type SavedPlate } from "../import/editable-manifest";
+import { EDITABLE_METADATA_BYTES, EDITABLE_PLATES, type SavedPlate } from "../import/editable-manifest";
 import { readPlates } from "../import/plates";
 import { projectParts, type Warning } from "../import/settings";
 import { composePlacement } from "../placement/affine";
 import { PRUSA_PAINT, paintVersions, type WriteLoss } from "./editable-audit";
 import { credit, EditableOrigins } from "./editable-origins";
 import { EditablePackage, type Leaf } from "./editable-package";
+import { type LocalPlanBudget, type SavedTarget, savePlan } from "./editable-plan";
 import { auditSource } from "./editable-source-audit";
 import type { DocumentSnapshot, Plate } from "./editor-document";
 import { partKey } from "./part-placements";
@@ -140,11 +141,6 @@ function sourceRefs(primary: PartSource, document: DocumentSnapshot, sourceAt: S
   return sources;
 }
 
-function fields(plate: Plate, parts: SavedPlate["parts"]): SavedPlate {
-  const { id, name, locked, plan } = plate;
-  return { id, name, locked, parts, plan: plan && { ...plan, settings: Array.from(plan.settings) } };
-}
-
 function originalProfile(source: PartSource) {
   if (source.model.format !== "3mf") return;
   const warnings: Warning[] = [];
@@ -158,10 +154,12 @@ function placements(
   write: EditablePackage,
   ancestryOf: EditableOrigins,
   loss: ReturnType<typeof lossReport>,
-) {
+  budget: LocalPlanBudget,
+): SavedPlate {
   const { plate, parts } = projected;
   const locked = new Set(plate.lockedParts.map(partKey));
   const placed: SavedPlate["parts"][number][] = [];
+  const targets = new Map<string, SavedTarget>();
   for (const part of parts) {
     const source = sources.get(part.ref.source);
     const origin = ancestryOf.item(part.ref.source, part.ref.index);
@@ -172,19 +170,14 @@ function placements(
       continue;
     }
     const entry = write.add(named(part), part.printable, geometry);
-    placed.push({ ...entry, locked: locked.delete(partKey(part.ref)), source: origin });
+    const key = partKey(part.ref);
+    placed.push({ ...entry, locked: locked.delete(key), source: origin });
+    targets.set(key, { item: entry.item, printable: part.printable, leaves: geometry.length });
   }
   if (locked.size) loss.source("")("", `Unresolved part lock on ${plate.id}`);
-  return fields(plate, placed);
-}
-
-function auditPlans(document: DocumentSnapshot, loss: (path: string, detail: string) => void) {
-  for (const plate of document.plates) {
-    // Local override keys address source build-item/leaf indices. Reindexing
-    // the Core build would need to remap those keys.
-    if ([...(plate.plan?.settings.values() ?? [])].some(({ local }) => Object.keys(local).length))
-      loss("", `Part-specific plan overrides on ${plate.id}`);
-  }
+  const plan = savePlan(plate.plan, targets, budget);
+  if (plan === undefined) loss.source("")("", `Unresolved part settings on ${plate.id}`);
+  return { id: plate.id, name: plate.name, locked: plate.locked, parts: placed, plan: plan ?? null };
 }
 
 async function verifySaved(file: Blob, source: string, losses: readonly WriteLoss[] | undefined): Promise<WriteResult> {
@@ -212,7 +205,6 @@ async function buildEditable(
 ): Promise<WriteResult> {
   const loss = lossReport();
   for (const source of sources.values()) await auditSource(source, loss.audit(source.name));
-  auditPlans(document, loss.source(primary.name));
   const versions = style(sources.values(), loss);
   const projected = projection(primary, document, (id) => sources.get(id), loss);
   const review = loss.review();
@@ -220,7 +212,8 @@ async function buildEditable(
   if (refusal) return refusal;
   const author = new EditableOrigins(sources.values(), new Map(revisions));
   const write = new EditablePackage([...credit(primary), ...versions]);
-  const plates = projected.map((plate) => placements(plate, sources, write, author, loss));
+  const budget = { remaining: EDITABLE_METADATA_BYTES };
+  const plates = projected.map((plate) => placements(plate, sources, write, author, loss, budget));
   const unsupported = loss.review();
   if (unsupported?.canSave === false) return unsupported;
   const { nextPlate, nextCopy } = document;

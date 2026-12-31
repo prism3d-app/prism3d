@@ -1,6 +1,7 @@
 import { isGiven, isList, isRecord, readShape } from "@prism3d/shared/cad/shape";
 import type { BrowserSelection } from "@prism3d/shared/runtime";
 import { type Plan, selectionKey } from "../open/editor-plan";
+import { type BoundOverrides, bindOverrides } from "../open/part-plan";
 import { type Overrides, validEdits } from "../open/plate-input";
 import type { Setting } from "./settings";
 
@@ -50,22 +51,23 @@ function readOverride(key: string, value: unknown) {
   return result.value;
 }
 
-function readSettings(rows: readonly unknown[]) {
-  const settings = new Map<string, Overrides>();
+function readSettings(rows: readonly unknown[], plate: number, items: ReadonlySet<number>) {
+  const settings = new Map<string, BoundOverrides>();
   for (const row of rows) {
     if (!Array.isArray(row) || row.length !== 2 || typeof row[0] !== "string" || settings.has(row[0])) return;
     const overrides = readOverride(row[0], row[1]);
-    if (!overrides) return;
-    settings.set(row[0], overrides);
+    const bound = overrides && bindOverrides(overrides, plate);
+    if (!bound?.local.every(({ ref }) => items.has(ref.index))) return;
+    settings.set(row[0], bound);
   }
   return settings;
 }
 
 /** These choices are inert references. An execution still needs the host's current pin and grant. */
-export function readSavedPlan(value: unknown): Plan | undefined {
+export function readSavedPlan(value: unknown, plate: number, items: ReadonlySet<number>): Plan | undefined {
   const fields = readShape(value, { edits: validEdits, selection: isGiven, settings: isList });
   if (!fields.ok) return;
   const selected = selection(fields.value.selection);
-  const settings = readSettings(fields.value.settings);
+  const settings = readSettings(fields.value.settings, plate, items);
   return selected !== undefined && settings ? { edits: fields.value.edits, selection: selected, settings } : undefined;
 }

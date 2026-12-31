@@ -143,7 +143,8 @@ export class OpenModel implements OpenSession {
     if (this.signal.aborted) return;
     if (status !== "ready") return this.#show({ status });
     this.#file = file;
-    this.#document.open(result.plates, resume && structuredClone(resume.document), result.document);
+    const { plates, document: baseline, format } = result;
+    this.#document.open(plates, resume && structuredClone(resume.document), baseline, format !== "3mf");
     this.#show(result);
   }
 

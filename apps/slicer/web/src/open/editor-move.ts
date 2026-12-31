@@ -1,4 +1,5 @@
 import type { EditorPlateId, Plate } from "./editor-document";
+import { movePartPlans } from "./editor-part-plans";
 import { transferPartLock } from "./part-locks";
 import { type PartRef, transferPart } from "./part-membership";
 
@@ -21,8 +22,9 @@ export function stagePartMove(plates: readonly Plate[], source: Plate, target: P
   const moved = transferPart(source, target, part);
   if (!moved) return;
   const locks = transferPartLock(source.lockedParts, target.lockedParts, part);
-  const remaining = { ...source, membership: moved.remaining, lockedParts: locks.remaining };
-  const updated = { ...target, membership: moved.placed, lockedParts: locks.placed };
+  const plans = movePartPlans(source.plan, target.plan, part);
+  const remaining = { ...source, membership: moved.remaining, lockedParts: locks.remaining, plan: plans.source };
+  const updated = { ...target, membership: moved.placed, lockedParts: locks.placed, plan: plans.destination };
   const next = plates.map((plate) => (plate === source ? remaining : plate === target ? updated : plate));
   if (isNew) next.push(updated);
   return { plates: next, confirmation: confirmation(source, target) };

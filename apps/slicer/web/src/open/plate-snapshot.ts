@@ -4,6 +4,7 @@ import type { Project } from "../import/plates";
 import type { Point } from "../import/settings";
 import { id, type Volume } from "../import/volumes";
 import type { EditorPlateId } from "./editor-document";
+import { objectId, volumeId } from "./part-plan";
 import { CONTROL_BYTES, type Input, type Issue, type Projection, projection } from "./plate-input";
 import { PlateMeshes } from "./plate-meshes";
 import { hasMaterialHeader } from "./prepare-stl";
@@ -97,7 +98,7 @@ function volume(project: Project, item: BuildItem, span: Span, origin: Point, me
   const mesh = meshes.capture(source.mesh, first, count);
   if (!mesh) return "too-large";
   return {
-    id: `i${item.index}.p${part}.f${first}`,
+    id: volumeId(item.index, part, first),
     kind,
     transform: placement(source.matrix, origin),
     material,
@@ -122,7 +123,7 @@ function projectObjects(project: Project, number: number, meshes: PlateMeshes): 
       parts.push(part);
     }
     if (!parts.some(({ kind }) => kind === "solid")) return "volume";
-    objects.push({ id: `i${item.index}`, parts });
+    objects.push({ id: objectId(item.index), parts });
   }
   return objects;
 }
@@ -136,7 +137,7 @@ function plainObjects(model: Exclude<Model, { format: "3mf" }>, meshes: PlateMes
     const mesh = meshes.capture(source, 0, count);
     if (!mesh) return "too-large";
     parts.push({
-      id: `i0.p${i}.f0`,
+      id: volumeId(0, i, 0),
       kind: "solid",
       mesh,
       transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
@@ -144,7 +145,7 @@ function plainObjects(model: Exclude<Model, { format: "3mf" }>, meshes: PlateMes
       paint: [],
     });
   }
-  return [{ id: "i0", parts }];
+  return [{ id: objectId(0), parts }];
 }
 
 async function objectsFor(model: Model, file: Blob | null, number: number, meshes: PlateMeshes) {
