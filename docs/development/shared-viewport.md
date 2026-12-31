@@ -190,6 +190,18 @@ only to the last layer and resets to the end when the last layer changes. The vi
 earlier layers in the selected range using the same buffers. The app finds the interval's end with a binary search
 within each batch's slice for the layer; it does not rescan the toolpath while scrubbing.
 
+**Speed** is available only when every deposit in the plain-text projection has an unambiguous
+commanded feed. An explicit `F` on a supported `G1` sets the modal value in mm/min, including on
+feed-only and non-depositing moves. An explicit `F` on `G0`, or a command that invalidates
+position, requires a new `G1` feed before another deposit can be attributed. Missing feed on
+any deposit hides Speed without refusing the drawing. This does not change accepted G-code
+or apply to the verified server U1 projection.
+
+The worker uses the full file's deposited feed extent to assign up to five equal-width bands.
+Results shows only occupied bands, labeled by their actual feed extremes in mm/s; a constant
+feed produces one exact value. These are commands in the file, not measured speeds or elapsed
+time. Neither travel nor a layer, move or line filter participates in the scale.
+
 **Filament** recolors the same geometry for a bounded subset of loose text G-code. OrcaSlicer
 2.5.5 emits `; MANUAL_TOOL_CHANGE T<filament_id>` in manual mode (optionally followed by
 ` ; change extruder`); its own preview reads the tag as a filament selection when that mode is enabled.
@@ -203,12 +215,12 @@ identity, material, spool color, inventory or printer state. The existing motion
 executable tool selects, pause commands and macros are refused; the verified server U1 projection
 remains single-filament.
 
-The worker uses at most one byte per allowed deposited move to track filament ID. For a complete
-attribution it partitions purpose batches by filament, with at most two batches per purpose, and
-transfers just one draw packet with no duplicate geometry. The owner validates both IDs and
-unique purpose/filament batches along with the existing layer, ordinal and travel checks. The color
-mode changes body colors only; both modes retain line-type filters, draw intervals, travel and
-the camera. The deterministic test fixture uses the upstream comment syntax without machine hooks.
+The worker partitions purpose batches by the available attributions, with at most two filaments
+and five speed bands per purpose (80 deposited batches across eight purposes). It transfers one
+draw packet with no duplicate geometry and no per-move feed values. The owner validates the
+ordered bands, unique purpose/filament/speed batches, and the existing layer, ordinal and travel
+constraints. All three color modes reuse the same geometry, draw intervals, travel, filters and
+camera. Travel keeps its original color.
 
 **Travel** is an optional separate batch. Record only explicit G0/G1 movements with no E,
 known endpoints at the current deposition height and nonzero horizontal displacement.
@@ -222,7 +234,7 @@ An unanchored run does not count toward the limit, and a file without eligible t
 has neither a toggle nor a limit message.
 
 BGCODE, toolpaths inside 3MF, printing, time and
-filament estimates, speed and fan coloring, seams, stale-slice
+filament estimates, fan coloring, seams, stale-slice
 indicators, and editor controls for browser-engine results are follow-ups.
 
 ## Browser evidence

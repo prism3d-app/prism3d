@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { TOOLPATH_BYTES, TOOLPATH_LAYERS, TOOLPATH_LINE_BYTES, TOOLPATH_LINES, TOOLPATH_SEGMENTS } from "../format";
+import { TOOLPATH_BYTES, TOOLPATH_LAYERS, TOOLPATH_LINE_BYTES, TOOLPATH_LINES } from "../format";
 import { parseToolpath } from "../parse";
 
 const encode = (text: string) => new TextEncoder().encode(text);
@@ -211,8 +211,23 @@ test("applies separate byte and line budgets and never returns truncated paths",
   expect(parseToolpath(new Uint8Array(TOOLPATH_BYTES + 1))).toEqual({ status: "toolpath-large" });
   expect(parseToolpath(encode(`;${".".repeat(TOOLPATH_LINE_BYTES)}\n`))).toEqual({ status: "toolpath-large" });
   expect(parseToolpath(encode("\n".repeat(TOOLPATH_LINES + 1)))).toEqual({ status: "toolpath-large" });
-  const many = `${relative}G1 X11 E1\n${"G1 X10 E1\nG1 X11 E1\n".repeat(TOOLPATH_SEGMENTS / 2)}`;
-  expect(parseToolpath(encode(many))).toEqual({ status: "toolpath-large" });
   const planes = Array.from({ length: TOOLPATH_LAYERS }, (_, i) => `G0 Z${i + 1}\nG1 X${10 + (i % 2)} E1\n`).join("");
   expect(parseToolpath(encode(`${relative}G1 X11 E1\n${planes}`))).toEqual({ status: "toolpath-large" });
+});
+
+test("a path at the deposition ceiling with a different feed on every move uses just five batches", () => {
+  const moves = Array.from({ length: 250_000 }, (_, i) => `G1 X${11 - (i % 2)} E1 F${60 + i}\n`).join("");
+  const gcode = relative + moves;
+  const result = parseToolpath(encode(gcode));
+  if (result.status !== "toolpath") throw new Error(result.status);
+  expect(result.path.lines.map(({ speedSlot, points }) => [speedSlot, points.byteLength])).toEqual([
+    [0, 1_200_000],
+    [1, 1_200_000],
+    [2, 1_200_000],
+    [3, 1_200_000],
+    [4, 1_200_000],
+  ]);
+  expect(result.path.speedBands?.[0]?.low).toBe(1);
+  expect(result.path.speedBands?.at(-1)?.high).toBe(250_059 / 60);
+  expect(parseToolpath(encode(`${gcode}G1 X11 E1\n`))).toEqual({ status: "toolpath-large" });
 });
