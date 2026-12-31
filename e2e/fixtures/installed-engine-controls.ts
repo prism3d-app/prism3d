@@ -1,4 +1,4 @@
-import { runtimeFor } from "@prism3d/shared/runtime";
+import { type BrowserRuntime, runtimeFor, type Session } from "@prism3d/shared/runtime";
 import type { CadEditor } from "../../apps/cad/web/src/elements/editor/editor";
 import type { EngineComparison } from "../../apps/cad/web/src/elements/editor/engine-comparison";
 import type { element } from "../../apps/cad/web/src/elements/settings/settings";
@@ -20,16 +20,7 @@ let preferences: PreferenceSnapshot = {
   catalog: { solid: fixed, combine: { ...fixed, options: [current, alternate] }, sketch: fixed },
 };
 
-export async function attach() {
-  const runtime = runtimeFor(document);
-  const editor = document.querySelector<CadEditor>("cad-editor");
-  const session = runtime.session;
-  const cad = readReleaseManifest(document).apps.find(({ id }) => id === "cad");
-  if (!editor || !session || !cad) throw new Error("Expected the installed CAD editor and Host session");
-  if (editor.engineComparison || cad.settingsSections?.includes("cad-settings")) {
-    throw new Error("The release advertises fixture controls before opt-in");
-  }
-
+async function settingsCard(runtime: BrowserRuntime, session: Session) {
   const settings = (await runtime.place("cad", "cad-settings")) as InstanceType<typeof element>;
   settings.settings = {
     session,
@@ -52,10 +43,11 @@ export async function attach() {
       return preferences;
     },
   };
+  return settings;
+}
 
-  fixture = await fixtureDesign(runtime);
-  const trial = fixture;
-  const port: EngineComparison = {
+function comparisonPort(runtime: BrowserRuntime, trial: Fixture): EngineComparison {
+  return {
     choices(design) {
       if (design !== trial.design || !runtime.sessionSignal || authority.signal.aborted) return undefined;
       const usingBase = trial.originalIsCurrent();
@@ -72,11 +64,24 @@ export async function attach() {
       return trial.compare(choices.lifetime, signal);
     },
   };
+}
+
+export async function attach() {
+  const runtime = runtimeFor(document);
+  const editor = document.querySelector<CadEditor>("cad-editor");
+  const session = runtime.session;
+  const publication = readReleaseManifest(document).apps.find(({ id }) => id === "cad");
+  const main = editor?.closest("main");
+  if (!editor || !main || !session || !publication)
+    throw new Error("Expected the installed CAD editor and Host session");
+  if (editor.engineComparison || publication.settingsSections.includes("cad-settings")) {
+    throw new Error("The release advertises fixture controls before opt-in");
+  }
+  const settings = await settingsCard(runtime, session);
+  fixture = await fixtureDesign(runtime);
   // The published page/editor remain mounted; only this disposable test supplies these two ports and design.
-  editor.design = trial.design;
-  editor.engineComparison = port;
-  const main = editor.closest("main");
-  if (!main) throw new Error("The CAD editor is not in the installed shell");
+  editor.design = fixture.design;
+  editor.engineComparison = comparisonPort(runtime, fixture);
   main.prepend(settings);
 }
 
