@@ -1,5 +1,6 @@
 import { Builder, type Built } from "../build/builder";
 import { CUT_UNAVAILABLE } from "../build/cut-preview";
+import type { SolidPreview } from "../build/solid-preview";
 import type { Context } from "../design/change";
 import type { Design } from "../design/design";
 import { faceLeaf, replaceFaceInput } from "../design/fields";
@@ -61,11 +62,10 @@ export class DesignSession {
     if (this.#isClosed || seen !== this.#result.view?.number) return undefined;
     return this.#viewed?.builder && read(this.#viewed.builder);
   }
-  /** Never preview from a last good result belonging to a different design. */
-  previewExtrude(seen: number, input: unknown) {
+  previewSolid(seen: number, request: SolidPreview) {
     const { number, design } = this.#history.state;
-    if (this.#isClosed || seen !== number || seen !== this.#result.view?.number) return undefined;
-    return this.#preview(() => this.#viewed?.builder?.previewExtrude(design, input));
+    if (this.#result.isBuilding || seen !== number) return undefined;
+    return this.#preview(() => this.ask(seen, (builder) => builder.previewSolid(design, request)));
   }
   previewCut(seen: number, input: unknown, editing: unknown) {
     const { number, design } = this.#history.state;

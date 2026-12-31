@@ -14,6 +14,7 @@ import { type Failure, failureOf } from "./failure";
 import { type Job, jobsFor } from "./jobs";
 import { measure } from "./measurement";
 import { NOTHING, type Shapes, StepSite, sketchFramesOf } from "./site";
+import { drawRevolve, revolvePrefix, type SolidPreview } from "./solid-preview";
 
 /** Plain data, so it can outlive the engine's body. */
 export interface BuiltBody {
@@ -123,8 +124,20 @@ export class Builder {
   write = (...given: Parameters<typeof writeExport> extends [unknown, unknown, ...infer Rest] ? Rest : never) =>
     writeExport(this.engine, this.#shown.bodies, ...given);
 
-  previewExtrude(design: Design, input: unknown) {
-    return drawExtrusion(this.engine, this.#shown.sketches, design, input, DRAWN_WITHIN);
+  previewSolid(design: Design, request: SolidPreview) {
+    if (this.#ready || !request) return undefined;
+    if (request.kind === "extrude")
+      return drawExtrusion(this.engine, this.#shown.sketches, design, request.input, DRAWN_WITHIN);
+    if (request.kind !== "revolve") return undefined;
+    const source = revolvePrefix(this.#shown, this.#layers, design, request.editing);
+    if (!source) return undefined;
+    return drawRevolve(
+      design,
+      request.input,
+      DRAWN_WITHIN,
+      (id, leaves) => new StepSite(id, source, leaves, this.engine, (body) => this.#topologyOf(body), undefined),
+      (body, tolerance) => this.engine.draw(body, tolerance).mesh,
+    );
   }
 
   previewCut(design: Design, input: unknown, editing: unknown, from: "shown" | "failed") {

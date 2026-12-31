@@ -207,7 +207,10 @@ in design X, Y, Z order to the later one; kernel enumeration does not set the di
 solid sweeps about this line by the right-hand rule. An axis can touch the profile but cannot cross
 it. Lost or unsuitable axes and invalid profiles or angles leave the last good model in view.
 Partial turns name the `start` and `end` caps; full turns have neither. Generated walls carry
-their sketch-item origins. This is the native step only; the Revolve editor controls are separate.
+their sketch-item origins. The worker uses the same native step for a separate preview of the
+current build. When reopening a step it resolves the axis against the geometry immediately before
+that step, not against the final model. The preview retains no solid and cannot edit history.
+The editor controls are a separate delivery.
 
 ### Importing STEP
 

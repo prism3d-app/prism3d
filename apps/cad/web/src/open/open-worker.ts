@@ -1,5 +1,6 @@
-import type { CutInput, ExtrudeInput } from "../build/extrude";
+import type { CutInput } from "../build/extrude";
 import { type Measurement, readMeasurement, type ViewPart } from "../build/measurement";
+import type { SolidPreview } from "../build/solid-preview";
 import type { Exported } from "../export/write";
 import { type CutPreview, readCutPreview } from "./cut-preview";
 import type { Drawn } from "./drawing";
@@ -32,7 +33,7 @@ export class OpenWorker {
   ) {
     worker.addEventListener("message", ({ data }: MessageEvent<FromWorker>) => {
       if (data.type === "face-repair-drawn") return this.#repairs.answer(data.id, data.drawing);
-      if (data.type === "extrude-preview-drawn") return this.#previews.answer(data.id, data.drawing);
+      if (data.type === "solid-preview-drawn") return this.#previews.answer(data.id, data.drawing);
       if (data.type === "cut-preview-drawn") return this.#cutPreviews.answer(data.id, readCutPreview(data.preview));
       if (data.type === "measured") return this.#measurements.answer(data.id, readMeasurement(data.measurement));
       if (data.type === "exported") return this.#exports.answer(data.id, data.exported);
@@ -90,8 +91,8 @@ export class OpenWorker {
     return this.#repairs.ask((id) => this.send({ type: "prepare-face-repair", id, seen }));
   }
 
-  previewExtrude(seen: number, input: ExtrudeInput) {
-    return this.#previews.ask((id) => this.send({ type: "preview-extrude", id, seen, input }));
+  previewSolid(seen: number, request: SolidPreview) {
+    return this.#previews.ask((id) => this.send({ type: "preview-solid", id, seen, request }));
   }
 
   async previewCut(seen: number, input: CutInput, editing?: string) {
