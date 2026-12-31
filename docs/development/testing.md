@@ -235,7 +235,7 @@ shows a 320 px example, not a maximum. Check the wrapping label and input with 3
 available space and at their normal desktop widths. The [Places form](https://www.figma.com/design/m6XoSIBt4NFzCOuzzFQovm?node-id=10-6405)
 and [printer editor](https://www.figma.com/design/ugBMYXIk9L3y9HSLT2YZ9e?node-id=15-1718)
 resize the field. Check entered [search queries](https://www.figma.com/design/ugBMYXIk9L3y9HSLT2YZ9e?node-id=7-5107)
-and [snapshot names](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=695-12456)
+and [snapshot names](https://www.figma.com/design/BpIQNcPHnKLVqNVuayhFCG?node-id=7-798)
 in ink separately from the muted empty state.
 
 The isolated fleet reserves the workshop sidebar and page insets, not a fixed card width.
