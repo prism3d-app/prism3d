@@ -7,7 +7,7 @@ import type { Body, Engine } from "../engine/engine";
 import type { BuiltBody } from "./builder";
 import { drawCutExtent } from "./cut-preview";
 import { faceExtrusionStep, previewStep } from "./extrude";
-import type { CutRefusal } from "./extrusion-solid";
+import { type CutRefusal, extrusionSolid } from "./extrusion-solid";
 import { depthToFace, type FaceExtrudeInput } from "./face-end";
 import { type Failure, failureOf } from "./failure";
 import { NOTHING, type Shapes, StepSite } from "./site";
@@ -86,7 +86,7 @@ export function drawFaceExtrusion(
       const drawn = drawCutExtent(engine, id, site.body(input.target), profile, depth, input.reverse, tolerance);
       return drawn.status === "refused" ? drawn : { ...drawn, depth };
     }
-    const body = site.engine.extrude(id, profile, depth);
+    const body = extrusionSolid(site.engine, id, profile, depth);
     return { status: "ready", depth, bodies: [{ id: `${id}/1`, mesh: engine.draw(body, tolerance).mesh }] };
   } catch (error) {
     return refusal(failureOf(error));

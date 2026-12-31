@@ -438,6 +438,12 @@ depths. CAD never retries the request or changes models on its own.
 
 The cut keeps the body's name. If it misses the body, only touches it, would remove it entirely, or would split it into several bodies, change the sketch, depth, or target and try again.
 
+### End an extrusion at a face
+
+Choose **Up to face** for **New body** or **Cut**. Pick a flat face on the model or under **Bodies**. It must be parallel to the sketch and ahead of it in the direction of the extrusion. The face can belong to another body; for **Cut**, it does not replace the body you chose to cut.
+
+CAD shows the calculated depth and previews the solid or removed material. There is no depth handle in this mode. Press Enter when the preview is ready to keep the change, or Escape to leave the model unchanged. Reopen the step to see or replace its end face. The depth follows the named face when it moves; if the face is missing or no longer suitable, the last good model stays visible and CAD offers repair when a suitable replacement exists.
+
 ## Revolve a sketch
 
 1. Choose **Revolve**, then click inside a closed sketch or choose it in the Revolve card.

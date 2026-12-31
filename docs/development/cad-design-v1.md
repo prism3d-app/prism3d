@@ -536,6 +536,12 @@ For a failed end-face reference, the existing face-repair workflow shows the geo
 Extrude. The worker checks a replacement against the same sketch plane and direction as replay
 before changing the saved reference. An unsuitable pick leaves both the design and last good
 result unchanged.
+The editor asks the worker for a selectable drawing of the current geometry for a new Extrude,
+or the saved geometry immediately before the edited Extrude when reopening. That drawing and the
+temporary preview are separate from the published model. The worker resolves the named reference
+and returns the computed depth and exact preview together. For Cut it uses the same target and
+removed-material preview as a fixed-depth cut. The computed depth is never authored as a formula
+or saved in the step, and a late response from another design state cannot be applied.
 
 Version 6 adds `oppositeDistance` to a fixed-distance Extrude. When it is present, `distance`
 is Side 1 along the solved sketch normal and `oppositeDistance` is Side 2 against it. Both
