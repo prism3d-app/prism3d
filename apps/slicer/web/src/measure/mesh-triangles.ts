@@ -9,9 +9,10 @@ const MIN_NORMAL_SINE = 1e-8;
 
 export const cross = ([x, y, z]: Vector, [a, b, c]: Vector): Vector => [y * c - z * b, z * a - x * c, x * b - y * a];
 export const cornerCount = ({ points, triangles }: Geometry) => triangles?.length ?? points.length / 3;
+export const cornerOffset = (triangles: Geometry["triangles"], corner: number) => 3 * (triangles?.[corner] ?? corner);
 
 function cornerPoint({ points, triangles }: Geometry, corner: number): Vector {
-  const index = 3 * (triangles?.[corner] ?? corner);
+  const index = cornerOffset(triangles, corner);
   return [points[index] ?? NaN, points[index + 1] ?? NaN, points[index + 2] ?? NaN];
 }
 

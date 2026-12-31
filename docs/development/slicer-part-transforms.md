@@ -75,6 +75,13 @@ retains committed corrections. Slice preparation refuses a plate with unexpresse
 it never falls through to the untouched file. Full Library serialization and physical
 build-volume checks are separate from the geometry and placement controls.
 
+In the editor, a primary drag starting on editable geometry translates the selected
+occurrence or group in plate XY without changing Z. Use the camera projection at the
+start of the gesture. Near edge-on, use only the visible in-plane direction to avoid
+large depth changes. Empty space still orbits; explicit Pan, middle-drag, and Measure
+keep their own gestures. The preview uses a temporary transform until pointer release,
+and cancel or a stale geometry revision commits nothing.
+
 ## Copying occurrences
 
 [#1913](https://github.com/prism3d-app/prism3d/issues/1913) uses the same active scene and

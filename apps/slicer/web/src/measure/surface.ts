@@ -1,14 +1,7 @@
 import type { Sight, Vector, ViewBody, ViewportPoint } from "@prism3d/shared/viewport";
-import { dot, subtract } from "../../../../../shared/web/src/viewport/geometry";
-import {
-  cornerCount,
-  cross,
-  placeTriangle,
-  type Segment,
-  type Triangle,
-  triangleAt,
-  triangleNormal,
-} from "./mesh-triangles";
+import { subtract } from "../../../../../shared/web/src/viewport/geometry";
+import { intersectTriangle, type SightLine } from "./mesh-intersection";
+import { cornerCount, placeTriangle, type Segment, type Triangle, triangleAt, triangleNormal } from "./mesh-triangles";
 import { type OutlineSegment, planarRegion } from "./planar-region";
 import { rimDiameter } from "./rim-circle";
 import { type RimLoop, rimLoops } from "./rim-loops";
@@ -49,27 +42,6 @@ interface MeshHit {
   readonly body: ViewBody;
   readonly triangle: number;
   readonly points: Triangle;
-}
-
-interface SightLine {
-  readonly at: Vector;
-  readonly toward: Vector;
-}
-
-function intersect({ at, toward }: SightLine, [a, b, c]: Triangle): number | null {
-  const ab = subtract(b, a);
-  const ac = subtract(c, a);
-  const from = subtract(at, a);
-  const across = cross(toward, ac);
-  const determinant = dot(ab, across);
-  if (determinant === 0) return null;
-  const u = dot(from, across) / determinant;
-  if (u < 0 || u > 1) return null;
-  const along = cross(from, ab);
-  const v = dot(toward, along) / determinant;
-  if (v < 0 || u + v > 1) return null;
-  const depth = dot(ac, along) / determinant;
-  return Number.isFinite(depth) ? depth : null;
 }
 
 function surfacePoint({ at, toward }: SightLine, { depth, points }: MeshHit): SurfacePoint {
@@ -121,7 +93,7 @@ function frontmost(meshes: readonly ViewBody[], line: SightLine, coincident?: Me
     const end = cornerCount(geometry);
     for (let i = 0; i < end; i += 3) {
       const points = placeTriangle(triangleAt(geometry, i), transform);
-      const depth = intersect(line, points);
+      const depth = intersectTriangle(line, points);
       // An orthographic sight line starts on the target plane, which can be behind or ahead of the hit.
       // Greater signed depth is closer to the viewer, including when both depths are negative.
       const best = nearest?.depth ?? -Infinity;

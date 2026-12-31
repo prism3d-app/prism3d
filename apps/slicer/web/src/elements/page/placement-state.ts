@@ -6,6 +6,7 @@ import { partKey } from "../../open/part-placements";
 import type { PreviewOccurrence } from "../../open/preview-selection";
 import { composePlacement, invertPlacement } from "../../placement/affine";
 import { type PlateTransformEdit, plateSpaceEdit } from "../../placement/transform-selection";
+import type { DirectMove } from "./part-drag";
 import { turnOnPlate } from "./placement-turn";
 
 export type PlacementMode = "move" | "rotate" | "scale";
@@ -15,11 +16,41 @@ const zero: Vector = [0, 0, 0];
 const full: Vector = [100, 100, 100];
 const nudgeKeys = { ArrowLeft: ["x", -1], ArrowRight: ["x", 1], ArrowDown: ["y", -1], ArrowUp: ["y", 1] } as const;
 
-export function nudgeDirection(event: KeyboardEvent) {
+function nudgeDirection(event: KeyboardEvent) {
   if (event.ctrlKey || event.altKey || event.metaKey) return;
   const target = event.target;
   if (!(target instanceof Element) || !target.closest("viewport-view canvas,.slicer-page-part-select")) return;
   return Object.hasOwn(nudgeKeys, event.key) ? nudgeKeys[event.key as keyof typeof nudgeKeys] : undefined;
+}
+
+export function nudgeSelection(
+  event: KeyboardEvent,
+  state: PlacementState | undefined,
+  commit: (values: Vector) => void,
+) {
+  const direction = nudgeDirection(event);
+  if (!direction || !state) return false;
+  event.preventDefault();
+  if (!event.repeat) {
+    const [axis, sign] = direction;
+    const current = state.values[axis === "x" ? 0 : 1];
+    commit(state.with(axis, current + sign * (event.shiftKey ? 10 : 1)));
+  }
+  return true;
+}
+
+export function directMove(
+  state: PlacementState,
+  currentScene: () => boolean,
+  submit: (values: Vector) => void,
+): DirectMove {
+  const [x, y, z] = state.values;
+  const values = ([dx, dy]: Vector): Vector => [x + dx, y + dy, z];
+  return {
+    current: () => currentScene() && state.current,
+    preview: (delta) => state.preview(values(delta)),
+    commit: (delta) => submit(values(delta)),
+  };
 }
 
 function setAxis(values: Vector, axis: PlacementAxis, value: number): Vector {

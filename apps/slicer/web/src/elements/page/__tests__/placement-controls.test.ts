@@ -383,6 +383,24 @@ test("choose a transform before selecting among multiple parts", () => {
   expect(editor.history.undo).toBe(false);
 });
 
+test("dragging a picked member preserves the group and applies one plate-local translation", () => {
+  const { controls, editor, placements } = mountPlacement();
+  controls.pick(bracketBase, false);
+  controls.pick(spacerBody, true);
+  const drag = controls.beginDrag(bracketTab);
+  expect(drag?.preview([6, -2, 0])).toEqual(translation(6, -2, 0));
+  expect(editor.history.undo).toBe(false);
+  expect(controls.summary?.selectionCount).toBe(2);
+  drag?.commit([6, -2, 0]);
+  expect(placements()).toEqual([
+    { part: bracket, transform: translation(6, -2, 0) },
+    { part: spacer, transform: translation(6, -2, 0) },
+  ]);
+  expect(editor.command({ type: "undo" })).toBe(true);
+  expect(placements()).toEqual([]);
+  expect(drag?.current()).toBe(false);
+});
+
 test("a draft rotates all bodies of the selected occurrence without mutating the scene or document", () => {
   const { controls, editor, placements } = mountPlacement();
   controls.pick(bracketTab, false);

@@ -119,6 +119,10 @@ export class ViewportView extends LitElement {
     return this.#camera;
   }
 
+  get dragMode() {
+    return this.#mode;
+  }
+
   /** Undefined until it is on the page. */
   get sight() {
     return this.#view?.sight;
