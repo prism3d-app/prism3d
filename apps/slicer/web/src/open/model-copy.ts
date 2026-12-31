@@ -43,6 +43,15 @@ function translate(x: number): Transform {
   return [IDENTITY[0], IDENTITY[1], IDENTITY[2], [x, 0, 0]];
 }
 
+function draftBodies(leaves: readonly ViewBody[], delta: Transform, copy: number): readonly ViewBody[] {
+  return leaves.map((body) => ({
+    ...body,
+    id: bodyId(`copy-draft:${copy}:${body.id}`),
+    transform: composePlacement(delta, body.transform ?? IDENTITY),
+    translucent: true,
+  }));
+}
+
 function propose(scene: PlacementScene, selected: readonly CopySource[], group: Bounds, count: number) {
   const stride = group[1][0] - group[0][0] + COPY_GAP_MM;
   const offsets = Array.from({ length: count }, (_, i) => (i + 1) * stride);
@@ -51,6 +60,7 @@ function propose(scene: PlacementScene, selected: readonly CopySource[], group: 
   let possibleOverlap = false;
   for (const source of selected) {
     const placements: Transform[] = [];
+    const leaves = scene.bodies.slice(source.start, source.end);
     for (const [copy, offset] of offsets.entries()) {
       const delta = translate(offset);
       const transform = composePlacement(delta, source.transform);
@@ -58,11 +68,9 @@ function propose(scene: PlacementScene, selected: readonly CopySource[], group: 
       placements.push(transform);
       const bound = shift(source.bounds, offset);
       possibleOverlap ||= scene.occurrences.some(({ bounds }) => overlaps(bound, bounds));
-      for (const body of scene.bodies.slice(source.start, source.end)) {
-        const placement = composePlacement(delta, body.transform ?? IDENTITY);
-        if (!drawablePlacement(placement)) return;
-        bodies.push({ ...body, id: bodyId(`copy-draft:${copy}:${body.id}`), transform: placement, translucent: true });
-      }
+      const preview = draftBodies(leaves, delta, copy);
+      if (preview.some((body) => !drawablePlacement(body.transform))) return;
+      bodies.push(...preview);
     }
     requests.push({ part: source.part, placements });
   }

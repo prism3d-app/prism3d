@@ -10,6 +10,15 @@ import type { PlacementControls } from "./placement-controls";
 import { PlacementGizmo } from "./placement-gizmo";
 import { PlateMeasure } from "./plate-measure";
 
+function rightPanel(area: HTMLElement, box: DOMRect) {
+  const copy = area
+    .closest("slicer-page")
+    ?.querySelector("dialog[open]:has([data-copy-parts])")
+    ?.getBoundingClientRect();
+  if (copy && copy.left >= box.left + box.width / 2) return copy;
+  return area.querySelector(".slicer-page-settings")?.getBoundingClientRect();
+}
+
 /** One placement per visible plate workspace, independent of the retained file session. */
 export class PlateViewport {
   #view: ViewportView | undefined;
@@ -111,7 +120,10 @@ export class PlateViewport {
     const copy = this.#copy;
     view.bodies = [...bodies, ...(copy?.bodies ?? []), ...plateLines(preview.bed, preview.area)];
     view.fitBounds = copy ? unionBounds(preview.area, copy.bounds) : preview.area;
-    if (!changedCopy && (!changedScene || this.#placement?.summary)) return;
+    if (changedCopy || (changedScene && !this.#placement?.summary)) this.#fit(view, preview, copy);
+  }
+
+  #fit(view: ViewportView, preview: PlatePreview, copy: CopyDraft | undefined) {
     void view.updateComplete.then(
       () => {
         if (view === this.#view && preview === this.#shown && copy === this.#copy) view.fit();
@@ -126,13 +138,8 @@ export class PlateViewport {
     if (!area || !view) return;
     const box = area.getBoundingClientRect();
     const plates = area.querySelector(".slicer-page-panel")?.getBoundingClientRect();
-    const settings = area.querySelector(".slicer-page-settings")?.getBoundingClientRect();
-    const copy = area
-      .closest("slicer-page")
-      ?.querySelector("dialog[open]:has([data-copy-parts])")
-      ?.getBoundingClientRect();
     const left = plates ? Math.max(0, plates.right - box.left) : 0;
-    const side = copy && copy.left >= box.left + box.width / 2 ? copy : settings;
+    const side = rightPanel(area, box);
     const right = side ? Math.max(0, box.right - side.left) : 0;
     if (left !== view.insets.left || right !== view.insets.right) view.insets = { left, right };
   }
