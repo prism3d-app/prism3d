@@ -83,6 +83,16 @@ the session resolves that ID to the imported worker plate number. Only
 display labels are shortened (256 code units). The original data stays
 intact.
 
+The editor document owns plate locks and one history for plate, plan and
+membership edits. A lock is metadata: changing or replaying it does not
+invalidate preparation or slice results. Manual moves involving a locked plate
+are staged for confirmation from either the part menu or a drop. A document
+edit, undo or redo makes an outstanding move stale. Only the confirmed
+transfer changes membership, including creation of a new unlocked destination
+when requested. It invalidates just the two affected plate IDs. The lock state
+is available to future arrangement work ([#1141](https://github.com/prism3d-app/prism3d/issues/1141));
+it does not run arrangement or add a Library persistence format.
+
 - `ModelReader` uses the [runtime's OpenWork](../adr/0008-frontend-composition.md#one-worker-per-open-model-session)
   as the sole owner, even while reading. Opening another file closes the
   held Slicer session, including one opened on an earlier visit. Cancel

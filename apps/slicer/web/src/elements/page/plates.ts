@@ -146,9 +146,10 @@ class Plates {
     return html`
       <div class="slicer-page-plate-row" @dragover=${over} @drop=${drop}>
       <button type="button" class="slicer-page-plate" aria-pressed=${selected}
-        aria-label=${label} @click=${() => this.select(plate.id)}>
+        aria-label=${label} aria-describedby=${plate.locked ? `${plate.id}-lock` : nothing}
+        @click=${() => this.select(plate.id)}>
         <span>${plate.name ? `${numberOf(plate)}　${plate.name}` : `Plate ${numberOf(plate)}`}</span>
-        <span class="slicer-page-caption">${plate.items}</span>
+        <span class="slicer-page-caption" id=${plate.locked ? `${plate.id}-lock` : nothing}>${plate.locked ? "Locked" : plate.items}</span>
         <span class="slicer-page-caption">${sliceStatus(this.server, plate.id)}</span>
       </button>${options}</div>
       ${selected ? this.#list(plate, parts) : nothing}`;

@@ -54,9 +54,9 @@ function fixture(
     library: undefined,
     preparePlate,
     plates: [
-      { id: "plate1", number: 1, sourceNumber: 1, name: null, items: 1 },
-      { id: "plate2", number: 7, sourceNumber: 7, name: null, items: 1 },
-      { id: "plate3", number: 8, sourceNumber: null, name: null, items: 0 },
+      { id: "plate1", number: 1, sourceNumber: 1, name: null, items: 1, locked: false },
+      { id: "plate2", number: 7, sourceNumber: 7, name: null, items: 1, locked: false },
+      { id: "plate3", number: 8, sourceNumber: null, name: null, items: 0, locked: false },
     ],
   });
   slice.selectPlate("plate1");

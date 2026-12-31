@@ -7,7 +7,7 @@ import { partName } from "./part-dialogs";
 export function partRow(item: Item, plate: Parameters<PartControls["row"]>[0], controls: PartControls) {
   return html`
     <li class="slicer-page-part" draggable=${Boolean(item.ref)}
-      @dragstart=${(event: DragEvent) => controls.dragStart(plate.id, item.ref, event)}
+      @dragstart=${(event: DragEvent) => controls.dragStart(plate, item, event)}
       @dragend=${controls.dragEnd}>
       <span aria-hidden="true">○</span>
       <bdi>${partName(item)}</bdi>

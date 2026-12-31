@@ -106,6 +106,11 @@ const refused: readonly (readonly [LoadedParts, string])[] = [
   [{ status: "failed" }, "Slicer couldn’t add parts from this file."],
 ];
 
+function dismissMoveRefusal() {
+  expect(within(dialog("Part not moved")).getByRole("alert").isConnected).toBe(true);
+  fireEvent.click(dialogButton("Part not moved", "Back to plate"));
+}
+
 async function expectRefusal(message: string) {
   const refusal = await screen.findByRole("dialog", { name: "Parts not added" });
   // These cases distinguish the specific recovery copy surfaced by PartControls; the alert has no reason attribute.
@@ -222,9 +227,29 @@ test("a move refused after the chosen plate disappears preserves the original oc
   const destination = destinations().getByRole("button", { name: "Plate 02 Spare" });
   expect(model.command({ type: "remove-plate", plate: "plate2" })).toBe(true);
   fireEvent.click(destination);
-  await expectRefusal(unplaced);
+  dismissMoveRefusal();
   expect(model.parts.membership("plate1")).toEqual({ excluded: [], added: [] });
   expect(document.activeElement === partActions()).toBe(true);
+});
+
+test("a locked destination is selectable; cancel and stale confirmation do not consume redo", async () => {
+  const { model } = await mountPartControls();
+  const lock = { type: "set-plate-lock", plate: "plate2", locked: true } as const;
+  expect(model.command(lock)).toBe(true);
+  const choose = () => fireEvent.click(destinations().getByRole("button", { name: "Plate 02 Spare · Locked" }));
+  const confirmation = "Move into locked plate";
+  choose();
+  expect(document.activeElement).toBe(dialogButton(confirmation, "Cancel"));
+  fireEvent.click(dialogButton(confirmation, "Cancel"));
+  expect(document.activeElement).toBe(partActions());
+  choose();
+  const move = dialogButton(confirmation, "Move");
+  expect(model.command({ type: "undo" })).toBe(true);
+  fireEvent.click(move);
+  dismissMoveRefusal();
+  expect(model.history).toEqual({ undo: false, redo: true });
+  expect(model.parts.membership("plate1")?.excluded).toEqual([]);
+  expect(model.parts.membership("plate2")?.added).toEqual([]);
 });
 
 test("remove uses the occurrence ref rather than the row index and focuses the source plate's actions", async () => {
@@ -295,6 +320,23 @@ test("ending a drag releases its ref, and an accepted drop consumes the next ref
   expect(model.parts.membership("plate1")?.excluded).toEqual([6]);
   expect(model.parts.membership("plate2")?.added).toEqual([{ source: 0, plate: 7, index: 6 }]);
   expect(model.parts.membership("plate3")?.added).toEqual([]);
+});
+
+test("a drop onto a locked plate requires the same explicit confirmation as the menu", async () => {
+  const { model } = await mountPartControls();
+  model.command({ type: "set-plate-lock", plate: "plate2", locked: true });
+  const destination = plate(2);
+  const transfer = new DataTransfer();
+  drag(sourceRow("Actions for Part 1"), "dragstart", transfer);
+  expect(drag(destination, "dragover", transfer).defaultPrevented).toBe(true);
+  expect(drag(destination, "drop", transfer).defaultPrevented).toBe(true);
+  expect(model.parts.membership("plate1")?.excluded).toEqual([]);
+  fireEvent.click(dialogButton("Move into locked plate", "Move"));
+  expect(model.parts.membership("plate1")?.excluded).toEqual([5]);
+  expect(model.parts.membership("plate2")?.added).toEqual([original]);
+  expect(model.command({ type: "undo" })).toBe(true);
+  expect(model.plates[1]?.locked).toBe(true);
+  expect(model.parts.membership("plate2")?.added).toEqual([]);
 });
 
 test("part row keys distinguish source, original plate and occurrence even when another coordinate matches", () => {

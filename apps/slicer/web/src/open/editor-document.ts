@@ -1,14 +1,16 @@
 import { editedMembership, type PartEdit } from "./edited-membership";
+import { type StagePartMove, stagePartMove } from "./editor-move";
 import { changePlan, emptyPlan, type Plan, type PlanChange } from "./editor-plan";
-import { emptyMembership, type PartMembership } from "./part-membership";
+import { emptyMembership, type PartMembership, type PartRef } from "./part-membership";
 
 /** Allocated in the document, never read from 3MF or derived from display order. */
 export type EditorPlateId = `plate${number}`;
 
-interface Plate {
+export interface Plate {
   readonly id: EditorPlateId;
   readonly sourceNumber: number | null;
   readonly name: string | null;
+  readonly locked: boolean;
   readonly plan: Plan | null;
   readonly membership: PartMembership;
 }
@@ -23,6 +25,7 @@ export type DocumentCommand =
   | { readonly type: "remove-plate"; readonly plate: EditorPlateId }
   | { readonly type: "reorder-plate"; readonly plate: EditorPlateId; readonly index: number }
   | { readonly type: "rename-plate"; readonly plate: EditorPlateId; readonly name: string | null }
+  | { readonly type: "set-plate-lock"; readonly plate: EditorPlateId; readonly locked: boolean }
   | (PlanChange & { readonly plate: EditorPlateId })
   | { readonly type: "undo" }
   | { readonly type: "redo" };
@@ -36,7 +39,13 @@ type Change = {
 const validIndex = (index: number, max: number) => Number.isInteger(index) && index >= 0 && index <= max;
 export const MAX_PLATE_NAME = 256;
 const HISTORY_LIMIT = 100;
-const editedGeometry = (id: EditorPlateId, command: DocumentCommand) => (command.type === "rename-plate" ? [] : [id]);
+const validName = (name: string | null) => name === null || (name.length > 0 && name.length <= MAX_PLATE_NAME);
+const affectedBy = (id: EditorPlateId, command: DocumentCommand) =>
+  command.type === "rename-plate" || command.type === "set-plate-lock" ? [] : [id];
+
+function newPlate(id: EditorPlateId, name: string | null = null): Plate {
+  return { id, sourceNumber: null, name, locked: false, plan: null, membership: emptyMembership };
+}
 
 function reorder(before: readonly Plate[], plate: Plate, from: number, to: number): Change | undefined {
   if (from === to || !validIndex(to, before.length - 1)) return;
@@ -46,13 +55,16 @@ function reorder(before: readonly Plate[], plate: Plate, from: number, to: numbe
 }
 
 function updatePlate(
-  command: Extract<DocumentCommand, { type: "rename-plate" | "select" | "edit" | "configure" }>,
+  command: Extract<DocumentCommand, { type: "rename-plate" | "set-plate-lock" | "select" | "edit" | "configure" }>,
   plate: Plate,
 ): Plate | undefined {
   if (command.type === "rename-plate") {
     const name = command.name === null ? null : command.name.trim();
-    if (name === "" || (name && name.length > MAX_PLATE_NAME) || name === plate.name) return;
+    if (!validName(name) || name === plate.name) return;
     return { ...plate, name };
+  }
+  if (command.type === "set-plate-lock") {
+    return command.locked === plate.locked ? undefined : { ...plate, locked: command.locked };
   }
   const plan = changePlan(command, plate.plan ?? emptyPlan);
   return plan && { ...plate, plan };
@@ -62,6 +74,8 @@ function updatePlate(
 export class EditorDocument {
   #plates: readonly Plate[] = [];
   #nextPlate = 1;
+  // Unlike a history snapshot, this identity never comes back after undo or redo.
+  #moveStamp = {};
   readonly #past: Change[] = [];
   readonly #future: Change[] = [];
   // Revisions and signals are invocation state. History never rolls either back.
@@ -75,34 +89,30 @@ export class EditorDocument {
   ) {}
 
   open(imported: readonly { readonly number: number; readonly name: string | null }[], snapshot?: DocumentSnapshot) {
+    this.#moveStamp = {};
     if (snapshot) {
       const { plates, nextPlate } = snapshot;
       this.#plates = plates;
       this.#nextPlate = nextPlate;
     } else {
       this.#plates = imported.map(({ number, name }) => ({
-        id: this.#allocate(),
+        id: `plate${this.#nextPlate++}`,
         sourceNumber: number,
         name,
+        locked: false,
         plan: null,
         membership: emptyMembership,
       }));
     }
   }
 
-  #allocate(): EditorPlateId {
-    return `plate${this.#nextPlate++}`;
-  }
-
-  get #current() {
-    return this.available() ? this.#plates : [];
-  }
-
   view(imported: readonly { readonly number: number; readonly items: number }[]) {
+    if (!this.available()) return [];
     const counts = new Map(imported.map(({ number, items }) => [number, items]));
-    return this.#current.map(({ id, name, sourceNumber, membership }, index) => ({
+    return this.#plates.map(({ id, name, locked, sourceNumber, membership }, index) => ({
       id,
       name,
+      locked,
       number: index + 1,
       sourceNumber,
       items:
@@ -117,7 +127,7 @@ export class EditorDocument {
   }
 
   read(id: EditorPlateId) {
-    return this.#current.find((plate) => plate.id === id);
+    return this.available() ? this.#plates.find((plate) => plate.id === id) : undefined;
   }
 
   snapshot(): DocumentSnapshot {
@@ -162,19 +172,35 @@ export class EditorDocument {
     return this.#commit({ before: this.#plates, after, affected: Array.from(changes.keys()) });
   }
 
+  beginMove(from: EditorPlateId, part: PartRef): StagePartMove {
+    const stamp = this.#moveStamp;
+    const current = () => this.available() && this.#moveStamp === stamp;
+    return (to) => {
+      if (!current()) return;
+      const source = this.read(from);
+      if (!source) return;
+      const target = to === null ? newPlate(`plate${this.#nextPlate}`, source.name) : this.read(to);
+      if (!target) return;
+      const move = stagePartMove(this.#plates, source, target, part);
+      if (!move) return;
+      return {
+        confirmation: move.confirmation,
+        apply: () => {
+          if (!current()) return;
+          if (to === null) this.#nextPlate++;
+          this.#commit({ before: this.#plates, after: move.plates, affected: [from, target.id] });
+          return target.id;
+        },
+      };
+    };
+  }
+
   #stage(command: Exclude<DocumentCommand, { type: "undo" | "redo" }>): Change | undefined {
     const before = this.#plates;
     if (command.type === "insert-plate") {
       if (!validIndex(command.index, before.length)) return;
-      const id = this.#allocate();
-      const after = before.toSpliced(command.index, 0, {
-        id,
-        sourceNumber: null,
-        name: null,
-        plan: null,
-        membership: emptyMembership,
-      });
-      return { before, after, affected: [id] };
+      const added = newPlate(`plate${this.#nextPlate++}`);
+      return { before, after: before.toSpliced(command.index, 0, added), affected: [added.id] };
     }
     const index = before.findIndex(({ id }) => id === command.plate);
     const plate = before[index];
@@ -187,7 +213,7 @@ export class EditorDocument {
     }
     const updated = updatePlate(command, plate);
     if (!updated) return;
-    return { before, after: before.with(index, updated), affected: editedGeometry(plate.id, command) };
+    return { before, after: before.with(index, updated), affected: affectedBy(plate.id, command) };
   }
 
   #replay(from: Change[], to: Change[], state: "before" | "after") {
@@ -200,6 +226,7 @@ export class EditorDocument {
 
   #apply(plates: readonly Plate[], affected: readonly EditorPlateId[]) {
     this.#plates = plates;
+    this.#moveStamp = {};
     for (const id of affected) {
       this.#revisions.set(id, this.revision(id) + 1);
       const previous = this.#signals.get(id);
@@ -215,6 +242,7 @@ export class EditorDocument {
     this.#signals.clear();
     this.#revisions.clear();
     this.#plates = [];
+    this.#moveStamp = {};
     this.#past.length = 0;
     this.#future.length = 0;
     this.invalidateServer = undefined;

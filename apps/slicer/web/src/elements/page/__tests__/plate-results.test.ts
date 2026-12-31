@@ -156,6 +156,26 @@ test("attachment changes keep a result, but reopening the document retires its o
   reader.cancel();
 });
 
+test("lock, unlock and their history retain the current slice result and its download", async () => {
+  const fixture = await open();
+  const model = new ModelReader(fixture.runtime.openWork).current;
+  if (!model) throw new Error("No open model");
+  const address = await fixture.submit();
+  fixture.uploadReply.resolve(job(address, sliced()));
+  await screen.findByRole("link", { name: "Download" });
+  const result = controller(fixture).selectedResult;
+  expect(result).toBeDefined();
+  const lock = (locked: boolean) => model.command({ type: "set-plate-lock", plate: "plate1", locked });
+  expect(lock(true)).toBe(true);
+  expect(lock(false)).toBe(true);
+  expect(model.command({ type: "undo" })).toBe(true);
+  await fixture.page.updateComplete;
+  expect(controller(fixture).selectedResult).toBe(result);
+  expect(direct().getAttribute("href")).toBe(downloadUrl(address));
+  expect(model.command({ type: "redo" })).toBe(true);
+  expect(controller(fixture).selectedResult).toBe(result);
+});
+
 test("a background completion belongs only to its own plate and supplies an exact save target", async () => {
   const fixture = await open(undefined, undefined, true);
   const { http, page, submit, uploadReply, uploads } = fixture;
