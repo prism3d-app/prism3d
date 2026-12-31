@@ -88,7 +88,11 @@ test("one disclosed request locks edits, streams text, then changes the same dep
   expect(within(ui.getByRole("complementary", { name: "Steps" })).getByText("Edited by Agent")).toBeTruthy();
   expect(ui.getByText("Usage · 19 input / 7 output tokens")).toBeTruthy();
   expect(ui.queryByText(/do-not-display/)).toBeNull();
-  expect(ui.getByText("Extrude depth: 4 mm → 7 mm")).toBeTruthy();
+  const review = ui.getByText("Review change").closest("details");
+  if (!review) throw new Error("Expected a disclosure for the changed step");
+  review.open = true;
+  fireEvent(review, new Event("toggle"));
+  expect(document.activeElement).toBe(ui.getByText("Extrude depth: 4 mm → 7 mm"));
   const applied = open.shown.state.design;
   const measure = await open.measure(2, [{ body: "s_solid/1", kind: "body", index: 0 }]);
   expect(measure?.kind === "body" && measure.sizeMm[2]).toBeCloseTo(7, 6);

@@ -65,10 +65,6 @@ function outcome(state: Exchange, shown: Shown) {
       return html`
         ${state.edit ? review(state.edit, shown) : html`<p role="status">Finished. No step was changed.</p>`}
         ${state.usage ? html`<p>Usage · ${state.usage.input} input / ${state.usage.output} output tokens</p>` : nothing}`;
-    default: {
-      const impossible: never = state;
-      return impossible;
-    }
   }
 }
 
