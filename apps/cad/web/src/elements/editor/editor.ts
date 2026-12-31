@@ -6,18 +6,18 @@ import type { Selection } from "../../select/selection";
 import { AgentPanel } from "./agent-panel";
 import { BodyTree } from "./bodies";
 import { documentBar, editorTools, isPanelShortcut } from "./document-bar";
+import { editorPanels } from "./editor-panels";
 import type { EngineComparison } from "./engine-comparison";
 import { CadExport } from "./export";
 import { FaceRepair } from "./face-repair";
 import { CadInspection } from "./inspection";
 import { CadMeasure } from "./measure";
-import { messages } from "./messages";
 import { ModelTools } from "./model-tools";
-import { panel } from "./panel";
 import { PartMenu } from "./part-menu";
 import { Picking } from "./picking";
 import { selectionStatus } from "./selected";
 import { boxView } from "./selection-box";
+import { CadSizes } from "./sizes";
 import { SlowBuild } from "./slow-build";
 import { CadViewport } from "./viewport";
 import "./editor.css";
@@ -47,6 +47,7 @@ export class CadEditor extends LitElement {
     () => !this.showingEnginePreview && !this.#repair.phase && !this.#inspection.section,
   );
   readonly #model = new ModelTools(this, () => this.#canModel());
+  readonly #sizes = new CadSizes(this, (step, field, back) => this.#model.formulaDestination(step, field, back));
   readonly #viewport = new CadViewport(this, this.#inspection, this.#repair, this.#measure);
   readonly #menu = new PartMenu(this, this.#inspection);
   readonly #picking = new Picking(this, this.#menu, this.#inspection, this.#repair);
@@ -77,11 +78,9 @@ export class CadEditor extends LitElement {
   protected override createRenderRoot() {
     return this;
   }
-
   get drawing() {
     return this.showingEnginePreview ? undefined : (this.#repair.drawing ?? this.design?.drawing);
   }
-
   get extruding() {
     return this.#model.extrude.active;
   }
@@ -97,8 +96,9 @@ export class CadEditor extends LitElement {
   get showingEnginePreview() {
     return Boolean(this.#export.enginePreview);
   }
-  #canModel() {
+  #canModel(): boolean {
     return (
+      !this.#sizes.editing &&
       !this.design?.agent.busy &&
       !this.showingEnginePreview &&
       !this.#repair.phase &&
@@ -125,6 +125,7 @@ export class CadEditor extends LitElement {
     this.removeAttribute("data-moving");
     this.#unwatch?.();
     this.#model.revolve.reset();
+    this.#sizes.reset();
     super.disconnectedCallback();
   }
 
@@ -132,6 +133,7 @@ export class CadEditor extends LitElement {
     this.#agent.bind(this.runtime, this.design);
     if (changed.has("design") && this.isConnected) {
       this.#model.reset();
+      this.#sizes.reset();
       this.#bodies.clear();
       this.#menu.close(false);
       this.#export.close();
@@ -158,16 +160,17 @@ export class CadEditor extends LitElement {
 
   #key = (event: KeyboardEvent) => {
     if (event.defaultPrevented) return;
-    if (this.#export.escape(event) || this.#model.escape(event)) {
+    if (this.#export.escape(event) || this.#model.escape(event) || this.#sizes.escape(event)) {
       event.preventDefault();
       return;
     }
-    if (this.#model.active || !isPanelShortcut(event)) return;
+    if (this.#model.active || this.#sizes.editing || !isPanelShortcut(event)) return;
     event.preventDefault();
     this.#togglePanel();
   };
 
   #togglePanel = () => {
+    if (this.hasPanel) this.#sizes.reset();
     this.hasPanel = !this.hasPanel;
   };
 
@@ -179,52 +182,51 @@ export class CadEditor extends LitElement {
   #motion = (event: Event) => {
     if (event instanceof CustomEvent) this.toggleAttribute("data-moving", event.detail === true);
   };
-
   #save = () => this.dispatchEvent(new CustomEvent("cad-save", { bubbles: true }));
-
   #edit = () => {
     const detail = this.design?.editing?.readOnly?.finished?.newer;
     this.dispatchEvent(new CustomEvent("cad-edit", { bubbles: true, detail }));
   };
-
-  /** Looking around counts as activity too. */
   #touch = () => this.design?.editing?.touch();
-
   #close = () => this.dispatchEvent(new CustomEvent("cad-close", { bubbles: true }));
-
   protected override render() {
     const { design, hasPanel } = this;
     if (!design) return nothing;
     const { shown } = design;
     const isSlow = this.#slow.isSlow(shown.isBuilding);
     const modeling = this.#model.active;
+    const drafting = modeling || this.#sizes.editing;
     return html`
       ${documentBar(design, () => this.runtime ?? runtimeFor(this.ownerDocument), {
         canSave: this.canSave,
-        modeling,
+        modeling: drafting,
         open: this.#close,
         save: this.#save,
       })}
-      ${editorTools(modeling ? undefined : hasPanel, this.#togglePanel, [...this.#tools(), this.#agent.tool(design, modeling)])}
+      ${editorTools(drafting ? undefined : hasPanel, this.#togglePanel, [...this.#tools(), this.#agent.tool(design, drafting)])}
       <section class="cad-editor-view" aria-label="Design" aria-busy=${shown.isBuilding}>
         <div ?hidden=${this.#model.sketch.coversModel}>
           ${this.#viewport.render()}
           <div class="cad-editor-box-layer">${boxView(this.#picking.box)}</div>
           ${this.#inspection.renderHandle(this.#viewport.view)}
-          ${
-            hasPanel || this.shaping
-              ? panel(design, this.#bodies, {
-                  repair: this.#repair,
-                  modeling,
-                  edit: this.#model.stepAction,
-                  changed: () => this.requestUpdate(),
-                })
-              : nothing
-          }
-          ${this.#model.panel(this.#viewport.view) ?? messages(design, isSlow, this.#edit, this.#repair)}
+          ${editorPanels({
+            design,
+            view: this.#viewport.view,
+            slow: isSlow,
+            drafting,
+            bodies: this.#bodies,
+            repair: this.#repair,
+            model: this.#model,
+            sizes: this.#sizes,
+            visible: hasPanel,
+            sizesVisible: hasPanel && !this.showingEnginePreview,
+            canModel: this.#canModel(),
+            changed: () => this.requestUpdate(),
+            editRevision: this.#edit,
+          })}
           ${this.#menu.render()}
           ${this.#export.render()}
-          ${this.#agent.view(design, modeling || this.showingEnginePreview, !this.#repair.phase)}
+          ${this.#agent.view(design, drafting || this.showingEnginePreview, !this.#repair.phase)}
         </div>
         ${this.#model.sketch.render()}
       </section>
@@ -239,12 +241,10 @@ export class CadEditor extends LitElement {
 
   #tools() {
     const model = this.#model.toolRow();
-    return this.#model.active ? model : [...model, this.#measure.tool(), this.#export.tool()];
+    return this.#model.active || this.#sizes.editing ? model : [...model, this.#measure.tool(), this.#export.tool()];
   }
-
   #status(design: OpenDesign, isSlow: boolean) {
     return this.#model.status() ?? selectionStatus(design, isSlow, this.#picking, this.#inspection, this.#repair);
   }
 }
-
 export { CadEditor as element };

@@ -1,3 +1,5 @@
+import type { ViewportClick } from "@prism3d/shared/viewport";
+import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { type CutInput, type ExtrudeInput, extrusionInputOf, throughCutVersion } from "../../build/extrude";
 import type { Step } from "../../design/design";
 import { evaluate } from "../../design/formula/evaluate";
@@ -5,10 +7,12 @@ import { parameterValues } from "../../design/formula/parameters";
 import type { DesignState } from "../../design/history";
 import { profileIssue } from "../../engine/profile";
 import type { OpenDesign } from "../../open/open-design";
+import { pickAt } from "../../select/pick";
 import { readSketch, type SketchInput, sketchInputOf } from "../../sketch/sketch";
 import { namedBodies } from "./bodies";
 import type { Choice } from "./extrude-controls";
 import type { PreviewShape } from "./extrude-geometry";
+import { formulaMessage } from "./size-messages";
 import { sketchFrame } from "./sketch-face";
 import { withUnit } from "./sketch-input";
 
@@ -57,6 +61,18 @@ export function statusOf(mode: Mode | undefined) {
 
 export function targetsOf(open: OpenDesign) {
   return namedBodies(open.shown);
+}
+
+export function targetChoice(draft: Depth): PickTarget {
+  const targets = targetsOf(draft.open);
+  return { phase: "target", draft, targets, pointed: targets[0] };
+}
+
+export function targetAt(mode: PickTarget, view: ViewportView | null, click: ViewportClick) {
+  const sight = view?.sight;
+  if (!sight) return undefined;
+  const pick = pickAt(mode.draft.open.drawing.selection.models, sight, click, "body");
+  return mode.targets.find(({ id }) => id === pick?.body);
 }
 
 export function available(open: OpenDesign | undefined): open is OpenDesign {
@@ -123,11 +139,21 @@ export function inputOf(draft: Depth): ExtrudeInput | CutInput {
   return draft.end === "through" ? { ...cut, end: "through" } : { ...depth, ...cut };
 }
 
-export function depthOf(draft: Depth) {
+export function depthValue(draft: Depth) {
   const params = parameterValues(draft.base.design.parameters);
-  if (!params.ok) return undefined;
-  const result = evaluate(withUnit(draft.text, draft.base.design.units), "length", params.values);
-  return result.ok && result.value > 0 ? result.value : undefined;
+  return params.ok ? evaluate(withUnit(draft.text, draft.base.design.units), "length", params.values) : undefined;
+}
+
+export function depthOf(draft: Depth) {
+  const result = depthValue(draft);
+  return result?.ok && result.value > 0 ? result.value : undefined;
+}
+
+export function depthIssue(draft: Depth) {
+  const result = depthValue(draft);
+  return result && !result.ok
+    ? formulaMessage[result.problem.reason]
+    : "Enter a depth greater than zero, for example 10 mm.";
 }
 
 /** The end condition, not an unused depth field, decides whether the draft can build. */

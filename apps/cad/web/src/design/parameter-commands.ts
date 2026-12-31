@@ -2,8 +2,9 @@ import { isNote, isText, oneOf, optional } from "@prism3d/shared/cad/shape";
 import { changed, command, placed, replace, without } from "./change";
 import { type Design, isParameterId, MAX_PARAMETERS, type Parameter } from "./design";
 import { rewriteFormulas } from "./fields";
-import { namesIn, renameIn } from "./formula/evaluate";
+import { renameIn } from "./formula/evaluate";
 import { isParameterName, sameName } from "./formula/parameters";
+import { parameterUses } from "./parameter-uses";
 import { invalid, refuse } from "./refusal";
 import type { StepTypes } from "./step-types";
 
@@ -30,15 +31,6 @@ function renamed(design: Design, from: string, to: string, types: StepTypes): De
       const type = types.find(step);
       return type ? { ...step, input: rewriteFormulas(type.fields, step.input, rewrite) } : step;
     }),
-  };
-}
-
-function users({ parameters, steps }: Design, name: string, types: StepTypes) {
-  return {
-    parameters: parameters.filter(({ value }) => namesIn(value).has(name)).map(({ id }) => id),
-    steps: steps
-      .filter((step) => types.leaves(step).some((leaf) => leaf.kind === "formula" && namesIn(leaf.text).has(name)))
-      .map(({ id }) => id),
   };
 }
 
@@ -82,7 +74,7 @@ export const parameterCommands = {
         parameters: replace(next.parameters, {
           ...parameter,
           kind: kind ?? parameter.kind,
-          value: value ?? parameter.value,
+          value: value === undefined ? parameter.value : renameIn(value, old.name, parameter.name),
           note: note ?? parameter.note,
         }),
       });
@@ -102,8 +94,13 @@ export const parameterCommands = {
     (design, { parameter: id }, { types }) => {
       const parameter = find(design, id);
       if (!parameter) return missing;
-      const used = users(design, parameter.name, types);
-      if (used.parameters.length || used.steps.length) return refuse({ code: "in-use", ...used });
+      const used = parameterUses(design, parameter.name, types);
+      if (used.length)
+        return refuse({
+          code: "in-use",
+          parameters: used.flatMap((use) => (use.kind === "parameter" ? [use.parameter.id] : [])),
+          steps: [...new Set(used.flatMap((use) => (use.kind === "step" ? [use.step.id] : [])))],
+        });
       return changed({ ...design, parameters: without(design.parameters, id) });
     },
   ),

@@ -83,6 +83,28 @@ sh e2e/run-projects-standalone.sh --config owner.config.ts projects-cad-revolve.
 python3 -m tools.e2e.sandbox composed cad-revolve.spec.ts
 ```
 
+## CAD named sizes
+
+The [isolated CAD tests](../../e2e/apps/cad/named-sizes.browser.ts) use the built editor at laptop
+and desktop widths. They distinguish a self-reference from the wrong kind, move a size without
+changing dependent geometry, and check that a refused deletion lists exact saved formulas. They
+follow both the extrusion depth and dependent size links, replace the uses, and then delete the size.
+An invalid depth keeps the previous solid; leaving the corrected field applies it.
+
+The [shared journey](../../e2e/cad-named-sizes.ts) drives two actual extrusions through the CAD
+route in the isolated app, standalone Workspace, and full Workshop. It enters a bare millimetre
+length and an explicit inch length, checks both solids' heights, and verifies that one Undo restores
+both the old formulas and geometry after a combined rename and value change. Redo reapplies the change.
+The installed checks exercise the real CAD publication and worker in both shells without configuring
+an AI provider or saving a Library project.
+
+```sh
+bun run --cwd apps/cad/web build
+(cd e2e && PRISM3D_BROWSER_APP=cad bunx playwright test -c apps.config.ts named-sizes.browser.ts)
+sh e2e/run-projects-standalone.sh --config owner.config.ts projects-cad-named-sizes.owner.browser.ts
+python3 -m tools.e2e.sandbox composed cad-named-sizes.spec.ts
+```
+
 ## Bare-host contract
 
 The [#550](https://github.com/prism3d-app/prism3d/issues/550) fixture's checks now use shipped publications:

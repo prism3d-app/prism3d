@@ -119,6 +119,15 @@ describe("parameters", () => {
 });
 
 describe("a change to a parameter", () => {
+  test("a rename with an edited self-reference is still a cycle under the new name", () => {
+    expect(refusal({ type: "parameter.change", parameter: wall, name: "thickness", value: "wall * 2" })).toEqual({
+      code: "formula",
+      field: "value",
+      reason: "cycle",
+      at: 0,
+    });
+  });
+
   test("says which other parameter it would break", () => {
     const ratio = after({ type: "parameter.add", id: "p_ratio", name: "ratio", kind: "number", value: "4 mm / wall" });
     expect(refusal({ type: "parameter.change", parameter: wall, value: "0 mm" }, ratio)).toEqual({

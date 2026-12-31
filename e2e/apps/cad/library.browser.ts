@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { Design } from "../../../apps/cad/web/src/design/design";
 import { writePackage } from "../../../apps/cad/web/src/package/package";
+import { expectListedSize } from "../../cad-named-sizes";
 
 const sized: Design = {
   units: "mm",
@@ -60,7 +61,7 @@ for (const [width, height] of [
     await expect(page.getByText("Sensor case.cad / Weather station / Revision 2")).toBeVisible();
     sent.resolve();
     await expect(page.getByText("Weather station / Revision 2", { exact: true })).toBeVisible();
-    await expect(page.getByRole("listitem").filter({ hasText: "wall" })).toContainText("2 mm");
+    await expectListedSize(page, "wall", "2 mm");
     await expect(page.getByRole("region", { name: "Design", exact: true })).toHaveAttribute("aria-busy", "false");
   });
 }

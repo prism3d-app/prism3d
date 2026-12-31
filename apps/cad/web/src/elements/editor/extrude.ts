@@ -2,24 +2,25 @@ import type { ViewBody, ViewportClick } from "@prism3d/shared/viewport";
 import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, nothing } from "lit";
 import type { Step } from "../../design/design";
-import { pickAt } from "../../select/pick";
 import { bodyChoice } from "./cut-controls";
 import type { CadEditor } from "./editor";
+import { commitExtrusion } from "./extrude-commit";
 import * as controls from "./extrude-controls";
 import {
   available,
   type CutTarget,
   chooseEnd,
   type Depth,
+  depthIssue,
   type Editing,
   existing,
   extentFocus,
-  extrudeCommand,
   hasExtent,
   type Mode,
   profile,
   statusOf,
-  targetsOf,
+  targetAt,
+  targetChoice,
 } from "./extrude-draft";
 import { ExtrudeHandle } from "./extrude-handle";
 import { ExtrudePreview } from "./extrude-preview";
@@ -28,6 +29,7 @@ import { sizeIn } from "./sketch-input";
 /** The active tool owns a temporary drawing. Only commit sends a command to the design. */
 export class CadExtrude {
   #mode: Mode | undefined;
+  #returnToSizes: (() => void) | undefined;
   readonly #preview = new ExtrudePreview(
     () => this.#depth,
     (draft) => this.#valid(draft),
@@ -40,6 +42,7 @@ export class CadExtrude {
     },
     (mm) => this.#moveTo(mm),
     (mm) => {
+      this.#dragText = undefined;
       this.#moveTo(mm);
       void this.#commit();
     },
@@ -69,6 +72,7 @@ export class CadExtrude {
 
   reset() {
     this.#mode = undefined;
+    this.#returnToSizes = undefined;
     this.#preview.clear();
     this.#dragText = undefined;
     this.#handle.reset();
@@ -82,11 +86,9 @@ export class CadExtrude {
         if (this.#mode === mode) this.host.querySelector<HTMLElement>(focus)?.focus();
       });
   }
-
   #valid({ open, base }: Editing) {
     return open === this.host.design && available(open) && open.shown.state.number === base.number;
   }
-
   #start = () => {
     const open = this.host.design;
     if (!available(open) || !this.canStart()) return;
@@ -120,39 +122,34 @@ export class CadExtrude {
       if (draft.target) this.#begin({ ...draft, target: undefined, end: undefined, issue: undefined });
       return;
     }
-    const targets = targetsOf(draft.open);
-    this.#show(
-      { phase: "target", draft, targets, pointed: targets[0] },
-      targets.length ? ".cad-editor-cut-target" : ".cad-editor-cut-back",
-    );
+    const target = targetChoice(draft);
+    this.#show(target, target.targets.length ? ".cad-editor-cut-target" : ".cad-editor-cut-back");
   };
 
   #pickOnModel = ({ detail }: CustomEvent<ViewportClick>) => {
     const mode = this.#mode;
     if (mode?.phase !== "target") return;
-    const sight = this.host.querySelector<ViewportView>("viewport-view")?.sight;
-    if (!sight) return;
-    const pick = pickAt(mode.draft.open.drawing.selection.models, sight, detail, "body");
-    const target = mode.targets.find(({ id }) => id === pick?.body);
+    const target = targetAt(mode, this.host.querySelector<ViewportView>("viewport-view"), detail);
     if (target) this.#target(target);
   };
-
   #target = (target: CutTarget) => {
     const mode = this.#mode;
     if (mode?.phase === "target" && this.#valid(mode.draft)) this.#begin({ ...mode.draft, target, issue: undefined });
   };
-
   canEdit = (step: Step) => available(this.host.design) && this.canStart() && !!existing(this.host.design, step);
-
-  edit = (step: Step) => {
+  edit = (step: Step, back?: () => void) => {
     const open = this.host.design;
     if (!available(open) || !this.canStart()) return;
     const draft = existing(open, step);
-    if (draft) this.#begin(draft);
+    if (!draft) return;
+    this.#returnToSizes = back;
+    this.#begin(draft);
   };
 
   #close = () => {
+    const back = this.#returnToSizes;
     this.reset();
+    if (back) return back();
     this.host.requestUpdate();
     void this.host.updateComplete.then(() => {
       if (!this.active) this.host.querySelector<HTMLElement>(".cad-editor-extrude-start")?.focus();
@@ -162,7 +159,6 @@ export class CadExtrude {
   cancel = () => {
     if (!this.#depth?.committing) this.#close();
   };
-
   escape(event: KeyboardEvent) {
     if (event.key !== "Escape" || !this.active) return false;
     this.cancel();
@@ -181,25 +177,26 @@ export class CadExtrude {
     this.#preview.refresh();
   };
 
-  #commit = async () => {
-    const draft = this.#preview.forCommit();
-    if (!draft) return;
-    const refuse = (issue: string) => this.#show({ ...draft, issue }, extentFocus(draft));
-    const changed = "The design changed. Cancel and reopen Extrude.";
-    if (!this.#valid(draft)) return refuse(changed);
-    if (!hasExtent(draft)) return refuse("Enter a depth greater than zero, for example 10 mm.");
-    const pending = { ...draft, committing: true };
-    this.#show(pending);
-    const built = await this.#preview.check(draft);
-    if (this.#depth !== pending) return;
-    if (!this.#valid(draft)) return refuse(changed);
-    if (built.issue) return refuse(built.issue);
-    const answer = await draft.open.run(extrudeCommand(draft));
-    if (this.#depth !== pending) return;
-    if (answer?.ok) return this.#close();
-    refuse("CAD couldn’t finish the extrusion. Your changes are still here.");
-    this.#preview.refresh();
+  #leaveDepth = (event: FocusEvent) => {
+    const draft = this.#depth;
+    if (!draft?.step || draft.end || draft.committing || draft.text === draft.step.input["distance"]) return;
+    if (this.#workingWithDepthControl(event.relatedTarget)) return;
+    if (!hasExtent(draft)) this.#show({ ...draft, issue: depthIssue(draft) });
+    else void this.#commit();
   };
+
+  #workingWithDepthControl = (target: EventTarget | null) =>
+    this.#dragText !== undefined ||
+    (target instanceof Element && target.closest(".cad-editor-extrude-arrow, .cad-editor-extrude-result"));
+
+  #commit = () =>
+    commitExtrusion({
+      preview: this.#preview,
+      current: () => this.#depth,
+      valid: (draft) => this.#valid(draft),
+      show: (draft, focus) => this.#show(draft, focus),
+      close: this.#close,
+    });
 
   viewBodies(bodies: readonly ViewBody[]) {
     const pointed = this.#mode?.phase === "target" && this.#mode.pointed;
@@ -241,6 +238,9 @@ export class CadExtrude {
         issue: this.#preview.issue(mode),
         move: this.#change,
         submit: this.#commit,
+        leave: this.#leaveDepth,
+        cancel: this.cancel,
+        fromSizes: !!this.#returnToSizes,
         result: this.#result,
         chooseEnd: this.#end,
         ready: this.#preview.ready(mode),
