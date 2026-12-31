@@ -38,6 +38,12 @@ export class PlateViewport {
   #copy: CopyDraft | undefined;
   #failed = false;
 
+  #sceneChanged(preview: PlatePreview | undefined) {
+    if (preview === this.#shown) return false;
+    this.#partDrag?.cancel();
+    return true;
+  }
+
   sync(
     runtime: BrowserRuntime,
     area: HTMLElement,
@@ -53,8 +59,7 @@ export class PlateViewport {
     this.#insets();
     const selection = placement?.summary?.selectionKey;
     const correction = placement?.pending;
-    const changedScene = preview !== this.#shown;
-    if (changedScene) this.#partDrag?.cancel();
+    const changedScene = this.#sceneChanged(preview);
     const draft = copy?.scene === preview ? copy : undefined;
     const changedCopy = draft !== this.#copy;
     if (
@@ -143,12 +148,18 @@ export class PlateViewport {
       this.#picker = undefined;
       return;
     }
-    const bodies = this.#placement?.decorate(preview, this.#partDrag?.draft ?? this.#gizmo?.draft) ?? preview.bodies;
-    if (!this.#partDrag?.active) this.#picker = partPicker(bodies);
+    const bodies = this.#placedBodies(preview);
     const copy = this.#copy;
     view.bodies = [...bodies, ...(copy?.bodies ?? []), ...plateLines(preview.bed, preview.area)];
     view.fitBounds = copy ? unionBounds(preview.area, copy.bounds) : preview.area;
     if (changedCopy || (changedScene && !this.#placement?.summary)) this.#fit(view, preview, copy);
+  }
+
+  #placedBodies(preview: Extract<PlatePreview, { status: "ready" }>) {
+    const draft = this.#partDrag?.draft ?? this.#gizmo?.draft;
+    const bodies = this.#placement?.decorate(preview, draft) ?? preview.bodies;
+    if (!this.#partDrag?.active) this.#picker = partPicker(bodies);
+    return bodies;
   }
 
   #fit(view: ViewportView, preview: PlatePreview, copy: CopyDraft | undefined) {
@@ -188,7 +199,7 @@ export class PlateViewport {
   cancelDrag = (event: KeyboardEvent) => {
     if (event.key === "Escape" && (this.#partDrag?.cancel() || this.#gizmo?.cancel())) {
       event.preventDefault();
-      this.#gizmo.paint();
+      this.#gizmo?.paint();
     }
   };
 

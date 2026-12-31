@@ -143,3 +143,41 @@ test("the copy draft draws and fits uncommitted instances, then goes away on can
     cleanup();
   }
 });
+
+test("direct drags draw the candidate and Escape discards it without entering Move", async () => {
+  const { view, documentModel, placement, draw, fits, cleanup } = mountViewport();
+  try {
+    draw();
+    await waitFor(() => expect(fits()).toBe(1));
+    const canvas = view.querySelector("canvas");
+    if (!canvas) throw new Error("Missing canvas");
+    canvas.setPointerCapture = () => {};
+    canvas.hasPointerCapture = () => false;
+    const pointer = (type: string, x: number) =>
+      canvas.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          isPrimary: true,
+          pointerId: 1,
+          pointerType: "mouse",
+          clientX: x,
+          clientY: 48,
+        }),
+      );
+    expect(pointer("pointerdown", 52)).toBe(false);
+    pointer("pointermove", 66);
+    expect(view.bodies[0]?.transform?.[3][0]).toBeGreaterThan(0);
+    expect(placement.state).toBeUndefined();
+    expect(documentModel.history.undo).toBe(false);
+    const cancelKey = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    canvas.dispatchEvent(cancelKey);
+    expect(cancelKey.defaultPrevented).toBe(true);
+    pointer("pointerup", 66);
+    expect(view.bodies[0]?.transform).toBeUndefined();
+    expect(documentModel.history.undo).toBe(false);
+  } finally {
+    cleanup();
+  }
+});
