@@ -60,7 +60,7 @@ export function filamentKey() {
 }
 
 export function speedKey(bands: readonly SpeedBand[]) {
-  return html`<div role="group" aria-label="Speed">
+  return html`<div class="slicer-page-path-speed" role="group" aria-label="Speed">
     <span aria-hidden="true">Speed</span>
     <ul class="slicer-page-path-key">${bands.map(
       ({ slot, low, high }) => html`<li class="slicer-page-path-type">

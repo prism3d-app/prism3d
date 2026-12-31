@@ -36,12 +36,18 @@ function validEnds(ends: Uint32Array, layers: number, count: number) {
   return true;
 }
 
+function validAttribution(filament: unknown, speedSlot: unknown) {
+  return (
+    (filament === undefined || FILAMENT_IDS.some((id) => id === filament)) &&
+    (speedSlot === undefined || isSpeedSlot(speedSlot))
+  );
+}
+
 function drawLines(value: unknown, layers: number): value is DrawLines {
   if (!fields(value) || !PURPOSES.some((purpose) => purpose === value["purpose"])) return false;
   const { filament, speedSlot, points, ends, ordinals } = value;
   return (
-    (filament === undefined || FILAMENT_IDS.some((id) => id === filament)) &&
-    (speedSlot === undefined || isSpeedSlot(speedSlot)) &&
+    validAttribution(filament, speedSlot) &&
     points instanceof Float32Array &&
     ends instanceof Uint32Array &&
     validSegments(points, ends, layers) &&
@@ -96,12 +102,19 @@ function isSpeedSlot(value: unknown): value is SpeedSlot {
   return SPEED_SLOTS.some((slot) => value === slot);
 }
 
+function positiveRate(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
 function readBand(value: unknown): SpeedBand | undefined {
   if (!fields(value)) return;
   const { slot, low, high } = value;
-  if (!isSpeedSlot(slot) || typeof low !== "number" || typeof high !== "number") return;
-  if (!Number.isFinite(low) || !Number.isFinite(high) || low <= 0 || high < low) return;
+  if (!isSpeedSlot(slot) || !positiveRate(low) || !positiveRate(high) || high < low) return;
   return { slot, low, high };
+}
+
+function followsBand(band: SpeedBand, prior: SpeedBand | undefined) {
+  return !prior || (band.slot > prior.slot && band.low > prior.high);
 }
 
 function readBands(value: unknown) {
@@ -110,8 +123,7 @@ function readBands(value: unknown) {
   const bands: SpeedBand[] = [];
   for (const raw of value) {
     const band = readBand(raw);
-    const prior = bands.at(-1);
-    if (!band || (prior && (band.slot <= prior.slot || band.low <= prior.high))) return;
+    if (!band || !followsBand(band, bands.at(-1))) return;
     bands.push(band);
   }
   return bands;

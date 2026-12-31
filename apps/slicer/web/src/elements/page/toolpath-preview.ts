@@ -163,13 +163,18 @@ export class ToolpathPreview {
     update();
   }
 
+  #colorKey() {
+    if (this.#colorMode === "Filament") return filamentKey();
+    if (this.#colorMode === "Speed" && this.path.speedBands) return speedKey(this.path.speedBands);
+    return nothing;
+  }
+
   #legend(update: () => void) {
     return html`<aside class="slicer-page-path-results" aria-label="Results">
       <h2 class="slicer-page-path-heading">Preview only</h2>
       ${this.options.details ? html`<p>Model toolpath, not a printer simulation.</p>${this.options.details}` : nothing}
       ${this.path.travel && !this.#travel ? html`<p>Travel omitted: exceeds preview limits.</p>` : nothing}
-      ${this.#colorMode === "Filament" ? filamentKey() : nothing}
-      ${this.#colorMode === "Speed" && this.path.speedBands ? speedKey(this.path.speedBands) : nothing}
+      ${this.#colorKey()}
       <div role="group" aria-label="Line type">
         <div class="slicer-page-path-key-header">
           <span aria-hidden="true">Line type</span>
