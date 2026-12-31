@@ -20,6 +20,8 @@ const AXES: readonly Vector[] = [
 ];
 const MAX_FACE_DIRECTIONS = 8;
 const OVERHANG = Math.SQRT1_2; // 45° from a vertical wall.
+// Count a face slightly shallower than that cutoff. A placed matrix can round it the other way.
+const OVERHANG_MARGIN = 0.02;
 const CONTACT_MM = 0.0001;
 const MIN_IMPROVEMENT = 0.05;
 const SCORE_EPSILON = 0.000001;
@@ -47,7 +49,7 @@ function estimate(surface: Surface, axis: Vector) {
   let exposure = 0;
   for (let at = 0; at < end; at += FACET) {
     const down = -scalar(facets, at + 9, axis);
-    if (down <= OVERHANG) continue;
+    if (down <= OVERHANG - OVERHANG_MARGIN) continue;
     const high = Math.max(scalar(facets, at, axis), scalar(facets, at + 3, axis), scalar(facets, at + 6, axis));
     if (high > floor) exposure += down * (facets[at + 12] ?? NaN);
   }
@@ -111,3 +113,5 @@ export function estimateTurn(bodies: readonly ViewBody[], bounds: Bounds): TurnE
   if (!choice || before - after < Math.max(before * MIN_IMPROVEMENT, SCORE_EPSILON)) return null;
   return { before, after, correction: seat(surface, bounds, choice) };
 }
+
+export { estimate as supportExposure, MIN_IMPROVEMENT, SCORE_EPSILON };

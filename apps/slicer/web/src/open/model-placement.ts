@@ -4,15 +4,17 @@ import { composePlacement, invertPlacement } from "../placement/affine";
 import { type PlateTransformEdit, transformSelection } from "../placement/transform-selection";
 import type { EditorDocument, EditorPlateId } from "./editor-document";
 import { type CopySource, copySession } from "./model-copy";
-import type { PartMembership } from "./part-membership";
+import type { PartMembership, PartRef } from "./part-membership";
 import { type PartPlacement, partKey } from "./part-placements";
 import { drawablePlacement, type PlatePreview } from "./preview";
-import type { TurnProposal } from "./turn-projection";
+import type { OrientProposal, TurnProposal } from "./turn-projection";
 
 export type PlacementScene = Extract<PlatePreview, { status: "ready" }>;
 type Observed = { readonly plate: EditorPlateId; readonly membership: PartMembership; readonly revision: number };
 type Selected = CopySource & { readonly bodies: readonly ViewBody[] };
 type ReadTurns = (plate: EditorPlateId, keys: readonly string[]) => Promise<TurnProposal | undefined>;
+type ReadOrients = (plate: EditorPlateId, keys: readonly string[]) => Promise<OrientProposal | undefined>;
+type Correction = { readonly part: PartRef; readonly correction: Transform };
 
 export interface PlacementSession {
   current(): boolean;
@@ -56,7 +58,12 @@ export class ModelPlacement {
   constructor(
     private readonly document: EditorDocument,
     private readonly readTurns?: ReadTurns,
+    private readonly readOrients?: ReadOrients,
   ) {}
+
+  geometryRevision(plate: EditorPlateId) {
+    return this.document.revisions.geometry(plate);
+  }
 
   observe(result: PlatePreview, plate: EditorPlateId, membership: PartMembership) {
     if (result.status === "ready")
@@ -76,7 +83,7 @@ export class ModelPlacement {
     return selected.length === keys.size ? copySession(this.document, plate, scene, selected) : undefined;
   }
 
-  turn(plate: EditorPlateId, scene: PlacementScene, keys: ReadonlySet<string>) {
+  #chosen(plate: EditorPlateId, scene: PlacementScene, keys: ReadonlySet<string>) {
     const membership = this.#active(plate, scene);
     const snapshot = this.document.read(plate);
     if (!membership || !snapshot || !keys.size) return;
@@ -84,7 +91,6 @@ export class ModelPlacement {
     if (parts.length !== keys.size) return;
     const locks = new Set(snapshot.lockedParts.map(partKey));
     const unlocked = snapshot.locked ? [] : parts.filter(({ part }) => !locks.has(partKey(part)));
-    if (!unlocked.length) return { status: snapshot.locked ? "plate-locked" : "part-locked" } as const;
     const revision = this.document.revisions.geometry(plate);
     const current = () => {
       const plateNow = this.document.read(plate);
@@ -96,10 +102,18 @@ export class ModelPlacement {
         this.document.revisions.geometry(plate) === revision
       );
     };
-    const locked = parts.length - unlocked.length;
+    if (!unlocked.length) return { status: snapshot.locked ? ("plate-locked" as const) : ("part-locked" as const) };
+    return { status: "ready" as const, parts, unlocked, current };
+  }
+
+  turn(plate: EditorPlateId, scene: PlacementScene, keys: ReadonlySet<string>) {
+    const chosen = this.#chosen(plate, scene, keys);
+    if (!chosen) return;
+    if (chosen.status !== "ready") return chosen;
+    const { unlocked, parts, current } = chosen;
     return {
-      status: "ready",
-      locked,
+      status: "ready" as const,
+      locked: parts.length - unlocked.length,
       current,
       estimate: async () => {
         if (!current()) return;
@@ -108,15 +122,36 @@ export class ModelPlacement {
           unlocked.map(({ part }) => partKey(part)),
         );
         if (!proposal || !current()) return;
-        return {
-          ...proposal,
-          apply: () => current() && this.#applyTurns(plate, unlocked, proposal),
-        };
+        return { ...proposal, apply: () => current() && this.#applyCorrections(plate, unlocked, proposal.edits) };
       },
-    } as const;
+    };
   }
 
-  #applyTurns(plate: EditorPlateId, unlocked: readonly Selected[], { edits }: TurnProposal) {
+  /** Orient immediately. The same locks as Reduce supports; no estimate is returned. */
+  orient(plate: EditorPlateId, scene: PlacementScene, keys: ReadonlySet<string>) {
+    const chosen = this.#chosen(plate, scene, keys);
+    if (!chosen) return;
+    if (chosen.status !== "ready") return chosen;
+    const { unlocked, parts, current } = chosen;
+    return {
+      status: "ready" as const,
+      locked: parts.length - unlocked.length,
+      current,
+      run: async () => {
+        if (!current()) return;
+        const proposal = await this.readOrients?.(
+          plate,
+          unlocked.map(({ part }) => partKey(part)),
+        );
+        if (!proposal || !current()) return;
+        const moved = proposal.edits.length;
+        if (moved && !this.#applyCorrections(plate, unlocked, proposal.edits)) return;
+        return { moved, unchanged: proposal.unchanged, unverified: proposal.unverified };
+      },
+    };
+  }
+
+  #applyCorrections(plate: EditorPlateId, unlocked: readonly Selected[], edits: readonly Correction[]) {
     if (!edits.length) return false;
     const available = new Map(unlocked.map((entry) => [partKey(entry.part), entry]));
     const placements: PartPlacement[] = [];

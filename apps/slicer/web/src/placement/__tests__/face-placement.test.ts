@@ -8,6 +8,7 @@ import {
   type ViewBody,
 } from "@prism3d/shared/viewport";
 import { IDENTITY, place } from "../../../../../../shared/web/src/viewport/geometry";
+import { meshPicker } from "../../measure/part-picker";
 import { EditorDocument } from "../../open/editor-document";
 import { ModelPlacement, type PlacementScene } from "../../open/model-placement";
 import type { PreviewOccurrence } from "../../open/preview-selection";
@@ -89,7 +90,9 @@ test("the nearer occurrence is the only edit; a mirrored assembly keeps all leav
   );
   const pixel = { x: -4, y: 4 };
   face.aim(vertical, pixel);
-  expect(face.marks.strokes[0]?.points.length).toBe(18);
+  expect(face.marks.strokes).toHaveLength(2);
+  expect(face.marks.strokes[1]?.points.length).toBe(18);
+  expect(face.marks.strokes[0]?.points.length).toBeGreaterThan(18);
   expect(document.history.undo).toBe(false);
   face.choose(vertical, pixel);
   expect(face.chosen?.part.index).toBe(1);
@@ -111,15 +114,17 @@ test("the nearer occurrence is the only edit; a mirrored assembly keeps all leav
   expect(document.read("plate1")?.membership.placements).toEqual(placements);
 });
 
-test("the plane of a picked leaf must support the whole occurrence", () => {
+test("a triangle with geometry on both sides does not move the part", () => {
   const { document, face } = open(
     [body("cap"), body("protrusion", solid, translated([14, 0, 12]))],
     [occurrence(0, 0, 2)],
   );
+  face.mode = "triangle";
   face.choose(vertical, { x: 4, y: 4 });
-  expect(face.message).toBe("unsupported");
+  expect(face.message).toBe("below");
   expect(face.confirm()).toBe(false);
   expect(document.history.undo).toBe(false);
+  expect(document.read("plate1")?.membership.placements).toBeUndefined();
 });
 
 test("an occluding flat sheet is refused instead of picking the solid behind it", () => {
@@ -134,17 +139,12 @@ test("an occluding flat sheet is refused instead of picking the solid behind it"
   expect(document.history.undo).toBe(false);
 });
 
-test("a degenerate connected mesh and coincident occurrences cannot supply a face", () => {
-  const broken = body("broken", { ...solid, triangles: new Uint32Array([1, 2, 3, 0, 0, 2]) }, upper);
-  for (const bodies of [
-    [body("first"), body("also")],
-    [body("first"), broken],
-  ]) {
-    const { document, face } = open(bodies, [occurrence(0, 0, 1), occurrence(1, 1, 2)]);
-    face.choose(vertical, { x: 4, y: 4 });
-    expect(face.message).toBe("ambiguous");
-    expect(document.history.undo).toBe(false);
-  }
+test("coincident meshes at the same depth cannot supply a face", () => {
+  const { document, face } = open([body("first"), body("also")], [occurrence(0, 0, 1), occurrence(1, 1, 2)]);
+  face.choose(vertical, { x: 4, y: 4 });
+  expect(face.message).toBe("ambiguous");
+  expect(face.confirm()).toBe(false);
+  expect(document.history.undo).toBe(false);
 });
 
 test("the same face cannot be confirmed after another placement, even if it was undone", () => {
@@ -208,16 +208,83 @@ function wall(): Geometry {
   };
 }
 
-test("the clicked facet on a tessellated curved wall is not a flat support face", () => {
-  const { document, face } = open([body("wall", wall())], [occurrence(0, 0, 1)]);
-  const side: Sight = {
-    under: (x, y) => [0, x, y],
-    place: ([x, y, z]) => [y, z, x],
-    toward: [1, 0, 0],
-    scale: 1,
-  };
-  face.choose(side, { x: 0.2, y: 4 });
-  expect(face.message).toBe("curved");
+const side: Sight = {
+  under: (x, y) => [0, x, y],
+  place: ([x, y, z]) => [y, z, x],
+  toward: [1, 0, 0],
+  scale: 1,
+};
+
+function seatedHeights(document: EditorDocument) {
+  const transform = document.read("plate1")?.membership.placements?.[0]?.transform;
+  if (!transform) throw new Error("Missing placement");
+  const geometry = wall();
+  const heights: number[] = [];
+  for (let index = 0; index < geometry.points.length; index += 3) {
+    const point: Vector = [
+      geometry.points[index] ?? 0,
+      geometry.points[index + 1] ?? 0,
+      geometry.points[index + 2] ?? 0,
+    ];
+    heights.push(place(point, transform)[2]);
+  }
+  return heights;
+}
+
+function rayPoint(sight: Sight, pixel: { x: number; y: number }, depth: number): Vector {
+  const [x, y, z] = sight.under(pixel.x, pixel.y);
+  const [dx, dy, dz] = sight.toward;
+  return [x + depth * dx, y + depth * dy, z + depth * dz];
+}
+
+function pickedAnchor(geometry: Geometry, sight: Sight, pixel: { x: number; y: number }) {
+  const hit = meshPicker([body("wall", geometry)])(sight, pixel);
+  if (!hit) throw new Error("Expected the ray to hit the wall");
+  return rayPoint(sight, pixel, hit.depth);
+}
+
+test("a hull face seats a curved part that has no large flat patch", () => {
+  const geometry = wall();
+  const { document, face } = open([body("wall", geometry)], [occurrence(0, 0, 1)]);
+  const pixel = { x: 0.2, y: 4 };
+  const anchor = pickedAnchor(geometry, side, pixel);
+  face.choose(side, pixel);
+  expect(face.message).toBeUndefined();
+  expect(face.confirm()).toBe(true);
+  expect(face.confirm()).toBe(false);
+  const transform = document.read("plate1")?.membership.placements?.[0]?.transform;
+  if (!transform) throw new Error("Missing placement");
+  const seated = place(anchor, transform);
+  expect(seated[0]).toBeCloseTo(anchor[0], 4);
+  expect(seated[1]).toBeCloseTo(anchor[1], 4);
+  expect(seated[2]).toBeCloseTo(0, 4);
+  const heights = seatedHeights(document);
+  expect(Math.min(...heights)).toBeGreaterThanOrEqual(-1e-4);
+  expect(Math.min(...heights)).toBeCloseTo(0, 4);
+  expect(document.history.undo).toBe(true);
+  expect(document.command({ type: "undo" })).toBe(true);
+  expect(document.history.undo).toBe(false);
+  expect(document.read("plate1")?.membership.placements).toBeUndefined();
+});
+
+test("one triangle seats when its neighbors are not coplanar", () => {
+  const geometry = wall();
+  const { document, face } = open([body("wall", geometry)], [occurrence(0, 0, 1)]);
+  const pixel = { x: 0.2, y: 4 };
+  const anchor = pickedAnchor(geometry, side, pixel);
+  face.mode = "triangle";
+  face.choose(side, pixel);
+  expect(face.message).toBeUndefined();
+  expect(face.confirm()).toBe(true);
+  const transform = document.read("plate1")?.membership.placements?.[0]?.transform;
+  if (!transform) throw new Error("Missing placement");
+  const seated = place(anchor, transform);
+  expect(seated[0]).toBeCloseTo(anchor[0], 4);
+  expect(seated[1]).toBeCloseTo(anchor[1], 4);
+  expect(seated[2]).toBeCloseTo(0, 4);
+  expect(Math.min(...seatedHeights(document))).toBeGreaterThanOrEqual(-1e-4);
+  expect(document.history.undo).toBe(true);
+  expect(document.command({ type: "undo" })).toBe(true);
   expect(document.history.undo).toBe(false);
 });
 
@@ -228,25 +295,17 @@ function denseSolid(extra: readonly number[]) {
   return { points: new Float32Array([...solid.points, ...extra]), triangles };
 }
 
-test("a dense leaf defers hover topology but picks the true supporting face on demand", () => {
+test("a dense leaf still seats on a hull face and records one undo", () => {
   const geometry = denseSolid([2, 2, -1, 3, 2, -1, 2, 3, -1]);
   const { document, face } = open([body("dense", geometry)], [occurrence(0, 0, 1)]);
   const pixel = { x: 4, y: 4 };
   face.aim(vertical, pixel);
-  expect(face.marks.strokes).toHaveLength(0);
+  expect(face.marks.strokes).toHaveLength(2);
   face.choose(vertical, pixel);
   expect(face.chosen?.part.index).toBe(0);
-  expect(face.marks.strokes[0]?.points.length).toBe(18);
   expect(face.confirm()).toBe(true);
   expect(document.history.undo).toBe(true);
-});
-
-test("a face whose plane exceeds the topology budget is refused without a document edit", () => {
-  const geometry = denseSolid([20, 0, -8, 21, 0, -9, 20, 1, -9]);
-  const { document, face } = open([body("dense", geometry)], [occurrence(0, 0, 1)]);
-  face.choose(vertical, { x: 4, y: 4 });
-  expect(face.message).toBe("dense");
-  expect(face.confirm()).toBe(false);
+  expect(document.command({ type: "undo" })).toBe(true);
   expect(document.history.undo).toBe(false);
 });
 
@@ -260,4 +319,48 @@ test("a miss clears aim and an already-seated face does not enter history", () =
   face.choose({ ...vertical, toward: [0, 0, -1] }, { x: 4, y: 4 });
   expect(face.message).toBe("unchanged");
   expect(document.history.undo).toBe(false);
+});
+
+test("a triangle with no area does not move the part or use the below-plate refusal", () => {
+  const skinny = { points: new Float32Array([0, 0, 5, 10, 0, 5, 5, 1e-9, 5]) };
+  const { document, face } = open([body("skinny", skinny)], [occurrence(0, 0, 1)]);
+  face.mode = "triangle";
+  face.choose(vertical, { x: 5, y: 1e-10 });
+  expect(face.message).toBeUndefined();
+  expect(face.chosen).toBeUndefined();
+  expect(face.confirm()).toBe(false);
+  expect(document.history.undo).toBe(false);
+  expect(document.read("plate1")?.membership.placements).toBeUndefined();
+});
+
+test("switching mode drops an unconfirmed pick and the same mode keeps it", () => {
+  const part = occurrence(0, 0, 1);
+  const { document, face } = open([body("part")], [part]);
+  expect(face.mode).toBe("hull");
+  face.choose(vertical, { x: 4, y: 4 });
+  expect(face.chosen?.part.index).toBe(0);
+  face.mode = "hull";
+  expect(face.chosen?.part.index).toBe(0);
+  face.mode = "triangle";
+  expect(face.mode).toBe("triangle");
+  expect(face.chosen).toBeUndefined();
+  expect(face.message).toBeUndefined();
+  expect(face.confirm()).toBe(false);
+  expect(document.history.undo).toBe(false);
+  face.choose(vertical, { x: 4, y: 4 });
+  expect(face.confirm()).toBe(true);
+  expect(document.history.undo).toBe(true);
+  expect(document.command({ type: "undo" })).toBe(true);
+  expect(document.history.undo).toBe(false);
+});
+
+test("a part lock does not block laying the part on a face", () => {
+  const part = occurrence(0, 0, 1);
+  const { document, face } = open([body("part")], [part]);
+  expect(document.setPartLock("plate1", [part.part], true)).toBe(true);
+  face.choose(vertical, { x: 4, y: 4 });
+  expect(face.confirm()).toBe(true);
+  expect(document.read("plate1")?.lockedParts).toEqual([part.part]);
+  expect(document.read("plate1")?.membership.placements).toHaveLength(1);
+  expect(document.history.undo).toBe(true);
 });
