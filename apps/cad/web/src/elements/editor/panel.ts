@@ -11,7 +11,7 @@ import "./panel.css";
 interface Row {
   readonly number?: string;
   readonly name: string;
-  readonly value?: string;
+  readonly value?: string | undefined;
   readonly isFailed?: boolean;
   readonly isRepairing?: boolean;
   readonly edit?: (() => void) | undefined;
@@ -74,6 +74,11 @@ function sketchEye(sketches: SketchVisibility, { id, name }: Step, changed: () =
   });
 }
 
+function stepDetail(step: Step, { agentEdited }: OpenDesign["shown"]["state"]) {
+  if (agentEdited?.includes(step.id)) return "Edited by Agent";
+  return STEP_TYPES.find(step)?.fixedFirst ? "Fixed original" : undefined;
+}
+
 /** The sizes, steps and bodies of the design, each in a section that folds. */
 export function panel(open: OpenDesign, tree: BodyTree, { repair, modeling, edit, changed }: PanelOptions) {
   const { shown, sketches } = open;
@@ -104,7 +109,7 @@ export function panel(open: OpenDesign, tree: BodyTree, { repair, modeling, edit
                   row({
                     number: String(at + 1).padStart(2, "0"),
                     name: step.name,
-                    ...(STEP_TYPES.find(step)?.fixedFirst && { value: "Fixed original" }),
+                    value: stepDetail(step, shown.state),
                     isFailed: failures.has(step.id),
                     isRepairing: step.id === repairing,
                     edit: modeling ? undefined : edit(step),

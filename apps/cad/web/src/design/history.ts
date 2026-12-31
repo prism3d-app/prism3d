@@ -1,6 +1,6 @@
 import { apply } from "./apply";
 import type { Context } from "./change";
-import type { Design } from "./design";
+import type { Design, Step } from "./design";
 import { accept, type Outcome, refuse } from "./refusal";
 import { capture, type Revision, type SourceFiles, type SourceOptions, Sources, sourceReader } from "./source-files";
 
@@ -8,6 +8,8 @@ export interface DesignState {
   /** Grows with every change, undo and redo included, so that no two states share a number. */
   readonly number: number;
   readonly design: Design;
+  /** Attribution follows the open history, not the saved geometry or creation credit. */
+  readonly agentEdited?: readonly string[];
 }
 
 /** The one history of an open design, for the person and the agent. It lasts as long as the session. */
@@ -17,6 +19,7 @@ export class DesignHistory {
   #current: Revision;
   #undone: readonly Revision[] = [];
   #earlier: readonly Revision[] = [];
+  readonly #agentEdited = new WeakSet<Step>();
 
   constructor(
     design: Design,
@@ -62,6 +65,13 @@ export class DesignHistory {
     if (!outcome.ok) return outcome;
     const next = this.#sources.prepare(this.#earlier, this.#current, outcome.value.design, files);
     if (!next.ok) return next;
+    if (by === "agent") {
+      const previous = new Map(design.steps.map((step) => [step.id, step]));
+      for (const step of next.value.design.steps) {
+        const old = previous.get(step.id);
+        if (old && old !== step) this.#agentEdited.add(step);
+      }
+    }
     this.#earlier = [...this.#earlier, this.#current];
     this.#undone = [];
     this.#show(next.value);
@@ -86,6 +96,11 @@ export class DesignHistory {
 
   #show(revision: Revision) {
     this.#current = revision;
-    this.#state = { number: this.#state.number + 1, design: revision.design };
+    const agentEdited = revision.design.steps.filter((step) => this.#agentEdited.has(step)).map(({ id }) => id);
+    this.#state = {
+      number: this.#state.number + 1,
+      design: revision.design,
+      ...(agentEdited.length && { agentEdited }),
+    };
   }
 }

@@ -32,10 +32,11 @@ export class FakeLibrary {
   }
 
   #answer(url: string, method: string, me: string) {
+    if (url.endsWith("/api/ai/providers")) return Response.json({ providers: [], keeps_keys: false });
     const name = /people\/(.+)\/name$/.exec(url)?.[1];
     if (name) return this.names[name] ? Response.json({ name: this.names[name] }) : new Response(null, { status: 404 });
     if (url.endsWith("/files")) return this.#files();
-    return this.#lock(url, method, me);
+    return /\/lock(?:\/[^/]+)?$/.test(url) ? this.#lock(url, method, me) : new Response(null, { status: 404 });
   }
 
   #files() {

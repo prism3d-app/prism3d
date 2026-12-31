@@ -1,3 +1,4 @@
+import { AgentTurn } from "../agent/turn";
 import type { CutInput, ExtrudeInput } from "../build/extrude";
 import type { FacePick } from "../build/face-repair";
 import type { ViewPart } from "../build/measurement";
@@ -12,18 +13,43 @@ interface Site {
   readonly worker: () => OpenWorker | undefined;
   readonly shown: () => Shown;
   readonly readOnly: () => boolean;
+  readonly confirmAgentAccess: () => boolean | Promise<boolean>;
+  readonly notify: () => void;
   readonly hasDrawing: () => boolean;
   readonly changed: () => void;
 }
 
 /** Commands and transient reads are valid only for the open worker and the state the sender saw. */
 export class DesignCommands {
+  readonly agent = new AgentTurn({
+    revision: () => this.#agentRevision(),
+    design: () => this.site.shown().state,
+    confirmAccess: () => this.site.confirmAgentAccess(),
+    check: async (input, seen) => (await this.previewExtrude(seen, input))?.status === "ready",
+    commit: (command, seen) => this.#runAgent(command, seen),
+    changed: () => this.site.notify(),
+  });
+
   constructor(private readonly site: Site) {}
+
+  operationRevision = () => this.site.worker()?.operationRevision(this.site.shown(), this.site.readOnly());
+
+  #agentRevision() {
+    const { isBuilding, isPaused, stopped, failures } = this.site.shown();
+    return isBuilding || isPaused || stopped || failures.size ? undefined : this.operationRevision();
+  }
 
   run = async (command: unknown, files?: SourceFiles) => {
     const seen = this.site.shown().state.number;
     return this.#forChange()?.change((id) => ({ type: "run", id, command, seen, files }));
   };
+
+  async #runAgent(command: unknown, seen: number) {
+    const worker = this.site.worker();
+    if (!worker || this.site.readOnly() || worker.isChanging || !this.#canEdit(seen)) return undefined;
+    this.site.changed();
+    return worker.change((id) => ({ type: "run", id, command, seen, by: "agent" }));
+  }
 
   measure = async (seen: number, picks: readonly ViewPart[]) =>
     this.site.worker()?.measure(seen, picks, () => this.#isShown(seen));
@@ -91,7 +117,7 @@ export class DesignCommands {
 
   #forChange() {
     const worker = this.site.worker();
-    if (!worker || this.site.readOnly()) return undefined;
+    if (!worker || this.site.readOnly() || this.agent.busy) return undefined;
     this.site.changed();
     return worker;
   }

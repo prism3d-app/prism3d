@@ -84,7 +84,7 @@ export class WorkerSide {
     if (message.type === "saved") return void this.#release(session, message);
     const answer = { type: "answer", id: message.id } as const;
     if (message.type === "run") {
-      const outcome = session.run(message.command, message.seen, "person", message.files);
+      const outcome = session.run(message.command, message.seen, message.by ?? "person", message.files);
       return this.options.send({ ...answer, outcome });
     }
     session[message.type]();

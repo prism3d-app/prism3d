@@ -3,6 +3,7 @@ import { html, LitElement, nothing, type PropertyValues } from "lit";
 import type { OpenDesign } from "../../open/open-design";
 import type { PartKind, Picked } from "../../select/parts";
 import type { Selection } from "../../select/selection";
+import { AgentPanel } from "./agent-panel";
 import { BodyTree } from "./bodies";
 import { documentBar, editorTools, isPanelShortcut } from "./document-bar";
 import type { EngineComparison } from "./engine-comparison";
@@ -40,6 +41,7 @@ export class CadEditor extends LitElement {
   readonly #export = new CadExport(this);
   readonly #repair = new FaceRepair(this);
   readonly #inspection = new CadInspection(this);
+  readonly #agent = new AgentPanel(this);
   readonly #measure = new CadMeasure(
     this,
     () => !this.showingEnginePreview && !this.#repair.phase && !this.#inspection.section,
@@ -96,7 +98,13 @@ export class CadEditor extends LitElement {
     return Boolean(this.#export.enginePreview);
   }
   #canModel() {
-    return !this.showingEnginePreview && !this.#repair.phase && !this.#inspection.section && !this.#measure.active;
+    return (
+      !this.design?.agent.busy &&
+      !this.showingEnginePreview &&
+      !this.#repair.phase &&
+      !this.#inspection.section &&
+      !this.#measure.active
+    );
   }
 
   #allowsPart(part: Picked, selection: Selection) {
@@ -121,6 +129,7 @@ export class CadEditor extends LitElement {
   }
 
   protected override willUpdate(changed: PropertyValues) {
+    this.#agent.bind(this.runtime, this.design);
     if (changed.has("design") && this.isConnected) {
       this.#model.reset();
       this.#bodies.clear();
@@ -196,7 +205,7 @@ export class CadEditor extends LitElement {
         open: this.#close,
         save: this.#save,
       })}
-      ${editorTools(modeling ? undefined : hasPanel, this.#togglePanel, this.#tools())}
+      ${editorTools(modeling ? undefined : hasPanel, this.#togglePanel, [...this.#tools(), this.#agent.tool(design, modeling)])}
       <section class="cad-editor-view" aria-label="Design" aria-busy=${shown.isBuilding}>
         <div ?hidden=${this.#model.sketch.coversModel}>
           ${this.#viewport.render()}
@@ -215,6 +224,7 @@ export class CadEditor extends LitElement {
           ${this.#model.panel(this.#viewport.view) ?? messages(design, isSlow, this.#edit, this.#repair)}
           ${this.#menu.render()}
           ${this.#export.render()}
+          ${this.#agent.view(design, modeling || this.showingEnginePreview, !this.#repair.phase)}
         </div>
         ${this.#model.sketch.render()}
       </section>

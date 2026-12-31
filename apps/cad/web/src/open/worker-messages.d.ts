@@ -2,7 +2,7 @@ import type { SketchFrame } from "../build/build-step";
 import type { FacePick } from "../build/face-repair";
 import type { Measurement, ViewPart } from "../build/measurement";
 import type { SolidPreview } from "../build/solid-preview";
-import type { Design } from "../design/design";
+import type { Design, Maker } from "../design/design";
 import type { Outcome } from "../design/refusal";
 import type { RecoveryFiles, SourceFiles } from "../design/source-files";
 import type { ExportBody, Exported, ExportFile } from "../export/write";
@@ -21,6 +21,7 @@ interface Change {
   readonly id: number;
   readonly command: unknown;
   readonly seen: number;
+  readonly by?: Maker;
   readonly files?: SourceFiles | undefined;
 }
 

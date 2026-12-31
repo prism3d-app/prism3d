@@ -168,7 +168,8 @@ export class CadPage extends LitElement {
 
   #save = () => {
     const design = this.#design;
-    if (design) void this.#saving.open(this.#runtime, design, () => this.isConnected && this.#design === design);
+    if (design && !design.agent.busy)
+      void this.#saving.open(this.#runtime, design, () => this.isConnected && this.#design === design);
   };
 
   /** The person who had the design has finished. Own changes go on from where they were. */
