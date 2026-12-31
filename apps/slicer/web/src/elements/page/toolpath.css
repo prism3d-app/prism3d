@@ -223,6 +223,10 @@ slicer-page .slicer-page-path-key {
   list-style: none;
 }
 
+slicer-page .slicer-page-path-speed {
+  overflow-wrap: anywhere;
+}
+
 slicer-page .slicer-page-path-key-header,
 slicer-page .slicer-page-path-type,
 slicer-page .slicer-page-path-status {
