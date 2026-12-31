@@ -3,10 +3,13 @@ import type { ValidationVolume } from "../physical-target/reference-volume";
 import type { ToolpathResult } from "../toolpath/format";
 import { saveEditable } from "./editable-save";
 import {
+  admittedResume,
+  bindRecoveredSession,
   capturedSnapshot,
+  captureEditorSnapshot,
   type EditableSnapshot,
+  openEditableDocument,
   type Resume,
-  rememberSnapshot,
   type Source,
 } from "./editable-snapshot";
 import { type DocumentCommand, EditorDocument, type EditorPlateId } from "./editor-document";
@@ -19,7 +22,7 @@ import {
   sameLibraryAccess,
   watchLibraryAccess,
 } from "./library";
-import { canEditLibrary, followLibraryRevision, libraryEditing } from "./library-editing";
+import { canEditLibrary, libraryEditing } from "./library-editing";
 import { ModelPlates } from "./model-plates";
 import { ModelRequests } from "./model-requests";
 import { PlatePlans } from "./plate-plans";
@@ -83,6 +86,7 @@ export class OpenModel implements OpenSession {
 
   #resume(snapshot: EditableSnapshot, start: () => ModelWorker, kernelBase: string | undefined) {
     const captured = capturedSnapshot(snapshot);
+    bindRecoveredSession(this, captured.scope);
     if (captured.source !== this.source || captured.name !== this.name) throw new TypeError("Invalid Slicer snapshot");
     const library = this.library;
     if (library && !sameLibraryAccess(library)) this.#show({ status: "library-access" });
@@ -101,7 +105,6 @@ export class OpenModel implements OpenSession {
   get deviceToolpath() {
     return this.toolpath && !this.library;
   }
-
   async #receive(source: LibraryModel, start: () => ModelWorker, kernelBase: string | undefined) {
     const file = await readLibraryModel(source, this.#read.signal);
     if (this.#read.signal.aborted) return;
@@ -142,15 +145,14 @@ export class OpenModel implements OpenSession {
 
   async #opened(result: Opened, file: Blob, resume?: Resume) {
     if (result.status !== "ready") return this.#show(result);
-    const status = resume?.sources.length ? await this.parts.sources.restore(resume.sources) : "ready";
+    const admitted = this.library || resume?.scope?.base ? await admittedResume(this, resume) : resume;
+    if (this.signal.aborted) return;
+    if (resume?.baseline && !admitted) return this.#show({ status: "library-unavailable" });
+    const status = admitted?.sources.length ? await this.parts.sources.restore(admitted.sources) : "ready";
     if (this.signal.aborted) return;
     if (status !== "ready") return this.#show({ status });
     this.#file = file;
-    const { plates, document: baseline, format } = result;
-    this.#document.open(plates, resume && structuredClone(resume.document), baseline, format !== "3mf");
-    const library = this.library;
-    if (library) await followLibraryRevision(this, library.runtime, library.saved, this.editingChanged);
-    if (this.signal.aborted) return;
+    openEditableDocument(this.#document, result, admitted);
     this.#show(result);
   }
 
@@ -163,7 +165,6 @@ export class OpenModel implements OpenSession {
   get signal() {
     return this.#read.signal;
   }
-
   get state() {
     return this.ready || this.shown.status === "opening" ? "open" : "stopped";
   }
@@ -175,21 +176,20 @@ export class OpenModel implements OpenSession {
   get plates() {
     return this.#document.view(this.#readable()?.plates ?? []);
   }
-
+  get editStamp() {
+    return this.#document.editStamp;
+  }
   get history() {
     return { ...this.#document.history, discard: this.#document.hasChanges };
   }
-
   stageDiscard = () => this.parts.stageDiscard();
-
   command(command: DocumentCommand) {
     return this.#document.command(command);
   }
 
-  editableSnapshot(): EditableSnapshot | undefined {
+  editableSnapshot(checkpoint = false): EditableSnapshot | undefined {
     if (!this.#readable() || !this.#file) return;
-    const document = this.#document.snapshot();
-    return rememberSnapshot(this, this.#file, document, this.parts.sources.snapshot(document));
+    return captureEditorSnapshot(this, this.#file, this.#document, this.parts.sources, checkpoint);
   }
 
   writeEditable = (cancel?: AbortSignal) =>

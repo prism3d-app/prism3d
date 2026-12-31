@@ -1,4 +1,5 @@
-slicer-page .slicer-page-library-save {
+slicer-page .slicer-page-library-save,
+slicer-page .slicer-page-draft-dialog {
   width: min(28.75rem, calc(100% - var(--space-32)));
   max-height: calc(100% - var(--space-32));
   overflow: auto;
@@ -12,7 +13,8 @@ slicer-page .slicer-page-library-save {
   overflow-wrap: anywhere;
 }
 
-slicer-page .slicer-page-library-save::backdrop {
+slicer-page .slicer-page-library-save::backdrop,
+slicer-page .slicer-page-draft-dialog::backdrop {
   background: color-mix(in srgb, var(--scrim) 45%, transparent);
 }
 
@@ -29,6 +31,14 @@ slicer-page .slicer-page-library-actions {
 }
 
 slicer-page .slicer-page-save-status {
+  color: var(--muted);
+  font: var(--type-caption);
+}
+
+slicer-page .slicer-page-draft-status {
+  margin: 0;
+  padding: var(--space-8) var(--space-16);
+  background: var(--sunken);
   color: var(--muted);
   font: var(--type-caption);
 }

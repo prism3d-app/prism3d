@@ -16,6 +16,10 @@ export class EditorHistory {
   readonly #past: PlateChange[] = [];
   readonly #future: PlateChange[] = [];
 
+  get baseline() {
+    return this.#original;
+  }
+
   open(imported: readonly { readonly number: number; readonly name: string | null }[], saved?: readonly Plate[]) {
     this.#original =
       saved ??
