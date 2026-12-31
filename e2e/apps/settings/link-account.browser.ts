@@ -11,6 +11,7 @@ const api = "/api/session/hosted-links";
 const requestId = "20000000-0000-4000-8000-000000000002";
 const reviewUrl = "https://identity.example/approvals/show/30000000-0000-4000-8000-000000000003?provider=google";
 const linkedAccount = { id: "40000000-0000-4000-8000-000000000004", provider: "github" };
+const otherAccount = { id: "50000000-0000-4000-8000-000000000005", provider: "google" };
 const now = Date.parse("2026-12-21T12:00:00Z");
 const profile = {
   id: "fixture",
@@ -22,6 +23,52 @@ const profile = {
   sign_ins: [],
   passkeys: [{ id: "key", label: currentBrowser.label, created_at: currentBrowser.created_at, last_used_at: null }],
 };
+
+test("a personal browser disconnects the selected online account locally, even with the provider unavailable", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await userSession(page, profile.id);
+  await page.route("/api/people?scope=self", (route) =>
+    route.fulfill({ json: { you: profile.id, people: [profile], invites: [] } }),
+  );
+  const external: string[] = [];
+  await page.context().route(
+    (url) => url.origin !== origin,
+    (route) => {
+      external.push(route.request().url());
+      return route.abort();
+    },
+  );
+  let links = [linkedAccount, otherAccount];
+  await page.route(api, (route) => route.fulfill({ json: { links, fresh_local_proof: true } }));
+  const removal = page.waitForResponse(`${api}/${linkedAccount.id}`);
+  await page.route(`${api}/${linkedAccount.id}`, (route) => {
+    expect(route.request().method()).toBe("DELETE");
+    expect(route.request().headers()["x-prism3d-hosted-action"]).toBe("browser");
+    expect(route.request().headers()["x-filament-if-profile"]).toBe(profile.id);
+    links = [otherAccount];
+    return route.fulfill({ json: { ended_browsers: 1 } });
+  });
+  const unexpected = await openSettings(page);
+  await page.getByRole("link", { name: "Manage your sign-in" }).click();
+  const button = page.getByRole("button", { name: "Disconnect GitHub" });
+  await button.click();
+  const confirmation = page.getByRole("alertdialog", { name: "Disconnect GitHub?" });
+  await expect(confirmation).toBeVisible();
+  await confirmation.getByRole("button", { name: "Cancel" }).click();
+  await expect(button).toBeFocused();
+  await button.click();
+  await confirmation.getByRole("button", { name: "Disconnect", exact: true }).click();
+  expect((await removal).status()).toBe(200);
+  await expect(page.locator('[role="status"][data-code="disconnected"]')).toBeVisible();
+  await expect(page.getByRole("listitem", { name: "GitHub" })).toHaveCount(0);
+  await expect(page.getByRole("listitem", { name: "Google" })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Ada's passkeys" })).toBeVisible();
+  expect(page.context().pages()).toHaveLength(1);
+  expect(external).toEqual([]);
+  expect(unexpected).toEqual([]);
+});
 
 async function registerPasskey(page: Page) {
   const cdp = await page.context().newCDPSession(page);
