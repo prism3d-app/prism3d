@@ -29,7 +29,13 @@ export class ModelPlates {
       document,
       signal,
       async ({ id, name, file }) => {
-        const answer = await requests.page({ type: "load-parts", source: id, name, file, kernelBase });
+        const answer = await requests.page({
+          type: "load-parts",
+          source: id,
+          name,
+          file,
+          ...(kernelBase && { kernelBase }),
+        });
         return answer?.type === "load-parts" ? answer.result : undefined;
       },
       (source) => {

@@ -1,8 +1,7 @@
 import type { DocumentSnapshot, EditorDocument, EditorPlateId } from "./editor-document";
 import { fileExtension, MODEL_EXTENSIONS } from "./kinds";
 import { type LibraryModel, readLibraryModel, sameLibraryAccess, watchLibraryAccess } from "./library";
-import type { PartRef } from "./part-membership";
-import type { Notice, Ready } from "./worker-side";
+import type { LoadedParts, Notice, Ready } from "./worker-side";
 
 export interface IntakeSource {
   readonly id: number;
@@ -10,10 +9,6 @@ export interface IntakeSource {
   readonly file: Blob;
   readonly library?: LibraryModel;
 }
-
-type LoadResult =
-  | { readonly status: "ready"; readonly parts: readonly PartRef[]; readonly warnings: readonly Notice[] }
-  | { readonly status: string };
 
 export type PartStage =
   | { readonly status: "ready"; readonly count: number; readonly warnings: readonly Notice[]; accept(): boolean }
@@ -39,7 +34,7 @@ export class PartSources {
   constructor(
     private readonly document: EditorDocument,
     private readonly signal: AbortSignal,
-    private readonly load: (source: IntakeSource) => Promise<LoadResult | undefined>,
+    private readonly load: (source: IntakeSource) => Promise<LoadedParts | undefined>,
     private readonly discard: (id: number) => void,
     private readonly accessLost: () => void,
   ) {}
@@ -79,7 +74,7 @@ export class PartSources {
     const file = input instanceof File ? input : await readLibraryModel(input, signal);
     if (signal.aborted) return "discarded";
     if (typeof file === "string") return file;
-    return { id: ++this.#next, name, file, library };
+    return { id: ++this.#next, name, file, ...(library && { library }) };
   }
 
   async #stage(to: EditorPlateId, source: IntakeSource, signal: AbortSignal): Promise<PartStage> {
@@ -87,14 +82,14 @@ export class PartSources {
     const drop = () => this.discard(source.id);
     signal.addEventListener("abort", drop, { once: true });
     const result = await this.load(source);
-    if (signal.aborted || result?.status !== "ready" || !("parts" in result)) {
+    if (signal.aborted || result?.status !== "ready") {
       signal.removeEventListener("abort", drop);
       return { status: signal.aborted ? "discarded" : (result?.status ?? "failed") };
     }
     return {
       status: "ready",
       count: result.parts.length,
-      warnings: result.warnings,
+      warnings: [...result.warnings, ...result.notes],
       accept: () => {
         if (signal.aborted || this.#retained.has(source.id)) return false;
         // Editing the destination aborts its previous revision. Transfer staged ownership first.

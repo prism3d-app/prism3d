@@ -62,7 +62,9 @@ test("the module worker opens a device STL without sending its vertices back to 
     });
     if (!shown) throw new Error("Session closed while opening");
     expect(session.shown).toBe(shown);
-    expect(await session.items("plate1", 0)).toEqual([{ index: 0, name: "clip.STL", printable: true }]);
+    expect(await session.items("plate1", 0)).toEqual([
+      { index: 0, name: "clip.STL", printable: true, ref: { source: 0, plate: 1, index: 0 } },
+    ]);
     const preview = await session.preview("plate1");
     if (preview?.result.status !== "ready") throw new Error("Missing STL preview");
     expect(preview.result.bodies[0]?.geometry.points).toEqual(new Float32Array([1, 2, 3, 4, 2, 3, 1, 8, 3]));
@@ -149,7 +151,9 @@ test("the worker can answer a later page of the object list without including an
   try {
     expect(await session.opened).toMatchObject({ status: "ready", format: "cad", plates: [{ items: 2 }] });
     expect(await session.preparePlate("plate1")).toEqual({ status: "unsupported" });
-    expect(await session.items("plate1", 1)).toEqual([{ index: 1, name: "Clip", printable: true }]);
+    expect(await session.items("plate1", 1)).toEqual([
+      { index: 1, name: "Clip", printable: true, ref: { source: 0, plate: 1, index: 1 } },
+    ]);
     expect(await session.items("plate2", 0)).toBeUndefined();
     expect(await session.warnings(0)).toEqual([]);
     const preview = await session.preview("plate1");
@@ -434,8 +438,8 @@ test("one CAD body per list item, without copying mesh arrays into an answer", a
     type: "items",
     id: 7,
     rows: [
-      { index: 0, name: "Base", printable: true },
-      { index: 1, name: "Clip", printable: true },
+      { index: 0, name: "Base", printable: true, ref: { source: 0, plate: 1, index: 0 } },
+      { index: 1, name: "Clip", printable: true, ref: { source: 0, plate: 1, index: 1 } },
     ],
   });
   await side.receive({ type: "prepare-plate", plate: 1, id: 8 });
@@ -458,7 +462,7 @@ test("a valid STL keeps usable geometry and lists the skipped facets and unsuppo
   expect(messages[1]).toEqual({
     type: "items",
     id: 5,
-    rows: [{ index: 0, name: "mesh.stl", printable: true, warning: true }],
+    rows: [{ index: 0, name: "mesh.stl", printable: true, warning: true, ref: { source: 0, plate: 1, index: 0 } }],
   });
   expect(messages[2]).toEqual({
     type: "warnings",

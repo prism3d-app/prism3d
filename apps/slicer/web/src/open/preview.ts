@@ -8,16 +8,18 @@ import {
   type Transform,
   type ViewBody,
 } from "@prism3d/shared/viewport";
-import type { Plate } from "../import/layout";
-import type { Project } from "../import/plates";
 import type { Bed, Point, Settings } from "../import/settings";
 import type { Model } from "./read-model";
+import { type Occurrence, originalParts, plateOrigin } from "./source-parts";
 
 export type PlatePreview =
   | { readonly status: "ready"; readonly bodies: readonly ViewBody[]; readonly area: Bounds; readonly bed: Bed }
   | { readonly status: "too-large" | "unavailable" };
 
 const MAX_DRAW_COPY_BYTES = 96 * 1024 * 1024;
+// Stop expanding a mixed-source projection at the viewport's body limit, before copying geometry.
+const MAX_PREVIEW_BODIES = 2_048;
+const ZERO: Point = [0, 0];
 // Far above import's coordinate limits, but small enough for grid arithmetic to advance.
 const MAX_PREVIEW_COORDINATE_MM = 1e12;
 
@@ -141,20 +143,6 @@ function rectangularBed([[x, y], [right, back]]: Bounds): Bed {
   ];
 }
 
-function boundsOfMesh(bodies: readonly ViewBody[]): Bounds {
-  let box: Bounds | null = null;
-  for (const { geometry } of bodies) {
-    const bound = boundsOf(geometry);
-    if (bound) box = expand(box, bound);
-  }
-  return (
-    box ?? [
-      [0, 0, 0],
-      [1, 1, 0],
-    ]
-  );
-}
-
 function expand(box: Bounds | null, bound: Bounds): Bounds {
   if (!box) return bound;
   const [low, high] = box;
@@ -174,69 +162,75 @@ function bedBounds(bed: Bed, height: readonly [number, number] = [0, 0]): Bounds
   ];
 }
 
-function projectPlate(project: Project, plate: Plate): PlatePreview {
-  const offset = plate.origin ?? [0, 0];
+function shiftedBounds(
+  { lower, upper }: { readonly lower: readonly number[]; readonly upper: readonly number[] },
+  [x, y]: Point,
+): Bounds {
+  return [
+    [(lower[0] ?? 0) - x, (lower[1] ?? 0) - y, lower[2] ?? 0],
+    [(upper[0] ?? 0) - x, (upper[1] ?? 0) - y, upper[2] ?? 0],
+  ];
+}
+
+function* drawParts(parts: Iterable<Occurrence>) {
   const geometry = new Map<Geometry, Geometry>();
-  const bodies = plate.items.flatMap(({ index, parts }) =>
-    parts.map(({ mesh, matrix }, occurrence): ViewBody => {
+  for (const part of parts) {
+    const { source, index } = part.ref;
+    const prefix = source === 0 ? "" : `source:${source}:`;
+    if (part.kind === "mesh") {
+      yield { body: { id: bodyId(prefix + part.id), geometry: part.mesh }, bounds: null };
+      continue;
+    }
+    // The projected occurrence keeps its source plate offset, never the destination's.
+    const origin = part.origin ?? ZERO; // Only an untouched, unresolved plate may fall back to global coordinates.
+    for (const [leaf, { mesh, matrix, bounds }] of part.item.parts.entries()) {
       const draw = geometry.get(mesh) ?? { points: mesh.points, triangles: mesh.triangles };
       geometry.set(mesh, draw);
-      return { id: bodyId(`3mf:${index}:${occurrence}`), geometry: draw, transform: transform(matrix, offset) };
-    }),
-  );
-  if (!fitsCopy(bodies)) return { status: "too-large" };
-  let placed: Bounds | null = null;
-  for (const { parts } of plate.items) {
-    for (const {
-      bounds: { lower, upper },
-    } of parts) {
-      const [x = 0, y = 0, z = 0] = lower;
-      const [a = 0, b = 0, c = 0] = upper;
-      placed = expand(placed, [
-        [x - offset[0], y - offset[1], z],
-        [a - offset[0], b - offset[1], c],
-      ]);
+      const id = bodyId(`${prefix}3mf:${index}:${leaf}`);
+      yield {
+        body: { id, geometry: draw, transform: transform(matrix, origin) },
+        bounds: shiftedBounds(bounds, origin),
+      };
     }
   }
-  const low = Math.min(0, placed?.[0][2] ?? 0);
-  const high = Math.max(0, placed?.[1][2] ?? 0);
-  const bed =
-    (plate.origin && project.bed) ||
-    rectangularBed(
-      placed ?? [
-        [0, 0, 0],
-        [1, 1, 0],
-      ],
-    );
-  return { status: "ready", bodies, bed, area: bedBounds(bed, [low, high]) };
 }
 
-function emptyPreview(model: Model): PlatePreview {
-  const bed =
-    (model.format === "3mf" && model.project.bed) ||
-    rectangularBed([
+function drawBounds(bodies: readonly ViewBody[], bounds: readonly (Bounds | null)[]) {
+  let box: Bounds | null = null;
+  for (const [index, { geometry }] of bodies.entries()) {
+    const bound = bounds[index] ?? boundsOf(geometry);
+    if (bound) box = expand(box, bound);
+  }
+  return (
+    box ?? [
       [0, 0, 0],
       [1, 1, 0],
-    ]);
-  return { status: "ready", bodies: [], bed, area: bedBounds(bed) };
+    ]
+  );
 }
 
-export function previewPlate(model: Model, number: number | null): PlatePreview {
-  if (number === null) return emptyPreview(model);
-  if (model.format === "3mf") {
-    const plate = model.project.plates.find((plate) => plate.number === number);
-    return plate ? projectPlate(model.project, plate) : { status: "unavailable" };
+function hasPlate(model: Model, plate: number | null) {
+  if (plate === null) return true;
+  return model.format === "3mf" ? model.project.plates.some((entry) => entry.number === plate) : plate === 1;
+}
+
+export function previewPlate(
+  model: Model,
+  number: number | null,
+  parts: Iterable<Occurrence> = originalParts(model, 0, number, ""),
+): PlatePreview {
+  if (!hasPlate(model, number)) return { status: "unavailable" };
+  const bodies: ViewBody[] = [];
+  const bounds: (Bounds | null)[] = [];
+  for (const row of drawParts(parts)) {
+    if (bodies.length >= MAX_PREVIEW_BODIES) return { status: "too-large" };
+    bodies.push(row.body);
+    bounds.push(row.bounds);
   }
-  if (number !== 1) return { status: "unavailable" };
-  const bodies: ViewBody[] =
-    model.format === "stl"
-      ? [{ id: bodyId("stl:0"), geometry: { points: model.mesh.points } }]
-      : model.bodies.map((body, index) => ({
-          id: bodyId("id" in body ? `cad:${body.id}` : `step:${index}`),
-          geometry: body.mesh,
-        }));
   if (!fitsCopy(bodies)) return { status: "too-large" };
-  const box = boundsOfMesh(bodies);
-  const bed = rectangularBed(box);
-  return { status: "ready", bodies, bed, area: bedBounds(bed, [Math.min(0, box[0][2]), Math.max(0, box[1][2])]) };
+  const box = drawBounds(bodies, bounds);
+  const bed = (model.format === "3mf" && plateOrigin(model, number) && model.project.bed) || rectangularBed(box);
+  const low = Math.min(0, box[0][2]);
+  const high = Math.max(0, box[1][2]);
+  return { status: "ready", bodies, bed, area: bedBounds(bed, [low, high]) };
 }

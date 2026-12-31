@@ -207,6 +207,9 @@ export class PlateEditor {
     const plate = this.#plates?.selected;
     const history = this.#controls?.history() ?? nothing;
     if (!slice.choices.entries.length || plate?.sourceNumber == null) return html`${history}${save}`;
+    if (this.#plates?.hasPartEdits) {
+      return html`${history}${save}<span class="slicer-page-caption" role="status">Server slicing isn’t available for this edited plate yet.</span>`;
+    }
     const begin = () => {
       this.#focus = "[data-confirm-slice]";
       slice.confirm(plate.id);

@@ -27,8 +27,11 @@ export function rememberSnapshot(captured: Captured): EditableSnapshot {
 
 export function capturedSnapshot(token: EditableSnapshot, work?: OpenWork): Captured {
   const captured = snapshots.get(token);
-  if (!captured || (work && isLibrarySource(captured.source) && captured.source.runtime.openWork !== work)) {
-    throw new TypeError("Invalid Slicer snapshot");
-  }
+  if (!captured || (work && !fromWork(captured, work))) throw new TypeError("Invalid Slicer snapshot");
   return captured;
+}
+
+function fromWork({ source, sources }: Captured, work: OpenWork) {
+  if (isLibrarySource(source) && source.runtime.openWork !== work) return false;
+  return sources.every(({ library }) => !library || library.runtime.openWork === work);
 }

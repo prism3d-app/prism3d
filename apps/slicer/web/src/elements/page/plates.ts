@@ -2,7 +2,7 @@ import { html, nothing, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import type { EditorPlateId } from "../../open/editor-document";
 import type { OpenModel } from "../../open/open-model";
-import type { PartMembership } from "../../open/part-membership";
+import { changedMembership, type PartMembership } from "../../open/part-membership";
 import type { PlatePreview, SourceSettings } from "../../open/preview";
 import type { Item, Notice, Ready } from "../../open/worker-side";
 import type { ServerSlice } from "../../server/slice";
@@ -11,7 +11,7 @@ import { warningsFor } from "./open-warnings";
 import { type Panel, Panels } from "./panels";
 import type { PartControls } from "./part-controls";
 import { partKey } from "./part-dialogs";
-import { partRow } from "./part-row";
+import { plateDropHandlers, partRow } from "./part-row";
 import type { PlateCommands } from "./plate-commands";
 import { serverPanel, sliceStatus } from "./server-slice";
 import { sourceSettings } from "./source-settings";
@@ -82,6 +82,10 @@ class Plates {
     return this.model.plates.find(({ id }) => id === this.#selected);
   }
 
+  get hasPartEdits() {
+    return this.#membership && changedMembership(this.#membership);
+  }
+
   get downloadContext() {
     const saved = this.model.library?.saved;
     return {
@@ -138,8 +142,9 @@ class Plates {
   #plate(plate: Plate, options: TemplateResult, parts: PartControls) {
     const selected = this.#selected === plate.id;
     const label = plate.name ? `Plate ${numberOf(plate)} ${plate.name}` : `Plate ${numberOf(plate)}`;
+    const { over, drop } = plateDropHandlers(parts, plate.id);
     return html`
-      <div class="slicer-page-plate-row">
+      <div class="slicer-page-plate-row" @dragover=${over} @drop=${drop}>
       <button type="button" class="slicer-page-plate" aria-pressed=${selected}
         aria-label=${label} @click=${() => this.select(plate.id)}>
         <span>${plate.name ? `${numberOf(plate)}　${plate.name}` : `Plate ${numberOf(plate)}`}</span>
@@ -155,7 +160,7 @@ class Plates {
         ${repeat(
           this.#parts,
           (row) => (row.ref ? partKey(row.ref) : row.index),
-          (row) => partRow(row, parts.row(plate, row)),
+          (row) => partRow(row, plate, parts),
         )}
       </ul>
       ${

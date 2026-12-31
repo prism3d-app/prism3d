@@ -70,5 +70,63 @@ test("add, move, remove and undo affect the chosen occurrences on the real edito
   await expect(parts("02").getByText(first, { exact: true })).toHaveCount(0);
   await button("Plate 01").click();
   await expect(parts("01").getByText(first, { exact: true })).toBeVisible();
+  await parts("01").getByRole("listitem").dragTo(button("Plate 02"));
+  await expect(parts("01").getByText(first, { exact: true })).toHaveCount(0);
+  await button("Plate 02").click();
+  await expect(parts("02").getByText(first, { exact: true })).toBeVisible();
   expect(writes).toEqual([]);
+});
+
+test("adding from Library reads only the chosen revision and cancels without changing the plate", async ({ page }) => {
+  await userSession(page, "fixture");
+  await page.route("**/api/projects/library?*", (route) =>
+    route.fulfill({ json: { projects: [{ id: "fixture", title: "Part fixture" }] } }),
+  );
+  await page.route("**/api/projects/library/fixture/files", (route) =>
+    route.fulfill({
+      json: {
+        files: [
+          {
+            id: "spacer",
+            revisions: [
+              { id: "early", file_name: "Spacer.stl" },
+              { id: "late", file_name: "Spacer.stl" },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+  const requests: string[] = [];
+  let first = true;
+  const holder = Promise.withResolvers<void>();
+  await page.route("**/revisions/*/original", async (route) => {
+    requests.push(new URL(route.request().url()).pathname);
+    if (first) {
+      first = false;
+      await holder.promise;
+    }
+    await route.fulfill({ body: file("Spacer.stl", 25).buffer }).catch(() => {});
+  });
+  await page.goto("/workspace/slicer?projects=stand-in");
+  await page.getByLabel("Device file").setInputFiles(file("Bracket.stl", 0));
+  const selectPart = async () => {
+    await page.getByRole("button", { name: "Add part" }).press("Enter");
+    await page.getByRole("dialog", { name: "Add part" }).getByRole("button", { name: "From Library" }).press("Enter");
+    const chooser = page.locator("projects-choose-file");
+    await chooser.getByRole("button", { name: "Part fixture", exact: true }).click();
+    await chooser.getByRole("button", { name: "Spacer.stl Revision 1", exact: true }).click();
+  };
+  try {
+    await selectPart();
+    await expect.poll(() => requests.length).toBe(1);
+    await page.getByRole("dialog", { name: "Reading parts" }).getByRole("button", { name: "Cancel" }).click();
+  } finally {
+    holder.resolve();
+  }
+  const plate = page.getByRole("list", { name: "Parts on plate 01" });
+  await expect(plate.getByRole("listitem")).toHaveCount(1);
+  await selectPart();
+  await expect(plate.getByText("Spacer.stl", { exact: true })).toBeVisible();
+  expect(requests).toEqual(Array(2).fill("/api/projects/library/fixture/revisions/early/original"));
 });

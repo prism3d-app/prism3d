@@ -7,7 +7,7 @@ function setup() {
     () => true,
     () => {},
   );
-  document.open([{ number: 1, name: null, items: 1 }]);
+  document.open([{ number: 1, name: null }]);
   const load = Promise.withResolvers<void>();
   const requests: IntakeSource[] = [];
   const discarded: number[] = [];
@@ -18,7 +18,7 @@ function setup() {
     async (input) => {
       requests.push(input);
       await load.promise;
-      return { status: "ready", parts: [{ source: input.id, plate: 1, index: 0 }], warnings: [] };
+      return { status: "ready", parts: [{ source: input.id, plate: 1, index: 0 }], warnings: [], notes: [] };
     },
     (id) => discarded.push(id),
     () => {},

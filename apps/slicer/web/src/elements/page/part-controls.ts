@@ -1,6 +1,6 @@
 import type { SavedRevision } from "@prism3d/shared/library";
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
-import { html, nothing, render } from "lit";
+import { html, nothing, render, type TemplateResult } from "lit";
 import type { PartEdit } from "../../open/edited-membership";
 import type { EditorPlateId } from "../../open/editor-document";
 import type { LibraryModel } from "../../open/library";
@@ -46,6 +46,7 @@ export class PartControls {
   readonly #library = new LibraryChoice(partFileChoice);
   #opener: HTMLElement | undefined;
   #loading: AbortController | undefined;
+  #drag: { from: EditorPlateId; part: PartRef } | undefined;
 
   constructor(
     private readonly host: HTMLElement,
@@ -61,6 +62,7 @@ export class PartControls {
   }
 
   close = () => {
+    this.#drag = undefined;
     this.#loading?.abort();
     this.#loading = undefined;
     this.#library.clear();
@@ -173,6 +175,40 @@ export class PartControls {
       @click=${(event: Event) => this.#actions(plate, part, ref, event)}>⋯</button>`;
   }
 
+  dragStart(from: EditorPlateId, part: PartRef | undefined, event: DragEvent) {
+    if (!part || !event.dataTransfer) return;
+    this.#drag = { from, part };
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("application/x-prism3d-part", "move");
+  }
+
+  dragEnd = () => {
+    this.#drag = undefined;
+  };
+
+  #dropTarget(to: EditorPlateId) {
+    return this.#drag && this.#drag.from !== to && this.model.parts.accepts(to) ? this.#drag : undefined;
+  }
+
+  #afterEdit(plate: Plate) {
+    this.close();
+    this.host.querySelector<HTMLElement>(`[data-plate-actions="${plate.id}"]`)?.focus();
+  }
+
+  dragOver(to: EditorPlateId, event: DragEvent) {
+    if (!this.#dropTarget(to) || !event.dataTransfer) return;
+    event.dataTransfer.dropEffect = "move";
+    event.preventDefault();
+  }
+
+  drop(to: EditorPlateId, event: DragEvent) {
+    const drag = this.#dropTarget(to);
+    if (!drag) return;
+    this.dragEnd();
+    event.preventDefault();
+    this.model.parts.edit({ type: "move-part", ...drag, to });
+  }
+
   #actions(plate: Plate, part: Item, ref: PartRef, event: Event) {
     const destinations = this.model.plates.filter(({ id }) => id !== plate.id && this.model.parts.accepts(id));
     const move = () =>
@@ -183,7 +219,7 @@ export class PartControls {
           plate,
           destinations,
           (to) => {
-            if (this.model.parts.edit({ type: "move-part", from: plate.id, to, part: ref })) this.close();
+            if (this.model.parts.edit({ type: "move-part", from: plate.id, to, part: ref })) this.#afterEdit(plate);
             else this.#refused("unplaced");
           },
           this.close,
@@ -196,9 +232,10 @@ export class PartControls {
       <button type="button" data-action="secondary" ?disabled=${!destinations.length} @click=${move}>Move to another plate…</button>
       <button type="button" data-action="secondary" @click=${() => {
         this.model.parts.edit({ type: "remove-part", from: plate.id, part: ref });
-        this.close();
+        this.#afterEdit(plate);
       }}>Remove part</button>
       <button type="button" data-action="secondary" @click=${this.close} autofocus>Cancel</button>`,
+      event,
     );
   }
 }

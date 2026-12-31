@@ -361,6 +361,27 @@ copy large geometry concurrently. A newer request waits cancellably for an
 obsolete worker reply to release the slot. Browsing the current plate does
 not wait for that slot.
 
+### Adding and moving part occurrences
+
+Part commands identify a build occurrence by source ID, its original plate
+and index. Source ID 0 is the original file; other IDs are allocated for
+files read into the same worker. The document retains a sparse membership
+edit (excluded original indices and added occurrence references), not
+another copy of each mesh. A move publishes both plate changes in one
+history entry. The worker uses a moved part's source plate-local transform,
+not its position on a 3MF's multi-bed scene. If an origin is unverified,
+the worker does not offer the corresponding edit.
+
+Adding from Library uses the selected revision's original endpoint and
+keeps its access lifetime; adding from the device stays local. Staging is
+bounded and runs before a document command. Canceling discards staged
+geometry; accepted sources stay available for undo. An in-process snapshot
+keeps only the added sources referenced by its captured membership and
+replays those exact bytes in source-ID order before reopening. Library
+sources in an otherwise local model still belong to the authorized runtime.
+Neither native nor local preparation may reuse original geometry for an
+edited membership until its format can express those edits.
+
 ### Switching engines without rewriting the model
 
 Use [`OpenModel.plans`](../../apps/slicer/web/src/open/plate-plans.ts) in the
