@@ -17,7 +17,7 @@ NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)?")
 MODES_KEY = "app.prism3d.modes"
 CASE_KEY = "app.prism3d.textCase"
 DESCRIPTION = (
-    "Exported from the Prism3D design file. Do not edit by hand: docs/design/figma-export.md says how to refresh it."
+    "Exported from the Prism3D Library file. Do not edit by hand: docs/design/figma-export.md says how to refresh it."
 )
 
 
