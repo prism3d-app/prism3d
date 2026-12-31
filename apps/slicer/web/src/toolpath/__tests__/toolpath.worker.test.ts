@@ -43,21 +43,25 @@ test("the one-shot worker transfers only the bounded draw packet and classifies 
     const first = result.path.lines[0];
     if (!first) throw new Error("Missing drawn line");
     expect(first.points).toEqual(new Float32Array([0, 0, 1, 12, 0, 1]));
+    expect(result.path.commandedFeedMmPerSecond).toBeNull();
     expect(transfer).toEqual([
       result.path.heights.buffer,
       first.points.buffer,
       first.ends.buffer,
       first.ordinals.buffer,
     ]);
-    const traveled = await read(new Blob(["G90\nM83\nG0 X0 Y0 Z1\nG1 X12 E1\nG0 Y2\nG1 X15 E1\n"]));
+    const traveled = await read(new Blob(["G90\nM83\nG0 X0 Y0 Z1\nG1 X12 E1 F1800\nG0 Y2\nG1 X15 E1 F3600\n"]));
     if (
       traveled.result.status !== "toolpath" ||
       !traveled.result.path.travel ||
       traveled.result.path.travel === "omitted"
     )
       throw new Error("Missing travel");
-    const { points, before } = traveled.result.path.travel;
-    expect(traveled.transfer.slice(-2)).toEqual([points.buffer, before.buffer]);
+    const { travel, commandedFeedMmPerSecond } = traveled.result.path;
+    const { points, before } = travel;
+    if (!commandedFeedMmPerSecond) throw new Error("Missing commanded feed");
+    expect(commandedFeedMmPerSecond).toEqual(new Float64Array([30, 60]));
+    expect(traveled.transfer.slice(-3)).toEqual([commandedFeedMmPerSecond.buffer, points.buffer, before.buffer]);
     expect(before).toEqual(new Uint32Array([2]));
     expect(await read(new Oversized())).toEqual({ result: { status: "toolpath-large" }, transfer: [] });
     expect(await read(new Unreadable(new DOMException("file moved", "NotReadableError")))).toEqual({
@@ -77,8 +81,9 @@ test("the one-shot worker transfers only the bounded draw packet and classifies 
     expect(await read(stock)).toEqual({ result: { status: "toolpath-unsupported" }, transfer: [] });
     const server = await read({ kind: "server-orca-u1", file: stock });
     if (server.result.status !== "toolpath") throw new Error(server.result.status);
-    const { heights, lines } = server.result.path;
+    const { heights, lines, commandedFeedMmPerSecond: serverFeed } = server.result.path;
     expect([...heights]).toEqual([0.25, 0.45]);
+    expect(serverFeed).toBeNull();
     expect(server.transfer).toEqual([
       heights.buffer,
       ...lines.flatMap(({ points, ends, ordinals }) => [points.buffer, ends.buffer, ordinals.buffer]),

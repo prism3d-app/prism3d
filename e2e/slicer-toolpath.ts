@@ -27,6 +27,7 @@ export async function previewFromDevice(page: Page, tablet: boolean) {
     const preview = page.getByRole("region", { name: "Toolpath preview" });
     const results = page.getByRole("complementary", { name: "Results" });
     await expect(preview.getByRole("button", { name: "Filament", exact: true })).toHaveCount(0);
+    await expect(preview.getByRole("button", { name: "Speed", exact: true })).toHaveCount(0);
     if (tablet) {
       await expect(results).toHaveCount(0);
       await page.getByRole("button", { name: "Results", exact: true }).press("Enter");
@@ -49,7 +50,7 @@ export async function previewFromDevice(page: Page, tablet: boolean) {
   }
 }
 
-// An original two-layer fixture. The separate, purple upper stroke is visible from above.
+// An original two-layer fixture with no feed for the first deposit. The separate, purple upper stroke is visible from above.
 export function framePath(right = 40) {
   return `G21
 G90
@@ -57,7 +58,7 @@ M83
 G0 X10 Y10 Z0.2
 ;TYPE:Outer wall
 G1 X${right} E1
-G1 Y40 E1
+G1 Y40 E1 F1800
 G1 X10 E1
 G1 Y10 E1
 G0 Z0.4

@@ -1,4 +1,5 @@
 import { commandText, readBlock } from "./block";
+import { CommandedFeeds } from "./commanded-feeds";
 import { filamentLines } from "./filament-lines";
 import {
   linePurpose,
@@ -33,10 +34,12 @@ class Reader {
   readonly paths = new Paths();
   readonly #motion = new Motion();
   readonly #filaments;
+  readonly #feeds;
   #purpose: Purpose = "other";
 
   constructor(source: ToolpathSource) {
     this.#filaments = source === "file" ? new ManualFilaments() : undefined;
+    this.#feeds = source === "file" ? new CommandedFeeds() : undefined;
   }
 
   line(text: string) {
@@ -50,7 +53,9 @@ class Reader {
     const block = readBlock(code);
     if (typeof block === "string") return block;
     const move = this.#motion.accept(block);
-    if (!move || typeof move === "string") return move;
+    if (typeof move === "string") return move;
+    this.#feeds?.observe(block);
+    if (!move) return;
     if (!("kind" in move)) return this.#deposit(move);
     if (move.kind === "travel") this.paths.travel(move.segment);
     else this.paths.breakTravel();
@@ -59,7 +64,10 @@ class Reader {
 
   #deposit(move: Segment) {
     const status = this.paths.add(move, this.#purpose);
-    if (!status) this.#filaments?.deposit();
+    if (!status) {
+      this.#filaments?.deposit();
+      this.#feeds?.deposit();
+    }
     return status;
   }
 
@@ -67,7 +75,11 @@ class Reader {
     const path = this.paths.finish();
     if (!path) return;
     const ids = this.#filaments?.finish();
-    return ids ? { ...path, lines: filamentLines(path.lines, ids) } : path;
+    return {
+      ...path,
+      lines: ids ? filamentLines(path.lines, ids) : path.lines,
+      commandedFeedMmPerSecond: this.#feeds?.finish() ?? null,
+    };
   }
 }
 

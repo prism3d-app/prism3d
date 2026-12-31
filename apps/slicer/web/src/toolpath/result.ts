@@ -82,16 +82,28 @@ function buffers(lines: readonly unknown[], length: number) {
     if (segments > TOOLPATH_SEGMENTS) return;
     parsed.push(line);
   }
-  return validBatches(parsed) && validMoveOrder(parsed, length, segments) ? parsed : undefined;
+  return validBatches(parsed) && validMoveOrder(parsed, length, segments) ? { lines: parsed, segments } : undefined;
+}
+
+function validCommandedFeed(value: unknown, segments: number): value is Toolpath["commandedFeedMmPerSecond"] {
+  if (value === null) return true;
+  return (
+    value instanceof Float64Array &&
+    value.buffer instanceof ArrayBuffer &&
+    value.length === segments &&
+    value.buffer.byteLength === value.byteLength &&
+    value.every((rate) => Number.isFinite(rate) && rate > 0)
+  );
 }
 
 function parsePath(path: unknown): Toolpath | undefined {
   if (!fields(path)) return;
-  const { heights, lines, travel } = path;
+  const { heights, lines, travel, commandedFeedMmPerSecond } = path;
   if (!layerHeights(heights) || !Array.isArray(lines)) return;
   const parsed = buffers(lines, heights.length);
-  if (!parsed || !validTravel(travel, heights, parsed)) return;
-  return { heights, lines: parsed, travel };
+  if (!parsed || !validTravel(travel, heights, parsed.lines)) return;
+  if (!validCommandedFeed(commandedFeedMmPerSecond, parsed.segments)) return;
+  return { heights, lines: parsed.lines, travel, commandedFeedMmPerSecond };
 }
 
 export function toolpathAnswer(value: unknown): WorkerResult {

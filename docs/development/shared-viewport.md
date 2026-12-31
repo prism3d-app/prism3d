@@ -190,6 +190,15 @@ only to the last layer and resets to the end when the last layer changes. The vi
 earlier layers in the selected range using the same buffers. The app finds the interval's end with a binary search
 within each batch's slice for the layer; it does not rescan the toolpath while scrubbing.
 
+The plain-text projection also retains commanded feed when every deposit has an unambiguous
+rate. An explicit `F` on a supported `G1` sets the modal value in mm/min, including on
+feed-only and non-depositing moves. An explicit `F` on `G0`, or a command that invalidates
+position, requires a new `G1` feed before another deposit can be attributed. Missing feed on
+any deposit leaves the same drawing with no feed data. The worker sends at most one 64-bit
+mm/s value per deposited move (2 MB), indexed by its one-based file ordinal minus one. It
+does not change the line batches, travel, accepted G-code or the verified server U1 projection.
+The values are not measured speed or elapsed time; the UI does not display them yet.
+
 **Filament** recolors the same geometry for a bounded subset of loose text G-code. OrcaSlicer
 2.5.5 emits `; MANUAL_TOOL_CHANGE T<filament_id>` in manual mode (optionally followed by
 ` ; change extruder`); its own preview reads the tag as a filament selection when that mode is enabled.

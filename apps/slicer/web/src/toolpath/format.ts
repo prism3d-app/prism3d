@@ -64,6 +64,8 @@ export interface Toolpath {
   readonly heights: Float64Array<ArrayBuffer>;
   readonly lines: readonly DrawLines[];
   readonly travel: Travel;
+  /** Commanded feed by deposition ordinal minus one, or null when not known for every deposit. */
+  readonly commandedFeedMmPerSecond: Float64Array<ArrayBuffer> | null;
 }
 
 export type ToolpathFailure =
