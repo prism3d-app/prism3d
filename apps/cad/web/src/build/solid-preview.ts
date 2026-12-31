@@ -29,6 +29,16 @@ export function revolvePrefix(
   return at < 0 ? undefined : (layers[at - 1]?.after ?? NOTHING);
 }
 
+function revolveInputs(design: Design, input: unknown) {
+  const read = readStepInput(revolveStep, input);
+  const parameters = parameterValues(design.parameters);
+  if (!read.ok || !parameters.ok || typeof read.value["angle"] !== "string") return undefined;
+  const angle = evaluate(read.value["angle"], "angle", parameters.values);
+  return angle.ok
+    ? { fields: { ...read.value, angle: angle.value }, uses: [...leaves(revolveStep.fields, read.value)] }
+    : undefined;
+}
+
 export function drawRevolve(
   design: Design,
   input: unknown,
@@ -36,15 +46,12 @@ export function drawRevolve(
   siteOf: (id: string, uses: readonly Leaf[]) => StepSite,
   draw: (body: Body, tolerance: number) => ResultBody["mesh"],
 ): ResultBody | undefined {
-  const read = readStepInput(revolveStep, input);
-  const parameters = parameterValues(design.parameters);
-  if (!read.ok || !parameters.ok || typeof read.value["angle"] !== "string") return undefined;
-  const angle = evaluate(read.value["angle"], "angle", parameters.values);
-  if (!angle.ok) return undefined;
+  const checked = revolveInputs(design, input);
+  if (!checked) return undefined;
   const id = previewStep(design);
-  const site = siteOf(id, [...leaves(revolveStep.fields, read.value)]);
+  const site = siteOf(id, checked.uses);
   try {
-    const result = revolveStep.run({ ...read.value, angle: angle.value }, site);
+    const result = revolveStep.run(checked.fields, site);
     const name = `${id}/1`;
     const body = result.bodies?.get(name);
     return body && { id: name, mesh: draw(body, tolerance) };
