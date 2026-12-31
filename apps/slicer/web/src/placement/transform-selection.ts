@@ -9,6 +9,7 @@ import {
   unionBounds,
   type Vector,
 } from "../../../../../shared/web/src/viewport/geometry";
+import { composePlacement } from "./affine";
 
 export interface SelectedOccurrence {
   /** Maps the occurrence's local geometry to the active plate. */
@@ -73,11 +74,6 @@ function occurrenceIssue({ bounds, transform }: SelectedOccurrence) {
   return null;
 }
 
-function compose(outer: Transform, [x, y, z, origin]: Transform): Transform {
-  const linear: Transform = [outer[0], outer[1], outer[2], IDENTITY[3]];
-  return [place(x, linear), place(y, linear), place(z, linear), place(origin, outer)];
-}
-
 function sinCos(degrees: number): readonly [sin: number, cos: number] {
   const radians = (degrees * Math.PI) / 180;
   const sine = Math.sin(radians);
@@ -94,7 +90,7 @@ function rotation([x, y, z]: Vector): Transform {
   const aboutX: Transform = [[1, 0, 0], [0, cx, sx], [0, -sx, cx], zero];
   const aboutY: Transform = [[cy, 0, -sy], [0, 1, 0], [sy, 0, cy], zero];
   const aboutZ: Transform = [[cz, sz, 0], [-sz, cz, 0], [0, 0, 1], zero];
-  return compose(aboutZ, compose(aboutY, aboutX));
+  return composePlacement(aboutZ, composePlacement(aboutY, aboutX));
 }
 
 function editMatrix(edit: PlateTransformEdit): Transform | null {
@@ -146,7 +142,7 @@ export function transformSelection(
     edit.type === "translate" ? matrix : [matrix[0], matrix[1], matrix[2], subtract(pivot, place(pivot, matrix))];
   const transforms: Transform[] = [];
   for (const [index, occurrence] of selected.entries()) {
-    const placement = compose(plateEdit, occurrence.transform);
+    const placement = composePlacement(plateEdit, occurrence.transform);
     if (!resultFits(placement, occurrence, plateEdit)) return { status: "refused", reason: "invalid-result", index };
     transforms.push(placement);
   }

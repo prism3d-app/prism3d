@@ -1,3 +1,5 @@
+import { type PartPlacement, replacePlacements, samePart } from "./part-placements";
+
 /** An occurrence in one source model, not a mesh or a row position. */
 export interface PartRef {
   readonly source: number;
@@ -9,12 +11,13 @@ export interface PartRef {
 export interface PartMembership {
   readonly excluded: readonly number[];
   readonly added: readonly PartRef[];
+  readonly placements?: readonly PartPlacement[];
 }
 
 export const emptyMembership: PartMembership = { excluded: [], added: [] };
 
-export function changedMembership({ excluded, added }: PartMembership) {
-  return excluded.length > 0 || added.length > 0;
+export function changedMembership({ excluded, added, placements }: PartMembership) {
+  return excluded.length > 0 || added.length > 0 || !!placements?.length;
 }
 
 interface PartPlate {
@@ -22,20 +25,35 @@ interface PartPlate {
   readonly membership: PartMembership;
 }
 
-function samePart(a: PartRef, b: PartRef) {
-  return a.source === b.source && a.plate === b.plate && a.index === b.index;
-}
-
 function belongsToOriginal(sourcePlate: number | null, part: PartRef) {
   return part.source === 0 && part.plate === sourcePlate;
+}
+
+export function containsPart({ sourceNumber, membership }: PartPlate, part: PartRef) {
+  return (
+    (belongsToOriginal(sourceNumber, part) && !membership.excluded.includes(part.index)) ||
+    membership.added.some((entry) => samePart(entry, part))
+  );
+}
+
+function withoutPartPlacement({ placements, ...membership }: PartMembership, part: PartRef): PartMembership {
+  const remaining = placements?.filter((entry) => !samePart(entry.part, part));
+  return remaining?.length ? { ...membership, placements: remaining } : membership;
+}
+
+export function positioned(plate: PartPlate, replacements: readonly PartPlacement[]): PartMembership | undefined {
+  if (!replacements.every(({ part }) => containsPart(plate, part))) return;
+  const { placements, ...membership } = plate.membership;
+  const next = replacePlacements(placements, replacements);
+  return next ? (next.length ? { ...membership, placements: next } : membership) : undefined;
 }
 
 /** The caller resolves the occurrence against its worker source before applying an edit. */
 export function takePart(plate: PartMembership, sourcePlate: number | null, part: PartRef): PartMembership | undefined {
   const matching = plate.added.findIndex((entry) => samePart(entry, part));
-  if (matching >= 0) return { ...plate, added: plate.added.toSpliced(matching, 1) };
+  if (matching >= 0) return { ...withoutPartPlacement(plate, part), added: plate.added.toSpliced(matching, 1) };
   if (!belongsToOriginal(sourcePlate, part) || plate.excluded.includes(part.index)) return;
-  return { ...plate, excluded: [...plate.excluded, part.index] };
+  return { ...withoutPartPlacement(plate, part), excluded: [...plate.excluded, part.index] };
 }
 
 export function placePart(
@@ -57,5 +75,10 @@ export function transferPart(from: PartPlate, to: PartPlate, part: PartRef) {
   const remaining = takePart(from.membership, from.sourceNumber, part);
   if (!remaining) return;
   const placed = placePart(to.membership, to.sourceNumber, part);
-  return placed ? { remaining, placed } : undefined;
+  if (!placed) return;
+  const placement = from.membership.placements?.find((entry) => samePart(entry.part, part));
+  return {
+    remaining,
+    placed: placement ? { ...placed, placements: [...(placed.placements ?? []), placement] } : placed,
+  };
 }

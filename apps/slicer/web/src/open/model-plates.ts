@@ -1,4 +1,4 @@
-import type { PartEdit } from "./edited-membership";
+import type { PartMoveOrRemoval } from "./edited-membership";
 import type { EditorDocument, EditorPlateId } from "./editor-document";
 import type { LibraryModel } from "./library";
 import type { ModelRequests } from "./model-requests";
@@ -81,7 +81,7 @@ export class ModelPlates {
     return this.accepts(id) ? this.sources.stage(id, source, cancel) : Promise.resolve({ status: "unplaced" } as const);
   }
 
-  edit(edit: Exclude<PartEdit, { type: "add-parts" }>) {
+  edit(edit: PartMoveOrRemoval) {
     if (!this.#issued.has(edit.part)) return false;
     if (edit.type === "move-part" && !this.accepts(edit.to)) return false;
     return this.document.editParts(edit);

@@ -1,5 +1,5 @@
 import type { BuildItem } from "@prism3d/shared/three-mf";
-import type { Geometry } from "@prism3d/shared/viewport";
+import type { Geometry, Transform } from "@prism3d/shared/viewport";
 import type { Project } from "../import/plates";
 import type { Point } from "../import/settings";
 import type { PartRef } from "./part-membership";
@@ -12,6 +12,7 @@ export type Occurrence = {
   readonly name: string | null;
   readonly origin: Point | null;
   readonly printable: boolean;
+  readonly correction?: Transform;
 } & (
   | { readonly kind: "3mf"; readonly item: BuildItem }
   | { readonly kind: "mesh"; readonly id: string; readonly mesh: Geometry }

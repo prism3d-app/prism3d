@@ -1,7 +1,7 @@
 import type { SavedRevision } from "@prism3d/shared/library";
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import { html, nothing, render, type TemplateResult } from "lit";
-import type { PartEdit } from "../../open/edited-membership";
+import type { PartMoveOrRemoval } from "../../open/edited-membership";
 import type { EditorPlateId } from "../../open/editor-document";
 import type { LibraryModel } from "../../open/library";
 import type { PartRef } from "../../open/part-membership";
@@ -17,7 +17,7 @@ interface DocumentParts {
   readonly plates: readonly Plate[];
   readonly parts: {
     accepts(plate: EditorPlateId): boolean;
-    edit(edit: Exclude<PartEdit, { type: "add-parts" }>): boolean;
+    edit(edit: PartMoveOrRemoval): boolean;
     stage(plate: EditorPlateId, source: File | LibraryModel, cancel: AbortSignal): Promise<PartStage>;
   };
 }

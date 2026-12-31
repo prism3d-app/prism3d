@@ -1,14 +1,7 @@
 import { isRecord } from "@prism3d/shared/cad/shape";
-import {
-  type Bounds,
-  bodyId,
-  boundsOf,
-  fitsScene,
-  type Geometry,
-  type Transform,
-  type ViewBody,
-} from "@prism3d/shared/viewport";
-import type { Bed, Point, Settings } from "../import/settings";
+import { type Bounds, boundsOf, fitsScene, type ViewBody } from "@prism3d/shared/viewport";
+import type { Bed, Settings } from "../import/settings";
+import { drawParts } from "./preview-occurrences";
 import type { Model } from "./read-model";
 import { type Occurrence, originalParts, plateOrigin } from "./source-parts";
 
@@ -19,7 +12,6 @@ export type PlatePreview =
 const MAX_DRAW_COPY_BYTES = 96 * 1024 * 1024;
 // Stop expanding a mixed-source projection at the viewport's body limit, before copying geometry.
 const MAX_PREVIEW_BODIES = 2_048;
-const ZERO: Point = [0, 0];
 // Far above import's coordinate limits, but small enough for grid arithmetic to advance.
 const MAX_PREVIEW_COORDINATE_MM = 1e12;
 
@@ -123,16 +115,6 @@ export function sourceSettings(model: Model): SourceSettings {
   };
 }
 
-function transform(matrix: readonly number[], [x, y]: Point): Transform {
-  const [a = 1, b = 0, c = 0, d = 0, e = 1, f = 0, g = 0, h = 0, i = 1, u = 0, v = 0, w = 0] = matrix;
-  return [
-    [a, b, c],
-    [d, e, f],
-    [g, h, i],
-    [u - x, v - y, w],
-  ];
-}
-
 function rectangularBed([[x, y], [right, back]]: Bounds): Bed {
   const padding = Math.max(right - x, back - y, 1) * 0.15;
   return [
@@ -160,39 +142,6 @@ function bedBounds(bed: Bed, height: readonly [number, number] = [0, 0]): Bounds
     [Math.min(...xs), Math.min(...ys), height[0]],
     [Math.max(...xs), Math.max(...ys), height[1]],
   ];
-}
-
-function shiftedBounds(
-  { lower, upper }: { readonly lower: readonly number[]; readonly upper: readonly number[] },
-  [x, y]: Point,
-): Bounds {
-  return [
-    [(lower[0] ?? 0) - x, (lower[1] ?? 0) - y, lower[2] ?? 0],
-    [(upper[0] ?? 0) - x, (upper[1] ?? 0) - y, upper[2] ?? 0],
-  ];
-}
-
-function* drawParts(parts: Iterable<Occurrence>) {
-  const geometry = new Map<Geometry, Geometry>();
-  for (const part of parts) {
-    const { source, index } = part.ref;
-    const prefix = source === 0 ? "" : `source:${source}:`;
-    if (part.kind === "mesh") {
-      yield { body: { id: bodyId(prefix + part.id), geometry: part.mesh }, bounds: null };
-      continue;
-    }
-    // The projected occurrence keeps its source plate offset, never the destination's.
-    const origin = part.origin ?? ZERO; // Only an untouched, unresolved plate may fall back to global coordinates.
-    for (const [leaf, { mesh, matrix, bounds }] of part.item.parts.entries()) {
-      const draw = geometry.get(mesh) ?? { points: mesh.points, triangles: mesh.triangles };
-      geometry.set(mesh, draw);
-      const id = bodyId(`${prefix}3mf:${index}:${leaf}`);
-      yield {
-        body: { id, geometry: draw, transform: transform(matrix, origin) },
-        bounds: shiftedBounds(bounds, origin),
-      };
-    }
-  }
 }
 
 function drawBounds(bodies: readonly ViewBody[], bounds: readonly (Bounds | null)[]) {
