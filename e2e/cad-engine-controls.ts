@@ -41,6 +41,7 @@ export async function verifyInstalledEngineControls(page: Page) {
   await expect(card.getByRole("button", { name: "Combining shapes engine: Fixture alternative 2" })).toBeFocused();
   const preferred = { ...original, preferredBuild: "fixture.alternative@2" };
   expect(await saved()).toEqual(preferred);
+  await page.locator("cad-settings").evaluate((settings) => settings.remove());
 
   await page.setViewportSize({ width: 1000, height: 760 });
   await more.press("Enter");
