@@ -48,13 +48,9 @@ const fields = {
   endFace: { kind: "reference", to: ["face"], optional: true },
 } as const;
 
-function invalidInput({ end, distance, endFace, target, reverse }: Input) {
-  if (end === "face") {
-    if (endFace === undefined) return "endFace";
-    if (distance !== undefined) return "distance";
-  } else if (endFace !== undefined) return "endFace";
-  else if (end === "through") return target === undefined ? "target" : distance !== undefined ? "distance" : undefined;
-  else if (distance === undefined) return "distance";
+function invalidFace({ distance, endFace, target, reverse }: Input) {
+  if (endFace === undefined) return "endFace";
+  if (distance !== undefined) return "distance";
   return reverse !== undefined && target === undefined ? "reverse" : undefined;
 }
 
@@ -66,12 +62,16 @@ export type FaceExtrudeInput = {
   readonly reverse?: boolean;
 };
 
-export function extrudeEndFace(build: BuildExtrusion) {
+export function extrudeEndFace(build: BuildExtrusion, invalidLegacy: (input: Input) => string | undefined) {
   return buildStep({
     type: "extrude",
     version: 5,
     fields,
-    invalidField: invalidInput,
+    invalidField: (input) => {
+      if (input["end"] === "face") return invalidFace(input);
+      if (input["endFace"] !== undefined) return "endFace";
+      return invalidLegacy(input);
+    },
     run({ profile, end, distance, endFace, target, reverse }, site) {
       const sketch = site.sketch(profile);
       const extent = endFace

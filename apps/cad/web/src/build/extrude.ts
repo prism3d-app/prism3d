@@ -148,7 +148,7 @@ const endExtrusionStep = buildStep({
   },
 });
 
-export const faceExtrusionStep = extrudeEndFace(makeExtrusion);
+export const faceExtrusionStep = extrudeEndFace(makeExtrusion, invalidEnd);
 export const extrusionSteps = [
   extrudeStep,
   targetExtrusionStep,
