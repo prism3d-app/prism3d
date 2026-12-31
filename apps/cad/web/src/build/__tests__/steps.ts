@@ -146,6 +146,10 @@ export class OtherEngine implements Engine {
     this.#note(given[0]);
     return this.#hold(real.extrude(...given));
   }
+  revolve(...given: Parameters<Engine["revolve"]>) {
+    this.#note(given[0]);
+    return this.#hold(real.revolve(...given));
+  }
   combine(how: "join" | "cut" | "keep", body: Body, tool: Body) {
     return swapped(real.combine(how, this.#real(body), this.#real(tool)).map((piece) => this.#hold(piece)));
   }

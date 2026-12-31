@@ -39,6 +39,7 @@ function noting(engine: Engine, topology: TopologyOf, made: Set<Body>): Modeling
   };
   return {
     extrude: (...given) => note(engine.extrude(...given)),
+    revolve: (...given) => note(engine.revolve(...given)),
     combine: (...given) => engine.combine(...given).map(note),
     round: (...given) => note(engine.round(...given)),
     volume: (body) => engine.volume(body),
@@ -85,7 +86,7 @@ export class StepSite implements Site {
     return this.bodies.get(reference.body) ?? this.#lost("missing", reference);
   }
 
-  sketch(reference: Extract<Reference, { kind: "step" }>) {
+  sketch(reference: Extract<Reference, { kind: "step" | "item" }>) {
     return this.before.sketches.get(reference.step) ?? this.#lost("missing", reference);
   }
 

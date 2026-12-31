@@ -1,5 +1,6 @@
 import type { OcctKernel, ShapeHandle, Vec3 } from "occt-wasm";
-import type { EdgeLines, FaceForm } from "./engine";
+import type { EdgeLines, FaceForm, FlatFace } from "./engine";
+import { point } from "./parts";
 
 /** Two edges run on into each other when they turn less than about a degree. */
 const STRAIGHT_ON = -Math.cos(Math.PI / 180);
@@ -9,6 +10,15 @@ const ALL_ROUND = 2 * Math.PI - 1e-6;
 const dot = (a: Vec3, b: Vec3) => a.x * b.x + a.y * b.y + a.z * b.z;
 const minus = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
 const reversed = ({ x, y, z }: Vec3): Vec3 => ({ x: -x, y: -y, z: -z });
+
+export function flatFaceOf(kernel: OcctKernel, face: ShapeHandle | undefined): FlatFace | undefined {
+  // Avoid copying data from a possibly large nonplanar surface.
+  if (face === undefined || kernel.surfaceType(face) !== "plane") return undefined;
+  const surface = kernel.surfaceData(face);
+  if (surface.kind !== "plane") return undefined;
+  // This normal is constant even outside the trim, and accounts for the face's orientation.
+  return { point: point(surface.location), normal: point(kernel.surfaceNormal(face, 0, 0)) };
+}
 
 export function formOf(kernel: OcctKernel, face: ShapeHandle): FaceForm {
   const kind = kernel.surfaceType(face);
