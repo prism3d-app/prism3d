@@ -146,7 +146,7 @@ test("an unchecked part, a lost result, and a missing plate each leave the plate
 
   document.body.replaceChildren();
   const missing = await mountPartControls({ copying: true });
-  missing.controls.orient.open("missing-plate", orientButton());
+  missing.controls.orient.open("plate9", orientButton());
   expect(status().dataset["orientResult"]).toBe("unavailable");
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(missing.model.history.undo).toBe(false);

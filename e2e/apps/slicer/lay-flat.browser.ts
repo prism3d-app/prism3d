@@ -109,7 +109,7 @@ const canvas = (page: Page) => view(page).getByLabel("3D plate", { exact: true }
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const picker = (page: Page) => page.getByRole("region", { name: "Lay on Face", exact: true });
 const start = (page: Page) =>
-  page.getByRole("group", { name: "Part placement" }).getByRole("button", { name: "Lay flat", exact: true });
+  page.getByRole("group", { name: "Part placement" }).getByRole("button", { name: "Lay on Face", exact: true });
 const confirm = (page: Page) => picker(page).getByRole("button", { name: "Lay on face", exact: true });
 const activeConfirm = (page: Page) =>
   picker(page).getByRole("button", { name: "Lay on face", exact: true, disabled: false });
@@ -127,7 +127,7 @@ async function getPlacement(page: Page, id = RAMP_BODY) {
   return transform;
 }
 
-// Read the rendered affine placement, but keep the assertions independent of Lay flat's calculation.
+// Read the rendered affine placement, but keep the assertions independent of Lay on Face's calculation.
 function placed(point: Vector, [x, y, z, origin]: Transform): Vector {
   const at = (axis: 0 | 1 | 2) => origin[axis] + point[0] * x[axis] + point[1] * y[axis] + point[2] * z[axis];
   return [at(0), at(1), at(2)];

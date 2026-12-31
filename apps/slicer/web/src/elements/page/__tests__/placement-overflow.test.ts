@@ -54,7 +54,9 @@ test("a short toolbar offers Reduce supports from More and leaves Lay on Face on
   expect(reduce()?.hidden).toBe(false);
   expect(orient()?.hidden).toBe(false);
   fireEvent.keyDown(screen.getByRole("button", { name: "More" }), { key: "ArrowDown" });
-  expect(document.activeElement).toBe(reduce());
+  const focused = reduce();
+  if (!focused) throw new Error("Missing Reduce supports");
+  expect(document.activeElement).toBe(focused);
   reduce()?.removeAttribute("data-key-label");
   reduce()?.removeAttribute("aria-keyshortcuts");
   fireEvent.pointerDown(document.body);

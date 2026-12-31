@@ -65,8 +65,8 @@ export class PlacementTools extends HTMLElement {
     this.ownerDocument.removeEventListener("pointerdown", this.#outside);
   }
 
-  get bar() {
-    return this.closest<HTMLElement>(".slicer-page-tools") ?? this;
+  get bar(): HTMLElement {
+    return this.closest(".slicer-page-tools") ?? this;
   }
 
   #button(selector: string) {
