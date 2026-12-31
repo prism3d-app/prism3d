@@ -466,6 +466,29 @@ save. Later local edits remain dirty. The Projects element and its in-memory
 retry receipt stay with the open model. No project creation, upload or change
 to the source is part of preparation. Browser draft recovery is separate.
 
+### Browser draft records
+
+The draft store for [#1921](https://github.com/prism3d-app/prism3d/issues/1921)
+keeps the original device bytes, added device sources, and the editable overlay
+in IndexedDB. Library sources are exact revision references, not cached
+geometry. Autosave does not call the 3MF writer or Projects. It accepts changes
+only from an editor opened under the current verified personal session. A
+record is visible to its profile for 24 hours from the last edit; storage
+operations remove expired records without a background timer. The index can
+list recoverable drafts without loading their geometry.
+
+Storage updates the index and payload in one transaction. Replacement and
+discard compare the previously observed stamp, so a stale tab cannot overwrite
+or remove another tab's newer draft. Recovery creates a session-scoped
+`ModelReader.reopen` token; it does not restore undo history or toolpaths.
+Library recovery checks the exact revision and current base against Projects,
+and reads each exact source and the lock without a network write. **Start
+editing** separately acquires the ordinary Projects edit lease. On lock conflict,
+the saved base opens read-only and the draft is left intact. After an explicit
+Save to Library, a later draft can still use the worker's original inputs while
+keeping the new revision as its base and the saved overlay as its discard
+checkpoint.
+
 ### Adding and moving part occurrences
 
 Part commands identify a build occurrence by source ID, its original plate

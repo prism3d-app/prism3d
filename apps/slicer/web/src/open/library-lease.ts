@@ -1,12 +1,46 @@
+import { isRecord } from "@prism3d/shared/cad/shape";
 import type { RevisionSelection } from "@prism3d/shared/library";
-import type { BrowserRuntime, Mutation } from "@prism3d/shared/runtime";
+import type { BrowserRuntime, Mutation, Resource } from "@prism3d/shared/runtime";
 import { newId } from "../server/wire";
 
 type Request = { readonly file: RevisionSelection; readonly id: string; readonly method: "PUT" | "DELETE" };
 type Outcome = "held" | "locked" | "unavailable";
+type Preview = "preview" | "locked" | "unavailable";
+let nextLockRead = 0;
+
+/** Recovery only reads the existing lease. A later Start editing action may acquire it. */
+export function inspectSaveLease(runtime: BrowserRuntime, file: RevisionSelection, signal: AbortSignal) {
+  const resource: Resource<Preview> = {
+    owner: { id: "projects" },
+    key: ["slicer-file-lock-preview", ++nextLockRead],
+    oneVisit: true,
+    async read({ request }) {
+      const response = await request(lockPath(file, ""), { signal, redirect: "error" });
+      if (!response.ok) return "unavailable";
+      const reply: unknown = await response.json();
+      if (!isRecord(reply)) return "unavailable";
+      return reply["holder"] === null ? "preview" : isRecord(reply["holder"]) ? "locked" : "unavailable";
+    },
+  };
+  if (signal.aborted) return Promise.resolve<Preview>("unavailable");
+  return new Promise<Preview>((resolve) => {
+    const finish = (state: Preview) => {
+      signal.removeEventListener("abort", abort);
+      queueMicrotask(() => read.unsubscribe());
+      resolve(state);
+    };
+    const abort = () => finish("unavailable");
+    signal.addEventListener("abort", abort, { once: true });
+    const read = runtime.watch(resource, (value) => {
+      if (value.status === "ready") finish(value.data);
+      else if (value.status !== "loading") abort();
+    });
+  });
+}
 
 function lockPath({ projectId, fileId }: RevisionSelection, id: string) {
-  return `library/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/lock/${encodeURIComponent(id)}`;
+  const path = `library/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/lock`;
+  return id ? `${path}/${encodeURIComponent(id)}` : path;
 }
 
 const editLock: Mutation<Request, Outcome> = {

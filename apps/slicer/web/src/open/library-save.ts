@@ -2,7 +2,7 @@ import { type SavedRevision, sameRevision } from "@prism3d/shared/library";
 import type { BrowserRuntime, Session } from "@prism3d/shared/runtime";
 import type { WriteLoss } from "./editable-audit";
 import type { EditableWrite } from "./editable-save";
-import { sameLibraryAccess } from "./library";
+import { type LibraryModel, sameLibraryAccess } from "./library";
 import { canEditLibrary, followLibraryRevision } from "./library-editing";
 import type { OpenModel } from "./open-model";
 
@@ -37,6 +37,10 @@ type Review = {
 export type LibrarySaveReview = ReadyLibrarySave | Refused | Review;
 
 const savedHere = new WeakMap<OpenModel, { readonly session: Session; readonly saved: SavedRevision }>();
+
+export function restoreLibraryCheckpoint(model: OpenModel, { session, saved }: LibraryModel) {
+  if (session) savedHere.set(model, { session, saved });
+}
 
 export function currentLibraryRevision(model: OpenModel, runtime: BrowserRuntime) {
   const last = savedHere.get(model);

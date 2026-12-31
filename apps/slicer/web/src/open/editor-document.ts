@@ -78,7 +78,6 @@ export class EditorDocument {
   get plainSource() {
     return this.#plainBodies !== undefined;
   }
-
   view(imported: readonly { readonly number: number; readonly items: number }[]) {
     return this.available() ? plateViews(this.#plates, imported) : [];
   }
@@ -86,11 +85,12 @@ export class EditorDocument {
   get history() {
     return this.#history.controls(this.available());
   }
-
+  get editStamp() {
+    return this.#editStamp;
+  }
   get hasChanges() {
     return this.available() && this.#history.hasChanges(this.#plates);
   }
-
   stageDiscard() {
     if (!this.hasChanges) return;
     const stamp = this.#editStamp;
@@ -106,10 +106,10 @@ export class EditorDocument {
     return this.available() ? this.#plates.find((plate) => plate.id === id) : undefined;
   }
 
-  snapshot(): DocumentSnapshot {
-    return structuredClone({ plates: this.#plates, nextPlate: this.#nextPlate, nextCopy: this.#nextCopy });
+  snapshot(baseline = false): DocumentSnapshot {
+    const plates = baseline ? this.#history.baseline : this.#plates;
+    return structuredClone({ plates, nextPlate: this.#nextPlate, nextCopy: this.#nextCopy });
   }
-
   capture() {
     const stamp = this.#editStamp;
     return {

@@ -58,6 +58,14 @@ If you opened a Library STL, STEP, or CAD design, choose **Save 3MF…** to crea
 
 If Slicer can keep the model but must omit something such as an old toolpath, the review lists it before you confirm. **Cancel** keeps editing without uploading. A Library file held by another editing session opens read-only. Use **Try editing** after the other session finishes; Slicer does not switch to a newer revision by itself.
 
+## Recover unsaved changes
+
+On a browser remembered at sign-in, Slicer keeps a local draft as you edit. Once you see **Draft kept in this browser**, you can reload or close the tab and return to Slicer with the same profile. Choose **Resume editing** to restore the plates, parts, and settings. **Not now** leaves the draft available until it expires, 24 hours after your last edit. Undo history and slice results are not recovered.
+
+Recovery does not upload or save a Library revision. For Library files and parts, Slicer reads their original revisions again with your current access. It won't apply a draft over a newer Library revision or reopen parts you can no longer access. For a recovered Library file, choose **Start editing** to request the edit lock. If someone else holds that lock when you recover, the saved revision opens read-only and the draft stays in your browser.
+
+**Discard changes** removes the draft and restores the device file or last saved Library state. If this browser is shared or can't keep a draft, Slicer tells you the changes aren't kept. Save to Library before leaving to keep them.
+
 ## Move, rotate, or scale parts on a plate
 
 Click a visible part to select it. Drag directly on its surface to move it along the plate without changing its height. If you drag a selected part, the whole selection moves together. Release to apply the move as one undo step, or press **Escape** to cancel. Drag empty space to orbit, or use **Pan** or the middle button to move the camera.

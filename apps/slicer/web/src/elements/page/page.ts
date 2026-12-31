@@ -8,6 +8,7 @@ import { MODEL_EXTENSIONS, TOOLPATH_EXTENSIONS } from "../../open/kinds";
 import { ModelReader } from "../../open/model-reader";
 import type { OpenModel, OpenResult } from "../../open/open-model";
 import { isToolpathRefusal } from "../../toolpath/format";
+import { DraftRecovery } from "./draft-recovery";
 import { failed, openedIdentity, opening, type Recovery, sources, tooNarrow } from "./file-cards";
 import { LibraryChoice } from "./library-choice";
 import { libraryReadOnly } from "./library-read-only";
@@ -41,6 +42,7 @@ export class SlicerPage extends LitElement {
     () => this.#returnToSource(),
   );
   readonly #library = new LibraryChoice();
+  readonly #drafts = new DraftRecovery(this);
   readonly #handoff = new RevisionHandoff(this, "slicer");
   readonly #size = new ScreenSize(this, () => {
     this.toggleAttribute("data-fill", !this.#size.isPhone);
@@ -58,14 +60,12 @@ export class SlicerPage extends LitElement {
 
   override connectedCallback() {
     super.connectedCallback();
-    const { openWork } = this.#runtime;
-    this.#reader = new ModelReader(openWork, this.getAttribute("kernel-base") ?? undefined);
-    this.#unsubscribe = openWork.subscribe(this.#changed);
+    this.#reader = ModelReader.forRuntime(this.#runtime, this.getAttribute("kernel-base") ?? undefined);
+    this.#unsubscribe = this.#runtime.openWork.subscribe(this.#changed);
     this.#editor.connect();
     this.addEventListener("keydown", this.#panelKey);
     this.#changed();
     this.#openHandoff();
-    this.requestUpdate();
   }
 
   override disconnectedCallback() {
@@ -79,6 +79,7 @@ export class SlicerPage extends LitElement {
     this.#previewMount.disconnect();
     this.#shown = undefined;
     this.#warnings.clear();
+    this.#drafts.clear();
     this.#focus = undefined;
     this.removeEventListener("keydown", this.#panelKey);
     super.disconnectedCallback();
@@ -87,6 +88,7 @@ export class SlicerPage extends LitElement {
   #changed = () => {
     const model = this.#reader?.current;
     const shown = model?.shown;
+    this.#drafts.sync(this.#runtime, this.#reader, !this.#size.isPhone && !this.#handoff.waiting);
     if (this.#shown === shown) return;
     this.#shown = shown;
     this.#editor.clear();
@@ -98,7 +100,6 @@ export class SlicerPage extends LitElement {
         : undefined;
     this.#warnings.sync(model);
     if (this.contains(this.ownerDocument.activeElement)) this.#focus ??= "first";
-    this.requestUpdate();
   };
 
   protected override updated() {
@@ -169,13 +170,12 @@ export class SlicerPage extends LitElement {
     this.#reader?.open(file.name, file);
   };
 
-  #back = () => {
-    this.#focus ??= "first";
-    this.#reader?.cancel();
-    this.#openHandoff();
-    this.requestUpdate();
-  };
-
+  #back = () =>
+    this.#drafts.leave(this.#reader?.current, () => {
+      this.#focus ??= "first";
+      this.#reader?.cancel();
+      this.#openHandoff();
+    });
   #returnToSource = () => {
     this.#focus = this.#reader?.current?.library ? "library" : "device";
     this.#back();
@@ -239,7 +239,7 @@ export class SlicerPage extends LitElement {
             : nothing
         }
         ${this.#editor.actions()}
-      </header>${libraryReadOnly(this.#runtime, model)}
+      </header>${libraryReadOnly(this.#runtime, model)}${this.#drafts.notice(model)}
       ${
         this.#library.active
           ? this.#library.render(this.#cancelLibrary, this.#chooseLibrary, this.#chosenLibrary)
