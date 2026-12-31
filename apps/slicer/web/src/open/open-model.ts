@@ -154,6 +154,10 @@ export class OpenModel implements OpenSession {
     return this.#document.view(this.#readable()?.plates ?? []);
   }
 
+  get history() {
+    return this.#document.history;
+  }
+
   command(command: DocumentCommand) {
     return this.#document.command(command);
   }

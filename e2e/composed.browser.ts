@@ -15,6 +15,7 @@ import { destinations, expandGroup, workspaceButton } from "./shell-navigation";
 import { signIn } from "./sign-in";
 import { checkSliceTarget } from "./slice-target";
 import { openEarlierFromLibrary } from "./slicer-library";
+import { checkPlateHistory } from "./slicer-page";
 import { checkBrowserEngineSettings } from "./slicer-settings";
 import { previewEarlierToolpath, previewFromDevice } from "./slicer-toolpath";
 import { remainingWeight } from "./spool-reading";
@@ -136,6 +137,7 @@ admitted(
     const unauthenticated = await visitor.request.get("/api/projects/library?extension=3mf,step", { maxRedirects: 0 });
     expect(unauthenticated.status()).toBe(401);
     await openEarlierFromLibrary(page, browserName, info, "small");
+    await checkPlateHistory(page);
   },
 );
 

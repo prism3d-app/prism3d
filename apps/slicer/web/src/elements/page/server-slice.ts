@@ -117,6 +117,7 @@ export function serverPanel(
   slice: ServerSlice | undefined,
   selected: { readonly id: EditorPlateId; readonly number: number } | undefined,
   download: TemplateResult | typeof nothing,
+  plates: readonly { readonly id: EditorPlateId; readonly number: number }[],
 ) {
   if (!slice || selected === undefined) return nothing;
   const screen = slice.screen;
@@ -124,10 +125,18 @@ export function serverPanel(
   const hasOtherOperation = foreground.status !== "idle" && foreground.editorPlate !== selected.id;
   if (screen.status === "idle" && !hasOtherOperation && download === nothing) return nothing;
   return html`<section class="slicer-page-server-panel" aria-label="Server slicing" aria-live="polite">
-    ${hasOtherOperation ? slicePanel(slice, foreground) : nothing}
-    ${slicePanel(slice, screen)}
+    ${hasOtherOperation ? slicePanel(slice, displayScreen(foreground, plates)) : nothing}
+    ${slicePanel(slice, displayScreen(screen, plates))}
     ${resultPanel(slice, selected, screen, download)}
   </section>`;
+}
+
+function displayScreen(
+  screen: ServerSlice["screen"],
+  plates: readonly { readonly id: EditorPlateId; readonly number: number }[],
+): ServerSlice["screen"] {
+  if (!("number" in screen)) return screen;
+  return { ...screen, number: plates.find(({ id }) => id === screen.editorPlate)?.number ?? screen.number };
 }
 
 function resultPanel(
@@ -138,7 +147,7 @@ function resultPanel(
 ) {
   const target = slice.selectedResult;
   const details = target
-    ? selectedResult(target, screen)
+    ? selectedResult(target, screen, selected.number)
     : resultUnavailable(selected.number, slice.resultStatus(selected.id));
   return html`${details}${resultActions(slice, target, download)}`;
 }
@@ -157,9 +166,9 @@ function resultActions(
   }</div>`;
 }
 
-function selectedResult(target: CompletedSlice, screen: ServerSlice["screen"]) {
+function selectedResult(target: CompletedSlice, screen: ServerSlice["screen"], number: number) {
   const latest = screen.status === "tracking" && screen.job?.state.status === "sliced";
-  return html`<p>${plateLabel(target.number)} ${latest ? "sliced on the server" : "· Last successful server slice"}</p>
+  return html`<p>${plateLabel(number)} ${latest ? "sliced on the server" : "· Last successful server slice"}</p>
     ${target.result.messages.map(({ text, level }) => html`<p>${level === "warning" ? "Warning" : "Note"}: ${text}</p>`)}`;
 }
 

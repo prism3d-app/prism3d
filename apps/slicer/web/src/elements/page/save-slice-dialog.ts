@@ -9,7 +9,15 @@ import {
 } from "../../server/save";
 import type { ServerSlice } from "../../server/slice";
 import { DeviceSaveChoice, type ProjectChoice, saveTitle } from "./device-save-choice";
-import { libraryTitle, type SaveSource, saveFinished, saveOutcome, saveScope, saveSummary } from "./save-slice-views";
+import {
+  type DisplayPlate,
+  libraryTitle,
+  type SaveSource,
+  saveFinished,
+  saveOutcome,
+  saveScope,
+  saveSummary,
+} from "./save-slice-views";
 import { plateLabel } from "./server-slice";
 import { SliceReview } from "./slice-review";
 
@@ -32,7 +40,10 @@ export class SaveSliceDialog {
   #step: Step | undefined;
   #opener: HTMLElement | undefined;
 
-  constructor(private readonly host: HTMLElement) {
+  constructor(
+    private readonly host: HTMLElement,
+    private readonly display: DisplayPlate = ({ number }) => number,
+  ) {
     const dialog = host.ownerDocument.createElement("dialog");
     dialog.className = "slicer-page-save-dialog";
     dialog.addEventListener("keydown", (event) => event.stopPropagation());
@@ -129,7 +140,7 @@ export class SaveSliceDialog {
         this.#observe(deviceSave(slice, targets, source, choice), true);
       }
     };
-    const labels = targets.map(({ number }) => plateLabel(number)).join(", ");
+    const labels = targets.map((target) => plateLabel(this.display(target))).join(", ");
     const choice = new DeviceSaveChoice(slice.runtime, source.name, labels, this.#render, this.#dismiss, submit);
     this.#show({ kind: "device", choice });
   }
@@ -152,7 +163,7 @@ export class SaveSliceDialog {
     const { source } = selection;
     switch (step.kind) {
       case "scope":
-        return saveScope({ ...selection, choose: this.#choose, dismiss: this.#dismiss });
+        return saveScope({ ...selection, display: this.display, choose: this.#choose, dismiss: this.#dismiss });
       case "device":
         return step.choice.render();
       case "review":
@@ -161,9 +172,16 @@ export class SaveSliceDialog {
         const { save } = step;
         const device = source instanceof File;
         if (save.progress.status === "saved") {
-          return saveFinished(this.host.ownerDocument, save.progress, save.targets, device, this.#dismiss);
+          return saveFinished(
+            this.host.ownerDocument,
+            save.progress,
+            save.targets,
+            this.display,
+            device,
+            this.#dismiss,
+          );
         }
-        return html`${saveSummary(source, save.targets, save.projectTitle)}
+        return html`${saveSummary(source, save.targets, this.display, save.projectTitle)}
           ${saveOutcome(save, device, this.#dismiss, this.#chooseAgain)}`;
       }
     }
@@ -176,7 +194,7 @@ export class SaveSliceDialog {
       this.#observe(librarySave(slice, plates, source), true);
     };
     return html`
-      ${saveSummary(source, review.targets)}
+      ${saveSummary(source, review.targets, this.display)}
       ${review.history()}
       <div class="slicer-page-save-actions">
         <button type="button" data-action="primary" ?autofocus=${Boolean(plates)} ?disabled=${!plates}

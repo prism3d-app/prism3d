@@ -1,4 +1,5 @@
 import { html, nothing, type TemplateResult } from "lit";
+import { repeat } from "lit/directives/repeat.js";
 import type { EditorPlateId } from "../../open/editor-document";
 import type { OpenModel } from "../../open/open-model";
 import type { PlatePreview, SourceSettings } from "../../open/preview";
@@ -7,7 +8,9 @@ import type { ServerSlice } from "../../server/slice";
 import { notes, partCount } from "./notices";
 import { warningsFor } from "./open-warnings";
 import { type Panel, Panels } from "./panels";
-import { serverChoice, serverPanel, sliceStatus } from "./server-slice";
+import type { PlateCommands } from "./plate-commands";
+import { serverPanel, sliceStatus } from "./server-slice";
+import { sourceSettings } from "./source-settings";
 
 type Plate = OpenModel["plates"][number];
 const numberOf = (plate: Plate) => String(plate.number).padStart(2, "0");
@@ -67,20 +70,21 @@ class Plates {
   sync() {
     const plates = this.model.plates;
     if (plates.some(({ id }) => id === this.#selected)) this.update?.();
-    else this.#select(plates[0]?.id);
+    else this.select(plates[0]?.id);
   }
 
-  #select(plate: EditorPlateId | undefined) {
+  select = (plate: EditorPlateId | undefined) => {
     if (this.#selected === plate) return;
     this.#parts = [];
     this.#selected = plate;
     this.#readingParts = false;
+    this.#settings = undefined;
     this.#preview = undefined;
     this.server?.selectPlate(plate);
     void this.#readPreview();
     if (this.selected?.items) void this.#moreParts();
     this.update?.();
-  }
+  };
 
   get preview() {
     return this.#preview;
@@ -141,16 +145,17 @@ class Plates {
     this.update?.();
   };
 
-  #plate(plate: Plate) {
+  #plate(plate: Plate, options: TemplateResult) {
     const selected = this.#selected === plate.id;
     const label = plate.name ? `Plate ${numberOf(plate)} ${plate.name}` : `Plate ${numberOf(plate)}`;
     return html`
+      <div class="slicer-page-plate-row">
       <button type="button" class="slicer-page-plate" aria-pressed=${selected}
-        aria-label=${label} @click=${() => this.#select(plate.id)}>
+        aria-label=${label} @click=${() => this.select(plate.id)}>
         <span>${plate.name ? `${numberOf(plate)}　${plate.name}` : `Plate ${numberOf(plate)}`}</span>
         <span class="slicer-page-caption">${plate.items}</span>
         <span class="slicer-page-caption">${sliceStatus(this.server, plate.id)}</span>
-      </button>
+      </button>${options}</div>
       ${selected ? this.#list(plate) : nothing}`;
   }
 
@@ -176,27 +181,6 @@ class Plates {
       @click=${() => this.toggle(panel)}>${shown ? "Hide" : "Show"} ${panel}</button>`;
   }
 
-  #settingsPanel() {
-    const choice = this.server?.choices.selected;
-    const native = choice?.settings.profiles;
-    const rows = [
-      [
-        "Printer",
-        choice ? `${choice.target.model} · ${choice.target.nozzle_microns / 1_000} mm` : this.#settings?.printer,
-      ],
-      ["Build plate", choice ? "Set by the server profile" : this.#settings?.surface],
-      ["Filament", native ? native.filaments.join(", ") : this.#settings?.material],
-      ["Process", native?.process ?? this.#settings?.process],
-    ];
-    return html`<section class="slicer-page-settings slicer-page-fades" aria-label="Settings">
-      <h2 class="slicer-page-name">Settings</h2>
-      <dl class="slicer-page-setting-list">${this.server ? serverChoice(this.server) : nothing}${rows.map(
-        ([title, value]) =>
-          html`<div class="slicer-page-setting"><dt class="slicer-page-caption">${title}</dt><dd class="slicer-page-setting-value">${value ?? "Not supplied"}</dd></div>`,
-      )}</dl>
-      <p class="slicer-page-caption slicer-page-source">${this.ready.format.toUpperCase()} · ${this.model.library ? "Library revision" : "Local file"}</p>
-    </section>`;
-  }
   #noticePanel() {
     return html`<div class="slicer-page-notices" aria-busy=${this.#readingNotes}>
       ${warningsFor(this.model, this.ready)?.banner() ?? nothing}
@@ -208,9 +192,15 @@ class Plates {
       }
     </div>`;
   }
-  render(viewport: TemplateResult, download: TemplateResult | typeof nothing, totals: TemplateResult | typeof nothing) {
+  render(
+    viewport: TemplateResult,
+    download: TemplateResult | typeof nothing,
+    totals: TemplateResult | typeof nothing,
+    controls: PlateCommands,
+  ) {
     const { selected: plate, model } = this;
     const saved = model.library?.saved;
+    const plates = model.plates;
     return html`
       <div class="slicer-page-editor">
       <div class="slicer-page-tools" role="group" aria-label="Side panels">
@@ -218,11 +208,17 @@ class Plates {
       </div>
       <div class="slicer-page-workspace" ?data-plates=${this.panels.shows("plates")} ?data-settings=${this.panels.shows("settings")}>
         ${viewport}
+        ${plate?.items === 0 ? html`<p class="slicer-page-empty-plate">Empty plate</p>` : nothing}
         ${
           this.panels.shows("plates")
             ? html`<section class="slicer-page-panel slicer-page-fades" aria-label="Plates and parts">
           <h2 class="slicer-page-name">Plates & parts</h2>
-          ${this.model.plates.map((entry) => this.#plate(entry))}
+          ${repeat(
+            plates,
+            ({ id }) => id,
+            (entry, index) => this.#plate(entry, controls.menu(entry, index, plates.length)),
+          )}
+          <button type="button" class="chip slicer-page-add-plate" aria-label="Add plate" @click=${controls.add}>+ Plate</button>
           ${totals}
           <div class="slicer-page-source">
             <span class="slicer-page-caption">Source</span>
@@ -232,9 +228,9 @@ class Plates {
         </section>`
             : nothing
         }
-        ${this.panels.shows("settings") ? this.#settingsPanel() : nothing}
+        ${this.panels.shows("settings") ? sourceSettings(this.#settings, this.server, `${this.ready.format.toUpperCase()} · ${saved ? "Library revision" : "Local file"}`) : nothing}
         ${this.#noticePanel()}
-        ${serverPanel(this.server, plate, download)}
+        ${serverPanel(this.server, plate, download, plates)}
       </div>
       </div>
       <footer class="slicer-page-status">

@@ -9,7 +9,7 @@ const ZIP_NAME = "sliced-plates.zip";
 
 interface Context {
   readonly source: string;
-  readonly plates: readonly { readonly id: EditorPlateId; readonly name: string | null }[];
+  readonly plates: readonly { readonly id: EditorPlateId; readonly name: string | null; readonly number: number }[];
 }
 
 function fileName({ number, result }: CompletedSlice) {
@@ -17,8 +17,9 @@ function fileName({ number, result }: CompletedSlice) {
 }
 
 function plateTitle({ plates }: Context, { editorPlate, number }: CompletedSlice) {
-  const name = plates.find(({ id }) => id === editorPlate)?.name;
-  return name ? `${plateLabel(number)} · ${name}` : plateLabel(number);
+  const entry = plates.find(({ id }) => id === editorPlate);
+  const title = plateLabel(entry?.number ?? number);
+  return entry?.name ? `${title} · ${entry.name}` : title;
 }
 
 function estimateDetails(targets: readonly CompletedSlice[]) {

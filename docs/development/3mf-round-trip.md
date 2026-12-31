@@ -332,8 +332,8 @@ desktop slicer or a printer.
 [`OpenModel`](../../apps/slicer/web/src/open/open-model.ts) owns one
 [document overlay](../../apps/slicer/web/src/open/editor-document.ts).
 It pairs each imported plate number with a document-local editor ID once
-and stores plate order separately. Keep import numbers for warning labels
-and native history; use editor IDs for selection, plans and in-session
+and stores plate order separately. The editor numbers rows by current order.
+Keep import numbers for source warnings and native history; use editor IDs for selection, plans and in-session
 results. The worker still owns source geometry, part IDs, paint and settings.
 Changing plate order or name does not rewrite the imported model.
 

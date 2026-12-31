@@ -165,7 +165,7 @@ test("a two-plate 3MF lists skipped profiles and layer settings but marks only u
   await expect(page.getByRole("listitem").getByText("Frame")).toBeVisible();
   const mark = page.getByRole("img", { name: "Warning" });
   await expect(mark).toHaveCount(0);
-  await page.getByRole("button", { name: "Plate 02" }).click();
+  await page.getByRole("button", { name: "Plate 02", exact: true }).click();
   await expect(page.getByRole("listitem").getByText("Collar")).toBeVisible();
   await expect(mark).toBeVisible();
   await expect(page.getByRole("button", { name: "Review items" })).toBeVisible();
@@ -180,7 +180,7 @@ test("a two-plate 3MF lists skipped profiles and layer settings but marks only u
     [0, 0, 0],
     [200, 100, 0],
   ]);
-  await page.getByRole("button", { name: "Plate 01" }).click();
+  await page.getByRole("button", { name: "Plate 01", exact: true }).click();
   await expect
     .poll(() =>
       view.evaluate((element: ViewportView) =>
