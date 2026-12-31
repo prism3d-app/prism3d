@@ -145,17 +145,23 @@ export class ProjectsSaveFile extends LitElement {
   };
 
   save = async () => {
-    const destination = this.derivedFrom
-      ? { id: this.derivedFrom.projectId, title: this.derivedFrom.projectTitle }
-      : this.destination;
+    const destination = this.#target();
     if (!destination || this.step === "saving" || this.deviceCopy?.blocked) return;
     this.destination = destination;
     this.go("saving");
     const current = await this.give?.();
-    // Resolve a lost reply using the exact first file and ID, not a newer browser snapshot.
-    const given = this.derivedFrom && current ? (this.#unconfirmed ?? current) : current;
-    if (!given) return this.#fail(`This ${this.noun} is too large to save, or it couldn’t be read.`);
-    const outcome = await this.#send(given, destination);
+    if (!current) return this.#fail(`This ${this.noun} is too large to save, or it couldn’t be read.`);
+    // The ungrouped upload can resolve a lost reply only with the exact first file and ID.
+    const given = this.derivedFrom ? (this.#unconfirmed ?? current) : current;
+    this.#settled(await this.#send(given, destination), given, destination);
+  };
+
+  #target() {
+    const from = this.derivedFrom;
+    return from ? { id: from.projectId, title: from.projectTitle } : this.destination;
+  }
+
+  #settled(outcome: SaveOutcome, given: Blob, destination: Destination) {
     if (outcome.status === "failed") {
       this.#unconfirmed = outcome.isUnconfirmed ? (this.#unconfirmed ?? given) : undefined;
       return this.#fail(outcome.message);
@@ -166,7 +172,7 @@ export class ProjectsSaveFile extends LitElement {
     const { fileName } = this;
     const detail = { projectId, projectTitle: destination.title, fileId, revisionId, revision: 1, fileName, file };
     this.dispatchEvent(new CustomEvent<NewlySaved>("projects-file-saved", { bubbles: true, detail }));
-  };
+  }
 
   #fail(message: string | undefined) {
     this.message = message;

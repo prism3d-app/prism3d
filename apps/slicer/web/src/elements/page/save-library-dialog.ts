@@ -10,14 +10,7 @@ import {
 } from "../../open/library-save";
 import type { OpenModel } from "../../open/open-model";
 import { type LibrarySavePublication, placeLibrarySave, type SaveForm, type SaveTag } from "./library-save-publication";
-import {
-  hasTransfer,
-  lossLabel,
-  newFileFields,
-  omissions,
-  plateCountLabel,
-  type TransferReview,
-} from "./save-library-views";
+import { hasTransfer, lossLabel, newFileFields, revisionReview, type TransferReview } from "./save-library-views";
 import "./save-library.css";
 
 type State =
@@ -53,16 +46,12 @@ export class LibraryRevisionDialog {
 
   action(runtime: BrowserRuntime, model: OpenModel | undefined) {
     if (model?.shown.status !== "ready" || !runtime.apiBase("projects")) return nothing;
-    const saved = currentLibraryRevision(model, runtime);
-    const { discard: dirty } = model.history;
-    const revision = saved && (saved !== model.library?.saved || model.shown.format === "3mf");
-    return html`<span class="slicer-page-save-status" role="status">
-        ${dirty ? "Unsaved changes" : saved && saved !== model.library?.saved ? "Saved to Library" : nothing}
-      </span>
-      <button type="button" data-action="secondary" aria-haspopup="dialog" ?disabled=${!canEditLibrary(model) || (revision && !dirty)}
+    const { label, status, disabled } = actionState(runtime, model, model.shown.format === "3mf");
+    return html`<span class="slicer-page-save-status" role="status">${status}</span>
+      <button type="button" data-action="secondary" aria-haspopup="dialog" ?disabled=${disabled}
         @click=${({ currentTarget }: Event) => {
           if (currentTarget instanceof HTMLElement) void this.#open(runtime, model, currentTarget);
-        }}>${revision ? "Save revision" : "Save 3MF…"}</button>`;
+        }}>${label}</button>`;
   }
 
   async #open(runtime: BrowserRuntime, model: OpenModel, opener: HTMLElement) {
@@ -152,14 +141,7 @@ export class LibraryRevisionDialog {
       ? { from, lockSession: session }
       : { ...newFileFields(fileName, plateCount), derivedFrom: from };
     Object.assign(form, fields);
-    let confirmed: string | undefined = session;
-    this.#bind(run, publication, async () => {
-      const renewed = confirmed ?? (await edit?.confirm());
-      confirmed = undefined;
-      if (!renewed) return;
-      if (revision) Object.assign(form, { lockSession: renewed });
-      return ready;
-    });
+    this.#bind(run, publication, authorized(run.model, ready, form, session, revision));
     this.#show(run, { kind: "form", form });
     if (form instanceof LitElement) await form.updateComplete;
     if (!run.cancel.signal.aborted) void form.save();
@@ -177,20 +159,12 @@ export class LibraryRevisionDialog {
 
   #review(run: Run, review: LibrarySaveReview) {
     if (!hasTransfer(review)) return blocked(false, this.#cancel);
-    const { transfer, losses } = review;
-    if (transfer.destination.kind === "choose-project") return blocked(false, this.#cancel);
-    const { from } = transfer.destination;
-    const revision = transfer.destination.kind === "revision";
+    const { destination } = review.transfer;
     const removable = review.status === "ready" || !!review.confirm;
-    return html`<h2 class="slicer-page-library-title">${revision ? title : "Save as a new 3MF?"}</h2>
-      <p><bdi>${from.fileName}</bdi> · Revision ${from.revision}<br>
-        ${from.projectTitle} · Whole file · ${plateCountLabel(transfer.plateCount)}</p>
-      ${revision ? nothing : html`<p>New file: <bdi>${transfer.fileName}</bdi></p>`}
-      ${omissions(losses, removable)}
-      <p class="slicer-page-caption">The original stays unchanged. ${revision ? "The new revision" : "The new 3MF"} keeps the source revision and its credit.</p>
-      ${transfer.credit ? html`<p class="slicer-page-caption">${transfer.credit}</p>` : nothing}
+    const label = destination.kind === "revision" ? "Save revision" : "Save as 3MF";
+    return html`${revisionReview(review, removable)}
       <div class="slicer-page-library-actions">
-        ${removable ? html`<button type="button" data-action="primary" @click=${() => void this.#confirm(run, review)}>${revision ? "Save revision" : "Save as 3MF"}</button>` : nothing}
+        ${removable ? html`<button type="button" data-action="primary" @click=${() => void this.#confirm(run, review)}>${label}</button>` : nothing}
         <button type="button" data-action="secondary" autofocus @click=${this.#cancel}>Cancel</button>
       </div>`;
   }
@@ -219,6 +193,29 @@ export class LibraryRevisionDialog {
         );
     }
   }
+}
+
+function actionState(runtime: BrowserRuntime, model: OpenModel, printDocument: boolean) {
+  const saved = currentLibraryRevision(model, runtime);
+  const newlySaved = !!saved && saved !== model.library?.saved;
+  const revision = newlySaved || (printDocument && !!saved);
+  const dirty = model.history.discard;
+  return {
+    label: revision ? "Save revision" : "Save 3MF…",
+    status: dirty ? "Unsaved changes" : newlySaved ? "Saved to Library" : nothing,
+    disabled: !canEditLibrary(model) || (revision && !dirty),
+  };
+}
+
+function authorized(model: OpenModel, ready: ReadyLibrarySave, form: SaveForm, session: string, revision: boolean) {
+  let confirmed: string | undefined = session;
+  return async () => {
+    const renewed = confirmed ?? (await libraryEditing(model)?.confirm());
+    confirmed = undefined;
+    if (!renewed) return;
+    if (revision) Object.assign(form, { lockSession: renewed });
+    return ready;
+  };
 }
 
 function blocked(locked: boolean, close: () => void) {

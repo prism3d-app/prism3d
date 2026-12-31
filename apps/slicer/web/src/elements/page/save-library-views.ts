@@ -26,3 +26,18 @@ export function plateCountLabel(count: number) {
 export function newFileFields(fileName: string, count: number) {
   return { name: fileName.slice(0, -4), extension: "3mf", noun: "file", summary: plateCountLabel(count) };
 }
+
+export function revisionReview(review: TransferReview, removable: boolean) {
+  const { transfer } = review;
+  const { destination } = transfer;
+  if (destination.kind === "choose-project") return nothing;
+  const { from } = destination;
+  const revision = destination.kind === "revision";
+  return html`<h2 class="slicer-page-library-title">${revision ? "Save a new revision?" : "Save as a new 3MF?"}</h2>
+    <p><bdi>${from.fileName}</bdi> · Revision ${from.revision}<br>
+      ${from.projectTitle} · Whole file · ${plateCountLabel(transfer.plateCount)}</p>
+    ${revision ? nothing : html`<p>New file: <bdi>${transfer.fileName}</bdi></p>`}
+    ${omissions(review.losses, removable)}
+    <p class="slicer-page-caption">The original stays unchanged. ${revision ? "The new revision" : "The new 3MF"} keeps the source revision and its credit.</p>
+    ${transfer.credit ? html`<p class="slicer-page-caption">${transfer.credit}</p>` : nothing}`;
+}

@@ -56,18 +56,22 @@ class LibraryEditing {
   async #check() {
     if (this.lifetime.signal.aborted) return;
     const previous = this.state;
-    if (this.#lease) {
-      this.state = await this.#lease.renew();
-      if (this.state === "locked") this.#lease = undefined;
-    } else {
-      const answer = await takeSaveLease(this.runtime, this.from, this.lifetime.signal);
-      this.state = answer.status;
-      if (answer.status === "held") this.#lease = answer;
-    }
+    this.state = await this.#refresh();
     if (this.lifetime.signal.aborted) return;
     if (this.state === "held") this.#lastHeld = Date.now();
     if (this.state !== previous) this.changed();
     return this.state === "held" ? this.#lease?.id : undefined;
+  }
+
+  async #refresh() {
+    if (this.#lease) {
+      const state = await this.#lease.renew();
+      if (state === "locked") this.#lease = undefined;
+      return state;
+    }
+    const answer = await takeSaveLease(this.runtime, this.from, this.lifetime.signal);
+    if (answer.status === "held") this.#lease = answer;
+    return answer.status;
   }
 }
 
