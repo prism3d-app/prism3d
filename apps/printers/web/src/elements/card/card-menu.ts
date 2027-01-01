@@ -34,9 +34,11 @@ export function viewOnly(access: Extract<Access, { role: "user" }>, printer: Pri
   return html`<p class="quiet">${restricted ? "View only · Printer access restricted" : "View only · No verified print owner"}</p>`;
 }
 
-export function cardHeader(row: FleetPrinter, tools: ReturnType<typeof html>) {
+export function cardHeader(row: FleetPrinter, tools: ReturnType<typeof html>, local?: Printer) {
+  // A Bambu rack lists its nozzles apart from its heaters.
+  const reported = Math.max(local?.details?.nozzles.length ?? 0, local?.toolheads.length ?? 0);
   return html`<header class="printers-card-header">
-    <div class="printers-card-well">${machine(row.model.drawing, 88, "machine printers-card-machine")}</div>
+    <div class="printers-card-well">${machine(row.model, 88, "machine printers-card-machine", reported)}</div>
     <div class="printers-card-identity">
       <h2 class="printers-card-name" title=${row.name}>${row.name}</h2>
       <p class="model printers-card-model" title=${row.model.name}>${row.model.name}</p>

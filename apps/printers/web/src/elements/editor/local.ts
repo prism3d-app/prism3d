@@ -161,7 +161,7 @@ export class LocalEditor {
         id,
         title: name,
         detail: description,
-        art: machine(drawing, 40),
+        art: machine({ id, drawing }, 40),
       })),
       choose: (id) => {
         this.model = id;

@@ -1,8 +1,8 @@
 {
-  "version": "2026.12.1",
+  "version": "2027.1.0",
   "credits": {
-    "reference": "ghcr.io/prism3d-app/hardware-catalog:2026.12.1@sha256:1df941ecf0780a0c560ea8cf83fdd30f69f4d1774b3f15a5d2dc3a9c1a3cd48d",
-    "revision": "4b85a9ddae5db055bcda43ac56b0e7557ce33558",
+    "reference": "ghcr.io/prism3d-app/hardware-catalog:2027.1.0@sha256:7774514af0c965c675e5f8a5c725d80f6bc16fa761180d96fda55aa1b617790d",
+    "revision": "8e29540ab396846bf4b37c7491b1a3649e5195da",
     "source": "https://github.com/prism3d-app/prism3d-hardware-catalog",
     "license": "MIT",
     "licenseText": "MIT License\n\nCopyright (c) 2026 Prism3D contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
@@ -136,7 +136,13 @@
         ],
         "keepOutsMm": [],
         "heightMm": 256.0
-      }
+      },
+      "colorway": {
+        "body": "#d8d9db",
+        "accent": "#333436"
+      },
+      "toolPositions": null,
+      "toolChanger": null
     },
     {
       "id": "bambu-a1-mini",
@@ -193,7 +199,13 @@
         ],
         "keepOutsMm": [],
         "heightMm": 180.0
-      }
+      },
+      "colorway": {
+        "body": "#d8d9db",
+        "accent": "#333436"
+      },
+      "toolPositions": null,
+      "toolChanger": null
     },
     {
       "id": "bambu-a2l",
@@ -338,7 +350,13 @@
         ],
         "keepOutsMm": [],
         "heightMm": 325.0
-      }
+      },
+      "colorway": {
+        "body": "#d8d9db",
+        "accent": "#333436"
+      },
+      "toolPositions": null,
+      "toolChanger": null
     },
     {
       "id": "bambu-h2c",
@@ -460,7 +478,13 @@
         ],
         "keepOutsMm": [],
         "heightMm": 325.0
-      }
+      },
+      "colorway": {
+        "body": "#b0b3b6",
+        "accent": "#2c2e31"
+      },
+      "toolPositions": 2,
+      "toolChanger": "nozzle"
     },
     {
       "id": "bambu-h2d",
@@ -582,7 +606,13 @@
         ],
         "keepOutsMm": [],
         "heightMm": 325.0
-      }
+      },
+      "colorway": {
+        "body": "#b0b3b6",
+        "accent": "#2c2e31"
+      },
+      "toolPositions": 2,
+      "toolChanger": null
     },
     {
       "id": "bambu-h2d-pro",
@@ -653,7 +683,13 @@
         ],
         "keepOutsMm": [],
         "heightMm": 320.0
-      }
+      },
+      "colorway": {
+        "body": "#b0b3b6",
+        "accent": "#2c2e31"
+      },
+      "toolPositions": 2,
+      "toolChanger": null
     },
     {
       "id": "bambu-h2s",
@@ -770,7 +806,13 @@
         ],
         "keepOutsMm": [],
         "heightMm": 340.0
-      }
+      },
+      "colorway": {
+        "body": "#b0b3b6",
+        "accent": "#2c2e31"
+      },
+      "toolPositions": null,
+      "toolChanger": null
     },
     {
       "id": "bambu-h3c",
@@ -804,7 +846,13 @@
         ],
         "keepOutsMm": [],
         "heightMm": 325.0
-      }
+      },
+      "colorway": {
+        "body": "#b0b3b6",
+        "accent": "#2c2e31"
+      },
+      "toolPositions": 9,
+      "toolChanger": "toolhead"
     },
     {
       "id": "bambu-p1s",
@@ -853,7 +901,13 @@
           "flow": "high-flow"
         }
       ],
-      "volume": null
+      "volume": null,
+      "colorway": {
+        "body": "#3b3d40",
+        "accent": "#2c2e31"
+      },
+      "toolPositions": null,
+      "toolChanger": null
     },
     {
       "id": "bambu-p2s",
@@ -930,7 +984,13 @@
         ],
         "keepOutsMm": [],
         "heightMm": 256.0
-      }
+      },
+      "colorway": {
+        "body": "#3b3d40",
+        "accent": "#2c2e31"
+      },
+      "toolPositions": null,
+      "toolChanger": null
     },
     {
       "id": "bambu-x1-carbon",
@@ -994,7 +1054,13 @@
         ],
         "keepOutsMm": [],
         "heightMm": 256.0
-      }
+      },
+      "colorway": {
+        "body": "#b5b7ba",
+        "accent": "#424447"
+      },
+      "toolPositions": null,
+      "toolChanger": null
     },
     {
       "id": "bambu-x1e",
@@ -1044,7 +1110,13 @@
         ],
         "keepOutsMm": [],
         "heightMm": 256.0
-      }
+      },
+      "colorway": {
+        "body": "#b5b7ba",
+        "accent": "#424447"
+      },
+      "toolPositions": null,
+      "toolChanger": null
     },
     {
       "id": "bambu-x2d",
@@ -1121,7 +1193,13 @@
         ],
         "keepOutsMm": [],
         "heightMm": 260.0
-      }
+      },
+      "colorway": {
+        "body": "#b5b7ba",
+        "accent": "#424447"
+      },
+      "toolPositions": 2,
+      "toolChanger": null
     },
     {
       "id": "flashforge-adventurer-5m",
@@ -1149,7 +1227,10 @@
         ],
         "keepOutsMm": [],
         "heightMm": 220.0
-      }
+      },
+      "colorway": null,
+      "toolPositions": null,
+      "toolChanger": null
     },
     {
       "id": "flashforge-adventurer-5m-pro",
@@ -1177,7 +1258,10 @@
         ],
         "keepOutsMm": [],
         "heightMm": 220.0
-      }
+      },
+      "colorway": null,
+      "toolPositions": null,
+      "toolChanger": null
     },
     {
       "id": "flashforge-creator-5",
@@ -1190,7 +1274,10 @@
         }
       ],
       "nozzles": [],
-      "volume": null
+      "volume": null,
+      "colorway": null,
+      "toolPositions": null,
+      "toolChanger": null
     },
     {
       "id": "prusa-core-one-l-plus",
@@ -1366,7 +1453,13 @@
         ],
         "keepOutsMm": [],
         "heightMm": 330.0
-      }
+      },
+      "colorway": {
+        "body": "#000000",
+        "accent": "#fd5000"
+      },
+      "toolPositions": 1,
+      "toolChanger": null
     },
     {
       "id": "prusa-core-one-plus-gen2",
@@ -1535,7 +1628,13 @@
         ],
         "keepOutsMm": [],
         "heightMm": 270.0
-      }
+      },
+      "colorway": {
+        "body": "#000000",
+        "accent": "#fd5000"
+      },
+      "toolPositions": 1,
+      "toolChanger": null
     },
     {
       "id": "prusa-core-one-plus-gen2-indx",
@@ -1612,7 +1711,13 @@
         ],
         "keepOutsMm": [],
         "heightMm": 270.0
-      }
+      },
+      "colorway": {
+        "body": "#000000",
+        "accent": "#fd5000"
+      },
+      "toolPositions": 8,
+      "toolChanger": "toolhead"
     },
     {
       "id": "prusa-mini-plus",
@@ -1788,7 +1893,13 @@
         ],
         "keepOutsMm": [],
         "heightMm": 180.0
-      }
+      },
+      "colorway": {
+        "body": "#000000",
+        "accent": "#fd5000"
+      },
+      "toolPositions": 1,
+      "toolChanger": null
     },
     {
       "id": "prusa-mk4s",
@@ -1964,7 +2075,13 @@
         ],
         "keepOutsMm": [],
         "heightMm": 220.0
-      }
+      },
+      "colorway": {
+        "body": "#000000",
+        "accent": "#fd5000"
+      },
+      "toolPositions": 1,
+      "toolChanger": null
     },
     {
       "id": "prusa-xl-plus",
@@ -2138,7 +2255,13 @@
         ],
         "keepOutsMm": [],
         "heightMm": 360.0
-      }
+      },
+      "colorway": {
+        "body": "#000000",
+        "accent": "#fd5000"
+      },
+      "toolPositions": 5,
+      "toolChanger": "toolhead"
     },
     {
       "id": "qidi-q1-pro",
@@ -2166,7 +2289,10 @@
         ],
         "keepOutsMm": [],
         "heightMm": 240.0
-      }
+      },
+      "colorway": null,
+      "toolPositions": null,
+      "toolChanger": null
     },
     {
       "id": "qidi-q2",
@@ -2179,7 +2305,10 @@
         }
       ],
       "nozzles": [],
-      "volume": null
+      "volume": null,
+      "colorway": null,
+      "toolPositions": null,
+      "toolChanger": null
     },
     {
       "id": "qidi-q2c",
@@ -2192,7 +2321,10 @@
         }
       ],
       "nozzles": [],
-      "volume": null
+      "volume": null,
+      "colorway": null,
+      "toolPositions": null,
+      "toolChanger": null
     },
     {
       "id": "snapmaker-2",
@@ -2242,7 +2374,10 @@
           "flow": null
         }
       ],
-      "volume": null
+      "volume": null,
+      "colorway": null,
+      "toolPositions": 1,
+      "toolChanger": null
     },
     {
       "id": "snapmaker-artisan",
@@ -2317,7 +2452,10 @@
         ],
         "keepOutsMm": [],
         "heightMm": 400.0
-      }
+      },
+      "colorway": null,
+      "toolPositions": 2,
+      "toolChanger": null
     },
     {
       "id": "snapmaker-j1",
@@ -2387,7 +2525,10 @@
         ],
         "keepOutsMm": [],
         "heightMm": 200.0
-      }
+      },
+      "colorway": null,
+      "toolPositions": 2,
+      "toolChanger": null
     },
     {
       "id": "snapmaker-u1",
@@ -2499,14 +2640,23 @@
         ],
         "keepOutsMm": [],
         "heightMm": 270.0
-      }
+      },
+      "colorway": {
+        "body": "#bababa",
+        "accent": "#2c2e31"
+      },
+      "toolPositions": 4,
+      "toolChanger": "toolhead"
     },
     {
       "id": "sovol-m1d",
       "name": "M1D",
       "surfaces": [],
       "nozzles": [],
-      "volume": null
+      "volume": null,
+      "colorway": null,
+      "toolPositions": null,
+      "toolChanger": null
     },
     {
       "id": "sovol-sv08",
@@ -2534,14 +2684,20 @@
         ],
         "keepOutsMm": [],
         "heightMm": 345.0
-      }
+      },
+      "colorway": null,
+      "toolPositions": null,
+      "toolChanger": null
     },
     {
       "id": "sovol-sv08-max",
       "name": "SV08 Max",
       "surfaces": [],
       "nozzles": [],
-      "volume": null
+      "volume": null,
+      "colorway": null,
+      "toolPositions": null,
+      "toolChanger": null
     },
     {
       "id": "voron-0",
@@ -2569,14 +2725,20 @@
         ],
         "keepOutsMm": [],
         "heightMm": 120.0
-      }
+      },
+      "colorway": null,
+      "toolPositions": null,
+      "toolChanger": null
     },
     {
       "id": "voron-2",
       "name": "Voron 2.4",
       "surfaces": [],
       "nozzles": [],
-      "volume": null
+      "volume": null,
+      "colorway": null,
+      "toolPositions": null,
+      "toolChanger": null
     },
     {
       "id": "voron-legacy",
@@ -2604,21 +2766,30 @@
         ],
         "keepOutsMm": [],
         "heightMm": 230.0
-      }
+      },
+      "colorway": null,
+      "toolPositions": null,
+      "toolChanger": null
     },
     {
       "id": "voron-switchwire",
       "name": "Voron Switchwire",
       "surfaces": [],
       "nozzles": [],
-      "volume": null
+      "volume": null,
+      "colorway": null,
+      "toolPositions": null,
+      "toolChanger": null
     },
     {
       "id": "voron-trident",
       "name": "Voron Trident",
       "surfaces": [],
       "nozzles": [],
-      "volume": null
+      "volume": null,
+      "colorway": null,
+      "toolPositions": null,
+      "toolChanger": null
     }
   ],
   "parts": [

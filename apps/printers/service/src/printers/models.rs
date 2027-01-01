@@ -51,7 +51,7 @@ pub const MODELS: &[Model] = &[
         brand: Some("Snapmaker"),
         description: "Enclosed four-toolhead",
         protocol: Protocol::Moonraker,
-        drawing: "toolchanger",
+        drawing: "open-toolchanger",
         door_sensor: false,
         chamber_limit: None,
     },
@@ -273,7 +273,7 @@ mod tests {
 
     #[test]
     fn an_unknown_or_missing_model_is_the_generic_one() {
-        assert_eq!(resolve(Some("snapmaker-u1")).drawing, "toolchanger");
+        assert_eq!(resolve(Some("snapmaker-u1")).drawing, "open-toolchanger");
         assert_eq!(resolve(Some("retired-model")).id, OTHER);
         assert_eq!(resolve(None).id, OTHER);
         assert!(find("retired-model").is_none());
