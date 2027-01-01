@@ -1,6 +1,6 @@
-import { plateLines } from "../../../../apps/slicer/web/src/elements/page/grid";
 import ModelWorker from "../../../../apps/slicer/web/src/open/model.worker?worker&inline";
 import { OpenModel } from "../../../../apps/slicer/web/src/open/open-model";
+import { plateLines } from "../../../../apps/slicer/web/src/placement/plate-grid";
 import { ViewportView } from "../../../../shared/web/src/viewport/surface";
 
 // Measurement build only. Retain the actual model session and plate draw

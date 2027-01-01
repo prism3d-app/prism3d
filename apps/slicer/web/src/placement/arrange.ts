@@ -12,15 +12,20 @@ export interface ArrangePart {
   readonly movable: boolean;
 }
 
-type Rectangle = { readonly left: number; readonly front: number; readonly right: number; readonly back: number };
+export type Rectangle = {
+  readonly left: number;
+  readonly front: number;
+  readonly right: number;
+  readonly back: number;
+};
 type Position = { readonly part: number; readonly at: PointMm };
 type Budget = { remaining: number };
 
-function projected([[left, front], [right, back]]: Bounds): Rectangle {
+export function projected([[left, front], [right, back]]: Bounds): Rectangle {
   return { left, front, right, back };
 }
 
-function fitsHeight([low, high]: Bounds, volume: PrintVolume) {
+export function fitsHeight([low, high]: Bounds, volume: PrintVolume) {
   return low[2] >= -EDGE_MM && high[2] <= volume.heightMm + EDGE_MM;
 }
 
@@ -99,15 +104,24 @@ function area({ left, right, front, back }: Rectangle) {
   return (right - left) * (back - front);
 }
 
+/** Arrange, overflow, and Fill use the same anchors, clearance, footprint, and candidate budget. */
+export function referencePacking(volume: PrintVolume) {
+  const bed = layout(volume);
+  const budget = { remaining: MAX_TRIES };
+  return {
+    exhausted: () => budget.remaining <= 0,
+    place: (rect: Rectangle, occupied: readonly Rectangle[]) => position(bed, rect, occupied, budget),
+  };
+}
+
 function pack(
   candidates: readonly number[],
   parts: readonly ArrangePart[],
   occupied: Map<number, Rectangle>,
   volume: PrintVolume,
-  budget: Budget,
+  packing: ReturnType<typeof referencePacking>,
   incoming: boolean,
 ) {
-  const bed = layout(volume);
   const placed: Position[] = [];
   const unplaced: number[] = [];
   for (const index of candidates) {
@@ -119,7 +133,7 @@ function pack(
       continue;
     }
     occupied.delete(index);
-    const next = position(bed, original, Array.from(occupied.values()), budget);
+    const next = packing.place(original, Array.from(occupied.values()));
     if (next || !incoming) occupied.set(index, next ?? original);
     if (next) placed.push({ part: index, at: [next.left - original.left, next.front - original.front] });
     else unplaced.push(index);
@@ -134,8 +148,8 @@ function reservations(parts: readonly ArrangePart[], incoming: boolean) {
   );
 }
 
-function canRetry({ placed, unplaced }: ReturnType<typeof pack>, budget: Budget) {
-  return unplaced.length > 0 && budget.remaining > 0 && placed.some(({ at }) => at[0] !== 0 || at[1] !== 0);
+function canRetry({ placed, unplaced }: ReturnType<typeof pack>) {
+  return unplaced.length > 0 && placed.some(({ at }) => at[0] !== 0 || at[1] !== 0);
 }
 
 /** Pack conservative XY bounds without rotating or lifting parts. Until a part is
@@ -147,17 +161,17 @@ export function arrangeBounds(parts: readonly ArrangePart[], volume: PrintVolume
     movable ? [{ index, area: area(projected(bounds)) }] : [],
   );
   candidates.sort((a, b) => b.area - a.area || a.index - b.index);
-  const budget = { remaining: MAX_TRIES };
+  const packing = referencePacking(volume);
   const first = pack(
     candidates.map(({ index }) => index),
     parts,
     occupied,
     volume,
-    budget,
+    packing,
     incoming,
   );
   // A later move can free an earlier part's destination; retry that subset once.
-  if (incoming || !canRetry(first, budget)) return first;
-  const second = pack(first.unplaced, parts, occupied, volume, budget, incoming);
+  if (incoming || packing.exhausted() || !canRetry(first)) return first;
+  const second = pack(first.unplaced, parts, occupied, volume, packing, incoming);
   return { placed: [...first.placed, ...second.placed], unplaced: second.unplaced };
 }

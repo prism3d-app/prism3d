@@ -3,9 +3,10 @@ import { IDENTITY } from "../../../../../shared/web/src/viewport/geometry";
 import type { PrintVolume } from "../physical-target/catalog";
 import { composePlacement, invertPlacement } from "../placement/affine";
 import { type PlateTransformEdit, transformSelection } from "../placement/transform-selection";
-import type { ArrangeProposal } from "./arrange-projection";
+import type { ArrangeProposal, FillProposal } from "./arrange-projection";
 import type { EditorDocument, EditorPlateId } from "./editor-document";
 import { type CopySource, copySession } from "./model-copy";
+import { fillSession } from "./model-fill";
 import type { PartMembership, PartRef } from "./part-membership";
 import { type PartPlacement, partKey } from "./part-placements";
 import { drawablePlacement, type PlatePreview } from "./preview";
@@ -21,6 +22,11 @@ type ReadArrangement = (
   keys: readonly string[],
   volume: PrintVolume,
 ) => Promise<ArrangeProposal | undefined>;
+type ReadFill = (
+  plate: EditorPlateId,
+  keys: readonly string[],
+  volume: PrintVolume,
+) => Promise<FillProposal | undefined>;
 type Correction = { readonly part: PartRef; readonly correction: Transform };
 type PartEdit = { readonly part: PartRef; readonly edit: PlateTransformEdit };
 
@@ -71,6 +77,7 @@ export class ModelPlacement {
     private readonly readTurns?: ReadTurns,
     private readonly readOrients?: ReadOrients,
     private readonly readArrangement?: ReadArrangement,
+    private readonly readFill?: ReadFill,
   ) {}
 
   geometryRevision(plate: EditorPlateId) {
@@ -189,6 +196,12 @@ export class ModelPlacement {
         return proposal;
       },
     };
+  }
+
+  fill(plate: EditorPlateId, scene: PlacementScene, keys: ReadonlySet<string>, volume: PrintVolume) {
+    const chosen = this.#chosen(plate, scene, keys);
+    if (chosen?.status !== "ready") return chosen;
+    return this.readFill && fillSession(this.document, plate, scene, chosen, volume, this.readFill);
   }
 
   #applyEdits(plate: EditorPlateId, unlocked: readonly Selected[], edits: readonly PartEdit[]) {

@@ -8,6 +8,7 @@ import type { OpenModel } from "../../open/open-model";
 import type { PartRef } from "../../open/part-membership";
 import type { Item } from "../../open/worker-side";
 import { ArrangeControls } from "./arrange-controls";
+import { FillControls } from "./fill-controls";
 import { LibraryChoice } from "./library-choice";
 import { OrientControls } from "./orient-controls";
 import type { PartCopyControls } from "./part-copy-controls";
@@ -42,6 +43,7 @@ export class PartControls {
   readonly turn: TurnControls;
   readonly orient: OrientControls;
   readonly arrange: ArrangeControls;
+  readonly fill: FillControls;
   readonly #dialog: PartDialog;
   readonly #library = new LibraryChoice(partFileChoice);
   #loading: AbortController | undefined;
@@ -61,6 +63,7 @@ export class PartControls {
     this.turn = new TurnControls(host, model.parts.placement, placement);
     this.orient = new OrientControls(host, model.parts.placement, placement, update);
     this.arrange = new ArrangeControls(host, model, placement, update, showDestination);
+    this.fill = new FillControls(host, model.parts.placement, placement, update);
   }
   close = () => {
     this.menus.close();
@@ -73,7 +76,6 @@ export class PartControls {
     this.turn.close();
     this.orient.close();
   };
-
   add(plate: Plate | undefined) {
     return plate && this.model.parts.accepts(plate.id)
       ? html`<button type="button" class="chip" aria-label="Add part" @click=${(event: Event) => this.#add(plate, event)}>+ Part</button>`
@@ -143,7 +145,6 @@ export class PartControls {
       ((event: Event) => this.#dialog.show("Unreadable items", reviewAddedPart(part, warnings, this.close), event))
     );
   }
-
   tools(plate: Plate | undefined, readOnly = false) {
     if (!plate) return;
     const copy = this.copying?.button(this.placement, plate, this.#dialog, this.close, () => this.#afterEdit(plate));

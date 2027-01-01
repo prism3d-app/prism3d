@@ -2,6 +2,8 @@ import type { Bounds } from "@prism3d/shared/viewport";
 import { IDENTITY, unionBounds } from "../../../../../shared/web/src/viewport/geometry";
 import type { PointMm, PrintVolume } from "../physical-target/catalog";
 import { arrangeBounds } from "../placement/arrange";
+import { fillBounds } from "../placement/fill";
+import { COPY_LIMIT } from "./editor-copy";
 import { label } from "./model-summary";
 import type { PartRef } from "./part-membership";
 import { partKey } from "./part-placements";
@@ -14,6 +16,7 @@ export type ArrangeProposal = {
   readonly arranged: number;
   readonly unplaced: readonly { readonly part: PartRef; readonly name: string | null }[];
 };
+export type FillProposal = { readonly copies: ArrangeProposal["edits"]; readonly limited: boolean };
 
 // Match the viewport body limit and bound the scan of transformed indexed vertices.
 const MAX_LEAVES = 2_048;
@@ -72,4 +75,22 @@ export function projectArrangement(
     return entry ? [{ part: entry.part, name: entry.name }] : [];
   });
   return { edits, arranged: layout.placed.length, unplaced };
+}
+
+export function projectFill(
+  parts: Iterable<Occurrence>,
+  keys: readonly string[],
+  volume: PrintVolume,
+): FillProposal | undefined {
+  const selected = new Set(keys);
+  const all = entries(parts, selected);
+  if (!selected.size || all?.filter(({ movable }) => movable).length !== selected.size) return;
+  const { copies, limited } = fillBounds(all, volume, COPY_LIMIT);
+  return {
+    copies: copies.flatMap(({ part, deltaMm }) => {
+      const entry = all[part];
+      return entry ? [{ part: entry.part, deltaMm }] : [];
+    }),
+    limited,
+  };
 }

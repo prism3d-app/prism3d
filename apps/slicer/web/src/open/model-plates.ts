@@ -17,7 +17,8 @@ import type { Ready } from "./worker-side";
 
 type PlacementRead =
   | { type: "turn" | "orient"; keys: readonly string[] }
-  | { type: "arrange"; keys: readonly string[]; volume: PrintVolume; incoming?: true };
+  | { type: "arrange"; keys: readonly string[]; volume: PrintVolume; incoming?: true }
+  | { type: "fill"; keys: readonly string[]; volume: PrintVolume };
 
 function project({ sourceNumber: plate, membership }: { sourceNumber: number | null; membership: PartMembership }) {
   return changedMembership(membership) ? { plate, membership } : { plate };
@@ -48,7 +49,7 @@ export class ModelPlates {
     accessLost: () => void,
     kernelBase?: string,
   ) {
-    this.placement = new ModelPlacement(document, this.#turn, this.#orient, this.#arrange);
+    this.placement = new ModelPlacement(document, this.#turn, this.#orient, this.#arrange, this.#fill);
     this.volume = new PlateVolume(document, async (id, { volume }) => {
       const selected = document.read(id);
       if (!selected) return;
@@ -99,6 +100,11 @@ export class ModelPlates {
   #arrange = async (id: EditorPlateId, keys: readonly string[], volume: PrintVolume) => {
     const reply = await this.#ask(id, { type: "arrange", keys, volume });
     return reply?.type === "arrange" ? reply.result : undefined;
+  };
+
+  #fill = async (id: EditorPlateId, keys: readonly string[], volume: PrintVolume) => {
+    const reply = await this.#ask(id, { type: "fill", keys, volume });
+    return reply?.type === "fill" ? reply.result : undefined;
   };
 
   overflow(

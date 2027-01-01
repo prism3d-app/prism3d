@@ -4,10 +4,10 @@ import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, nothing } from "lit";
 import { unionBounds } from "../../../../../../shared/web/src/viewport/geometry";
 import { partPicker } from "../../measure/part-picker";
-import type { CopyDraft } from "../../open/model-copy";
+import type { CopyPreview } from "../../open/model-copy";
 import type { PlatePreview } from "../../open/preview";
 import type { VolumeFit } from "../../open/volume-projection";
-import { plateLines } from "./grid";
+import { plateLines } from "../../placement/plate-grid";
 import { viewportInsets } from "./panels";
 import { PartDrag } from "./part-drag";
 import type { PlacementControls } from "./placement-controls";
@@ -22,6 +22,9 @@ function previewNote(preview: PlatePreview | undefined, failed: boolean) {
   return "";
 }
 
+function previewGuides(preview: Extract<PlatePreview, { status: "ready" }>, copy: CopyPreview | undefined) {
+  return copy?.bed ? plateLines(copy.bed, copy.bounds) : plateLines(preview.bed, preview.area);
+}
 /** One placement per visible plate workspace, independent of the retained file session. */
 export class PlateViewport {
   #view: ViewportView | undefined;
@@ -37,7 +40,7 @@ export class PlateViewport {
   #placement: PlacementControls | undefined;
   #renderedSelection: string | undefined;
   #renderedCorrection: Transform | undefined;
-  #copy: CopyDraft | undefined;
+  #copy: CopyPreview | undefined;
   #outside: ReadonlySet<string> | undefined;
   #failed = false;
 
@@ -63,7 +66,7 @@ export class PlateViewport {
     preview: PlatePreview | undefined,
     update: () => void,
     placement?: PlacementControls,
-    copy?: CopyDraft,
+    copy?: CopyPreview,
     outside?: ReadonlySet<string>,
   ) {
     this.#area = area;
@@ -85,7 +88,7 @@ export class PlateViewport {
   #syncDraw(
     view: ViewportView,
     preview: PlatePreview | undefined,
-    copy: CopyDraft | undefined,
+    copy: CopyPreview | undefined,
     outside: ReadonlySet<string> | undefined,
   ) {
     const selection = this.#placement?.summary?.selectionKey;
@@ -179,7 +182,7 @@ export class PlateViewport {
     }
     const bodies = this.#placedBodies(preview);
     const copy = this.#copy;
-    view.bodies = [...bodies, ...(copy?.bodies ?? []), ...plateLines(preview.bed, preview.area)];
+    view.bodies = [...bodies, ...(copy?.bodies ?? []), ...previewGuides(preview, copy)];
     view.fitBounds = copy ? unionBounds(preview.area, copy.bounds) : preview.area;
     if (changedCopy || (changedScene && !this.#placement?.summary)) this.#fit(view, preview, copy);
   }
@@ -191,7 +194,7 @@ export class PlateViewport {
     return markOutside(bodies, preview.occurrences, this.#outside);
   }
 
-  #fit(view: ViewportView, preview: PlatePreview, copy: CopyDraft | undefined) {
+  #fit(view: ViewportView, preview: PlatePreview, copy: CopyPreview | undefined) {
     void view.updateComplete.then(
       () => {
         if (view === this.#view && preview === this.#shown && copy === this.#copy) view.fit();
