@@ -10,6 +10,13 @@ for (const width of [1440, 390, 320]) {
   test(`at ${width}px the developer cards lead to keyboard-accessible APIs and schemas`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/developers/");
+    const intro = page.getByRole("main").locator("h1 + p");
+    for (const name of ["Filament v1", "Spoolman-compatible API"]) {
+      const link = intro.getByRole("link", { name, exact: true });
+      await expect(link).toHaveCSS("text-decoration-line", "underline");
+      await expect(link).toHaveCSS("padding-inline-start", "0px");
+      await expect(link).toHaveCSS("border-top-width", "0px");
+    }
     const cards = page.getByRole("navigation", { name: "Developers" }).getByRole("link");
     await expect(cards).toHaveCount(4);
     await page.evaluate(() => document.fonts.ready);
