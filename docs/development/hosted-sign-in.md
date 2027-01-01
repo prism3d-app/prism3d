@@ -1,12 +1,19 @@
 # Optional Prism3D Identity
 
-Target for [#1449](https://github.com/prism3d-app/prism3d/issues/1449). Use a
-Prism3D-operated sign-in service with **Google and GitHub**. A fixed hosted
-callback and an authenticated outbound exchange avoid provider registrations
-per workshop, public workshop listeners and redirects to arbitrary LAN URLs.
-Do not proxy the workshop through Identity. Local passkeys and explicitly
-configured OIDC/OAuth providers work without this service. Home Assistant
-ingress does not participate.
+Workshop implements an optional outbound approval exchange with a separately
+configured **Google and GitHub** broker. See the
+[operator runner](hosted-sign-in-operator.md) for static registration and test
+setup. Stock Compose and Helm do not enable it or provision a broker.
+Local passkeys, [local browser pairing](workshop-sessions.md#pairing) and
+directly configured providers do not depend on it. Home Assistant ingress
+does not participate.
+
+The Prism3D-operated public service and its registration and operations are
+the [#1449](https://github.com/prism3d-app/prism3d/issues/1449) target, not
+implied by the compiled routes. Test provider endpoints are test-only.
+A fixed hosted callback and an authenticated outbound exchange do not
+require a public listener on the Workshop. Never proxy Workshop traffic
+through Identity.
 
 ## Trust and registration
 

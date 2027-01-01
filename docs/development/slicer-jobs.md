@@ -2,9 +2,14 @@
 
 [`slicer-service`](../../apps/slicer/service/src/lib.rs) runs inside the
 [Projects program](../../apps/projects/service/src/slicing.rs) in both
-Workspace and the bundle. No production slicer ships yet. The controlled
-engines live only in tests. [Connected selections](#connected-selections)
-are checked independently of engine availability.
+Workspace and the bundle, with its own database. Stock images ship no CLI
+engine. The optional Linux lane can discover a separately installed,
+verified native Orca runtime for the reviewed U1 target; controlled engines
+and proof images are test-only. [Connected selections](#connected-selections)
+are checked independently of engine availability. The
+[browser editor](3mf-round-trip.md#opening-a-model-in-slicer) does not depend
+on this queue, and [browser engine execution](slicer-availability.md#host-summaries-for-settings-and-the-plate)
+has no production provider.
 Run `cargo test --locked -p slicer-service` with Docker available for
 disposable PostgreSQL. The same suite runs against local SQLite files. On Linux
 install `libseccomp-dev` and `pkg-config` before building. The isolation tests
@@ -56,8 +61,9 @@ changes the totals without replacing the selected preview or changing its camera
 
 ## Release responsibilities
 
-Set `PRISM3D_SLICER=enabled` in the Workspace package. `disabled` or an
-absent setting omits the job routes, engine probe and worker. The
+The full Compose and Helm configurations enable server jobs by default.
+The Projects process starts them with `PRISM3D_SLICER=enabled`; `disabled`
+or an absent setting omits the job routes, engine probe and worker. The
 [personal browser preference](slicer-availability.md#personal-selection-across-devices)
 can still open the same dedicated Slicer database on first use without
 mounting job storage. A Home Assistant package must

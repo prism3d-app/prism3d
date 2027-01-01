@@ -1,22 +1,32 @@
 # Production's bundled queue
 
-The opt-in workflow profile registers `GET /api/production/queue`. This is
-inactive scaffolding, not a current Production workflow. With it installed,
-a signed-in User or Admin can read operational
-counts and reservation status, not submitter IDs or links to files. The
-`after` cursor is a queue position; a page still contains at most 50 requests.
-It does not accept a write. The no-workflow and no-Projects releases register
-neither the route nor a Production database. Filament is not needed for the
-queue.
+The full Workshop Compose and Helm configurations select `with_workflow`
+with Projects installed. That profile mounts `GET /api/production/queue`.
+The bare executable omits the queue unless the profile is selected. Use the
+[no-workflow Compose overlay](../../deploy/compose/no-workflow.yaml) or
+`workflow: false` in Helm to omit it. The no-workflow and no-Projects releases
+register neither the route nor a Production database. Filament is not needed.
+
+A signed-in User or Admin can read operational counts and reservation status,
+not submitter IDs or links to files. There is no write route or active
+Production workflow. Each request counts copies of one plate, not individual
+objects on it. Pages include completed requests; pass the last `position`
+as `after` to advance (up to 50 requests per page) or refresh from the start
+to see changes to earlier rows. Group rows by `submission_id`.
+`remaining` is `requested - completed`, split among claimed, unclaimed and
+replacement-needed copies. A reservation is not an observed print.
 
 [The Production library](../../apps/production/service) reads its own
 SQLite or PostgreSQL database. Host issues the original caller proof and verifies
 `ViewProduction`; [its submitter adapter](../../host/service/src/identity/production.rs)
 checks the exact recorded profile and grant revision for `access_hold`. A
-missing, suspended or changed grant holds the row. If a required owner cannot
+missing, suspended or changed grant holds the row. A false `access_hold` is
+not proof of current file access, compatibility or safety. If a required owner cannot
 verify the answer, the request fails rather than returning an empty or partial
 queue. The viewer's original session is checked again before disclosing the
-page. The reads grant no rights to write or start.
+page. The reads grant no rights to write or start. The
+[bundle's queue tests](../../crates/prism3d/tests/production_queue.rs)
+exercise the installed and omitted profiles and the authorized read.
 
 ## Private uploads
 

@@ -2,7 +2,21 @@
 
 **Current admission rule ([#1429](https://github.com/prism3d-app/prism3d/issues/1429)).** Every workshop is private from first start. In the bundle and standalone releases, require a verified **User** or **Admin** even for monitoring. Sign-in does not replace per-printer, resource or Admin checks. [ADR 0004](../adr/0004-oidc-sign-in.md#enforce-private-workshops-in-every-release) supersedes the open mode of [#365](https://github.com/prism3d-app/prism3d/issues/365). [ADR 0023](../adr/0023-project-app.md#workspace-library-access-transition) covers files.
 
-**Wider contract ([#1446](https://github.com/prism3d-app/prism3d/issues/1446)).** The matrix and verification plan also cover later work. Automatic HTTPS, revised People and suspension controls, linked identities, browser pairing, session management and immediate cross-tab and stream revocation are targets, not features delivered by #1429. For current local setup and recovery see [first sign-in](../../apps/help/help/first-sign-in.md) and [regain access](../../apps/help/help/regain-access.md).
+**Implemented on local Hosts:** Admins manage People, invitations and
+versioned access (including suspension and restoration). People is separate from
+personal sign-in settings. The Host also implements [personal and shared browser
+sessions, session management and local pairing](workshop-sessions.md).
+[Hosted account linking](hosted-sign-in.md#link-an-existing-local-account) is
+separate and needs opt-in Workshop and broker configuration. Home Assistant
+ingress uses Supervisor identity, not these local session or pairing routes.
+
+**Wider contract ([#1446](https://github.com/prism3d-app/prism3d/issues/1446)).**
+Managed HTTPS, broader revocation verification across protected surfaces, and
+mixed-owner dispatch are not blanket release guarantees. See the
+[trusted-origin requirements](workshop-connectivity.md), the specific admission
+and delivery checks below, and the [protected dispatch target](protected-dispatch-v1.md).
+For current local setup and recovery see [first sign-in](../../apps/help/help/first-sign-in.md)
+and [regain access](../../apps/help/help/regain-access.md).
 
 ## One profile contract
 
@@ -14,13 +28,21 @@ In **People**, only Admins can list the roster and pending invites or change ano
 
 Review the current and proposed grants before sending a write. Confirmation binds the profile ID, displayed version and proposed assignment. The Host rechecks the actor and the version under the roster lock. A `409` with `code: stale_access` means the reviewed version no longer applies; `code: last_admin` means the proposed grant would leave no usable Admin. Neither refusal commits a grant change or revokes codes. After an uncertain response, **Check People** rereads the roster rather than replaying the write. A successful self-edit invalidates the caller’s own session too.
 
-Keep personal account controls in **Settings → General** for both roles. **Sign out** stays in the sidebar, not in Settings. Only the owner manages personal credentials and recovery, even when another person is an Admin. The [session proposal](workshop-sessions.md#revocation-and-recovery) extends that rule to linked accounts and browser management, not to the Admin-only People roster.
+Keep personal account controls in **Settings → General** for both roles.
+**Sign out** stays in the sidebar, not in Settings. Only the owner manages
+personal credentials, recovery and other browser sessions, even when another
+person is an Admin. The [session rules](workshop-sessions.md#revocation-and-recovery)
+do not grant access to the Admin-only People roster.
 
 An invitation creates a User; the inviter cannot grant Admin through it. Promotion is a separate versioned action. Deletion ends access, not a transfer of authorship or private data.
 
 `DELETE /api/people/{id}?version=<access_version>` takes the ID and version from the roster **when the Admin opens the confirmation**. Never substitute a later version. Missing or malformed versions return `400`. After locking the roster, the Host rechecks the caller’s authority and proof, the target’s version and whether a usable Admin will remain. A missing profile returns `404`; `409` distinguishes `stale_access` from `last_admin` in the JSON `code`. Only `204` confirms removal. On a conflict or an uncertain response, read People again and require a new decision. Never replay the delete. This precondition does not apply to invitation withdrawal or personal passkey removal.
 
-**Current printing boundary:** The [queue model](README.md#production-queue) records a submitter but does not correlate a physical print to a confirmed dispatch. An active print is still observed, not owned. Users can operate authorized idle printers. Pause, resume and stop require an Admin. Queue intake, dispatch and upload credentials in the matrix describe later work.
+**Current printing boundary:** The [workflow-profile queue](production-queue.md) is
+read-only and does not correlate a physical print to a confirmed dispatch.
+An active print is observed, not owned. Users can operate authorized idle
+printers. Pause, resume and stop require an Admin. The target rows below
+are not current grants.
 
 ## Capability matrix
 
@@ -30,12 +52,13 @@ Admin includes User capabilities, not another person's identity. Check the actio
 | --- | --- | --- |
 | User | Monitor | Fleet, progress, readings, history, shared cameras, catalog, stock, locations and drying records. Monitoring alone never actuates a light or moves stock. |
 | User | Personal settings | Own preferences, credentials, browser sessions, recovery, AI choices and personal connections. |
-| User | View production | View shared Print queue status. No access to other people's private notes or files. |
+| User | View production | Read shared Print queue status when the workflow profile is installed. No access to other people's private notes or files. |
 | User | Prepare | Discover, Library, CAD, slicing, snapshots, pins and project policies. Projects still enforces personal data, location and Inbox access. |
-| User | Queue own work | Submit an exact authorized input, choose or change a compatible printer, edit quantities, hold, release or cancel one's own pending work before it is claimed. Manage one's own upload-only credentials. |
-| User | Print | Confirm bed clearance and start one's own eligible plate. Use printer controls including pause, resume, stop, light, heaters, fans, air duct, jog and home on authorized printers. Respect other people's active jobs and existing device safety checks. |
+| User | Operate idle printers | Use supported direct controls on assigned idle printers. This grants neither a dispatch nor pause, resume or stop. |
+| User (target) | Queue and print own work | Submit an exact authorized input, choose a compatible printer, manage one's own pending work or upload-only credentials, and confirm an eligible plate for dispatch. |
 | User | Maintain inventory | Update shared stock, including printer parts and supplies, tags, locations, drying records, weights, labels, purchases and imports. No equipment configuration or physical actuation. |
-| Admin | Manage shared work | Override queue order or priority, reassign, hold, release or cancel other people's pending work, and operate on their behalf. The same eligibility and safety checks apply. |
+| Admin | Control active prints | Pause, resume or stop where supported and subject to the existing device checks. This is not authority to submit or dispatch work. |
+| Admin (target) | Manage shared work | Manage queue order, priority and assignments or hold, release or cancel other people's pending work, subject to eligibility and safety checks. |
 | Admin | Manage people | List profiles and grants, invite, withdraw invitations, change access, suspend, restore or remove profiles. No credential management on another person's behalf. |
 | Admin | Manage equipment | Enroll, probe, edit or delete printers, change camera sources, device credentials, manual control consent and printer-slot configuration. |
 | Admin | Manage services | Workshop storage, location and workshop revision defaults, shared AI endpoints, Home Assistant connections and bindings, network trust, API clients, shared slicer defaults, notifications and automation. |
@@ -53,7 +76,11 @@ not authorize directory writes.
 
 Retain [OBS overlays](README.md#streaming-overlays) as a separately authenticated integration. Only Admins issue, list or revoke links. The `/overlay` renderer contains no workshop shell or data. Printers verifies the expiring bearer grant for every `/api/overlay` read and media connection, including while streaming. No grant means no content. Permit only the selected fields and optional bound shared camera of that one printer. Changing the source must not silently grant a different camera. Never put the fragment secret in a redirect, log or session. No fleet, personal camera, history or command access.
 
-Only Admins can open [plate checks](README.md#advisory-plate-checks), capture or inspect reference photos, edit a detection area, request a manual comparison, opt a printer into automatic checks or see its preparation advisory on the fleet. An authorized submitter's internal Production bed review can return a camera advisory when enabled, never the photos or calibration. No result confers clearance or start permission.
+Only Admins can open [plate checks](README.md#advisory-plate-checks), capture or
+inspect reference photos, edit a detection area, request a manual comparison
+or see Bambu's opted-in preparation advisory on the fleet. The U1 `review`
+trigger is not a released Production bed review. No advisory confers
+clearance or start permission.
 
 Only Admins can configure [timelapses](README.md#timelapses), inspect recordings, review a Bambu file, play or download video, edit, cancel, retry and delete. These are saved workshop camera records, not live monitoring. Neither a printer assignment nor an overlay token grants access.
 
@@ -208,7 +235,8 @@ managed recordings (Admin only) and current job plate images and finish
 photos (both roles). It does not change the private encoder's storage
 access, stop a recording or delete a clip.
 
-The wider requirements also cover future sessions, subscriptions and dispatch:
+Session and delivery rules apply to the mounted surfaces. The dispatch and
+upload-credential requirements below describe the target workflow:
 
 - Do not cache session decisions or private responses across visitors. Use `private, no-store` on browser APIs and private media. The admitting host checks new connections and reconnects. Bind each stream to the exact session and resource. Stop delivery on revocation or expiry; a [change stream](../adr/0020-server-data-and-change-stream.md#end-delivery-on-revocation) carrying only invalidations is not exempt. Follow the [session invalidation rules](workshop-sessions.md#revocation-and-recovery).
 - Recheck the Admin's session after equipment probes, Home Assistant authentication and discovery. Use the same transaction to lock the profile and login method and save the configuration. Start the printer session or update the monitor only after a successful commit.
