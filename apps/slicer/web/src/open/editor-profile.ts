@@ -45,13 +45,18 @@ function sameExceptions(stored: BoundOverrides, carried: BoundOverrides) {
   );
 }
 
+function canAssign(plan: Plan, materials: readonly number[]) {
+  const { edits } = plan;
+  const retained = edits.materials.every((tool, slot) => materials[slot] === tool);
+  if (plan.selection) return retained && materials.length === edits.materials.length;
+  // An initial [0] is the single-slot placeholder. Otherwise even a first choice must retain assigned tools.
+  return retained || (edits.materials.length === 1 && edits.materials[0] === 0);
+}
+
 function routed(plan: Plan, { selection, materials }: ProfileEdit) {
   const { edits } = plan;
   if (!materials) return edits.materials.length === selection.slots ? edits : undefined;
-  const retained = edits.materials.every((tool, slot) => materials[slot] === tool);
-  if (plan.selection) return retained && materials.length === edits.materials.length ? edits : undefined;
-  // An initial [0] is the single-slot placeholder. Otherwise even a first choice must retain assigned tools.
-  if (!retained && (edits.materials.length !== 1 || edits.materials[0] !== 0)) return;
+  if (!canAssign(plan, materials)) return;
   const next = { ...edits, materials };
   return validEdits(next) && materials.length === selection.slots ? next : undefined;
 }
@@ -74,6 +79,18 @@ function desiredGlobal(state: EditorState, edit: ProfileEdit, source: string | n
   return stored;
 }
 
+function switchedGlobal(state: EditorState, edit: ProfileEdit, source: string | null, key: string) {
+  const stored = state.globalProcess[key] ?? {};
+  const global = desiredGlobal(state, edit, source, stored);
+  const unchanged = sameValues(stored, global);
+  if (source === key && unchanged) return "unchanged";
+  if (!unchanged && state.plates.some((other) => other.id !== edit.plate && usesProfile(other, key)))
+    return "shared-global";
+  const globalProcess = unchanged ? state.globalProcess : replaceGlobal(state, key, global);
+  if (!globalProcess) return "settings";
+  return { stored, global, globalProcess };
+}
+
 export function stageProfileEdit(state: EditorState, edit: ProfileEdit) {
   const plate = state.plates.find(({ id }) => id === edit.plate);
   if (!plate) return "selection";
@@ -82,15 +99,9 @@ export function stageProfileEdit(state: EditorState, edit: ProfileEdit) {
   const key = selectionKey(edit.selection);
   const plan = switchedPlan(before, edit, source, key);
   if (typeof plan === "string") return plan;
-
-  const stored = state.globalProcess[key] ?? {};
-  const global = desiredGlobal(state, edit, source, stored);
-  const unchanged = sameValues(stored, global);
-  if (source === key && unchanged) return "unchanged";
-  if (!unchanged && state.plates.some((other) => other !== plate && usesProfile(other, key))) return "shared-global";
-  const globalProcess = unchanged ? state.globalProcess : replaceGlobal(state, key, global);
-  if (!globalProcess) return "settings";
-
+  const values = switchedGlobal(state, edit, source, key);
+  if (typeof values === "string") return values;
+  const { stored, global, globalProcess } = values;
   const plates = state.plates.map((item) => (item === plate ? { ...plate, plan } : item));
   const profile = plan.settings.get(key);
   const explicit = profile?.process ?? {};

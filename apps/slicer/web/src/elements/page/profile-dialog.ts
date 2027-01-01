@@ -74,10 +74,14 @@ export class ProfileDialog {
     );
   }
 
-  #review(visit: Visit, option: Option, personal?: PersonalProfile) {
+  #hasEdits(visit: Visit) {
     const values = this.model.plans.process(visit.plate);
+    return Object.keys(values?.global ?? {}).length > 0;
+  }
+
+  #review(visit: Visit, option: Option, personal?: PersonalProfile) {
     const compatible = !!visit.current && sameBuild(visit.current.offer, option.offer);
-    const edited = compatible && Object.keys(values?.global ?? {}).length > 0;
+    const edited = compatible && this.#hasEdits(visit);
     const title = edited || personal ? "Switch process profile?" : "Check printer profile";
     const apply = (mode: Mode) => void this.#apply(visit, option, mode, personal);
     this.#dialog.show(
@@ -86,13 +90,7 @@ export class ProfileDialog {
       <h2 class="slicer-page-subtitle">${title}</h2>
       ${profileReview(option)}
       ${personal ? html`<strong>${personal.name}</strong>` : nothing}
-      ${
-        compatible
-          ? html`<p>Plate and part overrides stay in the project.</p>`
-          : visit.pinned
-            ? html`<p>This switches to the selected build’s settings. Your previous values are kept for switching back.</p>`
-            : nothing
-      }
+      ${this.#explain(compatible, visit.pinned)}
       ${edited ? html`<p>Keep Global edits or replace them with the profile’s values?</p>` : nothing}
       <div class="slicer-page-plate-dialog-actions">
         ${
@@ -103,6 +101,13 @@ export class ProfileDialog {
         ${this.#cancel()}
       </div>`,
     );
+  }
+
+  #explain(compatible: boolean, pinned: boolean) {
+    if (compatible) return html`<p>Plate and part overrides stay in the project.</p>`;
+    return pinned
+      ? html`<p>This switches to the selected build’s settings. Your previous values are kept for switching back.</p>`
+      : nothing;
   }
 
   #switchActions(visit: Visit, apply: (mode: Mode) => void, edited: boolean, personal?: PersonalProfile) {

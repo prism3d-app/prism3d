@@ -78,10 +78,14 @@ async function origin(
   const source = await authorize(model, choices, before.selection);
   if (source.status === "refused") return source;
   if (source.entry.nativeContext !== target.entry.nativeContext) return;
-  const global = mode === "keep" ? model.plans.process(plate)?.global : undefined;
-  if (!compatibleFields(source.entry.settings, target.entry.settings, before.overrides, global ?? {}))
+  const global = carriedValues(model, plate, mode);
+  if (!compatibleFields(source.entry.settings, target.entry.settings, before.overrides, global))
     return refused("incompatible");
   return source;
+}
+
+function carriedValues(model: OpenModel, plate: EditorPlateId, mode: ProfileRequest["mode"]) {
+  return mode === "keep" ? (model.plans.process(plate)?.global ?? {}) : {};
 }
 
 async function validate(
@@ -141,6 +145,17 @@ export async function switchProfile(
   if (source?.status === "refused") return refused(source.reason);
   if (!source && edit.mode === "keep") return refused("incompatible");
   if (stamp !== model.editStamp || !currentGrants(target, source)) return refused("stale");
+  return commitProfile(model, plate, choices, edit, cancel, { target, source });
+}
+
+async function commitProfile(
+  model: OpenModel,
+  plate: EditorPlateId,
+  choices: Choices,
+  edit: ProfileRequest,
+  cancel: AbortSignal,
+  { target, source }: { readonly target: Access; readonly source: Access | undefined },
+): Promise<Result> {
   const staged = model.plans.stageProfile({ ...edit, selection: target.entry.selection, plate, carry: !!source });
   if (typeof staged !== "function") return refused(staged ?? "unavailable");
   const checked = await validate(target, model, plate, choices, staged.projection, cancel);

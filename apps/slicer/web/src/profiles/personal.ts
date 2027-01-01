@@ -42,12 +42,16 @@ function baseKey(selection: BrowserSelection) {
   return selectionKey(selection);
 }
 
+function validSetting(key: string, setting: unknown) {
+  if (!identifier(key) || Object.hasOwn(Object.prototype, key) || key === "prototype") return false;
+  return isText(setting) || typeof setting === "boolean" || Number.isFinite(setting);
+}
+
 function validGlobal(value: unknown): value is PersonalProfile["global"] {
   if (!isRecord(value) || Object.getPrototypeOf(value) !== Object.prototype) return false;
   let remaining = MAX_GLOBAL_BYTES;
   for (const [key, setting] of Object.entries(value)) {
-    if (!identifier(key) || Object.hasOwn(Object.prototype, key) || key === "prototype") return false;
-    if (!isText(setting) && typeof setting !== "boolean" && !Number.isFinite(setting)) return false;
+    if (!validSetting(key, setting)) return false;
     // Reject oversized strings before encoding the complete JSON.
     remaining -= key.length + (isText(setting) ? setting.length : 0);
     if (remaining < 0) return false;
@@ -150,6 +154,16 @@ function failure(error: unknown): Save {
   return refused("unavailable");
 }
 
+function capture(model: OpenModel, plate: EditorPlateId, name: string) {
+  const label = name.trim().normalize();
+  if (!isLabel(label)) return "name";
+  const selection = model.plans.read(plate)?.selection;
+  const base = selection && baseKey(selection);
+  const global = model.plans.process(plate)?.global;
+  if (!base || !validGlobal(global)) return "invalid";
+  return { base, id: label.toLowerCase(), name: label, global };
+}
+
 export async function savePersonal(
   runtime: BrowserRuntime,
   model: OpenModel,
@@ -160,12 +174,8 @@ export async function savePersonal(
   const access = ownerAccess(runtime, cancel);
   if (!access || !openedInSession(model, access.session) || !runtime.openWork.sessions.includes(model))
     return refused("stale");
-  const label = name.trim().normalize();
-  if (!isLabel(label)) return refused("name");
-  const selection = model.plans.read(plate)?.selection;
-  const base = selection && baseKey(selection);
-  const global = model.plans.process(plate)?.global;
-  if (!base || !validGlobal(global)) return refused("invalid");
+  const record = capture(model, plate, name);
+  if (typeof record === "string") return refused(record);
 
   // Even a masked Global edit changes the copy without invalidating the plate's slice.
   const stamp = model.editStamp;
@@ -179,7 +189,7 @@ export async function savePersonal(
     return await transaction(signal, "readwrite", async (store): Promise<Save> => {
       if ((await result(store.index("owner").count(owner))) >= MAX_PROFILES) return refused("full");
       signal.throwIfAborted();
-      await result(store.add({ owner, base, id: label.toLowerCase(), name: label, global }));
+      await result(store.add({ owner, ...record }));
       return { status: "saved" };
     });
   } catch (error) {

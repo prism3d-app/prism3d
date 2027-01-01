@@ -115,6 +115,10 @@ export class ProcessPanel {
     const catalog = this.#catalog;
     if (!this.#inspecting || !id || !catalog || !choices || this.profiles.blocked)
       return this.#publish({ status: "idle" });
+    this.#inspect(id, choices, catalog);
+  }
+
+  #inspect(id: EditorPlateId, choices: EngineChoices, catalog: ProcessCatalog) {
     this.#publish({ status: "loading" });
     if (choices.status === "loading") return;
     const operation = new AbortController();

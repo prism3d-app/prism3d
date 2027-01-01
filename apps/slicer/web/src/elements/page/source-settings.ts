@@ -87,31 +87,33 @@ function selectedParts(selection: PlacementControls["summary"]) {
 
 const heights: Record<Height, string> = { collapsed: "Collapse", standard: "Standard", full: "Full" };
 
+type Controls = ReturnType<ProcessPanel["controls"]>;
+
+function profileBar(panel: Controls | undefined, server: ServerSlice | undefined) {
+  if (panel && panel.content !== nothing)
+    return panel.bar !== nothing
+      ? panel.bar
+      : html`<span class="slicer-page-caption">Browser profile · This device</span>`;
+  return html`<span class="slicer-page-scope">Global</span>
+    ${server?.choices.entries.length ? serverChoice(server) : html`<span class="slicer-page-caption">No server profile available</span>`}`;
+}
+
 export function printSettings(
   panels: Panels,
   settings: SourceSettings | undefined,
   server: ServerSlice | undefined,
   selection: PlacementControls["summary"],
   actions: TemplateResult | typeof nothing,
-  panel: ReturnType<ProcessPanel["controls"]> | undefined,
+  panel: Controls | undefined,
 ) {
   const full = panels.height === "full";
   const choice = server?.choices.selected;
   const process = panel?.content ?? nothing;
-  const profile = panel?.bar ?? nothing;
   return html`<section class="slicer-page-print" aria-label="Print settings" ?data-full=${full}>
     ${actions}
     <header class="slicer-page-print-header">
       <h2 class="slicer-page-subtitle">Print settings</h2>
-      ${
-        process !== nothing
-          ? profile !== nothing
-            ? profile
-            : html`<span class="slicer-page-caption">Browser profile · This device</span>`
-          : html`
-        <span class="slicer-page-scope">Global</span>
-        ${server?.choices.entries.length ? serverChoice(server) : html`<span class="slicer-page-caption">No server profile available</span>`}`
-      }
+      ${profileBar(panel, server)}
       <div class="slicer-page-heights" role="group" aria-label="Print settings height">
         ${full ? html`<button type="button" class="chip" data-return-model @click=${panels.returnToModel}>Return to model</button>` : nothing}
         ${(["collapsed", "standard", "full"] as const).map(
