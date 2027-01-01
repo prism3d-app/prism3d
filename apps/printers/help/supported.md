@@ -7,14 +7,14 @@ Choose the connection your printer offers. The controls and sensors you see depe
 
 | Connection | What to choose in Add printer |
 | --- | --- |
-| Bambu Lab | X1 Carbon, X1, X1E, P1S, P1P, P2S, A1, A1 mini, H2D, H2D Pro, H2S, H2C, H3C |
-| Klipper through [Moonraker](help:printers.connect#klipper-moonraker) | Choose **Snapmaker U1** or **Other Moonraker printer**. Prism3D must be able to reach Moonraker on your network. |
-| PrusaLink | CORE One, CORE One L, MK4S, MK4, MINI+, XL |
+| Bambu Lab | X2D, X1 Carbon, X1, X1E, P2S, P1S, P1P, A2L, A1, A1 mini, H2D, H2D Pro, H2S, H2C, H3C |
+| Klipper through [Moonraker](help:printers.connect#klipper-moonraker) | Qidi Q1 Pro and Q2; Snapmaker U1; Sovol SV08 and SV08 Max; Voron 0, 2.4, Legacy, Switchwire and Trident; or **Other Moonraker printer**. Prism3D must be able to reach Moonraker on your network. |
+| PrusaLink | CORE One+ (Gen 2), CORE One+ (Gen 2) INDX, CORE One L+, MK4S, MK4, MINI+, XL+ |
 | [Prusa Connect](help:printers.connect#use-prusa-connect) | Sign in to your Prusa account and select a printer for your profile. A printer connected only through Prusa Connect shows status snapshots, not controls. |
 
 Use PrusaLink for a shared printer on your local network.
 
-For a Voron 2.4 or Sovol SV08 running Klipper with Moonraker, choose **Other Moonraker printer**. These are examples of the generic connection, not separately tested models.
+For any other Klipper printer with Moonraker, choose **Other Moonraker printer**. A model in the list has not necessarily been tested with Prism3D; see below.
 
 Once you know which connection to use, [connect the printer](help:printers.connect).
 

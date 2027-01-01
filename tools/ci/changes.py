@@ -280,6 +280,9 @@ def workspace_change(path: str) -> Selection | None:
         return service_change(path, "shared")
     if path.startswith("crates/observations-bench/"):
         return Selection(service=frozenset({"shared"}))
+    if path == "shared/web/src/hardware-catalog/data.json":
+        # The printer service builds its model list from this file; Host tests serve it.
+        return Selection(frozenset({"host", "printers"}), WEB, APPS, COMPOSED_BACKENDS)
     if matches(path, ("bun.lock", "package.json", "host/web/*", "shared/web/*")):
         return Selection(web=WEB, browser=APPS, composed=COMPOSED_BACKENDS)
     if matches(path, ("biome.json", "tools/ci/biome/*", "site/*", "e2e/site.*.ts", *CAPTURE_ONLY)):

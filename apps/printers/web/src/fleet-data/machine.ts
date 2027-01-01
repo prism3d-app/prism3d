@@ -1,26 +1,25 @@
 import { hardwareCatalog } from "@prism3d/shared/hardware-catalog";
 import { html, type SVGTemplateResult, svg } from "lit";
-import type { Drawing, PrinterModel } from "./printers";
 
-/** The printer models whose colours and tools the hardware catalog states, by its ids. */
+export type Drawing = "toolchanger" | "single" | "enclosed" | "open-frame" | "open-toolchanger";
+
+export type PrinterModel = {
+  id: string;
+  name: string;
+  /** The name in the model list, where it is listed under its brand. */
+  title?: string;
+  brand?: string | null;
+  description: string;
+  protocol: string;
+  drawing: Drawing;
+};
+
+/** Where a saved printer's model id differs from the hardware catalog's. */
 const catalogIds: Record<string, string> = {
-  "snapmaker-u1": "snapmaker-u1",
   "prusa-core-one": "prusa-core-one-plus-gen2",
   "prusa-core-one-l": "prusa-core-one-l-plus",
-  "prusa-mk4s": "prusa-mk4s",
-  "prusa-mini-plus": "prusa-mini-plus",
   "prusa-xl": "prusa-xl-plus",
   "bambu-x1c": "bambu-x1-carbon",
-  "bambu-x1e": "bambu-x1e",
-  "bambu-p1s": "bambu-p1s",
-  "bambu-p2s": "bambu-p2s",
-  "bambu-a1": "bambu-a1",
-  "bambu-a1-mini": "bambu-a1-mini",
-  "bambu-h2d": "bambu-h2d",
-  "bambu-h2d-pro": "bambu-h2d-pro",
-  "bambu-h2s": "bambu-h2s",
-  "bambu-h2c": "bambu-h2c",
-  "bambu-h3c": "bambu-h3c",
 };
 
 type Colors = { body: string; accent: string };
@@ -105,7 +104,7 @@ const drawings = {
 type Facts = (typeof hardwareCatalog.models)[number];
 
 function facts(id: string): Facts | undefined {
-  const catalogId = catalogIds[id];
+  const catalogId = catalogIds[id] ?? id;
   return hardwareCatalog.models.find((model) => model.id === catalogId);
 }
 

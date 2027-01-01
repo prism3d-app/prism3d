@@ -18,8 +18,8 @@ from tools.packaging.hardware_catalog_parts import factory_parts, project_parts
 from tools.process import ROOT, ToolError, exit_status, run
 
 REFERENCE = (
-    "ghcr.io/prism3d-app/hardware-catalog:2027.1.0@"
-    "sha256:7774514af0c965c675e5f8a5c725d80f6bc16fa761180d96fda55aa1b617790d"
+    "ghcr.io/prism3d-app/hardware-catalog:2027.1.1@"
+    "sha256:c66a85ceca6f5308b2e4567b181c103b777f697cb138b628363237924cc5df37"
 )
 ARTIFACT_TYPE = "application/vnd.prism3d.hardware-catalog.v1"
 OUTPUT = ROOT / "shared/web/src/hardware-catalog/data.json"
@@ -89,6 +89,11 @@ class Colorway(TypedDict):
 class Model(TypedDict):
     id: str
     name: str
+    brand: Option
+    localApi: list[str]
+    motion: str | None
+    enclosure: str | None
+    sizes: int
     surfaces: list[Surface]
     nozzles: list[Nozzle]
     volume: Volume | None
@@ -251,6 +256,16 @@ def tool_changer(facts: Facts) -> ToolChanger | None:
     return next((kind for kind in known if kind == changer), None)
 
 
+def local_api(facts: Facts) -> list[str]:
+    """How software on the local network reaches the printer as it ships."""
+    return [value.text for _, value in sorted(facts.get("local_api", {}).items()) if value.text]
+
+
+def brand_names(database: sqlite3.Connection) -> dict[str, str]:
+    rows = database.execute("SELECT id, term FROM hardware_terms WHERE vocabulary = 'brands'")
+    return {term_id: json.loads(term)["name"] for term_id, term in rows}
+
+
 def nozzle_options(part_id: str, name: str, facts: Facts) -> list[Nozzle]:
     options: dict[str, Nozzle] = {}
     for item, value in facts.get("variants.diameter", {}).items():
@@ -273,21 +288,22 @@ def nozzle_options(part_id: str, name: str, facts: Facts) -> list[Nozzle]:
     return list(options.values())
 
 
-def catalog_facts(database: sqlite3.Connection) -> tuple[dict[tuple[str, str], Facts], set[str]]:
+def catalog_facts(database: sqlite3.Connection) -> tuple[dict[tuple[str, str], Facts], dict[str, set[str]]]:
     facts: dict[tuple[str, str], Facts] = defaultdict(dict)
-    variant_volumes = set()
+    variant_volumes: dict[str, set[str]] = defaultdict(set)
     for hardware_id, variant, field, item, *value in database.execute(
         """SELECT hardware_id, variant, field, item, number, number_max, unit, text, conditions
            FROM hardware_values
            WHERE field GLOB 'volume.*'
               OR field GLOB 'sides.[ab].*'
               OR field GLOB 'colorways.*'
-              OR field IN ('name', 'tools.positions', 'tools.changer')
+              OR field GLOB 'local_api*'
+              OR field IN ('name', 'tools.positions', 'tools.changer', 'motion', 'capabilities.enclosure.availability')
               OR field IN ('variants.diameter', 'variants.material', 'variants.flow')"""
     ):
         facts[hardware_id, variant].setdefault(field, {})[item] = Value(*value)
         if variant and field.startswith("volume."):
-            variant_volumes.add(hardware_id)
+            variant_volumes[hardware_id].add(variant)
     return facts, variant_volumes
 
 
@@ -331,10 +347,16 @@ def project(database: sqlite3.Connection) -> list[Model]:
     if database.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
         raise ToolError("Hardware catalog SQLite integrity check failed")
     facts, variant_volumes = catalog_facts(database)
+    brands = brand_names(database)
     models: dict[str, Model] = {
         model_id: {
             "id": model_id,
             "name": name,
+            "brand": {"id": brand_id, "name": brands[brand_id]},
+            "localApi": local_api(facts.get((model_id, ""), {})),
+            "motion": text(facts.get((model_id, ""), {}), "motion"),
+            "enclosure": text(facts.get((model_id, ""), {}), "capabilities.enclosure.availability"),
+            "sizes": len(variant_volumes.get(model_id, ())),
             "surfaces": [],
             "nozzles": [],
             "volume": None if model_id in variant_volumes else volume(facts.get((model_id, ""), {})),
@@ -342,7 +364,9 @@ def project(database: sqlite3.Connection) -> list[Model]:
             "toolPositions": tool_positions(facts.get((model_id, ""), {})),
             "toolChanger": tool_changer(facts.get((model_id, ""), {})),
         }
-        for model_id, name in database.execute("SELECT id, name FROM hardware WHERE kind = 'printer' ORDER BY id")
+        for model_id, brand_id, name in database.execute(
+            "SELECT id, brand_id, name FROM hardware WHERE kind = 'printer' ORDER BY id"
+        )
     }
     add_parts(database, models, facts)
     for model in models.values():

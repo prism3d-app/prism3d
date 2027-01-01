@@ -2,18 +2,10 @@ import type { Camera, CameraChoices, CameraConfig, Rotation } from "./camera";
 import type { Details, NozzleInfo } from "./details";
 import { needsPerson, type PrinterError } from "./errors";
 import type { FleetPrinter } from "./fleet-printer";
+import type { Drawing, PrinterModel } from "./machine";
 import { materialName } from "./material";
 
-export type Drawing = "toolchanger" | "single" | "enclosed" | "open-frame" | "open-toolchanger";
-
-export type PrinterModel = {
-  id: string;
-  name: string;
-  brand?: string | null;
-  description: string;
-  protocol: string;
-  drawing: Drawing;
-};
+export type { Drawing, PrinterModel };
 
 export type Toolhead = {
   label: string;

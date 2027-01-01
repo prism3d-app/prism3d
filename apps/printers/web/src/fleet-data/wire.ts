@@ -22,11 +22,12 @@ const fields = (value: Record<string, unknown>, keys: readonly string[], test: (
 
 export function isPrinterModel(value: unknown): value is PrinterModel {
   if (!record(value)) return false;
-  const { id, name, description, protocol, drawing, brand } = value;
+  const { id, name, description, protocol, drawing, brand, title } = value;
   return (
     [id, name, description, protocol].every(text) &&
     ["toolchanger", "single", "enclosed", "open-frame", "open-toolchanger"].some((kind) => kind === drawing) &&
-    optional(brand, (item) => nullable(item, text))
+    optional(brand, (item) => nullable(item, text)) &&
+    optional(title, text)
   );
 }
 

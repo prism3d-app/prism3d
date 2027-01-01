@@ -276,6 +276,11 @@ class Changes(unittest.TestCase):
                 self.assertEqual(result.web, WEB)
                 self.assertEqual(result.browser, APPS)
 
+    def test_the_hardware_catalog_also_selects_the_service_that_embeds_it(self) -> None:
+        plan = self.plan("shared/web/src/hardware-catalog/data.json")
+        self.assertEqual(plan.service, {"host", "printers"})
+        self.assertEqual((plan.web, plan.browser, plan.composed), (WEB, APPS, ENGINES))
+
     def test_coverage_tools_only_select_the_producers_they_exercise(self) -> None:
         for path, service, web in (
             ("tools/ci/rust_owners.py", SERVICES, set()),

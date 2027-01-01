@@ -42,7 +42,7 @@ const printerTypes: readonly PrinterType[] = [
   {
     protocol: "bambu",
     name: "Bambu Lab",
-    description: "X1, P, A, H2, and H3 series · LAN Only",
+    description: "X1, X2, P, A, H2, and H3 series · LAN Only",
     namePlaceholder: "e.g. X1C",
     address: { placeholder: "192.168.1.60", hint: "The printer's address on your network." },
     serial: {

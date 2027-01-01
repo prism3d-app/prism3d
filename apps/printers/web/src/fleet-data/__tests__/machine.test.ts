@@ -47,3 +47,8 @@ test("a rack has the places the printer reports, or as many as its model holds",
   expect(draw("prusa-xl", "open-toolchanger", 1).places).toBe(5);
   expect(draw("unlisted", "toolchanger").places).toBe(4);
 });
+
+test("a model the catalog alone describes is drawn with its tools", () => {
+  expect(draw("bambu-x2d", "single").variant).toBe("dual-nozzle");
+  expect(draw("prusa-core-one-plus-gen2-indx", "toolchanger").places).toBe(8);
+});
