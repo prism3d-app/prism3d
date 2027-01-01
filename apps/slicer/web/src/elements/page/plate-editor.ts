@@ -120,8 +120,9 @@ export class PlateEditor {
     const plates = this.#plates;
     const { placement, copying, fill } = this.#parts ?? {};
     if (workspace && plates) {
-      const { preview, outsideForPreview: outside } = plates;
-      this.#viewport.sync(runtime, workspace, preview, this.update, placement, copying?.draft ?? fill?.draft, outside);
+      const { preview, decoration } = plates;
+      const draft = copying?.draft ?? fill?.draft;
+      this.#viewport.sync(runtime, workspace, preview, this.update, placement, draft, decoration);
     } else {
       this.#viewport.disconnect();
       this.host.removeAttribute("data-moving");
@@ -200,7 +201,7 @@ export class PlateEditor {
     }
     return plates && controls && parts
       ? plates.render(
-          this.#viewport.render(plates.preview, parts.placement, plates.volume.fit),
+          this.#viewport.render(plates.preview, parts.placement, plates.volume.fit, plates.buildPlate),
           this.#downloadAction(),
           totals,
           controls,

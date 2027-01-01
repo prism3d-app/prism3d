@@ -8,6 +8,7 @@ import type { Item, Notice, Ready } from "../../open/worker-side";
 import { targetVolume } from "../../physical-target/selection";
 import { profileVolume } from "../../server/choices";
 import type { ServerSlice } from "../../server/slice";
+import { screenPlate } from "./build-plate-view";
 import type { HardwareControls } from "./hardware-controls";
 import { notes } from "./notices";
 import { warningsFor } from "./open-warnings";
@@ -85,8 +86,12 @@ class Plates {
   get preview() {
     return this.#preview;
   }
-  get outsideForPreview() {
-    return this.#previewMembership === this.#membership ? this.volume.outside : undefined;
+  get buildPlate() {
+    return screenPlate(this.model.physicalTarget);
+  }
+  get decoration() {
+    const outside = this.#previewMembership === this.#membership ? this.volume.outside : undefined;
+    return { outside, plate: this.buildPlate };
   }
   get selected() {
     return this.model.plates.find(({ id }) => id === this.#selected);
@@ -130,7 +135,6 @@ class Plates {
     else this.panels.toggle(panel);
     this.update?.();
   }
-
   #moreParts = async () => {
     const parts = this.#parts;
     if (!this.#selected || this.#readingParts || parts.length >= (this.selected?.items ?? 0)) return;
@@ -143,7 +147,6 @@ class Plates {
     this.#readingParts = false;
     this.update?.();
   };
-
   #moreNotes = async () => {
     this.#readingNotes = true;
     this.update?.();
@@ -154,7 +157,6 @@ class Plates {
     this.#notes.push(...rows);
     this.update?.();
   };
-
   #plate(plate: Plate, options: TemplateResult, parts: PartControls) {
     const selected = this.#selected === plate.id;
     const { over, drop } = plateDropHandlers(parts, plate.id);
@@ -163,7 +165,6 @@ class Plates {
       ${plateRowHeading(plate, selected, () => this.select(plate.id), sliceStatus(this.server, plate.id))}${options}</div>
       ${selected ? this.#list(plate, parts) : nothing}`;
   }
-
   #list(plate: Plate, parts: PartControls) {
     const locks = this.model.parts.lockedParts(plate.id);
     const review = warningsFor(this.model, this.ready)?.open;
@@ -171,7 +172,6 @@ class Plates {
     const more = this.#parts.length < plate.items && !this.#readingParts ? this.#moreParts : undefined;
     return platePartList({ plate, rows, reading: this.#readingParts, more });
   }
-
   #dismissNotes = () => {
     this.#dismissedNotes = true;
     this.update?.();
