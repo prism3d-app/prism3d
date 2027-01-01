@@ -365,6 +365,13 @@ capture builds and saves a mounting plate in CAD, then opens it from Library and
 arranges four copies in Slicer. Use the desktop capture at phone width too;
 neither editor has a phone layout. Don't illustrate a screen that doesn't exist.
 
+The app story captures use the same simulated printers and inventory. Assign a
+seeded spool to Luna, add maintenance reminders and spare stock, review a synthetic
+invoice with the built-in reader, and fill a shelf in Places. For Library, continue
+the mounting plate workflow from the editor captures: save the prepared 3MF and
+STEP export, then show both files beside the editable CAD history. Take both themes
+from the same authenticated desktop session; scale these images for narrow layouts.
+
 | Capture | Product filename prefix | Desk slot | Phone slot |
 | --- | --- | --- | --- |
 | Printers overview | `printers` | 533 × 400 | 350 × 220 |
@@ -372,6 +379,12 @@ neither editor has a phone layout. Don't illustrate a screen that doesn't exist.
 | Workshop Matte spool group | `spools` | 219 × 170 | 304 × 150 |
 | Mounting plate with its design steps | `cad` | 219 × 170 | Scaled desktop capture |
 | Mounting plates arranged on a build plate | `slicer` | 219 × 170 | Scaled desktop capture |
+| Luna's assigned spool and inventory link | `printer-spool` | App story | Scaled desktop capture |
+| Workshop maintenance overview | `maintenance` | App story | Scaled desktop capture |
+| Spare parts inventory | `parts` | App story | Scaled desktop capture |
+| Filament purchase review | `invoice` | App story | Scaled desktop capture |
+| Filament shelf and its spool locations | `places` | App story | Scaled desktop capture |
+| Mounting plate project files and provenance | `library` | App story | Scaled desktop capture |
 
 The [destination list](../../tools/e2e/screenshots.py) also publishes the same light
 desk job card in Printers Help, the branched revision map in Projects Help and the PDF
