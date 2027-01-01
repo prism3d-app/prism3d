@@ -18,7 +18,9 @@ function positions(page: Page) {
   return page
     .locator("viewport-view")
     .evaluate((view: ViewportView) =>
-      view.bodies.filter(({ geometry }) => !geometry.lines).map(({ transform }) => transform?.[3] ?? [0, 0, 0]),
+      view.bodies
+        .filter(({ geometry, id }) => !geometry.lines && !id.startsWith("area:"))
+        .map(({ transform }) => transform?.[3] ?? [0, 0, 0]),
     );
 }
 

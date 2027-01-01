@@ -104,11 +104,11 @@ Select the parts to copy, then choose **Duplicate…** in the toolbar or **… �
 
 The preview flags possible overlaps with other parts, but it does not check print clearance. **Copy** adds the entire group as one **Undo** step. **Cancel** or **Escape** leaves the plate unchanged. Each copy can be moved or removed separately from the original.
 
-## Arrange parts on a reference bed
+## Arrange parts on a bed
 
 Choose **Arrange** to move unlocked parts on the active plate. If parts are selected, only the unlocked selected parts move. Locked and unselected parts stay in place and take up space. A locked plate cannot be arranged. Arrange translates parts without rotating or scaling them.
 
-Arrange uses the **Reference only** Snapmaker U1 footprint, not an assigned printer. It leaves at least 2 mm between the parts’ bounding rectangles. A part that the search cannot place stays where it was and is listed as unplaced. Arrange never adds another plate. Use **Undo** to reverse the entire arrangement in one step.
+Arrange uses the selected printer’s published outline and keep-outs. If no printer is selected, it uses the **Reference only** Snapmaker U1 footprint. If the selected printer’s build volume is unknown, Arrange leaves the parts alone rather than using the reference. It leaves at least 2 mm between the parts’ bounding rectangles. A part that the search cannot place stays where it was and is listed as unplaced. Arrange never adds another plate. Use **Undo** to reverse the entire arrangement in one step.
 
 If parts are left unplaced, choose **Choose another plate…**. Slicer offers an unlocked existing plate if the whole group fits, or **Add plate and move** if the group fits on an empty reference plate. Other parts stay put. **Cancel** or **Escape** keeps the arrangement unchanged. Confirming the move is a separate **Undo** step; if the move created a plate, undoing it also removes that plate.
 
@@ -198,7 +198,15 @@ Preview supports a limited subset of planar text G-code, not every slicer or pri
 - With the view focused, use the arrow keys to orbit, hold Shift to pan, and use + or − to zoom. **Views** (V) offers standard angles. **Fit** (Z) frames the plate between the open panels; **Reset** (0) also restores the default angle.
 - **Show plates** and **Show settings** open the panels. Use `[` or `]` to toggle one, or Shift+H to hide or show both. A smaller window shows one at a time. Moving the camera briefly fades the panels, without moving the parts.
 
-The grid uses the build area from the file when its location is known. Otherwise it is a reference around the model. The grid is not a physical printer assignment and does not show whether the parts fit; check the status bar for that.
+For a selected printer with a published build volume, the viewport shows the
+printable outline at its actual size, the machine origin and axes, and any
+published keep-outs. Choosing a build plate changes the surface label and its
+appearance, not the dimensions, camera, or placement. If a surface has no
+published finish that Slicer can display, it stays plain.
+
+Without a published physical outline, the grid uses a known build area from
+the file or a preview grid around the model. That grid is not a physical
+printer assignment. Check the status bar for fit.
 
 If 3D is unavailable or a plate is too large to draw, you can still check its parts, settings and warnings. For a 3D preview, use a current browser with WebGL2 enabled or a smaller model.
 
