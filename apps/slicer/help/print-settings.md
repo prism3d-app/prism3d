@@ -1,0 +1,135 @@
+---
+id: slicer.print-settings
+title: Compare print settings
+---
+
+If a 3MF says **Wall loops: 4** and a profile says **Perimeters: 2**, they
+describe the same choice. Which one matters depends on the profile used to
+slice and whether the setting applies to the whole plate or just one part.
+
+## What Prism3D uses
+
+Open **Settings** in Slicer. When present, **Printer from file** and
+**Build plate from file** describe the original project.
+[Choosing your hardware](help:slicer.open-model#choose-a-printer-build-plate-and-nozzle)
+doesn’t connect to a printer or select a slicing profile.
+
+For a [server slice](help:slicer.open-model#slice-a-plate-on-your-server),
+check **Server profile target**, **Filament** and **Process**. The selected
+server profile supplies the print settings, not the presets inside the 3MF.
+If the server can’t use a model feature, it refuses the slice.
+[Browser engine preferences](help:slicer.browser-engines) don’t change that profile.
+
+> [!NOTE]
+> This reference explains settings you may find in profiles and files from
+> other slicers. Not all are editable in Prism3D. Opening a 3MF doesn’t
+> automatically translate its settings. If a warning lists a setting you
+> need, [review the file warnings](help:slicer.open-model#check-the-plates-and-parts)
+> and check the original project in the slicer that created it.
+
+## Five choices to check first
+
+Start with a profile that matches the printer, nozzle and material. You don’t
+need to tune these five settings just to use a matching profile. The values
+below are examples, not recommended defaults.
+
+| If you care about… | Look for | Example |
+| --- | --- | --- |
+| Fine steps on a sloping surface | Layer height. Thinner layers usually take longer to print. | 0.20 mm |
+| The sides of a part | Wall loops. More loops add material around the outline where there’s room. | 2 loops |
+| Material inside the shell | Infill density. More infill fills more of the interior. | 15% |
+| Overhangs with nothing underneath | Supports. Check where temporary supports will touch the part. | Automatic |
+| Corners lifting from the bed | Brim. It adds a removable border to the first layer. | Outer brim, 5 mm wide |
+
+## Match names across slicers
+
+Bambu Studio, OrcaSlicer, Snapmaker Orca and ELEGOO Slicer share many
+names. Look for those names in the first column and their PrusaSlicer
+counterparts in the second.
+Available choices still depend on the slicer version and printer profile.
+
+| Shared name | PrusaSlicer | Compare |
+| --- | --- | --- |
+| Wall loops | Perimeters | Count, not wall thickness |
+| Top and bottom shell layers | Top and bottom solid layers | Counts and any separate minimum thickness |
+| Sparse infill density | Fill density | Percentage, separate from the pattern |
+| Outer wall line width | External perimeter extrusion width | Fixed width or percentage |
+| Outer wall speed | External perimeter speed | Speed in mm/s or a relative value |
+| Flow ratio | Extrusion multiplier | Factor for the same filament |
+| Skirt loops | Loops (minimum) under Skirt | Number of outlines, not brim width |
+| Prime tower | Wipe tower | Space on the bed and purpose during tool changes |
+
+**Compare directly** when the units and the part of the print match.
+For example, a fixed outer wall width of **0.42 mm** in Bambu Studio
+describes a **0.42 mm** external perimeter width in PrusaSlicer. It doesn’t
+set the width of every line.
+
+**Check what a relative value follows.** For outer wall width, OrcaSlicer,
+Snapmaker Orca and ELEGOO Slicer use a percentage of nozzle diameter.
+PrusaSlicer uses a percentage of layer height. With a 0.40 mm nozzle and
+0.20 mm layers, **100%** means **0.40 mm** in the first case and **0.20 mm**
+in the second. A fixed width won’t follow later changes to either dimension.
+
+**Keep printer-specific instructions with their original setup.** Matching
+setting names don’t make firmware commands, custom G-code or external
+programs interchangeable.
+
+## Process settings
+
+| Group | What to compare |
+| --- | --- |
+| Layers | Regular layer height and any different first-layer height. A thicker first layer doesn’t mean the whole print uses thicker layers. |
+| Line widths | Width of each deposited line, such as the outer wall. An automatic width lets the slicer choose; a fixed width specifies millimetres. |
+| Surface finish | Seam placement controls where loops start and end. Ironing smooths flat surfaces. Elephant foot compensation adjusts the first-layer outline to counter spreading. |
+| Shell | Wall count, solid top and bottom layers, and the wall generator. A generator that varies line width can fit thin features differently. |
+| Infill | Density and pattern inside the shell. Equal percentages with different patterns can give different results. |
+| Motion | Outer wall, bridge and travel speeds in mm/s, and acceleration in mm/s². Travel moves don’t lay down material. Machine and flow limits can reduce actual speed. |
+| Supports | Whether to generate supports, the style, overhang angle and gap to the model. If supports are off, changing the gap won’t turn them on. Tree and organic styles can produce different shapes. |
+| Adhesion | Brim type and width in mm, or skirt loop count. A brim helps hold the part down. A skirt usually runs clear of the part to prime the nozzle. |
+
+## Filament, tools and color changes
+
+| Group | What to compare |
+| --- | --- |
+| Filament identity | Material type, filament diameter and color. A color swatch doesn’t identify a loaded spool or a nozzle. |
+| Temperatures | Nozzle and bed temperatures in °C. Compare the same filament, bed surface and layer: the first layer can have its own values. |
+| Flow | Flow ratio adjusts how much material comes out. Maximum volumetric speed limits how much can flow per second (mm³/s). Pressure advance compensates for changes in speed and depends on the printer. |
+| Cooling | Minimum and maximum fan speeds (%) and how many initial layers print with the fan off. |
+| Tool behavior | Retraction pulls filament back, wiping moves the nozzle along a printed path, and Z-hop lifts it for travel. Check whether a filament overrides the tool’s retraction distance. |
+| Material routing | Which filament and tool print each part, the supports and the support interface that touches the part. Match materials by role, not just slot number. |
+| Color changes | Prime or wipe tower placement and purge volume in mm³ for each change. Purging clears the previous material from the nozzle. |
+
+Read a purge table **from** the outgoing filament **to** the incoming one.
+For example, if rows mean **From** and columns mean **To**, changing from
+dark to light uses 70 mm³ here, not 45 mm³. Check the direction before
+comparing tables.
+
+| From / To | Light | Dark |
+| --- | --- | --- |
+| Light | No change | 45 mm³ |
+| Dark | 70 mm³ | No change |
+
+## Printer and output
+
+| Group | What to compare |
+| --- | --- |
+| Hardware | Nozzle diameter, printable outline, excluded areas and maximum height. A matching bed size alone doesn’t identify a printer. |
+| Machine limits | Maximum speed and acceleration for each axis. These are limits, not the speeds requested for individual moves. |
+| Firmware and output | G-code flavor, start, end and tool-change commands, post-processing programs and local files such as bed models. Opening a project doesn’t run its scripts. |
+
+## Part and region settings
+
+A part **inherits** the plate setting unless it has its own **override**.
+For example, a plate might specify two walls, but a bracket on it might
+have an override of four walls.
+A clip without an override uses two. If the plate changes to three, the
+clip follows it and the bracket stays at four. Removing the bracket’s
+override makes it follow the plate again. Don’t assume zero means reset:
+for example, zero infill means no sparse infill.
+
+| Group | Where the change applies |
+| --- | --- |
+| Part overrides | One part, such as the bracket. Applying its wall count to the plate would also change the clip. |
+| Modifier regions | The portion of a part inside a shape. Check whether the shape changes a setting, removes material, blocks supports or requests them. |
+| Layer ranges | A band of heights. Compare the start and end heights in mm, since layer numbers can shift when layer height changes. |
+| Paint | Marked faces. A mark can assign filament, request or block support, guide a seam or add fuzzy skin. A single filament for the whole part won’t reproduce a painted pattern. |
