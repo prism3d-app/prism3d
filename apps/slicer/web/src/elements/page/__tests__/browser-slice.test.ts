@@ -113,6 +113,24 @@ test("cancel during profile loading even from another plate; no late worker, exp
   expect(host.workers).toEqual(["one"]);
 });
 
+test("reviewing one engine does not load another plate’s saved engine on navigation", async () => {
+  const host = await mount();
+  host.model.plans.select("plate1", host.one.row.selection);
+  host.model.plans.select("plate2", host.two.row.selection);
+  await host.page.updateComplete;
+  click("Review print settings");
+  await screen.findByRole("button", { name: "Wall loops" });
+  await activate("plate2");
+  await host.page.updateComplete;
+  expect(host.grants).toEqual(["one"]);
+  expect(host.profiles).toEqual(["one"]);
+  expect(button("Review print settings").disabled).toBe(false);
+  click(local);
+  await waitFor(() => expect(host.jobs.state("plate2").status).toBe("complete"));
+  expect(host.workers).toEqual(["two"]);
+  expect(host.reads).toEqual([`/fixture/${host.two.item.pin.sha256}.bin`]);
+});
+
 test("withdrawal while validating plate 2 leaves plate 1’s result and both selections intact", async () => {
   const host = await mount();
   await pin(host);

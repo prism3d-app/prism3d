@@ -143,6 +143,19 @@ and sibling results. Their output is **not** a printable toolpath. Keep the
 ephemeral authority, package sources and worker instrumentation out of
 release publications. A passing fixture does not qualify a real engine.
 
+The [packaged scenario](../../e2e/slicer-browser-engines.ts) uses the same
+checks in Workspace and Workshop. Only the test document's import map
+decorates the installed runtime and page constructors. The real session,
+preference API, editor, SDK and verifier remain in the path. The model
+worker is expected when a file opens; the engine worker and package must
+wait for the local action. Losing a cache entry must not cause a release
+fetch until an explicit retry. Run:
+
+```sh
+sh e2e/run-projects-standalone.sh --config owner.config.ts projects-browser-engines.owner.browser.ts
+python3 -m tools.e2e.sandbox composed --project=workshop composed.browser.ts --grep 'browser engines'
+```
+
 ## Inspecting one plate's settings
 
 Call [`reviewPlateSettings`](../../apps/slicer/web/src/settings/resolve.ts) for
