@@ -61,6 +61,13 @@ export function choosePrinter(
     <input type="search" aria-label="Search printers" placeholder="Search printers" .value=${value} autofocus
       @input=${({ currentTarget }: Event) => {
         if (currentTarget instanceof HTMLInputElement) search(currentTarget.value);
+      }}
+      @keydown=${(event: KeyboardEvent) => {
+        // A populated native search box otherwise consumes the first Escape.
+        if (event.key !== "Escape" || event.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        close();
       }}>
     <div class="slicer-page-hardware-options">
       ${

@@ -53,7 +53,11 @@ test("printer search suggests but never selects a match for the imported plate s
   fireEvent.input(search, { target: { value: "abcdefg" } });
   expect(screen.getByText("No printers match.")).toBeDefined();
   expect(model.physicalTarget).toBeNull();
-  fireEvent.input(search, { target: { value: "p1s" } });
+  fireEvent.keyDown(search, { key: "ArrowLeft" });
+  fireEvent.keyDown(search, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  opener.click();
+  fireEvent.input(screen.getByRole("searchbox"), { target: { value: "p1s" } });
   button(/P1S/).click();
   expect(model.physicalTarget).toEqual({ modelId: "bambu-p1s", nozzleId: null, surfaceId: null });
   draw();
