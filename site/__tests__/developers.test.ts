@@ -97,6 +97,23 @@ test("inventory sends the bearer header on both pages and carries the opaque cur
   ]);
 });
 
+test("inventory refusals link to the public responses and distinguish missing access from a missing operation", () => {
+  const guide = page("guides/inventory");
+  const reference = page("api/filament/listSpools");
+  const cases = [
+    ["401", "bearer token is missing or invalid"],
+    ["403", "valid but lacks spools:read"],
+    ["404", "check the installation includes Filament"],
+  ] as const;
+  for (const [status, advice] of cases) {
+    const anchor = `response-${status}`;
+    const link = guide.querySelector(`article a[href="/developers/api/filament/listSpools/#${anchor}"]`);
+    expect(link?.textContent).toBe(status);
+    expect(link?.closest("li")?.textContent).toContain(advice);
+    expect(reference.querySelector(`#${anchor} strong`)?.textContent).toBe(status);
+  }
+});
+
 test("Spoolman uses a server request without credentials and JSON-encoded extras in the array", () => {
   const [request, result] = blocks("guides/spoolman");
   expect(request?.split("\n")).toEqual(["GET /spoolman/api/v1/spool HTTP/1.1", "Host: workshop.example"]);

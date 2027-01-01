@@ -71,6 +71,8 @@ test("the first workshop guide connects setup, each app and backup without publi
     "/docs/printers/monitor/",
     "/docs/help/backups/",
   ]);
+  const unavailable = guide.querySelector("article a[href='/docs/install/projects/']")?.closest("p");
+  expect(unavailable?.textContent).toContain("aren’t published as standalone packages yet");
   expect(guide.querySelector("article pre")).toBeNull();
   expect(guide.querySelector(".sections [aria-current]")?.getAttribute("href")).toBe("/docs/first-workshop/");
 });

@@ -1,7 +1,6 @@
 ---
 import { firstWorkshop, install } from "../../../catalog.ts";
 import { products } from "../../../product.ts";
-import { guides } from "../../../install.ts";
 import ComingSoon from "../../../components/ComingSoon.astro";
 import ReleaseCode from "../../../components/ReleaseCode.astro";
 import Docs from "../../../layouts/Docs.astro";
@@ -13,7 +12,7 @@ export function getStaticPaths() {
   return products.map(({ slug, ...props }) => ({ params: { product: slug }, props }));
 }
 const { name, description, guide } = Astro.props;
-const standalonePrinters = Astro.params.product === "printers";
+const standaloneUnavailable = Astro.params.product === "printers" || Astro.params.product === "projects";
 ---
 <Docs page={{ ...install, title: `Install ${name}`, description: `Installation status for ${name}. ${description}` }}>
   <nav class="products" aria-label="Install product" data-pagefind-ignore>
@@ -46,10 +45,8 @@ const standalonePrinters = Astro.params.product === "printers";
       </div>
       <p>For instructions that match your installed version, open <strong>Help</strong> in the app.</p>
     </>
-  ) : standalonePrinters ? (
-    <p><ComingSoon /> The standalone Printers package isn’t available yet. For printers, inventory and projects together, choose the <a href={install.href}>full workshop</a>.</p>
-  ) : guides ? (
-    <p><ComingSoon /> The standalone package for {name} isn’t available yet.</p>
+  ) : standaloneUnavailable ? (
+    <p>See installation availability for the <a href={install.href}>full Prism3D Workshop</a>.</p>
   ) : (
     <p>Installation for {name} is coming soon with the beta.</p>
   )}

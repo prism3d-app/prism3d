@@ -7,8 +7,8 @@ export const beta = process.env["PRISM3D_SITE_STAGE"] === "beta";
 export const jobs = [
   {
     id: "print",
-    title: "Print",
-    description: "Send jobs, watch temperatures and keep a record of every print.",
+    title: "Monitor prints",
+    description: "Watch progress and temperatures for jobs you start from your printer or desktop slicer. Prism3D doesn’t send jobs to printers yet.",
     available: beta,
     screen: "detail",
   },
@@ -21,15 +21,15 @@ export const jobs = [
   },
   {
     id: "slice",
-    title: "Slice",
-    description: "Prepare a model for printing in your browser using your workshop’s profiles.",
+    title: "Slice in the browser",
+    description: "Edit plates and preview supported toolpaths in Slicer. To generate a sliced file, your server needs a verified slicing engine and a qualified profile; no engine is bundled. Slicing doesn’t start a print.",
     available: false,
     screen: null,
   },
   {
     id: "model",
-    title: "Model",
-    description: "Edit CAD in your browser and keep each revision with its project.",
+    title: "Model in standalone Workspace",
+    description: "In Workshop builds with CAD editing, sketch and edit designs in your browser and save revisions to Library.",
     available: false,
     screen: null,
   },
@@ -45,14 +45,14 @@ export const apps = [
   {
     id: "printers",
     title: "Printers by Prism3D",
-    description: "Monitor printers and keep temperature history without installing the rest of the workshop.",
+    description: "Monitor printers and keep temperature history in the full Workshop. There’s no published standalone Printers package yet.",
     // Standalone packaging (#567) is separate from the workshop's Printers screen.
     available: false,
   },
   {
     id: "projects",
     title: workspaceBrand,
-    description: "Library, CAD and Slicer together, from the first design to the saved print file.",
+    description: "Library, CAD and Slicer are part of the full Workshop when Library is enabled. There’s no published standalone Workspace package yet.",
     available: beta && (guides?.has("projects") ?? true),
   },
   {
@@ -62,8 +62,8 @@ export const apps = [
     available: beta,
     feature: {
       id: "production",
-      title: "Print queue",
-      description: "A shared queue for prepared plates.",
+      title: "Shared print queue",
+      description: "Where Print queue is enabled, you can manage private print uploads. Uploading a file doesn’t queue or dispatch it.",
       available: false,
     },
   },
