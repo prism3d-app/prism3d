@@ -65,6 +65,19 @@ test("changing hardware invalidates a pending arrangement even if Undo restores 
   expect(model.history.undo).toBe(false);
 });
 
+test("a finished request for the previous printer clears its busy notice without making an edit", async () => {
+  const { worker, model } = await mountPartControls({ copying: true });
+  arrange().click();
+  const { id } = await worker.arranging.promise;
+  const selected = { modelId: "bambu-a1-mini", nozzleId: null, surfaceId: null };
+  expect(model.setPhysicalTarget(selected)).toBe(true);
+  worker.finishArrange(id, { arranged: 1, unplaced: [], edits: [{ part: original, deltaMm: [3, 4] }] });
+  await waitFor(() => expect(arrange().getAttribute("aria-busy")).toBe("false"));
+  expect(notice()).toBeNull();
+  expect(model.physicalTarget).toEqual(selected);
+  expect(model.parts.membership("plate1")?.placements).toBeUndefined();
+});
+
 test("unplaced reports the occurrence by name and does not create another plate", async () => {
   const { model, worker } = await mountPartControls({ copying: true });
   arrange().click();

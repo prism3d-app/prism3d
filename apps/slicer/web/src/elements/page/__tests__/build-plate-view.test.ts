@@ -24,12 +24,12 @@ const preview: Extract<PlatePreview, { status: "ready" }> = {
 };
 const mini = { modelId: "bambu-a1-mini", surfaceId: null, nozzleId: null };
 
-const draws = (id: string, bodies: ReturnType<typeof buildPlateBodies>) =>
+const draws = (id: string, bodies: ReturnType<typeof buildPlateBodies>): number[] =>
   Array.from(bodies.find((body) => body.id === `area:${id}`)?.geometry.points ?? []);
 
 test("a physical viewport draws catalog coordinates rather than the import or the copy preview bed", () => {
   const physical = screenPlate(mini);
-  const copy = { bodies: [], bed: preview.bed, bounds: preview.area } as CopyPreview;
+  const copy: CopyPreview = { scene: preview, bodies: [], bed: preview.bed, bounds: preview.area };
   const fallback = buildPlateBodies(preview, [], copy, screenPlate(null));
   const known = buildPlateBodies(preview, [], copy, physical);
   expect(draws("outline", fallback).slice(9, 12)).toEqual([50, 0, 0]);
