@@ -45,13 +45,18 @@ impl Workshop {
         Self {
             _db: db,
             client: Client::new(),
-            address: format!("{origin}/api/printers/parts"),
+            address: format!("{origin}/api/printers"),
             identity,
             server,
         }
     }
 
     async fn request(&self, method: Method, path: &str, body: Option<Value>) -> Response {
+        self.request_at(method, &format!("/supplies{path}"), body)
+            .await
+    }
+
+    async fn request_at(&self, method: Method, path: &str, body: Option<Value>) -> Response {
         let mut request = self
             .client
             .request(method, format!("{}{path}", self.address));
@@ -62,7 +67,11 @@ impl Workshop {
     }
 
     async fn read(&self, path: &str) -> Value {
-        let response = self.request(Method::GET, path, None).await;
+        self.read_at(&format!("/supplies{path}")).await
+    }
+
+    async fn read_at(&self, path: &str) -> Value {
+        let response = self.request_at(Method::GET, path, None).await;
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()["cache-control"], "private, no-store");
         response.json().await.unwrap()

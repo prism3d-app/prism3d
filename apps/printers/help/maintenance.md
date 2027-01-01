@@ -38,7 +38,7 @@ Hours may be missing for prints made before the printer was added, while Prism3D
 
 Anyone who can use the printer can choose **Mark done**. It saves a History entry under your signed-in profile and restarts both intervals on a combined task. Choose **Add details** to enter an earlier date or a note, or **Undo** to remove the entry you just made. If you correct or remove an entry, the task uses the latest remaining completion, or its starting point if there are no completions left.
 
-If you took a unit out of stock, choose it under **Part used (optional)** in **Add details**. Just marking the work done does not change stock. Saving a selected part takes one unit from [Parts & supplies](help:printers.parts) if any are on hand. If none are left, History still records the part, but the count stays at zero. History keeps the name and unit as you recorded them. Undoing or removing an entry returns only a unit that was actually deducted.
+If you took a counted supply out of stock, choose it under **Part used (optional)** in **Add details**. Just marking the work done does not change stock. Saving a selection takes one unit from [Parts & supplies](help:printers.parts) if any are on hand. If none are left, History still records the supply, but the count stays at zero. History keeps the name and unit as you recorded them. Undoing or removing an entry returns only a unit that was actually deducted.
 
 When you enter an earlier date, Prism3D uses the print-hour evidence for that date if it has it. If the hours at completion aren’t known, Maintenance says so instead of borrowing today’s hours. The calendar interval still works on a combined task, and the next completion with known hours restarts the hour interval.
 

@@ -6,12 +6,11 @@ title: Track printer parts and supplies
 Open **Printers → Parts & supplies** in Workshop or standalone Printers. Signed-in Users and Admins
 can update the shared inventory. You don't need a connected printer, an invoice, or a saved store.
 
-## Add a spare or supply
+## Add a supply
 
-Choose **Add item** and enter a name and how many are on hand. Track spare nozzles, build plates,
-filters, grease, and other things you keep for printer upkeep. Choose a unit you can count, such
-as a tube, pack, kit, or individual nozzle. Don't count both a pack and its contents. Track spools
-in Filament, not here.
+Choose **Add item** and enter a name and how many are on hand. Track countable supplies such as
+filters, grease, and fasteners. Choose a unit you can count, such as a tube, pack, or kit.
+Don't count both a pack and its contents. Track spools in Filament, not here.
 
 Add a part number and a shelf or bin if they help someone find the right spare. Under **Fits**, pick
 the exact models you know it fits, or leave it **Not recorded**. Use **Any printer** only when it doesn't
@@ -26,7 +25,7 @@ Counts can't go below zero. **Recent changes** shows who recorded each change an
 Set a reorder level and use **Needs reorder** to see items at or below that level. This list does
 not place orders. Only record a receipt once the item is on hand.
 
-## Add parts from an invoice
+## Add supplies from an invoice
 
 Choose **Add from invoice** and select a supported invoice PDF. Review the proposed matches before
 continuing. For a line Prism3D can't match, choose an existing item, create a custom item, or skip

@@ -3,7 +3,7 @@ use super::*;
 async fn submit_form(workshop: &Workshop, form: Form) -> Response {
     workshop
         .client
-        .post(format!("{}/invoices/confirm", workshop.address))
+        .post(format!("{}/supplies/invoices/confirm", workshop.address))
         .header("X-Prism3D-Parts-Invoice", "confirm")
         .multipart(form)
         .send()

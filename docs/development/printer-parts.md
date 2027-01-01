@@ -4,8 +4,13 @@ Printers owns individual part records. A part can have an optional hardware cata
 reference, but its place, purchase and history belong to the workshop, not the
 [hardware catalog](https://github.com/prism3d-app/prism3d-architecture/blob/main/docs/adr/0004-hardware-catalog.md).
 
-The private `/api/printers/parts/items` routes create and read individual records.
-`POST /api/printers/parts/items/{id}/moves` takes the revision last read and a
+The private `/api/printers/parts` routes create and read individual records.
+Counted supplies use `/api/printers/supplies`; their stock adjustments and invoice
+receipts never create individual parts. Maintenance's counted stock use also
+reads supplies. Existing count records and their purchase history are kept in
+the counted store, not converted into individual parts.
+
+`POST /api/printers/parts/{id}/moves` takes the revision last read and a
 destination: Holding, a named shelf or bin, a named position on a saved printer,
 or retirement. Positions are identified by the printer ID and the exact
 position name after trimming. Describe a different fitting point with a

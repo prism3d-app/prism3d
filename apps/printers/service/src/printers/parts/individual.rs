@@ -18,9 +18,9 @@ use self::input::{Movement, NewPart, Place};
 use self::store::{Actor, Detail, Part};
 use super::{Created, PrivateJson, commit, created, private_read, write_actions};
 
-const LIST: &str = "/api/printers/parts/items";
-const ITEM: &str = "/api/printers/parts/items/{id}";
-const MOVES: &str = "/api/printers/parts/items/{id}/moves";
+const LIST: &str = "/api/printers/parts";
+const ITEM: &str = "/api/printers/parts/{id}";
+const MOVES: &str = "/api/printers/parts/{id}/moves";
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(transparent)]

@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { suppliesApi } from "./printers-parts-flow";
 
 const api = "/api/printers";
 
@@ -61,13 +62,13 @@ export async function prepareMaintenanceCapture(page: Page) {
 }
 
 export async function preparePartsCapture(page: Page) {
-  const parts = [
+  const supplies = [
     { name: "0.4 mm hotend", on_hand: 1, reorder_level: 2, location: "Drawer A" },
     { name: "Textured PEI plate", on_hand: 3, reorder_level: 1, location: "Rack B" },
     { name: "Part cooling fan", on_hand: 2, reorder_level: 1, location: "Drawer C" },
   ];
-  for (const item of parts) {
-    const added = await page.request.post(`${api}/parts`, {
+  for (const item of supplies) {
+    const added = await page.request.post(suppliesApi, {
       data: { ...item, compatibility: { kind: "models", models: ["snapmaker-u1"] } },
     });
     expect(added.status()).toBe(201);
@@ -75,7 +76,7 @@ export async function preparePartsCapture(page: Page) {
 
   await page.goto("/printers/parts");
   const rows = page.getByRole("region", { name: "Inventory", exact: true });
-  for (const { name, on_hand } of parts) {
+  for (const { name, on_hand } of supplies) {
     const row = rows.getByRole("button", { name: new RegExp(name) });
     await expect(row).toContainText(`${on_hand} on hand`);
     await expect(row).toContainText("Snapmaker U1");

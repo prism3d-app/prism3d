@@ -4,7 +4,7 @@ import { fireEvent, waitFor, within } from "@testing-library/dom";
 import type { Inventory, Item, ItemDetail, Movement } from "../../../fleet-data/parts-wire";
 import { element } from "../parts";
 
-export const listUrl = "/api/printers/parts";
+export const listUrl = "/api/printers/supplies";
 export const itemUrl = `${listUrl}/nozzle`;
 export const modelChoices = [
   { id: "mk4s", name: "Prusa MK4S" },

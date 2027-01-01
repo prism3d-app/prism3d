@@ -9,6 +9,7 @@ import {
   type ReadAnswer,
   readParts,
   readyData,
+  suppliesPath,
 } from "../../fleet-data/parts";
 import {
   createdSchema,
@@ -22,7 +23,7 @@ import {
 } from "../../fleet-data/parts-wire";
 
 const detailKey = (id: ItemId) => [...detailsKey, id] as const;
-const itemPath = (id: ItemId) => `parts/${encodeURIComponent(id)}`;
+const itemPath = (id: ItemId) => `${suppliesPath}/${encodeURIComponent(id)}`;
 
 /** Detail and author lookups follow the open item, not forms or list filters. */
 export class PartsResources {
@@ -100,7 +101,7 @@ function refusal(status: number, kind: Change["kind"]): WriteAnswer {
 }
 
 function endpoint(change: Change): [path: string, method: string, body: object] {
-  if (change.kind === "add") return ["parts", "POST", change.draft];
+  if (change.kind === "add") return [suppliesPath, "POST", change.draft];
   const path = itemPath(change.id);
   const body = { ...change.draft, revision: change.revision };
   return change.kind === "edit" ? [path, "PUT", body] : [`${path}/stock`, "POST", body];

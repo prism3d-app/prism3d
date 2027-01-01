@@ -12,6 +12,10 @@ mod calendar_tests;
 #[path = "migrations/job_alerts_tests.rs"]
 mod job_alerts_tests;
 
+#[cfg(test)]
+#[path = "migrations/supplies_tests.rs"]
+mod supplies_tests;
+
 pub(super) static POSTGRES: Migrator = sqlx::migrate!("./migrations/postgres");
 pub(super) static SQLITE: Migrator = sqlx::migrate!("./migrations/sqlite");
 
@@ -22,6 +26,15 @@ const VIEWS: &[&str] = &[
     "prusa_local_matches",
     "prusa_poll_due",
     "recorded_prints",
+];
+
+// An installation can reach migration 0023 with these names. Snapshots use
+// only the current tables, so do not add the old names to the image inventory.
+const COUNTED_STOCK_BEFORE_RENAME: &[&str] = &[
+    "printer_part_movements",
+    "printer_part_order_lines",
+    "printer_part_orders",
+    "printer_parts",
 ];
 
 macro_rules! common_tables {
@@ -65,13 +78,13 @@ common_tables! {
     "printer_maintenance",
     "printer_maintenance_recommendations",
     "printer_maintenance_tasks",
-    "printer_part_movements",
-    "printer_part_order_lines",
-    "printer_part_orders",
-    "printer_parts",
     "printer_positions",
     "printer_power_assignments",
     "printer_power_bindings",
+    "printer_supplies",
+    "printer_supply_movements",
+    "printer_supply_order_lines",
+    "printer_supply_orders",
     "printers",
     "prusa_accounts",
     "prusa_clients",
@@ -122,9 +135,7 @@ impl Pool {
                 .await?;
                 if !public
                     || names.iter().any(|(schema, name)| {
-                        schema != "public"
-                            || (!POSTGRES_TABLES.contains(&name.as_str())
-                                && !VIEWS.contains(&name.as_str()))
+                        schema != "public" || !admitted(name, POSTGRES_TABLES)
                     })
                 {
                     return Err(MigrationError::SharedDatabase);
@@ -141,9 +152,7 @@ impl Pool {
                 )
                 .fetch_all(&mut *connection)
                 .await?;
-                if names.iter().any(|name| {
-                    !SQLITE_TABLES.contains(&name.as_str()) && !VIEWS.contains(&name.as_str())
-                }) {
+                if names.iter().any(|name| !admitted(name, SQLITE_TABLES)) {
                     return Err(MigrationError::SharedDatabase);
                 }
                 // ast-grep-ignore: owner-handwritten-query
@@ -158,4 +167,8 @@ impl Pool {
         }
         Ok(())
     }
+}
+
+fn admitted(name: &str, tables: &[&str]) -> bool {
+    tables.contains(&name) || VIEWS.contains(&name) || COUNTED_STOCK_BEFORE_RENAME.contains(&name)
 }

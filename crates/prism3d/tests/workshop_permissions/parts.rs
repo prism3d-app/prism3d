@@ -1,6 +1,6 @@
 use super::*;
 
-const PARTS: &str = "/api/printers/parts";
+const PARTS: &str = "/api/printers/supplies";
 
 #[tokio::test]
 async fn a_verified_user_alters_shared_stock_and_a_suspended_user_cannot() {

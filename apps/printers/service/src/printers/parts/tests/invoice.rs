@@ -38,7 +38,7 @@ async fn upload(workshop: &Workshop, pdf: Vec<u8>, selection: &Value, csrf: bool
         .text("selection", selection.to_string());
     let request = workshop
         .client
-        .post(format!("{}/invoices/confirm", workshop.address))
+        .post(format!("{}/supplies/invoices/confirm", workshop.address))
         .multipart(form);
     let request = if csrf {
         request.header("X-Prism3D-Parts-Invoice", "confirm")
@@ -70,7 +70,7 @@ fn changed_pdf(from: &str, to: &str) -> Vec<u8> {
 async fn preview(workshop: &Workshop, kind: &str, data: Vec<u8>) -> Response {
     workshop
         .client
-        .post(format!("{}/invoices/review", workshop.address))
+        .post(format!("{}/supplies/invoices/review", workshop.address))
         .header("content-type", kind)
         .body(data)
         .send()
