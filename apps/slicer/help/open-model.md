@@ -46,9 +46,25 @@ Open the **…** menu beside a part and choose **Lock** or **Unlock**. With the 
 
 To lock or unlock several parts at once, hold **Shift** while selecting them and open the menu on one of the selected rows. For a mixed selection, **Lock** locks every selected part and **Unlock** unlocks every selected part. The menu on an unselected row changes only that part.
 
-Part locks mark individual parts to keep in place when automatic arrangement becomes available. They do not lock the plate, prevent you from dragging, moving, rotating or scaling parts by hand, or change an existing slice. A part keeps its lock if you move it to another plate. Copies start unlocked and can be locked independently. Use **Undo** or **Redo** to reverse or repeat a lock change in the open file.
+Part locks keep individual parts in place when you use **Arrange** or automatic orientation. They do not lock the plate, prevent you from dragging, moving, rotating or scaling parts by hand, or change an existing slice. A part keeps its lock if you move it to another plate. Copies start unlocked and can be locked independently. Use **Undo** or **Redo** to reverse or repeat a lock change in the open file.
 
 You can edit and review the new arrangement now. Server slicing isn’t available for a plate with part changes yet: Slicer won’t upload the original in place of your edited plate.
+
+## Save edits to Library
+
+Open an editable 3MF from Library and make a change, then choose **Save revision**. Check the source revision and number of plates before confirming. The upload is the whole edited 3MF, not just the active plate or a sliced result. The earlier revision stays unchanged.
+
+If you opened a Library STL, STEP, or CAD design, choose **Save 3MF…** to create a new file in the same project. The 3MF keeps a link to the source revision and its credit. If you opened a device file, choose an existing project or name a new one; Library does not create the project until you confirm. The file on your device stays unchanged.
+
+If Slicer can keep the model but must omit something such as an old toolpath, the review lists it before you confirm. **Cancel** keeps editing without uploading. A Library file held by another editing session opens read-only. Use **Try editing** after the other session finishes; Slicer does not switch to a newer revision by itself.
+
+## Recover unsaved changes
+
+On a browser remembered at sign-in, Slicer keeps a local draft as you edit. Once you see **Draft kept in this browser**, you can reload or close the tab and return to Slicer with the same profile. Choose **Resume editing** to restore the plates, parts, and settings. **Not now** leaves the draft available until it expires, 24 hours after your last edit. Undo history and slice results are not recovered.
+
+Recovery does not upload or save a Library revision. For Library files and parts, Slicer reads their original revisions again with your current access. It won't apply a draft over a newer Library revision or reopen parts you can no longer access. For a recovered Library file, choose **Start editing** to request the edit lock. If someone else holds that lock when you recover, the saved revision opens read-only and the draft stays in your browser.
+
+**Discard changes** removes the draft and restores the device file or last saved Library state. If this browser is shared or can't keep a draft, Slicer tells you the changes aren't kept. Save to Library before leaving to keep them.
 
 ## Move, rotate, or scale parts on a plate
 
@@ -64,13 +80,23 @@ Select a part or a group of parts on the active plate, then choose **Reduce supp
 
 The estimate compares the amount of downward-facing surface away from the plate. It does not measure support material or check print quality, fit, or clearance. Check the result before slicing. **Cancel** or **Escape** makes no change. **Undo** restores the previous orientations together. The change stays with the open file in this tab and invalidates only the edited plate’s slice result.
 
-## Lay a face flat
+On a shorter toolbar, **Reduce supports** is under **More**. On the shortest toolbar that still shows labels, **Auto Orient** is there too. On a wide toolbar, both are labelled. The shortcuts stay **Shift+R** and **O**.
 
-Choose **Lay flat**, then click a flat face on the model. A blue outline shows the selected face if the part can rest on it. Smaller meshes can also show the outline before you click; on dense meshes Slicer checks the face after you click. Orbit or choose another **View** if the face you want is hidden. Confirm **Lay flat**, or choose **Cancel** or press **Escape** to leave the placement unchanged.
+## Orient a part automatically
 
-With the 3D plate or a placement tool focused, press **F** to start. On the plate, use the arrow keys to aim the cursor, **Space** to choose the face, and **Enter** to confirm. Use **Views** (V, or keys 1–6) to see another side.
+Select a part or a group of parts on the active plate, then choose **Auto Orient** or press **O**. Slicer turns the parts immediately. It tries orientations about X, Y, and Z, then rests each part on the plate without moving it sideways. There is no estimate and no confirmation.
 
-A curved face, or a face the whole part can’t rest on, won’t move the part. Choose **Choose again** to try another flat face. Lay flat works on one part at a time, including all of its pieces, and a plate or part lock doesn’t stop this manual edit. One **Undo** restores the previous placement. The edit stays with the open file in this tab and invalidates only that plate’s slice result.
+If no orientation is clearly better, the part stays where it is and the status says so. Locked parts are skipped. A locked plate, or a selection with no unlocked part, is not turned. **Rotate by hand** opens Rotate, and **Back** closes that message. One **Undo** restores the previous orientations together. The result is not a slice. Check fit and clearance before slicing.
+
+## Lay a part on a face
+
+Choose **Lay on Face**, then pick a face. **Convex hull** is selected when the tool opens. The hull wraps the whole part, so a curved model can rest on a hull face. **Triangular facet** picks one triangle of the model, even when the surface around it is curved. Switching the choice clears a face you have not confirmed.
+
+A blue outline shows the face under the pointer. Confirm **Lay on face**, or choose **Cancel** or press **Escape** to leave the placement unchanged. The picked point keeps its place on the plate and lands on the bed.
+
+With the 3D plate or a placement tool focused, press **F** to start. On the plate, use the arrow keys to aim the cursor, **Space** to choose the face, and **Enter** to confirm. Tab to the choice to change it with the arrow keys. Use **Views** (V, or keys 1–6) to see another side.
+
+A triangle the part cannot rest on does not move the part. The message says some of it would be below the plate. Choose **Choose again** to try another face. A triangle with no area does not move the part and does not show that message. Lay on Face works on one part at a time, including all of its pieces, and a plate or part lock doesn’t stop this manual edit. One **Undo** restores the previous placement. The edit stays with the open file in this tab and invalidates only that plate’s slice result.
 
 ## Copy parts on a plate
 
@@ -78,9 +104,41 @@ Select the parts to copy, then choose **Duplicate…** in the toolbar or **… �
 
 The preview flags possible overlaps with other parts, but it does not check print clearance. **Copy** adds the entire group as one **Undo** step. **Cancel** or **Escape** leaves the plate unchanged. Each copy can be moved or removed separately from the original.
 
+## Arrange parts on a bed
+
+Choose **Arrange** to move unlocked parts on the active plate. If parts are selected, only the unlocked selected parts move. Locked and unselected parts stay in place and take up space. A locked plate cannot be arranged. Arrange translates parts without rotating or scaling them.
+
+Arrange uses the selected printer’s published outline and keep-outs. If no printer is selected, it uses the **Reference only** Snapmaker U1 footprint. If the selected printer’s build volume is unknown, Arrange leaves the parts alone rather than using the reference. It leaves at least 2 mm between the parts’ bounding rectangles. A part that the search cannot place stays where it was and is listed as unplaced. Arrange never adds another plate. Use **Undo** to reverse the entire arrangement in one step.
+
+If parts are left unplaced, choose **Choose another plate…**. Slicer offers an unlocked existing plate if the whole group fits, or **Add plate and move** if the group fits on an empty reference plate. Other parts stay put. **Cancel** or **Escape** keeps the arrangement unchanged. Confirming the move is a separate **Undo** step; if the move created a plate, undoing it also removes that plate.
+
+## Fill the bed with copies
+
+Select the parts to copy, then choose **Fill the bed…** in the active plate’s **…** menu. Slicer shows dashed previews and the exact number of copies it can add on the **Reference only** Snapmaker U1 footprint. Existing parts stay in place, and locked parts are not copied. The preview does not verify fit on your printer.
+
+Choose **Add copies** to add only the copies shown, or **Cancel** or **Escape** to leave the plate unchanged. One **Undo** removes the whole group. If the search reaches a placement or preview limit, more copies may fit than Slicer found. Fill never adds a second plate. Use **Copy…** or **Duplicate…** instead when you want to choose the number yourself.
+
+## Choose a printer, build plate, and nozzle
+
+Open **Settings** and choose a **Printer**, then a **Build plate** and a
+**Nozzle**. These choices use the bundled [Prism3D hardware catalog](https://github.com/prism3d-app/prism3d-hardware-catalog).
+You don’t need a connected printer, an internet lookup, or a slicing engine.
+A suggested match from the file’s plate size is never chosen automatically.
+Only cataloged parts known to fit appear as choices. Pick **I don’t know**
+if you can’t identify your plate or nozzle.
+
+The setup applies to the open document. Changing printers clears a plate or
+nozzle that the catalog doesn’t confirm fits the new printer. **Undo** restores
+the previous setup; **Reset hardware** clears all three choices. Neither action
+moves any part. Settings supplied by the file and the server profile are shown
+separately: choosing physical hardware does not set or replace a slicing profile.
+
 ## Check build volume before slicing
 
-The status bar names the volume Slicer is checking. **Reference only** means
+The status bar names the volume Slicer is checking. If you chose a printer,
+Slicer checks the published volume when available. A printer with no published
+envelope shows **Printer fit is unknown**. An unassigned plate can use the
+reference: **Reference only** means
 Slicer is using the stock Snapmaker U1 (0.4 mm) envelope from OrcaSlicer, not
 checking a connected printer. Its printable area is 270 × 270 mm: X is
 0.5–270.5 mm, Y is 1–271 mm, and Z is 0–270.05 mm. The plate coordinates start
@@ -140,7 +198,15 @@ Preview supports a limited subset of planar text G-code, not every slicer or pri
 - With the view focused, use the arrow keys to orbit, hold Shift to pan, and use + or − to zoom. **Views** (V) offers standard angles. **Fit** (Z) frames the plate between the open panels; **Reset** (0) also restores the default angle.
 - **Show plates** and **Show settings** open the panels. Use `[` or `]` to toggle one, or Shift+H to hide or show both. A smaller window shows one at a time. Moving the camera briefly fades the panels, without moving the parts.
 
-The grid uses the build area from the file when its location is known. Otherwise it is a reference around the model, not a printer size or a check that the parts fit. Without a selected server profile, **Settings** shows what was read from the file.
+For a selected printer with a published build volume, the viewport shows the
+printable outline at its actual size, the machine origin and axes, and any
+published keep-outs. Choosing a build plate changes the surface label and its
+appearance, not the dimensions, camera, or placement. If a surface has no
+published finish that Slicer can display, it stays plain.
+
+Without a published physical outline, the grid uses a known build area from
+the file or a preview grid around the model. That grid is not a physical
+printer assignment. Check the status bar for fit.
 
 If 3D is unavailable or a plate is too large to draw, you can still check its parts, settings and warnings. For a 3D preview, use a current browser with WebGL2 enabled or a smaller model.
 

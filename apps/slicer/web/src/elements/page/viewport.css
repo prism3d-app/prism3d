@@ -155,6 +155,25 @@ slicer-page .slicer-page-volume-notice {
   font: var(--type-body);
 }
 
+slicer-page .slicer-page-build-plate-label {
+  grid-area: 1 / 2;
+  align-self: end;
+  justify-self: start;
+  position: relative;
+  max-inline-size: 60%;
+  margin: 0 var(--space-8) calc(var(--space-48) + var(--space-8));
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-md);
+  color: var(--muted);
+  background: var(--surface);
+  font: var(--type-secondary);
+  pointer-events: none;
+}
+
+slicer-page .slicer-page-build-plate-label[data-outside] {
+  margin-block-end: calc(var(--space-48) + var(--space-32));
+}
+
 slicer-page .slicer-page-measure-toggle[aria-pressed="true"] {
   background: var(--sunken);
   color: var(--ink);

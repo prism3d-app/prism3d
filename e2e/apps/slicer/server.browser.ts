@@ -354,7 +354,7 @@ test("Lay flat retires only the edited plate's slice and never uploads the origi
   await first.click();
   const view = page.locator("viewport-view");
   const canvas = view.locator("canvas");
-  await page.getByRole("group", { name: "Part placement" }).getByRole("button", { name: "Lay flat" }).click();
+  await page.getByRole("group", { name: "Part placement" }).getByRole("button", { name: "Lay on Face" }).click();
   await canvas.press("1");
   const point = await view.evaluate((el: ViewportView) => {
     const projected = el.sight?.place([13, 13, 4]);
@@ -362,7 +362,7 @@ test("Lay flat retires only the edited plate's slice and never uploads the origi
     return { x: projected[0], y: projected[1] };
   });
   await canvas.click({ position: point });
-  await page.getByRole("region", { name: "Choose a flat face" }).getByRole("button", { name: "Lay flat" }).click();
+  await page.getByRole("region", { name: "Lay on Face" }).getByRole("button", { name: "Lay on face" }).click();
   await expect(totals.getByText("1 of 2 plates sliced")).toBeVisible();
   await expect(page.getByRole("button", { name: "Preview", exact: true })).toHaveCount(0);
   await expect(slice).toHaveCount(0);

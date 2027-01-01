@@ -51,7 +51,7 @@ class BrowserApps(unittest.TestCase):
         self.assertEqual(browser_apps(["apps/help/web/manifest.json"], self.consumers), ["help", "settings"])
         self.assertEqual(
             browser_apps(["e2e/contracts/projects-settings.browser.ts"], self.consumers),
-            ["cad", "production", "projects", "settings"],
+            ["cad", "production", "projects", "settings", "slicer"],
         )
 
     def test_the_versioned_contract_selects_its_specific_readers(self) -> None:

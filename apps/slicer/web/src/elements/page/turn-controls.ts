@@ -1,4 +1,4 @@
-import { html } from "lit";
+import { html, svg } from "lit";
 import type { EditorPlateId } from "../../open/editor-document";
 import type { ModelPlacement } from "../../open/model-placement";
 import type { PartRef } from "../../open/part-membership";
@@ -7,6 +7,7 @@ import type { TurnProposal } from "../../open/turn-projection";
 import { PartDialog } from "./part-dialog-host";
 import { partRefusal } from "./part-dialogs";
 import type { PlacementControls } from "./placement-controls";
+import { overflowOpener } from "./placement-overflow";
 
 const title = "Reduce supports";
 const refusal = "Cannot turn automatically";
@@ -44,7 +45,12 @@ export class TurnControls {
 
   button = (plate: EditorPlateId) => html`
     <button type="button" class="chip slicer-page-placement-toggle" aria-keyshortcuts="Shift+R" data-reduce-supports
-      @click=${(event: Event) => this.open(plate, event.currentTarget as HTMLElement)}>${title}</button>`;
+      data-key-label="Shift + R"
+      @click=${(event: Event) => this.open(plate, event.currentTarget as HTMLElement)}>
+      ${svg`<svg class="slicer-page-tool-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"
+        fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"></path></svg>`}
+      <span>${title}</span></button>`;
 
   #message(title: string, message: string) {
     this.#dialog.show(title, partRefusal(title, message, this.close));
@@ -74,7 +80,7 @@ export class TurnControls {
   }
 
   open(plate: EditorPlateId, opener: HTMLElement, part?: PartRef) {
-    this.#dialog.opener = opener;
+    this.#dialog.opener = overflowOpener(opener);
     const target = this.placement?.target(plate, part);
     const session = target && this.model.turn(plate, target.scene, target.keys);
     if (!session) return this.#message(title, part ? "This part is not available to turn." : "Select a part to turn.");

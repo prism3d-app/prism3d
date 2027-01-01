@@ -3,7 +3,7 @@ import { nothing } from "lit";
 import type { EditorPlateId } from "../../open/editor-document";
 import type { ModelPlacement, PlacementScene } from "../../open/model-placement";
 import type { PartRef } from "../../open/part-membership";
-import { type FacePixel, FacePlacement } from "../../placement/face-placement";
+import { type FaceMode, type FacePixel, FacePlacement } from "../../placement/face-placement";
 import { layFlatPanel } from "./lay-flat-panel";
 import { plainKey } from "./placement-keys";
 
@@ -24,6 +24,7 @@ export function layFlatShortcut(event: KeyboardEvent) {
 /** Temporary face choice, with no preview transforms and no history of its own. */
 export class LayFlatTool {
   #face: FacePlacement | undefined;
+  #mode: FaceMode = "hull";
   #laid = false;
 
   constructor(
@@ -48,6 +49,7 @@ export class LayFlatTool {
       return;
     }
     this.#face = new FacePlacement(this.model, scope.plate, scope.scene);
+    this.#face.mode = this.#mode;
     if (face?.chosen || face?.message === "stale") this.#face.stale();
   }
 
@@ -59,14 +61,23 @@ export class LayFlatTool {
   reset() {
     this.#face = undefined;
     this.#laid = false;
+    this.#mode = "hull";
   }
 
   get status() {
-    if (this.#laid) return "Face laid flat.";
+    if (this.#laid) return "Laid on face.";
     return this.face && !this.face.chosen && !this.face.message
-      ? "Choose a flat face on the 3D plate. Use arrows to aim and Space to pick."
+      ? "Lay on Face. Use arrows to aim and Space to pick."
       : undefined;
   }
+
+  setMode = (mode: FaceMode) => {
+    this.#mode = mode;
+    const face = this.face;
+    if (!face || face.mode === mode) return;
+    face.mode = mode;
+    this.update();
+  };
 
   choose(sight: Sight, pixel: FacePixel, displayed: PlacementScene | undefined) {
     const face = this.face;
@@ -93,6 +104,6 @@ export class LayFlatTool {
 
   panel() {
     const face = this.face;
-    return face && (face.chosen || face.message) ? layFlatPanel(face, this.confirm, this.#again, this.close) : nothing;
+    return face ? layFlatPanel(face, this.confirm, this.#again, this.close, this.setMode) : nothing;
   }
 }

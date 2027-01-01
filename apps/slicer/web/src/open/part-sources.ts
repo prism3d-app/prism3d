@@ -45,8 +45,9 @@ export class PartSources {
     private readonly accessLost: () => void,
   ) {}
 
-  snapshot(document: DocumentSnapshot) {
-    const ids = new Set(document.plates.flatMap(({ membership }) => membership.added.map(({ source }) => source)));
+  snapshot(document: DocumentSnapshot, baseline?: DocumentSnapshot) {
+    const plates = baseline ? [...document.plates, ...baseline.plates] : document.plates;
+    const ids = new Set(plates.flatMap(({ membership }) => membership.added.map(({ source }) => source)));
     return Array.from(this.#retained.values())
       .filter(({ id }) => ids.has(id))
       .sort((a, b) => a.id - b.id);
@@ -120,11 +121,19 @@ export class PartSources {
     if (source.library) watchLibraryAccess(source.library, this.#retainedAccess.signal, this.accessLost);
   }
 
-  discardRetained() {
-    const ids = [...this.#retained.keys()];
-    this.close();
+  discardRetained(document: DocumentSnapshot) {
+    const kept = new Set(this.snapshot(document).map(({ id }) => id));
+    this.#retainedAccess.abort();
     this.#retainedAccess = new AbortController();
-    for (const id of ids) this.discard(id);
+    for (const [id, source] of this.#retained) {
+      if (kept.has(id)) {
+        if (source.library) watchLibraryAccess(source.library, this.#retainedAccess.signal, this.accessLost);
+      } else {
+        this.#retained.delete(id);
+        this.#warnings.delete(id);
+        this.discard(id);
+      }
+    }
   }
 
   close() {

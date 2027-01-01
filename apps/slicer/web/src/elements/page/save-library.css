@@ -1,0 +1,53 @@
+slicer-page .slicer-page-library-save,
+slicer-page .slicer-page-draft-dialog {
+  width: min(28.75rem, calc(100% - var(--space-32)));
+  max-height: calc(100% - var(--space-32));
+  overflow: auto;
+  box-sizing: border-box;
+  padding: var(--space-24);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body);
+  overflow-wrap: anywhere;
+}
+
+slicer-page .slicer-page-library-save::backdrop,
+slicer-page .slicer-page-draft-dialog::backdrop {
+  background: color-mix(in srgb, var(--scrim) 45%, transparent);
+}
+
+slicer-page .slicer-page-library-title {
+  margin-block: 0 var(--space-16);
+  font: var(--type-card-title);
+}
+
+slicer-page .slicer-page-library-actions {
+  display: flex;
+  justify-content: end;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+slicer-page .slicer-page-save-status {
+  color: var(--muted);
+  font: var(--type-caption);
+}
+
+slicer-page .slicer-page-draft-status {
+  margin: 0;
+  padding: var(--space-8) var(--space-16);
+  background: var(--sunken);
+  color: var(--muted);
+  font: var(--type-caption);
+}
+
+slicer-page .slicer-page-library-read-only {
+  background: var(--sunken);
+  padding: var(--space-8) var(--space-16);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+}

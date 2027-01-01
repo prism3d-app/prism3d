@@ -10,7 +10,17 @@ export function takesKeys(event: KeyboardEvent) {
 export function turnShortcut(page: HTMLElement, event: KeyboardEvent) {
   if (!plainKey(event) || !event.shiftKey || event.repeat || event.key.toLowerCase() !== "r" || takesKeys(event))
     return false;
-  const button = page.querySelector<HTMLButtonElement>("[data-reduce-supports]");
+  return press(page, event, "[data-reduce-supports]");
+}
+
+export function orientShortcut(page: HTMLElement, event: KeyboardEvent) {
+  if (!plainKey(event) || event.shiftKey || event.repeat || event.key.toLowerCase() !== "o" || takesKeys(event))
+    return false;
+  return press(page, event, "[data-auto-orient]");
+}
+
+function press(page: HTMLElement, event: KeyboardEvent, selector: string) {
+  const button = page.querySelector<HTMLButtonElement>(selector);
   if (!button) return false;
   event.preventDefault();
   button.click();

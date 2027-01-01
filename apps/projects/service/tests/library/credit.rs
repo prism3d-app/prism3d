@@ -241,7 +241,18 @@ async fn legacy_reviews_do_not_block_edits_exports_or_restores_or_leak_private_e
         "derivation",
         json!({"revision_ids":[revision["id"]]}).to_string(),
     );
-    case.save(derived, 201).await;
+    let saved = case.save(derived, 201).await;
+    let files = case.files(writer).await;
+    let copy = &file(&files, &saved["file_id"])["revisions"][0];
+    assert_eq!(copy["parent_revision_id"], Value::Null);
+    assert_eq!(copy["derivation"]["revision_ids"], json!([revision["id"]]));
+    assert!(
+        copy["attribution"]["source_credits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|source| source["user"] == credit["user"])
+    );
     assert_eq!(
         working::status(&case.api, case.id, writer).await["ready"],
         true

@@ -10,6 +10,7 @@ export interface LibraryModel {
   readonly runtime: BrowserRuntime;
   readonly session: Session | null;
   readonly saved: SavedRevision;
+  readonly readOnlyOnOpen?: true;
 }
 
 export function isLibrarySource(source: Blob | LibraryModel): source is LibraryModel {

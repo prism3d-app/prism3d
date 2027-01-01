@@ -20,8 +20,11 @@ const prusaVersions = new Set([
 const metadata = new Set([
   "Title",
   "Designer",
+  "Creator",
+  "Author",
   "Description",
   "Copyright",
+  "License",
   "LicenseTerms",
   "Rating",
   "CreationDate",

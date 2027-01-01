@@ -1,5 +1,5 @@
 import { type Bounds, bodyId, type ViewBody } from "@prism3d/shared/viewport";
-import type { Bed } from "../../import/settings";
+import type { Bed } from "../import/settings";
 
 /** An even-odd fill along one coordinate clips grid strokes to the actual outline, including notches. */
 function crossings(bed: Bed, axis: 0 | 1, at: number) {

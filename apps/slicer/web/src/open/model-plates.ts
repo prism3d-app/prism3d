@@ -1,7 +1,9 @@
+import type { PrintVolume } from "../physical-target/catalog";
 import type { ValidationVolume } from "../physical-target/reference-volume";
 import type { RemovePart } from "./edited-membership";
-import type { EditorDocument, EditorPlateId } from "./editor-document";
+import type { EditorDocument, EditorPlateId, Plate } from "./editor-document";
 import type { LibraryModel } from "./library";
+import { overflowOffers } from "./model-overflow";
 import { ModelPlacement } from "./model-placement";
 import type { ModelRequests } from "./model-requests";
 import { changedMembership, type PartMembership, type PartRef } from "./part-membership";
@@ -10,7 +12,13 @@ import type { Projection } from "./plate-input";
 import { PlateVolume } from "./plate-volume";
 import type { PreparedPlate } from "./prepared-plate";
 import { usablePreview } from "./preview";
+import type { OrientProposal, TurnProposal } from "./turn-projection";
 import type { Ready } from "./worker-side";
+
+type PlacementRead =
+  | { type: "turn" | "orient"; keys: readonly string[] }
+  | { type: "arrange"; keys: readonly string[]; volume: PrintVolume; incoming?: true }
+  | { type: "fill"; keys: readonly string[]; volume: PrintVolume };
 
 function project({ sourceNumber: plate, membership }: { sourceNumber: number | null; membership: PartMembership }) {
   return changedMembership(membership) ? { plate, membership } : { plate };
@@ -31,7 +39,7 @@ export class ModelPlates {
   readonly placement: ModelPlacement;
   readonly volume: PlateVolume;
   #issued = new WeakSet<PartRef>();
-  #turning = false;
+  #scanning = false;
 
   constructor(
     private readonly document: EditorDocument,
@@ -41,7 +49,7 @@ export class ModelPlates {
     accessLost: () => void,
     kernelBase?: string,
   ) {
-    this.placement = new ModelPlacement(document, this.#turn);
+    this.placement = new ModelPlacement(document, this.#turn, this.#orient, this.#arrange, this.#fill);
     this.volume = new PlateVolume(document, async (id, { volume }) => {
       const selected = document.read(id);
       if (!selected) return;
@@ -68,17 +76,50 @@ export class ModelPlates {
     );
   }
 
-  #turn = async (id: EditorPlateId, keys: readonly string[]) => {
-    const selected = this.document.read(id);
-    if (!selected || this.#turning) return;
-    this.#turning = true;
+  #ask = async (plate: EditorPlateId | Plate, read: PlacementRead) => {
+    const selected = typeof plate === "string" ? this.document.read(plate) : plate;
+    if (!selected || this.#scanning) return;
+    this.#scanning = true;
     try {
-      const reply = await this.requests.page({ type: "turn", ...project(selected), keys });
-      return reply?.type === "turn" ? reply.result : undefined;
+      return await this.requests.page({ ...read, ...project(selected) });
     } finally {
-      this.#turning = false;
+      this.#scanning = false;
     }
   };
+
+  #turn = async (id: EditorPlateId, keys: readonly string[]): Promise<TurnProposal | undefined> => {
+    const reply = await this.#ask(id, { type: "turn", keys });
+    return reply?.type === "turn" ? reply.result : undefined;
+  };
+
+  #orient = async (id: EditorPlateId, keys: readonly string[]): Promise<OrientProposal | undefined> => {
+    const reply = await this.#ask(id, { type: "orient", keys });
+    return reply?.type === "orient" ? reply.result : undefined;
+  };
+
+  #arrange = async (id: EditorPlateId, keys: readonly string[], volume: PrintVolume) => {
+    const reply = await this.#ask(id, { type: "arrange", keys, volume });
+    return reply?.type === "arrange" ? reply.result : undefined;
+  };
+
+  #fill = async (id: EditorPlateId, keys: readonly string[], volume: PrintVolume) => {
+    const reply = await this.#ask(id, { type: "fill", keys, volume });
+    return reply?.type === "fill" ? reply.result : undefined;
+  };
+
+  overflow(
+    from: EditorPlateId,
+    parts: readonly PartRef[],
+    destinations: readonly EditorPlateId[],
+    volume: PrintVolume,
+    cancel: AbortSignal,
+  ) {
+    const candidates = destinations.filter((plate) => plate !== from && this.accepts(plate));
+    return overflowOffers(this.document, from, parts, candidates, cancel, async (plate, keys) => {
+      const reply = await this.#ask(plate, { type: "arrange", keys, volume, incoming: true });
+      return reply?.type === "arrange" ? reply.result : undefined;
+    });
+  }
 
   async items(id: EditorPlateId, offset: number) {
     const selected = this.document.read(id);
@@ -118,9 +159,8 @@ export class ModelPlates {
     if (!discard) return;
     return () => {
       if (!discard()) return false;
-      // The worker keeps the primary source; only staged geometry belongs to the draft.
       this.#issued = new WeakSet();
-      this.sources.discardRetained();
+      this.sources.discardRetained(this.document.snapshot());
       return true;
     };
   }

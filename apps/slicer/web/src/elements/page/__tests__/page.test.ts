@@ -612,8 +612,8 @@ test("a held Library model asks to reopen the exact revision after access is rev
   runtime = new BrowserRuntime({
     installed: [{ id: "projects", apiBase: "/api/projects/" }],
     placeElement: async () => chooser,
-    fetch: async (url) => {
-      reads.push(url);
+    fetch: async (url, { method }) => {
+      if (!method || method === "GET") reads.push(url);
       return new Response("source mesh");
     },
   });

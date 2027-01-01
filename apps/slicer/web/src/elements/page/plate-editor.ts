@@ -9,7 +9,8 @@ import type { CompletedSlice } from "../../server/results";
 import type { ServerSlice } from "../../server/slice";
 import type { Toolpath } from "../../toolpath/format";
 import { DownloadSliceDialog } from "./download-slice-dialog";
-import { fitPanels, plateKeys } from "./panels";
+import { HardwareControls } from "./hardware-controls";
+import { fitPanels, panelOwnsKey, plateKeys } from "./panels";
 import type { PartControls } from "./part-controls";
 import { PlateCommands } from "./plate-commands";
 import { platePartControls } from "./plate-part-controls";
@@ -35,7 +36,7 @@ export class PlateEditor {
   readonly #viewport = new PlateViewport();
   readonly #save: SaveSliceDialog;
   readonly #download: DownloadSliceDialog;
-
+  readonly #hardware: HardwareControls;
   constructor(
     private readonly host: HTMLElement,
     private readonly update: () => void,
@@ -46,6 +47,7 @@ export class PlateEditor {
         this.#plates?.downloadContext.plates.find(({ id }) => id === editorPlate)?.number ?? number,
     );
     this.#download = new DownloadSliceDialog(host, () => this.#plates?.downloadContext);
+    this.#hardware = new HardwareControls(host);
   }
   connect() {
     this.#small = this.host.ownerDocument.defaultView?.matchMedia("(width <= 1024px)");
@@ -66,7 +68,7 @@ export class PlateEditor {
   show(runtime: BrowserRuntime, model: OpenModel, ready: Ready) {
     const plates = platesFor(model, ready);
     this.#plates = plates;
-    this.#controls = new PlateCommands(this.host, model, plates.select, () => plates.selected?.id);
+    this.#controls = new PlateCommands(this.host, runtime, model, plates.select, () => plates.selected?.id);
     const show = (plate: Parameters<typeof plates.select>[0]) => {
       this.#focus = `[data-plate-actions="${plate}"]`;
       plates.select(plate);
@@ -92,10 +94,13 @@ export class PlateEditor {
     this.#unsubscribe = undefined;
     this.#controls?.close();
     this.#controls = undefined;
+    this.#parts?.arrange.clear();
+    this.#parts?.fill.clear();
     this.#parts?.close();
     this.#parts = undefined;
     this.#save.close();
     this.#download.close();
+    this.#hardware.clear();
     this.#source = undefined;
     this.#serverPreview = undefined;
     this.#focus = undefined;
@@ -113,10 +118,11 @@ export class PlateEditor {
     this.#controls?.updated();
     const workspace = this.host.querySelector<HTMLElement>(".slicer-page-workspace");
     const plates = this.#plates;
-    const { placement, copying } = this.#parts ?? {};
+    const { placement, copying, fill } = this.#parts ?? {};
     if (workspace && plates) {
-      const { preview, outsideForPreview: outside } = plates;
-      this.#viewport.sync(runtime, workspace, preview, this.update, placement, copying?.draft, outside);
+      const { preview, decoration } = plates;
+      const draft = copying?.draft ?? fill?.draft;
+      this.#viewport.sync(runtime, workspace, preview, this.update, placement, draft, decoration);
     } else {
       this.#viewport.disconnect();
       this.host.removeAttribute("data-moving");
@@ -125,9 +131,8 @@ export class PlateEditor {
     this.#focus = undefined;
     if (focus) this.host.querySelector<HTMLElement>(focus)?.focus();
   }
-
   key(event: KeyboardEvent) {
-    if (event.target instanceof Element && event.target.closest("dialog[open]")) return;
+    if (panelOwnsKey(event, this.#parts?.fill)) return;
     const slice = this.#plates?.server;
     if (!slice?.preview && this.#controls?.key(event)) return;
     if (event.key === "Escape" && slice?.screen.status === "confirm") {
@@ -181,7 +186,6 @@ export class PlateEditor {
       view: new ToolpathPreview(path, { details, showPlates: !this.#small?.matches }),
     };
   }
-
   render() {
     const plates = this.#plates;
     const controls = this.#controls;
@@ -197,15 +201,15 @@ export class PlateEditor {
     }
     return plates && controls && parts
       ? plates.render(
-          this.#viewport.render(plates.preview, parts.placement, plates.volume.fit),
+          this.#viewport.render(plates.preview, parts.placement, plates.volume.fit, plates.buildPlate),
           this.#downloadAction(),
           totals,
           controls,
           parts,
+          this.#hardware,
         )
       : nothing;
   }
-
   actions() {
     const slice = this.#plates?.server;
     const save = slice ? this.#saveAction(slice) : nothing;
@@ -219,7 +223,6 @@ export class PlateEditor {
     }
     return html`${this.#controls?.documentActions() ?? nothing}${save}${slice ? this.#sliceAction(slice) : nothing}`;
   }
-
   #sliceAction(slice: ServerSlice) {
     return startSliceButton(slice, this.#plates, () => {
       this.#focus = "[data-confirm-slice]";

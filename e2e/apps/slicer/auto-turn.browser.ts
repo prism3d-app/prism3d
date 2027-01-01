@@ -76,7 +76,7 @@ async function action(page: Page, menu: string, command: string) {
   await page.getByRole("menu", { name: menu }).getByRole("menuitem", { name: command, exact: true }).press("Enter");
 }
 
-test.use({ viewport: { width: 1440, height: 960 }, reducedMotion: "reduce" });
+test.use({ viewport: { width: 1920, height: 960 }, reducedMotion: "reduce" });
 
 test.beforeEach(async ({ page }) => {
   await userSession(page);

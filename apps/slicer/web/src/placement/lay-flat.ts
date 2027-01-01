@@ -3,14 +3,14 @@ import { dot, IDENTITY, place, subtract } from "../../../../../shared/web/src/vi
 import { cross, type Triangle, triangleNormal } from "../measure/mesh-triangles";
 
 export interface LayFlatInput {
-  /** The selected planar patch and picked point, both in the active plate frame. */
+  /** Triangles of the selected face and the picked point, both in the active plate frame. */
   readonly face: readonly Triangle[];
   readonly anchor: Vector;
   /** All drawable leaves of this occurrence, with their current plate-local placements. */
   readonly bodies: readonly { readonly geometry: Geometry; readonly transform?: Transform }[];
 }
 
-type Refusal = "invalid-face" | "not-planar" | "unsupported-face" | "invalid-geometry";
+type Refusal = "invalid-face" | "not-planar" | "unsupported-face" | "below-plate" | "invalid-geometry";
 type LayFlatResult =
   | { readonly status: "ready"; readonly correction: Transform }
   | { readonly status: "unchanged" }
@@ -78,6 +78,7 @@ function supportSide({ bodies, anchor }: LayFlatInput, plane: Vector): Vector | 
   const positive = high > mm;
   const negative = low < -mm;
   // Determine the inward side from the actual geometry, not winding or the import transform's determinant.
+  if (positive && negative) return "below-plate";
   if (positive === negative) return "unsupported-face";
   return positive ? plane : reverse(plane);
 }

@@ -2,12 +2,11 @@ import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import type { Sight, Transform } from "@prism3d/shared/viewport";
 import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, nothing } from "lit";
-import { unionBounds } from "../../../../../../shared/web/src/viewport/geometry";
 import { partPicker } from "../../measure/part-picker";
-import type { CopyDraft } from "../../open/model-copy";
+import type { CopyPreview } from "../../open/model-copy";
 import type { PlatePreview } from "../../open/preview";
 import type { VolumeFit } from "../../open/volume-projection";
-import { plateLines } from "./grid";
+import { buildPlateBodies, buildPlateFit, buildPlateLabel, type ScreenPlate } from "./build-plate-view";
 import { viewportInsets } from "./panels";
 import { PartDrag } from "./part-drag";
 import type { PlacementControls } from "./placement-controls";
@@ -37,15 +36,10 @@ export class PlateViewport {
   #placement: PlacementControls | undefined;
   #renderedSelection: string | undefined;
   #renderedCorrection: Transform | undefined;
-  #copy: CopyDraft | undefined;
+  #copy: CopyPreview | undefined;
   #outside: ReadonlySet<string> | undefined;
+  #plate: ScreenPlate | undefined;
   #failed = false;
-
-  #sceneChanged(preview: PlatePreview | undefined) {
-    if (preview === this.#shown) return false;
-    this.#partDrag?.cancel();
-    return true;
-  }
 
   #sameDecoration(
     selection: string | undefined,
@@ -63,15 +57,17 @@ export class PlateViewport {
     preview: PlatePreview | undefined,
     update: () => void,
     placement?: PlacementControls,
-    copy?: CopyDraft,
-    outside?: ReadonlySet<string>,
+    copy?: CopyPreview,
+    decoration?: { readonly outside?: ReadonlySet<string> | undefined; readonly plate?: ScreenPlate | undefined },
   ) {
     this.#area = area;
     this.#placement = placement;
     this.#load ??= this.#place(runtime, update);
     if (!this.#view) return;
     viewportInsets(this.#view, area);
-    this.#syncDraw(this.#view, preview, copy, outside);
+    const changedPlate = this.#plate !== decoration?.plate;
+    this.#plate = decoration?.plate;
+    this.#syncDraw(this.#view, preview, copy, decoration?.outside, changedPlate);
     this.#gizmo?.sync(placement);
     this.#measure?.block(!!placement?.lay.face);
     this.#facePick?.sync(placement, this.#faceScene());
@@ -85,15 +81,17 @@ export class PlateViewport {
   #syncDraw(
     view: ViewportView,
     preview: PlatePreview | undefined,
-    copy: CopyDraft | undefined,
+    copy: CopyPreview | undefined,
     outside: ReadonlySet<string> | undefined,
+    changedPlate: boolean,
   ) {
     const selection = this.#placement?.summary?.selectionKey;
     const correction = this.#placement?.pending;
-    const changedScene = this.#sceneChanged(preview);
+    const changedScene = preview !== this.#shown;
+    if (changedScene) this.#partDrag?.cancel();
     const draft = copy?.scene === preview ? copy : undefined;
     const changedCopy = draft !== this.#copy;
-    if (changedScene || changedCopy || !this.#sameDecoration(selection, correction, outside)) {
+    if (changedScene || changedCopy || changedPlate || !this.#sameDecoration(selection, correction, outside)) {
       this.#renderedSelection = selection;
       this.#renderedCorrection = correction;
       this.#shown = preview;
@@ -179,8 +177,8 @@ export class PlateViewport {
     }
     const bodies = this.#placedBodies(preview);
     const copy = this.#copy;
-    view.bodies = [...bodies, ...(copy?.bodies ?? []), ...plateLines(preview.bed, preview.area)];
-    view.fitBounds = copy ? unionBounds(preview.area, copy.bounds) : preview.area;
+    view.bodies = buildPlateBodies(preview, bodies, copy, this.#plate);
+    view.fitBounds = buildPlateFit(preview, copy, this.#plate);
     if (changedCopy || (changedScene && !this.#placement?.summary)) this.#fit(view, preview, copy);
   }
 
@@ -191,7 +189,7 @@ export class PlateViewport {
     return markOutside(bodies, preview.occurrences, this.#outside);
   }
 
-  #fit(view: ViewportView, preview: PlatePreview, copy: CopyDraft | undefined) {
+  #fit(view: ViewportView, preview: PlatePreview, copy: CopyPreview | undefined) {
     void view.updateComplete.then(
       () => {
         if (view === this.#view && preview === this.#shown && copy === this.#copy) view.fit();
@@ -200,10 +198,10 @@ export class PlateViewport {
     );
   }
 
-  render(preview: PlatePreview | undefined, placement?: PlacementControls, fit?: VolumeFit) {
+  render(preview: PlatePreview | undefined, placement?: PlacementControls, fit?: VolumeFit, plate?: ScreenPlate) {
     const notice = previewNote(preview, this.#failed);
     return html`${this.#view ?? nothing}${this.#gizmo?.element ?? nothing}${placement?.panel() ?? nothing}
-      ${volumeNotice(fit)}
+      ${volumeNotice(fit)}${buildPlateLabel(preview, plate, !!fit?.outside.length)}
       ${notice ? html`<p class="slicer-page-preview-note" role="status" data-preview=${preview?.status ?? "unavailable"}>${notice}</p>` : nothing}`;
   }
 
@@ -242,6 +240,7 @@ export class PlateViewport {
     this.#renderedCorrection = undefined;
     this.#copy = undefined;
     this.#outside = undefined;
+    this.#plate = undefined;
     this.#failed = false;
   }
 }

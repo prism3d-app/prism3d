@@ -2,10 +2,16 @@ import { expect, spyOn, test } from "bun:test";
 import { Blob as NativeBlob } from "node:buffer";
 import { writeArchive } from "@prism3d/shared/archive";
 import { readThreeMf } from "@prism3d/shared/three-mf";
-import type { ViewBody } from "@prism3d/shared/viewport";
-import { plateSpaceEdit } from "../../placement/transform-selection";
+import { bodyId, type Geometry, type Transform, type Vector, type ViewBody } from "@prism3d/shared/viewport";
+import { IDENTITY, place } from "../../../../../../shared/web/src/viewport/geometry";
+import { referenceVolume } from "../../physical-target/reference-volume";
+import { composePlacement } from "../../placement/affine";
+import { estimateTurn, supportExposure } from "../../placement/auto-turn";
+import { plateSpaceEdit, rotation } from "../../placement/transform-selection";
+import { turnSurface } from "../../placement/turn-surface";
 import { OpenModel } from "../open-model";
 import type { PartMembership } from "../part-membership";
+import { placedMeshBounds } from "../placed-mesh-bounds";
 import type { Input } from "../plate-input";
 import { type FromWorker, type ToWorker, WorkerSide } from "../worker-side";
 
@@ -18,6 +24,143 @@ const resource = mesh(7, '<triangle v1="0" v2="1" v3="2" paint_color="4" paint_s
 const settings = "Metadata/project_settings.config";
 const unsupported = "z".repeat(500);
 
+function dentedOctahedron(scale: number, dent: number): Geometry {
+  const vertex = (x: number, y: number, z: number): Vector => [x * scale, y * scale, z * scale];
+  const corners = [
+    vertex(1, 0, 0),
+    vertex(-1, 0, 0),
+    vertex(0, 1, 0),
+    vertex(0, -1, 0),
+    vertex(0, 0, 1),
+    vertex(0, 0, -1),
+  ];
+  const faces: readonly (readonly [number, number, number])[] = [
+    [4, 0, 2],
+    [4, 2, 1],
+    [4, 1, 3],
+    [4, 3, 0],
+    [5, 2, 0],
+    [5, 1, 2],
+    [5, 3, 1],
+    [5, 0, 3],
+  ];
+  const coordinates: number[] = [];
+  const indices: number[] = [];
+  const add = (a: Vector, b: Vector, c: Vector) => {
+    const start = coordinates.length / 3;
+    coordinates.push(...a, ...b, ...c);
+    indices.push(start, start + 1, start + 2);
+  };
+  for (const [first, second, third] of faces) {
+    const a = corners[first];
+    const b = corners[second];
+    const c = corners[third];
+    if (!a || !b || !c) throw new Error("Missing octahedron corner");
+    const centroid: Vector = [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3];
+    const inward: Vector = [centroid[0] * (1 - dent), centroid[1] * (1 - dent), centroid[2] * (1 - dent)];
+    add(a, b, inward);
+    add(b, c, inward);
+    add(c, a, inward);
+  }
+  return { points: Float32Array.from(coordinates), triangles: Uint32Array.from(indices) };
+}
+
+function bake(mesh: Geometry, transform: Transform): Geometry {
+  const baked = new Float32Array(mesh.points.length);
+  for (let index = 0; index < mesh.points.length; index += 3) {
+    const x = mesh.points[index];
+    const y = mesh.points[index + 1];
+    const z = mesh.points[index + 2];
+    if (x === undefined || y === undefined || z === undefined) throw new Error("Missing vertex");
+    baked.set(place([x, y, z], transform), index);
+  }
+  return mesh.triangles ? { points: baked, triangles: mesh.triangles } : { points: baked };
+}
+
+function exposure(mesh: Geometry, transform: Transform) {
+  const surface = turnSurface([{ id: bodyId("part"), geometry: mesh, transform }]);
+  if (!surface) throw new Error("Unverified surface");
+  return supportExposure(surface, [0, 0, 1]);
+}
+
+function solidXml(mesh: Geometry) {
+  const vertices: string[] = [];
+  for (let index = 0; index < mesh.points.length; index += 3) {
+    vertices.push(`<vertex x="${mesh.points[index]}" y="${mesh.points[index + 1]}" z="${mesh.points[index + 2]}"/>`);
+  }
+  const triangles = mesh.triangles;
+  if (!triangles) throw new Error("Missing triangles");
+  const faces: string[] = [];
+  for (let index = 0; index < triangles.length; index += 3) {
+    faces.push(`<triangle v1="${triangles[index]}" v2="${triangles[index + 1]}" v3="${triangles[index + 2]}"/>`);
+  }
+  return `<object id="7" name="Block"><mesh><vertices>${vertices.join("")}</vertices><triangles>${faces.join("")}</triangles></mesh></object>`;
+}
+
+test("the worker arranges a requested occurrence without changing the existing plate projection", async () => {
+  const replies: FromWorker[] = [];
+  const worker = new WorkerSide((reply) => replies.push(reply));
+  await worker.receive({
+    type: "open",
+    name: "Block.3mf",
+    file: await modelArchive(
+      `<resources>${resource}</resources><build>
+      <item objectid="7" transform="1 0 0 0 1 0 0 0 1 40 50 0"/>
+      <item objectid="7" transform="1 0 0 0 1 0 0 0 1 0.5 1 0"/>
+      </build>`,
+      {},
+    ),
+  });
+  await worker.receive({ type: "arrange", id: 1, plate: 1, keys: ["0:1:0"], volume: referenceVolume.volume });
+  expect(replies.at(-1)).toEqual({
+    type: "arrange",
+    id: 1,
+    result: {
+      edits: [{ part: { source: 0, plate: 1, index: 0 }, deltaMm: [-36.5, -49] }],
+      arranged: 1,
+      unplaced: [],
+    },
+  });
+  await worker.receive({ type: "preview", id: 2, plate: 1 });
+  expect(replies.at(-1)).toMatchObject({
+    type: "preview",
+    result: {
+      occurrences: [
+        {
+          bounds: [
+            [40, 50, 0],
+            [41, 51, 0],
+          ],
+        },
+        {},
+      ],
+    },
+  });
+});
+
+test("orient beats Reduce supports for a dented octahedron through the real worker", async () => {
+  const mesh = bake(dentedOctahedron(30, 0.55), rotation([8, 0, 0]));
+  const bounds = placedMeshBounds(mesh, IDENTITY);
+  if (!bounds) throw new Error("Missing dented bounds");
+  const bodies: ViewBody[] = [{ id: bodyId("part"), geometry: mesh, transform: IDENTITY }];
+  const turned = estimateTurn(bodies, bounds);
+  const bin = turned ? exposure(mesh, composePlacement(turned.correction, IDENTITY)) : exposure(mesh, IDENTITY);
+  const replies: FromWorker[] = [];
+  const worker = new WorkerSide((reply) => replies.push(reply));
+  await worker.receive({
+    type: "open",
+    name: "Block.3mf",
+    file: await modelArchive(`<resources>${solidXml(mesh)}</resources><build><item objectid="7"/></build>`, {}),
+  });
+  await worker.receive({ type: "orient", id: 1, plate: 1, keys: ["0:1:0"] });
+  const reply = replies.at(-1);
+  if (reply?.type !== "orient" || !reply.result?.edits[0])
+    throw new Error(`Expected an orient correction, got ${JSON.stringify(reply)}`);
+  const correction = reply.result.edits[0].correction;
+  // Reduce supports stops at the axis and face bins. A sampled tilt is better, so routing orient to projectTurns fails here.
+  expect(exposure(mesh, correction)).toBeLessThan(bin - 0.000001);
+});
+
 test("turn estimates classify nonprintable geometry without affecting the model worker", async () => {
   const replies: FromWorker[] = [];
   const worker = new WorkerSide((reply) => replies.push(reply));
@@ -26,6 +169,8 @@ test("turn estimates classify nonprintable geometry without affecting the model 
   expect(replies.at(-1)).toEqual({ type: "turn", id: 1, result: { edits: [], unverified: 1, unchanged: 0 } });
   await worker.receive({ type: "turn", id: 2, plate: null, keys: ["0:1:0"] });
   expect(replies.at(-1)).toEqual({ type: "turn", id: 2, result: undefined });
+  await worker.receive({ type: "orient", id: 3, plate: 1, keys: ["0:1:0"] });
+  expect(replies.at(-1)).toEqual({ type: "orient", id: 3, result: { edits: [], unverified: 1, unchanged: 0 } });
 });
 
 function modelArchive(model: string, extra: Record<string, string>) {

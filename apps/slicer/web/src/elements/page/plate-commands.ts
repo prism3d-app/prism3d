@@ -1,9 +1,13 @@
+import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import { html, render } from "lit";
 import { type EditorPlateId, MAX_PLATE_NAME } from "../../open/editor-document";
+import { canEditLibrary } from "../../open/library-editing";
+import { currentLibraryRevision } from "../../open/library-save";
 import type { OpenModel } from "../../open/open-model";
 import { discardPrompt, discardTitle, documentActions, historyKey } from "./document-actions";
 import { partCount } from "./notices";
 import { RowMenu } from "./row-menu";
+import { LibraryRevisionDialog } from "./save-library-dialog";
 import { plateLabel } from "./server-slice";
 import "./plate-commands.css";
 
@@ -15,13 +19,17 @@ export class PlateCommands {
   readonly menus = new RowMenu();
   #dialog: HTMLDialogElement | undefined;
   #focus: EditorPlateId | undefined;
+  readonly #librarySave: LibraryRevisionDialog;
 
   constructor(
     private readonly host: HTMLElement,
+    private readonly runtime: BrowserRuntime,
     private readonly model: OpenModel,
     private readonly select: (plate: EditorPlateId) => void,
     private readonly selected: () => EditorPlateId | undefined,
-  ) {}
+  ) {
+    this.#librarySave = new LibraryRevisionDialog(host);
+  }
 
   updated() {
     this.menus.updated();
@@ -33,6 +41,7 @@ export class PlateCommands {
 
   close() {
     this.menus.close();
+    this.#librarySave.close();
     this.#dialog?.remove();
     this.#dialog = undefined;
   }
@@ -47,7 +56,11 @@ export class PlateCommands {
   };
 
   documentActions() {
-    return documentActions(this.model, this.#discard);
+    return html`${documentActions(this.model, this.#discard)}${this.#librarySave.action(this.runtime, this.model)}`;
+  }
+
+  get readOnly() {
+    return !canEditLibrary(this.model);
   }
 
   #discard = ({ currentTarget }: Event) => {
@@ -58,7 +71,8 @@ export class PlateCommands {
     if (!discard) return;
     this.#modal(
       discardTitle,
-      (cancel) => discardPrompt(this.model, cancel, discard),
+      (cancel) =>
+        discardPrompt(this.model, currentLibraryRevision(this.model, this.runtime)?.revision, cancel, discard),
       () => currentTarget,
       bar,
     );
@@ -74,11 +88,13 @@ export class PlateCommands {
     return true;
   }
 
-  menu(plate: Plate, index: number, count: number) {
+  menu(plate: Plate, index: number, count: number, fill?: (opener: HTMLElement) => void) {
+    if (this.readOnly) return html``;
     const { id, items, locked } = plate;
     const label = plateLabel(plate.number);
     return this.menus.render(`${label} actions`, id, () => [
       this.menus.item("Rename", () => this.#rename(plate)),
+      ...(fill ? [this.menus.item("Fill the bed…", fill)] : []),
       this.menus.item("Move up", index > 0 ? () => this.#move(id, -1) : undefined),
       this.menus.item("Move down", index < count - 1 ? () => this.#move(id, 1) : undefined),
       this.menus.item(locked ? "Unlock" : "Lock", () => this.#lock(id, !locked)),

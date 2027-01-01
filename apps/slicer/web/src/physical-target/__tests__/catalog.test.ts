@@ -1,131 +1,65 @@
 import { expect, test } from "bun:test";
-import { physicalTargetCatalog } from "../catalog";
-import { type PhysicalTargetSelection, validatePhysicalTarget } from "../selection";
+import { type CatalogModel, type CatalogSurface, physicalTargetCatalog } from "../catalog";
+import { selectPrinter, targetModel, targetOption, targetVolume } from "../selection";
 
-const mini: PhysicalTargetSelection = {
-  modelId: "bambu-a1-mini",
-  surfaceId: "smooth-pei",
-  nozzleDiameterMicrons: 400,
-  nozzleMaterial: "stainless-steel",
-  nozzleFlow: "standard",
-};
-const p1s: PhysicalTargetSelection = {
-  modelId: "bambu-p1s",
-  surfaceId: "bambu-engineering",
-  nozzleDiameterMicrons: 600,
-  nozzleMaterial: "hardened-steel",
-  nozzleFlow: "standard",
-};
+const u1 = "snapmaker-u1";
+const smooth = "snapmaker-u1-smooth-pei-plate";
+const stainless = "snapmaker-u1-stainless-steel-hot-end-nozzle";
 
-test("the A1 mini manual setup resolves the full square at machine origin", () => {
-  expect(validatePhysicalTarget(mini)).toMatchObject({
-    status: "ready",
-    model: {
-      id: "bambu-a1-mini",
-      volume: {
-        outlineMm: [
-          [0, 0],
-          [180, 0],
-          [180, 180],
-          [0, 180],
-        ],
-        keepOutsMm: [],
-        heightMm: 180,
-      },
+test("the published catalog offers the U1 with verified drop-in options and a separate physical envelope", () => {
+  expect(physicalTargetCatalog.version).toBe("2026.12.1");
+  const printer = targetModel(u1);
+  expect(targetOption(printer?.surfaces, smooth)).toMatchObject({ id: smooth });
+  expect(printer?.nozzles).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ name: expect.stringContaining("Stainless Steel"), diameterMicrons: 400 }),
+    ]),
+  );
+  expect(targetVolume(u1)).toMatchObject({
+    kind: "target",
+    volume: {
+      outlineMm: [
+        [0, 0],
+        [270, 0],
+        [270, 270],
+        [0, 270],
+      ],
+      heightMm: 270,
     },
-    surface: { id: "smooth-pei" },
-    nozzle: { diameterMicrons: 400, material: "stainless-steel", flow: "standard" },
   });
+  expect(targetVolume(u1)).toBe(targetVolume(u1));
 });
 
-test("the P1S manual setup retains the stock cutter keep-out and the stock height, not travel height", () => {
-  expect(validatePhysicalTarget(p1s)).toMatchObject({
-    status: "ready",
-    model: {
-      id: "bambu-p1s",
-      volume: {
-        outlineMm: [
-          [0, 0],
-          [256, 0],
-          [256, 256],
-          [0, 256],
-        ],
-        keepOutsMm: [
-          [
-            [0, 0],
-            [18, 0],
-            [18, 28],
-            [0, 28],
-          ],
-        ],
-        heightMm: 250,
-      },
-    },
-    surface: { id: "bambu-engineering" },
-    nozzle: { diameterMicrons: 600, material: "hardened-steel", flow: "standard" },
-  });
+test("the U1 offers smooth, textured and satin appearances from the published surface vocabulary", () => {
+  const surfaces = targetModel(u1)?.surfaces;
+  expect(targetOption(surfaces, smooth)?.finish).toBe("smooth");
+  expect(targetOption(surfaces, "snapmaker-u1-textured-pei-plate")?.finish).toBe("textured");
+  expect(targetOption(surfaces, "snapmaker-u1-graphic-effect-plate")?.finish).toBe("textured");
+  expect(targetOption(surfaces, "darkmoon-g10:u1")?.finish).toBe("smooth");
+  expect(targetOption(surfaces, "darkmoon-satin:u1")?.finish).toBe("satin");
 });
 
-test("both manual model choices expose the documented pairs and a separate factory suggestion", () => {
-  const nozzles = [
-    { diameterMicrons: 200, material: "stainless-steel", flow: "standard" },
-    { diameterMicrons: 400, material: "stainless-steel", flow: "standard" },
-    { diameterMicrons: 400, material: "hardened-steel", flow: "standard" },
-    { diameterMicrons: 600, material: "hardened-steel", flow: "standard" },
-    { diameterMicrons: 800, material: "hardened-steel", flow: "standard" },
-  ];
-  const factoryDefaults = {
-    surface: { id: "textured-pei" },
-    nozzle: { diameterMicrons: 400, material: "stainless-steel", flow: "standard" },
-  };
-  expect(physicalTargetCatalog.models).toMatchObject([
-    { id: "bambu-a1-mini", surfaces: [{ id: "textured-pei" }, { id: "smooth-pei" }], nozzles, factoryDefaults },
-    { id: "bambu-p1s", surfaces: [{ id: "textured-pei" }, { id: "bambu-engineering" }], nozzles, factoryDefaults },
-  ]);
+test("a two-sided plate gets a finish only when both sides have the same supported appearance", () => {
+  const artisan = targetModel("snapmaker-artisan")?.surfaces;
+  expect(targetOption(artisan, "snapmaker-artisan-dual-textured-pei-sheet")?.finish).toBe("textured");
+  expect(targetOption(artisan, "snapmaker-artisan-textured-smooth-pei-sheet")?.finish).toBeNull();
+  const j1 = targetModel("snapmaker-j1")?.surfaces;
+  expect(targetOption(j1, "snapmaker-j1-pei-glass-plate")?.finish).toBeNull();
 });
 
-test.each([
-  [{ modelId: null }, "model"],
-  [{ surfaceId: null }, "surface"],
-  [{ nozzleDiameterMicrons: null }, "nozzle"],
-  [{ nozzleMaterial: null }, "nozzle"],
-  [{ nozzleFlow: null }, "nozzle"],
-] satisfies [Partial<PhysicalTargetSelection>, "model" | "surface" | "nozzle"][])(
-  "missing %o remains unknown",
-  (missing, field) => {
-    expect(validatePhysicalTarget({ ...mini, ...missing })).toEqual({ status: "unknown", field });
-  },
-);
-
-test.each(["other-moonraker", "Bambu Lab A1 mini", "bambu-a1"])(
-  "model input %s cannot substitute for an exact supported Printers ID",
-  (modelId) => {
-    expect(validatePhysicalTarget({ ...mini, modelId })).toEqual({ status: "unsupported", field: "model" });
-  },
-);
-
-test("switching to a model that excludes the chosen surface requires an explicit correction", () => {
-  const switched = { ...p1s, modelId: "bambu-a1-mini" };
-  expect(validatePhysicalTarget(switched)).toEqual({ status: "unsupported", field: "surface" });
-  expect(validatePhysicalTarget({ ...switched, surfaceId: "textured-pei" })).toMatchObject({
-    status: "ready",
-    model: { id: "bambu-a1-mini" },
-    surface: { id: "textured-pei" },
-    nozzle: { diameterMicrons: 600, material: "hardened-steel" },
-  });
+test("a real catalog printer without a published envelope does not fall back to the reference bed", () => {
+  expect(targetModel("bambu-p1s")).toMatchObject({ id: "bambu-p1s", volume: null });
+  expect(targetVolume("bambu-p1s")).toBeNull();
+  expect(targetModel("Snapmaker U1")).toBeUndefined();
+  expect(targetModel(undefined)).toBeUndefined();
+  expect(targetOption([], null)).toBeUndefined();
 });
 
-test.each([
-  { nozzleDiameterMicrons: 500 },
-  { nozzleDiameterMicrons: 200, nozzleMaterial: "hardened-steel" },
-  { nozzleFlow: "high-flow" },
-] satisfies Partial<PhysicalTargetSelection>[])("nozzle %o is not a supported combination", (nozzle) => {
-  expect(validatePhysicalTarget({ ...mini, ...nozzle })).toEqual({ status: "unsupported", field: "nozzle" });
-});
-
-test("the alternate material at the same diameter is not replaced by factory stainless steel", () => {
-  expect(validatePhysicalTarget({ ...mini, nozzleMaterial: "hardened-steel" })).toMatchObject({
-    status: "ready",
-    nozzle: { diameterMicrons: 400, material: "hardened-steel", flow: "standard" },
-  });
+test("changing printer preserves only an identical explicitly selected option that fits", () => {
+  const plate: CatalogSurface = { id: smooth, name: "Fixture plate", finish: "smooth" };
+  const nozzle = { id: stainless, name: "Fixture nozzle", material: null, flow: null, diameterMicrons: 400 };
+  const next: CatalogModel = { id: "fixture", name: "Fixture", volume: null, surfaces: [plate], nozzles: [nozzle] };
+  const before = { modelId: u1, surfaceId: smooth, nozzleId: "not-a-fit" };
+  expect(selectPrinter(next, before)).toEqual({ modelId: next.id, surfaceId: smooth, nozzleId: null });
+  expect(selectPrinter(next, null)).toEqual({ modelId: next.id, surfaceId: null, nozzleId: null });
 });

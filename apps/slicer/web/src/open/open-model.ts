@@ -2,8 +2,17 @@ import type { OpenSession } from "@prism3d/shared/runtime";
 import type { ValidationVolume } from "../physical-target/reference-volume";
 import type { ToolpathResult } from "../toolpath/format";
 import { saveEditable } from "./editable-save";
-import { capturedSnapshot, type EditableSnapshot, rememberSnapshot, type Source } from "./editable-snapshot";
-import { type DocumentCommand, type DocumentSnapshot, EditorDocument, type EditorPlateId } from "./editor-document";
+import {
+  bindRecoveredSession,
+  capturedSnapshot,
+  captureEditorSnapshot,
+  type EditableSnapshot,
+  openEditableDocument,
+  prepareReopen,
+  type Resume,
+  type Source,
+} from "./editable-snapshot";
+import { type DocumentCommand, EditorDocument, type EditorPlateId } from "./editor-document";
 import { isTextToolpath } from "./kinds";
 import {
   isLibrarySource,
@@ -13,27 +22,25 @@ import {
   sameLibraryAccess,
   watchLibraryAccess,
 } from "./library";
+import { canEditLibrary, libraryEditing } from "./library-editing";
 import { ModelPlates } from "./model-plates";
 import { ModelRequests } from "./model-requests";
-import type { IntakeSource } from "./part-sources";
 import { PlatePlans } from "./plate-plans";
 import { listenForFailure, type ModelWorker, readToolpath, startModelWorker, startToolpathWorker } from "./worker-port";
 import type { FromWorker, Notice, Opened, ToWorker } from "./worker-side";
 
 export type OpenResult = Opened | ToolpathResult | { readonly status: LibraryError };
-
-interface Resume {
-  readonly document: DocumentSnapshot;
-  readonly sources: readonly IntakeSource[];
-}
-
 export class OpenModel implements OpenSession {
   readonly address = "/workspace/slicer";
   readonly plans: PlatePlans;
   readonly parts: ModelPlates;
   readonly #document = new EditorDocument(
     () => this.#readable() !== undefined,
-    () => this.#changed(),
+    () => {
+      libraryEditing(this)?.touch();
+      this.#changed();
+    },
+    () => !!this.#readable() && canEditLibrary(this),
   );
   readonly #listeners = new Set<() => void>();
   readonly #read = new AbortController();
@@ -79,6 +86,7 @@ export class OpenModel implements OpenSession {
 
   #resume(snapshot: EditableSnapshot, start: () => ModelWorker, kernelBase: string | undefined) {
     const captured = capturedSnapshot(snapshot);
+    bindRecoveredSession(this, captured.scope);
     if (captured.source !== this.source || captured.name !== this.name) throw new TypeError("Invalid Slicer snapshot");
     const library = this.library;
     if (library && !sameLibraryAccess(library)) this.#show({ status: "library-access" });
@@ -91,14 +99,12 @@ export class OpenModel implements OpenSession {
   get deviceFile() {
     return this.source instanceof File ? this.source : undefined;
   }
-
   get toolpath() {
     return isTextToolpath(this.name);
   }
   get deviceToolpath() {
     return this.toolpath && !this.library;
   }
-
   async #receive(source: LibraryModel, start: () => ModelWorker, kernelBase: string | undefined) {
     const file = await readLibraryModel(source, this.#read.signal);
     if (this.#read.signal.aborted) return;
@@ -110,7 +116,6 @@ export class OpenModel implements OpenSession {
     this.#changed();
     if (!this.#read.signal.aborted) this.#start(file, start, kernelBase);
   }
-
   #start(file: Blob, start: () => ModelWorker, kernelBase: string | undefined, resume?: Resume) {
     try {
       const worker = start();
@@ -139,12 +144,12 @@ export class OpenModel implements OpenSession {
 
   async #opened(result: Opened, file: Blob, resume?: Resume) {
     if (result.status !== "ready") return this.#show(result);
-    const status = resume?.sources.length ? await this.parts.sources.restore(resume.sources) : "ready";
+    const preparing = prepareReopen(this, resume);
+    const restored = preparing instanceof Promise ? await preparing : preparing;
     if (this.signal.aborted) return;
-    if (status !== "ready") return this.#show({ status });
+    if (typeof restored === "string") return this.#show({ status: restored });
     this.#file = file;
-    const { plates, document: baseline, format } = result;
-    this.#document.open(plates, resume && structuredClone(resume.document), baseline, format !== "3mf");
+    openEditableDocument(this.#document, result, restored.resume);
     this.#show(result);
   }
 
@@ -157,7 +162,6 @@ export class OpenModel implements OpenSession {
   get signal() {
     return this.#read.signal;
   }
-
   get state() {
     return this.ready || this.shown.status === "opening" ? "open" : "stopped";
   }
@@ -165,31 +169,27 @@ export class OpenModel implements OpenSession {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
   }
-
   get plates() {
     return this.#document.view(this.#readable()?.plates ?? []);
   }
-
+  get physicalTarget() {
+    return this.#document.physicalTarget;
+  }
+  setPhysicalTarget = this.#document.setPhysicalTarget;
+  get editStamp() {
+    return this.#document.editStamp;
+  }
   get history() {
     return { ...this.#document.history, discard: this.#document.hasChanges };
   }
-
   stageDiscard = () => this.parts.stageDiscard();
-
   command(command: DocumentCommand) {
     return this.#document.command(command);
   }
 
-  editableSnapshot(): EditableSnapshot | undefined {
+  editableSnapshot(checkpoint = false): EditableSnapshot | undefined {
     if (!this.#readable() || !this.#file) return;
-    const document = this.#document.snapshot();
-    return rememberSnapshot({
-      name: this.name,
-      source: this.source,
-      file: this.#file,
-      document,
-      sources: this.parts.sources.snapshot(document),
-    });
+    return captureEditorSnapshot(this, this.#file, this.#document, this.parts.sources, checkpoint);
   }
 
   writeEditable = (cancel?: AbortSignal) =>
@@ -223,6 +223,8 @@ export class OpenModel implements OpenSession {
     if (this.#shown.status !== "ready") this.#stop();
     this.#changed();
   }
+
+  editingChanged = () => this.#changed();
 
   #changed() {
     for (const listener of this.#listeners) listener();

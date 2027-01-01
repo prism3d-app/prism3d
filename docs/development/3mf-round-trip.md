@@ -355,7 +355,11 @@ Undoing plate deletion restores the plate and its plan, not an old result.
 
 `editableSnapshot()` returns an in-process token for the immutable original
 and a detached copy of the ordered overlay, including empty plates and
-inactive plan settings. A caller cannot pair an overlay with different bytes.
+inactive plan settings. One manual physical target can be assigned to the
+whole document. Its stable printer, surface and nozzle IDs share undo history,
+but an edit neither moves parts nor changes an engine plan. Unknown IDs stay
+stored, and unselected surface and nozzle IDs stay `null`.
+A caller cannot pair an overlay with different bytes.
 [`ModelReader.reopen`](../../apps/slicer/web/src/open/model-reader.ts)
 reopens that source and overlay, starts a fresh history and does not reuse
 results. Closing a model retires its result handles; leaving a page does not.
@@ -392,11 +396,14 @@ not a dummy mesh or G-code entry.
 
 `Metadata/prism3d-slicer.json` version 1 binds every Core build index and
 its object ID exactly once to an ordered plate and records plate IDs and names, next identity
-counters, locks, supported browser plans, and per-source file names,
+counters, locks, supported browser plans, an optional document-level
+`physicalTarget` (`modelId`, `surfaceId`, `nozzleId`) and per-source file names,
 revision IDs and available 3MF credit and license metadata. On reopen this
 is untrusted data, not a source of Library reads, authentication or engine
-authority. Bad versions, invalid counts or references, and incomplete or
-duplicate bindings refuse the open. The saved document opens as the clean
+authority. An absent target means no manual printer was assigned; the reader
+does not infer one from source settings or geometry. Bad versions, invalid
+counts or references, malformed target IDs, and incomplete or duplicate
+bindings refuse the open. The saved document opens as the clean
 baseline without undo, redo, or slice results.
 
 The writer supports plain STL meshes and compatible, single-model Core
@@ -439,6 +446,56 @@ file through the ordinary importer before returning it. `too-large` and
 invalidates a pending write (`stale`), and callers may cancel (`cancelled`).
 A running worker operation still holds the slot until its reply or worker
 termination; stale or cancelled output is not delivered as a file.
+
+### Preparing a Library save
+
+[`prepareLibrarySave`](../../apps/slicer/web/src/open/library-save.ts) is
+the browser's review boundary, not a Library write. It describes the
+whole-document transfer: a revision of the exact open Library 3MF, a new
+3MF derived from the exact Library STL, STEP or CAD revision, or a device
+copy that still needs an explicit project choice. It exposes a byte
+supplier only after required removals are approved, and checks the same
+document, login and source access again when the caller asks for the bytes.
+The [Open & save flow](https://www.figma.com/design/M5ybfBmwgXVFpyKaE4ehn8?node-id=20-4709)
+uses the published `projects-save-revision` and `projects-save-file` elements.
+Projects grants the edit lease when a Library model opens. The editor
+reinforces read-only mode when the lease is held elsewhere, and explicitly
+rechecks the lease before writing. The same file and revision IDs go to
+Projects; Slicer never substitutes a newer revision after a lock conflict.
+Device saves choose an existing or new project before confirming a grouped
+write. An STL, STEP, or CAD Library conversion creates a separate file in
+the exact source project and records the source input and its inherited
+credit in the same write.
+
+When Projects returns a receipt for the reviewed bytes, that snapshot becomes
+the discard baseline and the returned revision becomes the base of the next
+save. Later local edits remain dirty. The Projects element and its in-memory
+retry receipt stay with the open model. No project creation, upload or change
+to the source is part of preparation. Browser draft recovery is separate.
+
+### Browser draft records
+
+The draft store for [#1921](https://github.com/prism3d-app/prism3d/issues/1921)
+keeps the original device bytes, added device sources, and the editable overlay
+(including the manual physical target) in IndexedDB. Library sources are exact
+revision references, not cached geometry. Autosave does not call the 3MF writer
+or Projects. It accepts changes only from an editor opened under the current
+verified personal session. A record is visible to its profile for 24 hours
+from the last edit; storage
+operations remove expired records without a background timer. The index can
+list recoverable drafts without loading their geometry.
+
+Storage updates the index and payload in one transaction. Replacement and
+discard compare the previously observed stamp, so a stale tab cannot overwrite
+or remove another tab's newer draft. Recovery creates a session-scoped
+`ModelReader.reopen` token; it does not restore undo history or toolpaths.
+Library recovery checks the exact revision and current base against Projects,
+and reads each exact source and the lock without a network write. **Start
+editing** separately acquires the ordinary Projects edit lease. On lock conflict,
+the saved base opens read-only and the draft is left intact. After an explicit
+Save to Library, a later draft can still use the worker's original inputs while
+keeping the new revision as its base and the saved overlay as its discard
+checkpoint.
 
 ### Adding and moving part occurrences
 

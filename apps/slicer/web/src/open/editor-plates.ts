@@ -5,22 +5,37 @@ import { changePlan, emptyPlan, type PlanChange } from "./editor-plan";
 import { changePartLocks } from "./part-locks";
 import { emptyMembership, type PartMembership, type PartRef } from "./part-membership";
 
+export type PlateCommand =
+  | { readonly type: "insert-plate"; readonly index: number }
+  | { readonly type: "remove-plate"; readonly plate: EditorPlateId }
+  | { readonly type: "reorder-plate"; readonly plate: EditorPlateId; readonly index: number }
+  | { readonly type: "rename-plate"; readonly plate: EditorPlateId; readonly name: string | null }
+  | { readonly type: "set-plate-lock"; readonly plate: EditorPlateId; readonly locked: boolean }
+  | (PlanChange & { readonly plate: EditorPlateId });
+
 export const MAX_PLATE_NAME = 256;
-export const validIndex = (index: number, max: number) => Number.isInteger(index) && index >= 0 && index <= max;
+const validIndex = (index: number, max: number) => Number.isInteger(index) && index >= 0 && index <= max;
 const validName = (name: string | null) => name === null || (name.length > 0 && name.length <= MAX_PLATE_NAME);
 
-export function reorder(before: readonly Plate[], plate: Plate, from: number, to: number): PlateChange | undefined {
+function reorder(before: readonly Plate[], plate: Plate, from: number, to: number): PlateChange | undefined {
   if (from === to || !validIndex(to, before.length - 1)) return;
   const after = before.toSpliced(from, 1).toSpliced(to, 0, plate);
   // Order changes neither the moved plate nor its siblings' slice input.
-  return { before, after, affected: [] };
+  return { after, affected: [] };
 }
 
-export function updatePlate(
-  command:
-    | { readonly type: "rename-plate"; readonly name: string | null }
-    | { readonly type: "set-plate-lock"; readonly locked: boolean }
-    | PlanChange,
+function insert(before: readonly Plate[], next: EditorPlateId, index: number): PlateChange | undefined {
+  if (!validIndex(index, before.length)) return;
+  return { after: before.toSpliced(index, 0, newPlate(next)), affected: [next] };
+}
+
+function remove(before: readonly Plate[], plate: Plate, index: number): PlateChange | undefined {
+  if (before.length === 1) return;
+  return { after: before.toSpliced(index, 1), affected: [plate.id] };
+}
+
+function updatePlate(
+  command: Exclude<PlateCommand, { type: "insert-plate" | "remove-plate" | "reorder-plate" }>,
   plate: Plate,
   plainBodies?: number,
 ): Plate | undefined {
@@ -33,6 +48,23 @@ export function updatePlate(
   }
   const plan = changePlan(command, plate.plan ?? emptyPlan, plate.sourceNumber, plainBodies);
   return plan && { ...plate, plan };
+}
+
+export function stagePlateCommand(
+  command: PlateCommand,
+  before: readonly Plate[],
+  next: EditorPlateId,
+  plainBodies: number | undefined,
+): PlateChange | undefined {
+  if (command.type === "insert-plate") return insert(before, next, command.index);
+  const index = before.findIndex(({ id }) => id === command.plate);
+  const plate = before[index];
+  if (!plate) return;
+  if (command.type === "reorder-plate") return reorder(before, plate, index, command.index);
+  if (command.type === "remove-plate") return remove(before, plate, index);
+  const updated = updatePlate(command, plate, plainBodies);
+  if (!updated) return;
+  return { after: before.with(index, updated), affected: plate.plan === updated.plan ? [] : [plate.id] };
 }
 
 export function newPlate(id: EditorPlateId, name: string | null = null): Plate {

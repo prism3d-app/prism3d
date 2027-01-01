@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { plateLines } from "../grid";
+import { plateLines } from "../../../placement/plate-grid";
 import { Panels, panelKey } from "../panels";
 
 test("the smaller layout swaps panels, and hiding both restores the last choice", () => {

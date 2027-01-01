@@ -13,10 +13,15 @@ const PLATE_GUIDES = 2;
 
 export type CopySource = Pick<PreviewOccurrence, "bounds" | "name" | "start" | "end"> & PartPlacement;
 
-export interface CopyDraft {
+export interface CopyPreview {
   readonly scene: PlacementScene;
   readonly bodies: readonly ViewBody[];
   readonly bounds: Bounds;
+  /** Fill shows the exact reference outline it checked, not the model's preview grid. */
+  readonly bed?: PlacementScene["bed"];
+}
+
+export interface CopyDraft extends CopyPreview {
   readonly possibleOverlap: boolean;
   apply(): boolean;
 }
@@ -43,7 +48,7 @@ function translate(x: number): Transform {
   return [IDENTITY[0], IDENTITY[1], IDENTITY[2], [x, 0, 0]];
 }
 
-function draftBodies(leaves: readonly ViewBody[], delta: Transform, copy: number): readonly ViewBody[] {
+export function draftBodies(leaves: readonly ViewBody[], delta: Transform, copy: number): readonly ViewBody[] {
   return leaves.map((body) => ({
     ...body,
     id: bodyId(`copy-draft:${copy}:${body.id}`),

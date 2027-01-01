@@ -59,6 +59,14 @@ const saved = (sent: Sent, project_id: string) => ({
 
 /** The answer to a receipt that Library does not have. */
 const missing = { status: 404, headers, body: {} };
+const original = {
+  projectId: "p1",
+  projectTitle: station.title,
+  fileId: "original-file",
+  revisionId: "r0",
+  revision: 1,
+  fileName: "Bracket.stl",
+};
 
 function setUp(routes: Parameters<typeof projectsFixture>[0] = {}, props: Partial<InstanceType<typeof element>> = {}) {
   const api = projectsFixture({ ...usual, ...routes });
@@ -97,6 +105,110 @@ async function toNew(name: string) {
   fireEvent.input(await screen.findByLabelText("Project name"), { target: { value: name } });
   await press("Create and save");
 }
+
+test.each(["success", "lost reply", "refusal"] as const)("a converted copy records ancestry on %s", async (result) => {
+  const endpoint = "/api/projects/library/p1/files";
+  const receipt = { status: 201, body: { file_id: "new-3mf", revision_id: "new-first" } };
+  const failure =
+    result === "lost reply"
+      ? { status: 201, body: { file_id: original.fileId, revision_id: original.revisionId } }
+      : { status: 403, body: { error: "Source access was lost." } };
+  const { api, view, events } = setUp(
+    {
+      [`GET ${endpoint}`]: {
+        body: {
+          files: [
+            {
+              id: original.fileId,
+              file_name: original.fileName,
+              kind: "mesh",
+              model_id: "same-model",
+              revisions: [
+                {
+                  id: original.revisionId,
+                  file_name: original.fileName,
+                  origin: "local_upload",
+                  saved_by: "ada",
+                  saved_at: "2026-12-31T12:00:00Z",
+                  parent_revision_id: null,
+                  derivation: null,
+                  size: 3,
+                  sha256: null,
+                },
+              ],
+            },
+          ],
+        },
+      },
+      [`POST ${endpoint}`]: result === "success" ? receipt : failure,
+    },
+    { derivedFrom: original, extension: "3mf", name: "Bracket" },
+  );
+  await view.save();
+  if (result === "refusal") {
+    await screen.findByRole("alert");
+    expect(events).toEqual([]);
+    return;
+  }
+  if (result === "lost reply") {
+    await screen.findByRole("alert");
+    expect(events).toEqual([]);
+    api.route(`POST ${endpoint}`, receipt);
+    await view.save();
+  }
+  await waitFor(() => expect(events).toMatchObject([{ fileId: "new-3mf", revisionId: "new-first", revision: 1 }]));
+  const [sent, retried] = api.sent("POST", endpoint);
+  if (!(sent?.body instanceof FormData)) throw new Error("Expected upload");
+  expect(sent.body.get("parent_revision_id")).toBeNull();
+  expect(sent.body.get("model_id")).toBe("same-model");
+  expect(JSON.parse(String(sent.body.get("derivation")))).toEqual({
+    revision_ids: ["r0"],
+    tool: "Prism3D Slicer",
+    settings: null,
+  });
+  if (result === "lost reply") {
+    if (!(retried?.body instanceof FormData)) throw new Error("Expected replay");
+    expect(retried.body.get("save_id")).toBe(sent.body.get("save_id"));
+    expect(await (retried.body.get("file") as File).text()).toBe("version 1");
+  }
+});
+
+test("a device copy reviews its destination and omissions before the first write", async () => {
+  const { api, events } = setUp(
+    {},
+    {
+      extension: "3mf",
+      name: "Bracket",
+      noun: "file",
+      deviceCopy: { originalName: "Bracket.stl", omitted: ["STL facet attributes"], blocked: false },
+    },
+  );
+  await press(/New project/);
+  fireEvent.input(await screen.findByLabelText("Project name"), { target: { value: " New fixture " } });
+  await press("Review save");
+  await heading("Save to New fixture?");
+  expect(screen.getByText("STL facet attributes")).toBeTruthy();
+  expect(screen.getByText("Original filename: Bracket.stl")).toBeTruthy();
+  await press("Cancel");
+  expect(events).toEqual(["cancel"]);
+  expect(api.sent("POST", post)).toEqual([]);
+});
+
+test("an unsupported device document cannot publish even after a project choice", async () => {
+  const { api } = setUp(
+    {},
+    {
+      deviceCopy: { originalName: "Unknown.3mf", omitted: ["Opaque package entry"], blocked: true },
+    },
+  );
+  await press(/Existing project/);
+  await press(/Weather station/);
+  await heading("Save to Weather station?");
+  expect(screen.queryByRole("button", { name: "Save to project" })).toBeNull();
+  await press("Back");
+  await heading("Save to Library");
+  expect(api.sent("POST", post)).toEqual([]);
+});
 
 test("it saves to a project the person can edit, after it says where", async () => {
   const { api, events, given } = setUp({ [`POST ${post}`]: (sent) => ({ status: 201, body: saved(sent, "p1") }) });

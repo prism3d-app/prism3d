@@ -80,7 +80,7 @@ test("a selected plane that cuts another leaf cannot safely seat an assembly", (
   const extra = { geometry: tetra, transform: [IDENTITY[0], IDENTITY[1], IDENTITY[2], [0, 0, -1]] as Transform };
   expect(layFlat({ ...input, bodies: [...input.bodies, extra] })).toEqual({
     status: "refused",
-    reason: "unsupported-face",
+    reason: "below-plate",
   });
   expect(layFlat({ ...input, bodies: [] })).toEqual({ status: "refused", reason: "unsupported-face" });
   const invalid = { geometry: { points: new Float32Array([0, 0, 0, 1, 0, 0, 0, NaN, 0]) } };

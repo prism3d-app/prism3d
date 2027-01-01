@@ -107,13 +107,12 @@ function rampFile(assembly: boolean) {
 const view = (page: Page) => page.locator("viewport-view");
 const canvas = (page: Page) => view(page).getByLabel("3D plate", { exact: true });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
-const picker = (page: Page) => page.getByRole("region", { name: "Choose a flat face", exact: true });
-const aim = (page: Page) => page.getByText(/^Choose a flat face on the 3D plate\./);
+const picker = (page: Page) => page.getByRole("region", { name: "Lay on Face", exact: true });
 const start = (page: Page) =>
-  page.getByRole("group", { name: "Part placement" }).getByRole("button", { name: "Lay flat", exact: true });
-const confirm = (page: Page) => picker(page).getByRole("button", { name: "Lay flat", exact: true });
+  page.getByRole("group", { name: "Part placement" }).getByRole("button", { name: "Lay on Face", exact: true });
+const confirm = (page: Page) => picker(page).getByRole("button", { name: "Lay on face", exact: true });
 const activeConfirm = (page: Page) =>
-  picker(page).getByRole("button", { name: "Lay flat", exact: true, disabled: false });
+  picker(page).getByRole("button", { name: "Lay on face", exact: true, disabled: false });
 
 function placement(page: Page, id = RAMP_BODY) {
   return view(page).evaluate(
@@ -128,7 +127,7 @@ async function getPlacement(page: Page, id = RAMP_BODY) {
   return transform;
 }
 
-// Read the rendered affine placement, but keep the assertions independent of Lay flat's calculation.
+// Read the rendered affine placement, but keep the assertions independent of Lay on Face's calculation.
 function placed(point: Vector, [x, y, z, origin]: Transform): Vector {
   const at = (axis: 0 | 1 | 2) => origin[axis] + point[0] * x[axis] + point[1] * y[axis] + point[2] * z[axis];
   return [at(0), at(1), at(2)];
@@ -190,7 +189,7 @@ test("a pointer pick seats the nearest oblique roof and keeps the picked locatio
 }, info) => {
   await openRamp(page);
   await start(page).click();
-  await expect(aim(page)).toBeVisible();
+  await expect(picker(page)).toBeVisible();
   await expect(activeConfirm(page)).toHaveCount(0);
   const [x, y] = await clickRoof(page);
   await expect(confirm(page)).toBeEnabled();
@@ -204,6 +203,56 @@ test("a pointer pick seats the nearest oblique roof and keeps the picked locatio
   expect(Math.hypot(anchor[0] - x, anchor[1] - y)).toBeLessThan(0.5);
 });
 
+test("accepting Lay on Face keeps the toolbar above the canvas when a shared-browser notice appears", async ({
+  page,
+}) => {
+  await userSession(page, "maker", "shared");
+  await page.reload();
+  await openRamp(page);
+  const toolbar = page.getByRole("group", { name: "Plate tools", exact: true });
+  const before = await toolbar.boundingBox();
+  if (!before) throw new Error("Missing toolbar");
+  await start(page).click();
+  await clickRoof(page);
+  await confirm(page).click();
+  const notice = page.getByText("Changes are only in this tab", { exact: true });
+  await expect(notice).toBeVisible();
+  await expectSeatedRamp(page);
+  await expect
+    .poll(async () => {
+      const banner = await notice.boundingBox();
+      const tools = await toolbar.boundingBox();
+      if (!banner || !tools) throw new Error("Missing toolbar or notice");
+      return Math.max(banner.height, tools.y - before.y);
+    })
+    .toBeLessThan(70);
+  await expect(toolbar.getByRole("button", { name: "Lay on Face", exact: true }).locator("svg")).toBeVisible();
+});
+
+test("placement icons are visible and folded controls appear only while More is open", async ({ page }) => {
+  await openRamp(page);
+  const placement = page.getByRole("group", { name: "Part placement", exact: true });
+  for (const name of ["Select", "Move", "Rotate", "Scale", "Lay on Face", "Arrange", "Duplicate…"]) {
+    await expect(placement.getByRole("button", { name, exact: true }).locator("svg")).toBeVisible();
+  }
+  const reduce = placement.locator("[data-reduce-supports]");
+  const menu = placement.locator("[data-placement-menu]");
+  const more = placement.getByRole("button", { name: "More", exact: true });
+  await expect(reduce).toBeHidden();
+  await expect(menu).toBeHidden();
+  await more.click();
+  await expect(reduce).toBeVisible();
+  await expect(reduce.locator("svg")).toBeVisible();
+  await more.press("Escape");
+  await expect(reduce).toBeHidden();
+  await expect(menu).toBeHidden();
+
+  await page.setViewportSize({ width: 768, height: 960 });
+  await expect(placement.getByRole("button", { name: "Move", exact: true })).toHaveAttribute("title", "Move");
+  await expect(placement.getByRole("button", { name: "Move", exact: true }).locator("svg")).toBeVisible();
+  await expect(more).toBeHidden();
+});
+
 test("Lay flat can select and confirm the actual roof of a dense STL", async ({ page }) => {
   await page.getByLabel("Device file").setInputFiles(denseRamp());
   await expect(button(page, "Select Dense ramp.stl")).toBeEnabled();
@@ -211,7 +260,7 @@ test("Lay flat can select and confirm the actual roof of a dense STL", async ({ 
   await view(page).getByRole("button", { name: "Top", exact: true }).click();
   await view(page).getByRole("button", { name: "Fit", exact: true }).click();
   await start(page).click();
-  await expect(aim(page)).toBeVisible();
+  await expect(picker(page)).toBeVisible();
   await clickModel(page, [56.04, 62.07, 60.03]);
   await expect(activeConfirm(page)).toBeEnabled();
   await expect(button(page, "Undo")).toBeDisabled();
@@ -243,7 +292,7 @@ test("Lay flat moves both leaves of a locked, mirrored part on a locked plate", 
     .press("Enter");
   await expect(part).toHaveAccessibleDescription("Locked");
   await start(page).click();
-  await expect(aim(page)).toBeVisible();
+  await expect(picker(page)).toBeVisible();
   await clickRoof(page);
   await confirm(page).click();
   await expect(picker(page)).toBeHidden();
@@ -270,7 +319,8 @@ test("a face that cannot support the whole occurrence is refused, then Choose ag
   const original = await getPlacement(page);
   const leaf = await getPlacement(page, SECOND_LEAF);
   await start(page).click();
-  await expect(aim(page)).toBeVisible();
+  await expect(picker(page)).toBeVisible();
+  await picker(page).getByRole("radio", { name: "Triangular facet", exact: true }).check();
   await clickRoof(page, SECOND_LEAF);
   const retry = picker(page).getByRole("button", { name: "Choose again", exact: true });
   await expect(retry).toBeVisible();
@@ -292,7 +342,7 @@ for (const dismiss of ["Escape", "Cancel"]) {
     await openRamp(page);
     const before = await getPlacement(page);
     await start(page).click();
-    await expect(aim(page)).toBeVisible();
+    await expect(picker(page)).toBeVisible();
     await clickRoof(page);
     await expect(confirm(page)).toBeEnabled();
     if (dismiss === "Escape") await page.keyboard.press("Escape");
@@ -301,7 +351,7 @@ for (const dismiss of ["Escape", "Cancel"]) {
     await expect.poll(() => placement(page)).toEqual(before);
     await expect(button(page, "Undo")).toBeDisabled();
     await start(page).click();
-    await expect(aim(page)).toBeVisible();
+    await expect(picker(page)).toBeVisible();
     await expect(activeConfirm(page)).toHaveCount(0);
   });
 }
@@ -314,7 +364,7 @@ test("switching plates discards a staged face instead of applying it to either p
   await expect.poll(() => placement(page)).toEqual(before);
   await button(page, "Select Ramp").click();
   await start(page).click();
-  await expect(aim(page)).toBeVisible();
+  await expect(picker(page)).toBeVisible();
   await clickRoof(page);
   await expect(confirm(page)).toBeEnabled();
   const other = button(page, "Plate 02");
@@ -385,18 +435,36 @@ function cylinderFile() {
   };
 }
 
-test("the faceted surface of a curved wall shows the refusal card", async ({ page }, info) => {
+test("a faceted curved wall seats on the hull face under the pointer", async ({ page }, info) => {
   await page.getByLabel("Device file").setInputFiles(cylinderFile());
   await expect(start(page)).toBeVisible();
   await view(page).getByRole("button", { name: "Views", exact: true }).click();
   await view(page).getByRole("button", { name: "Front", exact: true }).click();
   await view(page).getByRole("button", { name: "Fit", exact: true }).click();
   await start(page).click();
+  const before = await placement(page, "stl:0");
   await clickModel(page, [34, 8, 12]);
-  await expect(picker(page).getByText("This surface is curved. Choose a flat surface instead.")).toBeVisible();
-  await expect(confirm(page)).toHaveCount(0);
+  await expect(confirm(page)).toBeEnabled();
   await expect(button(page, "Undo")).toBeDisabled();
-  await info.attach("Curved surface refused", { body: await page.screenshot(), contentType: "image/png" });
+  await info.attach("Curved wall face", { body: await page.screenshot(), contentType: "image/png" });
+  await confirm(page).click();
+  await expect(button(page, "Undo")).toBeEnabled();
+  const sections = 120;
+  const wall = (i: number, z: number): Vector => {
+    const angle = (2 * Math.PI * (i % sections)) / sections;
+    return [32 + 24 * Math.cos(angle), 32 + 24 * Math.sin(angle), z];
+  };
+  const selected = [wall(91, 0), wall(92, 0), wall(91, 24), wall(92, 24)];
+  await expect
+    .poll(async () => {
+      const transform = await placement(page, "stl:0");
+      if (!transform || transform === before) return false;
+      const seated = selected.map((point) => placed(point, transform)[2]);
+      const ring = Array.from({ length: sections }, (_, i) => [wall(i, 0), wall(i, 24)]).flat();
+      const heights = ring.map((point) => placed(point, transform)[2]);
+      return Math.max(...seated.map(Math.abs)) < 1e-3 && heights.every((height) => height >= -1e-3);
+    })
+    .toBe(true);
 });
 
 test("keyboard face selection creates one undo step and the redone placement survives an in-session reopen", async ({
@@ -405,7 +473,7 @@ test("keyboard face selection creates one undo step and the redone placement sur
   await openRamp(page);
   const before = await getPlacement(page);
   await start(page).press("Enter");
-  await expect(aim(page)).toBeVisible();
+  await expect(picker(page)).toBeVisible();
   // Activating the tool may focus the canvas; otherwise reach it by ordinary Tab navigation.
   for (let tabs = 0; tabs < 12 && !(await canvas(page).evaluate((element) => element.matches(":focus"))); tabs++) {
     await page.keyboard.press("Tab");

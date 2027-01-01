@@ -7,7 +7,10 @@ import type { LibraryModel } from "../../open/library";
 import type { OpenModel } from "../../open/open-model";
 import type { PartRef } from "../../open/part-membership";
 import type { Item } from "../../open/worker-side";
+import { ArrangeControls } from "./arrange-controls";
+import { FillControls } from "./fill-controls";
 import { LibraryChoice } from "./library-choice";
+import { OrientControls } from "./orient-controls";
 import type { PartCopyControls } from "./part-copy-controls";
 import { PartDialog } from "./part-dialog-host";
 import {
@@ -38,6 +41,9 @@ interface Move {
 /** Dialog state only. A staged file or unconfirmed move never changes the document. */
 export class PartControls {
   readonly turn: TurnControls;
+  readonly orient: OrientControls;
+  readonly arrange: ArrangeControls;
+  readonly fill: FillControls;
   readonly #dialog: PartDialog;
   readonly #library = new LibraryChoice(partFileChoice);
   #loading: AbortController | undefined;
@@ -51,11 +57,14 @@ export class PartControls {
     readonly placement?: PlacementControls,
     readonly copying?: PartCopyControls,
     private readonly menus = new RowMenu(),
+    update: () => void = () => {},
   ) {
     this.#dialog = new PartDialog(host, this.close);
     this.turn = new TurnControls(host, model.parts.placement, placement);
+    this.orient = new OrientControls(host, model.parts.placement, placement, update);
+    this.arrange = new ArrangeControls(host, model, placement, update, showDestination);
+    this.fill = new FillControls(host, model.parts.placement, placement, update);
   }
-
   close = () => {
     this.menus.close();
     this.#drag = undefined;
@@ -65,8 +74,8 @@ export class PartControls {
     this.copying?.clear();
     this.#dialog.close();
     this.turn.close();
+    this.orient.close();
   };
-
   add(plate: Plate | undefined) {
     return plate && this.model.parts.accepts(plate.id)
       ? html`<button type="button" class="chip" aria-label="Add part" @click=${(event: Event) => this.#add(plate, event)}>+ Part</button>`
@@ -136,13 +145,12 @@ export class PartControls {
       ((event: Event) => this.#dialog.show("Unreadable items", reviewAddedPart(part, warnings, this.close), event))
     );
   }
-
-  tools(plate: Plate | undefined) {
+  tools(plate: Plate | undefined, readOnly = false) {
     if (!plate) return;
     const copy = this.copying?.button(this.placement, plate, this.#dialog, this.close, () => this.#afterEdit(plate));
-    return this.placement?.tools(html`${this.turn.button(plate.id)}${copy}`);
+    const arrange = this.arrange.button(plate, readOnly);
+    return this.placement?.tools(html`${this.turn.button(plate.id)}${this.orient.button(plate.id)}${arrange}${copy}`);
   }
-
   row(plate: Plate, part: Item, ref: PartRef) {
     return this.menus.render(`Actions for ${partName(part)}`, undefined, () => this.#actions(plate, part, ref));
   }
@@ -234,6 +242,7 @@ export class PartControls {
         "Reduce supports",
         this.placement?.target(plate.id, ref) && ((opener) => this.turn.open(plate.id, opener, ref)),
       ),
+      this.orient.item(this.menus, plate.id, ref),
       ...partLockActions(this.menus, this.model.parts, plate.id, this.placement?.rowSelection(plate.id, ref) ?? [ref]),
       this.menus.item("Remove part", remove, true),
     ];

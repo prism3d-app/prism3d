@@ -1,8 +1,67 @@
 slicer-page .slicer-page-placement-tools {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: var(--space-4);
+}
+
+slicer-page .slicer-page-placement-toggle,
+slicer-page .slicer-page-measure-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+slicer-page .slicer-page-tool-icon {
+  display: block;
+  flex: none;
+  inline-size: var(--space-16);
+  block-size: var(--space-16);
+}
+
+slicer-page .slicer-page-tool-label-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+slicer-page .slicer-page-placement-menu {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: calc(100% + var(--space-4));
+  inset-inline-end: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-inline-size: 14rem;
+  padding: var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+
+slicer-page .slicer-page-placement-toggle[hidden],
+slicer-page .slicer-page-placement-menu[hidden] {
+  display: none;
+}
+
+slicer-page .slicer-page-overflow-action {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-16);
+  min-inline-size: 13.5rem;
+}
+
+slicer-page .slicer-page-key-hint {
+  display: none;
+  color: var(--muted);
+}
+
+slicer-page .slicer-page-key-hint-shown {
+  display: inline;
 }
 
 slicer-page .slicer-page-placement-toggle[aria-pressed="true"] {
@@ -60,6 +119,20 @@ slicer-page .slicer-page-placement-handle {
 
 slicer-page .slicer-page-placement-handle:active {
   cursor: grabbing;
+}
+
+slicer-page .slicer-page-lay-flat-modes {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+slicer-page .slicer-page-lay-flat-mode {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
 }
 
 slicer-page .slicer-page-lay-flat-note {

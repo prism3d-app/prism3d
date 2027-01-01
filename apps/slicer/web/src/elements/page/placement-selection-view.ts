@@ -3,6 +3,8 @@ import type { EditorPlateId } from "../../open/editor-document";
 import { partKey } from "../../open/part-placements";
 import type { PreviewOccurrence } from "../../open/preview-selection";
 import { partName } from "./part-dialogs";
+import { placementIcon } from "./placement-icons";
+import "./placement-overflow";
 import { type PlacementInspectorActions, placementInspector } from "./placement-inspector";
 import type { PlacementState } from "./placement-state";
 
@@ -13,7 +15,7 @@ const labels: Record<Tool, string> = {
   move: "Move",
   rotate: "Rotate",
   scale: "Scale",
-  "lay-flat": "Lay flat",
+  "lay-flat": "Lay on Face",
 };
 
 export function selectionSummary(plate: EditorPlateId | undefined, selected: readonly PreviewOccurrence[]) {
@@ -61,11 +63,14 @@ export function selectionButton(
 }
 
 export function placementToolbar(mode: Tool, choose: (tool: Tool, event: Event) => void, extra?: unknown) {
-  return html`<div class="slicer-page-placement-tools" role="group" aria-label="Part placement">
+  return html`<slicer-placement-tools class="slicer-page-placement-tools" role="group" aria-label="Part placement">
     ${tools.map(
       (tool) => html`<button type="button" class="chip slicer-page-placement-toggle" aria-pressed=${mode === tool}
       data-placement-tool=${tool} aria-keyshortcuts=${tool === "lay-flat" ? "F" : nothing}
       @click=${(event: Event) => choose(tool, event)}>
-      ${labels[tool]}</button>`,
-    )}${extra}</div>`;
+      ${placementIcon(tool)}<span>${labels[tool]}</span></button>`,
+    )}${extra}<button type="button" class="chip slicer-page-placement-toggle" data-placement-more hidden
+      aria-expanded="false" aria-controls="placement-more">${placementIcon("more")}<span>More</span></button>
+    <div class="slicer-page-placement-menu" id="placement-more" data-placement-menu hidden></div>
+  </slicer-placement-tools>`;
 }

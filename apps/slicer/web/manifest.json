@@ -8,5 +8,5 @@
   "sidebar": [{ "path": "/workspace/slicer", "label": "Slicer", "group": "workspace", "desktopOnly": true }],
   "settingsSections": ["slicer-settings"],
   "elements": [{ "tag": "slicer-page" }, { "tag": "slicer-settings" }],
-  "uses": []
+  "uses": ["projects"]
 }

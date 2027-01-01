@@ -13,6 +13,7 @@ export type PlatePreview =
       readonly bodies: readonly ViewBody[];
       readonly area: Bounds;
       readonly bed: Bed;
+      readonly sourceBed?: true;
       readonly occurrences: readonly PreviewOccurrence[];
     }
   | { readonly status: "too-large" | "unavailable" };
@@ -47,6 +48,7 @@ export interface SourceSettings {
   readonly surface: string | null;
   readonly material: string | null;
   readonly process: string | null;
+  readonly bed?: Bed;
 }
 
 function coordinates(value: unknown, length: number) {
@@ -120,11 +122,13 @@ function layer(settings: Settings) {
 export function sourceSettings(model: Model): SourceSettings {
   const settings: Settings = model.format === "3mf" ? model.project.settings : new Map();
   const material = settings.get("filament_type");
+  const bed = model.format === "3mf" ? model.project.bed : undefined;
   return {
     printer: label(settings.get("printer_model")) ?? label(settings.get("printer_settings_id")),
     surface: label(settings.get("curr_bed_type")),
     material: label(Array.isArray(material) ? material[0] : material),
     process: layer(settings),
+    ...(bed && { bed }),
   };
 }
 
@@ -193,8 +197,16 @@ export function previewPlate(
   const bodies = rows.map(({ body }) => body);
   if (!fitsCopy(bodies)) return { status: "too-large" };
   const { box, occurrences } = describe(rows);
-  const bed = (model.format === "3mf" && plateOrigin(model, number) && model.project.bed) || rectangularBed(box);
+  const source = model.format === "3mf" && plateOrigin(model, number) ? model.project.bed : undefined;
+  const bed = source ?? rectangularBed(box);
   const low = Math.min(0, box[0][2]);
   const high = Math.max(0, box[1][2]);
-  return { status: "ready", bodies, bed, area: bedBounds(bed, [low, high]), occurrences };
+  return {
+    status: "ready",
+    bodies,
+    bed,
+    ...(source && { sourceBed: true }),
+    area: bedBounds(bed, [low, high]),
+    occurrences,
+  };
 }
