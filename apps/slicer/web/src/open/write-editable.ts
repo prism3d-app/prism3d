@@ -216,9 +216,10 @@ async function buildEditable(
   const plates = projected.map((plate) => placements(plate, sources, write, author, loss, budget));
   const unsupported = loss.review();
   if (unsupported?.canSave === false) return unsupported;
-  const { nextPlate, nextCopy, physicalTarget } = document;
+  const { nextPlate, nextCopy, physicalTarget, globalProcess } = document;
+  const settings = { ...(physicalTarget && { physicalTarget }), ...(globalProcess && { globalProcess }) };
   const file = await write.finish(
-    { version: 1, nextPlate, nextCopy, plates, origins: author.entries, ...(physicalTarget && { physicalTarget }) },
+    { version: 1, nextPlate, nextCopy, plates, origins: author.entries, ...settings },
     originalProfile(primary),
   );
   return verifySaved(file, primary.name, review?.losses);

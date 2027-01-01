@@ -2,11 +2,13 @@ import type { RestoredManifest } from "../import/editable-manifest";
 import type { DocumentSnapshot } from "./editor-document";
 import { emptyMembership } from "./part-membership";
 
-export function restoredDocument({ plates, nextPlate, nextCopy, physicalTarget }: RestoredManifest): DocumentSnapshot {
+export function restoredDocument(manifest: RestoredManifest): DocumentSnapshot {
+  const { plates, nextPlate, nextCopy, physicalTarget, globalProcess } = manifest;
   return {
     nextPlate,
     nextCopy,
     ...(physicalTarget && { physicalTarget }),
+    ...(globalProcess && { globalProcess }),
     plates: plates.map(({ id, name, locked, parts, plan }, index) => {
       const sourceNumber = index + 1;
       return {

@@ -353,7 +353,8 @@ Keep import numbers for source warnings and native history; use editor IDs for s
 results. The worker still owns source geometry, part IDs, paint and settings.
 Changing plate order or name does not rewrite the imported model.
 
-`OpenModel.command`, `plans.select`, `edit` and `configure` use the same
+`OpenModel.command`, `plans.select`, `edit`, `configure` and confirmed
+`stageProcess` changes use the same
 bounded undo history. A refused or unsubmitted command leaves it alone.
 Edits that affect a slice advance the affected plate's revision and abort
 its in-flight work. Pure ordering changes do not invalidate slice input.
@@ -404,7 +405,8 @@ not a dummy mesh or G-code entry.
 `Metadata/prism3d-slicer.json` version 1 binds every Core build index and
 its object ID exactly once to an ordered plate and records plate IDs and names, next identity
 counters, locks, supported browser plans, an optional document-level
-`physicalTarget` (`modelId`, `surfaceId`, `nozzleId`) and per-source file names,
+`physicalTarget` (`modelId`, `surfaceId`, `nozzleId`), optional `globalProcess`
+overrides and per-source file names,
 revision IDs and available 3MF credit and license metadata. On reopen this
 is untrusted data, not a source of Library reads, authentication or engine
 authority. An absent target means no manual printer was assigned; the reader
@@ -545,6 +547,35 @@ machine, process, filament and sparse local overrides for that selection.
 layer ranges (each height applies from its Z until the next change). `read`
 returns a copy. Foreign file settings stay inert in the model worker; never
 copy them into an active namespace based on the generator string.
+
+#### Project and plate process settings
+
+`plans.process(plate)` returns separate copies of the explicit Global and
+plate values for the plate's exact selection. It returns nothing until a
+selection is made. New plates inherit as soon as they select the same
+combination. A different build, target, profile set or filament count has
+its own namespace. Switching back restores the previous one. The project
+never selects an engine or translates a native setting by matching its name.
+
+Pass the trusted `describeLocal` result as `target` to
+`plans.stageProcess({ plate, target, scope, key, value })`. Choose `global`
+or `plate`. The anchor plate must still have that exact selection and the
+value must fit the declared process field. Use `null` to remove an override,
+not to copy the current parent value. Drop the returned function to cancel;
+calling it commits one undo step only while the document is writable and
+unchanged. The SDK still checks dependencies and resolves native defaults
+and preset chains during validation. Neither an edit nor a saved setting
+authorizes execution.
+
+Store `globalProcess` once in the document, keyed by `selectionKey`, not on
+every plate. The editable manifest and draft accept up to 256 nonempty
+namespaces and 1 MiB of UTF-8 JSON in total. Omit the field when empty.
+`read().overrides` and `configure` deal only in explicit plate and local
+data. Merge Global under the plate's process values only for `prepare`;
+leave object and leaf overrides sparse. Changing Global expires results
+only for plates inheriting that key in that namespace. Explicitly setting
+a plate to its Global value pins it for future changes without changing
+today's SDK input. A printer report alone is not a document edit.
 
 `prepare` requests one [snapshot](../../apps/slicer/web/src/open/plate-snapshot.ts),
 not the server upload format or the viewport buffers. `iN` refers to source

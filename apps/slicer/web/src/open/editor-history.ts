@@ -1,8 +1,9 @@
 import type { PhysicalTargetSelection } from "../physical-target/selection";
 import type { EditorPlateId, Plate } from "./editor-document";
+import type { GlobalProcess } from "./editor-plan";
 import { newPlate } from "./editor-plates";
 import { samePart } from "./part-placements";
-import { samePhysicalTarget } from "./physical-target";
+import { readPhysicalTarget, samePhysicalTarget } from "./physical-target";
 
 export interface PlateChange {
   readonly after: readonly Plate[];
@@ -12,6 +13,30 @@ export interface PlateChange {
 export interface EditorState {
   readonly plates: readonly Plate[];
   readonly physicalTarget: PhysicalTargetSelection | null;
+  readonly globalProcess: GlobalProcess;
+}
+
+export interface DocumentSnapshot {
+  readonly plates: readonly Plate[];
+  readonly physicalTarget?: PhysicalTargetSelection;
+  readonly globalProcess?: GlobalProcess;
+  readonly nextPlate: number;
+  readonly nextCopy: number;
+}
+
+export function restoredState({ plates, physicalTarget, globalProcess = {} }: DocumentSnapshot): EditorState {
+  return { plates, physicalTarget: readPhysicalTarget(physicalTarget) ?? null, globalProcess };
+}
+
+export function snapshotOf(state: EditorState, nextPlate: number, nextCopy: number): DocumentSnapshot {
+  const { plates, physicalTarget, globalProcess } = state;
+  return structuredClone({
+    nextPlate,
+    nextCopy,
+    plates,
+    ...(physicalTarget && { physicalTarget }),
+    ...(Object.keys(globalProcess).length && { globalProcess }),
+  });
 }
 
 interface Edit {
@@ -20,7 +45,7 @@ interface Edit {
   readonly affected: readonly EditorPlateId[];
 }
 
-export const emptyEditorState: EditorState = { plates: [], physicalTarget: null };
+export const emptyEditorState: EditorState = { plates: [], physicalTarget: null, globalProcess: {} };
 const HISTORY_LIMIT = 100;
 
 /** The opened baseline is independent of bounded Undo and Redo. */
@@ -35,7 +60,7 @@ export class EditorHistory {
 
   open(imported: readonly { readonly number: number; readonly name: string | null }[], saved?: EditorState) {
     this.#original = saved ?? {
-      physicalTarget: null,
+      ...emptyEditorState,
       plates: imported.map(({ number, name }, index) => ({
         ...newPlate(`plate${index + 1}`, name),
         sourceNumber: number,
@@ -62,10 +87,11 @@ export class EditorHistory {
     return { state: direction === "undo" ? change.before : change.after, affected: change.affected };
   }
 
-  hasChanges({ plates, physicalTarget }: EditorState) {
+  hasChanges({ plates, physicalTarget, globalProcess }: EditorState) {
     const original = this.#original;
     return (
       !samePhysicalTarget(physicalTarget, original.physicalTarget) ||
+      !sameGlobals(globalProcess, original.globalProcess) ||
       (plates !== original.plates &&
         (plates.length !== original.plates.length ||
           plates.some((plate, index) => !matchesOriginal(plate, original.plates[index]))))
@@ -97,6 +123,21 @@ export class EditorHistory {
     this.#past.length = 0;
     this.#future.length = 0;
   }
+}
+
+function sameGlobals(a: GlobalProcess, b: GlobalProcess) {
+  if (a === b) return true;
+  return (
+    Object.keys(a).length === Object.keys(b).length &&
+    Object.entries(a).every(([id, values]) => {
+      const other = b[id];
+      return (
+        other &&
+        Object.keys(values).length === Object.keys(other).length &&
+        Object.entries(values).every(([key, value]) => other[key] === value)
+      );
+    })
+  );
 }
 
 function matchesOriginal(

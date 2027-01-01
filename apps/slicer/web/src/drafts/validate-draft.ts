@@ -1,5 +1,6 @@
 import { type Check, isFlag, isGiven, isList, isRecord, optional, readShape } from "@prism3d/shared/cad/shape";
 import { type SavedRevision, sameRevision } from "@prism3d/shared/library";
+import { isGlobalProcess } from "../import/saved-plan";
 import type { DocumentSnapshot } from "../open/editor-document";
 import { selectionKey } from "../open/editor-plan";
 import { fileExtension, MODEL_EXTENSIONS } from "../open/kinds";
@@ -33,6 +34,8 @@ const deviceBytes = (value: unknown): value is number => partIndex(value) && val
 const plateId = (value: unknown): value is string => typeof value === "string" && /^plate[1-9]\d{0,9}$/.test(value);
 const plateName = (value: unknown): value is string => typeof value === "string" && value.length <= 256;
 const ordinal = (value: unknown): value is number => count(value, 0xffffffff);
+const validTarget = optional(isPhysicalTargetSelection);
+const validGlobals = optional(isGlobalProcess);
 
 function libraryRevision(value: unknown): value is SavedRevision {
   return readShape(value, {
@@ -172,13 +175,14 @@ function plate(value: unknown, ref: (value: unknown) => boolean, budget: Budget)
 
 function document(value: unknown, sources: DraftPayload["sources"]): value is DocumentSnapshot {
   if (!isRecord(value)) return false;
-  const { plates, nextPlate, nextCopy, physicalTarget } = value;
+  const { plates, nextPlate, nextCopy, physicalTarget, globalProcess } = value;
   if (
     !isList(plates) ||
     !count(plates.length, MAX_PLATES) ||
     !count(nextPlate, 0xffffffff) ||
     !count(nextCopy, 0xffffffff) ||
-    (physicalTarget !== undefined && !isPhysicalTargetSelection(physicalTarget))
+    !validTarget(physicalTarget) ||
+    !validGlobals(globalProcess)
   )
     return false;
   const sourceIds = new Set([0, ...sources.map(({ id }) => id)]);
