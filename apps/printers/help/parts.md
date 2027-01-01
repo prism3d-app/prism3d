@@ -6,9 +6,20 @@ title: Track printer parts and supplies
 Open **Printers → Parts & supplies** in Workshop or standalone Printers. Signed-in Users and Admins
 can update the shared inventory. You don't need a connected printer, an invoice, or a saved store.
 
+## Find or move a part
+
+**Parts** shows each individual item, even when two parts have the same name. Open a part to see
+where it is, where it has been, and any recorded fit, code, or purchase details. **Holding** means
+the part isn't assigned to a shelf, bin, or printer.
+
+Choose **Move** to record a different place. If you choose an occupied printer position, check
+where the fitted part will go before confirming. It returns to its last recorded shelf or bin, or
+to Holding if none is recorded. A move records what you did; it does not operate the printer.
+To stop using a part, choose **Retire it**. You can still open the retired part and read its history.
+
 ## Add a supply
 
-Choose **Add item** and enter a name and how many are on hand. Track countable supplies such as
+Choose **Supplies**, then **Add item** and enter a name and how many are on hand. Track countable supplies such as
 filters, grease, and fasteners. Choose a unit you can count, such as a tube, pack, or kit.
 Don't count both a pack and its contents. Track spools in Filament, not here.
 

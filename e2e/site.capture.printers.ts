@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { suppliesApi } from "./printers-parts-flow";
+import { openSupplies, suppliesApi } from "./printers-parts-flow";
 
 const api = "/api/printers";
 
@@ -74,7 +74,7 @@ export async function preparePartsCapture(page: Page) {
     expect(added.status()).toBe(201);
   }
 
-  await page.goto("/printers/parts");
+  await openSupplies(page);
   const rows = page.getByRole("region", { name: "Inventory", exact: true });
   for (const { name, on_hand } of supplies) {
     const row = rows.getByRole("button", { name: new RegExp(name) });

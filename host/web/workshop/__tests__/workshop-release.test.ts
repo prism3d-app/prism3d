@@ -149,13 +149,13 @@ test.each([
 test("a verified User opens the Parts & supplies owner without opening the fleet or queue API", async () => {
   const api = fakeApi({
     [permissions]: { body: user },
-    "GET /api/printers/supplies": { body: { items: [], models: [] } },
+    "GET /api/printers/parts": { body: [] },
   });
   await open("/printers/parts");
   const main = within(screen.getByRole("main"));
   const heading = await main.findByRole("heading", { name: "Parts & supplies", level: 1 });
   expect(heading.closest("printers-parts")).not.toBeNull();
-  expect((await main.findByRole("button", { name: "Add item" })).hasAttribute("disabled")).toBe(false);
+  expect(await main.findByRole("heading", { name: "No parts yet" })).not.toBeNull();
   expect(screen.getByRole("link", { name: "Parts & supplies" }).getAttribute("aria-current")).toBe("page");
   expect(api.sent("GET", "/api/production/queue")).toEqual([]);
   expect(api.sent("GET", "/api/printers")).toEqual([]);

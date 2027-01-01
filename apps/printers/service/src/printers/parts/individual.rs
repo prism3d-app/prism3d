@@ -15,14 +15,14 @@ use crate::error::{ApiResult, unread_body};
 use crate::permissions::{Access, Action};
 
 use self::input::{Movement, NewPart, Place};
-use self::store::{Actor, Detail, Part};
+use self::store::{Actor, Detail, ListedPart};
 use super::{Created, PrivateJson, commit, created, private_read, write_actions};
 
 const LIST: &str = "/api/printers/parts";
 const ITEM: &str = "/api/printers/parts/{id}";
 const MOVES: &str = "/api/printers/parts/{id}/moves";
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
+#[derive(Clone, Copy, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(transparent)]
 struct PartId(Uuid);
 
@@ -57,7 +57,7 @@ async fn list(
     State(state): State<AppState>,
     Extension(actor): Extension<Access>,
     headers: HeaderMap,
-) -> ApiResult<PrivateJson<Vec<Part>>> {
+) -> ApiResult<PrivateJson<Vec<ListedPart>>> {
     private_read(&state, &headers, &actor, store::list(&state.pool).await).await
 }
 
@@ -97,12 +97,19 @@ async fn move_part(
 ) -> ApiResult<StatusCode> {
     let movement = body.map_err(unread_body)?.0.validate()?;
     let session = state.current_session(&headers).await?;
-    // Read the source before taking the Host fence, then recheck the same
-    // revision under the part lock. Neither end of a move can escape its grant.
+    // Recheck the source revision under lock. A replaced part can only leave
+    // the authorized destination printer, and its return never fits it elsewhere.
     let source = store::move_source(&state.pool, id, movement.revision).await?;
     let actions = actions(source, &movement.destination);
     let (mut tx, access, _grant) = write_actions(&state, &session, &actions).await?;
-    store::move_part(&mut tx, id, movement, Actor::person(access.profile())).await?;
+    store::move_part(
+        &mut tx,
+        id,
+        source,
+        movement,
+        Actor::person(access.profile()),
+    )
+    .await?;
     commit(tx).await
 }
 
@@ -113,8 +120,8 @@ fn actions(source: Option<PrinterId>, destination: &Place) -> Vec<Action> {
             machine: printer.0.into(),
         });
     }
-    if let Place::Printer { printer_id, .. } = destination
-        && Some(*printer_id) != source
+    if let Some(printer_id) = destination.printer()
+        && Some(printer_id) != source
     {
         actions.push(Action::Assign {
             machine: printer_id.0.into(),

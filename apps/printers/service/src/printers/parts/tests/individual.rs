@@ -8,6 +8,8 @@ use uuid::Uuid;
 use super::Workshop;
 use crate::database::query_pool;
 
+mod replacement;
+
 const LIST: &str = "/parts";
 
 fn holding() -> Value {
@@ -42,7 +44,11 @@ async fn move_part(workshop: &Workshop, id: &str, revision: i32, destination: Va
 }
 
 async fn printer(workshop: &Workshop) -> Uuid {
-    let id = Uuid::from_u128(10001);
+    saved_printer(workshop, 10001).await
+}
+
+async fn saved_printer(workshop: &Workshop, fixture_id: u128) -> Uuid {
+    let id = Uuid::from_u128(fixture_id);
     let insert = Query::insert()
         .into_table("printers")
         .columns(["id", "name", "address", "status"])
@@ -103,7 +109,15 @@ async fn identical_parts_have_separate_records_and_optional_purchase_details() {
     );
     let list = workshop.read_at(LIST).await;
     assert_eq!(list.as_array().unwrap().len(), 2);
-    assert!(list.as_array().unwrap().contains(&saved["part"]));
+    let listed = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == bought)
+        .unwrap();
+    let mut expected = saved["part"].clone();
+    expected["return_shelf"] = json!("Bin A");
+    assert_eq!(*listed, expected);
 }
 
 #[tokio::test]
@@ -182,6 +196,19 @@ async fn a_position_cannot_hold_two_parts_and_can_be_reused_after_retirement() {
     let fitted = json!({"kind":"printer","printer_id":printer,"position":"T0 nozzle"});
     let first = add(&workshop, part("First nozzle", fitted.clone())).await;
     let second = add(&workshop, part("Second nozzle", holding())).await;
+    let installed = detail(&workshop, &first).await;
+    refused(
+        workshop
+            .request_at(
+                Method::POST,
+                LIST,
+                Some(part("Third nozzle", fitted.clone())),
+            )
+            .await,
+        StatusCode::CONFLICT,
+        "part_position_occupied",
+    )
+    .await;
     refused(
         move_part(&workshop, &second, 1, fitted.clone()).await,
         StatusCode::CONFLICT,
@@ -191,6 +218,8 @@ async fn a_position_cannot_hold_two_parts_and_can_be_reused_after_retirement() {
     let unchanged = detail(&workshop, &second).await;
     assert_eq!(unchanged["part"]["place"], holding());
     assert_eq!(unchanged["history"].as_array().unwrap().len(), 1);
+    assert_eq!(detail(&workshop, &first).await, installed);
+    assert_eq!(workshop.read_at(LIST).await.as_array().unwrap().len(), 2);
 
     let retired = json!({"kind":"retired"});
     assert_eq!(

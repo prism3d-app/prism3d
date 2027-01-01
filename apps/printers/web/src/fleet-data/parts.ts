@@ -24,7 +24,7 @@ export async function readParts<T>(
   const response = await request(path);
   if (response.status === 401 || response.status === 403) return { status: "no_access" };
   if (response.status === 404) return { status: "missing" };
-  if (!response.ok) throw new Error("Supplies inventory could not be read.");
+  if (!response.ok) throw new Error("Parts & supplies could not be read.");
   return { status: "ready", data: schema.parse(await response.json()) };
 }
 

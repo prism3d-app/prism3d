@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::ApiResult;
 
 use super::super::input::{Compatibility, Price, invalid, revision, text};
-use super::PrinterId;
+use super::{PartId, PrinterId};
 
 // Display names and workshop locations share the stock editor's text limit.
 const LABEL_CHARS: usize = 160;
@@ -79,11 +79,22 @@ impl NewPart {
 pub(super) struct Movement {
     pub(super) revision: i32,
     pub(super) destination: Place,
+    pub(super) replacement: Option<Replacement>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Replacement {
+    pub(super) id: PartId,
+    pub(super) revision: i32,
 }
 
 impl Movement {
     pub(super) fn validate(mut self) -> ApiResult<Self> {
         revision(self.revision)?;
+        if let Some(replacement) = &self.replacement {
+            revision(replacement.revision)?;
+        }
         self.destination = self.destination.validate()?;
         Ok(self)
     }
@@ -107,6 +118,13 @@ impl Details {
 }
 
 impl Place {
+    pub(super) fn printer(&self) -> Option<PrinterId> {
+        match self {
+            Self::Printer { printer_id, .. } => Some(*printer_id),
+            Self::Holding | Self::Shelf { .. } | Self::Retired => None,
+        }
+    }
+
     fn validate(self) -> ApiResult<Self> {
         Ok(match self {
             Self::Holding | Self::Retired => self,

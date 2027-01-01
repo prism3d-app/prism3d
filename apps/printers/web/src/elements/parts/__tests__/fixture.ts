@@ -5,6 +5,7 @@ import type { Inventory, Item, ItemDetail, Movement } from "../../../fleet-data/
 import { element } from "../parts";
 
 export const listUrl = "/api/printers/supplies";
+export const partsUrl = "/api/printers/parts";
 export const itemUrl = `${listUrl}/nozzle`;
 export const modelChoices = [
   { id: "mk4s", name: "Prusa MK4S" },
@@ -46,7 +47,15 @@ afterEach(() => {
   for (const dispose of cleanup.splice(0)) dispose();
 });
 
-export function mount(fetch: (url: string, init: RequestInit) => Response | Promise<Response>, session = user) {
+type Fetch = (url: string, init: RequestInit) => Response | Promise<Response>;
+
+export function mount(fetch: Fetch, session = user) {
+  const app = mountParts((url, init) => (url === partsUrl ? Response.json([]) : fetch(url, init)), session);
+  void app.node.updateComplete.then(() => fireEvent.click(app.screen.getByRole("button", { name: "Supplies" })));
+  return app;
+}
+
+export function mountParts(fetch: Fetch, session = user) {
   const frame = document.createElement("iframe");
   const settings = Reflect.get(window, "happyDOM").settings;
   const existing = settings.enableIframePageLoading;
