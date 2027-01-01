@@ -34,6 +34,7 @@ pub(crate) struct IdentityFixture {
     pub(crate) denied: AtomicBool,
     pub(crate) admin: AtomicBool,
     pub(crate) verified_session: AtomicBool,
+    profile: Uuid,
     preference_admission: Option<Result<ProfileId, IdentityError>>,
 }
 
@@ -65,12 +66,12 @@ impl Authority for IdentityFixture {
         Box::pin(async {
             let access = if self.admin.load(Ordering::SeqCst) {
                 Access::Admin {
-                    profile: Uuid::nil(),
+                    profile: self.profile,
                     version: 0,
                 }
             } else {
                 Access::User {
-                    profile: Uuid::nil(),
+                    profile: self.profile,
                     version: 0,
                     printer_ids: Some(vec![]),
                 }
@@ -85,7 +86,7 @@ impl Authority for IdentityFixture {
                 self.verified_session.load(Ordering::SeqCst) || self.preference_admission.is_some();
             Ok((verified && !self.denied.load(Ordering::SeqCst)).then(|| {
                 let (issuer, _) = bind_caller_audience();
-                (issuer.issue(()), Uuid::nil().into())
+                (issuer.issue(()), self.profile.into())
             }))
         })
     }
@@ -121,12 +122,19 @@ impl Authority for IdentityFixture {
 }
 
 impl IdentityFixture {
+    pub(crate) fn for_profile(profile: Uuid) -> Self {
+        Self {
+            profile,
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn caller(self: &Arc<Self>) -> SessionCaller {
         let (issuer, _) = bind_caller_audience();
         SessionCaller {
             authority: self.clone(),
             caller: issuer.issue(()),
-            profile_id: Uuid::nil().into(),
+            profile_id: self.profile.into(),
         }
     }
 }
@@ -286,6 +294,7 @@ async fn machines_migrate_twice_without_host_or_production_schema() {
             "parts inventory",
             "part purchase orders",
             "maintenance part use",
+            "individual parts",
         ]
     );
     let tables: Vec<String> = match &db.pool {
@@ -308,6 +317,12 @@ async fn machines_migrate_twice_without_host_or_production_schema() {
     assert!(tables.iter().any(|name| name == "printer_part_movements"));
     assert!(tables.iter().any(|name| name == "printer_part_orders"));
     assert!(tables.iter().any(|name| name == "printer_part_order_lines"));
+    assert!(tables.iter().any(|name| name == "printer_individual_parts"));
+    assert!(
+        tables
+            .iter()
+            .any(|name| name == "printer_individual_part_moves")
+    );
     assert!(tables.iter().any(|name| name == "power_alert_policy"));
     assert!(tables.iter().any(|name| name == "power_alert_outbox"));
     assert!(!tables.iter().any(|name| matches!(

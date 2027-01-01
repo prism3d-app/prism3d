@@ -1,4 +1,5 @@
 //! Shared workshop stock. Nothing here depends on a connected printer or store.
+mod individual;
 mod input;
 mod invoice;
 mod store;
@@ -15,9 +16,10 @@ use uuid::Uuid;
 use crate::app::AppState;
 use crate::database::Transaction;
 use crate::error::{ApiError, ApiResult, internal, unread_body};
-use crate::permissions::{Access, Action, GrantHold};
+use crate::permissions::{Access, Action, GrantHold, SessionCaller};
 
 use self::input::{Adjustment, NewItem, Revision};
+pub(super) use individual::has_fitted;
 pub(super) use store::maintenance::{PartUse, record_use, restore_use};
 
 const LIST: &str = "/api/printers/parts";
@@ -29,12 +31,14 @@ pub(super) fn routes() -> Router<AppState> {
         .route(LIST, get(list).post(add))
         .route(ITEM, get(detail).put(edit))
         .route(STOCK, post(adjust))
+        .merge(individual::routes())
         .layer(DefaultBodyLimit::max(16 * 1024))
         .merge(invoice::routes())
 }
 
 pub(super) fn user_route(method: &Method, route: &str) -> bool {
     invoice::user_route(method, route)
+        || individual::user_route(method, route)
         || matches!(
             (method, route),
             (&Method::GET | &Method::HEAD | &Method::POST, LIST)
@@ -137,10 +141,19 @@ async fn write(
     state: &AppState,
     headers: &HeaderMap,
 ) -> ApiResult<(Transaction<'static>, Uuid, GrantHold)> {
-    let (access, grant) = state
-        .current_session(headers)
-        .await?
-        .hold(Action::MaintainInventory)
+    let session = state.current_session(headers).await?;
+    let (tx, access, grant) = write_actions(state, &session, &[Action::MaintainInventory]).await?;
+    Ok((tx, access.profile().into(), grant))
+}
+
+async fn write_actions(
+    state: &AppState,
+    session: &SessionCaller,
+    actions: &[Action],
+) -> ApiResult<(Transaction<'static>, Access, GrantHold)> {
+    let (access, grant) = session
+        .authority
+        .hold(&session.caller, actions)
         .await
         .map_err(internal("authorize printer inventory change"))?
         .ok_or(ApiError::Status(StatusCode::FORBIDDEN))?;
@@ -149,7 +162,7 @@ async fn write(
         .begin_read_committed()
         .await
         .map_err(internal("begin printer inventory change"))?;
-    Ok((tx, access.profile().into(), grant))
+    Ok((tx, access, grant))
 }
 
 async fn commit(tx: Transaction<'_>) -> ApiResult<StatusCode> {

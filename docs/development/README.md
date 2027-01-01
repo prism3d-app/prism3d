@@ -14,6 +14,7 @@ Start from [`prism3d-app/prism3d` `main`](https://github.com/prism3d-app/prism3d
 For release-specific behavior, start with [workshop permissions](#workshop-permissions),
 the [Production queue](production-queue.md), or [About and release checks](#about-build-metadata).
 The [bundled extension contract](browser-extensions.md) covers approval, pins and offline verification.
+The [individual printer parts store](printer-parts.md) keeps fitted positions, move history and stock permissions.
 
 ## Check whether a story is ready
 

@@ -293,6 +293,7 @@ pub(super) struct CameraSource {
 pub enum Removed {
     Yes,
     Missing,
+    FittedParts,
 }
 
 /// Removes a printer. Its jobs stay, unlinked, keeping the printer's name; one still open ends.
@@ -310,6 +311,9 @@ pub async fn remove(mut tx: Transaction<'_>, id: Uuid) -> Result<Removed, sqlx::
     if current.is_none() {
         return Ok(Removed::Missing);
     }
+    if super::parts::has_fitted(&mut tx, id).await? {
+        return Ok(Removed::FittedParts);
+    }
     super::materials::retire(&mut tx, id).await?;
     super::job_records::close_removed(&mut tx, id).await?;
     let delete = Query::delete()
@@ -323,6 +327,22 @@ pub async fn remove(mut tx: Transaction<'_>, id: Uuid) -> Result<Removed, sqlx::
     }
     tx.commit().await?;
     Ok(Removed::Yes)
+}
+
+pub(super) async fn lock_part_destination(
+    tx: &mut Transaction<'_>,
+    id: Uuid,
+) -> sqlx::Result<bool> {
+    let mut printer = Query::select()
+        .expr(1)
+        .from(PRINTERS)
+        .and_where(Expr::col("id").eq(id))
+        .and_where(Expr::col("address").is_not_null())
+        .take();
+    // Do not race removal between verifying the printer and fitting a part.
+    lock(&mut printer, tx.engine(), LockType::KeyShare);
+    let found: Option<i32> = query_tx!(tx, printer, query_scalar_with, fetch_optional)?;
+    Ok(found.is_some())
 }
 
 /// Says the plate is clear after a job that ended: finished, stopped, or failed. `false` when the

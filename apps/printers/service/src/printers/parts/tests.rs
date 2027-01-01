@@ -8,10 +8,11 @@ use crate::Equipment;
 use crate::startup_tests::{IdentityFixture, listener, test_runtime};
 use crate::test_database::Database;
 
+mod individual;
 mod invoice;
 
 struct Workshop {
-    _db: Database,
+    _db: Arc<Database>,
     client: Client,
     address: String,
     identity: Arc<IdentityFixture>,
@@ -26,9 +27,17 @@ impl Drop for Workshop {
 
 impl Workshop {
     async fn empty() -> Self {
-        let db = Database::new().await;
-        let identity = Arc::new(IdentityFixture::default());
+        Self::start(Arc::new(Database::new().await), Uuid::nil()).await
+    }
+
+    async fn as_profile(&self, profile: Uuid) -> Self {
+        Self::start(self._db.clone(), profile).await
+    }
+
+    async fn start(db: Arc<Database>, profile: Uuid) -> Self {
+        let identity = IdentityFixture::for_profile(profile);
         identity.verified_session.store(true, Ordering::SeqCst);
+        let identity = Arc::new(identity);
         let catalog = tempfile::tempdir().unwrap();
         let equipment = Equipment::configured(catalog.path(), "off").unwrap();
         let runtime = test_runtime(&db.pool, identity.clone(), equipment).await;
