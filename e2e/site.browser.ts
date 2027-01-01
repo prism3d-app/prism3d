@@ -60,9 +60,10 @@ for (const [width, jobColumns, appColumns, capture] of [
     await expect(main.locator("#prism3d")).toHaveCSS("border-top-style", beta ? "solid" : "dashed");
     await expect(main.locator("#prism3d #production .coming-soon")).toBeVisible();
     await expect(main.locator("#slice .screen, #model .screen")).toHaveCount(0);
-    await expect(main.locator("#slice .coming-soon, #model .coming-soon")).toHaveCount(2);
+    await expect(main.locator("#slice .coming-soon, #model .coming-soon")).toHaveCount(beta ? 0 : 2);
+    await expect(main.locator("#projects .coming-soon")).toBeVisible();
     const markers = main.locator(".coming-soon");
-    await expect(markers).toHaveCount(publishedGuides ? 5 : beta ? 4 : 10);
+    await expect(markers).toHaveCount(beta ? 3 : 10);
     for (const marker of await markers.all()) await expect(marker).toBeVisible();
     for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme });

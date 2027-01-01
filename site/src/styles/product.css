@@ -183,9 +183,13 @@
 
 .models {
   display: inline-block;
+  font: var(--type-body-strong);
+}
+
+.models,
+.jobs p a {
   text-decoration: underline;
   text-underline-offset: 0.125rem;
-  font: var(--type-body-strong);
 }
 
 .points {

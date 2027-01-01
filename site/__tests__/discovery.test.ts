@@ -68,6 +68,8 @@ test("the first workshop guide connects setup, each app and backup without publi
     "/docs/printers/connect/",
     "/docs/filament/add-spool/",
     "/docs/projects/import/",
+    "/docs/cad/start-design/",
+    "/docs/slicer/open-model/",
     "/docs/printers/monitor/",
     "/docs/help/backups/",
   ]);
