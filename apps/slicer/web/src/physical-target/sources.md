@@ -41,11 +41,22 @@ Workspace consume the committed file without ORAS or Python.
   from names, prose, common interfaces, advertised sizes, or stock parts.
   Omitted parts are not necessarily incompatible.
 - A plate is presented as the published product and uses the part ID, with
-  `:variant` for distinct part variants. A nozzle uses that same part key plus
-  its diameter in integer microns, material and flow. The tuple identifies the
-  option independently of the order in which sizes are published. Diameter
-  comes from a numeric `variants.diameter` fact; options without one are
-  omitted. Unpublished material and flow are `null`, not assumed defaults.
+  `:variant` for distinct part variants. Its cosmetic `finish` comes from the
+  pinned release's `sides.a.surface` and `sides.b.surface` facts, resolved by
+  ID to `hardware_terms` in the `surfaces` vocabulary and read from `term.finish`.
+  The [pinned plate schema][plate-schema] shares side facts across plate sizes;
+  a variant fact for the same field overrides its product fact, even if the
+  variant fact is unresolved. The picker selects a product, not a side: side A
+  and, if documented, side B must resolve to the same `smooth` or `textured`
+  finish. Missing, conditional, unsupported (such as `satin`), or mixed finishes
+  yield `null` for a neutral rendering.
+  This hint drives only procedural appearance, not fit or slicing behavior.
+  No finish is inferred from product or side labels, patterns, or IDs.
+- A nozzle uses the part key plus its diameter in integer microns, material and
+  flow. The tuple identifies the option independently of the order in which
+  sizes are published. Diameter comes from a numeric `variants.diameter` fact;
+  options without one are omitted. Unpublished material and flow are `null`,
+  not assumed defaults.
 
 ## Editor reference: Snapmaker U1
 
@@ -66,6 +77,7 @@ envelope from imported bed dimensions or the preview grid. A different engine
 target with no assigned geometry gets an unknown fit, not the U1 reference as a
 substitute.
 
+[plate-schema]: https://github.com/prism3d-app/prism3d-hardware-catalog/blob/4b85a9ddae5db055bcda43ac56b0e7557ce33558/schema/plate.schema.json
 [u1-profile]: https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/resources/profiles/Snapmaker/machine/Snapmaker%20U1%20%280.4%20nozzle%29.json
 [u1-base]: https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/resources/profiles/Snapmaker/machine/fdm_toolchanger.json
 [u1-proof]: ../../../service/src/orca/u1_reference.rs

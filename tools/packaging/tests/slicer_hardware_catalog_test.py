@@ -23,6 +23,9 @@ SCHEMA = """
         hardware_id TEXT, variant TEXT, printer_id TEXT, level TEXT, condition TEXT,
         PRIMARY KEY(hardware_id, variant, printer_id)
     );
+    CREATE TABLE hardware_terms (
+        vocabulary TEXT, id TEXT, name TEXT, term TEXT, PRIMARY KEY(vocabulary, id)
+    );
 """
 
 
@@ -68,9 +71,12 @@ class ProjectSlicerCatalog(unittest.TestCase):
                 ('nozzle', '', 'variants.diameter', 0, 0.4, 'mm');
         """)
         models = self.models()
-        self.assertEqual(models["model-a"]["surfaces"], [{"id": "plate:narrow", "name": "Fictional plate (Narrow)"}])
         self.assertEqual(
-            models["model-b"]["surfaces"], [{"id": "plate:wide", "name": "Fictional plate (Model A or Model B)"}]
+            models["model-a"]["surfaces"], [{"id": "plate:narrow", "name": "Fictional plate (Narrow)", "finish": None}]
+        )
+        self.assertEqual(
+            models["model-b"]["surfaces"],
+            [{"id": "plate:wide", "name": "Fictional plate (Model A or Model B)", "finish": None}],
         )
         self.assertEqual(models["model-a"]["nozzles"], [])
 
@@ -141,6 +147,89 @@ class ProjectSlicerCatalog(unittest.TestCase):
         )
         self.db.execute("DELETE FROM hardware_values WHERE field = 'volume.keep_outs.0.y' AND item = 2")
         self.assertIsNone(self.models()["model-a"]["volume"])
+
+
+class ProjectSurfaceFinish(unittest.TestCase):
+    def setUp(self) -> None:
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        self.db.executescript(SCHEMA)
+        self.db.executescript("""
+            INSERT INTO hardware (id, kind, name) VALUES
+                ('model', 'printer', 'Model'), ('plate', 'plate', 'Smooth printing plate');
+            INSERT INTO hardware_fit VALUES ('plate', '', 'model', 'drop-in', NULL);
+            INSERT INTO hardware_terms VALUES
+                ('surfaces', 'film', 'Smooth finish', '{"finish":"textured"}'),
+                ('surfaces', 'steel', 'Textured finish', '{"finish":"smooth"}'),
+                ('surfaces', 'unsupported', 'Unsupported finish', '{"finish":"satin"}'),
+                ('surfaces', 'unspecified', 'Unspecified finish', '{"description":"Smooth"}'),
+                ('plate-formats', 'not-a-surface', 'Smooth finish', '{"finish":"smooth"}');
+        """)
+
+    def finishes(self) -> dict[str, str | None]:
+        (model,) = catalog.project(self.db)
+        return {plate["id"]: plate["finish"] for plate in model["surfaces"]}
+
+    def test_finish_uses_the_surface_vocabulary_not_product_or_side_labels(self) -> None:
+        self.db.executescript("""
+            INSERT INTO hardware_values (hardware_id, variant, field, item, text) VALUES
+                ('plate', '', 'sides.a.label', 0, 'Smooth finish');
+        """)
+        self.assertEqual(self.finishes(), {"plate": None})
+        self.db.executescript("""
+            INSERT INTO hardware_values (hardware_id, variant, field, item, text) VALUES
+                ('plate', '', 'sides.a.surface', 0, 'film');
+        """)
+        self.assertEqual(self.finishes(), {"plate": "textured"})
+
+    def test_variant_inherits_each_side_without_overriding_other_sizes(self) -> None:
+        self.db.executescript("""
+            INSERT INTO hardware_fit VALUES
+                ('plate', 'large', 'model', 'drop-in', NULL),
+                ('plate', 'small', 'model', 'drop-in', NULL);
+            INSERT INTO hardware_values (hardware_id, variant, field, item, text) VALUES
+                ('plate', '', 'sides.a.surface', 0, 'steel'),
+                ('plate', '', 'sides.b.surface', 0, 'steel'),
+                ('plate', 'large', 'sides.a.surface', 0, 'film');
+        """)
+        self.assertEqual(self.finishes(), {"plate": "smooth", "plate:large": None, "plate:small": "smooth"})
+        self.db.executescript("""
+            INSERT INTO hardware_values (hardware_id, variant, field, item, text) VALUES
+                ('plate', 'large', 'sides.b.surface', 0, 'film');
+        """)
+        self.assertEqual(self.finishes(), {"plate": "smooth", "plate:large": "textured", "plate:small": "smooth"})
+
+    def test_unresolved_variant_side_does_not_fall_back_to_a_known_product_side(self) -> None:
+        self.db.executescript("""
+            INSERT INTO hardware_fit VALUES ('plate', 'large', 'model', 'drop-in', NULL);
+            INSERT INTO hardware_values (hardware_id, variant, field, item, text, conditions) VALUES
+                ('plate', '', 'sides.a.surface', 0, 'steel', NULL),
+                ('plate', 'large', 'sides.a.surface', 0, 'steel', 'Only when modified');
+        """)
+        self.assertEqual(self.finishes(), {"plate": "smooth", "plate:large": None})
+
+    def test_a_second_side_without_a_supported_unconditional_finish_keeps_the_product_neutral(self) -> None:
+        self.db.executescript("""
+            INSERT INTO hardware_values (hardware_id, variant, field, item, text) VALUES
+                ('plate', '', 'sides.a.surface', 0, 'steel'),
+                ('plate', '', 'sides.b.label', 0, 'Smooth finish');
+        """)
+        self.assertEqual(self.finishes(), {"plate": None})
+        for term in ("unsupported", "unspecified", "not-a-surface", "unknown"):
+            with self.subTest(term=term):
+                self.db.execute(
+                    """INSERT OR REPLACE INTO hardware_values (hardware_id, variant, field, item, text)
+                       VALUES ('plate', '', 'sides.b.surface', 0, ?)""",
+                    (term,),
+                )
+                self.assertEqual(self.finishes(), {"plate": None})
+
+    def test_a_second_side_alone_cannot_set_the_product_finish(self) -> None:
+        self.db.executescript("""
+            INSERT INTO hardware_values (hardware_id, variant, field, item, text) VALUES
+                ('plate', '', 'sides.b.surface', 0, 'steel');
+        """)
+        self.assertEqual(self.finishes(), {"plate": None})
 
 
 def encode(data: object) -> bytes:

@@ -121,39 +121,48 @@
       "surfaces": [
         {
           "id": "biqu-pyrogrip",
-          "name": "PyroGrip"
+          "name": "PyroGrip",
+          "finish": "textured"
         },
         {
           "id": "darkmoon-cfx:h2c",
-          "name": "CFX Carbon Fiber (320mm (H2C/A2L))"
+          "name": "CFX Carbon Fiber (320mm (H2C/A2L))",
+          "finish": "smooth"
         },
         {
           "id": "darkmoon-g10:h2c",
-          "name": "G10 Garolite (320mm (H2C/A2L))"
+          "name": "G10 Garolite (320mm (H2C/A2L))",
+          "finish": "smooth"
         },
         {
           "id": "darkmoon-ice:h2c",
-          "name": "ICE (320mm (H2C/A2L))"
+          "name": "ICE (320mm (H2C/A2L))",
+          "finish": "textured"
         },
         {
           "id": "darkmoon-lux:h2c",
-          "name": "LUX (320mm (H2C/A2L))"
+          "name": "LUX (320mm (H2C/A2L))",
+          "finish": "smooth"
         },
         {
           "id": "darkmoon-satin:h2c",
-          "name": "Satin (320mm (H2C/A2L))"
+          "name": "Satin (320mm (H2C/A2L))",
+          "finish": null
         },
         {
           "id": "wham-bam-carbon-fiber:h2c",
-          "name": "Flexi Plate with Carbon Fiber (Bambu Lab A2L / H2C - 335 x 325)"
+          "name": "Flexi Plate with Carbon Fiber (Bambu Lab A2L / H2C - 335 x 325)",
+          "finish": "smooth"
         },
         {
           "id": "wham-bam-pex:h2c",
-          "name": "Flexi Plate with PEX (Bambu Lab A2L / H2C - 335 x 325)"
+          "name": "Flexi Plate with PEX (Bambu Lab A2L / H2C - 335 x 325)",
+          "finish": "smooth"
         },
         {
           "id": "wham-bam-textured-ultem-pei:h2c",
-          "name": "Flexi Plate with Textured ULTEM PEI (Bambu Lab A2L / H2C - 335 x 325)"
+          "name": "Flexi Plate with Textured ULTEM PEI (Bambu Lab A2L / H2C - 335 x 325)",
+          "finish": "textured"
         }
       ],
       "nozzles": [
@@ -257,43 +266,53 @@
       "surfaces": [
         {
           "id": "biqu-cryogrip-pro-glacier:h2c",
-          "name": "CryoGrip Pro Glacier (H2C/A2L)"
+          "name": "CryoGrip Pro Glacier (H2C/A2L)",
+          "finish": "smooth"
         },
         {
           "id": "biqu-pyrogrip:h2c",
-          "name": "PyroGrip (H2C)"
+          "name": "PyroGrip (H2C)",
+          "finish": "textured"
         },
         {
           "id": "darkmoon-cfx:h2c",
-          "name": "CFX Carbon Fiber (320mm (H2C/A2L))"
+          "name": "CFX Carbon Fiber (320mm (H2C/A2L))",
+          "finish": "smooth"
         },
         {
           "id": "darkmoon-g10:h2c",
-          "name": "G10 Garolite (320mm (H2C/A2L))"
+          "name": "G10 Garolite (320mm (H2C/A2L))",
+          "finish": "smooth"
         },
         {
           "id": "darkmoon-ice:h2c",
-          "name": "ICE (320mm (H2C/A2L))"
+          "name": "ICE (320mm (H2C/A2L))",
+          "finish": "textured"
         },
         {
           "id": "darkmoon-lux:h2c",
-          "name": "LUX (320mm (H2C/A2L))"
+          "name": "LUX (320mm (H2C/A2L))",
+          "finish": "smooth"
         },
         {
           "id": "darkmoon-satin:h2c",
-          "name": "Satin (320mm (H2C/A2L))"
+          "name": "Satin (320mm (H2C/A2L))",
+          "finish": null
         },
         {
           "id": "wham-bam-carbon-fiber:h2c",
-          "name": "Flexi Plate with Carbon Fiber (Bambu Lab A2L / H2C - 335 x 325)"
+          "name": "Flexi Plate with Carbon Fiber (Bambu Lab A2L / H2C - 335 x 325)",
+          "finish": "smooth"
         },
         {
           "id": "wham-bam-pex:h2c",
-          "name": "Flexi Plate with PEX (Bambu Lab A2L / H2C - 335 x 325)"
+          "name": "Flexi Plate with PEX (Bambu Lab A2L / H2C - 335 x 325)",
+          "finish": "smooth"
         },
         {
           "id": "wham-bam-textured-ultem-pei:h2c",
-          "name": "Flexi Plate with Textured ULTEM PEI (Bambu Lab A2L / H2C - 335 x 325)"
+          "name": "Flexi Plate with Textured ULTEM PEI (Bambu Lab A2L / H2C - 335 x 325)",
+          "finish": "textured"
         }
       ],
       "nozzles": [
@@ -369,43 +388,53 @@
       "surfaces": [
         {
           "id": "biqu-cryogrip-pro-glacier:h2d",
-          "name": "CryoGrip Pro Glacier (H2D)"
+          "name": "CryoGrip Pro Glacier (H2D)",
+          "finish": "smooth"
         },
         {
           "id": "biqu-pyrogrip:h2d",
-          "name": "PyroGrip (H2D/H2S)"
+          "name": "PyroGrip (H2D/H2S)",
+          "finish": "textured"
         },
         {
           "id": "darkmoon-cfx:h2d",
-          "name": "CFX Carbon Fiber (350mm (H2D/H2S))"
+          "name": "CFX Carbon Fiber (350mm (H2D/H2S))",
+          "finish": "smooth"
         },
         {
           "id": "darkmoon-g10:h2d",
-          "name": "G10 Garolite (350mm (H2D/H2S))"
+          "name": "G10 Garolite (350mm (H2D/H2S))",
+          "finish": "smooth"
         },
         {
           "id": "darkmoon-ice:h2d",
-          "name": "ICE (350mm (H2D/H2S))"
+          "name": "ICE (350mm (H2D/H2S))",
+          "finish": "textured"
         },
         {
           "id": "darkmoon-lux:h2d",
-          "name": "LUX (350mm (H2D/H2S))"
+          "name": "LUX (350mm (H2D/H2S))",
+          "finish": "smooth"
         },
         {
           "id": "darkmoon-satin:h2d",
-          "name": "Satin (350mm (H2D/H2S))"
+          "name": "Satin (350mm (H2D/H2S))",
+          "finish": null
         },
         {
           "id": "wham-bam-carbon-fiber:h2d",
-          "name": "Flexi Plate with Carbon Fiber (Bambu Lab H2D / H2D PRO / H2S - 355 x 325)"
+          "name": "Flexi Plate with Carbon Fiber (Bambu Lab H2D / H2D PRO / H2S - 355 x 325)",
+          "finish": "smooth"
         },
         {
           "id": "wham-bam-pex:h2d",
-          "name": "Flexi Plate with PEX (Bambu Lab H2D / H2D PRO / H2S - 355 x 325)"
+          "name": "Flexi Plate with PEX (Bambu Lab H2D / H2D PRO / H2S - 355 x 325)",
+          "finish": "smooth"
         },
         {
           "id": "wham-bam-textured-ultem-pei:h2d",
-          "name": "Flexi Plate with Textured ULTEM PEI (Bambu Lab H2D / H2D PRO / H2S - 355 x 325)"
+          "name": "Flexi Plate with Textured ULTEM PEI (Bambu Lab H2D / H2D PRO / H2S - 355 x 325)",
+          "finish": "textured"
         }
       ],
       "nozzles": [
@@ -552,39 +581,48 @@
       "surfaces": [
         {
           "id": "biqu-pyrogrip:h2d",
-          "name": "PyroGrip (H2D/H2S)"
+          "name": "PyroGrip (H2D/H2S)",
+          "finish": "textured"
         },
         {
           "id": "darkmoon-cfx:h2d",
-          "name": "CFX Carbon Fiber (350mm (H2D/H2S))"
+          "name": "CFX Carbon Fiber (350mm (H2D/H2S))",
+          "finish": "smooth"
         },
         {
           "id": "darkmoon-g10:h2d",
-          "name": "G10 Garolite (350mm (H2D/H2S))"
+          "name": "G10 Garolite (350mm (H2D/H2S))",
+          "finish": "smooth"
         },
         {
           "id": "darkmoon-ice:h2d",
-          "name": "ICE (350mm (H2D/H2S))"
+          "name": "ICE (350mm (H2D/H2S))",
+          "finish": "textured"
         },
         {
           "id": "darkmoon-lux:h2d",
-          "name": "LUX (350mm (H2D/H2S))"
+          "name": "LUX (350mm (H2D/H2S))",
+          "finish": "smooth"
         },
         {
           "id": "darkmoon-satin:h2d",
-          "name": "Satin (350mm (H2D/H2S))"
+          "name": "Satin (350mm (H2D/H2S))",
+          "finish": null
         },
         {
           "id": "wham-bam-carbon-fiber:h2d",
-          "name": "Flexi Plate with Carbon Fiber (Bambu Lab H2D / H2D PRO / H2S - 355 x 325)"
+          "name": "Flexi Plate with Carbon Fiber (Bambu Lab H2D / H2D PRO / H2S - 355 x 325)",
+          "finish": "smooth"
         },
         {
           "id": "wham-bam-pex:h2d",
-          "name": "Flexi Plate with PEX (Bambu Lab H2D / H2D PRO / H2S - 355 x 325)"
+          "name": "Flexi Plate with PEX (Bambu Lab H2D / H2D PRO / H2S - 355 x 325)",
+          "finish": "smooth"
         },
         {
           "id": "wham-bam-textured-ultem-pei:h2d",
-          "name": "Flexi Plate with Textured ULTEM PEI (Bambu Lab H2D / H2D PRO / H2S - 355 x 325)"
+          "name": "Flexi Plate with Textured ULTEM PEI (Bambu Lab H2D / H2D PRO / H2S - 355 x 325)",
+          "finish": "textured"
         }
       ],
       "nozzles": [
@@ -660,7 +698,8 @@
       "surfaces": [
         {
           "id": "biqu-pyrogrip:h3c",
-          "name": "PyroGrip (H3C)"
+          "name": "PyroGrip (H3C)",
+          "finish": "textured"
         }
       ],
       "nozzles": [],
@@ -693,7 +732,8 @@
       "surfaces": [
         {
           "id": "biqu-pyrogrip:256",
-          "name": "PyroGrip (A1/P1P/P1S/X1C/X1E/X2D)"
+          "name": "PyroGrip (A1/P1P/P1S/X1C/X1E/X2D)",
+          "finish": "textured"
         }
       ],
       "nozzles": [
@@ -741,7 +781,8 @@
       "surfaces": [
         {
           "id": "biqu-cryogrip-pro-glacier:256",
-          "name": "CryoGrip Pro Glacier (P1P/P1S/P2S/X1C/X1E/A1/X2D)"
+          "name": "CryoGrip Pro Glacier (P1P/P1S/P2S/X1C/X1E/A1/X2D)",
+          "finish": "smooth"
         }
       ],
       "nozzles": [
@@ -931,7 +972,8 @@
       "surfaces": [
         {
           "id": "biqu-pyrogrip:256",
-          "name": "PyroGrip (A1/P1P/P1S/X1C/X1E/X2D)"
+          "name": "PyroGrip (A1/P1P/P1S/X1C/X1E/X2D)",
+          "finish": "textured"
         }
       ],
       "nozzles": [
@@ -1063,7 +1105,8 @@
       "surfaces": [
         {
           "id": "biqu-pyrogrip:creator-5",
-          "name": "PyroGrip (Creator 5/Creator 5 Pro)"
+          "name": "PyroGrip (Creator 5/Creator 5 Pro)",
+          "finish": "textured"
         }
       ],
       "nozzles": [],
@@ -1075,19 +1118,23 @@
       "surfaces": [
         {
           "id": "prusa-pa-nylon-sheet:core-one-l",
-          "name": "Special PA Nylon Powder-coated Print Sheet (CORE One L)"
+          "name": "Special PA Nylon Powder-coated Print Sheet (CORE One L)",
+          "finish": null
         },
         {
           "id": "prusa-satin-pei-sheet:core-one-l",
-          "name": "Satin Powder-coated Print Sheet (CORE One L)"
+          "name": "Satin Powder-coated Print Sheet (CORE One L)",
+          "finish": null
         },
         {
           "id": "prusa-smooth-pei-sheet:core-one-l",
-          "name": "Smooth PEI Print Sheet (CORE One L)"
+          "name": "Smooth PEI Print Sheet (CORE One L)",
+          "finish": "smooth"
         },
         {
           "id": "prusa-textured-pei-sheet:core-one-l",
-          "name": "Textured Powder-coated Print Sheet (CORE One L)"
+          "name": "Textured Powder-coated Print Sheet (CORE One L)",
+          "finish": "textured"
         }
       ],
       "nozzles": [
@@ -1247,19 +1294,23 @@
       "surfaces": [
         {
           "id": "prusa-pp-sheet:mk52",
-          "name": "PP Powder-coated Print Sheet (CORE One / MK52 (Discontinued))"
+          "name": "PP Powder-coated Print Sheet (CORE One / MK52 (Discontinued))",
+          "finish": null
         },
         {
           "id": "prusa-satin-pei-sheet:mk52",
-          "name": "Satin Powder-coated Print Sheet (CORE One / MK4S / MK3 series)"
+          "name": "Satin Powder-coated Print Sheet (CORE One / MK4S / MK3 series)",
+          "finish": null
         },
         {
           "id": "prusa-smooth-pei-sheet:mk52",
-          "name": "Smooth PEI Print Sheet (CORE One / MK4S / MK3 series)"
+          "name": "Smooth PEI Print Sheet (CORE One / MK4S / MK3 series)",
+          "finish": "smooth"
         },
         {
           "id": "prusa-textured-pei-sheet:mk52",
-          "name": "Textured Powder-coated Print Sheet (CORE One / MK4S / MK3 series)"
+          "name": "Textured Powder-coated Print Sheet (CORE One / MK4S / MK3 series)",
+          "finish": "textured"
         }
       ],
       "nozzles": [
@@ -1412,7 +1463,8 @@
       "surfaces": [
         {
           "id": "prusa-satin-pei-sheet:mk52",
-          "name": "Satin Powder-coated Print Sheet (CORE One / MK4S / MK3 series)"
+          "name": "Satin Powder-coated Print Sheet (CORE One / MK4S / MK3 series)",
+          "finish": null
         }
       ],
       "nozzles": [
@@ -1488,19 +1540,23 @@
       "surfaces": [
         {
           "id": "darkmoon-g10:prusa-mini",
-          "name": "G10 Garolite (180mm (Mini/+))"
+          "name": "G10 Garolite (180mm (Mini/+))",
+          "finish": "smooth"
         },
         {
           "id": "prusa-satin-pei-sheet:mini",
-          "name": "Satin Powder-coated Print Sheet (MINI)"
+          "name": "Satin Powder-coated Print Sheet (MINI)",
+          "finish": null
         },
         {
           "id": "prusa-smooth-pei-sheet:mini",
-          "name": "Smooth PEI Print Sheet (MINI)"
+          "name": "Smooth PEI Print Sheet (MINI)",
+          "finish": "smooth"
         },
         {
           "id": "prusa-textured-pei-sheet:mini",
-          "name": "Textured Powder-coated Print Sheet (MINI)"
+          "name": "Textured Powder-coated Print Sheet (MINI)",
+          "finish": "textured"
         }
       ],
       "nozzles": [
@@ -1660,19 +1716,23 @@
       "surfaces": [
         {
           "id": "prusa-pa-nylon-sheet:mk52",
-          "name": "Special PA Nylon Powder-coated Print Sheet (MK4 / MK3.9 series)"
+          "name": "Special PA Nylon Powder-coated Print Sheet (MK4 / MK3.9 series)",
+          "finish": null
         },
         {
           "id": "prusa-satin-pei-sheet:mk52",
-          "name": "Satin Powder-coated Print Sheet (CORE One / MK4S / MK3 series)"
+          "name": "Satin Powder-coated Print Sheet (CORE One / MK4S / MK3 series)",
+          "finish": null
         },
         {
           "id": "prusa-smooth-pei-sheet:mk52",
-          "name": "Smooth PEI Print Sheet (CORE One / MK4S / MK3 series)"
+          "name": "Smooth PEI Print Sheet (CORE One / MK4S / MK3 series)",
+          "finish": "smooth"
         },
         {
           "id": "prusa-textured-pei-sheet:mk52",
-          "name": "Textured Powder-coated Print Sheet (CORE One / MK4S / MK3 series)"
+          "name": "Textured Powder-coated Print Sheet (CORE One / MK4S / MK3 series)",
+          "finish": "textured"
         }
       ],
       "nozzles": [
@@ -1832,23 +1892,28 @@
       "surfaces": [
         {
           "id": "prusa-pa-nylon-sheet:xl",
-          "name": "Special PA Nylon Powder-coated Print Sheet (XL)"
+          "name": "Special PA Nylon Powder-coated Print Sheet (XL)",
+          "finish": null
         },
         {
           "id": "prusa-pp-sheet:xl",
-          "name": "PP Powder-coated Print Sheet (XL)"
+          "name": "PP Powder-coated Print Sheet (XL)",
+          "finish": null
         },
         {
           "id": "prusa-satin-pei-sheet:xl",
-          "name": "Satin Powder-coated Print Sheet (XL)"
+          "name": "Satin Powder-coated Print Sheet (XL)",
+          "finish": null
         },
         {
           "id": "prusa-smooth-pei-sheet:xl",
-          "name": "Smooth PEI Print Sheet (XL)"
+          "name": "Smooth PEI Print Sheet (XL)",
+          "finish": "smooth"
         },
         {
           "id": "prusa-textured-pei-sheet:xl",
-          "name": "Textured Powder-coated Print Sheet (XL)"
+          "name": "Textured Powder-coated Print Sheet (XL)",
+          "finish": "textured"
         }
       ],
       "nozzles": [
@@ -2029,7 +2094,8 @@
       "surfaces": [
         {
           "id": "darkmoon-g10:q2",
-          "name": "G10 Garolite (270mm (Q2/Q2C))"
+          "name": "G10 Garolite (270mm (Q2/Q2C))",
+          "finish": "smooth"
         }
       ],
       "nozzles": [],
@@ -2041,7 +2107,8 @@
       "surfaces": [
         {
           "id": "darkmoon-g10:q2",
-          "name": "G10 Garolite (270mm (Q2/Q2C))"
+          "name": "G10 Garolite (270mm (Q2/Q2C))",
+          "finish": "smooth"
         }
       ],
       "nozzles": [],
@@ -2103,11 +2170,13 @@
       "surfaces": [
         {
           "id": "snapmaker-artisan-dual-textured-pei-sheet",
-          "name": "Dual Textured PEI Sheet for Snapmaker Artisan"
+          "name": "Dual Textured PEI Sheet for Snapmaker Artisan",
+          "finish": "textured"
         },
         {
           "id": "snapmaker-artisan-textured-smooth-pei-sheet",
-          "name": "Dual Textured and Smooth PEI Sheet for Snapmaker Artisan"
+          "name": "Dual Textured and Smooth PEI Sheet for Snapmaker Artisan",
+          "finish": null
         }
       ],
       "nozzles": [
@@ -2176,7 +2245,8 @@
       "surfaces": [
         {
           "id": "snapmaker-j1-pei-glass-plate",
-          "name": "PEI Glass Plate for Snapmaker J1/J1s"
+          "name": "PEI Glass Plate for Snapmaker J1/J1s",
+          "finish": null
         }
       ],
       "nozzles": [
@@ -2245,35 +2315,43 @@
       "surfaces": [
         {
           "id": "darkmoon-g10:u1",
-          "name": "G10 Garolite (270mm (U1))"
+          "name": "G10 Garolite (270mm (U1))",
+          "finish": "smooth"
         },
         {
           "id": "darkmoon-satin:u1",
-          "name": "Satin (270mm (U1))"
+          "name": "Satin (270mm (U1))",
+          "finish": null
         },
         {
           "id": "snapmaker-u1-graphic-effect-plate",
-          "name": "Graphic Effect Steel Plate for Snapmaker U1"
+          "name": "Graphic Effect Steel Plate for Snapmaker U1",
+          "finish": "textured"
         },
         {
           "id": "snapmaker-u1-smooth-pei-plate",
-          "name": "PEI Steel Plate (Smooth, for Snapmaker U1)"
+          "name": "PEI Steel Plate (Smooth, for Snapmaker U1)",
+          "finish": "smooth"
         },
         {
           "id": "snapmaker-u1-textured-pei-plate",
-          "name": "PEI Steel Plate (Textured, for Snapmaker U1)"
+          "name": "PEI Steel Plate (Textured, for Snapmaker U1)",
+          "finish": "textured"
         },
         {
           "id": "wham-bam-carbon-fiber:u1",
-          "name": "Flexi Plate with Carbon Fiber (Snapmaker U1 - 276 x 274)"
+          "name": "Flexi Plate with Carbon Fiber (Snapmaker U1 - 276 x 274)",
+          "finish": "smooth"
         },
         {
           "id": "wham-bam-pex:u1",
-          "name": "Flexi Plate with PEX (Snapmaker U1 - 276 x 274)"
+          "name": "Flexi Plate with PEX (Snapmaker U1 - 276 x 274)",
+          "finish": "smooth"
         },
         {
           "id": "wham-bam-textured-ultem-pei:u1",
-          "name": "Flexi Plate with Textured ULTEM PEI (Snapmaker U1 - 276 x 274)"
+          "name": "Flexi Plate with Textured ULTEM PEI (Snapmaker U1 - 276 x 274)",
+          "finish": "textured"
         }
       ],
       "nozzles": [

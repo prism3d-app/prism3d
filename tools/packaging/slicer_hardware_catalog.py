@@ -12,7 +12,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TypedDict
+from typing import Literal, TypedDict
 
 from tools.process import ROOT, ToolError, exit_status, run
 
@@ -50,12 +50,19 @@ SOFTWARE.
 """
 
 
-class Surface(TypedDict):
+SurfaceFinish = Literal["smooth", "textured"]
+
+
+class Option(TypedDict):
     id: str
     name: str
 
 
-class Nozzle(Surface):
+class Surface(Option):
+    finish: SurfaceFinish | None
+
+
+class Nozzle(Option):
     diameterMicrons: int
     material: str | None
     flow: str | None
@@ -183,6 +190,26 @@ def text(facts: Facts, field: str, item: int = 0) -> str | None:
     return value.text if value and not value.conditions else None
 
 
+def surface_finishes(database: sqlite3.Connection) -> dict[str, SurfaceFinish]:
+    finishes: dict[str, SurfaceFinish] = {}
+    for term_id, term in database.execute("SELECT id, term FROM hardware_terms WHERE vocabulary = 'surfaces'"):
+        finish: object = json.loads(term).get("finish")
+        if finish == "smooth" or finish == "textured":
+            finishes[term_id] = finish
+    return finishes
+
+
+def surface_finish(facts: Facts, finishes: dict[str, SurfaceFinish]) -> SurfaceFinish | None:
+    side_a = finishes.get(text(facts, "sides.a.surface") or "")
+    # A one-sided plate has only A. If B is documented at all, the product
+    # needs agreement between both sides, even if B has only a label or guidance.
+    if any(field.startswith("sides.b.") for field in facts):
+        side_b = finishes.get(text(facts, "sides.b.surface") or "")
+        if side_b != side_a:
+            return None
+    return side_a
+
+
 def polygon(facts: Facts, field: str) -> list[Point] | None:
     xs, ys = facts.get(f"{field}.x", {}), facts.get(f"{field}.y", {})
     if len(xs) < 3 or xs.keys() != ys.keys():
@@ -242,6 +269,7 @@ def catalog_facts(database: sqlite3.Connection) -> tuple[dict[tuple[str, str], F
         """SELECT hardware_id, variant, field, item, number, number_max, unit, text, conditions
            FROM hardware_values
            WHERE field GLOB 'volume.*'
+              OR field GLOB 'sides.[ab].*'
               OR field IN ('name', 'variants.diameter', 'variants.material', 'variants.flow')"""
     ):
         facts[hardware_id, variant].setdefault(field, {})[item] = Value(*value)
@@ -251,6 +279,7 @@ def catalog_facts(database: sqlite3.Connection) -> tuple[dict[tuple[str, str], F
 
 
 def add_parts(database: sqlite3.Connection, models: dict[str, Model], facts: dict[tuple[str, str], Facts]) -> None:
+    finishes = surface_finishes(database)
     # A model-only picker cannot represent a caveat or a restriction to printer
     # variants/tool positions. Never widen such a fit or infer a new fit from names.
     for part, variant, printer, kind, name in database.execute(
@@ -271,7 +300,16 @@ def add_parts(database: sqlite3.Connection, models: dict[str, Model], facts: dic
         values = facts.get((part, variant), {})
         if kind == "plate":
             label = text(values, "name")
-            models[printer]["surfaces"].append({"id": part_id, "name": f"{name} ({label})" if label else name})
+            # The producer shares plate sides across sizes. An explicit variant
+            # field takes precedence even if it cannot resolve to a known finish.
+            appearance = facts.get((part, ""), {}) | values if variant else values
+            models[printer]["surfaces"].append(
+                {
+                    "id": part_id,
+                    "name": f"{name} ({label})" if label else name,
+                    "finish": surface_finish(appearance, finishes),
+                }
+            )
         else:
             models[printer]["nozzles"].extend(nozzle_options(part_id, name, values))
 
