@@ -12,6 +12,12 @@ PRODUCT_SCREENS = {
     "spools": ("desk", "phone"),
     "cad": ("desk",),
     "slicer": ("desk",),
+    "printer-spool": ("desk",),
+    "maintenance": ("desk",),
+    "parts": ("desk",),
+    "invoice": ("desk",),
+    "places": ("desk",),
+    "library": ("desk",),
 }
 PRODUCT_NAMES = (
     f"{screen}-{size}-{theme}.png"

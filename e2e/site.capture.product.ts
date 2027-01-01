@@ -1,6 +1,8 @@
 import { join } from "node:path";
 import { expect, type Page, type Route } from "@playwright/test";
-import { addSlotPrinter } from "./workshop-spool";
+import { captureDesktopThemes } from "./site.capture.theme";
+import { remainingWeight } from "./spool-reading";
+import { addSlotPrinter, openSlotDetails } from "./workshop-spool";
 
 const VIEWPORTS = {
   desk: { width: 1066, height: 800 },
@@ -142,4 +144,33 @@ export async function captureProduct(page: Page, output: string): Promise<void> 
   } finally {
     await page.unroute(SHELF, serveShelf);
   }
+}
+
+export async function captureLinkedSpool(page: Page, output: string): Promise<void> {
+  const spool = SPOOLS[2];
+  await page.setViewportSize({ width: VIEWPORTS.desk.width, height: 900 });
+  await page.goto("/");
+  const unassigned = await openSlotDetails(page, "Luna");
+  await unassigned.getByRole("button", { name: "Assign a spool…", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: "Assign a spool to External 1" });
+  await picker.getByRole("checkbox", { name: /^Only / }).uncheck();
+  await picker.getByRole("searchbox", { name: "Search your spools" }).fill(spool.color);
+  await picker.getByRole("radio", { name: new RegExp(spool.color) }).check();
+  await picker.getByRole("button", { name: "Assign", exact: true }).click();
+  await expect(picker).toBeHidden();
+  // Open the saved assignment on a fresh visit. Keep the pointer on the
+  // trigger, so moving away from the assignment dialog can't close the popover.
+  await page.reload();
+  const slot = await openSlotDetails(page, "Luna");
+  const open = slot.getByRole("link", { name: "Open spool →", exact: true });
+  await expect(open).toBeVisible();
+  await expect(remainingWeight(slot)).toHaveAttribute("value", String(spool.grams));
+  await expect(slot.getByText(new RegExp(spool.color))).toBeVisible();
+  const href = await open.getAttribute("href");
+  if (!href?.startsWith("/filament/spools/")) throw new Error("Expected a link to the assigned stock spool");
+  // The published shelf capture uses stable sample labels. Omit this roll's
+  // generated code in the detail crop; the name and inventory weight match.
+  await captureDesktopThemes(page, slot, output, "printer-spool", ".filament-spool-code { display: none; }");
+  await page.goto(href);
+  await expect(page.getByRole("heading", { name: spool.color, exact: true })).toBeVisible();
 }

@@ -11,8 +11,9 @@ export default defineConfig(workshop, {
   outputDir: "test-results/screenshots",
   workers: 1,
   forbidOnly: true,
-  timeout: 120_000,
+  timeout: 180_000,
   use: {
+    actionTimeout: 15_000,
     colorScheme: "light",
     locale: "en-US",
     timezoneId: "UTC",

@@ -22,7 +22,7 @@ class Screenshots(unittest.TestCase):
                 for theme in ("light", "dark"):
                     name = f"{screen}-{size}-{theme}.png"
                     self.expected[Path("site/src/assets/product") / name] = Path("product") / name
-        for screen in ("cad", "slicer"):
+        for screen in ("cad", "slicer", "printer-spool", "maintenance", "parts", "invoice", "places", "library"):
             for theme in ("light", "dark"):
                 name = f"{screen}-desk-{theme}.png"
                 self.expected[Path("site/src/assets/product") / name] = Path("product") / name
