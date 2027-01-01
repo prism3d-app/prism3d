@@ -1,19 +1,50 @@
 ---
 import { navigation } from "../catalog.ts";
-import { developerNavigation } from "../developers.ts";
+import { apiNavigation, developerNavigation } from "../developers.ts";
 import Search from "./Search.astro";
 
 interface Props {
   readonly current: string;
   readonly developers: boolean;
+  readonly placement: "desktop" | "phone";
 }
-const { current, developers } = Astro.props;
-const groups = developers ? developerNavigation : navigation;
+const { current, developers, placement } = Astro.props;
+const reference = current.startsWith("/developers/api/");
+const groups = developers ? developerNavigation(current) : navigation;
+const currentGroup = (pages: readonly { href: string }[]) => pages.some(({ href }) => href === current);
+// The phone and desktop HTML coexist. Native details names are document-wide,
+// so keep each instance's exclusive groups independent.
+const apiGroup = `${placement}-api`;
 ---
-<nav aria-label="Documentation" class="sections">
-  <Search scope={developers ? "developers" : "docs"} />
-  {groups.map(({ label, pages }) => (
-    <details open={pages.some(({ href }) => href === current)}>
+<nav aria-label="Documentation" class:list={["sections", { "api-sections": reference }]}>
+  <div class="sections-tools">
+    {developers && (
+      <a class="sections-back" href="/developers/">
+        <span aria-hidden="true">←</span> <span>Back to Developers</span>
+      </a>
+    )}
+    <Search scope={developers ? "developers" : "docs"} />
+  </div>
+  {reference ? apiNavigation.map(({ id, title, groups }) => {
+    const active = groups.some(({ pages }) => currentGroup(pages));
+    return (
+      <details name={apiGroup} open={active} data-current-branch={active || undefined}>
+        <summary class="label" aria-description={active ? "Contains current page" : undefined}>{title}</summary>
+        {groups.map(({ label, pages }) => {
+          const active = currentGroup(pages);
+          return (
+            <details class="api-category" name={`${apiGroup}-${id}`} open={active} data-current-branch={active || undefined}>
+              <summary aria-description={active ? "Contains current page" : undefined}>{label}</summary>
+              {pages.map(({ title, href }) => (
+                <a href={href} aria-current={href === current ? "page" : undefined}>{title}</a>
+              ))}
+            </details>
+          );
+        })}
+      </details>
+    );
+  }) : groups.map(({ label, pages }) => (
+    <details open={currentGroup(pages)}>
       <summary class="label">{label}</summary>
       {pages.map(({ title, href }) => (
         <a href={href} aria-current={href === current ? "page" : undefined}>{title}</a>

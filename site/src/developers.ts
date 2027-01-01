@@ -42,11 +42,26 @@ export const destinations = [
   },
 ];
 
-export const developerNavigation = [
-  { label: "Guides", pages: [authentication, inventory, compatibility, contribute] },
-  { label: "Architecture", pages: [architecture, filamentCatalog] },
-  ...Array.from(
-    Map.groupBy(endpoints, (item) => item.label),
-    ([label, pages]) => ({ label, pages }),
-  ),
-];
+export function developerNavigation(current: string) {
+  if (current.startsWith(authentication.href)) {
+    return [{ label: "Guides", pages: [authentication, inventory, compatibility] }];
+  }
+  if (current.startsWith(architecture.href)) {
+    return [{ label: "Architecture", pages: [architecture, filamentCatalog] }];
+  }
+  return [];
+}
+
+// Contract identity and tag order come from the same operations as the reference pages.
+export const apiNavigation = Array.from(Map.groupBy(endpoints, (entry) => entry.api).values(), (pages) => {
+  const [contract] = pages;
+  if (!contract) throw new Error("Expected a contract with operations");
+  return {
+    id: contract.api,
+    title: contract.apiTitle,
+    groups: Array.from(
+      Map.groupBy(pages, (entry) => entry.tags[0]),
+      ([label, pages]) => ({ label, pages }),
+    ),
+  };
+});

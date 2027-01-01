@@ -1,4 +1,5 @@
 ---
+import "../../../../shared/web/help-article.css";
 import { destinations, endpoint } from "../../developers.ts";
 import Site from "../../layouts/Site.astro";
 ---
@@ -6,7 +7,7 @@ import Site from "../../layouts/Site.astro";
   <main data-pagefind-body data-pagefind-meta="area:Developers" data-pagefind-filter="scope:developers">
     <p class="label">For integrators</p>
     <h1>Build on Prism3D</h1>
-    <p>Connect your tools to a Prism3D installation that includes Filament. The public HTTP contracts are
+    <p class="help-article">Connect your tools to a Prism3D installation that includes Filament. The public HTTP contracts are
       <a href={endpoint("filament", "getToken").href}>Filament v1</a> (<code>/api/filament/v1</code>) and the
       <a href={endpoint("spoolman", "findSpools").href}>Spoolman-compatible API</a> (<code>/spoolman/api/v1</code>).
       Other app endpoints are private, not contracts for integrations.</p>
@@ -42,7 +43,7 @@ import Site from "../../layouts/Site.astro";
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 1.25rem;
   }
-  a {
+  nav > a {
     padding: 1.375rem;
     border: 1px solid var(--line);
     border-radius: 0.875rem;
