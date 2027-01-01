@@ -94,7 +94,7 @@ export class PlateCommands {
     const label = plateLabel(plate.number);
     return this.menus.render(`${label} actions`, id, () => [
       this.menus.item("Rename", () => this.#rename(plate)),
-      ...(fill ? [this.menus.item("Fill the bed…", items ? fill : undefined)] : []),
+      ...(fill ? [this.menus.item("Fill the bed…", fill)] : []),
       this.menus.item("Move up", index > 0 ? () => this.#move(id, -1) : undefined),
       this.menus.item("Move down", index < count - 1 ? () => this.#move(id, 1) : undefined),
       this.menus.item(locked ? "Unlock" : "Lock", () => this.#lock(id, !locked)),
