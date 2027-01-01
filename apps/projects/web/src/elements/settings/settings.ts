@@ -124,7 +124,7 @@ class ProjectsSettings extends LitElement {
         <p>Manage your printer and model site accounts in General.</p>
         ${cardHelp("library-accounts")}
       </header>
-      <a class="link-chip" href=${href} @click=${open}>Manage connected accounts</a>
+      <a class="link link-row" href=${href} @click=${open}>Manage connected accounts</a>
     </section>`;
   }
 

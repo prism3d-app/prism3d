@@ -53,7 +53,7 @@ function directDownload(
       setTimeout(finish, 0);
     }
   };
-  return html`<a class=${finish ? "slicer-page-download-row" : "link-chip"}
+  return html`<a class=${finish ? "slicer-page-download-row" : "link"}
     href=${base + downloadPath(target)} download=${fileName(target)} @click=${guard}>${content}</a>`;
 }
 

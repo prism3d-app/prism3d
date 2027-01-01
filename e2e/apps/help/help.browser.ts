@@ -50,7 +50,9 @@ for (const width of [1356, 390]) {
     await expect(page.getByRole("searchbox")).toHaveCount(width === 390 ? 0 : 1);
     await expect(page.getByRole("navigation", { name: "Help contents" })).toHaveCount(width === 390 ? 0 : 1);
     const back = page.getByRole("link", { name: /General$/ });
-    await expect(back).toHaveCSS("border-radius", "999px");
+    await expect(back).toHaveCSS("text-decoration-line", "underline");
+    if (width === 390) expect((await back.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    else await expect(back).toHaveCSS("font-size", "12px");
     await back.click();
     await expect(page).toHaveURL("/help#group-help");
     await expect(page.getByRole("region", { name: "General" })).toBeInViewport();

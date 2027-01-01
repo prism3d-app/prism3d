@@ -145,8 +145,8 @@ class ProjectDetail extends LitElement {
   private jumps(project: Project | undefined) {
     return html`<nav class="projects-project-detail-jumps" aria-label="Project sections">
       ${this.backLink()}
-      ${project ? html`<a href="#files" class="link-chip">Browse files</a>` : nothing}
-      ${project && projectDescription(project) ? html`<a href="#about" class="link-chip">About</a>` : nothing}
+      ${project ? html`<a href="#files" class="link">Browse files</a>` : nothing}
+      ${project && projectDescription(project) ? html`<a href="#about" class="link">About</a>` : nothing}
       ${project ? this.notes.trigger() : nothing}
       ${project?.can_move ? this.placement.trigger() : nothing}
     </nav>`;

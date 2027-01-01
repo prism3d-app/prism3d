@@ -37,18 +37,11 @@
   scroll-margin-block-start: calc(var(--shell-header-height, 0px) + 1rem);
 }
 
-.help-article a:where(:not(.link-chip, .external-link)) {
+.help-article a:where(:not(.link, .external-link)) {
   color: inherit;
   font: var(--type-body-strong);
   text-decoration: underline;
   text-underline-offset: 0.125rem;
-}
-
-.help-article .help-link-group {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
-  margin-block-start: var(--space-8);
 }
 
 .help-article :where(ul, ol) {
@@ -61,6 +54,12 @@
 
 .help-article li::marker {
   color: var(--muted);
+}
+
+.help-article .help-related,
+.help-article .help-related > li {
+  list-style: none;
+  padding-inline-start: 0;
 }
 
 .help-article li + li,

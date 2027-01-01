@@ -1,15 +1,16 @@
 import { expect, test } from "@playwright/test";
 import { places } from "../../../apps/filament/web/src/places/__tests__/answers";
 import { verifyBudget } from "../figma/check";
-import { checkControls, pointerStates } from "../figma/controls";
+import { checkControls, checkTextLink, pointerStates } from "../figma/controls";
 import { emptyStock, fixture, json } from "./api";
 
-test("empty inventory links to the catalog with a Figma chip", async ({ context, page }) => {
+test("empty inventory links to the catalog with a text link", async ({ context, page }) => {
   await fixture(context, { "GET /api/filament/spools": json(emptyStock) });
   await page.goto("/filament/spools?printers=api");
-  await checkControls(page, "filament-my-spools", {
-    chip: [page.getByRole("link", { name: "Find a filament in the catalog to add one" })],
-  });
+  await checkTextLink(
+    "filament-my-spools",
+    page.getByRole("link", { name: "Find a filament in the catalog to add one" }),
+  );
 });
 
 test("an interrupted press releases the pointer without submitting or toggling the place form", async ({

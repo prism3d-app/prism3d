@@ -97,7 +97,7 @@ function accountUnavailable(kind: Unavailable, route: string, close: () => void,
 
 function accountMessage(kind: Unavailable, route: string, message?: string) {
   if (kind === "signed-out") {
-    return html`<p class="printers-editor-hint"><a class="link-chip" href=${loginPath(route)}>Sign in to Prism3D</a> first. A Prusa connection belongs to one profile.</p>`;
+    return html`<p class="printers-editor-hint"><a class="link" href=${loginPath(route)}>Sign in to Prism3D</a> first. A Prusa connection belongs to one profile.</p>`;
   }
   if (kind === "loading")
     return html`<p class="printers-editor-hint" role="status">Loading your Prusa connections…</p>`;

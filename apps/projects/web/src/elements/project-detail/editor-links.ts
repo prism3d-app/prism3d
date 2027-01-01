@@ -43,7 +43,7 @@ export class EditorLinks {
     return editors.map((editor) => {
       if (!runtime.apiBase(editor) || !supportsRevision(editor, fileName)) return nothing;
       const name = `Open in ${names[editor]}`;
-      return html`<a class="link-chip" id=${editorLinkId(editor, `revision-${selection.revisionId}`)}
+      return html`<a class="link" id=${editorLinkId(editor, `revision-${selection.revisionId}`)}
         href=${projectsHref(this.host.ownerDocument, revisionEditorPath(editor, selection))}
         aria-label=${`${name}: ${label}`} @click=${(event: MouseEvent) => remember(event, editor, selection.revisionId)}
         >${name}</a>`;

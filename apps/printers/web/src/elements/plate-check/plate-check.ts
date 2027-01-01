@@ -159,7 +159,7 @@ class PrintersPlateCheck extends LitElement {
     return html`<div class="printers-plate-check-page">
       <header class="printers-plate-check-header">
         <p class="printers-plate-check-breadcrumb">
-          <a class="link-chip" href=${`${this.ingressPath}/`} aria-label="Back to Printers">Printers</a>${name ? `   /   ${name}   /   Camera` : nothing}
+          <a class="link link-row" href=${`${this.ingressPath}/`} aria-label="Back to Printers">Printers</a>${name ? `   /   ${name}   /   Camera` : nothing}
         </p>
         <div class="printers-plate-check-title">
           <h1 class="printers-plate-check-page-title">Plate check</h1>

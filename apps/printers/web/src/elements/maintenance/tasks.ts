@@ -71,7 +71,7 @@ function taskRow(task: Task, today: string, printer: Printer | undefined, action
         ${task.recommendation ? recommendationSummary(task.recommendation) : nothing}
         ${active(state) ? hoursReminder(task, printer?.print_hours) : nothing}
         ${active(state) ? creationBaseline(task) : nothing}
-        ${linked && printer ? html`<a class="link-chip" href=${actions.href(printer)}>${printer.name}</a>` : nothing}
+        ${linked && printer ? html`<a class="link link-row" href=${actions.href(printer)}>${printer.name}</a>` : nothing}
       </div>
       ${actionButtons(task, state, actions)}
     </article>
@@ -169,6 +169,6 @@ function printerTaskControls(printer: Printer, selected: boolean, actions: TaskA
   }
   return html`<div class="printers-maintenance-actions">
     ${printer.model ? html`<span class="printers-maintenance-muted">${printer.model}</span>` : nothing}
-    <a class="link-chip" href=${actions.href(printer)}>Open ${printer.name}</a>
+    <a class="link" href=${actions.href(printer)}>Open ${printer.name}</a>
   </div>`;
 }

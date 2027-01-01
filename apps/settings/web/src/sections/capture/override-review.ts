@@ -96,7 +96,7 @@ export function overrideReview(view: View, draft: OverrideDraft, preview: Previe
       Turning off the graph alone won’t stop automation input.</p>
     <p>Rules aren’t enabled or disabled here. Capture never increases automatically.</p>
     <p>Existing recordings remain. Re-enabling capture won’t fill earlier gaps.</p>
-    ${view.links.automations ? html`<div><a class="link-chip" href=${view.links.automations}>Automations</a></div>` : nothing}
+    ${view.links.automations ? html`<div><a class="link link-row" href=${view.links.automations}>Automations</a></div>` : nothing}
   `,
     false,
   )}`;

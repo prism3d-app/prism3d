@@ -17,7 +17,7 @@ const buttonClasses = {
   primary: "printers-timelapses-button",
   secondary: "printers-timelapses-button printers-timelapses-secondary",
   danger: "printers-timelapses-button printers-timelapses-danger",
-  link: "link-chip",
+  link: "link",
   "danger-link": "link danger",
 };
 

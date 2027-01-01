@@ -37,13 +37,13 @@ export function storesEntry(context: SectionContext) {
     admin ? "Admin" : "Workshop",
     html`
     <p class="quiet">${description(context)}</p>
-    <div>${storeLink(context, storeList, admin ? "Manage stores" : "View stores")}</div>`,
+    ${storeLink(context, storeList, admin ? "Manage stores" : "View stores")}`,
     true,
   );
 }
 
 function storeLink(context: SectionContext, view: StoreView, label: string) {
-  return html`<a class="link-chip" href=${storeHref(context.ingressPath, view)}>${label}</a>`;
+  return html`<a class="link" href=${storeHref(context.ingressPath, view)}>${label}</a>`;
 }
 
 function storeRow(context: SectionContext, store: Store, editable: boolean) {

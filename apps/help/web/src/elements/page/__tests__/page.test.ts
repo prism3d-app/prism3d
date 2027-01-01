@@ -117,7 +117,7 @@ function fragment(body: string) {
   return { body: new Blob([body], { type: "text/html" }) };
 }
 
-test("dense paragraphs and list items keep their words and group only installed destinations", async () => {
+test("article links stay in their paragraph or list item, including emphasized links and public fallbacks", async () => {
   window.history.replaceState(null, "", "/help/filament/spools");
   const publication = convertHelpPage(`---
 id: filament.spools
@@ -138,18 +138,43 @@ Open [Start](help:help.start) or **[Places](help:filament.places)**.
   });
   const { view } = await open([filament, general]);
   const article = within(await view.findByRole("article"));
-  const groups = article.getAllByRole("group").map((group) => within(group).getAllByRole("link"));
-  expect(groups.map((links) => links.map((link) => link.getAttribute("href")))).toEqual([
+  const destinations = (block: HTMLElement) =>
+    within(block)
+      .getAllByRole("link")
+      .map((link) => link.getAttribute("href"));
+  expect(article.getAllByRole("paragraph").map(destinations)).toEqual([
     ["/help/help/start", "/help/filament/places"],
-    ["/help/filament/places", "/help/help/start#setup"],
     ["/help/help/start", "/help/filament/places"],
   ]);
-  expect(article.getAllByRole("paragraph")[0]?.textContent).toBe("Open Start or Places.");
-  expect(within(article.getByRole("list")).getAllByRole("group")).toHaveLength(1);
+  expect(destinations(article.getByRole("strong"))).toEqual(["/help/filament/places"]);
+  expect(article.getAllByRole("listitem").map(destinations)).toEqual([
+    ["/help/filament/places", "/help/help/start#setup"],
+    ["/help/filament/spools", "https://prism3d.app/docs/printers/connect/"],
+  ]);
+  expect(article.queryByRole("group")).toBeNull();
   expect(article.getAllByRole("link")).toHaveLength(8);
   const exit = article.getByRole("link", { name: "Connect" });
   expect(exit.getAttribute("rel")).toBe("noopener noreferrer");
   expect(exit.getAttribute("href")).toBe("https://prism3d.app/docs/printers/connect/");
+});
+
+test("related articles remain individual list items with their own destinations", async () => {
+  window.history.replaceState(null, "", "/help/filament/spools");
+  fakeApi({
+    [generalIndex]: { body: [start] },
+    [filamentIndex]: { body: [spools, places] },
+    [pagePath]: fragment(
+      `<ul><li><a data-help="help.start">Start</a></li><li><a data-help="filament.places">Places</a></li></ul>`,
+    ),
+  });
+  const { view } = await open([filament, general]);
+  const related = within(await view.findByRole("article")).getByRole("list");
+  expect(related.getAttribute("role")).toBe("list");
+  expect(
+    within(related)
+      .getAllByRole("listitem")
+      .map((item) => within(item).getByRole("link").getAttribute("href")),
+  ).toEqual(["/help/help/start", "/help/filament/places"]);
 });
 
 test("a bookmark keeps contents and ingress-aware section links without a previous or next footer", async () => {

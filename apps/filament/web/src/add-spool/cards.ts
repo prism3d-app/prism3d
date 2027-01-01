@@ -132,7 +132,7 @@ export function tagsCard(edit: Editing, onPickTag?: () => void) {
     </div>
     ${
       printers && onPickTag
-        ? html`<button type="button" class="link-chip" @click=${onPickTag}>Use a tag from an AMS…</button>`
+        ? html`<button type="button" class="link" @click=${onPickTag}>Use a tag from an AMS…</button>`
         : nothing
     }
     <p class="filament-add-spool-hint">The QR label is added for you. A USB NFC reader that types the tag ID works in this field too.</p>

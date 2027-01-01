@@ -11,6 +11,7 @@ const navigation = [
   `${root}/navigation.css`,
   "shared/web/document.css",
   "shared/web/field.css",
+  "shared/web/links.css",
 ];
 const content = [`${root}/library.ts`, `${root}/catalog.ts`, `${root}/page.css`, "shared/web/document.css"];
 
@@ -62,7 +63,7 @@ test("capture an article with each kind of block", async ({ page }, info) => {
   const reader = page.getByRole("article");
   await expect(reader.getByRole("heading", { name: "Installed apps" })).toBeVisible();
   const sources = ["apps/help/web/src/reader/article.ts", "shared/web/help-article.css", "shared/web/document.css"];
-  const links = [...sources, "apps/help/web/src/reader/links.ts", "shared/web/links.css", "shared/web/chip.css"];
+  const links = [...sources, "apps/help/web/src/reader/links.ts", "shared/web/links.css"];
   await capture(page, info, "help-article", {
     "current-topic": {
       locator: page.getByRole("navigation", { name: "Help contents" }).locator("[aria-current=page]"),

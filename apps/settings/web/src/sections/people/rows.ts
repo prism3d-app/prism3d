@@ -65,7 +65,7 @@ function personActions(row: PersonRow) {
   if (personal) return personalActions(row, personal.remembered);
   if (!admin) return nothing;
   return html`<div class="settings-page-people-row-actions">
-    ${own ? html`<a class="link-chip" href="/settings?view=your-sign-in">Your sign-in</a>` : nothing}
+    ${own ? html`<a class="link" href="/settings?view=your-sign-in">Your sign-in</a>` : nothing}
     <button type="button" class="secondary" ?disabled=${busy} @click=${remove}>Remove</button>
   </div>`;
 }
@@ -76,7 +76,7 @@ function personalActions({ busy, device, recovery }: PersonRow, remembered: bool
       To manage passkeys or recovery, sign in with a passkey on a remembered browser.</p>`;
   }
   return html`<div class="settings-page-people-row-actions">
-    <a class="link-chip" href="/settings?view=approve-browser">Approve a browser</a>
+    <a class="link" href="/settings?view=approve-browser">Approve a browser</a>
     <button type="button" class="secondary" ?disabled=${busy} @click=${device}>Add a device</button>
     <span class="settings-page-people-recovery"><button type="button" class="secondary" ?disabled=${busy} @click=${recovery}>Recovery code</button>${settingHelp("Account recovery", "Making a code replaces your previous code. Using it replaces all your passkeys and signs you out elsewhere.", settingsHelp["account-recovery"])}</span>
   </div>`;

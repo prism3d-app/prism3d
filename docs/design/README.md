@@ -17,19 +17,24 @@ The library's Foundations and Components pages are the source of truth for token
 ## The screen
 
 Use the [app link rules](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=62-796).
-An in-app text destination is a real link styled as an [unselected chip](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=29-2)
-(`link-chip`), even after a visit. This includes article links, section jumps and linked breadcrumbs.
-Leave the current crumb plain. Group dense links beside their paragraph and let groups and long
-labels wrap. Keep navigation rows, tabs, menus and existing actions intact. **Learn more** and
-similar contextual Help actions remain buttons and use the compact
+Use a real, underlined text link (`link`) for a destination inside the app. Use `accent` even after a
+visit, and `ink` on hover or focus. In a sentence or note, keep the link where it was written.
+Inherit the surrounding type and line height. Let long labels and addresses wrap. Use the same
+style for section jumps, breadcrumbs, the phone back link and standalone links such as **Open in Help**.
+Leave the current crumb plain. List related links one per line. On a phone, keep a 44 px tap target
+when the link is the only target in its row.
+
+External text links (`external-link`) follow the same rule, but add ↗ and turn `muted` after a visit.
+In Help, keep the internet notice. Give links and chips a 2 px `accent` keyboard focus ring with
+2 px clearance.
+
+Use [chips](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=29-2) for choices:
+filters, tags and tabs within a page, including Settings categories. Keep navigation rows and menus
+intact. **Learn more** and similar contextual Help actions remain buttons and use the compact
 [Chip / Learn more](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=29-7)
 (`help-learn`): Secondary type with 2 px by 8 px padding. On a Settings card it ends the title row,
 after the scope and any action such as **Reset**, and takes no row of its own. A card whose
 title is a bare heading gets a title row for it.
-
-Only external text links (`external-link`) are underlined and marked ↗. Use accent, muted after
-a visit and ink on hover or focus. Let long addresses break. Give both links and chips a 2 px
-accent keyboard focus ring with 2 px clearance.
 
 The workshop keeps navigation in view while pages scroll. The [expanded sidebar and icon rail](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=63-143) show the same primary destinations in the same order and keep the mark at the top. The width button stays at the bottom even in a [short window](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=63-301), where the middle can scroll independently. Rail links and the expand button keep their accessible names and show labels on hover or keyboard focus. Below the divider, the [expanded sidebar](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=63-143) shows About Prism3D (About Filament in standalone Filament) with the GitHub icon on its right, then Help, then [Automations](https://www.figma.com/design/MAiRrfrQp2MLPBEcNGhAsO?node-id=3-818) for Admins, then Settings, then [Sign out](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=60-208), then the [theme](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=60-205). The About row is 44px high, with a 2px gap before the 40px Help row. To reach Help, Automations, Settings, Sign out or the theme from the rail, expand it first.
 

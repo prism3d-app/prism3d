@@ -160,7 +160,7 @@ class PrintersTimelapses extends LitElement {
     return html`<div class="printers-timelapses-page" tabindex="-1">
       ${
         this.view === "settings"
-          ? html`<a class="link-chip printers-timelapses-back" aria-label="Timelapses" href=${publicHref(runtime, "/printers/timelapses")}>← Timelapses</a>
+          ? html`<a class="link link-row printers-timelapses-back" aria-label="Timelapses" href=${publicHref(runtime, "/printers/timelapses")}>← Timelapses</a>
               ${heading("Capture settings")}`
           : nothing
       }

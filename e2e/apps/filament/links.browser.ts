@@ -8,7 +8,7 @@ for (const [width, colorScheme, accent, ink] of [
   [1280, "dark", "rgb(230, 233, 238)", "rgb(236, 238, 241)"],
   [390, "light", "rgb(46, 52, 64)", "rgb(35, 38, 45)"],
 ] as const) {
-  test(`empty inventory distinguishes the catalog chip from its external credit in ${colorScheme}`, async ({
+  test(`empty inventory distinguishes the catalog link from its external credit in ${colorScheme}`, async ({
     context,
     page,
   }) => {
@@ -23,8 +23,9 @@ for (const [width, colorScheme, accent, ink] of [
     const catalog = page.getByRole("link", { name: "Find a filament in the catalog to add one" });
     const credit = page.getByRole("link", { name: source });
     await expect(catalog).toHaveAttribute("href", "/filament/catalog");
-    await expect(catalog).toHaveCSS("text-decoration-line", "none");
-    await expect(catalog).toHaveCSS("border-radius", "999px");
+    await expect(catalog).toHaveCSS("text-decoration-line", "underline");
+    await expect(catalog).toHaveCSS("color", accent);
+    if (width === 390) expect((await catalog.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     await expect(credit).toHaveAttribute("href", source);
     await expect(credit).toHaveAttribute("target", "_blank");
     await expect(credit).toHaveAttribute("rel", "noreferrer");

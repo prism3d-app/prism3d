@@ -64,7 +64,7 @@ export function aiReading({ name, file, backup }: Extract<IntakeStep, { kind: "a
 type FailedActions = { onAgain: () => void; onRetry: () => void };
 type FailureView = Notice & { context: [string, string | TemplateResult] };
 const anotherModel = (primary = false) =>
-  settingsLink("Choose another model", "filament", primary ? "pill secondary" : "link-chip");
+  settingsLink("Choose another model", "filament", primary ? "pill secondary" : "link");
 const cancelImport = () => discard("Cancel import");
 const addSpool = () => link(catalogAddress(), "Add a spool");
 const keyCodes = ["key_refused", "sign_in_again", "plan_not_shared", "no_settings_key"];

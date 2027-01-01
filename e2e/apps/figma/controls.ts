@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { checkComponent } from "./check";
+import { measure } from "./measure";
 
 interface Controls {
   readonly primary?: Locator;
@@ -18,6 +19,19 @@ const controlParts = {
   Checkbox: ["root", "label", "box"],
   Toggle: ["root", "knob"],
 };
+
+/** The library specifies text links as a rule, not a variant of the Chip master. */
+export async function checkTextLink(tag: string, link: Locator) {
+  await expect(link).toBeVisible();
+  await expect(link).toHaveCSS("text-decoration-line", "underline");
+  expect(await measure(link, "label", tag)).toMatchObject({
+    color: "--accent",
+    fill: "none",
+    stroke: "none",
+    padding: "0px 0px 0px 0px",
+    radius: "0px",
+  });
+}
 
 export async function pointerStates(control: Locator, check: (state: "hover" | "pressed") => Promise<void>) {
   const { mouse } = control.page();

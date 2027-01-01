@@ -40,3 +40,10 @@ If the sidebar shows only icons, choose **Expand sidebar** at the bottom to see 
 ## Use Help offline
 
 The help pages come with this installation. Once signed in, you can read them even when the workshop has no internet connection.
+
+Underlined links in an article open another page or jump to a section. A link marked ↗ opens in a new tab and needs an internet connection. In Settings, choose **Learn more** to read beside the setting, then **Open in Help** for the full page.
+
+## Related
+
+- [Troubleshooting and reporting a problem](help:help.troubleshooting)
+- [Regain access to your workshop](help:help.regain-access)

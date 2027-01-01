@@ -69,7 +69,7 @@ function row(entry: Entry, printer: Printer | undefined, links: Links) {
         <p class="printers-maintenance-muted">${performed(entry.performed_on)} · <span>${links.author(entry)}</span></p>
         ${entry.part_used ? html`<p class="printers-maintenance-muted">${partUseText(entry.part_used)}</p>` : nothing}
         ${entry.note ? html`<p class="printers-maintenance-note">${entry.note}</p>` : nothing}
-        ${printer ? html`<a class="link-chip" href=${links.href(printer)}>${printer.name}</a>` : nothing}
+        ${printer ? html`<a class="link link-row" href=${links.href(printer)}>${printer.name}</a>` : nothing}
       </div>
       ${
         entry.can_correct
@@ -87,7 +87,7 @@ export function printerLinks(printers: readonly Printer[], href: Links["href"]) 
     ? html`<nav class="printers-maintenance-card" aria-label="History by printer">
         <h2 class="printers-maintenance-title">By printer</h2>
         <div class="printers-maintenance-actions">
-          ${printers.map((printer) => html`<a class="link-chip" href=${href(printer)}>${printer.name}</a>`)}
+          ${printers.map((printer) => html`<a class="link" href=${href(printer)}>${printer.name}</a>`)}
         </div>
       </nav>`
     : nothing;

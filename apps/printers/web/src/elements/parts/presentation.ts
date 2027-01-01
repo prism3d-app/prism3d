@@ -28,7 +28,7 @@ export function heading(name = title, back?: BackAction) {
     </div>
     ${
       back
-        ? html`<button type="button" class="link-chip" ?disabled=${back.disabled} @click=${back.go}>
+        ? html`<button type="button" class="link" ?disabled=${back.disabled} @click=${back.go}>
             <span aria-hidden="true">‹</span> ${back.label}
           </button>`
         : nothing
@@ -81,7 +81,7 @@ interface ListActions {
 
 function listActions(actions: ListActions) {
   return html`<div class="printers-parts-actions">
-    <button type="button" class="link-chip" @click=${actions.orders}>On order</button>
+    <button type="button" class="link" @click=${actions.orders}>On order</button>
     <button type="button" data-action="secondary" @click=${actions.upload}>Add from invoice</button>
     <button type="button" data-action="primary" @click=${actions.add}>Add item</button>
   </div>`;

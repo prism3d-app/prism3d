@@ -2,7 +2,7 @@ import { expect } from "@playwright/test";
 import type { FileRevision, ProjectHistory } from "../../../apps/projects/web/src/project-files/file-api";
 import type { Project } from "../../../apps/projects/web/src/screen/library";
 import { verifyBudget } from "../figma/check";
-import { checkControls } from "../figma/controls";
+import { checkControls, checkTextLink } from "../figma/controls";
 import { measure } from "../figma/measure";
 import { answerRead, importHeaders, libraryApi, test } from "./fixtures";
 
@@ -67,9 +67,11 @@ test("Project file filters, snapshot controls and file type match the Figma comp
     route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }),
   );
   await page.goto(`/workspace/library/projects/${project.id}`);
-  await checkControls(page, "projects-project-detail:jumps", {
-    chip: [page.getByRole("link", { name: "Browse files" })],
-  });
+  await checkTextLink("projects-project-detail", page.getByRole("link", { name: "Browse files" }));
+  const notes = page.getByRole("button", { name: "Notes", exact: true });
+  await checkTextLink("projects-project-detail", notes);
+  await notes.hover();
+  expect(await measure(notes, "label", "projects-project-detail")).toMatchObject({ color: "--ink" });
   await page.getByRole("button", { name: "Snapshots" }).click();
   const filters = page.getByRole("navigation", { name: "File browser" });
   await filters.getByRole("button", { name: "Pinned" }).click();

@@ -3,7 +3,7 @@ import { appHref } from "./app-path";
 import { navigate } from "./data/location";
 
 type LinkOptions = {
-  /** Supply a row, navigation or action's own classes instead of the default text chip. */
+  /** Supply a row, navigation or action's own classes instead of the default text link. */
   className?: string | undefined;
   current?: string | undefined;
   label?: string | undefined;
@@ -24,7 +24,7 @@ export function link(href: string, content: unknown, options: LinkOptions = {}) 
     event.preventDefault();
     navigate(href);
   }
-  return html`<a href=${appHref(href)} class=${classes.join(" ") || "link-chip"}
+  return html`<a href=${appHref(href)} class=${classes.join(" ") || "link"}
     aria-current=${options.current ?? nothing} aria-label=${options.label ?? nothing}
     data-accepts=${options.accepts ?? nothing} ?data-discard=${options.discard} @click=${follow}>${content}</a>`;
 }

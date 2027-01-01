@@ -33,7 +33,7 @@ export type CatalogForm = {
 export type CustomForm = { kind: "custom"; key: string; initial: Form; values: Values; source: string; start: Start };
 export type FormScreen = CatalogForm | CustomForm;
 
-const back = (href: string, name: string) => link(href, `← ${name}`);
+const back = (href: string, name: string) => link(href, `← ${name}`, { className: "link link-row" });
 export const catalogBack = () => back(catalogAddress(), "Catalog");
 export const printerBack = () => back("/", "Printers");
 const spoolBack = (code: string) => back(`/filament/spools/${code}`, `Spool ${code}`);
