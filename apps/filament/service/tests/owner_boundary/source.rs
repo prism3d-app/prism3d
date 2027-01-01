@@ -96,9 +96,18 @@ impl Fixture {
         machines: Option<Arc<Machines>>,
         access: Option<StockMatchAccess>,
     ) -> Owner {
+        self.owner_with_catalog(machines, access, Arc::new(catalog()))
+    }
+
+    pub fn owner_with_catalog(
+        &self,
+        machines: Option<Arc<Machines>>,
+        access: Option<StockMatchAccess>,
+        catalog: Arc<filament::catalog::Catalog>,
+    ) -> Owner {
         Owner::new(
             self.db.pool.clone(),
-            Arc::new(catalog()),
+            catalog,
             self.host.clone(),
             machines,
             access,

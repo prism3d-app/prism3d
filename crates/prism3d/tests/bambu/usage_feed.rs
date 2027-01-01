@@ -6,9 +6,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use filament_service::machines::Machines;
+use filament_service::{inventory::WearPort, machines::Machines};
 use printer_service::database::Pool;
 use printer_service::{MaterialsPort, PlacementPort, UsageFeed};
+use prism3d_contracts::filament::abrasiveness_v1::bind_wear_reader;
 use prism3d_contracts::machines::materials_v1::bind_filament_materials;
 use prism3d_contracts::machines::readiness_v1::bind_filament_placement;
 use prism3d_contracts::machines::usage_v1::{
@@ -169,8 +170,24 @@ async fn usage_catches_up_on_a_separate_filament_database_after_consumer_restart
     )
     .await;
     let connected = consumer(&app, &db.pool);
-    connected.catch_up(&owner).await?;
+    let catalog = filament_service::load_catalog(test_support::catalog())?;
+    connected.catch_up(&owner, &catalog).await?;
     assert_eq!(remaining(&filament.pool, stock).await, 760.0);
+    let (grant, access) = bind_wear_reader();
+    let runtime = app.state.printer.clone();
+    let (machine, job) = (first_usage.machine_id, first_usage.job_id);
+    assert_eq!(runtime.print_material_evidence(machine, job).await?, None);
+    let runtime = runtime.with_filament_wear(Arc::new(WearPort::new(owner.clone(), access)), grant);
+    let retained = runtime
+        .print_material_evidence(machine, job)
+        .await?
+        .expect("installed owner");
+    assert_eq!(retained.len(), 1);
+    assert_eq!(retained[0].key.fact, first_usage.fact_id);
+    assert!(
+        retained[0].material.is_none(),
+        "an unlinked spool is unknown"
+    );
     drop(connected);
 
     publish(&printer, &mut push, "577", "FINISH", 74).await?;
@@ -188,9 +205,9 @@ async fn usage_catches_up_on_a_separate_filament_database_after_consumer_restart
     );
 
     let restarted = consumer(&app, &db.pool);
-    restarted.catch_up(&owner).await?;
+    restarted.catch_up(&owner, &catalog).await?;
     assert_eq!(remaining(&filament.pool, stock).await, 740.0);
-    restarted.catch_up(&owner).await?;
+    restarted.catch_up(&owner, &catalog).await?;
     assert_eq!(
         remaining(&filament.pool, stock).await,
         740.0,
@@ -219,7 +236,7 @@ async fn usage_catches_up_on_a_separate_filament_database_after_consumer_restart
         .occupancy_observed_at
         .expect("committed opening observation");
     assert_eq!(repeat_usage.occupancy_observed_at, Some(occupied_at));
-    restarted.catch_up(&owner).await?;
+    restarted.catch_up(&owner, &catalog).await?;
     assert_eq!(remaining(&filament.pool, stock).await, 730.0);
     assert!(
         printer.sent().await.is_empty(),

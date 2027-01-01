@@ -61,7 +61,11 @@ async fn resolving_to_on_order_stock_keeps_the_review_valid_for_an_eligible_spoo
     mark_ordered(db, ordered).await;
     let key = fixture.key(&subject);
     fixture.source.usage(subject.print(1, at(2), 76.0));
-    fixture.receiver().catch_up(db).await.unwrap();
+    fixture
+        .receiver()
+        .catch_up(db, &super::catalog())
+        .await
+        .unwrap();
     let owner = fixture.owner(None);
     let caller = fixture.caller();
     let before = owner.attribution(&caller, key).await.unwrap().unwrap();
@@ -97,7 +101,11 @@ async fn an_invalid_saved_charge_fences_the_retry_without_changing_attribution_o
     let target = spool(db, 1000).await;
     let key = fixture.key(&subject);
     fixture.source.usage(subject.print(1, at(2), 76.0));
-    fixture.receiver().catch_up(db).await.unwrap();
+    fixture
+        .receiver()
+        .catch_up(db, &super::catalog())
+        .await
+        .unwrap();
     let owner = fixture.owner(None);
     let caller = fixture.caller();
     let before = owner.attribution(&caller, key).await.unwrap().unwrap();

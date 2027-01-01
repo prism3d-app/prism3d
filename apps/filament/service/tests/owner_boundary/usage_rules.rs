@@ -31,7 +31,11 @@ async fn an_unidentified_holder_cannot_assign_an_untagged_print() {
         tag: None,
         ..subject.print(1, at(2), 78.0)
     });
-    fixture.receiver().catch_up(pool).await.unwrap();
+    fixture
+        .receiver()
+        .catch_up(pool, &super::catalog())
+        .await
+        .unwrap();
     let owner = fixture.owner(None);
     let attribution = owner
         .attribution(&fixture.caller(), fixture.key(&subject))
@@ -56,7 +60,11 @@ async fn the_same_tag_reported_in_two_slots_cannot_assign_usage() {
     fixture.source.occupancy(subject.occupied(at(2)));
     fixture.source.occupancy(other);
     fixture.source.usage(subject.print(1, at(2), 78.0));
-    fixture.receiver().catch_up(pool).await.unwrap();
+    fixture
+        .receiver()
+        .catch_up(pool, &super::catalog())
+        .await
+        .unwrap();
     let attribution = fixture
         .owner(None)
         .attribution(&fixture.caller(), fixture.key(&subject))
@@ -85,7 +93,11 @@ async fn occupancy_a_microsecond_before_the_print_is_not_the_prints_exact_eviden
     });
     fixture.source.occupancy(subject.occupied(observed));
     fixture.source.usage(subject.print(1, observed, 78.0));
-    fixture.receiver().catch_up(pool).await.unwrap();
+    fixture
+        .receiver()
+        .catch_up(pool, &super::catalog())
+        .await
+        .unwrap();
 
     let assigned = charge(
         &fixture.owner(None),
@@ -107,7 +119,11 @@ async fn equally_recent_observations_of_one_slot_do_not_choose_a_charge() {
     fixture.source.occupancy(subject.occupied(at(2)));
     fixture.source.occupancy(subject.occupied(at(2)));
     fixture.source.usage(subject.print(1, at(2), 78.0));
-    fixture.receiver().catch_up(pool).await.unwrap();
+    fixture
+        .receiver()
+        .catch_up(pool, &super::catalog())
+        .await
+        .unwrap();
 
     let attribution = fixture
         .owner(None)
@@ -133,7 +149,11 @@ async fn occupancy_revisions_cannot_change_their_subject_or_advance_on_conflict(
         revision: observation.revision.saturating_add(1),
         ..observation.clone()
     });
-    fixture.receiver().catch_up(pool).await.unwrap();
+    fixture
+        .receiver()
+        .catch_up(pool, &super::catalog())
+        .await
+        .unwrap();
     let read = || async {
         crate::owner_sql!(pool, sqlx::query_as::<_, (i64, i64)>(
             "select position, (select cast(revision as bigint) from filament_occupancy_evidence)
@@ -147,7 +167,7 @@ async fn occupancy_revisions_cannot_change_their_subject_or_advance_on_conflict(
         ..observation
     });
     assert!(matches!(
-        fixture.receiver().catch_up(pool).await,
+        fixture.receiver().catch_up(pool, &super::catalog()).await,
         Err(filament_service::machines::CatchUpError::Conflict)
     ));
     assert_eq!(read().await.unwrap(), (2, 2));
@@ -174,14 +194,14 @@ async fn an_estimate_charges_only_on_success_and_only_when_within_the_per_positi
         fixture
             .source
             .usage(estimate(&subject, revision, outcome, amount));
-        receiver.catch_up(db).await.unwrap();
+        receiver.catch_up(db, &super::catalog()).await.unwrap();
         assert_eq!(charge(&owner, &caller, key).await.reported(), None);
         assert_eq!(weight(db, stock).await, Some(1_000_000));
     }
     fixture
         .source
         .usage(estimate(&subject, 4, UsageOutcome::Finished, 42.0));
-    receiver.catch_up(db).await.unwrap();
+    receiver.catch_up(db, &super::catalog()).await.unwrap();
     assert_eq!(
         charge(&owner, &caller, key).await.reported(),
         Some(Mass(42_000))
@@ -212,7 +232,7 @@ async fn coalesced_usage_respects_remaining_stock_and_never_refunds_an_uncarried
         fact: second.fact_id,
     };
     let receiver = fixture.receiver();
-    receiver.catch_up(db).await.unwrap();
+    receiver.catch_up(db, &super::catalog()).await.unwrap();
     assert_eq!(weight(db, stock).await, Some(0));
     assert_eq!(
         charge(&owner, &caller, fixture.key(&subject))
@@ -231,7 +251,7 @@ async fn coalesced_usage_respects_remaining_stock_and_never_refunds_an_uncarried
         job_id: second.job_id,
         ..trimmed
     });
-    receiver.catch_up(db).await.unwrap();
+    receiver.catch_up(db, &super::catalog()).await.unwrap();
     assert_eq!(weight(db, stock).await, Some(0));
     let trimmed = estimate(&subject, 3, UsageOutcome::Finished, 2.0);
     fixture.source.usage(UsageRevision {
@@ -239,7 +259,7 @@ async fn coalesced_usage_respects_remaining_stock_and_never_refunds_an_uncarried
         job_id: second.job_id,
         ..trimmed
     });
-    receiver.catch_up(db).await.unwrap();
+    receiver.catch_up(db, &super::catalog()).await.unwrap();
     assert_eq!(weight(db, stock).await, Some(8_000));
 }
 
@@ -263,7 +283,7 @@ async fn explicit_review_can_resolve_a_gap_but_retry_is_scoped_to_the_same_princ
         .source
         .usage(estimate(&subject, 1, UsageOutcome::Finished, 40.0));
     let receiver = fixture.receiver();
-    receiver.catch_up(db).await.unwrap();
+    receiver.catch_up(db, &super::catalog()).await.unwrap();
     let owner = fixture.owner(None);
     let caller = fixture.caller();
     let key = fixture.key(&subject);
@@ -311,7 +331,7 @@ async fn explicit_review_can_resolve_a_gap_but_retry_is_scoped_to_the_same_princ
     fixture
         .source
         .usage(estimate(&subject, 2, UsageOutcome::Finished, 60.0));
-    receiver.catch_up(db).await.unwrap();
+    receiver.catch_up(db, &super::catalog()).await.unwrap();
     assert_eq!(weight(db, replacement).await, Some(480_000));
 }
 
@@ -326,13 +346,17 @@ async fn expired_history_keeps_the_last_checkpoint_instead_of_resuming_from_the_
     fixture
         .source
         .usage(estimate(&subject, 1, UsageOutcome::Finished, 40.0));
-    fixture.receiver().catch_up(db).await.unwrap();
+    fixture
+        .receiver()
+        .catch_up(db, &super::catalog())
+        .await
+        .unwrap();
     fixture
         .source
         .usage(estimate(&subject, 2, UsageOutcome::Finished, 60.0));
     fixture.source.hide_until(2);
     assert!(matches!(
-        fixture.receiver().catch_up(db).await,
+        fixture.receiver().catch_up(db, &super::catalog()).await,
         Err(filament_service::machines::CatchUpError::Usage(
             ReadError::CursorExpired
         ))

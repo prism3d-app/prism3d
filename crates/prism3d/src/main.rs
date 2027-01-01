@@ -135,9 +135,8 @@ async fn run() -> Result<(), RunError> {
     )
     .await;
     let printer = initialize_printers(&machines, &host, &identity, clips.as_ref()).await?;
-    let (filament_routes, home_assistant) =
-        filament_mount::configure(filament, &host, &machines, &identity, &printer, workshop)
-            .await?;
+    let (filament_routes, home_assistant, printer) =
+        filament_mount::configure(filament, &host, &machines, &identity, printer, workshop).await?;
     let printer = with_job_alerts(printer, &host, host_key.clone());
     let (printer, power, home_assistant) =
         printer_power::install(printer, &machines, identity.clone(), home_assistant);

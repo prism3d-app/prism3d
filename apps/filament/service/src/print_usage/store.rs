@@ -1,9 +1,14 @@
+use chrono::{DateTime, Utc};
 use prism3d_contracts::{
     filament::{
+        abrasiveness_v1::{Material, UsageEvidence},
         ledger_v1::{Charge, UsageKey},
-        stock_v1::Mass,
+        stock_v1::{Mass, SpoolId},
     },
-    machines::usage_v1::{FeedId, UsageOutcome, UsageRevision},
+    machines::{
+        JobId, MachineId,
+        usage_v1::{FeedId, UsageOutcome, UsageRevision},
+    },
 };
 use rust_decimal::Decimal;
 use sea_query::{
@@ -26,7 +31,7 @@ const PRINTS: &str = "spool_prints";
 const RECONCILE: &str = "filament_usage_reconcile";
 const REMAINING: &str = "remaining_weight_grams";
 const JOB_POSITION: [&str; 3] = ["job_id", "holder", "position"];
-const ATTRIBUTION: [&str; 11] = [
+const ATTRIBUTION: [&str; 12] = [
     "spool_id",
     "grams",
     "taken",
@@ -38,6 +43,7 @@ const ATTRIBUTION: [&str; 11] = [
     "attribution_gap",
     "settled",
     "usage_at",
+    "wear_material",
 ];
 
 /// Serialize receiver updates, deletion/replacement and human attribution.
@@ -77,6 +83,75 @@ pub(crate) async fn find(tx: &mut Change<'_>, key: UsageKey) -> sqlx::Result<Opt
         .and_where(usage_key(key))
         .take();
     query_tx!(tx, statement, query_as_with, fetch_optional)
+}
+
+pub(crate) async fn wear_for_job(
+    tx: &mut Change<'_>,
+    machine: MachineId,
+    job: JobId,
+) -> sqlx::Result<Vec<UsageEvidence>> {
+    #[derive(sqlx::FromRow)]
+    struct WearRow {
+        usage_source: Uuid,
+        usage_fact: Uuid,
+        attribution_revision: Uuid,
+        wear_material: Option<sqlx::types::Json<Material>>,
+    }
+    let statement = Query::select()
+        .columns([
+            "usage_source",
+            "usage_fact",
+            "attribution_revision",
+            "wear_material",
+        ])
+        .from(PRINTS)
+        .and_where(Expr::col("job_id").eq(Uuid::from(job)))
+        .and_where(Expr::col("usage_fact").is_not_null())
+        .and_where(Expr::cust("usage_evidence ->> 'machine'").eq(Uuid::from(machine).to_string()))
+        .order_by("holder", Order::Asc)
+        .order_by("position", Order::Asc)
+        .take();
+    let rows: Vec<WearRow> = query_tx!(tx, statement, query_as_with, fetch_all)?;
+    Ok(rows
+        .into_iter()
+        .map(|row| UsageEvidence {
+            key: UsageKey {
+                source: row.usage_source.into(),
+                fact: row.usage_fact.into(),
+            },
+            revision: row.attribution_revision.into(),
+            material: row.wear_material.map(|material| material.0),
+        })
+        .collect())
+}
+
+/// The spool is locked by accounting. Automatic attribution cannot use a link that did
+/// not exist at the recorded occupancy. An explicit assignment can identify the spool.
+pub(super) async fn material_color(
+    tx: &mut Change<'_>,
+    spool: SpoolId,
+    at: Option<DateTime<Utc>>,
+) -> sqlx::Result<Option<Uuid>> {
+    let spool = Uuid::from(spool);
+    let mut query = Query::select();
+    query
+        .column("catalog_id")
+        .from("spools")
+        .and_where(Expr::col("id").eq(spool));
+    if let Some(at) = at {
+        query.and_where(Expr::col("created_at").lte(at));
+        let later_link = Query::select()
+            .expr(Expr::val(1))
+            .from("spool_events")
+            .and_where(Expr::col("spool_id").eq(spool))
+            .and_where(Expr::col("kind").eq("linked"))
+            .and_where(Expr::col("created_at").gt(at))
+            .take();
+        query.and_where(Expr::exists(later_link).not());
+    }
+    let color: Option<Option<Uuid>> =
+        query_tx!(tx, query.take(), query_scalar_with, fetch_optional)?;
+    Ok(color.flatten())
 }
 
 pub(super) async fn find_for_job(
@@ -177,6 +252,7 @@ pub(super) async fn save(
     fact: &UsageRevision,
     charge: Option<Charge>,
     evidence: Evidence,
+    material: Option<Material>,
 ) -> sqlx::Result<()> {
     let payload = serde_json::to_value(Payload::from(fact))
         .map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
@@ -184,6 +260,10 @@ pub(super) async fn save(
         Engine::Postgres => Func::cust("gen_random_uuid").into(),
         Engine::Sqlite => Expr::val(Uuid::new_v4()),
     };
+    let material = material
+        .map(serde_json::to_value)
+        .transpose()
+        .map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
     let statement = Query::insert()
         .into_table(PRINTS)
         .columns(JOB_POSITION.into_iter().chain(ATTRIBUTION))
@@ -202,6 +282,7 @@ pub(super) async fn save(
             Expr::val(evidence.gap()),
             Expr::val(fact.outcome != UsageOutcome::InProgress),
             Expr::val(fact.occupancy_observed_at),
+            Expr::val(material),
         ])
         .expect("each stored attribution column has one value")
         .on_conflict(

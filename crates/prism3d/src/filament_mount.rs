@@ -5,10 +5,11 @@ use std::{env, num::NonZeroU64, path::PathBuf, sync::Arc, time::Duration};
 use axum::Router;
 use filament_service::{
     BundlePorts, Changes, Database, DatabaseConfig, Settings,
-    inventory::{ChangesReader, InventoryChange},
+    inventory::{ChangesReader, InventoryChange, WearPort},
     machines::Machines,
 };
 use printer_service::{MaterialsPort, PlacementPort, Runtime, UsageFeed, database::Pool};
+use prism3d_contracts::filament::abrasiveness_v1::bind_wear_reader;
 use prism3d_contracts::host::{
     configuration_v1::bind_source_configuration, source_bindings_v1::bind_source_bindings,
 };
@@ -72,9 +73,9 @@ pub async fn configure(
     host: &Host,
     machines_pool: &Pool,
     identity: &Arc<LocalIdentity>,
-    printer: &Runtime,
+    printer: Runtime,
     workshop: WorkshopProfile,
-) -> Result<(Router, HomeAssistantMonitor), RunError> {
+) -> Result<(Router, HomeAssistantMonitor, Runtime), RunError> {
     let Some(inventory) = inventory else {
         let monitor = HomeAssistantMonitor::start_without_filament(&host.pool)
             .await
@@ -82,6 +83,7 @@ pub async fn configure(
         return Ok((
             filament_service::uninstalled_public_api(),
             with_power_bindings(monitor, machines_pool),
+            printer,
         ));
     };
     mount(inventory, host, machines_pool, identity, printer, workshop).await
@@ -92,9 +94,9 @@ async fn mount(
     host: &Host,
     machines_pool: &Pool,
     identity: &Arc<LocalIdentity>,
-    printer: &Runtime,
+    printer: Runtime,
     workshop: WorkshopProfile,
-) -> Result<(Router, HomeAssistantMonitor), RunError> {
+) -> Result<(Router, HomeAssistantMonitor, Runtime), RunError> {
     let settings = Settings::from_lookup(|name| match name {
         "PRISM3D_PUBLIC_URL" => Some(host.public_url.clone()),
         "FILAMENT_MODE" => Some("bundled".into()),
@@ -157,6 +159,9 @@ async fn mount(
     )
     .await
     .map_err(|error| format!("Filament could not mount: {error}"))?;
+    let (wear, wear_access) = bind_wear_reader();
+    let printer =
+        printer.with_filament_wear(Arc::new(WearPort::new(pool.clone(), wear_access)), wear);
     let window = RecoveryWindow::new(
         chrono::TimeDelta::days(30),
         NonZeroU64::MIN.saturating_add(99_999),
@@ -168,7 +173,7 @@ async fn mount(
         printer.clone(),
         filament_changes,
     ));
-    Ok((router, with_power_bindings(monitor, machines_pool)))
+    Ok((router, with_power_bindings(monitor, machines_pool), printer))
 }
 
 fn with_power_bindings(monitor: HomeAssistantMonitor, machines: &Pool) -> HomeAssistantMonitor {

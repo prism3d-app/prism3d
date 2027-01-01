@@ -56,7 +56,7 @@ impl AppState {
 
     async fn read_machines(&self) -> Result<(), CatchUpError> {
         match &self.machines {
-            Some(machines) => machines.catch_up(&self.pool).await,
+            Some(machines) => machines.catch_up(&self.pool, &self.catalog).await,
             None => Ok(()),
         }
     }

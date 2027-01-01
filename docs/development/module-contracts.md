@@ -263,6 +263,30 @@ proofs, and replay behavior. The [cutover matrix](machines-filament-cutover.md)
 lists the disposable PostgreSQL tests for real ingress, owner transactions and
 Filament's durable accounting, including replacement and correction.
 
+## Filament print abrasiveness v1
+
+[ARCH-0006](https://github.com/prism3d-app/prism3d-architecture/blob/main/docs/adr/0006-filament-abrasiveness.md)
+and the [Target wear view](https://github.com/prism3d-app/prism3d-architecture/blob/main/docs/diagrams/wear.md)
+define the [job-scoped read](../../crates/contracts/src/filament/abrasiveness_v1.rs).
+The release binds a process-local `MachinesWearGrant` to the installed
+Filament owner. Filament checks the binding before querying its own database
+for the exact machine and job. Results carry per-usage identities, attribution
+revisions and retained evidence, with no spool IDs, tags or inventory balances.
+
+Filament records evidence when it assigns the usage, in the same transaction
+as attribution and the stock change. Automatic attribution uses the retained
+occupancy and does not count a catalog link added later as historical material.
+An explicit resolution of an unassigned use can establish its material.
+Duplicate deliveries, subsequent usage revisions, carrying a stock charge to a
+replacement spool, and catalog upgrades do not reinterpret an assigned use.
+Existing records without material evidence stay unknown.
+
+No installed owner is distinct from `Unavailable` (including an unverified
+restore) and a successful response with unknown or no retained evidence.
+A missing answer is not a negative. Machines does not keep its own
+classification rules. Wear accounting, timing and toolhead assignment are
+separate from this read.
+
 ## Projects protected input v1
 
 [`protected_input_v1`](../../crates/contracts/src/projects/protected_input_v1.rs) specifies the in-process handoff for capabilities behind the private [loose G-code socket](../../apps/projects/service/src/library/artifacts/staging.rs) and [Projects' revision and plate holds](../../apps/projects/service/src/retention.rs). The current socket does not serve revisions, BGCODE or numbered packages. The packaged queue is read-only and has no execution binding. Production requires Projects; registration fails if it is missing. A configured owner that cannot answer is `Unavailable`, not absent.
