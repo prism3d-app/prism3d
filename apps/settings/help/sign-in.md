@@ -13,6 +13,8 @@ On a new installation, [set up the first Admin](help:help.first-sign-in). After 
 
 Use your passkey at the [workshop address](help:help.https-address) or the provider you used to join. An Admin can check the list in **Settings → General → Sign-in**. Only the person running the installation can [configure providers](help:help.sign-in-providers). If you’ve lost your way in, [regain access](help:help.regain-access) instead of joining again.
 
+### Personal and shared browsers
+
 For returning sign-in with a passkey or Prism3D Identity, check **Remember this browser for 14 days** only on a browser you trust. If you leave it unchecked, the session ends after 15 minutes of inactivity and lasts at most eight hours. Use the sidebar’s **Sign out** when you finish; closing a tab is not sign-out. The checkbox does not apply to providers configured directly by the workshop.
 
 The Workshop warns you two minutes before a shared session ends. Choose **Stay signed in** to reset the inactivity timer. This cannot extend the eight-hour limit. Save your work before the session ends. If your session ends while a page is open, sign in again to return to that page. You don't need to enter your name or another setup code.
@@ -23,7 +25,7 @@ all tabs first. If you use Back or Forward to return to a workshop page, the
 workshop checks your access before showing it again. If it can't check, choose
 **Retry** when the connection returns. Unsaved edits may be gone.
 
-CAD edits on a shared browser are only in the open tab. Save to Library to keep them; they won’t be offered as drafts when you sign in again.
+[CAD](help:cad.start-design#go-on-with-unsaved-work) and [Slicer](help:slicer.open-model#recover-unsaved-changes) only keep recoverable drafts on a remembered browser. On a shared browser, edits are only in the open tab. Save your work to Library before you leave; it won't be offered as a draft when you sign in again.
 
 You can’t change workshop access or manage passkeys or recovery from a shared session. To do that, sign out and use your local passkey on a trusted browser with **Remember this browser for 14 days** checked.
 
