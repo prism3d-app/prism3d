@@ -577,7 +577,9 @@ Reloading or closing the tab, signing out or switching profile closes the design
 
 ## Go on with unsaved work
 
-CAD keeps your changes in this browser as you make them. That includes changes to a design from Library. A design you haven't changed isn't kept.
+On a [remembered browser](help:settings.sign-in#personal-and-shared-browsers), CAD keeps a draft as you edit, including changes to a design from Library. Open CAD in the same browser with the same profile to recover it. A design you haven't changed isn't kept.
+
+On a shared browser, unsaved changes are only in the open tab. [Save the design](help:cad.start-design#save-a-new-design) or [save a revision](help:cad.start-design#save-changes-as-a-revision) before closing or reloading the tab, signing out, or letting your session expire. CAD won't offer a draft when you return.
 
 1. Open CAD. **Not saved yet** lists your unsaved designs, the last edited first. For a design from Library it also shows the project and revision you changed.
 2. Choose **Open** to go on with one, or **Discard** to delete it. You can't undo discarding.

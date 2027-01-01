@@ -60,11 +60,11 @@ If Slicer can keep the model but must omit something such as an old toolpath, th
 
 ## Recover unsaved changes
 
-On a browser remembered at sign-in, Slicer keeps a local draft as you edit. Once you see **Draft kept in this browser**, you can reload or close the tab and return to Slicer with the same profile. Choose **Resume editing** to restore the plates, parts, and settings. **Not now** leaves the draft available until it expires, 24 hours after your last edit. Undo history and slice results are not recovered.
+On a [remembered browser](help:settings.sign-in#personal-and-shared-browsers), Slicer keeps a local draft as you edit. Once you see **Draft kept in this browser**, you can reload or close the tab and return to Slicer with the same profile. Choose **Resume editing** to restore the plates, parts, and settings. **Not now** leaves the draft available until it expires, 24 hours after your last edit. Undo history and slice results are not recovered.
 
 Recovery does not upload or save a Library revision. For Library files and parts, Slicer reads their original revisions again with your current access. It won't apply a draft over a newer Library revision or reopen parts you can no longer access. For a recovered Library file, choose **Start editing** to request the edit lock. If someone else holds that lock when you recover, the saved revision opens read-only and the draft stays in your browser.
 
-**Discard changes** removes the draft and restores the device file or last saved Library state. If this browser is shared or can't keep a draft, Slicer tells you the changes aren't kept. Save to Library before leaving to keep them.
+[Discard changes](help:slicer.open-model#return-or-start-over) removes the draft. If this browser is shared or can't keep a draft, Slicer tells you the changes aren't kept. [Save the edited model to Library](help:slicer.open-model#save-edits-to-library) before leaving to keep them.
 
 ## Move, rotate, or scale parts on a plate
 
@@ -240,7 +240,9 @@ Use **Download** if you only want the sliced files on your device. With multiple
 
 ## Return or start over
 
-A changed browser copy can be reset without closing the file. Choose **Discard changes**, then confirm to return to the device file or exact Library revision you opened. This clears the copy’s **Undo** and **Redo** history. It doesn’t write to the device file, save a Library revision, or open a newer one. **Cancel** keeps your changes and history.
+Choose **Discard changes**, then confirm to reset the open model without closing it. If you haven't saved the edited model to Library, Slicer returns to the device copy or exact Library revision you opened. After a confirmed save of the edited model to Library, it returns to that saved state instead, even if you started from a device file. Saving a sliced result alone does not change where Discard returns.
+
+Discard clears the copy’s **Undo** and **Redo** history. It doesn’t write to the device file, save a Library revision, or fetch someone else's newer revision. **Cancel** keeps your changes and history.
 
 A file stays open while you visit other sections in this tab. Choose its name in the sidebar to return. **Open…** closes the browser copy so you can choose another file. Reloading or closing the tab, signing out or changing profile also closes it.
 

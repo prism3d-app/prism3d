@@ -518,6 +518,11 @@ for new recordings and do not delete apparent leftovers by hand.
 
 ## Upgrade and restore
 
+Only upgrade in place if the target release lists your installed product
+version as a supported starting version. A package rename does not add a
+supported path. If compatibility is unknown, keep the existing installation
+and use a separate, fresh installation for evaluation.
+
 If the target Workshop release supports an upgrade from `2026.12.0-alpha.2`, follow the
 [Workspace package upgrade](README.md#upgrade-the-workshop-from-2026120-alpha2).
 Keep the same installation, owner databases, storage, and keys.
@@ -576,10 +581,12 @@ For recovery of a compatible owner-database installation with PostgreSQL owners:
    Preserve `prism3d_settings` or the standalone settings-key file if used.
    When Projects is installed, preserve `projects_storage` in Compose or the
    `project-storage` claim in Helm, plus any other enrolled filesystem roots,
-   S3 buckets, and matching trusted S3 configuration and key. Preserve the
-   Storage catalog (its SQLite directory or separate PostgreSQL dump) and
-   the exact destinations together with the Projects owner database. The Projects
-   database does not contain the Library bytes or Storage catalog.
+   S3 buckets, and matching trusted S3 configuration and key. Omit the temporary
+   `/var/lib/project-storage/slices` directory, but keep the Slicer database even
+   if server jobs are off. Preserve Projects, Slicer and the Storage catalog
+   together, using stopped SQLite directories or separate PostgreSQL dumps as
+   configured. Without Projects, keep the [local Storage registry](#storage-in-releases-without-projects)
+   or the [managed timelapse volume](#managed-timelapses) and their enrolled destinations.
    If the workflow is enabled, preserve the Host
    grant history with its configuration and back up Production separately.
 3. Start only the destination databases and restore each selected dump into its
@@ -589,8 +596,9 @@ For recovery of a compatible owner-database installation with PostgreSQL owners:
    Compose review `config --services` with the complete file list before
    starting the application. Don't run `down -v` on retained installs or reuse
    another installation's database claim.
-4. Before starting the application after a divergent restore,
-   [suspend Storage warnings](#suspend-storage-warnings-during-recovery).
+4. Before starting an application that sends Storage warnings after a rollback
+   of Host or Storage or when continuity is uncertain,
+   [suspend warning delivery](#suspend-storage-warnings-during-recovery).
    Before reopening traffic, check health, sign-in, permissions, a known spool
    and label, and a Projects file if installed. Restoring one owner does not roll
    back its peers; reconcile references to records outside that restore point.
