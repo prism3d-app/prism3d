@@ -33,6 +33,22 @@ You don’t need a connected printer or a server slicer.
 Changing an engine keeps its previous settings in the project for switching
 back. See [changing a process and saving a personal copy](help:slicer.print-settings#switch-or-save-a-process).
 
+## Reopen a saved plate
+
+A Prism3D 3MF remembers the exact build and profiles for each plate.
+Changing your preferred engine doesn’t replace them. Two builds can use
+the same profile name without having the same settings.
+
+In **Setup**, choose **Recheck saved profile**. This checks the original
+choice without editing the file or starting a slice. If you’re offline,
+reconnect and choose **Retry**. **Cancel** leaves the plate editable.
+If the build is missing, withdrawn or disabled, check **Settings → Slicer**
+or explicitly choose a compatible alternative. Slicer won’t install a build
+from a file or send your model to the server to get around a missing engine.
+
+An **Out of date** result belongs to the previous settings. Slice that plate
+again before using its output. See [review settings from a 3MF](help:slicer.print-settings#review-settings-from-a-3mf).
+
 ## First use on this device
 
 Looking through the list or turning on an engine doesn’t download it.

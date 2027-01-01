@@ -14,7 +14,7 @@ const { selection } = description;
 const { profiles } = selection;
 const standard: EngineDescription = {
   ...description,
-  features: ["localSettings", "multiMaterial", "layerHeights"],
+  features: ["localSettings", "multiMaterial", "layerHeights", "paint"],
   tools: 2,
   settings: [
     ...description.settings,
@@ -22,8 +22,17 @@ const standard: EngineDescription = {
     { scope: "filament", key: "heat", type: "number", min: 180, max: 260, unit: "C" },
     { scope: "process", key: "supports", type: "boolean", default: false },
     { scope: "process", key: "style", type: "choice", choices: ["tree"], requires: { key: "supports", equals: true } },
+    { scope: "process", key: "purge01", type: "number", min: 0, max: 400, unit: "mm3" },
+    { scope: "process", key: "purge10", type: "number", min: 0, max: 400, unit: "mm3" },
   ],
 };
+
+function twoSlots(engine: EngineDescription): EngineDescription {
+  const { selection } = engine;
+  const { profiles } = selection;
+  const filaments = [...profiles.filaments, ...profiles.filaments];
+  return { ...engine, selection: { ...selection, profiles: { ...profiles, filaments } } };
+}
 
 const fine = { ...profiles, process: { ...profiles.process, sha256: "1".repeat(64) } };
 const builds = {
@@ -40,10 +49,6 @@ const builds = {
       distribution: { ...selection.distribution, id: "two" },
       profiles: { ...profiles, distributionId: "two" },
     },
-  },
-  multi: {
-    ...standard,
-    selection: { ...selection, profiles: { ...profiles, filaments: [...profiles.filaments, ...profiles.filaments] } },
   },
 };
 
@@ -101,16 +106,17 @@ export async function setup(file?: Blob) {
   const model = file ? new OpenModel("saved.3mf", file) : await twoPlates();
   const opened = await model.opened;
   if (opened?.status !== "ready") throw new Error(opened?.status);
-  const [standard, fine, multi, updated, other] = await Promise.all([
+  const [standard, fine, multi, updated, other, multiOther] = await Promise.all([
     offer(builds.standard),
     offer(builds.fine),
-    offer(builds.multi),
+    offer(twoSlots(builds.standard)),
     offer(builds.updated),
     offer(builds.other),
+    offer(twoSlots(builds.other)),
   ]);
   const picker = available(standard.selection, other.selection);
   const grants = new Map<string, BrowserSliceGrant>();
-  for (const item of [standard, fine, updated, other, multi]) {
+  for (const item of [standard, fine, updated, other, multi, multiOther]) {
     const { key, slots } = item.selection;
     grants.set(key, item);
     const rows = picker.distributions.get(item.selection.distributionId)?.builds;
@@ -148,6 +154,7 @@ export async function setup(file?: Blob) {
     standard,
     fine,
     multi,
+    multiOther,
     updated,
     other,
   };

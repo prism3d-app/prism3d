@@ -37,8 +37,8 @@ async function pin(host: Host, id: "one" | "two" = "one") {
   click(/^Engine:/);
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: new RegExp(`^Echo ${id}`) }));
   click("Use printer profile");
-  await waitFor(() => expect(button(local).disabled).toBe(false));
-  expect(host.model.plans.read("plate1")?.selection).toEqual(host[id].row.selection);
+  await waitFor(() => expect(host.model.plans.read("plate1")?.selection).toEqual(host[id].row.selection));
+  expect(button(local).disabled).toBe(false);
 }
 
 async function activate(plate: string) {
@@ -86,6 +86,31 @@ test("only explicit use starts a signed worker and the result stays bound to the
   await host.page.updateComplete;
   expect(jobs.completed("plate1")).toBeUndefined();
   expect(screen.queryByText("Sliced on this device")).toBeNull();
+});
+
+test("a changed engine retains only stale provenance until this plate is sliced again", async () => {
+  const host = await mount();
+  await pin(host);
+  click(local);
+  await waitFor(() => expect(host.jobs.state("plate1").status).toBe("complete"));
+  const previous = host.jobs.completed("plate1")?.result.recipe.selection;
+  await pin(host, "two");
+  await waitFor(() => expect(host.page.querySelector('[data-result="stale"]')?.getAttribute("role")).toBe("status"));
+  expect(host.jobs.completed("plate1")).toBeUndefined();
+  expect(host.jobs.previous("plate1")).toEqual(previous);
+  expect(host.jobs.previous("plate2")).toBeUndefined();
+  click(/^Engine:/);
+  click("Review effective settings");
+  const result = await screen.findByRole("dialog", { name: "Review effective settings" });
+  await within(result).findByText(/Out of date · one/);
+  click("Close");
+  click("Plates & parts");
+  await host.page.updateComplete;
+  expect(screen.getByText("Out of date", { exact: true }).isConnected).toBe(true);
+  click(local);
+  await waitFor(() => expect(host.jobs.state("plate1").status).toBe("complete"));
+  expect(host.jobs.previous("plate1")).toBeUndefined();
+  expect(host.jobs.completed("plate1")?.result.recipe.selection.distribution.id).toBe("two");
 });
 
 test("cancel during profile loading even from another plate; no late worker, explicit retry only", async () => {

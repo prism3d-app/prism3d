@@ -12,7 +12,10 @@ import type { Overrides } from "../open/plate-input";
 
 type Choices = Extract<EngineChoices, { status: "ready" }>;
 type Access = Extract<Awaited<ReturnType<typeof authorize>>, { status: "ready" }>;
-type Result = { readonly status: "changed" } | { readonly status: "refused"; readonly reason: string };
+type Result =
+  | { readonly status: "changed" }
+  | { readonly status: "validated" }
+  | { readonly status: "refused"; readonly reason: string };
 
 function refused(reason: string) {
   return { status: "refused", reason } as const;
@@ -118,10 +121,16 @@ async function validate(
   return { status: "ready", current: () => full.current() && global.current() } as const;
 }
 
+function validScopes(request: ProfileRequest) {
+  if (request.global !== undefined && request.mode !== "profile") return false;
+  if (request.mode !== "restore") return !request.translated && !request.revalidate;
+  return !request.revalidate || (!request.translated && !request.materials);
+}
+
 function invalidRequest(model: OpenModel, plate: EditorPlateId, request: ProfileRequest, cancel: AbortSignal) {
   if (cancel.aborted) return refused("cancelled");
   if (!request.selection || !model.plans.untilEdited(plate)) return refused("selection");
-  if (request.global !== undefined && request.mode !== "profile") return refused("settings");
+  if (!validScopes(request)) return refused("settings");
   return undefined;
 }
 
@@ -148,6 +157,16 @@ export async function switchProfile(
   return commitProfile(model, plate, choices, edit, cancel, { target, carry: !!source, current });
 }
 
+function proposal(model: OpenModel, plate: EditorPlateId, edit: ProfileRequest, target: Access, carry: boolean) {
+  const { selection, settings } = target.entry;
+  const staged = model.plans.stageProfile({ ...edit, selection, settings, plate, carry });
+  if (typeof staged === "function") return { projection: staged.projection, commit: staged };
+  if (!edit.revalidate || staged !== "unchanged") return refused(staged ?? "unavailable");
+  // Inspect the saved pin in place, with no proposed plan or history entry.
+  const projection = model.plans.process(plate);
+  return projection ? { projection, commit: undefined } : refused("selection");
+}
+
 async function commitProfile(
   model: OpenModel,
   plate: EditorPlateId,
@@ -157,10 +176,11 @@ async function commitProfile(
   { target, carry, current }: { readonly target: Access; readonly carry: boolean; readonly current: () => boolean },
 ): Promise<Result> {
   if (!current()) return refused("stale");
-  const staged = model.plans.stageProfile({ ...edit, selection: target.entry.selection, plate, carry });
-  if (typeof staged !== "function") return refused(staged ?? "unavailable");
+  const staged = proposal(model, plate, edit, target, carry);
+  if ("reason" in staged) return staged;
   const checked = await validate(target, model, plate, choices, staged.projection, cancel);
   if (checked.status === "refused") return refused(checked.reason);
   if (!current() || !checked.current()) return refused("stale");
-  return staged() ? { status: "changed" } : refused("stale");
+  if (!staged.commit) return { status: "validated" };
+  return staged.commit() ? { status: "changed" } : refused("stale");
 }

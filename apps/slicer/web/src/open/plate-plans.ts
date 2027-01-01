@@ -3,10 +3,9 @@ import type { BrowserSelection } from "@prism3d/shared/runtime";
 import type { ValidationVolume } from "../physical-target/reference-volume";
 import { newId } from "../server/wire";
 import type { EditorDocument, EditorPlateId } from "./editor-document";
-import { emptyOverrides, emptyPlan, type Plan, selectionKey } from "./editor-plan";
+import { emptyPlan, selectionKey } from "./editor-plan";
 import type { ProcessEdit, ProcessProjection } from "./editor-process";
 import type { ProfileEdit } from "./editor-profile";
-import { nativeOverrides } from "./part-plan";
 import {
   type Input,
   type Issue,
@@ -16,6 +15,7 @@ import {
   type PlateEdits,
   type Projection,
 } from "./plate-input";
+import { knownProfile, native } from "./profile-namespace";
 
 /** A host reference to an exact SDK selection (protocol, distribution, build, target, format and profile pins). */
 export type Selection = BrowserSelection;
@@ -57,17 +57,6 @@ function unsupported(overrides: Overrides, settings: Adapter<unknown>["settings"
   return undefined;
 }
 
-function native(
-  plan: Plan,
-  selection: Selection,
-  source: number | null,
-  plain: boolean,
-  local?: ProcessProjection["local"],
-): Overrides {
-  const profile = plan.settings.get(selectionKey(selection)) ?? emptyOverrides(selection);
-  return nativeOverrides(local ? { ...profile, local } : profile, source, plain);
-}
-
 function refused(reason: Refusal["reason"]): Refusal {
   return { status: "refused", reason };
 }
@@ -98,6 +87,17 @@ export class PlatePlans {
     const revision = this.document.revisions.slice(plate);
     const overrides = selection && native(plan, selection, entry.sourceNumber, this.document.plainSource);
     return structuredClone({ revision, selection, edits, overrides });
+  }
+
+  namespace(plate: EditorPlateId, selection: Selection) {
+    const entry = this.document.read(plate);
+    if (!entry) return;
+    const key = selectionKey(selection);
+    const known = knownProfile(entry, key);
+    const globalKnown = this.document.globalKnown(key);
+    const global = this.document.globalProcess(key);
+    const overrides = native(entry.plan ?? emptyPlan, selection, entry.sourceNumber, this.document.plainSource);
+    return structuredClone({ known, globalKnown, global, overrides });
   }
 
   changed(plate: EditorPlateId) {

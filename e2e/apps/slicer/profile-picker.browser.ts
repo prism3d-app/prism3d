@@ -1,12 +1,42 @@
 import { expect, type Page, test } from "@playwright/test";
 
-async function mount(page: Page) {
+async function mount(page: Page, foreign = false) {
   await page.goto("/.isolated-ready");
   await page.setContent("<!doctype html><html lang='en'><body></body></html>");
-  return page.evaluateHandle(async () => {
+  return page.evaluateHandle(async (foreign) => {
     const path = "/slicer/profile-picker.ts";
     const fixture: typeof import("./profile-picker") = await import(path);
-    return fixture.mount();
+    return fixture.mount(foreign);
+  }, foreign);
+}
+
+function importScenario(width: number) {
+  test("inspect an imported fixed width, local exceptions and an incompatible seam before applying", async ({
+    page,
+  }, info) => {
+    const host = await mount(page, true);
+    const dialog = page.getByRole("dialog", { name: "Settings from Example.3mf" });
+    try {
+      await expect(dialog).toBeInViewport({ ratio: 1 });
+      await expect(dialog.getByText("0.42 mm", { exact: true })).toBeVisible();
+      await expect(dialog.getByText(/No equivalent at this scope/)).toBeVisible();
+      await expect(dialog.getByRole("button", { name: "Review Other" })).toBeVisible();
+      expect(await host.evaluate((h) => h.reads)).toEqual([]);
+      await page.screenshot({ path: info.outputPath(`import-${width}.png`) });
+      await page.keyboard.press("Escape");
+      expect(await host.evaluate((h) => h.identity())).toBeNull();
+      await page.getByRole("button", { name: "Use preferred · Example" }).press("Enter");
+      await dialog.getByRole("button", { name: "Keep Example" }).press("Enter");
+      await expect(page.getByRole("button", { name: "Global process profile: Balanced" })).toBeEnabled();
+      expect(await host.evaluate((h) => h.scopes())).toEqual({
+        global: { walls: 3, outer: 0.42 },
+        plate: { walls: 5 },
+        local: { i0: { walls: 4 } },
+      });
+    } finally {
+      await host.evaluate((value) => value.close());
+      await host.dispose();
+    }
   });
 }
 
@@ -16,6 +46,7 @@ for (const [colorScheme, width, height] of [
 ] as const) {
   test.describe(`Browser profiles at ${width}`, () => {
     test.use({ colorScheme, viewport: { width, height } });
+    importScenario(width);
     test("review and switch by keyboard without a native executor or automatic fallback", async ({ page }, info) => {
       const host = await mount(page);
       const button = (name: string | RegExp) => page.getByRole("button", { name, exact: true });

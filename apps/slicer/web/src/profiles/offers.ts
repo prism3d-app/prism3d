@@ -1,14 +1,16 @@
 import type { BrowserSelection } from "@prism3d/shared/runtime";
-import type { ResolvedSelection } from "@prism3d/slicer-sdk/protocol";
+import type { ResolvedSelection, Setting } from "@prism3d/slicer-sdk/protocol";
 import { type Availability, checkSaved } from "../availability/picker";
 import { nativeContext } from "../local/selection";
 import { selectionKey } from "../open/editor-plan";
 import { type PhysicalTargetSelection, targetModel, targetOption } from "../physical-target/selection";
+import type { ReviewedBindings } from "../settings/intent";
 
 /** Lightweight trusted release metadata. Never read these pins or tool defaults from a model. */
-export interface ProfileOffer {
-  readonly selection: BrowserSelection;
+export interface ProfileOffer extends ReviewedBindings {
   readonly native: ResolvedSelection;
+  /** Reviewed declarations for comparison without opening either package. Not an executable grant. */
+  readonly rules?: readonly Setting[];
   readonly modelId: string;
   readonly materials: readonly number[];
   /** The host marks the preferred tuple per model/nozzle, independently of availability. */

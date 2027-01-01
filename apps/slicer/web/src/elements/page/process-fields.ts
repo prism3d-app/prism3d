@@ -13,7 +13,7 @@ interface Presentation {
 
 /** Reviewed app data for an exact build. The file, preset and package cannot supply UI. */
 export interface ProcessCatalog extends ReviewedBindings {
-  readonly profile?: Omit<ProfileOffer, "selection">;
+  readonly profile?: Omit<ProfileOffer, "selection" | "fields">;
   readonly fields: readonly (Binding & { readonly display?: Presentation })[];
 }
 
@@ -107,5 +107,5 @@ export function formatValue(value: IntentValue | undefined) {
 
 export function unitSuffix(unit: string | null) {
   if (!unit || unit === "count") return "";
-  return unit === "%" ? "%" : ` ${unit}`;
+  return unit === "%" || unit === "percent" ? "%" : ` ${unit}`;
 }

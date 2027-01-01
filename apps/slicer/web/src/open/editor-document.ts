@@ -19,6 +19,7 @@ import { EditorRevisions } from "./editor-revisions";
 import { changePartLocks } from "./part-locks";
 import { containsPart, type PartMembership, type PartRef } from "./part-membership";
 import { readPhysicalTarget, samePhysicalTarget } from "./physical-target";
+import { globalKnown, rememberSelection } from "./profile-namespace";
 
 /** Allocated in the document, never read from 3MF or derived from display order. */
 export type EditorPlateId = `plate${number}`;
@@ -106,19 +107,18 @@ export class EditorDocument {
   read(id: EditorPlateId) {
     return this.available() ? this.#state.plates.find((plate) => plate.id === id) : undefined;
   }
-
   snapshot(baseline = false): DocumentSnapshot {
     return snapshotOf(baseline ? this.#history.baseline : this.#state, this.#nextPlate, this.#nextCopy);
   }
-
+  globalKnown = (key: string) => globalKnown(this.#state, key);
   globalProcess(key: string) {
     return this.#state.globalProcess[key] ?? {};
   }
-
   stageSettings(edit: ProcessEdit | ProfileEdit) {
     const stamp = this.#editStamp;
     if (!this.writable()) return;
-    const change = "mode" in edit ? stageProfileEdit(this.#state, edit) : stageProcessEdit(this.#state, edit);
+    const change =
+      "mode" in edit ? stageProfileEdit(this.#state, edit, this.#plainBodies) : stageProcessEdit(this.#state, edit);
     if (!change || typeof change === "string") return change;
     const commit = () => this.#editStamp === stamp && this.writable() && this.#commit(change.after, change.affected);
     // Inspection gets copies of the staged scope and its invalidation set, never the history entry.
@@ -149,7 +149,9 @@ export class EditorDocument {
       this.#apply(replay.state, replay.affected);
       return true;
     }
-    const change = stagePlateCommand(command, this.#state.plates, `plate${this.#nextPlate}`, this.#plainBodies);
+    const { plates } = this.#state;
+    const before = command.type === "select" ? rememberSelection(plates, command) : plates;
+    const change = stagePlateCommand(command, before, `plate${this.#nextPlate}`, this.#plainBodies);
     if (!change) return false;
     if (command.type === "insert-plate") this.#nextPlate++;
     return this.#commitPlates(change);
@@ -204,7 +206,6 @@ export class EditorDocument {
   beginMove(from: EditorPlateId, part: PartRef): StagePartMove {
     return this.beginTransfer(from, [part], true);
   }
-
   beginTransfer(from: EditorPlateId, parts: readonly PartRef[], manual = false) {
     const stamp = this.#editStamp;
     return stageTransfer(

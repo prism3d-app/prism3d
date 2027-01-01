@@ -19,6 +19,7 @@ import { checkBuildVolume } from "./slicer-build-volume";
 import { openEarlierFromLibrary } from "./slicer-library";
 import { checkSlicerConversion, checkSlicerDeviceSave, checkSlicerLibrarySave } from "./slicer-library-save";
 import { checkPartHistory, checkPlateHistory } from "./slicer-page";
+import { checkPinnedRecovery } from "./slicer-pinned-recovery";
 import { checkBrowserEngineSettings } from "./slicer-settings";
 import { previewDeviceSpeed } from "./slicer-speed";
 import { previewDeviceFilaments, previewEarlierToolpath, previewFromDevice } from "./slicer-toolpath";
@@ -137,6 +138,10 @@ admitted("a visible Machines target is usable for slicing without printer contro
 
 admitted("Workshop loads only explicitly selected browser engines from the installed Slicer", ({ page }) =>
   checkBrowserEngines(page),
+);
+
+admitted("Workshop restores pinned browser engines and independent edits from an editable Library 3MF", ({ page }) =>
+  checkPinnedRecovery(page),
 );
 
 admitted("the installed Slicer submits only the plate within its selected build volume", ({ page }) =>

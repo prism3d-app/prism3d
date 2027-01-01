@@ -10,7 +10,8 @@ import type { OpenModel } from "../../open/open-model";
 import { type Axis, exact, type Option, optionName, optionsFor, type ProfileOffer } from "../../profiles/offers";
 import type { ProcessCatalog } from "./process-fields";
 import { ProfileDialog } from "./profile-dialog";
-import { reasonText, settingLink } from "./profile-options";
+import { control, reasonText, settingLink } from "./profile-options";
+import { firstImport, ReopenProfile } from "./reopen-profile";
 import "./profile-picker.css";
 
 async function verified(catalog: ProcessCatalog): Promise<ProfileOffer | undefined> {
@@ -19,17 +20,7 @@ async function verified(catalog: ProcessCatalog): Promise<ProfileOffer | undefin
   const result = await identify(profile.native);
   if (result.status !== "ready" || selectionKey(selection) !== selectionKey(result.selection)) return;
   if (profile.materials.length !== selection.slots) return;
-  return { ...profile, native: result.native, selection: result.selection };
-}
-
-function control(title: string, label: string, open: (event: Event) => void, disabled: boolean) {
-  return html`<div class="slicer-page-hardware-row">
-    <span class="slicer-page-caption">${title}</span>
-    <button type="button" class="chip slicer-page-hardware-open" aria-label=${`${title}: ${label}`}
-      aria-haspopup="dialog" ?disabled=${disabled} @click=${open}>
-      <span>${label}</span><span aria-hidden="true">⌄</span>
-    </button>
-  </div>`;
+  return { ...profile, fields: catalog.fields, native: result.native, selection: result.selection };
 }
 
 interface State {
@@ -55,6 +46,7 @@ function problemFor({ options, problem }: State, suggested?: Option) {
 
 export class ProfilePicker {
   readonly #dialog: ProfileDialog;
+  readonly #reopen: ReopenProfile;
   #offers: readonly ProfileOffer[] = [];
   #choices: EngineChoices | undefined;
   #plate: EditorPlateId | undefined;
@@ -68,10 +60,19 @@ export class ProfilePicker {
     private readonly update: () => void,
     private readonly retry: () => void,
   ) {
-    this.#dialog = new ProfileDialog(host, model, (name) => {
-      this.#saved = name;
-      update();
-    });
+    this.#reopen = new ReopenProfile(model);
+    this.#dialog = new ProfileDialog(
+      host,
+      model,
+      (name) => {
+        this.#saved = name;
+        update();
+      },
+      (plate) => {
+        this.#reopen.verified(plate, model.plans.untilEdited(plate));
+        update();
+      },
+    );
   }
 
   async load(runtime: BrowserRuntime, catalogs: readonly ProcessCatalog[], watch: () => void) {
@@ -94,10 +95,12 @@ export class ProfilePicker {
     this.#saved = "";
     this.#plate = plate;
     this.#selected = selected;
+    this.#reopen.sync(plate, selected);
   }
 
   receive(choices: EngineChoices) {
     this.#dialog.close();
+    this.#reopen.reset();
     this.#choices = choices;
     this.#saved = "";
   }
@@ -135,7 +138,7 @@ export class ProfilePicker {
   }
 
   get usable() {
-    if (this.#closed || !this.#selected || !this.#offers.length) return false;
+    if (this.#closed || !this.#selected || !this.#offers.length || this.#reopen.pending) return false;
     const { current, problem } = this.#state();
     return !!current && !problem;
   }
@@ -147,7 +150,15 @@ export class ProfilePicker {
     return { choices, plate, ...this.#state(), pinned: !!this.#selected };
   }
 
-  #open(axis: Axis | "save" | "preferred" | "source") {
+  updated() {
+    if (this.#selected || !this.#offers.length) return;
+    const visit = this.#visit();
+    if (!visit || visit.problem) return;
+    const [only, extra] = suggestedRows(visit.options, "preferred");
+    if (only && !extra && firstImport(this.model, visit.plate)) this.#dialog.open(undefined, visit, only);
+  }
+
+  #open(axis: Axis | "save" | "preferred" | "source" | "recheck") {
     return (event: Event) => {
       const visit = this.#visit();
       if (!visit || (axis !== "engine" && visit.problem)) return;
@@ -159,7 +170,7 @@ export class ProfilePicker {
   }
 
   setup() {
-    if (!this.#offers.length) return nothing;
+    if (!this.#offers.length) return this.#reopen.missing(this.#selected);
     const state = this.#state();
     const { options, current, problem } = state;
     if (this.#choices?.status === "loading") return html`<p role="status">Checking browser profiles…</p>`;
@@ -170,11 +181,12 @@ export class ProfilePicker {
     const disabled = !canEditLibrary(this.model);
     const suggested = options.find((entry) => entry.suggested);
     const reason = problemFor(state, suggested);
-    const active = current ? optionName(current, "engine") : undefined;
+    const active = current ? optionName(current, "engine") : this.#selected?.distributionId;
     return html`<div class="slicer-page-browser-setup">
       ${control("Engine", active ?? "Choose browser engine", this.#open("engine"), disabled)}
       <span class="slicer-page-caption">Run on · This device</span>
       ${current ? this.#profiles(current, disabled || !!problem) : nothing}
+      ${problem ? nothing : this.#reopen.render(this.#open("recheck"))}
       ${this.#suggestions(options, suggested, reason, disabled)}
     </div>`;
   }
