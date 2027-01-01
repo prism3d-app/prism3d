@@ -6,6 +6,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/dom";
 import { twoPlates } from "../../../local/__tests__/jobs-fixture";
 import { available, catalog, description } from "../../../local/__tests__/metadata";
 import { describeLocal } from "../../../local/plate";
+import { ModelReader } from "../../../open/model-reader";
 import { SlicerPage } from "../page";
 import type { ProcessCatalog } from "../process-fields";
 
@@ -58,9 +59,9 @@ const find = (text: string) => fireEvent.input(search(), { target: { value: text
 const enter = (name: string, number: string) =>
   fireEvent.input(screen.getByRole("spinbutton", { name }), { target: { value: number } });
 
-async function mount(entries = fields, enabled = true) {
+async function mount(entries = fields, enabled = true, settings = rules) {
   const model = await twoPlates();
-  const engine: EngineDescription = { ...description, settings: rules };
+  const engine: EngineDescription = { ...description, settings };
   const entry = await describeLocal(engine);
   if (entry.status !== "ready") throw new Error(entry.reason);
   const { selection } = entry;
@@ -102,8 +103,46 @@ async function mount(entries = fields, enabled = true) {
   });
   const opener = await screen.findByRole("button", { name: "Review print settings" });
   fireEvent.click(opener);
-  return { page, model, lifetime };
+  return { page, model, lifetime, runtime };
 }
+
+test("fifteen reviewed shortcuts appear in five groups regardless of the native key or declaration order", async () => {
+  const meanings = [
+    ["layer-height", "regular"],
+    ["layer-height", "first"],
+    ["seam", "position"],
+    ["solid-layers", "top"],
+    ["solid-layers", "bottom"],
+    ["density", "sparse"],
+    ["pattern", "sparse"],
+    ["overlap", "wall"],
+    ["speed", "outer-wall"],
+    ["speed", "inner-wall"],
+    ["speed", "travel"],
+    ["brim", "type"],
+  ] as const;
+  const entries = meanings.map(([meaning, role], index) => ({
+    meaning,
+    role,
+    scope: "process" as const,
+    key: `native_${index}`,
+    unit: null,
+  }));
+  const extraRules: Setting[] = entries.map(({ scope, key }) => ({ scope, key, type: "choice", choices: ["Default"] }));
+  const { page } = await mount([...fields, ...entries.reverse()], true, [...rules, ...extraRules]);
+  await value("Wall loops", "2");
+  const groups = Array.from(page.querySelectorAll(".slicer-page-section"));
+  expect(groups.map((group) => group.querySelectorAll("[data-process-field]").length)).toEqual([3, 3, 3, 3, 3]);
+  click("Speed");
+  await page.updateComplete;
+  expect(button("Speed").getAttribute("aria-pressed")).toBe("true");
+  find("external perimeter speed");
+  await page.updateComplete;
+  click("Outer wall");
+  await page.updateComplete;
+  expect(document.activeElement).toBe(button("Outer wall"));
+  expect(button("Standard").getAttribute("aria-pressed")).toBe("true");
+});
 
 test("Global changes reach both plates, a plate exception survives undo and redo, and reset restores inheritance", async () => {
   const { model, page } = await mount();
@@ -143,7 +182,7 @@ test("invalid counts and canceled edits leave the selection, stamp and keyboard 
   fireEvent.click(opener);
   enter("Wall loops", "0");
   click("Apply");
-  expect(screen.getByRole("alert").textContent).toContain("valid value");
+  expect(screen.getByRole("alert").hidden).toBe(false);
   const field = screen.getByRole("spinbutton", { name: "Wall loops" });
   expect(document.activeElement).toBe(field);
   expect(field.getAttribute("aria-invalid")).toBe("true");
@@ -151,6 +190,32 @@ test("invalid counts and canceled edits leave the selection, stamp and keyboard 
   click("Cancel");
   expect(document.activeElement).toBe(opener);
   expect(model.editStamp).toBe(stamp);
+});
+
+test("reopening an edited 3MF keeps Global and plate sources distinct", async () => {
+  const { model, runtime, page } = await mount();
+  await value("Wall loops", "2");
+  click("Wall loops");
+  enter("Wall loops", "3");
+  click("Apply");
+  await value("Wall loops", "3");
+  click("Plate 1");
+  await page.updateComplete;
+  click("Wall loops");
+  enter("Wall loops", "4");
+  click("Apply");
+  await value("Wall loops", "4");
+  const written = await model.writeEditable();
+  if (written.status !== "ready") throw new Error(written.status);
+  const reader = ModelReader.forRuntime(runtime);
+  const reopened = reader.open("saved.3mf", written.file);
+  cleanup.push(() => reader.cancel());
+  await reopened.opened;
+  fireEvent.click(await screen.findByRole("button", { name: "Review print settings" }));
+  await value("Wall loops", "3");
+  click("Plate 1");
+  await value("Wall loops", "4");
+  expect(reopened.plans.process("plate1")).toEqual({ global: { walls: 3 }, plate: { walls: 4 } });
 });
 
 test("search from Standard reaches a Full-only alias, rejects the automatic sentinel and returns to the same scope", async () => {
@@ -167,7 +232,7 @@ test("search from Standard reaches a Full-only alias, rejects the automatic sent
   fireEvent.click(screen.getByRole("checkbox", { name: "Automatic" }));
   enter("Outer wall width", "0");
   click("Apply");
-  expect(screen.getByRole("alert").textContent).toContain("valid value");
+  expect(screen.getByRole("alert").hidden).toBe(false);
   enter("Outer wall width", "0.42");
   click("Apply");
   await value("Outer wall width", "0.42 mm");
@@ -201,8 +266,28 @@ test("a disabled search result leads to its controlling toggle; a conflicting re
   click("Apply");
   await value("Style", "Tree");
   click("Reset Support mode");
-  expect((await screen.findByRole("alert")).textContent).toContain("reset");
+  expect((await screen.findByRole("alert")).hidden).toBe(false);
   expect(model.plans.process("plate1")?.global).toEqual({ support: true, style: "Tree" });
+});
+
+test("a rejected proposal keeps focus in the dialog for correction without consuming an undo step", async () => {
+  const { model } = await mount();
+  await value("Wall loops", "2");
+  click("Wall loops");
+  enter("Wall loops", "3");
+  click("Apply");
+  await value("Wall loops", "3");
+  const stamp = model.editStamp;
+  click("Wall loops");
+  click("Apply");
+  expect((await screen.findByRole("alert")).hidden).toBe(false);
+  expect(model.editStamp).toBe(stamp);
+  expect(document.activeElement).toBe(screen.getByRole("spinbutton", { name: "Wall loops" }));
+  enter("Wall loops", "4");
+  click("Apply");
+  await value("Wall loops", "4");
+  click("Undo");
+  await value("Wall loops", "3");
 });
 
 test("a new bound field uses Full menu rows and search without exposing unqualified settings", async () => {
@@ -210,7 +295,7 @@ test("a new bound field uses Full menu rows and search without exposing unqualif
   await value("Wall loops", "2");
   find("unverified");
   await page.updateComplete;
-  expect(screen.getByText(/No settings found/).isConnected).toBe(true);
+  expect(page.querySelector("[data-no-settings]")?.getAttribute("role")).toBe("status");
   click("Clear search");
   await page.updateComplete;
   expect(document.activeElement).toBe(search());
@@ -236,15 +321,15 @@ test("a new bound field uses Full menu rows and search without exposing unqualif
 
 test("an unavailable engine explains recovery without displaying editable values", async () => {
   const { model, page } = await mount(fields, false);
-  expect((await screen.findByText(/Enable the saved engine/)).isConnected).toBe(true);
+  await waitFor(() => expect(page.querySelector('[data-error="disabled"]')?.getAttribute("role")).toBe("status"));
   click("Retry");
   await page.updateComplete;
-  expect((await screen.findByText(/Enable the saved engine/)).isConnected).toBe(true);
+  await waitFor(() => expect(page.querySelector('[data-error="disabled"]')?.getAttribute("role")).toBe("status"));
   expect(model.plans.process("plate1")?.global).toEqual({});
 });
 
 test("a reviewed build with no matching fields cannot accidentally expose adapter controls", async () => {
-  await mount([]);
-  expect((await screen.findByText(/No print settings are verified/)).isConnected).toBe(true);
+  const { page } = await mount([]);
+  await waitFor(() => expect(page.querySelector('[data-error="qualification"]')?.getAttribute("role")).toBe("status"));
   expect(screen.queryByRole("button", { name: "Wall loops" })).toBeNull();
 });

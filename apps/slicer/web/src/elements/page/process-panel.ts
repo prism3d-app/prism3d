@@ -105,23 +105,33 @@ export class ProcessPanel {
       .then((result) => {
         if (operation.signal.aborted) return;
         if (result.status === "refused") return this.#publish(result);
-        const fields = processFields(result, catalog);
-        if (!fields.length) return this.#publish({ status: "refused", reason: "qualification" });
-        this.#publish({ status: "ready", review: result, fields });
+        this.#ready(result, catalog);
       })
       .catch(() => {
         if (!operation.signal.aborted) this.#publish({ status: "refused", reason: "unavailable" });
       });
   }
 
+  #ready(review: Review, catalog: ProcessCatalog) {
+    const fields = processFields(review, catalog);
+    if (!fields.length) return this.#publish({ status: "refused", reason: "qualification" });
+    this.#publish({ status: "ready", review, fields });
+  }
+
   render(number: number, readOnly: boolean) {
     if (!this.#pinned) return nothing;
     const state = this.#state;
-    if (!this.#catalog) return html`<p class="slicer-page-caption">${explanation("qualification")}</p>`;
+    if (!this.#catalog)
+      return html`<p class="slicer-page-caption" data-error="qualification">${explanation("qualification")}</p>`;
     if (state.status === "loading") return html`<p role="status">Checking print settings…</p>`;
     if (state.status === "ready" && state.review.current()) return this.#view.render({ ...state, number, readOnly });
-    return html`<div class="slicer-process-scope">
-      ${state.status === "idle" ? nothing : html`<span role="status">${explanation(state.status === "refused" ? state.reason : "stale")}</span>`}
+    return this.#action(state);
+  }
+
+  #action(state: State) {
+    const reason = state.status === "refused" ? state.reason : "stale";
+    return html`<div class="slicer-page-scope-bar">
+      ${state.status === "idle" ? nothing : html`<span role="status" data-error=${reason}>${explanation(reason)}</span>`}
       <button type="button" class="chip" @click=${this.#start}>${state.status === "idle" ? "Review print settings" : "Retry"}</button>
     </div>`;
   }

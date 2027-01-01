@@ -131,6 +131,7 @@ test("invalid keyboard edits and canceled corrections leave the current slice an
 
 for (const [colorScheme, width, height] of [
   ["light", 1440, 900],
+  ["light", 1280, 800],
   ["dark", 768, 1024],
 ] as const) {
   test.describe(`${colorScheme} at ${width}px`, () => {
@@ -138,13 +139,15 @@ for (const [colorScheme, width, height] of [
     test("an alias opens and focuses the Full field, then returns to the edited plate in Standard", async ({
       page,
       editor,
-    }) => {
+    }, info) => {
       await expect(page.getByTitle(name)).toBeVisible();
       const panel = page.getByRole("region", { name: "Print settings" });
       await expect(panel).toHaveCSS("color-scheme", colorScheme);
       await expect(button(page, "Standard")).toHaveAttribute("aria-pressed", "true");
       await button(page, "Plate 1").click();
       await setWalls(page, 2, 5);
+      await expect(button(page, "Reset Wall loops")).toBeInViewport();
+      await page.screenshot({ path: info.outputPath(`standard-${width}.png`) });
       const field = button(page, "Outer wall width");
       await expect(field).toBeHidden();
       await page.getByRole("searchbox", { name: "Search settings" }).fill("external perimeter width");
@@ -153,6 +156,7 @@ for (const [colorScheme, width, height] of [
       await expect(field).toBeFocused();
       await expect(field).toBeInViewport();
       expect(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+      await page.screenshot({ path: info.outputPath(`full-${width}.png`) });
       await button(page, "Return to model").press("Enter");
       await expect(button(page, "Standard")).toHaveAttribute("aria-pressed", "true");
       await expect(button(page, "Reset Wall loops")).toBeEnabled();

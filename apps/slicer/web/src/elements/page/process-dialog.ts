@@ -30,13 +30,13 @@ function input(item: ProcessField, value: Scalar | undefined) {
     return html`<label><input type="checkbox" name="value" autofocus .checked=${value === true}> ${label}</label>`;
   }
   if (rule.type === "choice") {
-    return html`<select aria-label=${label} class="text-field" name="value" autofocus required>
+    return html`<select aria-label=${label} class="text-field slicer-page-process-control" name="value" autofocus required>
       ${value === undefined ? html`<option disabled selected value="">Choose…</option>` : nothing}
       ${rule.choices.map((choice) => html`<option .selected=${value === choice} value=${choice}>${choice}</option>`)}
     </select>`;
   }
-  return html`<input type="number" name="value" class="text-field" aria-label=${label}
-    step=${rule.unit === "count" ? "1" : "any"} min=${rule.min} max=${rule.max} required autofocus
+  return html`<input type="number" name="value" class="text-field slicer-page-process-control" aria-label=${label}
+    .step=${rule.unit === "count" ? "1" : "any"} min=${rule.min} max=${rule.max} required autofocus
     .value=${String(value ?? "")}>`;
 }
 
@@ -108,7 +108,7 @@ export class ProcessDialog {
           : html`<label>
         <input data-automatic type="checkbox" .checked=${automatic} @change=${toggle}> Automatic</label>`
       }
-      <fieldset class="slicer-process-input" ?disabled=${automatic}>
+      <fieldset class="slicer-page-process-input" ?disabled=${automatic}>
         ${input(item, automatic ? undefined : effective?.value)}
       </fieldset>
       <p role="alert" class="slicer-page-error" hidden></p>

@@ -147,7 +147,12 @@ export class Plates {
   syncVolume() {
     const plate = this.#selected;
     const target = this.model.physicalTarget;
-    const input = target ? targetVolume(target.modelId) : profileVolume(this.server?.choices.selected);
+    // The server's reference printer is unrelated to a pinned browser process.
+    const input = target
+      ? targetVolume(target.modelId)
+      : this.#process?.pinned
+        ? null
+        : profileVolume(this.server?.choices.selected);
     const check = plate && this.model.parts.volume.check(plate, input);
     this.volume.sync(check, () => this.update?.());
   }
@@ -200,6 +205,10 @@ export class Plates {
       }
     </div>`;
   }
+  #processSettings(plate: Plate | undefined, readOnly: boolean) {
+    return plate && this.#process ? this.#process.render(plate.number, readOnly) : nothing;
+  }
+
   render(
     viewport: TemplateResult,
     download: TemplateResult | typeof nothing,
@@ -233,7 +242,7 @@ export class Plates {
         this.server,
         parts.placement?.summary,
         serverPanel(this.server, plate, download, model.plates),
-        plate && this.#process?.pinned ? this.#process.render(plate.number, controls.readOnly) : nothing,
+        this.#processSettings(plate, controls.readOnly),
       )}
       </div>
       ${plateStatus(plate, this.ready.format, parts.placement?.lay.status, parts.orient.status, status)}`;

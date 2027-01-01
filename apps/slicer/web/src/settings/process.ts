@@ -36,9 +36,23 @@ async function validateChange(model: OpenModel, edit: ProcessEdit, inspect: Insp
   // A Global edit must work on its own, even when the anchor plate masks it.
   const checked = await inspect(edit.plate, staged.projection);
   if (checked.status === "refused") return checked;
-  const checks = [current, checked.current];
-  const affected = edit.scope === "global" ? staged.affected : [];
-  for (const id of affected) {
+  const currentReview = () => current() && checked.current();
+  if (edit.scope === "global") {
+    const problem = await checkDependents(model, staged, inspect, currentReview);
+    if (problem) return problem;
+  }
+  if (!currentReview() || !staged()) return stale;
+  return { status: "changed" } as const;
+}
+
+async function checkDependents(
+  model: OpenModel,
+  staged: NonNullable<ReturnType<OpenModel["plans"]["stageProcess"]>>,
+  inspect: Inspect,
+  current: () => boolean,
+) {
+  const checks: (() => boolean)[] = [];
+  for (const id of staged.affected) {
     if (!current()) return stale;
     const plate = dependentPlate(model, id);
     if (!plate) continue;
@@ -46,8 +60,7 @@ async function validateChange(model: OpenModel, edit: ProcessEdit, inspect: Insp
     if (result.status === "refused") return result;
     checks.push(result.current);
   }
-  if (!checks.every((valid) => valid()) || !staged()) return stale;
-  return { status: "changed" } as const;
+  return checks.every((valid) => valid()) ? undefined : stale;
 }
 
 /** Inspect process inheritance for one exact browser selection. Each successful change consumes the review. */
@@ -86,6 +99,7 @@ export async function reviewProcess(
       const review = scope === "global" ? global : selected;
       const setting = review.resolve({ site: { scope: "process" }, field: { native: key } });
       if (setting.status === "refused") return setting;
+      if (bindings && !setting.field.binding) return { status: "refused", reason: "unsupported" } as const;
       return validateChange(model, { plate, scope, key, value, target: engine }, inspect, current);
     },
   } as const;

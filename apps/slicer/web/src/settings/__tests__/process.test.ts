@@ -238,6 +238,7 @@ test("only exact reviewed bindings and declared process values are editable; no-
     expect(await active.change("global", "walls", value)).toMatchObject({ reason: "invalid" });
   }
   expect(await active.change("plate", "fan", true)).toMatchObject({ reason: "unsupported" });
+  expect(await active.change("plate", "supports", true)).toMatchObject({ reason: "unsupported" });
   expect(await active.change("global", "unknown", null)).toMatchObject({ reason: "unsupported" });
   expect(model.editStamp).toBe(stamp);
   expect(reads).toEqual([]);

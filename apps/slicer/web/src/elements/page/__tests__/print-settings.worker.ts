@@ -18,7 +18,7 @@ function box(mesh: unknown) {
     zs.add(z);
     corners.add(`${x},${y},${z}`);
   }
-  if (corners.size !== 8 || xs.size !== 2 || ys.size !== 2 || zs.size !== 2) throw new Error("Expected a box");
+  if (corners.size !== 8 || ![xs, ys, zs].every((axis) => axis.size === 2)) throw new Error("Expected a box");
   if (Math.min(...zs) !== 0 || Math.max(...zs) < 0.2) throw new Error("Missing first layer");
   return { left: Math.min(...xs), right: Math.max(...xs), bottom: Math.min(...ys), top: Math.max(...ys) };
 }
@@ -31,12 +31,16 @@ function only(value: unknown) {
 function checkPlate(plate: unknown) {
   const object = isRecord(plate) && only(plate["objects"]);
   const part = isRecord(object) && only(object["parts"]);
-  const matrix = isRecord(part) && part["transform"];
-  const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
   if (!isRecord(part) || part["kind"] !== "solid") throw new Error("Expected one solid");
+  const matrix = part["transform"];
+  const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
   if (!isList(matrix) || matrix.length !== identity.length || !identity.every((entry, i) => entry === matrix[i])) {
     throw new Error("Unexpected placement");
   }
+}
+
+function dimension(value: unknown, min: number, max: number): value is number {
+  return typeof value === "number" && value >= min && value <= max;
 }
 
 function processSettings(settings: unknown) {
@@ -44,10 +48,10 @@ function processSettings(settings: unknown) {
   if (!isRecord(process)) throw new Error("Missing resolved process");
   const count = process["walls"];
   const outer = process["outer_wall_line_width"];
-  if (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > 6) {
+  if (!dimension(count, 1, 6) || !Number.isInteger(count)) {
     throw new Error("Expected a bounded wall count");
   }
-  if (typeof outer !== "number" || outer < 0 || outer > 1) throw new Error("Expected a width in mm");
+  if (!dimension(outer, 0, 1)) throw new Error("Expected a width in mm");
   return { count, outer };
 }
 

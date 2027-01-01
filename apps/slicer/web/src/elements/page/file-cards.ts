@@ -79,6 +79,10 @@ export function failed(
   actions: Recovery,
 ) {
   if (isToolpathRefusal(shown) || model.toolpath) return failedToolpath(shown.status, model.deviceToolpath, actions);
+  return failedModel(model, shown, actions);
+}
+
+function failedModel(model: OpenModel, shown: Parameters<typeof refusal>[0], actions: Recovery) {
   const message = refusal(shown);
   const best = primary(shown.status, actions);
   const library = model.library;
