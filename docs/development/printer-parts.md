@@ -1,0 +1,22 @@
+# Individual printer parts
+
+Printers owns individual part records. A part can have an optional hardware catalog
+reference, but its place, purchase and history belong to the workshop, not the
+[hardware catalog](https://github.com/prism3d-app/prism3d-architecture/blob/main/docs/adr/0004-hardware-catalog.md).
+
+The private `/api/printers/parts/items` routes create and read individual records.
+`POST /api/printers/parts/items/{id}/moves` takes the revision last read and a
+destination: Holding, a named shelf or bin, a named position on a saved printer,
+or retirement. Positions are identified by the printer ID and the exact
+position name after trimming. Describe a different fitting point with a
+different name. Shelves and Holding can hold any number of parts.
+
+A move and its history entry commit together. A stale revision returns
+`part_changed`; an occupied position returns `part_position_occupied` without
+moving either part. Retirement frees the position, but the record and its
+history remain readable. Before removing a printer, move any parts still fitted
+to it. Previous printer positions remain in move history even after removal.
+
+Shared stock reads require workshop admission. Changes require the existing
+inventory grant and, for each printer a move touches, that printer's assignment
+grant. These routes record a person's observation; they send no printer commands.

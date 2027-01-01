@@ -22,7 +22,7 @@ pub(super) struct Details {
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-enum Compatibility {
+pub(super) enum Compatibility {
     #[default]
     Unknown,
     Universal,
@@ -33,7 +33,7 @@ enum Compatibility {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Price {
+pub(super) struct Price {
     amount: String,
     currency: String,
 }
@@ -87,13 +87,7 @@ impl Details {
         if let Some(level) = self.reorder_level {
             count(level)?;
         }
-        if let Compatibility::Models { models } = &mut self.compatibility {
-            if models.is_empty() || models.iter().any(|id| !exact_model(id)) {
-                return Err(invalid("Choose at least one exact printer model."));
-            }
-            models.sort_unstable();
-            models.dedup();
-        }
+        self.compatibility.validate()?;
         if let Some(price) = &mut self.last_paid {
             price.validate()?;
         }
@@ -101,8 +95,21 @@ impl Details {
     }
 }
 
+impl Compatibility {
+    pub(super) fn validate(&mut self) -> ApiResult<()> {
+        if let Self::Models { models } = self {
+            if models.is_empty() || models.iter().any(|id| !exact_model(id)) {
+                return Err(invalid("Choose at least one exact printer model."));
+            }
+            models.sort_unstable();
+            models.dedup();
+        }
+        Ok(())
+    }
+}
+
 impl Price {
-    fn validate(&mut self) -> ApiResult<()> {
+    pub(super) fn validate(&mut self) -> ApiResult<()> {
         self.currency = self.currency.trim().to_ascii_uppercase();
         if self.currency.len() != 3 || !self.currency.bytes().all(|c| c.is_ascii_uppercase()) {
             return Err(invalid("Enter a three-letter currency code."));
@@ -210,7 +217,7 @@ impl Change {
     }
 }
 
-fn text(value: Option<String>, limit: usize) -> ApiResult<Option<String>> {
+pub(super) fn text(value: Option<String>, limit: usize) -> ApiResult<Option<String>> {
     let Some(value) = value
         .as_deref()
         .map(str::trim)
@@ -231,14 +238,14 @@ fn count(value: i32) -> ApiResult<()> {
     Ok(())
 }
 
-fn revision(value: i32) -> ApiResult<()> {
+pub(super) fn revision(value: i32) -> ApiResult<()> {
     if value < 1 || value == i32::MAX {
         return Err(invalid("Reload the item before making changes."));
     }
     Ok(())
 }
 
-fn invalid(reason: &'static str) -> ApiError {
+pub(super) fn invalid(reason: &'static str) -> ApiError {
     ApiError::CodedRefusal {
         code: "part_input",
         reason,

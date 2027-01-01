@@ -60,6 +60,8 @@ common_tables! {
     "printer_history_bindings",
     "printer_hours_jobs",
     "printer_hours_snapshots",
+    "printer_individual_part_moves",
+    "printer_individual_parts",
     "printer_maintenance",
     "printer_maintenance_recommendations",
     "printer_maintenance_tasks",
