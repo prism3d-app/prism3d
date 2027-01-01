@@ -42,15 +42,49 @@ for (const width of [1440, 390, 320]) {
       "client_secret",
     ]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+
+  test(`at ${width}px the API sidebar opens only the selected contract and category`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/developers/api/filament/getToken/");
     const nav = await navigation(page);
     const token = nav.locator('a[href="/developers/api/filament/getToken/"]');
     const spools = nav.locator('a[href="/developers/api/spoolman/findSpools/"]');
+    const filament = nav.getByText("Prism3D filament API", { exact: true });
+    const spoolman = nav.getByText("Prism3D's Spoolman-compatible API", { exact: true });
+    const tokens = nav.getByText("Tokens", { exact: true });
+    const filamentSpools = nav.getByText("Spools", { exact: true });
+    const spool = nav.getByText("Spool", { exact: true });
+    const vendor = nav.getByText("Vendor", { exact: true });
+    await expect(nav.locator("summary").filter({ hasText: /^(Guides|Architecture)$/ })).toHaveCount(0);
     await expect(token).toBeVisible();
+    await expect(token).toHaveAttribute("aria-current", "page");
+    await expect(spool).toBeHidden();
     await expect(spools).toBeHidden();
-    await nav.locator("summary").filter({ hasText: "Spoolman-compatible API · Spool" }).press("Enter");
+    await filamentSpools.press("Space");
+    await expect(token).toBeHidden();
+    await expect(tokens).toHaveAttribute("aria-description", "Contains current page");
+    await expect(nav.getByRole("link", { name: "List spools", exact: true })).toBeVisible();
+    await tokens.press("Enter");
     await expect(token).toBeVisible();
+    await spoolman.press("Enter");
+    await expect(filament).toHaveAttribute("aria-description", "Contains current page");
+    await expect(token).toBeHidden();
+    await expect(spool).toBeVisible();
+    await vendor.press("Enter");
+    await expect(vendor.locator("..")).toHaveJSProperty("open", true);
+    await spool.press("Enter");
+    await expect(vendor.locator("..")).toHaveJSProperty("open", false);
     await spools.press("Enter");
     await page.waitForURL("/developers/api/spoolman/findSpools/");
+    const selected = await navigation(page);
+    await expect(selected.locator("[aria-current]")).toHaveAttribute("href", "/developers/api/spoolman/findSpools/");
+    await expect(selected.locator("[aria-current]")).toBeVisible();
+    await expect(filamentSpools).toBeHidden();
+    await page.screenshot({ path: info.outputPath("spoolman-navigation.png") });
+    // Close the phone navigation before interacting with the article below it.
+    if (width < 1024) await page.locator(".phone-sections > summary").press("Enter");
+    const main = page.getByRole("main");
     await main.getByRole("link", { name: "Parameters" }).press("Enter");
     await expect(page.getByRole("table", { name: "Parameters" })).toBeVisible();
     await expect(main.getByRole("region", { name: "Response 200" }).locator("p > code")).toHaveText("x-total-count");
@@ -61,6 +95,8 @@ for (const width of [1440, 390, 320]) {
     }
     await page.screenshot({ path: info.outputPath("spoolman.png") });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await (await navigation(page)).getByRole("link", { name: "Back to Developers" }).press("Enter");
+    await expect(page).toHaveURL("/developers/");
   });
 }
 
@@ -140,26 +176,31 @@ for (const width of [1440, 320]) {
 }
 
 for (const width of [1440, 390]) {
-  test(`at ${width}px Guides and Architecture can open independently`, async ({ page }) => {
+  test(`at ${width}px guides and architecture keep separate navigation and a return path`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/developers/guides/inventory/");
     const nav = await navigation(page);
     const guide = nav.locator('a[href="/developers/guides/inventory/"]');
-    const catalog = nav.locator('a[href="/developers/architecture/filament-catalog/"]');
     await expect(guide).toHaveAttribute("aria-current", "page");
     await expect(guide).toBeVisible();
-    await expect(catalog).toBeHidden();
-    await nav.getByText("Architecture", { exact: true }).press("Space");
-    await expect(catalog).toBeVisible();
-    await expect(guide).toBeVisible();
+    await expect(nav.locator("details a")).toHaveText([
+      "Authentication",
+      "Read spool inventory",
+      "Read spools with Spoolman",
+    ]);
     await nav.getByText("Guides", { exact: true }).click();
     await expect(guide).toBeHidden();
     await expect(nav.getByRole("searchbox")).toBeVisible();
-    await catalog.press("Enter");
-    await page.waitForURL("/developers/architecture/filament-catalog/");
-    const current = (await navigation(page)).locator("[aria-current]");
-    await expect(current).toHaveAttribute("href", "/developers/architecture/filament-catalog/");
-    await expect(current).toBeVisible();
+    await nav.getByRole("link", { name: "Back to Developers" }).press("Enter");
+    await expect(page).toHaveURL("/developers/");
+    await page
+      .getByRole("main")
+      .getByRole("link", { name: /Architecture overview/ })
+      .press("Enter");
+    await expect(page).toHaveURL("/developers/architecture/");
+    const architecture = await navigation(page);
+    await expect(architecture.locator("details a")).toHaveText(["How Prism3D works", "Filament catalog"]);
+    await expect(architecture.locator("[aria-current]")).toHaveAttribute("href", "/developers/architecture/");
   });
 
   test(`at ${width}px a guide links to its operation and local search finds the quickstart`, async ({

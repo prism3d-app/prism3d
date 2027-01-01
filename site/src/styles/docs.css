@@ -14,16 +14,20 @@
   overflow-y: auto;
   position: sticky;
   top: 0;
-  scroll-padding-top: 5rem;
+  scroll-padding-top: 7.5rem;
 }
 
-.developers > .sections form {
+.developers > .sections .sections-tools {
   position: sticky;
   top: -1.5rem;
   z-index: 1;
   margin-block: -1.5rem 0;
   padding-block: 1.5rem 1.125rem;
   background: var(--surface);
+}
+
+.developers > .sections .sections-tools form {
+  margin-bottom: 0;
 }
 
 .developers .phone-sections .sections {
@@ -99,6 +103,36 @@
 .sections a[aria-current] {
   font: var(--type-body-strong);
   background: var(--sunken);
+}
+
+.sections .sections-back {
+  width: fit-content;
+  padding-inline: 0;
+  font: var(--type-body-strong);
+  margin-block: 0 0.75rem;
+}
+
+.sections .sections-back span:last-child {
+  text-decoration: underline;
+  text-underline-offset: 0.125rem;
+}
+
+.sections .sections-back:hover {
+  text-decoration: none;
+}
+
+.api-category {
+  padding-inline-start: 0.75rem;
+}
+
+.api-category > summary {
+  font: var(--type-body);
+}
+
+.api-sections details[data-current-branch]:not([open]) > summary {
+  color: var(--ink);
+  box-shadow: inset 2px 0 var(--accent);
+  padding-inline-start: 0.5rem;
 }
 
 .docs main {
