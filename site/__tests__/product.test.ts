@@ -18,13 +18,14 @@ function marked(product: DocumentFragment) {
 }
 
 function checkApps(product: DocumentFragment) {
-  const cards = product.querySelectorAll(".apps article");
+  const cards = product.querySelectorAll(".app-tour");
   expect(Array.from(cards, (card) => card.querySelector("h3")?.firstChild?.textContent?.trim())).toEqual([
-    "Filament by Prism3D",
-    "Printers by Prism3D",
-    "Workspace by Prism3D",
     "Prism3D",
+    "Printers by Prism3D",
+    "Filament by Prism3D",
+    "Workspace by Prism3D",
   ]);
+  expect(Array.from(cards, (card) => card.querySelectorAll(".app-story > li").length)).toEqual([3, 3, 3, 3]);
   expect(product.querySelector("#production")?.closest("article")?.id).toBe("prism3d");
 }
 
@@ -36,9 +37,12 @@ function checkJobGuides(product: DocumentFragment) {
     ]),
   ).toEqual([
     ["print", "/docs/printers/monitor/"],
-    ["manage", "/docs/projects/find-project/"],
-    ["slice", "/docs/slicer/open-model/"],
+    ["manage", "/docs/filament/find-spool/"],
     ["model", "/docs/cad/start-design/"],
+    ["slice", "/docs/slicer/open-model/"],
+    ["library", "/docs/projects/find-project/"],
+    ["automations", undefined],
+    ["marketplace", undefined],
   ]);
 }
 
@@ -51,13 +55,16 @@ test("the default product marks every job, app and installation without offering
   expect(marked(product)).toEqual([
     "print",
     "manage",
-    "slice",
     "model",
-    "filament",
-    "printers",
-    "projects",
+    "slice",
+    "library",
+    "automations",
+    "marketplace",
     "prism3d",
     "production",
+    "printers",
+    "filament",
+    "projects",
     "install",
   ]);
   expect(product.querySelectorAll(`a[href="${install}"]`).length).toBe(0);
@@ -88,7 +95,7 @@ test("the beta shows Workshop editors separately from standalone packages and sc
   expect(existsSync(join(directory, "_headers"))).toBe(false);
   checkApps(product);
   checkJobGuides(product);
-  expect(marked(product)).toEqual(["printers", "projects", "production"]);
+  expect(marked(product)).toEqual(["automations", "marketplace", "production", "printers", "projects"]);
   for (const area of ["header", "dialog", ".hero", "#install"]) {
     expect(product.querySelector(`${area} a[href="${install}"]`)).not.toBeNull();
   }

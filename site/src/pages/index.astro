@@ -1,20 +1,13 @@
 ---
 import { docsPath } from "../../../shared/web/src/help/addresses.ts";
-import bambuLab from "../assets/brands/bambu-lab.svg?url";
-import klipper from "../assets/brands/klipper.svg?url";
-import prusa from "../assets/brands/prusa.svg?url";
 import { docsHome, install } from "../catalog.ts";
 import ComingSoon from "../components/ComingSoon.astro";
+import ProductApps from "../components/ProductApps.astro";
+import ProductPrinters from "../components/ProductPrinters.astro";
 import ProductScreen from "../components/ProductScreen.astro";
 import Site from "../layouts/Site.astro";
-import { apps, beta, jobs } from "../product.ts";
+import { beta, jobs } from "../product.ts";
 import "../styles/product.css";
-
-const printers = [
-  { name: "Bambu Lab", logo: bambuLab },
-  { name: "Klipper", logo: klipper, connection: "Moonraker" },
-  { name: "Prusa", logo: prusa, connection: "PrusaLink or Prusa Connect" },
-];
 ---
 <Site title="Product" description="Monitor 3D printers, track filament, edit CAD and prepare print plates in Prism3D, an open-source workshop that runs on your own hardware.">
   <main class="product">
@@ -32,54 +25,25 @@ const printers = [
       <ProductScreen screen="printers" />
     </section>
 
-    <section>
-      <h2>One product, four jobs</h2>
+    <section aria-labelledby="jobs-title">
+      <h2 id="jobs-title">What you can do in Workshop</h2>
       <div class="tiles jobs">
-        {jobs.map(({ id, title, description, help, screen }) => (
+        {jobs.map(({ id, title, description, help, screen, status }) => (
           <article id={id}>
-            <h3>{title} {!beta && <ComingSoon />}</h3>
-            <p>{description} <a href={docsPath(help.id)}>{help.label}</a>.</p>
-            <ProductScreen screen={screen} />
+            <h3>
+              {title}
+              {status === "not-packaged" ? <ComingSoon label="Not in current packages" />
+                : (!beta || status === "coming-soon") && <ComingSoon />}
+            </h3>
+            <p>{description}{help && <> <a href={docsPath(help.id)}>{help.label}</a>.</>}</p>
+            {screen && <ProductScreen screen={screen} />}
           </article>
         ))}
       </div>
     </section>
 
-    <section class="band">
-      <h2>The apps</h2>
-      <p id="settings">The full Workshop brings the apps together under one sign-in. Standalone installations keep their own settings and data.</p>
-      <div class="tiles apps">
-        {apps.map(({ id, title, description, available, feature }) => (
-          <article id={id}>
-            <h3>{title} {!available && <ComingSoon />}</h3>
-            <p>{description}</p>
-            {feature && (
-              <div class="app-feature" id={feature.id}>
-                <h4>{feature.title} {!feature.available && <ComingSoon />}</h4>
-                <p>{feature.description}</p>
-              </div>
-            )}
-          </article>
-        ))}
-      </div>
-    </section>
-
-    <section>
-      <h2>Supported printers</h2>
-      <div class="tiles printer-brands">
-        {printers.map(({ name, logo, connection }) => (
-          <article>
-            <img src={logo} alt="" width="72" height="52" />
-            <div>
-              <h3>{name}</h3>
-              {connection && <p>Through {connection}</p>}
-            </div>
-          </article>
-        ))}
-      </div>
-      <p class="klipper-examples">Prism3D can connect to Klipper printers such as the Voron 2.4, Sovol SV08 and Snapmaker U1 when Moonraker is accessible.</p>
-      <a class="models" href={docsPath("printers.supported")}>Models and what has been tested <span aria-hidden="true">→</span></a>
-    </section>
+    <ProductApps />
+    <ProductPrinters />
 
     <section aria-label="Local first">
       <div class="points">

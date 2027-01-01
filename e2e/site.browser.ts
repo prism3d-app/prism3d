@@ -9,13 +9,29 @@ async function expectFourCards(cards: Locator, columns: number) {
   expect(new Set(positions).size).toBe(columns);
 }
 
+async function expectTourCaptures(panel: Locator, screens: readonly string[], colorScheme: string) {
+  const images = panel.getByRole("img");
+  await expect(images).toHaveCount(screens.length);
+  for (const [index, screen] of screens.entries()) {
+    const image = images.nth(index);
+    await image.scrollIntoViewIfNeeded();
+    await expect(image).toHaveAccessibleName(/\S/);
+    const asset = await image.evaluate(async (img: HTMLImageElement) => {
+      await img.decode();
+      return new URL(img.currentSrc).pathname.split("/").at(-1)?.split(".")[0];
+    });
+    expect(asset).toBe(`${screen}-desk-${colorScheme}`);
+  }
+}
+
 for (const width of [1440, 864, 390, 320]) {
-  test(`at ${width}px supported printers have equal cards and local logos`, async ({ page, baseURL }, info) => {
+  test(`at ${width}px printer brands show models and connection limits in place`, async ({ page, baseURL }, info) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/");
     await page.evaluate(() => document.fonts.ready);
-    const section = page.locator("section").filter({ has: page.getByRole("heading", { name: "Supported printers" }) });
-    const cards = section.getByRole("article");
+    const section = page.getByRole("region", { name: "Supported printers" });
+    const row = section.getByRole("tablist", { name: "Printer brands" });
+    const cards = row.getByRole("tab");
     await expect(cards).toHaveCount(3);
     const boxes = await cards.evaluateAll((items) =>
       items.map((item) => {
@@ -26,7 +42,7 @@ for (const width of [1440, 864, 390, 320]) {
     expect(boxes[1]).toEqual(boxes[0]);
     expect(boxes[2]).toEqual(boxes[0]);
     for (const name of ["Bambu Lab", "Klipper", "Prusa"]) {
-      const card = cards.filter({ has: page.getByRole("heading", { name, exact: true }) });
+      const card = row.getByRole("tab", { name, exact: true });
       const logo = card.locator("img");
       await expect(logo).toHaveAttribute("alt", "");
       await expect(logo).toBeVisible();
@@ -37,39 +53,50 @@ for (const width of [1440, 864, 390, 320]) {
         }),
       ).toBe(baseURL);
     }
+    const bambu = row.getByRole("tab", { name: "Bambu Lab" });
+    const klipper = row.getByRole("tab", { name: "Klipper" });
+    const prusa = row.getByRole("tab", { name: "Prusa" });
+    await expect(bambu).toHaveAttribute("aria-selected", "true");
+    await expect(section.getByRole("tabpanel")).toContainText("H3C");
+    await expect(section.getByRole("tabpanel")).toContainText("simulated X1 Carbon, not a physical printer");
+    await bambu.press("ArrowRight");
+    await expect(klipper).toBeFocused();
+    await expect(klipper).toHaveAttribute("aria-selected", "true");
+    await expect(section.getByRole("tabpanel")).toContainText("Other Moonraker printer");
+    await expect(section.getByRole("tabpanel")).toContainText("not separately tested models");
+    await prusa.click();
+    await expect(section.getByRole("tabpanel")).toHaveCount(1);
+    await expect(section.getByRole("tabpanel")).toContainText("CORE One L");
+    await expect(section.getByRole("tabpanel")).toContainText("status snapshots, not controls");
+    await expect(page).toHaveURL("/");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await section.screenshot({ path: info.outputPath("printers.png") });
   });
 }
 
-for (const [width, jobColumns, appColumns, capture] of [
-  [1440, 2, 2, "desk"],
-  [390, 1, 1, "phone"],
-  [320, 1, 1, "phone"],
+for (const [width, jobColumns, capture] of [
+  [1440, 2, "desk"],
+  [390, 1, "phone"],
+  [320, 1, "phone"],
 ] as const) {
-  test(`the product at ${width}px keeps screenshots and markers visible and links to the model list`, async ({
-    page,
-  }, info) => {
+  test(`at ${width}px jobs keep their screenshots and availability labels`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 844 });
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto("/");
     await page.evaluate(() => document.fonts.ready);
     const main = page.getByRole("main");
-    await expectFourCards(main.locator(".jobs article"), jobColumns);
-    await expectFourCards(main.locator(".apps article"), appColumns);
-    await expect(main.locator("p#settings")).toBeVisible();
-    await expect(main.locator("#prism3d")).toHaveCSS("border-top-style", beta ? "solid" : "dashed");
-    await expect(main.locator("#prism3d #production .coming-soon")).toBeVisible();
+    await expect(main.locator(".jobs article")).toHaveCount(7);
+    await expectFourCards(main.locator(".jobs article").filter({ has: page.locator(".screen") }), jobColumns);
+    await expect(main.getByRole("heading", { name: "What you can do in Workshop" })).toBeVisible();
+    await expect(main.locator("#marketplace .coming-soon")).toHaveText("Coming soon");
+    await expect(main.locator("#automations .coming-soon")).toHaveText("Not in current packages");
     await expect(main.locator("#slice .desktop-capture, #model .desktop-capture")).toHaveCount(2);
     await expect(main.locator("#slice .coming-soon, #model .coming-soon")).toHaveCount(beta ? 0 : 2);
-    await expect(main.locator("#projects .coming-soon")).toBeVisible();
-    const markers = main.locator(".coming-soon");
-    await expect(markers).toHaveCount(beta ? 3 : 10);
-    for (const marker of await markers.all()) await expect(marker).toBeVisible();
     for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme });
       await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
-      const images = main.getByRole("img");
-      const captures = [`printers-${capture}`, `detail-${capture}`, `spools-${capture}`, "slicer-desk", "cad-desk"];
+      const images = main.locator(".hero, .jobs").getByRole("img");
+      const captures = [`printers-${capture}`, `detail-${capture}`, `spools-${capture}`, "cad-desk", "slicer-desk"];
       await expect(images).toHaveCount(captures.length);
       for (const [index, screen] of captures.entries()) {
         const image = images.nth(index);
@@ -86,16 +113,67 @@ for (const [width, jobColumns, appColumns, capture] of [
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       await page.screenshot({ path: info.outputPath(`${colorScheme}.png`), fullPage: true });
     }
-    await main.getByRole("link", { name: "Models and what has been tested" }).press("Enter");
-    await expect(page).toHaveURL("/docs/printers/supported/");
-    const connections = page.getByRole("table");
-    await expect(connections.getByRole("link", { name: "Prusa Connect" })).toHaveAttribute(
-      "href",
-      "/docs/printers/connect/#use-prusa-connect",
-    );
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 }
+
+for (const width of [1440, 390, 320]) {
+  test(`at ${width}px app tabs switch between illustrated tours without leaving the page`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto("/");
+    const apps = page.getByRole("region", { name: "The apps" });
+    const row = apps.getByRole("tablist", { name: "Apps" });
+    const panel = apps.getByRole("tabpanel");
+    const full = row.getByRole("tab", { name: /Prism3D/ });
+    await expect(full).toHaveAttribute("aria-selected", "true");
+    await expect(panel).toContainText("keeps your already-sliced uploads private");
+    await expect(panel).toContainText("No shared scheduling or printer dispatch");
+    await expectTourCaptures(panel, ["printer-spool", "spools", "slicer"], "light");
+    await full.press("ArrowRight");
+    await expect(row.getByRole("tab", { name: /^Printers/ })).toBeFocused();
+    await expectTourCaptures(panel, ["printers", "maintenance", "parts"], "light");
+    await row.getByRole("tab", { name: /^Filament/ }).click();
+    await expectTourCaptures(panel, ["invoice", "spools", "places"], "light");
+    await row.getByRole("tab", { name: /^Filament/ }).press("End");
+    const workspace = row.getByRole("tab", { name: /^Workspace/ });
+    await expect(workspace).toBeFocused();
+    await expect(workspace).toHaveAttribute("aria-selected", "true");
+    await expect(panel).toHaveCount(1);
+    const libraryCapture = panel.getByRole("link", { name: /Mounting plate project/ });
+    await expect(libraryCapture).toHaveAttribute("href", /library-desk-light/);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(libraryCapture).toHaveAttribute("href", /library-desk-dark/);
+    await expectTourCaptures(panel, ["library", "cad", "slicer"], "dark");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    if (width < 400) expect(await row.evaluate(({ scrollLeft }) => scrollLeft)).toBeGreaterThan(0);
+    await expect(page).toHaveURL("/");
+    await apps.screenshot({ path: info.outputPath("workspace-dark.png") });
+  });
+}
+
+test("product bookmarks reveal the corresponding tab, including the private uploads context", async ({ page }) => {
+  await page.goto("/#projects");
+  const apps = page.getByRole("region", { name: "The apps" });
+  await expect(apps.getByRole("tab", { name: /^Workspace/ })).toHaveAttribute("aria-selected", "true");
+  await page.goto("/#production");
+  await expect(apps.getByRole("tab", { name: /^Prism3D/ })).toHaveAttribute("aria-selected", "true");
+  await expect(apps.getByRole("tabpanel")).toContainText("already-sliced uploads private");
+});
+
+test.describe("without scripts", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("product app and printer choices still link to their visible content", async ({ page }) => {
+    await page.goto("/");
+    const apps = page.getByRole("navigation", { name: "Apps" });
+    await apps.getByRole("link", { name: /^Workspace/ }).click();
+    await expect(page).toHaveURL("/#projects");
+    await expect(page.getByRole("heading", { name: /Workspace by Prism3D/ })).toBeVisible();
+    await page.getByRole("navigation", { name: "Printer brands" }).getByRole("link", { name: "Prusa" }).click();
+    await expect(page).toHaveURL("/#compat-prusa");
+    await expect(page.locator("#compat-prusa")).toContainText("status snapshots, not controls");
+  });
+});
 
 test("a Klipper model search leads to the Moonraker connection instructions", async ({ page }) => {
   await page.goto("/docs/search/?q=Sovol+SV08");

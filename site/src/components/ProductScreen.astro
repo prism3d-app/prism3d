@@ -1,16 +1,12 @@
 ---
-const screens = {
-  printers: { alt: "The Printers overview showing one printer printing and one idle.", phone: true },
-  detail: { alt: "A printer card showing job progress and temperature readings.", phone: true },
-  spools: { alt: "My spools showing filament colors and remaining weights.", phone: true },
-  slicer: { alt: "Four mounting plates arranged across the build surface in Slicer.", phone: false },
-  cad: { alt: "A mounting plate with two holes and its sketch and extrusion steps in CAD.", phone: false },
-};
+import { productScreens, type ProductScreenName } from "../product-screens.ts";
+
 interface Props {
-  readonly screen: keyof typeof screens;
+  readonly screen: ProductScreenName;
+  readonly fullSize?: boolean;
 }
-const { screen } = Astro.props;
-const { alt, phone } = screens[screen];
+const { screen, fullSize } = Astro.props;
+const { alt, phone } = productScreens[screen];
 const captures = import.meta.glob<string>("../assets/product/*.png", { eager: true, query: "?url", import: "default" });
 function capture(size: "phone" | "desk", scheme: string) {
   const name = `${screen}-${size}-${scheme}.png`;
@@ -22,11 +18,18 @@ function capture(size: "phone" | "desk", scheme: string) {
 <div class:list={["screen", { "desktop-capture": !phone }]}>
   {["light", "dark"].map((scheme) => (
     <picture data-scheme={scheme}>
-      {phone && <source media="(width < 40rem)" srcset={capture("phone", scheme)} />}
+      {phone && !fullSize && <source media="(width < 40rem)" srcset={capture("phone", scheme)} />}
       <img src={capture("desk", scheme)} alt={alt} loading="lazy" />
     </picture>
   ))}
 </div>
+{fullSize && (
+  <div class="screen-links">
+    {["light", "dark"].map((scheme) => (
+      <a href={capture("desk", scheme)} data-scheme={scheme} aria-label={`View full screenshot: ${alt}`}>View full screenshot</a>
+    ))}
+  </div>
+)}
 
 <style>
   .screen {
@@ -57,8 +60,18 @@ function capture(size: "phone" | "desk", scheme: string) {
   }
 
   :global(#manage) img,
+  :global(.app-story) img,
   .desktop-capture img {
     object-fit: contain;
     object-position: center;
+  }
+
+  .screen-links {
+    font: var(--type-secondary);
+  }
+
+  .screen-links a {
+    text-decoration: underline;
+    text-underline-offset: 0.125rem;
   }
 </style>
