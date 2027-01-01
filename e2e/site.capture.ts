@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "@playwright/test";
 import { signIn } from "./sign-in";
+import { captureProductEditors } from "./site.capture.editors";
 import { captureLibraryLabel } from "./site.capture.label";
 import { captureProduct } from "./site.capture.product";
 import { captureRevisionMap } from "./site.capture.revisions";
@@ -27,5 +28,8 @@ test("capture the product page and Help from the packaged workshop", async ({ pa
   await test.step("Projects Help", async () => {
     const map = await captureRevisionMap(page);
     await map.screenshot({ path: join(output, "revision-map.png"), animations: "disabled" });
+  });
+  await test.step("CAD and Slicer product images", async () => {
+    await captureProductEditors(page, join(output, "product"));
   });
 });

@@ -29,7 +29,9 @@ function siteFixture(files: Readonly<Record<string, string | Uint8Array>>) {
     ...guideFixtures("help", "troubleshooting", "https-address", "first-sign-in", "backups"),
     ...guideFixtures("printers", "supported", "connect", "monitor", "print-history", "cameras-view"),
     ...guideFixtures("filament", "add-spool", "labels", "places"),
-    ...guideFixtures("projects", "import", "revisions"),
+    ...guideFixtures("projects", "import", "revisions", "find-project"),
+    ...guideFixtures("cad", "start-design"),
+    ...guideFixtures("slicer", "open-model"),
     ...files,
   });
   const source = join(import.meta.dirname, "..");

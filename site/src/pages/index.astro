@@ -16,15 +16,14 @@ const printers = [
   { name: "Prusa", logo: prusa, connection: "PrusaLink or Prusa Connect" },
 ];
 ---
-<Site title="Product" description="Explore Prism3D, an open-source, self-hosted workshop for 3D printers, filament and design files. Check printer support and learn how the apps fit together.">
+<Site title="Product" description="Monitor 3D printers, track filament, edit CAD and prepare print plates in Prism3D, an open-source workshop that runs on your own hardware.">
   <main class="product">
     <section class="hero">
       <div>
         <p class="label">{!beta && "Coming soon · "}Open source · Self‑hosted</p>
-        <h1>Monitor printers, manage filament and organize projects in one workshop.</h1>
-        <p>{beta
-          ? "Prism3D runs on your own hardware and looks after your printers, filament and projects together."
-          : "Prism3D is being built in the open. Public installation guides are coming with the beta."}</p>
+        <h1>A workshop for your printers, filament and designs.</h1>
+        <p>Follow a running print, find a spool on the shelf, or sketch a part and save it to Library.
+          {beta ? " Prism3D runs on your own hardware." : " Public installation guides are coming with the beta."}</p>
         <div class="actions">
           {beta && <a class="action" href={install.href}>Install Prism3D</a>}
           <a class="action" href={docsHome.href}>Read the docs</a>
@@ -36,11 +35,11 @@ const printers = [
     <section>
       <h2>One product, four jobs</h2>
       <div class="tiles jobs">
-        {jobs.map(({ id, title, description, available, screen }) => (
+        {jobs.map(({ id, title, description, help, screen }) => (
           <article id={id}>
-            <h3>{title} {!available && <ComingSoon />}</h3>
-            <p>{description}</p>
-            {screen && <ProductScreen screen={screen} />}
+            <h3>{title} {!beta && <ComingSoon />}</h3>
+            <p>{description} <a href={docsPath(help.id)}>{help.label}</a>.</p>
+            <ProductScreen screen={screen} />
           </article>
         ))}
       </div>
@@ -48,7 +47,7 @@ const printers = [
 
     <section class="band">
       <h2>The apps</h2>
-      <p id="settings">Each app has its own Settings.</p>
+      <p id="settings">The full Workshop brings the apps together under one sign-in. Standalone installations keep their own settings and data.</p>
       <div class="tiles apps">
         {apps.map(({ id, title, description, available, feature }) => (
           <article id={id}>

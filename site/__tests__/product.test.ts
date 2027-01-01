@@ -28,11 +28,26 @@ function checkApps(product: DocumentFragment) {
   expect(product.querySelector("#production")?.closest("article")?.id).toBe("prism3d");
 }
 
+function checkJobGuides(product: DocumentFragment) {
+  expect(
+    Array.from(product.querySelectorAll(".jobs article"), (card) => [
+      card.id,
+      card.querySelector("a")?.getAttribute("href"),
+    ]),
+  ).toEqual([
+    ["print", "/docs/printers/monitor/"],
+    ["manage", "/docs/projects/find-project/"],
+    ["slice", "/docs/slicer/open-model/"],
+    ["model", "/docs/cad/start-design/"],
+  ]);
+}
+
 test("the default product marks every job, app and installation without offering installation", () => {
   const directory =
     process.env["PRISM3D_SITE_STAGE"] === "beta" ? build({ PRISM3D_SITE_STAGE: "pre-beta" }) : join(site, "dist");
   const product = page(directory);
   checkApps(product);
+  checkJobGuides(product);
   expect(marked(product)).toEqual([
     "print",
     "manage",
@@ -61,13 +76,14 @@ function build(env: Record<string, string>, expectedExitCode = 0) {
   return directory;
 }
 
-test("the beta offers the site's install guide but keeps later features marked", () => {
+test("the beta shows Workshop editors separately from standalone packages and scheduling", () => {
   const directory = build({ PRISM3D_SITE_STAGE: "beta", CF_PAGES: "", PRISM3D_SITE_RELEASED: "true" });
   const product = page(directory);
   expect(product.querySelector(".preview-banner, footer time, footer code")).toBeNull();
   expect(existsSync(join(directory, "_headers"))).toBe(false);
   checkApps(product);
-  expect(marked(product)).toEqual(["slice", "model", "printers", "production"]);
+  checkJobGuides(product);
+  expect(marked(product)).toEqual(["printers", "projects", "production"]);
   for (const area of ["header", "dialog", ".hero", "#install"]) {
     expect(product.querySelector(`${area} a[href="${install}"]`)).not.toBeNull();
   }

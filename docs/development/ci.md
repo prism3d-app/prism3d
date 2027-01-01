@@ -357,16 +357,21 @@ fonts; update it with the Playwright version in `e2e/package.json`.
 The [capture suite](../../e2e/site.capture.ts) starts with an empty workshop and the
 sandbox identity provider. Never point it at an existing installation. It uses no live
 printer, account or project. The [product page designs](https://www.figma.com/design/BMOpeFzmFhxUEW9gp2Knns?node-id=1-2)
-use the same pictures before and from the beta. Each has light and dark captures
-from 1066 × 800 desk and 390 × 800 phone viewports. Cards are cropped to their
-content. The clock and displayed spool codes are fixed. Don't illustrate a screen
-that doesn't exist.
+use the same pictures before and from the beta. Printers and Filament have light
+and dark captures from 1066 × 800 desk and 390 × 800 phone viewports. Cards are
+cropped to their content. The clock and displayed spool codes are fixed. CAD and
+Slicer show the editor from a 1440 × 940 desktop viewport in both themes: the
+capture builds and saves a mounting plate in CAD, then opens it from Library and
+arranges four copies in Slicer. Use the desktop capture at phone width too;
+neither editor has a phone layout. Don't illustrate a screen that doesn't exist.
 
 | Capture | Product filename prefix | Desk slot | Phone slot |
 | --- | --- | --- | --- |
 | Printers overview | `printers` | 533 × 400 | 350 × 220 |
 | Atlas job card | `detail` | 219 × 170 | 304 × 150 |
 | Workshop Matte spool group | `spools` | 219 × 170 | 304 × 150 |
+| Mounting plate with its design steps | `cad` | 219 × 170 | Scaled desktop capture |
+| Mounting plates arranged on a build plate | `slicer` | 219 × 170 | Scaled desktop capture |
 
 The [destination list](../../tools/e2e/screenshots.py) also publishes the same light
 desk job card in Printers Help, the branched revision map in Projects Help and the PDF

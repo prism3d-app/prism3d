@@ -1,13 +1,16 @@
 ---
-const descriptions = {
-  printers: "The Printers overview showing one printer printing and one idle.",
-  detail: "A printer card showing job progress and temperature readings.",
-  spools: "My spools showing filament colors and remaining weights.",
+const screens = {
+  printers: { alt: "The Printers overview showing one printer printing and one idle.", phone: true },
+  detail: { alt: "A printer card showing job progress and temperature readings.", phone: true },
+  spools: { alt: "My spools showing filament colors and remaining weights.", phone: true },
+  slicer: { alt: "Four mounting plates arranged across the build surface in Slicer.", phone: false },
+  cad: { alt: "A mounting plate with two holes and its sketch and extrusion steps in CAD.", phone: false },
 };
 interface Props {
-  readonly screen: keyof typeof descriptions;
+  readonly screen: keyof typeof screens;
 }
 const { screen } = Astro.props;
+const { alt, phone } = screens[screen];
 const captures = import.meta.glob<string>("../assets/product/*.png", { eager: true, query: "?url", import: "default" });
 function capture(size: "phone" | "desk", scheme: string) {
   const name = `${screen}-${size}-${scheme}.png`;
@@ -16,11 +19,11 @@ function capture(size: "phone" | "desk", scheme: string) {
   return url;
 }
 ---
-<div class="screen">
+<div class:list={["screen", { "desktop-capture": !phone }]}>
   {["light", "dark"].map((scheme) => (
     <picture data-scheme={scheme}>
-      <source media="(width < 40rem)" srcset={capture("phone", scheme)} />
-      <img src={capture("desk", scheme)} alt={descriptions[screen]} loading="lazy" />
+      {phone && <source media="(width < 40rem)" srcset={capture("phone", scheme)} />}
+      <img src={capture("desk", scheme)} alt={alt} loading="lazy" />
     </picture>
   ))}
 </div>
@@ -53,7 +56,8 @@ function capture(size: "phone" | "desk", scheme: string) {
     object-position: 50% 35%;
   }
 
-  :global(#manage) img {
+  :global(#manage) img,
+  .desktop-capture img {
     object-fit: contain;
     object-position: center;
   }
