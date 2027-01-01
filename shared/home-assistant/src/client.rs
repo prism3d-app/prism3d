@@ -5,17 +5,24 @@ pub mod notifications;
 pub mod registry;
 pub mod subscription;
 
+#[cfg(test)]
+mod tests;
+
 use std::future::Future;
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures::{FutureExt, SinkExt, StreamExt};
+use rustls::{ClientConfig, RootCertStore};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::error::ProtocolError;
 use tokio_tungstenite::tungstenite::{Error as WebSocketError, Message};
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
+use tokio_tungstenite::{
+    Connector, MaybeTlsStream, WebSocketStream, connect_async_tls_with_config,
+};
 use url::Url;
 
 pub use super::Error;
@@ -236,7 +243,10 @@ pub async fn connect_manual(base_url: &str, token: &str) -> Result<Socket, Error
         .map_err(|_not_an_address| Error::Unreachable)?;
     let scheme = if url.scheme() == "https" { "wss" } else { "ws" };
     url.set_scheme(scheme).map_err(|()| Error::Unreachable)?;
-    let (mut socket, _) = connect_async(url.as_str()).await.map_err(upgrade_error)?;
+    let connector = (scheme == "wss").then(manual_tls);
+    let (mut socket, _) = connect_async_tls_with_config(url.as_str(), None, false, connector)
+        .await
+        .map_err(upgrade_error)?;
     let ready: Auth = receive(&mut socket).await?;
     if ready.kind != "auth_required" {
         return Err(Error::UnexpectedReply);
@@ -248,6 +258,22 @@ pub async fn connect_manual(base_url: &str, token: &str) -> Result<Socket, Error
         "auth_invalid" => Err(Error::Rejected),
         _ => Err(Error::UnexpectedReply),
     }
+}
+
+fn manual_tls() -> Connector {
+    #[expect(
+        deprecated,
+        reason = "use the workspace ring provider without depending on a process-wide default"
+    )]
+    let provider = rustls::crypto::ring::default_provider();
+    let config = ClientConfig::builder_with_provider(provider.into())
+        .with_safe_default_protocol_versions()
+        .expect("the ring provider supports the default TLS 1.2 and 1.3 versions")
+        .with_root_certificates(RootCertStore::from_iter(
+            webpki_roots::TLS_SERVER_ROOTS.iter().cloned(),
+        ))
+        .with_no_client_auth();
+    Connector::Rustls(Arc::new(config))
 }
 
 fn upgrade_error(error: WebSocketError) -> Error {
