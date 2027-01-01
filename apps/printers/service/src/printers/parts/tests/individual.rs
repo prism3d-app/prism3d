@@ -8,6 +8,8 @@ use uuid::Uuid;
 use super::Workshop;
 use crate::database::query_pool;
 
+mod catalog;
+mod intake;
 mod replacement;
 
 const LIST: &str = "/parts";
@@ -21,12 +23,17 @@ fn part(name: &str, place: Value) -> Value {
 }
 
 async fn add(workshop: &Workshop, draft: Value) -> String {
+    let [id] = add_parts(workshop, draft).await.try_into().unwrap();
+    id
+}
+
+async fn add_parts(workshop: &Workshop, draft: Value) -> Vec<String> {
     let response = workshop.request_at(Method::POST, LIST, Some(draft)).await;
     assert_eq!(response.status(), StatusCode::CREATED);
-    response.json::<Value>().await.unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_owned()
+    let body = response.json::<Value>().await.unwrap();
+    let ids = serde_json::from_value(body["ids"].clone()).unwrap();
+    assert_eq!(body, json!({"ids":ids}));
+    ids
 }
 
 async fn detail(workshop: &Workshop, id: &str) -> Value {
@@ -94,7 +101,7 @@ async fn identical_parts_have_separate_records_and_optional_purchase_details() {
         json!({
             "id":bought, "revision":1, "place":shelf,
             "details":{
-                "kind":"nozzle","name":"Brass nozzle","catalog_entry":"example-nozzle",
+                "kind":"nozzle","name":"Brass nozzle","catalog_entry":"example-nozzle","catalog_size":null,
                 "code":"NW-07","fit":{"kind":"models","models":["snapmaker-u1"]},
                 "purchase":{
                     "seller":"Example Tools","bought_on":"2026-12-31","order_number":"EX-72",

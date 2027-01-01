@@ -17,6 +17,7 @@ const primary: IndividualPart = {
     code: "N4K7Q",
     fit: { kind: "universal" },
     catalog_entry: null,
+    catalog_size: null,
     purchase: { seller: "Example Tools", order_number: "EX-22", bought_on: "2026-01-01", price: null },
   },
 };
@@ -30,6 +31,7 @@ function event(
     part_revision,
     destination,
     previous_place,
+    catalog_change: null,
     logged_at: "2026-07-01T09:00:00Z",
     actor: { kind: "person", profile_id: user.access.profile } as const,
   };

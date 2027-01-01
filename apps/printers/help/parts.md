@@ -17,6 +17,21 @@ where the fitted part will go before confirming. It returns to its last recorded
 to Holding if none is recorded. A move records what you did; it does not operate the printer.
 To stop using a part, choose **Retire it**. You can still open the retired part and read its history.
 
+## Add parts from the hardware catalog
+
+Open **Parts → Add part → A part from the catalog**. Search by brand, kind, name, or size.
+If the catalog lists several sizes, choose the one you have. A part with one listed size
+already has that size selected. Enter how many you have: each gets its own record and code,
+with the same per-item purchase details. Leave the shelf or bin blank to put them in **Holding**.
+Purchase information is optional.
+
+The catalog works offline. Its fit, limits, and flow are read-only; if a fact isn't in the catalog,
+Prism3D doesn't guess. Catalog fit doesn't change where a part is recorded or operate a printer.
+
+To associate an existing custom part with the catalog, open its **Details** and choose **Link to
+the catalog**. Linking keeps its name, place, wear, purchase details and earlier history. Use
+**Unlink** to show its custom details again. Both actions are recorded in **History**.
+
 ## Add a supply
 
 Choose **Supplies**, then **Add item** and enter a name and how many are on hand. Track countable supplies such as

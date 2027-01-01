@@ -1,18 +1,10 @@
-import { html, nothing } from "lit";
+import { catalogParts } from "@prism3d/shared/hardware-catalog";
+import { html, nothing, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import type { Model } from "../../fleet-data/parts-wire";
+import { catalogFacts, catalogFit, catalogTitle, partKinds, reference } from "./catalog-facts";
 import type { IndividualDetail, IndividualPart, Place, PrinterOption } from "./individual-api";
 import { fitLabel } from "./presentation";
-
-const kinds: Record<IndividualPart["details"]["kind"], string> = {
-  nozzle: "Nozzle",
-  plate: "Plate",
-  hotend: "Hotend",
-  toolhead: "Toolhead",
-  extruder: "Extruder",
-  material_system: "Material system",
-  add_on: "Add-on",
-};
 
 export function placeLabel(place: Place, printers: readonly PrinterOption[]): string {
   switch (place.kind) {
@@ -36,7 +28,8 @@ export function samePlace(left: Place, right: Place) {
 }
 
 export function lastShelf(detail: IndividualDetail) {
-  return detail.history.find(({ destination }) => destination.kind === "shelf")?.destination;
+  return detail.history.find(({ destination, catalog_change }) => !catalog_change && destination.kind === "shelf")
+    ?.destination;
 }
 
 export function refersToPrinter(parts: readonly IndividualPart[], detail: IndividualDetail | undefined) {
@@ -66,9 +59,10 @@ export function individualList(
               <button type="button" class="printers-parts-row printers-parts-individual-row" data-part=${id} @click=${() => open(id)}>
                 <span class="printers-parts-item-label">
                   <span class="printers-parts-name">${details.name}</span>
-                  <span class="printers-parts-hint">${placeLabel(place, printers)}${details.code ? ` · ${details.code}` : ""}${
-                    details.fit.kind === "unknown" ? "" : ` · Fits: ${fitLabel(details.fit, models)}`
-                  }</span>
+                  <span class="printers-parts-hint">${placeLabel(place, printers)}${details.code ? ` · ${details.code}` : ""}${fitSummary(
+                    details,
+                    models,
+                  )}</span>
                 </span>
                 <span class="printers-parts-arrow" aria-hidden="true">›</span>
               </button>
@@ -81,9 +75,23 @@ export function individualList(
   </section>`;
 }
 
+function fitSummary(details: IndividualPart["details"], models: readonly Model[]) {
+  const { part, size } = reference(details);
+  if (part) {
+    const fit = catalogFit(part, size);
+    return fit.length ? ` · Fits: ${fit.join(", ")}` : "";
+  }
+  return details.catalog_entry || details.fit.kind === "unknown" ? "" : ` · Fits: ${fitLabel(details.fit, models)}`;
+}
+
 type Fact = readonly [label: string, value: string | null | undefined];
 
-function facts(title: string, rows: readonly Fact[], empty?: string) {
+function facts(
+  title: string,
+  rows: readonly Fact[],
+  empty?: string,
+  action: TemplateResult | typeof nothing = nothing,
+) {
   const shown = rows.filter(([, value]) => value);
   return html`<section class="printers-parts-card" aria-label=${title}>
     <h2 class="printers-parts-title">${title}</h2>
@@ -98,16 +106,60 @@ function facts(title: string, rows: readonly Fact[], empty?: string) {
             )}
           </dl>`
         : html`<p class="printers-parts-muted">${empty}</p>`
-    }
+    }${action}
   </section>`;
 }
 
 type History = IndividualDetail["history"][number];
 
+export function partAuthors(detail: IndividualDetail | undefined) {
+  return [
+    ...new Set(detail?.history.flatMap(({ actor }) => (actor.kind === "person" ? [actor.profile_id] : []))),
+  ].sort();
+}
+
 function historyLabel(entry: History, printers: readonly PrinterOption[]) {
+  const change = entry.catalog_change;
+  if (change?.kind === "linked") {
+    const part = catalogParts.get(change.catalog_entry);
+    return `Linked to ${part ? catalogTitle(part) : change.catalog_entry}`;
+  }
+  if (change?.kind === "unlinked") return "Unlinked from the catalog";
   if (entry.previous_place === null) return `Added · ${placeLabel(entry.destination, printers)}`;
   if (entry.destination.kind === "retired") return "Retired";
   return `${placeLabel(entry.previous_place, printers)} → ${placeLabel(entry.destination, printers)}`;
+}
+
+export function partNotice(feedback: { readonly text: string; readonly error: boolean } | undefined) {
+  if (!feedback) return nothing;
+  const { text, error } = feedback;
+  return error
+    ? html`<p class="banner" role="alert">${text}</p>`
+    : html`<p class="printers-parts-receipt" role="status">${text}</p>`;
+}
+
+function partDetails(details: IndividualPart["details"], models: readonly Model[], changeCatalog?: () => void) {
+  const { part, size } = reference(details);
+  const rows: Fact[] = [["Kind", partKinds[details.kind]]];
+  if (part) {
+    rows.push(...catalogFacts(part, size), ["From", `Hardware catalog · ${catalogTitle(part)}`]);
+  } else if (details.catalog_entry) {
+    rows.push(["From", "Catalog entry unavailable in this release"]);
+  } else {
+    rows.push(["Fits", fitLabel(details.fit, models)], ["From", "Custom part"]);
+  }
+  return facts(
+    "Details",
+    rows,
+    undefined,
+    changeCatalog
+      ? html`<div class="printers-parts-actions">
+        <button type="button" data-action="text" @click=${changeCatalog}>
+          ${details.catalog_entry ? "Unlink" : "Link to the catalog"}
+        </button>
+      </div>`
+      : nothing,
+  );
 }
 
 export function individualCards(
@@ -116,8 +168,9 @@ export function individualCards(
   models: readonly Model[],
   author: (entry: History["actor"]) => string,
   move: (() => void) | undefined,
+  changeCatalog: (() => void) | undefined,
 ) {
-  const [latest] = history;
+  const latest = history.find(({ catalog_change }) => !catalog_change);
   const purchase = details.purchase;
   return html`<div class="printers-parts-detail-layout">
     <div class="printers-parts-detail-main">
@@ -156,11 +209,7 @@ export function individualCards(
       </section>
     </div>
     <div class="printers-parts-detail-main">
-      ${facts("Details", [
-        ["Kind", kinds[details.kind]],
-        ["Fits", fitLabel(details.fit, models)],
-        ["From", details.catalog_entry ? "Hardware catalog" : "Custom part"],
-      ])}
+      ${partDetails(details, models, changeCatalog)}
       ${facts(
         "Purchase",
         [

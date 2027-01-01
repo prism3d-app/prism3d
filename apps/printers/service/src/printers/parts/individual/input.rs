@@ -8,6 +8,9 @@ use super::{PartId, PrinterId};
 
 // Display names and workshop locations share the stock editor's text limit.
 const LABEL_CHARS: usize = 160;
+const SIZE_KEY_CHARS: usize = 256;
+// Bound how many individual records and opening history entries one request writes.
+const MAX_QUANTITY: i32 = 50;
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -27,9 +30,10 @@ pub(super) struct Details {
     kind: Kind,
     pub(super) name: String,
     catalog_entry: Option<String>,
+    catalog_size: Option<String>,
     #[serde(default)]
     fit: Compatibility,
-    code: Option<String>,
+    pub(super) code: Option<String>,
     purchase: Option<Purchase>,
 }
 
@@ -61,6 +65,12 @@ pub(super) enum Place {
 pub(super) struct NewPart {
     pub(super) details: Details,
     pub(super) place: Place,
+    #[serde(default = "one_part")]
+    pub(super) quantity: i32,
+}
+
+fn one_part() -> i32 {
+    1
 }
 
 impl NewPart {
@@ -70,6 +80,43 @@ impl NewPart {
         if self.place == Place::Retired {
             return Err(invalid("A new part must have a place."));
         }
+        if !(1..=MAX_QUANTITY).contains(&self.quantity) {
+            return Err(invalid("Add between 1 and 50 parts at a time."));
+        }
+        if self.quantity > 1 && (self.place.printer().is_some() || self.details.code.is_some()) {
+            return Err(invalid(
+                "Add one part at a time to a printer position or with a specific code.",
+            ));
+        }
+        Ok(self)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct CatalogUpdate {
+    pub(super) revision: i32,
+    // Both keys must be present, even when explicitly clearing the association.
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    catalog_entry: Option<String>,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    catalog_size: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(super) enum CatalogChange {
+    Linked {
+        catalog_entry: String,
+        catalog_size: Option<String>,
+    },
+    Unlinked,
+}
+
+impl CatalogUpdate {
+    pub(super) fn validate(mut self) -> ApiResult<Self> {
+        revision(self.revision)?;
+        validate_catalog(&mut self.catalog_entry, self.catalog_size.as_deref())?;
         Ok(self)
     }
 }
@@ -103,7 +150,7 @@ impl Movement {
 impl Details {
     fn validate(mut self) -> ApiResult<Self> {
         self.name = required(self.name, "Enter a part name.")?;
-        self.catalog_entry = text(self.catalog_entry, LABEL_CHARS)?;
+        validate_catalog(&mut self.catalog_entry, self.catalog_size.as_deref())?;
         self.code = text(self.code, LABEL_CHARS)?;
         self.fit.validate()?;
         if let Some(purchase) = &mut self.purchase {
@@ -115,6 +162,46 @@ impl Details {
         }
         Ok(self)
     }
+
+    pub(super) fn needs_code(&self) -> bool {
+        self.catalog_entry.is_some() && self.code.is_none()
+    }
+
+    pub(super) fn change_catalog(&mut self, update: CatalogUpdate) -> Option<CatalogChange> {
+        let CatalogUpdate {
+            catalog_entry,
+            catalog_size,
+            ..
+        } = update;
+        if self.catalog_entry == catalog_entry && self.catalog_size == catalog_size {
+            return None;
+        }
+        self.catalog_entry = catalog_entry.clone();
+        self.catalog_size = catalog_size.clone();
+        Some(match catalog_entry {
+            Some(catalog_entry) => CatalogChange::Linked {
+                catalog_entry,
+                catalog_size,
+            },
+            None => CatalogChange::Unlinked,
+        })
+    }
+}
+
+fn validate_catalog(entry: &mut Option<String>, size: Option<&str>) -> ApiResult<()> {
+    if let Some(value) = entry.take() {
+        *entry = Some(required(value, "Enter a catalog entry or use null.")?);
+    }
+    if let Some(size) = size {
+        if entry.is_none() {
+            return Err(invalid("Choose a catalog entry before choosing its size."));
+        }
+        // A size key identifies a variant; it is not a label to trim or normalize.
+        if size.trim().is_empty() || size.chars().count() > SIZE_KEY_CHARS || size.contains('\0') {
+            return Err(invalid("Enter a catalog size key within the field limit."));
+        }
+    }
+    Ok(())
 }
 
 impl Place {

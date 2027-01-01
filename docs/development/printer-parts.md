@@ -10,6 +10,19 @@ receipts never create individual parts. Maintenance's counted stock use also
 reads supplies. Existing count records and their purchase history are kept in
 the counted store, not converted into individual parts.
 
+`POST /api/printers/parts` accepts one draft and an optional quantity and returns
+`{ ids }`. The records and opening history are saved together. Select a shelf or
+Holding when adding several parts; one printer position cannot hold a batch.
+
+`PUT /api/printers/parts/{id}/catalog` takes the revision last read and a catalog
+entry and size reference, or `null` for both to unlink. The catalog stores the
+published facts, not the workshop record. Printers stores only the association
+and reads the facts from the [bundled browser catalog](../adr/0038-bundled-hardware-catalog.md);
+it does not save a copy of catalog fit, limits or flow. Size identity uses the
+published variant and dimensions rather than its position in a list.
+Linking and unlinking leave the part's custom details and location intact and
+record a history event without changing when the part arrived at that location.
+
 `POST /api/printers/parts/{id}/moves` takes the revision last read and a
 destination: Holding, a named shelf or bin, a named position on a saved printer,
 or retirement. Positions are identified by the printer ID and the exact

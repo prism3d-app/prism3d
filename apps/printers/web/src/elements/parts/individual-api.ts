@@ -32,6 +32,7 @@ const part = z.object({
     kind: z.enum(["nozzle", "plate", "hotend", "toolhead", "extruder", "material_system", "add_on"]),
     code: z.nullable(z.string()),
     catalog_entry: z.nullable(z.string()),
+    catalog_size: z.nullable(z.string()),
     fit,
     purchase: z.nullable(purchase),
   }),
@@ -48,6 +49,16 @@ const detail = z.object({
         z.object({ kind: z.literal("person"), profile_id: z.string() }),
         z.object({ kind: z.literal("printer"), printer_id: z.string() }),
       ]),
+      catalog_change: z.nullable(
+        z.discriminatedUnion("kind", [
+          z.object({
+            kind: z.literal("linked"),
+            catalog_entry: z.string(),
+            catalog_size: z.nullable(z.string()),
+          }),
+          z.object({ kind: z.literal("unlinked") }),
+        ]),
+      ),
     }),
   ),
 });
@@ -60,6 +71,7 @@ export type Place = z.infer<typeof place>;
 export type IndividualPart = z.infer<typeof part>;
 export type IndividualDetail = z.infer<typeof detail>;
 export type ListedPart = z.infer<typeof listedPart>;
+export type PartPurchase = z.infer<typeof purchase>;
 export type PrinterOption = z.infer<typeof printerOption>;
 
 export const individualParts: Resource<ReadAnswer<ListedPart[]>> = {
@@ -98,7 +110,7 @@ interface Move {
 }
 export type MoveResult = "moved" | "changed" | "no_access" | "invalid" | "unconfirmed";
 
-const refusals: Readonly<Partial<Record<number, MoveResult>>> = {
+export const partRefusals: Readonly<Partial<Record<number, Exclude<MoveResult, "moved">>>> = {
   400: "invalid",
   401: "no_access",
   403: "no_access",
@@ -117,7 +129,7 @@ export const moveIndividualPart: Mutation<Move, MoveResult> = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    return response.ok ? "moved" : (refusals[response.status] ?? "unconfirmed");
+    return response.ok ? "moved" : (partRefusals[response.status] ?? "unconfirmed");
   },
   effects(result, { id, replacement }, cache) {
     if (result === "no_access") {
@@ -127,3 +139,5 @@ export const moveIndividualPart: Mutation<Move, MoveResult> = {
     }
   },
 };
+
+export const partWritePath = { list: path, detail: detailPath, listKey, detailKey };

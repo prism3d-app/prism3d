@@ -5,6 +5,7 @@ use serde::Serialize;
 use crate::database::{Pool, Transaction, query_pool, query_tx};
 use crate::error::{ApiResult, internal};
 
+use super::super::input::CatalogChange;
 use super::{Actor, PartId, Place, encode};
 
 const MOVES: &str = "printer_individual_part_moves";
@@ -19,6 +20,19 @@ pub(super) struct Entry {
     #[sqlx(json)]
     actor: Actor,
     logged_at: DateTime<Utc>,
+    #[sqlx(json(nullable))]
+    catalog_change: Option<CatalogChange>,
+}
+
+pub(super) enum Event<'a> {
+    Placed {
+        previous: Option<&'a Place>,
+        destination: &'a Place,
+    },
+    Catalog {
+        place: &'a Place,
+        change: CatalogChange,
+    },
 }
 
 pub(super) async fn read(pool: &Pool, id: PartId, revision: i32) -> ApiResult<Vec<Entry>> {
@@ -29,10 +43,11 @@ pub(super) async fn read(pool: &Pool, id: PartId, revision: i32) -> ApiResult<Ve
             "destination",
             "actor",
             "logged_at",
+            "catalog_change",
         ])
         .from(MOVES)
         .and_where(Expr::col("part_id").eq(id.0))
-        // Keep history aligned with the part already read if a newer move commits.
+        // Keep history aligned with the part already read if a newer change commits.
         .and_where(Expr::col("part_revision").lte(revision))
         .order_by("part_revision", Order::Desc)
         .take();
@@ -44,6 +59,7 @@ pub(super) fn return_shelf() -> SelectStatement {
     Query::select()
         .expr(Expr::cust("destination ->> 'name'"))
         .from(MOVES)
+        .and_where(Expr::col("catalog_change").is_null())
         .and_where(Expr::cust("(destination ->> 'kind')").eq("shelf"))
         .order_by("part_revision", Order::Desc)
         .limit(1)
@@ -63,10 +79,16 @@ pub(super) async fn append(
     tx: &mut Transaction<'_>,
     id: PartId,
     revision: i32,
-    previous: Option<Place>,
-    destination: Place,
+    event: Event<'_>,
     actor: &Actor,
 ) -> ApiResult<()> {
+    let (previous, destination, change) = match event {
+        Event::Placed {
+            previous,
+            destination,
+        } => (previous, destination, None),
+        Event::Catalog { place, change } => (Some(place), place, Some(change)),
+    };
     let insert = Query::insert()
         .into_table(MOVES)
         .columns([
@@ -76,6 +98,7 @@ pub(super) async fn append(
             "destination",
             "actor",
             "logged_at",
+            "catalog_change",
         ])
         .values_panic([
             id.0.into(),
@@ -84,9 +107,10 @@ pub(super) async fn append(
             encode(destination)?.into(),
             encode(actor)?.into(),
             tx.now(),
+            change.map(encode).transpose()?.into(),
         ])
         .take();
     query_tx!(tx, insert, query_with, execute)
-        .map_err(internal("record individual printer part move"))?;
+        .map_err(internal("record individual printer part history"))?;
     Ok(())
 }

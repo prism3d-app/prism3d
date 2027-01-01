@@ -12,6 +12,7 @@ import { modelsResource } from "../../fleet-data/resources";
 import { authorNamesResource } from "./api";
 import {
   type IndividualDetail,
+  type IndividualPart,
   individualDetail,
   individualParts,
   type ListedPart,
@@ -20,7 +21,7 @@ import {
   partPrinters,
 } from "./individual-api";
 import { canMoveFrom, type Destination, mayAssign, movedMessage, moveScreen, submitMove } from "./individual-move";
-import { individualCards, individualList, refersToPrinter } from "./individual-view";
+import { individualCards, individualList, partAuthors, partNotice, refersToPrinter } from "./individual-view";
 import { heading, readStatus } from "./presentation";
 
 const errors: Record<Exclude<MoveResult, "moved">, string> = {
@@ -53,6 +54,7 @@ export class IndividualParts {
   constructor(
     private readonly host: LitElement,
     private readonly focus: (selector: string) => void,
+    private readonly catalog: (part: IndividualPart) => void,
   ) {
     this.list = new ResourceController(host);
     this.detail = new ResourceController(host);
@@ -93,9 +95,7 @@ export class IndividualParts {
   }
 
   private observeAuthors(runtime: BrowserRuntime, detail: IndividualDetail | undefined) {
-    const ids = [
-      ...new Set(detail?.history.flatMap(({ actor }) => (actor.kind === "person" ? [actor.profile_id] : []))),
-    ].sort();
+    const ids = partAuthors(detail);
     const key = ids.join(",");
     if (this.namesKey !== key) {
       this.namesKey = key;
@@ -120,6 +120,14 @@ export class IndividualParts {
     this.feedback = undefined;
   };
 
+  reveal(id: string, text: string) {
+    this.open(id);
+    this.feedback = { text, error: false };
+  }
+  get availableParts() {
+    return readyData(this.list.value) ?? [];
+  }
+
   private closeMove() {
     this.draft = undefined;
     this.saving = false;
@@ -141,9 +149,7 @@ export class IndividualParts {
   private startMove(detail: IndividualDetail) {
     this.draft = detail;
     this.feedback = undefined;
-    this.list.retry();
-    this.printers.retry();
-    this.select(undefined);
+    this.backToDestinations();
   }
 
   private back = () => {
@@ -175,14 +181,6 @@ export class IndividualParts {
     );
   }
 
-  private notice() {
-    if (!this.feedback) return nothing;
-    const { text, error } = this.feedback;
-    return error
-      ? html`<p class="banner" role="alert">${text}</p>`
-      : html`<p class="printers-parts-receipt" role="status">${text}</p>`;
-  }
-
   render(toolbar: TemplateResult, session: Session | null) {
     const read = this.list.value;
     const parts = readyData(read);
@@ -205,14 +203,21 @@ export class IndividualParts {
   ) {
     const detail = readyData(this.detail.value);
     const part = detail?.part ?? named;
-    const move =
-      detail && detail.part.place.kind !== "retired" && fresh(this.detail.value) && canMoveFrom(detail, session)
-        ? () => this.startMove(detail)
-        : undefined;
+    const editable =
+      detail && detail.part.place.kind !== "retired" && fresh(this.detail.value) && canMoveFrom(detail, session);
+    const card = detail
+      ? individualCards(
+          detail,
+          printers,
+          models,
+          (actor) => this.author(actor, session),
+          editable ? () => this.startMove(detail) : undefined,
+          editable ? () => this.catalog(detail.part) : undefined,
+        )
+      : nothing;
     return html`
       ${heading(part?.details.name ?? "Part details", { label: "Parts & supplies", go: this.back, disabled: false })}
-      ${this.notice()}${readStatus(this.detail.value, "part", () => this.detail.retry())}
-      ${detail ? individualCards(detail, printers, models, (actor) => this.author(actor, session), move) : nothing}
+      ${partNotice(this.feedback)}${readStatus(this.detail.value, "part", () => this.detail.retry())}${card}
     `;
   }
 

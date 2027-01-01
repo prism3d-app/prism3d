@@ -13,6 +13,10 @@ mod calendar_tests;
 mod job_alerts_tests;
 
 #[cfg(test)]
+#[path = "migrations/part_catalog_tests.rs"]
+mod part_catalog_tests;
+
+#[cfg(test)]
 #[path = "migrations/supplies_tests.rs"]
 mod supplies_tests;
 

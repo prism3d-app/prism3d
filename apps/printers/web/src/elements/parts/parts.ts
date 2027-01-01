@@ -3,12 +3,14 @@ import { html, LitElement, nothing } from "lit";
 import { readyData } from "../../fleet-data/parts";
 import type { Inventory, ItemId } from "../../fleet-data/parts-wire";
 import { type Change, changeInventory, PartsResources } from "./api";
+import { CatalogWorkflow } from "./catalog-workflow";
 import { IndividualParts } from "./individual";
 import { InvoiceWorkflow } from "./invoice-workflow";
 import { heading, inventoryList, itemScreen, readStatus, savedMessage } from "./presentation";
 import { SupplyEditor, type SupplyFormView } from "./supply-editor";
 import "./parts.css";
 import "./invoice.css";
+import "./catalog.css";
 
 type View =
   | { readonly kind: "list" }
@@ -17,20 +19,25 @@ type View =
 type Section = "parts" | "supplies";
 
 class Parts extends LitElement {
+  private focusOn = (selector: string) => {
+    this.focusNext = selector;
+  };
   private readonly resources = new PartsResources(this);
-  private readonly individual = new IndividualParts(this, (selector) => {
-    this.focusNext = selector;
+  private readonly individual = new IndividualParts(this, this.focusOn, (part) => {
+    if (part.details.catalog_entry) this.catalog.unlink(part);
+    else this.catalog.link(part);
   });
-  private readonly editor = new SupplyEditor(this, (selector) => {
-    this.focusNext = selector;
-  });
-  private readonly invoices = new InvoiceWorkflow(
+  private readonly catalog = new CatalogWorkflow(
     this,
-    (selector) => {
-      this.focusNext = selector;
+    this.focusOn,
+    () => {
+      this.chooseSection("supplies");
+      this.show({ kind: "add" });
     },
-    () => this.show({ kind: "add" }),
+    (id, message) => this.individual.reveal(id, message),
   );
+  private readonly editor = new SupplyEditor(this, this.focusOn);
+  private readonly invoices = new InvoiceWorkflow(this, this.focusOn, () => this.show({ kind: "add" }));
   private session: Session | null = null;
   private section: Section = "parts";
   private suppliesActive = false;
@@ -80,6 +87,7 @@ class Parts extends LitElement {
   private resetVisit() {
     this.invoices.reset();
     this.individual.reset();
+    this.catalog.reset();
     this.section = "parts";
     this.pendingInvoice = false;
     this.view = { kind: "list" };
@@ -129,6 +137,7 @@ class Parts extends LitElement {
     if (this.section === section) return;
     this.individual.reset();
     this.invoices.reset();
+    this.catalog.reset();
     this.section = section;
     this.pendingInvoice = false;
     this.view = { kind: "list" };
@@ -147,10 +156,13 @@ class Parts extends LitElement {
       </div>
       ${
         this.section === "parts"
-          ? html`<button type="button" data-action="secondary" @click=${() => {
+          ? html`<div class="printers-parts-actions">
+            <button type="button" data-action="secondary" @click=${() => {
               this.chooseSection("supplies");
               this.pendingInvoice = true;
-            }}>Add from invoice</button>`
+            }}>Add from invoice</button>
+            <button type="button" data-action="primary" @click=${this.catalog.start}>Add part</button>
+          </div>`
           : nothing
       }
     </div>`;
@@ -187,7 +199,9 @@ class Parts extends LitElement {
   }
 
   protected override render() {
-    if (this.section === "parts") return this.individual.render(this.tabs(), this.session);
+    if (this.section === "parts") {
+      return this.catalog.render(this.individual.availableParts) ?? this.individual.render(this.tabs(), this.session);
+    }
     const read = this.resources.inventory.value;
     const inventory = readyData(read);
     const invoice = this.invoices.render(inventory?.items ?? []);
