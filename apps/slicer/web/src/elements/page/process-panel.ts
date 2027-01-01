@@ -5,6 +5,7 @@ import type { EditorPlateId } from "../../open/editor-document";
 import { selectionKey } from "../../open/editor-plan";
 import type { OpenModel } from "../../open/open-model";
 import { reviewProcess } from "../../settings/process";
+import { BrowserSlice } from "./browser-slice";
 import type { Panels } from "./panels";
 import { type ProcessCatalog, type ProcessField, processFields, type Review } from "./process-fields";
 import type { Selection } from "./process-scope";
@@ -29,6 +30,7 @@ function explanation(reason: string) {
 export class ProcessPanel {
   readonly #view: ProcessView;
   readonly profiles: ProfilePicker;
+  readonly #slice: BrowserSlice;
   #inspecting = false;
   #id: EditorPlateId | undefined;
   #stamp: object | undefined;
@@ -48,6 +50,7 @@ export class ProcessPanel {
     private readonly update: () => void,
   ) {
     this.#view = new ProcessView(host, panels, update);
+    this.#slice = new BrowserSlice(model, update);
     this.profiles = new ProfilePicker(host, model, update, () => this.#watch?.retry());
     void this.profiles.load(runtime, catalogs, () => this.#subscribe());
   }
@@ -76,6 +79,7 @@ export class ProcessPanel {
   }
 
   close() {
+    this.#slice.close();
     this.profiles.close();
     this.#watch?.unsubscribe();
     this.#watch = undefined;
@@ -96,6 +100,8 @@ export class ProcessPanel {
   #subscribe() {
     if (this.#watch) return;
     this.#watch = watchBrowserEngines(this.runtime, (choices) => {
+      // A refreshed preference is not a request to load the newly enabled profile.
+      if (this.#choices?.status === "ready") this.#inspecting = false;
       this.#choices = choices;
       this.profiles.receive(choices);
       this.#refresh();
@@ -140,8 +146,19 @@ export class ProcessPanel {
     this.#publish({ status: "ready", review, fields });
   }
 
+  sliceAction(volumeBlocked: boolean) {
+    const id = this.#id;
+    if (!id || (!this.#pinned && !this.#slice.busy)) return;
+    const choices = () => (id === this.#id && this.profiles.usable ? this.#choices : undefined);
+    return this.#slice.action(id, volumeBlocked || !choices(), choices);
+  }
+
   controls(number: number, readOnly: boolean, selection: Selection) {
-    return { bar: this.profiles.bar(), content: this.#render(number, readOnly, selection) };
+    return {
+      bar: this.profiles.bar(),
+      status: this.#id ? this.#slice.status(this.#id) : nothing,
+      content: this.#render(number, readOnly, selection),
+    };
   }
 
   #render(number: number, readOnly: boolean, selection: Selection) {

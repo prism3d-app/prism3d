@@ -8,6 +8,8 @@ export function settingLink() {
 }
 
 const reasons: Readonly<Record<string, string>> = {
+  "none-enabled": "No browser engines enabled. You can keep editing.",
+  "access-lost": "Your access changed. Reopen the model before using a browser engine.",
   disabled: "This browser engine is turned off.",
   printer: "No matching profile for this printer.",
   nozzle: "No matching profile for this nozzle.",
@@ -52,6 +54,16 @@ export function optionRows(axis: Axis, rows: readonly Option[], choose: (option:
     ${option.suggested ? html`<span>Preferred for this printer</span>` : nothing}
   </button>`,
   )}`;
+}
+
+export function unavailableEngines(rows: readonly Option[]) {
+  const reasons = new Set<string>();
+  for (const { engine, reason } of rows) {
+    if (reason) reasons.add(`${engine} · ${reasonText(reason)}`);
+  }
+  if (!reasons.size) return nothing;
+  return html`${Array.from(reasons, (text) => html`<p class="slicer-page-caption">${text}</p>`)}
+    ${settingLink()}`;
 }
 
 export function personalRows(entries: readonly PersonalProfile[], choose: (entry: PersonalProfile) => void) {

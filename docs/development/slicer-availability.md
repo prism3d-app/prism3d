@@ -120,6 +120,29 @@ stand-in preference endpoint and signed test packages; they do not install
 engines. The packaged Settings checks exercise the release's empty list and
 verify that opening it reads only the personal preference, without loading an engine.
 
+## First use from the mounted picker
+
+The [profile picker](../../apps/slicer/web/src/elements/page/profile-picker.ts)
+filters the release's exact combinations against live metadata. A disabled
+default, disabled pin or empty set points to Settings, not a substitute.
+Refreshing the preference retires the previous settings inspection. Merely
+re-enabling a distribution must not restart it. Profile confirmation and
+explicit settings review may read the selected profile data, not start a
+worker.
+
+The [browser action](../../apps/slicer/web/src/elements/page/browser-slice.ts)
+uses the model's existing job coordinator. It checks the current visit,
+plate, hardware, session and availability again on activation. A blocked
+browser selection cannot fall through to native consent. Keep cancellation
+bound to the running plate when the person selects a sibling. A retry is a
+fresh request, never a fallback to a different package or a server upload.
+
+The [mounted tests](../../apps/slicer/web/src/elements/page/__tests__/browser-slice.test.ts)
+use two signed mesh-echo packages to check the job's recipe, access changes
+and sibling results. Their output is **not** a printable toolpath. Keep the
+ephemeral authority, package sources and worker instrumentation out of
+release publications. A passing fixture does not qualify a real engine.
+
 ## Inspecting one plate's settings
 
 Call [`reviewPlateSettings`](../../apps/slicer/web/src/settings/resolve.ts) for

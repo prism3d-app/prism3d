@@ -220,14 +220,14 @@ export class PlateEditor {
       return html`<button type="button" data-action="secondary" data-close-slice-preview
         @click=${close}>Back to plate</button>${save}${this.#downloadAction()}`;
     }
-    return html`${this.#controls?.documentActions() ?? nothing}${save}${slice ? this.#sliceAction(slice) : nothing}`;
+    const action = this.#plates?.browserAction ?? (slice && startSliceButton(slice, this.#plates, this.#confirm));
+    return html`${this.#controls?.documentActions() ?? nothing}${save}${action}`;
   }
-  #sliceAction(slice: ServerSlice) {
-    return startSliceButton(slice, this.#plates, () => {
-      if (this.#plates?.panels.height === "full") this.#plates.panels.returnToModel();
-      this.#focus = "[data-confirm-slice]";
-    });
-  }
+
+  #confirm = () => {
+    if (this.#plates?.panels.height === "full") this.#plates.panels.returnToModel();
+    this.#focus = "[data-confirm-slice]";
+  };
 
   #saveAction(slice: ServerSlice) {
     const source = this.#source;

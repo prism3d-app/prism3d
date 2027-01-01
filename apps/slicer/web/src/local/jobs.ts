@@ -77,6 +77,10 @@ class LocalJobs {
     return this.#active !== undefined;
   }
 
+  get runningPlate() {
+    return this.#active?.plate;
+  }
+
   completed(plate: EditorPlateId): LocalSlice | undefined {
     const value = this.#plates.get(plate)?.value;
     return value?.status === "complete" && value.current() ? value : undefined;

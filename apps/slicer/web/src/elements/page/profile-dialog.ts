@@ -7,7 +7,15 @@ import { type PersonalProfile, personalProfiles, savePersonal } from "../../prof
 import { reviewProcess } from "../../settings/process";
 import { switchProfile } from "../../settings/switch-profile";
 import { PartDialog } from "./part-dialog-host";
-import { optionRows, optionTitle, personalRows, profileReview, reasonText, saveError } from "./profile-options";
+import {
+  optionRows,
+  optionTitle,
+  personalRows,
+  profileReview,
+  reasonText,
+  saveError,
+  unavailableEngines,
+} from "./profile-options";
 
 interface Visit {
   readonly plate: EditorPlateId;
@@ -68,6 +76,7 @@ export class ProfileDialog {
       ${available.length ? nothing : html`<p role="alert">No matching profile. Check the printer, nozzle and enabled engines.</p>`}
       <div class="slicer-page-profile-options">
         ${optionRows(axis, available, choose)}
+        ${axis === "engine" ? unavailableEngines(rows) : nothing}
         ${current ? personalRows(entries, (entry) => this.#review(visit, current, entry)) : nothing}
       </div>
       ${this.#cancel()}`,
