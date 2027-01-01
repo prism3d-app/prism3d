@@ -4,6 +4,7 @@ import type { CopyDraft, CopySession } from "../../open/model-copy";
 import type { PartDialog } from "./part-dialog-host";
 import { partName, partRefusal } from "./part-dialogs";
 import type { PlacementControls } from "./placement-controls";
+import { placementIcon } from "./placement-icons";
 
 function copyCount(input: Event) {
   const field = input.currentTarget;
@@ -56,8 +57,8 @@ export class PartCopyControls {
       if (event.currentTarget instanceof HTMLElement) dialog.opener = event.currentTarget;
       this.open(session, plate.items, dialog, close, committed);
     };
-    return html`<button type="button" class="chip slicer-page-placement-toggle" ?disabled=${!placement?.canDuplicate}
-      @click=${duplicate}>Duplicate…</button>`;
+    return html`<button type="button" class="chip slicer-page-placement-toggle" data-duplicate-parts
+      ?disabled=${!placement?.canDuplicate} @click=${duplicate}>${placementIcon("duplicate")}<span>Duplicate…</span></button>`;
   }
 
   open(session: CopySession, plateItems: number, dialog: PartDialog, close: () => void, committed = close) {

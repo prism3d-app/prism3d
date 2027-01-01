@@ -42,7 +42,6 @@ function hint(button: HTMLButtonElement) {
 }
 
 function present(button: HTMLButtonElement, icons: boolean, menu: boolean) {
-  button.querySelector(".slicer-page-tool-icon")?.classList.toggle("slicer-page-tool-icon-active", icons);
   button.querySelector("span:not([data-key-hint])")?.classList.toggle("slicer-page-tool-label-hidden", icons);
   button.classList.toggle("slicer-page-overflow-action", menu);
   const name = button.querySelector("span:not([data-key-hint])")?.textContent?.trim();
@@ -105,9 +104,11 @@ export class PlacementTools extends HTMLElement {
     const tier = placementTier(this.bar.getBoundingClientRect().width);
     const reduce = this.#button("[data-reduce-supports]");
     const orient = this.#button("[data-auto-orient]");
-    const arrange = this.#button("[data-arrange]");
     const icons = tier === "icons";
-    if (arrange) present(arrange, icons, false);
+    for (const fixed of this.querySelectorAll<HTMLButtonElement>(
+      "[data-placement-tool], [data-arrange], [data-duplicate-parts]",
+    ))
+      present(fixed, icons, false);
     const menu = this.querySelector<HTMLElement>("[data-placement-menu]");
     const more = this.#button("[data-placement-more]");
     const overflow = (button: HTMLButtonElement | null, action: "reduce" | "orient") =>

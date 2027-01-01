@@ -203,6 +203,56 @@ test("a pointer pick seats the nearest oblique roof and keeps the picked locatio
   expect(Math.hypot(anchor[0] - x, anchor[1] - y)).toBeLessThan(0.5);
 });
 
+test("accepting Lay on Face keeps the toolbar above the canvas when a shared-browser notice appears", async ({
+  page,
+}) => {
+  await userSession(page, "maker", "shared");
+  await page.reload();
+  await openRamp(page);
+  const toolbar = page.getByRole("group", { name: "Plate tools", exact: true });
+  const before = await toolbar.boundingBox();
+  if (!before) throw new Error("Missing toolbar");
+  await start(page).click();
+  await clickRoof(page);
+  await confirm(page).click();
+  const notice = page.getByText("Changes are only in this tab", { exact: true });
+  await expect(notice).toBeVisible();
+  await expectSeatedRamp(page);
+  await expect
+    .poll(async () => {
+      const banner = await notice.boundingBox();
+      const tools = await toolbar.boundingBox();
+      if (!banner || !tools) throw new Error("Missing toolbar or notice");
+      return Math.max(banner.height, tools.y - before.y);
+    })
+    .toBeLessThan(70);
+  await expect(toolbar.getByRole("button", { name: "Lay on Face", exact: true }).locator("svg")).toBeVisible();
+});
+
+test("placement icons are visible and folded controls appear only while More is open", async ({ page }) => {
+  await openRamp(page);
+  const placement = page.getByRole("group", { name: "Part placement", exact: true });
+  for (const name of ["Select", "Move", "Rotate", "Scale", "Lay on Face", "Arrange", "Duplicate…"]) {
+    await expect(placement.getByRole("button", { name, exact: true }).locator("svg")).toBeVisible();
+  }
+  const reduce = placement.locator("[data-reduce-supports]");
+  const menu = placement.locator("[data-placement-menu]");
+  const more = placement.getByRole("button", { name: "More", exact: true });
+  await expect(reduce).toBeHidden();
+  await expect(menu).toBeHidden();
+  await more.click();
+  await expect(reduce).toBeVisible();
+  await expect(reduce.locator("svg")).toBeVisible();
+  await more.press("Escape");
+  await expect(reduce).toBeHidden();
+  await expect(menu).toBeHidden();
+
+  await page.setViewportSize({ width: 768, height: 960 });
+  await expect(placement.getByRole("button", { name: "Move", exact: true })).toHaveAttribute("title", "Move");
+  await expect(placement.getByRole("button", { name: "Move", exact: true }).locator("svg")).toBeVisible();
+  await expect(more).toBeHidden();
+});
+
 test("Lay flat can select and confirm the actual roof of a dense STL", async ({ page }) => {
   await page.getByLabel("Device file").setInputFiles(denseRamp());
   await expect(button(page, "Select Dense ramp.stl")).toBeEnabled();

@@ -75,7 +75,7 @@ export class ArrangeControls {
     return html`<button type="button" class="chip slicer-page-placement-toggle" data-arrange
       ?disabled=${readOnly || !plate.items} aria-busy=${!!this.#busy}
       @click=${() => this.#start(plate.id)}>
-      ${svg`<svg class="slicer-page-tool-icon slicer-page-arrange-icon" viewBox="0 0 24 24"
+      ${svg`<svg class="slicer-page-tool-icon" viewBox="0 0 24 24"
         aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
         <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"></path>
       </svg>`}<span>Arrange</span></button>`;
