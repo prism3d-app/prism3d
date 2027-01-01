@@ -34,16 +34,34 @@ function catalogCredits() {
   </details>`;
 }
 
+export interface PrinterFilter {
+  readonly query: string;
+  readonly brandId: string | null;
+}
+
+const brands = new Map(physicalTargetCatalog.models.map(({ brand }) => [brand.id, brand.name]));
+
+function brandChips(filter: PrinterFilter, update: (next: PrinterFilter) => void) {
+  const chip = (id: string | null, name: string) => html`
+    <button type="button" class="chip" aria-pressed=${filter.brandId === id}
+      @click=${() => update({ ...filter, brandId: id })}>${name}</button>`;
+  return html`<div class="slicer-page-hardware-brands" role="group" aria-label="Printer brand">
+    ${chip(null, "All")}${Array.from(brands, ([id, name]) => chip(id, name))}
+  </div>`;
+}
+
 export function choosePrinter(
-  value: string,
+  filter: PrinterFilter,
   bed: readonly PointMm[] | undefined,
   selected: string | undefined,
-  search: (text: string) => void,
+  update: (next: PrinterFilter) => void,
   choose: (model: CatalogModel) => void,
   close: () => void,
 ) {
-  const query = value.trim().toLowerCase();
-  const candidates = physicalTargetCatalog.models.filter(({ name }) => name.toLowerCase().includes(query));
+  const query = filter.query.trim().toLowerCase();
+  const candidates = physicalTargetCatalog.models.filter(
+    ({ brand, name }) => (filter.brandId === null || brand.id === filter.brandId) && name.toLowerCase().includes(query),
+  );
   const size = bed?.length ? dimensions(bed) : undefined;
   const matches = (model: CatalogModel) =>
     !!size && !!model.volume && sameSize(size, dimensions(model.volume.outlineMm));
@@ -57,10 +75,12 @@ export function choosePrinter(
       () => choose(model),
     );
   const matching = candidates.filter(matches);
+  const others = candidates.filter((model) => !matches(model));
+  // showModal focuses the first field. An autofocus attribute would refocus it on every chip update.
   return html`<h2 class="slicer-page-name">Choose a printer</h2>
-    <input type="search" aria-label="Search printers" placeholder="Search printers" .value=${value} autofocus
+    <input type="search" class="text-field" aria-label="Search printers" placeholder="Search printers" .value=${filter.query}
       @input=${({ currentTarget }: Event) => {
-        if (currentTarget instanceof HTMLInputElement) search(currentTarget.value);
+        if (currentTarget instanceof HTMLInputElement) update({ ...filter, query: currentTarget.value });
       }}
       @keydown=${(event: KeyboardEvent) => {
         // A populated native search box otherwise consumes the first Escape.
@@ -69,14 +89,13 @@ export function choosePrinter(
         event.stopPropagation();
         close();
       }}>
+    ${brandChips(filter, update)}
     <div class="slicer-page-hardware-options">
-      ${
-        matching.length
-          ? html`<span class="slicer-page-caption">Matches this file’s plate size</span>${matching.map(option)}
-            <span class="slicer-page-caption">Other printers</span>`
-          : nothing
-      }
-      ${candidates.length ? candidates.filter((model) => !matches(model)).map(option) : html`<p>No printers match.</p>`}
+      ${matching.length ? html`<h3 class="slicer-page-hardware-heading">Matches this file’s plate size</h3>` : nothing}
+      ${matching.map(option)}
+      ${matching.length && others.length ? html`<h3 class="slicer-page-hardware-heading">Other printers</h3>` : nothing}
+      ${others.map(option)}
+      ${candidates.length ? nothing : html`<p role="status">No printers match.</p>`}
     </div>${back(close)}${catalogCredits()}`;
 }
 

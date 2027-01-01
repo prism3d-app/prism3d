@@ -48,6 +48,9 @@ Choose **Add copies** to add only the copies shown, or **Cancel** or **Escape** 
 Open **Setup** on the left and choose a **Printer**, then a **Build plate** and a
 **Nozzle**. These choices use the bundled [Prism3D hardware catalog](https://github.com/prism3d-app/prism3d-hardware-catalog).
 You don’t need a connected printer, an internet lookup, or a slicing engine.
+
+In **Choose a printer**, select a brand to search just its models. Choose
+**All** to search every brand without clearing what you typed.
 A suggested match from the file’s plate size is never chosen automatically.
 Only cataloged parts known to fit appear as choices. Pick **I don’t know**
 if you can’t identify your plate or nozzle.

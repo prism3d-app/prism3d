@@ -27,6 +27,7 @@ export interface CatalogNozzle extends CatalogOption {
 }
 
 export interface CatalogModel extends CatalogOption {
+  readonly brand: CatalogOption;
   readonly volume: PrintVolume | null;
   readonly surfaces: readonly CatalogSurface[];
   readonly nozzles: readonly CatalogNozzle[];
