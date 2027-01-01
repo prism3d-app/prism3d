@@ -207,9 +207,15 @@ export class ModelPlates {
   capture = (editorPlate: EditorPlateId, plan: Projection, signal: AbortSignal, volume?: ValidationVolume | null) =>
     this.volume.guard(editorPlate, volume, signal, async () => {
       const selected = this.document.read(editorPlate);
-      if (selected?.sourceNumber == null || changedMembership(selected.membership)) return "geometry";
+      if (selected?.sourceNumber == null) return "geometry";
+      const { added, excluded, placements } = selected.membership;
+      // Placement corrections preserve the original IDs. A changed set of occurrences needs rebinding first.
+      if (added.length || excluded.length) return "geometry";
       const plate = selected.sourceNumber;
-      const reply = await this.requests.prepare({ type: "snapshot", plate, editorPlate, plan }, signal);
+      const reply = await this.requests.prepare(
+        { type: "snapshot", plate, editorPlate, plan, ...(placements && { placements }) },
+        signal,
+      );
       return reply?.type === "snapshot" ? reply.result : undefined;
     });
 }

@@ -1,12 +1,12 @@
 import { ArchiveError } from "@prism3d/shared/archive";
 import type { PrintVolume } from "../physical-target/catalog";
 import { type ArrangeProposal, type FillProposal, projectArrangement, projectFill } from "./arrange-projection";
-import type { DocumentSnapshot, EditorPlateId } from "./editor-document";
+import type { DocumentSnapshot } from "./editor-document";
 import { label, notice, PAGE, summary } from "./model-summary";
 import type { PartMembership, PartRef } from "./part-membership";
 import { projectParts } from "./part-projection";
-import type { Input, Issue, Projection } from "./plate-input";
-import { snapshot } from "./plate-snapshot";
+import type { Input, Issue } from "./plate-input";
+import { type SnapshotRequest, snapshot } from "./plate-snapshot";
 import { prepareStl } from "./prepare-stl";
 import { prepareThreeMf } from "./prepare-three-mf";
 import type { PreparedPlate } from "./prepared-plate";
@@ -36,13 +36,7 @@ export type ToWorker =
   | ({ readonly type: "orient" } & PlacementQuery)
   | ({ readonly type: "arrange"; readonly volume: PrintVolume; readonly incoming?: true } & PlacementQuery)
   | ({ readonly type: "fill"; readonly volume: PrintVolume } & PlacementQuery)
-  | {
-      readonly type: "snapshot";
-      readonly id: number;
-      readonly plate: number;
-      readonly editorPlate: EditorPlateId;
-      readonly plan: Projection;
-    }
+  | ({ readonly type: "snapshot"; readonly id: number } & SnapshotRequest)
   | { readonly type: "prepare-plate"; readonly id: number; readonly plate: number }
   | ({ readonly type: "write-editable"; readonly id: number } & WriteDocument)
   | { readonly type: "warnings"; readonly id: number; readonly offset: number };
@@ -132,7 +126,7 @@ export class WorkerSide {
     if (message.type === "open") return this.#open(message);
     const primary = this.#opened;
     if (!primary) throw new Error("No model is open");
-    const { model, file } = primary;
+    const { model } = primary;
     const { type, id } = message;
     if (type === "load-parts") return this.send({ type, id, result: await this.#staged.load(message) });
     if (type === "discard-parts") {
@@ -160,7 +154,7 @@ export class WorkerSide {
     if (type === "write-editable") {
       return this.send({ type, id, result: await writeEditable(primary, (source) => this.#source(source), message) });
     }
-    if (type === "prepare-plate" || type === "snapshot") return this.#prepare(model, file, message);
+    if (type === "prepare-plate" || type === "snapshot") return this.#prepare(primary, message);
     const { offset } = message;
     if (type === "items") return this.send({ type, id, rows: this.#items(primary, message) });
     this.send({ type, id, rows: model.warnings.slice(offset, offset + PAGE).map(notice) });
@@ -213,7 +207,8 @@ export class WorkerSide {
     };
   }
 
-  async #prepare(model: Model, file: Blob, message: Extract<ToWorker, { type: "prepare-plate" | "snapshot" }>) {
+  async #prepare(primary: PartSource, message: Extract<ToWorker, { type: "prepare-plate" | "snapshot" }>) {
+    const { model, file } = primary;
     const { type, id, plate } = message;
     const refuse = (status: "unavailable" | "too-large") => {
       if (type === "snapshot") this.send({ type, id, result: status });
@@ -221,7 +216,7 @@ export class WorkerSide {
     };
     try {
       if (type === "prepare-plate") return this.send({ type, id, result: await prepare(model, file, plate) });
-      const result = await snapshot(model, file, plate, message.editorPlate, message.plan);
+      const result = await snapshot(primary, message);
       const transfer = typeof result === "string" ? [] : Array.from(result.meshes.values(), (mesh) => mesh.buffer);
       this.send({ type, id, result }, transfer);
     } catch (error) {

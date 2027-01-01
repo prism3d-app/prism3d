@@ -4,7 +4,6 @@ import { IDENTITY } from "../../../../../shared/web/src/viewport/geometry";
 import { EDITABLE_METADATA_BYTES, EDITABLE_PLATES, type SavedPlate } from "../import/editable-manifest";
 import { readPlates } from "../import/plates";
 import { projectParts, type Warning } from "../import/settings";
-import { composePlacement } from "../placement/affine";
 import { PRUSA_PAINT, paintVersions, type WriteLoss } from "./editable-audit";
 import { credit, EditableOrigins } from "./editable-origins";
 import { EditablePackage, type Leaf } from "./editable-package";
@@ -98,10 +97,11 @@ function leaves(part: Occurrence): readonly Leaf[] {
   if (part.kind === "mesh") return [{ mesh: part.mesh, at: part.correction ?? IDENTITY }];
   const origin = part.origin;
   if (!origin) return [];
-  return part.item.parts.map(({ mesh, matrix, name }) => {
-    const at = plateTransform(matrix, origin);
-    return { mesh, name, at: part.correction ? composePlacement(part.correction, at) : at };
-  });
+  return part.item.parts.map(({ mesh, matrix, name }) => ({
+    mesh,
+    name,
+    at: plateTransform(matrix, origin, part.correction),
+  }));
 }
 
 function style(sources: Iterable<PartSource>, loss: ReturnType<typeof lossReport>) {
