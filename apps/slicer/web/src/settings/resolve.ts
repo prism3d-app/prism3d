@@ -13,9 +13,11 @@ interface ServerTarget {
   readonly profile: Profile;
 }
 
-type Target =
-  | ServerTarget
-  | { readonly location: "browser"; readonly choices: EngineChoices; readonly bindings?: ReviewedBindings };
+interface BrowserTarget {
+  readonly location: "browser";
+  readonly choices: EngineChoices;
+  readonly bindings?: ReviewedBindings;
+}
 
 async function reviewServer(model: OpenModel, plate: EditorPlateId, target: ServerTarget, signal: AbortSignal) {
   const review = target.choices.review(plate, target.profile, signal);
@@ -28,7 +30,12 @@ async function reviewServer(model: OpenModel, plate: EditorPlateId, target: Serv
 }
 
 /** Explicit settings inspection, not picker discovery, consent, or permission to start a job. */
-export async function reviewPlateSettings(model: OpenModel, plate: EditorPlateId, target: Target, cancel: AbortSignal) {
+export async function reviewPlateSettings(
+  model: OpenModel,
+  plate: EditorPlateId,
+  target: BrowserTarget | ServerTarget,
+  cancel: AbortSignal,
+) {
   if (cancel.aborted) return { status: "refused", reason: "cancelled" } as const;
   const revision = model.plans.untilEdited(plate);
   if (!revision) return { status: "refused", reason: "selection" } as const;
@@ -36,6 +43,16 @@ export async function reviewPlateSettings(model: OpenModel, plate: EditorPlateId
     const review = await reviewServer(model, plate, target, AbortSignal.any([revision, cancel]));
     return cancel.aborted ? ({ status: "refused", reason: "cancelled" } as const) : review;
   }
+  return reviewBrowser(model, plate, target, cancel, revision);
+}
+
+async function reviewBrowser(
+  model: OpenModel,
+  plate: EditorPlateId,
+  target: BrowserTarget,
+  cancel: AbortSignal,
+  revision: AbortSignal,
+) {
   const { choices, bindings } = target;
   if (choices.status !== "ready") return { status: "refused", reason: "unavailable" } as const;
   const resolved = resolveLocalGrant(model, plate, choices);

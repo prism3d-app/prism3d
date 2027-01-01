@@ -2,6 +2,7 @@ import { checkSaved } from "../availability/picker";
 import type { EngineChoices } from "../availability/preferences";
 import type { EditorPlateId } from "../open/editor-document";
 import type { OpenModel } from "../open/open-model";
+import type { Selection } from "../open/plate-plans";
 import { describeLocal, type LocalSlice } from "./plate";
 
 type Entry = Extract<Awaited<ReturnType<typeof describeLocal>>, { status: "ready" }>;
@@ -29,13 +30,17 @@ export function resolveLocalGrant(
     return { status: "refused", reason: "access-lost" } as const;
   const saved = model.plans.read(plate)?.selection;
   if (!saved) return { status: "refused", reason: "selection" } as const;
+  return grantFor(saved, choices, session);
+}
+
+function grantFor(saved: Selection, choices: Extract<EngineChoices, { status: "ready" }>, session: AbortSignal) {
   const unavailable = { status: "refused", reason: "unavailable" } as const;
   try {
     const input = choices.availability();
     if (!input) return unavailable;
     const decision = checkSaved(input, saved);
     if (decision.status === "refused") return decision;
-    const grant = runtime.resolveBrowserSlice(saved);
+    const grant = choices.runtime.resolveBrowserSlice(saved);
     if (!grant) return unavailable;
     const lifetime = AbortSignal.any([session, grant.lifetime]);
     if (lifetime.aborted) return { status: "refused", reason: "access-lost" } as const;

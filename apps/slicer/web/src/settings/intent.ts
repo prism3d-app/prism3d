@@ -47,18 +47,9 @@ export interface Field {
 }
 
 export function accepts(rule: Setting, value: Scalar) {
-  switch (rule.type) {
-    case "boolean":
-      return typeof value === "boolean";
-    case "choice":
-      return typeof value === "string" && rule.choices.includes(value);
-    case "number":
-      return typeof value === "number" && Number.isFinite(value) && value >= rule.min && value <= rule.max;
-    default: {
-      const unexpected: never = rule;
-      throw new Error(`Unexpected setting type: ${unexpected}`);
-    }
-  }
+  if (rule.type === "boolean") return typeof value === "boolean";
+  if (rule.type === "choice") return typeof value === "string" && rule.choices.includes(value);
+  return typeof value === "number" && Number.isFinite(value) && value >= rule.min && value <= rule.max;
 }
 
 function unit(rule: Setting) {

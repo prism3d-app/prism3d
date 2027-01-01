@@ -23,15 +23,19 @@ interface Level {
   readonly values: Values;
 }
 
+function identified(value: unknown): value is Readonly<Record<string, unknown>> & { readonly id: string } {
+  return isRecord(value) && typeof value["id"] === "string";
+}
+
 /** Only for a validated SDK snapshot. Never infer a parent from the spelling of a part ID. */
 export function localTargets(plate: unknown) {
   const parents = new Map<string, string | null>();
   if (!isRecord(plate) || !isList(plate["objects"])) return parents;
   for (const object of plate["objects"]) {
-    if (!isRecord(object) || typeof object["id"] !== "string" || !isList(object["parts"])) continue;
-    parents.set(object["id"], null);
+    if (!identified(object) || !isList(object["parts"])) continue;
+    parents.set(object.id, null);
     for (const part of object["parts"]) {
-      if (isRecord(part) && typeof part["id"] === "string") parents.set(part["id"], object["id"]);
+      if (identified(part)) parents.set(part.id, object.id);
     }
   }
   return parents;
@@ -45,7 +49,8 @@ interface Context {
   readonly local: boolean;
 }
 
-function levels({ settings, overrides, plateEdits, targets }: Context, site: Site): Level[] | undefined {
+function levels(context: Context, site: Site): Level[] | undefined {
+  const { settings, overrides } = context;
   if (site.scope === "machine") {
     return [
       { source: "machine", values: overrides.machine },
@@ -61,6 +66,10 @@ function levels({ settings, overrides, plateEdits, targets }: Context, site: Sit
       { source: "profile", values },
     ];
   }
+  return processLevels(context, site);
+}
+
+function processLevels({ settings, overrides, plateEdits, targets }: Context, site: Site) {
   const result: Level[] = [];
   if (site.scope === "local") {
     const parent = targets.get(site.id);
@@ -97,6 +106,10 @@ function resolveField(context: Context, fields: readonly Field[], query: Setting
   if (query.site.scope === "local" && (!context.local || !field.binding?.local)) return rejectSetting(query, "scope");
   const chain = levels(context, query.site);
   if (!chain) return rejectSetting(query, "scope");
+  return resolveValue(chain, field, query);
+}
+
+function resolveValue(chain: readonly Level[], field: Field, query: SettingQuery) {
   const { key, requires } = field.rule;
   if (requires && lookup(chain, requires.key)?.value !== requires.equals) {
     return { ...rejectSetting(query, "dependency"), requires };

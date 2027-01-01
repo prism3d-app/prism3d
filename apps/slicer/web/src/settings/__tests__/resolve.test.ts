@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { Blob as NativeBlob } from "node:buffer";
 import type { EngineDescription, Setting } from "@prism3d/slicer-sdk/protocol";
+import type { EngineChoices } from "../../availability/preferences";
 import { testHost, textEntry, twoPlates } from "../../local/__tests__/jobs-fixture";
 import { available, catalog, description } from "../../local/__tests__/metadata";
 import { localJobsFor } from "../../local/jobs";
@@ -140,7 +141,7 @@ test("invalid declarations do not make a native setting portable", async () => {
 });
 
 test("unlike relative bases, untyped percentages and unsupported modes never become absolute widths", async () => {
-  const percent = { ...widthRule, unit: "%", max: 300 };
+  const percent = { ...widthRule, unit: "%", max: 300, default: 110 };
   const { review } = await setup(percent, [{ ...binding, unit: "%", relativeTo: "layer-height" }]);
   const checked = await review();
   const fromNozzle = { mode: "relative", basis: "nozzle-diameter", value: 100 } as const;
@@ -151,6 +152,7 @@ test("unlike relative bases, untyped percentages and unsupported modes never bec
   });
   expect(checked.resolve({ ...width, proposed: { mode: "automatic" } })).toMatchObject({ reason: "mode" });
   expect(checked.resolve({ ...width, proposed: { ...fromNozzle, basis: "layer-height" } })).toMatchObject({
+    effective: { source: "profile", value: { mode: "relative", basis: "layer-height", value: 110 } },
     proposed: { key: native, value: 100 },
   });
 });
@@ -252,7 +254,7 @@ test("a later edit or a lost grant cannot publish a stale review", async () => {
 
 test("retired metadata and a failed availability read refuse without losing the selection", async () => {
   const { model, target, source, cancel, review } = await setup();
-  const inspect = (choices: typeof source.choices) =>
+  const inspect = (choices: EngineChoices) =>
     reviewPlateSettings(model, "plate1", { ...source, choices }, cancel.signal);
   expect(await inspect({ status: "loading" })).toMatchObject({ reason: "unavailable" });
   if (source.choices.status !== "ready") throw new Error("Missing fixture host");

@@ -149,7 +149,13 @@ export class PlatePlans {
     };
   }
 
-  #begin(plate: EditorPlateId, untilEdited: AbortSignal) {
+  #begin(plate: EditorPlateId, untilEdited: AbortSignal, use: "inspect" | "slice") {
+    if (use === "inspect") {
+      // An equal plate override changes the displayed source but not the recipe.
+      const plan = this.document.read(plate)?.plan;
+      const current = () => !untilEdited.aborted && plan === this.document.read(plate)?.plan;
+      return { signal: untilEdited, current };
+    }
     const operation = new AbortController();
     const signal = AbortSignal.any([operation.signal, untilEdited]);
     const current = () => !signal.aborted && this.document.read(plate) !== undefined;
@@ -179,16 +185,7 @@ export class PlatePlans {
     if (candidate.status === "refused") return candidate;
     const { selection, revision, edits, overrides, untilEdited } = candidate;
     const request = { limits: adapter.limits, edits, local: Object.keys(overrides.local) };
-    // An equal plate override can change the source shown by the inspector
-    // without changing the recipe. It must not discard a completed slice.
-    const plan = this.document.read(plate)?.plan;
-    const { signal, current } =
-      use === "slice"
-        ? this.#begin(plate, untilEdited)
-        : {
-            signal: untilEdited,
-            current: () => !untilEdited.aborted && plan === this.document.read(plate)?.plan,
-          };
+    const { signal, current } = this.#begin(plate, untilEdited, use);
     try {
       const input = await this.#input(plate, request, signal, cancel, adapter.volume);
       if (!current()) return refused("stale");
