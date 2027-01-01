@@ -16,7 +16,7 @@ use crate::permissions::{Access, Action};
 
 use self::input::{Movement, NewPart, Place};
 use self::store::{Actor, Detail, Part};
-use super::{PrivateJson, commit, private, write_actions};
+use super::{Created, PrivateJson, commit, created, private_read, write_actions};
 
 const LIST: &str = "/api/printers/parts/items";
 const ITEM: &str = "/api/printers/parts/items/{id}";
@@ -58,9 +58,7 @@ async fn list(
     Extension(actor): Extension<Access>,
     headers: HeaderMap,
 ) -> ApiResult<PrivateJson<Vec<Part>>> {
-    let parts = store::list(&state.pool).await?;
-    super::super::access::confirm(&state, &headers, &actor).await?;
-    Ok(private(parts))
+    private_read(&state, &headers, &actor, store::list(&state.pool).await).await
 }
 
 async fn detail(
@@ -69,28 +67,26 @@ async fn detail(
     Path(id): Path<PartId>,
     headers: HeaderMap,
 ) -> ApiResult<PrivateJson<Detail>> {
-    let saved = store::detail(&state.pool, id).await?;
-    super::super::access::confirm(&state, &headers, &actor).await?;
-    Ok(private(saved))
-}
-
-#[derive(Serialize)]
-struct Created {
-    id: PartId,
+    private_read(
+        &state,
+        &headers,
+        &actor,
+        store::detail(&state.pool, id).await,
+    )
+    .await
 }
 
 async fn add(
     State(state): State<AppState>,
     headers: HeaderMap,
     body: Result<Json<NewPart>, JsonRejection>,
-) -> ApiResult<(StatusCode, Json<Created>)> {
+) -> ApiResult<(StatusCode, Json<Created<PartId>>)> {
     let new = body.map_err(unread_body)?.0.validate()?;
     let session = state.current_session(&headers).await?;
     let actions = actions(None, &new.place);
     let (mut tx, access, _grant) = write_actions(&state, &session, &actions).await?;
     let id = store::add(&mut tx, new, Actor::person(access.profile())).await?;
-    commit(tx).await?;
-    Ok((StatusCode::CREATED, Json(Created { id })))
+    created(tx, id).await
 }
 
 async fn move_part(

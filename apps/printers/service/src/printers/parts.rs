@@ -69,7 +69,6 @@ async fn list(
     let items = store::list(&state.pool)
         .await
         .map_err(internal("list printer parts"))?;
-    super::access::confirm(&state, &headers, &actor).await?;
     let models = super::models::MODELS
         .iter()
         .filter(|model| input::exact_model(model.id))
@@ -78,7 +77,7 @@ async fn list(
             name: model.name,
         })
         .collect();
-    Ok(private(Inventory { items, models }))
+    private_read(&state, &headers, &actor, Ok(Inventory { items, models })).await
 }
 
 async fn detail(
@@ -87,30 +86,48 @@ async fn detail(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
 ) -> ApiResult<PrivateJson<store::Detail>> {
-    let detail = store::detail(&state.pool, id).await?;
-    super::access::confirm(&state, &headers, &actor).await?;
-    Ok(private(detail))
+    private_read(
+        &state,
+        &headers,
+        &actor,
+        store::detail(&state.pool, id).await,
+    )
+    .await
 }
 
 fn private<T>(data: T) -> PrivateJson<T> {
     ([(header::CACHE_CONTROL, "private, no-store")], Json(data))
 }
 
+async fn private_read<T>(
+    state: &AppState,
+    headers: &HeaderMap,
+    actor: &Access,
+    data: ApiResult<T>,
+) -> ApiResult<PrivateJson<T>> {
+    super::access::confirm(state, headers, actor).await?;
+    data.map(private)
+}
+
 #[derive(Serialize)]
-struct Created {
-    id: Uuid,
+struct Created<Id> {
+    id: Id,
+}
+
+async fn created<Id>(tx: Transaction<'_>, id: Id) -> ApiResult<(StatusCode, Json<Created<Id>>)> {
+    commit(tx).await?;
+    Ok((StatusCode::CREATED, Json(Created { id })))
 }
 
 async fn add(
     State(state): State<AppState>,
     headers: HeaderMap,
     body: Result<Json<NewItem>, JsonRejection>,
-) -> ApiResult<(StatusCode, Json<Created>)> {
+) -> ApiResult<(StatusCode, Json<Created<Uuid>>)> {
     let fields = body.map_err(unread_body)?.0.validate()?;
     let (mut tx, actor, _grant) = write(&state, &headers).await?;
     let id = store::add(&mut tx, actor, fields).await?;
-    commit(tx).await?;
-    Ok((StatusCode::CREATED, Json(Created { id })))
+    created(tx, id).await
 }
 
 async fn edit(
