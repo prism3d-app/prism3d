@@ -17,6 +17,7 @@ test("move, rotate and scale a group containing a locked part", async ({ page })
   await page.goto("/workspace/slicer");
   await page.getByLabel("Device file").setInputFiles(triangle("Bracket.stl", 0, 0));
   const tools = page.getByRole("group", { name: "Part placement" });
+  await page.getByRole("button", { name: "Plates & parts" }).click();
   await expect(tools.getByRole("button", { name: "Move" })).toBeEnabled();
   await page.getByRole("button", { name: "Add part", exact: true }).click();
   await page
@@ -103,6 +104,7 @@ test("a move handle previews on drag, Escape cancels, and release makes one undo
   await page.getByLabel("Device file").setInputFiles(triangle("Bracket.stl", 0, 0));
   const move = page.getByRole("group", { name: "Part placement" }).getByRole("button", { name: "Move" });
   await move.click();
+  await page.getByRole("button", { name: "Plates & parts" }).click();
   await expect(page.getByRole("button", { name: "Select Bracket.stl" })).toHaveAttribute("aria-pressed", "true");
   const handle = page.locator('[data-placement-axis="x"] .slicer-page-placement-handle');
   const start = () =>
@@ -156,6 +158,7 @@ test("scale shows millimetre dimensions and discards a canceled typed edit", asy
   await userSession(page);
   await page.goto("/workspace/slicer");
   await page.getByLabel("Device file").setInputFiles(triangle("Bracket.stl", 0, 0));
+  await page.getByRole("button", { name: "Plates & parts" }).click();
   await page.getByRole("button", { name: "Select Bracket.stl" }).click();
   const scale = page.getByRole("group", { name: "Part placement" }).getByRole("button", { name: "Scale" });
   await scale.press("Enter");
@@ -178,10 +181,10 @@ test("scale shows millimetre dimensions and discards a canceled typed edit", asy
   const card = await page.getByRole("region", { name: "Scale · Bracket.stl" }).boundingBox();
   const workspace = await page.locator(".slicer-page-workspace").boundingBox();
   if (!card || !workspace) throw new Error("Inspector is not mounted in the plate workspace");
-  expect(Math.abs(card.x + card.width / 2 - (workspace.x + workspace.width / 2))).toBeLessThan(8);
+  expect(workspace.x + workspace.width - (card.x + card.width)).toBeLessThan(16);
   const screenshot = info.outputPath("scale-inspector.png");
   await page.screenshot({ path: screenshot });
   await info.attach("scale-inspector", { path: screenshot, contentType: "image/png" });
-  await page.getByRole("button", { name: "Close placement inspector" }).press("Enter");
+  await page.getByRole("button", { name: "Done", exact: true }).press("Enter");
   await expect(scale).toBeFocused();
 });

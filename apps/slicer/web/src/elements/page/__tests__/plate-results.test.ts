@@ -13,7 +13,6 @@ import {
   resetServerSlice,
   settle,
   sha256,
-  showSettings,
   slice,
   sliced,
   toolpath,
@@ -506,9 +505,7 @@ test("a different profile removes only current eligibility; returning to the exa
   const changed = { ...offer, version: "fixture+two" };
   const fixture = await open([offer, changed], undefined, true);
   const { page } = fixture;
-  showSettings();
-  await page.updateComplete;
-  const profiles = screen.getByRole("combobox", { name: "Slicer" });
+  const profiles = screen.getByRole("combobox", { name: "Server profile" });
   fireEvent.change(profiles, { target: { value: "0" } });
   await page.updateComplete;
   const address = await fixture.submit();

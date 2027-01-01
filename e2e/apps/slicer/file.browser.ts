@@ -45,6 +45,7 @@ test("a file can be replaced after leaving and coming back without uploading eit
   });
   const started = page.waitForEvent("worker");
   await choose(page, "Bracket.stl");
+  await page.getByRole("button", { name: "Plates & parts" }).click();
   const first = await started;
   const parts = page.getByRole("list", { name: "Parts on plate 01" });
   await expect(parts.getByText("Bracket.stl", { exact: true })).toBeVisible();
@@ -56,6 +57,7 @@ test("a file can be replaced after leaving and coming back without uploading eit
   await page.getByRole("button", { name: "Open…" }).click();
   await closed;
   await choose(page, "Collar.stl");
+  await page.getByRole("button", { name: "Plates & parts" }).click();
   await expect(parts.getByText("Collar.stl", { exact: true })).toBeVisible();
   await expect(page.getByText("Bracket.stl", { exact: true })).toHaveCount(0);
   expect(page.workers()).toHaveLength(1);
@@ -106,6 +108,7 @@ async function continueWithWarnings(page: Page) {
   await expect(proceed).toBeEnabled();
   await proceed.press("Enter");
   await expect(warningPrompt(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "Plates & parts" }).press("Enter");
 }
 
 test("an Orca Precise Seam helper is reported before opening the plate", async ({ page }) => {
@@ -358,6 +361,7 @@ test("a damaged STL can be replaced from the refusal card", async ({ page }) => 
   await expect(page.getByRole("alert")).toHaveAttribute("data-error", "damaged");
   await expect(page.getByRole("button", { name: "Choose another file" })).toBeFocused();
   await choose(page, "part.stl", model, "Choose another file");
+  await page.getByRole("button", { name: "Plates & parts" }).click();
   await expect(page.getByRole("listitem").getByText("part.stl")).toBeVisible();
 });
 

@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import type { ViewportView } from "../../../shared/web/src/viewport/surface";
 import { userSession } from "../session";
 
-const settings = (page: Page) => page.getByRole("region", { name: "Settings", exact: true });
+const settings = (page: Page) => page.getByRole("region", { name: "Setup", exact: true });
 const setting = (page: Page, name: string | RegExp) => settings(page).getByRole("button", { name });
 
 async function choosePrinter(page: Page, search: string, name: RegExp) {
@@ -34,7 +34,7 @@ test("manual hardware comes from the bundled catalog without an engine and never
       "solid part\nfacet normal 0 0 1\nouter loop\nvertex 200 15 0\nvertex 210 15 0\nvertex 200 25 0\nendloop\nendfacet\nendsolid part",
     ),
   });
-  await expect(page.getByRole("button", { name: "Select Spacer.stl" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Move", exact: true })).toBeEnabled();
   await expect.poll(() => positions(page)).toHaveLength(1);
   const original = await positions(page);
   await page.context().setOffline(true);

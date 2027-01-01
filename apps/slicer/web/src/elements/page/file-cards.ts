@@ -101,8 +101,8 @@ export function openedIdentity(model: OpenModel, runtime: BrowserRuntime, back: 
   const original = model.toolpath && model.library && libraryDownload(model.library);
   return html`
     <div class="slicer-page-identity">
-      <span class="slicer-page-name">${saved?.fileName ?? model.name}</span>
-      <span class="slicer-page-caption">${saved ? `${saved.projectTitle} / ${model.toolpath ? "Sliced revision" : "Revision"} ${saved.revision}` : "Browser copy / Not in Library"}</span>
+      <span class="slicer-page-name slicer-page-identity-line" title=${saved?.fileName ?? model.name}>${saved?.fileName ?? model.name}</span>
+      <span class="slicer-page-caption slicer-page-identity-line">${saved ? `${saved.projectTitle} / ${model.toolpath ? "Sliced revision" : "Revision"} ${saved.revision}` : "Browser copy / Not in Library"}</span>
     </div>
     <button type="button" data-action="secondary" @click=${back}>Open…</button>
     ${original && model.shown.status !== "library-access" ? html`<a class="link" href=${original} download>Download</a>` : nothing}`;

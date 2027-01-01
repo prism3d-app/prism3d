@@ -156,6 +156,7 @@ admitted(
     const unauthenticated = await visitor.request.get("/api/projects/library?extension=3mf,step", { maxRedirects: 0 });
     expect(unauthenticated.status()).toBe(401);
     await openEarlierFromLibrary(page, browserName, info, "small");
+    await page.getByRole("button", { name: "Plates & parts" }).press("Enter");
     await checkPlateHistory(page);
     await checkPartHistory(page);
   },

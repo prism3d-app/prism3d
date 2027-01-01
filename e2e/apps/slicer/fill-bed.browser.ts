@@ -16,6 +16,7 @@ async function open(page: Page, size = 120) {
       `solid test\nfacet normal 0 0 1\nouter loop\nvertex 0.5 1 0\nvertex ${size + 0.5} 1 0\nvertex 0.5 ${size + 1} 0\nendloop\nendfacet\nendsolid`,
     ),
   });
+  await button(page, "Plates & parts").click();
   await expect(button(page, "Select Fixture.stl")).toBeEnabled();
 }
 

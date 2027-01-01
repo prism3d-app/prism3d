@@ -19,6 +19,7 @@ async function openPlate(page: Page) {
   await userSession(page);
   await page.goto("/workspace/slicer");
   await page.getByLabel("Device file").setInputFiles(mesh("Main.stl", 80, 60));
+  await button(page, "Plates & parts").click();
   await expect(button(page, "Select Main.stl")).toBeEnabled();
 }
 
@@ -45,7 +46,7 @@ async function lock(page: Page, menu: string) {
 
 async function selectPrinter(page: Page, search: string, model: RegExp) {
   await page
-    .getByRole("region", { name: "Settings" })
+    .getByRole("region", { name: "Setup" })
     .getByRole("button", { name: /^Printer:/ })
     .press("Enter");
   const chooser = page.getByRole("dialog", { name: "Choose a printer" });
@@ -106,7 +107,7 @@ test("Arrange and overflow use the selected printer footprint, and changing hard
   await userSession(page);
   await page.goto("/workspace/slicer");
   await page.getByLabel("Device file").setInputFiles(mesh("Wide.stl", 80, 60, 210));
-  await expect(button(page, "Select Wide.stl")).toBeEnabled();
+  await expect(button(page, "Arrange")).toBeEnabled();
   const original = [[0, 0, 0]];
   await expect.poll(() => placements(page)).toEqual(original);
 

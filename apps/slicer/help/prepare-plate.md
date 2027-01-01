@@ -45,7 +45,7 @@ Choose **Add copies** to add only the copies shown, or **Cancel** or **Escape** 
 
 ## Choose a printer, build plate, and nozzle
 
-Open **Settings** and choose a **Printer**, then a **Build plate** and a
+Open **Setup** on the left and choose a **Printer**, then a **Build plate** and a
 **Nozzle**. These choices use the bundled [Prism3D hardware catalog](https://github.com/prism3d-app/prism3d-hardware-catalog).
 You don’t need a connected printer, an internet lookup, or a slicing engine.
 A suggested match from the file’s plate size is never chosen automatically.

@@ -83,6 +83,7 @@ test.beforeEach(async ({ page }) => {
   await watchVisits(page);
   await page.goto("/workspace/slicer");
   await page.getByLabel("Device file").setInputFiles(fixture());
+  await button(page, "Plates & parts").click();
   await expect(row(page, "Tip")).toBeEnabled();
   await expect.poll(() => placements(page)).toHaveLength(4);
 });

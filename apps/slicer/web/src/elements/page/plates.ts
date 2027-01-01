@@ -1,5 +1,4 @@
 import { html, nothing, type TemplateResult } from "lit";
-import { repeat } from "lit/directives/repeat.js";
 import type { EditorPlateId } from "../../open/editor-document";
 import type { OpenModel } from "../../open/open-model";
 import { changedMembership, type PartMembership, samePartRows } from "../../open/part-membership";
@@ -12,12 +11,13 @@ import { screenPlate } from "./build-plate-view";
 import type { HardwareControls } from "./hardware-controls";
 import { notes } from "./notices";
 import { warningsFor } from "./open-warnings";
-import { type Panel, Panels } from "./panels";
+import { Panels } from "./panels";
 import type { PartControls } from "./part-controls";
-import { partLockBadge, partRows, plateDropHandlers, platePartList, plateRowHeading, plateStatus } from "./part-row";
+import { partLockBadge, partRows, platePartList, plateStatus } from "./part-row";
 import type { PlateCommands } from "./plate-commands";
-import { serverPanel, sliceStatus } from "./server-slice";
-import { sourceSettings } from "./source-settings";
+import { PlateNavigator } from "./plate-navigator";
+import { serverPanel } from "./server-slice";
+import { printSettings, setup } from "./source-settings";
 import { PlateVolumeFeedback } from "./volume-feedback";
 
 type Plate = OpenModel["plates"][number];
@@ -33,7 +33,7 @@ export function platesFor(model: OpenModel, ready: Ready) {
   return view;
 }
 
-class Plates {
+export class Plates {
   #dismissedNotes = false;
   readonly #notes: Notice[] = [];
   #parts: Item[] = [];
@@ -46,12 +46,13 @@ class Plates {
   readonly volume = new PlateVolumeFeedback();
   #settings: SourceSettings | undefined;
   #readingPreview = false;
-  readonly panels = new Panels();
+  readonly panels = new Panels(() => this.update?.());
+  readonly navigator = new PlateNavigator(this);
   update: (() => void) | undefined;
   server: ServerSlice | undefined;
 
   constructor(
-    private readonly model: OpenModel,
+    readonly model: OpenModel,
     private readonly ready: Ready,
   ) {
     this.sync();
@@ -130,11 +131,6 @@ class Plates {
     const check = plate && this.model.parts.volume.check(plate, input);
     this.volume.sync(check, () => this.update?.());
   }
-  toggle(panel: Panel | "both") {
-    if (panel === "both") this.panels.toggleAll();
-    else this.panels.toggle(panel);
-    this.update?.();
-  }
   #moreParts = async () => {
     const parts = this.#parts;
     if (!this.#selected || this.#readingParts || parts.length >= (this.selected?.items ?? 0)) return;
@@ -157,31 +153,17 @@ class Plates {
     this.#notes.push(...rows);
     this.update?.();
   };
-  #plate(plate: Plate, options: TemplateResult, parts: PartControls) {
-    const selected = this.#selected === plate.id;
-    const { over, drop } = plateDropHandlers(parts, plate.id);
-    return html`
-      <div class="slicer-page-plate-row" @dragover=${over} @drop=${drop}>
-      ${plateRowHeading(plate, selected, () => this.select(plate.id), sliceStatus(this.server, plate.id))}${options}</div>
-      ${selected ? this.#list(plate, parts) : nothing}`;
-  }
-  #list(plate: Plate, parts: PartControls) {
+  list(plate: Plate, parts: PartControls, matches?: readonly Item[]) {
     const locks = this.model.parts.lockedParts(plate.id);
     const review = warningsFor(this.model, this.ready)?.open;
-    const rows = partRows(this.#parts, plate, parts, locks, review, this.volume.outside);
-    const more = this.#parts.length < plate.items && !this.#readingParts ? this.#moreParts : undefined;
+    const rows = partRows(matches ?? this.#parts, plate, parts, locks, review, this.volume.outside);
+    const more = !matches && this.#parts.length < plate.items && !this.#readingParts ? this.#moreParts : undefined;
     return platePartList({ plate, rows, reading: this.#readingParts, more });
   }
   #dismissNotes = () => {
     this.#dismissedNotes = true;
     this.update?.();
   };
-  #toggleButton(panel: Panel) {
-    const shown = this.panels.shows(panel);
-    return html`<button type="button" class="chip" data-panel=${panel} aria-expanded=${shown}
-      @click=${() => this.toggle(panel)}>${shown ? "Hide" : "Show"} ${panel}</button>`;
-  }
-
   #lockBadge(plate: Plate | undefined) {
     if (!plate || this.#preview?.status !== "ready") return nothing;
     return partLockBadge(this.model.parts.lockedParts(plate.id).length);
@@ -206,44 +188,26 @@ class Plates {
     parts: PartControls,
     hardware: HardwareControls,
   ) {
-    const { selected: plate, model } = this;
-    const saved = model.library?.saved;
-    const plates = model.plates;
-    const fill = (entry: Plate) =>
-      entry.id === plate?.id && entry.items ? (opener: HTMLElement) => parts.fill.open(entry, opener) : undefined;
+    const { selected: plate, model, panels } = this;
+    const full = panels.height === "full";
+    const showSetup = panels.left === "setup";
+    if (panels.left !== "plates") this.navigator.clear();
     const status = html`${warningsFor(model, this.ready)?.shortcut()}${plate ? this.volume.status() : nothing}`;
     return html`
       <div class="slicer-page-editor">
-      <div class="slicer-page-tools" role="group" aria-label="Plate tools">${this.#toggleButton("plates")} ${parts.tools(plate, controls.readOnly)} ${this.#toggleButton("settings")}</div>
-      <div class="slicer-page-workspace" ?data-plates=${this.panels.shows("plates")} ?data-settings=${this.panels.shows("settings")}>
-        ${viewport}${this.#lockBadge(plate)}
-        ${plate?.items === 0 ? html`<p class="slicer-page-empty-plate">Empty plate</p>` : nothing}
-        ${
-          this.panels.shows("plates")
-            ? html`<section class="slicer-page-panel slicer-page-fades" aria-label="Plates and parts">
-          <h2 class="slicer-page-name">Plates & parts</h2>
-          ${repeat(
-            plates,
-            ({ id }) => id,
-            (entry, index) => this.#plate(entry, controls.menu(entry, index, plates.length, fill(entry)), parts),
-          )}
-          <div class="slicer-page-plate-dialog-actions">
-            ${controls.readOnly ? nothing : parts.add(plate)}
-            <button type="button" class="chip slicer-page-add-plate" aria-label="Add plate" ?disabled=${controls.readOnly} @click=${controls.add}>+ Plate</button>
-          </div>
-          ${totals}
-          <div class="slicer-page-source">
-            <span class="slicer-page-caption">Source</span>
-            <p>${saved?.projectTitle ?? "Not supplied"}</p>
-            <span class="slicer-page-caption">${saved ? `Revision ${saved.revision}` : "Local file"}</span>
-          </div>
-        </section>`
-            : nothing
-        }
-        ${this.panels.shows("settings") ? sourceSettings(this.#settings, this.server, `${this.ready.format.toUpperCase()} · ${saved ? "Library revision" : "Local file"}`, hardware.render(model, controls.readOnly, this.#settings?.bed)) : nothing}
-        ${this.#noticePanel(parts.fill.notice(plate) ?? parts.arrange.notice(plate, controls.readOnly))}
-        ${serverPanel(this.server, plate, download, plates)}
+      <div class="slicer-page-tools slicer-page-model-tools" role="group" aria-label="Plate tools" .inert=${full}>
+        <button type="button" class="chip slicer-page-panel-toggle" data-panel="setup" aria-expanded=${showSetup} aria-keyshortcuts="]"
+          @click=${() => panels.toggle("setup")}>${showSetup ? "Hide setup" : "Setup"}</button>
+        ${parts.tools(plate, controls.readOnly)}
       </div>
+      <div class="slicer-page-workspace" ?data-left=${!!panels.left} .inert=${full}>
+        ${viewport}${this.navigator.switcher()}${this.#lockBadge(plate)}
+        ${plate?.items === 0 ? html`<p class="slicer-page-empty-plate">Empty plate</p>` : nothing}
+        ${panels.left === "plates" ? this.navigator.render(controls, parts, totals) : nothing}
+        ${showSetup ? setup(this.#settings, this.server, hardware.render(model, controls.readOnly, this.#settings?.bed)) : nothing}
+        ${this.#noticePanel(parts.fill.notice(plate) ?? parts.arrange.notice(plate, controls.readOnly))}
+      </div>
+      ${printSettings(panels, this.#settings, this.server, parts.placement?.summary, serverPanel(this.server, plate, download, model.plates))}
       </div>
       ${plateStatus(plate, this.ready.format, parts.placement?.lay.status, parts.orient.status, status)}`;
   }

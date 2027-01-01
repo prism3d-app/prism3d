@@ -74,9 +74,12 @@ export async function checkSlicerLibrarySave(page: Page) {
   expect((await page.request.put(other)).ok()).toBe(true);
   await page.goto(revisionEditorPath("slicer", selected));
   await expect(page.getByRole("status").filter({ hasText: /Read only/ })).toBeVisible();
+  const navigator = page.getByRole("button", { name: "Plates & parts" });
+  await navigator.click();
   await expect(page.getByRole("button", { name: "Add plate", exact: true })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Save revision", exact: true })).toBeDisabled();
-  const hardware = page.getByRole("region", { name: "Settings" });
+  await navigator.click();
+  const hardware = page.getByRole("region", { name: "Setup" });
   await expect(hardware.getByRole("button", { name: /^Printer: Choose a printer/ })).toBeDisabled();
   expect((await page.request.delete(other)).ok()).toBe(true);
   await page.getByRole("button", { name: "Try editing", exact: true }).click();
@@ -89,6 +92,7 @@ export async function checkSlicerLibrarySave(page: Page) {
     .getByRole("dialog", { name: "Build plate" })
     .getByRole("button", { name: /PEI Steel Plate \(Smooth/ })
     .click();
+  await navigator.click();
   await page.getByRole("button", { name: "Add plate", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Save a new revision?" });
   const openReview = () => page.getByRole("button", { name: "Save revision", exact: true }).click();
@@ -121,7 +125,9 @@ export async function checkSlicerLibrarySave(page: Page) {
   expect(await (await original(selected.revisionId)).body()).toEqual(selected.buffer);
   expect(Object.keys(unzipSync(await (await original(second)).body()))).not.toContain("Metadata/plate_1.gcode");
   await page.goto(revisionEditorPath("slicer", { ...selected, revisionId: second }));
+  await navigator.click();
   await expect(page.getByRole("button", { name: "Plate 03", exact: true })).toBeVisible();
+  await navigator.click();
   await expect(hardware.getByRole("button", { name: "Printer: Snapmaker U1" })).toBeVisible();
   await expect(hardware.getByRole("button", { name: /^Build plate: .*Smooth/ })).toBeVisible();
   await expect(page.locator("[data-build-plate-label]")).toContainText(/Smooth.*270 × 270 mm/);

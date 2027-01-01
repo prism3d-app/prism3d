@@ -37,12 +37,88 @@ function shell(rings: number, sides: number) {
   return data;
 }
 
-async function open(page: Page, buffer = shell(32, 16)) {
+async function open(page: Page, buffer = shell(32, 16), name = "Collar.stl") {
   await userSession(page);
   await page.goto("/workspace/slicer");
-  await page.getByLabel("Device file").setInputFiles({ name: "Collar.stl", buffer, mimeType: "model/stl" });
+  await page.getByLabel("Device file").setInputFiles({ name, buffer, mimeType: "model/stl" });
   await expect(canvas(page)).toBeVisible();
   await expect.poll(() => plate(page).evaluate((view: ViewportView) => view.bodies.length)).toBe(3);
+}
+
+for (const size of [
+  { width: 1440, height: 900 },
+  { width: 1280, height: 800 },
+  { width: 768, height: 1024 },
+]) {
+  test(`the editor keeps the camera, placement and Global scope at ${size.width}`, async ({ page }, info) => {
+    await page.setViewportSize(size);
+    await page.route("**/api/slicer/profiles", (route) => route.fulfill({ json: [] }));
+    const name = `${"Threaded-collar-".repeat(9)}brass.stl`;
+    await open(page, shell(32, 16), name);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const print = page.getByRole("region", { name: "Print settings" });
+    const screenshot = (state: string) => page.screenshot({ path: info.outputPath(`${size.width}-${state}.png`) });
+    await expect(button("Standard")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("region", { name: "Setup" })).toBeInViewport();
+    await expect(button("Slice")).toHaveCount(0);
+    await expect(button("Plates & parts")).toHaveAttribute("aria-expanded", "false");
+    await screenshot("setup");
+    await page.getByRole("button", { name: /^Printer:/ }).press("Enter");
+    const printer = page.getByRole("dialog", { name: "Choose a printer" });
+    const field = printer.getByRole("searchbox");
+    await field.fill("not in catalog");
+    await expect(printer.getByRole("button", { name: /Snapmaker U1/ })).toHaveCount(0);
+    await field.fill("Snapmaker U1");
+    await expect(printer.getByRole("button", { name: /Snapmaker U1/ })).toBeInViewport();
+    await field.press("Escape");
+    await expect(page.getByRole("button", { name: /^Printer: Choose a printer/ })).toBeFocused();
+    await canvas(page).press("ArrowRight");
+    await expect(page.locator("slicer-page")).not.toHaveAttribute("data-moving");
+    const rotated = await camera(page);
+    await canvas(page).press("[");
+    const search = page.getByRole("searchbox", { name: "Find a plate or part" });
+    await expect(search).toBeFocused();
+    const part = button(`Select ${name}`);
+    await search.fill("missing");
+    await expect(part).toHaveCount(0);
+    await search.fill("BRASS");
+    await part.press("Enter");
+    await expect(part).toHaveAttribute("aria-pressed", "true");
+    await screenshot("navigator");
+    await part.press("Escape");
+    await expect(button("Plates & parts")).toBeFocused();
+    await button("Move").press("Enter");
+    const x = page.getByRole("spinbutton", { name: "X position (millimetres)" });
+    await x.fill("14");
+    await x.press("Enter");
+    await expect(x).toHaveValue("14");
+    await expect(button("Undo")).toBeEnabled();
+    await expect(button("Done")).toBeInViewport();
+    await screenshot("move");
+    const standard = await canvas(page).boundingBox();
+    await button("Collapse").press("Enter");
+    await expect(button("Collapse")).toHaveAttribute("aria-pressed", "true");
+    expect((await canvas(page).boundingBox())?.height).toBeGreaterThan(standard?.height ?? 0);
+    await button("Full").press("Enter");
+    await expect(button("Return to model")).toBeFocused();
+    await expect(canvas(page)).toBeHidden();
+    await expect(print.getByText("Global", { exact: true })).toBeVisible();
+    await screenshot("full");
+    await page.keyboard.press("Escape");
+    await expect(button("Collapse")).toBeFocused();
+    await expect(x).toHaveValue("14");
+    await button("Done").press("Enter");
+    await expect(button("Move")).toBeFocused();
+    await expect(x).toHaveCount(0);
+    await button("Standard").click();
+    await expect(print.getByText("Global", { exact: true })).toBeVisible();
+    expect(await camera(page)).toEqual(rotated);
+    await button("Undo").click();
+    await expect(button("Redo")).toBeEnabled();
+    await button("Plates & parts").press("Enter");
+    await expect(part).toHaveAttribute("aria-pressed", "true");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width);
+  });
 }
 
 for (const profile of [
@@ -56,10 +132,9 @@ for (const profile of [
     await page.emulateMedia({ colorScheme: profile.colorScheme });
     await open(page);
     const parts = page.getByRole("region", { name: "Plates and parts" });
-    const settings = page.getByRole("region", { name: "Settings", exact: true });
-    await expect(parts).toBeVisible();
-    if (profile.colorScheme === "light") await expect(settings).toBeVisible();
-    else await expect(settings).toHaveCount(0);
+    const settings = page.getByRole("region", { name: "Setup" });
+    await expect(parts).toHaveCount(0);
+    await expect(settings).toBeVisible();
     const image = info.outputPath(`slicer-${profile.width}-${profile.colorScheme}.png`);
     await page.screenshot({ path: image });
     await info.attach("Slicer with a real plate", { path: image, contentType: "image/png" });
@@ -72,25 +147,23 @@ for (const profile of [
     await expect(page.locator("slicer-page")).not.toHaveAttribute("data-moving");
     const box = await canvas(page).boundingBox();
     if (!box) throw new Error("Missing canvas geometry");
-    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.2);
+    // Start in the exposed area alongside Views and Measure, away from the mesh.
+    await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.2);
     await page.mouse.down();
-    await page.mouse.move(box.x + box.width * 0.5 + 60, box.y + box.height * 0.2, { steps: 3 });
-    await expect(parts).toHaveCSS("opacity", "0.1");
+    await page.mouse.move(box.x + box.width * 0.7 + 60, box.y + box.height * 0.2, { steps: 3 });
+    await expect(settings).toHaveCSS("opacity", "0.1");
     await page.mouse.up();
-    await expect(parts).toHaveCSS("opacity", "1");
+    await expect(settings).toHaveCSS("opacity", "1");
 
     await page.keyboard.press("Shift+H");
     await expect(parts).toHaveCount(0);
     await expect(settings).toHaveCount(0);
     await page.keyboard.press("Shift+H");
-    await expect(parts).toBeVisible();
+    await expect(settings).toBeVisible();
     await canvas(page).press("]");
-    const toggle = page.getByRole("button", { name: /settings$/ });
+    const toggle = page.getByRole("button", { name: "Setup", exact: true });
     await expect(toggle).toBeFocused();
-    if (profile.colorScheme === "dark") {
-      await expect(parts).toHaveCount(0);
-      await expect(settings).toBeVisible();
-    } else await expect(settings).toHaveCount(0);
+    await expect(settings).toHaveCount(0);
     await page.getByRole("button", { name: "Fit" }).click();
     expect((await camera(page)).offset).not.toEqual(framed.offset);
     await page.getByRole("button", { name: "Reset" }).click();
@@ -109,6 +182,7 @@ test("opening a model is independent of WebGL availability", async ({ page }) =>
   });
   await open(page);
   await expect(plate(page).getByRole("status")).toHaveText("3D preview is unavailable.");
+  await page.getByRole("button", { name: "Plates & parts" }).click();
   await expect(page.getByRole("listitem").getByText("Collar.stl")).toBeVisible();
   await page.getByRole("button", { name: "Open…" }).click();
   await expect(page.getByRole("button", { name: "From this device" })).toBeVisible();
@@ -116,6 +190,7 @@ test("opening a model is independent of WebGL availability", async ({ page }) =>
 
 test("drag a locked dense mesh directly, without orbiting or needing the Move tool", async ({ page }) => {
   await open(page, shell(384, 256));
+  await page.getByRole("button", { name: "Plates & parts" }).click();
   const menu = page.getByRole("button", { name: "Actions for Collar.stl" });
   await menu.press("Enter");
   await page.getByRole("menuitem", { name: "Lock", exact: true }).press("Enter");

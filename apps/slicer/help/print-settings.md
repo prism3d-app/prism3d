@@ -9,13 +9,21 @@ slice and whether the setting applies to the whole plate or just one part.
 
 ## What Prism3D uses
 
-Open **Settings** in Slicer. When present, **Printer from file** and
+Open **Setup** on the left in Slicer. When present, **Printer from file** and
 **Build plate from file** describe the original project.
 [Choosing your hardware](help:slicer.open-model#choose-a-printer-build-plate-and-nozzle)
 doesn’t connect to a printer or select a slicing profile.
 
+**Print settings** opens below the model in **Standard** at **Global**.
+**Collapse** leaves the profile bar visible. **Full** fills the editor and
+shows the selected profile’s details alongside any recognized file values.
+Choose **Return to model** or press **Escape** to restore the previous height.
+Changing height keeps your plate, selection and tool. Selecting parts for a
+move doesn’t switch to editing their print settings.
+
 For a [server slice](help:slicer.open-model#slice-a-plate-on-your-server),
-check **Server profile target**, **Filament** and **Process**. The selected
+choose **Server profile** in **Print settings** and check **Server profile target**,
+**Filament** and **Process**. The selected
 server profile supplies the print settings, not the presets inside the 3MF.
 If the server can’t use a model feature, it refuses the slice.
 [Browser engine preferences](help:slicer.browser-engines) don’t change that profile.

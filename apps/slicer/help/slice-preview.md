@@ -7,7 +7,9 @@ Use a qualified server profile to slice an eligible model, or [open an existing 
 
 ## Slice a plate on your server
 
-In the model’s **Settings**, choose a qualified server profile under **Slicer** and check the printer, nozzle, filament and process it lists. Slicer uses that profile, not settings embedded in the file. [Choosing hardware and checking physical fit](help:slicer.prepare-plate#check-build-volume-before-slicing) does not supply or qualify a profile.
+In **Print settings**, choose a qualified **Server profile** and check the printer, nozzle, filament and process it lists. **Setup** shows the engine and where it runs. Slicer uses the selected profile, not settings embedded in the file. [Choosing hardware and checking physical fit](help:slicer.prepare-plate#check-build-volume-before-slicing) does not supply or qualify a profile.
+
+In both Workspace and Workshop, you can slice, preview, save and download without connecting or syncing a printer.
 
 - If the server doesn’t offer a qualified profile or you selected a plate added in this session, the server **Slice** button isn’t offered. If profiles are offered but none is selected, choose one first.
 - Select a source plate without part edits. Server slicing isn’t available for an edited plate yet: Slicer won’t upload the original in place of your edited plate. You can [save the edited model to Library](help:slicer.save-work#save-edits-to-library), but a saved model still has to meet the server’s input requirements when opened again.
@@ -19,7 +21,7 @@ Watch progress on the plate. **Cancel** stops a waiting or running job. When a s
 
 For a server slice, **Results** shows the selected plate’s reported print time, estimated filament use and engine warnings. **Unknown** means the engine didn’t provide a value. The filament total already includes any support and purge the engine reports separately. Slicer does not change spool inventory.
 
-For a multi-plate model, **All sliced plates** in the Plates panel combines only the current slice results. The count shows how many of the model’s plates are included. An edited, out-of-date or expired slice is left out. If any included plate lacks a measurement, that part of the total is **Unknown**; the other measurements can still be shown. In preview, use **Plates** to reopen the panel if it’s hidden.
+For a multi-plate model, **All sliced plates** in **Plates & parts** combines only the current slice results. The count shows how many of the model’s plates are included. An edited, out-of-date or expired slice is left out. If any included plate lacks a measurement, that part of the total is **Unknown**; the other measurements can still be shown. In preview, use **Plates** to reopen the panel if it’s hidden.
 
 [Choose browser slicing engines](help:slicer.browser-engines) describes a separate setting; neither preparing a plate nor choosing a server profile installs a browser engine.
 

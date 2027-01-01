@@ -19,6 +19,7 @@ test("the published Slicer worker writes a document the app can reopen as editab
   await userSession(page);
   await page.goto("/workspace/slicer");
   await page.getByLabel("Device file").setInputFiles({ name: "Bracket.stl", mimeType: "model/stl", buffer: stl });
+  await page.getByRole("button", { name: "Plates & parts" }).click();
   await expect(page.getByRole("button", { name: "Add plate" })).toBeVisible();
   const saved = await page.evaluate(async () => {
     const specifier = "@prism3d/shared/runtime";
@@ -38,6 +39,7 @@ test("the published Slicer worker writes a document the app can reopen as editab
     mimeType: "model/3mf",
     buffer: Buffer.from(saved),
   });
+  await page.getByRole("button", { name: "Plates & parts" }).click();
   await expect(page.getByRole("button", { name: "Plate 01 Empty fixture plate" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Add plate" })).toBeVisible();
   expect(
@@ -75,6 +77,7 @@ test("the published worker converts a reviewed STEP and reopens the printable so
   });
   const file = Buffer.from(saved);
   await page.getByLabel("Device file").setInputFiles({ name: "Pyramid.3mf", mimeType: "model/3mf", buffer: file });
+  await page.getByRole("button", { name: "Plates & parts" }).click();
   const parts = page.getByRole("list", { name: "Parts on plate 01" });
   await expect(parts.getByText("Pyramid", { exact: true })).toBeVisible();
   await expect(parts.getByRole("listitem")).toHaveCount(1);
@@ -84,6 +87,7 @@ test("save and reopen keep slicing settings on the part after its original plate
   await userSession(page);
   await page.goto("/workspace/slicer");
   await page.getByLabel("Device file").setInputFiles({ name: "Bracket.stl", mimeType: "model/stl", buffer: stl });
+  await page.getByRole("button", { name: "Plates & parts" }).click();
   await expect(page.getByRole("button", { name: "Add plate" })).toBeVisible();
   const saved = await page.evaluate(async () => {
     const specifier = "@prism3d/shared/runtime";
@@ -119,6 +123,7 @@ test("save and reopen keep slicing settings on the part after its original plate
     mimeType: "model/3mf",
     buffer: Buffer.from(saved),
   });
+  await page.getByRole("button", { name: "Plates & parts" }).click();
   await expect(page.getByRole("list", { name: "Parts on plate 01" }).getByRole("listitem")).toHaveCount(1);
   const restored = await page.evaluate(async () => {
     const specifier = "@prism3d/shared/runtime";

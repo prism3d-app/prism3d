@@ -5,6 +5,8 @@ title: Edit plates and parts
 
 After [opening a model](help:slicer.open-model), choose a plate in **Plates & parts** to see its parts. These edits change the open copy, not the file on your device or the original Library revision. A [saved toolpath](help:slicer.slice-preview#preview-a-saved-toolpath) has no editable parts; open the original model instead.
 
+Use the plate selector above the model to switch plates. Open **Plates & parts** or press `[` to search by plate or part name across the document. Choose a matching plate to see its matching parts. Clear the search to see all rows. **Close** or **Escape** in the navigator returns you to the model and restores the previous **Setup** view.
+
 ## Manage plates
 
 Choose **+ Plate** in **Plates & parts** to add an empty plate. Hover over a plate’s **…** button or activate it to open the menu beside the row. Use it to rename the plate or move it up or down. The plate number follows its position in the list; its parts and current slice result stay with it.
@@ -35,6 +37,8 @@ Choose **Move**, **Rotate**, or **Scale**. If only one editable part is on the p
 
 Rotate and scale use the center of the whole selection. Scale shows both percentage and resulting dimensions; turn off **Uniform scale** to change one axis. **Reset** restores the placement from when you opened that Rotate or Scale tool. Each confirmed change is one **Undo** step.
 
+Choose **Done** on the right to leave the tool without clearing your selection. Selecting a part does not change the **Global** scope in [Print settings](help:slicer.print-settings).
+
 ## Copy parts on a plate
 
 Select the parts to copy, then choose **Duplicate…** in the toolbar or **… → Copy…** on a selected row. **Duplicate…** also works without a selection when the plate has one editable part. Opening Copy from an unselected row copies just that part. Enter **Copies of each** to preview the new parts on the same plate. Every group is offset in the plate’s X direction; the parts keep their relative positions, rotations, and sizes. Copy does not look for room, move originals, or create a plate.
@@ -45,7 +49,7 @@ The preview flags possible overlaps with other parts, but it does not check prin
 
 - Drag empty space to orbit, middle-drag to pan, and scroll to zoom. On a trackpad, drag empty space to orbit, slide two fingers to pan, and pinch to zoom.
 - With the view focused, use the arrow keys to orbit, hold Shift to pan, and use + or − to zoom. **Views** (V) offers standard angles. **Fit** (Z) frames the plate between the open panels; **Reset** (0) also restores the default angle.
-- **Show plates** and **Show settings** open the panels. Use `[` or `]` to toggle one, or Shift+H to hide or show both. A smaller window shows one at a time. Moving the camera briefly fades the panels, without moving the parts.
+- Use `[` for **Plates & parts**, `]` for **Setup**, or Shift+H to hide and restore the side panel and print details together. Moving the camera briefly fades the side panel without moving the parts.
 
 If 3D is unavailable or a plate is too large to draw, you can still check its parts, settings and warnings. For a 3D preview, use a current browser with WebGL2 enabled or a smaller model.
 

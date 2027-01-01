@@ -1,0 +1,98 @@
+slicer-page .slicer-page-print {
+  display: grid;
+  align-content: start;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-16);
+  border-block-start: 1px solid var(--line);
+  background: var(--surface);
+  overflow: auto;
+  font: var(--type-body);
+}
+
+slicer-page .slicer-page-print-header,
+slicer-page .slicer-page-heights,
+slicer-page .slicer-page-panel-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+slicer-page .slicer-page-panel-header {
+  justify-content: space-between;
+}
+
+slicer-page .slicer-page-heights {
+  margin-inline-start: auto;
+}
+
+slicer-page .slicer-page-scope,
+slicer-page .slicer-page-height[aria-pressed="true"] {
+  background: var(--sunken);
+  color: var(--ink);
+  font: var(--type-body-strong);
+}
+
+slicer-page .slicer-page-scope {
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-md);
+}
+
+slicer-page .slicer-page-server-profile.text-field {
+  width: min(20rem, 100%);
+  flex: 1 1 9rem;
+  max-width: 22rem;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+slicer-page .slicer-page-selection {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+slicer-page .slicer-page-profile-summary {
+  display: flex;
+  gap: var(--space-12);
+  margin: 0;
+}
+
+slicer-page .slicer-page-profile-summary:empty,
+slicer-page .slicer-page-setting-list:empty {
+  display: none;
+}
+
+slicer-page .slicer-page-profile-item {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-6) 0;
+  background: transparent;
+  border-block-start: 1px solid var(--line);
+  border-radius: 0;
+}
+
+/* Leave the same viewport and tool instances mounted under Full. */
+slicer-page .slicer-page-model-tools[inert],
+slicer-page .slicer-page-workspace[inert] {
+  visibility: hidden;
+}
+
+slicer-page .slicer-page-print[data-full] {
+  position: absolute;
+  inset: 0;
+  padding-block: var(--space-16);
+  gap: var(--space-16);
+}
+
+slicer-page .slicer-page-profile-summary[data-full] {
+  display: grid;
+  gap: var(--space-12);
+}
+
+slicer-page .slicer-page-profile-item[data-full] {
+  display: grid;
+  grid-template-columns: 12rem minmax(0, 1fr);
+  gap: var(--space-16);
+  padding-block: var(--space-12);
+}

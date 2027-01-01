@@ -30,14 +30,14 @@ slicer-page .slicer-page-plate-dialog[data-hardware-picker]::backdrop {
 
 @supports (position-anchor: --slicer-hardware-settings) {
   @media (width > 1024px) {
-    slicer-page .slicer-page-settings {
+    slicer-page .slicer-page-setup {
       anchor-name: --slicer-hardware-settings;
     }
 
     slicer-page .slicer-page-plate-dialog[data-hardware-picker] {
       position: fixed;
       position-anchor: --slicer-hardware-settings;
-      inset: calc(anchor(top) + var(--space-48)) calc(anchor(left) + var(--space-12)) auto auto;
+      inset: calc(anchor(top) + var(--space-48)) auto auto calc(anchor(right) + var(--space-12));
       margin: 0;
     }
   }

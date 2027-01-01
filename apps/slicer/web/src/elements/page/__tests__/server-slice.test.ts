@@ -14,7 +14,6 @@ import {
   resetServerSlice,
   settle,
   sha256,
-  showSettings,
   slice,
   sliced,
   toolpath,
@@ -95,14 +94,12 @@ test("choosing a server profile and plate uploads only that prepared plate with 
   fireEvent.click(button("Plate 02 Lid"));
   await page.updateComplete;
   expect(button("Plate 02 Lid").getAttribute("aria-pressed")).toBe("true");
-  showSettings();
-  await settle();
-  const settings = within(screen.getByRole("region", { name: "Settings" }));
-  const profiles = settings.getByRole("combobox", { name: "Slicer" });
+  const settings = within(screen.getByRole("region", { name: "Print settings" }));
+  const profiles = settings.getByRole("combobox", { name: "Server profile" });
   expect(slice().hasAttribute("disabled")).toBe(true);
-  expect(settings.getByText("File process").textContent).toBe("File process");
+  expect((await settings.findByText("File process")).textContent).toBe("File process");
 
-  const core = settings.getByRole("option", { name: "OrcaSlicer · Server · Example Core" });
+  const core = settings.getByRole("option", { name: "Core detail · OrcaSlicer · Example Core" });
   if (!(core instanceof HTMLOptionElement)) throw new Error("Expected a native profile option");
   fireEvent.change(profiles, { target: { value: core.value } });
   await page.updateComplete;
@@ -112,8 +109,15 @@ test("choosing a server profile and plate uploads only that prepared plate with 
   expect(settings.queryByText("File process")).toBeNull();
   expect(slice().hasAttribute("disabled")).toBe(false);
 
+  fireEvent.click(button("Full"));
+  await page.updateComplete;
+  expect(settings.getByText("Core 0.6").isConnected).toBe(true);
+  expect(settings.getByText("File process").isConnected).toBe(true);
+  expect(core.selected).toBe(true);
   fireEvent.click(slice());
   await page.updateComplete;
+  expect(button("Standard").getAttribute("aria-pressed")).toBe("true");
+  expect(document.activeElement === consent()).toBe(true);
   fireEvent.click(consent());
   expect(await worker.requested).toBe(2);
   await page.updateComplete;
@@ -136,14 +140,11 @@ test("choosing a server profile and plate uploads only that prepared plate with 
 });
 
 test("without any server profiles the original model and its source settings remain accessible", async () => {
-  const { page } = await open([]);
+  await open([]);
   expect(screen.queryByRole("button", { name: "Slice" })).toBeNull();
   expect(button("Plate 01 Housing").getAttribute("aria-pressed")).toBe("true");
-  showSettings();
-  await page.updateComplete;
-
-  const settings = within(screen.getByRole("region", { name: "Settings" }));
-  expect(settings.queryByRole("combobox", { name: "Slicer" })).toBeNull();
+  const settings = within(screen.getByRole("region", { name: "Print settings" }));
+  expect(settings.queryByRole("combobox", { name: "Server profile" })).toBeNull();
   expect(settings.getByText("File process").textContent).toBe("File process");
   expect(settings.getByText("File filament").textContent).toBe("File filament");
 });

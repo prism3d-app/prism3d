@@ -10,7 +10,7 @@ import type { ServerSlice } from "../../server/slice";
 import type { Toolpath } from "../../toolpath/format";
 import { DownloadSliceDialog } from "./download-slice-dialog";
 import { HardwareControls } from "./hardware-controls";
-import { fitPanels, panelOwnsKey, plateKeys } from "./panels";
+import { panelOwnsKey, plateKeys } from "./panels";
 import type { PartControls } from "./part-controls";
 import { PlateCommands } from "./plate-commands";
 import { platePartControls } from "./plate-part-controls";
@@ -51,7 +51,7 @@ export class PlateEditor {
   }
   connect() {
     this.#small = this.host.ownerDocument.defaultView?.matchMedia("(width <= 1024px)");
-    this.#small?.addEventListener("change", this.#responsive);
+    this.#small?.addEventListener("change", this.update);
     this.host.addEventListener("viewport-motion", this.#motion);
     this.host.addEventListener("keydown", this.#viewport.cancelDrag, true);
   }
@@ -60,7 +60,7 @@ export class PlateEditor {
     this.clear();
     this.#viewport.disconnect();
     this.host.removeAttribute("data-moving");
-    this.#small?.removeEventListener("change", this.#responsive);
+    this.#small?.removeEventListener("change", this.update);
     this.host.removeEventListener("viewport-motion", this.#motion);
     this.host.removeEventListener("keydown", this.#viewport.cancelDrag, true);
   }
@@ -70,7 +70,7 @@ export class PlateEditor {
     this.#plates = plates;
     this.#controls = new PlateCommands(this.host, runtime, model, plates.select, () => plates.selected?.id);
     const show = (plate: Parameters<typeof plates.select>[0]) => {
-      this.#focus = `[data-plate-actions="${plate}"]`;
+      this.#focus = plates.panels.left === "plates" ? `[data-plate-actions="${plate}"]` : ".slicer-page-active-plate";
       plates.select(plate);
     };
     this.#parts = platePartControls(this.host, runtime, model, this.update, show, this.#controls.menus);
@@ -86,7 +86,7 @@ export class PlateEditor {
       plates.server.selectPlate(plates.selected?.id);
       plates.server.attach(this.#serverChanged);
     }
-    this.#responsive();
+    this.update();
   }
 
   clear() {
@@ -105,6 +105,7 @@ export class PlateEditor {
     this.#serverPreview = undefined;
     this.#focus = undefined;
     if (!this.#plates) return;
+    this.#plates.navigator.clear();
     this.#plates.update = undefined;
     this.#plates.server?.detach();
     this.#plates.server = undefined;
@@ -120,6 +121,7 @@ export class PlateEditor {
     const plates = this.#plates;
     const { placement, copying, fill } = this.#parts ?? {};
     if (workspace && plates) {
+      plates.panels.updated(this.host);
       const { preview, decoration } = plates;
       const draft = copying?.draft ?? fill?.draft;
       this.#viewport.sync(runtime, workspace, preview, this.update, placement, draft, decoration);
@@ -141,15 +143,10 @@ export class PlateEditor {
       slice.dismiss();
       return;
     }
+    if (slice?.preview || this.#plates?.panels.escape(event)) return;
     this.#viewport.escape(event);
-    plateKeys(this.host, this.#plates, event, slice?.preview ? undefined : this.#parts?.placement);
+    plateKeys(this.host, this.#plates, event, this.#parts?.placement);
   }
-
-  #responsive = () => {
-    if (!this.#plates) return;
-    fitPanels(this.host, this.#plates, this.#small?.matches ?? false);
-    this.update();
-  };
 
   #motion = (event: Event) => {
     if (!(event instanceof CustomEvent) || typeof event.detail !== "boolean") return;
@@ -225,6 +222,7 @@ export class PlateEditor {
   }
   #sliceAction(slice: ServerSlice) {
     return startSliceButton(slice, this.#plates, () => {
+      if (this.#plates?.panels.height === "full") this.#plates.panels.returnToModel();
       this.#focus = "[data-confirm-slice]";
     });
   }

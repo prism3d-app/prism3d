@@ -37,7 +37,9 @@ export function placementPanel(
 ) {
   if (!summary && mode !== "select" && hasParts) {
     return html`<div class="slicer-page-placement-overlay">
-      <p class="slicer-page-notice" role="status">Select a part to ${mode}.</p>
+      <p class="slicer-page-notice slicer-page-select-prompt" role="status">Select a part to ${mode}.
+        <button type="button" class="chip" @click=${actions.close}>Done</button>
+      </p>
     </div>`;
   }
   if (!summary || !state) return nothing;

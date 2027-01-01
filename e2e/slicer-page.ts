@@ -65,6 +65,7 @@ export async function openStep(page: Page) {
   await (await opened).setFiles({ name: "Pyramid.step", mimeType: "model/step", buffer: Buffer.from(pyramid) });
   const kernel = await loaded;
   expect([kernel.status(), kernel.headers()["content-type"]]).toEqual([200, "application/wasm"]);
+  await page.getByRole("button", { name: "Plates & parts" }).press("Enter");
   const parts = page.getByRole("list", { name: "Parts on plate 01" });
   await expect(parts.getByText("Pyramid", { exact: true })).toBeVisible({ timeout: 15000 });
   await expect(parts.getByRole("listitem")).toHaveCount(1);
@@ -108,7 +109,7 @@ export async function checkPartHistory(page: Page) {
   await expect.poll(translation).toBe(10);
   await undo.press("Enter");
   await expect.poll(translation).toBe(0);
-  await page.getByRole("button", { name: "Close placement inspector" }).press("Enter");
+  await page.getByRole("button", { name: "Done", exact: true }).press("Enter");
   await checkCopyHistory(page, file);
   await undo.press("Enter");
   await expect(page.getByText("Empty plate", { exact: true })).toBeVisible();

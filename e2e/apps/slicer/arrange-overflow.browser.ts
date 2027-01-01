@@ -20,6 +20,7 @@ async function open(page: Page, size = 200) {
   await userSession(page);
   await page.goto("/workspace/slicer");
   await page.getByLabel("Device file").setInputFiles(triangle("Main.stl", 330, 20, size));
+  await button(page, "Plates & parts").click();
   await expect(button(page, "Select Main.stl")).toBeEnabled();
 }
 
