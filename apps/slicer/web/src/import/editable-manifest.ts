@@ -2,10 +2,10 @@ import { ArchiveError } from "@prism3d/shared/archive";
 import { isFlag, isGiven, isList, isRecord, optional, readShape } from "@prism3d/shared/cad/shape";
 import type { RevisionSelection } from "@prism3d/shared/library";
 import type { EditorPlateId } from "../open/editor-document";
-import type { Plan } from "../open/editor-plan";
+import type { GlobalProcess, Plan } from "../open/editor-plan";
 import { isPhysicalTargetSelection } from "../open/physical-target";
 import type { PhysicalTargetSelection } from "../physical-target/selection";
-import { readSavedPlan, type SavedPlan } from "./saved-plan";
+import { isGlobalProcess, readSavedPlan, type SavedPlan } from "./saved-plan";
 import type { Model } from "./settings";
 
 export const EDITABLE_PATH = "Metadata/prism3d-slicer.json";
@@ -37,6 +37,7 @@ export interface EditableManifest {
   readonly nextPlate: number;
   readonly nextCopy: number;
   readonly physicalTarget?: PhysicalTargetSelection;
+  readonly globalProcess?: GlobalProcess;
   readonly plates: readonly SavedPlate[];
   readonly origins: readonly OriginCredit[];
 }
@@ -129,22 +130,36 @@ const manifestFields = {
   nextPlate: counter,
   nextCopy: counter,
   physicalTarget: optional(isPhysicalTargetSelection),
+  globalProcess: optional(isGlobalProcess),
 };
 
-function decode(value: unknown, items: Map<number, number>): RestoredManifest | undefined {
-  const fields = readShape(value, manifestFields);
-  if (!fields.ok) return;
-  const { version, plates, origins, nextPlate, nextCopy, physicalTarget } = fields.value;
+function restorePlates(plates: readonly unknown[], items: Map<number, number>, origins: number, nextPlate: number) {
   const ids = new Set<EditorPlateId>();
   const restored: RestoredPlate[] = [];
   for (const value of plates) {
-    const entry = plate(value, items, origins.length, restored.length + 1);
+    const entry = plate(value, items, origins, restored.length + 1);
     if (!entry || ids.has(entry.id) || Number(entry.id.slice(5)) >= nextPlate) return;
     ids.add(entry.id);
     restored.push(entry);
   }
-  if (items.size) return;
-  return { version, plates: restored, origins, nextPlate, nextCopy, ...(physicalTarget && { physicalTarget }) };
+  return items.size ? undefined : restored;
+}
+
+function decode(value: unknown, items: Map<number, number>): RestoredManifest | undefined {
+  const fields = readShape(value, manifestFields);
+  if (!fields.ok) return;
+  const { version, origins, nextPlate, nextCopy, physicalTarget, globalProcess } = fields.value;
+  const plates = restorePlates(fields.value.plates, items, origins.length, nextPlate);
+  if (!plates) return;
+  return {
+    version,
+    plates,
+    origins,
+    nextPlate,
+    nextCopy,
+    ...(physicalTarget && { physicalTarget }),
+    ...(globalProcess && { globalProcess }),
+  };
 }
 
 /** The manifest names each Core build item once; it cannot import files or authorize a revision. */

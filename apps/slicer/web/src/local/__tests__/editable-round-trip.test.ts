@@ -49,7 +49,7 @@ const engine: EngineDescription = {
     profiles: { ...profiles, filaments: [...profiles.filaments, ...profiles.filaments] },
   },
   settings: [
-    ...description.settings,
+    { scope: "process", key: "walls", type: "number", min: 1, max: 8, unit: "count" },
     { scope: "machine", key: "cooling", type: "boolean" },
     { scope: "filament", key: "heat", type: "number", min: 150, max: 250, unit: "C" },
   ],
@@ -130,7 +130,7 @@ async function host(second = engine) {
   };
   const reader = ModelReader.forRuntime(runtime);
   const model = reader.openLibrary(runtime, saved);
-  return { reader, model, choices, a: a.selection, b: b.selection, requests, assets };
+  return { reader, model, choices, a: a.selection, b: b.selection, target: a, requests, assets };
 }
 
 async function complete(model: OpenModel, choices: EngineChoices, plate: EditorPlateId) {
@@ -150,7 +150,7 @@ async function translateFirst(model: OpenModel) {
   expect(action?.commit({ type: "translate", deltaMm: [6, 4, 2] })).toBe(true);
 }
 
-async function writeAndReopen(reader: ModelReader, model: OpenModel) {
+async function writeAndReopen(reader: ModelReader, model: OpenModel, added = false) {
   const written = await model.writeEditable();
   if (written.status !== "ready") throw new Error(JSON.stringify(written));
   const parsed = await readPlates(written.file);
@@ -162,6 +162,7 @@ async function writeAndReopen(reader: ModelReader, model: OpenModel) {
   expect(reopened.plates).toMatchObject([
     { id: "plate1", items: 1 },
     { id: "plate2", items: 2 },
+    ...(added ? [{ id: "plate3", items: 0 }] : []),
   ]);
   expect(reopened.history).toEqual({ discard: false, undo: false, redo: false });
   return reopened;
@@ -281,6 +282,97 @@ test("a saved selection without paint support refuses before asset access and pr
     const { distributionId, ...settings } = alpha;
     expect(recovered.result.recipe.selection.distribution.id).toBe(distributionId);
     checkDispatch(requests.shift(), settings);
+  } finally {
+    reader.cancel();
+  }
+});
+
+test("Global is stored once; only inheriting plates change after reopen, reset and SDK dispatch", async () => {
+  const { reader, model, choices, a, b, target, requests } = await host();
+  const global = { plate: "plate1", scope: "global", target, key: "walls" } as const;
+  const plate = { ...global, scope: "plate" } as const;
+  const local = { i1: { walls: 4 } };
+  try {
+    await model.opened;
+    const { plans } = model;
+    for (const id of ["plate1", "plate2"] as const) {
+      plans.select(id, a);
+      plans.edit(id, edits);
+    }
+    expect(plans.configure("plate2", a, { ...alpha, process: {}, local })).toBe(true);
+    await complete(model, choices, "plate2");
+    expect(requests.pop()).toMatchObject({ settings: { process: { walls: 2 }, local } });
+    expect(plans.stageProcess({ ...global, value: 3 })?.()).toBe(true);
+    expect(plans.stageProcess({ ...plate, value: 5 })?.()).toBe(true);
+    expect(model.command({ type: "insert-plate", index: 2 })).toBe(true);
+    expect(plans.select("plate3", a)).toBe(true);
+    expect(plans.process("plate3")).toEqual({ global: { walls: 3 }, plate: {} });
+    const reopened = await writeAndReopen(reader, model, true);
+    const restored = reopened.plans;
+    expect(restored.process("plate1")).toEqual({ global: { walls: 3 }, plate: { walls: 5 } });
+    expect(restored.read("plate2")?.overrides).toEqual({ ...alpha, process: {}, local });
+    const first = await complete(reopened, choices, "plate1");
+    expect(requests.pop()).toMatchObject({ settings: { process: { walls: 5 } } });
+    const second = await complete(reopened, choices, "plate2");
+    expect(requests.pop()).toMatchObject({ settings: { process: { walls: 3 }, local } });
+
+    expect(restored.stageProcess({ ...global, value: 6 })?.()).toBe(true);
+    expect([first.current(), second.current()]).toEqual([true, false]);
+    expect(restored.process("plate3")).toEqual({ global: { walls: 6 }, plate: {} });
+    await complete(reopened, choices, "plate2");
+    expect(requests.pop()).toMatchObject({ settings: { process: { walls: 6 }, local } });
+    expect(restored.stageProcess({ ...plate, value: null })?.()).toBe(true);
+    expect(first.current()).toBe(false);
+    expect(restored.stageProcess({ ...global, value: 7 })?.()).toBe(true);
+    await complete(reopened, choices, "plate1");
+    expect(requests.pop()).toMatchObject({ settings: { process: { walls: 7 } } });
+
+    restored.select("plate1", b);
+    await complete(reopened, choices, "plate1");
+    expect(requests.pop()).toMatchObject({ settings: { process: { walls: 2 } } });
+    restored.select("plate1", a);
+    expect(restored.process("plate1")).toEqual({ global: { walls: 7 }, plate: {} });
+    expect(restored.stageProcess({ ...global, value: null })?.()).toBe(true);
+    await complete(reopened, choices, "plate1");
+    expect(requests.pop()).toMatchObject({ settings: { process: { walls: 2 } } });
+  } finally {
+    reader.cancel();
+  }
+});
+
+test("stored Global changes cannot extend the SDK's allowlist or bypass profile validation", async () => {
+  const { reader, model, choices, a, assets, requests } = await host();
+  try {
+    await model.opened;
+    model.plans.select("plate1", a);
+    model.plans.edit("plate1", edits);
+    // Simulate an inert, well-formed document whose rules don't match the host's actual description.
+    const target = {
+      selection: a,
+      settings: ["walls", "unknown"].map((key) => ({
+        scope: "process" as const,
+        key,
+        type: "number" as const,
+        min: 1,
+        max: 30,
+        unit: "count",
+      })),
+    };
+    const edit = { target, scope: "global", plate: "plate1" } as const;
+    expect(model.plans.stageProcess({ ...edit, key: "walls", value: 20 })?.()).toBe(true);
+    expect(model.plans.stageProcess({ ...edit, key: "unknown", value: 3 })?.()).toBe(true);
+    const reopened = await writeAndReopen(reader, model);
+    const jobs = localJobsFor(reopened);
+    await jobs.start("plate1", choices);
+    expect(jobs.state("plate1")).toMatchObject({ status: "refused", reason: "settings", at: "process.unknown" });
+    expect(assets).toEqual([]);
+    expect(reopened.plans.stageProcess({ ...edit, key: "unknown", value: null })?.()).toBe(true);
+    await jobs.start("plate1", choices);
+    expect(jobs.state("plate1")).toMatchObject({ status: "refused", reason: "settings", at: "process.walls" });
+    expect(requests).toEqual([]);
+    expect(reopened.plans.stageProcess({ ...edit, key: "walls", value: null })?.()).toBe(true);
+    await complete(reopened, choices, "plate1");
+    expect(requests.pop()).toMatchObject({ settings: { process: { walls: 2 } } });
   } finally {
     reader.cancel();
   }
