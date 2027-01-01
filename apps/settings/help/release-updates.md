@@ -21,9 +21,14 @@ If GitHub is unavailable, try again later. A failed check does not mean you are 
 date. Help still works offline. Turning off the setting removes the saved result.
 
 On Workshop or standalone Filament `2026.12.0-alpha.1`, **Check now** can fail
-after the GitHub repository move. An old result may still be visible. Compare
-the version in **About** with your product's entry on [GitHub Releases](https://github.com/prism3d-app/prism3d/releases).
-Only installing a build with the updated checker restores in-app checks.
+after the GitHub repository move. On Workshop `2026.12.0-alpha.2`, the checker
+expects the `prism3d-projects` image and may miss a release that uses
+`prism3d-workspace` instead. The renamed image is part of the Workshop, not a
+standalone Workspace package.
+
+An old result may still be visible. Compare the version in **About** with
+your product's entry on [GitHub Releases](https://github.com/prism3d-app/prism3d/releases).
+A newer entry does not mean you can upgrade in place.
 
 ## Before changing versions
 

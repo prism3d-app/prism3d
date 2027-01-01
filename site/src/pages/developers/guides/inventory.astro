@@ -64,10 +64,14 @@ for (const spool of items) console.log(spool.code);`}
   <p>Check the status before reading items. Errors use <code>application/problem+json</code>.
     Branch on <code>type</code>, not the human explanation. Don’t advance the cursor on failure.</p>
   <ul>
-    <li>401: get a fresh token and retry the same page once. If that fails, check the registration.</li>
-    <li>403: check the granted scope against <code>spools:read</code>. Renewing an underprivileged token won’t help.</li>
-    <li>404: check the path and whether the workshop requires sign-in.</li>
+    <li><a href={`${list.href}#response-401`}>401</a>: the bearer token is missing or invalid, or the client was revoked.
+      Send a valid token. If it expired, get a fresh one and retry the same page once.</li>
+    <li><a href={`${list.href}#response-403`}>403</a>: the token is valid but lacks <code>spools:read</code>.
+      Check the client’s grant and request that scope; renewing with the same scopes won’t help.</li>
+    <li><a href={`${list.href}#response-404`}>404</a>: the operation or requested resource wasn’t found.
+      For the list request, check the installation includes Filament and verify the HTTP method and path.</li>
     <li>422: inspect <code>errors</code> and correct the invalid parameters before retrying.</li>
   </ul>
-  <p>An existing Spoolman client uses a <a href={compatibility.href}>different list format</a>.</p>
+  <p>Workshop sign-in can’t replace the client token. An existing Spoolman client uses a
+    <a href={compatibility.href}>different list format</a>.</p>
 </Docs>

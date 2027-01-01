@@ -24,7 +24,7 @@ export const destinations = [
   {
     title: "API reference",
     href: endpoint("filament", "getToken").href,
-    description: "Every endpoint, generated from the OpenAPI descriptions.",
+    description: "Operations from the public Filament and Spoolman-compatible OpenAPI descriptions.",
   },
   {
     title: "Integration guides",

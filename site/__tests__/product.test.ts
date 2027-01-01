@@ -71,6 +71,12 @@ test("the beta offers the site's install guide but keeps later features marked",
   for (const area of ["header", "dialog", ".hero", "#install"]) {
     expect(product.querySelector(`${area} a[href="${install}"]`)).not.toBeNull();
   }
+  for (const slug of ["projects", "printers"]) {
+    const standalone = page(directory, `${install}${slug}/`).querySelector("article");
+    expect(standalone?.querySelector("p .coming-soon")).not.toBeNull();
+    expect(standalone?.querySelector(`p a[href="${install}"]`)).not.toBeNull();
+    expect(standalone?.querySelector("pre")).toBeNull();
+  }
   expect(marked(page(directory, install))).toEqual(["home-assistant"]);
 }, 60_000);
 

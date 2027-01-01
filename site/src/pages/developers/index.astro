@@ -1,12 +1,19 @@
 ---
-import { destinations } from "../../developers.ts";
+import { destinations, endpoint } from "../../developers.ts";
 import Site from "../../layouts/Site.astro";
 ---
 <Site title="Developers" description="Integrate with Prism3D using the Filament and Spoolman APIs. Explore authentication, examples, endpoint schemas and the workshop architecture.">
   <main data-pagefind-body data-pagefind-meta="area:Developers" data-pagefind-filter="scope:developers">
     <p class="label">For integrators</p>
     <h1>Build on Prism3D</h1>
-    <p>Connect your own tools to a Prism3D workshop through its API.</p>
+    <p>Connect your tools to a Prism3D installation that includes Filament. The public HTTP contracts are
+      <a href={endpoint("filament", "getToken").href}>Filament v1</a> (<code>/api/filament/v1</code>) and the
+      <a href={endpoint("spoolman", "findSpools").href}>Spoolman-compatible API</a> (<code>/spoolman/api/v1</code>).
+      Other app endpoints are private, not contracts for integrations.</p>
+    <p>Both OpenAPI contracts are drafts (<code>1.0.0-draft</code>); they don’t promise stability yet.
+      Once published, Filament v1 allows additions, but breaking changes, including changes to units or meaning,
+      require a new API version. The compatibility API follows Spoolman 0.27.1 for the operations it supports,
+      with differences documented in OpenAPI.</p>
     <nav aria-label="Developers" data-pagefind-index-attrs="aria-label">
       {destinations.map(({ title, href, description }) => (
         <a href={href}>
