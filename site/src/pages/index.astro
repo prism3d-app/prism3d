@@ -39,7 +39,7 @@ const printers = [
           <article id={id}>
             <h3>{title} {!beta && <ComingSoon />}</h3>
             <p>{description} <a href={docsPath(help.id)}>{help.label}</a>.</p>
-            {screen && <ProductScreen screen={screen} />}
+            <ProductScreen screen={screen} />
           </article>
         ))}
       </div>

@@ -22,6 +22,10 @@ class Screenshots(unittest.TestCase):
                 for theme in ("light", "dark"):
                     name = f"{screen}-{size}-{theme}.png"
                     self.expected[Path("site/src/assets/product") / name] = Path("product") / name
+        for screen in ("cad", "slicer"):
+            for theme in ("light", "dark"):
+                name = f"{screen}-desk-{theme}.png"
+                self.expected[Path("site/src/assets/product") / name] = Path("product") / name
         self.expected[Path("apps/printers/help/detail-desk-light.png")] = Path("product/detail-desk-light.png")
         self.expected[Path("apps/filament/help/library-label.png")] = Path("library-label.png")
         self.expected[Path("apps/projects/help/revision-map.png")] = Path("revision-map.png")

@@ -28,7 +28,7 @@ export const jobs = [
     description:
       "Orient and arrange parts, check fit against published printer dimensions, and preview supported G-code. To slice, configure a verified engine and a qualified profile on your server; no engine is bundled.",
     help: { id: "slicer.open-model", label: "Open a model in Slicer" },
-    screen: null,
+    screen: "slicer",
   },
   {
     id: "model",
@@ -36,7 +36,7 @@ export const jobs = [
     description:
       "Sketch with constraints and create or cut solid shapes in your browser. Save editable revisions in Library or export STEP, STL or 3MF for other tools.",
     help: { id: "cad.start-design", label: "Start a CAD design" },
-    screen: null,
+    screen: "cad",
   },
 ] as const;
 

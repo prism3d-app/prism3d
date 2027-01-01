@@ -59,7 +59,7 @@ for (const [width, jobColumns, appColumns, capture] of [
     await expect(main.locator("p#settings")).toBeVisible();
     await expect(main.locator("#prism3d")).toHaveCSS("border-top-style", beta ? "solid" : "dashed");
     await expect(main.locator("#prism3d #production .coming-soon")).toBeVisible();
-    await expect(main.locator("#slice .screen, #model .screen")).toHaveCount(0);
+    await expect(main.locator("#slice .desktop-capture, #model .desktop-capture")).toHaveCount(2);
     await expect(main.locator("#slice .coming-soon, #model .coming-soon")).toHaveCount(beta ? 0 : 2);
     await expect(main.locator("#projects .coming-soon")).toBeVisible();
     const markers = main.locator(".coming-soon");
@@ -69,8 +69,9 @@ for (const [width, jobColumns, appColumns, capture] of [
       await page.emulateMedia({ colorScheme });
       await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
       const images = main.getByRole("img");
-      await expect(images).toHaveCount(3);
-      for (const [index, screen] of ["printers", "detail", "spools"].entries()) {
+      const captures = [`printers-${capture}`, `detail-${capture}`, `spools-${capture}`, "slicer-desk", "cad-desk"];
+      await expect(images).toHaveCount(captures.length);
+      for (const [index, screen] of captures.entries()) {
         const image = images.nth(index);
         await image.scrollIntoViewIfNeeded();
         // Fractional aspect-ratio pixels can round at the clipped edge of a frame.
@@ -80,7 +81,7 @@ for (const [width, jobColumns, appColumns, capture] of [
           await img.decode();
           return new URL(img.currentSrc).pathname.split("/").at(-1)?.split(".")[0];
         });
-        expect(asset).toBe(`${screen}-${capture}-${colorScheme}`);
+        expect(asset).toBe(`${screen}-${colorScheme}`);
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       await page.screenshot({ path: info.outputPath(`${colorScheme}.png`), fullPage: true });

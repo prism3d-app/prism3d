@@ -6,10 +6,17 @@ from tools.process import ToolError
 
 OUTPUT = Path("e2e/test-results/screenshots")
 PRODUCT = Path("site/src/assets/product")
+PRODUCT_SCREENS = {
+    "printers": ("desk", "phone"),
+    "detail": ("desk", "phone"),
+    "spools": ("desk", "phone"),
+    "cad": ("desk",),
+    "slicer": ("desk",),
+}
 PRODUCT_NAMES = (
     f"{screen}-{size}-{theme}.png"
-    for screen in ("printers", "detail", "spools")
-    for size in ("desk", "phone")
+    for screen, sizes in PRODUCT_SCREENS.items()
+    for size in sizes
     for theme in ("light", "dark")
 )
 CAPTURES = {
