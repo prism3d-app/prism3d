@@ -1,0 +1,128 @@
+import type { BrowserRuntime } from "@prism3d/shared/runtime";
+import { html, nothing } from "lit";
+import { type EngineChoices, watchBrowserEngines } from "../../availability/preferences";
+import type { EditorPlateId } from "../../open/editor-document";
+import { selectionKey } from "../../open/editor-plan";
+import type { OpenModel } from "../../open/open-model";
+import { reviewProcess } from "../../settings/process";
+import type { Panels } from "./panels";
+import { type ProcessCatalog, type ProcessField, processFields, type Review } from "./process-fields";
+import { ProcessView } from "./process-view";
+
+type State =
+  | { readonly status: "idle" | "loading" }
+  | { readonly status: "refused"; readonly reason: string }
+  | { readonly status: "ready"; readonly review: Review; readonly fields: readonly ProcessField[] };
+
+function explanation(reason: string) {
+  if (reason === "disabled") return "Enable the saved engine in Settings → Slicer, then retry.";
+  if (reason === "settings" || reason === "dependency")
+    return "Check the saved settings and their dependencies. The original values are unchanged.";
+  if (reason === "outside-volume") return "Move the parts inside the build volume, then retry.";
+  if (reason === "qualification") return "No print settings are verified for this build. Saved changes are preserved.";
+  return "The saved browser profile isn’t available for this plate. Check Settings → Slicer and retry.";
+}
+
+/** One explicit inspection per visit. Never load a profile while merely opening a model. */
+export class ProcessPanel {
+  readonly #view: ProcessView;
+  #id: EditorPlateId | undefined;
+  #stamp: object | undefined;
+  #watch: ReturnType<typeof watchBrowserEngines> | undefined;
+  #choices: EngineChoices | undefined;
+  #pending: AbortController | undefined;
+  #state: State = { status: "idle" };
+  #catalog: ProcessCatalog | undefined;
+  #pinned = false;
+
+  constructor(
+    host: HTMLElement,
+    private readonly runtime: BrowserRuntime,
+    private readonly model: OpenModel,
+    private readonly catalogs: readonly ProcessCatalog[],
+    panels: Panels,
+    private readonly update: () => void,
+  ) {
+    this.#view = new ProcessView(host, panels, update);
+  }
+
+  sync(id: EditorPlateId | undefined) {
+    if (this.#stamp === this.model.editStamp && id === this.#id) return;
+    this.#stamp = this.model.editStamp;
+    this.#id = id;
+    const selection = id && this.model.plans.read(id)?.selection;
+    this.#pinned = !!selection;
+    this.#catalog = selection
+      ? this.catalogs.find((entry) => selectionKey(entry.selection) === selectionKey(selection))
+      : undefined;
+    if (this.#watch) this.#refresh();
+  }
+
+  get pinned() {
+    return this.#pinned;
+  }
+
+  updated() {
+    if (this.#state.status === "ready") this.#view.updated();
+  }
+
+  close() {
+    this.#watch?.unsubscribe();
+    this.#watch = undefined;
+    this.#pending?.abort();
+    this.#view.close();
+  }
+
+  #start = () => {
+    if (this.#watch) {
+      if (this.#choices?.status === "unavailable") this.#watch.retry();
+      else this.#refresh();
+      return;
+    }
+    this.#watch = watchBrowserEngines(this.runtime, (choices) => {
+      this.#choices = choices;
+      this.#refresh();
+    });
+  };
+
+  #publish(state: State) {
+    this.#state = state;
+    this.update();
+  }
+
+  #refresh() {
+    this.#pending?.abort();
+    this.#view.close();
+    const id = this.#id;
+    const choices = this.#choices;
+    const catalog = this.#catalog;
+    if (!id || !catalog || !choices) return this.#publish({ status: "idle" });
+    this.#publish({ status: "loading" });
+    if (choices.status === "loading") return;
+    const operation = new AbortController();
+    this.#pending = operation;
+    void reviewProcess(this.model, id, choices, operation.signal, catalog)
+      .then((result) => {
+        if (operation.signal.aborted) return;
+        if (result.status === "refused") return this.#publish(result);
+        const fields = processFields(result, catalog);
+        if (!fields.length) return this.#publish({ status: "refused", reason: "qualification" });
+        this.#publish({ status: "ready", review: result, fields });
+      })
+      .catch(() => {
+        if (!operation.signal.aborted) this.#publish({ status: "refused", reason: "unavailable" });
+      });
+  }
+
+  render(number: number, readOnly: boolean) {
+    if (!this.#pinned) return nothing;
+    const state = this.#state;
+    if (!this.#catalog) return html`<p class="slicer-page-caption">${explanation("qualification")}</p>`;
+    if (state.status === "loading") return html`<p role="status">Checking print settings…</p>`;
+    if (state.status === "ready" && state.review.current()) return this.#view.render({ ...state, number, readOnly });
+    return html`<div class="slicer-process-scope">
+      ${state.status === "idle" ? nothing : html`<span role="status">${explanation(state.status === "refused" ? state.reason : "stale")}</span>`}
+      <button type="button" class="chip" @click=${this.#start}>${state.status === "idle" ? "Review print settings" : "Retry"}</button>
+    </div>`;
+  }
+}

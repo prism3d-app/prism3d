@@ -118,7 +118,10 @@ export class EditorDocument {
     const stamp = this.#editStamp;
     const change = this.writable() && stageProcessEdit(this.#state, edit);
     if (!change) return;
-    return () => this.#editStamp === stamp && this.writable() && this.#commit(change.after, change.affected);
+    const commit = () => this.#editStamp === stamp && this.writable() && this.#commit(change.after, change.affected);
+    // Inspection gets copies of the staged scope and its invalidation set, never the history entry.
+    const { projection, affected } = change;
+    return Object.assign(commit, structuredClone({ projection, affected }));
   }
   capture() {
     const stamp = this.#editStamp;

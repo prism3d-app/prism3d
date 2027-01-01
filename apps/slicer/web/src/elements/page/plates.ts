@@ -1,3 +1,4 @@
+import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import { html, nothing, type TemplateResult } from "lit";
 import type { EditorPlateId } from "../../open/editor-document";
 import type { OpenModel } from "../../open/open-model";
@@ -16,6 +17,8 @@ import type { PartControls } from "./part-controls";
 import { partLockBadge, partRows, platePartList, plateStatus } from "./part-row";
 import type { PlateCommands } from "./plate-commands";
 import { PlateNavigator } from "./plate-navigator";
+import type { ProcessCatalog } from "./process-fields";
+import { ProcessPanel } from "./process-panel";
 import { serverPanel } from "./server-slice";
 import { printSettings, setup } from "./source-settings";
 import { PlateVolumeFeedback } from "./volume-feedback";
@@ -48,6 +51,7 @@ export class Plates {
   #readingPreview = false;
   readonly panels = new Panels(() => this.update?.());
   readonly navigator = new PlateNavigator(this);
+  #process: ProcessPanel | undefined;
   update: (() => void) | undefined;
   server: ServerSlice | undefined;
 
@@ -64,7 +68,23 @@ export class Plates {
     this.update?.();
   }
 
+  attachSettings(host: HTMLElement, runtime: BrowserRuntime, catalogs: readonly ProcessCatalog[]) {
+    this.#process = new ProcessPanel(host, runtime, this.model, catalogs, this.panels, () => this.update?.());
+  }
+
+  clearPanels() {
+    this.navigator.clear();
+    this.#process?.close();
+    this.#process = undefined;
+  }
+
+  updated(host: HTMLElement) {
+    this.panels.updated(host);
+    this.#process?.updated();
+  }
+
   select = (plate: EditorPlateId | undefined) => {
+    this.#process?.sync(plate);
     const membership = plate && this.model.parts.membership(plate);
     const samePlate = this.#selected === plate;
     if (samePlate && this.#membership === membership) return this.syncVolume();
@@ -98,7 +118,7 @@ export class Plates {
     return this.model.plates.find(({ id }) => id === this.#selected);
   }
   get hasPartEdits() {
-    return this.#membership && changedMembership(this.#membership);
+    return this.#process?.pinned || (this.#membership && changedMembership(this.#membership));
   }
   get downloadContext() {
     const saved = this.model.library?.saved;
@@ -204,10 +224,17 @@ export class Plates {
         ${viewport}${this.navigator.switcher()}${this.#lockBadge(plate)}
         ${plate?.items === 0 ? html`<p class="slicer-page-empty-plate">Empty plate</p>` : nothing}
         ${panels.left === "plates" ? this.navigator.render(controls, parts, totals) : nothing}
-        ${showSetup ? setup(this.#settings, this.server, hardware.render(model, controls.readOnly, this.#settings?.bed)) : nothing}
+        ${showSetup ? setup(this.#settings, this.server, hardware.render(model, controls.readOnly, this.#settings?.bed), !!this.#process?.pinned) : nothing}
         ${this.#noticePanel(parts.fill.notice(plate) ?? parts.arrange.notice(plate, controls.readOnly))}
       </div>
-      ${printSettings(panels, this.#settings, this.server, parts.placement?.summary, serverPanel(this.server, plate, download, model.plates))}
+      ${printSettings(
+        panels,
+        this.#settings,
+        this.server,
+        parts.placement?.summary,
+        serverPanel(this.server, plate, download, model.plates),
+        plate && this.#process?.pinned ? this.#process.render(plate.number, controls.readOnly) : nothing,
+      )}
       </div>
       ${plateStatus(plate, this.ready.format, parts.placement?.lay.status, parts.orient.status, status)}`;
   }

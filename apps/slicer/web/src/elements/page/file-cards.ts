@@ -4,9 +4,10 @@ import { appHref } from "../../../../../../shared/web/src/app-path";
 import { libraryDownload } from "../../open/library";
 import { currentLibraryRevision } from "../../open/library-save";
 import type { OpenModel, OpenResult } from "../../open/open-model";
-import type { ToolpathResult } from "../../toolpath/format";
+import { isToolpathRefusal } from "../../toolpath/format";
 import { refusal } from "./refusal";
 import picture from "./spool-holder.svg?url&no-inline";
+import { failedToolpath } from "./toolpath-cards";
 
 const cancel = (back: () => void) => html`<button type="button" data-action="secondary" @click=${back}>Cancel</button>`;
 
@@ -74,9 +75,10 @@ function primary(status: OpenResult["status"], { retry, cadHref }: Recovery) {
 
 export function failed(
   model: OpenModel,
-  shown: Exclude<OpenResult, { status: "ready" } | ToolpathResult>,
+  shown: Exclude<OpenResult, { status: "ready" | "toolpath" }>,
   actions: Recovery,
 ) {
+  if (isToolpathRefusal(shown) || model.toolpath) return failedToolpath(shown.status, model.deviceToolpath, actions);
   const message = refusal(shown);
   const best = primary(shown.status, actions);
   const library = model.library;
