@@ -2,28 +2,34 @@ import { expect, test } from "bun:test";
 import { plateLines } from "../../../placement/plate-grid";
 import { Panels, panelKey } from "../panels";
 
-test("the smaller layout swaps panels, and hiding both restores the last choice", () => {
-  const panels = new Panels();
-  const shown = () => [panels.shows("plates"), panels.shows("settings")];
-  expect(shown()).toEqual([true, true]);
-  panels.small = true;
-  expect(shown()).toEqual([true, false]);
-  panels.toggle("settings");
-  expect(shown()).toEqual([false, true]);
-  panels.toggleAll();
-  expect(shown()).toEqual([false, false]);
-  panels.toggleAll();
-  expect(shown()).toEqual([false, true]);
-  panels.small = false;
-  expect(shown()).toEqual([true, true]);
-  panels.toggle("settings");
-  expect(shown()).toEqual([true, false]);
+test("the navigator borrows the left space and hiding panels restores the last choice", () => {
+  const panels = new Panels(() => {});
+  const shown = () => [panels.left, panels.height];
+  expect(shown()).toEqual(["setup", "standard"]);
+  panels.toggle("plates");
+  expect(shown()).toEqual(["plates", "standard"]);
+  panels.toggle("both");
+  expect(shown()).toEqual([undefined, "collapsed"]);
+  panels.toggle("both");
+  expect(shown()).toEqual(["plates", "standard"]);
+  panels.toggle("plates");
+  expect(shown()).toEqual(["setup", "standard"]);
+  panels.toggle("setup");
+  panels.toggle("plates");
+  panels.toggle("plates");
+  expect(shown()).toEqual([undefined, "standard"]);
+  panels.resize("collapsed");
+  panels.resize("full");
+  expect(panels.escape(new KeyboardEvent("keydown", { key: "]" }))).toBe(false);
+  expect(shown()).toEqual([undefined, "full"]);
+  panels.escape(new KeyboardEvent("keydown", { key: "Escape" }));
+  expect(shown()).toEqual([undefined, "collapsed"]);
 });
 
 test("panel shortcuts stay outside typing, dialogs and browser combinations", () => {
   expect(panelKey(new KeyboardEvent("keydown", { key: "H", shiftKey: true }))).toBe("both");
   expect(panelKey(new KeyboardEvent("keydown", { key: "[" }))).toBe("plates");
-  expect(panelKey(new KeyboardEvent("keydown", { key: "]" }))).toBe("settings");
+  expect(panelKey(new KeyboardEvent("keydown", { key: "]" }))).toBe("setup");
   expect(panelKey(new KeyboardEvent("keydown", { key: "]", ctrlKey: true }))).toBeUndefined();
   expect(panelKey(new KeyboardEvent("keydown", { key: "h" }))).toBeUndefined();
   const input = document.createElement("input");

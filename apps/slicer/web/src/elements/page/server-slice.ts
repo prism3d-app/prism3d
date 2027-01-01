@@ -59,19 +59,15 @@ export function serverChoice(slice: ServerSlice) {
   const choose = ({ currentTarget }: Event) => {
     if (currentTarget instanceof HTMLSelectElement) slice.choose(Number(currentTarget.value));
   };
-  return html`<div class="slicer-page-setting">
-    <dt class="slicer-page-caption"><label for="slicer-server-profile">Slicer</label></dt>
-    <dd class="slicer-page-setting-value">
-      <select id="slicer-server-profile" .value=${String(index)} ?disabled=${slice.busy} @change=${choose}>
+  return html`<select class="text-field slicer-page-server-profile" aria-label="Server profile"
+      .value=${String(index)} ?disabled=${slice.busy} @change=${choose}>
         ${index === -1 ? html`<option value="-1">Choose a server profile</option>` : nothing}
         ${entries.map(
           (offer, i) => html`<option .value=${String(i)} ?selected=${i === index}>
-            ${serverName[offer.server]} · Server${entries.length > 1 ? ` · ${offer.target.model}` : ""}
+            ${offer.settings.profiles.process} · ${serverName[offer.server]} · ${offer.target.model}
           </option>`,
         )}
-      </select>
-    </dd>
-  </div>`;
+      </select>`;
 }
 
 function refusal(code: string) {

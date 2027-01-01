@@ -34,7 +34,7 @@ export function plateStatus(
   return html`<footer class="slicer-page-status">
     ${
       plate
-        ? html`<span>Plate ${plateNumber(plate)} ${plate.name ? ` / ${plate.name}` : nothing}</span>
+        ? html`<span class="slicer-page-current-plate">Plate ${plateNumber(plate)} ${plate.name ? ` / ${plate.name}` : nothing}</span>
       <span class="slicer-page-caption">${partCount(plate.items)}</span>`
         : nothing
     }

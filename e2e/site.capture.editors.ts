@@ -93,8 +93,10 @@ async function arrangeMountingPlates(page: Page) {
   const copy = page.getByRole("dialog", { name: "Copy parts" });
   await copy.getByRole("spinbutton", { name: "Copies of each" }).fill("3");
   await copy.getByRole("button", { name: "Copy", exact: true }).click();
+  await page.getByRole("button", { name: "Plates & parts" }).click();
   const parts = page.getByRole("list", { name: "Parts on plate 01" });
   await expect(parts.getByRole("listitem")).toHaveCount(4);
+  await page.getByRole("button", { name: "Plates & parts" }).click();
   await page.getByRole("button", { name: "Arrange", exact: true }).click();
   await expect(page.getByRole("heading", { name: "4 parts arranged on Plate 01" })).toBeVisible();
   await expect(page.locator("[data-volume-status]")).toContainText("Parts fit");

@@ -166,6 +166,7 @@ async function clickRoof(page: Page, id = RAMP_BODY) {
 
 async function openRamp(page: Page, assembly = false) {
   await page.getByLabel("Device file").setInputFiles(rampFile(assembly));
+  await button(page, "Plates & parts").click();
   const row = button(page, assembly ? "Select Mirrored ramp" : "Select Ramp");
   await row.click();
   await expect(row).toHaveAttribute("aria-pressed", "true");
@@ -255,6 +256,7 @@ test("placement icons are visible and folded controls appear only while More is 
 
 test("Lay flat can select and confirm the actual roof of a dense STL", async ({ page }) => {
   await page.getByLabel("Device file").setInputFiles(denseRamp());
+  await button(page, "Plates & parts").click();
   await expect(button(page, "Select Dense ramp.stl")).toBeEnabled();
   await view(page).getByRole("button", { name: "Views", exact: true }).click();
   await view(page).getByRole("button", { name: "Top", exact: true }).click();

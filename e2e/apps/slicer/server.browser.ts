@@ -68,6 +68,7 @@ async function open(page: Page, { withProjects = false, withWarning = false } = 
     const warnings = page.getByRole("region", { name: "Opening with warnings" });
     await warnings.getByRole("button", { name: "Continue with warnings" }).press("Enter");
   }
+  await page.getByRole("button", { name: "Plates & parts" }).click();
   await expect(page.getByRole("region", { name: "Plates and parts" })).toBeVisible();
 }
 
@@ -129,9 +130,10 @@ async function openTwoPlates(page: Page) {
   await userSession(page);
   await page.goto("/workspace/slicer");
   await page.getByLabel("Device file").setInputFiles({ name: "Two plates.3mf", mimeType: "model/3mf", buffer });
+  await page.getByRole("button", { name: "Plates & parts" }).click();
 }
 
-test("opening and dismissing server-slice consent do not upload a plate", async ({ page }) => {
+test("opening and dismissing server-slice consent do not upload a plate", async ({ page }, info) => {
   const writes: string[] = [];
   await offerStock(page);
   await page.route(`**${paths}`, (route) => {
@@ -140,6 +142,14 @@ test("opening and dismissing server-slice consent do not upload a plate", async 
   });
   await open(page);
   const slice = page.getByRole("button", { name: "Slice", exact: true });
+  await page.getByRole("button", { name: "Plates & parts" }).click();
+  const profile = page.getByRole("combobox", { name: "Server profile" });
+  await expect(profile).toHaveValue("0");
+  await page.screenshot({ path: info.outputPath("profile-standard.png") });
+  await page.getByRole("button", { name: "Full", exact: true }).press("Enter");
+  await expect(page.getByRole("button", { name: "Return to model" })).toBeFocused();
+  await expect(profile).toHaveValue("0");
+  await page.screenshot({ path: info.outputPath("profile-full.png") });
   await slice.click();
   const confirmation = page.getByRole("button", { name: "Slice on your Prism3D server" });
   await expect(confirmation).toBeFocused();

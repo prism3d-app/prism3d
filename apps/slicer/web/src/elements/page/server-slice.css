@@ -1,18 +1,10 @@
 slicer-page .slicer-page-server-panel {
-  position: relative;
-  display: grid;
+  display: flex;
+  align-items: center;
   gap: var(--space-8);
-  grid-area: 1 / 2;
-  align-self: end;
-  justify-self: center;
-  width: min(100%, 34rem);
-  max-height: 50%;
-  overflow: auto;
-  margin-block-end: var(--space-48);
-  padding: var(--space-12);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
+  flex-wrap: wrap;
+  padding-block-end: var(--space-8);
+  border-block-end: 1px solid var(--line);
   font: var(--type-body);
 }
 
@@ -82,4 +74,5 @@ slicer-page .slicer-page-download-detail {
 slicer-page .slicer-page-download-actions {
   display: flex;
   justify-content: end;
+  margin-inline-start: auto;
 }

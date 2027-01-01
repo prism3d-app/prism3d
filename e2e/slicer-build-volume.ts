@@ -8,8 +8,9 @@ const notice = (page: Page) => page.locator("[data-volume-notice]");
 const outsideRows = (page: Page) =>
   page.getByRole("region", { name: "Plates and parts" }).locator("[data-outside-volume]");
 const plate = (page: Page, number: string) => page.getByRole("button", { name: `Plate ${number}`, exact: true });
-const profile = (page: Page) => page.getByRole("combobox", { name: "Slicer", exact: true });
-const useU1 = (page: Page) => profile(page).selectOption({ label: "OrcaSlicer · Server · Snapmaker U1" });
+const profile = (page: Page) => page.getByRole("combobox", { name: "Server profile" });
+const useU1 = (page: Page) =>
+  profile(page).selectOption({ label: "0.20 Standard @Snapmaker U1 (0.4 nozzle) · OrcaSlicer · Snapmaker U1" });
 
 async function expectOutside(page: Page, part: string) {
   const rows = outsideRows(page);
@@ -47,7 +48,7 @@ async function checkUnknownTarget(page: Page) {
   await plate(page, "03").click();
   await expectOutside(page, "Tall wedge");
   await expect(sliceButton(page)).toBeDisabled();
-  await profile(page).selectOption({ label: "Bambu Studio · Server · Bambu Lab A1 mini" });
+  await profile(page).selectOption({ label: "0.20mm Standard @BBL A1M · Bambu Studio · Bambu Lab A1 mini" });
   await expect(volumeStatus(page).getByText("Printer fit is unknown.", { exact: true })).toBeVisible();
   await expect(sliceButton(page)).toBeEnabled();
   await useU1(page);
@@ -103,6 +104,7 @@ export async function checkBuildVolume(page: Page) {
   const sent = await interceptBuildVolumeJobs(page);
   await page.goto("/workspace/slicer");
   await page.getByLabel("Device file").setInputFiles(buildVolumeFile());
+  await page.getByRole("button", { name: "Plates & parts" }).click();
   await test.step("identify XY overflow in a transformed multi-leaf occurrence", () => checkAssembly(page));
   await test.step("show unknown fit rather than applying the U1 limit to another profile", () =>
     checkUnknownTarget(page));

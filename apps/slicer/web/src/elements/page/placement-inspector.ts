@@ -120,14 +120,13 @@ export function placementInspector(view: PlacementInspectorView, actions: Placem
     html`<section class="slicer-page-placement-inspector" aria-label=${heading}
       data-mode=${view.mode} @keydown=${(event: KeyboardEvent) => dismiss(event, actions.close)}>
       <header class="slicer-page-placement-header">
-        <h2 class="slicer-page-placement-title">${heading}</h2>
+        <h2 class="slicer-page-placement-title" title=${heading}>${heading}</h2>
         ${
           view.mode === "move"
             ? nothing
             : html`<button type="button" class="chip" @click=${actions.reset}>Reset</button>`
         }
-        <button type="button" class="chip slicer-page-placement-close" aria-label="Close placement inspector"
-          @click=${actions.close}>×</button>
+        <button type="button" class="chip slicer-page-placement-close" @click=${actions.close}>Done</button>
       </header>
       <div class="slicer-page-placement-axes">
         ${axisField(view, "x", 0, actions.commit)}

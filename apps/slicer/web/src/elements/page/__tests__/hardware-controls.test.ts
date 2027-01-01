@@ -3,7 +3,7 @@ import { fireEvent, screen } from "@testing-library/dom";
 import { render } from "lit";
 import { type PhysicalTargetSelection, targetModel } from "../../../physical-target/selection";
 import { HardwareControls } from "../hardware-controls";
-import { sourceSettings } from "../source-settings";
+import { setup } from "../source-settings";
 
 function fixture(target: PhysicalTargetSelection | null = null) {
   const host = document.createElement("div");
@@ -22,10 +22,9 @@ function fixture(target: PhysicalTargetSelection | null = null) {
   };
   const draw = (readOnly = false) =>
     render(
-      sourceSettings(
+      setup(
         undefined,
         undefined,
-        "STL · Local file",
         view.render(model, readOnly, [
           [0, 0],
           [270, 0],

@@ -1,34 +1,99 @@
 import { html, nothing, type TemplateResult } from "lit";
 import type { SourceSettings } from "../../open/preview";
 import type { ServerSlice } from "../../server/slice";
+import { type Profile, serverName } from "../../server/wire";
+import type { Height, Panels } from "./panels";
+import type { PlacementControls } from "./placement-controls";
 import { serverChoice } from "./server-slice";
+import "./print-settings.css";
 
-function setting(title: string, value: string) {
-  return html`<div class="slicer-page-setting"><dt class="slicer-page-caption">${title}</dt>
+function setting(title: string, value: string, full?: boolean) {
+  return html`<div class=${full === undefined ? "slicer-page-setting" : "slicer-page-profile-item"} ?data-full=${full}><dt class="slicer-page-caption">${title}</dt>
     <dd class="slicer-page-setting-value">${value}</dd></div>`;
 }
 
-export function sourceSettings(
+function target({ target }: Profile) {
+  return `${target.model} · ${target.nozzle_microns / 1_000} mm`;
+}
+
+export function setup(settings: SourceSettings | undefined, server: ServerSlice | undefined, hardware: TemplateResult) {
+  const choice = server?.choices.selected;
+  return html`<section class="slicer-page-panel slicer-page-setup slicer-page-fades" aria-label="Setup">
+    <h2 class="slicer-page-subtitle">Setup</h2>
+    <span class="slicer-page-caption">Manual setup · No printer connection needed</span>
+    <dl class="slicer-page-setting-list">${hardware}</dl>
+    <h3 class="slicer-page-name">Slicing</h3>
+    <dl class="slicer-page-setting-list">
+      ${setting("Engine", choice ? serverName[choice.server] : "Not chosen")}
+      ${choice ? setting("Run on", "Prism3D server") : nothing}
+      ${choice ? setting("Server profile target", target(choice)) : nothing}
+      ${choice?.settings.profiles.filaments.map((name, index) => setting(`Filament ${index + 1}`, name))}
+    </dl>
+    ${
+      choice
+        ? nothing
+        : html`<p class="slicer-page-caption">${
+            server?.choices.entries.length
+              ? "Choose a server profile in Print settings."
+              : "No slicing profile available. You can still arrange parts and check fit."
+          }</p>`
+    }
+    <dl class="slicer-page-setting-list">
+      ${settings?.printer ? setting("Printer from file", settings.printer) : nothing}
+      ${settings?.surface ? setting("Build plate from file", settings.surface) : nothing}
+    </dl>
+  </section>`;
+}
+
+function summary(choice: Profile | undefined, settings: SourceSettings | undefined, full: boolean) {
+  const profiles = choice?.settings.profiles;
+  return html`<dl class="slicer-page-profile-summary" ?data-full=${full}>
+    ${profiles ? setting("Process", profiles.process, full) : nothing}
+    ${choice ? setting("Server profile target", target(choice), full) : nothing}
+    ${profiles ? setting("Filament", profiles.filaments.join(", "), full) : nothing}
+    ${full && choice ? setting("Engine build", `${serverName[choice.server]} · ${choice.version}`, full) : nothing}
+    ${full && profiles ? setting("Printer profile", profiles.printer, full) : nothing}
+    ${(!choice || full) && settings?.process ? setting("Process from file", settings.process, full) : nothing}
+    ${(!choice || full) && settings?.material ? setting("Filament from file", settings.material, full) : nothing}
+  </dl>`;
+}
+
+const heights: Record<Height, string> = { collapsed: "Collapse", standard: "Standard", full: "Full" };
+
+export function printSettings(
+  panels: Panels,
   settings: SourceSettings | undefined,
   server: ServerSlice | undefined,
-  source: string,
-  hardware: TemplateResult,
+  selection: PlacementControls["summary"],
+  actions: TemplateResult | typeof nothing,
 ) {
+  const full = panels.height === "full";
   const choice = server?.choices.selected;
-  const native = choice?.settings.profiles;
-  const rows = [
-    ["Printer from file", settings?.printer],
-    ["Build plate from file", settings?.surface],
-    ["Server profile target", choice && `${choice.target.model} · ${choice.target.nozzle_microns / 1_000} mm`],
-    ["Filament", native ? native.filaments.join(", ") : settings?.material],
-    ["Process", native?.process ?? settings?.process],
-  ] as const;
-  return html`<section class="slicer-page-settings slicer-page-fades" aria-label="Settings">
-    <h2 class="slicer-page-name">Settings</h2>
-    <dl class="slicer-page-setting-list">${hardware}
-      ${server?.choices.entries.length ? serverChoice(server) : setting("Slicer", "Not chosen")}
-      ${rows.map(([title, value]) => (value ? setting(title, value) : nothing))}
-    </dl>
-    <p class="slicer-page-caption slicer-page-source">${source}</p>
+  const selected =
+    selection && (selection.selectionCount === 1 ? selection.selectionTitle : `${selection.selectionCount} parts`);
+  return html`<section class="slicer-page-print" aria-label="Print settings" ?data-full=${full}>
+    ${actions}
+    <header class="slicer-page-print-header">
+      <h2 class="slicer-page-subtitle">Print settings</h2>
+      <span class="slicer-page-scope">Global</span>
+      ${server?.choices.entries.length ? serverChoice(server) : html`<span class="slicer-page-caption">No server profile available</span>`}
+      <div class="slicer-page-heights" role="group" aria-label="Print settings height">
+        ${full ? html`<button type="button" class="chip" data-return-model @click=${panels.returnToModel}>Return to model</button>` : nothing}
+        ${(["collapsed", "standard", "full"] as const).map(
+          (height) =>
+            html`<button type="button" class="chip slicer-page-height" data-height=${height} aria-pressed=${panels.height === height}
+            @click=${() => panels.resize(height)}>${heights[height]}</button>`,
+        )}
+      </div>
+    </header>
+    ${
+      panels.height === "collapsed"
+        ? nothing
+        : html`
+      ${selected ? html`<p class="slicer-page-caption slicer-page-selection">Selected: <bdi>${selected}</bdi></p>` : nothing}
+      ${summary(choice, settings, full)}
+      ${full || !choice ? html`<p class="slicer-page-caption">Only a selected server profile supplies slicing settings. Values from the file are for reference.</p>` : nothing}
+    `
+    }
   </section>`;
 }

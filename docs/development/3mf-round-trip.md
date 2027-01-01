@@ -77,6 +77,21 @@ An open model belongs to the document session. To keep edits beyond that
 session, use an explicit [Library save](#preparing-a-library-save) or, on a
 verified personal browser, [draft recovery](#browser-draft-records).
 
+Both shells mount the same [plate editor](../../apps/slicer/web/src/elements/page/plate-editor.ts).
+Keep [panel state](../../apps/slicer/web/src/elements/page/panels.ts) separate
+from edits and job input. **Plates & parts** borrows the manual **Setup** space.
+Its search reads item pages, not other plates’ geometry. A new search or edit
+invalidates earlier results. **Full** makes the model area inert but keeps the
+viewport mounted; changing height must not refit the camera, close an active
+tool or turn a selection into a settings override.
+
+The **Global** print bar uses the existing server profile choice. Show its
+process, target, engine and execution location separately from the catalog
+hardware and the file’s inert settings. A missing profile leaves editing
+available. Never use printer sync as slice or save admission. See the
+[mounted layout checks](../../e2e/apps/slicer/viewport.browser.ts) and
+[server workflow](../../e2e/apps/slicer/server.browser.ts).
+
 The [open model](../../apps/slicer/web/src/open/open-model.ts) starts a
 dedicated module worker per file. Send the `Blob` and file name, not a
 buffer allocated on the page. Keep geometry, settings and paint in that

@@ -1,7 +1,10 @@
 slicer-page .slicer-page-editor {
+  position: relative;
+  container-type: inline-size;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) fit-content(30%);
   min-height: 0;
+  min-width: 0;
 }
 
 slicer-page .slicer-page-tools {
@@ -13,14 +16,22 @@ slicer-page .slicer-page-tools {
   border-block-end: 1px solid var(--line);
 }
 
+slicer-page .slicer-page-model-tools {
+  justify-content: start;
+  align-items: center;
+  padding-inline: var(--space-12);
+}
+
+slicer-page .slicer-page-panel-toggle {
+  flex: none;
+}
+
 slicer-page .slicer-page-workspace {
-  --panel-width: 14rem;
   --left-panel: 0rem;
-  --right-panel: 0rem;
   position: relative;
   display: grid;
   isolation: isolate;
-  grid-template-columns: var(--left-panel) minmax(0, 1fr) var(--right-panel);
+  grid-template-columns: var(--left-panel) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   gap: var(--space-12);
   min-height: 0;
@@ -29,22 +40,48 @@ slicer-page .slicer-page-workspace {
   font: var(--type-body);
 }
 
-slicer-page .slicer-page-workspace[data-plates] {
-  --left-panel: var(--panel-width);
+slicer-page .slicer-page-workspace[data-left] {
+  --left-panel: min(19.5rem, 41cqi);
 }
 
-slicer-page .slicer-page-workspace[data-settings] {
-  --right-panel: var(--panel-width);
+slicer-page .slicer-page-switcher {
+  position: relative;
+  grid-area: 1 / 2;
+  place-self: start;
+  display: flex;
+  gap: var(--space-8);
+  max-width: 100%;
+  align-items: center;
 }
 
-@media (width <= 1024px) {
-  slicer-page .slicer-page-workspace {
-    --panel-width: 13.25rem;
-  }
+slicer-page .slicer-page-panel-toggle[data-panel="plates"] {
+  background: var(--surface);
+}
+
+slicer-page .slicer-page-active-plate.text-field {
+  width: 10rem;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+slicer-page .slicer-page-server-profile.text-field,
+slicer-page .slicer-page-active-plate.text-field {
+  min-height: 2.125rem;
+  padding-inline: var(--space-8);
+  border: 1px solid var(--field);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body);
+}
+
+slicer-page .slicer-page-server-profile:focus-visible,
+slicer-page .slicer-page-active-plate:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 slicer-page .slicer-page-panel,
-slicer-page .slicer-page-settings,
 slicer-page .slicer-page-notices {
   position: relative;
   display: flex;
@@ -56,8 +93,10 @@ slicer-page .slicer-page-notices {
   grid-row: 1;
 }
 
-slicer-page .slicer-page-panel,
-slicer-page .slicer-page-settings {
+slicer-page .slicer-page-panel {
+  grid-column: 1;
+  align-self: start;
+  max-height: 100%;
   padding: var(--space-12);
   z-index: 2;
   background: var(--surface);
@@ -66,21 +105,12 @@ slicer-page .slicer-page-settings {
   transition: opacity 120ms ease;
 }
 
-slicer-page .slicer-page-panel {
-  grid-column: 1;
-}
-
-slicer-page .slicer-page-settings {
-  grid-column: 3;
-}
-
-slicer-page[data-moving] .slicer-page-fades {
+slicer-page[data-moving] .slicer-page-fades:not(:focus-within) {
   opacity: 0.1;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  slicer-page .slicer-page-panel,
-  slicer-page .slicer-page-settings {
+  slicer-page .slicer-page-panel {
     transition: none;
   }
 }
@@ -92,7 +122,8 @@ slicer-page .slicer-page-notices {
   width: 100%;
   max-width: 34rem;
   max-height: 50%;
-  margin-block-start: var(--space-48);
+  margin-block-start: calc(2 * var(--space-48));
+  z-index: 2;
 }
 
 slicer-page .slicer-page-setting-list {
@@ -102,9 +133,11 @@ slicer-page .slicer-page-setting-list {
 }
 
 slicer-page .slicer-page-setting {
-  padding: var(--space-8);
-  border-radius: var(--radius-md);
-  background: var(--sunken);
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  gap: var(--space-8);
+  align-items: baseline;
+  padding-block: var(--space-4);
 }
 
 slicer-page .slicer-page-setting-value {
@@ -130,7 +163,7 @@ slicer-page .slicer-page-part-locks {
   justify-self: start;
   margin: var(--space-8);
   /* Keep the status below Views and Measure, outside their pointer targets. */
-  margin-block-start: calc(var(--space-48) + var(--space-8));
+  margin-block-start: calc(2 * var(--space-48));
   padding: var(--space-4) var(--space-8);
   border-radius: var(--radius-md);
   background: var(--surface);
@@ -146,13 +179,23 @@ slicer-page .slicer-page-volume-notice {
   justify-self: center;
   position: relative;
   z-index: 1;
-  margin: 0 var(--space-8) var(--space-48);
+  margin: 0 var(--space-8) calc(var(--space-48) + var(--space-8));
+  max-width: calc(100% - var(--space-16));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: var(--space-4) var(--space-8);
   border-radius: var(--radius-md);
   overflow-wrap: anywhere;
   color: var(--danger);
   background: var(--surface);
   font: var(--type-body);
+}
+
+slicer-page .slicer-page-volume-notice:focus {
+  max-height: 30%;
+  overflow: auto;
+  white-space: normal;
 }
 
 slicer-page .slicer-page-build-plate-label {
@@ -171,7 +214,7 @@ slicer-page .slicer-page-build-plate-label {
 }
 
 slicer-page .slicer-page-build-plate-label[data-outside] {
-  margin-block-end: calc(var(--space-48) + var(--space-32));
+  margin-block-end: calc(var(--space-48) * 2);
 }
 
 slicer-page .slicer-page-measure-toggle[aria-pressed="true"] {
