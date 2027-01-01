@@ -106,6 +106,37 @@ test("previews an exact named end face and reopens against the bodies before the
   }
 });
 
+test("undo after a failed rebuild restores the last published end-face preview site", async () => {
+  const model = opening();
+  try {
+    await measure(model, 1, "s_solid/1");
+    expect(await model.run(add)).toMatchObject({ ok: true });
+    await measure(model, 2);
+    const original = model.drawing.bodies;
+    expect(
+      await model.run({
+        type: "group",
+        commands: [
+          { type: "step.change", step: solid.id, input: { ...solid.input, distance: "10 mm" } },
+          {
+            type: "step.change",
+            step: add.id,
+            input: { ...input, endFace: { kind: "face", face: "s_solid/start" } },
+          },
+        ],
+      }),
+    ).toMatchObject({ ok: true });
+    await waitFor(() => expect(model.shown.failures.has(add.id)).toBe(true));
+    expect(model.drawing.bodies).toBe(original);
+    expect(await model.previewExtrudeFace(3, input, add.id)).toMatchObject({ status: "ready", depth: 10 });
+    model.undo();
+    await measure(model, 4);
+    expect(await model.previewExtrudeFace(4, input, add.id)).toMatchObject({ status: "ready", depth: 6 });
+  } finally {
+    model.close();
+  }
+});
+
 test("rebuilds to the named plane as it moves even when the profile is outside the face boundary", async () => {
   const model = opening();
   try {
