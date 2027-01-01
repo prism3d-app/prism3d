@@ -81,7 +81,11 @@ test("finish leaves the outline and origin intact; the surface fill does not spa
   };
   const smooth = physicalBedGeometry(volume, "smooth").full;
   const textured = physicalBedGeometry(volume, "textured").full;
+  const satin = physicalBedGeometry(volume, "satin").full;
+  const plain = physicalBedGeometry(volume, null).full;
   expect(draws("outline", textured)).toEqual(draws("outline", smooth));
+  expect(draws("outline", satin)).toEqual(draws("outline", plain));
+  expect(satin[0]?.color).not.toEqual(plain[0]?.color);
   expect(draws("texture", smooth)).toEqual([]);
   expect(draws("texture", textured).length).toBeGreaterThan(50);
   expect(draws("keep-out:0", smooth).length).toBeGreaterThan(24);

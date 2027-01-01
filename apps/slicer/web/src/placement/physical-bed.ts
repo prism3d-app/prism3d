@@ -2,7 +2,7 @@ import { type Bounds, bodyId, type Vector, type ViewBody } from "@prism3d/shared
 import type { PointMm, PrintVolume } from "../physical-target/catalog";
 import { plateLines } from "./plate-grid";
 
-export type BedFinish = "smooth" | "textured" | null;
+export type BedFinish = "smooth" | "textured" | "satin" | null;
 
 type Edge = readonly [PointMm, PointMm];
 
@@ -10,6 +10,7 @@ type Edge = readonly [PointMm, PointMm];
 const finishColor: Record<Exclude<BedFinish, null>, Vector> = {
   smooth: [0.54, 0.36, 0.11],
   textured: [0.38, 0.28, 0.15],
+  satin: [0.28, 0.31, 0.32],
 };
 const neutral: Vector = [0.15, 0.21, 0.27];
 const tableZ = -0.02;

@@ -124,6 +124,7 @@ export async function checkSlicerLibrarySave(page: Page) {
   await expect(page.getByRole("button", { name: "Plate 03", exact: true })).toBeVisible();
   await expect(hardware.getByRole("button", { name: "Printer: Snapmaker U1" })).toBeVisible();
   await expect(hardware.getByRole("button", { name: /^Build plate: .*Smooth/ })).toBeVisible();
+  await expect(page.locator("[data-build-plate-label]")).toContainText(/Smooth.*270 × 270 mm/);
 }
 
 export async function checkSlicerConversion(page: Page) {
