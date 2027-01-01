@@ -1,5 +1,6 @@
 import { fitsScene, type ViewBody } from "@prism3d/shared/viewport";
 import { html, nothing } from "lit";
+import { unionBounds } from "../../../../../../shared/web/src/viewport/geometry";
 import type { CopyPreview } from "../../open/model-copy";
 import type { PlatePreview } from "../../open/preview";
 import type { PointMm, PrintVolume } from "../../physical-target/catalog";
@@ -74,4 +75,10 @@ export function buildPlateBodies(
   if (fitsScene(draw)) return draw;
   const lighter = [...parts, ...guides];
   return fitsScene(lighter) ? lighter : parts;
+}
+
+export function buildPlateFit(preview: ReadyPreview, copy: CopyPreview | undefined, plate: ScreenPlate | undefined) {
+  // For a physical bed use the drawn scene, not the file's preview extent.
+  if (plate?.volume) return undefined;
+  return copy ? unionBounds(preview.area, copy.bounds) : preview.area;
 }

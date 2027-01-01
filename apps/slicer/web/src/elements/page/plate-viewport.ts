@@ -2,12 +2,11 @@ import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import type { Sight, Transform } from "@prism3d/shared/viewport";
 import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, nothing } from "lit";
-import { unionBounds } from "../../../../../../shared/web/src/viewport/geometry";
 import { partPicker } from "../../measure/part-picker";
 import type { CopyPreview } from "../../open/model-copy";
 import type { PlatePreview } from "../../open/preview";
 import type { VolumeFit } from "../../open/volume-projection";
-import { buildPlateBodies, buildPlateLabel, type ScreenPlate } from "./build-plate-view";
+import { buildPlateBodies, buildPlateFit, buildPlateLabel, type ScreenPlate } from "./build-plate-view";
 import { viewportInsets } from "./panels";
 import { PartDrag } from "./part-drag";
 import type { PlacementControls } from "./placement-controls";
@@ -179,7 +178,7 @@ export class PlateViewport {
     const bodies = this.#placedBodies(preview);
     const copy = this.#copy;
     view.bodies = buildPlateBodies(preview, bodies, copy, this.#plate);
-    view.fitBounds = this.#plate?.volume ? undefined : copy ? unionBounds(preview.area, copy.bounds) : preview.area;
+    view.fitBounds = buildPlateFit(preview, copy, this.#plate);
     if (changedCopy || (changedScene && !this.#placement?.summary)) this.#fit(view, preview, copy);
   }
 

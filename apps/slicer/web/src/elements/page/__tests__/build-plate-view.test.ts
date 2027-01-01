@@ -5,7 +5,7 @@ import type { CopyPreview } from "../../../open/model-copy";
 import type { PlatePreview } from "../../../open/preview";
 import type { PrintVolume } from "../../../physical-target/catalog";
 import { physicalBedGeometry } from "../../../placement/physical-bed";
-import { buildPlateBodies, buildPlateLabel, screenPlate } from "../build-plate-view";
+import { buildPlateBodies, buildPlateFit, buildPlateLabel, screenPlate } from "../build-plate-view";
 
 const preview: Extract<PlatePreview, { status: "ready" }> = {
   status: "ready",
@@ -36,6 +36,8 @@ test("a physical viewport draws catalog coordinates rather than the import or th
   expect(draws("outline", known).slice(9, 12)).toEqual([180, 0, 0]);
   expect(draws("axis-z", known).slice(0, 3)).toEqual([0, 0, 0]);
   expect(draws("texture", known)).toHaveLength(0);
+  expect(buildPlateFit(preview, copy, physical)).toBeUndefined();
+  expect(buildPlateFit(preview, copy, undefined)).toEqual(preview.area);
   expect(screenPlate(mini)).toBe(physical);
   expect(buildPlateBodies(preview, [], undefined, physical).at(-1)).toBe(known.at(-1));
 });
