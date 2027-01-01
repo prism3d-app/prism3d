@@ -53,12 +53,15 @@ test("CAD Agent fits desktop and laptop, locks edits while waiting, and reviews 
   await extrude(page);
   await page.getByRole("button", { name: "Show agent" }).click();
   const agent = page.getByRole("complementary", { name: "Agent" });
+  const settings = agent.getByRole("link", { name: "AI providers" });
+  await expect(settings).toHaveCSS("text-decoration-line", "underline");
   for (const width of [1440, 1280]) {
     await page.setViewportSize({ width, height: width === 1440 ? 900 : 800 });
     const box = await agent.boundingBox();
     if (!box) throw new Error("Agent panel did not render");
     expect(box.x + box.width).toBeLessThan(width);
     expect(box.width).toBeCloseTo(width === 1440 ? 304 : 276, 0);
+    await expect(settings).toBeInViewport({ ratio: 1 });
     await expect(agent.getByRole("button", { name: "Send" })).toBeDisabled();
     if (info.project.name === "chromium")
       await info.attach(`First send at ${width}px`, { body: await page.screenshot(), contentType: "image/png" });

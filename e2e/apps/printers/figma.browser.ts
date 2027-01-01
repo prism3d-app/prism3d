@@ -3,7 +3,7 @@ import type { Library } from "../../../apps/printers/web/src/elements/timelapses
 import type { PrusaPrinter } from "../../../apps/printers/web/src/fleet-data/prusa-fleet";
 import { checkComponent, verifyBudget } from "../figma/check";
 import { compare, components } from "../figma/compare";
-import { checkControls, pointerStates } from "../figma/controls";
+import { checkControls, checkTextLink, pointerStates } from "../figma/controls";
 import { measure } from "../figma/measure";
 import { cards, openFleet } from "./figma-fleet";
 import { card, printer, workshopApi } from "./workshop-fixture";
@@ -273,9 +273,7 @@ test("timelapse printer filters distinguish selected and unselected chips", asyn
   await workshopApi(page, () => []);
   await page.route("**/api/printers/timelapses", (route) => route.fulfill({ json: library }));
   await page.goto("/printers/timelapses");
-  await checkControls(page, "printers-timelapses:breadcrumb", {
-    chip: [page.getByRole("link", { name: "Printers", exact: true })],
-  });
+  await checkTextLink("printers-timelapses", page.getByRole("link", { name: "Printers", exact: true }));
   const filters = page.getByRole("group", { name: "Filter by printer" });
   await checkControls(page, "printers-timelapses", {
     chip: [

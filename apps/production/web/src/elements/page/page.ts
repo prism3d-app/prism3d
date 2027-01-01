@@ -23,7 +23,7 @@ export class ProductionPage extends LitElement {
           ? html`<section class="card production-page-card">
               <h2 class="production-page-card-title">Your print uploads</h2>
               <p class="production-page-note">Upload an already-sliced file or manage your saved uploads. Uploading does not queue or start a print.</p>
-              <a class="link-chip" href=${appHref(PRINT_UPLOADS, this.ownerDocument)}>Open Print uploads</a>
+              <a class="link" href=${appHref(PRINT_UPLOADS, this.ownerDocument)}>Open Print uploads</a>
             </section>`
           : nothing
       }

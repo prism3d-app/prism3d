@@ -1,20 +1,65 @@
-.external-link {
+/* Keep text links inline. A visit changes only an external destination. */
+.link,
+.external-link,
+.gate-card > a:not(.continue) {
   color: var(--accent);
+  font: inherit;
   text-decoration: underline;
   text-underline-offset: var(--space-2);
   overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+button.link,
+button.link:disabled {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: inherit;
+}
+
+button.link:disabled {
+  color: var(--muted);
+  text-decoration: none;
 }
 
 .external-link:visited {
   color: var(--muted);
 }
 
-.external-link:hover,
-.external-link:focus {
+.link:where(:not(:disabled)):is(:hover, :focus),
+a:is(:hover, :focus) .link,
+.external-link:is(:hover, :focus),
+.gate-card > a:not(.continue):is(:hover, :focus) {
   color: var(--ink);
 }
 
-.external-link:focus-visible {
+.link:focus-visible,
+.external-link:focus-visible,
+.gate-card > a:not(.continue):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+.link,
+.gate-card > a:not(.continue) {
+  width: fit-content;
+  max-width: 100%;
+}
+
+.link-row,
+.empty > a.link {
+  display: inline-block;
+}
+
+@media (width < 720px), (pointer: coarse) {
+  /* The minimum applies to rows and flex/grid items, never to inline anchors in prose. */
+  a.link,
+  .gate-card > a:not(.continue),
+  :where(:not(p, span)) > button.link {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+    align-content: center;
+  }
 }

@@ -82,7 +82,6 @@ projects-library .projects-library-open:focus-visible,
 projects-library .projects-library-chip:focus-visible,
 projects-library .projects-library-button:focus-visible,
 projects-library .projects-library-view:focus-visible,
-projects-library .projects-library-entry:focus-visible,
 projects-library .projects-library-search-input:focus-visible,
 projects-library .projects-library-title:focus-visible {
   outline: 2px solid var(--accent);
@@ -173,6 +172,11 @@ projects-library .projects-library-entry {
 
 projects-library .projects-library-entry:hover {
   border-color: var(--field);
+}
+
+projects-library .projects-library-entry:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 projects-library .projects-library-subtitle {

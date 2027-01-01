@@ -108,7 +108,7 @@ export function actionButton(
   disabled: boolean,
   action: (event: Event) => void,
 ) {
-  const className = variant === "link" ? "link-chip" : "projects-connected-account-button";
+  const className = variant === "link" ? "link" : "projects-connected-account-button";
   return html`<button type="button" class=${className} data-variant=${variant} ?disabled=${disabled} @click=${action}>${label}</button>`;
 }
 

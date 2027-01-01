@@ -34,11 +34,11 @@ export function button(text: string, action: (() => void) | null, className = "p
   return html`<button type="button" class=${`filament-invoice-action ${className}`} ?disabled=${action === null} @click=${action}>${text}</button>`;
 }
 
-export function discard(label = "Cancel", className = "link-chip") {
+export function discard(label = "Cancel", className = "link") {
   return link(mySpoolsAddress(), label, { className: `filament-invoice-action ${className}`, discard: true });
 }
 
-export function settingsLink(text: string, destination: "filament" | "providers", className = "link-chip") {
+export function settingsLink(text: string, destination: "filament" | "providers", className = "link") {
   const path = destination === "filament" ? "/settings?category=filament" : "/settings#ai-providers";
   return html`<a class=${`filament-invoice-action ${className}`} href=${appHref(path)}>${text}</a>`;
 }

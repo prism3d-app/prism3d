@@ -10,7 +10,7 @@ export const detailTitle = "Print upload";
 const discardTitle = "Discard this upload?";
 
 export function uploadLink(path: string, label: string, page: Document) {
-  return html`<a class="link-chip" href=${appHref(path, page)} data-upload-path=${path}>${label}</a>`;
+  return html`<a class="link" href=${appHref(path, page)} data-upload-path=${path}>${label}</a>`;
 }
 
 export function frame(view: "list" | "detail", title: string, content: unknown, page: Document) {

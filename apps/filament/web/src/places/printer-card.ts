@@ -115,7 +115,7 @@ function formerHolder(place: PlaceCard, canMove: boolean, move: (chip: Chip) => 
       (chip) => html`<div class="filament-places-chips place-chips">${spoolChip(chip)}
       ${
         canMove
-          ? stockChange(html`<button type="button" class="link-chip" aria-label=${`Move to printer… ${chip.code}`}
+          ? stockChange(html`<button type="button" class="link" aria-label=${`Move to printer… ${chip.code}`}
         @click=${() => move(chip)}>Move to printer…</button>`)
           : nothing
       }
@@ -135,7 +135,7 @@ type Actions = {
 function detachedCard(place: PlaceCard, manual: PlaceCard[], { assign, rename, move }: Actions) {
   const ams = place.kind === "ams";
   const links = ams
-    ? html`<p class="filament-places-links place-links">${stockChange(html`<button type="button" class="link-chip"
+    ? html`<p class="filament-places-links place-links">${stockChange(html`<button type="button" class="link"
     aria-label=${`Rename ${place.name}`} @click=${() => rename(place)}>Rename</button>`)}</p>`
     : undefined;
   return html`<section class="filament-places-card place-card printer" aria-label=${place.name}>

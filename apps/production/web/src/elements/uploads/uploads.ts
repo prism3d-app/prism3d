@@ -51,7 +51,7 @@ export class ProductionUploads extends LitElement {
       this.#screen ??
       html`<h1>Your print uploads</h1>
         <p role=${this.#error ? "alert" : "status"}>${this.#error ?? "Loading print uploads…"}</p>
-        <a class="link-chip" href=${appHref(PRINT_QUEUE, this.ownerDocument)}>Print queue</a>`
+        <a class="link" href=${appHref(PRINT_QUEUE, this.ownerDocument)}>Print queue</a>`
     );
   }
 }

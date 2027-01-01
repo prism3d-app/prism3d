@@ -1,5 +1,5 @@
 /* Learn more is a compact chip: it ends the text it expands on instead of taking a row. */
-.help-learn.link-chip {
+.help-learn.chip {
   padding: var(--space-2) var(--space-8);
   font: var(--type-secondary);
   vertical-align: baseline;

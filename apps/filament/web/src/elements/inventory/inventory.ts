@@ -82,7 +82,7 @@ class Inventory extends LitElement {
   protected override render() {
     if (!this.#place) return nothing;
     const session = runtimeFor(this.ownerDocument).session;
-    if (!session) return isIngress() ? nothing : html`<p><a class="link-chip" href=${signInHere()}>Sign in</a></p>`;
+    if (!session) return isIngress() ? nothing : html`<p><a class="link link-row" href=${signInHere()}>Sign in</a></p>`;
     const { path, search } = this.#place;
     const route = routeAt(path);
     if (!route) {

@@ -43,7 +43,7 @@ export function storesEntry(context: SectionContext) {
 }
 
 function storeLink(context: SectionContext, view: StoreView, label: string) {
-  return html`<a class="link-chip" href=${storeHref(context.ingressPath, view)}>${label}</a>`;
+  return html`<a class="link" href=${storeHref(context.ingressPath, view)}>${label}</a>`;
 }
 
 function storeRow(context: SectionContext, store: Store, editable: boolean) {

@@ -131,7 +131,7 @@ export function recordingCard({ id, href, current, pending, failed, feedback, ch
     "Workshop",
     id,
     html`
-    <p class="printer-settings-controls printers-settings-controls"><a class="link-chip"
+    <p class="printer-settings-controls printers-settings-controls"><a class="link"
       href=${href}>Timelapse capture settings</a></p>
     ${feedback}
     ${
@@ -221,7 +221,7 @@ export function overlayShortcut(href: string, navigate: (href: string) => void) 
       "Share one printer’s camera and selected details with OBS.",
       learnMore(settingsHelp["streaming-overlays"]),
     )}
-    <a class="link-chip" href=${href} @click=${(e: MouseEvent) => {
+    <a class="link" href=${href} @click=${(e: MouseEvent) => {
       if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       e.preventDefault();
       navigate(href);

@@ -18,5 +18,5 @@ export const fieldClass = dryingControl("field");
 export const primaryClass = dryingControl("pill", "pill primary");
 export const secondaryClass = dryingControl("pill", "pill secondary");
 export const dangerClass = dryingControl("pill", "pill secondary danger");
-export const linkClass = "link-chip";
+export const linkClass = "link";
 export const noteClass = dryingControl("note", "spool-note");

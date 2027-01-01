@@ -92,7 +92,7 @@ export class StoragePanel implements ReactiveController {
               : nothing
           }
           ${cardHelp("storage-locations")}
-          <a class="link-chip" href=${`${ingressPath}/settings?category=storage`}>Manage quotas and storage policies</a>
+          <a class="link link-row" href=${`${ingressPath}/settings?category=storage`}>Manage quotas and storage policies</a>
         </header>
         ${this.readStatus(value, data)}
         ${data ? this.renderAnswer(data) : nothing}

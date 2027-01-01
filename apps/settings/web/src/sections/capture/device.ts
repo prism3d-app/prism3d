@@ -120,7 +120,7 @@ export function deviceView(view: View, draft: DeviceDraft) {
     }
     <div class="settings-page-capture-actions">
       ${action("Back", "back", view.back, true)}
-      ${help ? html`<a class="link-chip" href=${help}>Devices</a>` : nothing}
+      ${help ? html`<a class="link" href=${help}>Devices</a>` : nothing}
     </div>
   `,
   )}

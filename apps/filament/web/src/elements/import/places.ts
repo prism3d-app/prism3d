@@ -159,7 +159,7 @@ function choosePlace(row: PlaceRow, detail: string) {
       ${
         picked === "new" && !editing
           ? html`
-        <button type="button" class="link-chip" aria-label=${`Rename ${location.text}`}
+        <button type="button" class="link" aria-label=${`Rename ${location.text}`}
           @click=${() => rename.start(location.text)}>Rename</button>`
           : nothing
       }

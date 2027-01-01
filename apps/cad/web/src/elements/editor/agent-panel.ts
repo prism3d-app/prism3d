@@ -211,7 +211,7 @@ export class AgentPanel {
       ${failure?.status === "failed" ? html`<p role="alert">${readError(failure.error)}</p>` : nothing}
       <div class="cad-editor-agent-actions">
         <button type="button" class="chip" @click=${this.#refresh}>Refresh connections</button>
-        <a class="link-chip" href=${settings}>AI providers</a>
+        <a class="link" href=${settings}>AI providers</a>
       </div>
       <label class="cad-editor-agent-label">Model
         <select class="cad-editor-agent-field" ?disabled=${!offered.length} @change=${(event: Event) => {

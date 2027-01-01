@@ -97,7 +97,7 @@ export class RevisionHandoff {
     const path = selection
       ? `/workspace/library/projects/${encodeURIComponent(selection.projectId)}#revision-${encodeURIComponent(selection.revisionId)}`
       : "/workspace/library";
-    return html`<a class="link-chip" href=${appHref(path, this.host.ownerDocument)}>Back to Library</a>`;
+    return html`<a class="link link-row" href=${appHref(path, this.host.ownerDocument)}>Back to Library</a>`;
   }
 
   render(retry: () => void) {

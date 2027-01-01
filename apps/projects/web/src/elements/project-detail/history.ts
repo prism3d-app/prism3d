@@ -53,7 +53,7 @@ function revisionLinks(label: string, ids: string[] | undefined, labels: Readonl
   return html`<fieldset class="projects-project-detail-revision-links" aria-label=${label}>
     <span class="project-label">${label}</span>
     <div class="projects-project-detail-revision-map">
-      ${ids.map((id) => html`<a class="link-chip" href=${fragmentHref("revision", id)}>${labels.get(id) ?? id}</a>`)}
+      ${ids.map((id) => html`<a class="link" href=${fragmentHref("revision", id)}>${labels.get(id) ?? id}</a>`)}
     </div>
   </fieldset>`;
 }
@@ -144,7 +144,7 @@ function revisionRow(view: HistoryView, file: ProjectFile, target: RevisionTarge
       ${retentionPreview(revision)}
       ${!imported ? revisionDetails(file, revision, label) : nothing}
     </div><div class="projects-project-detail-chips">
-      <a class="link-chip" href=${fragmentHref("revision", revision.id)} aria-label=${`Link to ${label}`}>Link to revision</a>
+      <a class="link" href=${fragmentHref("revision", revision.id)} aria-label=${`Link to ${label}`}>Link to revision</a>
       ${!imported ? html`<a class="projects-project-detail-chip" href=${download(view, revision.id, "original")} aria-label=${`Download ${label}`} download>Download</a>` : nothing}
       ${view.actions({ revision, number }, file.id)}
     </div></div>
@@ -240,5 +240,5 @@ export function importedFile(view: HistoryView) {
   const revision = view.project.revision_id;
   if (revision === null) return nothing;
   return html`<div class="card projects-project-detail-file" id=${`revision-${revision}`} tabindex="-1">
-    ${initialHeading(view)}<a class="link-chip" href=${fragmentHref("revision", revision)}>Link to revision</a>${initialDownloads(view)}</div>`;
+    ${initialHeading(view)}<a class="link" href=${fragmentHref("revision", revision)}>Link to revision</a>${initialDownloads(view)}</div>`;
 }

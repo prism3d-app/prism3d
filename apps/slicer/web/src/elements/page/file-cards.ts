@@ -16,7 +16,7 @@ export function tooNarrow(runtime: BrowserRuntime, page: Document) {
     <h1>The slicer needs a larger screen</h1>
     ${
       runtime.apiBase("projects")
-        ? html`<a class="link-chip" href=${appHref("/workspace/library", page)}>← Library</a>`
+        ? html`<a class="link" href=${appHref("/workspace/library", page)}>← Library</a>`
         : nothing
     }
     <section class="card slicer-page-narrow">
@@ -25,7 +25,7 @@ export function tooNarrow(runtime: BrowserRuntime, page: Document) {
     </section>
     ${
       runtime.apiBase("help")
-        ? html`<a class="link-chip" href=${appHref("/help/slicer/open-model", page)}>Slicer guide</a>`
+        ? html`<a class="link" href=${appHref("/help/slicer/open-model", page)}>Slicer guide</a>`
         : nothing
     }
   </div>`;
@@ -67,7 +67,7 @@ function primary(status: OpenResult["status"], { retry, cadHref }: Recovery) {
     return html`<button type="button" data-action="primary" @click=${retry}>Try again</button>`;
   }
   if ((status === "no-result" || status === "out-of-date") && cadHref) {
-    return html`<a class="link-chip" href=${cadHref}>Open in CAD</a>`;
+    return html`<a class="link" href=${cadHref}>Open in CAD</a>`;
   }
   return nothing;
 }
@@ -88,7 +88,7 @@ export function failed(
       <p class="slicer-page-note">${message.detail}</p>
       <div class="slicer-page-actions">
         ${best}
-        ${original ? html`<a class="link-chip" href=${original} download>Download this revision</a>` : nothing}
+        ${original ? html`<a class="link" href=${original} download>Download this revision</a>` : nothing}
         <button type="button" data-action=${best === nothing ? "primary" : "secondary"}
           @click=${actions.choose}>Choose another file</button>
         ${best === nothing ? cancel(actions.back) : nothing}
@@ -105,5 +105,5 @@ export function openedIdentity(model: OpenModel, runtime: BrowserRuntime, back: 
       <span class="slicer-page-caption">${saved ? `${saved.projectTitle} / ${model.toolpath ? "Sliced revision" : "Revision"} ${saved.revision}` : "Browser copy / Not in Library"}</span>
     </div>
     <button type="button" data-action="secondary" @click=${back}>Open…</button>
-    ${original && model.shown.status !== "library-access" ? html`<a class="link-chip" href=${original} download>Download</a>` : nothing}`;
+    ${original && model.shown.status !== "library-access" ? html`<a class="link" href=${original} download>Download</a>` : nothing}`;
 }

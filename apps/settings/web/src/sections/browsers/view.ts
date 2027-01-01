@@ -49,7 +49,7 @@ export function passkeyAdvice() {
     <p class="quiet">Signing a browser out ends that session only. A passkey that was used there still works
       and can sign in again.</p>
     <p class="quiet">If a device or passkey is lost, remove the passkey as well.</p>
-    <a class="link-chip" href="/settings?view=your-sign-in#passkeys">Go to passkeys</a>
+    <a class="link" href="/settings?view=your-sign-in#passkeys">Go to passkeys</a>
   </section>`;
 }
 

@@ -71,7 +71,7 @@ export function storageCard(
     ${stockChange(html`
       ${
         dryer
-          ? html`<button type="button" class="link-chip" aria-label=${`Record drying in ${place.name}`} @click=${dry}>
+          ? html`<button type="button" class="link" aria-label=${`Record drying in ${place.name}`} @click=${dry}>
         Record drying
       </button>`
           : nothing

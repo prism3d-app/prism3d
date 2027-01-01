@@ -8,7 +8,7 @@ import { maintenancePath } from "../../fleet-data/maintenance";
 export function maintenanceLink(host: HTMLElement, id: string | undefined, count: number, visible: boolean) {
   if (!visible || !id) return nothing;
   return count > 0
-    ? html`<div><a class="link-chip" href=${appHref(maintenancePath(id), host.ownerDocument)}>
+    ? html`<div><a class="link link-row" href=${appHref(maintenancePath(id), host.ownerDocument)}>
         ${count} maintenance ${count === 1 ? "task" : "tasks"} due
       </a></div>`
     : nothing;
