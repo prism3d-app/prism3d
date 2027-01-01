@@ -228,6 +228,20 @@ printers-parts .printers-parts-fields[hidden] {
   display: none;
 }
 
+printers-parts .printers-parts-individual-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "label arrow";
+}
+
+printers-parts .printers-parts-move {
+  width: min(100%, 40rem);
+  justify-self: center;
+}
+
+printers-parts .printers-parts-move-form {
+  margin-block-start: var(--space-12);
+}
+
 printers-parts .printers-parts-quantity-error {
   color: var(--danger);
   margin: 0;
@@ -253,6 +267,10 @@ printers-parts .printers-parts-quantity-error {
   printers-parts .printers-parts-row {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: "label arrow" "count arrow";
+  }
+
+  printers-parts .printers-parts-individual-row {
+    grid-template-areas: "label arrow";
   }
 
   printers-parts .printers-parts-row:has(.printers-parts-reorder) {

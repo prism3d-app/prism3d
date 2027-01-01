@@ -21,7 +21,7 @@ test("the inventory distinguishes loading and a failed read from an empty list, 
   const request = Promise.withResolvers<Response>();
   let online = false;
   const { screen } = mount((url) => (url === listUrl ? (online ? list([]) : request.promise) : missing()));
-  await screen.findByRole("status");
+  await screen.findByText("Loading inventory…");
   expect(screen.queryByRole("region", { name: "Inventory" })).toBeNull();
   request.resolve(new Response(null, { status: 503 }));
   expect((await screen.findByRole("alert")).dataset["error"]).toBe("load_failed");

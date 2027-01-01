@@ -6,7 +6,7 @@ import type * as Part from "../../fleet-data/parts-wire";
 import type { Change } from "./api";
 
 const title = "Parts & supplies";
-const description = "Spares and supplies for looking after your printers.";
+const description = "Parts are tracked one by one. Supplies are counted.";
 
 export function savedMessage(change: Change) {
   if (change.kind === "add") return `${change.draft.name} added.`;
@@ -92,7 +92,7 @@ export function inventoryList({ items, models }: Part.Inventory, actions: ListAc
     return html`<section class="printers-parts-card printers-parts-narrow" aria-label="Inventory">
       <h2 class="printers-parts-title">No items yet</h2>
       <p class="printers-parts-muted">
-        Keep track of spare parts and supplies, where they are and what to reorder. An item only needs a name and a count.
+        Keep track of supplies, where they are and what to reorder. A supply only needs a name and a count.
       </p>
       ${listActions(actions)}
     </section>`;

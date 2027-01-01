@@ -3,8 +3,13 @@ import { expect, type Page } from "@playwright/test";
 const inventory = "/printers/parts";
 export const suppliesApi = "/api/printers/supplies";
 
-export async function addSpare(page: Page, name: string) {
+export async function openSupplies(page: Page) {
   await page.goto(inventory);
+  await page.getByRole("button", { name: "Supplies", exact: true }).click();
+}
+
+export async function addSpare(page: Page, name: string) {
+  await openSupplies(page);
   await page.getByRole("button", { name: "Add item" }).click();
   await page.getByLabel("Name", { exact: true }).fill(name);
   await page.getByLabel("On hand", { exact: true }).fill("2");
@@ -23,7 +28,7 @@ export async function addSpare(page: Page, name: string) {
 }
 
 export async function openSpare(page: Page, name: string) {
-  await page.goto(inventory);
+  await openSupplies(page);
   await spareRow(page, name).click();
   await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
 }
