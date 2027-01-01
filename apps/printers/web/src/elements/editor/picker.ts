@@ -96,7 +96,10 @@ export class Picker {
         const target = event.currentTarget;
         this.pick(options, at, target instanceof HTMLElement ? target.ownerDocument.getElementById(id) : null);
       }}>
-      ${item.art}<span><strong>${item.title}</strong>${item.detail ? html`<small>${item.detail}</small>` : nothing}</span>
+      ${item.art}<span class="printers-editor-option-text">
+        <strong class="printers-editor-option-name">${item.title}</strong>
+        ${item.detail ? html`<small class="printers-editor-option-detail">${item.detail}</small>` : nothing}
+      </span>
     </div>`;
     return repeat(
       grouped,

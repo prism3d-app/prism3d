@@ -1,0 +1,28 @@
+printers-editor .printers-editor-option {
+  cursor: pointer;
+  border-radius: var(--radius-md);
+}
+
+printers-editor .printers-editor-option-text {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+printers-editor .printers-editor-option-name {
+  font: var(--type-body-strong);
+}
+
+printers-editor .printers-editor-option-detail {
+  font: var(--type-secondary);
+  color: var(--muted);
+}
+
+printers-editor .printers-editor-option[aria-selected="true"] {
+  background: var(--sunken);
+}
+
+printers-editor .printers-editor-option.pe-cursor {
+  outline: 2px solid var(--accent);
+}
