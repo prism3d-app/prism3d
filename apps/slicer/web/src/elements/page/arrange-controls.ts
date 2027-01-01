@@ -56,6 +56,11 @@ function noticeBody(message: Notice["message"], plate: Plate) {
   return outcome(message, plate);
 }
 
+function overflowParts(message: Notice["message"], readOnly: boolean) {
+  if (readOnly || typeof message === "string" || !("unplaced" in message)) return;
+  return message.unplaced.length ? message.unplaced : undefined;
+}
+
 /** Arrange remains one document edit; reporting an unplaced part never moves it to another plate. */
 export class ArrangeControls {
   readonly #placements: ModelPlacement;
@@ -93,14 +98,15 @@ export class ArrangeControls {
     const notice = this.#notice;
     if (!plate || notice?.plate !== plate.id || !this.#current(notice)) return nothing;
     const { message, bed } = notice;
+    const unplaced = overflowParts(message, readOnly);
     return html`<section class="slicer-page-arrange-notice" role="status" aria-live="polite">
       ${noticeBody(message, plate)}
       ${bed.volume ? arrangeVolumeCaption(bed.volume) : nothing}
       ${
-        !readOnly && typeof message !== "string" && "unplaced" in message && message.unplaced.length
+        unplaced
           ? html`
         <div><button type="button" data-action="primary" @click=${(event: Event) =>
-          void this.#choose(plate, notice, message.unplaced, event)}>Choose another plate…</button></div>`
+          void this.#choose(plate, notice, unplaced, event)}>Choose another plate…</button></div>`
           : nothing
       }
     </section>`;
@@ -127,8 +133,9 @@ export class ArrangeControls {
     const bed = arrangeBed(this.model.physicalTarget);
     if (!bed.volume) return this.#show(plate, bed, { error: "missing-build-volume" });
     const target = this.placement?.target(plate);
-    const session = target && this.#placements.arrange(plate, target.scene, target.keys, bed.volume.volume);
-    if (!target || !session) return this.#show(plate, bed, "This plate isn’t ready to arrange.");
+    if (!target) return this.#show(plate, bed, "This plate isn’t ready to arrange.");
+    const session = this.#placements.arrange(plate, target.scene, target.keys, bed.volume.volume);
+    if (!session) return this.#show(plate, bed, "This plate isn’t ready to arrange.");
     if (session.status !== "ready")
       return this.#show(
         plate,
@@ -143,13 +150,18 @@ export class ArrangeControls {
     const stamp = this.model.editStamp;
     this.#busy = token;
     this.#show(plate, bed, "Arranging parts…");
-    const active = () =>
-      this.#busy === token &&
-      this.model.editStamp === stamp &&
-      samePlacementTarget(this.placement?.target(plate), expected);
+    const active = () => this.#isRunCurrent(plate, token, stamp, expected);
     void session.run(active).then(
       (result) => this.#finish(plate, token, bed, result && { ...result, locked: session.locked }),
       () => this.#finish(plate, token, bed, undefined),
+    );
+  }
+
+  #isRunCurrent(plate: EditorPlateId, token: object, stamp: object, expected: PlacementTarget) {
+    return (
+      this.#busy === token &&
+      this.model.editStamp === stamp &&
+      samePlacementTarget(this.placement?.target(plate), expected)
     );
   }
 

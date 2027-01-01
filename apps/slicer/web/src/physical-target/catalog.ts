@@ -16,6 +16,10 @@ export interface CatalogOption {
   readonly name: string;
 }
 
+export interface CatalogSurface extends CatalogOption {
+  readonly finish: "smooth" | "textured" | "satin" | null;
+}
+
 export interface CatalogNozzle extends CatalogOption {
   readonly diameterMicrons: number;
   readonly material: string | null;
@@ -24,7 +28,7 @@ export interface CatalogNozzle extends CatalogOption {
 
 export interface CatalogModel extends CatalogOption {
   readonly volume: PrintVolume | null;
-  readonly surfaces: readonly CatalogOption[];
+  readonly surfaces: readonly CatalogSurface[];
   readonly nozzles: readonly CatalogNozzle[];
 }
 
@@ -40,8 +44,14 @@ export const physicalTargetCatalog: {
 } = {
   version: data.version,
   credits: data.credits,
-  models: data.models.map(({ volume, ...model }) => ({
+  models: data.models.map(({ surfaces, volume, ...model }) => ({
     ...model,
+    surfaces: surfaces.map(
+      ({ finish, ...surface }): CatalogSurface => ({
+        ...surface,
+        finish: finish === "smooth" || finish === "textured" || finish === "satin" ? finish : null,
+      }),
+    ),
     volume: volume && {
       outlineMm: polygon(volume.outlineMm),
       keepOutsMm: volume.keepOutsMm.map(polygon),
