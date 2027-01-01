@@ -47,9 +47,9 @@ Workspace consume the committed file without ORAS or Python.
   The [pinned plate schema][plate-schema] shares side facts across plate sizes;
   a variant fact for the same field overrides its product fact, even if the
   variant fact is unresolved. The picker selects a product, not a side: side A
-  and, if documented, side B must resolve to the same `smooth` or `textured`
-  finish. Missing, conditional, unsupported (such as `satin`), or mixed finishes
-  yield `null` for a neutral rendering.
+  and, if documented, side B must resolve to the same `smooth`, `textured`,
+  or `satin` finish. Missing, conditional, unsupported, or mixed finishes yield
+  `null` for a neutral rendering.
   This hint drives only procedural appearance, not fit or slicing behavior.
   No finish is inferred from product or side labels, patterns, or IDs.
 - A nozzle uses the part key plus its diameter in integer microns, material and

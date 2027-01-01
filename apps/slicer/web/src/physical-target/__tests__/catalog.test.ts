@@ -30,13 +30,13 @@ test("the published catalog offers the U1 with verified drop-in options and a se
   expect(targetVolume(u1)).toBe(targetVolume(u1));
 });
 
-test("the U1 offers smooth and textured appearances from the published surface vocabulary", () => {
+test("the U1 offers smooth, textured and satin appearances from the published surface vocabulary", () => {
   const surfaces = targetModel(u1)?.surfaces;
   expect(targetOption(surfaces, smooth)?.finish).toBe("smooth");
   expect(targetOption(surfaces, "snapmaker-u1-textured-pei-plate")?.finish).toBe("textured");
   expect(targetOption(surfaces, "snapmaker-u1-graphic-effect-plate")?.finish).toBe("textured");
   expect(targetOption(surfaces, "darkmoon-g10:u1")?.finish).toBe("smooth");
-  expect(targetOption(surfaces, "darkmoon-satin:u1")?.finish).toBeNull();
+  expect(targetOption(surfaces, "darkmoon-satin:u1")?.finish).toBe("satin");
 });
 
 test("a two-sided plate gets a finish only when both sides have the same supported appearance", () => {

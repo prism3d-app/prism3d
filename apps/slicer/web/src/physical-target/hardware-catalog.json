@@ -147,7 +147,7 @@
         {
           "id": "darkmoon-satin:h2c",
           "name": "Satin (320mm (H2C/A2L))",
-          "finish": null
+          "finish": "satin"
         },
         {
           "id": "wham-bam-carbon-fiber:h2c",
@@ -297,7 +297,7 @@
         {
           "id": "darkmoon-satin:h2c",
           "name": "Satin (320mm (H2C/A2L))",
-          "finish": null
+          "finish": "satin"
         },
         {
           "id": "wham-bam-carbon-fiber:h2c",
@@ -419,7 +419,7 @@
         {
           "id": "darkmoon-satin:h2d",
           "name": "Satin (350mm (H2D/H2S))",
-          "finish": null
+          "finish": "satin"
         },
         {
           "id": "wham-bam-carbon-fiber:h2d",
@@ -607,7 +607,7 @@
         {
           "id": "darkmoon-satin:h2d",
           "name": "Satin (350mm (H2D/H2S))",
-          "finish": null
+          "finish": "satin"
         },
         {
           "id": "wham-bam-carbon-fiber:h2d",
@@ -1119,12 +1119,12 @@
         {
           "id": "prusa-pa-nylon-sheet:core-one-l",
           "name": "Special PA Nylon Powder-coated Print Sheet (CORE One L)",
-          "finish": null
+          "finish": "satin"
         },
         {
           "id": "prusa-satin-pei-sheet:core-one-l",
           "name": "Satin Powder-coated Print Sheet (CORE One L)",
-          "finish": null
+          "finish": "satin"
         },
         {
           "id": "prusa-smooth-pei-sheet:core-one-l",
@@ -1295,12 +1295,12 @@
         {
           "id": "prusa-pp-sheet:mk52",
           "name": "PP Powder-coated Print Sheet (CORE One / MK52 (Discontinued))",
-          "finish": null
+          "finish": "satin"
         },
         {
           "id": "prusa-satin-pei-sheet:mk52",
           "name": "Satin Powder-coated Print Sheet (CORE One / MK4S / MK3 series)",
-          "finish": null
+          "finish": "satin"
         },
         {
           "id": "prusa-smooth-pei-sheet:mk52",
@@ -1464,7 +1464,7 @@
         {
           "id": "prusa-satin-pei-sheet:mk52",
           "name": "Satin Powder-coated Print Sheet (CORE One / MK4S / MK3 series)",
-          "finish": null
+          "finish": "satin"
         }
       ],
       "nozzles": [
@@ -1546,7 +1546,7 @@
         {
           "id": "prusa-satin-pei-sheet:mini",
           "name": "Satin Powder-coated Print Sheet (MINI)",
-          "finish": null
+          "finish": "satin"
         },
         {
           "id": "prusa-smooth-pei-sheet:mini",
@@ -1717,12 +1717,12 @@
         {
           "id": "prusa-pa-nylon-sheet:mk52",
           "name": "Special PA Nylon Powder-coated Print Sheet (MK4 / MK3.9 series)",
-          "finish": null
+          "finish": "satin"
         },
         {
           "id": "prusa-satin-pei-sheet:mk52",
           "name": "Satin Powder-coated Print Sheet (CORE One / MK4S / MK3 series)",
-          "finish": null
+          "finish": "satin"
         },
         {
           "id": "prusa-smooth-pei-sheet:mk52",
@@ -1893,17 +1893,17 @@
         {
           "id": "prusa-pa-nylon-sheet:xl",
           "name": "Special PA Nylon Powder-coated Print Sheet (XL)",
-          "finish": null
+          "finish": "satin"
         },
         {
           "id": "prusa-pp-sheet:xl",
           "name": "PP Powder-coated Print Sheet (XL)",
-          "finish": null
+          "finish": "satin"
         },
         {
           "id": "prusa-satin-pei-sheet:xl",
           "name": "Satin Powder-coated Print Sheet (XL)",
-          "finish": null
+          "finish": "satin"
         },
         {
           "id": "prusa-smooth-pei-sheet:xl",
@@ -2321,7 +2321,7 @@
         {
           "id": "darkmoon-satin:u1",
           "name": "Satin (270mm (U1))",
-          "finish": null
+          "finish": "satin"
         },
         {
           "id": "snapmaker-u1-graphic-effect-plate",

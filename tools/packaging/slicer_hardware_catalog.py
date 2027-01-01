@@ -50,7 +50,7 @@ SOFTWARE.
 """
 
 
-SurfaceFinish = Literal["smooth", "textured"]
+SurfaceFinish = Literal["smooth", "textured", "satin"]
 
 
 class Option(TypedDict):
@@ -194,7 +194,7 @@ def surface_finishes(database: sqlite3.Connection) -> dict[str, SurfaceFinish]:
     finishes: dict[str, SurfaceFinish] = {}
     for term_id, term in database.execute("SELECT id, term FROM hardware_terms WHERE vocabulary = 'surfaces'"):
         finish: object = json.loads(term).get("finish")
-        if finish == "smooth" or finish == "textured":
+        if finish == "smooth" or finish == "textured" or finish == "satin":
             finishes[term_id] = finish
     return finishes
 

@@ -161,7 +161,8 @@ class ProjectSurfaceFinish(unittest.TestCase):
             INSERT INTO hardware_terms VALUES
                 ('surfaces', 'film', 'Smooth finish', '{"finish":"textured"}'),
                 ('surfaces', 'steel', 'Textured finish', '{"finish":"smooth"}'),
-                ('surfaces', 'unsupported', 'Unsupported finish', '{"finish":"satin"}'),
+                ('surfaces', 'powder', 'Powder coat', '{"finish":"satin"}'),
+                ('surfaces', 'unsupported', 'Unsupported finish', '{"finish":"glossy"}'),
                 ('surfaces', 'unspecified', 'Unspecified finish', '{"description":"Smooth"}'),
                 ('plate-formats', 'not-a-surface', 'Smooth finish', '{"finish":"smooth"}');
         """)
@@ -181,6 +182,16 @@ class ProjectSurfaceFinish(unittest.TestCase):
                 ('plate', '', 'sides.a.surface', 0, 'film');
         """)
         self.assertEqual(self.finishes(), {"plate": "textured"})
+
+    def test_satin_is_a_distinct_finish_and_cannot_override_a_different_side(self) -> None:
+        self.db.executescript("""
+            INSERT INTO hardware_values (hardware_id, variant, field, item, text) VALUES
+                ('plate', '', 'sides.a.surface', 0, 'powder'),
+                ('plate', '', 'sides.b.surface', 0, 'powder');
+        """)
+        self.assertEqual(self.finishes(), {"plate": "satin"})
+        self.db.execute("UPDATE hardware_values SET text = 'steel' WHERE field = 'sides.b.surface'")
+        self.assertEqual(self.finishes(), {"plate": None})
 
     def test_variant_inherits_each_side_without_overriding_other_sizes(self) -> None:
         self.db.executescript("""

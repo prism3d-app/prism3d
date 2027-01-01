@@ -17,7 +17,7 @@ export interface CatalogOption {
 }
 
 export interface CatalogSurface extends CatalogOption {
-  readonly finish: "smooth" | "textured" | null;
+  readonly finish: "smooth" | "textured" | "satin" | null;
 }
 
 export interface CatalogNozzle extends CatalogOption {
@@ -49,7 +49,7 @@ export const physicalTargetCatalog: {
     surfaces: surfaces.map(
       ({ finish, ...surface }): CatalogSurface => ({
         ...surface,
-        finish: finish === "smooth" || finish === "textured" ? finish : null,
+        finish: finish === "smooth" || finish === "textured" || finish === "satin" ? finish : null,
       }),
     ),
     volume: volume && {
