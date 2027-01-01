@@ -10,6 +10,12 @@ import { CONTROL_BYTES, type Overrides } from "./plate-input";
 
 type Values = Overrides["process"];
 
+/** A null plate inspects Global alone, without any plate or local overrides. */
+export interface ProcessProjection {
+  readonly global: Values;
+  readonly plate: Values | null;
+}
+
 export interface ProcessEdit {
   readonly plate: EditorPlateId;
   readonly target: { readonly selection: BrowserSelection; readonly settings: readonly Setting[] };
@@ -51,7 +57,8 @@ function changeGlobal(state: EditorState, id: string, edit: ProcessEdit) {
     if (!plan?.selection || selectionKey(plan.selection) !== id) return false;
     return !Object.hasOwn(plan.settings.get(id)?.process ?? {}, edit.key);
   });
-  return { after: { ...state, globalProcess }, affected: affected.map(({ id }) => id) };
+  const projection: ProcessProjection = { global: process, plate: null };
+  return { after: { ...state, globalProcess }, affected: affected.map(({ id }) => id), projection };
 }
 
 function empty({ process, machine, filaments, local }: BoundOverrides) {
@@ -74,10 +81,11 @@ function changePlate(state: EditorState, plate: Plate, plan: Plan, id: string, e
   else settings.set(id, next);
   const plates = state.plates.map((item) => (item === plate ? { ...plate, plan: { ...plan, settings } } : item));
   // Explicitly matching Global changes future inheritance, not the current SDK override map.
-  const inherited = explicit(state.globalProcess[id] ?? {}, edit.key);
+  const projection: ProcessProjection = { global: state.globalProcess[id] ?? {}, plate: process };
+  const inherited = explicit(projection.global, edit.key);
   const before = explicit(profile.process, edit.key) ?? inherited;
   const affected = before === (edit.value ?? inherited) ? [] : [plate.id];
-  return { after: { ...state, plates }, affected };
+  return { after: { ...state, plates }, affected, projection };
 }
 
 export function stageProcessEdit(state: EditorState, edit: ProcessEdit) {

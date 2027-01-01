@@ -1,7 +1,15 @@
 import { html, nothing, type TemplateResult } from "lit";
+import { ref } from "lit/directives/ref.js";
 import { repeat } from "lit/directives/repeat.js";
 
-export type PickerItem = { id: string; title: string; detail?: string; art?: TemplateResult };
+/** Items of one `group` stand together; those with none follow the groups, set apart. */
+export type PickerItem = {
+  id: string;
+  title: string;
+  detail?: string;
+  art?: TemplateResult;
+  group?: string | undefined;
+};
 type Options = {
   id: string;
   label: string;
@@ -12,6 +20,23 @@ type Options = {
   disabled?: boolean;
   choose(id: string): void;
 };
+
+type Run = { group: string | undefined; items: { item: PickerItem; at: number }[] };
+
+function runs(items: readonly PickerItem[]) {
+  const all: Run[] = [];
+  items.forEach((item, at) => {
+    const last = all.at(-1);
+    if (last && last.group === item.group) last.items.push({ item, at });
+    else all.push({ group: item.group, items: [{ item, at }] });
+  });
+  return all;
+}
+
+/** Keeps the option the keyboard is on in a list that scrolls, once it is in the page. */
+function reveal(element?: Element) {
+  if (element) queueMicrotask(() => element.scrollIntoView?.({ block: "nearest" }));
+}
 
 /** A select-only listbox; focus stays on the field while its active option is announced. */
 export class Picker {
@@ -59,6 +84,39 @@ export class Picker {
     }
   }
 
+  private list(options: Options, selected: string, cursor: number) {
+    const { id, items } = options;
+    const grouped = runs(items);
+    // One group needs no heading.
+    const headed = grouped.filter((run) => run.group).length > 1;
+    const option = ({ item, at }: Run["items"][number]) => html`<div role="option" id=${`${id}-option-${at}`}
+      class=${`printers-editor-option${cursor === at ? " pe-cursor" : ""}`} ${ref(cursor === at ? reveal : undefined)}
+      aria-selected=${item.id === selected ? "true" : "false"} @mousedown=${(event: MouseEvent) => event.preventDefault()}
+      @click=${(event: MouseEvent) => {
+        const target = event.currentTarget;
+        this.pick(options, at, target instanceof HTMLElement ? target.ownerDocument.getElementById(id) : null);
+      }}>
+      ${item.art}<span class="printers-editor-option-text">
+        <strong class="printers-editor-option-name">${item.title}</strong>
+        ${item.detail ? html`<small class="printers-editor-option-detail">${item.detail}</small>` : nothing}
+      </span>
+    </div>`;
+    return repeat(
+      grouped,
+      (run) => run.items[0]?.item.id,
+      (run, index) => {
+        const rows = repeat(run.items, ({ item }) => item.id, option);
+        if (!run.group)
+          return html`${index ? html`<div class="printers-editor-pick-rule" role="presentation"></div>` : nothing}${rows}`;
+        if (!headed) return rows;
+        const heading = `${id}-group-${index}`;
+        return html`<div role="group" aria-labelledby=${heading}>
+          <div class="printers-editor-pick-group" role="presentation" id=${heading}>${run.group}</div>${rows}
+        </div>`;
+      },
+    );
+  }
+
   render(options: Options) {
     const { id, name, label, hint, items, value, disabled } = options;
     const current = Math.max(
@@ -69,7 +127,6 @@ export class Picker {
     if (!item) return nothing;
     const cursor = this.cursor === undefined ? undefined : Math.min(items.length - 1, this.cursor);
     const open = cursor !== undefined && !disabled;
-    const optionId = (at: number) => `${id}-option-${at}`;
     return html`<div class="printers-editor-picker" @focusout=${(event: FocusEvent) => {
       const { currentTarget, relatedTarget } = event;
       if (
@@ -83,7 +140,7 @@ export class Picker {
       <button type="button" role="combobox" class="printers-editor-pick" id=${id}
         aria-labelledby=${`${id}-label`} aria-haspopup="listbox" aria-expanded=${open ? "true" : "false"}
         aria-controls=${open ? `${id}-list` : nothing} aria-describedby=${hint ? `${id}-hint` : nothing}
-        aria-activedescendant=${open ? optionId(cursor) : nothing} ?disabled=${disabled}
+        aria-activedescendant=${open ? `${id}-option-${cursor}` : nothing} ?disabled=${disabled}
         @click=${() => (open ? this.close() : this.show(current))}
         @keydown=${(event: KeyboardEvent) => this.key(event, options, current)}>
         ${item.art}<span class="printers-editor-picker-caption">${item.title}</span>
@@ -94,22 +151,7 @@ export class Picker {
       ${
         open
           ? html`<div id=${`${id}-list`} role="listbox" aria-labelledby=${`${id}-label`} class="printers-editor-pick-list">
-        ${repeat(
-          items,
-          (option) => option.id,
-          (option, at) => html`<div role="option" id=${optionId(at)}
-          class=${`printers-editor-option${cursor === at ? " pe-cursor" : ""}`}
-          aria-selected=${option.id === item.id ? "true" : "false"} @mousedown=${(event: MouseEvent) => event.preventDefault()}
-          @click=${(event: MouseEvent) => {
-            const target = event.currentTarget;
-            this.pick(options, at, target instanceof HTMLElement ? target.ownerDocument.getElementById(id) : null);
-          }}>
-          ${option.art}<span>
-            <strong class="printers-editor-option-name">${option.title}</strong>
-            ${option.detail ? html`<small class="printers-editor-option-detail">${option.detail}</small>` : nothing}
-          </span>
-        </div>`,
-        )}
+        ${this.list(options, item.id, cursor)}
       </div>`
           : nothing
       }

@@ -1,8 +1,8 @@
 {
-  "version": "2027.1.0",
+  "version": "2027.1.1",
   "credits": {
-    "reference": "ghcr.io/prism3d-app/hardware-catalog:2027.1.0@sha256:7774514af0c965c675e5f8a5c725d80f6bc16fa761180d96fda55aa1b617790d",
-    "revision": "8e29540ab396846bf4b37c7491b1a3649e5195da",
+    "reference": "ghcr.io/prism3d-app/hardware-catalog:2027.1.1@sha256:c66a85ceca6f5308b2e4567b181c103b777f697cb138b628363237924cc5df37",
+    "revision": "71cf692fe928fe30dc7120c0a0f911c1a927a24a",
     "source": "https://github.com/prism3d-app/prism3d-hardware-catalog",
     "license": "MIT",
     "licenseText": "MIT License\n\nCopyright (c) 2026 Prism3D contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
@@ -84,6 +84,16 @@
     {
       "id": "bambu-a1",
       "name": "A1",
+      "brand": {
+        "id": "bambu-lab",
+        "name": "Bambu Lab"
+      },
+      "localApi": [
+        "bambu-lan"
+      ],
+      "motion": null,
+      "enclosure": null,
+      "sizes": 0,
       "surfaces": [],
       "nozzles": [
         {
@@ -147,6 +157,16 @@
     {
       "id": "bambu-a1-mini",
       "name": "A1 mini",
+      "brand": {
+        "id": "bambu-lab",
+        "name": "Bambu Lab"
+      },
+      "localApi": [
+        "bambu-lan"
+      ],
+      "motion": null,
+      "enclosure": null,
+      "sizes": 0,
       "surfaces": [],
       "nozzles": [
         {
@@ -210,6 +230,16 @@
     {
       "id": "bambu-a2l",
       "name": "A2L",
+      "brand": {
+        "id": "bambu-lab",
+        "name": "Bambu Lab"
+      },
+      "localApi": [
+        "bambu-lan"
+      ],
+      "motion": null,
+      "enclosure": null,
+      "sizes": 0,
       "surfaces": [
         {
           "id": "biqu-pyrogrip",
@@ -361,6 +391,16 @@
     {
       "id": "bambu-h2c",
       "name": "H2C",
+      "brand": {
+        "id": "bambu-lab",
+        "name": "Bambu Lab"
+      },
+      "localApi": [
+        "bambu-lan"
+      ],
+      "motion": null,
+      "enclosure": null,
+      "sizes": 0,
       "surfaces": [
         {
           "id": "biqu-cryogrip-pro-glacier:h2c",
@@ -489,6 +529,16 @@
     {
       "id": "bambu-h2d",
       "name": "H2D",
+      "brand": {
+        "id": "bambu-lab",
+        "name": "Bambu Lab"
+      },
+      "localApi": [
+        "bambu-lan"
+      ],
+      "motion": null,
+      "enclosure": null,
+      "sizes": 0,
       "surfaces": [
         {
           "id": "biqu-cryogrip-pro-glacier:h2d",
@@ -617,6 +667,16 @@
     {
       "id": "bambu-h2d-pro",
       "name": "H2D Pro",
+      "brand": {
+        "id": "bambu-lab",
+        "name": "Bambu Lab"
+      },
+      "localApi": [
+        "bambu-lan"
+      ],
+      "motion": null,
+      "enclosure": null,
+      "sizes": 0,
       "surfaces": [],
       "nozzles": [
         {
@@ -694,6 +754,16 @@
     {
       "id": "bambu-h2s",
       "name": "H2S",
+      "brand": {
+        "id": "bambu-lab",
+        "name": "Bambu Lab"
+      },
+      "localApi": [
+        "bambu-lan"
+      ],
+      "motion": null,
+      "enclosure": null,
+      "sizes": 0,
       "surfaces": [
         {
           "id": "biqu-pyrogrip:h2d",
@@ -817,6 +887,16 @@
     {
       "id": "bambu-h3c",
       "name": "H3C",
+      "brand": {
+        "id": "bambu-lab",
+        "name": "Bambu Lab"
+      },
+      "localApi": [
+        "bambu-lan"
+      ],
+      "motion": null,
+      "enclosure": "stock",
+      "sizes": 0,
       "surfaces": [
         {
           "id": "biqu-pyrogrip:h3c",
@@ -855,8 +935,38 @@
       "toolChanger": "toolhead"
     },
     {
+      "id": "bambu-p1p",
+      "name": "P1P",
+      "brand": {
+        "id": "bambu-lab",
+        "name": "Bambu Lab"
+      },
+      "localApi": [
+        "bambu-lan"
+      ],
+      "motion": null,
+      "enclosure": null,
+      "sizes": 0,
+      "surfaces": [],
+      "nozzles": [],
+      "volume": null,
+      "colorway": null,
+      "toolPositions": null,
+      "toolChanger": null
+    },
+    {
       "id": "bambu-p1s",
       "name": "P1S",
+      "brand": {
+        "id": "bambu-lab",
+        "name": "Bambu Lab"
+      },
+      "localApi": [
+        "bambu-lan"
+      ],
+      "motion": null,
+      "enclosure": null,
+      "sizes": 0,
       "surfaces": [
         {
           "id": "biqu-pyrogrip:256",
@@ -912,6 +1022,16 @@
     {
       "id": "bambu-p2s",
       "name": "P2S",
+      "brand": {
+        "id": "bambu-lab",
+        "name": "Bambu Lab"
+      },
+      "localApi": [
+        "bambu-lan"
+      ],
+      "motion": null,
+      "enclosure": null,
+      "sizes": 0,
       "surfaces": [
         {
           "id": "biqu-cryogrip-pro-glacier:256",
@@ -993,8 +1113,38 @@
       "toolChanger": null
     },
     {
+      "id": "bambu-x1",
+      "name": "X1",
+      "brand": {
+        "id": "bambu-lab",
+        "name": "Bambu Lab"
+      },
+      "localApi": [
+        "bambu-lan"
+      ],
+      "motion": null,
+      "enclosure": null,
+      "sizes": 0,
+      "surfaces": [],
+      "nozzles": [],
+      "volume": null,
+      "colorway": null,
+      "toolPositions": null,
+      "toolChanger": null
+    },
+    {
       "id": "bambu-x1-carbon",
       "name": "X1 Carbon",
+      "brand": {
+        "id": "bambu-lab",
+        "name": "Bambu Lab"
+      },
+      "localApi": [
+        "bambu-lan"
+      ],
+      "motion": null,
+      "enclosure": null,
+      "sizes": 0,
       "surfaces": [],
       "nozzles": [
         {
@@ -1065,6 +1215,16 @@
     {
       "id": "bambu-x1e",
       "name": "X1E",
+      "brand": {
+        "id": "bambu-lab",
+        "name": "Bambu Lab"
+      },
+      "localApi": [
+        "bambu-lan"
+      ],
+      "motion": null,
+      "enclosure": null,
+      "sizes": 0,
       "surfaces": [],
       "nozzles": [
         {
@@ -1121,6 +1281,16 @@
     {
       "id": "bambu-x2d",
       "name": "X2D",
+      "brand": {
+        "id": "bambu-lab",
+        "name": "Bambu Lab"
+      },
+      "localApi": [
+        "bambu-lan"
+      ],
+      "motion": null,
+      "enclosure": null,
+      "sizes": 0,
       "surfaces": [
         {
           "id": "biqu-pyrogrip:256",
@@ -1204,6 +1374,14 @@
     {
       "id": "flashforge-adventurer-5m",
       "name": "Adventurer 5M",
+      "brand": {
+        "id": "flashforge",
+        "name": "Flashforge"
+      },
+      "localApi": [],
+      "motion": null,
+      "enclosure": null,
+      "sizes": 0,
       "surfaces": [],
       "nozzles": [],
       "volume": {
@@ -1235,6 +1413,14 @@
     {
       "id": "flashforge-adventurer-5m-pro",
       "name": "Adventurer 5M Pro",
+      "brand": {
+        "id": "flashforge",
+        "name": "Flashforge"
+      },
+      "localApi": [],
+      "motion": null,
+      "enclosure": null,
+      "sizes": 0,
       "surfaces": [],
       "nozzles": [],
       "volume": {
@@ -1266,6 +1452,14 @@
     {
       "id": "flashforge-creator-5",
       "name": "Creator 5",
+      "brand": {
+        "id": "flashforge",
+        "name": "Flashforge"
+      },
+      "localApi": [],
+      "motion": null,
+      "enclosure": null,
+      "sizes": 0,
       "surfaces": [
         {
           "id": "biqu-pyrogrip:creator-5",
@@ -1282,6 +1476,16 @@
     {
       "id": "prusa-core-one-l-plus",
       "name": "CORE One L+",
+      "brand": {
+        "id": "prusa",
+        "name": "Prusa Research"
+      },
+      "localApi": [
+        "prusalink"
+      ],
+      "motion": "corexy",
+      "enclosure": "stock",
+      "sizes": 0,
       "surfaces": [
         {
           "id": "prusa-pa-nylon-sheet:core-one-l",
@@ -1464,6 +1668,16 @@
     {
       "id": "prusa-core-one-plus-gen2",
       "name": "CORE One+ (Gen 2)",
+      "brand": {
+        "id": "prusa",
+        "name": "Prusa Research"
+      },
+      "localApi": [
+        "prusalink"
+      ],
+      "motion": "corexy",
+      "enclosure": "stock",
+      "sizes": 0,
       "surfaces": [
         {
           "id": "prusa-pp-sheet:mk52",
@@ -1639,6 +1853,16 @@
     {
       "id": "prusa-core-one-plus-gen2-indx",
       "name": "CORE One+ (Gen 2) INDX",
+      "brand": {
+        "id": "prusa",
+        "name": "Prusa Research"
+      },
+      "localApi": [
+        "prusalink"
+      ],
+      "motion": "corexy",
+      "enclosure": "stock",
+      "sizes": 0,
       "surfaces": [
         {
           "id": "prusa-satin-pei-sheet:mk52",
@@ -1722,6 +1946,16 @@
     {
       "id": "prusa-mini-plus",
       "name": "Original Prusa MINI+",
+      "brand": {
+        "id": "prusa",
+        "name": "Prusa Research"
+      },
+      "localApi": [
+        "prusalink"
+      ],
+      "motion": null,
+      "enclosure": null,
+      "sizes": 0,
       "surfaces": [
         {
           "id": "darkmoon-g10:prusa-mini",
@@ -1902,8 +2136,38 @@
       "toolChanger": null
     },
     {
+      "id": "prusa-mk4",
+      "name": "Original Prusa MK4",
+      "brand": {
+        "id": "prusa",
+        "name": "Prusa Research"
+      },
+      "localApi": [
+        "prusalink"
+      ],
+      "motion": null,
+      "enclosure": null,
+      "sizes": 0,
+      "surfaces": [],
+      "nozzles": [],
+      "volume": null,
+      "colorway": null,
+      "toolPositions": null,
+      "toolChanger": null
+    },
+    {
       "id": "prusa-mk4s",
       "name": "Original Prusa MK4S",
+      "brand": {
+        "id": "prusa",
+        "name": "Prusa Research"
+      },
+      "localApi": [
+        "prusalink"
+      ],
+      "motion": "bed-y",
+      "enclosure": "optional",
+      "sizes": 0,
       "surfaces": [
         {
           "id": "prusa-pa-nylon-sheet:mk52",
@@ -2086,6 +2350,16 @@
     {
       "id": "prusa-xl-plus",
       "name": "XL+",
+      "brand": {
+        "id": "prusa",
+        "name": "Prusa Research"
+      },
+      "localApi": [
+        "prusalink"
+      ],
+      "motion": "corexy",
+      "enclosure": "optional",
+      "sizes": 0,
       "surfaces": [
         {
           "id": "prusa-pa-nylon-sheet:xl",
@@ -2266,6 +2540,16 @@
     {
       "id": "qidi-q1-pro",
       "name": "Q1 Pro",
+      "brand": {
+        "id": "qidi",
+        "name": "QIDI"
+      },
+      "localApi": [
+        "moonraker"
+      ],
+      "motion": null,
+      "enclosure": null,
+      "sizes": 0,
       "surfaces": [],
       "nozzles": [],
       "volume": {
@@ -2297,6 +2581,16 @@
     {
       "id": "qidi-q2",
       "name": "Q2",
+      "brand": {
+        "id": "qidi",
+        "name": "QIDI"
+      },
+      "localApi": [
+        "moonraker"
+      ],
+      "motion": null,
+      "enclosure": null,
+      "sizes": 0,
       "surfaces": [
         {
           "id": "darkmoon-g10:q2",
@@ -2313,6 +2607,14 @@
     {
       "id": "qidi-q2c",
       "name": "Q2C",
+      "brand": {
+        "id": "qidi",
+        "name": "QIDI"
+      },
+      "localApi": [],
+      "motion": null,
+      "enclosure": null,
+      "sizes": 0,
       "surfaces": [
         {
           "id": "darkmoon-g10:q2",
@@ -2329,6 +2631,14 @@
     {
       "id": "snapmaker-2",
       "name": "Snapmaker 2.0",
+      "brand": {
+        "id": "snapmaker",
+        "name": "Snapmaker"
+      },
+      "localApi": [],
+      "motion": null,
+      "enclosure": null,
+      "sizes": 2,
       "surfaces": [],
       "nozzles": [
         {
@@ -2382,6 +2692,14 @@
     {
       "id": "snapmaker-artisan",
       "name": "Snapmaker Artisan",
+      "brand": {
+        "id": "snapmaker",
+        "name": "Snapmaker"
+      },
+      "localApi": [],
+      "motion": null,
+      "enclosure": "stock",
+      "sizes": 0,
       "surfaces": [
         {
           "id": "snapmaker-artisan-dual-textured-pei-sheet",
@@ -2460,6 +2778,14 @@
     {
       "id": "snapmaker-j1",
       "name": "Snapmaker J1/J1s",
+      "brand": {
+        "id": "snapmaker",
+        "name": "Snapmaker"
+      },
+      "localApi": [],
+      "motion": null,
+      "enclosure": "stock",
+      "sizes": 0,
       "surfaces": [
         {
           "id": "snapmaker-j1-pei-glass-plate",
@@ -2533,6 +2859,16 @@
     {
       "id": "snapmaker-u1",
       "name": "Snapmaker U1",
+      "brand": {
+        "id": "snapmaker",
+        "name": "Snapmaker"
+      },
+      "localApi": [
+        "moonraker"
+      ],
+      "motion": "corexy",
+      "enclosure": "optional",
+      "sizes": 0,
       "surfaces": [
         {
           "id": "darkmoon-g10:u1",
@@ -2651,6 +2987,14 @@
     {
       "id": "sovol-m1d",
       "name": "M1D",
+      "brand": {
+        "id": "sovol",
+        "name": "Sovol"
+      },
+      "localApi": [],
+      "motion": null,
+      "enclosure": null,
+      "sizes": 0,
       "surfaces": [],
       "nozzles": [],
       "volume": null,
@@ -2661,6 +3005,16 @@
     {
       "id": "sovol-sv08",
       "name": "SV08",
+      "brand": {
+        "id": "sovol",
+        "name": "Sovol"
+      },
+      "localApi": [
+        "moonraker"
+      ],
+      "motion": null,
+      "enclosure": null,
+      "sizes": 0,
       "surfaces": [],
       "nozzles": [],
       "volume": {
@@ -2692,6 +3046,16 @@
     {
       "id": "sovol-sv08-max",
       "name": "SV08 Max",
+      "brand": {
+        "id": "sovol",
+        "name": "Sovol"
+      },
+      "localApi": [
+        "moonraker"
+      ],
+      "motion": null,
+      "enclosure": null,
+      "sizes": 0,
       "surfaces": [],
       "nozzles": [],
       "volume": null,
@@ -2702,6 +3066,16 @@
     {
       "id": "voron-0",
       "name": "Voron 0",
+      "brand": {
+        "id": "voron",
+        "name": "Voron Design"
+      },
+      "localApi": [
+        "moonraker"
+      ],
+      "motion": "corexy",
+      "enclosure": "stock",
+      "sizes": 0,
       "surfaces": [],
       "nozzles": [],
       "volume": {
@@ -2733,6 +3107,16 @@
     {
       "id": "voron-2",
       "name": "Voron 2.4",
+      "brand": {
+        "id": "voron",
+        "name": "Voron Design"
+      },
+      "localApi": [
+        "moonraker"
+      ],
+      "motion": "corexy",
+      "enclosure": "stock",
+      "sizes": 3,
       "surfaces": [],
       "nozzles": [],
       "volume": null,
@@ -2743,6 +3127,16 @@
     {
       "id": "voron-legacy",
       "name": "Voron Legacy",
+      "brand": {
+        "id": "voron",
+        "name": "Voron Design"
+      },
+      "localApi": [
+        "moonraker"
+      ],
+      "motion": null,
+      "enclosure": "none",
+      "sizes": 0,
       "surfaces": [],
       "nozzles": [],
       "volume": {
@@ -2774,6 +3168,16 @@
     {
       "id": "voron-switchwire",
       "name": "Voron Switchwire",
+      "brand": {
+        "id": "voron",
+        "name": "Voron Design"
+      },
+      "localApi": [
+        "moonraker"
+      ],
+      "motion": "corexz",
+      "enclosure": null,
+      "sizes": 0,
       "surfaces": [],
       "nozzles": [],
       "volume": null,
@@ -2784,6 +3188,16 @@
     {
       "id": "voron-trident",
       "name": "Voron Trident",
+      "brand": {
+        "id": "voron",
+        "name": "Voron Design"
+      },
+      "localApi": [
+        "moonraker"
+      ],
+      "motion": "corexy",
+      "enclosure": "stock",
+      "sizes": 3,
       "surfaces": [],
       "nozzles": [],
       "volume": null,

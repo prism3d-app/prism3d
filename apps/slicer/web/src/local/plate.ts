@@ -4,12 +4,15 @@ import { type EngineDescription, PlateError, prepareRequest, RecipeError } from 
 import { type Availability, browserPicker } from "../availability/picker";
 import type { EditorPlateId } from "../open/editor-document";
 import { selectionKey } from "../open/editor-plan";
+import type { ProcessProjection } from "../open/editor-process";
 import type { Input, Overrides } from "../open/plate-input";
 import type { PlatePlans, Selection } from "../open/plate-plans";
 import { engineVolume } from "../physical-target/reference-volume";
 import type { ReviewedBindings } from "../settings/intent";
 import { browserReview, localTargets } from "../settings/review";
 import { identify } from "./selection";
+
+type ReviewJob = LocalJob & { readonly projection?: ProcessProjection };
 
 function refused<T extends string>(reason: T) {
   return { status: "refused", reason } as const;
@@ -33,7 +36,7 @@ export async function describeLocal(engine: EngineDescription) {
     return {
       ...identity,
       settings: structuredClone(description.settings),
-      async review(plans: PlatePlans, plate: EditorPlateId, options: LocalJob, bindings?: ReviewedBindings) {
+      async review(plans: PlatePlans, plate: EditorPlateId, options: ReviewJob, bindings?: ReviewedBindings) {
         const entry = candidate(options);
         if (entry.status === "refused") return entry;
         if (bindings && selectionKey(bindings.selection) !== selectionKey(identity.selection))
@@ -157,27 +160,28 @@ async function inspect(
   plans: PlatePlans,
   plate: EditorPlateId,
   candidate: Candidate,
-  options: LocalJob,
+  options: ReviewJob,
   bindings: ReviewedBindings["fields"],
 ) {
   const { access, engine } = candidate;
   const client = checkedClient(candidate, options);
-  const prepared = await plans.inspect(plate, adapter(candidate, client, options.timeoutMs), access);
+  const local = adapter(candidate, client, options.timeoutMs);
+  const prepared = await plans.inspect(plate, local, access, options.projection);
   if (access.aborted) return interrupted(options);
   if (prepared.status === "refused") return client.refusal() ?? prepared;
   const blocked = restriction(candidate, options);
   if (blocked) return blocked;
   const { request, settings, recipe } = prepared.checked;
-  const { current: unchanged } = prepared;
+  const { current: unchanged, selection } = prepared;
   const current = () => unchanged() && !access.aborted && !restriction(candidate, options);
   const context = {
     settings,
     overrides: request.overrides,
     targets: localTargets(request.plate),
-    plateEdits: plans.process(plate)?.plate ?? {},
+    plateEdits: prepared.plateEdits,
     local: engine.features.includes("localSettings"),
   };
-  return { ...browserReview(plate, context, engine.settings, bindings, current), recipe };
+  return { ...browserReview(plate, context, engine.settings, bindings, current), recipe, selection };
 }
 
 function interrupted({ lifetime }: LocalJob) {

@@ -7,14 +7,14 @@ import { ScreenSize } from "../../../../../../shared/web/src/screen-size";
 import { MODEL_EXTENSIONS, TOOLPATH_EXTENSIONS } from "../../open/kinds";
 import { ModelReader } from "../../open/model-reader";
 import type { OpenModel, OpenResult } from "../../open/open-model";
-import { isToolpathRefusal } from "../../toolpath/format";
 import { DraftRecovery } from "./draft-recovery";
 import { failed, openedIdentity, opening, type Recovery, sources, tooNarrow } from "./file-cards";
 import { LibraryChoice } from "./library-choice";
 import { libraryReadOnly } from "./library-read-only";
 import { WarningGate } from "./open-warnings";
 import { PlateEditor } from "./plate-editor";
-import { failedToolpath, openingToolpath } from "./toolpath-cards";
+import type { ProcessCatalog } from "./process-fields";
+import { openingToolpath } from "./toolpath-cards";
 import { ToolpathMount } from "./toolpath-mount";
 import { ToolpathPreview } from "./toolpath-preview";
 import "./page.css";
@@ -26,6 +26,9 @@ type Focus = "first" | "library" | "device" | "review";
 /** The document runtime keeps a ready model and its worker across visits. */
 export class SlicerPage extends LitElement {
   runtime?: BrowserRuntime;
+  constructor(private readonly catalogs: readonly ProcessCatalog[] = []) {
+    super();
+  }
   #reader: ModelReader | undefined;
   #unsubscribe: (() => void) | undefined;
   #focus: Focus | undefined;
@@ -37,7 +40,7 @@ export class SlicerPage extends LitElement {
     () => this.requestUpdate(),
     (model, ready, continued) => {
       if (continued) this.#focus = "review";
-      this.#editor.show(this.#runtime, model, ready);
+      this.#editor.show(this.#runtime, model, ready, this.catalogs);
     },
     () => this.#returnToSource(),
   );
@@ -207,10 +210,7 @@ export class SlicerPage extends LitElement {
       back: this.#back,
       cadHref: this.#runtime.apiBase("cad") ? appHref("/workspace/cad", this.ownerDocument) : undefined,
     };
-    const message =
-      isToolpathRefusal(shown) || model.toolpath
-        ? failedToolpath(shown.status, model.deviceToolpath, actions)
-        : failed(model, shown, actions);
+    const message = failed(model, shown, actions);
     return this.#handoff.selection ? html`${message}${this.#handoff.backLink()}` : message;
   }
 

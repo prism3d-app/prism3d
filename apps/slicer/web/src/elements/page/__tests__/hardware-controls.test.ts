@@ -31,6 +31,7 @@ function fixture(target: PhysicalTargetSelection | null = null) {
           [270, 270],
           [0, 270],
         ]),
+        false,
       ),
       settings,
     );

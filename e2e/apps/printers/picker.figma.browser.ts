@@ -41,7 +41,7 @@ test("Edit printer wraps model details beside the picture and centers a name alo
     ...snapmaker,
     description: "Enclosed printer with four independent toolheads for multi-material prints",
   };
-  const plain = { ...snapmaker, id: "generic", name: "Generic Klipper", description: "" };
+  const plain = { ...snapmaker, id: "generic", brand: null, name: "Generic Klipper", description: "" };
   await workshopApi(page, () => [printer("atlas", "Atlas", { model })], { models: [model, plain] });
   await page.goto("/");
   const atlas = card(page, "Atlas");

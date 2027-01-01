@@ -28,7 +28,8 @@ RUN sh /usr/local/bin/build-dependencies -p prism3d-host --example projects_host
 FROM rust-source AS printer-rust
 COPY --parents --exclude=crates/*/tests --exclude=apps/filament/service/api --exclude=host/service/tests --exclude=apps/*/service/tests --exclude=storage/service/tests --exclude=observations/service/tests --exclude=shared/snapshots/tests \
     crates/prism3d crates/host-db crates/identity crates/ai crates/home-assistant crates/filament apps/filament/service crates/contracts \
-    host/service apps/printers/service apps/production/service apps/automations/service shared/http shared/home-assistant shared/snapshots storage/service observations/service ./
+    host/service apps/printers/service apps/production/service apps/automations/service shared/http shared/home-assistant shared/snapshots storage/service observations/service \
+    shared/web/src/hardware-catalog/data.json ./
 # Use the release build's version in the host as well as in About. Never trust
 # a browser-supplied version, or use the workspace crate version for updates.
 ARG VITE_PRISM3D_VERSION

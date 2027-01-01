@@ -93,6 +93,12 @@ The [Bambu setup and control states](https://www.figma.com/design/ugBMYXIk9L3y9H
 
 Show the monitoring or manual state on the card and in Compact, with a way to open Edit printer. Cameras can reach it through the full card. Keep readings and their details visible, disable unavailable printer actions, and do not treat a manually enabled connection as verified or use it for automatic commands. A separately configured Home Assistant outlet has its own controls and confirmation.
 
+The [model picker](https://www.figma.com/design/ugBMYXIk9L3y9HSLT2YZ9e?node-id=173-2385) lists the
+hardware catalog's printers that answer the chosen connection, under their brands and then by name. Under a
+name it states only what the catalog does: the build volume or the number of sizes, and the toolheads or
+nozzles when there are several. A list of one brand has no heading, and a long one scrolls. Any other
+Moonraker printer comes last.
+
 Each card and the model picker draw the printer by its
 [illustration](https://www.figma.com/design/ugBMYXIk9L3y9HSLT2YZ9e?node-id=162-9367). Body and accent
 colors come from the bundled hardware catalog, with the workshop's own where it states none; an accent

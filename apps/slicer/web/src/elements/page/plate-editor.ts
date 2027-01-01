@@ -16,6 +16,7 @@ import { PlateCommands } from "./plate-commands";
 import { platePartControls } from "./plate-part-controls";
 import { PlateViewport } from "./plate-viewport";
 import { platesFor } from "./plates";
+import type { ProcessCatalog } from "./process-fields";
 import { SaveSliceDialog } from "./save-slice-dialog";
 import { plateLabel, serverPreviewStatus, startSliceButton } from "./server-slice";
 import { slicedPlateTotals, sliceEstimates } from "./slice-estimates";
@@ -65,7 +66,7 @@ export class PlateEditor {
     this.host.removeEventListener("keydown", this.#viewport.cancelDrag, true);
   }
 
-  show(runtime: BrowserRuntime, model: OpenModel, ready: Ready) {
+  show(runtime: BrowserRuntime, model: OpenModel, ready: Ready, catalogs: readonly ProcessCatalog[]) {
     const plates = platesFor(model, ready);
     this.#plates = plates;
     this.#controls = new PlateCommands(this.host, runtime, model, plates.select, () => plates.selected?.id);
@@ -76,6 +77,7 @@ export class PlateEditor {
     this.#parts = platePartControls(this.host, runtime, model, this.update, show, this.#controls.menus);
     this.#source = model.library?.saved ?? (runtime.apiBase("projects") ? model.deviceFile : undefined);
     plates.update = this.update;
+    plates.attachSettings(this.host, runtime, catalogs);
     this.#unsubscribe = model.subscribe(() => {
       plates.sync();
       this.#download.sync();
@@ -105,7 +107,7 @@ export class PlateEditor {
     this.#serverPreview = undefined;
     this.#focus = undefined;
     if (!this.#plates) return;
-    this.#plates.navigator.clear();
+    this.#plates.clearPanels();
     this.#plates.update = undefined;
     this.#plates.server?.detach();
     this.#plates.server = undefined;
@@ -121,7 +123,7 @@ export class PlateEditor {
     const plates = this.#plates;
     const { placement, copying, fill } = this.#parts ?? {};
     if (workspace && plates) {
-      plates.panels.updated(this.host);
+      plates.updated(this.host);
       const { preview, decoration } = plates;
       const draft = copying?.draft ?? fill?.draft;
       this.#viewport.sync(runtime, workspace, preview, this.update, placement, draft, decoration);

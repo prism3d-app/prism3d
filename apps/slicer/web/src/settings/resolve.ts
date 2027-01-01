@@ -2,6 +2,7 @@ import type { EngineChoices } from "../availability/preferences";
 import { resolveLocalGrant } from "../local/jobs";
 import { describeLocal } from "../local/plate";
 import type { EditorPlateId } from "../open/editor-document";
+import type { ProcessProjection } from "../open/editor-process";
 import type { OpenModel } from "../open/open-model";
 import { type Choices, profileVolume } from "../server/choices";
 import type { Profile } from "../server/wire";
@@ -36,23 +37,24 @@ export async function reviewPlateSettings(
   target: BrowserTarget | ServerTarget,
   cancel: AbortSignal,
 ) {
+  if (target.location === "browser") return reviewBrowser(model, plate, target, cancel);
   if (cancel.aborted) return { status: "refused", reason: "cancelled" } as const;
   const revision = model.plans.untilEdited(plate);
   if (!revision) return { status: "refused", reason: "selection" } as const;
-  if (target.location === "server") {
-    const review = await reviewServer(model, plate, target, AbortSignal.any([revision, cancel]));
-    return cancel.aborted ? ({ status: "refused", reason: "cancelled" } as const) : review;
-  }
-  return reviewBrowser(model, plate, target, cancel, revision);
+  const review = await reviewServer(model, plate, target, AbortSignal.any([revision, cancel]));
+  return cancel.aborted ? ({ status: "refused", reason: "cancelled" } as const) : review;
 }
 
-async function reviewBrowser(
+export async function reviewBrowser(
   model: OpenModel,
   plate: EditorPlateId,
   target: BrowserTarget,
   cancel: AbortSignal,
-  revision: AbortSignal,
+  projection?: ProcessProjection,
 ) {
+  if (cancel.aborted) return { status: "refused", reason: "cancelled" } as const;
+  const revision = model.plans.untilEdited(plate);
+  if (!revision) return { status: "refused", reason: "selection" } as const;
   const { choices, bindings } = target;
   if (choices.status !== "ready") return { status: "refused", reason: "unavailable" } as const;
   const resolved = resolveLocalGrant(model, plate, choices);
@@ -70,6 +72,7 @@ async function reviewBrowser(
       availability: choices.availability,
       source: grant.source,
       timeoutMs: grant.timeoutMs,
+      ...(projection && { projection }),
     },
     bindings,
   );

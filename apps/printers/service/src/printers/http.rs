@@ -392,5 +392,5 @@ async fn remove(
 }
 
 async fn printer_models() -> Json<&'static [Model]> {
-    Json(models::MODELS)
+    Json(models::MODELS.as_slice())
 }

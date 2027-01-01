@@ -8,7 +8,9 @@ import {
   deferred,
   enter,
   error,
+  generic,
   local,
+  moonraker,
   mount,
   prusa,
   status,
@@ -74,6 +76,38 @@ test("announces the keyboard option, cancels with Escape and keeps focus on pick
   fireEvent.focusOut(picker, { relatedTarget: view.screen.getByLabelText("Printer name") });
   await view.control.updateComplete;
   expect(view.screen.queryByRole("listbox", { name: "Model" })).toBeNull();
+});
+
+test("models stand under their brands, the other printer set apart, and one brand needs no heading", async () => {
+  const branded = [
+    { ...moonraker, brand: "Qidi", title: "Q1 Pro", name: "Qidi Q1 Pro", id: "q1", description: "" },
+    { ...moonraker, brand: "Snapmaker", title: "Snapmaker U1", id: "snapmaker-u1" },
+    { ...moonraker, brand: "Voron", title: "Voron 0", id: "v0" },
+    { ...generic, brand: null },
+    { ...prusa, brand: "Prusa", title: "XL+" },
+  ];
+  const view = mount({ routes: { "GET /api/printer-models": () => Response.json(branded) } });
+  const field = await view.screen.findByRole("combobox", { name: "Model" });
+  expect(field.textContent?.trim()).toBe("Snapmaker U1");
+  await click(view, "Model", "combobox");
+  const list = view.screen.getByRole("listbox", { name: "Model" });
+  expect(
+    within(list)
+      .getAllByRole("group")
+      .map((group) => [group.firstElementChild?.textContent, within(group).getAllByRole("option").length]),
+  ).toEqual([
+    ["Qidi", 1],
+    ["Snapmaker", 1],
+    ["Voron", 1],
+  ]);
+  expect(within(list).getByRole("option", { name: "Q1 Pro" }).querySelector("small")).toBeNull();
+  expect(list.lastElementChild?.previousElementSibling?.className).toBe("printers-editor-pick-rule");
+  await click(view, "Printer type", "combobox");
+  await click(view, /^Prusa CORE One/, "option");
+  await click(view, "Model", "combobox");
+  const single = view.screen.getByRole("listbox", { name: "Model" });
+  expect(within(single).queryByRole("group")).toBeNull();
+  expect(within(single).getByRole("option", { name: /XL\+/ })).toBeDefined();
 });
 
 test("local types follow catalog order and changing type scopes the models and required key", async () => {

@@ -15,8 +15,7 @@ Open **Setup** on the left in Slicer. When present, **Printer from file** and
 doesn’t connect to a printer or select a slicing profile.
 
 **Print settings** opens below the model in **Standard** at **Global**.
-**Collapse** leaves the profile bar visible. **Full** fills the editor and
-shows the selected profile’s details alongside any recognized file values.
+**Collapse** leaves the profile bar visible. **Full** fills the editor.
 Choose **Return to model** or press **Escape** to restore the previous height.
 Changing height keeps your plate, selection and tool. Selecting parts for a
 move doesn’t switch to editing their print settings.
@@ -27,6 +26,8 @@ choose **Server profile** in **Print settings** and check **Server profile targe
 server profile supplies the print settings, not the presets inside the 3MF.
 If the server can’t use a model feature, it refuses the slice.
 [Browser engine preferences](help:slicer.browser-engines) don’t change that profile.
+Server profiles are fixed. **Full** shows the selected profile and any
+recognized file values for comparison, not as editable overrides.
 
 > [!NOTE]
 > This reference explains settings you may find in profiles and files from
@@ -34,6 +35,32 @@ If the server can’t use a model feature, it refuses the slice.
 > automatically translate its settings. If a warning lists a setting you
 > need, [review the file warnings](help:slicer.open-model#check-the-plates-and-parts)
 > and check the original project in the slicer that created it.
+
+## Edit a supported browser profile
+
+**Review print settings** appears only when the open plate already has a
+browser profile with verified controls. The standard installation doesn’t
+include a browser engine. If the saved engine is unavailable, you can still
+arrange the model. Prism3D keeps your settings and won’t send the plate to
+the server instead.
+
+1. Choose **Review print settings**, then **Global** for plates using this
+   profile, or the plate number for just that plate. Selecting a part doesn’t
+   change the scope.
+2. In **Standard**, choose a group on smaller screens. **Search settings**
+   also finds settings outside Standard. For example, search for *external
+   perimeter width* to find **Outer wall width** in Full. If a setting needs
+   another one enabled first, follow the requirement to that setting.
+3. Choose a value to see its source and limits. **Apply** confirms the change.
+   If the value isn’t valid, correct it or choose **Cancel** to keep the
+   previous value. **Automatic** asks the engine to choose a value. **Reset**
+   removes your change and follows the parent again.
+
+For example, if the profile starts at two wall loops, changing Global to three
+changes every plate that follows it. Set one plate to five and it keeps five
+even when Global changes. Reset **Wall loops** on that plate to follow Global
+again. **Undo** and **Redo** work for both edits and resets. Save an editable
+revision to keep these changes; previously saved G-code won’t change.
 
 ## Five choices to check first
 

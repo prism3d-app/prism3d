@@ -7,7 +7,7 @@ const smooth = "snapmaker-u1-smooth-pei-plate";
 const stainless = "snapmaker-u1-stainless-steel-hot-end-nozzle";
 
 test("the published catalog offers the U1 with verified drop-in options and a separate physical envelope", () => {
-  expect(physicalTargetCatalog.version).toBe("2027.1.0");
+  expect(physicalTargetCatalog.version).toBe("2027.1.1");
   const printer = targetModel(u1);
   expect(targetOption(printer?.surfaces, smooth)).toMatchObject({ id: smooth });
   expect(printer?.nozzles).toEqual(

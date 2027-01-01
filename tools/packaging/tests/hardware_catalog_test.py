@@ -14,7 +14,9 @@ from unittest.mock import patch
 from tools.packaging import hardware_catalog as catalog
 
 SCHEMA = """
-    CREATE TABLE hardware (id TEXT PRIMARY KEY, kind TEXT, brand_id TEXT, name TEXT, discontinued INTEGER);
+    CREATE TABLE hardware (
+        id TEXT PRIMARY KEY, kind TEXT, brand_id TEXT DEFAULT 'maker', name TEXT, discontinued INTEGER
+    );
     CREATE TABLE hardware_values (
         hardware_id TEXT, variant TEXT, field TEXT, item INTEGER, number REAL, number_max REAL,
         unit TEXT, text TEXT, conditions TEXT, PRIMARY KEY(hardware_id, variant, field, item)
@@ -26,6 +28,7 @@ SCHEMA = """
     CREATE TABLE hardware_terms (
         vocabulary TEXT, id TEXT, name TEXT, term TEXT, PRIMARY KEY(vocabulary, id)
     );
+    INSERT INTO hardware_terms VALUES ('brands', 'maker', 'Maker', '{"name":"Maker"}');
 """
 
 
@@ -177,6 +180,23 @@ class ProjectPrinterAppearance(unittest.TestCase):
                 ('model', 'small', 'tools.positions', 0, 1);
         """)
         self.assertEqual(self.appearance(), ({"body": "#222222", "accent": "#333333"}, 5, "toolhead"))
+
+    def test_the_local_api_enclosure_and_sizes_describe_the_model(self) -> None:
+        self.db.executescript("""
+            INSERT INTO hardware_values (hardware_id, variant, field, item, text) VALUES
+                ('model', '', 'local_api', 0, 'moonraker'),
+                ('model', '', 'motion', 0, 'corexy'),
+                ('model', '', 'capabilities.enclosure.availability', 0, 'stock');
+            INSERT INTO hardware_values (hardware_id, variant, field, item, number, unit) VALUES
+                ('model', 'small', 'volume.height', 0, 100, 'mm'),
+                ('model', 'large', 'volume.height', 0, 200, 'mm'),
+                ('model', 'large', 'volume.outline.polygon.x', 0, 0, 'mm');
+        """)
+        (model,) = catalog.project(self.db)
+        self.assertEqual(
+            (model["brand"], model["localApi"], model["motion"], model["enclosure"], model["sizes"]),
+            ({"id": "maker", "name": "Maker"}, ["moonraker"], "corexy", "stock", 2),
+        )
 
     def test_an_unknown_changer_or_fractional_count_is_left_out(self) -> None:
         self.db.executescript("""
@@ -370,6 +390,11 @@ class RegenerateSlicerCatalog(unittest.TestCase):
                     {
                         "id": "one",
                         "name": "One",
+                        "brand": {"id": "maker", "name": "Maker"},
+                        "localApi": [],
+                        "motion": None,
+                        "enclosure": None,
+                        "sizes": 0,
                         "surfaces": [],
                         "nozzles": [],
                         "volume": None,

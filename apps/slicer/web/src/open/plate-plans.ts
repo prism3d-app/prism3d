@@ -4,7 +4,7 @@ import type { ValidationVolume } from "../physical-target/reference-volume";
 import { newId } from "../server/wire";
 import type { EditorDocument, EditorPlateId } from "./editor-document";
 import { emptyOverrides, emptyPlan, type Plan, selectionKey } from "./editor-plan";
-import type { ProcessEdit } from "./editor-process";
+import type { ProcessEdit, ProcessProjection } from "./editor-process";
 import { nativeOverrides } from "./part-plan";
 import {
   type Input,
@@ -126,7 +126,7 @@ export class PlatePlans {
     return this.document.stageProcess(edit);
   }
 
-  #candidate(plate: EditorPlateId, adapter: Adapter<unknown>) {
+  #candidate(plate: EditorPlateId, adapter: Adapter<unknown>, projection?: ProcessProjection) {
     const untilEdited = this.untilEdited(plate);
     if (!untilEdited) return refused("selection");
     const entry = this.document.read(plate);
@@ -134,9 +134,11 @@ export class PlatePlans {
     if (!entry || !plan?.selection || selectionKey(plan.selection) !== selectionKey(adapter.selection))
       return refused("selection");
     if (plan.selection.slots !== plan.edits.materials.length) return refused("material");
-    const explicit = native(plan, plan.selection, entry.sourceNumber, this.document.plainSource);
-    const global = this.document.globalProcess(selectionKey(plan.selection));
-    const overrides = { ...explicit, process: { ...global, ...explicit.process } };
+    const base = projection?.plate === null ? emptyPlan : plan;
+    const explicit = native(base, plan.selection, entry.sourceNumber, this.document.plainSource);
+    const global = projection?.global ?? this.document.globalProcess(selectionKey(plan.selection));
+    const plateEdits = projection?.plate ?? explicit.process;
+    const overrides = { ...explicit, process: { ...global, ...plateEdits } };
     const at = unsupported(overrides, adapter.settings);
     if (at) return { ...refused("settings"), at };
     return {
@@ -144,6 +146,7 @@ export class PlatePlans {
       selection: plan.selection,
       revision: this.document.revisions.slice(plate),
       edits: plan.edits,
+      plateEdits,
       overrides,
       untilEdited,
     };
@@ -176,12 +179,18 @@ export class PlatePlans {
   }
 
   /** Inspect the same snapshot without superseding a running job or a retained result. */
-  async inspect<T>(plate: EditorPlateId, adapter: Adapter<T>, cancel: AbortSignal) {
-    return this.#validate(plate, adapter, "inspect", cancel);
+  async inspect<T>(plate: EditorPlateId, adapter: Adapter<T>, cancel: AbortSignal, projection?: ProcessProjection) {
+    return this.#validate(plate, adapter, "inspect", cancel, projection);
   }
 
-  async #validate<T>(plate: EditorPlateId, adapter: Adapter<T>, use: "inspect" | "slice", cancel?: AbortSignal) {
-    const candidate = this.#candidate(plate, adapter);
+  async #validate<T>(
+    plate: EditorPlateId,
+    adapter: Adapter<T>,
+    use: "inspect" | "slice",
+    cancel?: AbortSignal,
+    projection?: ProcessProjection,
+  ) {
+    const candidate = this.#candidate(plate, adapter, projection);
     if (candidate.status === "refused") return candidate;
     const { selection, revision, edits, overrides, untilEdited } = candidate;
     const request = { limits: adapter.limits, edits, local: Object.keys(overrides.local) };
@@ -199,6 +208,7 @@ export class PlatePlans {
         source: this.#source,
         revision,
         selection: Object.freeze({ ...selection }),
+        plateEdits: structuredClone(candidate.plateEdits),
         checked: result.checked,
         current,
         signal,
