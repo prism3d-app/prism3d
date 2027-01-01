@@ -26,7 +26,7 @@ test("plain inputs refuse settings that do not address a real body or the source
 test("the writer refuses ambiguous bindings and budgets replicated settings before packing", () => {
   const ref = { source: 0, plate: 1, index: 0 };
   const entry = { ref, values: local };
-  const targets = new Map([[partKey(ref), { item: 3, printable: true, leaves: 1 }]]);
+  const targets = new Map([[partKey(ref), { kind: "3mf" as const, item: 3, printable: true, leaves: 1 }]]);
   const plan = (entries: readonly (typeof entry)[]): Plan => ({
     selection,
     edits: { materials: [0], layerHeights: [] },

@@ -205,10 +205,17 @@ export class Plates {
       }
     </div>`;
   }
-  #processSettings(plate: Plate | undefined, readOnly: boolean) {
-    return plate && this.#process ? this.#process.render(plate.number, readOnly) : nothing;
+  #printBar(
+    plate: Plate | undefined,
+    readOnly: boolean,
+    parts: PartControls,
+    download: TemplateResult | typeof nothing,
+  ) {
+    const selection = parts.placement?.summary;
+    const process = plate && this.#process ? this.#process.render(plate.number, readOnly, selection) : nothing;
+    const actions = serverPanel(this.server, plate, download, this.model.plates);
+    return printSettings(this.panels, this.#settings, this.server, selection, actions, process);
   }
-
   render(
     viewport: TemplateResult,
     download: TemplateResult | typeof nothing,
@@ -236,14 +243,7 @@ export class Plates {
         ${showSetup ? setup(this.#settings, this.server, hardware.render(model, controls.readOnly, this.#settings?.bed), !!this.#process?.pinned) : nothing}
         ${this.#noticePanel(parts.fill.notice(plate) ?? parts.arrange.notice(plate, controls.readOnly))}
       </div>
-      ${printSettings(
-        panels,
-        this.#settings,
-        this.server,
-        parts.placement?.summary,
-        serverPanel(this.server, plate, download, model.plates),
-        this.#processSettings(plate, controls.readOnly),
-      )}
+      ${this.#printBar(plate, controls.readOnly, parts, download)}
       </div>
       ${plateStatus(plate, this.ready.format, parts.placement?.lay.status, parts.orient.status, status)}`;
   }

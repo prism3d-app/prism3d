@@ -22,6 +22,7 @@ export function selectionSummary(plate: EditorPlateId | undefined, selected: rea
   const first = selected[0];
   if (!first) return;
   return {
+    part: selected.length === 1 ? first.part : undefined,
     selectionTitle: partName({ name: first.name, index: first.part.index, ref: first.part }),
     selectionCount: selected.length,
     selectionKey: `${plate ?? ""}/${selected.map(({ part }) => partKey(part)).join(",")}`,

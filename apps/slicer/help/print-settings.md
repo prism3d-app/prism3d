@@ -62,6 +62,28 @@ even when Global changes. Reset **Wall loops** on that plate to follow Global
 again. **Undo** and **Redo** work for both edits and resets. Save an editable
 revision to keep these changes; previously saved G-code won’t change.
 
+## Change one part
+
+With a supported browser profile,
+select **one** part on the model or in **Plates & parts**. In **Print settings**
+choose the part’s name next to **Global** and the plate number. Selecting the
+part alone doesn’t start a settings edit. With the keyboard, focus its name
+in the **Edit** row and press **Enter**.
+
+Choose **Wall loops**, check the plate value shown alongside the part’s
+value, then enter a count and choose **Apply**. For example, if one collar
+has four loops and the plate has five, a second collar without its own
+setting prints with five. **Reset** on the first collar removes its exception.
+Both collars now follow the plate, including later changes.
+
+Changing the selection ends part editing. Choose the new part’s name before
+making another part edit. A region with its own setting keeps it when you
+change or reset the whole part. **Undo** and **Redo** work for both actions.
+
+Only settings verified for individual parts appear in this scope. If your
+profile can’t apply them, Prism3D keeps saved overrides rather than applying
+them to the whole plate. Fixed server profiles don’t offer part editing.
+
 ## Five choices to check first
 
 Start with a profile that matches the printer, nozzle and material. You don’t

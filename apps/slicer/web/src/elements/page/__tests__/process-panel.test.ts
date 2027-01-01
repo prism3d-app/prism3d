@@ -59,9 +59,9 @@ const find = (text: string) => fireEvent.input(search(), { target: { value: text
 const enter = (name: string, number: string) =>
   fireEvent.input(screen.getByRole("spinbutton", { name }), { target: { value: number } });
 
-async function mount(entries = fields, enabled = true, settings = rules) {
+async function mount(entries = fields, enabled = true, settings = rules, features: EngineDescription["features"] = []) {
   const model = await twoPlates();
-  const engine: EngineDescription = { ...description, settings };
+  const engine: EngineDescription = { ...description, settings, features };
   const entry = await describeLocal(engine);
   if (entry.status !== "ready") throw new Error(entry.reason);
   const { selection } = entry;
@@ -103,8 +103,118 @@ async function mount(entries = fields, enabled = true, settings = rules) {
   });
   const opener = await screen.findByRole("button", { name: "Review print settings" });
   fireEvent.click(opener);
-  return { page, model, lifetime, runtime };
+  return { page, model, lifetime, runtime, selection };
 }
+
+const localFields = fields.map((field) => (field.key === "walls" ? { ...field, local: true as const } : field));
+
+async function selectFirst(page: SlicerPage) {
+  click("Plates & parts");
+  const row = await screen.findByRole("button", { name: "Select Part 1" });
+  await waitFor(() => expect(row.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(row);
+  await page.updateComplete;
+  expect(row.getAttribute("aria-pressed")).toBe("true");
+}
+
+test("only explicitly choosing the selected part exposes its local controls, even after changing height", async () => {
+  const { model, page } = await mount(localFields, true, rules, ["localSettings"]);
+  await value("Wall loops", "2");
+  click("Plate 1");
+  await page.updateComplete;
+  await selectFirst(page);
+  const edit = "Edit part: Part 1";
+  expect(button("Plate 1").getAttribute("aria-pressed")).toBe("true");
+  expect(button(edit).getAttribute("aria-pressed")).toBe("false");
+  click(edit);
+  await page.updateComplete;
+  expect(button(edit).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.queryByRole("button", { name: "Support mode" })).toBeNull();
+  click("Full");
+  await page.updateComplete;
+  expect(screen.queryByRole("button", { name: "Outer wall width" })).toBeNull();
+  find("Perimeters");
+  await page.updateComplete;
+  click("Wall loops");
+  await page.updateComplete;
+  expect(document.activeElement).toBe(button("Wall loops"));
+  const stamp = model.editStamp;
+  click("Wall loops");
+  enter("Wall loops", "0");
+  click("Apply");
+  expect(screen.getByRole("spinbutton", { name: "Wall loops" }).getAttribute("aria-invalid")).toBe("true");
+  enter("Wall loops", "3");
+  click("Cancel");
+  expect(model.editStamp).toBe(stamp);
+  click("Return to model");
+  await page.updateComplete;
+  expect(button(edit).getAttribute("aria-pressed")).toBe("true");
+  const switcher = screen.getByRole("combobox", { name: "Active plate" });
+  fireEvent.change(switcher, { target: { selectedIndex: 1 } });
+  await page.updateComplete;
+  await screen.findByRole("button", { name: "Plate 2" });
+  await value("Wall loops", "2");
+  expect(screen.queryByRole("button", { name: edit })).toBeNull();
+  expect(button("Plate 2").getAttribute("aria-pressed")).toBe("true");
+});
+
+test("a part override follows its own history, separate from the plate and a region with the same key", async () => {
+  const { model, page, selection } = await mount(localFields, true, rules, ["localSettings"]);
+  await value("Wall loops", "2");
+  const region = { "i0.p0.f0": { walls: 4 } };
+  model.plans.configure("plate1", selection, {
+    distributionId: "one",
+    machine: {},
+    filaments: [{}],
+    process: { walls: 3 },
+    local: region,
+  });
+  await page.updateComplete;
+  await value("Wall loops", "2");
+  await selectFirst(page);
+  click("Edit part: Part 1");
+  await value("Wall loops", "3");
+  click("Wall loops");
+  enter("Wall loops", "2");
+  click("Apply");
+  await value("Wall loops", "2");
+  const local = () => model.plans.read("plate1")?.overrides?.local;
+  expect(local()).toEqual({ ...region, i0: { walls: 2 } });
+  expect(model.plans.process("plate1")?.plate).toEqual({ walls: 3 });
+  expect(model.plans.read("plate2")?.overrides?.local).toEqual({});
+  const row = button("Wall loops").closest(".slicer-page-process-row");
+  expect(row?.querySelector("[data-region-override] [data-inherited]")?.textContent).toBe("Plate: 3");
+  click("Reset Wall loops");
+  await value("Wall loops", "3");
+  expect(local()).toEqual(region);
+  click("Undo");
+  await value("Wall loops", "2");
+  expect(local()).toEqual({ ...region, i0: { walls: 2 } });
+  click("Undo");
+  await value("Wall loops", "3");
+  expect(local()).toEqual(region);
+  click("Redo");
+  await value("Wall loops", "2");
+});
+
+test("a selected part cannot widen a disabled feature into a plate edit", async () => {
+  const { page, model } = await mount(localFields);
+  await value("Wall loops", "2");
+  const stamp = model.editStamp;
+  await selectFirst(page);
+  expect(page.querySelector('[data-part-settings-unavailable="localSettings"]')?.getAttribute("role")).toBe("status");
+  expect(screen.queryByRole("button", { name: "Edit part: Part 1" })).toBeNull();
+  expect(button("Global").getAttribute("aria-pressed")).toBe("true");
+  expect(model.editStamp).toBe(stamp);
+});
+
+test("a local-capable engine still needs a reviewed binding for this target", async () => {
+  const { page } = await mount(fields, true, rules, ["localSettings"]);
+  await value("Wall loops", "2");
+  await selectFirst(page);
+  expect(page.querySelector('[data-part-settings-unavailable="unsupported"]')?.getAttribute("role")).toBe("status");
+  expect(page.querySelector('[data-scope="part"]')).toBeNull();
+});
 
 test("fifteen reviewed shortcuts appear in five groups regardless of the native key or declaration order", async () => {
   const meanings = [

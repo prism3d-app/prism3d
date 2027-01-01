@@ -6,7 +6,7 @@ import { localJobsFor } from "../../../local/jobs";
 import { describeLocal } from "../../../local/plate";
 import { selectionKey } from "../../../open/editor-plan";
 import { ModelReader } from "../../../open/model-reader";
-import type { ReviewedBindings } from "../../../settings/intent";
+import type { ReviewedBindings, Site } from "../../../settings/intent";
 import { reviewPlateSettings } from "../../../settings/resolve";
 
 // Only the synthetic box worker is qualified in this isolated host. No package
@@ -18,8 +18,9 @@ const engine: EngineDescription = {
     build: { ...description.selection.build, packageId: "fixture.box-walls" },
     format: "gcode",
   },
+  features: ["localSettings"],
   maxInputBytes: 12 * 36,
-  maxOutputBytes: 1024,
+  maxOutputBytes: 2048,
   settings: [
     { scope: "process", key: "walls", type: "number", min: 1, max: 6, unit: "count" },
     { scope: "process", key: "outer_wall_line_width", type: "number", min: 0, max: 1, unit: "mm", default: 0 },
@@ -39,7 +40,7 @@ async function host(options: Pick<RuntimeOptions, "placeElement">) {
   const bindings: ReviewedBindings = {
     selection,
     fields: [
-      { scope: "process", key: "walls", meaning: "wall-loops", role: "shell", unit: "count" },
+      { scope: "process", key: "walls", meaning: "wall-loops", role: "shell", unit: "count", local: true },
       {
         scope: "process",
         key: "outer_wall_line_width",
@@ -85,15 +86,25 @@ async function host(options: Pick<RuntimeOptions, "placeElement">) {
   return { runtime, bindings, lifetime, entry };
 }
 
-export async function openPrintModel(name: string, file: Blob, options: Pick<RuntimeOptions, "placeElement"> = {}) {
+export async function openPrintModel(
+  name: string,
+  file: Blob,
+  { restore, ...options }: Pick<RuntimeOptions, "placeElement"> & { readonly restore?: boolean } = {},
+) {
   const { runtime, bindings, lifetime, entry } = await host(options);
   const reader = ModelReader.forRuntime(runtime);
   const model = reader.open(name, file);
   const opened = await model.opened;
   const plate = model.plates[0]?.id;
-  if (opened?.status !== "ready" || !plate || !model.plans.select(plate, bindings.selection)) {
+  if (opened?.status !== "ready" || !plate) {
     reader.cancel();
-    throw new Error(`Cannot select fixture engine: ${opened?.status}`);
+    throw new Error(`Cannot open fixture: ${opened?.status}`);
+  }
+  if (!restore) model.plans.select(plate, bindings.selection);
+  const selected = model.plans.read(plate)?.selection;
+  if (!selected || selectionKey(selected) !== selectionKey(bindings.selection)) {
+    reader.cancel();
+    throw new Error("Missing fixture engine selection");
   }
   const jobs = localJobsFor(model);
   const initial = model.editStamp;
@@ -110,17 +121,28 @@ export async function openPrintModel(name: string, file: Blob, options: Pick<Run
     ready: () => choices.status,
     unchanged: () => initial === model.editStamp,
     state: () => jobs.state(plate),
-    async slice() {
+    async save() {
+      const written = await model.writeEditable();
+      if (written.status !== "ready") throw new Error(JSON.stringify(written));
+      return written.file;
+    },
+    async slice(occurrences: readonly string[] = []) {
       const source = { location: "browser" as const, choices, bindings };
       const review = await reviewPlateSettings(model, plate, source, lifetime.signal);
       if (review.status !== "ready" || review.location !== "browser") throw new Error(JSON.stringify(review));
-      const walls = review.resolve({ site: { scope: "process" }, field: { meaning: "wall-loops", role: "shell" } });
-      if (walls.status !== "ready") throw new Error(walls.reason);
+      const walls = (site: Site) => {
+        const answer = review.resolve({ site, field: { meaning: "wall-loops", role: "shell" } });
+        if (answer.status !== "ready") throw new Error(answer.reason);
+        return answer.effective;
+      };
+      const effective = walls({ scope: "process" });
+      const local = occurrences.map((id) => walls({ scope: "local", id }));
       await jobs.start(plate, choices);
       const slice = jobs.completed(plate);
       if (!slice) throw new Error(JSON.stringify(jobs.state(plate)));
       return {
-        effective: walls.effective,
+        effective,
+        local,
         reviewed: review.recipe,
         result: slice.result,
         bytes: Array.from(new Uint8Array(await slice.file.arrayBuffer())),

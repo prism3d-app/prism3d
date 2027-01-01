@@ -2,12 +2,12 @@ import { html, nothing } from "lit";
 import type { Setting as Scalar } from "../../import/settings";
 import type { IntentValue } from "../../settings/intent";
 import { PartDialog } from "./part-dialog-host";
-import { formatValue, type ProcessField, type Review, resolveField, type Scope, unitSuffix } from "./process-fields";
+import { formatValue, type ProcessField, unitSuffix } from "./process-fields";
+import { inherited, type ProcessTarget } from "./process-scope";
 
 interface Edit {
   readonly item: ProcessField;
-  readonly review: Review;
-  readonly scope: Scope;
+  readonly target: ProcessTarget;
   readonly source: string;
   readonly effective: IntentValue | undefined;
 }
@@ -54,12 +54,10 @@ function read(form: HTMLFormElement, item: ProcessField) {
 }
 
 function origin(edit: Edit) {
-  const { review, scope, item, source, effective } = edit;
-  const global = resolveField(review, "global", item);
-  const parent =
-    scope === "plate" && global.status === "ready" ? ` · Global: ${formatValue(global.effective?.value)}` : "";
-  const from = source === "profile" ? "Profile" : source === "global" ? "Global" : "Plate";
-  return `${from}: ${formatValue(effective)}${parent}`;
+  const { target, item, source, effective } = edit;
+  const parent = inherited(target, item);
+  const from = source === "object" ? "part" : source;
+  return `${from}: ${formatValue(effective)}${parent ? ` · ${parent}` : ""}`;
 }
 
 export class ProcessDialog {
@@ -80,7 +78,7 @@ export class ProcessDialog {
   }
 
   open(edit: Edit, event: Event) {
-    const { item, effective, scope } = edit;
+    const { item, effective, target } = edit;
     const {
       label,
       field: { binding },
@@ -100,7 +98,13 @@ export class ProcessDialog {
         if (event.currentTarget instanceof HTMLFormElement) void this.#save(event.currentTarget, edit);
       }}>
       <h2 class="slicer-page-subtitle">${label}</h2>
-      <p class="slicer-page-caption">Editing ${scope === "global" ? "Global" : "this plate"} · ${origin(edit)}</p>
+      <p class="slicer-page-caption">Editing <bdi>${target.title}</bdi> · ${origin(edit)}</p>
+      ${
+        target.scope === "part"
+          ? html`<p>Only this part changes. Other parts keep their settings.
+        ${target.hasRegionOverride?.(item.field.rule.key) ? "Regions with their own values keep them." : nothing}</p>`
+          : nothing
+      }
       <p>${hint(item)}</p>
       ${
         binding?.automatic === undefined
@@ -127,7 +131,7 @@ export class ProcessDialog {
     if (value === undefined) return this.#error(form, "Enter a valid value in the range shown.");
     this.#pending = true;
     form.inert = true;
-    const result = await edit.review.change(edit.scope, edit.item.field.rule.key, value).catch(() => undefined);
+    const result = await edit.target.change(edit.item.field.rule.key, value).catch(() => undefined);
     if (!form.isConnected) return;
     this.#pending = false;
     form.inert = false;

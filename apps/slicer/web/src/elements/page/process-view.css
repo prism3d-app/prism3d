@@ -13,6 +13,20 @@ slicer-page .slicer-page-group[aria-pressed="true"] {
   font: var(--type-body-strong);
 }
 
+slicer-page .slicer-page-scope-title {
+  display: inline-block;
+  vertical-align: bottom;
+  max-width: 16ch;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* Leave room for the inherited value and Reset in short Standard layouts. */
+slicer-page .slicer-page-editor:has(.slicer-page-settings-browser:not([data-full]) [data-local]) {
+  grid-template-rows: auto minmax(0, 1fr) fit-content(42%);
+}
+
 slicer-page .slicer-page-search-field {
   margin-inline-start: auto;
   width: min(13rem, 100%);
@@ -104,6 +118,19 @@ slicer-page .slicer-page-process-source {
   color: var(--muted);
 }
 
+slicer-page .slicer-page-process-row[data-local] {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+slicer-page .slicer-page-process-label[data-local] {
+  min-width: 5rem;
+}
+
+slicer-page .slicer-page-process-source[data-local] {
+  flex-basis: 100%;
+}
+
 slicer-page .slicer-page-process-value,
 slicer-page .slicer-page-dependency {
   min-height: var(--space-32);
@@ -115,6 +142,10 @@ slicer-page .slicer-page-dependency {
   font: var(--type-body);
   color: var(--ink);
   overflow-wrap: anywhere;
+}
+
+slicer-page .slicer-page-process-value[data-local] {
+  width: min(6rem, 36%);
 }
 
 slicer-page .slicer-page-dependency {

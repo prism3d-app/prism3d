@@ -5,7 +5,7 @@ import { accepts } from "../settings/intent";
 import type { EditorPlateId, Plate } from "./editor-document";
 import type { EditorState } from "./editor-history";
 import { emptyOverrides, type Plan, selectionKey } from "./editor-plan";
-import type { BoundOverrides } from "./part-plan";
+import { type BoundOverrides, type ProcessPart, sameAddress } from "./part-plan";
 import { CONTROL_BYTES, type Overrides } from "./plate-input";
 
 type Values = Overrides["process"];
@@ -14,16 +14,19 @@ type Values = Overrides["process"];
 export interface ProcessProjection {
   readonly global: Values;
   readonly plate: Values | null;
+  readonly local?: BoundOverrides["local"];
 }
 
-export interface ProcessEdit {
+export type ProcessScope =
+  { readonly scope: "global" | "plate" } | { readonly scope: "part"; readonly part: ProcessPart };
+
+export type ProcessEdit = ProcessScope & {
   readonly plate: EditorPlateId;
   readonly target: { readonly selection: BrowserSelection; readonly settings: readonly Setting[] };
-  readonly scope: "global" | "plate";
   readonly key: string;
   /** Reset is distinct from false, zero, or explicitly entering the inherited value. */
   readonly value: Values[string] | null;
-}
+};
 
 // Check the field being edited, not profile resolution. The SDK still validates the complete recipe.
 function validEdit({ target, key, value }: ProcessEdit) {
@@ -70,21 +73,45 @@ function empty({ process, machine, filaments, local }: BoundOverrides) {
   );
 }
 
+function changedProfile(profile: BoundOverrides, edit: ProcessEdit): BoundOverrides | undefined {
+  if (edit.scope === "part") return changedPart(profile, edit);
+  const process = changed(profile.process, edit);
+  return process && { ...profile, process };
+}
+
+function changedPart(profile: BoundOverrides, edit: Extract<ProcessEdit, { scope: "part" }>) {
+  const entries = profile.local.filter((entry) => sameAddress(entry, edit.part));
+  if (entries.length > 1) return;
+  const [previous] = entries;
+  const values = changed(previous?.values ?? {}, edit);
+  if (!values) return;
+  if (!previous) {
+    const { ref, volume } = edit.part;
+    return { ...profile, local: [...profile.local, { ref, ...(volume && { volume }), values }] };
+  }
+  const local = Object.keys(values).length
+    ? profile.local.map((entry) => (entry === previous ? { ...entry, values } : entry))
+    : profile.local.filter((entry) => entry !== previous);
+  return { ...profile, local };
+}
+
 function changePlate(state: EditorState, plate: Plate, plan: Plan, id: string, edit: ProcessEdit) {
   const profile = plan.settings.get(id) ?? emptyOverrides(edit.target.selection);
-  const process = changed(profile.process, edit);
-  if (!process) return;
-  const next = { ...profile, process };
-  if (JSON.stringify(next).length > CONTROL_BYTES) return;
+  const next = changedProfile(profile, edit);
+  if (!next || JSON.stringify(next).length > CONTROL_BYTES) return;
   const settings = new Map(plan.settings);
   if (empty(next)) settings.delete(id);
   else settings.set(id, next);
   const plates = state.plates.map((item) => (item === plate ? { ...plate, plan: { ...plan, settings } } : item));
   // Explicitly matching Global changes future inheritance, not the current SDK override map.
-  const projection: ProcessProjection = { global: state.globalProcess[id] ?? {}, plate: process };
+  const projection: ProcessProjection = {
+    global: state.globalProcess[id] ?? {},
+    plate: next.process,
+    ...(edit.scope === "part" && { local: next.local }),
+  };
   const inherited = explicit(projection.global, edit.key);
   const before = explicit(profile.process, edit.key) ?? inherited;
-  const affected = before === (edit.value ?? inherited) ? [] : [plate.id];
+  const affected = edit.scope === "part" || before !== (edit.value ?? inherited) ? [plate.id] : [];
   return { after: { ...state, plates }, affected, projection };
 }
 

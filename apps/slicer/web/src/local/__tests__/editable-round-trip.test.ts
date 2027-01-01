@@ -9,6 +9,7 @@ import type { EditorPlateId } from "../../open/editor-document";
 import { ModelReader } from "../../open/model-reader";
 import type { OpenModel } from "../../open/open-model";
 import { partKey } from "../../open/part-placements";
+import { reviewProcess } from "../../settings/process";
 import { localJobsFor } from "../jobs";
 import { describeLocal } from "../plate";
 import { registry, restoreRegistry } from "./bun-registry";
@@ -373,6 +374,50 @@ test("stored Global changes cannot extend the SDK's allowlist or bypass profile 
     expect(reopened.plans.stageProcess({ ...edit, key: "walls", value: null })?.()).toBe(true);
     await complete(reopened, choices, "plate1");
     expect(requests.pop()).toMatchObject({ settings: { process: { walls: 2 } } });
+  } finally {
+    reader.cancel();
+  }
+});
+
+test("an occurrence edit changes only its plate's SDK input and preserves the region and inactive plan on reopen", async () => {
+  const { reader, model, choices, a, b, requests } = await host();
+  const fields = [
+    { scope: "process", key: "walls", unit: "count", meaning: "wall-loops", role: "shell", local: true },
+  ] as const;
+  try {
+    await model.opened;
+    const { plans } = model;
+    plans.select("plate2", b);
+    plans.configure("plate2", b, beta);
+    for (const plate of ["plate1", "plate2"] as const) {
+      plans.select(plate, a);
+      plans.edit(plate, edits);
+    }
+    plans.configure("plate2", a, alpha);
+    const other = await complete(model, choices, "plate1");
+    const before = await complete(model, choices, "plate2");
+    const ref = (await model.items("plate2", 0))?.[0]?.ref;
+    const review = await reviewProcess(model, "plate2", choices, model.signal, { selection: a, fields });
+    if (!ref || review.status !== "ready") throw new Error("Missing reviewed occurrence");
+    const part = review.part(ref);
+    if (part.status !== "ready") throw new Error(part.reason);
+    expect(await part.change("walls", 9)).toMatchObject({ reason: "invalid" });
+    expect([other.current(), before.current()]).toEqual([true, true]);
+    expect(await part.change("walls", 5)).toEqual({ status: "changed" });
+    expect([other.current(), before.current()]).toEqual([true, false]);
+    const after = await complete(model, choices, "plate2");
+    const { distributionId, ...settings } = alpha;
+    const expected = { ...settings, local: { i1: { walls: 5 }, "i1.p1.f0": { walls: 4 } } };
+    expect(after.result.recipe.selection.distribution.id).toBe(distributionId);
+    expect(after.result.recipe.settingsSha256).not.toBe(before.result.recipe.settingsSha256);
+    expect(after.result.recipe.plateSha256).toBe(before.result.recipe.plateSha256);
+    expect(requests.at(-1)).toMatchObject({ settings: expected });
+    const reopened = await writeAndReopen(reader, model);
+    const restored = await complete(reopened, choices, "plate2");
+    expect(restored.result.recipe).toEqual(after.result.recipe);
+    expect(requests.at(-1)).toMatchObject({ settings: expected });
+    reopened.plans.select("plate2", b);
+    expect(reopened.plans.read("plate2")?.overrides).toEqual(beta);
   } finally {
     reader.cancel();
   }

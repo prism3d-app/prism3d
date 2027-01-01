@@ -1,7 +1,8 @@
 import { html, nothing } from "lit";
 import type { Panels } from "./panels";
 import { ProcessDialog } from "./process-dialog";
-import { formatValue, type ProcessField, type Review, resolveField, type Scope, searchFields } from "./process-fields";
+import { formatValue, type ProcessField, type Review, resolveField, searchFields } from "./process-fields";
+import { inherited, ownsValue, ProcessScope, type ProcessTarget, partNotice, type Selection } from "./process-scope";
 import "./process-view.css";
 
 interface Content {
@@ -9,11 +10,35 @@ interface Content {
   readonly fields: readonly ProcessField[];
   readonly readOnly: boolean;
   readonly number: number;
+  readonly selection: Selection;
+}
+
+interface Active {
+  readonly target: ProcessTarget;
+  readonly readOnly: boolean;
+  readonly review: Review;
+}
+
+function sourceNote(target: ProcessTarget, item: ProcessField, source: string, id: string) {
+  if (target.scope !== "part") {
+    if (source === "profile") return nothing;
+    return html`<small class="slicer-page-process-source" id=${id}>${source === "global" ? "Global" : "Plate"}</small>`;
+  }
+  const region = target.hasRegionOverride?.(item.field.rule.key);
+  return html`<small class="slicer-page-process-source" data-local id=${id} ?data-region-override=${region}>
+    ${ownsValue(target, source) ? "Part override · " : "Follows "}<span data-inherited>${inherited(target, item)}</span>
+    ${region ? " · Region overrides still apply" : nothing}
+  </small>`;
+}
+
+function explanation(scope: ProcessTarget["scope"]) {
+  if (scope === "part") return "Only this part · Reset follows the plate";
+  return scope === "global" ? "Global keeps plate exceptions" : "Inherits Global unless changed";
 }
 
 export class ProcessView {
   readonly #dialog: ProcessDialog;
-  #scope: Scope = "global";
+  readonly scope = new ProcessScope();
   #query = "";
   #group = "";
   #focus: string | undefined;
@@ -50,13 +75,20 @@ export class ProcessView {
     this.update();
   }
 
-  #scopeButton(scope: Scope, text: string, count: number) {
-    return html`<button type="button" class="chip slicer-page-group" aria-label=${text} aria-pressed=${scope === this.#scope}
+  #scopeButton(target: ProcessTarget, active: ProcessTarget, selection: Selection) {
+    const { scope, title, fields, values } = target;
+    const count = fields.filter((item) => {
+      const result = resolveField(values, item);
+      return result.status === "ready" && ownsValue(target, result.effective?.source);
+    }).length;
+    const label = scope === "part" ? `Edit part: ${title}` : title;
+    return html`<button type="button" class="chip slicer-page-group" aria-label=${label} aria-pressed=${target === active}
+      title=${label} data-scope=${scope}
       @click=${() => {
         this.#error = "";
-        this.#scope = scope;
+        this.scope.select(scope, selection);
         this.update();
-      }}>${text}${count ? ` · ${count}` : ""}</button>`;
+      }}><bdi class="slicer-page-scope-title">${title}</bdi>${count ? ` · ${count}` : ""}</button>`;
   }
 
   #search() {
@@ -81,12 +113,12 @@ export class ProcessView {
       ${this.#query ? html`<button type="button" class="chip" @click=${clear}>Clear search</button>` : nothing}`;
   }
 
-  #results({ fields, review }: Content) {
-    const matches = searchFields(fields, this.#query);
+  #results({ target }: Active) {
+    const matches = searchFields(target.fields, this.#query);
     if (!matches.length)
       return html`<p role="status" data-no-settings>No settings found. Try another name or clear search.</p>`;
     return html`<div class="slicer-page-matches" ?data-full=${this.panels.height === "full"}>${matches.map((item) => {
-      const state = resolveField(review, this.#scope, item);
+      const state = resolveField(target.values, item);
       return html`<button type="button" aria-label=${item.label} class="slicer-page-menu-row"
         @click=${() => this.#reveal(item)}>${item.label}
         <span class="slicer-page-caption">${item.group}${item.shortcut ? "" : " · Full"}${state.status === "refused" ? " · Unavailable" : ""}</span>
@@ -108,38 +140,42 @@ export class ProcessView {
     </div>`;
   }
 
-  #row(item: ProcessField, content: Content) {
-    const { review, fields, readOnly } = content;
-    const scope = this.#scope;
-    const answer = resolveField(review, scope, item);
+  async #reset({ review, target }: Active, key: string) {
+    this.#focus = key;
+    const changed = await target.change(key, null).catch(() => undefined);
+    if (changed?.status !== "changed" && review.current()) {
+      this.#error = "Couldn’t reset this setting. Check dependent values and try again.";
+      this.update();
+    }
+  }
+
+  #row(item: ProcessField, content: Active) {
+    const { target, readOnly } = content;
+    const { fields } = target;
+    const answer = resolveField(target.values, item);
     if (answer.status === "refused") return this.#blocked(item, fields);
     const key = item.field.rule.key;
     const source = answer.effective?.source ?? "profile";
     const effective = answer.effective?.value;
-    const own = source === scope;
-    const reset = async () => {
-      this.#focus = key;
-      const changed = await review.change(scope, key, null).catch(() => undefined);
-      if (changed?.status !== "changed" && review.current()) {
-        this.#error = "Couldn’t reset this setting. Check dependent values and try again.";
-        this.update();
-      }
-    };
+    const own = ownsValue(target, source);
     const valueId = `process-value-${fields.indexOf(item)}`;
-    return html`<div class="slicer-page-process-row">
-      <span class="slicer-page-process-label">${item.label}${source !== "profile" ? html`<small class="slicer-page-process-source">${source === "global" ? "Global" : "Plate"}</small>` : nothing}</span>
-      <button type="button" class="slicer-page-process-value" data-process-field=${key} aria-label=${item.label}
-        aria-describedby=${valueId} title=${item.help ?? item.label} aria-haspopup="dialog" ?disabled=${readOnly}
+    const detail = sourceNote(target, item, source, `${valueId}-source`);
+    const local = target.scope === "part";
+    return html`<div class="slicer-page-process-row" ?data-local=${local}>
+      <span class="slicer-page-process-label" ?data-local=${local}>${item.label}${local ? nothing : detail}</span>
+      <button type="button" class="slicer-page-process-value" ?data-local=${local} data-process-field=${key} aria-label=${item.label}
+        aria-describedby=${detail === nothing ? valueId : `${valueId} ${valueId}-source`} title=${item.help ?? item.label} aria-haspopup="dialog" ?disabled=${readOnly}
         @click=${(event: Event) => {
           this.#focus = key;
-          this.#dialog.open({ item, review, scope, source, effective }, event);
+          this.#dialog.open({ item, target, source, effective }, event);
         }}><span id=${valueId}>${formatValue(effective)}</span></button>
-      ${own && !readOnly ? html`<button type="button" class="chip" aria-label=${`Reset ${item.label}`} @click=${reset}>Reset</button>` : nothing}
+      ${own && !readOnly ? html`<button type="button" class="chip" aria-label=${`Reset ${item.label}`} @click=${() => this.#reset(content, key)}>Reset</button>` : nothing}
+      ${local ? detail : nothing}
     </div>`;
   }
 
-  #groups(content: Content, full: boolean) {
-    const fields = content.fields.filter(({ shortcut }) => shortcut || full);
+  #groups(content: Active, full: boolean) {
+    const fields = content.target.fields.filter(({ shortcut }) => shortcut || full);
     const groups = [...new Set(fields.map(({ group }) => group))];
     if (!groups.length) return html`<p class="slicer-page-caption">Open Full to see available settings.</p>`;
     const selected = groups.includes(this.#group) ? this.#group : groups[0];
@@ -162,24 +198,23 @@ export class ProcessView {
   }
 
   render(content: Content) {
-    const { review, fields, number } = content;
+    const { review, fields, number, selection, readOnly } = content;
     const full = this.panels.height === "full";
-    const count = (scope: Scope) =>
-      fields.filter((field) => {
-        const result = resolveField(review, scope, field);
-        return result.status === "ready" && result.effective?.source === scope;
-      }).length;
+    const { global, plate, part, active, notice } = this.scope.targets(review, fields, number, selection);
+    const shown = { target: active, review, readOnly };
     return html`<div class="slicer-page-scope-bar">
       <span class="slicer-page-caption">Edit</span>
-      ${this.#scopeButton("global", "Global", count("global"))}
-      ${this.#scopeButton("plate", `Plate ${number}`, count("plate"))}
-      <span class="slicer-page-caption">${this.#scope === "global" ? "Global keeps plate exceptions" : "Inherits Global unless changed"}</span>
+      ${this.#scopeButton(global, active, selection)}
+      ${this.#scopeButton(plate, active, selection)}
+      ${part ? this.#scopeButton(part, active, selection) : nothing}
+      <span class="slicer-page-caption">${explanation(active.scope)}</span>
       ${full ? nothing : this.#search()}
     </div>
+    ${notice ? html`<p class="slicer-page-caption" role="status" data-part-settings-unavailable=${notice}>${partNotice(notice)}</p>` : nothing}
     ${this.#error ? html`<p role="alert">${this.#error}</p>` : nothing}
     <div class="slicer-page-settings-browser" ?data-full=${full}>
       ${full ? html`<div class="slicer-page-search">${this.#search()}</div>` : nothing}
-      ${this.#query ? this.#results(content) : this.#groups(content, full)}
+      ${this.#query ? this.#results(shown) : this.#groups(shown, full)}
     </div>`;
   }
 }

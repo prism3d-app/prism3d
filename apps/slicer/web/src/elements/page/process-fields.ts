@@ -2,7 +2,6 @@ import type { Binding, Field, IntentValue, ReviewedBindings } from "../../settin
 import type { reviewProcess } from "../../settings/process";
 
 export type Review = Extract<Awaited<ReturnType<typeof reviewProcess>>, { status: "ready" }>;
-export type Scope = "global" | "plate";
 
 interface Presentation {
   readonly label: string;
@@ -91,8 +90,8 @@ export function searchFields(fields: readonly ProcessField[], query: string) {
   });
 }
 
-export function resolveField(review: Review, scope: Scope, { field }: ProcessField) {
-  return review[scope].resolve({ site: { scope: "process" }, field: { native: field.rule.key } });
+export function resolveField(target: Review["plate"], { field }: ProcessField) {
+  return target.resolve({ site: { scope: "process" }, field: { native: field.rule.key } });
 }
 
 export function formatValue(value: IntentValue | undefined) {
