@@ -93,13 +93,8 @@ async fn scoped_read_keeps_distinct_evidence_after_a_spool_swap_and_catalog_refr
 
     let (grant, access) = bind_wear_reader();
     let port = WearPort::new(db.clone(), access);
-    let (foreign, _) = bind_wear_reader();
     let job = first.job_id;
     let machine = first.machine_id;
-    assert_eq!(
-        port.evidence(&foreign, machine, job).await,
-        Err(ReadError::Forbidden)
-    );
     assert!(
         port.evidence(&grant, Uuid::new_v4().into(), job)
             .await
@@ -152,6 +147,23 @@ async fn scoped_read_keeps_distinct_evidence_after_a_spool_swap_and_catalog_refr
     assert_ne!(revised[0].revision, original[0].revision);
     assert_eq!(revised[0].material, original[0].material);
     assert_eq!(revised[1], original[1]);
+}
+
+#[tokio::test]
+async fn the_read_refuses_the_wrong_binding_before_consulting_a_fenced_owner() {
+    let fixture = Fixture::new().await;
+    let db = &fixture.db.pool;
+    let (grant, access) = bind_wear_reader();
+    let (foreign, _) = bind_wear_reader();
+    let port = WearPort::new(db.clone(), access);
+    let usage = Subject::new().print(1, at(2), 76.0);
+    let (machine, job) = (usage.machine_id, usage.job_id);
+    assert!(
+        port.evidence(&grant, machine, job)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     fence_divergent_restore(db).await.unwrap();
     assert_eq!(
         port.evidence(&foreign, machine, job).await,
