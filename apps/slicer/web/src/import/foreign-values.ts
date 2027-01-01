@@ -90,22 +90,31 @@ const MAX_CELLS = 256;
 const MAX_CELL_LENGTH = 32;
 const decimal = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
+function amount(cell: Setting) {
+  const value = typeof cell === "string" && decimal.test(cell.trim()) ? Number(cell) : cell;
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
 function numbers(cells: readonly Setting[]) {
   const values: number[] = [];
   for (const cell of cells) {
     if (typeof cell === "string" && cell.length > MAX_CELL_LENGTH) return "too-large";
-    const value = typeof cell === "string" && decimal.test(cell.trim()) ? Number(cell) : cell;
-    if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return;
+    const value = amount(cell);
+    if (value === undefined) return;
     values.push(value);
   }
   return values;
 }
 
-export function purgeMatrix(settings: Settings) {
+function sourceMatrix(settings: Settings) {
   const flush = settings.get("flush_volumes_matrix");
   const wiping = settings.get("wiping_volumes_matrix");
   if (flush !== undefined && wiping !== undefined) return;
-  const raw = flush ?? wiping;
+  return flush ?? wiping;
+}
+
+export function purgeMatrix(settings: Settings) {
+  const raw = sourceMatrix(settings);
   if (typeof raw === "string" && raw.length > MAX_CELL_LENGTH * MAX_CELLS) return "too-large";
   const cells = typeof raw === "string" ? raw.split(/[,;]/) : raw;
   if (!Array.isArray(cells) || !cells.length) return;

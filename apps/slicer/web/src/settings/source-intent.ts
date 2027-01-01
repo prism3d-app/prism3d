@@ -91,16 +91,23 @@ export function foreignIntents(source: ForeignSettings, plate: number) {
   return source.rows.filter((row) => row.plate === undefined || row.plate === plate).map(fromFile);
 }
 
+function nativeField(fields: readonly Field[], key: string) {
+  const matches = fields.filter(({ rule }) => rule.scope === "process" && rule.key === key);
+  const [field] = matches;
+  if (matches.length !== 1 || !field?.binding) return;
+  const { meaning, role } = field.binding;
+  if (fields.some((other) => other !== field && other.binding?.meaning === meaning && other.binding.role === role))
+    return;
+  return field;
+}
+
 function nativeValues(fields: readonly Field[], values: Overrides["process"], plate: boolean, id?: string) {
   return Object.entries(values).map(([key, original]): ScopedIntent => {
     const at = { scope: scope(id, plate), key, original, ...(id && { id }) };
-    const matches = fields.filter(({ rule }) => rule.scope === "process" && rule.key === key);
-    const [field] = matches;
-    if (matches.length !== 1 || !field?.binding || !accepts(field.rule, original)) return at;
+    const field = nativeField(fields, key);
+    if (!field?.binding || !accepts(field.rule, original)) return at;
     const { meaning, role, local } = field.binding;
     if (id && !local) return at;
-    if (fields.some((other) => other !== field && other.binding?.meaning === meaning && other.binding.role === role))
-      return at;
     return { ...at, meaning, role, value: decode(field, original) };
   });
 }

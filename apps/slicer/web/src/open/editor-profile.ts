@@ -94,12 +94,18 @@ function routed(plan: Plan, { selection, materials }: ProfileEdit) {
   return validEdits(next) && materials.length === selection.slots ? next : undefined;
 }
 
+function carriedProfile(before: Plan, edit: ProfileEdit, source: string | null, key: string) {
+  if (!edit.carry || !source || source === key) return;
+  const profile = before.settings.get(source);
+  return profile && !emptyExceptions(profile) ? profile : undefined;
+}
+
 function switchedPlan(before: Plan, edit: ProfileEdit, source: string | null, key: string) {
   const edits = routed(before, edit);
   if (!edits) return "material";
   const plan = { ...before, selection: edit.selection, edits };
-  const carry = edit.carry && source && source !== key && before.settings.get(source);
-  if (!carry || emptyExceptions(carry)) return plan;
+  const carry = carriedProfile(before, edit, source, key);
+  if (!carry) return plan;
   const stored = before.settings.get(key);
   // Neither process choice authorizes replacing a different set of exceptions. Restore can still use it.
   if (stored) return sameExceptions(stored, carry) ? plan : "conflict";
@@ -146,7 +152,7 @@ function destination(plan: Plan, key: string, global: Values): ProcessProjection
   };
 }
 
-export function stageProfileEdit(state: EditorState, edit: ProfileEdit, plainBodies?: number) {
+function profileChange(state: EditorState, edit: ProfileEdit, plainBodies?: number) {
   const previous = rememberSelection(state.plates, edit);
   const plate = previous.find(({ id }) => id === edit.plate);
   if (!plate) return "selection";
@@ -161,7 +167,13 @@ export function stageProfileEdit(state: EditorState, edit: ProfileEdit, plainBod
   const { plan } = seed;
   const values = switchedGlobal(state, edit, source, key, seed.global);
   if (typeof values === "string") return values;
-  const { stored, global, globalProcess } = values;
+  return { plate, previous, plan, source, key, ...values };
+}
+
+export function stageProfileEdit(state: EditorState, edit: ProfileEdit, plainBodies?: number) {
+  const change = profileChange(state, edit, plainBodies);
+  if (typeof change === "string") return change;
+  const { plate, previous, plan, source, key, stored, global, globalProcess } = change;
   const plates = previous.map((item) => (item === plate ? { ...plate, plan } : item));
   const projection = destination(plan, key, global);
   const explicit = projection.plate;

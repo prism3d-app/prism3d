@@ -15,10 +15,14 @@ export interface Comparison extends ScopedIntent {
   readonly target?: Value;
 }
 
-function compatible(row: ScopedIntent, fields: readonly Field[]): Comparison {
-  const matches = fields.filter(
+function matchingFields(row: ScopedIntent, fields: readonly Field[]) {
+  return fields.filter(
     ({ binding }) => binding?.scope === "process" && binding.meaning === row.meaning && binding.role === row.role,
   );
+}
+
+function compatible(row: ScopedIntent, fields: readonly Field[]): Comparison {
+  const matches = matchingFields(row, fields);
   const [field] = matches;
   if (!row.value || !field || (row.id && !field.binding?.local)) return { ...row, outcome: "unsupported" };
   if (matches.length !== 1) return { ...row, outcome: "ambiguous" };

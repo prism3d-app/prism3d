@@ -121,11 +121,16 @@ async function validate(
   return { status: "ready", current: () => full.current() && global.current() } as const;
 }
 
+function validScopes(request: ProfileRequest) {
+  if (request.global !== undefined && request.mode !== "profile") return false;
+  if (request.mode !== "restore") return !request.translated && !request.revalidate;
+  return !request.revalidate || (!request.translated && !request.materials);
+}
+
 function invalidRequest(model: OpenModel, plate: EditorPlateId, request: ProfileRequest, cancel: AbortSignal) {
   if (cancel.aborted) return refused("cancelled");
   if (!request.selection || !model.plans.untilEdited(plate)) return refused("selection");
-  if (request.global !== undefined && request.mode !== "profile") return refused("settings");
-  if (request.mode !== "restore" && (request.translated || request.revalidate)) return refused("settings");
+  if (!validScopes(request)) return refused("settings");
   return undefined;
 }
 
@@ -152,6 +157,16 @@ export async function switchProfile(
   return commitProfile(model, plate, choices, edit, cancel, { target, carry: !!source, current });
 }
 
+function proposal(model: OpenModel, plate: EditorPlateId, edit: ProfileRequest, target: Access, carry: boolean) {
+  const { selection, settings } = target.entry;
+  const staged = model.plans.stageProfile({ ...edit, selection, settings, plate, carry });
+  if (typeof staged === "function") return { projection: staged.projection, commit: staged };
+  if (!edit.revalidate || staged !== "unchanged") return refused(staged ?? "unavailable");
+  // Inspect the saved pin in place, with no proposed plan or history entry.
+  const projection = model.plans.process(plate);
+  return projection ? { projection, commit: undefined } : refused("selection");
+}
+
 async function commitProfile(
   model: OpenModel,
   plate: EditorPlateId,
@@ -161,16 +176,11 @@ async function commitProfile(
   { target, carry, current }: { readonly target: Access; readonly carry: boolean; readonly current: () => boolean },
 ): Promise<Result> {
   if (!current()) return refused("stale");
-  const { selection, settings } = target.entry;
-  const staged = model.plans.stageProfile({ ...edit, selection, settings, plate, carry });
-  if (typeof staged !== "function" && !(edit.revalidate && staged === "unchanged"))
-    return refused(staged ?? "unavailable");
-  // A recheck inspects the saved pin in place, with no proposed plan or history entry.
-  const projection = staged === "unchanged" ? model.plans.process(plate) : staged.projection;
-  if (!projection) return refused("selection");
-  const checked = await validate(target, model, plate, choices, projection, cancel);
+  const staged = proposal(model, plate, edit, target, carry);
+  if ("reason" in staged) return staged;
+  const checked = await validate(target, model, plate, choices, staged.projection, cancel);
   if (checked.status === "refused") return refused(checked.reason);
   if (!current() || !checked.current()) return refused("stale");
-  if (staged === "unchanged") return { status: "validated" };
-  return staged() ? { status: "changed" } : refused("stale");
+  if (!staged.commit) return { status: "validated" };
+  return staged.commit() ? { status: "changed" } : refused("stale");
 }

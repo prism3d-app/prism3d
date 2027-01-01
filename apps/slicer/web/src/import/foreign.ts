@@ -2,6 +2,7 @@ import { objectId, volumeId } from "../open/part-plan";
 import { displayName, processKey, purgeMatrix, scalar } from "./foreign-values";
 import type { Project } from "./plates";
 import { projectParts, type Setting, type Settings } from "./settings";
+import type { ObjectSettings } from "./volumes";
 
 /** Inert source values, not validated overrides. IDs use the original build and retained face indices. */
 export interface ForeignRow {
@@ -37,23 +38,26 @@ interface Source {
   readonly name?: string | null;
 }
 
+function* partSources(object: ObjectSettings, plate: number, index: number): Generator<Source> {
+  yield { settings: object.settings, plate, id: objectId(index), name: object.name };
+  for (const volume of object.volumes) {
+    yield {
+      // Charge a visit but never bind a collapsed span at the next retained span's address.
+      settings: volume.count ? volume.settings : empty,
+      plate,
+      id: volumeId(index, volume.part, volume.first),
+      name: volume.name,
+    };
+  }
+}
+
 function* sources(project: Project): Generator<Source> {
   yield { settings: project.settings };
   for (const { number: plate, items, settings } of project.plates) {
     yield { settings, plate };
     for (const { id, index } of items) {
       const object = project.objects.get(id);
-      if (!object) continue;
-      yield { settings: object.settings, plate, id: objectId(index), name: object.name };
-      for (const volume of object.volumes) {
-        yield {
-          // Charge a visit but never bind a collapsed span at the next retained span's address.
-          settings: volume.count ? volume.settings : empty,
-          plate,
-          id: volumeId(index, volume.part, volume.first),
-          name: volume.name,
-        };
-      }
+      if (object) yield* partSources(object, plate, index);
     }
   }
 }
@@ -70,19 +74,19 @@ function rejectedProfile(project: Project) {
   );
 }
 
+function oversized(key: string, value: Setting | readonly Setting[]) {
+  if (key.length > MAX_KEY_LENGTH) return true;
+  return processKey(key) && typeof value === "string" && value.length > MAX_VALUE_LENGTH;
+}
+
 // Never shorten source values into different, potentially valid settings.
 function* sourceRows({ settings, name, ...address }: Source): Generator<ForeignRow | "truncated"> {
   for (const [key, value] of settings) {
-    if (key.length > MAX_KEY_LENGTH) {
+    if (oversized(key, value)) {
       yield "truncated";
       continue;
     }
-    if (!processKey(key)) continue;
-    if (typeof value === "string" && value.length > MAX_VALUE_LENGTH) {
-      yield "truncated";
-      continue;
-    }
-    if (!scalar(value)) continue;
+    if (!processKey(key) || !scalar(value)) continue;
     if (name && name.length > MAX_LABEL_LENGTH) {
       yield "truncated";
       name = null;
@@ -103,12 +107,9 @@ function* candidates(project: Project): Generator<ForeignRow | "truncated"> {
   }
 }
 
-/** Keep raw metadata in the worker. Do not infer a profile or units from the application name. */
-export function foreignSettings(project: Project): ForeignSettings | undefined {
-  const matrix = purgeMatrix(project.settings);
-  const purge = matrix === "too-large" ? undefined : matrix;
+function collect(project: Project, purge?: readonly number[]) {
   const rows: ForeignRow[] = [];
-  let truncated = matrix === "too-large" || rejectedProfile(project);
+  let truncated = false;
   const table = { rows, ...(purge && { purge }) };
   let remaining = MAX_BYTES - encoder.encode(JSON.stringify({ ...table, truncated: false })).length;
   for (const row of candidates(project)) {
@@ -120,5 +121,14 @@ export function foreignSettings(project: Project): ForeignSettings | undefined {
     if (remaining < 0 || rows.length === MAX_ROWS) return { ...table, truncated: true };
     rows.push(row);
   }
-  return rows.length || purge || truncated ? { ...table, truncated } : undefined;
+  return { ...table, truncated };
+}
+
+/** Keep raw metadata in the worker. Do not infer a profile or units from the application name. */
+export function foreignSettings(project: Project): ForeignSettings | undefined {
+  const matrix = purgeMatrix(project.settings);
+  const table = collect(project, matrix === "too-large" ? undefined : matrix);
+  if (matrix === "too-large" || rejectedProfile(project)) return { ...table, truncated: true };
+  if (table.rows.length || table.purge || table.truncated) return table;
+  return undefined;
 }
