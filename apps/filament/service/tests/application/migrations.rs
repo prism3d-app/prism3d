@@ -32,6 +32,45 @@ async fn history(db: &Database) -> Vec<(i64, Vec<u8>, bool)> {
 }
 
 #[tokio::test]
+async fn upgrading_keeps_print_attribution_without_inventing_material_evidence() {
+    let inventory = OwnerDatabase::fresh().await;
+    let db = &inventory.pool;
+    let previous = |all: Migrator| Migrator::with_migrations(all.iter().take(6).cloned().collect());
+    match db {
+        Database::Postgres(pool) => {
+            previous(sqlx::migrate!("./migrations/postgres"))
+                .run(pool)
+                .await
+        }
+        Database::Sqlite(pool) => {
+            previous(sqlx::migrate!("./migrations/sqlite"))
+                .run(pool)
+                .await
+        }
+    }
+    .unwrap();
+    let job = Uuid::new_v4();
+    let fact = Uuid::new_v4();
+    let revision = Uuid::new_v4();
+    owner_sql!(
+        db,
+        sqlx::query("insert into spool_prints (job_id,holder,position,usage_fact,attribution_revision) values ($1,'ams:0',1,$2,$3)")
+            .bind(job).bind(fact).bind(revision),
+        execute
+    ).unwrap();
+
+    db.migrate().await.unwrap();
+    let saved: (Uuid, Uuid, bool) = owner_sql!(
+        db,
+        sqlx::query_as(
+            "select usage_fact, attribution_revision, wear_material is null from spool_prints where job_id = $1"
+        ).bind(job),
+        fetch_one
+    ).unwrap();
+    assert_eq!(saved, (fact, revision, true));
+}
+
+#[tokio::test]
 async fn upgrading_keeps_session_history_without_claiming_exact_detector_times() {
     let inventory = OwnerDatabase::fresh().await;
     let db = &inventory.pool;

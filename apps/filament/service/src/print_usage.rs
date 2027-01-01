@@ -133,7 +133,15 @@ pub(crate) async fn apply(
         Some(spool) => Evidence::Assigned(spool),
         None => evidence(tx, fact).await?,
     };
-    apply_mapping(tx, catalog, source, fact, old.as_ref(), found, false).await
+    apply_mapping(
+        tx,
+        catalog,
+        source,
+        fact,
+        old.as_ref(),
+        Resolution::Observed(found),
+    )
+    .await
 }
 
 pub(crate) async fn resolve(
@@ -150,8 +158,7 @@ pub(crate) async fn resolve(
         key.source,
         &fact,
         Some(row),
-        Evidence::Assigned(spool),
-        true,
+        Resolution::ByOwner(spool),
     )
     .await?;
     find(tx, key)
@@ -198,8 +205,7 @@ pub(crate) async fn reconcile_unassigned(
                     old.key.source,
                     &old.evidence,
                     Some(&row),
-                    found,
-                    false,
+                    Resolution::Observed(found),
                 )
                 .await?;
             }
@@ -209,15 +215,23 @@ pub(crate) async fn reconcile_unassigned(
     Ok(more)
 }
 
+enum Resolution {
+    Observed(Evidence),
+    ByOwner(Uuid),
+}
+
 async fn apply_mapping(
     tx: &mut Change<'_>,
     catalog: &Catalog,
     source: FeedId,
     fact: &UsageRevision,
     old: Option<&Print>,
-    mut found: Evidence,
-    explicit: bool,
+    resolution: Resolution,
 ) -> Result<(), CatchUpError> {
+    let mut found = match resolution {
+        Resolution::Observed(evidence) => evidence,
+        Resolution::ByOwner(spool) => Evidence::Assigned(spool),
+    };
     let mut charge = None;
     if let Some(spool) = found.spool() {
         charge = revise_charge(tx, spool, old, fact).await?;
@@ -230,10 +244,9 @@ async fn apply_mapping(
         Some(row) => row
             .wear_material
             .as_ref()
-            .map(|material| &material.0)
-            .cloned(),
+            .map(|material| material.0.clone()),
         None if let Some(charge) = charge => {
-            let color = if explicit {
+            let color = if matches!(resolution, Resolution::ByOwner(_)) {
                 store::material_color(tx, charge.spool(), None).await?
             } else if let Some(at) = fact.occupancy_observed_at {
                 store::material_color(tx, charge.spool(), Some(at)).await?
