@@ -41,6 +41,16 @@ async function lock(page: Page, menu: string) {
   await page.getByRole("menu", { name: menu }).getByRole("menuitem", { name: "Lock", exact: true }).press("Enter");
 }
 
+async function selectPrinter(page: Page, search: string, model: RegExp) {
+  await page
+    .getByRole("region", { name: "Settings" })
+    .getByRole("button", { name: /^Printer:/ })
+    .press("Enter");
+  const chooser = page.getByRole("dialog", { name: "Choose a printer" });
+  await chooser.getByRole("searchbox", { name: "Search printers" }).fill(search);
+  await chooser.getByRole("button", { name: model }).press("Enter");
+}
+
 test("Arrange packs unlocked parts of the active plate as one edit and leaves an unplaced part where it was", async ({
   page,
 }) => {
@@ -86,4 +96,33 @@ test("the compact Arrange chip changes only the selection and refuses a locked p
   await button(page, "Arrange").press("Enter");
   await expect(arrangement(page)).toContainText("This plate is locked for automatic changes.");
   expect(await placements(page)).toEqual(after);
+});
+
+test("Arrange and overflow use the selected printer footprint, and changing hardware leaves parts in place", async ({
+  page,
+}) => {
+  await userSession(page);
+  await page.goto("/workspace/slicer");
+  await page.getByLabel("Device file").setInputFiles(mesh("Wide.stl", 80, 60, 210));
+  await expect(button(page, "Select Wide.stl")).toBeEnabled();
+  const original = [[0, 0, 0]];
+  await expect.poll(() => placements(page)).toEqual(original);
+
+  await selectPrinter(page, "a1 mini", /A1 mini/i);
+  await button(page, "Arrange").click();
+  await expect(arrangement(page).locator("[data-arrange-volume='target']")).toBeVisible();
+  await button(page, "Choose another plate…").click();
+  const overflow = page.getByRole("dialog");
+  await expect(overflow.getByRole("button", { name: "Back" })).toBeVisible();
+  await expect(overflow.getByRole("button", { name: "Add plate and move" })).toHaveCount(0);
+  await overflow.getByRole("button", { name: "Back" }).click();
+  await expect.poll(() => placements(page)).toEqual(original);
+
+  await selectPrinter(page, "u1", /Snapmaker U1/);
+  await expect(arrangement(page)).toHaveCount(0);
+  await expect.poll(() => placements(page)).toEqual(original);
+  await button(page, "Arrange").click();
+  await expect.poll(() => placements(page)).toEqual([[-80, -60, 0]]);
+  await button(page, "Undo").click();
+  await expect.poll(() => placements(page)).toEqual(original);
 });

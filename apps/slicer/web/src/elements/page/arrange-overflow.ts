@@ -3,7 +3,8 @@ import type { ArrangeProposal } from "../../open/arrange-projection";
 import type { EditorPlateId } from "../../open/editor-document";
 import type { OverflowOffers } from "../../open/model-overflow";
 import type { OpenModel } from "../../open/open-model";
-import { referenceVolume } from "../../physical-target/reference-volume";
+import { referenceVolume, type ValidationVolume } from "../../physical-target/reference-volume";
+import { type PhysicalTargetSelection, targetVolume } from "../../physical-target/selection";
 import { PartDialog } from "./part-dialog-host";
 import { partName } from "./part-dialogs";
 import { plateLabel } from "./server-slice";
@@ -20,11 +21,24 @@ export function unplacedNames(parts: Unplaced) {
   return parts.length > names.length ? `${listed} and ${parts.length - names.length} more` : listed;
 }
 
-export function referenceLabel() {
-  const { outlineMm } = referenceVolume.volume;
+/** Overflow inherits the volume used by the Arrange result, not a second fit rule. */
+export function arrangeBed(setup: PhysicalTargetSelection | null) {
+  return { setup, volume: setup ? targetVolume(setup.modelId) : referenceVolume };
+}
+
+function volumeLabel({ kind, name, volume: { outlineMm } }: ValidationVolume) {
   const x = outlineMm.map(([x]) => x);
   const y = outlineMm.map(([, y]) => y);
-  return `Reference only · ${referenceVolume.name} · ${Math.max(...x) - Math.min(...x)} × ${Math.max(...y) - Math.min(...y)} mm`;
+  return `${kind === "reference" ? "Reference only" : "Selected printer"} · ${name} · ${Math.max(...x) - Math.min(...x)} × ${Math.max(...y) - Math.min(...y)} mm`;
+}
+
+export function referenceLabel() {
+  return volumeLabel(referenceVolume);
+}
+
+export function arrangeVolumeCaption(volume: ValidationVolume) {
+  return html`<p class="slicer-page-caption slicer-page-arrange-line" data-arrange-volume=${volume.kind}>
+    ${volumeLabel(volume)}</p>`;
 }
 
 const question = "Move unplaced parts?";
@@ -48,15 +62,17 @@ export class ArrangeOverflow {
     if (this.#dialog.element.open) this.#dialog.close();
   };
 
-  async open(plate: Plate, parts: Unplaced, event: Event, moved: Moved) {
+  async open(plate: Plate, parts: Unplaced, volume: ValidationVolume, event: Event, moved: Moved) {
     if (this.#loading) return;
     const loading = new AbortController();
+    const stamp = this.model.editStamp;
     this.#loading = loading;
     this.#dialog.show(
       question,
       html`
       <h2 class="slicer-page-name">${question}</h2>
-      <p role="status">Checking reference-bed fit…</p>
+      <p role="status">Checking build-plate fit…</p>
+      ${arrangeVolumeCaption(volume)}
       <button type="button" data-action="secondary" @click=${this.close} autofocus>Cancel</button>`,
       event,
     );
@@ -65,20 +81,26 @@ export class ArrangeOverflow {
         plate.id,
         parts.map(({ part }) => part),
         this.model.plates.map(({ id }) => id),
-        referenceVolume.volume,
+        volume.volume,
         loading.signal,
       )
       .catch(() => ({ status: "unavailable" }) as const);
     if (loading.signal.aborted) return;
-    if (offers.status !== "ready") return this.#failed(offers.status);
-    this.#review(plate, parts, offers, moved);
+    if (stamp !== this.model.editStamp || offers.status === "unavailable") return this.#unavailable();
+    if (offers.status === "ready") return this.#review(plate, parts, volume, offers, moved);
+    return this.#failed(
+      "Couldn’t fit the parts on an empty plate",
+      "Slicer couldn’t find room for these parts together.",
+      volume,
+    );
   }
 
-  #review(plate: Plate, parts: Unplaced, offers: Offers, moved: Moved) {
+  #review(plate: Plate, parts: Unplaced, volume: ValidationVolume, offers: Offers, moved: Moved) {
     const existing = this.model.plates.find(({ id }) => id === offers.existing?.plate);
     const apply = (destination: Destination) => {
+      // The verified destination is bound to the same document edit stamp as its search.
       const to = destination.apply();
-      if (!to) return this.#failed("unavailable");
+      if (!to) return this.#unavailable();
       this.#dialog.opener = undefined;
       this.close();
       const plate = this.model.plates.find(({ id }) => id === to);
@@ -88,8 +110,8 @@ export class ArrangeOverflow {
       question,
       html`
       <h2 class="slicer-page-name">${question}</h2>
-      <p class="slicer-page-caption">Move ${unplacedNames(parts)} from ${plateLabel(plate.number)}.
-        ${referenceLabel()}. This does not verify fit on a printer.</p>
+      <p class="slicer-page-caption">Move ${unplacedNames(parts)} from ${plateLabel(plate.number)}.</p>
+      ${arrangeVolumeCaption(volume)}
       <p class="slicer-page-caption">Locked plates and plates that can’t fit the move are not offered.</p>
       <div class="slicer-page-plate-dialog-actions">
         ${
@@ -105,18 +127,20 @@ export class ArrangeOverflow {
     );
   }
 
-  #failed(status: "no-fit" | "unavailable") {
-    const title = status === "no-fit" ? "Couldn’t fit the parts on an empty plate" : "Move unavailable";
-    const detail =
-      status === "no-fit"
-        ? "Slicer couldn’t find room for these parts together on the reference plate."
-        : "The plate changed or its geometry couldn’t be checked. Run Arrange again to refresh the proposal.";
+  #unavailable() {
+    this.#failed(
+      "Move unavailable",
+      "The document changed or the plate geometry couldn’t be checked. Run Arrange again to refresh the proposal.",
+    );
+  }
+
+  #failed(title: string, detail: string, volume?: ValidationVolume) {
     this.#dialog.show(
       title,
       html`
       <h2 class="slicer-page-name">${title}</h2>
       <p class="slicer-page-caption">${detail} ${nothingMoved}</p>
-      <p class="slicer-page-caption">${referenceLabel()}</p>
+      ${volume ? arrangeVolumeCaption(volume) : nothing}
       <button type="button" data-action="secondary" @click=${this.close} autofocus>Back</button>`,
     );
   }
