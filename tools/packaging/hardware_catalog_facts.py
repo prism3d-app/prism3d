@@ -12,12 +12,18 @@ class Value:
     text: str | None
     conditions: str | None
 
-    def mm(self) -> float | None:
+    def point(self) -> float | None:
         if self.number is None or self.number_max is not None or self.conditions or not math.isfinite(self.number):
             return None
+        return self.number
+
+    def mm(self) -> float | None:
+        value = self.point()
+        if value is None:
+            return None
         if self.unit == "mm":
-            return self.number
-        return self.number / 1000 if self.unit == "um" else None
+            return value
+        return value / 1000 if self.unit == "um" else None
 
 
 Facts = dict[str, dict[int, Value]]

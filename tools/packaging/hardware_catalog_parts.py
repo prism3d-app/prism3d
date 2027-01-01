@@ -160,15 +160,8 @@ def fit_scope(facts: Facts, field: str) -> list[str]:
 
 
 def fit_count(value: Value) -> int:
-    number = value.number
-    if (
-        number is None
-        or not math.isfinite(number)
-        or number <= 0
-        or number % 1
-        or value.conditions is not None
-        or value.number_max is not None
-    ):
+    number = value.point()
+    if number is None or number <= 0 or number % 1:
         raise ToolError("Expected a positive integer for a hardware fit position or unit limit")
     return int(number)
 

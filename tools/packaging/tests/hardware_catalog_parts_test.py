@@ -3,6 +3,7 @@ import unittest
 
 from tools.packaging.hardware_catalog_parts import factory_parts, project_parts
 from tools.packaging.tests.hardware_catalog_test import SCHEMA
+from tools.process import ToolError
 
 
 class PartsProjectionTest(unittest.TestCase):
@@ -105,6 +106,15 @@ class PartsProjectionTest(unittest.TestCase):
             {size["variant"]: size["plateDimensions"] for size in plate["sizes"]},
             {"small": {"widthMm": 100, "depthMm": None}, "unknown": None, "wide": {"widthMm": 260, "depthMm": 250}},
         )
+
+    def test_malformed_tool_positions_do_not_turn_a_scoped_fit_into_a_general_fit(self) -> None:
+        self.db.executescript("""
+            INSERT INTO hardware_fit VALUES ('nozzle', '', 'model', 'drop-in', NULL);
+            INSERT INTO hardware_values VALUES
+                ('nozzle', '', 'fit.model.positions', 0, 1.5, NULL, NULL, NULL, NULL);
+        """)
+        with self.assertRaises(ToolError):
+            project_parts(self.db)
 
     def test_factory_parts_preserve_the_exact_printer_variant_and_ignore_fit_only(self) -> None:
         self.db.executescript("""
