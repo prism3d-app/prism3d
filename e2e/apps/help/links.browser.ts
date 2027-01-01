@@ -67,7 +67,9 @@ for (const colorScheme of ["light", "dark"] as const) {
 test("Help opens an uninstalled article's public section in a separate tab", async ({ page, context }) => {
   await context.route("https://**", (route) => route.fulfill({ contentType: "text/html", body: "" }));
   await page.goto("/help/help/troubleshooting");
-  const exit = page.getByRole("article").getByRole("link", { name: "a saved project is missing", exact: true });
+  const exit = page
+    .getByRole("article")
+    .getByRole("link", { name: "what to check when a project is missing", exact: true });
   const address = "https://prism3d.app/docs/projects/find-project/#if-a-project-is-missing";
   await expect(exit).toHaveAttribute("href", address);
   await expect(exit).toHaveAttribute("rel", "noopener noreferrer");
