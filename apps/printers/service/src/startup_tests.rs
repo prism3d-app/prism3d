@@ -296,6 +296,7 @@ async fn machines_migrate_twice_without_host_or_production_schema() {
             "maintenance part use",
             "individual parts",
             "supplies",
+            "part catalog history",
         ]
     );
     let tables: Vec<String> = match &db.pool {
@@ -312,24 +313,20 @@ async fn machines_migrate_twice_without_host_or_production_schema() {
                 .unwrap()
         }
     };
-    assert!(tables.iter().any(|name| name == "printers"));
-    assert!(tables.iter().any(|name| name == "printer_change_outbox"));
-    assert!(tables.iter().any(|name| name == "printer_supplies"));
-    assert!(tables.iter().any(|name| name == "printer_supply_movements"));
-    assert!(tables.iter().any(|name| name == "printer_supply_orders"));
-    assert!(
-        tables
-            .iter()
-            .any(|name| name == "printer_supply_order_lines")
-    );
-    assert!(tables.iter().any(|name| name == "printer_individual_parts"));
-    assert!(
-        tables
-            .iter()
-            .any(|name| name == "printer_individual_part_moves")
-    );
-    assert!(tables.iter().any(|name| name == "power_alert_policy"));
-    assert!(tables.iter().any(|name| name == "power_alert_outbox"));
+    for required in [
+        "printers",
+        "printer_change_outbox",
+        "printer_supplies",
+        "printer_supply_movements",
+        "printer_supply_orders",
+        "printer_supply_order_lines",
+        "printer_individual_parts",
+        "printer_individual_part_moves",
+        "power_alert_policy",
+        "power_alert_outbox",
+    ] {
+        assert!(tables.iter().any(|name| name == required), "{required}");
+    }
     assert!(!tables.iter().any(|name| matches!(
         name.as_str(),
         "profiles" | "home_assistant_connection" | "production_queue" | "spools" | "projects"

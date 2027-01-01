@@ -109,3 +109,50 @@ test("a reviewed replacement moves both parts and records where each went", asyn
   await page.getByRole("button", { name: /Fitted nozzle.*Holding/ }).click();
   await expect(history.getByText("Replacement fixture · Left toolhead → Holding")).toBeVisible();
 });
+
+test("the offline catalog adds individual parts and links a custom part without moving it", async ({ page }) => {
+  const custom = "Nozzle kept in my bench";
+  const seed = await page.request.post("/api/printers/parts", {
+    data: {
+      details: { name: custom, kind: "nozzle", fit: { kind: "universal" } },
+      place: { kind: "shelf", name: "Bench bin" },
+    },
+  });
+  expect(seed.status()).toBe(201);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/printers/parts");
+  await page.getByRole("button", { name: "Add part", exact: true }).press("Enter");
+  await page.getByRole("button", { name: /^A part from the catalog/ }).press("Enter");
+  const search = page.getByRole("searchbox", { name: "Search the catalog" });
+  await expect(search).toBeFocused();
+  await search.fill("not a catalog part");
+  await expect(page.getByRole("status").filter({ hasText: "No catalog parts match" })).toBeVisible();
+  await search.fill("e3d unicorn 0.4");
+  const result = page.getByRole("button", { name: /High Flow ObXidian Unicorn Nozzle/ });
+  await result.press("Enter");
+  const form = page.getByRole("form", { name: "Size and purchase" });
+  await expect(form.getByRole("combobox", { name: "Size" })).toHaveCount(0);
+  await form.getByRole("spinbutton", { name: "How many" }).fill("2");
+  await form.getByLabel("Shelf or bin (optional)").fill("Catalog drawer");
+  await form.getByLabel("Order number (optional)").fill("ORDER-22");
+  await form.getByRole("button", { name: "Add part" }).press("Enter");
+  await expect(page.getByText("2 parts added.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Purchase" }).getByText("ORDER-22")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Details" }).getByText("300 °C")).toBeVisible();
+
+  await page.getByRole("button", { name: "Parts & supplies" }).click();
+  await expect(page.getByRole("button", { name: /High Flow ObXidian Unicorn Nozzle.*Catalog drawer/ })).toHaveCount(2);
+  await page.getByRole("button", { name: /Nozzle kept in my bench/ }).click();
+  await page.getByRole("button", { name: "Link to the catalog" }).click();
+  await search.fill("e3d unicorn");
+  await result.click();
+  await page.getByRole("button", { name: "Link part" }).click();
+  await expect(page.getByText("Linked to the catalog.")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: custom })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Where it is" }).getByText("Bench bin", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Unlink", exact: true }).click();
+  await page.getByRole("button", { name: "Unlink part" }).click();
+  await expect(page.getByText("Unlinked from the catalog.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Details" }).getByText("Any printer")).toBeVisible();
+});

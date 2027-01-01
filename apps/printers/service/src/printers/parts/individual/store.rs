@@ -1,4 +1,5 @@
 mod history;
+mod intake;
 
 use axum::http::StatusCode;
 use prism3d_contracts::host::identity_v1::ProfileId;
@@ -9,13 +10,15 @@ use uuid::Uuid;
 use crate::database::{Pool, Transaction, expressions::lock, query_pool, query_tx};
 use crate::error::{ApiError, ApiResult, internal};
 
-use super::input::{Details, Movement, NewPart, Place, Replacement};
+use self::history::Event;
+pub(super) use self::intake::add;
+use super::input::{CatalogUpdate, Details, Movement, Place, Replacement};
 use super::{PartId, PrinterId};
 
 const PARTS: &str = "printer_individual_parts";
 const CHANGED: ApiError = ApiError::CodedConflict {
     code: "part_changed",
-    reason: "Reload the part before moving it.",
+    reason: "Reload the part before changing it.",
 };
 const RETIRED: ApiError = ApiError::CodedConflict {
     code: "part_retired",
@@ -190,7 +193,7 @@ pub(super) async fn has_fitted(tx: &mut Transaction<'_>, printer: PrinterId) -> 
     Ok(found.is_some())
 }
 
-pub(super) async fn move_source(
+pub(super) async fn write_source(
     pool: &Pool,
     id: PartId,
     expected_revision: i32,
@@ -201,41 +204,40 @@ pub(super) async fn move_source(
         .and_where(Expr::col("id").eq(id.0))
         .take();
     let row: Option<(i32, Option<Uuid>)> = query_pool!(pool, select, query_as_with, fetch_optional)
-        .map_err(internal("read individual part move source"))?;
+        .map_err(internal("read individual part write source"))?;
     let (revision, printer) = row.ok_or(ApiError::Status(StatusCode::NOT_FOUND))?;
     check_revision(revision, expected_revision)?;
     Ok(printer.map(PrinterId))
 }
 
-pub(super) async fn add(tx: &mut Transaction<'_>, new: NewPart, actor: Actor) -> ApiResult<PartId> {
-    if !lock_printers(tx, None, new.place.printer()).await? {
-        return Err(MISSING_PRINTER);
-    }
-    let id = PartId(Uuid::new_v4());
-    let (kind, name, printer) = PlaceColumns::values(&new.place);
-    let details = encode(new.details)?;
-    let insert = Query::insert()
-        .into_table(PARTS)
-        .columns([
-            "id",
-            "revision",
-            "details",
-            "place_kind",
-            "place_name",
-            "printer_id",
-        ])
-        .values_panic([
-            id.0.into(),
-            1.into(),
-            details.into(),
-            kind.into(),
-            name.into(),
-            printer.into(),
-        ])
+pub(super) async fn set_catalog(
+    tx: &mut Transaction<'_>,
+    id: PartId,
+    source: Option<PrinterId>,
+    update: CatalogUpdate,
+    actor: Actor,
+) -> ApiResult<()> {
+    // Replacements check the occupant's revision under the printer lock.
+    // Keep the same printer-before-part lock order even without a place change.
+    lock_printers(tx, source, None).await?;
+    let mut part = lock_part(tx, id, update.revision).await?;
+    let Some(change) = part.details.change_catalog(update) else {
+        return Ok(());
+    };
+    let revision = part.revision + 1;
+    let save = Query::update()
+        .table(PARTS)
+        .value("revision", revision)
+        .value("details", encode(part.details)?)
+        .and_where(Expr::col("id").eq(id.0))
         .take();
-    query_tx!(tx, insert, query_with, execute).map_err(place_write)?;
-    history::append(tx, id, 1, None, new.place, &actor).await?;
-    Ok(id)
+    query_tx!(tx, save, query_with, execute)
+        .map_err(internal("save individual printer part catalog association"))?;
+    let event = Event::Catalog {
+        place: &part.place,
+        change,
+    };
+    history::append(tx, id, revision, event, &actor).await
 }
 
 pub(super) async fn move_part(
@@ -247,12 +249,7 @@ pub(super) async fn move_part(
 ) -> ApiResult<()> {
     let destination = movement.destination;
     let destination_exists = lock_printers(tx, source, destination.printer()).await?;
-    let mut select = parts().and_where(Expr::col("id").eq(id.0)).take();
-    lock(&mut select, tx.engine(), LockType::Update);
-    let row = query_tx!(tx, select, query_as_with, fetch_optional)
-        .map_err(internal("lock individual printer part"))?;
-    let part = found(row)?;
-    check_revision(part.revision, movement.revision)?;
+    let part = lock_part(tx, id, movement.revision).await?;
     if part.place == Place::Retired {
         return Err(RETIRED);
     }
@@ -325,7 +322,25 @@ async fn relocate(
         .and_where(Expr::col("id").eq(id.0))
         .take();
     query_tx!(tx, update, query_with, execute).map_err(place_write)?;
-    history::append(tx, id, revision, Some(previous), destination, actor).await
+    let event = Event::Placed {
+        previous: Some(&previous),
+        destination: &destination,
+    };
+    history::append(tx, id, revision, event, actor).await
+}
+
+async fn lock_part(
+    tx: &mut Transaction<'_>,
+    id: PartId,
+    expected_revision: i32,
+) -> ApiResult<Part> {
+    let mut select = parts().and_where(Expr::col("id").eq(id.0)).take();
+    lock(&mut select, tx.engine(), LockType::Update);
+    let row = query_tx!(tx, select, query_as_with, fetch_optional)
+        .map_err(internal("lock individual printer part"))?;
+    let part = found(row)?;
+    check_revision(part.revision, expected_revision)?;
+    Ok(part)
 }
 
 fn found(row: Option<PartRow>) -> ApiResult<Part> {

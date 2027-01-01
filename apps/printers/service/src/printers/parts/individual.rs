@@ -4,7 +4,7 @@ mod store;
 
 use axum::extract::{Extension, Path, State, rejection::JsonRejection};
 use axum::http::{HeaderMap, Method, StatusCode};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -14,13 +14,14 @@ use crate::database::Transaction;
 use crate::error::{ApiResult, unread_body};
 use crate::permissions::{Access, Action};
 
-use self::input::{Movement, NewPart, Place};
+use self::input::{CatalogUpdate, Movement, NewPart};
 use self::store::{Actor, Detail, ListedPart};
-use super::{Created, PrivateJson, commit, created, private_read, write_actions};
+use super::{PrivateJson, commit, private_read, write_actions};
 
 const LIST: &str = "/api/printers/parts";
 const ITEM: &str = "/api/printers/parts/{id}";
 const MOVES: &str = "/api/printers/parts/{id}/moves";
+const CATALOG: &str = "/api/printers/parts/{id}/catalog";
 
 #[derive(Clone, Copy, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(transparent)]
@@ -35,6 +36,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route(LIST, get(list).post(add))
         .route(ITEM, get(detail))
         .route(MOVES, post(move_part))
+        .route(CATALOG, put(set_catalog))
 }
 
 pub(super) fn user_route(method: &Method, route: &str) -> bool {
@@ -43,6 +45,7 @@ pub(super) fn user_route(method: &Method, route: &str) -> bool {
         (&Method::GET | &Method::HEAD | &Method::POST, LIST)
             | (&Method::GET | &Method::HEAD, ITEM)
             | (&Method::POST, MOVES)
+            | (&Method::PUT, CATALOG)
     )
 }
 
@@ -76,17 +79,23 @@ async fn detail(
     .await
 }
 
+#[derive(Serialize)]
+struct CreatedParts {
+    ids: Vec<PartId>,
+}
+
 async fn add(
     State(state): State<AppState>,
     headers: HeaderMap,
     body: Result<Json<NewPart>, JsonRejection>,
-) -> ApiResult<(StatusCode, Json<Created<PartId>>)> {
+) -> ApiResult<(StatusCode, Json<CreatedParts>)> {
     let new = body.map_err(unread_body)?.0.validate()?;
     let session = state.current_session(&headers).await?;
-    let actions = actions(None, &new.place);
+    let actions = actions(None, new.place.printer());
     let (mut tx, access, _grant) = write_actions(&state, &session, &actions).await?;
-    let id = store::add(&mut tx, new, Actor::person(access.profile())).await?;
-    created(tx, id).await
+    let ids = store::add(&mut tx, new, Actor::person(access.profile())).await?;
+    commit(tx).await?;
+    Ok((StatusCode::CREATED, Json(CreatedParts { ids })))
 }
 
 async fn move_part(
@@ -99,8 +108,8 @@ async fn move_part(
     let session = state.current_session(&headers).await?;
     // Recheck the source revision under lock. A replaced part can only leave
     // the authorized destination printer, and its return never fits it elsewhere.
-    let source = store::move_source(&state.pool, id, movement.revision).await?;
-    let actions = actions(source, &movement.destination);
+    let source = store::write_source(&state.pool, id, movement.revision).await?;
+    let actions = actions(source, movement.destination.printer());
     let (mut tx, access, _grant) = write_actions(&state, &session, &actions).await?;
     store::move_part(
         &mut tx,
@@ -113,14 +122,29 @@ async fn move_part(
     commit(tx).await
 }
 
-fn actions(source: Option<PrinterId>, destination: &Place) -> Vec<Action> {
+async fn set_catalog(
+    State(state): State<AppState>,
+    Path(id): Path<PartId>,
+    headers: HeaderMap,
+    body: Result<Json<CatalogUpdate>, JsonRejection>,
+) -> ApiResult<StatusCode> {
+    let update = body.map_err(unread_body)?.0.validate()?;
+    let session = state.current_session(&headers).await?;
+    let source = store::write_source(&state.pool, id, update.revision).await?;
+    let actions = actions(source, None);
+    let (mut tx, access, _grant) = write_actions(&state, &session, &actions).await?;
+    store::set_catalog(&mut tx, id, source, update, Actor::person(access.profile())).await?;
+    commit(tx).await
+}
+
+fn actions(source: Option<PrinterId>, destination: Option<PrinterId>) -> Vec<Action> {
     let mut actions = vec![Action::MaintainInventory];
     if let Some(printer) = source {
         actions.push(Action::Assign {
             machine: printer.0.into(),
         });
     }
-    if let Some(printer_id) = destination.printer()
+    if let Some(printer_id) = destination
         && Some(printer_id) != source
     {
         actions.push(Action::Assign {
