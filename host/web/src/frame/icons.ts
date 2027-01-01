@@ -1,12 +1,10 @@
-import { nothing, svg } from "lit";
+import { svg } from "lit";
 import { githubMark, nozzle, spectrum } from "../../../../shared/web/src/brand-mark";
 import { helpBook } from "../../../../shared/web/src/help-icon";
 
 const printer = "M3.5 2.5h13v15h-13zM3.5 5.5h13M6 5.5v2l4 3 4-3v-2M6 15.5v-2h8v2H6Zm-2.5 0h13";
 const spool =
   "M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-5.5 0a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM10 4.5v3m0 5v3M4.5 10h3m5 0h3M10 18h8";
-const bolt =
-  "M3.3 11.7a.8.8 0 0 1-.6-1.4l8.2-8.5a.4.4 0 0 1 .7.4L10 7.2a.8.8 0 0 0 .8 1.1h5.9a.8.8 0 0 1 .6 1.4l-8.2 8.5a.4.4 0 0 1-.7-.4l1.5-5a.8.8 0 0 0-.7-1.1H3.3Z";
 const layers = "m2 6 8-4 8 4-8 4-8-4Zm0 4 8 4 8-4M2 14l8 4 8-4";
 
 export const destinationIcons: Readonly<Record<string, string>> = {
@@ -18,7 +16,7 @@ export const destinationIcons: Readonly<Record<string, string>> = {
   "/filament/spools": spool,
   "/filament/catalog": "M2 2h6v6H2V2Zm10 0h6v6h-6V2ZM2 12h6v6H2v-6Zm10 0h6v6h-6v-6Z",
   "/filament/places": "M10 18C5.3 13.3 3 10 3 8a7 7 0 0 1 14 0c0 2-2.3 5.3-7 10Zm2-10a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z",
-  "/automations": bolt,
+  "/automations": "M3.3 11.7 11.6 1.8 10 8.3h6.7L8.4 18.2l1.6-6.5Z",
   "/workspace/library":
     "M2 6V4.5A1.5 1.5 0 0 1 3.5 3H8l2 2h6.5A1.5 1.5 0 0 1 18 6.5v8A1.5 1.5 0 0 1 16.5 16h-13A1.5 1.5 0 0 1 2 14.5V6ZM2 8h16",
   "/workspace/discover": "M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-5-3-1.5 4.5L7 13l1.5-4.5L13 7Z",
@@ -30,7 +28,7 @@ export const destinationIcons: Readonly<Record<string, string>> = {
 };
 
 export function sidebarIcon(path: string) {
-  return svg`<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d=${path} fill=${path === bolt ? "currentColor" : nothing} /></svg>`;
+  return svg`<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d=${path} /></svg>`;
 }
 
 const groupIcons: Readonly<Partial<Record<string, string>>> = { printers: printer, filament: spool, workspace: layers };

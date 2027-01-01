@@ -18,6 +18,7 @@ import "./frame.css";
 import "./sidebar-about.css";
 import "./sidebar-help.css";
 import "./sidebar-session.css";
+import "./tooltips.css";
 
 const products = {
   prism3d: { brand: workshopBrand, menu: "Workshop", about: "About Prism3D" },
@@ -162,7 +163,7 @@ export class Prism3dFrame extends LitElement {
   /** Sign out, for a signed-in profile outside ingress, then this browser's theme. */
   #session(place: "menu" | "footer") {
     const signedIn = this.#verified && !isIngress(this.ownerDocument);
-    return session(place, signedIn, `prism3d-theme-${place}-${this.#id}`, () => this.requestUpdate());
+    return session(place, signedIn, `prism3d-theme-${place}-${this.#id}`, this.#tips, () => this.requestUpdate());
   }
 
   #link = (item: Destination, options?: SidebarLinkOptions) =>

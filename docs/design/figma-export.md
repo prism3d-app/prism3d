@@ -119,7 +119,7 @@ Text here hugs its content. Focus rings use the
 outline's stroke, thickness and distance from the control.
 
 ```js
-const ids = ["29:6", "5:36", "24:67", "60:25", "24:68", "24:69", "60:35", "60:66", "60:164", "60:365"];
+const ids = ["29:6", "5:36", "24:67", "60:25", "24:68", "24:69", "60:35", "60:66", "60:164", "60:365", "60:205"];
 const page = await figma.getNodeByIdAsync("5:2");
 if (page?.type !== "PAGE") throw Error("Missing Components page");
 await figma.setCurrentPageAsync(page);
@@ -184,6 +184,17 @@ for (const id of ids) {
     const parts = variants[n.name] = { root: part(n) };
     const find = name => n.findOne(t => t.name === name);
     const texts = n.findAllWithCriteria({ types: ["TEXT"] });
+    if (set.name === "Appearance / Theme segments") {
+      parts.segments = part(find("Segments"));
+      for (const choice of ["Light", "Dark", "System"]) {
+        const option = find(choice);
+        if (option?.type !== "FRAME") throw Error("Missing theme choice: " + choice);
+        const key = choice.toLowerCase();
+        parts[key] = part(option);
+        parts[key + "Icon"] = part(option.findOne(t => t.name === "Icon"));
+      }
+      continue;
+    }
     if (set.name === "Printer card") {
       const group = n.name.includes("compact") ? "Name and model" : "Printer name";
       const names = texts.filter(t => t.parent?.name === group);

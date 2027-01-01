@@ -1,7 +1,7 @@
 /* Sign out and the theme sit under Settings in the expanded sidebar and at the end of the phone menu. */
 .sidebar-session {
   display: grid;
-  gap: var(--space-10);
+  gap: var(--space-2);
 }
 
 /* A plain row like Settings: the document's form card does not apply here. */
@@ -22,45 +22,55 @@
   text-align: start;
 }
 
-/* Figma: Appearance / Theme segments, filling the sidebar or the phone menu. */
 .sidebar-theme {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-4);
-  padding: var(--space-4);
-  border: 1px solid var(--field);
-  border-radius: var(--radius-xl);
+  display: flex;
+  align-items: center;
+  height: 2rem;
+  padding-inline-start: var(--space-8);
+}
+
+.sidebar-theme-segments {
+  display: flex;
+  gap: var(--space-2);
+  /* The border is inside Figma's 2px inset. */
+  padding: calc(var(--space-2) / 2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
   background: var(--bg);
 }
 
 .sidebar-theme-option {
   position: relative;
-  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 1.5rem;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
 }
 
 .sidebar-theme-radio {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  width: inherit;
+  height: inherit;
   margin: 0;
   opacity: 0;
   cursor: pointer;
 }
 
-.sidebar-theme-label {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  min-height: 2.75rem;
-  border-radius: var(--radius-md);
-  color: var(--ink);
-  font: var(--type-body-strong);
+.sidebar-theme-option > .sidebar-tooltip {
+  position: absolute;
+  bottom: calc(100% + var(--space-6));
+  pointer-events: none;
 }
 
-.sidebar-theme-label > svg {
+/* A pointer over another choice must not draw two labels on top of each other. */
+.sidebar-theme-segments:has(:hover > .sidebar-tooltip) .sidebar-theme-option:not(:hover) > .sidebar-tooltip {
+  display: none;
+}
+
+.sidebar-theme-option > svg {
   width: 1rem;
   height: 1rem;
   fill: none;
@@ -70,23 +80,25 @@
   stroke-linejoin: round;
 }
 
-.sidebar-theme-radio:checked + .sidebar-theme-label {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-.sidebar-theme-radio:hover:not(:checked) + .sidebar-theme-label {
-  background: var(--sunken);
+.sidebar-theme-option:has(:checked) {
+  background: var(--surface);
+  border: 1px solid var(--field);
+  color: var(--ink);
 }
 
 .sidebar-theme-option:has(:focus-visible) {
-  border-radius: var(--radius-md);
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+  z-index: 1;
 }
 
 @media (width < 900px) {
   .sidebar-session {
     gap: var(--space-6);
+  }
+
+  /* Extend the native target above and below the paint, up to the Sign out row. */
+  .sidebar-theme-radio {
+    height: 2.75rem;
   }
 }

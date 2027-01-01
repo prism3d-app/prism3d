@@ -105,8 +105,7 @@ prism3d-frame > .sidebar {
 }
 
 .sidebar-menu-button,
-.sidebar-menu-title,
-.sidebar .sidebar-tooltip {
+.sidebar-menu-title {
   display: none;
 }
 
@@ -188,25 +187,6 @@ prism3d-frame > .sidebar {
     justify-content: center;
     width: 2.75rem;
     padding: 0;
-  }
-
-  .sidebar .sidebar-tooltip {
-    display: block;
-    /* Fixed, so the short-window scrollbar cannot clip it. The transparent border bridges the gap. */
-    position: fixed;
-    inset-inline-start: calc(var(--sidebar-width) - 0.875rem);
-    border-inline-start: 1.375rem solid transparent;
-    border-radius: var(--radius-sm);
-    padding: var(--space-6) var(--space-10);
-    background: var(--accent) padding-box;
-    color: var(--on-accent);
-    font: var(--type-secondary);
-    white-space: nowrap;
-  }
-
-  /* The fixed label escapes the scrollport, so its static position excludes the scroll offset. */
-  .sidebar-middle .sidebar-tooltip {
-    translate: 0 calc(0px - var(--sidebar-scroll-offset, 0px));
   }
 }
 
