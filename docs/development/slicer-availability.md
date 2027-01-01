@@ -158,3 +158,28 @@ bind 0.42 mm outer-wall width to `outer_wall_line_width` and
 width is not a substitute. A percentage of nozzle diameter cannot be copied
 as a percentage of layer height. These examples do not qualify a production
 adapter. Without a reviewed mapping, expose only declared native fields.
+
+## Editing process settings
+
+Both shells use the same [print panel](../../apps/slicer/web/src/elements/page/process-panel.ts).
+Opening a model only compares its selected pin to the app's `ProcessCatalog`
+entries. Only an explicit **Review print settings** starts the preference
+watch and SDK validation. On a plate change or document edit, retire that
+review and recheck the current plate. Heights, search, group and scope are
+view state; they must not write settings or replace the viewport.
+
+The release supplies no qualified browser profiles by default. Supply an
+exact `ReviewedBindings` entry to `SlicerPage` only after testing the field's
+effect on output for that build. This is trusted app data, not a new SDK
+message or a way to install a package. The [shortcut table](../../apps/slicer/web/src/elements/page/process-fields.ts)
+uses meaning and role, not engine or display name. Give additional verified
+process fields a `display` label, group, aliases and optional help. They
+appear in Full and search without adding a renderer. Protocol 1 declares
+numbers, booleans and enumerated choices. Don’t infer editable text, colors,
+curves or material routing from native strings.
+
+Use [reviewProcess](../../apps/slicer/web/src/settings/process.ts) to read
+Global separately from plate exceptions and stage an edit. Reset is `null`,
+not the current parent value. Check the candidate with the SDK before
+committing to the document history. The server's curated profile is still
+read-only and cannot substitute for a saved browser plan.

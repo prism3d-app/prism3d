@@ -16,13 +16,28 @@ function target({ target }: Profile) {
   return `${target.model} · ${target.nozzle_microns / 1_000} mm`;
 }
 
-export function setup(settings: SourceSettings | undefined, server: ServerSlice | undefined, hardware: TemplateResult) {
-  const choice = server?.choices.selected;
+export function setup(
+  settings: SourceSettings | undefined,
+  server: ServerSlice | undefined,
+  hardware: TemplateResult,
+  browser: boolean,
+) {
   return html`<section class="slicer-page-panel slicer-page-setup slicer-page-fades" aria-label="Setup">
     <h2 class="slicer-page-subtitle">Setup</h2>
     <span class="slicer-page-caption">Manual setup · No printer connection needed</span>
     <dl class="slicer-page-setting-list">${hardware}</dl>
     <h3 class="slicer-page-name">Slicing</h3>
+    ${browser ? html`<p class="slicer-page-caption">Saved browser profile · This device</p>` : serverSetup(server)}
+    <dl class="slicer-page-setting-list">
+      ${settings?.printer ? setting("Printer from file", settings.printer) : nothing}
+      ${settings?.surface ? setting("Build plate from file", settings.surface) : nothing}
+    </dl>
+  </section>`;
+}
+
+function serverSetup(server: ServerSlice | undefined) {
+  const choice = server?.choices.selected;
+  return html`
     <dl class="slicer-page-setting-list">
       ${setting("Engine", choice ? serverName[choice.server] : "Not chosen")}
       ${choice ? setting("Run on", "Prism3D server") : nothing}
@@ -37,12 +52,7 @@ export function setup(settings: SourceSettings | undefined, server: ServerSlice 
               ? "Choose a server profile in Print settings."
               : "No slicing profile available. You can still arrange parts and check fit."
           }</p>`
-    }
-    <dl class="slicer-page-setting-list">
-      ${settings?.printer ? setting("Printer from file", settings.printer) : nothing}
-      ${settings?.surface ? setting("Build plate from file", settings.surface) : nothing}
-    </dl>
-  </section>`;
+    }`;
 }
 
 function profileDetails(choice: Profile, full: boolean) {
@@ -77,6 +87,7 @@ export function printSettings(
   server: ServerSlice | undefined,
   selection: PlacementControls["summary"],
   actions: TemplateResult | typeof nothing,
+  process: TemplateResult | typeof nothing,
 ) {
   const full = panels.height === "full";
   const choice = server?.choices.selected;
@@ -84,8 +95,13 @@ export function printSettings(
     ${actions}
     <header class="slicer-page-print-header">
       <h2 class="slicer-page-subtitle">Print settings</h2>
-      <span class="slicer-page-scope">Global</span>
-      ${server?.choices.entries.length ? serverChoice(server) : html`<span class="slicer-page-caption">No server profile available</span>`}
+      ${
+        process !== nothing
+          ? html`<span class="slicer-page-caption">Browser profile · This device</span>`
+          : html`
+        <span class="slicer-page-scope">Global</span>
+        ${server?.choices.entries.length ? serverChoice(server) : html`<span class="slicer-page-caption">No server profile available</span>`}`
+      }
       <div class="slicer-page-heights" role="group" aria-label="Print settings height">
         ${full ? html`<button type="button" class="chip" data-return-model @click=${panels.returnToModel}>Return to model</button>` : nothing}
         ${(["collapsed", "standard", "full"] as const).map(
@@ -98,7 +114,9 @@ export function printSettings(
     ${
       panels.height === "collapsed"
         ? nothing
-        : html`
+        : process !== nothing
+          ? html`${process}${selectedParts(selection)}`
+          : html`
       ${selectedParts(selection)}
       ${summary(choice, settings, full)}
       ${full || !choice ? html`<p class="slicer-page-caption">Only a selected server profile supplies slicing settings. Values from the file are for reference.</p>` : nothing}
