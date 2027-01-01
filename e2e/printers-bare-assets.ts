@@ -34,7 +34,11 @@ export function builtFixture() {
   const route = printers.routes.find(({ path }) => path === "/");
   if (!route || "legacy" in route) throw new Error("Build Printers with its published workshop route first");
   const sharedDist = resolve(import.meta.dirname, "../host/web/dist");
-  const shared = { lit: `${sharedBase}lit.js`, runtime: `${sharedBase}runtime.js` };
+  const shared = {
+    lit: `${sharedBase}lit.js`,
+    runtime: `${sharedBase}runtime.js`,
+    hardwareCatalog: `${sharedBase}prism3d-hardware-catalog.js`,
+  };
   const { importMap, manifest } = releaseDocument([{ manifest: printers, base: printersBase }], shared);
   const files = new Map([...assets(artifacts, printersBase), ...assets(sharedDist, sharedBase)]);
   for (const path of Object.values(shared)) {

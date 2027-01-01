@@ -1,5 +1,6 @@
 import { join, resolve } from "node:path";
 import { build } from "vite";
+import { hardwareCatalogSource } from "../../host/web/hardware-catalog-publication";
 import { releaseDocument } from "../../host/web/release-document";
 import { browserScratch } from "../browser-scratch";
 import { networkFixture } from "./network-fixture";
@@ -36,7 +37,11 @@ const loadSettings = lazyPublication(() => publishOwner("settings", join(scratch
 
 async function documentResponse(load: LoadPublication, prefix: string, settings: boolean, upstream: boolean) {
   const apps = await Promise.all([load(), ...(settings ? [loadSettings()] : [])]);
-  const { importMap, manifest } = releaseDocument(apps, { lit: "/assets/lit.js", runtime: "/assets/runtime.js" });
+  const { importMap, manifest } = releaseDocument(apps, {
+    lit: "/assets/lit.js",
+    runtime: "/assets/runtime.js",
+    hardwareCatalog: "/assets/hardware-catalog.js",
+  });
   return new Response(
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Publication conformance</title>
     <script type="importmap">${JSON.stringify(importMap)}</script></head><body>
@@ -118,6 +123,7 @@ await build({
         lit: resolve(import.meta.dirname, "../../host/web/lit.ts"),
         runtime: resolve(import.meta.dirname, "../../shared/web/src/runtime/index.ts"),
         document: resolve(import.meta.dirname, "document.ts"),
+        "hardware-catalog": hardwareCatalogSource,
       },
       preserveEntrySignatures: "strict",
       output: { entryFileNames: "[name].js" },

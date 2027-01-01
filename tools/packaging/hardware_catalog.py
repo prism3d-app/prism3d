@@ -18,8 +18,8 @@ from tools.packaging.hardware_catalog_parts import factory_parts, project_parts
 from tools.process import ROOT, ToolError, exit_status, run
 
 REFERENCE = (
-    "ghcr.io/prism3d-app/hardware-catalog:2026.12.1@"
-    "sha256:1df941ecf0780a0c560ea8cf83fdd30f69f4d1774b3f15a5d2dc3a9c1a3cd48d"
+    "ghcr.io/prism3d-app/hardware-catalog:2027.1.0@"
+    "sha256:7774514af0c965c675e5f8a5c725d80f6bc16fa761180d96fda55aa1b617790d"
 )
 ARTIFACT_TYPE = "application/vnd.prism3d.hardware-catalog.v1"
 OUTPUT = ROOT / "shared/web/src/hardware-catalog/data.json"
@@ -78,12 +78,23 @@ class Volume(TypedDict):
     heightMm: float
 
 
+ToolChanger = Literal["toolhead", "nozzle"]
+
+
+class Colorway(TypedDict):
+    body: str
+    accent: str
+
+
 class Model(TypedDict):
     id: str
     name: str
     surfaces: list[Surface]
     nozzles: list[Nozzle]
     volume: Volume | None
+    colorway: Colorway | None
+    toolPositions: int | None
+    toolChanger: ToolChanger | None
 
 
 class Layer(TypedDict):
@@ -217,6 +228,29 @@ def volume(facts: Facts) -> Volume | None:
     return {"outlineMm": outline, "keepOutsMm": keep_outs, "heightMm": height_mm}
 
 
+def colorway(facts: Facts) -> Colorway | None:
+    """The first colourway, by id, that states both colours."""
+    for field in sorted(facts):
+        parts = field.split(".")
+        if len(parts) == 3 and parts[0] == "colorways" and parts[2] == "body":
+            body, accent = text(facts, field), text(facts, f"colorways.{parts[1]}.accent")
+            if body and accent:
+                return {"body": body, "accent": accent}
+    return None
+
+
+def tool_positions(facts: Facts) -> int | None:
+    value = facts.get("tools.positions", {}).get(0)
+    count = value.point() if value else None
+    return int(count) if count and count > 0 and count.is_integer() else None
+
+
+def tool_changer(facts: Facts) -> ToolChanger | None:
+    changer = text(facts, "tools.changer")
+    known: tuple[ToolChanger, ...] = ("toolhead", "nozzle")
+    return next((kind for kind in known if kind == changer), None)
+
+
 def nozzle_options(part_id: str, name: str, facts: Facts) -> list[Nozzle]:
     options: dict[str, Nozzle] = {}
     for item, value in facts.get("variants.diameter", {}).items():
@@ -247,7 +281,9 @@ def catalog_facts(database: sqlite3.Connection) -> tuple[dict[tuple[str, str], F
            FROM hardware_values
            WHERE field GLOB 'volume.*'
               OR field GLOB 'sides.[ab].*'
-              OR field IN ('name', 'variants.diameter', 'variants.material', 'variants.flow')"""
+              OR field GLOB 'colorways.*'
+              OR field IN ('name', 'tools.positions', 'tools.changer')
+              OR field IN ('variants.diameter', 'variants.material', 'variants.flow')"""
     ):
         facts[hardware_id, variant].setdefault(field, {})[item] = Value(*value)
         if variant and field.startswith("volume."):
@@ -302,6 +338,9 @@ def project(database: sqlite3.Connection) -> list[Model]:
             "surfaces": [],
             "nozzles": [],
             "volume": None if model_id in variant_volumes else volume(facts.get((model_id, ""), {})),
+            "colorway": colorway(facts.get((model_id, ""), {})),
+            "toolPositions": tool_positions(facts.get((model_id, ""), {})),
+            "toolChanger": tool_changer(facts.get((model_id, ""), {})),
         }
         for model_id, name in database.execute("SELECT id, name FROM hardware WHERE kind = 'printer' ORDER BY id")
     }

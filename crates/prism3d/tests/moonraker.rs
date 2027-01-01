@@ -397,7 +397,7 @@ async fn the_printer_models_start_with_the_snapmaker_u1() {
         .await
         .unwrap();
     assert_eq!(models[0]["id"], "snapmaker-u1");
-    assert_eq!(models[0]["drawing"], "toolchanger");
+    assert_eq!(models[0]["drawing"], "open-toolchanger");
 }
 
 #[tokio::test]

@@ -216,6 +216,7 @@ class PrintersCard extends LitElement {
             )
       }
     `,
+      local,
     );
   }
 

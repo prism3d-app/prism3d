@@ -149,6 +149,45 @@ class ProjectSlicerCatalog(unittest.TestCase):
         self.assertIsNone(self.models()["model-a"]["volume"])
 
 
+class ProjectPrinterAppearance(unittest.TestCase):
+    def setUp(self) -> None:
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        self.db.executescript(SCHEMA)
+        self.db.execute("INSERT INTO hardware (id, kind, name) VALUES ('model', 'printer', 'Model')")
+
+    def appearance(self) -> tuple[object, object, object]:
+        (model,) = catalog.project(self.db)
+        return model["colorway"], model["toolPositions"], model["toolChanger"]
+
+    def test_missing_facts_stay_unknown(self) -> None:
+        self.assertEqual(self.appearance(), (None, None, None))
+
+    def test_first_complete_colorway_and_the_base_tools(self) -> None:
+        self.db.executescript("""
+            INSERT INTO hardware_values (hardware_id, variant, field, item, text) VALUES
+                ('model', '', 'colorways.a-partial.body', 0, '#111111'),
+                ('model', '', 'colorways.second.body', 0, '#222222'),
+                ('model', '', 'colorways.second.accent', 0, '#333333'),
+                ('model', '', 'colorways.third.body', 0, '#444444'),
+                ('model', '', 'colorways.third.accent', 0, '#555555'),
+                ('model', '', 'tools.changer', 0, 'toolhead');
+            INSERT INTO hardware_values (hardware_id, variant, field, item, number) VALUES
+                ('model', '', 'tools.positions', 0, 5),
+                ('model', 'small', 'tools.positions', 0, 1);
+        """)
+        self.assertEqual(self.appearance(), ({"body": "#222222", "accent": "#333333"}, 5, "toolhead"))
+
+    def test_an_unknown_changer_or_fractional_count_is_left_out(self) -> None:
+        self.db.executescript("""
+            INSERT INTO hardware_values (hardware_id, variant, field, item, text) VALUES
+                ('model', '', 'tools.changer', 0, 'belt');
+            INSERT INTO hardware_values (hardware_id, variant, field, item, number) VALUES
+                ('model', '', 'tools.positions', 0, 1.5);
+        """)
+        self.assertEqual(self.appearance(), (None, None, None))
+
+
 class ProjectSurfaceFinish(unittest.TestCase):
     def setUp(self) -> None:
         self.db = sqlite3.connect(":memory:")
@@ -326,7 +365,19 @@ class RegenerateSlicerCatalog(unittest.TestCase):
             document = json.loads(generated)
             self.assertEqual(document["version"], "2026.12.1")
             self.assertEqual(
-                document["models"], [{"id": "one", "name": "One", "surfaces": [], "nozzles": [], "volume": None}]
+                document["models"],
+                [
+                    {
+                        "id": "one",
+                        "name": "One",
+                        "surfaces": [],
+                        "nozzles": [],
+                        "volume": None,
+                        "colorway": None,
+                        "toolPositions": None,
+                        "toolChanger": None,
+                    }
+                ],
             )
             self.assertEqual(
                 document["credits"]["sources"], [{"id": "maker", "name": "Maker", "credit": "Maker credit."}]

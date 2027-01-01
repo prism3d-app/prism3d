@@ -93,6 +93,13 @@ The [Bambu setup and control states](https://www.figma.com/design/ugBMYXIk9L3y9H
 
 Show the monitoring or manual state on the card and in Compact, with a way to open Edit printer. Cameras can reach it through the full card. Keep readings and their details visible, disable unavailable printer actions, and do not treat a manually enabled connection as verified or use it for automatic commands. A separately configured Home Assistant outlet has its own controls and confirmation.
 
+Each card and the model picker draw the printer by its
+[illustration](https://www.figma.com/design/ugBMYXIk9L3y9HSLT2YZ9e?node-id=162-9367). Body and accent
+colors come from the bundled hardware catalog, with the workshop's own where it states none; an accent
+too close to its body is drawn in a grey that shows. A toolhead changer's rack has as many places as the
+printer reports, or as its model holds when it reports only one, and leaves one empty. A nozzle changer
+adds two small squares to its two nozzle marks. Illustrations carry no maker's mark.
+
 Power is shown with the printer. The spool is not filed here. The screen does not embed or query the service telemetry store. A person debugging the process uses that store separately.
 
 The [printer-card icon design](https://www.figma.com/design/ugBMYXIk9L3y9HSLT2YZ9e?node-id=16-13) uses a shared bulb in the card and camera and transport icons for Pause and Resume. Icon-only actions have a spoken name and hover/focus help; Stop and plug power keep visible labels and their confirmations. A plug shows watts only when on and the reading is available; a meter without a plug switch is read-only. Wi-Fi retains its dBm reading, and an open-door warning retains its words. Cooling and Heating stay labeled, with a blue snowflake or an orange flame when selected.
