@@ -1,6 +1,6 @@
 import { ArchiveError } from "@prism3d/shared/archive";
 import type { PrintVolume } from "../physical-target/catalog";
-import { type ArrangeProposal, projectArrangement } from "./arrange-projection";
+import { type ArrangeProposal, type FillProposal, projectArrangement, projectFill } from "./arrange-projection";
 import type { DocumentSnapshot, EditorPlateId } from "./editor-document";
 import { label, notice, PAGE, summary } from "./model-summary";
 import type { PartMembership, PartRef } from "./part-membership";
@@ -35,6 +35,7 @@ export type ToWorker =
   | ({ readonly type: "turn" } & PlacementQuery)
   | ({ readonly type: "orient" } & PlacementQuery)
   | ({ readonly type: "arrange"; readonly volume: PrintVolume; readonly incoming?: true } & PlacementQuery)
+  | ({ readonly type: "fill"; readonly volume: PrintVolume } & PlacementQuery)
   | {
       readonly type: "snapshot";
       readonly id: number;
@@ -52,7 +53,6 @@ type PlateQuery = {
   readonly membership?: PartMembership;
 };
 type PlacementQuery = PlateQuery & { readonly keys: readonly string[] };
-
 interface Plate {
   readonly number: number;
   readonly name: string | null;
@@ -60,7 +60,6 @@ interface Plate {
   readonly outside: number;
   readonly acceptsParts?: false;
 }
-
 export interface Item {
   readonly index: number;
   readonly name: string | null;
@@ -93,6 +92,7 @@ export type FromWorker =
   | { readonly type: "turn"; readonly id: number; readonly result: TurnProposal | undefined }
   | { readonly type: "orient"; readonly id: number; readonly result: OrientProposal | undefined }
   | { readonly type: "arrange"; readonly id: number; readonly result: ArrangeProposal | undefined }
+  | { readonly type: "fill"; readonly id: number; readonly result: FillProposal | undefined }
   | { readonly type: "prepare-plate"; readonly id: number; readonly result: PreparedPlate }
   | { readonly type: "snapshot"; readonly id: number; readonly result: Input | Issue }
   | { readonly type: "write-editable"; readonly id: number; readonly result: WriteResult }
@@ -143,6 +143,12 @@ export class WorkerSide {
     if (type === "fit") return this.send({ type, id, result: this.#fit(primary, message) });
     if (type === "turn") return this.send({ type, id, result: this.#scan(primary, message, projectTurns) });
     if (type === "orient") return this.send({ type, id, result: this.#scan(primary, message, projectOrients) });
+    if (type === "fill")
+      return this.send({
+        type,
+        id,
+        result: this.#scan(primary, message, (parts, keys) => projectFill(parts, keys, message.volume)),
+      });
     if (type === "arrange")
       return this.send({
         type,

@@ -124,10 +124,10 @@ export class PlacementControls {
     this.lay.clear();
     this.update();
   }
-  target(plate: EditorPlateId, part?: PartRef) {
+  target(plate: EditorPlateId, part?: PartRef, useSolePart = true) {
     const ready = this.#ready;
     if (ready?.plate !== plate || this.pending) return;
-    const target = part ?? (this.#keys.size ? undefined : this.#sole);
+    const target = part ?? (!useSolePart || this.#keys.size ? undefined : this.#sole);
     const key = target && partKey(target);
     return { ...ready, keys: key && !this.#keys.has(key) ? new Set([key]) : this.#keys };
   }

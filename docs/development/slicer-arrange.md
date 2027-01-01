@@ -51,5 +51,25 @@ lost write access, or cancellation prevents applying the proposal. The
 same reference footprint is used throughout; no operation verifies fit
 on an assigned printer.
 
-Fill the bed ([#1957](https://github.com/prism3d-app/prism3d/issues/1957))
-is a separate action.
+## Fill the bed with copies
+
+[Fill the bed (#1957)](https://github.com/prism3d-app/prism3d/issues/1957)
+uses the active plate menu. It requires an explicit selection and copies
+only unlocked printable parts. All existing printable bounds, including
+those of the selected originals, are obstacles. The worker takes turns
+among the selected shapes, using the same footprint, candidate anchors
+and clearance as Arrange. It searches in XY without changing the source
+orientation or height.
+
+The candidate budget and existing copy cap bound the worker's result.
+The editor then keeps only the prefix it can actually show, including
+the reference grid and dashed copy outlines in the draw check. The
+panel distinguishes no room found from missing geometry and a search
+that ended early. An early result can still be confirmed if it shows
+verified copies; it doesn't claim to have found the maximum.
+
+The preview uses the exact reference outline that the worker checked.
+Only confirmation allocates new occurrence IDs, copies applicable part
+settings, and records the shown placements as one undoable edit. Cancel,
+Escape, a changed selection or plate, and lost write access leave the
+document unchanged. Ordinary Copy and Duplicate do not use this search.

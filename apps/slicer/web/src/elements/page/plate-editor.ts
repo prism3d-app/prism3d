@@ -93,6 +93,7 @@ export class PlateEditor {
     this.#controls?.close();
     this.#controls = undefined;
     this.#parts?.arrange.clear();
+    this.#parts?.fill.clear();
     this.#parts?.close();
     this.#parts = undefined;
     this.#save.close();
@@ -114,10 +115,10 @@ export class PlateEditor {
     this.#controls?.updated();
     const workspace = this.host.querySelector<HTMLElement>(".slicer-page-workspace");
     const plates = this.#plates;
-    const { placement, copying } = this.#parts ?? {};
+    const { placement, copying, fill } = this.#parts ?? {};
     if (workspace && plates) {
       const { preview, outsideForPreview: outside } = plates;
-      this.#viewport.sync(runtime, workspace, preview, this.update, placement, copying?.draft, outside);
+      this.#viewport.sync(runtime, workspace, preview, this.update, placement, copying?.draft ?? fill?.draft, outside);
     } else {
       this.#viewport.disconnect();
       this.host.removeAttribute("data-moving");
@@ -129,6 +130,7 @@ export class PlateEditor {
 
   key(event: KeyboardEvent) {
     if (event.target instanceof Element && event.target.closest("dialog[open]")) return;
+    if (this.#parts?.fill.escape(event)) return;
     const slice = this.#plates?.server;
     if (!slice?.preview && this.#controls?.key(event)) return;
     if (event.key === "Escape" && slice?.screen.status === "confirm") {

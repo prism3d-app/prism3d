@@ -112,6 +112,12 @@ Arrange uses the **Reference only** Snapmaker U1 footprint, not an assigned prin
 
 If parts are left unplaced, choose **Choose another plate…**. Slicer offers an unlocked existing plate if the whole group fits, or **Add plate and move** if the group fits on an empty reference plate. Other parts stay put. **Cancel** or **Escape** keeps the arrangement unchanged. Confirming the move is a separate **Undo** step; if the move created a plate, undoing it also removes that plate.
 
+## Fill the bed with copies
+
+Select the parts to copy, then choose **Fill the bed…** in the active plate’s **…** menu. Slicer shows dashed previews and the exact number of copies it can add on the **Reference only** Snapmaker U1 footprint. Existing parts stay in place, and locked parts are not copied. The preview does not verify fit on your printer.
+
+Choose **Add copies** to add only the copies shown, or **Cancel** or **Escape** to leave the plate unchanged. One **Undo** removes the whole group. If the search reaches a placement or preview limit, more copies may fit than Slicer found. Fill never adds a second plate. Use **Copy…** or **Duplicate…** instead when you want to choose the number yourself.
+
 ## Check build volume before slicing
 
 The status bar names the volume Slicer is checking. **Reference only** means

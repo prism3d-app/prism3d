@@ -3,7 +3,7 @@ import { BrowserRuntime, type FetchApi } from "@prism3d/shared/runtime";
 import { bodyId } from "@prism3d/shared/viewport";
 import { fireEvent, screen, within } from "@testing-library/dom";
 import { html, nothing, render } from "lit";
-import type { ArrangeProposal } from "../../../open/arrange-projection";
+import type { ArrangeProposal, FillProposal } from "../../../open/arrange-projection";
 import type { EditorPlateId } from "../../../open/editor-document";
 import type { PlacementScene } from "../../../open/model-placement";
 import { OpenModel } from "../../../open/open-model";
@@ -44,6 +44,7 @@ class PartWorker extends EventTarget {
   readonly turning = Promise.withResolvers<Extract<ToWorker, { type: "turn" }>>();
   readonly orienting = Promise.withResolvers<Extract<ToWorker, { type: "orient" }>>();
   readonly arranging = Promise.withResolvers<Extract<ToWorker, { type: "arrange" }>>();
+  readonly filling = Promise.withResolvers<Extract<ToWorker, { type: "fill" }>>();
   answerArrange?: (message: Extract<ToWorker, { type: "arrange" }>) => ArrangeProposal | undefined;
 
   postMessage(message: ToWorker) {
@@ -66,6 +67,9 @@ class PartWorker extends EventTarget {
       case "arrange":
         this.arranging.resolve(message);
         if (this.answerArrange) this.finishArrange(message.id, this.answerArrange(message));
+        return;
+      case "fill":
+        this.filling.resolve(message);
         return;
       case "discard-parts":
         this.discarded.resolve(message.source);
@@ -90,6 +94,10 @@ class PartWorker extends EventTarget {
 
   finishArrange(id: number, result: ArrangeProposal | undefined) {
     this.#send({ type: "arrange", id, result });
+  }
+
+  finishFill(id: number, result: FillProposal | undefined) {
+    this.#send({ type: "fill", id, result });
   }
 
   terminate() {}
@@ -186,6 +194,7 @@ export async function mountPartControls({ selected = "plate1", fetch, copying }:
       ${controls.add(model.plates.find(({ id }) => id === selected))}
       ${controls.tools(source)}
       ${controls.arrange.notice(source)}
+      ${controls.fill.notice(source)}
       ${model.plates.map((plate) => {
         const { over, drop } = plateDropHandlers(controls, plate.id);
         return html`<button data-plate-actions=${plate.id} @dragover=${over} @drop=${drop}>

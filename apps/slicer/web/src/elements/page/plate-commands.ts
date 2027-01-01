@@ -88,11 +88,12 @@ export class PlateCommands {
     return true;
   }
 
-  menu(plate: Plate, index: number, count: number) {
+  menu(plate: Plate, index: number, count: number, fill?: (opener: HTMLElement) => void) {
     if (this.readOnly) return html``;
     const { id, items, locked } = plate;
     const label = plateLabel(plate.number);
     return this.menus.render(`${label} actions`, id, () => [
+      ...(fill && this.selected() === id ? [this.menus.item("Fill the bed…", fill)] : []),
       this.menus.item("Rename", () => this.#rename(plate)),
       this.menus.item("Move up", index > 0 ? () => this.#move(id, -1) : undefined),
       this.menus.item("Move down", index < count - 1 ? () => this.#move(id, 1) : undefined),

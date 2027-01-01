@@ -210,6 +210,7 @@ class Plates {
     const { selected: plate, model } = this;
     const saved = model.library?.saved;
     const plates = model.plates;
+    const fill = (entry: Plate) => (opener: HTMLElement) => parts.fill.open(entry, opener);
     const status = html`${warningsFor(model, this.ready)?.shortcut()}${plate ? this.volume.status() : nothing}`;
     return html`
       <div class="slicer-page-editor">
@@ -224,7 +225,7 @@ class Plates {
           ${repeat(
             plates,
             ({ id }) => id,
-            (entry, index) => this.#plate(entry, controls.menu(entry, index, plates.length), parts),
+            (entry, index) => this.#plate(entry, controls.menu(entry, index, plates.length, fill(entry)), parts),
           )}
           <div class="slicer-page-plate-dialog-actions">
             ${controls.readOnly ? nothing : parts.add(plate)}
@@ -240,7 +241,7 @@ class Plates {
             : nothing
         }
         ${this.panels.shows("settings") ? sourceSettings(this.#settings, this.server, `${this.ready.format.toUpperCase()} · ${saved ? "Library revision" : "Local file"}`) : nothing}
-        ${this.#noticePanel(parts.arrange.notice(plate, controls.readOnly))}
+        ${this.#noticePanel(parts.fill.notice(plate) ?? parts.arrange.notice(plate, controls.readOnly))}
         ${serverPanel(this.server, plate, download, plates)}
       </div>
       </div>
