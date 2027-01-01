@@ -3,8 +3,8 @@
 [Arrange (#1873)](https://github.com/prism3d-app/prism3d/issues/1873) is an
 immediate plate placement action, not Auto Orient, Reduce supports, or
 Fill the bed. With no selection it works on unlocked printable parts on
-the active plate; otherwise it works on the unlocked selected parts. It
-doesn't modify another plate.
+the active plate; otherwise it works on the unlocked selected parts.
+Arrange refuses a locked plate and doesn't modify another plate.
 
 The browser worker projects every printable occurrence, not just the
 selected ones. It uses the applied transform and plate-local origin, then
@@ -12,8 +12,11 @@ combines the placed leaf bounds of each occurrence. That includes every
 body of a component assembly. Geometry without a verified origin or
 bounds is refused rather than treated as free space.
 
-With a selected printer, the packer receives the same catalog volume
-as the edit-time fit check. Selecting hardware by itself does not move
+With a selected printer, the packer receives the same
+[catalog volume](../../apps/slicer/web/src/physical-target/sources.md#what-the-projection-means)
+as the [edit-time fit check](../../apps/slicer/web/src/physical-target/volume-fit.ts).
+This checks published geometry, not live equipment or dispatch readiness.
+Selecting hardware by itself does not move
 any parts. If the selected printer has no published geometry, Arrange
 reports that and does nothing. Without a printer selection, Arrange uses
 the [Snapmaker U1 reference volume](../../apps/slicer/web/src/physical-target/sources.md#editor-reference-snapmaker-u1)

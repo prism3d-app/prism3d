@@ -1,10 +1,22 @@
 # Passwordless workshop sessions
 
-Target for [#1448](https://github.com/prism3d-app/prism3d/issues/1448).
 The Host owns sessions, credentials and approvals for one [verified installation](workshop-connectivity.md).
 A browser session is not a physical device or a passkey. A synced credential
 can establish several sessions. A browser does not get a permanent second
 credential just because someone chose to remember it.
+
+Local Hosts implement personal and shared sessions, explicit idle renewal,
+[browser management](#acceptance-evidence), and [local pairing](#local-pairing-http)
+for a shared session or a new passkey. Pairing uses a personal browser at the
+same origin, not the optional hosted broker. Supervisor ingress does not mount
+these local controls. See [People and permissions](workshop-permissions.md#one-profile-contract)
+for workshop-wide membership; browser management controls only one's own sessions.
+
+The broader [#1448](https://github.com/prism3d-app/prism3d/issues/1448) design
+also specifies proof and revocation across protected surfaces and after restore.
+The [implementation evidence](#acceptance-evidence) below identifies the
+landed Host behavior; the verification plan is not a claim of coverage for
+every stream or release composition.
 
 ## Lifetimes and proof
 
@@ -369,6 +381,8 @@ successful sign-in replaces that browser's previous proof in the same commit.
 A direct provider callback does not establish recent proof: ambient provider
 SSO cannot attest to an interactive authentication.
 
+Local pairing is exercised by the [Host HTTP tests](../../crates/identity/src/sign_in/browser/tests/pairing/http.rs)
+and the [packaged-owner browser proof](../../e2e/owner-pairing.ts).
 The [#1420 trial](https://github.com/prism3d-app/prism3d/issues/1420#issuecomment-8151354235)
 confirmed local passkey return and recovery but found a persistent cookie on a
 shared browser. It did not implement this session store. Use clock-controlled

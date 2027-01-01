@@ -68,10 +68,14 @@ GPU performance.
 ## Opening a model in Slicer
 
 The [Slicer page](../../apps/slicer/web/src/elements/page/page.ts) at `/workspace/slicer`
-is installed with Projects. It needs a signed-in profile but no printer. A native
-single-file chooser supplies the file. The device copy lives only in this document:
-the page neither uploads it nor keeps a writable handle. A phone-width visit
-doesn't put a file input on screen. Narrowing the window keeps an open copy.
+ships with Projects in Workshop and Workspace. It needs a signed-in profile
+but no printer or slicing engine. **From this device** opens a file through a
+read-only chooser; opening it does not upload the file or grant a writable
+handle. **From Library** reads an exact authorized revision. A phone-width
+visit doesn't show a file input; narrowing the window keeps an open copy.
+An open model belongs to the document session. To keep edits beyond that
+session, use an explicit [Library save](#preparing-a-library-save) or, on a
+verified personal browser, [draft recovery](#browser-draft-records).
 
 The [open model](../../apps/slicer/web/src/open/open-model.ts) starts a
 dedicated module worker per file. Send the `Blob` and file name, not a
@@ -89,9 +93,11 @@ invalidate preparation or slice results. Manual moves involving a locked plate
 are staged for confirmation from either the part menu or a drop. A document
 edit, undo or redo makes an outstanding move stale. Only the confirmed
 transfer changes membership, including creation of a new unlocked destination
-when requested. It invalidates just the two affected plate IDs. The lock state
-is available to future arrangement work ([#1141](https://github.com/prism3d-app/prism3d/issues/1141));
-it does not run arrangement or add a Library persistence format.
+when requested. It invalidates just the two affected plate IDs.
+[Arrange and overflow](slicer-arrange.md) honor plate locks and use the
+[selected hardware geometry](../../apps/slicer/web/src/physical-target/sources.md)
+when applicable; selecting hardware never repositions parts. Accepted
+placements and locks persist in the [editable 3MF](#writing-an-editable-slicer-project).
 
 - `ModelReader` uses the [runtime's OpenWork](../adr/0008-frontend-composition.md#one-worker-per-open-model-session)
   as the sole owner, even while reading. Opening another file closes the
@@ -365,10 +371,11 @@ reopens that source and overlay, starts a fresh history and does not reuse
 results. Closing a model retires its result handles; leaving a page does not.
 Library sources require the original access. If access is lost, reopening
 from the Library reads the exact original again with verified credentials.
-This is an in-process boundary, not a save format or reload recovery.
-[#1139](https://github.com/prism3d-app/prism3d/issues/1139)
-owns durable editable saves and draft storage. Neither a selected-plate
-server upload nor an engine invocation is the editable document.
+The token alone is an in-process boundary, not a save format or reload
+recovery. [Editable 3MF](#writing-an-editable-slicer-project) and
+[draft records](#browser-draft-records) provide separate persistence paths.
+Neither a selected-plate [server job upload](slicer-jobs.md) nor an engine
+invocation is the editable document.
 
 Local capture and native preparation share one worker slot so they do not
 copy large geometry concurrently. A newer request waits cancellably for an
@@ -382,10 +389,10 @@ captures the whole ordered document, including plates never loaded in the
 viewport. It sends the overlay and inert source revision references to the
 same browser worker that holds the immutable inputs. It returns a new 3MF
 `Blob`, not an upload, revision, download action, engine input, or draft.
-Projects still controls revision access and persistence. [Save to Library
-(#1920)](https://github.com/prism3d-app/prism3d/issues/1920) will own the
-review and explicit write; [#1921](https://github.com/prism3d-app/prism3d/issues/1921)
-owns reload recovery.
+Projects still controls revision access and persistence.
+[Save to Library](#preparing-a-library-save) owns the review and explicit
+write; [browser draft recovery](#browser-draft-records) does not go through
+the writer.
 
 The file uses a standard Core 3MF build in millimeters. Each occurrence,
 including each copy, is a build item whose component transforms are relative

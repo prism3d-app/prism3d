@@ -783,11 +783,27 @@ Changes confined to workflows, scripts or container builds do not require full l
 - a `just` recipe, a `bun run` script or a `python3 -m tools.` module named in a code span or block does not exist
 - a public justfile recipe is missing from the list under [Local shortcuts](#local-shortcuts)
 
-It prints `path:line: problem` for each. A docs-only pull request runs this check and nothing else.
-Renaming a heading, a recipe or a script therefore means fixing the docs that name it in the same
-pull request.
+It prints `path:line: problem` for each. Renaming a heading, recipe or script
+means fixing its references in the same pull request.
 
-The check reads the checkout only. It does not follow web links, check a path written in backticks
+The PR's [tested-merge selector](../../tools/ci/changes.py) applies the
+[validator input rules](../../tools/ci/check_inputs.py) independently:
+
+| Changed input | Documentation checks selected |
+| --- | --- |
+| Ordinary contributor Markdown, such as `docs/development/*.md` | Markdown (`docs`), not Help or site. Separate gates such as attribution and Semgrep still apply. |
+| An app's `help/` pages or images | Help (`help`) and site (`site`); Markdown pages also select `docs`. A selected app can have additional owner checks. |
+| An app's `web/manifest.json` or a shared Help parser or manifest input | Help and site, along with any applicable app checks. |
+| Site sources and assets under `site/` | Site; Markdown there also selects `docs`. Site-only changes do not select Help. |
+
+`help` runs `bun run check:help`. `site` runs `bun run check:site`,
+`bun run build:site` and `bun test site/__tests__`. Shared inputs can select
+both; for example, shared CSS selects site but not Help, and generated
+`docs/design/tokens.md` also selects the token check. Use
+`python3 -B -m tools.ci.local_plan` to preview the selector against the local
+diff. PR validation does not publish the site.
+
+The Markdown checker reads the checkout only. It does not follow web links, check a path written in backticks
 or run a command, so it cannot tell that a documented command still works. It skips a command that
 holds a placeholder such as `apps/<app>/web`. Write `bunx` for a binary: `bun run` must name a script.
 
