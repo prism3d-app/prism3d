@@ -16,10 +16,10 @@ const area = developers ? "Developers" : "Docs";
 ---
 <Site title={title} description={Astro.props.description ?? `${title} in the Prism3D ${label} guide.`}>
   <div class:list={["docs", { developers }]}>
-    <Sections current={href} developers={developers} />
+    <Sections current={href} developers={developers} placement="desktop" />
     <details class="phone-sections">
       <summary><span>{href ? `${label} › ${title}` : title}</span></summary>
-      <Sections current={href} developers={developers} />
+      <Sections current={href} developers={developers} placement="phone" />
     </details>
     <main>
       <div class="crumbs"><a href={developers ? "/developers/" : docsHome.href}>{area}</a> › {label}</div>
