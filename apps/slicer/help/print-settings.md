@@ -36,6 +36,25 @@ recognized file values for comparison, not as editable overrides.
 > need, [review the file warnings](help:slicer.open-model#check-the-plates-and-parts)
 > and check the original project in the slicer that created it.
 
+## Switch or save a process
+
+After [choosing a browser profile](help:slicer.browser-engines#choose-a-profile-for-a-plate),
+choose the process name in **Print settings**. If you’ve changed Global,
+choose **Keep edits** to carry the changes to a compatible process, **Use
+profile values** to use its defaults, or **Cancel**. Plate and part overrides
+stay in the project. If the other profile already has different exceptions,
+**Restore saved settings** uses that profile’s own settings instead of
+overwriting them. You can undo a confirmed switch.
+
+On a remembered personal browser, **Save as…** makes a named copy of the
+current process and its Global changes. It doesn’t include plate or part
+exceptions, filament assignments or purge settings. It never overwrites a
+shared default. To use the copy, open the process list with the same base
+profile selected and look under **Personal · This browser**.
+
+Personal copies are stored only in this browser for your signed-in profile.
+They don’t sync to other devices. Clearing the site’s data removes them.
+
 ## Edit a supported browser profile
 
 **Review print settings** appears only when the open plate already has a

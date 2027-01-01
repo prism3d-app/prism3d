@@ -32,6 +32,11 @@ function creditOf(model: Model) {
   return line || undefined;
 }
 
+function sourceApplication(model: Model) {
+  if (model.format !== "3mf" || model.project.editable) return;
+  return label(model.project.application);
+}
+
 export function summary(model: Model): Opened {
   const { format, warnings } = model;
   const plates =
@@ -47,6 +52,7 @@ export function summary(model: Model): Opened {
   // STEP emits warnings before notes. Other readers only report warnings.
   const notes = warnings.filter(isNote).length;
   const saved = model.format === "3mf" && model.project.editable;
+  const application = sourceApplication(model);
   const credit = creditOf(model);
   return {
     status: "ready",
@@ -55,6 +61,7 @@ export function summary(model: Model): Opened {
     warnings: warnings.length - notes,
     notes,
     ...(credit && { credit }),
+    ...(application && { application }),
     ...(saved && { document: restoredDocument(saved) }),
   };
 }

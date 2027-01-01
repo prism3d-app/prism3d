@@ -15,6 +15,8 @@ export interface ProcessProjection {
   readonly global: Values;
   readonly plate: Values | null;
   readonly local?: BoundOverrides["local"];
+  /** Profile switches inspect the proposed plan, never a temporary selection in history. */
+  readonly plan?: Plan;
 }
 
 export type ProcessScope =
@@ -47,13 +49,19 @@ function changed(values: Values, { key, value }: ProcessEdit): Values | undefine
   return next;
 }
 
-function changeGlobal(state: EditorState, id: string, edit: ProcessEdit) {
-  const process = changed(state.globalProcess[id] ?? {}, edit);
-  if (!process) return;
+export function replaceGlobal(state: EditorState, id: string, process: Values) {
   const globalProcess = { ...state.globalProcess };
   if (Object.keys(process).length) globalProcess[id] = process;
   else delete globalProcess[id];
   if (Object.keys(globalProcess).length && !isGlobalProcess(globalProcess)) return;
+  return globalProcess;
+}
+
+function changeGlobal(state: EditorState, id: string, edit: ProcessEdit) {
+  const process = changed(state.globalProcess[id] ?? {}, edit);
+  if (!process) return;
+  const globalProcess = replaceGlobal(state, id, process);
+  if (!globalProcess) return;
 
   // A different selection or a plate override shields the plate's actual SDK input.
   const affected = state.plates.filter(({ plan }) => {

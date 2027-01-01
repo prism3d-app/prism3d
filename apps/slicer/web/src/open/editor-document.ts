@@ -14,6 +14,7 @@ import { type StagePartMove, stageTransfer } from "./editor-move";
 import type { PlanCopy } from "./editor-part-plans";
 import { type PlateCommand, plateViews, stagePlateCommand, updateMembership } from "./editor-plates";
 import { type ProcessEdit, stageProcessEdit } from "./editor-process";
+import { type ProfileEdit, stageProfileEdit } from "./editor-profile";
 import { EditorRevisions } from "./editor-revisions";
 import { changePartLocks } from "./part-locks";
 import { containsPart, type PartMembership, type PartRef } from "./part-membership";
@@ -114,10 +115,11 @@ export class EditorDocument {
     return this.#state.globalProcess[key] ?? {};
   }
 
-  stageProcess(edit: ProcessEdit) {
+  stageSettings(edit: ProcessEdit | ProfileEdit) {
     const stamp = this.#editStamp;
-    const change = this.writable() && stageProcessEdit(this.#state, edit);
-    if (!change) return;
+    if (!this.writable()) return;
+    const change = "mode" in edit ? stageProfileEdit(this.#state, edit) : stageProcessEdit(this.#state, edit);
+    if (!change || typeof change === "string") return change;
     const commit = () => this.#editStamp === stamp && this.writable() && this.#commit(change.after, change.affected);
     // Inspection gets copies of the staged scope and its invalidation set, never the history entry.
     const { projection, affected } = change;

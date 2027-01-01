@@ -74,6 +74,8 @@ export type Opened =
       readonly warnings: number;
       readonly notes: number;
       readonly credit?: string;
+      /** Foreign 3MF generator hint only. Never a distribution or build identity. */
+      readonly application?: string;
       readonly document?: DocumentSnapshot;
     };
 export type FromWorker =

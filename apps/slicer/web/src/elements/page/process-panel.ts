@@ -9,6 +9,7 @@ import type { Panels } from "./panels";
 import { type ProcessCatalog, type ProcessField, processFields, type Review } from "./process-fields";
 import type { Selection } from "./process-scope";
 import { ProcessView } from "./process-view";
+import { ProfilePicker } from "./profile-picker";
 
 type State =
   | { readonly status: "idle" | "loading" }
@@ -27,6 +28,8 @@ function explanation(reason: string) {
 /** One explicit inspection per visit. Never load a profile while merely opening a model. */
 export class ProcessPanel {
   readonly #view: ProcessView;
+  readonly profiles: ProfilePicker;
+  #inspecting = false;
   #id: EditorPlateId | undefined;
   #stamp: object | undefined;
   #watch: ReturnType<typeof watchBrowserEngines> | undefined;
@@ -45,13 +48,16 @@ export class ProcessPanel {
     private readonly update: () => void,
   ) {
     this.#view = new ProcessView(host, panels, update);
+    this.profiles = new ProfilePicker(host, model, update, () => this.#watch?.retry());
+    void this.profiles.load(runtime, catalogs, () => this.#subscribe());
   }
 
   sync(id: EditorPlateId | undefined) {
     if (this.#stamp === this.model.editStamp && id === this.#id) return;
     this.#stamp = this.model.editStamp;
     this.#id = id;
-    const selection = id && this.model.plans.read(id)?.selection;
+    const selection = (id && this.model.plans.read(id)?.selection) ?? null;
+    this.profiles.sync(id, selection);
     this.#pinned = !!selection;
     const catalog = selection
       ? this.catalogs.find((entry) => selectionKey(entry.selection) === selectionKey(selection))
@@ -70,6 +76,7 @@ export class ProcessPanel {
   }
 
   close() {
+    this.profiles.close();
     this.#watch?.unsubscribe();
     this.#watch = undefined;
     this.#pending?.abort();
@@ -77,16 +84,23 @@ export class ProcessPanel {
   }
 
   #start = () => {
+    this.#inspecting = true;
     if (this.#watch) {
       if (this.#choices?.status === "unavailable") this.#watch.retry();
       else this.#refresh();
       return;
     }
+    this.#subscribe();
+  };
+
+  #subscribe() {
+    if (this.#watch) return;
     this.#watch = watchBrowserEngines(this.runtime, (choices) => {
       this.#choices = choices;
+      this.profiles.receive(choices);
       this.#refresh();
     });
-  };
+  }
 
   #publish(state: State) {
     this.#state = state;
@@ -99,7 +113,12 @@ export class ProcessPanel {
     const id = this.#id;
     const choices = this.#choices;
     const catalog = this.#catalog;
-    if (!id || !catalog || !choices) return this.#publish({ status: "idle" });
+    if (!this.#inspecting || !id || !catalog || !choices || this.profiles.blocked)
+      return this.#publish({ status: "idle" });
+    this.#inspect(id, choices, catalog);
+  }
+
+  #inspect(id: EditorPlateId, choices: EngineChoices, catalog: ProcessCatalog) {
     this.#publish({ status: "loading" });
     if (choices.status === "loading") return;
     const operation = new AbortController();
@@ -121,9 +140,15 @@ export class ProcessPanel {
     this.#publish({ status: "ready", review, fields });
   }
 
-  render(number: number, readOnly: boolean, selection: Selection) {
+  controls(number: number, readOnly: boolean, selection: Selection) {
+    return { bar: this.profiles.bar(), content: this.#render(number, readOnly, selection) };
+  }
+
+  #render(number: number, readOnly: boolean, selection: Selection) {
     this.#view.scope.sync(selection);
     if (!this.#pinned) return nothing;
+    if (this.profiles.blocked)
+      return html`<p class="slicer-page-caption" role="status">The saved browser profile isn’t available for this setup. Your edits are kept.</p>`;
     const state = this.#state;
     if (!this.#catalog)
       return html`<p class="slicer-page-caption" data-error="qualification">${explanation("qualification")}</p>`;

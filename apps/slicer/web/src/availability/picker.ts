@@ -109,8 +109,11 @@ function decide(input: PickerInput, choices: readonly DistributionId[]): Decisio
 }
 
 /** The exact key includes the target. The SDK adapter checks the resolved target again before capture. */
-export function checkSaved(input: Availability, saved: Selection) {
-  return checkRequest({ ...input, saved }, { distributionId: saved.distributionId, source: "saved" });
+export function checkSaved(input: Availability, saved: Selection, target?: Target) {
+  return checkRequest(
+    { ...input, saved, ...(target && { target }) },
+    { distributionId: saved.distributionId, source: "saved" },
+  );
 }
 
 function checkRequest(

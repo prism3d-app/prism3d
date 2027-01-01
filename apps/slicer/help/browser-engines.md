@@ -10,3 +10,25 @@ Current packages don't provide a browser slicing engine. **No browser engines ar
 When an installation offers engines, Slicer lists the supported printer and nozzle combinations. **No browser engines enabled** means you haven't turned one on. If a listed engine is restricted or can't run in this browser, Settings explains why. A preference doesn't grant access to a restricted or unapproved build.
 
 Turning off an engine doesn’t replace the engine saved on a plate or change its settings. When you explicitly start a browser slice, Slicer checks availability again and loads only the selected build and the profiles it needs.
+
+## Choose a profile for a plate
+
+When your installation provides compatible browser profiles, select the
+plate and open **Setup → Engine**. **Use preferred** offers the printer’s
+preferred profile on a plate without a saved selection. Review the machine,
+nozzle, process and numbered filaments before choosing **Use printer profile**.
+You don’t need a connected printer or a server slicer.
+
+- **Machine** selects a printer profile, not a physical printer. If there’s
+  no match, check the printer and nozzle in Setup. A missing or disabled
+  build doesn’t replace a saved choice. Check **Settings → Slicer** or choose
+  another compatible engine explicitly.
+- Choose **Filament 1**, **Filament 2**, and so on to change a numbered
+  filament’s profile. A profile choice doesn’t change the assigned tool,
+  identify a spool or set its color.
+- If **Review source engine** appears, the file names another available
+  slicer. Review its profiles or cancel. Opening a file doesn’t install
+  that engine, run its instructions or change your preferences.
+
+Changing an engine keeps its previous settings in the project for switching
+back. See [changing a process and saving a personal copy](help:slicer.print-settings#switch-or-save-a-process).

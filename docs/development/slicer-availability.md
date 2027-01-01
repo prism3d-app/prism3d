@@ -159,12 +159,42 @@ width is not a substitute. A percentage of nozzle diameter cannot be copied
 as a percentage of layer height. These examples do not qualify a production
 adapter. Without a reviewed mapping, expose only declared native fields.
 
+## Choosing native profiles
+
+Each [picker offer](../../apps/slicer/web/src/profiles/offers.ts) combines a
+`ProcessCatalog` selection with its normalized `describeLocal().native`
+metadata, a hardware catalog model ID and a reviewed initial slot-to-tool
+route. These are lightweight release inputs, not full profile contents.
+The offer can flag a preferred tuple for a printer/nozzle and identify a
+known source application's name. The app checks the exact selection digest
+before displaying the offer and filters against current host decisions,
+personal availability, printer and nozzle. Do not grant access based on an
+application name, display label, preference or 3MF metadata. The bounded
+foreign `Application` hint can offer a review, never an automatic switch.
+
+Only unpinned plates get preference suggestions. Choosing from a list does
+not activate an engine: confirmation [validates the staged plan](../../apps/slicer/web/src/settings/switch-profile.ts)
+with the SDK. Keep edits only within one compatible native context. A
+different distribution or build restores its own namespace instead of
+copying raw keys. Never reconstruct a combination from independent profile
+names. Slot and process pickers preserve the other profile pins. The result's
+existing SDK recipe retains its selection, including all build and preset
+digests; never resolve old result labels from today's picker.
+
+The [personal store](../../apps/slicer/web/src/profiles/personal.ts) saves
+only sparse Global process changes against the exact selection in IndexedDB.
+Require verified remembered access and scope records by installation path
+and profile. Validate again on application. Neither user nor administrator
+can mutate a shared preset through this personal action. Cross-device sync
+and production package delivery are not implied.
+
 ## Editing process settings
 
 Both shells use the same [print panel](../../apps/slicer/web/src/elements/page/process-panel.ts).
-Opening a model only compares its selected pin to the app's `ProcessCatalog`
-entries. Only an explicit **Review print settings** starts the preference
-watch and SDK validation. On a plate change or document edit, retire that
+Opening a model compares its selected pin to the app's `ProcessCatalog`
+entries and watches browser preferences when there are offers. Listing
+never loads engine assets. **Review print settings** explicitly requests
+SDK validation. On a plate change or document edit, retire that
 review and recheck the current plate. Heights, search, group and scope are
 view state; they must not write settings or replace the viewport.
 
