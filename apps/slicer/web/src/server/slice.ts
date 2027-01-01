@@ -2,7 +2,7 @@ import type { BrowserRuntime, Session } from "@prism3d/shared/runtime";
 import type { EditorPlateId } from "../open/editor-document";
 import type { OpenModel } from "../open/open-model";
 import { cancel, type JobAddress, profiles } from "./api";
-import { Choices, profileKey } from "./choices";
+import { Choices } from "./choices";
 import { JobWatch } from "./job-watch";
 import { type CompletedSlice, SliceResults } from "./results";
 import * as flow from "./state";
@@ -154,23 +154,24 @@ export class ServerSlice {
   async start(editorPlate: EditorPlateId) {
     const screen = this.#foreground;
     if (screen.status !== "confirm" || screen.editorPlate !== editorPlate || !this.#sameSession()) return;
-    if (this.choices.selectedKey !== profileKey(screen.profile)) return this.#fail(editorPlate, "profile_changed");
+    const review = this.choices.review(editorPlate, screen.profile);
+    if (review.status === "refused") return this.#fail(editorPlate, "profile_changed");
     const operation = new AbortController();
     this.#operation = operation;
     this.#foreground = { ...screen, status: "preparing" };
     this.#changed();
-    await this.#send(screen, operation);
+    await this.#send(screen, operation, review.current);
     if (this.#operation !== operation) return;
     this.#operation = undefined;
     this.#resumePolling();
   }
 
-  async #send(screen: flow.Draft, operation: AbortController) {
+  async #send(screen: flow.Draft, operation: AbortController, sameProfile: () => boolean) {
     const current = () => this.#operation === operation && !operation.signal.aborted && this.#sameSession();
     const answer = await this.#upload
       .send(screen, operation.signal, (active) => {
         if (!current()) throw new Error("The slice no longer belongs to this session");
-        if (this.choices.selectedKey !== profileKey(screen.profile)) {
+        if (!sameProfile()) {
           this.#fail(screen.editorPlate, "profile_changed");
           throw new Error("The slice profile changed during preparation");
         }

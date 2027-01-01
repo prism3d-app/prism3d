@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
+import { Blob as NativeBlob } from "node:buffer";
 import { BrowserRuntime, type FetchApi } from "@prism3d/shared/runtime";
 import { waitFor } from "@testing-library/dom";
+import { OpenModel } from "../../open/open-model";
 import { referenceVolume } from "../../physical-target/reference-volume";
+import { reviewPlateSettings } from "../../settings/resolve";
 import { ServerSlice } from "../slice";
 import type { Profile } from "../wire";
 
@@ -65,6 +68,69 @@ function fixture(
   slice.attach(() => undefined);
   return { runtime, slice };
 }
+
+test("review refuses a custom outer width; only a confirmed fixed profile sends the prepared plate", async () => {
+  const triangle = new NativeBlob([
+    `solid part
+    facet normal 0 0 1
+    outer loop
+    vertex 1 2 0
+    vertex 4 2 0
+    vertex 1 8 0
+    endloop
+    endfacet
+    endsolid part`,
+  ]);
+  const model = new OpenModel("part.stl", triangle);
+  const uploads: unknown[] = [];
+  const { slice } = fixture(async (_, init) => {
+    const plan = init.body instanceof FormData ? init.body.get("plan") : null;
+    if (typeof plan !== "string") throw new Error("Expected multipart plan");
+    uploads.push(JSON.parse(plan).request.settings);
+    return status(posted(init), "cancelled");
+  }, model.preparePlate);
+  // The worker returns a native Blob. Check that boundary with the same constructor.
+  const original = globalThis.Blob;
+  try {
+    Object.assign(globalThis, { Blob: NativeBlob });
+    await model.opened;
+    await waitFor(() => expect(slice.choices.selected).toEqual(offer));
+    const target = { location: "server", choices: slice.choices, profile: offer } as const;
+    const inspect = () => reviewPlateSettings(model, "plate1", target, model.signal);
+    const checked = await inspect();
+    if (checked.status !== "ready") throw new Error(checked.reason);
+    const field = { meaning: "line-width", role: "outer-wall" };
+    const proposed = { mode: "explicit", value: 0.42, unit: "mm" } as const;
+    for (const site of [{ scope: "process" }, { scope: "local", id: "i0" }] as const) {
+      expect(checked.resolve({ field, proposed, site })).toEqual({
+        status: "refused",
+        reason: "unsupported",
+        field,
+        site,
+      });
+    }
+    slice.confirm("plate1");
+    expect(uploads).toEqual([]);
+    await slice.start("plate1");
+    expect(uploads).toEqual([offer.settings]);
+    slice.choices.replace([{ ...offer, version: "other" }]);
+    expect(checked.resolve({ field, site: { scope: "process" } })).toMatchObject({ reason: "stale" });
+    expect(await inspect()).toMatchObject({ reason: "selection" });
+    slice.choices.reset();
+    expect(await inspect()).toMatchObject({ reason: "unavailable" });
+    slice.choices.replace([offer]);
+    model.plans.select("plate1", { key: "other", distributionId: "one", slots: 1 });
+    expect(await inspect()).toMatchObject({ reason: "unsupported" });
+    slice.confirm("plate1");
+    await slice.start("plate1");
+    expect(slice.screen).toMatchObject({ status: "failed", code: "unsupported" });
+    expect(uploads).toEqual([offer.settings]);
+  } finally {
+    Object.assign(globalThis, { Blob: original });
+    model.close();
+    slice.detach();
+  }
+});
 
 test("outside-volume admission refuses a direct start for one plate before any upload", async () => {
   const stock: Profile = { ...offer, target: { ...offer.target, model: "Snapmaker U1" } };

@@ -119,3 +119,42 @@ for changes or replace package verification. The
 stand-in preference endpoint and signed test packages; they do not install
 engines. The packaged Settings checks exercise the release's empty list and
 verify that opening it reads only the personal preference, without loading an engine.
+
+## Inspecting one plate's settings
+
+Call [`reviewPlateSettings`](../../apps/slicer/web/src/settings/resolve.ts) for
+an explicit review, not on picker discovery. Pass the open model, plate ID,
+chosen execution location and cancellation signal. Review prepares one plate
+locally. It never starts a slicer, approves an upload or switches engines.
+Cancel on navigation and discard a review when `current()` becomes false.
+
+- **Browser:** pass the live `EngineChoices`. The same host checks and
+  Protocol 1 `validate` used by Slice resolve the pinned catalog and return
+  the recipe. Inspection does not supersede a job or invalidate its file.
+  `resolve` reports the effective value and source (profile, Global, plate,
+  object, part, machine or filament slot). A missing value is `null`, not
+  zero. Use the exact object and part IDs from the snapshot. A proposed
+  change is a field check, not a mutation or a substitute for validating
+  the resulting plate. Slice validates again.
+- **Server:** pass the current `Choices` and expected offer. Review checks
+  the exact build, target and native profile tuple and runs the same local
+  STL/3MF preparation as [server submission](slicer-jobs.md#one-plate-at-a-time).
+  The offer declares no editable fields. Even a string in its override map
+  is fixed, not permission to change it. A custom width is unsupported;
+  an edited plate that cannot be exported is refused. Only confirmation
+  can send a prepared plate. The server independently checks the job.
+
+The [app mapping](../../apps/slicer/web/src/settings/intent.ts) adds no
+wire fields. Match native keys by namespace. For a semantic query, supply
+only reviewed app bindings for the exact selection. Never derive them from
+display names, imported settings, templates or package code. Both the
+declared rule and the binding must agree. Local edits additionally require
+`localSettings` and explicit local support. An automatic sentinel is not
+an explicit number. Percentages require the same reference quantity.
+
+The [fixtures](../../apps/slicer/web/src/settings/__tests__/resolve.test.ts)
+bind 0.42 mm outer-wall width to `outer_wall_line_width` and
+`external_perimeter_extrusion_width` on different test builds. A general
+width is not a substitute. A percentage of nozzle diameter cannot be copied
+as a percentage of layer height. These examples do not qualify a production
+adapter. Without a reviewed mapping, expose only declared native fields.

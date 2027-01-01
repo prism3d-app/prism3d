@@ -149,7 +149,13 @@ export class PlatePlans {
     };
   }
 
-  #begin(plate: EditorPlateId, untilEdited: AbortSignal) {
+  #begin(plate: EditorPlateId, untilEdited: AbortSignal, use: "inspect" | "slice") {
+    if (use === "inspect") {
+      // An equal plate override changes the displayed source but not the recipe.
+      const plan = this.document.read(plate)?.plan;
+      const current = () => !untilEdited.aborted && plan === this.document.read(plate)?.plan;
+      return { signal: untilEdited, current };
+    }
     const operation = new AbortController();
     const signal = AbortSignal.any([operation.signal, untilEdited]);
     const current = () => !signal.aborted && this.document.read(plate) !== undefined;
@@ -166,11 +172,20 @@ export class PlatePlans {
   }
 
   async prepare<T>(plate: EditorPlateId, adapter: Adapter<T>, cancel?: AbortSignal) {
+    return this.#validate(plate, adapter, "slice", cancel);
+  }
+
+  /** Inspect the same snapshot without superseding a running job or a retained result. */
+  async inspect<T>(plate: EditorPlateId, adapter: Adapter<T>, cancel: AbortSignal) {
+    return this.#validate(plate, adapter, "inspect", cancel);
+  }
+
+  async #validate<T>(plate: EditorPlateId, adapter: Adapter<T>, use: "inspect" | "slice", cancel?: AbortSignal) {
     const candidate = this.#candidate(plate, adapter);
     if (candidate.status === "refused") return candidate;
     const { selection, revision, edits, overrides, untilEdited } = candidate;
     const request = { limits: adapter.limits, edits, local: Object.keys(overrides.local) };
-    const { signal, current } = this.#begin(plate, untilEdited);
+    const { signal, current } = this.#begin(plate, untilEdited, use);
     try {
       const input = await this.#input(plate, request, signal, cancel, adapter.volume);
       if (!current()) return refused("stale");
