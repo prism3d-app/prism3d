@@ -1,14 +1,26 @@
 import type { BuildItem } from "@prism3d/shared/three-mf";
+import type { Transform } from "@prism3d/shared/viewport";
+import { IDENTITY } from "../../../../../shared/web/src/viewport/geometry";
 import { EDITABLE_KEY } from "../import/editable-manifest";
 import type { Project } from "../import/plates";
-import type { Point } from "../import/settings";
 import { id, type Volume } from "../import/volumes";
 import type { EditorPlateId } from "./editor-document";
+import { emptyMembership } from "./part-membership";
+import type { PartPlacement } from "./part-placements";
 import { objectId, volumeId } from "./part-plan";
+import { projectParts } from "./part-projection";
 import { CONTROL_BYTES, type Input, type Issue, type Projection, projection } from "./plate-input";
 import { PlateMeshes } from "./plate-meshes";
 import { hasMaterialHeader } from "./prepare-stl";
-import type { Model } from "./read-model";
+import { plateTransform } from "./preview-occurrences";
+import { type Occurrence, type PartSource, plateOrigin } from "./source-parts";
+
+export interface SnapshotRequest {
+  readonly plate: number;
+  readonly editorPlate: EditorPlateId;
+  readonly plan: Projection;
+  readonly placements?: readonly PartPlacement[];
+}
 
 interface Part {
   readonly id: string;
@@ -23,10 +35,9 @@ interface Instance {
   readonly parts: readonly Part[];
 }
 
-// 3MF row vectors -> protocol 1 row-major 3x4. The reader already composed all component matrices in mm.
-function placement(matrix: readonly number[], [x, y]: Point) {
-  const [a, b, c, d, e, f, g, h, i, u = 0, v = 0, w] = matrix;
-  return [a, d, g, u - x, b, e, h, v - y, c, f, i, w].map(Number);
+// Protocol 1 uses row-major 3x4, unlike the editor's basis vectors and origin.
+function placement([x, y, z, at]: Transform) {
+  return [x[0], y[0], z[0], at[0], x[1], y[1], z[1], at[1], x[2], y[2], z[2], at[2]];
 }
 
 function sourceIssue(project: Project): Issue | undefined {
@@ -84,7 +95,14 @@ function assignment(kind: Part["kind"], painted: boolean, parent: string | undef
   return painted || extruder !== undefined ? "material" : null;
 }
 
-function volume(project: Project, item: BuildItem, span: Span, origin: Point, meshes: PlateMeshes): Part | Issue {
+function volume(
+  project: Project,
+  occurrence: Extract<Occurrence, { kind: "3mf" }>,
+  span: Span,
+  meshes: PlateMeshes,
+): Part | Issue {
+  const { item, origin, correction } = occurrence;
+  if (!origin) return "layout";
   const { part, first, count, settings } = span;
   const source = item.parts[part];
   if (!source || !count || source.mesh.skippedFaces.length) return "geometry";
@@ -100,25 +118,25 @@ function volume(project: Project, item: BuildItem, span: Span, origin: Point, me
   return {
     id: volumeId(item.index, part, first),
     kind,
-    transform: placement(source.matrix, origin),
+    transform: placement(plateTransform(source.matrix, origin, correction)),
     material,
     mesh,
     paint,
   };
 }
 
-function projectObjects(project: Project, number: number, meshes: PlateMeshes): Instance[] | Issue {
-  const plate = project.plates.find((plate) => plate.number === number);
-  if (!plate?.origin) return "layout";
+function projectObjects(project: Project, occurrences: Iterable<Occurrence>, meshes: PlateMeshes): Instance[] | Issue {
   const objects: Instance[] = [];
   // Cap repeated volume expansion even before the final control message size check.
   let remaining = CONTROL_BYTES / 64;
-  for (const item of plate.items) {
+  for (const occurrence of occurrences) {
+    if (occurrence.kind !== "3mf") return "geometry";
+    const { item } = occurrence;
     if (!item.printable) continue;
     const parts: Part[] = [];
     for (const span of spans(project, item)) {
       if (--remaining < 0) return "too-large";
-      const part = volume(project, item, span, plate.origin, meshes);
+      const part = volume(project, occurrence, span, meshes);
       if (typeof part === "string") return part;
       parts.push(part);
     }
@@ -128,19 +146,19 @@ function projectObjects(project: Project, number: number, meshes: PlateMeshes): 
   return objects;
 }
 
-function plainObjects(model: Exclude<Model, { format: "3mf" }>, meshes: PlateMeshes): Instance[] | Issue {
-  const bodies = model.format === "stl" ? [{ mesh: model.mesh }] : model.bodies;
+function plainObjects(occurrences: Iterable<Occurrence>, meshes: PlateMeshes): Instance[] | Issue {
   const parts: Part[] = [];
-  for (const [i, body] of bodies.entries()) {
+  for (const body of occurrences) {
+    if (body.kind !== "mesh") return "geometry";
     const source = body.mesh;
-    const count = "triangles" in source ? source.triangles.length / 3 : source.points.length / 9;
+    const count = source.triangles ? source.triangles.length / 3 : source.points.length / 9;
     const mesh = meshes.capture(source, 0, count);
     if (!mesh) return "too-large";
     parts.push({
-      id: volumeId(0, i, 0),
+      id: volumeId(0, body.ref.index, 0),
       kind: "solid",
       mesh,
-      transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0],
+      transform: placement(body.correction ?? IDENTITY),
       material: 0,
       paint: [],
     });
@@ -148,11 +166,15 @@ function plainObjects(model: Exclude<Model, { format: "3mf" }>, meshes: PlateMes
   return [{ id: objectId(0), parts }];
 }
 
-async function objectsFor(model: Model, file: Blob | null, number: number, meshes: PlateMeshes) {
-  if (model.format === "3mf") return sourceIssue(model.project) ?? projectObjects(model.project, number, meshes);
-  if (number !== 1 || model.warnings.length) return "geometry";
-  if (model.format === "stl" && file && (await hasMaterialHeader(file))) return "material";
-  return plainObjects(model, meshes);
+async function objectsFor(primary: PartSource, { plate, placements = [] }: SnapshotRequest, meshes: PlateMeshes) {
+  const { model, file } = primary;
+  if (!plateOrigin(model, plate)) return "layout";
+  const parts = projectParts(primary, plate, { ...emptyMembership, placements }, () => undefined);
+  if (!parts) return "geometry";
+  if (model.format === "3mf") return sourceIssue(model.project) ?? projectObjects(model.project, parts, meshes);
+  if (model.warnings.length) return "geometry";
+  if (model.format === "stl" && (await hasMaterialHeader(file))) return "material";
+  return plainObjects(parts, meshes);
 }
 
 const invalidSlot = (slot: number, count: number) => slot < 0 || slot >= count;
@@ -193,23 +215,17 @@ function supported(objects: readonly Instance[], { edits, limits, local }: Proje
   return missing.size ? "localSettings" : undefined;
 }
 
-export async function snapshot(
-  model: Model,
-  file: Blob | null,
-  number: number,
-  id: EditorPlateId,
-  request: unknown,
-): Promise<Input | Issue> {
-  const plan = projection(request);
+export async function snapshot(primary: PartSource, request: SnapshotRequest): Promise<Input | Issue> {
+  const plan = projection(request.plan);
   if (!plan) return "unavailable";
   const incompatible = planIssue(plan);
   if (incompatible) return incompatible;
   const meshes = new PlateMeshes(plan.limits.maxInputBytes);
-  const objects = await objectsFor(model, file, number, meshes);
+  const objects = await objectsFor(primary, request, meshes);
   if (typeof objects === "string") return objects;
   const issue = supported(objects, plan);
   if (issue) return issue;
   const { materials, layerHeights } = plan.edits;
-  const plate = JSON.stringify({ id, units: "mm", materials, objects, layerHeights });
+  const plate = JSON.stringify({ id: request.editorPlate, units: "mm", materials, objects, layerHeights });
   return plate.length > CONTROL_BYTES ? "too-large" : { plate, meshes: meshes.bytes };
 }

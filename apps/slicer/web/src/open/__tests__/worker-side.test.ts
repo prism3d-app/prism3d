@@ -822,6 +822,42 @@ test("a document correction composes after each assembly leaf without moving its
   expect(absent).toMatchObject({ result: { status: "unavailable" } });
 });
 
+test("an STL snapshot rejects unbound corrections before returning the original mesh with its edited transform", async () => {
+  const { send } = partWorker();
+  await send({ type: "open", name: "Main.stl", file: stl });
+  const request = {
+    type: "snapshot",
+    id: 1,
+    plate: 1,
+    editorPlate: "plate1",
+    plan: {
+      limits: { features: [], maxInputBytes: 36, tools: 1 },
+      edits: { materials: [0], layerHeights: [] },
+      local: [],
+    },
+  } as const;
+  const part = { source: 0, plate: 1, index: 0 };
+  const transform: Transform = [
+    [0, 1, 0],
+    [-1, 0, 0],
+    [0, 0, 1],
+    [10, 20, 0],
+  ];
+  const placement = { part, transform };
+  for (const other of [part, { ...part, copy: 1 }, { ...part, plate: 2 }, stagedClip]) {
+    expect(await send({ ...request, placements: [placement, { part: other, transform }] })).toEqual({
+      type: "snapshot",
+      id: 1,
+      result: "geometry",
+    });
+  }
+  const reply = await send({ ...request, placements: [placement] });
+  if (reply.type !== "snapshot" || typeof reply.result === "string") throw new Error(JSON.stringify(reply));
+  expect(JSON.parse(reply.result.plate)).toMatchObject({
+    objects: [{ id: "i0", parts: [{ id: "i0.p0.f0", transform: [0, -1, 0, 10, 1, 0, 0, 20, 0, 0, 1, 0] }] }],
+  });
+});
+
 const invalidProjections: readonly (readonly [string, PartMembership])[] = [
   ["a duplicate addition", { excluded: [], added: [stagedClip, stagedClip] }],
   ["a duplicate exclusion", { excluded: [0, 0], added: [stagedClip] }],
