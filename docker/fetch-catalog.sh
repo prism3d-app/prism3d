@@ -54,7 +54,7 @@ trap 'rm -rf "$work"' EXIT
 oras manifest fetch --output "$work/oci.json" "$by"
 found=$(jq -r '.artifactType // .config.mediaType' "$work/oci.json")
 if [ "$found" != "$artifact_type" ]; then
-  echo "$reference is $found, not $artifact_type" >&2
+  echo "unsupported filament catalog type for $reference: got $found, expected $artifact_type" >&2
   exit 1
 fi
 
