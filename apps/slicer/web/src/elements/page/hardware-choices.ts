@@ -50,6 +50,20 @@ function brandChips(filter: PrinterFilter, update: (next: PrinterFilter) => void
   </div>`;
 }
 
+function printerGroups(filter: PrinterFilter, bed: readonly PointMm[] | undefined) {
+  const query = filter.query.trim().toLowerCase();
+  const size = bed?.length ? dimensions(bed) : undefined;
+  const matching: CatalogModel[] = [];
+  const others: CatalogModel[] = [];
+  for (const model of physicalTargetCatalog.models) {
+    if (filter.brandId !== null && model.brand.id !== filter.brandId) continue;
+    if (!model.name.toLowerCase().includes(query)) continue;
+    if (size && model.volume && sameSize(size, dimensions(model.volume.outlineMm))) matching.push(model);
+    else others.push(model);
+  }
+  return { matching, others };
+}
+
 export function choosePrinter(
   filter: PrinterFilter,
   bed: readonly PointMm[] | undefined,
@@ -58,13 +72,7 @@ export function choosePrinter(
   choose: (model: CatalogModel) => void,
   close: () => void,
 ) {
-  const query = filter.query.trim().toLowerCase();
-  const candidates = physicalTargetCatalog.models.filter(
-    ({ brand, name }) => (filter.brandId === null || brand.id === filter.brandId) && name.toLowerCase().includes(query),
-  );
-  const size = bed?.length ? dimensions(bed) : undefined;
-  const matches = (model: CatalogModel) =>
-    !!size && !!model.volume && sameSize(size, dimensions(model.volume.outlineMm));
+  const { matching, others } = printerGroups(filter, bed);
   const option = (model: CatalogModel) =>
     choice(
       model.name,
@@ -74,8 +82,6 @@ export function choosePrinter(
       model.id === selected,
       () => choose(model),
     );
-  const matching = candidates.filter(matches);
-  const others = candidates.filter((model) => !matches(model));
   // showModal focuses the first field. An autofocus attribute would refocus it on every chip update.
   return html`<h2 class="slicer-page-name">Choose a printer</h2>
     <input type="search" class="text-field" aria-label="Search printers" placeholder="Search printers" .value=${filter.query}
@@ -95,7 +101,7 @@ export function choosePrinter(
       ${matching.map(option)}
       ${matching.length && others.length ? html`<h3 class="slicer-page-hardware-heading">Other printers</h3>` : nothing}
       ${others.map(option)}
-      ${candidates.length ? nothing : html`<p role="status">No printers match.</p>`}
+      ${matching.length || others.length ? nothing : html`<p role="status">No printers match.</p>`}
     </div>${back(close)}${catalogCredits()}`;
 }
 
