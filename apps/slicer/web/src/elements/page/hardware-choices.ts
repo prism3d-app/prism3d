@@ -9,8 +9,10 @@ function dimensions(points: readonly PointMm[]) {
   return [Math.max(...width) - Math.min(...width), Math.max(...depth) - Math.min(...depth)] as const;
 }
 
-function sameSize(left: readonly [number, number], right: readonly [number, number]) {
-  return left.every((size, axis) => Math.abs(size - (right[axis] ?? 0)) <= EDGE_MM);
+function matchesPlate(size: readonly [number, number] | undefined, model: CatalogModel) {
+  if (!size || !model.volume) return false;
+  const outline = dimensions(model.volume.outlineMm);
+  return size.every((length, axis) => Math.abs(length - (outline[axis] ?? 0)) <= EDGE_MM);
 }
 
 function choice(name: string, detail: string | null, selected: boolean, choose: () => void) {
@@ -58,10 +60,34 @@ function printerGroups(filter: PrinterFilter, bed: readonly PointMm[] | undefine
   for (const model of physicalTargetCatalog.models) {
     if (filter.brandId !== null && model.brand.id !== filter.brandId) continue;
     if (!model.name.toLowerCase().includes(query)) continue;
-    if (size && model.volume && sameSize(size, dimensions(model.volume.outlineMm))) matching.push(model);
+    if (matchesPlate(size, model)) matching.push(model);
     else others.push(model);
   }
   return { matching, others };
+}
+
+function printerResults(
+  filter: PrinterFilter,
+  bed: readonly PointMm[] | undefined,
+  selected: string | undefined,
+  choose: (model: CatalogModel) => void,
+) {
+  const { matching, others } = printerGroups(filter, bed);
+  if (!matching.length && !others.length) return html`<p role="status">No printers match.</p>`;
+  const option = (model: CatalogModel) =>
+    choice(
+      model.name,
+      model.volume
+        ? `${dimensions(model.volume.outlineMm).join(" × ")} × ${model.volume.heightMm} mm`
+        : "Build volume not in the catalog",
+      model.id === selected,
+      () => choose(model),
+    );
+  return html`
+    ${matching.length ? html`<h3 class="slicer-page-hardware-heading">Matches this file’s plate size</h3>` : nothing}
+    ${matching.map(option)}
+    ${matching.length && others.length ? html`<h3 class="slicer-page-hardware-heading">Other printers</h3>` : nothing}
+    ${others.map(option)}`;
 }
 
 export function choosePrinter(
@@ -72,16 +98,6 @@ export function choosePrinter(
   choose: (model: CatalogModel) => void,
   close: () => void,
 ) {
-  const { matching, others } = printerGroups(filter, bed);
-  const option = (model: CatalogModel) =>
-    choice(
-      model.name,
-      model.volume
-        ? `${dimensions(model.volume.outlineMm).join(" × ")} × ${model.volume.heightMm} mm`
-        : "Build volume not in the catalog",
-      model.id === selected,
-      () => choose(model),
-    );
   // showModal focuses the first field. An autofocus attribute would refocus it on every chip update.
   return html`<h2 class="slicer-page-name">Choose a printer</h2>
     <input type="search" class="text-field" aria-label="Search printers" placeholder="Search printers" .value=${filter.query}
@@ -97,11 +113,7 @@ export function choosePrinter(
       }}>
     ${brandChips(filter, update)}
     <div class="slicer-page-hardware-options">
-      ${matching.length ? html`<h3 class="slicer-page-hardware-heading">Matches this file’s plate size</h3>` : nothing}
-      ${matching.map(option)}
-      ${matching.length && others.length ? html`<h3 class="slicer-page-hardware-heading">Other printers</h3>` : nothing}
-      ${others.map(option)}
-      ${matching.length || others.length ? nothing : html`<p role="status">No printers match.</p>`}
+      ${printerResults(filter, bed, selected, choose)}
     </div>${back(close)}${catalogCredits()}`;
 }
 
