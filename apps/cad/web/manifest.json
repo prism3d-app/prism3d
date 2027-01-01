@@ -1,7 +1,15 @@
 {
   "id": "cad",
   "label": "CAD",
-  "help": ["cad.start-design", "cad.sketches", "cad.dimensions", "cad.solids", "cad.inspect", "cad.updating", "cad.library"],
+  "help": [
+    "cad.start-design",
+    "cad.sketches",
+    "cad.dimensions",
+    "cad.solids",
+    "cad.inspect",
+    "cad.updating",
+    "cad.library"
+  ],
   "routes": [{ "path": "/workspace/cad", "element": "cad-page", "returnsWithout": ["project", "file", "revision"] }],
   "sidebar": [{ "path": "/workspace/cad", "label": "CAD", "group": "workspace", "desktopOnly": true }],
   "settingsSections": [],
