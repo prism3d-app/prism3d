@@ -92,6 +92,10 @@ async function slice(page: Page, activity: Activity, id: string) {
   expect(activity.workers).toEqual([]);
   await action(page).click();
   await expect(success).toBeVisible();
+  expectOnlySelected(activity, id);
+}
+
+function expectOnlySelected(activity: Activity, id: string) {
   expect(activity.workers.splice(0)).toEqual([expect.stringContaining("slice.worker")]);
   const reads = activity.reads.splice(0);
   expect(reads.filter((read) => !read.endsWith(".js"))).toEqual([
@@ -110,10 +114,11 @@ async function loseCache(page: Page, activity: Activity) {
   await expect(retry).toBeEnabled();
   await expect(selected(page, "two")).toBeVisible();
   expect(activity.reads.splice(0)).toEqual(["/fixture/two.json", "/fixture/two.json"]);
+  expect(activity.workers).toEqual([]);
   await activity.configure("cached", false);
   await retry.press("Enter");
   await expect(page.getByRole("status").getByText("Sliced on this device")).toBeVisible();
-  expect(activity.reads).toEqual(["/fixture/two.json", "/fixture/two.json", "package:two"]);
+  expectOnlySelected(activity, "two");
 }
 
 async function revisit(page: Page, activity: Activity) {
