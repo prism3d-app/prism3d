@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { fireEvent, screen, waitFor } from "@testing-library/dom";
+import { fireEvent, screen } from "@testing-library/dom";
 import { partKey } from "../../../open/part-placements";
 import { referenceVolume } from "../../../physical-target/reference-volume";
 import { dialog, mountPartControls, original } from "./part-controls-fixture";
@@ -11,13 +11,13 @@ test("dispatches one reference-bed arrangement and reports a successful move wit
   const { model, worker, draw } = await mountPartControls({ copying: true });
   arrange().click();
   arrange().click();
-  expect(notice()?.textContent).toContain("Arranging parts");
+  expect(screen.getByText("Arranging parts…")).toBeDefined();
   const { id, keys, volume } = await worker.arranging.promise;
   expect(keys).toEqual([partKey(original)]);
   expect(volume).toEqual(referenceVolume.volume);
   worker.finishArrange(id, { arranged: 1, unplaced: [], edits: [{ part: original, deltaMm: [4, 5] }] });
-  await waitFor(() => expect(notice()?.textContent).toContain("1 part arranged on Plate 01"));
-  expect(notice()?.textContent).toContain("Reference only");
+  await screen.findByRole("heading", { name: "1 part arranged on Plate 01" });
+  expect(screen.getByText(/^Reference only/)).toBeDefined();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(model.parts.membership("plate1")?.placements?.[0]?.transform[3]).toEqual([4, 5, 0]);
   expect(model.command({ type: "undo" })).toBe(true);
@@ -31,9 +31,9 @@ test("unplaced reports the occurrence by name and does not create another plate"
   arrange().click();
   const { id } = await worker.arranging.promise;
   worker.finishArrange(id, { arranged: 0, unplaced: [{ part: original, name: "Bracket" }], edits: [] });
-  await waitFor(() => expect(notice()?.textContent).toContain("1 part unplaced on Plate 01"));
-  expect(notice()?.textContent).toContain("Bracket stayed where it was");
-  expect(notice()?.textContent).toContain("Nothing was moved");
+  await screen.findByRole("heading", { name: "1 part unplaced on Plate 01" });
+  expect(screen.getByText(/Bracket stayed where it was/)).toBeDefined();
+  expect(screen.getByText(/Nothing was moved/)).toBeDefined();
   expect(model.plates).toHaveLength(4);
   expect(model.history.undo).toBe(false);
 });
@@ -43,7 +43,7 @@ test.each(["plate", "part"] as const)("a locked %s cannot be arranged", async (s
   if (scope === "plate") model.command({ type: "set-plate-lock", plate: "plate1", locked: true });
   else model.parts.setPartLock("plate1", [original], true);
   arrange().click();
-  expect(notice()?.textContent).toContain(scope === "plate" ? "This plate is locked" : "No unlocked parts to arrange");
+  expect(screen.getByText(scope === "plate" ? /This plate is locked/ : /No unlocked parts to arrange/)).toBeDefined();
   expect(model.parts.membership("plate1")?.placements).toBeUndefined();
 });
 
@@ -54,7 +54,7 @@ test("closing an unrelated dialog does not invalidate a pending Arrange result",
   screen.getByRole("button", { name: "Add part" }).click();
   fireEvent(dialog("Add part"), new Event("cancel", { cancelable: true }));
   worker.finishArrange(id, { arranged: 1, unplaced: [], edits: [{ part: original, deltaMm: [3, 4] }] });
-  await waitFor(() => expect(notice()?.textContent).toContain("1 part arranged"));
+  await screen.findByRole("heading", { name: "1 part arranged on Plate 01" });
   expect(model.history.undo).toBe(true);
 });
 
@@ -63,10 +63,10 @@ test("unavailable geometry or a failed plan makes no edit", async () => {
   arrange().click();
   const { id } = await worker.arranging.promise;
   worker.finishArrange(id, undefined);
-  await waitFor(() => expect(notice()?.textContent).toContain("No parts were moved"));
+  await screen.findByText(/No parts were moved/);
   const chip = arrange();
   controls.placement?.sync("plate1", undefined);
   chip.click();
-  expect(notice()?.textContent).toContain("This plate isn’t ready");
+  expect(screen.getByText(/This plate isn’t ready/)).toBeDefined();
   expect(model.history.undo).toBe(false);
 });
