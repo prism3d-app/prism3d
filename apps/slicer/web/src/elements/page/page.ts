@@ -231,7 +231,7 @@ export class SlicerPage extends LitElement {
   #workspace(model: OpenModel | undefined) {
     return html`
       <input hidden type="file" aria-label="Device file" accept=${[...MODEL_EXTENSIONS, ...TOOLPATH_EXTENSIONS].map((extension) => `.${extension}`).join(",")} @change=${this.#chosen}>
-      <header class="slicer-page-bar">
+      <div class="slicer-page-chrome"><header class="slicer-page-bar">
         <h1 class="slicer-page-heading">Slicer</h1>
         ${
           model && !this.#warnings.pending && (model.ready || (model.toolpath && model.shown.status !== "opening"))
@@ -239,7 +239,7 @@ export class SlicerPage extends LitElement {
             : nothing
         }
         ${this.#editor.actions()}
-      </header>${libraryReadOnly(this.#runtime, model)}${this.#drafts.notice(model)}
+      </header>${libraryReadOnly(this.#runtime, model)}${this.#drafts.notice(model)}</div>
       ${
         this.#library.active
           ? this.#library.render(this.#cancelLibrary, this.#chooseLibrary, this.#chosenLibrary)

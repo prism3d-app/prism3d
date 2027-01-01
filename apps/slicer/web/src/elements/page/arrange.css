@@ -1,7 +1,3 @@
-slicer-page .slicer-page-tool-icon.slicer-page-arrange-icon {
-  display: block;
-}
-
 slicer-page .slicer-page-arrange-notice {
   display: grid;
   gap: var(--space-8);

@@ -14,6 +14,7 @@ import {
   pickNames,
   pickNote,
 } from "./measure-presentation";
+import { placementIcon } from "./placement-icons";
 
 const NO_PICKS: Picks = [];
 
@@ -168,7 +169,7 @@ export class PlateMeasure {
     const measuring = this.#measuring;
     render(
       html`<button type="button" class="chip slicer-page-measure-toggle" aria-pressed=${!!measuring}
-        ?disabled=${!this.#picker || this.#blocked} @click=${this.#toggle}>Measure</button>
+        ?disabled=${!this.#picker || this.#blocked} @click=${this.#toggle}>${placementIcon("measure")}<span>Measure</span></button>
         ${
           measuring && this.#picker?.status === "ready"
             ? html`<select class="slicer-page-measure-kind" aria-label="Measure pick type"
