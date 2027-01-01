@@ -1,0 +1,129 @@
+import { expect, type Page } from "@playwright/test";
+import { strToU8, zipSync } from "fflate";
+import type { Design, Step } from "../apps/cad/web/src/design/design";
+import type { ViewportView } from "../shared/web/src/viewport/surface";
+import { expectSolidHeights, ready } from "./cad-named-sizes";
+import { cadPath } from "./cad-page";
+
+const block: Step = {
+  id: "s_stock",
+  name: "Stock profile",
+  type: "sketch",
+  version: 2,
+  enabled: true,
+  madeBy: "person",
+  input: { plane: "xy", shape: "rectangle", x: "0 mm", y: "0 mm", width: "36 mm", height: "28 mm" },
+};
+const plate: Step = {
+  ...block,
+  id: "s_plate",
+  name: "Stock",
+  type: "extrude",
+  version: 1,
+  input: { profile: { kind: "step", step: block.id }, distance: "12 mm" },
+};
+const profile: Step = {
+  ...block,
+  id: "s_outline",
+  name: "Second profile",
+  input: { ...block.input, x: "48 mm", width: "12 mm", height: "10 mm" },
+};
+const design: Design = { units: "mm", parameters: [], steps: [block, plate, profile], bodies: [] };
+const guide: Step = {
+  ...plate,
+  id: "s_guide",
+  name: "Guide",
+  input: { profile: { kind: "step", step: profile.id }, distance: "6 mm" },
+};
+const pocket: Step = {
+  ...block,
+  id: "s_pocket",
+  name: "Pocket profile",
+  input: { ...block.input, x: "8 mm", y: "8 mm", width: "12 mm", height: "10 mm" },
+};
+const cut: Design = { ...design, steps: [...design.steps, guide, pocket] };
+
+async function openDesign(page: Page, value: Design) {
+  const source = { format: "prism3d.design", version: 1, ...value };
+  const buffer = Buffer.from(zipSync({ "design.json": strToU8(JSON.stringify(source)) }));
+  await page.goto(cadPath);
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "From this device" }).click();
+  await (await chooser).setFiles({ name: "Named end face.cad", mimeType: "application/zip", buffer });
+  await ready(page);
+}
+
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const newStep = (page: Page) => button(page, "Extrude 1");
+
+async function chooseTopFace(page: Page, number = 1) {
+  const tree = page.getByRole("complementary", { name: "Steps" });
+  const bodies = tree.getByRole("heading", { name: "Bodies", exact: true });
+  const section = tree.locator("details").filter({ has: bodies });
+  if ((await section.getAttribute("open")) === null) await bodies.click();
+  const expand = section.getByRole("button", { name: `Expand Body ${number}`, exact: true });
+  const body = section.locator("li.cad-editor-body").filter({
+    has: section.getByRole("button", { name: `Body ${number}`, exact: true }),
+  });
+  if (await expand.isVisible()) await expand.press("Enter");
+  await body.getByRole("button", { name: "Top face", exact: true }).press("Enter");
+}
+
+const computedDepth = (page: Page, depth: number) =>
+  page.getByText(new RegExp(`^(?:Calculated depth · )?${depth} mm$`));
+
+/** Shared by the built editor, standalone Workspace and the full Workshop. */
+export async function verifyEndFace(page: Page) {
+  await openDesign(page, design);
+  await expectSolidHeights(page, [12]);
+  await button(page, "Extrude").press("Enter");
+  await button(page, "Second profile · Rectangle").press("Enter");
+  await button(page, "Up to face").press("Enter");
+  await chooseTopFace(page);
+  await expect(computedDepth(page, 12)).toBeVisible();
+  await expect(button(page, "Extrusion depth handle")).toHaveCount(0);
+  await expect(newStep(page)).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(newStep(page)).toBeVisible();
+  await ready(page);
+  await expectSolidHeights(page, [12, 12]);
+
+  await newStep(page).press("Enter");
+  await expect(computedDepth(page, 12)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await button(page, "Undo").press("Enter");
+  await expect(newStep(page)).toHaveCount(0);
+  await ready(page);
+  await expectSolidHeights(page, [12]);
+}
+
+function pocketDepths(page: Page) {
+  return page.locator("viewport-view").evaluate((viewport: ViewportView) => {
+    const stock = viewport.bodies.find(({ id }) => id === "s_plate/1");
+    return [...new Set(stock?.geometry.points.filter((_, at) => at % 3 === 2))].sort((a, b) => a - b);
+  });
+}
+
+/** The cutting target and the geometry used to end the cut are deliberately separate bodies. */
+export async function verifyCutEndFace(page: Page) {
+  await openDesign(page, cut);
+  await expectSolidHeights(page, [6, 12]);
+  await button(page, "Extrude").press("Enter");
+  await button(page, "Pocket profile · Rectangle").press("Enter");
+  await button(page, "Cut").press("Enter");
+  const target = page.getByRole("region", { name: "Choose the body to cut", exact: true });
+  await target.getByRole("button", { name: "Body 1", exact: true }).press("Enter");
+  await button(page, "Up to face").press("Enter");
+  await chooseTopFace(page, 2);
+  await expect(computedDepth(page, 6)).toBeVisible();
+  await expect(newStep(page)).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(newStep(page)).toBeVisible();
+  await ready(page);
+  await expect.poll(() => pocketDepths(page)).toEqual([0, 6, 12]);
+  await expectSolidHeights(page, [6, 12]);
+  await button(page, "Undo").press("Enter");
+  await expect(newStep(page)).toHaveCount(0);
+  await ready(page);
+  await expect.poll(() => pocketDepths(page)).toEqual([0, 12]);
+}
