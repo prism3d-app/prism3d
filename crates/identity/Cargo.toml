@@ -48,7 +48,7 @@ webauthn-rs = { version = "0.6.3", features = ["danger-allow-state-serialisation
 [dev-dependencies]
 axum = { version = "0.8", features = ["ws"] }
 p256 = { version = "0.14", features = ["ecdsa"] }
-rand_chacha = "=0.10.0"
+rand_chacha = "=0.10.1"
 rcgen = "0.14"
 rqrr = "0.11"
 rsa = { version = "=0.10.0", default-features = false, features = ["encoding"] }
