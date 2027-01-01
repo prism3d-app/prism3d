@@ -9,8 +9,10 @@ function dimensions(points: readonly PointMm[]) {
   return [Math.max(...width) - Math.min(...width), Math.max(...depth) - Math.min(...depth)] as const;
 }
 
-function sameSize(left: readonly [number, number], right: readonly [number, number]) {
-  return left.every((size, axis) => Math.abs(size - (right[axis] ?? 0)) <= EDGE_MM);
+function matchesPlate(size: readonly [number, number] | undefined, model: CatalogModel) {
+  if (!size || !model.volume) return false;
+  const outline = dimensions(model.volume.outlineMm);
+  return size.every((length, axis) => Math.abs(length - (outline[axis] ?? 0)) <= EDGE_MM);
 }
 
 function choice(name: string, detail: string | null, selected: boolean, choose: () => void) {
@@ -34,19 +36,44 @@ function catalogCredits() {
   </details>`;
 }
 
-export function choosePrinter(
-  value: string,
+export interface PrinterFilter {
+  readonly query: string;
+  readonly brandId: string | null;
+}
+
+const brands = new Map(physicalTargetCatalog.models.map(({ brand }) => [brand.id, brand.name]));
+
+function brandChips(filter: PrinterFilter, update: (next: PrinterFilter) => void) {
+  const chip = (id: string | null, name: string) => html`
+    <button type="button" class="chip" aria-pressed=${filter.brandId === id}
+      @click=${() => update({ ...filter, brandId: id })}>${name}</button>`;
+  return html`<div class="slicer-page-hardware-brands" role="group" aria-label="Printer brand">
+    ${chip(null, "All")}${Array.from(brands, ([id, name]) => chip(id, name))}
+  </div>`;
+}
+
+function printerGroups(filter: PrinterFilter, bed: readonly PointMm[] | undefined) {
+  const query = filter.query.trim().toLowerCase();
+  const size = bed?.length ? dimensions(bed) : undefined;
+  const matching: CatalogModel[] = [];
+  const others: CatalogModel[] = [];
+  for (const model of physicalTargetCatalog.models) {
+    if (filter.brandId !== null && model.brand.id !== filter.brandId) continue;
+    if (!model.name.toLowerCase().includes(query)) continue;
+    if (matchesPlate(size, model)) matching.push(model);
+    else others.push(model);
+  }
+  return { matching, others };
+}
+
+function printerResults(
+  filter: PrinterFilter,
   bed: readonly PointMm[] | undefined,
   selected: string | undefined,
-  search: (text: string) => void,
   choose: (model: CatalogModel) => void,
-  close: () => void,
 ) {
-  const query = value.trim().toLowerCase();
-  const candidates = physicalTargetCatalog.models.filter(({ name }) => name.toLowerCase().includes(query));
-  const size = bed?.length ? dimensions(bed) : undefined;
-  const matches = (model: CatalogModel) =>
-    !!size && !!model.volume && sameSize(size, dimensions(model.volume.outlineMm));
+  const { matching, others } = printerGroups(filter, bed);
+  if (!matching.length && !others.length) return html`<p role="status">No printers match.</p>`;
   const option = (model: CatalogModel) =>
     choice(
       model.name,
@@ -56,11 +83,26 @@ export function choosePrinter(
       model.id === selected,
       () => choose(model),
     );
-  const matching = candidates.filter(matches);
+  return html`
+    ${matching.length ? html`<h3 class="slicer-page-hardware-heading">Matches this file’s plate size</h3>` : nothing}
+    ${matching.map(option)}
+    ${matching.length && others.length ? html`<h3 class="slicer-page-hardware-heading">Other printers</h3>` : nothing}
+    ${others.map(option)}`;
+}
+
+export function choosePrinter(
+  filter: PrinterFilter,
+  bed: readonly PointMm[] | undefined,
+  selected: string | undefined,
+  update: (next: PrinterFilter) => void,
+  choose: (model: CatalogModel) => void,
+  close: () => void,
+) {
+  // showModal focuses the first field. An autofocus attribute would refocus it on every chip update.
   return html`<h2 class="slicer-page-name">Choose a printer</h2>
-    <input type="search" aria-label="Search printers" placeholder="Search printers" .value=${value} autofocus
+    <input type="search" class="text-field" aria-label="Search printers" placeholder="Search printers" .value=${filter.query}
       @input=${({ currentTarget }: Event) => {
-        if (currentTarget instanceof HTMLInputElement) search(currentTarget.value);
+        if (currentTarget instanceof HTMLInputElement) update({ ...filter, query: currentTarget.value });
       }}
       @keydown=${(event: KeyboardEvent) => {
         // A populated native search box otherwise consumes the first Escape.
@@ -69,14 +111,9 @@ export function choosePrinter(
         event.stopPropagation();
         close();
       }}>
+    ${brandChips(filter, update)}
     <div class="slicer-page-hardware-options">
-      ${
-        matching.length
-          ? html`<span class="slicer-page-caption">Matches this file’s plate size</span>${matching.map(option)}
-            <span class="slicer-page-caption">Other printers</span>`
-          : nothing
-      }
-      ${candidates.length ? candidates.filter((model) => !matches(model)).map(option) : html`<p>No printers match.</p>`}
+      ${printerResults(filter, bed, selected, choose)}
     </div>${back(close)}${catalogCredits()}`;
 }
 

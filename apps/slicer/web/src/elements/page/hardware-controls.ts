@@ -7,7 +7,7 @@ import {
   targetModel,
   targetOption,
 } from "../../physical-target/selection";
-import { chooseNozzle, choosePrinter, chooseSurface, nozzleSize } from "./hardware-choices";
+import { chooseNozzle, choosePrinter, chooseSurface, nozzleSize, type PrinterFilter } from "./hardware-choices";
 import { PartDialog } from "./part-dialog-host";
 import "./hardware.css";
 
@@ -61,13 +61,13 @@ export class HardwareControls {
       }
       this.#close();
     };
-    const show = (query: string, opener?: Event): void =>
+    const show = (filter: PrinterFilter, opener?: Event): void =>
       this.#dialog.show(
         "Choose a printer",
-        choosePrinter(query, bed, prior?.modelId, show, select, this.#close),
+        choosePrinter(filter, bed, prior?.modelId, show, select, this.#close),
         opener,
       );
-    show("", event);
+    show({ query: "", brandId: null }, event);
   }
 
   #nozzle(model: HardwareModel, printer: CatalogModel, target: PhysicalTargetSelection, event: Event) {

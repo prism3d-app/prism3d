@@ -28,7 +28,12 @@ slicer-page .slicer-page-plate-dialog[data-hardware-picker]::backdrop {
   background: transparent;
 }
 
-@supports (position-anchor: --slicer-hardware-settings) {
+slicer-page .slicer-page-plate-dialog[data-hardware-picker][open] {
+  display: flex;
+  flex-direction: column;
+}
+
+@supports (position-area: right span-bottom) {
   @media (width > 1024px) {
     slicer-page .slicer-page-setup {
       anchor-name: --slicer-hardware-settings;
@@ -37,17 +42,34 @@ slicer-page .slicer-page-plate-dialog[data-hardware-picker]::backdrop {
     slicer-page .slicer-page-plate-dialog[data-hardware-picker] {
       position: fixed;
       position-anchor: --slicer-hardware-settings;
-      inset: calc(anchor(top) + var(--space-48)) auto auto calc(anchor(right) + var(--space-12));
+      position-area: right span-bottom;
+      inset: var(--space-48) auto auto var(--space-12);
+      max-block-size: calc(100% - var(--space-48) - var(--space-12));
       margin: 0;
     }
   }
 }
 
+slicer-page .slicer-page-hardware-brands {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+}
+
 slicer-page .slicer-page-hardware-options {
   display: grid;
+  grid-auto-rows: max-content;
   gap: var(--space-6);
+  /* Leave room for a complete row even when catalog credits expand. */
+  min-block-size: 4rem;
   max-block-size: min(44vh, 19rem);
   overflow: auto;
+}
+
+slicer-page .slicer-page-hardware-heading {
+  font: var(--type-secondary);
+  text-transform: none;
+  letter-spacing: normal;
 }
 
 slicer-page .slicer-page-hardware-choice {
