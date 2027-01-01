@@ -525,7 +525,7 @@ these steps before the first public release:
    `main`, with no Git integration. `main` is the Pages branch label, not a Git push
    trigger. GitHub Actions uploads the build; no manual file upload is needed.
 2. Protect all release tags against untrusted creation, movement and deletion. Create the
-   GitHub environment `site-production`, allow only protected release tags and require a
+   GitHub environment `site-production`, allow only protected release tags by default and require a
    trusted reviewer. Configure `CLOUDFLARE_ACCOUNT_ID` and `PAGES_PROJECT` (`prism3d-live`) as environment
    variables. Store `CLOUDFLARE_API_TOKEN` **only** as a secret of that environment. Limit
    the token to Cloudflare Pages Edit on the target account; grant no DNS or zone access.
@@ -572,24 +572,42 @@ and compares it byte for byte with the approved artifact. It retries HTTP failur
 and oversized responses, including a previous site's HTML fallback. A different build
 attempt or commit fails the check, even if the server answered 200.
 
-#### Site-only corrections (design, not an enabled trigger)
+#### Site-only corrections before beta
 
-Keep corrections separate from publishing. A future manual workflow would be
-restricted to the protected default branch, with `contents: read` only. Require
-a reviewed site commit and the current published release tag and manifest digest.
-Compare the site commit to the last approved site source, allowing site-only
-content corrections and rejecting edits to package inputs, manifests, installation
-commands, release history or workflows. Re-stage the same immutable release
-inventory and reject any changed product references or availability. Identify
-the site by the correction commit, not a new product version.
+Use the manual **Publish release site** trigger on protected `main` to correct
+the pre-beta product pages and public docs without publishing an alpha. Leave
+`PRISM3D_SITE_STAGE` unset. This path cannot launch beta or build public Install
+guides. After a beta or stable release is published, use the release path above.
+The site still requires `SITE_PUBLISH` to be enabled.
 
-Build without deployment credentials. Before promotion, recheck the pinned
-baseline under the same release-site concurrency group, then require the existing
-`site-production` approval, same-run artifact digest, static output and public
-marker checks. If another release has overtaken it, discard the correction and
-rebuild against the new baseline. No tag creation, registry access, release editing,
-package workflow invocation, preview credentials or preview artifact reuse. Until
-the owner authorizes this path, only the existing release triggers may deploy.
+1. Review the exact `main` commit. Supply its full SHA as `site_sha`, the current
+   published alpha as `release_tag`, and its `release.json` asset digest as
+   `manifest_digest`. Read the digest with:
+
+   ```sh
+   gh api "repos/prism3d-app/prism3d/releases/tags/$tag" \
+     --jq '.assets[] | select(.name == "release.json") | .digest'
+   ```
+
+2. Run the workflow with `deploy` unchecked to check and download the candidate
+   without requesting approval. The build compares the Install inputs, release
+   snippet renderer, and public release notes against the immutable release tag.
+   Other `main` changes may be present, but the workflow only builds the static
+   site. The footer and marker identify the site commit, not a new package version.
+3. To enable production promotion, the owner adds exactly the `main` **branch**
+   alongside the `v*` **tag** rule in `site-production`. Keep required reviewers
+   and the environment-only token. Once enabled, dispatch with `deploy` checked.
+   Review that run’s own artifact for the expected images and text, correct
+   pre-beta availability, and claims that do not imply unreleased features ship
+   in the current alpha. Approve that run through `site-production`.
+4. The deployment rechecks the `main` SHA and immutable release baseline after
+   approval, under the same concurrency group as release deployments. If either
+   has moved, review and dispatch a new build. After upload, verify the marker,
+   homepage, and an Install page on the public domain.
+
+This path has no tag, release, package, GHCR, or preview writes. Removing the
+`main` branch rule disables site-only promotion without disabling release
+deployments. Builds do not reuse preview or previous-run artifacts.
 
 For the first approved release, record the tag, SHA, Actions run and previous Pages
 deployment before approving `site-production`. After confirmation, check the public
