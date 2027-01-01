@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import type { Plugin } from "vite";
 import { publicationType, readAppBuild } from "../../host/web/app-build";
+import { hardwareCatalogSource } from "../../host/web/hardware-catalog-publication";
 import { releaseDocument } from "../../host/web/release-document";
 import { releaseManifestId } from "../../host/web/src/release-manifest";
 import { serveViewportStyles, viewportSource, viewportStylesheet } from "../../host/web/viewport-publication";
@@ -37,6 +38,7 @@ export function isolatedPublications(owner: ReturnType<typeof browserApp>, scrat
   const shared = {
     lit: fsUrl("host/web/lit.ts"),
     runtime: fsUrl("shared/web/src/runtime/index.ts"),
+    hardwareCatalog: fsUrl(relative(root, hardwareCatalogSource)),
     ...(viewport && { viewport }),
   };
   const assets = new Map<string, string>();

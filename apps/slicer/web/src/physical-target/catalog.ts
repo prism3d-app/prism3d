@@ -1,4 +1,4 @@
-import data from "./hardware-catalog.json";
+import { hardwareCatalog as data } from "@prism3d/shared/hardware-catalog";
 
 export type PointMm = readonly [x: number, y: number];
 export type PolygonMm = readonly [PointMm, PointMm, PointMm, ...PointMm[]];

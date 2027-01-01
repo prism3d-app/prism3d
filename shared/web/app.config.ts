@@ -4,6 +4,7 @@ import type { Plugin, UserConfig } from "vite";
 import { requireScopedCss } from "./element-styles.ts";
 import { type HelpIndexEntry, helpIndexFile, helpPageFile } from "./src/help/publication.ts";
 import { readAppHelp } from "./src/help/repository.ts";
+import { hardwareCatalogModule } from "./src/import-map.ts";
 import {
   type AppManifest,
   elementJob,
@@ -50,6 +51,7 @@ function reachesOtherElement(bundle: BundleGraph, entry: string, otherFolders: r
 
 const bundledLit = /\/node_modules\/(?:lit|lit-html|lit-element|@lit|@lit-labs)\//;
 const bundledRuntime = /\/(?:shared\/web\/src\/runtime|node_modules\/@tanstack\/query-core)\//;
+const bundledHardwareCatalog = /\/shared\/web\/src\/hardware-catalog\/data\.json$/;
 const bundledMarkdown = /\/node_modules\/(?:remark-parse|mdast-util-from-markdown|micromark)\//;
 
 // Only named exports supplied by host/web/lit.ts resolve through the existing Lit import-map entry.
@@ -73,6 +75,9 @@ function requireExternalSharedModules(bundle: BundleGraph) {
     }
     if (output.moduleIds.some((id) => bundledRuntime.test(id))) {
       throw new Error("App bundles must use the host's runtime via '@prism3d/shared/runtime'");
+    }
+    if (output.moduleIds.some((id) => bundledHardwareCatalog.test(id))) {
+      throw new Error(`App bundles must use the host's catalog via '${hardwareCatalogModule}'`);
     }
     if (output.moduleIds.some((id) => bundledMarkdown.test(id))) {
       throw new Error("Markdown parsing belongs in the app build, not in browser code");
@@ -157,7 +162,7 @@ export function elementApp(root: string, source: unknown): UserConfig {
         fileName: (_format, tag) => `elements/${tag}.js`,
       },
       rolldownOptions: {
-        external: ["lit", ...Object.keys(hostLitPaths), "@prism3d/shared/runtime"],
+        external: ["lit", ...Object.keys(hostLitPaths), "@prism3d/shared/runtime", hardwareCatalogModule],
         output: { assetFileNames: "elements/[name][extname]", paths: hostLitPaths },
       },
     },

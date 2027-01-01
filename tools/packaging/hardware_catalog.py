@@ -1,4 +1,4 @@
-"""Fetch the pinned hardware catalog from GHCR and regenerate Slicer's offline JSON."""
+"""Fetch the pinned hardware catalog from GHCR and regenerate the shared offline JSON."""
 
 import argparse
 import gzip
@@ -9,11 +9,12 @@ import sqlite3
 import zlib
 from collections import defaultdict
 from contextlib import closing
-from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Literal, TypedDict
 
+from tools.packaging.hardware_catalog_facts import Facts, Value, text
+from tools.packaging.hardware_catalog_parts import factory_parts, project_parts
 from tools.process import ROOT, ToolError, exit_status, run
 
 REFERENCE = (
@@ -21,7 +22,7 @@ REFERENCE = (
     "sha256:1df941ecf0780a0c560ea8cf83fdd30f69f4d1774b3f15a5d2dc3a9c1a3cd48d"
 )
 ARTIFACT_TYPE = "application/vnd.prism3d.hardware-catalog.v1"
-OUTPUT = ROOT / "apps/slicer/web/src/physical-target/hardware-catalog.json"
+OUTPUT = ROOT / "shared/web/src/hardware-catalog/data.json"
 ARCHIVE = "catalog.sqlite.gz"
 LAYER_TYPES = {"manifest.json": "application/json", ARCHIVE: "application/vnd.sqlite3+gzip"}
 
@@ -164,30 +165,6 @@ def download(work: Path, reference: str) -> tuple[Path, dict[str, object]]:
     database = work / "catalog.sqlite"
     database.write_bytes(gzip.decompress(compressed))
     return database, {"version": version, "credits": credits}
-
-
-@dataclass(frozen=True)
-class Value:
-    number: float | None
-    number_max: float | None
-    unit: str | None
-    text: str | None
-    conditions: str | None
-
-    def mm(self) -> float | None:
-        if self.number is None or self.number_max is not None or self.conditions or not math.isfinite(self.number):
-            return None
-        if self.unit == "mm":
-            return self.number
-        return self.number / 1000 if self.unit == "um" else None
-
-
-Facts = dict[str, dict[int, Value]]
-
-
-def text(facts: Facts, field: str, item: int = 0) -> str | None:
-    value = facts.get(field, {}).get(item)
-    return value.text if value and not value.conditions else None
 
 
 def surface_finishes(database: sqlite3.Connection) -> dict[str, SurfaceFinish]:
@@ -340,8 +317,12 @@ def regenerate() -> None:
         try:
             path, release = download(Path(temporary), REFERENCE)
             with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as database:
-                models = project(database)
-            projection = {"version": release["version"], "models": models, "credits": release["credits"]}
+                projection = {
+                    **release,
+                    "models": project(database),
+                    "parts": project_parts(database),
+                    "factoryParts": factory_parts(database),
+                }
             OUTPUT.write_bytes((json.dumps(projection, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode())
         except (OSError, ValueError, KeyError, TypeError, EOFError, sqlite3.Error, zlib.error) as failure:
             raise ToolError(f"Hardware catalog projection: {failure}") from failure

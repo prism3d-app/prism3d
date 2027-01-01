@@ -12,6 +12,7 @@ PRINTERS = "apps/printers/web"
 PRODUCTION = "apps/production/web"
 HOST = ("bun", "run", "--filter", "@prism3d/host", "build")
 SHARED_IMPORTS = {"lit": "./lit.js", "@prism3d/shared/runtime": "./runtime.js"}
+HARDWARE_CATALOG = "./prism3d-hardware-catalog.js"
 
 
 class DocumentMap(HTMLParser):
@@ -54,6 +55,10 @@ def published_imports(app: Path, host: Path) -> dict[str, str]:
         raise ToolError(f"{owner} did not emit its declared elements")
 
     expected = dict(SHARED_IMPORTS)
+    if owner in ("printers", "slicer"):
+        if not (host / HARDWARE_CATALOG).is_file():
+            raise ToolError(f"Bare host did not ship the hardware catalog for {owner}")
+        expected["@prism3d/shared/hardware-catalog"] = HARDWARE_CATALOG
     for tag in tags:
         module = f"@prism3d/{owner}/{tag.removeprefix(f'{owner}-')}"
         script = f"elements/{tag}.js"
