@@ -6,6 +6,7 @@ use axum::extract::{Extension, Path, State, rejection::JsonRejection};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -89,7 +90,8 @@ async fn add(
     headers: HeaderMap,
     body: Result<Json<NewPart>, JsonRejection>,
 ) -> ApiResult<(StatusCode, Json<CreatedParts>)> {
-    let new = body.map_err(unread_body)?.0.validate()?;
+    let today = Utc::now().date_naive();
+    let new = body.map_err(unread_body)?.0.validate(today)?;
     let session = state.current_session(&headers).await?;
     let actions = actions(None, new.place.printer());
     let (mut tx, access, _grant) = write_actions(&state, &session, &actions).await?;

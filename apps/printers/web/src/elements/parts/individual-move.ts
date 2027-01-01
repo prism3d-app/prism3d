@@ -9,6 +9,7 @@ import {
   type PrinterOption,
 } from "./individual-api";
 import { lastShelf, placeLabel, samePlace } from "./individual-view";
+import { partKinds, suggestsPosition } from "./part-kinds";
 import { heading } from "./presentation";
 
 const holding = { kind: "holding" } as const;
@@ -41,6 +42,7 @@ function knownPositions({ detail, parts, printers, canFit, choose }: MoveChoices
   if (!canFit) return [];
   return parts.flatMap((occupant) => {
     const { id, place } = occupant;
+    if (!suggestsPosition(detail.part.details.kind, occupant.details.kind)) return [];
     if (place.kind !== "printer" || id === detail.part.id || !printers.some(({ id }) => id === place.printer_id)) {
       return [];
     }
@@ -53,7 +55,7 @@ function knownPositions({ detail, parts, printers, canFit, choose }: MoveChoices
 }
 
 function chooseDestination(choices: MoveChoices) {
-  const { detail, parts, printers, canFit, choose } = choices;
+  const { detail, printers, canFit, choose } = choices;
   const current = detail.part.place;
   const shelf = lastShelf(detail);
   const isAway = (place: Place) => !samePlace(place, current);
@@ -69,7 +71,7 @@ function chooseDestination(choices: MoveChoices) {
       ${choice("Retire it", "Worn out or broken. Its history is kept.", () => choose({ place: { kind: "retired" } }))}
     </ul>
     ${shelfForm(current, choose)}
-    ${canFit && printers.length ? printerForm(current, printers, parts, choose) : nothing}
+    ${canFit && printers.length ? printerForm(choices) : nothing}
   `;
 }
 
@@ -87,12 +89,11 @@ function shelfForm(current: Place, choose: MoveChoices["choose"]) {
   );
 }
 
-function printerForm(
-  current: Place,
-  printers: MoveChoices["printers"],
-  parts: MoveChoices["parts"],
-  choose: MoveChoices["choose"],
-) {
+function printerForm({ detail, printers, parts, choose }: MoveChoices) {
+  const {
+    place: current,
+    details: { kind },
+  } = detail.part;
   return destinationForm(
     "Fit to a printer",
     (data) => {
@@ -110,7 +111,7 @@ function printerForm(
     </select>
   </label>
   <label data-field>Position
-    <input name="position" maxlength="160" placeholder="e.g. Left toolhead" required />
+    <input name="position" maxlength="160" placeholder=${`e.g. ${partKinds[kind].position}`} required />
   </label>`,
   );
 }

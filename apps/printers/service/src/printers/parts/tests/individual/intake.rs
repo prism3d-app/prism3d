@@ -1,12 +1,14 @@
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 
+use chrono::{DateTime, NaiveDate, Utc};
 use reqwest::{Method, StatusCode};
+use sea_query::{Expr, ExprTrait, Query};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{LIST, Workshop, add_parts, detail, holding, part, printer, refused};
-use crate::database::Pool;
+use super::{LIST, Workshop, add, add_parts, detail, holding, part, printer, refused};
+use crate::database::{Pool, query_pool};
 
 pub(super) fn catalog_part(place: Value) -> Value {
     let mut draft = part("Hardened nozzle", place);
@@ -37,15 +39,11 @@ async fn a_catalog_quantity_adds_individual_parts_with_the_same_purchase_and_dis
         assert_eq!(saved["part"]["revision"], 1);
         let mut details = draft["details"].clone();
         let code = saved["part"]["details"]["code"].as_str().unwrap();
-        let (prefix, identity) = code.split_once('-').unwrap();
-        assert_eq!(prefix, "P");
-        assert_eq!(
-            identity.parse::<Uuid>().unwrap(),
-            id.parse::<Uuid>().unwrap()
-        );
+        assert_generated_code(code, id);
         codes.insert(code.to_owned());
         details["code"] = json!(code);
         details["fit"] = json!({"kind":"unknown"});
+        details["added_on"] = Value::Null;
         assert_eq!(saved["part"]["details"], details);
         let [opening] = saved["history"].as_array().unwrap().as_slice() else {
             panic!("expected one opening entry");
@@ -59,6 +57,120 @@ async fn a_catalog_quantity_adds_individual_parts_with_the_same_purchase_and_dis
         assert_eq!(opening.get("catalog_change"), Some(&Value::Null));
     }
     assert_eq!(codes.len(), 3);
+}
+
+#[tokio::test]
+async fn custom_parts_for_any_printer_get_separate_generated_codes_without_a_purchase() {
+    let workshop = Workshop::empty().await;
+    let draft = json!({
+        "details":{"kind":"other","name":"Printed cable guide","fit":{"kind":"universal"}},
+        "place":holding(),
+        "quantity":2
+    });
+    let ids = add_parts(&workshop, draft).await;
+    let list = workshop.read_at(LIST).await;
+    let listed = list.as_array().unwrap();
+    assert_eq!(ids.len(), 2);
+    assert_ne!(ids[0], ids[1]);
+    assert_eq!(listed.len(), 2);
+    for id in &ids {
+        let row = listed.iter().find(|row| row["id"] == *id).unwrap();
+        let details = &row["details"];
+        assert_eq!(
+            *details,
+            json!({
+                "kind":"other","name":"Printed cable guide","fit":{"kind":"universal"},
+                "catalog_entry":null,"catalog_size":null,"purchase":null,"added_on":null,
+                "code":details["code"]
+            })
+        );
+        assert_generated_code(details["code"].as_str().unwrap(), id);
+        assert_eq!(detail(&workshop, id).await["part"]["details"], *details);
+    }
+}
+
+fn assert_generated_code(code: &str, id: &str) {
+    let (prefix, identity) = code.split_once('-').unwrap();
+    assert_eq!(prefix, "P");
+    assert_eq!(
+        identity.parse::<Uuid>().unwrap(),
+        id.parse::<Uuid>().unwrap()
+    );
+}
+
+#[tokio::test]
+async fn a_backdated_added_on_does_not_backdate_the_opening_history() {
+    let workshop = Workshop::empty().await;
+    let date = "2000-02-29";
+    let mut draft = part("Spare nozzle", holding());
+    draft["details"]["added_on"] = json!(date);
+    let id = add(&workshop, draft).await;
+
+    let saved = detail(&workshop, &id).await;
+    assert_eq!(saved["part"]["details"]["added_on"], date);
+    assert_eq!(workshop.read_at(LIST).await[0]["details"]["added_on"], date);
+    let [opening] = saved["history"].as_array().unwrap().as_slice() else {
+        panic!("expected one opening entry");
+    };
+    assert_eq!(opening["part_revision"], 1);
+    let logged_at: DateTime<Utc> = serde_json::from_value(opening["logged_at"].clone()).unwrap();
+    assert!(logged_at.date_naive() > date.parse::<NaiveDate>().unwrap());
+}
+
+#[tokio::test]
+async fn malformed_and_future_added_on_dates_do_not_add_any_parts() {
+    let workshop = Workshop::empty().await;
+    let mut draft = part("Spare nozzle", holding());
+    draft["quantity"] = json!(2);
+    for malformed in ["2001-02-29", "2000-02-29T12:00:00Z"] {
+        draft["details"]["added_on"] = json!(malformed);
+        assert_eq!(
+            workshop
+                .request_at(Method::POST, LIST, Some(draft.clone()))
+                .await
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+    }
+    draft["details"]["added_on"] = json!("9999-01-01");
+    refused(
+        workshop
+            .request_at(Method::POST, LIST, Some(draft.clone()))
+            .await,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "part_input",
+    )
+    .await;
+    assert_eq!(workshop.read_at(LIST).await, json!([]));
+
+    draft["details"]["added_on"] = Value::Null;
+    assert_eq!(add_parts(&workshop, draft).await.len(), 2);
+    let list = workshop.read_at(LIST).await;
+    let listed = list.as_array().unwrap();
+    assert_eq!(listed.len(), 2);
+    for row in listed {
+        assert_eq!(row["details"].get("added_on"), Some(&Value::Null));
+    }
+}
+
+#[tokio::test]
+async fn old_parts_without_a_date_or_code_still_read_with_both_fields_null() {
+    let workshop = Workshop::empty().await;
+    let id = add(&workshop, part("Spare nozzle", holding())).await;
+    let details = json!({"kind":"nozzle","name":"Spare nozzle","code":null});
+    let update = Query::update()
+        .table("printer_individual_parts")
+        .value("details", details)
+        .and_where(Expr::col("id").eq(id.parse::<Uuid>().unwrap()))
+        .take();
+    query_pool!(&workshop._db.pool, update, query_with, execute).unwrap();
+
+    let saved = detail(&workshop, &id).await;
+    let list = workshop.read_at(LIST).await;
+    for details in [&saved["part"]["details"], &list[0]["details"]] {
+        assert_eq!(details.get("added_on"), Some(&Value::Null));
+        assert_eq!(details.get("code"), Some(&Value::Null));
+    }
 }
 
 #[tokio::test]

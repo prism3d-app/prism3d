@@ -19,7 +19,7 @@ pub(in super::super) async fn add(
         return Err(MISSING_PRINTER);
     }
     let mut ids = Vec::new();
-    let generate_codes = new.details.needs_code();
+    let generate_codes = new.details.code.is_none();
     for _ in 0..new.quantity {
         let id = PartId(Uuid::new_v4());
         if generate_codes {

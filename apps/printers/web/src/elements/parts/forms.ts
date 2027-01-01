@@ -1,10 +1,9 @@
 import { html, nothing, type TemplateResult } from "lit";
-import { repeat } from "lit/directives/repeat.js";
-import { type Details, type Item, MAX_COUNT, type Model, type StockKind } from "../../fleet-data/parts-wire";
+import { type Item, MAX_COUNT, type StockKind } from "../../fleet-data/parts-wire";
 import type { WriteFailure } from "./api";
+import { type Fits, fitsFields } from "./fit-fields";
 import { type DetailsInput, type StockPreview, stockLabels, TEXT_LIMITS } from "./form-data";
 
-export type FitKind = Details["compatibility"]["kind"];
 type DetailsError = Exclude<DetailsInput["status"], "ready">;
 export type FormError = WriteFailure | DetailsError | "invalid_opening";
 export type FormState = { readonly kind: "editing" | "saving" } | { readonly kind: "error"; readonly error: FormError };
@@ -81,47 +80,6 @@ function form(label: string, contents: TemplateResult, actions: FormActions, can
     ${formFeedback(actions, canSave)}
     ${formActions(label, actions, !canSave)}
   </form>`;
-}
-
-interface Fits {
-  readonly kind: FitKind;
-  readonly models: readonly Model[];
-  readonly choose: (kind: FitKind) => void;
-}
-
-function fitsFields({ kind, models, choose }: Fits, value: Details["compatibility"] | undefined) {
-  const checked = new Set(value?.kind === "models" ? value.models : []);
-  const missing = [...checked].filter((id) => !models.some((model) => model.id === id));
-  const choices = [...models, ...missing.map((id) => ({ id, name: "Unavailable model" }))];
-  return html`
-    <label class="text-field">
-      Fits
-      <select name="fits" .value=${kind} @change=${(event: Event) => chooseFit(event, choose)}>
-        <option value="unknown">Not recorded</option>
-        <option value="universal">Any printer</option>
-        <option value="models">Specific printer models</option>
-      </select>
-    </label>
-    <fieldset class="printers-parts-fields" ?hidden=${kind !== "models"} ?disabled=${kind !== "models"}>
-      <legend>Printer models</legend>
-      ${
-        choices.length
-          ? repeat(
-              choices,
-              ({ id }) => id,
-              ({ id, name }) => html`<label class="checkbox">
-              <input type="checkbox" name="models" value=${id} ?checked=${checked.has(id)}> ${name}
-            </label>`,
-            )
-          : html`<p class="printers-parts-muted">No printer models are available.</p>`
-      }
-    </fieldset>`;
-}
-
-function chooseFit(event: Event, choose: Fits["choose"]) {
-  if (!(event.currentTarget instanceof HTMLSelectElement)) return;
-  const kind = event.currentTarget.value;
-  if (kind === "unknown" || kind === "universal" || kind === "models") choose(kind);
 }
 
 interface TextField {

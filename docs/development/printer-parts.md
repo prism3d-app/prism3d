@@ -13,6 +13,10 @@ the counted store, not converted into individual parts.
 `POST /api/printers/parts` accepts one draft and an optional quantity and returns
 `{ ids }`. The records and opening history are saved together. Select a shelf or
 Holding when adding several parts; one printer position cannot hold a batch.
+Each new part without an explicit code gets its own generated code. A custom
+part can omit purchase details, use the `other` kind, and record an optional
+`details.added_on` date no later than today's UTC date. That date does not change
+the opening history entry's `logged_at` audit timestamp.
 
 `PUT /api/printers/parts/{id}/catalog` takes the revision last read and a catalog
 entry and size reference, or `null` for both to unlink. The catalog stores the

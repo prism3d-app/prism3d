@@ -29,10 +29,11 @@ const part = z.object({
   place,
   details: z.object({
     name: z.string(),
-    kind: z.enum(["nozzle", "plate", "hotend", "toolhead", "extruder", "material_system", "add_on"]),
+    kind: z.enum(["nozzle", "plate", "hotend", "toolhead", "extruder", "material_system", "add_on", "other"]),
     code: z.nullable(z.string()),
     catalog_entry: z.nullable(z.string()),
     catalog_size: z.nullable(z.string()),
+    added_on: z.nullable(z.iso.date()),
     fit,
     purchase: z.nullable(purchase),
   }),
@@ -69,6 +70,7 @@ const parts = z.array(listedPart);
 
 export type Place = z.infer<typeof place>;
 export type IndividualPart = z.infer<typeof part>;
+export type PartKind = IndividualPart["details"]["kind"];
 export type IndividualDetail = z.infer<typeof detail>;
 export type ListedPart = z.infer<typeof listedPart>;
 export type PartPurchase = z.infer<typeof purchase>;

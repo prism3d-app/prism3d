@@ -3,9 +3,9 @@ import { html, LitElement, nothing } from "lit";
 import { readyData } from "../../fleet-data/parts";
 import type { Inventory, ItemId } from "../../fleet-data/parts-wire";
 import { type Change, changeInventory, PartsResources } from "./api";
-import { CatalogWorkflow } from "./catalog-workflow";
 import { IndividualParts } from "./individual";
 import { InvoiceWorkflow } from "./invoice-workflow";
+import { PartIntake } from "./part-intake";
 import { heading, inventoryList, itemScreen, readStatus, savedMessage } from "./presentation";
 import { SupplyEditor, type SupplyFormView } from "./supply-editor";
 import "./parts.css";
@@ -27,7 +27,7 @@ class Parts extends LitElement {
     if (part.details.catalog_entry) this.catalog.unlink(part);
     else this.catalog.link(part);
   });
-  private readonly catalog = new CatalogWorkflow(
+  private readonly catalog = new PartIntake(
     this,
     this.focusOn,
     () => {

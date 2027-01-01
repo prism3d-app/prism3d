@@ -13,9 +13,10 @@ import {
 export const maxPartQuantity = 50;
 export type CatalogReference = Pick<IndividualPart["details"], "catalog_entry" | "catalog_size">;
 
-type Add = {
+export type AddPart = {
   readonly kind: "add";
-  readonly details: Pick<IndividualPart["details"], "catalog_entry" | "catalog_size" | "name" | "kind" | "purchase">;
+  readonly details: Pick<IndividualPart["details"], "name" | "kind" | "purchase"> &
+    Partial<Pick<IndividualPart["details"], "catalog_entry" | "catalog_size" | "fit" | "added_on">>;
   readonly place: Place;
   readonly quantity: number;
 };
@@ -25,15 +26,15 @@ type Link = {
   readonly revision: number;
   readonly reference: CatalogReference;
 };
-export type CatalogWrite = Add | Link;
+export type PartIntakeWrite = AddPart | Link;
 
-export type CatalogFailure = Exclude<MoveResult, "moved">;
-export type CatalogResult =
-  { readonly status: "saved"; readonly ids: readonly string[] } | { readonly status: CatalogFailure };
+export type PartIntakeFailure = Exclude<MoveResult, "moved">;
+export type PartIntakeResult =
+  { readonly status: "saved"; readonly ids: readonly string[] } | { readonly status: PartIntakeFailure };
 const created = z.object({ ids: z.array(z.string()).check(z.minLength(1)) });
 const { list, detail, listKey, detailKey } = partWritePath;
 
-function requestBody(change: CatalogWrite) {
+function requestBody(change: PartIntakeWrite) {
   if (change.kind === "link") {
     return {
       path: `${detail(change.id)}/catalog`,
@@ -48,7 +49,7 @@ function requestBody(change: CatalogWrite) {
   };
 }
 
-export const saveCatalogPart: Mutation<CatalogWrite, CatalogResult> = {
+export const savePart: Mutation<PartIntakeWrite, PartIntakeResult> = {
   owner,
   transient: true,
   record: (change) => (change.kind === "link" ? detailKey(change.id) : listKey),

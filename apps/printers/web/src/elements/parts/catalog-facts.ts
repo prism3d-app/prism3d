@@ -5,9 +5,8 @@ import {
   catalogParts,
   hardwareCatalog,
 } from "@prism3d/shared/hardware-catalog";
-import type { IndividualPart } from "./individual-api";
-
-type PartKind = IndividualPart["details"]["kind"];
+import type { IndividualPart, PartKind } from "./individual-api";
+import { partKinds } from "./part-kinds";
 
 const storedKind: Record<CatalogPartKind, PartKind> = {
   nozzle: "nozzle",
@@ -17,16 +16,6 @@ const storedKind: Record<CatalogPartKind, PartKind> = {
   extruder: "extruder",
   "material-system": "material_system",
   "add-on": "add_on",
-};
-
-export const partKinds: Record<PartKind, string> = {
-  nozzle: "Nozzle",
-  plate: "Plate",
-  hotend: "Hotend",
-  toolhead: "Toolhead",
-  extruder: "Extruder",
-  material_system: "Material system",
-  add_on: "Add-on",
 };
 
 const models = new Map(hardwareCatalog.models.map(({ id, name }) => [id, name]));
@@ -80,7 +69,7 @@ export function choices(part: CatalogPart) {
 
 function indexed(part: CatalogPart) {
   const sizes = part.sizes.flatMap((size) => [sizeName(size), size.material, size.flow]);
-  return [part.name, part.brand, part.kind, partKinds[catalogKind(part)], ...sizes].join(" ").toLowerCase();
+  return [part.name, part.brand, part.kind, partKinds[catalogKind(part)].label, ...sizes].join(" ").toLowerCase();
 }
 
 export function searchParts(input: string, kind?: PartKind) {

@@ -1,9 +1,11 @@
 import type { CatalogPart } from "@prism3d/shared/hardware-catalog";
 import { html, nothing, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
-import { catalogFit, catalogKind, catalogTitle, partKinds, sizeName } from "./catalog-facts";
-import { catalogFeedback, catalogSizeInput, onCatalogSubmit, stockInputs } from "./catalog-form";
+import { catalogFit, catalogKind, catalogTitle, sizeName } from "./catalog-facts";
+import { catalogSizeInput } from "./catalog-form";
 import type { IndividualPart } from "./individual-api";
+import { intakeFeedback, onIntakeSubmit, stockInputs } from "./part-intake-fields";
+import { partKinds } from "./part-kinds";
 import { heading } from "./presentation";
 
 function panel(title: string, body: TemplateResult) {
@@ -27,7 +29,14 @@ function backButton(label: string, back: () => void, disabled = false) {
   return html`<button type="button" data-action="secondary" ?disabled=${disabled} @click=${back}>${label}</button>`;
 }
 
-export function chooseWhatToAdd(catalog: () => void, supply: () => void, cancel: () => void) {
+interface IntakeChoices {
+  readonly catalog: () => void;
+  readonly custom: () => void;
+  readonly supply: () => void;
+  readonly cancel: () => void;
+}
+
+export function chooseWhatToAdd({ catalog, custom, supply, cancel }: IntakeChoices) {
   return html`${heading("Add to Parts & supplies", { label: "Parts & supplies", go: cancel, disabled: false })}
     ${panel(
       "What are you adding?",
@@ -35,6 +44,7 @@ export function chooseWhatToAdd(catalog: () => void, supply: () => void, cancel:
       <p class="printers-parts-muted">Parts are tracked one by one. Supplies are counted.</p>
       <ul class="printers-parts-list" role="list">
         ${choice("A part from the catalog", "Nozzles, plates, hotends and more, with their size and fit filled in", catalog)}
+        ${choice("A custom part", "For a part the catalog doesn’t have", custom)}
         ${choice("A supply", "Grease, filters, wipes and other things you count", supply)}
       </ul>
       ${backButton("Cancel", cancel)}
@@ -55,15 +65,31 @@ interface SearchProps {
   readonly showAll: () => void;
   readonly back: () => void;
   readonly cancel: () => void;
+  readonly custom: () => void;
 }
 
 function caption(part: CatalogPart) {
-  return [partKinds[catalogKind(part)], [...new Set(part.sizes.map(sizeName))].join(", "), catalogFit(part).join(", ")]
+  return [
+    partKinds[catalogKind(part)].label,
+    [...new Set(part.sizes.map(sizeName))].join(", "),
+    catalogFit(part).join(", "),
+  ]
     .filter(Boolean)
     .join(" · ");
 }
 
-export function catalogSearch({ query, results, expanded, part, find, pick, showAll, back, cancel }: SearchProps) {
+export function catalogSearch({
+  query,
+  results,
+  expanded,
+  part,
+  find,
+  pick,
+  showAll,
+  back,
+  cancel,
+  custom,
+}: SearchProps) {
   const title = part ? "Link to a catalog entry" : "Search the catalog";
   return html`${heading(part?.details.name ?? "Add a part", {
     label: part ? "Back to the part" : "Parts & supplies",
@@ -84,9 +110,15 @@ export function catalogSearch({ query, results, expanded, part, find, pick, show
         }} />
       </label>
       ${searchResults(results, expanded, pick, showAll)}
+      <ul class="printers-parts-list" role="list">
+        ${
+          part
+            ? choice("Keep it as a custom part", "Nothing changes", cancel)
+            : choice("It isn’t listed", "Add a custom part", custom)
+        }
+      </ul>
       <div class="printers-parts-actions">
         ${backButton("Back", back)}
-        ${part ? backButton("Keep it as a custom part", cancel) : nothing}
       </div>
     `,
     )}
@@ -124,6 +156,11 @@ interface SaveProps {
   readonly cancel: () => void;
 }
 
+function catalogStock(shelves: readonly string[]) {
+  return html`${stockInputs(shelves)}
+    <label data-field>Bought on (optional)<input name="date" type="date" /></label>`;
+}
+
 export function catalogSelection(
   entry: CatalogPart,
   shelves: readonly string[],
@@ -142,13 +179,13 @@ export function catalogSelection(
       <div class="printers-parts-movement">
         <strong>${catalogTitle(entry)}</strong><span class="printers-parts-hint">${caption(entry)}</span>
       </div>
-      <form aria-label=${title} @submit=${onCatalogSubmit(submit)}>
+      <form aria-label=${title} @submit=${onIntakeSubmit(submit)}>
         <fieldset class="printers-parts-fields" ?disabled=${saving || blocked}>
           ${catalogSizeInput(entry)}
-          ${part ? nothing : stockInputs(shelves)}
+          ${part ? nothing : catalogStock(shelves)}
         </fieldset>
         <p class="printers-parts-hint">Fit, limits and flow come from the catalog.</p>
-        ${catalogFeedback(error)}
+        ${intakeFeedback(error)}
         <div class="printers-parts-actions printers-parts-catalog-actions">
           ${backButton("Back", back, saving)}
           ${backButton("Cancel", cancel, saving)}
@@ -172,7 +209,7 @@ export function confirmUnlink(
       "Unlink from the catalog?",
       html`
       <p>The part keeps its name, place and history. Catalog details will no longer be shown.</p>
-      ${catalogFeedback(error)}
+      ${intakeFeedback(error)}
       <div class="printers-parts-actions">
         ${backButton("Cancel", cancel, saving)}
         <button type="button" data-action="primary" ?disabled=${saving || blocked} @click=${unlink}>

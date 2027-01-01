@@ -23,7 +23,7 @@ function optionalField(form: FormData, name: string) {
   return fieldValue(form, name) || null;
 }
 
-function modelCompatibility(form: FormData): Details["compatibility"] | undefined {
+export function modelCompatibility(form: FormData): Details["compatibility"] | undefined {
   const mode = form.get("fits");
   if (mode === "universal") return { kind: "universal" };
   if (mode === "unknown") return { kind: "unknown" };
