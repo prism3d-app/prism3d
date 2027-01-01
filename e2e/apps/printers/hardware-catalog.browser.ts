@@ -1,6 +1,16 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import type * as Catalog from "../../../shared/web/src/hardware-catalog/catalog";
+import { measure } from "../figma/measure";
 import { userSession } from "../session";
+
+async function openCatalog(page: Page) {
+  await userSession(page);
+  await page.route("**/api/printers/parts", (route) => route.fulfill({ json: [] }));
+  await page.goto("/printers/parts");
+  await page.getByRole("button", { name: "Add part", exact: true }).press("Enter");
+  await page.getByRole("button", { name: /^A part from the catalog/ }).press("Enter");
+  return page.getByRole("searchbox", { name: "Search the catalog", exact: true });
+}
 
 test("a Printers-only host can look up factory hardware without installing Slicer", async ({ page }) => {
   await userSession(page);
@@ -13,15 +23,49 @@ test("a Printers-only host can look up factory hardware without installing Slice
   expect(result).toMatchObject({ id: "snapmaker-u1-textured-pei-plate", brandId: "snapmaker", kind: "plate" });
 });
 
-test("catalog filter chips wrap on a phone and can be used from the keyboard", async ({ page }) => {
-  await userSession(page);
-  await page.route("**/api/printers/parts", (route) => route.fulfill({ json: [] }));
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/printers/parts");
-  await page.getByRole("button", { name: "Add part", exact: true }).press("Enter");
-  await page.getByRole("button", { name: /^A part from the catalog/ }).press("Enter");
+for (const width of [1280, 390]) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`the catalog search fits its panel and shows focus in ${colorScheme} at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      const field = await openCatalog(page);
+      await expect(page.locator("html")).toHaveAttribute("data-color-scheme", colorScheme);
+      await expect(field).toBeFocused();
+      await expect(field).toHaveCSS("outline-style", "solid");
+      expect(await measure(field, "input", "printers-parts")).toMatchObject({
+        height: 42,
+        radius: "10px",
+        fill: "--bg",
+        stroke: "--field",
+        ring: "--accent",
+        outline: "2px",
+        offset: "2px",
+      });
+      const { input, label, panelWidth } = await field.evaluate((input: HTMLInputElement) => {
+        const panel = input.closest("section");
+        const labelText = input.labels?.item(0)?.firstChild;
+        if (!panel || !labelText) throw new Error("Expected a labelled search field in its panel");
+        const text = document.createRange();
+        text.selectNode(labelText);
+        const { paddingLeft, paddingRight } = getComputedStyle(panel);
+        const fieldBox = input.getBoundingClientRect();
+        const labelBox = text.getBoundingClientRect();
+        return {
+          input: { width: fieldBox.width, left: fieldBox.left, top: fieldBox.top },
+          label: { left: labelBox.left, bottom: labelBox.bottom },
+          panelWidth: panel.clientWidth - Number.parseFloat(paddingLeft) - Number.parseFloat(paddingRight),
+        };
+      });
+      expect(input.width).toBeCloseTo(panelWidth, 0);
+      expect(input.left).toBeCloseTo(label.left);
+      expect(input.top).toBeGreaterThan(label.bottom);
+    });
+  }
+}
 
-  const field = page.getByRole("searchbox", { name: "Search the catalog" });
+test("catalog filter chips wrap on a phone and can be used from the keyboard", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const field = await openCatalog(page);
   await expect(field).toBeFocused();
   const kind = page.getByRole("group", { name: "Kind", exact: true });
   const brand = page.getByRole("group", { name: "Brand", exact: true });
