@@ -106,7 +106,7 @@ export function catalogSearch({
           ? "The part keeps its name, place, wear and history. Hardware details come from the catalog."
           : "Enter the brand, the kind of part or its size."
       }</p>
-      <label data-field>Search the catalog
+      <label class="text-field">Search the catalog
         <input type="search" data-catalog-search .value=${query} @input=${(event: Event) => {
           if (event.currentTarget instanceof HTMLInputElement) find(event.currentTarget.value);
         }} />
