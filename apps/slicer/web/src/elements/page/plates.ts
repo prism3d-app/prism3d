@@ -212,9 +212,9 @@ export class Plates {
     download: TemplateResult | typeof nothing,
   ) {
     const selection = parts.placement?.summary;
-    const process = plate && this.#process ? this.#process.render(plate.number, readOnly, selection) : nothing;
     const actions = serverPanel(this.server, plate, download, this.model.plates);
-    return printSettings(this.panels, this.#settings, this.server, selection, actions, process);
+    const panel = plate && this.#process ? this.#process.controls(plate.number, readOnly, selection) : undefined;
+    return printSettings(this.panels, this.#settings, this.server, selection, actions, panel);
   }
   render(
     viewport: TemplateResult,
@@ -240,7 +240,7 @@ export class Plates {
         ${viewport}${this.navigator.switcher()}${this.#lockBadge(plate)}
         ${plate?.items === 0 ? html`<p class="slicer-page-empty-plate">Empty plate</p>` : nothing}
         ${panels.left === "plates" ? this.navigator.render(controls, parts, totals) : nothing}
-        ${showSetup ? setup(this.#settings, this.server, hardware.render(model, controls.readOnly, this.#settings?.bed), !!this.#process?.pinned) : nothing}
+        ${showSetup ? setup(this.#settings, this.server, hardware.render(model, controls.readOnly, this.#settings?.bed), !!this.#process?.pinned, this.#process?.profiles) : nothing}
         ${this.#noticePanel(parts.fill.notice(plate) ?? parts.arrange.notice(plate, controls.readOnly))}
       </div>
       ${this.#printBar(plate, controls.readOnly, parts, download)}

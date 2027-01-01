@@ -316,6 +316,7 @@ test("a Prusa export opens on both authored beds and projects the second part in
     expect(await session.opened).toEqual({
       status: "ready",
       format: "3mf",
+      application: "PrusaSlicer-2.9.2",
       plates: [
         { number: 1, name: null, items: 1, outside: 0 },
         { number: 2, name: null, items: 1, outside: 0 },

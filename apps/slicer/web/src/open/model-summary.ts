@@ -47,6 +47,7 @@ export function summary(model: Model): Opened {
   // STEP emits warnings before notes. Other readers only report warnings.
   const notes = warnings.filter(isNote).length;
   const saved = model.format === "3mf" && model.project.editable;
+  const application = model.format === "3mf" && !saved && label(model.project.application);
   const credit = creditOf(model);
   return {
     status: "ready",
@@ -55,6 +56,7 @@ export function summary(model: Model): Opened {
     warnings: warnings.length - notes,
     notes,
     ...(credit && { credit }),
+    ...(application && { application }),
     ...(saved && { document: restoredDocument(saved) }),
   };
 }

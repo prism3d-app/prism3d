@@ -1,3 +1,4 @@
+import type { ProfileOffer } from "../../profiles/offers";
 import type { Binding, Field, IntentValue, ReviewedBindings } from "../../settings/intent";
 import type { reviewProcess } from "../../settings/process";
 
@@ -12,6 +13,7 @@ interface Presentation {
 
 /** Reviewed app data for an exact build. The file, preset and package cannot supply UI. */
 export interface ProcessCatalog extends ReviewedBindings {
+  readonly profile?: Omit<ProfileOffer, "selection">;
   readonly fields: readonly (Binding & { readonly display?: Presentation })[];
 }
 

@@ -5,6 +5,7 @@ import { newId } from "../server/wire";
 import type { EditorDocument, EditorPlateId } from "./editor-document";
 import { emptyOverrides, emptyPlan, type Plan, selectionKey } from "./editor-plan";
 import type { ProcessEdit, ProcessProjection } from "./editor-process";
+import type { ProfileEdit } from "./editor-profile";
 import { nativeOverrides } from "./part-plan";
 import {
   type Input,
@@ -129,14 +130,19 @@ export class PlatePlans {
   }
 
   stageProcess(edit: ProcessEdit) {
-    return this.document.stageProcess(edit);
+    const staged = this.document.stageSettings(edit);
+    return typeof staged === "function" ? staged : undefined;
+  }
+
+  stageProfile(edit: ProfileEdit) {
+    return this.document.stageSettings(edit);
   }
 
   #candidate(plate: EditorPlateId, adapter: Adapter<unknown>, projection?: ProcessProjection) {
     const untilEdited = this.untilEdited(plate);
     if (!untilEdited) return refused("selection");
     const entry = this.document.read(plate);
-    const plan = entry?.plan;
+    const plan = projection?.plan ?? entry?.plan;
     if (!entry || !plan?.selection || selectionKey(plan.selection) !== selectionKey(adapter.selection))
       return refused("selection");
     if (plan.selection.slots !== plan.edits.materials.length) return refused("material");

@@ -24,11 +24,18 @@ export function resolveLocalGrant(
   plate: EditorPlateId,
   choices: Extract<EngineChoices, { status: "ready" }>,
 ) {
+  return resolveSelectionGrant(model, model.plans.read(plate)?.selection, choices);
+}
+
+export function resolveSelectionGrant(
+  model: OpenModel,
+  saved: Selection | null | undefined,
+  choices: Extract<EngineChoices, { status: "ready" }>,
+) {
   const { runtime } = choices;
   const session = runtime.sessionSignal;
   if (!session || !runtime.openWork.sessions.includes(model))
     return { status: "refused", reason: "access-lost" } as const;
-  const saved = model.plans.read(plate)?.selection;
   if (!saved) return { status: "refused", reason: "selection" } as const;
   return grantFor(saved, choices, session);
 }
