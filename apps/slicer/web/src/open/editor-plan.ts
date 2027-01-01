@@ -3,6 +3,9 @@ import { belongsToOriginal } from "./part-membership";
 import { type BoundOverrides, bindOverrides } from "./part-plan";
 import { CONTROL_BYTES, type Overrides, type PlateEdits, validEdits } from "./plate-input";
 
+/** Sparse project defaults by exact selection, never by display name or native key alone. */
+export type GlobalProcess = Readonly<Record<string, Overrides["process"]>>;
+
 export interface Plan {
   readonly selection: BrowserSelection | null;
   readonly edits: PlateEdits;
@@ -22,6 +25,10 @@ export type PlanChange =
 
 export function selectionKey({ distributionId, key, slots }: BrowserSelection) {
   return JSON.stringify([distributionId, key, slots]);
+}
+
+export function emptyOverrides({ distributionId, slots }: BrowserSelection): BoundOverrides {
+  return { distributionId, machine: {}, process: {}, filaments: Array.from({ length: slots }, () => ({})), local: [] };
 }
 
 function usableSelection({ distributionId, key, slots }: BrowserSelection) {

@@ -1,9 +1,19 @@
-import type { EditorPlateId, Plate } from "./editor-document";
+import type { EditorPlateId } from "./editor-document";
 import type { PlateChange } from "./editor-history";
 import { editPartPlans, type PlanCopy } from "./editor-part-plans";
-import { changePlan, emptyPlan, type PlanChange } from "./editor-plan";
+import { changePlan, emptyPlan, type Plan, type PlanChange } from "./editor-plan";
 import { changePartLocks } from "./part-locks";
 import { emptyMembership, type PartMembership, type PartRef } from "./part-membership";
+
+export interface Plate {
+  readonly id: EditorPlateId;
+  readonly sourceNumber: number | null;
+  readonly name: string | null;
+  readonly locked: boolean;
+  readonly lockedParts: readonly PartRef[];
+  readonly plan: Plan | null;
+  readonly membership: PartMembership;
+}
 
 export type PlateCommand =
   | { readonly type: "insert-plate"; readonly index: number }

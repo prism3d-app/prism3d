@@ -52,6 +52,7 @@ export async function describeLocal(engine: EngineDescription) {
     const { description } = listed;
     return {
       ...identity,
+      settings: structuredClone(description.settings),
       async slice(plans: PlatePlans, plate: EditorPlateId, options: LocalJob) {
         const { lifetime, cancel } = options;
         if (!lifetime) return refused("access-lost");

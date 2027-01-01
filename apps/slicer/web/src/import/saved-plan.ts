@@ -1,8 +1,8 @@
 import { isGiven, isList, isRecord, readShape } from "@prism3d/shared/cad/shape";
 import type { BrowserSelection } from "@prism3d/shared/runtime";
-import { type Plan, selectionKey } from "../open/editor-plan";
+import { type GlobalProcess, type Plan, selectionKey } from "../open/editor-plan";
 import { type BoundOverrides, bindOverrides } from "../open/part-plan";
-import { type Overrides, validEdits } from "../open/plate-input";
+import { CONTROL_BYTES, type Overrides, validEdits } from "../open/plate-input";
 import type { Setting } from "./settings";
 
 export type SavedPlan = Omit<Plan, "settings"> & {
@@ -30,22 +30,54 @@ const local = (value: unknown): value is Overrides["local"] => isRecord(value) &
 const overridesShape = { distributionId: identifier, machine: values, process: values, filaments, local };
 
 function profile(key: string): BrowserSelection | undefined {
+  if (key.length > CONTROL_BYTES) return;
   try {
     const value: unknown = JSON.parse(key);
     if (!Array.isArray(value) || value.length !== 3) return;
     const [distributionId, keyPart, slotCount] = value;
-    return identifier(distributionId) && identifier(keyPart) && slots(slotCount)
-      ? { distributionId, key: keyPart, slots: slotCount }
-      : undefined;
+    const candidate = selection({ distributionId, key: keyPart, slots: slotCount });
+    return candidate && selectionKey(candidate) === key ? candidate : undefined;
   } catch {
     return undefined;
   }
 }
 
+function plainRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  if (!isRecord(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+// Match the number of selections retained by a draft plate plan.
+const MAX_GLOBAL_SELECTIONS = 256;
+
+function processField(key: string, value: unknown) {
+  if (!profile(key) || !plainRecord(value) || !Object.keys(value).length || !values(value)) return;
+  return `${JSON.stringify(key)}:${JSON.stringify(value)}`;
+}
+
+/** Check only the stored shape and size. The SDK still owns the meaning of each setting. */
+export function isGlobalProcess(value: unknown): value is GlobalProcess {
+  if (!plainRecord(value)) return false;
+  const keys = Object.keys(value);
+  if (!keys.length || keys.length > MAX_GLOBAL_SELECTIONS) return false;
+  // A structured clone may share one large settings record across many selections.
+  // Charge each field separately, reserving the braces and separating commas.
+  let remaining = CONTROL_BYTES - 2 - (keys.length - 1);
+  const encoder = new TextEncoder();
+  for (const key of keys) {
+    const field = processField(key, value[key]);
+    if (!field || field.length > remaining) return false;
+    remaining -= encoder.encode(field).length;
+    if (remaining < 0) return false;
+  }
+  return true;
+}
+
 function readOverride(key: string, value: unknown) {
   const candidate = profile(key);
   const result = readShape(value, overridesShape);
-  if (!candidate || !result.ok || selectionKey(candidate) !== key) return;
+  if (!candidate || !result.ok) return;
   if (candidate.distributionId !== result.value.distributionId || candidate.slots !== result.value.filaments.length)
     return;
   return result.value;
