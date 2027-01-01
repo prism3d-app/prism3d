@@ -105,21 +105,22 @@ function pack(
   occupied: Map<number, Rectangle>,
   volume: PrintVolume,
   budget: Budget,
+  incoming: boolean,
 ) {
   const bed = layout(volume);
   const placed: Position[] = [];
   const unplaced: number[] = [];
   for (const index of candidates) {
     const part = parts[index];
-    const original = occupied.get(index);
-    if (!part || !original) continue;
+    if (!part) continue;
+    const original = projected(part.bounds);
     if (!fitsHeight(part.bounds, volume)) {
       unplaced.push(index);
       continue;
     }
     occupied.delete(index);
     const next = position(bed, original, Array.from(occupied.values()), budget);
-    occupied.set(index, next ?? original);
+    if (next || !incoming) occupied.set(index, next ?? original);
     if (next) placed.push({ part: index, at: [next.left - original.left, next.front - original.front] });
     else unplaced.push(index);
   }
@@ -128,9 +129,12 @@ function pack(
 
 /** Pack conservative XY bounds without rotating or lifting parts. Until a part is
  * placed, its original footprint stays reserved, so an unplaced part can stay put. */
-export function arrangeBounds(parts: readonly ArrangePart[], volume: PrintVolume) {
+export function arrangeBounds(parts: readonly ArrangePart[], volume: PrintVolume, incoming = false) {
   if (parts.length > MAX_PLATE_PARTS) return;
-  const occupied = new Map(parts.map(({ bounds }, index) => [index, projected(bounds)]));
+  // A cross-plate proposal has not landed yet, so its parts don't reserve their source positions.
+  const occupied = new Map(
+    parts.flatMap(({ bounds, movable }, index) => (incoming && movable ? [] : [[index, projected(bounds)] as const])),
+  );
   const candidates = parts.flatMap(({ movable, bounds }, index) =>
     movable ? [{ index, area: area(projected(bounds)) }] : [],
   );
@@ -142,10 +146,11 @@ export function arrangeBounds(parts: readonly ArrangePart[], volume: PrintVolume
     occupied,
     volume,
     budget,
+    incoming,
   );
   // A later move can free an earlier part's destination; retry that subset once.
   if (!first.placed.some(({ at }) => at[0] !== 0 || at[1] !== 0) || !first.unplaced.length || budget.remaining <= 0)
     return first;
-  const second = pack(first.unplaced, parts, occupied, volume, budget);
+  const second = pack(first.unplaced, parts, occupied, volume, budget, incoming);
   return { placed: [...first.placed, ...second.placed], unplaced: second.unplaced };
 }

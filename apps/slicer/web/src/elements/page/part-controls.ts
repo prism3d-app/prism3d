@@ -60,7 +60,7 @@ export class PartControls {
     this.#dialog = new PartDialog(host, this.close);
     this.turn = new TurnControls(host, model.parts.placement, placement);
     this.orient = new OrientControls(host, model.parts.placement, placement, update);
-    this.arrange = new ArrangeControls(model.parts.placement, placement, update);
+    this.arrange = new ArrangeControls(host, model, placement, update, showDestination);
   }
   close = () => {
     this.menus.close();

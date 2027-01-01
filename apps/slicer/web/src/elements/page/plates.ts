@@ -240,7 +240,7 @@ class Plates {
             : nothing
         }
         ${this.panels.shows("settings") ? sourceSettings(this.#settings, this.server, `${this.ready.format.toUpperCase()} · ${saved ? "Library revision" : "Local file"}`) : nothing}
-        ${this.#noticePanel(parts.arrange.notice(plate))}
+        ${this.#noticePanel(parts.arrange.notice(plate, controls.readOnly))}
         ${serverPanel(this.server, plate, download, plates)}
       </div>
       </div>

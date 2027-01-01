@@ -30,7 +30,26 @@ Before applying the result, the editor checks that the plate, its
 placements and locks, and the initiating selection are still current.
 All accepted moves use one existing `position-parts` edit. Undo
 restores them together, and the 3MF writer saves the moved occurrences.
-Unplaced parts are reported without silently creating a plate. Overflow
-to another plate ([#1876](https://github.com/prism3d-app/prism3d/issues/1876))
-and Fill the bed ([#1957](https://github.com/prism3d-app/prism3d/issues/1957))
-are separate actions.
+Unplaced parts are reported without silently creating a plate.
+
+## Offer another plate
+
+**Choose another plate…** ([#1876](https://github.com/prism3d-app/prism3d/issues/1876))
+stages transfers of the complete unplaced group without editing the document.
+It checks the group on an empty reference plate first. If that fails, it
+doesn't offer to add a plate. Otherwise it can also offer the first unlocked,
+compatible existing plate on which the whole group fits. Resident parts
+reserve their current bounds; incoming parts don't reserve their positions
+on the source plate.
+
+Confirming either option commits the exact tested layout and the part
+transfers together. This preserves occurrence IDs, carries the moved parts'
+local settings, and never moves parts already on the destination. The
+previous Arrange is a separate history entry. One Undo returns the group
+and removes the plate if that confirmation added it. A changed document,
+lost write access, or cancellation prevents applying the proposal. The
+same reference footprint is used throughout; no operation verifies fit
+on an assigned printer.
+
+Fill the bed ([#1957](https://github.com/prism3d-app/prism3d/issues/1957))
+is a separate action.

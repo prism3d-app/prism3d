@@ -1,7 +1,7 @@
 import { editedMembership, type PartEdit } from "./edited-membership";
 import { type CopyRequest, copyMembership } from "./editor-copy";
 import { EditorHistory, type PlateChange } from "./editor-history";
-import { type StagePartMove, stagePartMove } from "./editor-move";
+import { type StagePartMove, stageTransfer } from "./editor-move";
 import type { PlanCopy } from "./editor-part-plans";
 import type { Plan, PlanChange } from "./editor-plan";
 import { newPlate, plateViews, reorder, updateMembership, updatePlate, validIndex } from "./editor-plates";
@@ -182,26 +182,25 @@ export class EditorDocument {
   }
 
   beginMove(from: EditorPlateId, part: PartRef): StagePartMove {
+    return this.beginTransfer(from, [part], true);
+  }
+
+  beginTransfer(from: EditorPlateId, parts: readonly PartRef[], manual = false) {
     const stamp = this.#editStamp;
-    const current = () => this.writable() && this.#editStamp === stamp;
-    return (to) => {
-      if (!current()) return;
-      const source = this.read(from);
-      if (!source) return;
-      const target = to === null ? newPlate(`plate${this.#nextPlate}`, source.name) : this.read(to);
-      if (!target) return;
-      const move = stagePartMove(this.#plates, source, target, part);
-      if (!move) return;
-      return {
-        confirmation: move.confirmation,
-        apply: () => {
-          if (!current()) return;
-          if (to === null) this.#nextPlate++;
-          this.#commit({ before: this.#plates, after: move.plates, affected: [from, target.id] });
-          return target.id;
+    return stageTransfer(
+      {
+        plates: this.#plates,
+        next: `plate${this.#nextPlate}`,
+        current: () => this.writable() && this.#editStamp === stamp,
+        commit: (change, allocated) => {
+          if (allocated) this.#nextPlate++;
+          this.#commit(change);
         },
-      };
-    };
+      },
+      from,
+      parts,
+      manual,
+    );
   }
 
   #stage(command: Exclude<DocumentCommand, { type: "undo" | "redo" }>): PlateChange | undefined {

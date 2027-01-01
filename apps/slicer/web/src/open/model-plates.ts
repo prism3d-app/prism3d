@@ -1,8 +1,9 @@
 import type { PrintVolume } from "../physical-target/catalog";
 import type { ValidationVolume } from "../physical-target/reference-volume";
 import type { RemovePart } from "./edited-membership";
-import type { EditorDocument, EditorPlateId } from "./editor-document";
+import type { EditorDocument, EditorPlateId, Plate } from "./editor-document";
 import type { LibraryModel } from "./library";
+import { overflowOffers } from "./model-overflow";
 import { ModelPlacement } from "./model-placement";
 import type { ModelRequests } from "./model-requests";
 import { changedMembership, type PartMembership, type PartRef } from "./part-membership";
@@ -16,7 +17,7 @@ import type { Ready } from "./worker-side";
 
 type PlacementRead =
   | { type: "turn" | "orient"; keys: readonly string[] }
-  | { type: "arrange"; keys: readonly string[]; volume: PrintVolume };
+  | { type: "arrange"; keys: readonly string[]; volume: PrintVolume; incoming?: true };
 
 function project({ sourceNumber: plate, membership }: { sourceNumber: number | null; membership: PartMembership }) {
   return changedMembership(membership) ? { plate, membership } : { plate };
@@ -74,8 +75,8 @@ export class ModelPlates {
     );
   }
 
-  #ask = async (id: EditorPlateId, read: PlacementRead) => {
-    const selected = this.document.read(id);
+  #ask = async (plate: EditorPlateId | Plate, read: PlacementRead) => {
+    const selected = typeof plate === "string" ? this.document.read(plate) : plate;
     if (!selected || this.#scanning) return;
     this.#scanning = true;
     try {
@@ -99,6 +100,20 @@ export class ModelPlates {
     const reply = await this.#ask(id, { type: "arrange", keys, volume });
     return reply?.type === "arrange" ? reply.result : undefined;
   };
+
+  overflow(
+    from: EditorPlateId,
+    parts: readonly PartRef[],
+    destinations: readonly EditorPlateId[],
+    volume: PrintVolume,
+    cancel: AbortSignal,
+  ) {
+    const candidates = destinations.filter((plate) => plate !== from && this.accepts(plate));
+    return overflowOffers(this.document, from, parts, candidates, cancel, async (plate, keys) => {
+      const reply = await this.#ask(plate, { type: "arrange", keys, volume, incoming: true });
+      return reply?.type === "arrange" ? reply.result : undefined;
+    });
+  }
 
   async items(id: EditorPlateId, offset: number) {
     const selected = this.document.read(id);

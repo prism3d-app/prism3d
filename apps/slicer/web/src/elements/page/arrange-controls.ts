@@ -2,15 +2,17 @@ import { html, nothing, svg } from "lit";
 import type { ArrangeProposal } from "../../open/arrange-projection";
 import type { EditorPlateId } from "../../open/editor-document";
 import type { ModelPlacement } from "../../open/model-placement";
+import type { OpenModel } from "../../open/open-model";
 import { referenceVolume } from "../../physical-target/reference-volume";
-import { partName } from "./part-dialogs";
+import { ArrangeOverflow, referenceLabel, unplacedNames } from "./arrange-overflow";
 import type { PlacementControls } from "./placement-controls";
 import { plateLabel } from "./server-slice";
 import "./arrange.css";
 
 type Plate = { readonly id: EditorPlateId; readonly number: number; readonly items: number };
 type Result = ArrangeProposal & { readonly locked: number };
-type Notice = { readonly plate: EditorPlateId; readonly revision: number; readonly message: Result | string };
+type Moved = { readonly title: string; readonly detail: string };
+type Notice = { readonly plate: EditorPlateId; readonly revision: number; readonly message: Result | Moved | string };
 type Target = NonNullable<ReturnType<PlacementControls["target"]>>;
 
 function sameTarget(current: Target | undefined, expected: Target) {
@@ -20,14 +22,6 @@ function sameTarget(current: Target | undefined, expected: Target) {
 }
 
 const count = (n: number) => `${n} ${n === 1 ? "part" : "parts"}`;
-const listed = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
-
-function unplacedNames(parts: Result["unplaced"]) {
-  const names = parts.slice(0, 3).map(({ name, part }) => partName({ name, index: part.index, ref: part }));
-  return parts.length > names.length
-    ? `${listed.format(names)} and ${parts.length - names.length} more`
-    : listed.format(names);
-}
 
 function outcome(result: Result, plate: Plate) {
   const unplaced = result.unplaced.length;
@@ -45,19 +39,36 @@ function outcome(result: Result, plate: Plate) {
       No other plate has changed.</p>`;
 }
 
+function noticeBody(message: Notice["message"], plate: Plate) {
+  if (typeof message === "string") return html`<p class="slicer-page-arrange-line">${message}</p>`;
+  if ("title" in message)
+    return html`
+    <h2 class="slicer-page-name">${message.title}</h2>
+    <p class="slicer-page-caption slicer-page-arrange-line">${message.detail}</p>`;
+  return outcome(message, plate);
+}
+
 /** Arrange remains one document edit; reporting an unplaced part never moves it to another plate. */
 export class ArrangeControls {
+  readonly #model: ModelPlacement;
+  readonly #overflow: ArrangeOverflow;
   #busy: object | undefined;
   #notice: Notice | undefined;
 
   constructor(
-    private readonly model: ModelPlacement,
+    host: HTMLElement,
+    model: OpenModel,
     private readonly placement: PlacementControls | undefined,
     private readonly update: () => void,
-  ) {}
+    private readonly select: (to: EditorPlateId) => void,
+  ) {
+    this.#model = model.parts.placement;
+    this.#overflow = new ArrangeOverflow(host, model);
+  }
 
   clear() {
     this.#busy = this.#notice = undefined;
+    this.#overflow.close();
   }
 
   button(plate: Plate, readOnly: boolean) {
@@ -70,20 +81,38 @@ export class ArrangeControls {
       </svg>`}<span>Arrange</span></button>`;
   }
 
-  notice(plate: Plate | undefined) {
+  notice(plate: Plate | undefined, readOnly = false) {
     const notice = this.#notice;
-    if (!plate || notice?.plate !== plate.id || notice.revision !== this.model.geometryRevision(plate.id))
+    if (!plate || notice?.plate !== plate.id || notice.revision !== this.#model.geometryRevision(plate.id))
       return nothing;
+    const { message } = notice;
     return html`<section class="slicer-page-arrange-notice" role="status" aria-live="polite">
-      ${typeof notice.message === "string" ? html`<p class="slicer-page-arrange-line">${notice.message}</p>` : outcome(notice.message, plate)}
-      <p class="slicer-page-caption slicer-page-arrange-line">Reference only · ${referenceVolume.name}</p>
+      ${noticeBody(message, plate)}
+      <p class="slicer-page-caption slicer-page-arrange-line">${referenceLabel()}</p>
+      ${
+        !readOnly && typeof message !== "string" && "unplaced" in message && message.unplaced.length
+          ? html`
+        <div><button type="button" data-action="primary" @click=${(event: Event) =>
+          void this.#choose(plate, message.unplaced, event)}>Choose another plate…</button></div>`
+          : nothing
+      }
     </section>`;
+  }
+
+  #choose(plate: Plate, parts: Result["unplaced"], event: Event) {
+    return this.#overflow.open(plate, parts, event, (to, allocated) => {
+      this.select(to.id);
+      this.#show(to.id, {
+        title: `${count(parts.length)} moved to ${plateLabel(to.number)}`,
+        detail: `One Undo returns ${parts.length === 1 ? "the part" : "the parts"} to ${plateLabel(plate.number)}${allocated ? " and removes the new plate" : ""}.`,
+      });
+    });
   }
 
   #start(plate: EditorPlateId) {
     if (this.#busy) return;
     const target = this.placement?.target(plate);
-    const session = target && this.model.arrange(plate, target.scene, target.keys, referenceVolume.volume);
+    const session = target && this.#model.arrange(plate, target.scene, target.keys, referenceVolume.volume);
     if (!target || !session) return this.#show(plate, "This plate isn’t ready to arrange.");
     if (session.status !== "ready")
       return this.#show(
@@ -111,7 +140,7 @@ export class ArrangeControls {
   }
 
   #show(plate: EditorPlateId, message: Notice["message"]) {
-    this.#notice = { plate, message, revision: this.model.geometryRevision(plate) };
+    this.#notice = { plate, message, revision: this.#model.geometryRevision(plate) };
     this.update();
   }
 }
