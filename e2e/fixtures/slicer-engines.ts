@@ -43,6 +43,14 @@ function decorate(html: string, assets: Assets, args: Parameters<typeof provider
   });
 }
 
+// Vite may share metadata helpers between the provider and the lazy echo channel.
+function engineRead(path: string, packages: ReadonlyMap<string, string>) {
+  if (!path.startsWith(cadFixturePrefix)) return;
+  if (path.endsWith(".js") && !/echo-channel|slice\.worker/.test(path)) return;
+  const id = packages.get(path);
+  return id ? `package:${id}` : path;
+}
+
 export async function installEngines(page: Page) {
   const packages = [fixture(description, "one", 25), fixture(description, "two", 50)];
   const engines = packages.map(({ pin, engine }) => ({ pin, engine, name: `Echo ${pin.distributionId}` }));
@@ -72,11 +80,8 @@ export async function installEngines(page: Page) {
       const response = await route.fetch({ maxRedirects: 0 });
       return route.fulfill({ response, body: decorate(await response.text(), assets, [engines, authority]) });
     }
-    // Vite may share metadata helpers between the provider and the lazy echo channel.
-    if (path.startsWith(cadFixturePrefix) && (!path.endsWith(".js") || /echo-channel|slice\.worker/.test(path))) {
-      const id = packagesByPath.get(path);
-      reads.push(id ? `package:${id}` : path);
-    }
+    const read = engineRead(path, packagesByPath);
+    if (read) reads.push(read);
     return route.fallback();
   });
   return {
