@@ -15,4 +15,4 @@ For Bambu Lab and PrusaLink printers, choose **Printer acceptance** or **Success
 
 A job that already crossed the threshold still counts if it stops early. If another Admin changes the threshold while you’re editing, review the updated value before choosing again.
 
-**Timelapse capture settings** opens separate recording options for each printer. Changing the history threshold does not start a recording.
+**Timelapse capture settings** opens [separate recording options for each printer](help:printers.timelapses). Changing the history threshold does not start a recording.

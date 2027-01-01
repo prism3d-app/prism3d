@@ -10,7 +10,7 @@ If the fleet is empty, an Admin can [connect a printer](help:printers.connect).
 
 Use [Maintenance](help:printers.maintenance) to see work recorded on a printer, even while it is offline.
 Use [Parts & supplies](help:printers.parts) to find a spare and see what to reorder.
-Admins can open **Timelapses** from the same Printers group.
+Admins can [set up cameras](help:printers.cameras), [check a build plate](help:printers.plate-check) or open [Timelapses](help:printers.timelapses) from Printers.
 
 ## Search by name or model
 

@@ -19,4 +19,9 @@ Collapse a tile to stop its feed. Turn off **Show printers without a camera** to
 
 **Maximum frame rate** applies to live video in Cards, Compact, Cameras and floating playback. It does not change snapshot refresh. With a limit, RTSP and WebRTC feeds show only key frames, so playback may be slower than the number you chose. Return to **Original** for the uncapped feed.
 
+Choose **1, 2, 5, 10 or 15 fps**. Try **2 fps** when watching several feeds over a slow connection. MJPEG and USB show the latest available frame; a slow camera won't speed up. If a limited feed shows no new picture for 12 seconds, **Waiting for a new frame…** marks the last picture until the next one arrives.
+
+If your camera settings don't load, you can still open a feed in Cards or Compact at the last known rate, or **Original** if none is known. Choose **Try again** to reload your settings.
+
+To change the source or rotation for everyone, see [Set up a printer camera](help:printers.cameras).
 To start each visit in Cameras, change [Fleet display](help:printers.fleet-display).
