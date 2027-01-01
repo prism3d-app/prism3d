@@ -138,7 +138,7 @@ async fn catalog_suggestion_tag_and_recorded_occupant_are_independent_slot_facts
     details.rgb = Some([0xC4, 0x2F, 0x22]);
     fixture.source.set_current(machine.clone());
     let receiver = Arc::new(fixture.receiver());
-    receiver.catch_up(db).await.unwrap();
+    receiver.catch_up(db, &super::catalog()).await.unwrap();
     let owner = fixture.owner(Some(receiver));
     let target = subject.target();
     let caller = fixture.caller();
@@ -199,7 +199,10 @@ async fn an_absent_or_changed_holder_never_inherits_an_old_slot_mapping() {
     let mut machine = subject.current(at(2));
     fixture.source.set_current(machine.clone());
     let receiver = Arc::new(fixture.receiver());
-    receiver.catch_up(&fixture.db.pool).await.unwrap();
+    receiver
+        .catch_up(&fixture.db.pool, &super::catalog())
+        .await
+        .unwrap();
     let owner = fixture.owner(Some(receiver));
     let mut wrong = subject.target();
     wrong.position.unit_serial = Some("AMS-B".try_into().unwrap());

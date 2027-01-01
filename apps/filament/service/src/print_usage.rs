@@ -2,8 +2,10 @@
 
 use std::num::NonZeroU64;
 
+use filament::catalog::{AbrasivenessBasis, Catalog, ColorAbrasiveness};
 use prism3d_contracts::{
     filament::{
+        abrasiveness_v1::{Answer, Basis, Material},
         ledger_v1::{
             Attribution, Charge, InventoryDelta, Mapping, RevisionDecision, Unassigned, UsageKey,
         },
@@ -29,6 +31,7 @@ mod store;
 
 use payload::Payload;
 
+pub(crate) use store::wear_for_job;
 pub(crate) use store::{find, history_verified, lock};
 
 #[derive(sqlx::FromRow)]
@@ -48,6 +51,7 @@ pub(crate) struct Print {
     usage_evidence: Option<Json<Payload>>,
     attribution_revision: Option<Uuid>,
     attribution_gap: Option<String>,
+    wear_material: Option<Json<Material>>,
 }
 
 impl Print {
@@ -92,6 +96,7 @@ impl Print {
 
 pub(crate) async fn apply(
     tx: &mut Change<'_>,
+    catalog: &Catalog,
     source: FeedId,
     fact: &UsageRevision,
 ) -> Result<(), CatchUpError> {
@@ -128,17 +133,34 @@ pub(crate) async fn apply(
         Some(spool) => Evidence::Assigned(spool),
         None => evidence(tx, fact).await?,
     };
-    apply_mapping(tx, source, fact, old.as_ref(), found).await
+    apply_mapping(
+        tx,
+        catalog,
+        source,
+        fact,
+        old.as_ref(),
+        Resolution::Observed(found),
+    )
+    .await
 }
 
 pub(crate) async fn resolve(
     tx: &mut Change<'_>,
+    catalog: &Catalog,
     key: UsageKey,
     row: &Print,
     spool: Uuid,
 ) -> Result<Attribution, CatchUpError> {
     let fact = row.attribution()?.evidence;
-    apply_mapping(tx, key.source, &fact, Some(row), Evidence::Assigned(spool)).await?;
+    apply_mapping(
+        tx,
+        catalog,
+        key.source,
+        &fact,
+        Some(row),
+        Resolution::ByOwner(spool),
+    )
+    .await?;
     find(tx, key)
         .await?
         .ok_or(CatchUpError::Conflict)?
@@ -160,7 +182,10 @@ async fn evidence(tx: &mut Change<'_>, fact: &UsageRevision) -> Result<Evidence,
     .map(|(_, evidence)| evidence)
 }
 
-pub(crate) async fn reconcile_unassigned(tx: &mut Change<'_>) -> Result<bool, CatchUpError> {
+pub(crate) async fn reconcile_unassigned(
+    tx: &mut Change<'_>,
+    catalog: &Catalog,
+) -> Result<bool, CatchUpError> {
     // Each newly arrived historical observation queues only the relevant waiters.
     // A mismatch is exhausted on this attempt, without endlessly scanning it.
     const BATCH: u16 = 256;
@@ -174,7 +199,15 @@ pub(crate) async fn reconcile_unassigned(tx: &mut Change<'_>) -> Result<bool, Ca
         ) {
             let found = evidence(tx, &old.evidence).await?;
             if !matches!(found, Evidence::MissingOccupancy) {
-                apply_mapping(tx, old.key.source, &old.evidence, Some(&row), found).await?;
+                apply_mapping(
+                    tx,
+                    catalog,
+                    old.key.source,
+                    &old.evidence,
+                    Some(&row),
+                    Resolution::Observed(found),
+                )
+                .await?;
             }
         }
         store::finish_reconciliation(tx, old.key).await?;
@@ -182,13 +215,23 @@ pub(crate) async fn reconcile_unassigned(tx: &mut Change<'_>) -> Result<bool, Ca
     Ok(more)
 }
 
+enum Resolution {
+    Observed(Evidence),
+    ByOwner(Uuid),
+}
+
 async fn apply_mapping(
     tx: &mut Change<'_>,
+    catalog: &Catalog,
     source: FeedId,
     fact: &UsageRevision,
     old: Option<&Print>,
-    mut found: Evidence,
+    resolution: Resolution,
 ) -> Result<(), CatchUpError> {
+    let mut found = match resolution {
+        Resolution::Observed(evidence) => evidence,
+        Resolution::ByOwner(spool) => Evidence::Assigned(spool),
+    };
     let mut charge = None;
     if let Some(spool) = found.spool() {
         charge = revise_charge(tx, spool, old, fact).await?;
@@ -196,8 +239,51 @@ async fn apply_mapping(
             found = Evidence::MissingSpool;
         }
     }
-    store::save(tx, source, fact, charge, found).await?;
+    let material = match old.filter(|row| row.spool_id.is_some()) {
+        // A stock correction, replay or later catalog is not a fresh material attribution.
+        Some(row) => row
+            .wear_material
+            .as_ref()
+            .map(|material| material.0.clone()),
+        None if let Some(charge) = charge => {
+            let color = if matches!(resolution, Resolution::ByOwner(_)) {
+                store::material_color(tx, charge.spool(), None).await?
+            } else if let Some(at) = fact.occupancy_observed_at {
+                store::material_color(tx, charge.spool(), Some(at)).await?
+            } else {
+                None
+            };
+            let color = color.map(|id| id.to_string());
+            color
+                .as_deref()
+                .map(|id| catalog.abrasiveness(id))
+                .transpose()
+                .map_err(crate::machines::invalid_evidence)?
+                .flatten()
+                .map(retained_material)
+        }
+        None => None,
+    };
+    store::save(tx, source, fact, charge, found, material).await?;
     Ok(())
+}
+
+fn retained_material(color: ColorAbrasiveness) -> Material {
+    Material {
+        color_id: color.color_id,
+        catalog_version: color.catalog_version,
+        answer: color.evidence.map(|evidence| Answer {
+            abrasive: evidence.abrasive,
+            basis: match evidence.basis {
+                AbrasivenessBasis::Sourced { source, url, quote } => Basis::Sourced {
+                    source: source.id().to_owned(),
+                    url,
+                    quote,
+                },
+                AbrasivenessBasis::Rule { rule } => Basis::Rule { rule },
+            },
+        }),
+    }
 }
 
 async fn revise_charge(

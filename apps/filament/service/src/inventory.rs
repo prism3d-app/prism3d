@@ -14,6 +14,9 @@ mod drying;
 mod ledger;
 mod stock;
 mod stock_errors;
+mod wear;
+
+pub use wear::WearPort;
 
 /// The existing Filament owner ports, composed with Host authority and optional Machines.
 pub struct Owner {

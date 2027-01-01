@@ -86,7 +86,13 @@ impl Workshop {
     }
 
     pub(super) async fn catch_up(&self, filament: &Database) {
-        self.machines.catch_up(filament).await.expect("catch up");
+        let catalog = filament::catalog::Catalog::open(test_support::catalog())
+            .expect("test catalog")
+            .expect("installed catalog");
+        self.machines
+            .catch_up(filament, &catalog)
+            .await
+            .expect("catch up");
     }
 
     pub(super) async fn start(&self, settings: &Settings) -> (TcpListener, Router) {

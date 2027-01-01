@@ -42,6 +42,60 @@ async fn an_omitted_owner_registers_no_receiver() {
 }
 
 #[tokio::test]
+async fn an_unavailable_producer_allows_cached_reads_but_an_unreadable_receiver_does_not() {
+    let host = HostDatabase::start_sqlite().await;
+    let fixture = Fixture::new().await;
+    let db = &fixture.db.pool;
+    let stock = spool(db, 1000).await;
+    let code: String = crate::owner_sql!(
+        db,
+        sqlx::query_scalar("select code from spools where id = $1").bind(stock),
+        fetch_one
+    )
+    .unwrap();
+    fixture.source.down(true);
+    let (_sender, hints) = watch::channel(());
+    let (listener, routes) = start_fixture_with_machines(
+        &settings(&fixture),
+        Some(Arc::new(fixture.receiver())),
+        sources(&host),
+        hints,
+    )
+    .await
+    .unwrap();
+    let url = format!(
+        "http://{}/api/filament/spools/{code}",
+        listener.local_addr().unwrap()
+    );
+    let server = tokio::spawn(filament_service::serve(listener, routes));
+    let client = reqwest::Client::new();
+    let request = |method| async {
+        client
+            .request(method, &url)
+            .header("x-prism3d-role", "admin")
+            .header("x-prism3d-profile", "00000000-0000-0000-0000-000000000001")
+            .send()
+            .await
+            .unwrap()
+            .status()
+    };
+    assert_eq!(request(reqwest::Method::GET).await, 200);
+    assert_eq!(request(reqwest::Method::DELETE).await, 503);
+
+    // The receiver now fails locally before it can read the producer.
+    crate::owner_sql!(
+        db,
+        sqlx::query("alter table filament_machines_checkpoints rename to unavailable_checkpoints"),
+        execute
+    )
+    .unwrap();
+    assert_eq!(request(reqwest::Method::GET).await, 500);
+    assert_eq!(request(reqwest::Method::DELETE).await, 500);
+    assert_eq!(weight(db, stock).await, Some(1_000_000));
+    server.abort();
+}
+
+#[tokio::test]
 async fn mounted_receiver_recovers_corrections_without_an_editor_and_stops_on_unmount() {
     let host = HostDatabase::start_sqlite().await;
     let fixture = Fixture::new().await;

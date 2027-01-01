@@ -10,6 +10,10 @@ use axum::{
     Router, middleware,
     routing::{MethodRouter, get},
 };
+use prism3d_contracts::{
+    filament::abrasiveness_v1::{MachinesWearGrant, ReadError, UsageEvidence, WearReader},
+    machines::{JobId, MachineId},
+};
 
 /// In the bundle this is the already migrated workshop schema. The database
 /// port intentionally makes no migration or database selection here.
@@ -51,6 +55,7 @@ pub struct Runtime(pub(crate) AppState);
 #[derive(Clone)]
 pub(crate) struct AppState {
     pub(crate) pool: Pool,
+    filament_wear: Option<Arc<FilamentWear>>,
     power: Option<Arc<crate::power::PowerDevices>>,
     pub(crate) power_alerts: Option<Arc<crate::power::alerts::Alerts>>,
     pub(crate) job_alerts: Option<Arc<printers::job_alerts::Alerts>>,
@@ -64,6 +69,11 @@ pub(crate) struct AppState {
     pub(crate) filaments: Arc<Catalog>,
     pub(crate) parts_invoice_readers: Arc<tokio::sync::Semaphore>,
     pub(crate) changes: Changes,
+}
+
+struct FilamentWear {
+    reader: Arc<dyn WearReader>,
+    grant: MachinesWearGrant,
 }
 
 impl Runtime {
@@ -92,6 +102,7 @@ impl Runtime {
         .await?;
         Ok(Self(AppState {
             pool: ports.pool,
+            filament_wear: None,
             power: None,
             power_alerts: None,
             job_alerts: None,
@@ -123,6 +134,32 @@ impl Runtime {
 
     pub fn cameras(&self) -> &Cameras {
         &self.0.cameras
+    }
+
+    /// The Workshop binds the optional Filament owner without giving Machines its database.
+    #[must_use]
+    pub fn with_filament_wear(
+        mut self,
+        reader: Arc<dyn WearReader>,
+        grant: MachinesWearGrant,
+    ) -> Self {
+        self.0.filament_wear = Some(Arc::new(FilamentWear { reader, grant }));
+        self
+    }
+
+    /// `None` means Filament is not installed; an installed but unreadable owner returns an error.
+    pub async fn print_material_evidence(
+        &self,
+        machine: MachineId,
+        job: JobId,
+    ) -> Result<Option<Vec<UsageEvidence>>, ReadError> {
+        let Some(port) = &self.0.filament_wear else {
+            return Ok(None);
+        };
+        port.reader
+            .evidence(&port.grant, machine, job)
+            .await
+            .map(Some)
     }
 
     /// Filament's authoritative revision changed (or must be reread).

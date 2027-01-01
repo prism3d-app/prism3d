@@ -32,6 +32,45 @@ async fn history(db: &Database) -> Vec<(i64, Vec<u8>, bool)> {
 }
 
 #[tokio::test]
+async fn upgrading_keeps_print_attribution_without_inventing_material_evidence() {
+    let inventory = OwnerDatabase::fresh().await;
+    let db = &inventory.pool;
+    let previous = |all: Migrator| Migrator::with_migrations(all.iter().take(6).cloned().collect());
+    match db {
+        Database::Postgres(pool) => {
+            previous(sqlx::migrate!("./migrations/postgres"))
+                .run(pool)
+                .await
+        }
+        Database::Sqlite(pool) => {
+            previous(sqlx::migrate!("./migrations/sqlite"))
+                .run(pool)
+                .await
+        }
+    }
+    .unwrap();
+    let job = Uuid::new_v4();
+    let fact = Uuid::new_v4();
+    let revision = Uuid::new_v4();
+    owner_sql!(
+        db,
+        sqlx::query("insert into spool_prints (job_id,holder,position,usage_fact,attribution_revision) values ($1,'ams:0',1,$2,$3)")
+            .bind(job).bind(fact).bind(revision),
+        execute
+    ).unwrap();
+
+    db.migrate().await.unwrap();
+    let saved: (Uuid, Uuid, bool) = owner_sql!(
+        db,
+        sqlx::query_as(
+            "select usage_fact, attribution_revision, wear_material is null from spool_prints where job_id = $1"
+        ).bind(job),
+        fetch_one
+    ).unwrap();
+    assert_eq!(saved, (fact, revision, true));
+}
+
+#[tokio::test]
 async fn upgrading_keeps_session_history_without_claiming_exact_detector_times() {
     let inventory = OwnerDatabase::fresh().await;
     let db = &inventory.pool;
@@ -180,13 +219,12 @@ async fn the_inventory_baseline_creates_one_history_without_registering_peer_tab
     let pool = &inventory.pool;
     pool.migrate().await.unwrap();
     let rows = history(pool).await;
-    assert_eq!(rows.len(), 6);
-    assert_eq!((rows[0].0, rows[0].2), (1, true));
-    assert_eq!((rows[1].0, rows[1].2), (2, true));
-    assert_eq!((rows[2].0, rows[2].2), (3, true));
-    assert_eq!((rows[3].0, rows[3].2), (4, true));
-    assert_eq!((rows[4].0, rows[4].2), (5, true));
-    assert_eq!((rows[5].0, rows[5].2), (6, true));
+    assert_eq!(
+        rows.iter()
+            .map(|(version, _, success)| (*version, *success))
+            .collect::<Vec<_>>(),
+        [1, 2, 3, 4, 5, 6, 7].map(|version| (version, true))
+    );
     for name in [
         "assisted_channel_temperatures",
         "dryer_completion_streams",

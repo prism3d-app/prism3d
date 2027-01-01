@@ -173,7 +173,7 @@ async fn assert_owner_schema(pool: &Pool, owners: [bool; 4]) {
     let latest = match owners {
         [true, false, false, false] => Some(common::HOST_SCHEMA_VERSION),
         [false, true, false, false] => Some(machines::SCHEMA_VERSION),
-        [false, false, true, false] => Some(6),
+        [false, false, true, false] => Some(7),
         [false, false, false, true] => Some(1),
         [false, false, false, false] => None,
         _ => panic!("each database fixture expects at most one owner"),
