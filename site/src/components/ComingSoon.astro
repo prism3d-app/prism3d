@@ -1,4 +1,10 @@
-<span class="label coming-soon">Coming soon</span>
+---
+interface Props {
+  readonly label?: string;
+}
+const { label = "Coming soon" } = Astro.props;
+---
+<span class="label coming-soon">{label}</span>
 
 <style>
   .coming-soon {
