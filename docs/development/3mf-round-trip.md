@@ -522,8 +522,15 @@ geometry; accepted sources stay available for undo. An in-process snapshot
 keeps only the added sources referenced by its captured membership and
 replays those exact bytes in source-ID order before reopening. Library
 sources in an otherwise local model still belong to the authorized runtime.
-Neither native nor local preparation may reuse original geometry for an
-edited membership until its format can express those edits.
+The local snapshot can apply placement edits to original occurrences.
+It uses the same occurrence check and plate-local transform as the preview
+and editable writer. Apply the correction **after** composing the source
+components and subtracting the bed origin, once per leaf. Duplicate or
+unresolved corrections refuse the entire snapshot. Additions, copies,
+removals and moves between plates still require new occurrence bindings:
+local preparation refuses these changes until a supported editable file is
+written and reopened. Native preparation cannot apply even a placement
+edit and must never upload the old geometry in its place.
 
 ### Switching engines without rewriting the model
 
@@ -561,8 +568,11 @@ switch or close supersedes the old invocation, even after switching back.
 An edit also invalidates that plate's pending or completed server result;
 the plain server serializer cannot represent these plans.
 
-The [round-trip tests](../../apps/slicer/web/src/open/__tests__/plate-plans.test.ts)
-stop at validation. The [local plate adapter](../../apps/slicer/web/src/local/plate.ts)
+The [projection tests](../../apps/slicer/web/src/open/__tests__/plate-plans.test.ts)
+stop at validation. A representable modifier can be projected even though
+the [editable writer](#writing-an-editable-slicer-project) refuses vendor
+object and volume tables. Never save such a modifier as a solid.
+The [local plate adapter](../../apps/slicer/web/src/local/plate.ts)
 connects the same session to the pinned public SDK. The app workspace
 already uses `@prism3d/slicer`, so the SDK is installed as
 `@prism3d/slicer-sdk`. `describeLocal` normalizes trusted metadata without
@@ -597,6 +607,16 @@ result, not a copy. Retrying replaces that plate's prior attempt. Edits, engine
 changes, model close and withdrawal of the associated lifetime discard affected
 state and bytes; a sibling edit or failure leaves other current results alone.
 No session storage, upload or server fallback is involved.
+
+The [editable round trip](../../apps/slicer/web/src/local/__tests__/editable-round-trip.test.ts)
+runs two signed test packages through the SDK and the real model worker.
+It saves with B selected and reopens the 3MF bytes, not an in-memory
+snapshot. A fresh validation of A reproduces its recipe when the Core
+indices, geometry, edits, pins and settings are unchanged. This is not
+result reuse: the new session starts at revision zero with no live jobs.
+The source Library revision in the file is credit, not access to that
+revision. The test also checks that a package without paint support
+cannot read assets or flatten the model.
 
 The [session tests](../../apps/slicer/web/src/local/__tests__/model.test.ts)
 run a real model worker and a separate signed synthetic mesh echo in
