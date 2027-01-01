@@ -14,6 +14,7 @@ import { required } from "./required";
 import { destinations, expandGroup, workspaceButton } from "./shell-navigation";
 import { signIn } from "./sign-in";
 import { checkSliceTarget } from "./slice-target";
+import { checkBrowserEngines } from "./slicer-browser-engines";
 import { checkBuildVolume } from "./slicer-build-volume";
 import { openEarlierFromLibrary } from "./slicer-library";
 import { checkSlicerConversion, checkSlicerDeviceSave, checkSlicerLibrarySave } from "./slicer-library-save";
@@ -133,6 +134,10 @@ admitted("one failed Help publication leaves the other installed groups readable
 admitted("a visible Machines target is usable for slicing without printer control", async ({ page, visitor }) => {
   await checkSliceTarget(page, visitor);
 });
+
+admitted("Workshop loads only explicitly selected browser engines from the installed Slicer", ({ page }) =>
+  checkBrowserEngines(page),
+);
 
 admitted("the installed Slicer submits only the plate within its selected build volume", ({ page }) =>
   checkBuildVolume(page),

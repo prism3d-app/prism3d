@@ -1,5 +1,6 @@
 import { html, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
+import { localJobsFor } from "../../local/jobs";
 import type { EditorPlateId } from "../../open/editor-document";
 import type { OpenModel } from "../../open/open-model";
 import type { Item } from "../../open/worker-side";
@@ -93,15 +94,23 @@ export class PlateNavigator {
   }
 
   #entry(plate: Plate, controls: PlateCommands, parts: PartControls, active: boolean, count: number) {
-    const { server, select } = this.view;
+    const { select } = this.view;
     const matches = this.#search?.matches.get(plate.id);
     if (this.#search && !matches) return nothing;
     const fill = active && plate.items ? (opener: HTMLElement) => parts.fill.open(plate, opener) : undefined;
     const { over, drop } = plateDropHandlers(parts, plate.id);
     return html`<div class="slicer-page-plate-row" @dragover=${over} @drop=${drop}>
-      ${plateRowHeading(plate, active, () => select(plate.id), sliceStatus(server, plate.id))}
+      ${plateRowHeading(plate, active, () => select(plate.id), this.#sliceStatus(plate))}
       ${controls.menu(plate, plate.number - 1, count, fill)}</div>
       ${active ? this.view.list(plate, parts, matches?.length ? matches : undefined) : matchSummary(matches)}`;
+  }
+
+  #sliceStatus(plate: Plate) {
+    const state = localJobsFor(this.view.model).state(plate.id);
+    if (state.status === "running") return state.percent === null ? "Loading engine" : `Slicing · ${state.percent}%`;
+    if (state.status === "complete") return "Sliced on this device";
+    if (state.status === "refused") return state.reason === "cancelled" ? "Canceled" : "Not sliced";
+    return sliceStatus(this.view.server, plate.id);
   }
 
   render(controls: PlateCommands, parts: PartControls, totals: unknown) {

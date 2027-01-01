@@ -32,3 +32,19 @@ You don’t need a connected printer or a server slicer.
 
 Changing an engine keeps its previous settings in the project for switching
 back. See [changing a process and saving a personal copy](help:slicer.print-settings#switch-or-save-a-process).
+
+## First use on this device
+
+Looking through the list or turning on an engine doesn’t download it.
+Confirming a profile or reviewing settings can read that profile’s data.
+When the selected plate is ready, choose **Slice on this device**. Slicer
+checks the engine and your access again before it loads the selected build.
+The model stays in your browser.
+
+- **Cancel** stops the current attempt, even if you’ve switched to another
+  plate. It doesn’t undo your edits or clear another plate’s result.
+- If loading fails while you’re offline, reconnect and choose **Retry on
+  this device**. Slicer won’t try another engine or upload the model instead.
+- If a saved engine is off, open **Settings → Slicer** to turn it back on
+  where allowed. Return to the plate and start again. If your access has
+  changed, reopen the model under the correct account.

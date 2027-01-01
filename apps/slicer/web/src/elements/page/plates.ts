@@ -117,8 +117,11 @@ export class Plates {
   get selected() {
     return this.model.plates.find(({ id }) => id === this.#selected);
   }
+  get browserAction() {
+    return this.#process?.sliceAction(this.volume.pendingOrOutside);
+  }
   get hasPartEdits() {
-    return this.#process?.pinned || (this.#membership && changedMembership(this.#membership));
+    return this.#membership && changedMembership(this.#membership);
   }
   get downloadContext() {
     const saved = this.model.library?.saved;
@@ -148,11 +151,8 @@ export class Plates {
     const plate = this.#selected;
     const target = this.model.physicalTarget;
     // The server's reference printer is unrelated to a pinned browser process.
-    const input = target
-      ? targetVolume(target.modelId)
-      : this.#process?.pinned
-        ? null
-        : profileVolume(this.server?.choices.selected);
+    const fallback = this.#process?.pinned ? null : profileVolume(this.server?.choices.selected);
+    const input = target ? targetVolume(target.modelId) : fallback;
     const check = plate && this.model.parts.volume.check(plate, input);
     this.volume.sync(check, () => this.update?.());
   }

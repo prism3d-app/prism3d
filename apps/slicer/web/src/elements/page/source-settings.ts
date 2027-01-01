@@ -5,6 +5,7 @@ import { type Profile, serverName } from "../../server/wire";
 import type { Height, Panels } from "./panels";
 import type { PlacementControls } from "./placement-controls";
 import type { ProcessPanel } from "./process-panel";
+import { settingLink } from "./profile-options";
 import type { ProfilePicker } from "./profile-picker";
 import { serverChoice } from "./server-slice";
 import "./print-settings.css";
@@ -32,7 +33,7 @@ export function setup(
     <dl class="slicer-page-setting-list">${hardware}</dl>
     <h3 class="slicer-page-name">Slicing</h3>
     ${profiles}
-    ${profiles === nothing && browser ? html`<p class="slicer-page-caption">Saved browser profile · This device</p>` : nothing}
+    ${profiles === nothing && browser ? html`<p class="slicer-page-caption">Saved browser profile · This device. ${settingLink()}</p>` : nothing}
     ${!browser && (profiles === nothing || server?.choices.entries.length) ? serverSetup(server, profiles !== nothing) : nothing}
     <dl class="slicer-page-setting-list">
       ${settings?.printer ? setting("Printer from file", settings.printer) : nothing}
@@ -56,7 +57,7 @@ function serverSetup(server: ServerSlice | undefined, separate: boolean) {
         : html`<p class="slicer-page-caption">${
             server?.choices.entries.length
               ? "Choose a server profile in Print settings."
-              : "No slicing profile available. You can still arrange parts and check fit."
+              : html`No slicing profile available. You can still arrange parts and check fit. ${settingLink()}`
           }</p>`
     }`;
 }
@@ -111,6 +112,7 @@ export function printSettings(
   const process = panel?.content ?? nothing;
   return html`<section class="slicer-page-print" aria-label="Print settings" ?data-full=${full}>
     ${actions}
+    ${panel?.status}
     <header class="slicer-page-print-header">
       <h2 class="slicer-page-subtitle">Print settings</h2>
       ${profileBar(panel, server)}

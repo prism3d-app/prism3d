@@ -14,8 +14,24 @@ export async function mount() {
   customElements.define("viewport-view", ViewportView);
   customElements.define("slicer-page", SlicerPage);
   const stop = startAppearance();
+  let load: "ready" | "pending" | "offline" = "ready";
+  let cancelled = false;
   const host = await profileHost(await collars(), {
     remembered: true,
+    async beforeProfiles(signal) {
+      if (load === "offline") throw new Error("Profiles unavailable");
+      if (load !== "pending") return;
+      await new Promise<void>((resolve) =>
+        signal.addEventListener(
+          "abort",
+          () => {
+            cancelled = true;
+            resolve();
+          },
+          { once: true },
+        ),
+      );
+    },
     async placeElement(owner, tag) {
       if (owner !== "host" || tag !== "viewport-view") throw new Error("Unexpected publication");
       return new ViewportView();
@@ -23,6 +39,10 @@ export async function mount() {
   });
   document.body.replaceChildren(host.page);
   return {
+    setLoad(value: typeof load) {
+      load = value;
+    },
+    cancelled: () => cancelled,
     identity: () => host.model.plans.read("plate1")?.selection?.key ?? null,
     reads: host.reads,
     stock: host.stock.row.selection.key,

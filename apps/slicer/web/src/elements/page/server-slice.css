@@ -1,4 +1,5 @@
-slicer-page .slicer-page-server-panel {
+slicer-page .slicer-page-server-panel,
+slicer-page .slicer-page-browser-progress {
   display: flex;
   align-items: center;
   gap: var(--space-8);

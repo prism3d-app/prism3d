@@ -59,6 +59,7 @@ export async function profileHost(
   options: Pick<RuntimeOptions, "placeElement"> & {
     readonly remembered?: boolean;
     readonly enabled?: readonly string[];
+    readonly beforeProfiles?: (signal: AbortSignal) => Promise<void>;
   } = {},
 ) {
   const stock = await offer("Balanced");
@@ -104,8 +105,9 @@ export async function profileHost(
         timeoutMs: 5000,
         lifetime: lifetime.signal,
         source: () => ({
-          async profiles() {
+          async profiles(_, signal) {
             reads.push(exact.catalog.distributionId);
+            await options.beforeProfiles?.(signal);
             return exact.catalog;
           },
           async worker() {

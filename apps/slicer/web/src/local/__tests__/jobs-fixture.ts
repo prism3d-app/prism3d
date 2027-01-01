@@ -6,7 +6,7 @@ import { describeLocal, type LocalJob } from "../plate";
 import { description, job } from "./metadata";
 
 // Two synthetic plates with distinguishable geometry. Both go through the real model worker.
-export async function twoPlates() {
+export async function twoPlateFile() {
   const object = (id: number) => `<object id="${id}"><mesh><vertices>
     <vertex x="1" y="2" z="3"/><vertex x="${id * 10}" y="2" z="3"/><vertex x="1" y="8" z="3"/>
     </vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>`;
@@ -25,7 +25,11 @@ export async function twoPlates() {
     "Metadata/model_settings.config": `<config>${plate(1)}${plate(2)}</config>`,
   };
   const bytes = new Map(Object.entries(parts).map(([name, text]) => [name, new TextEncoder().encode(text)]));
-  const model = new OpenModel("triangles.3mf", await writeArchive(bytes));
+  return writeArchive(bytes);
+}
+
+export async function twoPlates() {
+  const model = new OpenModel("triangles.3mf", await twoPlateFile());
   const opened = await model.opened;
   if (opened?.status !== "ready") throw new Error(opened?.status);
   return model;

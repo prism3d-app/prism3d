@@ -5,6 +5,7 @@ import { identify } from "../../local/selection";
 import type { EditorPlateId } from "../../open/editor-document";
 import { selectionKey } from "../../open/editor-plan";
 import { canEditLibrary } from "../../open/library-editing";
+import { openedInSession } from "../../open/model-reader";
 import type { OpenModel } from "../../open/open-model";
 import { type Axis, exact, type Option, optionName, optionsFor, type ProfileOffer } from "../../profiles/offers";
 import type { ProcessCatalog } from "./process-fields";
@@ -110,18 +111,33 @@ export class ProfilePicker {
   }
 
   #state(): State {
+    const session = this.#choices?.status === "ready" && this.#choices.runtime.sessionSignal;
+    if (session && !openedInSession(this.model, session))
+      return { options: [], current: undefined, problem: "access-lost" };
     const input = this.#availability();
     if (!input) return { options: [], current: undefined, problem: "unavailable" };
     const shown = this.model.shown;
     const hint = shown.status === "ready" ? shown.application : undefined;
     const options = optionsFor(this.#offers, input, this.model.physicalTarget, this.#selected, hint);
     const current = exact(options, this.#selected) ?? undefined;
-    const problem = this.#selected && !current ? "build" : current?.reason;
+    const problem = this.#problem(current);
     return { options, current, problem };
+  }
+
+  #problem(current: Option | undefined) {
+    if (this.#selected) return current ? current.reason : "build";
+    if (this.#choices?.status === "ready" && !this.#choices.enabled.size) return "none-enabled";
+    return undefined;
   }
 
   get blocked() {
     return this.#offers.length > 0 && !!this.#state().problem;
+  }
+
+  get usable() {
+    if (this.#closed || !this.#selected || !this.#offers.length) return false;
+    const { current, problem } = this.#state();
+    return !!current && !problem;
   }
 
   #visit() {
@@ -147,6 +163,7 @@ export class ProfilePicker {
     const state = this.#state();
     const { options, current, problem } = state;
     if (this.#choices?.status === "loading") return html`<p role="status">Checking browser profiles…</p>`;
+    if (problem === "access-lost") return html`<p role="status">${reasonText(problem)}</p>`;
     if (problem === "unavailable")
       return html`<p role="status">Browser profiles unavailable.
       <button type="button" class="chip" @click=${this.retry}>Retry profiles</button></p>`;
