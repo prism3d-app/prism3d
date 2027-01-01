@@ -7,6 +7,7 @@ import { canEditLibrary, libraryEditing } from "../../open/library-editing";
 import { currentLibraryRevision, prepareLibrarySave } from "../../open/library-save";
 import { ModelReader } from "../../open/model-reader";
 import { type FromWorker, type ToWorker, WorkerSide } from "../../open/worker-side";
+import type { PhysicalTargetSelection } from "../../physical-target/selection";
 import { captureDraft, DRAFT_TTL, type DraftIdentity, personalDraftAccess } from "../draft";
 import { DraftStore } from "../indexed-drafts";
 import { restoreDraft } from "../restore-draft";
@@ -14,6 +15,7 @@ import { draftPayload } from "../validate-draft";
 
 const start = 1_780_000_000_000;
 const identity: DraftIdentity = { id: "bracket", stamp: "one", editedAt: start };
+const savedTarget = { modelId: "catalog:fixture", surfaceId: "surface:retired", nozzleId: null };
 
 // fake-indexeddb uses the platform clone, which cannot serialize Happy DOM's File and Blob classes.
 const original = { Blob, File };
@@ -65,10 +67,11 @@ function mesh(name = "Bracket.stl") {
   );
 }
 
-async function edited() {
+async function edited(target?: PhysicalTargetSelection) {
   const { runtime, reader } = browser();
   const model = reader.open("Bracket.stl", mesh(), () => new ModelPort());
   expect(await model.opened).toMatchObject({ status: "ready" });
+  if (target) expect(model.setPhysicalTarget(target)).toBe(true);
   expect(model.command({ type: "insert-plate", index: 0 })).toBe(true);
   expect(model.command({ type: "rename-plate", plate: "plate2", name: "Fixture plate" })).toBe(true);
   const part = await model.parts.stage("plate2", mesh("Added.stl"), new AbortController().signal);
@@ -97,7 +100,7 @@ async function edited() {
 
 test("a fresh session restores the exact device edits and added bytes without uploading", async () => {
   const factory = new IDBFactory();
-  const writer = await edited();
+  const writer = await edited(savedTarget);
   expect(await new DraftStore(factory, () => start).put(writer.access, writer.draft)).toBe("saved");
   writer.runtime.setSession(null);
   const { runtime, requests, reader } = browser();
@@ -121,6 +124,7 @@ test("a fresh session restores the exact device edits and added bytes without up
     expect(await opened.items("plate2", 0)).toMatchObject([{ name: "Added.stl" }]);
     expect(opened.parts.lockedParts("plate2")).toHaveLength(1);
     expect(opened.plans.read("plate2")?.overrides?.process).toEqual({ walls: 4 });
+    expect(opened.physicalTarget).toEqual(savedTarget);
     expect(opened.history.discard).toBe(true);
     expect(requests).toEqual([]);
   } finally {
@@ -251,6 +255,17 @@ test("a damaged overlay cannot displace a valid draft", async () => {
   expect(await store.list(access)).toEqual([draft.info]);
 });
 
+test("a draft with a malformed target cannot replace one with no assigned target", async () => {
+  const { access, draft } = await edited();
+  const store = new DraftStore(new IDBFactory(), () => start);
+  expect(await store.put(access, draft)).toBe("saved");
+  const malformed = { ...savedTarget, nozzleId: 400 };
+  const document = { ...draft.payload.document, physicalTarget: malformed };
+  const invalid = { info: { ...draft.info, stamp: "invalid" }, payload: { ...draft.payload, document } };
+  expect(await store.put(access, invalid, draft.info.stamp)).toBe("unavailable");
+  expect(await store.list(access)).toEqual([draft.info]);
+});
+
 test("the persisted overlay validates profile identities, placements and complete part references", async () => {
   const { draft } = await edited();
   const [plate, second] = draft.payload.document.plates;
@@ -313,11 +328,14 @@ test("later edits recover against the revision actually saved, with the saved ov
   });
   const model = reader.open("Bracket.stl", mesh(), () => new ModelPort());
   await model.opened;
+  expect(model.setPhysicalTarget(savedTarget)).toBe(true);
   expect(model.command({ type: "rename-plate", plate: "plate1", name: "Saved name" })).toBe(true);
   const review = await prepareLibrarySave(model, runtime);
   if (review.status !== "ready") throw new Error(`Not ready to save: ${review.status}`);
   const bytes = await review.give();
   if (!bytes) throw new Error("No bytes were reviewed");
+  const laterTarget = { modelId: "catalog:later-fixture", surfaceId: null, nozzleId: "nozzle:retired" };
+  expect(model.setPhysicalTarget(laterTarget)).toBe(true);
   expect(model.command({ type: "rename-plate", plate: "plate1", name: "Later name" })).toBe(true);
   expect(review.accept(saved, bytes)).toBe(true);
 
@@ -335,12 +353,16 @@ test("later edits recover against the revision actually saved, with the saved ov
   try {
     expect(await recovered.opened).toMatchObject({ status: "ready" });
     expect(recovered.plates[0]?.name).toBe("Later name");
+    expect(recovered.physicalTarget).toEqual(laterTarget);
     expect(currentLibraryRevision(recovered, runtime)).toEqual(saved);
     expect(canEditLibrary(recovered)).toBe(false);
+    expect(recovered.setPhysicalTarget(null)).toBe(false);
+    expect(recovered.physicalTarget).toEqual(laterTarget);
     expect(await libraryEditing(recovered)?.confirm()).toBeDefined();
     expect(canEditLibrary(recovered)).toBe(true);
     expect(recovered.stageDiscard()?.()).toBe(true);
     expect(recovered.plates[0]?.name).toBe("Saved name");
+    expect(recovered.physicalTarget).toEqual(savedTarget);
     expect(recovered.history.discard).toBe(false);
   } finally {
     reader.cancel();

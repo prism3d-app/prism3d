@@ -355,7 +355,11 @@ Undoing plate deletion restores the plate and its plan, not an old result.
 
 `editableSnapshot()` returns an in-process token for the immutable original
 and a detached copy of the ordered overlay, including empty plates and
-inactive plan settings. A caller cannot pair an overlay with different bytes.
+inactive plan settings. One manual physical target can be assigned to the
+whole document. Its stable printer, surface and nozzle IDs share undo history,
+but an edit neither moves parts nor changes an engine plan. Unknown IDs stay
+stored, and unselected surface and nozzle IDs stay `null`.
+A caller cannot pair an overlay with different bytes.
 [`ModelReader.reopen`](../../apps/slicer/web/src/open/model-reader.ts)
 reopens that source and overlay, starts a fresh history and does not reuse
 results. Closing a model retires its result handles; leaving a page does not.
@@ -392,11 +396,14 @@ not a dummy mesh or G-code entry.
 
 `Metadata/prism3d-slicer.json` version 1 binds every Core build index and
 its object ID exactly once to an ordered plate and records plate IDs and names, next identity
-counters, locks, supported browser plans, and per-source file names,
+counters, locks, supported browser plans, an optional document-level
+`physicalTarget` (`modelId`, `surfaceId`, `nozzleId`) and per-source file names,
 revision IDs and available 3MF credit and license metadata. On reopen this
 is untrusted data, not a source of Library reads, authentication or engine
-authority. Bad versions, invalid counts or references, and incomplete or
-duplicate bindings refuse the open. The saved document opens as the clean
+authority. An absent target means no manual printer was assigned; the reader
+does not infer one from source settings or geometry. Bad versions, invalid
+counts or references, malformed target IDs, and incomplete or duplicate
+bindings refuse the open. The saved document opens as the clean
 baseline without undo, redo, or slice results.
 
 The writer supports plain STL meshes and compatible, single-model Core
@@ -470,10 +477,11 @@ to the source is part of preparation. Browser draft recovery is separate.
 
 The draft store for [#1921](https://github.com/prism3d-app/prism3d/issues/1921)
 keeps the original device bytes, added device sources, and the editable overlay
-in IndexedDB. Library sources are exact revision references, not cached
-geometry. Autosave does not call the 3MF writer or Projects. It accepts changes
-only from an editor opened under the current verified personal session. A
-record is visible to its profile for 24 hours from the last edit; storage
+(including the manual physical target) in IndexedDB. Library sources are exact
+revision references, not cached geometry. Autosave does not call the 3MF writer
+or Projects. It accepts changes only from an editor opened under the current
+verified personal session. A record is visible to its profile for 24 hours
+from the last edit; storage
 operations remove expired records without a background timer. The index can
 list recoverable drafts without loading their geometry.
 

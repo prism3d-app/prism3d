@@ -1,8 +1,10 @@
 import { ArchiveError } from "@prism3d/shared/archive";
-import { isFlag, isGiven, isList, isRecord, readShape } from "@prism3d/shared/cad/shape";
+import { isFlag, isGiven, isList, isRecord, optional, readShape } from "@prism3d/shared/cad/shape";
 import type { RevisionSelection } from "@prism3d/shared/library";
 import type { EditorPlateId } from "../open/editor-document";
 import type { Plan } from "../open/editor-plan";
+import { isPhysicalTargetSelection } from "../open/physical-target";
+import type { PhysicalTargetSelection } from "../physical-target/selection";
 import { readSavedPlan, type SavedPlan } from "./saved-plan";
 import type { Model } from "./settings";
 
@@ -34,6 +36,7 @@ export interface EditableManifest {
   readonly version: 1;
   readonly nextPlate: number;
   readonly nextCopy: number;
+  readonly physicalTarget?: PhysicalTargetSelection;
   readonly plates: readonly SavedPlate[];
   readonly origins: readonly OriginCredit[];
 }
@@ -125,12 +128,13 @@ const manifestFields = {
     isList(value) && value.length > 0 && value.length <= 20_001 && value.every(validOrigin),
   nextPlate: counter,
   nextCopy: counter,
+  physicalTarget: optional(isPhysicalTargetSelection),
 };
 
 function decode(value: unknown, items: Map<number, number>): RestoredManifest | undefined {
   const fields = readShape(value, manifestFields);
   if (!fields.ok) return;
-  const { version, plates, origins, nextPlate, nextCopy } = fields.value;
+  const { version, plates, origins, nextPlate, nextCopy, physicalTarget } = fields.value;
   const ids = new Set<EditorPlateId>();
   const restored: RestoredPlate[] = [];
   for (const value of plates) {
@@ -140,7 +144,7 @@ function decode(value: unknown, items: Map<number, number>): RestoredManifest | 
     restored.push(entry);
   }
   if (items.size) return;
-  return { version, plates: restored, origins, nextPlate, nextCopy };
+  return { version, plates: restored, origins, nextPlate, nextCopy, ...(physicalTarget && { physicalTarget }) };
 }
 
 /** The manifest names each Core build item once; it cannot import files or authorize a revision. */

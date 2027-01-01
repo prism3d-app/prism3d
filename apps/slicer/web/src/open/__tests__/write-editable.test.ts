@@ -254,6 +254,38 @@ test("saving a plain mesh doesn't make the reopened file unsliceable", async () 
   });
 });
 
+test("the editable archive round-trips a manual target without manufacturing a native profile", async () => {
+  const target = { modelId: "catalog:retired-model", surfaceId: null, nozzleId: "nozzle:retired" };
+  const model = new OpenModel("Bracket.stl", stl(), () => new ModelPort());
+  try {
+    expect(await model.opened).toMatchObject({ status: "ready" });
+    expect(model.setPhysicalTarget(target)).toBe(true);
+    const saved = await model.writeEditable();
+    if (saved.status !== "ready") throw new Error(JSON.stringify(saved));
+    const parsed = await readPlates(saved.file);
+    if (parsed.status !== "ready" || !parsed.editable) throw new Error(JSON.stringify(parsed));
+    expect(parsed.isSlicerProject).toBe(false);
+    expect(parsed.editable.physicalTarget).toEqual(target);
+    expect(parsed.editable.plates.map(({ plan }) => plan)).toEqual([null]);
+    const reopened = new OpenModel("Saved.3mf", saved.file, () => new ModelPort());
+    try {
+      expect(await reopened.opened).toMatchObject({ status: "ready" });
+      expect(reopened.physicalTarget).toEqual(target);
+      expect(reopened.history).toEqual({ discard: false, undo: false, redo: false });
+      expect(reopened.setPhysicalTarget(null)).toBe(true);
+      const cleared = await reopened.writeEditable();
+      if (cleared.status !== "ready") throw new Error(JSON.stringify(cleared));
+      const parsed = await readPlates(cleared.file);
+      if (parsed.status !== "ready" || !parsed.editable) throw new Error(JSON.stringify(parsed));
+      expect(Object.hasOwn(parsed.editable, "physicalTarget")).toBe(false);
+    } finally {
+      reopened.close();
+    }
+  } finally {
+    model.close();
+  }
+});
+
 test("all-empty output stays editable, without adding a dummy mesh", async () => {
   const model = new OpenModel("Bracket.stl", stl(), () => new ModelPort());
   try {
@@ -325,6 +357,18 @@ test("only an explicit, fully bound and supported manifest can change imported p
     expect(await check({ ...registry, plates })).toEqual({ status: "damaged", at: EDITABLE_PATH });
   }
   expect(await check({ ...registry, version: 2, plates: [one] })).toMatchObject({ status: "damaged" });
+  for (const physicalTarget of [
+    null,
+    { modelId: "", surfaceId: null, nozzleId: null },
+    { modelId: "printer", surfaceId: null },
+    { modelId: "printer", surfaceId: 0, nozzleId: null },
+    { modelId: "printer", surfaceId: null, nozzleId: null, distributionId: "engine" },
+  ]) {
+    expect(await check({ ...registry, plates: [one], physicalTarget })).toEqual({
+      status: "damaged",
+      at: EDITABLE_PATH,
+    });
+  }
   const wrongPart = { ...overrides, local: { i1: { walls: 3 } } };
   const foreignPlan = { selection, edits, settings: [[JSON.stringify(["app-orca", "test", 2]), wrongPart]] };
   expect(await check({ ...registry, plates: [{ ...one, plan: foreignPlan }] })).toMatchObject({ status: "damaged" });

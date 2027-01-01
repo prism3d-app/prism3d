@@ -4,6 +4,7 @@ import type { DocumentSnapshot } from "../open/editor-document";
 import { selectionKey } from "../open/editor-plan";
 import { fileExtension, MODEL_EXTENSIONS } from "../open/kinds";
 import { isPartRef, isPlacement, partIndex } from "../open/part-placements";
+import { isPhysicalTargetSelection } from "../open/physical-target";
 import { CONTROL_BYTES, validEdits } from "../open/plate-input";
 import {
   type DraftInfo,
@@ -171,12 +172,13 @@ function plate(value: unknown, ref: (value: unknown) => boolean, budget: Budget)
 
 function document(value: unknown, sources: DraftPayload["sources"]): value is DocumentSnapshot {
   if (!isRecord(value)) return false;
-  const { plates, nextPlate, nextCopy } = value;
+  const { plates, nextPlate, nextCopy, physicalTarget } = value;
   if (
     !isList(plates) ||
     !count(plates.length, MAX_PLATES) ||
     !count(nextPlate, 0xffffffff) ||
-    !count(nextCopy, 0xffffffff)
+    !count(nextCopy, 0xffffffff) ||
+    (physicalTarget !== undefined && !isPhysicalTargetSelection(physicalTarget))
   )
     return false;
   const sourceIds = new Set([0, ...sources.map(({ id }) => id)]);
