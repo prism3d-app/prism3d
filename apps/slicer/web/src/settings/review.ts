@@ -103,7 +103,8 @@ function resolveField(context: Context, fields: readonly Field[], query: Setting
   const candidates = fields.filter((field) => matches(field, query));
   const [field] = candidates;
   if (!field || candidates.length !== 1) return rejectSetting(query, "unsupported");
-  if (query.site.scope === "local" && (!context.local || !field.binding?.local)) return rejectSetting(query, "scope");
+  if (query.site.scope === "local" && (!context.local || field.binding?.local !== true))
+    return rejectSetting(query, "scope");
   const chain = levels(context, query.site);
   if (!chain) return rejectSetting(query, "scope");
   return resolveValue(chain, field, query);
@@ -125,6 +126,21 @@ function resolveValue(chain: readonly Level[], field: Field, query: SettingQuery
   return { ...ready, proposed: { key, value } };
 }
 
+function localTarget({ local, targets, settings }: Context, id: string) {
+  if (!local) return { status: "refused", reason: "localSettings" } as const;
+  const parent = targets.get(id);
+  if (parent === undefined) return { status: "refused", reason: "scope" } as const;
+  // A shared plain-input object override is neither a body override nor a plate value.
+  // Don't promise a reset to the plate, or flatten two levels into one when saving.
+  if (parent !== null && Object.hasOwn(settings.local, parent))
+    return { status: "refused", reason: "source-settings" } as const;
+  const regionKeys = new Set<string>();
+  for (const [child, values] of Object.entries(settings.local)) {
+    if (targets.get(child) === id) for (const key of Object.keys(values)) regionKeys.add(key);
+  }
+  return { status: "ready", hasRegionOverride: (key: string) => regionKeys.has(key) } as const;
+}
+
 export function browserReview(
   plate: EditorPlateId,
   context: Context,
@@ -139,6 +155,7 @@ export function browserReview(
     plate,
     fields: structuredClone(fields),
     current,
+    localTarget: (id: string) => localTarget(context, id),
     resolve(query: SettingQuery) {
       return current() ? structuredClone(resolveField(context, fields, query)) : rejectSetting(query, "stale");
     },

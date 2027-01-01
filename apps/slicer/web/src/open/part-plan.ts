@@ -1,15 +1,22 @@
 import { belongsToOriginal, type PartRef } from "./part-membership";
-import { partIndex } from "./part-placements";
+import { partIndex, samePart } from "./part-placements";
 import { CONTROL_BYTES, type Overrides } from "./plate-input";
 
 type VolumeTarget = { readonly part: number; readonly first: number };
 type NativeTarget = { readonly index: number; readonly volume?: VolumeTarget };
 type Values = Overrides["local"][string];
 
-export interface PartSetting {
+interface Address {
   readonly ref: PartRef;
   readonly volume?: VolumeTarget;
+}
+
+export interface PartSetting extends Address {
   readonly values: Values;
+}
+
+export interface ProcessPart extends Address {
+  readonly id: string;
 }
 
 export type BoundOverrides = Omit<Overrides, "local"> & { readonly local: readonly PartSetting[] };
@@ -20,6 +27,23 @@ export function objectId(index: number) {
 
 export function volumeId(index: number, part: number, first: number) {
   return `${objectId(index)}.p${part}.f${first}`;
+}
+
+function nativeId({ ref, volume }: Address, plain: boolean) {
+  const index = plain ? 0 : ref.index;
+  return volume ? volumeId(index, plain ? ref.index : volume.part, volume.first) : objectId(index);
+}
+
+// A plain body is one complete leaf of the shared object; a 3MF occurrence is the object itself.
+const bodyVolume = Object.freeze({ part: 0, first: 0 });
+
+export function processPart(ref: PartRef, plain: boolean): ProcessPart {
+  const address = plain ? { ref, volume: bodyVolume } : { ref };
+  return { ...address, id: nativeId(address, plain) };
+}
+
+export function sameAddress(a: Address, b: Address) {
+  return samePart(a.ref, b.ref) && a.volume?.part === b.volume?.part && a.volume?.first === b.volume?.first;
 }
 
 function target(id: string): NativeTarget | undefined {
@@ -37,7 +61,7 @@ function plainRange({ index, volume }: NativeTarget, bodies: number) {
   if (index !== 0 || bodies < 1) return;
   if (!volume) return { start: 0, count: bodies };
   if (volume.part >= bodies || volume.first !== 0) return;
-  return { start: volume.part, count: 1, volume: { part: 0, first: 0 } };
+  return { start: volume.part, count: 1, volume: bodyVolume };
 }
 
 function partSetting(plate: number, index: number, values: Values, volume?: VolumeTarget): PartSetting {
@@ -84,13 +108,7 @@ export function nativeOverrides(
   return {
     ...profile,
     local: Object.fromEntries(
-      local
-        .filter(({ ref }) => belongsToOriginal(plate, ref))
-        .map(({ ref, volume, values }) => {
-          const index = plain ? 0 : ref.index;
-          const id = volume ? volumeId(index, plain ? ref.index : volume.part, volume.first) : objectId(index);
-          return [id, values];
-        }),
+      local.filter(({ ref }) => belongsToOriginal(plate, ref)).map((entry) => [nativeId(entry, plain), entry.values]),
     ),
   };
 }

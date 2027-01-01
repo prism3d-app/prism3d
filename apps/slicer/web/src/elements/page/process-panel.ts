@@ -7,6 +7,7 @@ import type { OpenModel } from "../../open/open-model";
 import { reviewProcess } from "../../settings/process";
 import type { Panels } from "./panels";
 import { type ProcessCatalog, type ProcessField, processFields, type Review } from "./process-fields";
+import type { Selection } from "./process-scope";
 import { ProcessView } from "./process-view";
 
 type State =
@@ -52,9 +53,11 @@ export class ProcessPanel {
     this.#id = id;
     const selection = id && this.model.plans.read(id)?.selection;
     this.#pinned = !!selection;
-    this.#catalog = selection
+    const catalog = selection
       ? this.catalogs.find((entry) => selectionKey(entry.selection) === selectionKey(selection))
       : undefined;
+    if (catalog !== this.#catalog) this.#view.scope.sync(undefined);
+    this.#catalog = catalog;
     if (this.#watch) this.#refresh();
   }
 
@@ -118,13 +121,15 @@ export class ProcessPanel {
     this.#publish({ status: "ready", review, fields });
   }
 
-  render(number: number, readOnly: boolean) {
+  render(number: number, readOnly: boolean, selection: Selection) {
+    this.#view.scope.sync(selection);
     if (!this.#pinned) return nothing;
     const state = this.#state;
     if (!this.#catalog)
       return html`<p class="slicer-page-caption" data-error="qualification">${explanation("qualification")}</p>`;
     if (state.status === "loading") return html`<p role="status">Checking print settings…</p>`;
-    if (state.status === "ready" && state.review.current()) return this.#view.render({ ...state, number, readOnly });
+    if (state.status === "ready" && state.review.current())
+      return this.#view.render({ ...state, number, readOnly, selection });
     return this.#action(state);
   }
 

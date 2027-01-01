@@ -56,9 +56,15 @@ function unsupported(overrides: Overrides, settings: Adapter<unknown>["settings"
   return undefined;
 }
 
-function native(plan: Plan, selection: Selection, source: number | null, plain: boolean): Overrides {
+function native(
+  plan: Plan,
+  selection: Selection,
+  source: number | null,
+  plain: boolean,
+  local?: ProcessProjection["local"],
+): Overrides {
   const profile = plan.settings.get(selectionKey(selection)) ?? emptyOverrides(selection);
-  return nativeOverrides(profile, source, plain);
+  return nativeOverrides(local ? { ...profile, local } : profile, source, plain);
 }
 
 function refused(reason: Refusal["reason"]): Refusal {
@@ -135,7 +141,7 @@ export class PlatePlans {
       return refused("selection");
     if (plan.selection.slots !== plan.edits.materials.length) return refused("material");
     const base = projection?.plate === null ? emptyPlan : plan;
-    const explicit = native(base, plan.selection, entry.sourceNumber, this.document.plainSource);
+    const explicit = native(base, plan.selection, entry.sourceNumber, this.document.plainSource, projection?.local);
     const global = projection?.global ?? this.document.globalProcess(selectionKey(plan.selection));
     const plateEdits = projection?.plate ?? explicit.process;
     const overrides = { ...explicit, process: { ...global, ...plateEdits } };

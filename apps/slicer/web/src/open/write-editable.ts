@@ -172,7 +172,7 @@ function placements(
     const entry = write.add(named(part), part.printable, geometry);
     const key = partKey(part.ref);
     placed.push({ ...entry, locked: locked.delete(key), source: origin });
-    targets.set(key, { item: entry.item, printable: part.printable, leaves: geometry.length });
+    targets.set(key, { kind: part.kind, item: entry.item, printable: part.printable, leaves: geometry.length });
   }
   if (locked.size) loss.source("")("", `Unresolved part lock on ${plate.id}`);
   const plan = savePlan(plate.plan, targets, budget);

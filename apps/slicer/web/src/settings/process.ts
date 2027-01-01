@@ -1,9 +1,10 @@
 import type { EngineChoices } from "../availability/preferences";
 import type { Setting as Scalar } from "../import/settings";
 import type { EditorPlateId } from "../open/editor-document";
-import type { ProcessEdit, ProcessProjection } from "../open/editor-process";
+import type { ProcessEdit, ProcessProjection, ProcessScope } from "../open/editor-process";
 import type { OpenModel } from "../open/open-model";
-import type { Field, ReviewedBindings, SettingQuery } from "./intent";
+import type { PartRef } from "../open/part-membership";
+import type { Field, ReviewedBindings, SettingQuery, Site } from "./intent";
 import { reviewBrowser } from "./resolve";
 import { rejectSetting } from "./review";
 
@@ -11,13 +12,19 @@ type Review = Extract<Awaited<ReturnType<typeof reviewBrowser>>, { status: "read
 type Inspect = (plate: EditorPlateId, projection: ProcessProjection) => ReturnType<typeof reviewBrowser>;
 const stale = { status: "refused", reason: "stale" } as const;
 
-function scopeReview(review: Review, current: () => boolean) {
+function scopeReview(review: Review, current: () => boolean, id?: string) {
   return {
     resolve(query: SettingQuery) {
       if (!current()) return rejectSetting(query, "stale");
-      return query.site.scope === "process" ? review.resolve(query) : rejectSetting(query, "scope");
+      if (query.site.scope !== "process") return rejectSetting(query, "scope");
+      return id === undefined ? review.resolve(query) : review.resolve({ ...query, site: { scope: "local", id } });
     },
   };
+}
+
+function resolveNative(review: Review, at: ProcessScope, key: string) {
+  const site: Site = at.scope === "part" ? { scope: "local", id: at.part.id } : { scope: "process" };
+  return review.resolve({ site, field: { native: key } });
 }
 
 // Only plates with their own process or local values can introduce further dependencies.
@@ -37,6 +44,13 @@ async function validateChange(model: OpenModel, edit: ProcessEdit, inspect: Insp
   const checked = await inspect(edit.plate, staged.projection);
   if (checked.status === "refused") return checked;
   const currentReview = () => current() && checked.current();
+  if (edit.scope === "part") {
+    // Even a reset of the last local value needs a freshly verified target and binding.
+    const target = checked.localTarget(edit.part.id);
+    if (target.status === "refused") return target;
+    const answer = resolveNative(checked, edit, edit.key);
+    if (answer.status === "refused") return answer;
+  }
   if (edit.scope === "global") {
     const problem = await checkDependents(model, staged, inspect, currentReview);
     if (problem) return problem;
@@ -88,19 +102,36 @@ export async function reviewProcess(
   if (!current()) return stale;
   const fields: readonly Field[] = selected.fields.filter(({ rule }) => rule.scope === "process");
   const engine = { selection: selected.selection, settings: fields.map(({ rule }) => rule) };
+  const change = async (at: ProcessScope, key: string, value: Scalar | null) => {
+    if (!current()) return stale;
+    const review = at.scope === "global" ? global : selected;
+    const setting = resolveNative(review, at, key);
+    if (setting.status === "refused") return setting;
+    if (bindings && !setting.field.binding) return { status: "refused", reason: "unsupported" } as const;
+    return validateChange(model, { plate, ...at, key, value, target: engine }, inspect, current);
+  };
   return {
     status: "ready",
     fields: structuredClone(fields),
     current,
     global: scopeReview(global, current),
     plate: scopeReview(selected, current),
-    async change(scope: ProcessEdit["scope"], key: string, value: Scalar | null) {
+    change: (scope: "global" | "plate", key: string, value: Scalar | null) => change({ scope }, key, value),
+    part(ref: PartRef) {
       if (!current()) return stale;
-      const review = scope === "global" ? global : selected;
-      const setting = review.resolve({ site: { scope: "process" }, field: { native: key } });
-      if (setting.status === "refused") return setting;
-      if (bindings && !setting.field.binding) return { status: "refused", reason: "unsupported" } as const;
-      return validateChange(model, { plate, scope, key, value, target: engine }, inspect, current);
+      const part = model.parts.processTarget(plate, ref);
+      if (!part) return { status: "refused", reason: "scope" } as const;
+      const reviewed = selected.localTarget(part.id);
+      if (reviewed.status === "refused") return reviewed;
+      const local: readonly Field[] = fields.filter(({ binding }) => binding?.local === true);
+      if (!local.length) return { status: "refused", reason: "unsupported" } as const;
+      return {
+        status: "ready",
+        fields: structuredClone(local),
+        ...scopeReview(selected, current, part.id),
+        hasRegionOverride: (key: string) => current() && reviewed.hasRegionOverride(key),
+        change: (key: string, value: Scalar | null) => change({ scope: "part", part }, key, value),
+      } as const;
     },
   } as const;
 }

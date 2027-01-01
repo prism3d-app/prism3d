@@ -1,6 +1,6 @@
 import { isList, isRecord } from "@prism3d/shared/cad/shape";
 
-// Test adapter only: the first layer of one axis-aligned, untransformed box.
+// Test adapter only: the first layer of translated instances of one box.
 // No infill, startup commands or machine support. Never send this to a printer.
 function box(mesh: unknown) {
   if (!(mesh instanceof ArrayBuffer) || mesh.byteLength !== 12 * 36) throw new Error("Expected twelve triangles");
@@ -28,38 +28,61 @@ function only(value: unknown) {
   return value[0];
 }
 
-function checkPlate(plate: unknown) {
-  const object = isRecord(plate) && only(plate["objects"]);
-  const part = isRecord(object) && only(object["parts"]);
-  if (!isRecord(part) || part["kind"] !== "solid") throw new Error("Expected one solid");
+function placement(object: unknown, handle: string) {
+  if (!isRecord(object) || typeof object["id"] !== "string") throw new Error("Missing occurrence");
+  const part = only(object["parts"]);
+  if (!isRecord(part) || part["kind"] !== "solid" || part["mesh"] !== handle) throw new Error("Expected one solid");
   const matrix = part["transform"];
-  const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
-  if (!isList(matrix) || matrix.length !== identity.length || !identity.every((entry, i) => entry === matrix[i])) {
-    throw new Error("Unexpected placement");
-  }
+  if (!isList(matrix)) throw new Error("Missing placement");
+  const x = matrix[3];
+  const y = matrix[7];
+  if (typeof x !== "number" || typeof y !== "number") throw new Error("Missing translation");
+  const translation = [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, 0];
+  if (matrix.length !== translation.length || !translation.every((entry, i) => entry === matrix[i]))
+    throw new Error("Expected an XY translation");
+  return { id: object["id"], x, y };
+}
+
+function placements(plate: unknown) {
+  const mesh = isRecord(plate) && only(plate["meshes"]);
+  const objects = isRecord(plate) && plate["objects"];
+  if (!isRecord(mesh) || typeof mesh["handle"] !== "string") throw new Error("Missing mesh");
+  const handle = mesh["handle"];
+  if (!isList(objects) || !objects.length || objects.length > 2) throw new Error("Expected one or two boxes");
+  return objects.map((object) => placement(object, handle));
 }
 
 function dimension(value: unknown, min: number, max: number): value is number {
   return typeof value === "number" && value >= min && value <= max;
 }
 
-function processSettings(settings: unknown) {
-  const process = isRecord(settings) && settings["process"];
-  if (!isRecord(process)) throw new Error("Missing resolved process");
-  const count = process["walls"];
-  const outer = process["outer_wall_line_width"];
+function wallCount(count: unknown) {
   if (!dimension(count, 1, 6) || !Number.isInteger(count)) {
     throw new Error("Expected a bounded wall count");
   }
-  if (!dimension(outer, 0, 1)) throw new Error("Expected a width in mm");
-  return { count, outer };
+  return count;
 }
 
-function firstLayer(mesh: unknown, settings: unknown) {
-  const { left, right, bottom, top } = box(mesh);
-  const { count, outer } = processSettings(settings);
+function processSettings(settings: unknown, ids: readonly string[]) {
+  const process = isRecord(settings) && settings["process"];
+  const local = isRecord(settings) && settings["local"];
+  if (!isRecord(process) || !isRecord(local)) throw new Error("Missing resolved process");
+  const count = wallCount(process["walls"]);
+  const outer = process["outer_wall_line_width"];
+  if (!dimension(outer, 0, 1)) throw new Error("Expected a width in mm");
+  const overrides = new Map<string, number>();
+  for (const [id, values] of Object.entries(local)) {
+    if (!ids.includes(id) || !isRecord(values) || Object.keys(values).length !== 1)
+      throw new Error("Only occurrence wall overrides are supported");
+    overrides.set(id, wallCount(values["walls"]));
+  }
+  return { count, outer, overrides };
+}
+
+function walls(bounds: ReturnType<typeof box>, count: number, outer: number) {
+  const { left, right, bottom, top } = bounds;
   const nozzle = 0.4;
-  const moves = ["G90", "M83", "G0 Z0.2"];
+  const moves: string[] = [];
   let inset = 0;
   for (let i = 0; i < count; i++) {
     const width = i === 0 && outer !== 0 ? outer : nozzle;
@@ -79,6 +102,21 @@ function firstLayer(mesh: unknown, settings: unknown) {
       `G1 Y${y} E1`,
     );
   }
+  return moves;
+}
+
+function firstLayer(mesh: unknown, plate: unknown, settings: unknown) {
+  const { left, right, bottom, top } = box(mesh);
+  const boxes = placements(plate);
+  const { count, outer, overrides } = processSettings(
+    settings,
+    boxes.map(({ id }) => id),
+  );
+  const moves = ["G90", "M83", "G0 Z0.2"];
+  for (const { id, x, y } of boxes) {
+    const bounds = { left: left + x, right: right + x, bottom: bottom + y, top: top + y };
+    moves.push(...walls(bounds, overrides.get(id) ?? count, outer));
+  }
   return new TextEncoder().encode(`${moves.join("\n")}\n`);
 }
 
@@ -86,8 +124,7 @@ self.addEventListener("message", async ({ data }: MessageEvent<unknown>) => {
   if (!isRecord(data) || typeof data["control"] !== "string") throw new Error("Missing SDK request");
   const request: unknown = JSON.parse(data["control"]);
   if (!isRecord(request) || request["protocol"] !== 1 || request["op"] !== "slice") throw new Error("Expected slice");
-  checkPlate(request["plate"]);
-  const output = firstLayer(only(data["meshes"]), request["settings"]);
+  const output = firstLayer(only(data["meshes"]), request["plate"], request["settings"]);
   const limit = request["maxOutputBytes"];
   if (typeof limit !== "number" || output.byteLength > limit) throw new Error("Output exceeds budget");
   const digest = await crypto.subtle.digest("SHA-256", output);

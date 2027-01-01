@@ -37,7 +37,7 @@ Choose **Move**, **Rotate**, or **Scale**. If only one editable part is on the p
 
 Rotate and scale use the center of the whole selection. Scale shows both percentage and resulting dimensions; turn off **Uniform scale** to change one axis. **Reset** restores the placement from when you opened that Rotate or Scale tool. Each confirmed change is one **Undo** step.
 
-Choose **Done** on the right to leave the tool without clearing your selection. Selecting a part does not change the **Global** scope in [Print settings](help:slicer.print-settings).
+Choose **Done** on the right to leave the tool without clearing your selection. Selecting a part does not change the **Global** scope in Print settings. To [change one part’s print settings](help:slicer.print-settings#change-one-part), choose its name in the **Edit** row on a supported profile.
 
 ## Copy parts on a plate
 

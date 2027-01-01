@@ -183,3 +183,25 @@ Global separately from plate exceptions and stage an edit. Reset is `null`,
 not the current parent value. Check the candidate with the SDK before
 committing to the document history. The server's curated profile is still
 read-only and cannot substitute for a saved browser plan.
+
+### Editing one occurrence
+
+Pass the model-issued `PartRef` from a single selected occurrence to
+`review.part(ref)`. Selection alone does not enter part scope. The
+[scope controls](../../apps/slicer/web/src/elements/page/process-scope.ts)
+remember the previous Global or plate scope. Changing the selected occurrence
+or plate leaves part scope rather than silently retargeting an edit. Neither
+the part name nor its position in a filtered list identifies the target.
+
+Require `localSettings` and an exact reviewed process binding with `local`
+support. Validate the staged local delta against the pinned SDK snapshot;
+never write a rejected value to the plate instead. For 3MF, edit the build
+occurrence (`iN`), not the shared mesh or an individual region (`iN.pP.fF`).
+An explicit region value wins over that occurrence. Display the plate value
+alongside the part value. Reset removes only that key at that scope. For
+plain input, target the selected body, not the common object that contains
+all the bodies. Unsupported edits stay in the document.
+
+The isolated test adapter checks the effect of wall count on deposited paths
+for two occurrences. This evidence is specific to that fixture, not a reason
+to enable a production engine or infer settings from a vendor 3MF.
