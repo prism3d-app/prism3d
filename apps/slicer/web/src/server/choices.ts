@@ -1,4 +1,7 @@
+import type { EditorPlateId } from "../open/editor-document";
 import { engineVolume, referenceVolume } from "../physical-target/reference-volume";
+import type { SettingQuery } from "../settings/intent";
+import { rejectSetting } from "../settings/review";
 import type { Profile } from "./wire";
 
 export function profileVolume(profile: Profile | undefined) {
@@ -43,6 +46,24 @@ export class Choices {
   get selectedKey() {
     const profile = this.selected;
     return profile && profileKey(profile);
+  }
+
+  /** The current endpoint offers complete native tuples, not a schema of editable strings. */
+  review(plate: EditorPlateId, expected: Profile, signal?: AbortSignal) {
+    const profile = this.selected;
+    if (!profile) return { status: "refused", reason: "unavailable" } as const;
+    const key = profileKey(expected);
+    const current = () => !signal?.aborted && this.selectedKey === key;
+    if (!current()) return { status: "refused", reason: "selection" } as const;
+    return {
+      status: "ready",
+      location: "server",
+      plate,
+      profile: structuredClone(profile),
+      fields: [],
+      current,
+      resolve: (query: SettingQuery) => rejectSetting(query, current() ? "unsupported" : "stale"),
+    } as const;
   }
 
   replace(entries: readonly Profile[]) {

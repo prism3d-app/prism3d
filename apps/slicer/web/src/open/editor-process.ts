@@ -1,6 +1,7 @@
 import type { BrowserSelection } from "@prism3d/shared/runtime";
 import type { Setting } from "@prism3d/slicer-sdk/protocol";
 import { isGlobalProcess } from "../import/saved-plan";
+import { accepts } from "../settings/intent";
 import type { EditorPlateId, Plate } from "./editor-document";
 import type { EditorState } from "./editor-history";
 import { emptyOverrides, type Plan, selectionKey } from "./editor-plan";
@@ -19,22 +20,10 @@ export interface ProcessEdit {
 }
 
 // Check the field being edited, not profile resolution. The SDK still validates the complete recipe.
-function accepts({ target, key, value }: ProcessEdit) {
+function validEdit({ target, key, value }: ProcessEdit) {
   if (value === null) return true;
   const rule = target.settings.find((field) => field.scope === "process" && field.key === key);
-  if (!rule) return false;
-  switch (rule.type) {
-    case "boolean":
-      return typeof value === "boolean";
-    case "choice":
-      return typeof value === "string" && rule.choices.includes(value);
-    case "number":
-      return typeof value === "number" && Number.isFinite(value) && value >= rule.min && value <= rule.max;
-    default: {
-      const unexpected: never = rule;
-      throw new Error(`Unexpected setting type: ${unexpected}`);
-    }
-  }
+  return !!rule && accepts(rule, value);
 }
 
 function explicit(values: Values, key: string) {
@@ -96,6 +85,6 @@ export function stageProcessEdit(state: EditorState, edit: ProcessEdit) {
   const plan = plate?.plan;
   if (!plate || !plan?.selection) return;
   const id = selectionKey(plan.selection);
-  if (id !== selectionKey(edit.target.selection) || !accepts(edit)) return;
+  if (id !== selectionKey(edit.target.selection) || !validEdit(edit)) return;
   return edit.scope === "global" ? changeGlobal(state, id, edit) : changePlate(state, plate, plan, id, edit);
 }
