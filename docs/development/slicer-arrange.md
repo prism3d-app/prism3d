@@ -1,0 +1,36 @@
+# Slicer Arrange on the reference bed
+
+[Arrange (#1873)](https://github.com/prism3d-app/prism3d/issues/1873) is an
+immediate plate placement action, not Auto Orient, Reduce supports, or
+Fill the bed. With no selection it works on unlocked printable parts on
+the active plate; otherwise it works on the unlocked selected parts. It
+doesn't modify another plate.
+
+The browser worker projects every printable occurrence, not just the
+selected ones. It uses the applied transform and plate-local origin, then
+combines the placed leaf bounds of each occurrence. That includes every
+body of a component assembly. Geometry without a verified origin or
+bounds is refused rather than treated as free space.
+
+The packer receives the same [Snapmaker U1 reference volume](../../apps/slicer/web/src/physical-target/sources.md#editor-reference-snapmaker-u1)
+as the edit-time fit check. It checks both triangles of the translated
+bounding rectangle against the volume outline and exclusions. Only XY
+translation changes. It keeps at least 2 mm between bounding rectangles,
+independent of the printer, nozzle, or slicing engine.
+
+Candidates try the larger footprints first, breaking ties in document
+order. For each footprint, the search tries boundary and obstacle anchors
+from front to back and left to right. Locked parts, unselected parts and
+not-yet-placed parts reserve their current footprints. An unplaced
+occurrence stays at its old position; a later successful move can free
+space for one retry. Bounds and search work are capped. This is a
+conservative search, not proof that an unplaced shape could not fit.
+
+Before applying the result, the editor checks that the plate, its
+placements and locks, and the initiating selection are still current.
+All accepted moves use one existing `position-parts` edit. Undo
+restores them together, and the 3MF writer saves the moved occurrences.
+Unplaced parts are reported without silently creating a plate. Overflow
+to another plate ([#1876](https://github.com/prism3d-app/prism3d/issues/1876))
+and Fill the bed ([#1957](https://github.com/prism3d-app/prism3d/issues/1957))
+are separate actions.

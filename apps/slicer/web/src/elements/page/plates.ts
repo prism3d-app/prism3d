@@ -188,9 +188,9 @@ class Plates {
     return partLockBadge(this.model.parts.lockedParts(plate.id).length);
   }
 
-  #noticePanel(review = warningsFor(this.model, this.ready)) {
+  #noticePanel(arrange: TemplateResult | typeof nothing, review = warningsFor(this.model, this.ready)) {
     return html`<div class="slicer-page-notices" aria-busy=${this.#readingNotes}>
-      ${review?.banner()}${review?.dialog()}
+      ${arrange}${review?.banner()}${review?.dialog()}
       ${this.#dismissedNotes ? nothing : notes(this.#notes, this.#dismissNotes)}
       ${
         this.#notes.length < this.ready.notes && !this.#readingNotes
@@ -213,7 +213,7 @@ class Plates {
     const status = html`${warningsFor(model, this.ready)?.shortcut()}${plate ? this.volume.status() : nothing}`;
     return html`
       <div class="slicer-page-editor">
-      <div class="slicer-page-tools" role="group" aria-label="Plate tools">${this.#toggleButton("plates")} ${parts.tools(plate)} ${this.#toggleButton("settings")}</div>
+      <div class="slicer-page-tools" role="group" aria-label="Plate tools">${this.#toggleButton("plates")} ${parts.tools(plate, controls.readOnly)} ${this.#toggleButton("settings")}</div>
       <div class="slicer-page-workspace" ?data-plates=${this.panels.shows("plates")} ?data-settings=${this.panels.shows("settings")}>
         ${viewport}${this.#lockBadge(plate)}
         ${plate?.items === 0 ? html`<p class="slicer-page-empty-plate">Empty plate</p>` : nothing}
@@ -240,7 +240,7 @@ class Plates {
             : nothing
         }
         ${this.panels.shows("settings") ? sourceSettings(this.#settings, this.server, `${this.ready.format.toUpperCase()} · ${saved ? "Library revision" : "Local file"}`) : nothing}
-        ${this.#noticePanel()}
+        ${this.#noticePanel(parts.arrange.notice(plate))}
         ${serverPanel(this.server, plate, download, plates)}
       </div>
       </div>

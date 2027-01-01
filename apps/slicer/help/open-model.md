@@ -46,7 +46,7 @@ Open the **…** menu beside a part and choose **Lock** or **Unlock**. With the 
 
 To lock or unlock several parts at once, hold **Shift** while selecting them and open the menu on one of the selected rows. For a mixed selection, **Lock** locks every selected part and **Unlock** unlocks every selected part. The menu on an unselected row changes only that part.
 
-Part locks mark individual parts to keep in place when automatic arrangement becomes available. They do not lock the plate, prevent you from dragging, moving, rotating or scaling parts by hand, or change an existing slice. A part keeps its lock if you move it to another plate. Copies start unlocked and can be locked independently. Use **Undo** or **Redo** to reverse or repeat a lock change in the open file.
+Part locks keep individual parts in place when you use **Arrange** or automatic orientation. They do not lock the plate, prevent you from dragging, moving, rotating or scaling parts by hand, or change an existing slice. A part keeps its lock if you move it to another plate. Copies start unlocked and can be locked independently. Use **Undo** or **Redo** to reverse or repeat a lock change in the open file.
 
 You can edit and review the new arrangement now. Server slicing isn’t available for a plate with part changes yet: Slicer won’t upload the original in place of your edited plate.
 
@@ -103,6 +103,12 @@ A triangle the part cannot rest on does not move the part. The message says some
 Select the parts to copy, then choose **Duplicate…** in the toolbar or **… → Copy…** on a selected row. **Duplicate…** also works without a selection when the plate has one editable part. Opening Copy from an unselected row copies just that part. Enter **Copies of each** to preview the new parts on the same plate. Every group is offset in the plate’s X direction; the parts keep their relative positions, rotations, and sizes. Copy does not look for room, move originals, or create a plate.
 
 The preview flags possible overlaps with other parts, but it does not check print clearance. **Copy** adds the entire group as one **Undo** step. **Cancel** or **Escape** leaves the plate unchanged. Each copy can be moved or removed separately from the original.
+
+## Arrange parts on a reference bed
+
+Choose **Arrange** to move unlocked parts on the active plate. If parts are selected, only the unlocked selected parts move. Locked and unselected parts stay in place and take up space. A locked plate cannot be arranged. Arrange translates parts without rotating or scaling them.
+
+Arrange uses the **Reference only** Snapmaker U1 footprint, not an assigned printer. It leaves at least 2 mm between the parts’ bounding rectangles. A part that the search cannot place stays where it was and is listed as unplaced. Arrange never adds another plate. Use **Undo** to reverse the entire arrangement in one step.
 
 ## Check build volume before slicing
 

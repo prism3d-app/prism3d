@@ -17,6 +17,7 @@ The [shared 3D viewport](shared-viewport.md) describes the draw contract and whe
 place it. [Slicer part transforms](slicer-part-transforms.md) defines the plate-local placement math.
 [Slicer Lay on Face](slicer-lay-flat.md) describes seating a hull face or one triangle on the plate.
 [Slicer Auto Orient](slicer-auto-orient.md) turns a part about X, Y, and Z without an estimate.
+[Slicer Arrange](slicer-arrange.md) packs unlocked parts on the reference build plate.
 
 The [bundled extension contract](browser-extensions.md) covers approval, package pins and offline verification.
 

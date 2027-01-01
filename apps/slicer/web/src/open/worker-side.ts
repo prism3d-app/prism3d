@@ -1,5 +1,6 @@
 import { ArchiveError } from "@prism3d/shared/archive";
 import type { PrintVolume } from "../physical-target/catalog";
+import { type ArrangeProposal, projectArrangement } from "./arrange-projection";
 import type { DocumentSnapshot, EditorPlateId } from "./editor-document";
 import { label, notice, PAGE, summary } from "./model-summary";
 import type { PartMembership, PartRef } from "./part-membership";
@@ -18,7 +19,6 @@ import { projectVolume, unverifiedFit, type VolumeFit } from "./volume-projectio
 import { type WriteDocument, type WriteResult, writeEditable } from "./write-editable";
 
 export type { LoadedParts } from "./staged-parts";
-
 export type ToWorker =
   | { readonly type: "open"; readonly name: string; readonly file: Blob; readonly kernelBase?: string }
   | LoadParts
@@ -30,21 +30,11 @@ export type ToWorker =
       readonly offset: number;
       readonly membership?: PartMembership;
     }
-  | {
-      readonly type: "preview";
-      readonly id: number;
-      readonly plate: number | null;
-      readonly membership?: PartMembership;
-    }
-  | {
-      readonly type: "fit";
-      readonly id: number;
-      readonly plate: number | null;
-      readonly membership?: PartMembership;
-      readonly volume: PrintVolume;
-    }
+  | ({ readonly type: "preview" } & PlateQuery)
+  | ({ readonly type: "fit"; readonly volume: PrintVolume } & PlateQuery)
   | ({ readonly type: "turn" } & PlacementQuery)
   | ({ readonly type: "orient" } & PlacementQuery)
+  | ({ readonly type: "arrange"; readonly volume: PrintVolume } & PlacementQuery)
   | {
       readonly type: "snapshot";
       readonly id: number;
@@ -56,12 +46,12 @@ export type ToWorker =
   | ({ readonly type: "write-editable"; readonly id: number } & WriteDocument)
   | { readonly type: "warnings"; readonly id: number; readonly offset: number };
 
-type PlacementQuery = {
+type PlateQuery = {
   readonly id: number;
   readonly plate: number | null;
   readonly membership?: PartMembership;
-  readonly keys: readonly string[];
 };
+type PlacementQuery = PlateQuery & { readonly keys: readonly string[] };
 
 interface Plate {
   readonly number: number;
@@ -102,6 +92,7 @@ export type FromWorker =
   | { readonly type: "fit"; readonly id: number; readonly result: VolumeFit }
   | { readonly type: "turn"; readonly id: number; readonly result: TurnProposal | undefined }
   | { readonly type: "orient"; readonly id: number; readonly result: OrientProposal | undefined }
+  | { readonly type: "arrange"; readonly id: number; readonly result: ArrangeProposal | undefined }
   | { readonly type: "prepare-plate"; readonly id: number; readonly result: PreparedPlate }
   | { readonly type: "snapshot"; readonly id: number; readonly result: Input | Issue }
   | { readonly type: "write-editable"; readonly id: number; readonly result: WriteResult }
@@ -152,6 +143,12 @@ export class WorkerSide {
     if (type === "fit") return this.send({ type, id, result: this.#fit(primary, message) });
     if (type === "turn") return this.send({ type, id, result: this.#scan(primary, message, projectTurns) });
     if (type === "orient") return this.send({ type, id, result: this.#scan(primary, message, projectOrients) });
+    if (type === "arrange")
+      return this.send({
+        type,
+        id,
+        result: this.#scan(primary, message, (parts, keys) => projectArrangement(parts, keys, message.volume)),
+      });
     if (type === "write-editable") {
       return this.send({ type, id, result: await writeEditable(primary, (source) => this.#source(source), message) });
     }

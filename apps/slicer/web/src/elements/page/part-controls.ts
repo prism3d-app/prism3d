@@ -7,6 +7,7 @@ import type { LibraryModel } from "../../open/library";
 import type { OpenModel } from "../../open/open-model";
 import type { PartRef } from "../../open/part-membership";
 import type { Item } from "../../open/worker-side";
+import { ArrangeControls } from "./arrange-controls";
 import { LibraryChoice } from "./library-choice";
 import { OrientControls } from "./orient-controls";
 import type { PartCopyControls } from "./part-copy-controls";
@@ -40,6 +41,7 @@ interface Move {
 export class PartControls {
   readonly turn: TurnControls;
   readonly orient: OrientControls;
+  readonly arrange: ArrangeControls;
   readonly #dialog: PartDialog;
   readonly #library = new LibraryChoice(partFileChoice);
   #loading: AbortController | undefined;
@@ -58,8 +60,8 @@ export class PartControls {
     this.#dialog = new PartDialog(host, this.close);
     this.turn = new TurnControls(host, model.parts.placement, placement);
     this.orient = new OrientControls(host, model.parts.placement, placement, update);
+    this.arrange = new ArrangeControls(model.parts.placement, placement, update);
   }
-
   close = () => {
     this.menus.close();
     this.#drag = undefined;
@@ -70,6 +72,7 @@ export class PartControls {
     this.#dialog.close();
     this.turn.close();
     this.orient.close();
+    this.arrange.clear();
   };
 
   add(plate: Plate | undefined) {
@@ -142,12 +145,12 @@ export class PartControls {
     );
   }
 
-  tools(plate: Plate | undefined) {
+  tools(plate: Plate | undefined, readOnly = false) {
     if (!plate) return;
     const copy = this.copying?.button(this.placement, plate, this.#dialog, this.close, () => this.#afterEdit(plate));
-    return this.placement?.tools(html`${this.turn.button(plate.id)}${this.orient.button(plate.id)}${copy}`);
+    const arrange = this.arrange.button(plate, readOnly);
+    return this.placement?.tools(html`${this.turn.button(plate.id)}${this.orient.button(plate.id)}${arrange}${copy}`);
   }
-
   row(plate: Plate, part: Item, ref: PartRef) {
     return this.menus.render(`Actions for ${partName(part)}`, undefined, () => this.#actions(plate, part, ref));
   }
