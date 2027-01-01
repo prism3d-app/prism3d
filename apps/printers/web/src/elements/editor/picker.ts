@@ -104,7 +104,10 @@ export class Picker {
             const target = event.currentTarget;
             this.pick(options, at, target instanceof HTMLElement ? target.ownerDocument.getElementById(id) : null);
           }}>
-          ${option.art}<span><strong>${option.title}</strong>${option.detail ? html`<small>${option.detail}</small>` : nothing}</span>
+          ${option.art}<span>
+            <strong class="printers-editor-option-name">${option.title}</strong>
+            ${option.detail ? html`<small class="printers-editor-option-detail">${option.detail}</small>` : nothing}
+          </span>
         </div>`,
         )}
       </div>`

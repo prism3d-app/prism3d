@@ -270,6 +270,19 @@ printers-editor .printers-editor-pick-list {
 printers-editor .printers-editor-option {
   cursor: pointer;
   border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+
+printers-editor .printers-editor-option-name {
+  display: block;
+  font: var(--type-body-strong);
+}
+
+printers-editor .printers-editor-option-detail {
+  display: block;
+  margin-block-start: var(--space-2);
+  font: var(--type-secondary);
+  color: var(--muted);
 }
 
 printers-editor .printers-editor-option[aria-selected="true"] {
