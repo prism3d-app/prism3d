@@ -7,7 +7,7 @@ async fn add_part(fixture: &Fixture, on_hand: i32) -> Uuid {
     let response = fixture
         .send(
             Method::POST,
-            "/parts",
+            "/supplies",
             Some(json!({"name": "Lubricant oil", "unit": "bottle", "on_hand": on_hand})),
         )
         .await;
@@ -18,7 +18,7 @@ async fn add_part(fixture: &Fixture, on_hand: i32) -> Uuid {
 
 async fn part(fixture: &Fixture, id: Uuid) -> Value {
     let response = fixture
-        .send(Method::GET, &format!("/parts/{id}"), None)
+        .send(Method::GET, &format!("/supplies/{id}"), None)
         .await;
     assert_eq!(response.status(), StatusCode::OK);
     response.json().await.unwrap()
@@ -64,7 +64,7 @@ async fn a_completion_uses_one_unit_once_and_undo_returns_it_once() {
     assert_eq!(stock["item"]["on_hand"], 1);
     assert_eq!(stock["history"][0]["kind"], "use");
 
-    let item = format!("/parts/{oil}");
+    let item = format!("/supplies/{oil}");
     let renamed =
         json!({"revision": stock["item"]["revision"], "name": "Rail oil", "unit": "tube"});
     assert_eq!(
@@ -118,7 +118,7 @@ async fn zero_stock_is_recorded_without_deducting_or_returning_a_unit() {
     assert_eq!(empty["item"]["on_hand"], 0);
     assert_eq!(empty["history"].as_array().unwrap().len(), 1);
 
-    let item = format!("/parts/{oil}/stock");
+    let item = format!("/supplies/{oil}/stock");
     let receipt = json!({"revision": empty["item"]["revision"], "kind": "receipt", "quantity": 4});
     assert_eq!(
         fixture

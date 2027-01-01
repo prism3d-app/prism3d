@@ -12,7 +12,7 @@ test("details saves a zero-stock selection and history uses the recorded name an
     deducted: false,
   };
   const { screen } = mount((url, init) => {
-    if (url === "/api/printers/parts") {
+    if (url === "/api/printers/supplies") {
       return Response.json({
         items: [
           {

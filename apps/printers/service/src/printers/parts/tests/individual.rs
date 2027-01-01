@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::Workshop;
 use crate::database::query_pool;
 
-const LIST: &str = "/items";
+const LIST: &str = "/parts";
 
 fn holding() -> Value {
     json!({"kind":"holding"})
@@ -19,7 +19,7 @@ fn part(name: &str, place: Value) -> Value {
 }
 
 async fn add(workshop: &Workshop, draft: Value) -> String {
-    let response = workshop.request(Method::POST, LIST, Some(draft)).await;
+    let response = workshop.request_at(Method::POST, LIST, Some(draft)).await;
     assert_eq!(response.status(), StatusCode::CREATED);
     response.json::<Value>().await.unwrap()["id"]
         .as_str()
@@ -28,12 +28,12 @@ async fn add(workshop: &Workshop, draft: Value) -> String {
 }
 
 async fn detail(workshop: &Workshop, id: &str) -> Value {
-    workshop.read(&format!("{LIST}/{id}")).await
+    workshop.read_at(&format!("{LIST}/{id}")).await
 }
 
 async fn move_part(workshop: &Workshop, id: &str, revision: i32, destination: Value) -> Response {
     workshop
-        .request(
+        .request_at(
             Method::POST,
             &format!("{LIST}/{id}/moves"),
             Some(json!({"revision":revision,"destination":destination})),
@@ -101,9 +101,43 @@ async fn identical_parts_have_separate_records_and_optional_purchase_details() {
         detail(&workshop, &spare).await["part"]["details"]["purchase"],
         Value::Null
     );
-    let list = workshop.read(LIST).await;
+    let list = workshop.read_at(LIST).await;
     assert_eq!(list.as_array().unwrap().len(), 2);
     assert!(list.as_array().unwrap().contains(&saved["part"]));
+}
+
+#[tokio::test]
+async fn individual_parts_and_counted_supplies_are_distinct_even_when_the_names_match() {
+    let workshop = Workshop::empty().await;
+    let name = "Bench stock";
+    let supply = workshop.add(json!({"name":name,"on_hand":3})).await;
+    let part = add(&workshop, part(name, holding())).await;
+
+    assert_eq!(workshop.read_at(LIST).await[0]["id"], part);
+    assert_eq!(workshop.read("").await["items"][0]["id"], supply);
+    assert_eq!(
+        workshop
+            .request(Method::GET, &format!("/{part}"), None)
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        workshop
+            .request_at(Method::GET, &format!("{LIST}/{supply}"), None)
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        workshop
+            .request_at(Method::POST, LIST, Some(json!({"name":name,"on_hand":3})))
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(workshop.read_at(LIST).await.as_array().unwrap().len(), 1);
+    assert_eq!(workshop.read("").await["items"][0]["on_hand"], 3);
 }
 
 #[tokio::test]
@@ -225,13 +259,13 @@ async fn invalid_part_locations_and_details_do_not_create_stock() {
         negative_price,
     ] {
         refused(
-            workshop.request(Method::POST, LIST, Some(draft)).await,
+            workshop.request_at(Method::POST, LIST, Some(draft)).await,
             StatusCode::UNPROCESSABLE_ENTITY,
             "part_input",
         )
         .await;
     }
-    assert_eq!(workshop.read(LIST).await, json!([]));
+    assert_eq!(workshop.read_at(LIST).await, json!([]));
 }
 
 #[tokio::test]
@@ -289,7 +323,7 @@ async fn a_stock_editor_without_printer_access_cannot_fit_or_remove_parts_on_it(
 
     assert_eq!(
         workshop
-            .request(Method::POST, LIST, Some(part("New nozzle", fitted.clone())))
+            .request_at(Method::POST, LIST, Some(part("New nozzle", fitted.clone())))
             .await
             .status(),
         StatusCode::FORBIDDEN
@@ -306,7 +340,7 @@ async fn a_stock_editor_without_printer_access_cannot_fit_or_remove_parts_on_it(
     );
     assert_eq!(detail(&workshop, &installed).await, installed_before);
     assert_eq!(detail(&workshop, &spare).await, spare_before);
-    assert_eq!(workshop.read(LIST).await.as_array().unwrap().len(), 2);
+    assert_eq!(workshop.read_at(LIST).await.as_array().unwrap().len(), 2);
 }
 
 #[tokio::test]
@@ -316,10 +350,7 @@ async fn removing_a_printer_requires_moving_its_parts_without_erasing_their_hist
     let printer = printer(&workshop).await;
     let fitted = json!({"kind":"printer","printer_id":printer,"position":"T0"});
     let id = add(&workshop, part("Fitted nozzle", fitted.clone())).await;
-    let url = format!(
-        "{}/{printer}",
-        workshop.address.strip_suffix("/parts").unwrap()
-    );
+    let url = format!("{}/{printer}", workshop.address);
     refused(
         workshop.client.delete(&url).send().await.unwrap(),
         StatusCode::CONFLICT,

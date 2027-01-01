@@ -149,7 +149,7 @@ test.each([
 test("a verified User opens the Parts & supplies owner without opening the fleet or queue API", async () => {
   const api = fakeApi({
     [permissions]: { body: user },
-    "GET /api/printers/parts": { body: { items: [], models: [] } },
+    "GET /api/printers/supplies": { body: { items: [], models: [] } },
   });
   await open("/printers/parts");
   const main = within(screen.getByRole("main"));

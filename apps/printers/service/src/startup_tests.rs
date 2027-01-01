@@ -295,6 +295,7 @@ async fn machines_migrate_twice_without_host_or_production_schema() {
             "part purchase orders",
             "maintenance part use",
             "individual parts",
+            "supplies",
         ]
     );
     let tables: Vec<String> = match &db.pool {
@@ -313,10 +314,14 @@ async fn machines_migrate_twice_without_host_or_production_schema() {
     };
     assert!(tables.iter().any(|name| name == "printers"));
     assert!(tables.iter().any(|name| name == "printer_change_outbox"));
-    assert!(tables.iter().any(|name| name == "printer_parts"));
-    assert!(tables.iter().any(|name| name == "printer_part_movements"));
-    assert!(tables.iter().any(|name| name == "printer_part_orders"));
-    assert!(tables.iter().any(|name| name == "printer_part_order_lines"));
+    assert!(tables.iter().any(|name| name == "printer_supplies"));
+    assert!(tables.iter().any(|name| name == "printer_supply_movements"));
+    assert!(tables.iter().any(|name| name == "printer_supply_orders"));
+    assert!(
+        tables
+            .iter()
+            .any(|name| name == "printer_supply_order_lines")
+    );
     assert!(tables.iter().any(|name| name == "printer_individual_parts"));
     assert!(
         tables

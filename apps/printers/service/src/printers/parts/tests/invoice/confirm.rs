@@ -53,8 +53,8 @@ async fn confirmed_order_keeps_printed_purchase_evidence_and_separates_arrivals_
 
 async fn assert_printed_evidence(workshop: &Workshop) {
     let pool = &workshop._db.pool;
-    let orders = "printer_part_orders";
-    let lines = "printer_part_order_lines";
+    let orders = "printer_supply_orders";
+    let lines = "printer_supply_order_lines";
     let query = Query::select()
         .columns(
             [

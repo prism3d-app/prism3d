@@ -1,8 +1,9 @@
 import { expect, type Page } from "@playwright/test";
 import { printerPartsInvoice } from "./printer-parts-invoice-file";
+import { suppliesApi } from "./printers-parts-flow";
 
 const parts = "/printers/parts";
-export const invoiceApi = `/api${parts}/invoices`;
+export const invoiceApi = `${suppliesApi}/invoices`;
 export const nozzleName = "Hardened Steel Nozzle 0.4mm";
 
 interface Order {
@@ -13,7 +14,7 @@ interface Order {
 }
 
 export async function seedInvoicePart(page: Page) {
-  const reply = await page.request.post(`/api${parts}`, {
+  const reply = await page.request.post(suppliesApi, {
     data: {
       name: nozzleName,
       part_number: "NOZZLE-FIXTURE",

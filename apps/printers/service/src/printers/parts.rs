@@ -22,9 +22,9 @@ use self::input::{Adjustment, NewItem, Revision};
 pub(super) use individual::has_fitted;
 pub(super) use store::maintenance::{PartUse, record_use, restore_use};
 
-const LIST: &str = "/api/printers/parts";
-const ITEM: &str = "/api/printers/parts/{id}";
-const STOCK: &str = "/api/printers/parts/{id}/stock";
+const LIST: &str = "/api/printers/supplies";
+const ITEM: &str = "/api/printers/supplies/{id}";
+const STOCK: &str = "/api/printers/supplies/{id}/stock";
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
@@ -68,7 +68,7 @@ async fn list(
 ) -> ApiResult<PrivateJson<Inventory>> {
     let items = store::list(&state.pool)
         .await
-        .map_err(internal("list printer parts"))?;
+        .map_err(internal("list printer supplies"))?;
     let models = super::models::MODELS
         .iter()
         .filter(|model| input::exact_model(model.id))

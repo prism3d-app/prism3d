@@ -4,8 +4,9 @@ import { type Inventory, listSchema } from "./parts-wire";
 
 // Inventory uses explicit refreshes, not the fleet's printer event stream.
 export const owner: DataOwner = { id: "printers" };
-export const inventoryKey = ["parts"] as const;
-export const detailsKey = ["part-detail"] as const;
+export const suppliesPath = "supplies";
+export const inventoryKey = ["supplies"] as const;
+export const detailsKey = ["supply-detail"] as const;
 
 export type ReadAnswer<T> =
   { readonly status: "ready"; readonly data: T } | { readonly status: "no_access" | "missing" };
@@ -23,7 +24,7 @@ export async function readParts<T>(
   const response = await request(path);
   if (response.status === 401 || response.status === 403) return { status: "no_access" };
   if (response.status === 404) return { status: "missing" };
-  if (!response.ok) throw new Error("Parts inventory could not be read.");
+  if (!response.ok) throw new Error("Supplies inventory could not be read.");
   return { status: "ready", data: schema.parse(await response.json()) };
 }
 
@@ -31,5 +32,5 @@ export const inventoryResource: Resource<ReadAnswer<Inventory>> = {
   owner,
   key: inventoryKey,
   staleTime: 0,
-  read: (context) => readParts(context, "parts", listSchema),
+  read: (context) => readParts(context, suppliesPath, listSchema),
 };
