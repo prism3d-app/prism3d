@@ -78,50 +78,65 @@ class Model(TypedDict):
     volume: Volume | None
 
 
-def download(work: Path, reference: str) -> tuple[Path, dict[str, object]]:
-    tagged, digest = reference.split("@")
-    repository, version = tagged.rsplit(":", 1)
-    oci_path = work / "oci.json"
-    run(["oras", "manifest", "fetch", "--output", oci_path, f"{repository}@{digest}"], capture=True)
-    raw = oci_path.read_bytes()
+class Layer(TypedDict):
+    mediaType: str
+    digest: str
+    size: int
+    annotations: dict[str, str]
+
+
+class Artifact(TypedDict):
+    schemaVersion: int
+    mediaType: str
+    artifactType: str
+    layers: list[Layer]
+    annotations: dict[str, str]
+
+
+def fetch_artifact(path: Path, repository: str, digest: str) -> Artifact:
+    run(["oras", "manifest", "fetch", "--output", path, f"{repository}@{digest}"], capture=True)
+    raw = path.read_bytes()
     if f"sha256:{hashlib.sha256(raw).hexdigest()}" != digest:
         raise ToolError("OCI manifest does not match the pinned digest")
-    oci = json.loads(raw)
+    oci: Artifact = json.loads(raw)
     if (
         oci.get("schemaVersion") != 2
         or oci.get("mediaType") != "application/vnd.oci.image.manifest.v1+json"
         or oci.get("artifactType") != ARTIFACT_TYPE
     ):
         raise ToolError(f"Expected an OCI {ARTIFACT_TYPE} manifest")
+    return oci
 
-    digests = {}
-    for name, media_type in LAYER_TYPES.items():
-        layers = [
-            layer
-            for layer in oci["layers"]
-            if layer.get("annotations", {}).get("org.opencontainers.image.title") == name
-        ]
-        if len(layers) != 1 or layers[0]["mediaType"] != media_type:
-            raise ToolError(f"Expected one OCI {name} layer of type {media_type}")
-        layer = layers[0]
-        path = work / name
-        run(["oras", "blob", "fetch", "--output", path, f"{repository}@{layer['digest']}"], capture=True)
-        data = path.read_bytes()
-        digests[name] = hashlib.sha256(data).hexdigest()
-        if layer["digest"] != f"sha256:{digests[name]}" or layer["size"] != len(data):
-            raise ToolError(f"{name} does not match its OCI layer descriptor")
 
-    manifest = json.loads((work / "manifest.json").read_bytes())
+def fetch_layer(path: Path, repository: str, artifact: Artifact) -> bytes:
+    name = path.name
+    media_type = LAYER_TYPES[name]
+    layers = [
+        layer
+        for layer in artifact["layers"]
+        if layer.get("annotations", {}).get("org.opencontainers.image.title") == name
+    ]
+    if len(layers) != 1 or layers[0]["mediaType"] != media_type:
+        raise ToolError(f"Expected one OCI {name} layer of type {media_type}")
+    layer = layers[0]
+    run(["oras", "blob", "fetch", "--output", path, f"{repository}@{layer['digest']}"], capture=True)
+    data = path.read_bytes()
+    if layer["digest"] != f"sha256:{hashlib.sha256(data).hexdigest()}" or layer["size"] != len(data):
+        raise ToolError(f"{name} does not match its OCI layer descriptor")
+    return data
+
+
+def release_credits(
+    metadata: bytes, compressed: bytes, oci: Artifact, reference: str, version: str
+) -> dict[str, object]:
+    manifest = json.loads(metadata)
     if manifest["catalog"] != "hardware" or manifest["version"] != version:
         raise ToolError(f"Expected a hardware release manifest for {version}")
-    if manifest["files"][ARCHIVE] != digests[ARCHIVE]:
+    if manifest["files"][ARCHIVE] != hashlib.sha256(compressed).hexdigest():
         raise ToolError(f"{ARCHIVE} does not match the release manifest")
     if manifest["license"] != "MIT" or manifest["revision"] != oci["annotations"]["org.opencontainers.image.revision"]:
         raise ToolError("The hardware release license or source revision does not match its projection contract")
-
-    database = work / "catalog.sqlite"
-    database.write_bytes(gzip.decompress((work / ARCHIVE).read_bytes()))
-    credits = {
+    return {
         "reference": reference,
         "revision": manifest["revision"],
         "source": oci["annotations"]["org.opencontainers.image.source"],
@@ -130,6 +145,17 @@ def download(work: Path, reference: str) -> tuple[Path, dict[str, object]]:
         "attribution": manifest["attribution"],
         "sources": manifest["sources"],
     }
+
+
+def download(work: Path, reference: str) -> tuple[Path, dict[str, object]]:
+    tagged, digest = reference.split("@")
+    repository, version = tagged.rsplit(":", 1)
+    artifact = fetch_artifact(work / "oci.json", repository, digest)
+    metadata = fetch_layer(work / "manifest.json", repository, artifact)
+    compressed = fetch_layer(work / ARCHIVE, repository, artifact)
+    credits = release_credits(metadata, compressed, artifact, reference, version)
+    database = work / "catalog.sqlite"
+    database.write_bytes(gzip.decompress(compressed))
     return database, {"version": version, "credits": credits}
 
 
@@ -209,9 +235,7 @@ def nozzle_options(part_id: str, name: str, facts: Facts) -> list[Nozzle]:
     return list(options.values())
 
 
-def project(database: sqlite3.Connection) -> list[Model]:
-    if database.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
-        raise ToolError("Hardware catalog SQLite integrity check failed")
+def catalog_facts(database: sqlite3.Connection) -> tuple[dict[tuple[str, str], Facts], set[str]]:
     facts: dict[tuple[str, str], Facts] = defaultdict(dict)
     variant_volumes = set()
     for hardware_id, variant, field, item, *value in database.execute(
@@ -223,17 +247,10 @@ def project(database: sqlite3.Connection) -> list[Model]:
         facts[hardware_id, variant].setdefault(field, {})[item] = Value(*value)
         if variant and field.startswith("volume."):
             variant_volumes.add(hardware_id)
+    return facts, variant_volumes
 
-    models: dict[str, Model] = {
-        model_id: {
-            "id": model_id,
-            "name": name,
-            "surfaces": [],
-            "nozzles": [],
-            "volume": None if model_id in variant_volumes else volume(facts[model_id, ""]),
-        }
-        for model_id, name in database.execute("SELECT id, name FROM hardware WHERE kind = 'printer' ORDER BY id")
-    }
+
+def add_parts(database: sqlite3.Connection, models: dict[str, Model], facts: dict[tuple[str, str], Facts]) -> None:
     # A model-only picker cannot represent a caveat or a restriction to printer
     # variants/tool positions. Never widen such a fit or infer a new fit from names.
     for part, variant, printer, kind, name in database.execute(
@@ -251,12 +268,29 @@ def project(database: sqlite3.Connection) -> list[Model]:
              )"""
     ):
         part_id = f"{part}:{variant}" if variant else part
-        values = facts[part, variant]
+        values = facts.get((part, variant), {})
         if kind == "plate":
             label = text(values, "name")
             models[printer]["surfaces"].append({"id": part_id, "name": f"{name} ({label})" if label else name})
         else:
             models[printer]["nozzles"].extend(nozzle_options(part_id, name, values))
+
+
+def project(database: sqlite3.Connection) -> list[Model]:
+    if database.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+        raise ToolError("Hardware catalog SQLite integrity check failed")
+    facts, variant_volumes = catalog_facts(database)
+    models: dict[str, Model] = {
+        model_id: {
+            "id": model_id,
+            "name": name,
+            "surfaces": [],
+            "nozzles": [],
+            "volume": None if model_id in variant_volumes else volume(facts.get((model_id, ""), {})),
+        }
+        for model_id, name in database.execute("SELECT id, name FROM hardware WHERE kind = 'printer' ORDER BY id")
+    }
+    add_parts(database, models, facts)
     for model in models.values():
         model["surfaces"].sort(key=lambda surface: surface["id"])
         model["nozzles"].sort(key=lambda nozzle: nozzle["id"])

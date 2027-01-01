@@ -79,7 +79,7 @@ export function chooseSurface(
   choose: (id: string | null) => void,
   close: () => void,
 ) {
-  return html`<h2 class="slicer-page-name" tabindex="-1" autofocus>Build plate</h2>
+  return html`<h2 class="slicer-page-name" tabindex="-1" .autofocus=${true}>Build plate</h2>
     <p class="slicer-page-caption">Choose the physical plate fitted to your printer.</p>
     <div class="slicer-page-hardware-options">
       ${surfaces.map(({ id, name }) => choice(name, null, selected === id, () => choose(id)))}
@@ -101,7 +101,7 @@ export function chooseNozzle(
 ) {
   const sizes = [...new Set(nozzles.map(({ diameterMicrons }) => diameterMicrons))].sort((a, b) => a - b);
   const diameter = size ?? sizes[0];
-  return html`<h2 class="slicer-page-name" tabindex="-1" ?autofocus=${diameter === undefined}>Nozzle</h2>
+  return html`<h2 class="slicer-page-name" tabindex="-1" .autofocus=${diameter === undefined}>Nozzle</h2>
     ${
       sizes.length
         ? html`<span class="slicer-page-caption">Size</span>

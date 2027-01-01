@@ -24,6 +24,16 @@ function reorder(before: readonly Plate[], plate: Plate, from: number, to: numbe
   return { after, affected: [] };
 }
 
+function insert(before: readonly Plate[], next: EditorPlateId, index: number): PlateChange | undefined {
+  if (!validIndex(index, before.length)) return;
+  return { after: before.toSpliced(index, 0, newPlate(next)), affected: [next] };
+}
+
+function remove(before: readonly Plate[], plate: Plate, index: number): PlateChange | undefined {
+  if (before.length === 1) return;
+  return { after: before.toSpliced(index, 1), affected: [plate.id] };
+}
+
 function updatePlate(
   command: Exclude<PlateCommand, { type: "insert-plate" | "remove-plate" | "reorder-plate" }>,
   plate: Plate,
@@ -46,18 +56,12 @@ export function stagePlateCommand(
   next: EditorPlateId,
   plainBodies: number | undefined,
 ): PlateChange | undefined {
-  if (command.type === "insert-plate") {
-    if (!validIndex(command.index, before.length)) return;
-    return { after: before.toSpliced(command.index, 0, newPlate(next)), affected: [next] };
-  }
+  if (command.type === "insert-plate") return insert(before, next, command.index);
   const index = before.findIndex(({ id }) => id === command.plate);
   const plate = before[index];
   if (!plate) return;
   if (command.type === "reorder-plate") return reorder(before, plate, index, command.index);
-  if (command.type === "remove-plate") {
-    if (before.length === 1) return;
-    return { after: before.toSpliced(index, 1), affected: [plate.id] };
-  }
+  if (command.type === "remove-plate") return remove(before, plate, index);
   const updated = updatePlate(command, plate, plainBodies);
   if (!updated) return;
   return { after: before.with(index, updated), affected: plate.plan === updated.plan ? [] : [plate.id] };
