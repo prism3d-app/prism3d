@@ -58,6 +58,7 @@ const pageSize = 12;
 interface SearchProps {
   readonly query: string;
   readonly results: readonly CatalogPart[];
+  readonly chips: TemplateResult | undefined;
   readonly expanded: boolean;
   readonly part: IndividualPart | undefined;
   readonly find: (value: string) => void;
@@ -81,6 +82,7 @@ function caption(part: CatalogPart) {
 export function catalogSearch({
   query,
   results,
+  chips,
   expanded,
   part,
   find,
@@ -109,7 +111,9 @@ export function catalogSearch({
           if (event.currentTarget instanceof HTMLInputElement) find(event.currentTarget.value);
         }} />
       </label>
-      ${searchResults(results, expanded, pick, showAll)}
+      ${chips ?? nothing}
+      ${searchStatus(results.length, chips !== undefined)}
+      ${results.length ? searchResults(results, expanded, pick, showAll) : nothing}
       <ul class="printers-parts-list" role="list">
         ${
           part
@@ -125,13 +129,20 @@ export function catalogSearch({
   `;
 }
 
+function searchStatus(count: number, showCount: boolean) {
+  if (!showCount && count) return nothing;
+  return html`<div role="status" class="printers-parts-hint">
+    ${showCount ? html`<p>${count} ${count === 1 ? "part" : "parts"}</p>` : nothing}
+    ${count ? nothing : html`<p>No catalog parts match. Try another brand, kind or size.</p>`}
+  </div>`;
+}
+
 function searchResults(
   results: readonly CatalogPart[],
   expanded: boolean,
   pick: SearchProps["pick"],
   showAll: SearchProps["showAll"],
 ) {
-  if (!results.length) return html`<p role="status">No catalog parts match. Try another brand, kind or size.</p>`;
   const shown = expanded ? results : results.slice(0, pageSize);
   return html`<ul class="printers-parts-list" role="list" aria-label="Catalog results">
       ${repeat(
