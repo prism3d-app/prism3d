@@ -27,7 +27,7 @@ function decorate(html: string, assets: Assets, args: Parameters<typeof provider
       export * from ${original};
       import { installRuntime as install } from ${original};
       import { provider } from "./${driver}";
-      export const { catalogs, options, allow, useCache } = await provider(...${JSON.stringify(args)});
+      export const { catalogs, options, configure, requests } = await provider(...${JSON.stringify(args)});
       export function installRuntime(document, host) { return install(document, { ...host, ...options }); }
     `,
     );
@@ -52,6 +52,7 @@ function engineRead(path: string, packages: ReadonlyMap<string, string>) {
 }
 
 export async function installEngines(page: Page) {
+  let preferred: "one" | "two" = "one";
   const packages = [fixture(description, "one", 25), fixture(description, "two", 50)];
   const engines = packages.map(({ pin, engine }) => ({ pin, engine, name: `Echo ${pin.distributionId}` }));
   const authority = approve(packages);
@@ -78,7 +79,10 @@ export async function installEngines(page: Page) {
     }
     if (request.isNavigationRequest()) {
       const response = await route.fetch({ maxRedirects: 0 });
-      return route.fulfill({ response, body: decorate(await response.text(), assets, [engines, authority]) });
+      return route.fulfill({
+        response,
+        body: decorate(await response.text(), assets, [engines, authority, preferred]),
+      });
     }
     const read = engineRead(path, packagesByPath);
     if (read) reads.push(read);
@@ -87,12 +91,19 @@ export async function installEngines(page: Page) {
   return {
     reads,
     workers,
-    configure: (setting: "allowed" | "cached", value: boolean) =>
+    preferOnNextLoad(id: "one" | "two") {
+      preferred = id;
+    },
+    takeRequests: () =>
+      page.evaluate(async (path) => {
+        const host: Awaited<ReturnType<typeof provider>> = await import(path);
+        return host.requests.splice(0);
+      }, runtimeWrapper),
+    configure: (setting: "allowed" | "approved" | "cached", value: boolean) =>
       page.evaluate(
         async ({ path, setting, value }) => {
           const host: Awaited<ReturnType<typeof provider>> = await import(path);
-          if (setting === "allowed") host.allow("one", value);
-          else host.useCache(value);
+          host.configure("one", setting, value);
         },
         { path: runtimeWrapper, setting, value },
       ),

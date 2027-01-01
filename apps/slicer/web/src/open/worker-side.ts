@@ -1,4 +1,5 @@
 import { ArchiveError } from "@prism3d/shared/archive";
+import type { ForeignSettings } from "../import/foreign";
 import type { PrintVolume } from "../physical-target/catalog";
 import { type ArrangeProposal, type FillProposal, projectArrangement, projectFill } from "./arrange-projection";
 import type { DocumentSnapshot } from "./editor-document";
@@ -76,6 +77,7 @@ export type Opened =
       readonly credit?: string;
       /** Foreign 3MF generator hint only. Never a distribution or build identity. */
       readonly application?: string;
+      readonly foreign?: ForeignSettings;
       readonly document?: DocumentSnapshot;
     };
 export type FromWorker =

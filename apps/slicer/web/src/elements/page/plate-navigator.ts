@@ -106,9 +106,11 @@ export class PlateNavigator {
   }
 
   #sliceStatus(plate: Plate) {
-    const state = localJobsFor(this.view.model).state(plate.id);
+    const jobs = localJobsFor(this.view.model);
+    const state = jobs.state(plate.id);
     if (state.status === "running") return state.percent === null ? "Loading engine" : `Slicing · ${state.percent}%`;
     if (state.status === "complete") return "Sliced on this device";
+    if (jobs.previous(plate.id)) return "Out of date";
     if (state.status === "refused") return state.reason === "cancelled" ? "Canceled" : "Not sliced";
     return sliceStatus(this.view.server, plate.id);
   }

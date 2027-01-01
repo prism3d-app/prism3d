@@ -57,12 +57,15 @@ export class BrowserSlice {
   status(plate: EditorPlateId) {
     const id = this.#jobs.runningPlate ?? plate;
     const state = this.#jobs.state(id);
-    if (state.status === "idle") return nothing;
+    const prior = this.#jobs.previous(id);
+    if (state.status === "idle" && !prior) return nothing;
     const number = this.model.plates.find((entry) => entry.id === id)?.number;
     if (!number) return nothing;
-    return html`<div class="slicer-page-browser-progress" role="status" aria-live="polite" aria-atomic="true">
+    return html`<div class="slicer-page-browser-progress" role="status" aria-live="polite" aria-atomic="true"
+      data-result=${state.status === "idle" ? "stale" : state.status}>
       <span>${plateLabel(number)}</span>
-      ${this.#message(state)}
+      ${state.status !== "idle" ? this.#message(state) : nothing}
+      ${prior ? html`<span>Out of date · ${prior.distribution.id} ${prior.distribution.release} · ${prior.profiles.process.id}. Slice again.</span>` : nothing}
     </div>`;
   }
 

@@ -40,14 +40,14 @@ async function replace(page: Page, current: Awaited<ReturnType<typeof read>>, en
   expect(await saved.json()).toMatchObject({ profile_scope: current.profile_scope, enabled });
 }
 
-async function enable(page: Page, id: string, enabled: boolean) {
+export async function enable(page: Page, id: string, enabled: boolean) {
   const toggle = engine(page, id);
   await expect(toggle).toBeChecked({ checked: !enabled });
   await toggle.click();
   await expect(toggle).toBeChecked({ checked: enabled });
 }
 
-async function openSlicer(page: Page) {
+export async function openSlicer(page: Page) {
   const nav = page.getByRole("navigation", { name: "Main" });
   await (await workspaceLink(nav, "Slicer")).click();
   await expect(page).toHaveURL("/workspace/slicer");
@@ -142,8 +142,7 @@ async function revisit(page: Page, activity: Activity) {
   expect(activity.workers).toEqual([]);
 }
 
-/** Installed Settings, real personal storage and the mounted plate share one Host session. */
-export async function checkBrowserEngines(page: Page) {
+export async function withBrowserEngines(page: Page, run: (activity: Activity) => Promise<void>) {
   await expectEmptySlicer(page);
   const original = await read(page);
   const others = original.enabled.filter((id) => id !== "one" && id !== "two");
@@ -162,6 +161,17 @@ export async function checkBrowserEngines(page: Page) {
     expect((await read(page)).enabled).toEqual([...others, "one", "two"].sort());
     expect(activity.reads).toEqual([]);
     expect(activity.workers).toEqual([]);
+    await run(activity);
+  } finally {
+    const current = await read(page);
+    expect(current.profile_scope).toBe(original.profile_scope);
+    if (current.revision !== original.revision) await replace(page, current, original.enabled);
+  }
+}
+
+/** Installed Settings, real personal storage and the mounted plate share one Host session. */
+export async function checkBrowserEngines(page: Page) {
+  await withBrowserEngines(page, async (activity) => {
     const same = samePage(page);
     await test.step("list both enabled engines without loading either", () => list(page, activity));
     await test.step("withdraw policy between listing and profile confirmation", () => withdraw(page, activity));
@@ -171,9 +181,5 @@ export async function checkBrowserEngines(page: Page) {
     await test.step("slice with the alternate engine", () => slice(page, activity, "two"));
     await test.step("loss of cached bytes requires an explicit retry", () => loseCache(page, activity));
     same();
-  } finally {
-    const current = await read(page);
-    expect(current.profile_scope).toBe(original.profile_scope);
-    if (current.revision !== original.revision) await replace(page, current, original.enabled);
-  }
+  });
 }

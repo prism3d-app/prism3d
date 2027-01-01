@@ -79,6 +79,7 @@ export class ProcessPanel {
   }
 
   updated() {
+    this.profiles.updated();
     if (this.#state.status === "ready") this.#view.updated();
   }
 

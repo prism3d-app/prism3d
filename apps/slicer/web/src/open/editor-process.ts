@@ -72,7 +72,7 @@ function changeGlobal(state: EditorState, id: string, edit: ProcessEdit) {
   return { after: { ...state, globalProcess }, affected: affected.map(({ id }) => id), projection };
 }
 
-function empty({ process, machine, filaments, local }: BoundOverrides) {
+export function emptyExceptions({ process, machine, filaments, local }: BoundOverrides) {
   return (
     !Object.keys(process).length &&
     !Object.keys(machine).length &&
@@ -108,7 +108,7 @@ function changePlate(state: EditorState, plate: Plate, plan: Plan, id: string, e
   const next = changedProfile(profile, edit);
   if (!next || JSON.stringify(next).length > CONTROL_BYTES) return;
   const settings = new Map(plan.settings);
-  if (empty(next)) settings.delete(id);
+  if (emptyExceptions(next)) settings.delete(id);
   else settings.set(id, next);
   const plates = state.plates.map((item) => (item === plate ? { ...plate, plan: { ...plan, settings } } : item));
   // Explicitly matching Global changes future inheritance, not the current SDK override map.

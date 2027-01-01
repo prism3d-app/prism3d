@@ -31,10 +31,31 @@ recognized file values for comparison, not as editable overrides.
 
 > [!NOTE]
 > This reference explains settings you may find in profiles and files from
-> other slicers. Not all are editable in Prism3D. Opening a 3MF doesn’t
-> automatically translate its settings. If a warning lists a setting you
+> other slicers. Not all are editable in Prism3D. If a warning lists a setting you
 > need, [review the file warnings](help:slicer.open-model#check-the-plates-and-parts)
 > and check the original project in the slicer that created it.
+
+## Review settings from a 3MF
+
+With a compatible browser engine, **Settings from** shows how the selected
+profile will use the file’s settings. Open **Inspect settings and overrides**.
+Exact matches apply when you confirm the profile. **Cancel** leaves the
+plate unchanged. If the file names another available engine, you can review
+that choice instead. Opening the file doesn’t run instructions from it.
+
+- A fixed **0.42 mm** outer wall width stays fixed. A width of **100%**
+  of the nozzle diameter can’t become **100%** of the layer height.
+- Global, plate, part and region settings stay separate. A part with four
+  walls keeps four even if its plate has five and Global has three.
+- If a setting has no equivalent, check the explanation before accepting
+  the profile. The original stays in the source file. A region that can’t
+  be represented prevents slicing with that profile. You can keep editing
+  or review another engine. Slicer doesn’t apply that region to the whole part.
+
+In **Setup → Engine**, choose **Review effective settings** to see where
+the current values came from. The first switch to another engine carries
+matching edits for this plate. Switching back restores that engine’s own
+values, including resets. Other plates and your preferred engine stay unchanged.
 
 ## Switch or save a process
 

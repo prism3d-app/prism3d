@@ -210,9 +210,8 @@ foreign `Application` hint can offer a review, never an automatic switch.
 
 Only unpinned plates get preference suggestions. Choosing from a list does
 not activate an engine: confirmation [validates the staged plan](../../apps/slicer/web/src/settings/switch-profile.ts)
-with the SDK. Keep edits only within one compatible native context. A
-different distribution or build restores its own namespace instead of
-copying raw keys. Never reconstruct a combination from independent profile
+with the SDK. Carry raw edits only within one compatible native context.
+Never reconstruct a combination from independent profile
 names. Slot and process pickers preserve the other profile pins. The result's
 existing SDK recipe retains its selection, including all build and preset
 digests; never resolve old result labels from today's picker.
@@ -223,6 +222,34 @@ Require verified remembered access and scope records by installation path
 and profile. Validate again on application. Neither user nor administrator
 can mutate a shared preset through this personal action. Cross-device sync
 and production package delivery are not implied.
+
+## Foreign settings and exact reopen
+
+The worker sends an [inert projection](../../apps/slicer/web/src/import/foreign.ts)
+only for foreign models. Limit it to 1,024 rows and 64 KiB, excluding
+instructions, paths and credentials. Keep material IDs and paint on the
+original geometry. A directional purge matrix is displayed in source order,
+not interpreted as a tool assignment or copied into personal settings.
+The [editable writer limits](3mf-round-trip.md) still apply.
+
+The [comparison](../../apps/slicer/web/src/settings/translation.ts) uses the
+reviewed file vocabulary and the exact selection’s `fields` and `rules`.
+Do not infer semantics from a brand, Application, matching native key or
+preset label. Require one matching meaning and role, a compatible unit or
+relative basis, and explicit local support. Keep object and volume IDs at
+their original scope. Block an incomplete projection or unrepresentable
+region instead of applying a partial translation. Confirming the choice
+checks the staged overrides against the current grant and actual SDK rules.
+This is not an import path for native instructions.
+
+Seed only a new selection. A previously visited plate or project namespace,
+including an explicit reset to no overrides, wins over translation. An
+editable manifest wins over retained source settings and today’s preference.
+`revalidate` checks only the exact active selection without recording an
+edit. Recheck after changing the saved input or retiring the preference
+watch. A stale result retains only its selection for display, not executable
+output. [Packaged scenarios](../../e2e/slicer-pinned-recovery.ts) verify
+the worker request and Library round trip in Workspace and Workshop.
 
 ## Editing process settings
 

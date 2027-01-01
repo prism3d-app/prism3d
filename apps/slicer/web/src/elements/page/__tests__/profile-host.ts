@@ -20,6 +20,18 @@ export async function offer(process: string, id = "one", filament = "PLA", nozzl
   };
   const engine: EngineDescription = {
     ...description,
+    settings: [
+      { scope: "process", key: "walls", type: "number", min: 1, max: 6, unit: "count" },
+      {
+        scope: "process",
+        key: id === "one" ? "outer" : "external",
+        type: "number",
+        min: 0,
+        max: 1,
+        unit: "mm",
+        default: 0,
+      },
+    ],
     features: ["localSettings"],
     maxInputBytes: 4096,
     selection: {
@@ -42,9 +54,21 @@ export async function offer(process: string, id = "one", filament = "PLA", nozzl
   };
   const row: ProcessCatalog = {
     selection: entry.selection,
-    fields: [{ scope: "process", key: "walls", meaning: "wall-loops", role: "shell", unit: "count", local: true }],
+    fields: [
+      { scope: "process", key: "walls", meaning: "wall-loops", role: "shell", unit: "count", local: true },
+      {
+        scope: "process",
+        key: id === "one" ? "outer" : "external",
+        meaning: "line-width",
+        role: "outer-wall",
+        unit: "mm",
+        automatic: 0,
+        local: true,
+      },
+    ],
     profile: {
       native: entry.native,
+      rules: engine.settings,
       modelId: "bambu-a1",
       materials: [0],
       preferred: process === "Balanced" && filament === "PLA" && id === "one",

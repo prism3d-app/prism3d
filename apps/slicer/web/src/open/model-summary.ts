@@ -1,3 +1,4 @@
+import { foreignSettings } from "../import/foreign";
 import { retainedMetadata } from "./editable-audit";
 import { isNote } from "./notice-kind";
 import type { Model } from "./read-model";
@@ -52,6 +53,7 @@ export function summary(model: Model): Opened {
   // STEP emits warnings before notes. Other readers only report warnings.
   const notes = warnings.filter(isNote).length;
   const saved = model.format === "3mf" && model.project.editable;
+  const foreign = format === "3mf" && !saved && foreignSettings(model.project);
   const application = sourceApplication(model);
   const credit = creditOf(model);
   return {
@@ -62,6 +64,7 @@ export function summary(model: Model): Opened {
     notes,
     ...(credit && { credit }),
     ...(application && { application }),
+    ...(foreign && { foreign }),
     ...(saved && { document: restoredDocument(saved) }),
   };
 }

@@ -1,43 +1,28 @@
 import { html, nothing } from "lit";
-import type { EngineChoices } from "../../availability/preferences";
 import type { EditorPlateId } from "../../open/editor-document";
 import type { OpenModel } from "../../open/open-model";
 import { type Axis, matchesAxis, type Option, sameBuild } from "../../profiles/offers";
 import { type PersonalProfile, personalProfiles, savePersonal } from "../../profiles/personal";
 import { reviewProcess } from "../../settings/process";
-import { switchProfile } from "../../settings/switch-profile";
 import { PartDialog } from "./part-dialog-host";
-import {
-  optionRows,
-  optionTitle,
-  personalRows,
-  profileReview,
-  reasonText,
-  saveError,
-  unavailableEngines,
-} from "./profile-options";
-
-interface Visit {
-  readonly plate: EditorPlateId;
-  readonly choices: Extract<EngineChoices, { status: "ready" }>;
-  readonly current: Option | undefined;
-  readonly options: readonly Option[];
-  readonly pinned: boolean;
-  readonly signal: AbortSignal;
-}
+import { optionRows, optionTitle, personalRows, profileReview, saveError, unavailableEngines } from "./profile-options";
+import { RecipeDialog, type Visit } from "./recipe-dialog";
 
 type Mode = "keep" | "profile" | "restore";
 
 export class ProfileDialog {
   readonly #dialog: PartDialog;
+  readonly #recipe: RecipeDialog;
   #pending: AbortController | undefined;
 
   constructor(
     host: HTMLElement,
     private readonly model: OpenModel,
     private readonly saved: (name: string) => void,
+    verified: (plate: EditorPlateId) => void,
   ) {
     this.#dialog = new PartDialog(host, this.close);
+    this.#recipe = new RecipeDialog(model, this.#dialog, this.close, verified);
     this.#dialog.element.setAttribute("data-profile-picker", "");
   }
 
@@ -47,12 +32,13 @@ export class ProfileDialog {
     this.#dialog.close();
   };
 
-  open(event: Event, context: Omit<Visit, "signal">, axis: Axis | "save" | Option) {
+  open(event: Event | undefined, context: Omit<Visit, "signal">, axis: Axis | "save" | "recheck" | Option) {
     this.close();
     this.#pending = new AbortController();
     const signal = this.#pending.signal;
     const visit = { ...context, signal };
-    if (event.currentTarget instanceof HTMLElement) this.#dialog.opener = event.currentTarget;
+    if (event?.currentTarget instanceof HTMLElement) this.#dialog.opener = event.currentTarget;
+    if (axis === "recheck") return this.#recheck(visit);
     if (typeof axis === "object") return this.#review(visit, axis);
     if (axis === "save") return this.#name(visit);
     if (axis === "process" && visit.current && context.choices.runtime.session?.remembered) {
@@ -63,12 +49,21 @@ export class ProfileDialog {
     } else this.#list(visit, axis, []);
   }
 
+  #recheck(visit: Visit) {
+    const option = visit.current;
+    if (!option || option.reason) return this.close();
+    void this.#recipe.apply(visit, option, { selection: option.offer.selection, mode: "restore", revalidate: true });
+  }
+
   #list(visit: Visit, axis: Axis, entries: readonly PersonalProfile[]) {
     const title = optionTitle(axis);
     const current = visit.current;
     const rows = visit.options.filter(({ offer }) => !current || matchesAxis(axis, current.offer, offer));
     const available = rows.filter((row) => !row.reason);
-    const choose = (row: Option) => this.#review(visit, row);
+    const choose = (row: Option) => {
+      if (axis === "engine" && current === row) return this.#recheck(visit);
+      this.#review(visit, row);
+    };
     this.#dialog.show(
       title,
       html`
@@ -79,6 +74,12 @@ export class ProfileDialog {
         ${axis === "engine" ? unavailableEngines(rows) : nothing}
         ${current ? personalRows(entries, (entry) => this.#review(visit, current, entry)) : nothing}
       </div>
+      ${
+        axis === "engine" && current && !current.reason
+          ? html`<button type="button" class="chip"
+        @click=${() => this.#recipe.effective(visit, current)}>Review effective settings</button>`
+          : nothing
+      }
       ${this.#cancel()}`,
     );
   }
@@ -90,7 +91,8 @@ export class ProfileDialog {
 
   #review(visit: Visit, option: Option, personal?: PersonalProfile) {
     const compatible = !!visit.current && sameBuild(visit.current.offer, option.offer);
-    const edited = compatible && this.#hasEdits(visit);
+    if (!compatible) return this.#recipe.review(visit, option);
+    const edited = this.#hasEdits(visit);
     const title = edited || personal ? "Switch process profile?" : "Check printer profile";
     const apply = (mode: Mode) => void this.#apply(visit, option, mode, personal);
     this.#dialog.show(
@@ -99,24 +101,13 @@ export class ProfileDialog {
       <h2 class="slicer-page-subtitle">${title}</h2>
       ${profileReview(option)}
       ${personal ? html`<strong>${personal.name}</strong>` : nothing}
-      ${this.#explain(compatible, visit.pinned)}
+      <p>Plate and part overrides stay in the project.</p>
       ${edited ? html`<p>Keep Global edits or replace them with the profile’s values?</p>` : nothing}
       <div class="slicer-page-plate-dialog-actions">
-        ${
-          compatible
-            ? this.#switchActions(visit, apply, edited, personal)
-            : html`<button type="button" data-action="primary" @click=${() => apply("restore")}>Use printer profile</button>`
-        }
+        ${this.#switchActions(visit, apply, edited, personal)}
         ${this.#cancel()}
       </div>`,
     );
-  }
-
-  #explain(compatible: boolean, pinned: boolean) {
-    if (compatible) return html`<p>Plate and part overrides stay in the project.</p>`;
-    return pinned
-      ? html`<p>This switches to the selected build’s settings. Your previous values are kept for switching back.</p>`
-      : nothing;
   }
 
   #switchActions(visit: Visit, apply: (mode: Mode) => void, edited: boolean, personal?: PersonalProfile) {
@@ -141,36 +132,12 @@ export class ProfileDialog {
     this.#dialog.show(title, html`<p role="status">${title}…</p>${this.#cancel()}`);
   }
 
-  async #apply(visit: Visit, option: Option, mode: Mode, personal?: PersonalProfile) {
-    const { offer } = option;
-    const { choices, plate, signal, pinned } = visit;
-    this.#waiting("Checking profile");
-    const request = {
-      selection: offer.selection,
+  #apply(visit: Visit, option: Option, mode: Mode, personal?: PersonalProfile) {
+    return this.#recipe.apply(visit, option, {
+      selection: option.offer.selection,
       mode,
-      ...(!pinned && { materials: offer.materials }),
       ...(mode === "profile" && personal && { global: personal.global }),
-    };
-    const answer = await switchProfile(this.model, plate, choices, request, signal).catch(() => undefined);
-    if (signal.aborted) return;
-    if (answer?.status === "changed") return this.close();
-    const reason = answer?.reason ?? "unavailable";
-    this.#failure(visit, option, reason);
-  }
-
-  #failure(visit: Visit, option: Option, reason: string) {
-    this.#dialog.show(
-      "Profile not changed",
-      html`
-      <h2 class="slicer-page-subtitle">Profile not changed</h2>
-      <p role="alert" data-error=${reason}>${reasonText(reason)} Your edits are unchanged.</p>
-      ${
-        reason === "conflict" || reason === "shared-global"
-          ? html`<button type="button" data-action="primary" @click=${() => this.#apply(visit, option, "restore")}>Restore saved settings</button>`
-          : nothing
-      }
-      ${this.#cancel()}`,
-    );
+    });
   }
 
   #name(visit: Visit, name = "", error?: string) {

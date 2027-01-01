@@ -4,12 +4,16 @@ import { joinWorkshop } from "./owner-passkey";
 import { ownerSandbox, restrictToOwner, test } from "./owner-session";
 import { expectLogin, expectUnauthorized, holdsPasskeys, submitWithCode } from "./sign-in";
 import { checkBrowserEngines } from "./slicer-browser-engines";
+import { checkPinnedRecovery } from "./slicer-pinned-recovery";
 
 const path = "/api/slicer/browser-engines";
 const editor = "/workspace/slicer";
 
 test("Workspace loads only explicitly selected browser engines from the installed Slicer", ({ page }) =>
   checkBrowserEngines(page));
+
+test("Workspace restores pinned browser engines and independent edits from an editable Library 3MF", ({ page }) =>
+  checkPinnedRecovery(page));
 
 async function read(page: Page) {
   const response = await page.request.get(path);

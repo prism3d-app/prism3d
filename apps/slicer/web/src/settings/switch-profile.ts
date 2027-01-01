@@ -12,7 +12,10 @@ import type { Overrides } from "../open/plate-input";
 
 type Choices = Extract<EngineChoices, { status: "ready" }>;
 type Access = Extract<Awaited<ReturnType<typeof authorize>>, { status: "ready" }>;
-type Result = { readonly status: "changed" } | { readonly status: "refused"; readonly reason: string };
+type Result =
+  | { readonly status: "changed" }
+  | { readonly status: "validated" }
+  | { readonly status: "refused"; readonly reason: string };
 
 function refused(reason: string) {
   return { status: "refused", reason } as const;
@@ -122,6 +125,7 @@ function invalidRequest(model: OpenModel, plate: EditorPlateId, request: Profile
   if (cancel.aborted) return refused("cancelled");
   if (!request.selection || !model.plans.untilEdited(plate)) return refused("selection");
   if (request.global !== undefined && request.mode !== "profile") return refused("settings");
+  if (request.mode !== "restore" && (request.translated || request.revalidate)) return refused("settings");
   return undefined;
 }
 
@@ -157,10 +161,16 @@ async function commitProfile(
   { target, carry, current }: { readonly target: Access; readonly carry: boolean; readonly current: () => boolean },
 ): Promise<Result> {
   if (!current()) return refused("stale");
-  const staged = model.plans.stageProfile({ ...edit, selection: target.entry.selection, plate, carry });
-  if (typeof staged !== "function") return refused(staged ?? "unavailable");
-  const checked = await validate(target, model, plate, choices, staged.projection, cancel);
+  const { selection, settings } = target.entry;
+  const staged = model.plans.stageProfile({ ...edit, selection, settings, plate, carry });
+  if (typeof staged !== "function" && !(edit.revalidate && staged === "unchanged"))
+    return refused(staged ?? "unavailable");
+  // A recheck inspects the saved pin in place, with no proposed plan or history entry.
+  const projection = staged === "unchanged" ? model.plans.process(plate) : staged.projection;
+  if (!projection) return refused("selection");
+  const checked = await validate(target, model, plate, choices, projection, cancel);
   if (checked.status === "refused") return refused(checked.reason);
   if (!current() || !checked.current()) return refused("stale");
+  if (staged === "unchanged") return { status: "validated" };
   return staged() ? { status: "changed" } : refused("stale");
 }

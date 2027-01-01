@@ -25,11 +25,27 @@ const reasons: Readonly<Record<string, string>> = {
   incompatible: "These edits can’t be kept on the chosen profile.",
   settings: "The profile can’t apply the current settings.",
   "outside-volume": "The plate doesn’t fit this profile’s build volume.",
+  volume: "This build can’t preserve the original region. No flattened copy will be sliced.",
+  localSettings: "This build can’t represent the original part or region overrides.",
+  modifier: "Choose a build that supports the original modifier.",
+  unavailable: "Couldn’t verify this exact build. If you’re offline, reconnect and retry.",
+  selection: "The available build doesn’t match the saved selection.",
+  "source-settings": "The source contains settings that can’t be represented safely.",
   unchanged: "This plate already uses those settings.",
 };
 
 export function reasonText(reason: string) {
   return reasons[reason] ?? "This browser profile is unavailable. Check the selected build and setup.";
+}
+
+export function control(title: string, label: string, open: (event: Event) => void, disabled: boolean) {
+  return html`<div class="slicer-page-hardware-row">
+    <span class="slicer-page-caption">${title}</span>
+    <button type="button" class="chip slicer-page-hardware-open" aria-label=${`${title}: ${label}`}
+      aria-haspopup="dialog" ?disabled=${disabled} @click=${open}>
+      <span>${label}</span><span aria-hidden="true">⌄</span>
+    </button>
+  </div>`;
 }
 
 export function optionTitle(axis: Axis) {
