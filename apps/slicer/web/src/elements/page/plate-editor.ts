@@ -92,6 +92,7 @@ export class PlateEditor {
     this.#unsubscribe = undefined;
     this.#controls?.close();
     this.#controls = undefined;
+    this.#parts?.arrange.clear();
     this.#parts?.close();
     this.#parts = undefined;
     this.#save.close();

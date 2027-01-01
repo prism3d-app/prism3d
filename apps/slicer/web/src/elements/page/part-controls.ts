@@ -72,7 +72,6 @@ export class PartControls {
     this.#dialog.close();
     this.turn.close();
     this.orient.close();
-    this.arrange.clear();
   };
 
   add(plate: Plate | undefined) {
