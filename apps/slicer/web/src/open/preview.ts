@@ -47,6 +47,7 @@ export interface SourceSettings {
   readonly surface: string | null;
   readonly material: string | null;
   readonly process: string | null;
+  readonly bed?: Bed;
 }
 
 function coordinates(value: unknown, length: number) {
@@ -120,11 +121,13 @@ function layer(settings: Settings) {
 export function sourceSettings(model: Model): SourceSettings {
   const settings: Settings = model.format === "3mf" ? model.project.settings : new Map();
   const material = settings.get("filament_type");
+  const bed = model.format === "3mf" ? model.project.bed : undefined;
   return {
     printer: label(settings.get("printer_model")) ?? label(settings.get("printer_settings_id")),
     surface: label(settings.get("curr_bed_type")),
     material: label(Array.isArray(material) ? material[0] : material),
     process: layer(settings),
+    ...(bed && { bed }),
   };
 }
 

@@ -109,12 +109,13 @@ export class OpenModel implements OpenSession {
     const file = await readLibraryModel(source, this.#read.signal);
     if (this.#read.signal.aborted) return;
     if (!sameLibraryAccess(source)) return this.#show({ status: "library-access" });
+    if (file === "too-large") return this.#show({ status: file });
+    if (file === "toolpath-large") return this.#show({ status: file });
     if (typeof file === "string") return this.#show({ status: file });
     this.#shown = { status: "opening" };
     this.#changed();
     if (!this.#read.signal.aborted) this.#start(file, start, kernelBase);
   }
-
   #start(file: Blob, start: () => ModelWorker, kernelBase: string | undefined, resume?: Resume) {
     try {
       const worker = start();
@@ -168,7 +169,6 @@ export class OpenModel implements OpenSession {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
   }
-
   get plates() {
     return this.#document.view(this.#readable()?.plates ?? []);
   }

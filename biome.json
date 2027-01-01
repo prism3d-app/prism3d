@@ -79,6 +79,10 @@
   ],
   "overrides": [
     {
+      "includes": ["apps/slicer/web/src/physical-target/hardware-catalog.json"],
+      "formatter": { "enabled": false }
+    },
+    {
       "includes": ["**/*.config.ts", "e2e/global-setup.ts", "shared/web/dependency-cruiser.mjs"],
       "linter": {
         "rules": {

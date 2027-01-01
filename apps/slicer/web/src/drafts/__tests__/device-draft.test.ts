@@ -259,7 +259,8 @@ test("a draft with a malformed target cannot replace one with no assigned target
   const { access, draft } = await edited();
   const store = new DraftStore(new IDBFactory(), () => start);
   expect(await store.put(access, draft)).toBe("saved");
-  const malformed = { ...savedTarget, nozzleId: 400 };
+  const malformed = { ...savedTarget };
+  Reflect.set(malformed, "nozzleId", 400);
   const document = { ...draft.payload.document, physicalTarget: malformed };
   const invalid = { info: { ...draft.info, stamp: "invalid" }, payload: { ...draft.payload, document } };
   expect(await store.put(access, invalid, draft.info.stamp)).toBe("unavailable");
