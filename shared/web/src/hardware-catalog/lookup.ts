@@ -21,20 +21,13 @@ export interface PartSearch {
 }
 
 function matchesSize(size: CatalogSize, filter: SizeFilter) {
-  switch (filter.kind) {
-    case "diameter":
-      return size.nozzleDiameterMm === filter.mm;
-    case "plate-format":
-      return size.plateFormat === filter.id;
-    case "plate-dimensions":
-      return size.plateDimensions?.widthMm === filter.widthMm && size.plateDimensions.depthMm === filter.depthMm;
-    case "variant":
-      return size.variant === filter.id;
-    default: {
-      const unhandled: never = filter;
-      return unhandled;
-    }
+  if (filter.kind === "diameter") return size.nozzleDiameterMm === filter.mm;
+  if (filter.kind === "plate-format") return size.plateFormat === filter.id;
+  if (filter.kind === "plate-dimensions") {
+    return size.plateDimensions?.widthMm === filter.widthMm && size.plateDimensions.depthMm === filter.depthMm;
   }
+  const variant: Extract<SizeFilter, { kind: "variant" }> = filter;
+  return size.variant === variant.id;
 }
 
 function matches(part: CatalogPart, filter: PartSearch) {

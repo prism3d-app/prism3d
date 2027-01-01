@@ -117,39 +117,37 @@ def plate_dimensions(db: sqlite3.Connection) -> dict[str, PlateDimensions]:
     return formats
 
 
+def nozzle_sizes(base: Size, facts: Facts, group: str) -> list[Size]:
+    options: list[Size] = []
+    for item, value in facts.get(f"{group}.diameter", {}).items():
+        diameter = value.mm()
+        if diameter is None or diameter <= 0:
+            continue
+        size = base.copy()
+        size["nozzleDiameterMm"] = diameter
+        size["material"] = text(facts, f"{group}.material", item)
+        size["flow"] = text(facts, f"{group}.flow", item)
+        options.append(size)
+    return options
+
+
+def variant_sizes(variant: str, facts: Facts, dimensions: dict[str, PlateDimensions]) -> list[Size]:
+    plate_format = text(facts, "format")
+    base = Size(
+        variant=variant or None,
+        name=text(facts, "name") if variant else None,
+        nozzleDiameterMm=None,
+        material=None,
+        flow=None,
+        plateFormat=plate_format,
+        plateDimensions=dimensions.get(plate_format) if plate_format else None,
+    )
+    options = nozzle_sizes(base, facts, "variants") + nozzle_sizes(base, facts, "nozzles")
+    return options or ([base] if variant or plate_format else [])
+
+
 def sizes(variants: dict[str, Facts], dimensions: dict[str, PlateDimensions]) -> list[Size]:
-    result: list[Size] = []
-    for variant, facts in variants.items():
-        name, plate_format = text(facts, "name") if variant else None, text(facts, "format")
-        initial_count = len(result)
-        for group in ("variants", "nozzles"):
-            for item, value in facts.get(f"{group}.diameter", {}).items():
-                diameter = value.mm()
-                if diameter is not None and diameter > 0:
-                    result.append(
-                        Size(
-                            variant=variant or None,
-                            name=name,
-                            nozzleDiameterMm=diameter,
-                            material=text(facts, f"{group}.material", item),
-                            flow=text(facts, f"{group}.flow", item),
-                            plateFormat=plate_format,
-                            plateDimensions=dimensions.get(plate_format) if plate_format else None,
-                        )
-                    )
-        if len(result) == initial_count and (variant or plate_format):
-            result.append(
-                Size(
-                    variant=variant or None,
-                    name=name,
-                    nozzleDiameterMm=None,
-                    material=None,
-                    flow=None,
-                    plateFormat=plate_format,
-                    plateDimensions=dimensions.get(plate_format) if plate_format else None,
-                )
-            )
-    return result
+    return [size for variant, facts in variants.items() for size in variant_sizes(variant, facts, dimensions)]
 
 
 def fit_scope(facts: Facts, field: str) -> list[str]:
@@ -219,24 +217,29 @@ def limits(variants: dict[str, Facts]) -> list[Limit]:
     ]
 
 
+def store_link(variant: str, facts: Facts, item: int) -> StoreLink | None:
+    url = text(facts, "links.url", item)
+    if not url:
+        return None
+    parsed = urlsplit(url)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username is not None:
+        return None
+    return StoreLink(
+        storeId=text(facts, "links.store", item),
+        url=url,
+        variant=variant or None,
+        region=text(facts, "links.region", item),
+        storeVariant=text(facts, "links.variant", item),
+    )
+
+
 def stores(variants: dict[str, Facts]) -> list[StoreLink]:
-    result: list[StoreLink] = []
-    for variant, facts in variants.items():
-        for item in facts.get("links.url", {}):
-            url = text(facts, "links.url", item)
-            if url:
-                parsed = urlsplit(url)
-                if parsed.scheme == "https" and parsed.hostname and parsed.username is None:
-                    result.append(
-                        StoreLink(
-                            storeId=text(facts, "links.store", item),
-                            url=url,
-                            variant=variant or None,
-                            region=text(facts, "links.region", item),
-                            storeVariant=text(facts, "links.variant", item),
-                        )
-                    )
-    return result
+    return [
+        link
+        for variant, facts in variants.items()
+        for item in facts.get("links.url", {})
+        if (link := store_link(variant, facts, item)) is not None
+    ]
 
 
 def project_parts(db: sqlite3.Connection) -> list[Part]:
