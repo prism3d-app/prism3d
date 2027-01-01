@@ -4,6 +4,7 @@ import { writeArchive } from "@prism3d/shared/archive";
 import { readThreeMf } from "@prism3d/shared/three-mf";
 import { bodyId, type Geometry, type Transform, type Vector, type ViewBody } from "@prism3d/shared/viewport";
 import { IDENTITY, place } from "../../../../../../shared/web/src/viewport/geometry";
+import { referenceVolume } from "../../physical-target/reference-volume";
 import { composePlacement } from "../../placement/affine";
 import { estimateTurn, supportExposure } from "../../placement/auto-turn";
 import { plateSpaceEdit, rotation } from "../../placement/transform-selection";
@@ -95,6 +96,47 @@ function solidXml(mesh: Geometry) {
   }
   return `<object id="7" name="Block"><mesh><vertices>${vertices.join("")}</vertices><triangles>${faces.join("")}</triangles></mesh></object>`;
 }
+
+test("the worker arranges a requested occurrence without changing the existing plate projection", async () => {
+  const replies: FromWorker[] = [];
+  const worker = new WorkerSide((reply) => replies.push(reply));
+  await worker.receive({
+    type: "open",
+    name: "Block.3mf",
+    file: await modelArchive(
+      `<resources>${resource}</resources><build>
+      <item objectid="7" transform="1 0 0 0 1 0 0 0 1 40 50 0"/>
+      <item objectid="7" transform="1 0 0 0 1 0 0 0 1 0.5 1 0"/>
+      </build>`,
+      {},
+    ),
+  });
+  await worker.receive({ type: "arrange", id: 1, plate: 1, keys: ["0:1:0"], volume: referenceVolume.volume });
+  expect(replies.at(-1)).toEqual({
+    type: "arrange",
+    id: 1,
+    result: {
+      edits: [{ part: { source: 0, plate: 1, index: 0 }, deltaMm: [-36.5, -49] }],
+      arranged: 1,
+      unplaced: [],
+    },
+  });
+  await worker.receive({ type: "preview", id: 2, plate: 1 });
+  expect(replies.at(-1)).toMatchObject({
+    type: "preview",
+    result: {
+      occurrences: [
+        {
+          bounds: [
+            [40, 50, 0],
+            [41, 51, 0],
+          ],
+        },
+        {},
+      ],
+    },
+  });
+});
 
 test("orient beats Reduce supports for a dented octahedron through the real worker", async () => {
   const mesh = bake(dentedOctahedron(30, 0.55), rotation([8, 0, 0]));
