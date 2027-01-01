@@ -41,8 +41,17 @@ test("Your sign-in is private, separate from the Admin's People roster", async (
   const other = page.getByRole("article", { name: "Grace" });
   await expect(other).toBeVisible();
   await expect(page.getByRole("heading", { name: "Linked accounts" })).toHaveCount(0);
-  await page.getByRole("link", { name: "Your sign-in", exact: true }).click();
   const self = page.getByRole("article", { name: "Ada" });
+  const signIn = self.getByRole("link", { name: "Your sign-in", exact: true });
+  const remove = self.getByRole("button", { name: "Remove", exact: true });
+  const textCenter = (node: Element) => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const box = range.getBoundingClientRect();
+    return box.top + box.height / 2;
+  };
+  expect(Math.abs((await signIn.evaluate(textCenter)) - (await remove.evaluate(textCenter)))).toBeLessThan(2);
+  await signIn.click();
   const linked = self.getByRole("list", { name: "Linked accounts" });
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });

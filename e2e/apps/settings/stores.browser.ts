@@ -75,7 +75,9 @@ test("failed create preserves the draft and Retry reuses the original submission
   });
   await page.setViewportSize({ width: 390, height: 844 });
   const unexpected = await openSettings(page, "admin");
-  await page.getByRole("link", { name: "Manage stores" }).press("Enter");
+  const manage = page.getByRole("link", { name: "Manage stores" });
+  expect((await manage.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await manage.press("Enter");
   const directory = page.getByRole("region", { name: "Stores" });
   await directory.getByRole("button", { name: "Add store" }).press("Enter");
   const editor = page.getByRole("region", { name: "Add store" });

@@ -37,7 +37,7 @@ export function storesEntry(context: SectionContext) {
     admin ? "Admin" : "Workshop",
     html`
     <p class="quiet">${description(context)}</p>
-    <div>${storeLink(context, storeList, admin ? "Manage stores" : "View stores")}</div>`,
+    ${storeLink(context, storeList, admin ? "Manage stores" : "View stores")}`,
     true,
   );
 }

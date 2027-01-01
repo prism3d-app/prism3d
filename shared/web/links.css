@@ -46,6 +46,7 @@ a:is(:hover, :focus) .link,
 .gate-card > a:not(.continue) {
   width: fit-content;
   max-width: 100%;
+  align-content: center;
 }
 
 .link-row,
@@ -60,6 +61,5 @@ a:is(:hover, :focus) .link,
   :where(:not(p, span)) > button.link {
     min-height: 2.75rem;
     min-width: 2.75rem;
-    align-content: center;
   }
 }
