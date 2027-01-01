@@ -2,8 +2,8 @@ import type { Camera, CameraChoices, CameraConfig, Rotation } from "./camera";
 import type { Details, NozzleInfo } from "./details";
 import { needsPerson, type PrinterError } from "./errors";
 import type { FleetPrinter } from "./fleet-printer";
+import type { Drawing, PrinterModel } from "./machine";
 import { materialName } from "./material";
-import type { Drawing, PrinterModel } from "./printer-model";
 
 export type { Drawing, PrinterModel };
 

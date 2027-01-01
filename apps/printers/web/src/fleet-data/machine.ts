@@ -1,6 +1,18 @@
 import { hardwareCatalog } from "@prism3d/shared/hardware-catalog";
 import { html, type SVGTemplateResult, svg } from "lit";
-import type { Drawing, PrinterModel } from "./printers";
+
+export type Drawing = "toolchanger" | "single" | "enclosed" | "open-frame" | "open-toolchanger";
+
+export type PrinterModel = {
+  id: string;
+  name: string;
+  /** The name in the model list, where it is listed under its brand. */
+  title?: string;
+  brand?: string | null;
+  description: string;
+  protocol: string;
+  drawing: Drawing;
+};
 
 /** Where a saved printer's model id differs from the hardware catalog's. */
 const catalogIds: Record<string, string> = {

@@ -50,81 +50,54 @@ pub const OTHER: &str = "other-moonraker";
 const PRUSA: &str = "Prusa";
 const BAMBU_LAB: &str = "Bambu Lab";
 
-/// What Prism3D knows of a model beyond the catalog: how it controls and draws it.
-struct Known {
-    id: &'static str,
-    /// The catalog's id, where a saved printer's differs.
-    catalog: Option<&'static str>,
-    name: Option<&'static str>,
-    drawing: Option<&'static str>,
-    door_sensor: bool,
-    chamber_limit: Option<u16>,
-}
+// What Prism3D knows of a model beyond the catalog: how it controls and draws it.
 
-const fn known(id: &'static str) -> Known {
-    Known {
-        id,
-        catalog: None,
-        name: None,
-        drawing: None,
-        door_sensor: false,
-        chamber_limit: None,
-    }
-}
-
-const fn alias(id: &'static str, catalog: &'static str, name: &'static str) -> Known {
-    Known {
-        catalog: Some(catalog),
-        name: Some(name),
-        ..known(id)
-    }
-}
-
-const fn drawn(id: &'static str, drawing: &'static str) -> Known {
-    Known {
-        drawing: Some(drawing),
-        ..known(id)
-    }
-}
-
-const fn door(id: &'static str, drawing: &'static str, chamber_limit: Option<u16>) -> Known {
-    Known {
-        door_sensor: true,
-        chamber_limit,
-        ..drawn(id, drawing)
-    }
-}
-
-const KNOWN: &[Known] = &[
-    alias(
+/// A saved printer's model id and name, where they differ from the catalog's id.
+const ALIASES: &[(&str, &str, &str)] = &[
+    (
         "prusa-core-one",
         "prusa-core-one-plus-gen2",
         "Prusa CORE One",
     ),
-    alias(
+    (
         "prusa-core-one-l",
         "prusa-core-one-l-plus",
         "Prusa CORE One L",
     ),
-    alias("prusa-xl", "prusa-xl-plus", "Prusa XL"),
-    drawn("prusa-mk4", "open-frame"),
-    drawn("prusa-mini-plus", "open-frame"),
-    Known {
-        catalog: Some("bambu-x1-carbon"),
-        ..door("bambu-x1c", "enclosed", None)
-    },
-    door("bambu-x1", "enclosed", None),
-    door("bambu-x1e", "enclosed", Some(60)),
-    drawn("bambu-p1s", "enclosed"),
-    drawn("bambu-p1p", "open-frame"),
-    door("bambu-p2s", "enclosed", None),
-    drawn("bambu-a1", "open-frame"),
-    drawn("bambu-a1-mini", "open-frame"),
-    door("bambu-h2d", "enclosed", Some(65)),
-    door("bambu-h2d-pro", "enclosed", Some(65)),
-    door("bambu-h2s", "enclosed", Some(65)),
-    door("bambu-h2c", "toolchanger", Some(65)),
-    door("bambu-h3c", "toolchanger", Some(65)),
+    ("prusa-xl", "prusa-xl-plus", "Prusa XL"),
+    ("bambu-x1c", "bambu-x1-carbon", "Bambu Lab X1 Carbon"),
+];
+
+/// Drawings for models whose facts in the catalog do not settle one.
+const DRAWINGS: &[(&str, &str)] = &[
+    ("prusa-mk4", "open-frame"),
+    ("prusa-mini-plus", "open-frame"),
+    ("bambu-x1c", "enclosed"),
+    ("bambu-x1", "enclosed"),
+    ("bambu-x1e", "enclosed"),
+    ("bambu-p1s", "enclosed"),
+    ("bambu-p1p", "open-frame"),
+    ("bambu-p2s", "enclosed"),
+    ("bambu-a1", "open-frame"),
+    ("bambu-a1-mini", "open-frame"),
+    ("bambu-h2d", "enclosed"),
+    ("bambu-h2d-pro", "enclosed"),
+    ("bambu-h2s", "enclosed"),
+    ("bambu-h2c", "toolchanger"),
+    ("bambu-h3c", "toolchanger"),
+];
+
+/// The printers with a door sensor, and the chamber limit of each that heats its chamber.
+const DOOR_SENSORS: &[(&str, Option<u16>)] = &[
+    ("bambu-x1c", None),
+    ("bambu-x1", None),
+    ("bambu-x1e", Some(60)),
+    ("bambu-p2s", None),
+    ("bambu-h2d", Some(65)),
+    ("bambu-h2d-pro", Some(65)),
+    ("bambu-h2s", Some(65)),
+    ("bambu-h2c", Some(65)),
+    ("bambu-h3c", Some(65)),
 ];
 
 #[derive(Deserialize)]
@@ -238,23 +211,28 @@ impl Volume {
 }
 
 fn model(entry: &Entry, protocol: Protocol) -> Model {
-    let known_as = KNOWN
-        .iter()
-        .find(|known| known.catalog.unwrap_or(known.id) == entry.id);
+    let alias = ALIASES.iter().find(|(_, catalog, _)| *catalog == entry.id);
+    let id: &'static str = match alias {
+        Some((id, ..)) => id,
+        None => entry.id.clone().leak(),
+    };
+    let door = DOOR_SENSORS.iter().find(|(known, _)| *known == id);
     Model {
-        id: known_as.map_or_else(|| &*entry.id.clone().leak(), |known| known.id),
-        name: known_as
-            .and_then(|known| known.name)
-            .unwrap_or_else(|| entry.full_name().leak()),
+        id,
+        name: match alias {
+            Some((.., name)) => name,
+            None => entry.full_name().leak(),
+        },
         title: entry.name.clone().leak(),
         brand: Some(entry.brand_name().to_owned().leak()),
         description: entry.description().leak(),
         protocol,
-        drawing: known_as
-            .and_then(|known| known.drawing)
-            .unwrap_or_else(|| entry.drawing()),
-        door_sensor: known_as.is_some_and(|known| known.door_sensor),
-        chamber_limit: known_as.and_then(|known| known.chamber_limit),
+        drawing: DRAWINGS
+            .iter()
+            .find(|(known, _)| *known == id)
+            .map_or_else(|| entry.drawing(), |(_, drawing)| drawing),
+        door_sensor: door.is_some(),
+        chamber_limit: door.and_then(|(_, limit)| *limit),
     }
 }
 
@@ -321,12 +299,11 @@ mod tests {
             find("bambu-x1c").expect("saved id").name,
             "Bambu Lab X1 Carbon"
         );
-        for known in KNOWN {
-            assert!(
-                find(known.id).is_some(),
-                "{} is not in the catalog",
-                known.id
-            );
+        let aliased = ALIASES.iter().map(|(id, ..)| id);
+        let drawn = DRAWINGS.iter().map(|(id, _)| id);
+        let doors = DOOR_SENSORS.iter().map(|(id, _)| id);
+        for id in aliased.chain(drawn).chain(doors) {
+            assert!(find(id).is_some(), "{id} is not in the catalog");
         }
     }
 
