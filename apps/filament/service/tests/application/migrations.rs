@@ -219,13 +219,12 @@ async fn the_inventory_baseline_creates_one_history_without_registering_peer_tab
     let pool = &inventory.pool;
     pool.migrate().await.unwrap();
     let rows = history(pool).await;
-    assert_eq!(rows.len(), 6);
-    assert_eq!((rows[0].0, rows[0].2), (1, true));
-    assert_eq!((rows[1].0, rows[1].2), (2, true));
-    assert_eq!((rows[2].0, rows[2].2), (3, true));
-    assert_eq!((rows[3].0, rows[3].2), (4, true));
-    assert_eq!((rows[4].0, rows[4].2), (5, true));
-    assert_eq!((rows[5].0, rows[5].2), (6, true));
+    assert_eq!(
+        rows.iter()
+            .map(|(version, _, success)| (*version, *success))
+            .collect::<Vec<_>>(),
+        [1, 2, 3, 4, 5, 6, 7].map(|version| (version, true))
+    );
     for name in [
         "assisted_channel_temperatures",
         "dryer_completion_streams",
