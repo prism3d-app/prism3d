@@ -63,8 +63,7 @@ export async function checkMaintenance(page: Page, role: "user" | "admin", phone
     route.fulfill({ json: { default_group: "due", profile_scope: access.profile } }),
   );
   await page.goto("/printers/maintenance");
-  const region = (name: string) => page.getByRole("region", { name, exact: true });
-  const recent = region("Recent work");
+  const recent = page.getByRole("region", { name: "Recent work" });
   const own = recent.getByRole("article", { name: entry.work });
   const theirs = recent.getByRole("article", { name: other.work });
   const correct = await secondary(own, "Correct", phone);
@@ -75,24 +74,29 @@ export async function checkMaintenance(page: Page, role: "user" | "admin", phone
   // Map the shared secondary action's interactive states once per publication.
   if (role === "user" && !phone) await checkControls(page, tag, { secondary: correct });
 
-  for (const grouped of [false, true]) {
-    if (grouped) await page.getByRole("button", { name: "Printer", exact: true }).click();
-    const due = region(grouped ? atlas.name : "Due").getByRole("article", { name: calendarTask.work });
-    const next = region(grouped ? atlas.name : "Coming up").getByRole("article", { name: upcoming.work });
-    await secondary(due, "Mark done", phone);
-    const mark = await secondary(next, "Mark done", phone);
-    const edit = next.getByRole("button", { name: `Edit task: ${upcoming.work}` });
-    await expect(edit).toHaveCount(role === "admin" ? 1 : 0);
-    const maker = next.getByRole("link", { name: "Example’s page" });
-    await checkTextLink(tag, maker);
-    if (!grouped) {
-      const printer = next.getByRole("link", { name: atlas.name });
-      await checkTextLink(tag, printer);
-      await printer.press("Tab");
-      await expect(maker).toBeFocused();
-    }
-    await tabToAction(maker, mark);
+  await checkTasks(page, "due", role, phone);
+  await page.getByRole("button", { name: "Printer", exact: true }).click();
+  await checkTasks(page, "printer", role, phone);
+}
+
+async function checkTasks(page: Page, group: "due" | "printer", role: "user" | "admin", phone: boolean) {
+  const region = (name: string) =>
+    page.getByRole("region", { name: group === "printer" ? atlas.name : name, exact: true });
+  const due = region("Due").getByRole("article", { name: calendarTask.work });
+  const next = region("Coming up").getByRole("article", { name: upcoming.work });
+  await secondary(due, "Mark done", phone);
+  const mark = await secondary(next, "Mark done", phone);
+  const edit = next.getByRole("button", { name: `Edit task: ${upcoming.work}` });
+  await expect(edit).toHaveCount(role === "admin" ? 1 : 0);
+  const maker = next.getByRole("link", { name: "Example’s page" });
+  await checkTextLink(tag, maker);
+  if (group === "due") {
+    const printer = next.getByRole("link", { name: atlas.name });
+    await checkTextLink(tag, printer);
+    await printer.press("Tab");
+    await expect(maker).toBeFocused();
   }
+  await tabToAction(maker, mark);
 }
 
 async function tabToAction(link: Locator, button: Locator) {
