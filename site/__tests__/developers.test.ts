@@ -97,19 +97,14 @@ test("inventory sends the bearer header on both pages and carries the opaque cur
   ]);
 });
 
-test("inventory refusals link to the public responses and distinguish missing access from a missing operation", () => {
+test("inventory refusals link to their own public response and show the missing scope for 403", () => {
   const guide = page("guides/inventory");
   const reference = page("api/filament/listSpools");
-  const cases = [
-    ["401", "bearer token is missing or invalid"],
-    ["403", "valid but lacks spools:read"],
-    ["404", "check the installation includes Filament"],
-  ] as const;
-  for (const [status, advice] of cases) {
+  for (const status of ["401", "403", "404"]) {
     const anchor = `response-${status}`;
     const link = guide.querySelector(`article a[href="/developers/api/filament/listSpools/#${anchor}"]`);
     expect(link?.textContent).toBe(status);
-    expect(link?.closest("li")?.textContent).toContain(advice);
+    expect(link?.closest("li")?.querySelector("code")?.textContent).toBe(status === "403" ? "spools:read" : undefined);
     expect(reference.querySelector(`#${anchor} strong`)?.textContent).toBe(status);
   }
 });

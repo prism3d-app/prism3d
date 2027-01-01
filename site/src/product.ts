@@ -8,7 +8,8 @@ export const jobs = [
   {
     id: "print",
     title: "Monitor prints",
-    description: "Watch progress and temperatures for jobs you start from your printer or desktop slicer. Prism3D doesn’t send jobs to printers yet.",
+    description:
+      "Watch progress and temperatures for jobs you start from your printer or desktop slicer. Prism3D doesn’t send jobs to printers yet.",
     available: beta,
     screen: "detail",
   },
@@ -22,14 +23,16 @@ export const jobs = [
   {
     id: "slice",
     title: "Slice in the browser",
-    description: "Edit plates and preview supported toolpaths in Slicer. To generate a sliced file, your server needs a verified slicing engine and a qualified profile; no engine is bundled. Slicing doesn’t start a print.",
+    description:
+      "Edit plates and preview supported toolpaths in Slicer. To generate a sliced file, your server needs a verified slicing engine and a qualified profile; no engine is bundled. Slicing doesn’t start a print.",
     available: false,
     screen: null,
   },
   {
     id: "model",
     title: "Model in standalone Workspace",
-    description: "In Workshop builds with CAD editing, sketch and edit designs in your browser and save revisions to Library.",
+    description:
+      "In Workshop builds with CAD editing, sketch and edit designs in your browser and save revisions to Library.",
     available: false,
     screen: null,
   },
@@ -45,14 +48,16 @@ export const apps = [
   {
     id: "printers",
     title: "Printers by Prism3D",
-    description: "Monitor printers and keep temperature history in the full Workshop. There’s no published standalone Printers package yet.",
+    description:
+      "Monitor printers and keep temperature history in the full Workshop. There’s no published standalone Printers package yet.",
     // Standalone packaging (#567) is separate from the workshop's Printers screen.
     available: false,
   },
   {
     id: "projects",
     title: workspaceBrand,
-    description: "Library, CAD and Slicer are part of the full Workshop when Library is enabled. There’s no published standalone Workspace package yet.",
+    description:
+      "Library, CAD and Slicer are part of the full Workshop when Library is enabled. There’s no published standalone Workspace package yet.",
     available: beta && (guides?.has("projects") ?? true),
   },
   {
@@ -63,7 +68,8 @@ export const apps = [
     feature: {
       id: "production",
       title: "Shared print queue",
-      description: "Where Print queue is enabled, you can manage private print uploads. Uploading a file doesn’t queue or dispatch it.",
+      description:
+        "Where Print queue is enabled, you can manage private print uploads. Uploading a file doesn’t queue or dispatch it.",
       available: false,
     },
   },

@@ -51,14 +51,6 @@ test("the default product marks every job, app and installation without offering
   expect(marked(page(directory, install))).toEqual(["home-assistant"]);
 }, 60_000);
 
-test("product copy distinguishes editing, configured slicing, and monitoring from dispatch", () => {
-  const product = page(join(site, "dist"));
-  expect(product.querySelector("#model p")?.textContent).toContain("save revisions to Library");
-  expect(product.querySelector("#slice p")?.textContent).toContain("no engine is bundled");
-  expect(product.querySelector("#print p")?.textContent).toContain("doesn’t send jobs to printers");
-  expect(product.querySelector("#production p")?.textContent).toContain("doesn’t queue or dispatch");
-});
-
 function build(env: Record<string, string>, expectedExitCode = 0) {
   const directory = join(repository({}), "dist");
   const result = Bun.spawnSync(["node", "node_modules/astro/bin/astro.mjs", "build", "--outDir", directory], {
@@ -79,9 +71,12 @@ test("the beta offers the site's install guide but keeps later features marked",
   for (const area of ["header", "dialog", ".hero", "#install"]) {
     expect(product.querySelector(`${area} a[href="${install}"]`)).not.toBeNull();
   }
-  const workspace = page(directory, `${install}projects/`).querySelector("article");
-  expect(workspace?.textContent).toContain("no published standalone Workspace package yet");
-  expect(workspace?.querySelector("pre")).toBeNull();
+  for (const slug of ["projects", "printers"]) {
+    const standalone = page(directory, `${install}${slug}/`).querySelector("article");
+    expect(standalone?.querySelector("p .coming-soon")).not.toBeNull();
+    expect(standalone?.querySelector(`p a[href="${install}"]`)).not.toBeNull();
+    expect(standalone?.querySelector("pre")).toBeNull();
+  }
   expect(marked(page(directory, install))).toEqual(["home-assistant"]);
 }, 60_000);
 

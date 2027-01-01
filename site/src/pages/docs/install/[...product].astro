@@ -21,7 +21,7 @@ const standaloneUnavailable = Astro.params.product === "printers" || Astro.param
          aria-current={Astro.params.product === slug ? "page" : undefined}>{name}</a>
     ))}
   </nav>
-  <p>{description}</p>
+  <p>{!guide && standaloneUnavailable && <ComingSoon />} {description}</p>
   {guide ? (
     <>
       <h2>Choose how to run it</h2>
