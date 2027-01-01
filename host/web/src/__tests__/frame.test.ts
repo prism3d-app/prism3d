@@ -71,8 +71,9 @@ async function signedIn(role: "user" | "admin" | null = "user") {
 }
 
 function theme(scope: ParentNode, label: string) {
-  const options = [...scope.querySelectorAll<HTMLLabelElement>('[role="radiogroup"][aria-label="Theme"] label')];
-  const radio = options.find((option) => option.textContent?.trim() === label)?.querySelector("input");
+  const radio = scope.querySelector<HTMLInputElement>(
+    `[role="radiogroup"][aria-label="Theme"] input[type="radio"][aria-label="${label}"]`,
+  );
   if (!radio) throw new Error(`Missing theme: ${label}`);
   return radio;
 }

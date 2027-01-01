@@ -3,10 +3,11 @@ id: settings.appearance
 title: Change the theme
 ---
 
-Choose **Light**, **Dark** or **System** at the bottom of the sidebar, under **Settings**. Light and Dark keep the same theme throughout the day.
-**System** follows your device when it switches between light and dark.
+Look for three icons at the bottom of the sidebar. If the sidebar shows only icons, choose **Expand sidebar** first. On a phone, open **Menu**. The theme is at the end, and the menu stays open while you try each choice.
 
-If the sidebar shows only icons, select **Expand sidebar** first. On a phone, open the menu: the theme is at the end.
+Choose the sun for **Light** or the moon for **Dark** to keep the same theme throughout the day. Choose the monitor for **System** to follow your device when it switches between light and dark.
+
+Hover over an icon to see its name. With a keyboard, press Tab to reach the selected theme, then use the arrow keys to change it.
 
 ## Why does my phone look different?
 

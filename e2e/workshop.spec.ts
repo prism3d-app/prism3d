@@ -150,12 +150,25 @@ test("the sidebar theme follows the system and the keyboard, then navigation and
   await expect(body).toHaveCSS("background-color", light);
   await expect(main).toHaveCSS("color", "rgb(35, 38, 45)");
   await expect(theme).toHaveCSS("color-scheme", "light");
-  // Figma's Appearance / Theme segments: the chosen segment is filled with the accent.
-  await expect(theme.getByText("Light", { exact: true })).toHaveCSS("background-color", "rgb(46, 52, 64)");
+  await expect(theme).toHaveCSS("background-color", light);
+  await expect(theme).toHaveCSS("border", "1px solid rgb(221, 211, 193)");
+  const lightSegment = lightChoice.locator("xpath=..");
+  const darkSegment = darkChoice.locator("xpath=..");
+  await expect(lightSegment).toHaveCSS("background-color", "rgb(255, 253, 248)");
+  await expect(lightSegment).toHaveCSS("border", "1px solid rgb(138, 129, 114)");
+  await expect(lightSegment.locator("svg")).toHaveCSS("stroke", "rgb(35, 38, 45)");
+  await expect(darkSegment.locator("svg")).toHaveCSS("stroke", "rgb(95, 100, 110)");
   await lightChoice.press("ArrowRight");
   await expect(darkChoice).toBeFocused();
   await expect(darkChoice).toBeChecked();
   await expect(body).toHaveCSS("background-color", dark);
+  await expect(theme).toHaveCSS("background-color", dark);
+  await expect(theme).toHaveCSS("border", "1px solid rgb(61, 69, 82)");
+  await expect(darkSegment).toHaveCSS("background-color", "rgb(39, 45, 55)");
+  await expect(darkSegment).toHaveCSS("border", "1px solid rgb(125, 135, 150)");
+  await expect(darkSegment.locator("svg")).toHaveCSS("stroke", "rgb(236, 238, 241)");
+  await expect(lightSegment.locator("svg")).toHaveCSS("stroke", "rgb(164, 171, 183)");
+  await expect(darkSegment).toHaveCSS("outline-color", "rgb(230, 233, 238)");
 
   const navigation = page.getByRole("navigation", { name: "Main" });
   await (await groupLink(navigation, "Printers", "All printers")).click();
