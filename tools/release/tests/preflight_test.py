@@ -45,6 +45,17 @@ class Configuration(unittest.TestCase):
         preflight.check_settings()
         self.assertCountEqual([call.args[0] for call in self.read.call_args_list], self.data)
 
+    def test_pages_can_also_admit_only_the_main_branch_for_site_corrections(self) -> None:
+        path = f"{preflight.SITE}/deployment-branch-policies?per_page=100"
+        policies = [{"type": "tag", "name": "v*"}, {"type": "branch", "name": "main"}]
+        self.data[path] = {"total_count": 2, "branch_policies": policies}
+        preflight.check_site_protection()
+        for invalid in ({"type": "branch", "name": "*"}, {"type": "tag", "name": "main"}):
+            with self.subTest(policy=invalid):
+                policies[1] = invalid
+                with self.assertRaises(ToolError):
+                    preflight.check_site_protection()
+
     def test_disabled_site_does_not_require_pages_access(self) -> None:
         self.data["actions/variables?per_page=100"] = config(GHCR_PUBLISH="true")
         preflight.check_settings()

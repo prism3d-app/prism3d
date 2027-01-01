@@ -59,8 +59,12 @@ def check_site_protection() -> None:
     ):
         raise ToolError("site-production needs a deployment reviewer")
     policies = metadata(f"{SITE}/deployment-branch-policies?per_page=100")
-    if policies["total_count"] != 1 or [(p["type"], p["name"]) for p in policies["branch_policies"]] != [("tag", "v*")]:
-        raise ToolError("Restrict site-production to v* tags")
+    allowed = sorted((p["type"], p["name"]) for p in policies["branch_policies"])
+    if len(allowed) != policies["total_count"] or allowed not in (
+        [("tag", "v*")],
+        [("branch", "main"), ("tag", "v*")],
+    ):
+        raise ToolError("Restrict site-production to v* tags and, for site-only deployments, main")
 
 
 def check_pages() -> None:

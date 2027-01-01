@@ -64,6 +64,11 @@ test("the default product marks every job, app and installation without offering
   expect(product.querySelector("main a")?.getAttribute("href")).toBe("/docs/help/workshop/");
   expect(product.querySelector("header a[href='/developers/']")).not.toBeNull();
   expect(marked(page(directory, install))).toEqual(["home-assistant"]);
+  for (const slug of ["", "filament/", "projects/", "printers/"]) {
+    const entry = page(directory, `${install}${slug}`).querySelector("article");
+    expect(entry).not.toBeNull();
+    expect(entry?.querySelector("pre, a[href*='/releases/download/']")).toBeNull();
+  }
 }, 60_000);
 
 function build(env: Record<string, string>, expectedExitCode = 0) {
