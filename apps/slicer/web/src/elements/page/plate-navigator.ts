@@ -17,6 +17,11 @@ function label(plate: Plate) {
   return plate.name ? `${plateLabel(plate.number)} · ${plate.name}` : plateLabel(plate.number);
 }
 
+function matchSummary(matches?: readonly Item[]) {
+  if (!matches?.[0]) return nothing;
+  return html`<p class="slicer-page-caption">${partName(matches[0])}${matches.length > 1 ? ` + ${matches.length - 1}` : ""}</p>`;
+}
+
 /** Search through the same bounded worker pages as the list, never fetching inactive geometry. */
 export class PlateNavigator {
   #search: { query: string; matches: Matches; stamp: object; reading: boolean; failed: boolean } | undefined;
@@ -96,8 +101,7 @@ export class PlateNavigator {
     return html`<div class="slicer-page-plate-row" @dragover=${over} @drop=${drop}>
       ${plateRowHeading(plate, active, () => select(plate.id), sliceStatus(server, plate.id))}
       ${controls.menu(plate, plate.number - 1, count, fill)}</div>
-      ${active ? this.view.list(plate, parts, matches?.length ? matches : undefined) : nothing}
-      ${!active && matches?.[0] ? html`<p class="slicer-page-caption">${partName(matches[0])}${matches.length > 1 ? ` + ${matches.length - 1}` : ""}</p>` : nothing}`;
+      ${active ? this.view.list(plate, parts, matches?.length ? matches : undefined) : matchSummary(matches)}`;
   }
 
   render(controls: PlateCommands, parts: PartControls, totals: unknown) {

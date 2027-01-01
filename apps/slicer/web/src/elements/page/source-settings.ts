@@ -45,17 +45,28 @@ export function setup(settings: SourceSettings | undefined, server: ServerSlice 
   </section>`;
 }
 
+function profileDetails(choice: Profile, full: boolean) {
+  const { profiles } = choice.settings;
+  return html`${setting("Process", profiles.process, full)}
+    ${setting("Server profile target", target(choice), full)}
+    ${setting("Filament", profiles.filaments.join(", "), full)}
+    ${full ? setting("Engine build", `${serverName[choice.server]} · ${choice.version}`, true) : nothing}
+    ${full ? setting("Printer profile", profiles.printer, true) : nothing}`;
+}
+
 function summary(choice: Profile | undefined, settings: SourceSettings | undefined, full: boolean) {
-  const profiles = choice?.settings.profiles;
+  const source = !choice || full ? settings : undefined;
   return html`<dl class="slicer-page-profile-summary" ?data-full=${full}>
-    ${profiles ? setting("Process", profiles.process, full) : nothing}
-    ${choice ? setting("Server profile target", target(choice), full) : nothing}
-    ${profiles ? setting("Filament", profiles.filaments.join(", "), full) : nothing}
-    ${full && choice ? setting("Engine build", `${serverName[choice.server]} · ${choice.version}`, full) : nothing}
-    ${full && profiles ? setting("Printer profile", profiles.printer, full) : nothing}
-    ${(!choice || full) && settings?.process ? setting("Process from file", settings.process, full) : nothing}
-    ${(!choice || full) && settings?.material ? setting("Filament from file", settings.material, full) : nothing}
+    ${choice ? profileDetails(choice, full) : nothing}
+    ${source?.process ? setting("Process from file", source.process, full) : nothing}
+    ${source?.material ? setting("Filament from file", source.material, full) : nothing}
   </dl>`;
+}
+
+function selectedParts(selection: PlacementControls["summary"]) {
+  if (!selection) return nothing;
+  const selected = selection.selectionCount === 1 ? selection.selectionTitle : `${selection.selectionCount} parts`;
+  return html`<p class="slicer-page-caption slicer-page-selection">Selected: <bdi>${selected}</bdi></p>`;
 }
 
 const heights: Record<Height, string> = { collapsed: "Collapse", standard: "Standard", full: "Full" };
@@ -69,8 +80,6 @@ export function printSettings(
 ) {
   const full = panels.height === "full";
   const choice = server?.choices.selected;
-  const selected =
-    selection && (selection.selectionCount === 1 ? selection.selectionTitle : `${selection.selectionCount} parts`);
   return html`<section class="slicer-page-print" aria-label="Print settings" ?data-full=${full}>
     ${actions}
     <header class="slicer-page-print-header">
@@ -90,7 +99,7 @@ export function printSettings(
       panels.height === "collapsed"
         ? nothing
         : html`
-      ${selected ? html`<p class="slicer-page-caption slicer-page-selection">Selected: <bdi>${selected}</bdi></p>` : nothing}
+      ${selectedParts(selection)}
       ${summary(choice, settings, full)}
       ${full || !choice ? html`<p class="slicer-page-caption">Only a selected server profile supplies slicing settings. Values from the file are for reference.</p>` : nothing}
     `

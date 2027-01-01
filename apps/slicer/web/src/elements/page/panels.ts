@@ -86,17 +86,27 @@ export function plateKeys(
   event: KeyboardEvent,
   placement?: PlacementControls,
 ) {
-  if (!view || event.isComposing || view.panels.height === "full") return;
-  if (placement && (turnShortcut(page, event) || orientShortcut(page, event) || placement.key(event))) return;
+  if (event.isComposing || view?.panels.height === "full") return;
+  if (placement && placementKey(page, event, placement)) return;
   const panel = panelKey(event);
-  if (panel) {
+  if (view && panel) {
     event.preventDefault();
     view.panels.toggle(panel);
   }
 }
 
+function placementKey(page: HTMLElement, event: KeyboardEvent, placement: PlacementControls) {
+  return turnShortcut(page, event) || orientShortcut(page, event) || placement.key(event);
+}
+
 export function viewportInsets(view: ViewportView | undefined, area: HTMLElement | undefined) {
   if (!view || !area) return;
+  const { left, right, top } = controlInsets(area);
+  if (left !== view.insets.left || right !== view.insets.right || top !== view.insets.top)
+    view.insets = { left, right, top };
+}
+
+function controlInsets(area: HTMLElement) {
   const box = area.getBoundingClientRect();
   const plates = area.querySelector(".slicer-page-panel")?.getBoundingClientRect();
   const left = plates ? Math.max(0, plates.right - box.left) : 0;
@@ -104,8 +114,7 @@ export function viewportInsets(view: ViewportView | undefined, area: HTMLElement
   const right = side ? Math.max(0, box.right - side.left) : 0;
   const switcher = area.querySelector(".slicer-page-switcher")?.getBoundingClientRect();
   const top = switcher ? switcher.bottom - box.top : 0;
-  if (left !== view.insets.left || right !== view.insets.right || top !== view.insets.top)
-    view.insets = { left, right, top };
+  return { left, right, top };
 }
 
 function rightPanel(area: HTMLElement, box: DOMRect) {
