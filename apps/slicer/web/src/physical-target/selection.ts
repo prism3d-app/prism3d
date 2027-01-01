@@ -1,55 +1,38 @@
-import {
-  type CatalogModel,
-  type NozzleDiameterMicrons,
-  type PrinterModelId,
-  physicalTargetCatalog,
-  type SurfaceId,
-} from "./catalog";
+import { type CatalogModel, type CatalogOption, physicalTargetCatalog } from "./catalog";
+import type { ValidationVolume } from "./reference-volume";
 
 export interface PhysicalTargetSelection {
-  readonly modelId: PrinterModelId | null;
-  readonly surfaceId: SurfaceId | null;
-  readonly nozzleDiameterMicrons: NozzleDiameterMicrons | null;
-  readonly nozzleMaterial: string | null;
-  readonly nozzleFlow: string | null;
+  readonly modelId: string;
+  readonly surfaceId: string | null;
+  readonly nozzleId: string | null;
 }
 
-type Nozzle = CatalogModel["nozzles"][number];
-
-type TargetValidation =
-  | {
-      readonly status: "ready";
-      readonly model: CatalogModel;
-      readonly surface: CatalogModel["surfaces"][number];
-      readonly nozzle: Nozzle;
-    }
-  | { readonly status: "unknown" | "unsupported"; readonly field: "model" | "surface" | "nozzle" };
-
-function resolveNozzle(
-  nozzles: readonly Nozzle[],
-  { nozzleDiameterMicrons, nozzleMaterial, nozzleFlow }: PhysicalTargetSelection,
-): Nozzle | "unknown" | "unsupported" {
-  if (nozzleDiameterMicrons === null || nozzleMaterial === null || nozzleFlow === null) {
-    return "unknown";
-  }
-  const nozzle = nozzles.find(
-    ({ diameterMicrons, material, flow }) =>
-      diameterMicrons === nozzleDiameterMicrons && material === nozzleMaterial && flow === nozzleFlow,
-  );
-  return nozzle ?? "unsupported";
+const models = new Map(physicalTargetCatalog.models.map((model) => [model.id, model] as const));
+const volumes = new Map<string, ValidationVolume>();
+for (const { id, name, volume } of physicalTargetCatalog.models) {
+  if (volume) volumes.set(id, { kind: "target", name, volume });
 }
 
-/** Validate a manual selection without replacing missing or incompatible values with defaults. */
-export function validatePhysicalTarget(selection: PhysicalTargetSelection): TargetValidation {
-  const { modelId, surfaceId } = selection;
-  if (modelId === null) return { status: "unknown", field: "model" };
-  const model = physicalTargetCatalog.models.find(({ id }) => id === modelId);
-  if (!model) return { status: "unsupported", field: "model" };
+export function targetModel(modelId: string | undefined): CatalogModel | undefined {
+  return modelId === undefined ? undefined : models.get(modelId);
+}
 
-  if (surfaceId === null) return { status: "unknown", field: "surface" };
-  const surface = model.surfaces.find(({ id }) => id === surfaceId);
-  if (!surface) return { status: "unsupported", field: "surface" };
+export function targetVolume(modelId: string): ValidationVolume | null {
+  return volumes.get(modelId) ?? null;
+}
 
-  const nozzle = resolveNozzle(model.nozzles, selection);
-  return typeof nozzle === "string" ? { status: nozzle, field: "nozzle" } : { status: "ready", model, surface, nozzle };
+export function targetOption<T extends CatalogOption>(
+  options: readonly T[] | undefined,
+  id: string | null | undefined,
+) {
+  return id == null ? undefined : options?.find((entry) => entry.id === id);
+}
+
+/** Carry an explicit choice forward only if the same part is published as a fit. */
+export function selectPrinter(model: CatalogModel, prior: PhysicalTargetSelection | null): PhysicalTargetSelection {
+  return {
+    modelId: model.id,
+    surfaceId: targetOption(model.surfaces, prior?.surfaceId)?.id ?? null,
+    nozzleId: targetOption(model.nozzles, prior?.nozzleId)?.id ?? null,
+  };
 }

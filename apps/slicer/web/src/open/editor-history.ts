@@ -1,32 +1,46 @@
+import type { PhysicalTargetSelection } from "../physical-target/selection";
 import type { EditorPlateId, Plate } from "./editor-document";
 import { newPlate } from "./editor-plates";
 import { samePart } from "./part-placements";
+import { samePhysicalTarget } from "./physical-target";
 
 export interface PlateChange {
-  readonly before: readonly Plate[];
   readonly after: readonly Plate[];
   readonly affected: readonly EditorPlateId[];
 }
 
+export interface EditorState {
+  readonly plates: readonly Plate[];
+  readonly physicalTarget: PhysicalTargetSelection | null;
+}
+
+interface Edit {
+  readonly before: EditorState;
+  readonly after: EditorState;
+  readonly affected: readonly EditorPlateId[];
+}
+
+export const emptyEditorState: EditorState = { plates: [], physicalTarget: null };
 const HISTORY_LIMIT = 100;
 
 /** The opened baseline is independent of bounded Undo and Redo. */
 export class EditorHistory {
-  #original: readonly Plate[] = [];
-  readonly #past: PlateChange[] = [];
-  readonly #future: PlateChange[] = [];
+  #original = emptyEditorState;
+  readonly #past: Edit[] = [];
+  readonly #future: Edit[] = [];
 
   get baseline() {
     return this.#original;
   }
 
-  open(imported: readonly { readonly number: number; readonly name: string | null }[], saved?: readonly Plate[]) {
-    this.#original =
-      saved ??
-      imported.map(({ number, name }, index) => ({
+  open(imported: readonly { readonly number: number; readonly name: string | null }[], saved?: EditorState) {
+    this.#original = saved ?? {
+      physicalTarget: null,
+      plates: imported.map(({ number, name }, index) => ({
         ...newPlate(`plate${index + 1}`, name),
         sourceNumber: number,
-      }));
+      })),
+    };
     return this.#original;
   }
 
@@ -34,7 +48,7 @@ export class EditorHistory {
     return { undo: available && this.#past.length > 0, redo: available && this.#future.length > 0 };
   }
 
-  record(change: PlateChange) {
+  record(change: Edit) {
     this.#future.length = 0;
     this.#past.push(change);
     if (this.#past.length > HISTORY_LIMIT) this.#past.shift();
@@ -45,33 +59,36 @@ export class EditorHistory {
     const change = from.pop();
     if (!change) return;
     to.push(change);
-    return { plates: direction === "undo" ? change.before : change.after, affected: change.affected };
+    return { state: direction === "undo" ? change.before : change.after, affected: change.affected };
   }
 
-  hasChanges(plates: readonly Plate[]) {
+  hasChanges({ plates, physicalTarget }: EditorState) {
+    const original = this.#original;
     return (
-      plates !== this.#original &&
-      (plates.length !== this.#original.length ||
-        plates.some((plate, index) => !matchesOriginal(plate, this.#original[index])))
+      !samePhysicalTarget(physicalTarget, original.physicalTarget) ||
+      (plates !== original.plates &&
+        (plates.length !== original.plates.length ||
+          plates.some((plate, index) => !matchesOriginal(plate, original.plates[index]))))
     );
   }
 
   discard(previous: readonly Plate[]) {
-    const affected = new Set([...previous, ...this.#original].map(({ id }) => id));
+    const affected = new Set([...previous, ...this.#original.plates].map(({ id }) => id));
     // Fresh memberships invalidate pending reads and rendered rows, even on an unchanged plate.
-    this.#original = this.#original.map((plate) => ({ ...plate, membership: structuredClone(plate.membership) }));
+    const plates = this.#original.plates.map((plate) => ({ ...plate, membership: structuredClone(plate.membership) }));
+    this.#original = { ...this.#original, plates };
     this.#clear();
-    return { plates: this.#original, affected };
+    return { state: this.#original, affected };
   }
 
   close() {
-    this.#original = [];
+    this.#original = emptyEditorState;
     this.#clear();
   }
 
-  prepareCheckpoint(plates: readonly Plate[], changed: () => void) {
+  prepareCheckpoint(state: EditorState, changed: () => void) {
     return () => {
-      this.#original = plates;
+      this.#original = state;
       changed();
     };
   }

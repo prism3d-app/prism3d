@@ -93,11 +93,10 @@ function publishTransfer(
   const membership = placements.length ? positioned(updated, placements) : updated.membership;
   if (!membership) return;
   const target = { ...updated, membership };
-  const before = context.plates;
-  const after = before.map((plate) =>
+  const after = context.plates.map((plate) =>
     plate.id === remaining.id ? remaining : plate.id === target.id ? target : plate,
   );
   if (allocated) after.push(target);
-  context.commit({ before, after, affected: [remaining.id, target.id] }, allocated);
+  context.commit({ after, affected: [remaining.id, target.id] }, allocated);
   return target.id;
 }

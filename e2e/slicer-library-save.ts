@@ -76,8 +76,19 @@ export async function checkSlicerLibrarySave(page: Page) {
   await expect(page.getByRole("status").filter({ hasText: /Read only/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Add plate", exact: true })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Save revision", exact: true })).toBeDisabled();
+  const hardware = page.getByRole("region", { name: "Settings" });
+  await expect(hardware.getByRole("button", { name: /^Printer: Choose a printer/ })).toBeDisabled();
   expect((await page.request.delete(other)).ok()).toBe(true);
   await page.getByRole("button", { name: "Try editing", exact: true }).click();
+  await hardware.getByRole("button", { name: /^Printer: Choose a printer/ }).click();
+  const printer = page.getByRole("dialog", { name: "Choose a printer" });
+  await printer.getByRole("searchbox").fill("snapmaker u1");
+  await printer.getByRole("button", { name: /Snapmaker U1/ }).click();
+  await hardware.getByRole("button", { name: "Build plate: Not chosen" }).click();
+  await page
+    .getByRole("dialog", { name: "Build plate" })
+    .getByRole("button", { name: /PEI Steel Plate \(Smooth/ })
+    .click();
   await page.getByRole("button", { name: "Add plate", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Save a new revision?" });
   const openReview = () => page.getByRole("button", { name: "Save revision", exact: true }).click();
@@ -111,6 +122,8 @@ export async function checkSlicerLibrarySave(page: Page) {
   expect(Object.keys(unzipSync(await (await original(second)).body()))).not.toContain("Metadata/plate_1.gcode");
   await page.goto(revisionEditorPath("slicer", { ...selected, revisionId: second }));
   await expect(page.getByRole("button", { name: "Plate 03", exact: true })).toBeVisible();
+  await expect(hardware.getByRole("button", { name: "Printer: Snapmaker U1" })).toBeVisible();
+  await expect(hardware.getByRole("button", { name: /^Build plate: .*Smooth/ })).toBeVisible();
 }
 
 export async function checkSlicerConversion(page: Page) {

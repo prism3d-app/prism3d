@@ -9,6 +9,7 @@ import type { CompletedSlice } from "../../server/results";
 import type { ServerSlice } from "../../server/slice";
 import type { Toolpath } from "../../toolpath/format";
 import { DownloadSliceDialog } from "./download-slice-dialog";
+import { HardwareControls } from "./hardware-controls";
 import { fitPanels, panelOwnsKey, plateKeys } from "./panels";
 import type { PartControls } from "./part-controls";
 import { PlateCommands } from "./plate-commands";
@@ -35,7 +36,7 @@ export class PlateEditor {
   readonly #viewport = new PlateViewport();
   readonly #save: SaveSliceDialog;
   readonly #download: DownloadSliceDialog;
-
+  readonly #hardware: HardwareControls;
   constructor(
     private readonly host: HTMLElement,
     private readonly update: () => void,
@@ -46,6 +47,7 @@ export class PlateEditor {
         this.#plates?.downloadContext.plates.find(({ id }) => id === editorPlate)?.number ?? number,
     );
     this.#download = new DownloadSliceDialog(host, () => this.#plates?.downloadContext);
+    this.#hardware = new HardwareControls(host);
   }
   connect() {
     this.#small = this.host.ownerDocument.defaultView?.matchMedia("(width <= 1024px)");
@@ -98,6 +100,7 @@ export class PlateEditor {
     this.#parts = undefined;
     this.#save.close();
     this.#download.close();
+    this.#hardware.clear();
     this.#source = undefined;
     this.#serverPreview = undefined;
     this.#focus = undefined;
@@ -127,7 +130,6 @@ export class PlateEditor {
     this.#focus = undefined;
     if (focus) this.host.querySelector<HTMLElement>(focus)?.focus();
   }
-
   key(event: KeyboardEvent) {
     if (panelOwnsKey(event, this.#parts?.fill)) return;
     const slice = this.#plates?.server;
@@ -183,7 +185,6 @@ export class PlateEditor {
       view: new ToolpathPreview(path, { details, showPlates: !this.#small?.matches }),
     };
   }
-
   render() {
     const plates = this.#plates;
     const controls = this.#controls;
@@ -204,10 +205,10 @@ export class PlateEditor {
           totals,
           controls,
           parts,
+          this.#hardware,
         )
       : nothing;
   }
-
   actions() {
     const slice = this.#plates?.server;
     const save = slice ? this.#saveAction(slice) : nothing;
@@ -221,7 +222,6 @@ export class PlateEditor {
     }
     return html`${this.#controls?.documentActions() ?? nothing}${save}${slice ? this.#sliceAction(slice) : nothing}`;
   }
-
   #sliceAction(slice: ServerSlice) {
     return startSliceButton(slice, this.#plates, () => {
       this.#focus = "[data-confirm-slice]";

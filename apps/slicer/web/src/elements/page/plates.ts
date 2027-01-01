@@ -5,8 +5,10 @@ import type { OpenModel } from "../../open/open-model";
 import { changedMembership, type PartMembership, samePartRows } from "../../open/part-membership";
 import type { PlatePreview, SourceSettings } from "../../open/preview";
 import type { Item, Notice, Ready } from "../../open/worker-side";
+import { targetVolume } from "../../physical-target/selection";
 import { profileVolume } from "../../server/choices";
 import type { ServerSlice } from "../../server/slice";
+import type { HardwareControls } from "./hardware-controls";
 import { notes } from "./notices";
 import { warningsFor } from "./open-warnings";
 import { type Panel, Panels } from "./panels";
@@ -18,7 +20,6 @@ import { sourceSettings } from "./source-settings";
 import { PlateVolumeFeedback } from "./volume-feedback";
 
 type Plate = OpenModel["plates"][number];
-
 // Keep the selection and dismissals with this browser copy, not with the page or the file name.
 const views = new WeakMap<OpenModel, Plates>();
 
@@ -55,7 +56,6 @@ class Plates {
     this.sync();
     if (ready.notes) void this.#moreNotes();
   }
-
   sync() {
     const plates = this.model.plates;
     this.select(plates.some(({ id }) => id === this.#selected) ? this.#selected : plates[0]?.id);
@@ -120,10 +120,11 @@ class Plates {
 
   syncVolume() {
     const plate = this.#selected;
-    const check = plate && this.model.parts.volume.check(plate, profileVolume(this.server?.choices.selected));
+    const target = this.model.physicalTarget;
+    const input = target ? targetVolume(target.modelId) : profileVolume(this.server?.choices.selected);
+    const check = plate && this.model.parts.volume.check(plate, input);
     this.volume.sync(check, () => this.update?.());
   }
-
   toggle(panel: Panel | "both") {
     if (panel === "both") this.panels.toggleAll();
     else this.panels.toggle(panel);
@@ -175,7 +176,6 @@ class Plates {
     this.#dismissedNotes = true;
     this.update?.();
   };
-
   #toggleButton(panel: Panel) {
     const shown = this.panels.shows(panel);
     return html`<button type="button" class="chip" data-panel=${panel} aria-expanded=${shown}
@@ -198,13 +198,13 @@ class Plates {
       }
     </div>`;
   }
-
   render(
     viewport: TemplateResult,
     download: TemplateResult | typeof nothing,
     totals: TemplateResult | typeof nothing,
     controls: PlateCommands,
     parts: PartControls,
+    hardware: HardwareControls,
   ) {
     const { selected: plate, model } = this;
     const saved = model.library?.saved;
@@ -240,7 +240,7 @@ class Plates {
         </section>`
             : nothing
         }
-        ${this.panels.shows("settings") ? sourceSettings(this.#settings, this.server, `${this.ready.format.toUpperCase()} · ${saved ? "Library revision" : "Local file"}`) : nothing}
+        ${this.panels.shows("settings") ? sourceSettings(this.#settings, this.server, `${this.ready.format.toUpperCase()} · ${saved ? "Library revision" : "Local file"}`, hardware.render(model, controls.readOnly, this.#settings?.bed)) : nothing}
         ${this.#noticePanel(parts.fill.notice(plate) ?? parts.arrange.notice(plate, controls.readOnly))}
         ${serverPanel(this.server, plate, download, plates)}
       </div>

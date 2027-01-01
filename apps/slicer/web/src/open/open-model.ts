@@ -116,7 +116,6 @@ export class OpenModel implements OpenSession {
     this.#changed();
     if (!this.#read.signal.aborted) this.#start(file, start, kernelBase);
   }
-
   #start(file: Blob, start: () => ModelWorker, kernelBase: string | undefined, resume?: Resume) {
     try {
       const worker = start();
@@ -170,10 +169,13 @@ export class OpenModel implements OpenSession {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
   }
-
   get plates() {
     return this.#document.view(this.#readable()?.plates ?? []);
   }
+  get physicalTarget() {
+    return this.#document.physicalTarget;
+  }
+  setPhysicalTarget = this.#document.setPhysicalTarget;
   get editStamp() {
     return this.#document.editStamp;
   }

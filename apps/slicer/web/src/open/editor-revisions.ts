@@ -20,7 +20,7 @@ export class EditorRevisions {
   advance(id: EditorPlateId, before: readonly Plate[], after: readonly Plate[]) {
     const revision = this.slice(id) + 1;
     this.#slice.set(id, revision);
-    if (membershipOf(before, id) !== membershipOf(after, id)) this.#geometry.set(id, revision);
+    if (before !== after && membershipOf(before, id) !== membershipOf(after, id)) this.#geometry.set(id, revision);
   }
 
   clear() {

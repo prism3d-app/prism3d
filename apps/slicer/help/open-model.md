@@ -118,9 +118,27 @@ Select the parts to copy, then choose **Fill the bed…** in the active plate’
 
 Choose **Add copies** to add only the copies shown, or **Cancel** or **Escape** to leave the plate unchanged. One **Undo** removes the whole group. If the search reaches a placement or preview limit, more copies may fit than Slicer found. Fill never adds a second plate. Use **Copy…** or **Duplicate…** instead when you want to choose the number yourself.
 
+## Choose a printer, build plate, and nozzle
+
+Open **Settings** and choose a **Printer**, then a **Build plate** and a
+**Nozzle**. These choices use the bundled [Prism3D hardware catalog](https://github.com/prism3d-app/prism3d-hardware-catalog).
+You don’t need a connected printer, an internet lookup, or a slicing engine.
+A suggested match from the file’s plate size is never chosen automatically.
+Only cataloged parts known to fit appear as choices. Pick **I don’t know**
+if you can’t identify your plate or nozzle.
+
+The setup applies to the open document. Changing printers clears a plate or
+nozzle that the catalog doesn’t confirm fits the new printer. **Undo** restores
+the previous setup; **Reset hardware** clears all three choices. Neither action
+moves any part. Settings supplied by the file and the server profile are shown
+separately: choosing physical hardware does not set or replace a slicing profile.
+
 ## Check build volume before slicing
 
-The status bar names the volume Slicer is checking. **Reference only** means
+The status bar names the volume Slicer is checking. If you chose a printer,
+Slicer checks the published volume when available. A printer with no published
+envelope shows **Printer fit is unknown**. An unassigned plate can use the
+reference: **Reference only** means
 Slicer is using the stock Snapmaker U1 (0.4 mm) envelope from OrcaSlicer, not
 checking a connected printer. Its printable area is 270 × 270 mm: X is
 0.5–270.5 mm, Y is 1–271 mm, and Z is 0–270.05 mm. The plate coordinates start
@@ -180,7 +198,7 @@ Preview supports a limited subset of planar text G-code, not every slicer or pri
 - With the view focused, use the arrow keys to orbit, hold Shift to pan, and use + or − to zoom. **Views** (V) offers standard angles. **Fit** (Z) frames the plate between the open panels; **Reset** (0) also restores the default angle.
 - **Show plates** and **Show settings** open the panels. Use `[` or `]` to toggle one, or Shift+H to hide or show both. A smaller window shows one at a time. Moving the camera briefly fades the panels, without moving the parts.
 
-The grid uses the build area from the file when its location is known. Otherwise it is a reference around the model, not a printer size or a check that the parts fit. Without a selected server profile, **Settings** shows what was read from the file.
+The grid uses the build area from the file when its location is known. Otherwise it is a reference around the model. The grid is not a physical printer assignment and does not show whether the parts fit; check the status bar for that.
 
 If 3D is unavailable or a plate is too large to draw, you can still check its parts, settings and warnings. For a 3D preview, use a current browser with WebGL2 enabled or a smaller model.
 

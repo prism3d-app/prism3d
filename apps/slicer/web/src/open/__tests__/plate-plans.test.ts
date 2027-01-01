@@ -12,6 +12,7 @@ import { type ToWorker, WorkerSide } from "../worker-side";
 
 const a = { distributionId: "alpha", key: "build1-target1-profiles1", slots: 2 };
 const b = { ...a, distributionId: "beta" };
+const manualTarget = { modelId: "catalog:fixture", surfaceId: null, nozzleId: "nozzle:retired" };
 const limits: Limits = {
   tools: 2,
   maxInputBytes: 72,
@@ -403,7 +404,78 @@ test("the last populated plate cannot be removed", async () => {
   }
 });
 
-test("reopening an editable snapshot restores every saved plate and both namespaces, not live history", async () => {
+test("one document target uses the same history as a plate edit even when no engine is selected", async () => {
+  const open = new OpenModel("plates.3mf", await project(), () => new ModelPort());
+  try {
+    expect(await open.opened).toMatchObject({ status: "ready" });
+    expect(open.physicalTarget).toBeNull();
+    expect(open.setPhysicalTarget(null)).toBe(false);
+    expect(open.setPhysicalTarget({ ...manualTarget, modelId: " " })).toBe(false);
+    const supplied = { ...manualTarget };
+    expect(open.setPhysicalTarget(supplied)).toBe(true);
+    expect(open.history.discard).toBe(true);
+    supplied.modelId = "changed-by-caller";
+    expect(open.physicalTarget).toEqual(manualTarget);
+    expect(open.command({ type: "rename-plate", plate: "plate1", name: "Lower" })).toBe(true);
+    expect(open.setPhysicalTarget(null)).toBe(true);
+    expect(open.plans.read("plate1")?.selection).toBeNull();
+    expect(open.plans.read("plate2")?.selection).toBeNull();
+    expect(open.command({ type: "undo" })).toBe(true);
+    expect(open.physicalTarget).toEqual(manualTarget);
+    const stamp = open.editStamp;
+    expect(open.setPhysicalTarget({ ...manualTarget })).toBe(false);
+    expect(open.editStamp).toBe(stamp);
+    expect(open.command({ type: "undo" })).toBe(true);
+    expect(open.plates[0]?.name).toBeNull();
+    expect(open.physicalTarget).toEqual(manualTarget);
+    expect(open.command({ type: "undo" })).toBe(true);
+    expect(open.physicalTarget).toBeNull();
+    expect(open.history.discard).toBe(false);
+    expect(open.command({ type: "redo" })).toBe(true);
+    expect(open.physicalTarget).toEqual(manualTarget);
+    expect(open.command({ type: "redo" })).toBe(true);
+    expect(open.plates[0]?.name).toBe("Lower");
+    expect(open.command({ type: "redo" })).toBe(true);
+    expect(open.physicalTarget).toBeNull();
+  } finally {
+    open.close();
+  }
+});
+
+test("changing hardware expires prepared slices without changing engine plans or placement on either plate", async () => {
+  const open = new OpenModel("plates.3mf", await project(), () => new ModelPort());
+  try {
+    expect(await open.opened).toMatchObject({ status: "ready" });
+    const plates = ["plate1", "plate2"] as const;
+    const before = await Promise.all(
+      plates.map(async (plate) => {
+        const selection = plate === "plate1" ? a : b;
+        const local = plate === "plate1" ? {} : settings.local;
+        const overrides: Overrides = { ...settings, distributionId: selection.distributionId, local };
+        expect(open.plans.select(plate, selection)).toBe(true);
+        expect(open.plans.edit(plate, edits)).toBe(true);
+        expect(open.plans.configure(plate, selection, overrides)).toBe(true);
+        const prepared = await open.plans.prepare(plate, adapter(selection));
+        if (prepared.status !== "ready") throw new Error(prepared.reason);
+        const result = (await open.preview(plate))?.result;
+        if (result?.status !== "ready") throw new Error("Missing placement scene");
+        const geometry = open.parts.placement.geometryRevision(plate);
+        return { plate, prepared, result, geometry, selection, overrides };
+      }),
+    );
+    expect(open.setPhysicalTarget(manualTarget)).toBe(true);
+    for (const { plate, prepared, result, geometry, selection, overrides } of before) {
+      expect(prepared.current()).toBe(false);
+      expect(open.plans.read(plate)).toMatchObject({ selection, edits, overrides });
+      expect(open.parts.placement.geometryRevision(plate)).toBe(geometry);
+      expect((await open.preview(plate))?.result).toEqual(result);
+    }
+  } finally {
+    open.close();
+  }
+});
+
+test("reopening an editable snapshot restores every saved plate, the manual target and both namespaces, not live history", async () => {
   const reader = new ModelReader(new BrowserRuntime({ installed: [] }).openWork);
   const open = reader.open("plates.3mf", await project());
   try {
@@ -422,8 +494,10 @@ test("reopening an editable snapshot restores every saved plate and both namespa
     expect(open.command({ type: "rename-plate", plate: "plate2", name: "Upper" })).toBe(true);
     expect(open.command({ type: "insert-plate", index: 0 })).toBe(true);
     expect(open.command({ type: "reorder-plate", plate: "plate2", index: 0 })).toBe(true);
+    expect(open.setPhysicalTarget(manualTarget)).toBe(true);
     const saved = open.editableSnapshot();
     if (!saved) throw new Error("No editable snapshot");
+    expect(open.setPhysicalTarget(null)).toBe(true);
     expect(open.parts.setPartLock("plate2", [part], false)).toBe(true);
     expect(open.command({ type: "remove-plate", plate: "plate2" })).toBe(true);
     const reopened = reader.reopen(saved);
@@ -436,6 +510,7 @@ test("reopening an editable snapshot restores every saved plate and both namespa
     ]);
     expect(reopened.parts.lockedParts("plate2")).toEqual([part]);
     expect(reopened.parts.lockedParts("plate1")).toEqual([]);
+    expect(reopened.physicalTarget).toEqual(manualTarget);
     expect(reopened.source).toBe(open.source);
     expect(reopened.command({ type: "undo" })).toBe(false);
     expect(reopened.plans.read("plate2")).toEqual({ selection: b, edits, overrides: beta, revision: 0 });
