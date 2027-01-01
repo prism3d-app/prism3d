@@ -11,7 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from tools.packaging import slicer_hardware_catalog as catalog
+from tools.packaging import hardware_catalog as catalog
 
 SCHEMA = """
     CREATE TABLE hardware (id TEXT PRIMARY KEY, kind TEXT, brand_id TEXT, name TEXT, discontinued INTEGER);

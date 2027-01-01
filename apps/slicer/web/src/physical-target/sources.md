@@ -1,6 +1,6 @@
 # Slicer physical target catalog
 
-Slicer bundles [a generated projection](hardware-catalog.json) of the
+Slicer reads the editor view of [the bundled hardware catalog](../../../../../shared/web/src/hardware-catalog/data.json), a generated projection of the
 [Prism3D Hardware Catalog](https://github.com/prism3d-app/prism3d-hardware-catalog).
 It works in either shell without a fleet, server job runner, slicing engine or
 network fetch. Printers still owns equipment identity and readings. This is
@@ -13,11 +13,11 @@ not engine qualification or a new service contract.
 From the repository root, with Python 3.11+ and ORAS available:
 
 ```sh
-python3 -m tools.packaging.slicer_hardware_catalog
-python3 -B -m unittest tools.packaging.tests.slicer_hardware_catalog_test
+python3 -m tools.packaging.hardware_catalog
+python3 -B -m unittest tools.packaging.tests.hardware_catalog_test tools.packaging.tests.hardware_catalog_parts_test
 ```
 
-Only regeneration contacts GHCR. The [generator](../../../../../tools/packaging/slicer_hardware_catalog.py)
+Only regeneration contacts GHCR. The [generator](../../../../../tools/packaging/hardware_catalog.py)
 holds the release pin. It fetches by digest, verifies the raw OCI manifest and
 the `application/vnd.prism3d.hardware-catalog.v1` artifact type, checks both
 layers against their OCI descriptors, and checks the release tag, revision and
