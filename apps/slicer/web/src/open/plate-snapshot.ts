@@ -3,7 +3,7 @@ import type { Transform } from "@prism3d/shared/viewport";
 import { IDENTITY } from "../../../../../shared/web/src/viewport/geometry";
 import { EDITABLE_KEY } from "../import/editable-manifest";
 import type { Project } from "../import/plates";
-import { id, type Volume } from "../import/volumes";
+import { id, type ObjectSettings, type Volume } from "../import/volumes";
 import type { EditorPlateId } from "./editor-document";
 import { emptyMembership } from "./part-membership";
 import type { PartPlacement } from "./part-placements";
@@ -90,9 +90,17 @@ function roleOf(span: Span) {
   return null;
 }
 
-function assignment(kind: Part["kind"], painted: boolean, parent: string | undefined, extruder: string | undefined) {
-  if (kind === "solid") return materialSlot(parent, extruder);
+function assignment(kind: Part["kind"], painted: boolean, parent: ObjectSettings | undefined, span: Span) {
+  const extruder = span.settings.get("extruder");
+  if (kind === "solid") return materialSlot(parent?.settings.get("extruder"), extruder);
   return painted || extruder !== undefined ? "material" : null;
+}
+
+// Source face numbers must still address the original mesh for paint and local settings.
+function sourceLeaf(item: BuildItem, { part, count }: Span) {
+  const source = item.parts[part];
+  if (!source || !count || source.mesh.skippedFaces.length) return;
+  return source;
 }
 
 function volume(
@@ -103,15 +111,14 @@ function volume(
 ): Part | Issue {
   const { item, origin, correction } = occurrence;
   if (!origin) return "layout";
-  const { part, first, count, settings } = span;
-  const source = item.parts[part];
-  if (!source || !count || source.mesh.skippedFaces.length) return "geometry";
+  const { part, first, count } = span;
+  const source = sourceLeaf(item, span);
+  if (!source) return "geometry";
   const kind = roleOf(span);
   if (!kind) return "volume";
   const paint = meshes.paint(source.mesh, project.paint, first, count);
   if (typeof paint === "string") return paint;
-  const parent = project.objects.get(item.id)?.settings.get("extruder");
-  const material = assignment(kind, paint.length > 0, parent, settings.get("extruder"));
+  const material = assignment(kind, paint.length > 0, project.objects.get(item.id), span);
   if (material === "material") return material;
   const mesh = meshes.capture(source.mesh, first, count);
   if (!mesh) return "too-large";
