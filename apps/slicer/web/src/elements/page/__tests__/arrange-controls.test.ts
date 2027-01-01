@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
-import { fireEvent, screen } from "@testing-library/dom";
+import { fireEvent, screen, waitFor } from "@testing-library/dom";
 import { partKey } from "../../../open/part-placements";
 import { referenceVolume } from "../../../physical-target/reference-volume";
+import { targetVolume } from "../../../physical-target/selection";
 import { dialog, mountPartControls, original } from "./part-controls-fixture";
 
 const arrange = () => screen.getByRole("button", { name: "Arrange" });
@@ -23,6 +24,44 @@ test("dispatches one reference-bed arrangement and reports a successful move wit
   expect(model.command({ type: "undo" })).toBe(true);
   draw();
   expect(notice()).toBeNull();
+  expect(model.history.undo).toBe(false);
+});
+
+test("a selected printer uses its catalog volume, not the reference for that same printer", async () => {
+  const { model, worker } = await mountPartControls({ copying: true });
+  expect(model.setPhysicalTarget({ modelId: "snapmaker-u1", nozzleId: null, surfaceId: null })).toBe(true);
+  expect(model.parts.membership("plate1")?.placements).toBeUndefined();
+  arrange().click();
+  const { volume, id } = await worker.arranging.promise;
+  const selected = targetVolume("snapmaker-u1");
+  if (!selected) throw new Error("The selected U1 must have catalog geometry");
+  expect(volume).toBe(selected.volume);
+  worker.finishArrange(id, { arranged: 1, unplaced: [], edits: [{ part: original, deltaMm: [4, 5] }] });
+  await waitFor(() => expect(arrange().getAttribute("aria-busy")).toBe("false"));
+  expect(model.parts.membership("plate1")?.placements?.[0]?.transform[3]).toEqual([4, 5, 0]);
+  expect(screen.getByRole("status").querySelector("[data-arrange-volume='target']")).not.toBeNull();
+});
+
+test("a selected printer without geometry cannot arrange on the reference", async () => {
+  const { model } = await mountPartControls({ copying: true });
+  expect(model.setPhysicalTarget({ modelId: "bambu-p1s", nozzleId: null, surfaceId: null })).toBe(true);
+  arrange().click();
+  const status = screen.getByRole("status");
+  expect(status.querySelector("[data-arrange-error='missing-build-volume']")?.textContent?.trim() ?? "").not.toBe("");
+  expect(status.querySelector("[data-arrange-volume]")).toBeNull();
+  expect(arrange().getAttribute("aria-busy")).toBe("false");
+  expect(model.parts.membership("plate1")?.placements).toBeUndefined();
+});
+
+test("changing hardware invalidates a pending arrangement even if Undo restores the target", async () => {
+  const { worker, model } = await mountPartControls({ copying: true });
+  arrange().click();
+  const { id } = await worker.arranging.promise;
+  expect(model.setPhysicalTarget({ modelId: "bambu-a1-mini", nozzleId: null, surfaceId: null })).toBe(true);
+  expect(model.command({ type: "undo" })).toBe(true);
+  worker.finishArrange(id, { arranged: 1, unplaced: [], edits: [{ part: original, deltaMm: [3, 4] }] });
+  await waitFor(() => expect(arrange().getAttribute("aria-busy")).toBe("false"));
+  expect(model.parts.membership("plate1")?.placements).toBeUndefined();
   expect(model.history.undo).toBe(false);
 });
 

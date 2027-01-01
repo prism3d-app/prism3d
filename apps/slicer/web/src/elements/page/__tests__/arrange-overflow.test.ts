@@ -1,14 +1,18 @@
 import { expect, test } from "bun:test";
 import { fireEvent, screen, within } from "@testing-library/dom";
 import type { ArrangeProposal } from "../../../open/arrange-projection";
+import { targetVolume } from "../../../physical-target/selection";
 import { mountPartControls, original } from "./part-controls-fixture";
 
 const unplaced: ArrangeProposal = { arranged: 0, unplaced: [{ part: original, name: "Bracket" }], edits: [] };
 const packed: ArrangeProposal = { arranged: 1, unplaced: [], edits: [{ part: original, deltaMm: [4, 5] }] };
 const button = (name: string) => screen.getByRole("button", { name });
 
-async function overflow() {
+const a1Mini = { modelId: "bambu-a1-mini", nozzleId: null, surfaceId: null };
+
+async function overflow(setup = false) {
   const fixture = await mountPartControls({ copying: true });
+  if (setup) expect(fixture.model.setPhysicalTarget(a1Mini)).toBe(true);
   button("Arrange").click();
   const { id } = await fixture.worker.arranging.promise;
   fixture.worker.finishArrange(id, unplaced);
@@ -36,6 +40,55 @@ test("only verified destinations appear; moving to an existing plate is a separa
   expect(model.command({ type: "undo" })).toBe(true);
   expect(model.parts.membership("plate1")?.excluded).toEqual([]);
   expect(model.plates).toHaveLength(4);
+});
+
+test("both overflow destinations use the selected volume checked by Arrange", async () => {
+  const { worker, model } = await overflow(true);
+  const selected = targetVolume(a1Mini.modelId);
+  if (!selected) throw new Error("The selected A1 mini must have catalog geometry");
+  worker.answerArrange = ({ volume }) => {
+    expect(volume).toBe(selected.volume);
+    return packed;
+  };
+  button("Choose another plate…").click();
+  const existing = await screen.findByRole("button", { name: "Move to Plate 02" });
+  expect(existing.hasAttribute("disabled")).toBe(false);
+  const dialog = screen.getByRole("dialog");
+  expect(dialog.querySelector("[data-arrange-volume='target']")).not.toBeNull();
+  within(dialog).getByRole("button", { name: "Add plate and move" }).click();
+  expect(model.parts.membership("plate5")?.placements?.[0]?.transform[3]).toEqual([4, 5, 0]);
+});
+
+test("a changed physical target prevents the overflow preview from offering destinations", async () => {
+  const { worker, model, draw } = await overflow(true);
+  worker.answerArrange = () => {
+    expect(model.setPhysicalTarget(null)).toBe(true);
+    return packed;
+  };
+  button("Choose another plate…").click();
+  const back = await screen.findByRole("button", { name: "Back" });
+  expect(screen.queryByRole("button", { name: "Add plate and move" }) === null).toBe(true);
+  back.click();
+  draw();
+  expect(screen.queryByRole("button", { name: "Choose another plate…" })).toBeNull();
+  expect(model.parts.membership("plate1")?.excluded).toEqual([]);
+  expect(model.plates).toHaveLength(4);
+});
+
+test("a checked destination cannot be confirmed after undoing a target switch", async () => {
+  const { worker, model } = await overflow(true);
+  worker.answerArrange = () => packed;
+  button("Choose another plate…").click();
+  const add = await screen.findByRole("button", { name: "Add plate and move" });
+  expect(model.setPhysicalTarget(null)).toBe(true);
+  expect(model.command({ type: "undo" })).toBe(true);
+  add.click();
+  (await screen.findByRole("button", { name: "Back" })).click();
+  expect(model.parts.membership("plate1")?.excluded).toEqual([]);
+  expect(model.plates).toHaveLength(4);
+  button("Choose another plate…").click();
+  (await screen.findByRole("button", { name: "Add plate and move" })).click();
+  expect(model.parts.membership("plate5")?.added).toEqual([original]);
 });
 
 test("canceling overflow creates no plate, and the same arrangement can be used to add one later", async () => {
