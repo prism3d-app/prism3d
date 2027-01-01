@@ -27,7 +27,7 @@ function actionButtons(task: Task, state: ReturnType<typeof taskState>, actions:
     ${
       active(state) && (!entry || state === "due")
         ? html`
-      <button type="button" data-action=${state === "due" ? "secondary" : "text"}
+      <button type="button" data-action="secondary" class="printers-maintenance-row-action"
         ?disabled=${actions.busy} @click=${() => actions.complete(task)}>Mark done</button>`
         : nothing
     }

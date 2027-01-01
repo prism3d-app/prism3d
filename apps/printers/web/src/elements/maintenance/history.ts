@@ -74,7 +74,8 @@ function row(entry: Entry, printer: Printer | undefined, links: Links) {
       ${
         entry.can_correct
           ? html`<div class="printers-maintenance-actions">
-              <button type="button" data-action="text" ?disabled=${links.busy} @click=${() => links.correct(entry)}>Correct</button>
+              <button type="button" data-action="secondary" class="printers-maintenance-row-action"
+                ?disabled=${links.busy} @click=${() => links.correct(entry)}>Correct</button>
             </div>`
           : nothing
       }
