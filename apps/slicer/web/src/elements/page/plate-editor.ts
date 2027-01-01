@@ -9,7 +9,7 @@ import type { CompletedSlice } from "../../server/results";
 import type { ServerSlice } from "../../server/slice";
 import type { Toolpath } from "../../toolpath/format";
 import { DownloadSliceDialog } from "./download-slice-dialog";
-import { fitPanels, plateKeys } from "./panels";
+import { fitPanels, panelOwnsKey, plateKeys } from "./panels";
 import type { PartControls } from "./part-controls";
 import { PlateCommands } from "./plate-commands";
 import { platePartControls } from "./plate-part-controls";
@@ -129,8 +129,7 @@ export class PlateEditor {
   }
 
   key(event: KeyboardEvent) {
-    if (event.target instanceof Element && event.target.closest("dialog[open]")) return;
-    if (this.#parts?.fill.escape(event)) return;
+    if (panelOwnsKey(event, this.#parts?.fill)) return;
     const slice = this.#plates?.server;
     if (!slice?.preview && this.#controls?.key(event)) return;
     if (event.key === "Escape" && slice?.screen.status === "confirm") {

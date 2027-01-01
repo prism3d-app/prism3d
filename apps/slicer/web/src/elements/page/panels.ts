@@ -1,4 +1,5 @@
 import type { ViewportView } from "@prism3d/shared/viewport-view";
+import type { FillControls } from "./fill-controls";
 import type { PlacementControls } from "./placement-controls";
 import { orientShortcut, plainKey, takesKeys, turnShortcut } from "./placement-keys";
 
@@ -40,6 +41,11 @@ export function panelKey(event: KeyboardEvent): Panel | "both" | undefined {
 }
 
 type PanelView = { panels: Panels; toggle(panel: Panel | "both"): void };
+
+export function panelOwnsKey(event: KeyboardEvent, fill?: FillControls) {
+  if (event.target instanceof Element && event.target.closest("dialog[open]")) return true;
+  return fill?.escape(event) === true;
+}
 
 export function plateKeys(
   page: HTMLElement,

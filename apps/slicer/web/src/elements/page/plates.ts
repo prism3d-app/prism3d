@@ -82,7 +82,6 @@ class Plates {
     void this.#moreParts();
     this.update?.();
   };
-
   get preview() {
     return this.#preview;
   }
@@ -210,7 +209,8 @@ class Plates {
     const { selected: plate, model } = this;
     const saved = model.library?.saved;
     const plates = model.plates;
-    const fill = (entry: Plate) => (opener: HTMLElement) => parts.fill.open(entry, opener);
+    const fill = (entry: Plate) =>
+      entry.id === plate?.id ? (opener: HTMLElement) => parts.fill.open(entry, opener) : undefined;
     const status = html`${warningsFor(model, this.ready)?.shortcut()}${plate ? this.volume.status() : nothing}`;
     return html`
       <div class="slicer-page-editor">

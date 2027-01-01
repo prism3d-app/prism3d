@@ -58,6 +58,11 @@ function fillSummary(view: Extract<FillView, { kind: "preview" }>, existing: num
     <p class="slicer-page-caption slicer-page-arrange-line">Dashed outlines show proposed copies. Existing parts stay in place. This is not a fit check for your printer.</p>`;
 }
 
+function panelTitle(view: FillView) {
+  if (view.kind === "notice") return view.title;
+  return view.kind === "preview" && view.draft.limited ? "Search ended early" : "Fill the bed";
+}
+
 export function fillPanel(
   view: FillView,
   plate: { readonly number: number; readonly name: string | null; readonly items: number },
@@ -65,14 +70,8 @@ export function fillPanel(
   close: () => void,
   add: () => void,
 ) {
-  const title =
-    view.kind === "notice"
-      ? view.title
-      : view.kind === "preview" && view.draft.limited
-        ? "Search ended early"
-        : "Fill the bed";
   return html`<section class="slicer-page-arrange-notice" role="region" aria-labelledby="slicer-fill-title">
-    <h2 class="slicer-page-name" id="slicer-fill-title" tabindex="-1">${title}</h2>
+    <h2 class="slicer-page-name" id="slicer-fill-title" tabindex="-1">${panelTitle(view)}</h2>
     <p class="slicer-page-caption slicer-page-arrange-line">${context(plate, selected)}</p>
     ${
       view.kind === "preview"

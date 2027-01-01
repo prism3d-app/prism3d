@@ -22,6 +22,9 @@ function previewNote(preview: PlatePreview | undefined, failed: boolean) {
   return "";
 }
 
+function previewGuides(preview: Extract<PlatePreview, { status: "ready" }>, copy: CopyPreview | undefined) {
+  return copy?.bed ? plateLines(copy.bed, copy.bounds) : plateLines(preview.bed, preview.area);
+}
 /** One placement per visible plate workspace, independent of the retained file session. */
 export class PlateViewport {
   #view: ViewportView | undefined;
@@ -179,8 +182,7 @@ export class PlateViewport {
     }
     const bodies = this.#placedBodies(preview);
     const copy = this.#copy;
-    const guides = copy?.bed ? plateLines(copy.bed, copy.bounds) : plateLines(preview.bed, preview.area);
-    view.bodies = [...bodies, ...(copy?.bodies ?? []), ...guides];
+    view.bodies = [...bodies, ...(copy?.bodies ?? []), ...previewGuides(preview, copy)];
     view.fitBounds = copy ? unionBounds(preview.area, copy.bounds) : preview.area;
     if (changedCopy || (changedScene && !this.#placement?.summary)) this.#fit(view, preview, copy);
   }
