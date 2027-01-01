@@ -72,7 +72,18 @@ function indexed(part: CatalogPart) {
   return [part.name, part.brand, part.kind, partKinds[catalogKind(part)].label, ...sizes].join(" ").toLowerCase();
 }
 
-export function searchParts(input: string, kind?: PartKind) {
+export type CatalogKindFilter = Exclude<PartKind, "extruder" | "other">;
+
+export interface CatalogFilters {
+  readonly kind: CatalogKindFilter | undefined;
+  readonly brand: string | undefined;
+}
+
+export function matchesKind(kind: PartKind, filter: CatalogKindFilter | undefined) {
+  return filter === undefined || filter === (kind === "extruder" ? "toolhead" : kind);
+}
+
+export function searchParts(input: string, { kind, brand }: CatalogFilters, linkedKind?: PartKind) {
   const tokens = input
     .trim()
     .toLowerCase()
@@ -81,7 +92,9 @@ export function searchParts(input: string, kind?: PartKind) {
     .filter(Boolean);
   return catalogParts
     .search({})
-    .filter((part) => kind === undefined || catalogKind(part) === kind)
+    .filter((part) => linkedKind === undefined || catalogKind(part) === linkedKind)
+    .filter((part) => matchesKind(catalogKind(part), kind))
+    .filter((part) => brand === undefined || part.brandId === brand)
     .filter((part) => tokens.every((token) => indexed(part).includes(token)));
 }
 

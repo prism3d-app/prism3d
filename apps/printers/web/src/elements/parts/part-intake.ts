@@ -3,7 +3,8 @@ import { ResourceController, runtimeFor } from "@prism3d/shared/runtime";
 import type { LitElement } from "lit";
 import type { PrinterModel } from "../../fleet-data/printers";
 import { modelsResource } from "../../fleet-data/resources";
-import { searchParts } from "./catalog-facts";
+import { type CatalogFilters, searchParts } from "./catalog-facts";
+import { allCatalogParts, filterChips } from "./catalog-filters";
 import { catalogDraft } from "./catalog-form";
 import { catalogSearch, catalogSelection, chooseWhatToAdd, confirmUnlink } from "./catalog-screens";
 import { customDraft, customPartForm } from "./custom-part-form";
@@ -17,6 +18,7 @@ type Search = {
   readonly part: IndividualPart | undefined;
   readonly query: string;
   readonly expanded: boolean;
+  readonly filters: CatalogFilters;
 };
 
 type Choose = { readonly kind: "choose" };
@@ -88,7 +90,7 @@ export class PartIntake {
   }
 
   private startSearch(part?: IndividualPart) {
-    this.show({ kind: "search", part, query: "", expanded: false }, "[data-catalog-search]");
+    this.show({ kind: "search", part, query: "", expanded: false, filters: allCatalogParts }, "[data-catalog-search]");
   }
 
   private startCustom(from: Choose | Search) {
@@ -112,13 +114,15 @@ export class PartIntake {
   };
 
   private renderSearch(stage: Search) {
+    const change = (change: Partial<Search>) => {
+      this.stage = { ...stage, ...change, expanded: false };
+      this.host.requestUpdate();
+    };
     return catalogSearch({
       ...stage,
-      results: searchParts(stage.query, stage.part?.details.kind),
-      find: (query) => {
-        this.stage = { ...stage, query, expanded: false };
-        this.host.requestUpdate();
-      },
+      results: searchParts(stage.query, stage.filters, stage.part?.details.kind),
+      chips: stage.part ? undefined : filterChips(stage.filters, (filters) => change({ filters })),
+      find: (query) => change({ query }),
       pick: (entry) => this.show({ kind: "select", entry, from: stage }),
       showAll: () => {
         this.stage = { ...stage, expanded: true };

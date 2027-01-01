@@ -55,12 +55,58 @@ test("offline search has a useful no-result state and can recover with brand, ki
     return Response.json([]);
   });
   await search(screen, "unlisted model 99999");
-  expect(await screen.findByText(/No catalog parts match/)).toBe(screen.getByRole("status"));
+  const status = within(await screen.findByRole("status"));
+  expect(status.getByText("0 parts")).not.toBeNull();
+  expect(status.getByText(/No catalog parts match/)).not.toBeNull();
+  expect(screen.getByRole("button", { name: /^It isn’t listed/ })).not.toBeNull();
   const field = screen.getByRole("searchbox");
   expect(node.ownerDocument.activeElement).toBe(field);
   fireEvent.input(field, { target: { value: "e3d unicorn nozzle 0,4" } });
   await screen.findByRole("button", { name: singleName });
   expect(requests).toEqual([partsUrl]);
+});
+
+test("kind and brand work independently and together, and only valid brands survive a kind change", async () => {
+  const { screen } = mountParts(() => Response.json([]));
+  await search(screen, "");
+  const kind = within(screen.getByRole("group", { name: "Kind" }));
+  const brand = within(screen.getByRole("group", { name: "Brand" }));
+  expect(kind.getByRole("button", { name: "All", pressed: true })).not.toBeNull();
+  expect(brand.getByRole("button", { name: "All", pressed: true })).not.toBeNull();
+
+  await click(brand, "Wham Bam");
+  await screen.findByText("3 parts");
+  expect(kind.getByRole("button", { name: "All", pressed: true })).not.toBeNull();
+  await click(kind, "Plate");
+  expect(await brand.findByRole("button", { name: "Wham Bam", pressed: true })).not.toBeNull();
+  await click(kind, "Nozzle");
+  expect(await brand.findByRole("button", { name: "All", pressed: true })).not.toBeNull();
+  expect(brand.queryByRole("button", { name: "Wham Bam" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Flexi Plate/ })).toBeNull();
+  await click(brand, "E3D");
+  const field = screen.getByRole("searchbox");
+  fireEvent.input(field, { target: { value: "ObXidian Unicorn" } });
+  await screen.findByText("1 part");
+  await screen.findByRole("button", { name: singleName });
+  fireEvent.input(field, { target: { value: "Revo CR" } });
+  await screen.findByText("0 parts");
+  expect(brand.getByRole("button", { name: "E3D", pressed: true })).not.toBeNull();
+  expect(screen.getByRole("button", { name: /^It isn’t listed/ })).not.toBeNull();
+});
+
+test("the toolhead or extruder choice includes both stored kinds and survives going back", async () => {
+  const { screen } = mountParts(() => Response.json([]));
+  await search(screen, "");
+  const kind = () => within(screen.getByRole("group", { name: "Kind" }));
+  const brand = () => within(screen.getByRole("group", { name: "Brand" }));
+  await click(kind(), "Toolhead or extruder");
+  expect(await brand().findByRole("button", { name: "Snapmaker" })).not.toBeNull();
+  await click(brand(), "E3D");
+  await click(screen, /Revo Hemera XS/);
+  await click(screen, "Back");
+  expect(kind().getByRole("button", { name: "Toolhead or extruder", pressed: true })).not.toBeNull();
+  expect(brand().getByRole("button", { name: "E3D", pressed: true })).not.toBeNull();
+  await screen.findByRole("button", { name: /Revo Hemera XS/ });
 });
 
 test("a single size is selected without a picker and one purchase creates distinct records", async () => {

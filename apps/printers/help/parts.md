@@ -20,6 +20,9 @@ To stop using a part, choose **Retire it**. You can still open the retired part 
 ## Add parts from the hardware catalog
 
 Open **Parts → Add part → A part from the catalog**. Search by brand, kind, name, or size.
+Use the **Kind** and **Brand** filters with or without search text. The available brands
+follow the selected kind. Pick **All** to clear either filter, or **It isn’t listed** to add
+a custom part, even when nothing matches.
 If the catalog lists several sizes, choose the one you have. A part with one listed size
 already has that size selected. Enter how many you have: each gets its own record and code,
 with the same per-item purchase details. Leave the shelf or bin blank to put them in **Holding**.

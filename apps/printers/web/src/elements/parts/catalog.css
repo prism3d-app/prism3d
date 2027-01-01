@@ -7,3 +7,15 @@ printers-parts .printers-parts-catalog-price {
 printers-parts .printers-parts-catalog-actions {
   margin-block-start: var(--space-16);
 }
+
+printers-parts .printers-parts-catalog-filter {
+  display: grid;
+  gap: var(--space-6);
+  min-inline-size: 0;
+}
+
+printers-parts .printers-parts-catalog-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
