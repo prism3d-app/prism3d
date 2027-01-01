@@ -91,6 +91,16 @@ function switchedGlobal(state: EditorState, edit: ProfileEdit, source: string | 
   return { stored, global, globalProcess };
 }
 
+/** Inspection needs only the destination, never copies of inactive profiles. */
+function destination(plan: Plan, key: string, global: Values): ProcessProjection {
+  const profile = plan.settings.get(key);
+  return {
+    global,
+    plate: profile?.process ?? {},
+    plan: { ...plan, settings: new Map(profile ? [[key, profile]] : []) },
+  };
+}
+
 export function stageProfileEdit(state: EditorState, edit: ProfileEdit) {
   const plate = state.plates.find(({ id }) => id === edit.plate);
   if (!plate) return "selection";
@@ -103,13 +113,8 @@ export function stageProfileEdit(state: EditorState, edit: ProfileEdit) {
   if (typeof values === "string") return values;
   const { stored, global, globalProcess } = values;
   const plates = state.plates.map((item) => (item === plate ? { ...plate, plan } : item));
-  const profile = plan.settings.get(key);
-  const explicit = profile?.process ?? {};
+  const projection = destination(plan, key, global);
+  const explicit = projection.plate;
   const masked = source === key && sameValues({ ...stored, ...explicit }, { ...global, ...explicit });
-  const projection: ProcessProjection = {
-    global,
-    plate: explicit,
-    plan: { ...plan, settings: new Map(profile ? [[key, profile]] : []) },
-  };
   return { after: { ...state, plates, globalProcess }, affected: masked ? [] : [plate.id], projection };
 }

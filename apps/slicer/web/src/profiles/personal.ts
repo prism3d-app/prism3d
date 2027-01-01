@@ -164,6 +164,12 @@ function capture(model: OpenModel, plate: EditorPlateId, name: string) {
   return { base, id: label.toLowerCase(), name: label, global };
 }
 
+function editorAccess(runtime: BrowserRuntime, model: OpenModel, cancel: AbortSignal) {
+  const access = ownerAccess(runtime, cancel);
+  if (!access || !openedInSession(model, access.session) || !runtime.openWork.sessions.includes(model)) return;
+  return access;
+}
+
 export async function savePersonal(
   runtime: BrowserRuntime,
   model: OpenModel,
@@ -171,9 +177,8 @@ export async function savePersonal(
   name: string,
   cancel: AbortSignal,
 ): Promise<Save> {
-  const access = ownerAccess(runtime, cancel);
-  if (!access || !openedInSession(model, access.session) || !runtime.openWork.sessions.includes(model))
-    return refused("stale");
+  const access = editorAccess(runtime, model, cancel);
+  if (!access) return refused("stale");
   const record = capture(model, plate, name);
   if (typeof record === "string") return refused(record);
 
