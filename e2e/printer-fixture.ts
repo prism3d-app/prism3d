@@ -5,7 +5,7 @@ export const snapmakerU1: PrinterModel = {
   id: "snapmaker-u1",
   name: "Snapmaker U1",
   brand: "Snapmaker",
-  description: "Enclosed four-toolhead",
+  description: "270 × 270 × 270 mm · 4 toolheads",
   protocol: "moonraker",
   drawing: "toolchanger",
 };
