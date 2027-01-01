@@ -69,6 +69,20 @@ test("editors share one viewport publication, and other releases omit it", () =>
   expect(publishedElement(printersOnly.manifest, "host", "viewport-view")).toBeUndefined();
 });
 
+test("Printers and Slicer resolve the same catalog, but releases with neither omit it", () => {
+  const module = "@prism3d/shared/hardware-catalog";
+  const path = "/assets/prism3d-hardware-catalog.js";
+  const documents = { ...shared, hardwareCatalog: path };
+  const slicer: PublishedApp = { ...cad, id: "slicer", routes: [] };
+  const editor = { manifest: slicer, base: "/projects/assets/apps/slicer/" };
+  expect(releaseDocument([workshopApp, editor], documents).importMap.imports[module]).toBe(path);
+  expect(releaseDocument([workshopApp], documents).importMap.imports[module]).toBe(path);
+  expect(releaseDocument([editor], documents).importMap.imports[module]).toBe(path);
+  expect(
+    releaseDocument([{ manifest: filament, base: "/filament/assets/" }], documents).importMap.imports[module],
+  ).toBeUndefined();
+});
+
 test("Workshop registers both owners with their own asset surfaces and one set of shared modules", () => {
   const document = releaseDocument(
     [workshopApp, { manifest: filament, base: "/filament/assets/apps/filament/" }],

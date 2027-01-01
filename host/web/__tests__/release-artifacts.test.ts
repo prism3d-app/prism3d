@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { type Document, Window } from "happy-dom";
 import { isHelpIndex } from "../../../shared/web/src/help/publication.ts";
 import { readAppBuild } from "../app-build.ts";
+import { hardwareCatalogAsset } from "../hardware-catalog-publication.ts";
 import type { releaseDocument } from "../release-document.ts";
 import { releaseManifestId } from "../src/release-manifest.ts";
 
@@ -188,6 +189,30 @@ test("standalone Filament shares its inventory entry and omits unrelated apps an
   expect(standalone.entry).toBe(bundle.entry);
 });
 
+test("Workshop publishes one catalog for both apps and each standalone release carries the same catalog", async () => {
+  const module = "@prism3d/shared/hardware-catalog";
+  const [workshop, projects, printers, workspace, filament] = await Promise.all([
+    readDocument("workshop"),
+    readDocument("projects", "/projects/"),
+    readDocument("printers-only"),
+    readDocument("projects-standalone", "/projects/"),
+    readDocument("filament", "/filament/", "standalone.html"),
+  ]);
+  const catalogUrl = `/${hardwareCatalogAsset}`;
+  expect(workshop.importMap.imports[module]).toBe(catalogUrl);
+  expect(projects.importMap.imports[module]).toBe(catalogUrl);
+  expect(printers.importMap.imports[module]).toBe(catalogUrl);
+  expect(workspace.importMap.imports[module]).toBe(`/projects${catalogUrl}`);
+  expect(filament.importMap.imports[module]).toBeUndefined();
+  expect(printers.manifest.apps.some(({ id }) => id === "slicer")).toBe(false);
+
+  const released = readFileSync(resolve(workshop.root, hardwareCatalogAsset));
+  expect(readFileSync(resolve(printers.root, hardwareCatalogAsset))).toEqual(released);
+  expect(readFileSync(resolve(workspace.root, hardwareCatalogAsset))).toEqual(released);
+  expect(existsSync(resolve(projects.root, hardwareCatalogAsset))).toBe(false);
+  expect(existsSync(resolve(filament.root, hardwareCatalogAsset))).toBe(false);
+});
+
 test("bundled Projects uses the same release manifest as the workshop", async () => {
   const projects = await readDocument("projects", "/projects/");
   const workshop = await readDocument("workshop");
@@ -307,6 +332,7 @@ test("standalone Projects publishes Workspace destinations without other worksho
   expect(Object.keys(importMap.imports)).toEqual([
     "lit",
     "@prism3d/shared/runtime",
+    "@prism3d/shared/hardware-catalog",
     "@prism3d/shared/viewport-view",
     "@prism3d/projects/page",
     "@prism3d/projects/library",
@@ -357,6 +383,7 @@ test("the alternate Workshop artifact has no Filament registration or assets", a
   expect(Object.keys(importMap.imports)).toEqual([
     "lit",
     "@prism3d/shared/runtime",
+    "@prism3d/shared/hardware-catalog",
     ...printers.elements.map(({ module }) => module),
     "@prism3d/help/page",
     "@prism3d/help/panel",

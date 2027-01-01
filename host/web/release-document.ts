@@ -27,13 +27,13 @@ function appPublication({ manifest, base }: InstalledApp): ReleaseManifest["apps
   };
 }
 
-export function releaseDocument(apps: readonly InstalledApp[], { lit, runtime, viewport }: SharedModules) {
+export function releaseDocument(apps: readonly InstalledApp[], { viewport, ...shared }: SharedModules) {
   const hasEditor = apps.some(({ manifest }) => manifest.id === "cad" || manifest.id === "slicer");
   const published = hasEditor ? viewport : undefined;
   const manifest: ReleaseManifest = { apps: apps.map(appPublication) };
-  if (!published) return { importMap: { imports: importsFor(apps, { lit, runtime }) }, manifest };
+  if (!published) return { importMap: { imports: importsFor(apps, shared) }, manifest };
   return {
-    importMap: { imports: importsFor(apps, { lit, runtime, viewport: published }) },
+    importMap: { imports: importsFor(apps, { ...shared, viewport: published }) },
     manifest: {
       ...manifest,
       hostElements: [{ tag: "viewport-view", module: viewportModule, stylesheet: published.stylesheet }],

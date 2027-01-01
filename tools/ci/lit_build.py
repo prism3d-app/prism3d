@@ -34,7 +34,7 @@ SPOOL = f"{SPOOL_DIR}/spool.ts"
 STYLE = f"{SPOOL_DIR}/spool.css"
 MANIFEST = f"{FILAMENT}/manifest.json"
 CONFIG = "shared/web/app.config.ts"
-EXTERNAL = 'external: ["lit", ...Object.keys(hostLitPaths), "@prism3d/shared/runtime"]'
+EXTERNAL = 'external: ["lit", ...Object.keys(hostLitPaths), "@prism3d/shared/runtime", hardwareCatalogModule]'
 PROBE = f"{SOURCE}/probe.ts"
 ELEMENT_CHECKS = ("bun", "run", "check:elements")
 APP_BUILD = ("bun", "run", "--cwd", FILAMENT, "build")
@@ -199,13 +199,13 @@ def chunk_gates(spool: str, config: str) -> list[Gate]:
                     CONFIG,
                     config,
                     EXTERNAL,
-                    'external: [...Object.keys(hostLitPaths), "@prism3d/shared/runtime"]',
+                    EXTERNAL.replace('"lit", ', ""),
                 )
             },
         ),
         Gate(
             "bundled copy of the runtime",
-            {CONFIG: edited(CONFIG, config, EXTERNAL, 'external: ["lit", ...Object.keys(hostLitPaths)]')},
+            {CONFIG: edited(CONFIG, config, EXTERNAL, EXTERNAL.replace('"@prism3d/shared/runtime", ', ""))},
         ),
         Gate(
             "unsupported Lit subpath",

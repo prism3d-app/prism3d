@@ -1,7 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, posix, relative, resolve, sep } from "node:path";
 import type { Plugin, ViteDevServer } from "vite";
+import { usesHardwareCatalog } from "../../shared/web/src/import-map.ts";
 import { publicationType } from "./app-build.ts";
+import { hardwareCatalogAsset, hardwareCatalogSource } from "./hardware-catalog-publication.ts";
 import { releaseDocument } from "./release-document.ts";
 import { type AssetSurface, releaseApps, releases } from "./releases.ts";
 import { releaseManifestId } from "./src/release-manifest.ts";
@@ -162,6 +164,7 @@ export function releaseElements(surface: AssetSurface, selection: keyof typeof r
         releaseDocument(apps, {
           lit: fsUrl(sharedEntries.lit),
           runtime: fsUrl(sharedEntries.runtime),
+          ...(releases[selection].some(usesHardwareCatalog) && { hardwareCatalog: fsUrl(hardwareCatalogSource) }),
           ...(hasViewport && { viewport: { ...viewportAssets, script: fsUrl(viewportSource) } }),
         }),
       );
@@ -179,6 +182,15 @@ export function releaseElements(surface: AssetSurface, selection: keyof typeof r
           preserveSignature: "strict",
         }),
       };
+      // All Workshop documents resolve this to the Workshop asset mount, including the editors.
+      if (surface === hostSurface && releases[selection].some(usesHardwareCatalog)) {
+        this.emitFile({
+          type: "chunk",
+          id: hardwareCatalogSource,
+          fileName: hardwareCatalogAsset,
+          preserveSignature: "strict",
+        });
+      }
       if (surface === "/projects/assets/" && hasViewport) {
         this.emitFile({ type: "chunk", id: viewportSource, fileName: viewportScript, preserveSignature: "strict" });
         this.emitFile({ type: "asset", fileName: viewportStylesheet, source: viewportCss() });
@@ -195,6 +207,9 @@ export function releaseElements(surface: AssetSurface, selection: keyof typeof r
         const shared = {
           lit: posix.join(surface, "..", this.getFileName(entries.lit)),
           runtime: posix.join(surface, "..", this.getFileName(entries.runtime)),
+          ...(releases[selection].some(usesHardwareCatalog) && {
+            hardwareCatalog: posix.join(hostSurface, "..", hardwareCatalogAsset),
+          }),
           ...(hasViewport && { viewport: viewportAssets }),
         };
         const select = (installed: readonly string[]) =>
