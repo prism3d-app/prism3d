@@ -13,6 +13,7 @@ const compatibility = z.discriminatedUnion("kind", [
 ]);
 const details = z.object({
   name: z.string(),
+  category: z.nullable(z.string()),
   unit: z.nullable(z.string()),
   part_number: z.nullable(z.string()),
   location: z.nullable(z.string()),
@@ -23,6 +24,7 @@ const details = z.object({
 });
 const item = z.extend(details, { id: z.string(), revision: z.int(), on_hand: count });
 const model = z.object({ id: z.string(), name: z.string() });
+const category = z.object({ id: z.string(), name: z.string() });
 const movement = z.object({
   id: z.string(),
   kind: z.enum(["opening", "receipt", "use", "return", "correction"]),
@@ -33,13 +35,14 @@ const movement = z.object({
   note: z.nullable(z.string()),
 });
 
-export const listSchema = z.object({ items: z.array(item), models: z.array(model) });
+export const listSchema = z.object({ items: z.array(item), models: z.array(model), categories: z.array(category) });
 export const detailSchema = z.object({ item, history: z.array(movement) });
 export const createdSchema = z.object({ id: z.string() });
 
 export type Details = z.infer<typeof details>;
 export type Item = z.infer<typeof item>;
 export type Model = z.infer<typeof model>;
+export type Category = z.infer<typeof category>;
 export type Movement = z.infer<typeof movement>;
 export type StockKind = Exclude<Movement["kind"], "opening">;
 export type Inventory = z.infer<typeof listSchema>;

@@ -101,7 +101,7 @@ export class SupplyEditor {
     this.host.requestUpdate();
   };
 
-  render(view: SupplyFormView, { models }: Inventory, { cancel, reload, write }: EditorActions) {
+  render(view: SupplyFormView, { models, categories }: Inventory, { cancel, reload, write }: EditorActions) {
     const item = "item" in view ? view.item : undefined;
     const title = { stock: "Change count", edit: "Edit item", add: "Add item" }[view.kind];
     const actions = { state: this.form, cancel, reload, input: this.clearError };
@@ -113,14 +113,10 @@ export class SupplyEditor {
             ...this.stockOptions(view.item),
             submit: (form) => this.saveStock(form, view.item, write),
           })
-        : detailsForm(
-            item,
-            { kind: this.fits, models, choose: this.chooseFit },
-            {
-              ...actions,
-              submit: (form) => this.saveDetails(form, view, write),
-            },
-          );
+        : detailsForm(item, { kind: this.fits, models, choose: this.chooseFit }, categories, {
+            ...actions,
+            submit: (form) => this.saveDetails(form, view, write),
+          });
     return html`${heading(title, back)}${body}`;
   }
 }

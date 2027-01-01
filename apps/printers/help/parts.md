@@ -53,6 +53,11 @@ Choose **Supplies**, then **Add item** and enter a name and how many are on hand
 filters, grease, and fasteners. Choose a unit you can count, such as a tube, pack, or kit.
 Don't count both a pack and its contents. Track spools in Filament, not here.
 
+You can choose **Cleaning**, **Lubricants**, **Filters**, **Cables and fasteners**, or **Other**.
+Leave **Category** as **Not recorded** if you don't want to classify the supply. You can change
+or clear the category later with **Edit item** without changing the count. Supplies aren't
+hardware catalog entries.
+
 Add a part number and a shelf or bin if they help someone find the right spare. Under **Fits**, pick
 the exact models you know it fits, or leave it **Not recorded**. Use **Any printer** only when it doesn't
 depend on a particular model. You can also note the seller and the last paid price.
@@ -63,8 +68,9 @@ Open an item and choose **Change count**. Record what arrived, what you took out
 you returned. To reconcile a physical count, choose **Correct** and enter the total you counted.
 Counts can't go below zero. **Recent changes** shows who recorded each change and when.
 
-Set a reorder level and use **Needs reorder** to see items at or below that level. This list does
-not place orders. Only record a receipt once the item is on hand.
+Set a reorder level and use **Needs attention** to see supplies at or below that level. Each is
+marked **Needs reorder**. A supply without a reorder level isn't shown there, even at zero stock.
+This list does not place orders. Only record a receipt once the item is on hand.
 
 ## Add supplies from an invoice
 

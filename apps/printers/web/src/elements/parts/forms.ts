@@ -1,5 +1,5 @@
 import { html, nothing, type TemplateResult } from "lit";
-import { type Item, MAX_COUNT, type StockKind } from "../../fleet-data/parts-wire";
+import { type Category, type Item, MAX_COUNT, type StockKind } from "../../fleet-data/parts-wire";
 import type { WriteFailure } from "./api";
 import { type Fits, fitsFields } from "./fit-fields";
 import { type DetailsInput, type StockPreview, stockLabels, TEXT_LIMITS } from "./form-data";
@@ -98,12 +98,22 @@ function textField({ name, label, value, placeholder, required }: TextField) {
   </label>`;
 }
 
-export function detailsForm(item: Item | undefined, fits: Fits, actions: FormActions) {
+function categoryField(categories: readonly Category[], current: string | null) {
+  return html`<label class="text-field">Category (optional)
+    <select name="category">
+      <option value="" ?selected=${current === null}>Not recorded</option>
+      ${categories.map(({ id, name }) => html`<option value=${id} ?selected=${id === current}>${name}</option>`)}
+    </select>
+  </label>`;
+}
+
+export function detailsForm(item: Item | undefined, fits: Fits, categories: readonly Category[], actions: FormActions) {
   const cost = item?.last_paid;
   return form(
     item ? "Save changes" : "Add item",
     html`
     ${textField({ name: "name", label: "Name", value: item?.name ?? null, placeholder: "Cable clips", required: true })}
+    ${categoryField(categories, item?.category ?? null)}
     ${
       item
         ? html`<p class="printers-parts-hint">To change the count, use Change count on the item so it is recorded.</p>`

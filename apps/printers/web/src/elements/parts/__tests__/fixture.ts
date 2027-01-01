@@ -11,11 +11,16 @@ export const modelChoices = [
   { id: "mk4s", name: "Prusa MK4S" },
   { id: "core-one", name: "CORE One" },
 ];
+export const categoryChoices = [
+  { id: "cleaning", name: "Cleaning" },
+  { id: "cables_and_fasteners", name: "Cables and fasteners" },
+];
 export const nozzle: Item = {
   id: "nozzle",
   revision: 7,
   on_hand: 3,
   name: "Nextruder nozzle",
+  category: null,
   unit: null,
   part_number: null,
   location: "Bin 4",
@@ -89,7 +94,7 @@ export function mountParts(fetch: Fetch, session = user) {
 }
 
 export function list(items: Item[] = [nozzle]) {
-  const answer: Inventory = { items, models: modelChoices };
+  const answer: Inventory = { items, models: modelChoices, categories: categoryChoices };
   return Response.json(answer);
 }
 

@@ -115,6 +115,7 @@ async fn a_user_tracks_stock_without_printers_and_cannot_repeat_a_movement() {
     let item = format!("/{id}");
     let saved = workshop.read(&item).await;
     assert_eq!(saved["item"]["compatibility"], json!({"kind":"unknown"}));
+    assert_eq!(saved["item"].get("category"), Some(&Value::Null));
     assert_eq!(saved["item"]["name"], "Spare plate");
     assert_eq!(saved["history"][0]["kind"], "opening");
 
@@ -195,7 +196,7 @@ async fn editing_metadata_preserves_count_history_and_exact_compatibility() {
     );
     let mut edit = json!({
         "name":"Nozzle 0.4 mm", "revision":1, "unit":"each", "part_number":"ABC-04", "location":"Bin B",
-        "seller":"Example Parts", "reorder_level": 4,
+        "seller":"Example Parts", "reorder_level": 4, "category":"cleaning",
         "compatibility":{"kind":"models", "models":["snapmaker-u1","snapmaker-u1","prusa-core-one"]},
         "last_paid":{"amount":"9.1200", "currency":" eur "},
     });
@@ -213,7 +214,7 @@ async fn editing_metadata_preserves_count_history_and_exact_compatibility() {
         saved["item"],
         json!({
             "id": id, "name":"Nozzle 0.4 mm", "revision":2, "on_hand":4, "unit":"each", "part_number":"ABC-04",
-            "location":"Bin B", "seller":"Example Parts", "reorder_level":4,
+            "location":"Bin B", "seller":"Example Parts", "reorder_level":4, "category":"cleaning",
             "compatibility":{"kind":"models", "models":["prusa-core-one","snapmaker-u1"]},
             "last_paid":{"amount":"9.12","currency":"EUR"},
         })
@@ -237,6 +238,44 @@ async fn editing_metadata_preserves_count_history_and_exact_compatibility() {
             .is_client_error()
     );
     assert_eq!(workshop.read(&item).await, saved);
+}
+
+#[tokio::test]
+async fn the_published_supply_categories_are_valid_and_can_be_cleared() {
+    let workshop = Workshop::empty().await;
+    let options = workshop.read("").await;
+    let choices = options["categories"].as_array().unwrap();
+    assert_eq!(choices.len(), 5);
+    for choice in choices {
+        let id = workshop
+            .add(json!({"name":choice["name"],"on_hand":1,"category":choice["id"]}))
+            .await;
+        let path = format!("/{id}");
+        assert_eq!(workshop.read(&path).await["item"]["category"], choice["id"]);
+        let clear = json!({"name":choice["name"],"revision":1,"category":null});
+        assert_eq!(
+            workshop
+                .request(Method::PUT, &path, Some(clear))
+                .await
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        let cleared = workshop.read(&path).await;
+        assert_eq!(cleared["item"].get("category"), Some(&Value::Null));
+        assert_eq!(cleared["item"]["on_hand"], 1);
+    }
+    let invalid = json!({"name":"Unknown category","on_hand":1,"category":"not_a_category"});
+    assert!(
+        workshop
+            .request(Method::POST, "", Some(invalid))
+            .await
+            .status()
+            .is_client_error()
+    );
+    assert_eq!(
+        workshop.read("").await["items"].as_array().unwrap().len(),
+        5
+    );
 }
 
 #[tokio::test]

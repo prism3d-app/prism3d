@@ -1,12 +1,13 @@
 import { runtimeFor, type Session } from "@prism3d/shared/runtime";
-import { html, LitElement, nothing } from "lit";
+import { html, LitElement } from "lit";
 import { readyData } from "../../fleet-data/parts";
 import type { Inventory, ItemId } from "../../fleet-data/parts-wire";
 import { type Change, changeInventory, PartsResources } from "./api";
 import { IndividualParts } from "./individual";
+import { inventoryToolbar, type Section } from "./inventory-toolbar";
 import { InvoiceWorkflow } from "./invoice-workflow";
 import { PartIntake } from "./part-intake";
-import { heading, inventoryList, itemScreen, readStatus, savedMessage } from "./presentation";
+import { heading, inventoryList, itemScreen, needsReorder, readStatus, savedMessage } from "./presentation";
 import { SupplyEditor, type SupplyFormView } from "./supply-editor";
 import "./parts.css";
 import "./invoice.css";
@@ -16,8 +17,6 @@ type View =
   | { readonly kind: "list" }
   | { readonly kind: "detail"; readonly id: ItemId; readonly receipt?: string }
   | SupplyFormView;
-type Section = "parts" | "supplies";
-
 class Parts extends LitElement {
   private focusOn = (selector: string) => {
     this.focusNext = selector;
@@ -40,14 +39,17 @@ class Parts extends LitElement {
   private readonly invoices = new InvoiceWorkflow(this, this.focusOn, () => this.show({ kind: "add" }));
   private session: Session | null = null;
   private section: Section = "parts";
-  private suppliesActive = false;
   private pendingInvoice = false;
   private view: View = { kind: "list" };
-  private onlyReorder = false;
   private focusNext: string | undefined;
 
   protected override createRenderRoot() {
     return this;
+  }
+
+  override connectedCallback() {
+    super.connectedCallback();
+    this.resources.connect(runtimeFor(this.ownerDocument));
   }
 
   override disconnectedCallback() {
@@ -61,13 +63,8 @@ class Parts extends LitElement {
       this.session = runtime.session;
       this.resetVisit();
     }
-    const supplies = this.section === "supplies";
-    if (supplies !== this.suppliesActive) {
-      this.suppliesActive = supplies;
-      this.resources.connect(runtime, supplies);
-    }
     this.resources.show(runtime, this.itemId);
-    this.individual.observe(runtime, !supplies);
+    this.individual.observe(runtime, this.section === "parts");
     if (this.pendingInvoice && readyData(this.resources.inventory.value)) {
       this.pendingInvoice = false;
       this.invoices.openInvoice();
@@ -91,7 +88,6 @@ class Parts extends LitElement {
     this.section = "parts";
     this.pendingInvoice = false;
     this.view = { kind: "list" };
-    this.onlyReorder = false;
     this.focusNext = undefined;
     this.editor.reset();
   }
@@ -145,27 +141,22 @@ class Parts extends LitElement {
     this.requestUpdate();
   };
 
-  private tabs() {
-    return html`<div class="printers-parts-toolbar">
-      <div class="printers-parts-segments" role="group" aria-label="Inventory section">
-        ${(["parts", "supplies"] as const).map(
-          (section) => html`<button type="button" class="printers-parts-segment"
-            data-inventory-section=${section} aria-pressed=${this.section === section}
-            @click=${() => this.chooseSection(section)}>${section === "parts" ? "Parts" : "Supplies"}</button>`,
-        )}
-      </div>
-      ${
-        this.section === "parts"
-          ? html`<div class="printers-parts-actions">
-            <button type="button" data-action="secondary" @click=${() => {
-              this.chooseSection("supplies");
-              this.pendingInvoice = true;
-            }}>Add from invoice</button>
-            <button type="button" data-action="primary" @click=${this.catalog.start}>Add part</button>
-          </div>`
-          : nothing
-      }
-    </div>`;
+  private startInvoice = () => {
+    if (this.section === "parts") this.chooseSection("supplies");
+    this.pendingInvoice = true;
+    this.requestUpdate();
+  };
+
+  private tabs(count: number | undefined, canAddSupply: boolean) {
+    return inventoryToolbar({
+      section: this.section,
+      reorderCount: count,
+      choose: this.chooseSection,
+      addPart: this.catalog.start,
+      addSupply: canAddSupply ? () => this.show({ kind: "add" }) : undefined,
+      upload: this.section === "parts" || canAddSupply ? this.startInvoice : undefined,
+      orders: this.invoices.openOrders,
+    });
   }
 
   private renderForm(view: SupplyFormView, inventory: Inventory) {
@@ -185,7 +176,7 @@ class Parts extends LitElement {
     return itemScreen({
       name,
       read,
-      models: inventory.models,
+      labels: inventory,
       receipt: view.kind === "detail" ? view.receipt : undefined,
       back: this.list,
       retry: () => this.resources.detail.retry(),
@@ -199,28 +190,25 @@ class Parts extends LitElement {
   }
 
   protected override render() {
-    if (this.section === "parts") {
-      return this.catalog.render(this.individual.availableParts) ?? this.individual.render(this.tabs(), this.session);
-    }
     const read = this.resources.inventory.value;
     const inventory = readyData(read);
+    const reorder = inventory?.items.filter(needsReorder);
+    const tabs = this.tabs(
+      read?.status === "ready" ? reorder?.length : undefined,
+      !!inventory && this.section !== "parts",
+    );
+    if (this.section === "parts") {
+      return this.catalog.render(this.individual.availableParts) ?? this.individual.render(tabs, this.session);
+    }
     const invoice = this.invoices.render(inventory?.items ?? []);
     if (invoice) return invoice;
     const status = readStatus(read, "inventory", () => this.resources.inventory.retry());
-    if (!inventory) return html`${heading()}${this.tabs()}${status}`;
+    if (!inventory) return html`${heading()}${tabs}${status}`;
     if (this.view.kind === "add") return this.renderForm(this.view, inventory);
     if (this.view.kind !== "list") return this.renderItem(inventory);
-    return html`${heading()}${this.tabs()}${status}${this.invoices.notice}${inventoryList(inventory, {
-      onlyReorder: this.onlyReorder,
-      setFilter: (onlyReorder) => {
-        this.onlyReorder = onlyReorder;
-        this.requestUpdate();
-      },
-      open: this.open,
-      add: () => this.show({ kind: "add" }),
-      upload: this.invoices.openInvoice,
-      orders: this.invoices.openOrders,
-    })}`;
+    const attention = this.section === "attention";
+    const items = attention ? (reorder ?? []) : inventory.items;
+    return html`${heading()}${tabs}${status}${this.invoices.notice}${inventoryList(items, inventory, attention, this.open)}`;
   }
 }
 

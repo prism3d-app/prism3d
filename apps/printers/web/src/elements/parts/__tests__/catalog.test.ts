@@ -52,7 +52,7 @@ test("offline search has a useful no-result state and can recover with brand, ki
   const requests: string[] = [];
   const { screen, node } = mountParts((url) => {
     requests.push(url);
-    return Response.json([]);
+    return url === listUrl ? list([]) : Response.json([]);
   });
   await search(screen, "unlisted model 99999");
   const status = within(await screen.findByRole("status"));
@@ -63,7 +63,7 @@ test("offline search has a useful no-result state and can recover with brand, ki
   expect(node.ownerDocument.activeElement).toBe(field);
   fireEvent.input(field, { target: { value: "e3d unicorn nozzle 0,4" } });
   await screen.findByRole("button", { name: singleName });
-  expect(requests).toEqual([partsUrl]);
+  expect(requests.sort()).toEqual([partsUrl, listUrl].sort());
 });
 
 test("kind and brand work independently and together, and only valid brands survive a kind change", async () => {

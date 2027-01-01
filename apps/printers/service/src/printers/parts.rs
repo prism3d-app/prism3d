@@ -56,9 +56,16 @@ struct Model {
 }
 
 #[derive(Serialize)]
+struct CategoryChoice {
+    id: input::Category,
+    name: &'static str,
+}
+
+#[derive(Serialize)]
 struct Inventory {
     items: Vec<store::Item>,
     models: Vec<Model>,
+    categories: [CategoryChoice; input::Category::CHOICES.len()],
 }
 
 async fn list(
@@ -77,7 +84,18 @@ async fn list(
             name: model.name,
         })
         .collect();
-    private_read(&state, &headers, &actor, Ok(Inventory { items, models })).await
+    let categories = input::Category::CHOICES.map(|(id, name)| CategoryChoice { id, name });
+    private_read(
+        &state,
+        &headers,
+        &actor,
+        Ok(Inventory {
+            items,
+            models,
+            categories,
+        }),
+    )
+    .await
 }
 
 async fn detail(
