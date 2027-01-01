@@ -133,6 +133,9 @@ the previous setup; **Reset hardware** clears all three choices. Neither action
 moves any part. Settings supplied by the file and the server profile are shown
 separately: choosing physical hardware does not set or replace a slicing profile.
 
+See [Compare print settings](help:slicer.print-settings) to match terms like
+**Wall loops** and **Perimeters** and check which values apply to a part.
+
 ## Check build volume before slicing
 
 The status bar names the volume Slicer is checking. If you chose a printer,
