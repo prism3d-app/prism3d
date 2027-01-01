@@ -21,7 +21,7 @@ CAD finishes the calculation it's on before it handles your next change or **Und
 
 ## Make a slow design quicker
 
-There's no limit on how detailed a part can be, but each step takes time. A part with about 50 steps usually rebuilds in a second or two. One with hundreds of holes or rounded edges can take 10 seconds or more, depending on your computer.
+Rebuild time depends on the part and your computer.
 
 - A change to a late step is much quicker than one to an early step, because CAD only redoes the steps from there on. Put details that you change often near the end.
 - To make several changes, choose **Stop** first and **Update** once at the end.
@@ -36,13 +36,21 @@ A change can make a later step impossible. CAD then shows which step failed and 
 | **can’t tell which** | An earlier change split it, and CAD doesn't guess which piece you meant |
 | **can’t be made with these sizes** | The sizes don't fit together, such as a rounding that is larger than the part |
 
-Choose **Undo** to take back the change. A design with a failed step can still be saved.
+Choose **Undo** to take back the change, or edit the size or earlier step that caused the failure. A design with a failed step can still be saved, but [Slicer needs a current saved shape](help:cad.library#open-a-saved-revision-in-slicer), not just the editable steps.
 
 ### Choose a replacement face
 
-If the failed step needs a different face, choose **Choose face**. CAD shows the model just before that step, so you can see the faces the step can use. Click a flat face in the view, or expand its body in **Bodies** and choose the face with the keyboard. CAD replaces the reference and rebuilds. Curved faces can't be used.
+**Choose face** is available while editing if the first failed step has a repairable face reference and CAD can find a valid replacement. For example, a [sketch drawn on a face](help:cad.sketches#draw-on-a-flat-face) may lose its support after an earlier edit. A saved extrusion or cut that already ends at a face can also lose that reference.
 
-Before picking, press Esc or choose **Cancel** to return to the last good view without editing the design. After picking, **Undo** takes back the replacement in one step.
+1. Choose **Choose face**. CAD shows the model just before the failed step, not the last good result.
+2. Click a flat face in the view, or expand its body in **Bodies** and choose the face with the keyboard. The replacement must be identifiable on its own. For an extrusion or cut end face it must also be parallel to the sketch plane and ahead of the sketch in the step's direction. The cut target doesn't change.
+3. CAD replaces the reference and rebuilds. If CAD refuses a face, try another or cancel. If the preview can't be shown, cancel and check the earlier steps.
+
+To leave without changing the design, press Escape or choose **Cancel** instead of picking a face. Once CAD applies a replacement, **Undo** takes it back in one step. **Choose face** cannot swap a missing edge or body, or fix an invalid size. If it isn't offered, use **Undo** or edit the affected steps. For example, [remove a missing projected edge](help:cad.sketches#project-model-edges-into-a-sketch) in the sketch.
+
+### Rename a step to make it easier to find
+
+In **Steps**, open **Step actions** next to the step and choose **Rename…**. Type the new name and press Enter or choose **Save name**. Escape or **Cancel** leaves it as it was. Renaming changes only the label, not the model or the references from other steps. **Undo** and **Redo** work the same as for a model edit.
 
 ## If CAD runs out of memory
 
