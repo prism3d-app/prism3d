@@ -127,14 +127,22 @@ function pack(
   return { placed, unplaced };
 }
 
+function reservations(parts: readonly ArrangePart[], incoming: boolean) {
+  // A cross-plate proposal has not landed yet, so its parts don't reserve their source positions.
+  return new Map(
+    parts.flatMap(({ bounds, movable }, index) => (incoming && movable ? [] : [[index, projected(bounds)] as const])),
+  );
+}
+
+function canRetry({ placed, unplaced }: ReturnType<typeof pack>, budget: Budget) {
+  return unplaced.length > 0 && budget.remaining > 0 && placed.some(({ at }) => at[0] !== 0 || at[1] !== 0);
+}
+
 /** Pack conservative XY bounds without rotating or lifting parts. Until a part is
  * placed, its original footprint stays reserved, so an unplaced part can stay put. */
 export function arrangeBounds(parts: readonly ArrangePart[], volume: PrintVolume, incoming = false) {
   if (parts.length > MAX_PLATE_PARTS) return;
-  // A cross-plate proposal has not landed yet, so its parts don't reserve their source positions.
-  const occupied = new Map(
-    parts.flatMap(({ bounds, movable }, index) => (incoming && movable ? [] : [[index, projected(bounds)] as const])),
-  );
+  const occupied = reservations(parts, incoming);
   const candidates = parts.flatMap(({ movable, bounds }, index) =>
     movable ? [{ index, area: area(projected(bounds)) }] : [],
   );
@@ -149,8 +157,7 @@ export function arrangeBounds(parts: readonly ArrangePart[], volume: PrintVolume
     incoming,
   );
   // A later move can free an earlier part's destination; retry that subset once.
-  if (!first.placed.some(({ at }) => at[0] !== 0 || at[1] !== 0) || !first.unplaced.length || budget.remaining <= 0)
-    return first;
+  if (incoming || !canRetry(first, budget)) return first;
   const second = pack(first.unplaced, parts, occupied, volume, budget, incoming);
   return { placed: [...first.placed, ...second.placed], unplaced: second.unplaced };
 }
