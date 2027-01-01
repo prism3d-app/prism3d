@@ -3,10 +3,12 @@ id: settings.capture
 title: Choose which readings to keep
 ---
 
-Open **Settings → Capture** as an Admin on an installation that supports it.
+**Settings → Capture** is for Admins and needs an installed capture service. Current packages don't enable this screen. If the category is missing, that does not mean someone turned off an existing schedule or that live monitoring is unavailable.
+
+On an installation with Capture, **Capture unavailable** with **Try again** means settings couldn't load. Try again before assuming recording is off. **No channels registered yet** means the settings loaded but there are no readings to assign. You can still prepare a schedule.
+
 Recording starts off. Changing what you keep doesn’t change live monitoring,
 how often devices report, or the threshold for adding a print to history.
-You can prepare a schedule even before any channels are registered.
 
 ## Choose a starting point
 

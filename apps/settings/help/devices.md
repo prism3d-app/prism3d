@@ -3,7 +3,9 @@ id: settings.devices
 title: Choose and verify device readings
 ---
 
-Only a workshop **Admin** can set up a source or change a link. **Settings → Devices** needs a registered device provider and binding support. Current packages don’t enable this screen. For an existing installation, use [Home Assistant in General](help:settings.home-assistant-devices). Under Supervisor, never enter a Core address or token.
+Only a workshop **Admin** can set up a source or change a link. **Settings → Devices** needs a registered device provider and binding support. Current packages don’t enable this screen. To link readings where the Home Assistant integration is available, use [Home Assistant in General](help:settings.home-assistant-devices) instead. If Home Assistant manages the connection, don't enter a Core address or token.
+
+On an installation with Devices, choose **Try again** if connections couldn't load. That isn't the same as a loaded list with no connections. If you see **No binding destinations installed**, there is no installed app or capability to link a reading there. Adding a connection won't create one.
 
 ## Choose a source
 

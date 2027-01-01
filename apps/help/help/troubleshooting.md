@@ -9,7 +9,9 @@ If you lost the connection after sending a printer command, check the machine it
 
 Check that you opened the right workshop. If you lost your device, follow [Regain access](help:help.regain-access) before asking for another invite. A new profile won’t restore your old one.
 
-If you can sign in but [a saved project is missing](help:projects.find-project#if-a-project-is-missing), check which profile you used to save it.
+## A Library project is missing
+
+Check the installation address first. Library projects are shared with the people signed in to that installation, not tied to the profile that saved them. In **Workspace → Library**, clear the search and filters. If Library couldn't load, choose **Try again** before importing another copy. See [what to check when a project is missing](help:projects.find-project#if-a-project-is-missing).
 
 ## I saved a spool but can’t find it
 
