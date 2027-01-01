@@ -53,23 +53,29 @@ async function setWalls(page: Page, before: number, value: number) {
 const resolved = (source: string, value: number) => ({ source, value: { mode: "explicit", value, unit: "count" } });
 const digest = (value: object) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
-async function checkSlice(editor: Editor, counts: WallCounts, source: "profile" | "global" | "plate") {
-  await expect.poll(() => editor.evaluate((host) => host.state())).toEqual({ status: "idle" });
-  const pair = typeof counts !== "number";
-  const ids = pair ? ["i0", "i1"] : [];
-  const { bytes, effective, local, reviewed, result } = await editor.evaluate((host, ids) => host.slice(ids), ids);
+function expectedSettings(counts: WallCounts, source: "profile" | "global" | "plate") {
   // Collar 2 always inherits. Equal counts here mean no exception, not a pinned copy.
+  const pair = typeof counts !== "number";
   const walls = pair ? counts[1] : counts;
   const exception = pair && counts[0] !== walls ? counts[0] : undefined;
   const parent = resolved(source, walls);
-  expect(effective).toEqual(parent);
-  expect(local).toEqual(pair ? [exception ? resolved("object", exception) : parent, parent] : []);
-  expect(result.recipe).toEqual(reviewed);
+  const local = pair ? [exception ? resolved("object", exception) : parent, parent] : [];
   const delta = exception ? { i0: { walls: exception } } : {};
   const settings = { machine: {}, process: { outer_wall_line_width: 0, walls }, filaments: [{}], local: delta };
-  expect(reviewed.settingsSha256).toBe(digest(settings));
   const process = source === "profile" ? {} : { walls };
-  expect(reviewed.overridesSha256).toBe(digest({ distributionId: "one", ...settings, process }));
+  return { parent, local, settings, overrides: { distributionId: "one", ...settings, process } };
+}
+
+async function checkSlice(editor: Editor, counts: WallCounts, source: "profile" | "global" | "plate") {
+  await expect.poll(() => editor.evaluate((host) => host.state())).toEqual({ status: "idle" });
+  const ids = typeof counts === "number" ? [] : ["i0", "i1"];
+  const { bytes, effective, local, reviewed, result } = await editor.evaluate((host, ids) => host.slice(ids), ids);
+  const expected = expectedSettings(counts, source);
+  expect(effective).toEqual(expected.parent);
+  expect(local).toEqual(expected.local);
+  expect(result.recipe).toEqual(reviewed);
+  expect(reviewed.settingsSha256).toBe(digest(expected.settings));
+  expect(reviewed.overridesSha256).toBe(digest(expected.overrides));
   const output = new Uint8Array(bytes);
   expect(result.output).toEqual({ bytes: output.length, sha256: createHash("sha256").update(output).digest("hex") });
   expect(deposits(output)).toEqual(expectedDeposits(counts));

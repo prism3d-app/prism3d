@@ -32,7 +32,10 @@ function placement(object: unknown, handle: string) {
   if (!isRecord(object) || typeof object["id"] !== "string") throw new Error("Missing occurrence");
   const part = only(object["parts"]);
   if (!isRecord(part) || part["kind"] !== "solid" || part["mesh"] !== handle) throw new Error("Expected one solid");
-  const matrix = part["transform"];
+  return { id: object["id"], ...translationOf(part["transform"]) };
+}
+
+function translationOf(matrix: unknown) {
   if (!isList(matrix)) throw new Error("Missing placement");
   const x = matrix[3];
   const y = matrix[7];
@@ -40,7 +43,7 @@ function placement(object: unknown, handle: string) {
   const translation = [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, 0];
   if (matrix.length !== translation.length || !translation.every((entry, i) => entry === matrix[i]))
     throw new Error("Expected an XY translation");
-  return { id: object["id"], x, y };
+  return { x, y };
 }
 
 function placements(plate: unknown) {
@@ -70,13 +73,17 @@ function processSettings(settings: unknown, ids: readonly string[]) {
   const count = wallCount(process["walls"]);
   const outer = process["outer_wall_line_width"];
   if (!dimension(outer, 0, 1)) throw new Error("Expected a width in mm");
+  return { count, outer, overrides: wallOverrides(local, ids) };
+}
+
+function wallOverrides(local: Readonly<Record<string, unknown>>, ids: readonly string[]) {
   const overrides = new Map<string, number>();
   for (const [id, values] of Object.entries(local)) {
     if (!ids.includes(id) || !isRecord(values) || Object.keys(values).length !== 1)
       throw new Error("Only occurrence wall overrides are supported");
     overrides.set(id, wallCount(values["walls"]));
   }
-  return { count, outer, overrides };
+  return overrides;
 }
 
 function walls(bounds: ReturnType<typeof box>, count: number, outer: number) {

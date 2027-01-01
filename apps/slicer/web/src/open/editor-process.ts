@@ -74,10 +74,12 @@ function empty({ process, machine, filaments, local }: BoundOverrides) {
 }
 
 function changedProfile(profile: BoundOverrides, edit: ProcessEdit): BoundOverrides | undefined {
-  if (edit.scope !== "part") {
-    const process = changed(profile.process, edit);
-    return process && { ...profile, process };
-  }
+  if (edit.scope === "part") return changedPart(profile, edit);
+  const process = changed(profile.process, edit);
+  return process && { ...profile, process };
+}
+
+function changedPart(profile: BoundOverrides, edit: Extract<ProcessEdit, { scope: "part" }>) {
   const entries = profile.local.filter((entry) => sameAddress(entry, edit.part));
   if (entries.length > 1) return;
   const [previous] = entries;

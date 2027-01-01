@@ -36,6 +36,16 @@ function dependentPlate(model: OpenModel, id: EditorPlateId) {
   return undefined;
 }
 
+// Even a reset of the last local value needs a freshly verified target and binding.
+function partProblem(checked: Review, edit: ProcessEdit) {
+  if (edit.scope !== "part") return;
+  const target = checked.localTarget(edit.part.id);
+  if (target.status === "refused") return target;
+  const answer = resolveNative(checked, edit, edit.key);
+  if (answer.status === "refused") return answer;
+  return undefined;
+}
+
 async function validateChange(model: OpenModel, edit: ProcessEdit, inspect: Inspect, current: () => boolean) {
   const { plans } = model;
   const staged = plans.stageProcess(edit);
@@ -44,17 +54,9 @@ async function validateChange(model: OpenModel, edit: ProcessEdit, inspect: Insp
   const checked = await inspect(edit.plate, staged.projection);
   if (checked.status === "refused") return checked;
   const currentReview = () => current() && checked.current();
-  if (edit.scope === "part") {
-    // Even a reset of the last local value needs a freshly verified target and binding.
-    const target = checked.localTarget(edit.part.id);
-    if (target.status === "refused") return target;
-    const answer = resolveNative(checked, edit, edit.key);
-    if (answer.status === "refused") return answer;
-  }
-  if (edit.scope === "global") {
-    const problem = await checkDependents(model, staged, inspect, currentReview);
-    if (problem) return problem;
-  }
+  const problem =
+    edit.scope === "global" ? await checkDependents(model, staged, inspect, currentReview) : partProblem(checked, edit);
+  if (problem) return problem;
   if (!currentReview() || !staged()) return stale;
   return { status: "changed" } as const;
 }
