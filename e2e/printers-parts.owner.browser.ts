@@ -47,7 +47,7 @@ test("supply categories can be set and cleared without changing stock", async ({
   await openSupplies(page);
   await page.getByRole("button", { name: "Add item", exact: true }).click();
   await page.getByLabel("Name", { exact: true }).fill(name);
-  const category = page.getByLabel("Category (optional)", { exact: true });
+  const category = page.getByRole("combobox", { name: "Category (optional)", exact: true });
   await category.selectOption({ label: "Cables and fasteners" });
   await page.getByLabel("On hand", { exact: true }).fill("4");
   await page.getByRole("button", { name: "Add item", exact: true }).click();
