@@ -1,10 +1,12 @@
 use std::net::Ipv4Addr;
 use std::sync::Arc;
 
+use futures::{SinkExt, StreamExt};
 use rustls::{AlertDescription, ServerConfig, pki_types::PrivatePkcs8KeyDer};
 use tokio::net::TcpListener;
 use tokio::time::timeout;
 use tokio_rustls::TlsAcceptor;
+use tokio_tungstenite::{accept_async, tungstenite::Message};
 
 use super::{DEADLINE, Error, connect_manual};
 
@@ -40,4 +42,23 @@ async fn https_home_assistant_rejects_an_untrusted_certificate_with_both_provide
             .and_then(|source| source.downcast_ref::<rustls::Error>()),
         Some(rustls::Error::AlertReceived(AlertDescription::UnknownCA))
     ));
+}
+
+#[tokio::test]
+async fn a_websocket_with_a_malformed_greeting_does_not_receive_the_token() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let (client, next) = timeout(DEADLINE, async {
+        tokio::join!(connect_manual(&url, "fixture-token"), async {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut socket = accept_async(stream).await.unwrap();
+            socket.send(Message::Text("not JSON".into())).await.unwrap();
+            socket.next().await
+        })
+    })
+    .await
+    .expect("the client disconnects after the malformed greeting");
+
+    assert!(matches!(client, Err(Error::UnexpectedReply)));
+    assert!(matches!(next, None | Some(Err(_) | Ok(Message::Close(_)))));
 }
