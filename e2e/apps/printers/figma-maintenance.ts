@@ -74,20 +74,27 @@ export async function checkMaintenance(page: Page, role: "user" | "admin", phone
   // Map the shared secondary action's interactive states once per publication.
   if (role === "user" && !phone) await checkControls(page, tag, { secondary: correct });
 
-  await checkTasks(page, "due", role, phone);
+  await checkTasks(page, "due", phone);
   await page.getByRole("button", { name: "Printer", exact: true }).click();
-  await checkTasks(page, "printer", role, phone);
+  await checkTasks(page, "printer", phone);
+
+  await page.getByRole("link", { name: `Open ${atlas.name}` }).click();
+  const tasks = page.getByRole("region", { name: "Tasks", exact: true });
+  const next = tasks.getByRole("article", { name: upcoming.work });
+  await secondary(next, "Mark done", phone);
+  const edit = next.getByRole("button", { name: `Edit task: ${upcoming.work}` });
+  await expect(edit).toHaveCount(role === "admin" ? 1 : 0);
+  const history = page.getByRole("region", { name: "Printer history" });
+  await secondary(history.getByRole("article", { name: entry.work }), "Correct", phone);
 }
 
-async function checkTasks(page: Page, group: "due" | "printer", role: "user" | "admin", phone: boolean) {
+async function checkTasks(page: Page, group: "due" | "printer", phone: boolean) {
   const region = (name: string) =>
     page.getByRole("region", { name: group === "printer" ? atlas.name : name, exact: true });
   const due = region("Due").getByRole("article", { name: calendarTask.work });
   const next = region("Coming up").getByRole("article", { name: upcoming.work });
   await secondary(due, "Mark done", phone);
   const mark = await secondary(next, "Mark done", phone);
-  const edit = next.getByRole("button", { name: `Edit task: ${upcoming.work}` });
-  await expect(edit).toHaveCount(role === "admin" ? 1 : 0);
   const maker = next.getByRole("link", { name: "Example’s page" });
   await checkTextLink(tag, maker);
   if (group === "due") {
