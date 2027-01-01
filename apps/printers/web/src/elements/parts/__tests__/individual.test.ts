@@ -18,6 +18,7 @@ const primary: IndividualPart = {
     fit: { kind: "universal" },
     catalog_entry: null,
     catalog_size: null,
+    added_on: null,
     purchase: { seller: "Example Tools", order_number: "EX-22", bought_on: "2026-01-01", price: null },
   },
 };
@@ -204,6 +205,21 @@ test("a fitted part without a printer grant is readable but is not movable", asy
   await click(screen, /^Hardened nozzle/);
   await screen.findAllByText(/Reported by the printer/);
   expect(screen.queryByRole("button", { name: "Move" })).toBeNull();
+});
+
+test("a plate suggests a bed and does not suggest replacing the nozzle", async () => {
+  const plate = { ...primary, details: { ...primary.details, kind: "plate", name: "Bench plate" } } as const;
+  const nozzle = { ...primary, id: "fitted", place: fitted };
+  const { screen } = mountParts((url) => {
+    if (url === partsUrl) return Response.json([listed(plate), listed(nozzle)]);
+    if (url === "/api/printers/") return Response.json([{ id: "atlas", name: "Atlas" }]);
+    if (url === `${partsUrl}/${plate.id}`) return Response.json(detail(plate));
+    return missing();
+  }, admin);
+  await click(screen, /^Bench plate/);
+  await click(screen, "Move");
+  expect((await screen.findByPlaceholderText("e.g. Bed")).getAttribute("name")).toBe("position");
+  expect(screen.queryByRole("button", { name: /Left toolhead/ })).toBeNull();
 });
 
 test("a position can be entered by name and a failed request asks to review the latest history", async () => {

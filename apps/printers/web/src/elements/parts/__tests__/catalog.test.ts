@@ -16,6 +16,7 @@ const initial: ListedPart = {
     code: "NOZZLE-3",
     catalog_entry: null,
     catalog_size: null,
+    added_on: null,
     purchase: null,
     fit: { kind: "universal" },
   },

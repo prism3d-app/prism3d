@@ -27,6 +27,7 @@ async fn link_and_unlink_keep_the_same_part_custom_fit_purchase_place_and_prior_
     draft["details"]["catalog_entry"] = Value::Null;
     draft["details"]["catalog_size"] = Value::Null;
     draft["details"]["fit"] = json!({"kind":"models","models":["snapmaker-u1"]});
+    draft["details"]["added_on"] = json!("2020-02-29");
     let id = add(&workshop, draft).await;
     assert_eq!(
         move_part(&workshop, &id, 1, holding()).await.status(),

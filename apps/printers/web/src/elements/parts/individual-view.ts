@@ -2,8 +2,9 @@ import { catalogParts } from "@prism3d/shared/hardware-catalog";
 import { html, nothing, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import type { Model } from "../../fleet-data/parts-wire";
-import { catalogFacts, catalogFit, catalogTitle, partKinds, reference } from "./catalog-facts";
+import { catalogFacts, catalogFit, catalogTitle, reference } from "./catalog-facts";
 import type { IndividualDetail, IndividualPart, Place, PrinterOption } from "./individual-api";
+import { partKinds } from "./part-kinds";
 import { fitLabel } from "./presentation";
 
 export function placeLabel(place: Place, printers: readonly PrinterOption[]): string {
@@ -140,7 +141,7 @@ export function partNotice(feedback: { readonly text: string; readonly error: bo
 
 function partDetails(details: IndividualPart["details"], models: readonly Model[], changeCatalog?: () => void) {
   const { part, size } = reference(details);
-  const rows: Fact[] = [["Kind", partKinds[details.kind]]];
+  const rows: Fact[] = [["Kind", partKinds[details.kind].label]];
   if (part) {
     rows.push(...catalogFacts(part, size), ["From", `Hardware catalog · ${catalogTitle(part)}`]);
   } else if (details.catalog_entry) {
@@ -162,6 +163,13 @@ function partDetails(details: IndividualPart["details"], models: readonly Model[
   );
 }
 
+function eventDate(entry: History, addedOn: string | null) {
+  const recorded = entry.logged_at.slice(0, 10);
+  return entry.previous_place === null && addedOn && addedOn !== recorded
+    ? `${addedOn} · Recorded ${recorded}`
+    : recorded;
+}
+
 export function individualCards(
   { part: { details, place }, history }: IndividualDetail,
   printers: readonly PrinterOption[],
@@ -180,7 +188,7 @@ export function individualCards(
           <strong>${placeLabel(place, printers)}</strong>
           ${
             latest
-              ? html`<span class="printers-parts-hint">Since ${latest.logged_at.slice(0, 10)} · ${author(latest.actor)}</span>`
+              ? html`<span class="printers-parts-hint">Since ${eventDate(latest, details.added_on)} · ${author(latest.actor)}</span>`
               : nothing
           }
         </div>
@@ -202,7 +210,7 @@ export function individualCards(
             ({ part_revision }) => part_revision,
             (entry) => html`<li class="printers-parts-movement">
               <span>${historyLabel(entry, printers)}</span>
-              <span class="printers-parts-hint">${entry.logged_at.slice(0, 10)} · ${author(entry.actor)}</span>
+              <span class="printers-parts-hint">${eventDate(entry, details.added_on)} · ${author(entry.actor)}</span>
             </li>`,
           )}
         </ul>
@@ -213,7 +221,7 @@ export function individualCards(
       ${facts(
         "Purchase",
         [
-          ["Purchased from", purchase?.seller],
+          ["Purchased from", purchase?.seller ?? (details.code && !purchase ? "Not recorded" : null)],
           ["Order", purchase?.order_number],
           ["Paid", purchase?.price ? `${purchase.price.currency} ${purchase.price.amount}` : null],
           ["Bought", purchase?.bought_on],

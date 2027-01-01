@@ -1,4 +1,4 @@
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
 
 use crate::error::ApiResult;
@@ -22,6 +22,7 @@ enum Kind {
     Extruder,
     MaterialSystem,
     AddOn,
+    Other,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -34,6 +35,7 @@ pub(super) struct Details {
     #[serde(default)]
     fit: Compatibility,
     pub(super) code: Option<String>,
+    added_on: Option<NaiveDate>,
     purchase: Option<Purchase>,
 }
 
@@ -74,8 +76,8 @@ fn one_part() -> i32 {
 }
 
 impl NewPart {
-    pub(super) fn validate(mut self) -> ApiResult<Self> {
-        self.details = self.details.validate()?;
+    pub(super) fn validate(mut self, today: NaiveDate) -> ApiResult<Self> {
+        self.details = self.details.validate(today)?;
         self.place = self.place.validate()?;
         if self.place == Place::Retired {
             return Err(invalid("A new part must have a place."));
@@ -148,11 +150,17 @@ impl Movement {
 }
 
 impl Details {
-    fn validate(mut self) -> ApiResult<Self> {
+    fn validate(mut self, today: NaiveDate) -> ApiResult<Self> {
         self.name = required(self.name, "Enter a part name.")?;
         validate_catalog(&mut self.catalog_entry, self.catalog_size.as_deref())?;
         self.code = text(self.code, LABEL_CHARS)?;
         self.fit.validate()?;
+        if self
+            .added_on
+            .is_some_and(|date| date.year() < 1 || date > today)
+        {
+            return Err(invalid("Enter an added-on date on or before today."));
+        }
         if let Some(purchase) = &mut self.purchase {
             purchase.seller = text(purchase.seller.take(), LABEL_CHARS)?;
             purchase.order_number = text(purchase.order_number.take(), LABEL_CHARS)?;
@@ -161,10 +169,6 @@ impl Details {
             }
         }
         Ok(self)
-    }
-
-    pub(super) fn needs_code(&self) -> bool {
-        self.catalog_entry.is_some() && self.code.is_none()
     }
 
     pub(super) fn change_catalog(&mut self, update: CatalogUpdate) -> Option<CatalogChange> {

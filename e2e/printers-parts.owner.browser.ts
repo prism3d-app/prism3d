@@ -156,3 +156,32 @@ test("the offline catalog adds individual parts and links a custom part without 
   await expect(page.getByText("Unlinked from the catalog.", { exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Details" }).getByText("Any printer")).toBeVisible();
 });
+
+test("a handmade part can be added from an empty catalog search without a purchase", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/printers/parts");
+  await page.getByRole("button", { name: "Add part", exact: true }).press("Enter");
+  await page.getByRole("button", { name: /^A part from the catalog/ }).press("Enter");
+  await page.getByRole("searchbox").fill("unlisted handmade part");
+  await expect(page.getByText(/No catalog parts match/)).toBeVisible();
+  await page.getByRole("button", { name: /^It isn’t listed/ }).press("Enter");
+  const form = page.getByRole("form", { name: "Add a custom part" });
+  const name = form.getByLabel("Name", { exact: true });
+  await expect(name).toBeFocused();
+  await name.fill("Printed fan duct");
+  await form.getByLabel("Kind").selectOption({ label: "Add-on" });
+  await expect(form.getByText(/Hours on a printer/)).toBeVisible();
+  await form.getByLabel("Fits").selectOption({ label: "Any printer" });
+  await form.getByLabel("Shelf or bin (optional)").fill("Drawer 3");
+  await form.getByLabel("Added on (optional)").fill("2020-02-29");
+  await form.getByRole("button", { name: "Add part", exact: true }).press("Enter");
+  await expect(page.getByText("Printed fan duct added.")).toBeVisible();
+  const details = page.getByRole("region", { name: "Details" });
+  await expect(details.getByText("Add-on", { exact: true })).toBeVisible();
+  await expect(details.getByText("Any printer", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Where it is" }).getByText("Drawer 3", { exact: true })).toBeVisible();
+  const purchase = page.getByRole("region", { name: "Purchase" });
+  await expect(purchase.getByText("Not recorded", { exact: true })).toBeVisible();
+  await expect(purchase.getByText(/^P-[0-9A-F-]{36}$/)).toBeVisible();
+  await expect(page.getByRole("region", { name: "History" }).getByText(/2020-02-29 · Recorded/)).toBeVisible();
+});

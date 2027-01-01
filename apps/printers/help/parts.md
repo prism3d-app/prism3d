@@ -32,6 +32,18 @@ To associate an existing custom part with the catalog, open its **Details** and 
 the catalog**. Linking keeps its name, place, wear, purchase details and earlier history. Use
 **Unlink** to show its custom details again. Both actions are recorded in **History**.
 
+## Add a custom part
+
+Choose **Add part → A custom part**, or choose **It isn’t listed** in the catalog search.
+Enter a name and choose the kind. The kind describes what counts as wear and suggests a
+fitting position when you move the part. Under **Fits**, select exact printer models,
+**Any printer**, or **Not recorded**.
+
+Each part gets its own code and history, even when you add several at once. Leave the shelf
+or bin blank for **Holding**. For a part you printed or made, leave the purchase fields empty.
+If you record an earlier **Added on** date, History shows that date separately from when
+Prism3D recorded the entry.
+
 ## Add a supply
 
 Choose **Supplies**, then **Add item** and enter a name and how many are on hand. Track countable supplies such as

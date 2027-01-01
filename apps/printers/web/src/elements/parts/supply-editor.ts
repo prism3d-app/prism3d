@@ -1,8 +1,9 @@
 import { html, type LitElement } from "lit";
 import type { Inventory, Item, StockKind } from "../../fleet-data/parts-wire";
 import type { Change } from "./api";
+import type { FitKind } from "./fit-fields";
 import { fieldValue, previewStock, readDetails, wholeCount } from "./form-data";
-import { detailsForm, type FitKind, type FormError, type FormState, formBlocked, stockForm } from "./forms";
+import { detailsForm, type FormError, type FormState, formBlocked, stockForm } from "./forms";
 import { heading } from "./presentation";
 
 export type SupplyFormView =

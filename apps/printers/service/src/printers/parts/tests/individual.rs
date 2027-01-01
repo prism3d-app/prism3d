@@ -102,7 +102,7 @@ async fn identical_parts_have_separate_records_and_optional_purchase_details() {
             "id":bought, "revision":1, "place":shelf,
             "details":{
                 "kind":"nozzle","name":"Brass nozzle","catalog_entry":"example-nozzle","catalog_size":null,
-                "code":"NW-07","fit":{"kind":"models","models":["snapmaker-u1"]},
+                "code":"NW-07","fit":{"kind":"models","models":["snapmaker-u1"]},"added_on":null,
                 "purchase":{
                     "seller":"Example Tools","bought_on":"2026-12-31","order_number":"EX-72",
                     "price":{"amount":"12.34","currency":"EUR"}
