@@ -15,19 +15,21 @@ class CatalogOverride(unittest.TestCase):
         with self.assertRaises(ToolError):
             pinned_reference("FROM ghcr.io/example/filament-catalog:19\n")
 
-    def test_the_build_must_refuse_the_named_catalog_for_its_schema_on_one_line(self) -> None:
-        refused = f"#9 0.412 {OTHER} is a version 4 catalog; this Prism3D reads only version 5\n#9 ERROR\n"
+    def test_the_build_must_refuse_the_named_catalog_for_its_artifact_type(self) -> None:
+        refused = (
+            f"#9 0.412 unsupported filament catalog type for {OTHER}: "
+            "got application/vnd.burdick-dev.filament-catalog.v4, "
+            "expected application/vnd.prism3d.filament-catalog.v11\n#9 ERROR\n"
+        )
         self.assertTrue(refused_by_name(refused, OTHER))
 
     def test_refusing_the_pinned_catalog_instead_does_not_count(self) -> None:
-        pinned = (
-            "#9 0.4 ghcr.io/example/filament-catalog:19 is a version 4 catalog; this Prism3D reads only version 5\n"
-        )
+        pinned = "#9 0.4 unsupported filament catalog type for ghcr.io/example/filament-catalog:19: got old\n"
         self.assertFalse(refused_by_name(pinned, OTHER))
 
     def test_a_failure_for_another_reason_does_not_count(self) -> None:
-        split = f"#9 0.4 {OTHER} is unreachable\n#9 0.5 this Prism3D reads only version 5\n"
-        self.assertFalse(refused_by_name(split, OTHER))
+        unreachable = f"#9 0.4 {OTHER} is unreachable\n#9 ERROR\n"
+        self.assertFalse(refused_by_name(unreachable, OTHER))
 
 
 if __name__ == "__main__":

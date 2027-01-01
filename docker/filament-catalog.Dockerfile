@@ -3,4 +3,4 @@
 # proposes a newer catalog by moving it. A newer catalog may change the schema Prism3D reads: its
 # pull request then fails check-catalog until crates/filament/src/catalog/schema.sql matches.
 # Catalogs have calendar versions, YYYY.M.R; the numbered ones before them are older.
-FROM ghcr.io/prism3d-app/filament-catalog:2026.12.5@sha256:a9bc17a4750b74cfbb84343c2144b11c779cfda9e7e2102571d022740fc3ee9f
+FROM ghcr.io/prism3d-app/filament-catalog:2027.1.1@sha256:fd77258807016819f86ae085f5b42be5acc4a1a313dd3e212536a9143480ef20
