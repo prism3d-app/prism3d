@@ -105,7 +105,9 @@ export class PlacementTools extends HTMLElement {
     const tier = placementTier(this.bar.getBoundingClientRect().width);
     const reduce = this.#button("[data-reduce-supports]");
     const orient = this.#button("[data-auto-orient]");
+    const arrange = this.#button("[data-arrange]");
     const icons = tier === "icons";
+    if (arrange) present(arrange, icons, false);
     const menu = this.querySelector<HTMLElement>("[data-placement-menu]");
     const more = this.#button("[data-placement-more]");
     const overflow = (button: HTMLButtonElement | null, action: "reduce" | "orient") =>

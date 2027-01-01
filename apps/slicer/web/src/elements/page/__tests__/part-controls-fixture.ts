@@ -3,6 +3,7 @@ import { BrowserRuntime, type FetchApi } from "@prism3d/shared/runtime";
 import { bodyId } from "@prism3d/shared/viewport";
 import { fireEvent, screen, within } from "@testing-library/dom";
 import { html, nothing, render } from "lit";
+import type { ArrangeProposal } from "../../../open/arrange-projection";
 import type { EditorPlateId } from "../../../open/editor-document";
 import type { PlacementScene } from "../../../open/model-placement";
 import { OpenModel } from "../../../open/open-model";
@@ -42,6 +43,7 @@ class PartWorker extends EventTarget {
   readonly discarded = Promise.withResolvers<number>();
   readonly turning = Promise.withResolvers<Extract<ToWorker, { type: "turn" }>>();
   readonly orienting = Promise.withResolvers<Extract<ToWorker, { type: "orient" }>>();
+  readonly arranging = Promise.withResolvers<Extract<ToWorker, { type: "arrange" }>>();
 
   postMessage(message: ToWorker) {
     switch (message.type) {
@@ -59,6 +61,9 @@ class PartWorker extends EventTarget {
         return;
       case "orient":
         this.orienting.resolve(message);
+        return;
+      case "arrange":
+        this.arranging.resolve(message);
         return;
       case "discard-parts":
         this.discarded.resolve(message.source);
@@ -79,6 +84,10 @@ class PartWorker extends EventTarget {
 
   finishOrient(id: number, result: OrientProposal | undefined) {
     this.#send({ type: "orient", id, result });
+  }
+
+  finishArrange(id: number, result: ArrangeProposal | undefined) {
+    this.#send({ type: "arrange", id, result });
   }
 
   terminate() {}
@@ -174,6 +183,7 @@ export async function mountPartControls({ selected = "plate1", fetch, copying }:
       html`
       ${controls.add(model.plates.find(({ id }) => id === selected))}
       ${controls.tools(source)}
+      ${controls.arrange.notice(source)}
       ${model.plates.map((plate) => {
         const { over, drop } = plateDropHandlers(controls, plate.id);
         return html`<button data-plate-actions=${plate.id} @dragover=${over} @drop=${drop}>

@@ -1,0 +1,21 @@
+slicer-page .slicer-page-tool-icon.slicer-page-arrange-icon {
+  display: block;
+}
+
+slicer-page .slicer-page-arrange-notice {
+  display: grid;
+  gap: var(--space-8);
+  align-self: center;
+  box-sizing: border-box;
+  width: min(100%, 26.25rem);
+  padding: var(--space-16);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+slicer-page .slicer-page-arrange-line {
+  margin: 0;
+}

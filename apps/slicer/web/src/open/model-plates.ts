@@ -1,3 +1,4 @@
+import type { PrintVolume } from "../physical-target/catalog";
 import type { ValidationVolume } from "../physical-target/reference-volume";
 import type { RemovePart } from "./edited-membership";
 import type { EditorDocument, EditorPlateId } from "./editor-document";
@@ -12,6 +13,10 @@ import type { PreparedPlate } from "./prepared-plate";
 import { usablePreview } from "./preview";
 import type { OrientProposal, TurnProposal } from "./turn-projection";
 import type { Ready } from "./worker-side";
+
+type PlacementRead =
+  | { type: "turn" | "orient"; keys: readonly string[] }
+  | { type: "arrange"; keys: readonly string[]; volume: PrintVolume };
 
 function project({ sourceNumber: plate, membership }: { sourceNumber: number | null; membership: PartMembership }) {
   return changedMembership(membership) ? { plate, membership } : { plate };
@@ -42,7 +47,7 @@ export class ModelPlates {
     accessLost: () => void,
     kernelBase?: string,
   ) {
-    this.placement = new ModelPlacement(document, this.#turn, this.#orient);
+    this.placement = new ModelPlacement(document, this.#turn, this.#orient, this.#arrange);
     this.volume = new PlateVolume(document, async (id, { volume }) => {
       const selected = document.read(id);
       if (!selected) return;
@@ -69,25 +74,30 @@ export class ModelPlates {
     );
   }
 
-  #ask = async (kind: "turn" | "orient", id: EditorPlateId, keys: readonly string[]) => {
+  #ask = async (id: EditorPlateId, read: PlacementRead) => {
     const selected = this.document.read(id);
     if (!selected || this.#scanning) return;
     this.#scanning = true;
     try {
-      return await this.requests.page({ type: kind, ...project(selected), keys });
+      return await this.requests.page({ ...read, ...project(selected) });
     } finally {
       this.#scanning = false;
     }
   };
 
   #turn = async (id: EditorPlateId, keys: readonly string[]): Promise<TurnProposal | undefined> => {
-    const reply = await this.#ask("turn", id, keys);
+    const reply = await this.#ask(id, { type: "turn", keys });
     return reply?.type === "turn" ? reply.result : undefined;
   };
 
   #orient = async (id: EditorPlateId, keys: readonly string[]): Promise<OrientProposal | undefined> => {
-    const reply = await this.#ask("orient", id, keys);
+    const reply = await this.#ask(id, { type: "orient", keys });
     return reply?.type === "orient" ? reply.result : undefined;
+  };
+
+  #arrange = async (id: EditorPlateId, keys: readonly string[], volume: PrintVolume) => {
+    const reply = await this.#ask(id, { type: "arrange", keys, volume });
+    return reply?.type === "arrange" ? reply.result : undefined;
   };
 
   async items(id: EditorPlateId, offset: number) {
