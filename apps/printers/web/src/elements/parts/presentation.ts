@@ -70,66 +70,50 @@ export function needsReorder(item: Part.Item) {
   return item.reorder_level !== null && item.on_hand <= item.reorder_level;
 }
 
-interface ListActions {
-  readonly onlyReorder: boolean;
-  readonly setFilter: (onlyReorder: boolean) => void;
-  readonly open: (id: Part.ItemId) => void;
-  readonly add: () => void;
-  readonly upload: () => void;
-  readonly orders: () => void;
+type OpenSupply = (id: Part.ItemId) => void;
+type InventoryLabels = Pick<Part.Inventory, "models" | "categories">;
+
+function emptyInventory(attention: boolean) {
+  return attention
+    ? html`<p class="printers-parts-muted" role="status" data-result="no_reorder">No items need reordering.</p>`
+    : html`<h2 class="printers-parts-title">No items yet</h2>
+        <p class="printers-parts-muted">A supply only needs a name and a count.</p>`;
 }
 
-function listActions(actions: ListActions) {
-  return html`<div class="printers-parts-actions">
-    <button type="button" class="link" @click=${actions.orders}>On order</button>
-    <button type="button" data-action="secondary" @click=${actions.upload}>Add from invoice</button>
-    <button type="button" data-action="primary" @click=${actions.add}>Add item</button>
-  </div>`;
-}
-
-export function inventoryList({ items, models }: Part.Inventory, actions: ListActions) {
-  if (items.length === 0) {
-    return html`<section class="printers-parts-card printers-parts-narrow" aria-label="Inventory">
-      <h2 class="printers-parts-title">No items yet</h2>
-      <p class="printers-parts-muted">
-        Keep track of supplies, where they are and what to reorder. A supply only needs a name and a count.
-      </p>
-      ${listActions(actions)}
-    </section>`;
-  }
-  const reorder = items.filter(needsReorder);
-  const shown = actions.onlyReorder ? reorder : items;
-  return html`
-    <div class="printers-parts-toolbar">
-      <div class="printers-parts-segments" role="group" aria-label="Inventory filter">
-        <button type="button" class="printers-parts-segment" aria-pressed=${!actions.onlyReorder}
-          @click=${() => actions.setFilter(false)}>All</button>
-        <button type="button" class="printers-parts-segment" aria-pressed=${actions.onlyReorder}
-          @click=${() => actions.setFilter(true)}>Needs reorder · ${reorder.length}</button>
-      </div>
-      ${listActions(actions)}
-    </div>
-    <section class="printers-parts-card" aria-label="Inventory">
+export function inventoryList(
+  items: readonly Part.Item[],
+  labels: InventoryLabels,
+  attention: boolean,
+  open: OpenSupply,
+) {
+  return html`<section class="printers-parts-card" aria-label="Inventory">
       ${
-        shown.length
+        items.length
           ? html`<ul class="printers-parts-list" role="list">
               ${repeat(
-                shown,
+                items,
                 (item) => item.id,
-                (item) => itemRow(item, models, actions.open),
+                (item) => itemRow(item, labels, open),
               )}
             </ul>`
-          : html`<p class="printers-parts-muted" role="status" data-result="no_reorder">No items need reordering.</p>`
+          : emptyInventory(attention)
       }
     </section>`;
 }
 
-function itemRow(item: Part.Item, models: readonly Part.Model[], open: ListActions["open"]) {
+function categoryName(item: Part.Item, categories: readonly Part.Category[]) {
+  return categories.find(({ id }) => id === item.category)?.name;
+}
+
+function itemRow(item: Part.Item, { models, categories }: InventoryLabels, open: OpenSupply) {
+  const caption = [categoryName(item, categories), fitLabel(item.compatibility, models), item.location]
+    .filter(Boolean)
+    .join(" · ");
   return html`<li>
     <button type="button" class="printers-parts-row" @click=${() => open(item.id)}>
       <span class="printers-parts-item-label">
         <span class="printers-parts-name">${item.name}</span>
-        <span class="printers-parts-muted">${fitLabel(item.compatibility, models)}${item.location ? ` · ${item.location}` : nothing}</span>
+        <span class="printers-parts-muted">${caption}</span>
       </span>
       <span class="printers-parts-row-count">${item.on_hand} <span class="printers-parts-row-count-label">on hand</span></span>
       ${needsReorder(item) ? html`<span class="printers-parts-reorder" data-reorder>Needs reorder</span>` : nothing}
@@ -148,24 +132,24 @@ interface DetailActions {
 interface ItemScreen {
   readonly name: string;
   readonly read: ReadValue<ReadAnswer<Part.ItemDetail>> | undefined;
-  readonly models: readonly Part.Model[];
+  readonly labels: InventoryLabels;
   readonly receipt: string | undefined;
   readonly back: () => void;
   readonly retry: () => void;
   readonly actions: (item: Part.Item, fresh: boolean) => DetailActions;
 }
 
-export function itemScreen({ name, read, models, receipt, back, retry, actions }: ItemScreen) {
+export function itemScreen({ name, read, labels, receipt, back, retry, actions }: ItemScreen) {
   const detail = readyData(read);
   const fresh = read?.status === "ready" && !read.refreshing;
   return html`${heading(name, { label: title, go: back, disabled: false })}
     ${readStatus(read, "item", retry)}
-    ${detail ? itemDetail(detail, models, fresh ? receipt : undefined, actions(detail.item, fresh)) : nothing}`;
+    ${detail ? itemDetail(detail, labels, fresh ? receipt : undefined, actions(detail.item, fresh)) : nothing}`;
 }
 
 function itemDetail(
   { item, history }: Part.ItemDetail,
-  models: readonly Part.Model[],
+  labels: InventoryLabels,
   receipt: string | undefined,
   actions: DetailActions,
 ) {
@@ -183,12 +167,13 @@ function itemDetail(
       </section>
       ${recentChanges(history, actions.author)}
     </div>
-    ${details(item, models)}
+    ${details(item, labels)}
   </div>`;
 }
 
-function details(item: Part.Item, models: readonly Part.Model[]) {
+function details(item: Part.Item, { models, categories }: InventoryLabels) {
   const rows = [
+    ["Category", categoryName(item, categories) ?? "Not recorded"],
     ["Fits", item.compatibility.kind === "unknown" ? "Not recorded" : fitLabel(item.compatibility, models)],
     ["Shelf or bin", item.location ?? "Not recorded"],
     ...(item.part_number ? [["Part number", item.part_number]] : []),

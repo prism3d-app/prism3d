@@ -7,9 +7,30 @@ use crate::error::{ApiError, ApiResult};
 
 const PART_NUMBER_CHARS: usize = 120;
 
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Category {
+    Cleaning,
+    Lubricants,
+    Filters,
+    CablesAndFasteners,
+    Other,
+}
+
+impl Category {
+    pub(super) const CHOICES: [(Self, &'static str); 5] = [
+        (Self::Cleaning, "Cleaning"),
+        (Self::Lubricants, "Lubricants"),
+        (Self::Filters, "Filters"),
+        (Self::CablesAndFasteners, "Cables and fasteners"),
+        (Self::Other, "Other"),
+    ];
+}
+
 #[derive(Serialize, Deserialize)]
 pub(super) struct Details {
     pub(super) name: String,
+    category: Option<Category>,
     pub(super) unit: Option<String>,
     pub(super) part_number: Option<String>,
     location: Option<String>,
@@ -134,6 +155,7 @@ impl NewItem {
             on_hand: 0,
             details: Details {
                 name,
+                category: None,
                 unit: None,
                 // A longer vendor label still belongs to the purchase evidence.
                 part_number: sku

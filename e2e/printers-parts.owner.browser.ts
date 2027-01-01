@@ -37,9 +37,31 @@ test("standalone Printers keeps supply counts and shows when to reorder", async 
   ]);
 
   await openSupplies(page);
-  const filter = page.getByRole("group", { name: "Inventory filter" });
-  await filter.getByRole("button", { name: /^Needs reorder/ }).click();
+  const filter = page.getByRole("group", { name: "Inventory section" });
+  await filter.getByRole("button", { name: /^Needs attention · [1-9]/ }).click();
   await expect(spareRow(page, name)).toBeVisible();
+});
+
+test("supply categories can be set and cleared without changing stock", async ({ page }) => {
+  const name = "Workshop cable clips";
+  await openSupplies(page);
+  await page.getByRole("button", { name: "Add item", exact: true }).click();
+  await page.getByLabel("Name", { exact: true }).fill(name);
+  const category = page.getByLabel("Category (optional)", { exact: true });
+  await category.selectOption({ label: "Cables and fasteners" });
+  await page.getByLabel("On hand", { exact: true }).fill("4");
+  await page.getByRole("button", { name: "Add item", exact: true }).click();
+  const details = page.getByRole("region", { name: "Details" });
+  await expect(details.getByText("Cables and fasteners", { exact: true })).toBeVisible();
+  await openSpare(page, name);
+  await page.getByRole("button", { name: "Edit item", exact: true }).click();
+  await expect(category).toHaveValue("cables_and_fasteners");
+  await category.selectOption({ label: "Not recorded" });
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(details.getByText("Cables and fasteners", { exact: true })).toHaveCount(0);
+  await openSupplies(page);
+  await expect(spareRow(page, name)).toContainText("4 on hand");
+  await expect(spareRow(page, name)).not.toContainText("Cables and fasteners");
 });
 
 test("an individual part opens with the keyboard and keeps its history after retirement", async ({ page }) => {

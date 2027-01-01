@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import type { IndividualDetail, IndividualPart, Place } from "../individual-api";
-import { admin, missing, mountParts, partsUrl, user } from "./fixture";
+import { admin, list, listUrl, missing, mountParts, partsUrl, user } from "./fixture";
 
 const holding: Place = { kind: "holding" };
 const shelf: Place = { kind: "shelf", name: "Bin 3" };
@@ -58,10 +58,10 @@ test("the empty Parts list is separate from supplies and does not open the fleet
   const requests: string[] = [];
   const { screen } = mountParts((url) => {
     requests.push(url);
-    return Response.json([]);
+    return url === listUrl ? list([]) : Response.json([]);
   });
   await screen.findByRole("heading", { name: "No parts yet" });
-  expect(requests).toEqual([partsUrl]);
+  expect(requests.sort()).toEqual([partsUrl, listUrl].sort());
   expect(screen.queryByRole("region", { name: "Inventory" })).toBeNull();
 });
 
@@ -89,6 +89,7 @@ test("the list shows recorded fit using the saved model name, without opening th
   };
   const { screen } = mountParts((url) => {
     if (url === partsUrl) return Response.json([listed(item)]);
+    if (url === listUrl) return list([]);
     if (url === "/api/printer-models") {
       return Response.json([
         { id: "atlas-model", name: "Atlas Model", description: "", protocol: "moonraker", drawing: "single" },

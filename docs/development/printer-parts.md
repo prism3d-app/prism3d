@@ -10,6 +10,12 @@ receipts never create individual parts. Maintenance's counted stock use also
 reads supplies. Existing count records and their purchase history are kept in
 the counted store, not converted into individual parts.
 
+Supply list responses include the supported `categories` as `{ id, name }`
+choices. Supply records carry a nullable `category` ID. Category edits use the
+same revision check as other supply details and do not alter stock or its history.
+The `Needs attention` view selects supplies whose on-hand count is at or below
+their recorded reorder level; a missing level does not trigger it.
+
 `POST /api/printers/parts` accepts one draft and an optional quantity and returns
 `{ ids }`. The records and opening history are saved together. Select a shelf or
 Holding when adding several parts; one printer position cannot hold a batch.

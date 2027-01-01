@@ -63,9 +63,9 @@ export async function prepareMaintenanceCapture(page: Page) {
 
 export async function preparePartsCapture(page: Page) {
   const supplies = [
-    { name: "0.4 mm hotend", on_hand: 1, reorder_level: 2, location: "Drawer A" },
-    { name: "Textured PEI plate", on_hand: 3, reorder_level: 1, location: "Rack B" },
-    { name: "Part cooling fan", on_hand: 2, reorder_level: 1, location: "Drawer C" },
+    { name: "Nozzle cleaning needles", category: "cleaning", on_hand: 1, reorder_level: 2, location: "Drawer A" },
+    { name: "Activated carbon filters", category: "filters", on_hand: 3, reorder_level: 1, location: "Rack B" },
+    { name: "Cable clips", category: "cables_and_fasteners", on_hand: 2, reorder_level: 1, location: "Drawer C" },
   ];
   for (const item of supplies) {
     const added = await page.request.post(suppliesApi, {
@@ -81,6 +81,6 @@ export async function preparePartsCapture(page: Page) {
     await expect(row).toContainText(`${on_hand} on hand`);
     await expect(row).toContainText("Snapmaker U1");
   }
-  await expect(page.getByRole("button", { name: "Needs reorder · 1" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Needs attention · 1" })).toBeVisible();
   return page.locator("printers-parts");
 }

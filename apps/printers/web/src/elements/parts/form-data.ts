@@ -58,6 +58,7 @@ export function readDetails(form: FormData): DetailsInput {
     status: "ready",
     draft: {
       name,
+      category: optionalField(form, "category"),
       unit: optionalField(form, "unit"),
       part_number: optionalField(form, "part_number"),
       location: optionalField(form, "location"),
