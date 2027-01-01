@@ -18,22 +18,31 @@ interface Attempt {
 
 // Resolve only metadata here. The plate adapter will verify the host's exact
 // description against the plan before asking either asset reader for bytes.
-function resolve(model: OpenModel, plate: EditorPlateId, choices: Extract<EngineChoices, { status: "ready" }>) {
+export function resolveLocalGrant(
+  model: OpenModel,
+  plate: EditorPlateId,
+  choices: Extract<EngineChoices, { status: "ready" }>,
+) {
   const { runtime } = choices;
   const session = runtime.sessionSignal;
   if (!session || !runtime.openWork.sessions.includes(model))
     return { status: "refused", reason: "access-lost" } as const;
   const saved = model.plans.read(plate)?.selection;
   if (!saved) return { status: "refused", reason: "selection" } as const;
-  const input = choices.availability();
-  if (!input) return { status: "refused", reason: "unavailable" } as const;
-  const decision = checkSaved(input, saved);
-  if (decision.status === "refused") return decision;
-  const grant = runtime.resolveBrowserSlice(saved);
-  if (!grant) return { status: "refused", reason: "unavailable" } as const;
-  const lifetime = AbortSignal.any([session, grant.lifetime]);
-  if (lifetime.aborted) return { status: "refused", reason: "access-lost" } as const;
-  return { status: "ready", grant, lifetime } as const;
+  const unavailable = { status: "refused", reason: "unavailable" } as const;
+  try {
+    const input = choices.availability();
+    if (!input) return unavailable;
+    const decision = checkSaved(input, saved);
+    if (decision.status === "refused") return decision;
+    const grant = runtime.resolveBrowserSlice(saved);
+    if (!grant) return unavailable;
+    const lifetime = AbortSignal.any([session, grant.lifetime]);
+    if (lifetime.aborted) return { status: "refused", reason: "access-lost" } as const;
+    return { status: "ready", grant, lifetime } as const;
+  } catch {
+    return unavailable;
+  }
 }
 
 class LocalJobs {
@@ -122,7 +131,7 @@ class LocalJobs {
   async #run(attempt: Attempt, choices: EngineChoices): Promise<Reply> {
     const { plate, cancel } = attempt;
     if (choices.status !== "ready" || cancel.signal.aborted) return { status: "refused", reason: "unavailable" };
-    const resolved = resolve(this.model, plate, choices);
+    const resolved = resolveLocalGrant(this.model, plate, choices);
     if (resolved.status === "refused") return resolved;
     const { grant, lifetime } = resolved;
     grant.lifetime.addEventListener("abort", () => this.#discard(attempt), {
