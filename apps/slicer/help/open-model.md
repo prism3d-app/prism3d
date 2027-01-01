@@ -110,6 +110,8 @@ Choose **Arrange** to move unlocked parts on the active plate. If parts are sele
 
 Arrange uses the **Reference only** Snapmaker U1 footprint, not an assigned printer. It leaves at least 2 mm between the parts’ bounding rectangles. A part that the search cannot place stays where it was and is listed as unplaced. Arrange never adds another plate. Use **Undo** to reverse the entire arrangement in one step.
 
+If parts are left unplaced, choose **Choose another plate…**. Slicer offers an unlocked existing plate if the whole group fits, or **Add plate and move** if the group fits on an empty reference plate. Other parts stay put. **Cancel** or **Escape** keeps the arrangement unchanged. Confirming the move is a separate **Undo** step; if the move created a plate, undoing it also removes that plate.
+
 ## Check build volume before slicing
 
 The status bar names the volume Slicer is checking. **Reference only** means

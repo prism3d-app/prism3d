@@ -57,10 +57,11 @@ export function projectArrangement(
   parts: Iterable<Occurrence>,
   keys: readonly string[],
   volume: PrintVolume,
+  incoming = false,
 ): ArrangeProposal | undefined {
   const all = entries(parts, new Set(keys));
   if (!all) return;
-  const layout = arrangeBounds(all, volume);
+  const layout = arrangeBounds(all, volume, incoming);
   if (!layout) return;
   const edits = layout.placed.flatMap(({ part, at }) => {
     const entry = all[part];

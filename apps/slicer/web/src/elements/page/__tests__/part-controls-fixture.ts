@@ -44,6 +44,7 @@ class PartWorker extends EventTarget {
   readonly turning = Promise.withResolvers<Extract<ToWorker, { type: "turn" }>>();
   readonly orienting = Promise.withResolvers<Extract<ToWorker, { type: "orient" }>>();
   readonly arranging = Promise.withResolvers<Extract<ToWorker, { type: "arrange" }>>();
+  answerArrange?: (message: Extract<ToWorker, { type: "arrange" }>) => ArrangeProposal | undefined;
 
   postMessage(message: ToWorker) {
     switch (message.type) {
@@ -64,6 +65,7 @@ class PartWorker extends EventTarget {
         return;
       case "arrange":
         this.arranging.resolve(message);
+        if (this.answerArrange) this.finishArrange(message.id, this.answerArrange(message));
         return;
       case "discard-parts":
         this.discarded.resolve(message.source);

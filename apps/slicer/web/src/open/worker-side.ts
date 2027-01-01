@@ -34,7 +34,7 @@ export type ToWorker =
   | ({ readonly type: "fit"; readonly volume: PrintVolume } & PlateQuery)
   | ({ readonly type: "turn" } & PlacementQuery)
   | ({ readonly type: "orient" } & PlacementQuery)
-  | ({ readonly type: "arrange"; readonly volume: PrintVolume } & PlacementQuery)
+  | ({ readonly type: "arrange"; readonly volume: PrintVolume; readonly incoming?: true } & PlacementQuery)
   | {
       readonly type: "snapshot";
       readonly id: number;
@@ -147,7 +147,9 @@ export class WorkerSide {
       return this.send({
         type,
         id,
-        result: this.#scan(primary, message, (parts, keys) => projectArrangement(parts, keys, message.volume)),
+        result: this.#scan(primary, message, (parts, keys) =>
+          projectArrangement(parts, keys, message.volume, message.incoming),
+        ),
       });
     if (type === "write-editable") {
       return this.send({ type, id, result: await writeEditable(primary, (source) => this.#source(source), message) });
