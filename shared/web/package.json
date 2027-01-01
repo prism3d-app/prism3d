@@ -23,7 +23,7 @@
   "dependencies": {
     "@noble/hashes": "2.5.1",
     "@tanstack/query-core": "5.108.9",
-    "@zip.js/zip.js": "2.28.1",
+    "@zip.js/zip.js": "2.28.2",
     "occt-wasm": "catalog:",
     "sax": "2.0.1"
   },
@@ -41,7 +41,7 @@
     "remark-parse": "11.0.0",
     "remark-rehype": "11.1.2",
     "unified": "11.0.5",
-    "vite": "8.4.5",
+    "vite": "8.4.6",
     "yaml": "2.9.1"
   }
 }
