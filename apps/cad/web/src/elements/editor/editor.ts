@@ -61,7 +61,7 @@ export class CadEditor extends LitElement {
     },
     allows: (part, selection) => this.#allowsPart(part, selection),
     pick: (part) => {
-      if (!this.#repair.phase) return this.#model.revolve.pick(part);
+      if (!this.#repair.phase) return this.#model.extrude.faces.pick(part) || this.#model.revolve.pick(part);
       this.#repair.pick(part);
       return true;
     },
@@ -81,7 +81,8 @@ export class CadEditor extends LitElement {
     return this;
   }
   get drawing() {
-    return this.showingEnginePreview ? undefined : (this.#repair.drawing ?? this.design?.drawing);
+    if (this.showingEnginePreview) return undefined;
+    return this.#model.extrude.faces.drawing ?? this.#repair.drawing ?? this.design?.drawing;
   }
   get extruding() {
     return this.#model.extrude.active;
@@ -110,10 +111,10 @@ export class CadEditor extends LitElement {
   }
 
   #allowsPart(part: Picked, selection: Selection) {
+    if (this.#model.extrude.faces.active) return !!this.#model.extrude.faces.drawing && part.kind === "face";
     if (this.#model.revolve.choosingEdge) return part.kind === "edge";
     return !this.#model.active && selection.allows(part.kind) && (!this.#repair.phase || this.#repair.allows(part));
   }
-
   override connectedCallback() {
     super.connectedCallback();
     this.ownerDocument.addEventListener("keydown", this.#key);

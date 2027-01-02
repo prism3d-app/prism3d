@@ -1,14 +1,19 @@
 import type { CutInput } from "../build/extrude";
+import type { FacePreviewRequest } from "../build/extrude-face-preview";
 import { type Measurement, readMeasurement, type ViewPart } from "../build/measurement";
 import type { SolidPreview } from "../build/solid-preview";
 import type { Exported } from "../export/write";
 import { type CutPreview, readCutPreview } from "./cut-preview";
 import type { Drawn } from "./drawing";
+import type { FacePreviewReply } from "./extrude-face-preview";
 import { LAST_WRITE, Requests } from "./requests";
 import type { DesignWorker } from "./start-worker";
 import type { Answer, FromWorker, SeparateDrawing, Shown, ToWorker } from "./worker-messages";
 
-export type WorkerNote = Exclude<FromWorker, SeparateDrawing | { type: "measured" | "cut-preview-drawn" | "exported" }>;
+export type WorkerNote = Exclude<
+  FromWorker,
+  SeparateDrawing | { type: "measured" | "cut-preview-drawn" | "extrude-face-result" | "exported" }
+>;
 export type ExportRequest = Omit<Extract<ToWorker, { type: "export" }>, "type" | "id">;
 type ChangeRequest = Extract<ToWorker, { type: "run" | "undo" | "redo" | "replace-face" }>;
 
@@ -20,6 +25,7 @@ export class OpenWorker {
   readonly #repairs = new Requests<Drawn>();
   readonly #previews = new Requests<Drawn>();
   readonly #cutPreviews = new Requests<CutPreview>();
+  readonly #facePreviews = new Requests<FacePreviewReply>();
   readonly #measurements = new Requests<Measurement>();
   #revision: { number: number; lifetime: AbortController } | undefined;
   #shownNumber: number | undefined;
@@ -32,13 +38,25 @@ export class OpenWorker {
     fail: () => void,
   ) {
     worker.addEventListener("message", ({ data }: MessageEvent<FromWorker>) => {
-      if (data.type === "face-repair-drawn") return this.#repairs.answer(data.id, data.drawing);
-      if (data.type === "solid-preview-drawn") return this.#previews.answer(data.id, data.drawing);
-      if (data.type === "cut-preview-drawn") return this.#cutPreviews.answer(data.id, readCutPreview(data.preview));
-      if (data.type === "measured") return this.#measurements.answer(data.id, readMeasurement(data.measurement));
-      if (data.type === "exported") return this.#exports.answer(data.id, data.exported);
-      if (data.type === "packed") this.#files.answer(data.id, data.file);
-      if (data.type === "answer") this.#changes.answer(data.id, data.outcome);
+      switch (data.type) {
+        case "face-repair-drawn":
+          return this.#repairs.answer(data.id, data.drawing);
+        case "solid-preview-drawn":
+          return this.#previews.answer(data.id, data.drawing);
+        case "cut-preview-drawn":
+          return this.#cutPreviews.answer(data.id, readCutPreview(data.preview));
+        case "extrude-face-result":
+          return this.#facePreviews.answer(data.id, data.result);
+        case "measured":
+          return this.#measurements.answer(data.id, readMeasurement(data.measurement));
+        case "exported":
+          return this.#exports.answer(data.id, data.exported);
+        case "packed":
+          this.#files.answer(data.id, data.file);
+          break;
+        case "answer":
+          this.#changes.answer(data.id, data.outcome);
+      }
       this.#observeRevision(data);
       tell(data);
     });
@@ -95,6 +113,10 @@ export class OpenWorker {
     return this.#previews.ask((id) => this.send({ type: "preview-solid", id, seen, request }));
   }
 
+  extrudeFace(seen: number, request: FacePreviewRequest) {
+    return this.#facePreviews.ask((id) => this.send({ type: "extrude-face", id, seen, request }));
+  }
+
   async previewCut(seen: number, input: CutInput, editing?: string) {
     this.#cutPreviews.drop();
     try {
@@ -134,6 +156,7 @@ export class OpenWorker {
     this.#repairs.drop();
     this.#previews.drop();
     this.#cutPreviews.drop();
+    this.#facePreviews.drop();
     this.#measurements.drop();
   }
 

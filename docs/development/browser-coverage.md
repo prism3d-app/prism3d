@@ -105,6 +105,21 @@ sh e2e/run-projects-standalone.sh --config owner.config.ts projects-cad-named-si
 python3 -m tools.e2e.sandbox composed cad-named-sizes.spec.ts
 ```
 
+## CAD extrusion up to a face
+
+The [end-face journey](../../e2e/cad-end-face.ts) opens a CAD document, picks a named face
+under **Bodies**, and checks the computed depth and absence of a drag handle. It saves one
+step, reopens it, and uses Undo to restore the original geometry. The isolated editor also
+cuts a pocket in one body using a face on another body as the end, then verifies the pocket
+floor and its removal by Undo.
+
+```sh
+bun run --cwd apps/cad/web build
+(cd e2e && PRISM3D_BROWSER_APP=cad bunx playwright test -c apps.config.ts end-face.browser.ts)
+sh e2e/run-projects-standalone.sh --config owner.config.ts projects-cad-end-face.owner.browser.ts
+python3 -m tools.e2e.sandbox composed cad-end-face.spec.ts
+```
+
 ## Bare-host contract
 
 The [#550](https://github.com/prism3d-app/prism3d/issues/550) fixture's checks now use shipped publications:

@@ -1,8 +1,9 @@
 import type { ViewBody } from "@prism3d/shared/viewport";
+import type { FacePreviewRefusal } from "../../build/extrude-face-preview";
 import { type Drawn, DrawStore } from "../../open/drawing";
-import { type Depth, hasExtent, inputOf } from "./extrude-draft";
+import { type Depth, faceInputOf, hasExtent, inputOf } from "./extrude-draft";
 
-type Candidate = { readonly bodies: readonly ViewBody[]; readonly issue?: string | undefined };
+type Candidate = { readonly bodies: readonly ViewBody[]; readonly depth?: number; readonly issue?: string };
 const unavailable: Candidate = { bodies: [], issue: "This profile and depth could not make a solid." };
 
 function bodiesOf(packet: Drawn | undefined) {
@@ -28,6 +29,7 @@ function cutIssue(reason: "empty" | "split" | "no-material" | "unavailable", nam
 
 async function draw(draft: Depth): Promise<Candidate> {
   if (!hasExtent(draft)) return unavailable;
+  if (draft.end === "face") return drawFace(draft);
   const input = inputOf(draft);
   const { open, base, step } = draft;
   if (!("target" in input)) {
@@ -40,7 +42,11 @@ async function draw(draft: Depth): Promise<Candidate> {
       bodies: [],
       issue: cutIssue(packet.reason, draft.target?.name ?? "the chosen body", draft.end === "through"),
     };
-  const [original, ...removed] = bodiesOf(packet?.drawing);
+  return cutBodies(packet?.drawing);
+}
+
+function cutBodies(drawing: Drawn | undefined): Candidate {
+  const [original, ...removed] = bodiesOf(drawing);
   if (!original || !removed.length) return unavailable;
   return {
     bodies: [
@@ -48,6 +54,31 @@ async function draw(draft: Depth): Promise<Candidate> {
       ...removed.map((body): ViewBody => ({ ...body, color: [0.95, 0.24, 0.18] })),
     ],
   };
+}
+
+const faceProblems: Partial<Record<FacePreviewRefusal, string>> = {
+  missing: "The end face could not be found.",
+  ambiguous: "CAD can’t tell which end face this is.",
+  "not-planar": "The end face is not flat.",
+  "not-parallel": "The end face is not parallel to the sketch.",
+  "not-ahead": "The end face is not ahead of the sketch in this direction.",
+};
+
+async function drawFace(draft: Depth): Promise<Candidate> {
+  const input = faceInputOf(draft);
+  if (!input) return unavailable;
+  const packet = await draft.open.previewExtrudeFace(draft.base.number, input, draft.step?.id);
+  if (!packet) return unavailable;
+  if (packet.status === "refused") {
+    const { reason } = packet;
+    const issue =
+      reason === "empty" || reason === "split" || reason === "no-material"
+        ? cutIssue(reason, draft.target?.name ?? "the chosen body", false)
+        : (faceProblems[reason] ?? "CAD couldn’t preview this end face.");
+    return { bodies: [], issue };
+  }
+  const candidate = draft.target ? cutBodies(packet.drawing) : { bodies: bodiesOf(packet.drawing) };
+  return { ...candidate, depth: packet.depth };
 }
 
 /** Runs at most one interactive request at a time, discarding late results. */
@@ -93,9 +124,14 @@ export class ExtrudePreview {
   }
 
   issue(draft: Depth) {
-    return (
-      draft.issue ?? (draft.target && this.#received?.draft === draft ? this.#received.candidate.issue : undefined)
-    );
+    if (draft.issue) return draft.issue;
+    return (draft.target || draft.endFace) && this.#received?.draft === draft
+      ? this.#received.candidate.issue
+      : undefined;
+  }
+
+  calculated(draft: Depth) {
+    return this.#received?.draft === draft ? this.#received.candidate.depth : undefined;
   }
 
   ready(draft: Depth) {

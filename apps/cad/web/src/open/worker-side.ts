@@ -9,6 +9,7 @@ import { DesignSession } from "../session/session";
 import { followChanges, packRevision } from "./changes";
 import { cutDrawing } from "./cut-preview";
 import { type Drawn, DrawPublication, drawnBody, standaloneDrawing } from "./drawing";
+import { sendFacePreview } from "./extrude-face-preview";
 import { Keeper, type Kept } from "./keeper";
 import { sendExport } from "./worker-export";
 import type { FromWorker, SeparateDrawing, Shown, ToWorker } from "./worker-messages";
@@ -76,6 +77,8 @@ export class WorkerSide {
     if (message.type === "preview-solid") return this.#previewSolid(message);
     if (message.type === "preview-cut") return this.#previewCut(message);
     if (message.type === "prepare-face-repair") return this.#prepareFaceRepair(message.id, message.seen);
+    if (message.type === "extrude-face")
+      return sendFacePreview(message.id, () => session?.extrudeFace(message.seen, message.request), this.options);
     if (message.type === "replace-face") return this.#replaceFace(message);
     if (message.type === "export") return void sendExport(session, message, this.options);
     if (!session) throw new Error(`${message.type} came before a design was opened`);

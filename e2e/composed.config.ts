@@ -12,6 +12,7 @@ export default defineConfig({
         "cad-engine-controls.spec.ts",
         "cad-revolve.spec.ts",
         "cad-named-sizes.spec.ts",
+        "cad-end-face.spec.ts",
       ],
       use: { baseURL: composedSandbox().baseURL },
     },

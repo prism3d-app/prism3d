@@ -18,9 +18,17 @@ If the outline isn't usable, choose **Edit sketch** to fix it before extruding.
 1. Choose **Extrude** and select a closed sketch. Under **Result**, choose **Cut**, then select the body to cut in the card or on the model. CAD asks even when there is only one body.
 2. For **Depth**, drag the arrow or type a positive depth. Release the arrow or press Enter to cut. Choose **Through all** to go all the way through the selected body, then choose **Cut** or press Enter to commit. **Through all** has no depth to drag and still cuts through if the body gets thicker.
 3. Check the red preview before committing. If you sketched on a face and chose that same body, a new cut goes inward from the face. Escape cancels the preview.
-4. Reopen a depth or Through all cut to change its end condition or depth. The target and direction stay the same. Older depth-only cuts offer depth changes only. **Undo** brings the material back in one action.
+4. Reopen the cut to change its end condition or depth. The target and direction stay the same. **Undo** brings the material back in one action.
 
 The cut keeps the body's name. If it misses the body, only touches it, would remove it entirely, or would split it into several bodies, adjust the sketch or depth, or start a cut with a different target.
+
+## End an extrusion at a face
+
+Choose **Up to face** for **New body** or **Cut**. Pick a flat face on the model or under **Bodies**. It must be parallel to the sketch and ahead of it in the extrusion direction. The face can belong to another body; for **Cut**, it does not replace the body you chose to cut.
+
+CAD shows the calculated depth and previews the solid or removed material. There is no depth handle. Choose **Extrude to face** or **Cut to face**, or press Enter with **Up to face** focused and the preview ready. Escape leaves the model unchanged. Reopen the step and choose **Pick a different face** to replace its end face.
+
+The depth follows the named face when it moves. If the face is missing or unsuitable, CAD keeps the last good model visible and [offers repair](help:cad.updating#choose-a-replacement-face) when a suitable replacement exists.
 
 ## Revolve a sketch
 
@@ -33,9 +41,9 @@ The angle must be above 0° and at most 360°. The axis can touch the profile bu
 
 ## Which solid controls are available?
 
-The editor creates one-sided **New body** extrusions using **Depth**, one-sided cuts using **Depth** or **Through all**, and **New body** revolves. It doesn't offer a second depth, an end-face picker for a new extrusion or cut, or general body union and intersection.
+The editor creates one-sided **New body** extrusions using **Depth** or **Up to face**, one-sided cuts using **Depth**, **Up to face**, or **Through all**, and **New body** revolves. It doesn't offer a second depth or general body union and intersection.
 
-CAD can rebuild a compatible saved extrusion or cut that already uses a second depth or an end face. That doesn't make those controls available for creating or editing the extent in the editor. If a saved end-face reference fails, [choose a replacement face](help:cad.updating#choose-a-replacement-face) when offered. That repairs the existing reference; it doesn't set a new end condition or change the cut target.
+CAD can rebuild a compatible saved extrusion or cut that already uses a second depth, but the editor cannot change that two-sided extent yet.
 
 ## Ask the CAD Agent to change a depth
 

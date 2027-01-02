@@ -112,7 +112,6 @@ export class OpenDesign implements OpenSession {
   get editing() {
     return this.origin.editing;
   }
-
   get shown(): Shown {
     return this.#shown.repair && (this.editing?.readOnly || this.#isClosed)
       ? { ...this.#shown, repair: undefined }
@@ -129,13 +128,14 @@ export class OpenDesign implements OpenSession {
   measure = this.#commands.measure;
   export = this.#commands.export;
   prepareFaceRepair = this.#commands.prepareFaceRepair;
+  prepareExtrudeFace = this.#commands.prepareExtrudeFace;
   previewExtrude = this.#commands.previewExtrude;
+  previewExtrudeFace = this.#commands.previewExtrudeFace;
   previewCut = this.#commands.previewCut;
   previewRevolve = this.#commands.previewRevolve;
   replaceFace = this.#commands.replaceFace;
   undo = this.#commands.undo;
   redo = this.#commands.redo;
-
   pack = () => this.#worker?.pack() ?? Promise.resolve(undefined);
   /** `file` is in Library now as that revision. Changes since it was packed stay unsaved. */
   setSaved(saved: SavedDesign, file: Blob) {

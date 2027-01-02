@@ -48,6 +48,7 @@ function designTree({
   return panel(design, bodies, {
     repair,
     modeling: drafting,
+    facePicking: model.extrude.faces.drawing,
     sizes: sizes.trigger(design, model.active || !canModel),
     edit: model.stepAction,
     actions: (step) => (drafting || !canModel ? nothing : stepActions.trigger(design, step)),

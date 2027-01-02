@@ -9,6 +9,7 @@ import type { Files } from "../package/package";
 import type { BuildStep } from "./build-step";
 import { CUT_UNAVAILABLE, cutPreviewSite, cutSites, drawCut } from "./cut-preview";
 import { drawExtrusion } from "./extrude";
+import { extrusionSites, type FacePreviewRequest, readFacePreview } from "./extrude-face-preview";
 import { type FaceRepairSite, faceRepairSite } from "./face-repair";
 import { type Failure, failureOf } from "./failure";
 import { type Job, jobsFor } from "./jobs";
@@ -55,6 +56,7 @@ export class Builder {
   #ready: { readonly design: Design; readonly bodies: readonly BuiltBody[] } | undefined;
   #shown = NOTHING;
   #shownCuts = cutSites([], []);
+  #shownExtrusions = new Map<string, Shapes>();
   /** Ownership passes here only for shown bodies whose creating layers were dropped. */
   readonly #detached = new Set<Body>();
   readonly #topologies = new WeakMap<Body, Topology>();
@@ -109,6 +111,7 @@ export class Builder {
   show(bodies: readonly BuiltBody[]) {
     if (bodies !== this.#ready?.bodies) throw new Error("Only the latest completed build can be shown");
     this.#shownCuts = cutSites(this.#ready.design.steps, this.#layers);
+    this.#shownExtrusions = extrusionSites(this.#ready.design, this.#layers);
     this.#ready = undefined;
     for (const body of this.#detached) this.engine.release(body);
     this.#detached.clear();
@@ -146,6 +149,12 @@ export class Builder {
         ? cutPreviewSite(this.#shown, this.#shownCuts, input, editing)
         : cutPreviewSite(NOTHING, cutSites(design.steps, this.#layers), input, editing);
     return site ? drawCut(this.engine, design, site, DRAWN_WITHIN) : CUT_UNAVAILABLE;
+  }
+
+  extrudeFace(design: Design, request: FacePreviewRequest, failed = false) {
+    const sites = failed ? extrusionSites(design, this.#layers) : this.#shownExtrusions;
+    const source = request.editing === undefined ? this.#shown : sites.get(request.editing);
+    return readFacePreview(this.engine, design, source, request, DRAWN_WITHIN, this.#topologyOf, this.#show);
   }
 
   get #after() {
@@ -206,22 +215,23 @@ export class Builder {
   }
 
   /** Listing a large body takes a while, and each reference in each step looks through all of them. */
-  #topologyOf(body: Body) {
+  #topologyOf = (body: Body) => {
     const topology = this.#topologies.get(body) ?? this.engine.topology(body);
     this.#topologies.set(body, topology);
     return topology;
-  }
+  };
 
-  #show(body: Body) {
+  #show = (body: Body) => {
     const drawing = this.#drawings.get(body) ?? this.engine.draw(body, DRAWN_WITHIN);
     this.#drawings.set(body, drawing);
     return { topology: this.#topologyOf(body), drawing };
-  }
+  };
 
   #dropFrom(at: number) {
     if (at >= this.#layers.length) return;
     const shown = new Set(this.#shown.bodies.values());
     for (const { original } of this.#shownCuts.values()) shown.add(original);
+    for (const { bodies } of this.#shownExtrusions.values()) for (const body of bodies.values()) shown.add(body);
     for (const { made } of this.#layers.slice(at)) {
       for (const body of made) {
         if (shown.has(body)) this.#detached.add(body);
