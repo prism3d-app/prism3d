@@ -12,7 +12,7 @@ Choose the connection your printer offers. The controls and sensors you see depe
 | PrusaLink | CORE One+ (Gen 2), CORE One+ (Gen 2) INDX, CORE One L+, MK4S, MK4, MINI+, XL+ |
 | [Prusa Connect](help:printers.connect#use-prusa-connect) | Sign in to your Prusa account and select a printer for your profile. A printer connected only through Prusa Connect shows status snapshots, not controls. |
 
-Use PrusaLink for a shared printer on your local network.
+In **Add printer**, choose **Prusa**, then **PrusaLink** for a shared printer on your network or **Prusa Connect** for your profile. You can also add a shared PrusaLink connection while setting up Prusa Connect.
 
 For any other Klipper printer with Moonraker, choose **Other Moonraker printer**. A model in the list has not necessarily been tested with Prism3D; see below.
 

@@ -9,7 +9,7 @@ As an Admin, open **Printers → Add printer** (**+ Add** on a small screen).
 
 ## Add a printer on your network
 
-1. Choose the **Printer type** that matches the connection in [Supported printers](help:printers.supported).
+1. Choose the **Printer type** that matches the connection in [Supported printers](help:printers.supported). For a Prusa on your network, choose **Prusa**, then **PrusaLink**.
 2. Enter a **Printer name** you will recognize in the fleet. If you have several machines of the same model, add a **Location** such as *Workshop* or *Office*.
 3. Enter the connection details for your type below and choose the **Model**. Models are listed by brand, with the build volume where it is known. The model sets the picture on the card. Prism3D reads the temperatures and toolheads from the printer.
 
@@ -36,14 +36,15 @@ Choose **Check connection**. Prism3D reads status without sending a test command
 
 Your Prusa Connect account is private to your profile. If you do not have **Add printer**, connect your account in **Settings → General → Connected accounts** and choose **Review printers**. Continue at step 2.
 
-1. In **Add printer**, choose **Prusa Connect** under **Printer type**. Choose a saved connection or name a new one and sign in on Prusa’s site.
+1. In **Add printer**, choose **Prusa** under **Printer type**, then **Prusa Connect**. Choose a saved connection or name a new one and sign in on Prusa’s site.
 2. Select the printers you want and choose **Test selected**. If a check fails, make sure the printer is online in Prusa Connect and retry, or continue with the printers that passed.
 3. Check the names and locations for your profile. Admins can also set up local connections and cameras on the same **Add printer** form.
 4. Choose **Review** and check what will be shared. Prism3D verifies that the local and cloud connections identify the same printer before sharing. If a local check fails, go back to correct its details or continue without sharing. After you confirm the additions or links, choose **Done**.
 
 ### Local connections and cameras
 
-- To share a new local connection, select **Add PrusaLink and share with the workshop**. Enter the printer’s local address, PrusaLink API key, model and a separate workshop name and optional location. You can also enter a camera URL or the private IP address of a Buddy3D. The local camera is shared with the printer; your Prusa Connect account stays private.
+- To share a new local connection, select **Add PrusaLink and share with the workshop**. Enter the printer’s local address and PrusaLink API key, then check the model. You can also enter a camera URL or the private IP address of a Buddy3D. The local camera is shared with the printer; your Prusa Connect account stays private.
+- Check the name and location the workshop will see. They follow your edits above unless you select **Use a different name or location for the workshop**. **Shared name** and **Shared location** start with the values you entered. Clear the checkbox to use your current printer name and location again.
 - To keep the printer personal, leave sharing off. You can still add a private **Buddy3D camera IP**. If Prism3D finds a matching workshop printer, it links your Prusa Connect connection to that card without changing the workshop connection or camera.
 
 ## Check the connection

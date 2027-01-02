@@ -7,21 +7,19 @@ import { typeOf } from "../printer-types";
 import { checked, field, inputValue } from "../view";
 import type { Enrollment } from "./api";
 import type { Passed } from "./results";
+import { type Labels, workshopLabels } from "./workshop-labels";
 
 type LocalSetup = {
   kind: "workshop";
   address: string;
   token: string;
   model: string;
-  name: string;
-  location: string;
+  labels: Labels | null;
   camera: string;
 };
 type Setup = { kind: "personal"; camera: string } | LocalSetup;
 type SetupEdit = (current: Setup) => Setup;
-export type PrinterDraft = {
-  name: string;
-  location: string;
+export type PrinterDraft = Labels & {
   setup: Setup;
 };
 
@@ -52,7 +50,7 @@ export function enrollment(printer: Passed, { name, location, setup }: PrinterDr
   if (!base.name || camera === null) return undefined;
   if (setup.kind === "personal") return { ...base, ...personalSetup(local, camera) };
   if (local) return undefined;
-  const workshop = workshopLink(setup, camera);
+  const workshop = workshopLink(setup, camera, setup.labels ?? { name, location });
   return workshop ? { ...base, local: workshop } : undefined;
 }
 
@@ -60,10 +58,10 @@ function personalSetup(local: Passed["local"], camera: string) {
   return { ...(local && { local_id: local.id }), ...(camera && { buddy_camera: camera }) };
 }
 
-function workshopLink(setup: LocalSetup, camera: string): Enrollment["local"] {
+function workshopLink(setup: LocalSetup, camera: string, labels: Labels): Enrollment["local"] {
   const address = setup.address.trim();
   const token = setup.token.trim();
-  const name = setup.name.trim();
+  const name = labels.name.trim();
   const { model } = setup;
   if (!address || !token || !name || !model) return undefined;
   return {
@@ -71,7 +69,7 @@ function workshopLink(setup: LocalSetup, camera: string): Enrollment["local"] {
     model,
     token,
     name,
-    location: setup.location.trim() || null,
+    location: labels.location.trim() || null,
     share_with_workshop: true,
     ...(camera && { camera }),
   };
@@ -81,7 +79,7 @@ type SetupFieldOptions = {
   id: string;
   printer: Passed;
   models: PrinterModel[];
-  setup: Setup;
+  item: PrinterDraft;
   edit(change: SetupEdit): void;
 };
 
@@ -116,7 +114,7 @@ export function printerFields(
             id,
             printer,
             models,
-            setup: item.setup,
+            item,
             edit: (change) => edit((item) => ({ ...item, setup: change(item.setup) })),
           })
         : nothing
@@ -125,17 +123,17 @@ export function printerFields(
 }
 
 function setupFields(options: SetupFieldOptions) {
-  const { id, models, setup, edit } = options;
-  const shared = setup.kind === "workshop";
+  const { id, item, edit } = options;
+  const { setup } = item;
   return html`${sharingChoice(options)}
-    ${shared ? workshopFields(id, models, setup, edit) : nothing}
+    ${setup.kind === "workshop" ? workshopFields(options, setup) : nothing}
     ${cameraField(id, setup, edit)}`;
 }
 
-function sharingChoice({ id, printer, models, setup, edit }: SetupFieldOptions) {
+function sharingChoice({ id, printer, models, item, edit }: SetupFieldOptions) {
   if (printer.local) return nothing;
   return html`<label class="printers-editor-check-label">
-    <input type="checkbox" class="printers-editor-check" .checked=${setup.kind === "workshop"} ?disabled=${!models.length}
+    <input type="checkbox" class="printers-editor-check" .checked=${item.setup.kind === "workshop"} ?disabled=${!models.length}
       aria-describedby=${`${id}-sharing`} @change=${(event: Event) => {
         // Changing the audience never copies an address between private and shared setup.
         const share = checked(event);
@@ -174,8 +172,7 @@ function newWorkshopSetup(printer: Passed, models: PrinterModel[]): LocalSetup {
   const match = connectModel(printer.model, models).id;
   return {
     kind: "workshop",
-    name: "",
-    location: "",
+    labels: null,
     model: models.some(({ id }) => id === match) ? match : "",
     token: "",
     address: "",
@@ -183,10 +180,12 @@ function newWorkshopSetup(printer: Passed, models: PrinterModel[]): LocalSetup {
   };
 }
 
-function workshopFields(id: string, models: PrinterModel[], setup: LocalSetup, edit: SetupFieldOptions["edit"]) {
+function workshopFields({ id, models, item, edit }: SetupFieldOptions, setup: LocalSetup) {
   const type = typeOf("prusalink");
-  const set = (key: Exclude<keyof LocalSetup, "kind">, value: string) =>
+  const set = (key: "address" | "token" | "model", value: string) =>
     edit((current) => (current.kind === "workshop" ? { ...current, [key]: value } : current));
+  const changeLabels = (change: (current: Labels | null) => Labels | null) =>
+    edit((current) => (current.kind === "workshop" ? { ...current, labels: change(current.labels) } : current));
   return html`
     ${field(id, {
       label: "PrusaLink address",
@@ -212,21 +211,7 @@ function workshopFields(id: string, models: PrinterModel[], setup: LocalSetup, e
         ${models.map(({ id, name }) => html`<option value=${id} ?selected=${setup.model === id}>${name}</option>`)}
       </select>
     </label>
-    ${field(id, {
-      label: "Shared name",
-      name: "shared-name",
-      value: setup.name,
-      required: true,
-      maxlength: 256,
-      input: ({ value }) => set("name", value),
-    })}
-    ${field(id, {
-      label: "Shared location (optional)",
-      name: "shared-location",
-      value: setup.location,
-      maxlength: locationMaxLength,
-      input: ({ value }) => set("location", value),
-    })}
+    ${workshopLabels(id, item, setup.labels, changeLabels)}
   `;
 }
 

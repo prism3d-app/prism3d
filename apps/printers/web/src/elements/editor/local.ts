@@ -10,6 +10,7 @@ import { notices, type PrinterDraft, printerDraft, savePrinter } from "./local-a
 import { identityFields, keyField } from "./local-fields";
 import { Picker } from "./picker";
 import { availableTypes, type PrinterType, typeOf } from "./printer-types";
+import { prusaChoice } from "./prusa/choice";
 import { signInAgain } from "./requests";
 import { answer, banner, button, formOf, heading, type Problem } from "./view";
 
@@ -30,6 +31,7 @@ export class LocalEditor {
   private readonly bambu: BambuSetup;
   private readonly visit = new AbortController();
   private protocol: string | undefined;
+  private choosingPrusa = false;
   private model: string | undefined;
   private camera: { protocol: string; fields: CameraFields } | undefined;
   private error: Problem | undefined;
@@ -55,15 +57,18 @@ export class LocalEditor {
 
   private chooseType(value: string) {
     if (this.busy) return;
-    if (value === "prusa-connect") {
-      this.openPrusa();
-      return;
-    }
     this.protocol = value;
     this.error = this.model = undefined;
     this.modelPicker.reset();
     this.bambu.dismiss();
   }
+
+  private leavePrusaChoice = (action: "back" | "prusalink") => {
+    this.choosingPrusa = false;
+    if (action === "prusalink") this.chooseType(action);
+    this.host.update();
+    queueMicrotask(() => this.host.document.getElementById(`${this.host.id}-type`)?.focus());
+  };
 
   private async save(draft: PrinterDraft) {
     if (this.busy) return;
@@ -134,17 +139,21 @@ export class LocalEditor {
     if (initial)
       return html`<div class="printers-editor-field"><span>Printer type</span><strong>${type?.name ?? initial.model.protocol}</strong>
         <span class="printers-editor-hint">The type cannot change. Remove the printer and add it again to change it.</span></div>`;
-    const local =
-      types.length || loading
-        ? types.map(({ protocol, name, description }) => ({ id: protocol, title: name, detail: description }))
-        : [{ id: "local", title: "Local printer" }];
+    const items = types.map(({ protocol, name, description }) => ({ id: protocol, title: name, detail: description }));
+    // Account setup does not depend on the local model catalog.
+    if (!items.length) items.push({ id: "local", title: "Local printer", detail: "" });
+    if (!items.some(({ id }) => id === "prusalink"))
+      items.push({ id: "prusalink", title: "Prusa", detail: "Prusa Connect through your own account" });
     return html`${this.typePicker.render({
       id: `${host.id}-type`,
       label: "Printer type",
       value: type?.protocol ?? "local",
       disabled: busy,
-      items: [...local, { id: "prusa-connect", title: "Prusa Connect", detail: "Through your own Prusa account" }],
-      choose: (value) => this.chooseType(value),
+      items,
+      choose: (value) => {
+        if (value === "prusalink") this.choosingPrusa = true;
+        else this.chooseType(value);
+      },
     })}
     ${!types.length && !loading ? html`<p class="printers-editor-hint" role="status" data-state="models-unavailable">${notices.noModels}</p>` : nothing}`;
   }
@@ -185,8 +194,10 @@ export class LocalEditor {
     if (bambu && latest) this.bambu.fleet(latest);
     const camera = this.cameraFor(protocol);
     const options = catalog.filter((model) => model.protocol === protocol);
+    const canLink = types.some((type) => type.protocol === "prusalink");
     return html`
-      <section ?data-unsaved=${this.bambu.staged} ?hidden=${this.bambu.step.kind !== "fields" || Boolean(this.bambu.manual)}>
+      ${this.choosingPrusa ? prusaChoice(canLink, this.leavePrusaChoice, this.openPrusa) : nothing}
+      <section ?data-unsaved=${this.bambu.staged} ?hidden=${this.choosingPrusa || this.bambu.step.kind !== "fields" || Boolean(this.bambu.manual)}>
         ${localHeading(this.initial, type)}
         <form class="printers-editor-form" data-details @submit=${(event: Event) => this.submit(event, bambu)}
           @input=${this.connectionInput} @change=${this.connectionInput}>
