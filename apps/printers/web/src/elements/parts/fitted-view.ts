@@ -2,8 +2,9 @@ import { html, nothing, type TemplateResult } from "lit";
 import { appHref } from "../../../../../../shared/web/src/app-path";
 import type { FittedPrinter } from "../../fleet-data/fitted-parts";
 import type { ListedPart } from "./individual-api";
+import { returnLabel } from "./individual-move";
 import { partKinds } from "./part-kinds";
-import { type PlateChoices, returnTo } from "./plate-choices";
+import type { PlateChoices } from "./plate-choices";
 import { partUsage } from "./wear-view";
 
 export function fittedLayout(title: string, close: () => void, busy: boolean, content: TemplateResult) {
@@ -61,7 +62,7 @@ export function platePicker(
 ) {
   const current = choices?.current;
   return html`<p class="printers-parts-muted">${printer.name} · Pick the plate you fitted. This records it in inventory only.</p>
-  ${current ? html`<p class="printers-parts-muted">The current plate, ${current.details.name}, will return to ${returnTo(current)}.</p>` : nothing}
+  ${current ? html`<p class="printers-parts-muted">The current plate, ${current.details.name}, will return to ${returnLabel(current)}.</p>` : nothing}
   ${
     choices
       ? html`<ul class="printers-parts-list" role="list">

@@ -33,7 +33,3 @@ function availablePlate({ details, place }: ListedPart, model: string) {
   const fit = details.fit;
   return fit.kind !== "models" || fit.models.includes(model);
 }
-
-export function returnTo(part: ListedPart) {
-  return part.return_shelf ?? "Holding";
-}

@@ -1,4 +1,4 @@
-import { runtimeFor, type Session } from "@prism3d/shared/runtime";
+import { type BrowserRuntime, runtimeFor, type Session } from "@prism3d/shared/runtime";
 import { html, LitElement, type PropertyValues, type TemplateResult } from "lit";
 import type { FittedPrinter } from "../../fleet-data/fitted-parts";
 import { readyData } from "../../fleet-data/parts";
@@ -67,9 +67,15 @@ class Parts extends LitElement {
     }
     if (!this.hasUpdated || changes.has("fittedPrinter")) this.resources.connect(runtime, !this.fittedPrinter);
     this.fitted.observe(runtime, this.fittedPrinter);
-    this.resources.show(runtime, this.fittedPrinter ? undefined : this.itemId);
-    this.individual.observe(runtime, this.fittedPrinter ? undefined : this.section);
-    if (this.fittedPrinter) return;
+    if (this.fittedPrinter) {
+      this.resources.show(runtime, undefined);
+      this.individual.observe(runtime, undefined);
+    } else this.observeInventory(runtime);
+  }
+
+  private observeInventory(runtime: BrowserRuntime) {
+    this.resources.show(runtime, this.itemId);
+    this.individual.observe(runtime, this.section);
     if (this.pendingInvoice && readyData(this.resources.inventory.value)) {
       this.pendingInvoice = false;
       this.invoices.openInvoice();

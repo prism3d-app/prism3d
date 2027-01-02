@@ -1,11 +1,11 @@
 import { type BrowserRuntime, ResourceController, runtimeFor, type Session } from "@prism3d/shared/runtime";
 import { html, type LitElement, nothing } from "lit";
 import type { FittedPrinter } from "../../fleet-data/fitted-parts";
-import { type ReadAnswer, readyData } from "../../fleet-data/parts";
+import { freshParts, type ReadAnswer, readyData } from "../../fleet-data/parts";
 import { fittedLayout, fittedOverview, plateChanged, platePicker } from "./fitted-view";
-import { individualParts, type ListedPart, type MoveResult, moveIndividualPart } from "./individual-api";
-import { mayAssign } from "./individual-move";
-import { fittedOn, type PlateChoices, plateChoices, returnTo } from "./plate-choices";
+import { individualParts, type ListedPart, type MoveResult } from "./individual-api";
+import { mayAssign, returnLabel, submitMove } from "./individual-move";
+import { fittedOn, type PlateChoices, plateChoices } from "./plate-choices";
 import { readStatus } from "./presentation";
 
 type Screen = { kind: "fitted" | "pick" } | { kind: "saved"; name: string; returned: string | undefined };
@@ -21,7 +21,7 @@ export class FittedEditor {
   private readonly parts: ResourceController<ReadAnswer<ListedPart[]>>;
   private printer: FittedPrinter | undefined;
   private screen: Screen = { kind: "fitted" };
-  private pending: object | undefined;
+  private busy = false;
   private error: string | undefined;
 
   constructor(
@@ -43,13 +43,13 @@ export class FittedEditor {
   reset() {
     if (this.printer) this.parts.use(undefined, undefined);
     this.printer = undefined;
-    this.pending = undefined;
+    this.busy = false;
     this.error = undefined;
     this.screen = { kind: "fitted" };
   }
 
   private close = () => {
-    if (!this.pending) this.host.dispatchEvent(new CustomEvent("printers-fitted-close", { bubbles: true }));
+    if (!this.busy) this.host.dispatchEvent(new CustomEvent("printers-fitted-close", { bubbles: true }));
   };
 
   private show(screen: Screen) {
@@ -65,24 +65,23 @@ export class FittedEditor {
   private async select(plate: ListedPart, { place, current }: PlateChoices) {
     const runtime = runtimeFor(this.host.ownerDocument);
     const session = runtime.session;
-    if (this.pending || !mayAssign(session, place.printer_id)) return;
-    const draft = {
-      id: plate.id,
-      revision: plate.revision,
-      destination: place,
-      ...(current ? { replacement: { id: current.id, revision: current.revision } } : {}),
-    };
-    this.pending = draft;
+    if (this.busy || !mayAssign(session, place.printer_id)) return;
+    const screen = this.screen;
+    this.busy = true;
     this.error = undefined;
     this.host.requestUpdate();
-    const result = await runtime.mutate(moveIndividualPart, draft).catch(() => "unconfirmed" as const);
-    if (this.pending !== draft || runtime.session !== session || !this.host.isConnected) return;
-    this.pending = undefined;
+    const result = await submitMove(runtime, plate, current ? { place, occupant: current } : { place });
+    if (this.screen !== screen || runtime.session !== session || !this.host.isConnected) return;
+    this.busy = false;
+    this.finish(result, plate, current);
+  }
+
+  private finish(result: MoveResult, plate: ListedPart, current: ListedPart | undefined) {
     if (result === "moved") {
       this.show({
         kind: "saved",
         name: plate.details.name,
-        returned: current ? `${current.details.name} went back to ${returnTo(current)}` : undefined,
+        returned: current ? `${current.details.name} went back to ${returnLabel(current)}` : undefined,
       });
     } else {
       this.error = refusals[result];
@@ -96,25 +95,27 @@ export class FittedEditor {
     const printer = this.printer;
     if (!printer) return nothing;
     const screen = this.screen;
-    const busy = !!this.pending;
     if (screen.kind === "saved")
       return fittedLayout(
         "Plate changed",
         this.close,
-        busy,
+        false,
         plateChanged(printer.name, screen.name, screen.returned, this.back, this.close),
       );
+    return this.renderInventory(printer, session);
+  }
+
+  private renderInventory(printer: FittedPrinter, session: Session | null) {
     const read = this.parts.value;
     const parts = readyData(read);
     const canEdit = mayAssign(session, printer.id);
     const choices = parts ? plateChoices(parts, printer) : undefined;
-    const fresh = read?.status === "ready" && !read.refreshing && read.data.status === "ready";
-    const view = this.content(printer, parts, canEdit, choices, fresh && !busy);
-    const title = screen.kind === "pick" ? "Change the plate" : `Fitted · ${printer.name}`;
+    const view = this.content(printer, parts, canEdit, choices, freshParts(read) && !this.busy);
+    const title = this.screen.kind === "pick" ? "Change the plate" : `Fitted · ${printer.name}`;
     return fittedLayout(
       title,
       this.close,
-      busy,
+      this.busy,
       html`${readStatus(read, "printer parts", () => this.parts.retry())}
       ${this.error ? html`<p class="banner" tabindex="-1" role="alert" data-fitted-error>${this.error}</p>` : nothing}
       ${view}`,
@@ -129,15 +130,16 @@ export class FittedEditor {
     ready: boolean,
   ) {
     const doc = this.host.ownerDocument;
+    const editable = canEdit && ready ? choices : undefined;
     if (this.screen.kind === "pick") {
-      const select = canEdit && ready && choices ? (plate: ListedPart) => void this.select(plate, choices) : undefined;
-      return platePicker(printer, choices, doc, select, this.back, !!this.pending);
+      const select = editable ? (plate: ListedPart) => void this.select(plate, editable) : undefined;
+      return platePicker(printer, choices, doc, select, this.back, this.busy);
     }
     if (!parts) return nothing;
     return fittedOverview(
       fittedOn(parts, printer),
       doc,
-      { close: this.close, ...(canEdit && ready && choices ? { choose: this.pick } : {}) },
+      { close: this.close, ...(editable ? { choose: this.pick } : {}) },
       choices,
       canEdit,
     );
