@@ -81,6 +81,34 @@ async function session(...args: Parameters<typeof project>) {
   return open;
 }
 
+test("an occurrence override changes the solid default, never the face, modifier or other copy", async () => {
+  const open = await session('paint_color="8"');
+  try {
+    const { plans } = open;
+    const ref = (await open.items("plate2", 0))?.[0]?.ref;
+    if (!ref) throw new Error("Missing part");
+    const pending = plans.untilEdited("plate2");
+    expect(open.command({ type: "assign-filament", plate: "plate2", ref, slot: 0 })).toBe(true);
+    expect(pending?.aborted).toBe(true);
+    const result = await plans.prepare("plate2", adapter(a));
+    if (result.status !== "ready") throw new Error(result.reason);
+    expect(result.checked.objects).toMatchObject({
+      materials: [1, 0],
+      objects: [
+        { parts: [{ material: 0, paint: [{ face: 0, material: 1 }] }, { material: null }] },
+        { parts: [{ material: 1, paint: [{ face: 0, material: 1 }] }, { material: null }] },
+      ],
+    });
+    expect(open.command({ type: "undo" })).toBe(true);
+    expect(plans.assigned("plate2", ref)).toBeUndefined();
+    expect(open.command({ type: "redo" })).toBe(true);
+    expect(plans.assigned("plate2", ref)).toBe(0);
+    expect(open.command({ type: "assign-filament", plate: "plate2", ref, slot: 2 })).toBe(false);
+  } finally {
+    open.close();
+  }
+});
+
 test("a rotated multi-leaf occurrence is checked in the destination's plate-local space", async () => {
   const open = await session();
   const volume: ValidationVolume = {

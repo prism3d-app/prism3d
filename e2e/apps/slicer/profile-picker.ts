@@ -10,7 +10,7 @@ import { SlicerPage } from "../../../apps/slicer/web/src/elements/page/page";
 import { startAppearance } from "../../../shared/web/src/appearance";
 import { ViewportView } from "../../../shared/web/src/viewport/surface";
 
-export async function mount(foreign = false) {
+export async function mount(foreign = false, pair = false) {
   customElements.define("viewport-view", ViewportView);
   customElements.define("slicer-page", SlicerPage);
   const stop = startAppearance();
@@ -18,6 +18,7 @@ export async function mount(foreign = false) {
   let cancelled = false;
   const host = await profileHost(await collars(foreign), {
     remembered: true,
+    pair,
     async beforeProfiles(signal) {
       if (load === "offline") throw new Error("Profiles unavailable");
       if (load !== "pending") return;
@@ -44,6 +45,13 @@ export async function mount(foreign = false) {
     },
     cancelled: () => cancelled,
     identity: () => host.model.plans.read("plate1")?.selection?.key ?? null,
+    async materials() {
+      const items = await host.model.items("plate1", 0);
+      return {
+        edits: host.model.plans.read("plate1")?.edits,
+        assignments: items?.map((row) => row.ref && host.model.plans.assigned("plate1", row.ref)),
+      };
+    },
     scopes: () => ({ ...host.model.plans.process("plate1"), local: host.model.plans.read("plate1")?.overrides?.local }),
     reads: host.reads,
     stock: host.stock.row.selection.key,

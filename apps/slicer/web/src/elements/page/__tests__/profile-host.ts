@@ -79,15 +79,59 @@ export async function offer(process: string, id = "one", filament = "PLA", nozzl
   return { row, entry, engine, catalog };
 }
 
+async function pairedOffer() {
+  const source = await offer("Balanced");
+  const { selection } = source.engine;
+  const second = pin("PETG", "2");
+  const profiles = { ...selection.profiles, filaments: [...selection.profiles.filaments, second] };
+  const engine: EngineDescription = {
+    ...source.engine,
+    selection: { ...selection, profiles },
+    tools: 2,
+    features: ["multiMaterial", "paint", "localSettings"],
+    settings: [
+      ...source.engine.settings,
+      { scope: "process", key: "supports", type: "boolean", default: false },
+      { scope: "process", key: "body", type: "number", unit: "slot", min: 1, max: 2 },
+      { scope: "process", key: "contact", type: "number", unit: "slot", min: 1, max: 2 },
+    ],
+  };
+  const entry = await describeLocal(engine);
+  if (entry.status !== "ready" || !source.row.profile) throw new Error("Missing test profile");
+  const catalog: ProfileCatalog = {
+    ...source.catalog,
+    presets: [...source.catalog.presets, { scope: "filament", ...second, values: {} }],
+  };
+  const row: ProcessCatalog = {
+    ...source.row,
+    selection: entry.selection,
+    profile: {
+      ...source.row.profile,
+      native: entry.native,
+      rules: engine.settings,
+      materials: [0, 1],
+      routing: {
+        slots: [
+          { tools: [0], color: "#496B99" },
+          { tools: [0, 1], color: "#E38A32" },
+        ],
+        supports: { enabled: "supports", body: "body", contact: "contact" },
+      },
+    },
+  };
+  return { row, entry, engine, catalog };
+}
+
 export async function profileHost(
   file: Blob,
   options: Pick<RuntimeOptions, "placeElement"> & {
     readonly remembered?: boolean;
+    readonly pair?: boolean;
     readonly enabled?: readonly string[];
     readonly beforeProfiles?: (signal: AbortSignal) => Promise<void>;
   } = {},
 ) {
-  const stock = await offer("Balanced");
+  const stock = options.pair ? await pairedOffer() : await offer("Balanced");
   const fine = await offer("Fine", "one", "PLA", 400, "b");
   const material = await offer("Balanced", "one", "PETG");
   const other = await offer("Fast", "two");

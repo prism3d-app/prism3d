@@ -198,7 +198,12 @@ export class ModelPlates {
 
   // A fixed server profile can only prepare the unedited source.
   #supportsNative(plate: Plate) {
-    return !plate.plan && !activeDraft(plate, this.document.draftProcess) && !changedMembership(plate.membership);
+    return (
+      !plate.plan &&
+      !plate.filaments &&
+      !activeDraft(plate, this.document.draftProcess) &&
+      !changedMembership(plate.membership)
+    );
   }
 
   async prepare(

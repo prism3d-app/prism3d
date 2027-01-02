@@ -1,7 +1,9 @@
 import type { SavedRevision } from "@prism3d/shared/library";
 import type { BrowserSelection } from "@prism3d/shared/runtime";
+import type { EngineDescription } from "@prism3d/slicer-sdk/protocol";
 import type { Setting } from "../import/settings";
 import type { ValidationVolume } from "../physical-target/reference-volume";
+import { RouteCatalog, type SupportProjection } from "../profiles/routing";
 import { newId } from "../server/wire";
 import { draftLocal, draftPart } from "./draft-parts";
 import type { EditorDocument, EditorPlateId } from "./editor-document";
@@ -9,7 +11,9 @@ import { activeDraft, type DraftEdit } from "./editor-draft";
 import { emptyPlan, selectionKey } from "./editor-plan";
 import type { ProcessEdit, ProcessProjection } from "./editor-process";
 import type { ProfileEdit } from "./editor-profile";
+import { assignedSlot } from "./part-filaments";
 import type { PartRef } from "./part-membership";
+import { planCandidate } from "./plan-candidate";
 import {
   type Input,
   type Issue,
@@ -19,7 +23,6 @@ import {
   type PlateEdits,
   type Projection,
   type SettingKey,
-  unsupportedSetting,
 } from "./plate-input";
 import { knownProfile, native } from "./profile-namespace";
 
@@ -35,11 +38,17 @@ interface Refusal {
 /** Local validation only. The host must use the SDK to check native keys, dependencies and exact pins.
  * It returns its checked recipe and captured inputs, not a running engine or permission to start one. */
 interface Adapter<T> {
+  readonly engine?: EngineDescription;
   readonly selection: Selection;
   readonly volume?: ValidationVolume | null;
   readonly limits: Limits;
   readonly settings: readonly SettingKey[];
-  validate(input: Input, overrides: Overrides, signal: AbortSignal): Promise<{ status: "ready"; checked: T } | Refusal>;
+  validate(
+    input: Input,
+    overrides: Overrides,
+    signal: AbortSignal,
+    supports?: SupportProjection,
+  ): Promise<{ status: "ready"; checked: T } | Refusal>;
 }
 
 function refused(reason: Refusal["reason"]): Refusal {
@@ -48,6 +57,7 @@ function refused(reason: Refusal["reason"]): Refusal {
 
 /** Plan operations share document history; only a live preparation belongs here. */
 export class PlatePlans {
+  readonly routes = new RouteCatalog();
   readonly #pending = new Map<EditorPlateId, AbortController>();
   readonly #source: SavedRevision | { readonly device: string };
 
@@ -87,6 +97,14 @@ export class PlatePlans {
 
   changed(plate: EditorPlateId) {
     return !!this.document.read(plate)?.plan;
+  }
+
+  assigned(plate: EditorPlateId, ref: PartRef) {
+    return assignedSlot(this.document.read(plate), ref);
+  }
+
+  hasAssignments(plate: EditorPlateId) {
+    return !!this.document.read(plate)?.filaments?.length;
   }
 
   draft(plate: EditorPlateId) {
@@ -139,32 +157,6 @@ export class PlatePlans {
     return this.document.stageSettings(edit);
   }
 
-  #candidate(plate: EditorPlateId, adapter: Adapter<unknown>, projection?: ProcessProjection) {
-    const untilEdited = this.untilEdited(plate);
-    if (!untilEdited) return refused("selection");
-    const entry = this.document.read(plate);
-    const plan = projection?.plan ?? entry?.plan;
-    if (!entry || !plan?.selection || selectionKey(plan.selection) !== selectionKey(adapter.selection))
-      return refused("selection");
-    if (plan.selection.slots !== plan.edits.materials.length) return refused("material");
-    const base = projection?.plate === null ? emptyPlan : plan;
-    const explicit = native(base, plan.selection, entry.sourceNumber, this.document.plainSource, projection?.local);
-    const global = projection?.global ?? this.document.globalProcess(selectionKey(plan.selection));
-    const plateEdits = projection?.plate ?? explicit.process;
-    const overrides = { ...explicit, process: { ...global, ...plateEdits } };
-    const at = unsupportedSetting(overrides, adapter.settings);
-    if (at) return { ...refused("settings"), at };
-    return {
-      status: "selected" as const,
-      selection: plan.selection,
-      revision: this.document.revisions.slice(plate),
-      edits: plan.edits,
-      plateEdits,
-      overrides,
-      untilEdited,
-    };
-  }
-
   #begin(plate: EditorPlateId, untilEdited: AbortSignal, use: "inspect" | "slice") {
     if (use === "inspect") {
       // An equal plate override changes the displayed source but not the recipe.
@@ -203,16 +195,22 @@ export class PlatePlans {
     cancel?: AbortSignal,
     projection?: ProcessProjection,
   ) {
-    const candidate = this.#candidate(plate, adapter, projection);
+    const candidate = planCandidate(this.document, this.routes, plate, adapter, projection);
     if (candidate.status === "refused") return candidate;
     const { selection, revision, edits, overrides, untilEdited } = candidate;
-    const request = { limits: adapter.limits, edits, local: Object.keys(overrides.local) };
+    const assignments = candidate.assignments;
+    const request = {
+      limits: adapter.limits,
+      edits,
+      local: Object.keys(overrides.local),
+      ...(assignments && { assignments }),
+    };
     const { signal, current } = this.#begin(plate, untilEdited, use);
     try {
       const input = await this.#input(plate, request, signal, cancel, adapter.volume);
       if (!current()) return refused("stale");
       if (typeof input === "string") return refused(input);
-      const result = await adapter.validate(input, structuredClone(overrides), signal);
+      const result = await adapter.validate(input, structuredClone(overrides), signal, candidate.supports);
       if (!current()) return refused("stale");
       if (result.status === "refused") return result;
       return Object.freeze({

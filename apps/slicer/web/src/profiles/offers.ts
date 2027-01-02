@@ -6,6 +6,7 @@ import { selectionKey } from "../open/editor-plan";
 import type { PhysicalTargetSelection } from "../physical-target/selection";
 import type { ReviewedBindings } from "../settings/intent";
 import { selectedNozzle } from "./generic";
+import type { Routing } from "./routing";
 
 /** Lightweight trusted release metadata. Never read these pins or tool defaults from a model. */
 export interface ProfileOffer extends ReviewedBindings {
@@ -16,6 +17,8 @@ export interface ProfileOffer extends ReviewedBindings {
   /** Only a reviewed single-material tuple can be compared to a generic editing reference. */
   readonly materialId?: string;
   readonly materials: readonly number[];
+  /** Explicitly reviewed slot capabilities for this build, target and ordered filament tuple. */
+  readonly routing?: Routing;
   /** The host marks the preferred tuple per model/nozzle, independently of availability. */
   readonly preferred?: boolean;
   readonly application?: string;

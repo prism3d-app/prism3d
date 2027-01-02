@@ -5,11 +5,10 @@ import { type Availability, browserPicker } from "../availability/picker";
 import type { EditorPlateId } from "../open/editor-document";
 import { selectionKey } from "../open/editor-plan";
 import type { ProcessProjection } from "../open/editor-process";
-import type { Input, Overrides } from "../open/plate-input";
 import type { PlatePlans, Selection } from "../open/plate-plans";
-import { engineVolume } from "../physical-target/reference-volume";
 import type { ReviewedBindings } from "../settings/intent";
 import { browserReview, localTargets } from "../settings/review";
+import { adapter } from "./plate-validation";
 import { identify } from "./selection";
 
 type ReviewJob = LocalJob & { readonly projection?: ProcessProjection };
@@ -63,17 +62,7 @@ export interface LocalJob extends Pick<JobOptions, "timeoutMs" | "onEvent"> {
   readonly source: (pin: SlicePin) => EngineSource;
 }
 
-function invalidPlate(error: unknown) {
-  if (error instanceof SliceError && error.reason === "timeout") return refused("timeout");
-  if (!(error instanceof PlateError)) throw error;
-  if (error.reason === "limit") return refused("too-large");
-  if (error.reason === "invalid-geometry") return refused("geometry");
-  if (error.reason === "invalid-material") return refused("material");
-  if (error.reason === "invalid-profile") return refused("invalid-profile");
-  return { ...refused("settings"), at: error.at };
-}
-
-interface Candidate {
+export interface Candidate {
   readonly engine: EngineDescription;
   readonly selection: Selection;
   readonly pin: SlicePin;
@@ -127,31 +116,6 @@ function checkedClient(candidate: Candidate, options: LocalJob) {
       const response = await client.request(...args);
       if (response.op === "slice") check(() => response.file.dispose());
       return response;
-    },
-  };
-}
-
-function adapter({ engine, selection, access }: Candidate, client: Client, timeoutMs: number) {
-  const { features, tools, maxInputBytes } = engine;
-  return {
-    selection,
-    volume: engineVolume(engine.selection.target.printer, engine.selection.target.nozzleMicrons),
-    limits: { features, tools, maxInputBytes },
-    settings: engine.settings,
-    async validate(input: Input, overrides: Overrides, revision: AbortSignal) {
-      const signal = AbortSignal.any([revision, access]);
-      const plate: unknown = JSON.parse(input.plate);
-      const request = { protocol: 1, id: crypto.randomUUID(), plate, overrides };
-      const control = JSON.stringify({ ...request, op: "validate", selection: engine.selection });
-      const job = { signal, meshes: input.meshes, timeoutMs };
-      try {
-        const response = await client.request(control, job);
-        if (response.op !== "validate") throw new Error("Unexpected SDK operation");
-        const { settings, recipe } = response;
-        return { status: "ready" as const, checked: { request, recipe, job, settings } };
-      } catch (error) {
-        return invalidPlate(error);
-      }
     },
   };
 }

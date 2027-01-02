@@ -1,9 +1,10 @@
-import { isRecord, oneOf, readShape } from "@prism3d/shared/cad/shape";
+import { oneOf, readShape } from "@prism3d/shared/cad/shape";
 import { isDraftValues } from "../settings/draft-fields";
 import type { Plate } from "./editor-document";
 import { sameValues } from "./editor-plan";
+import { occurrence, plain } from "./occurrence-records";
 import { belongsToOriginal, containsPart, type PartRef } from "./part-membership";
-import { isPartRef, partKey, samePart } from "./part-placements";
+import { partKey, samePart } from "./part-placements";
 import { type PartSetting, processPart } from "./part-plan";
 import type { Overrides } from "./plate-input";
 
@@ -16,42 +17,8 @@ export function isPartValues(value: unknown): value is DraftPart["values"] {
   return keys.length > 0 && keys.every(isPartKey);
 }
 
-// Structured clone drops extra properties on Maps and other built-in objects.
-function plain(value: unknown) {
-  if (!isRecord(value)) return false;
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
-
-function occurrence(value: unknown): value is PartRef {
-  if (!isPartRef(value) || !plain(value)) return false;
-  const keys = Object.keys(value);
-  const fields = value.copy === undefined ? ["source", "plate", "index"] : ["source", "plate", "index", "copy"];
-  return keys.length === fields.length && fields.every((field) => keys.includes(field));
-}
-
 export function isDraftPart(value: unknown): value is DraftPart {
   return plain(value) && readShape(value, { ref: occurrence, values: isPartValues }).ok;
-}
-
-function validDraftPlate({ sourceNumber, membership, draftParts }: Plate, seen: Set<string>) {
-  if (!draftParts) return true;
-  if (!draftParts.length) return false;
-  const excluded = new Set(membership.excluded);
-  const added = new Set(membership.added.map(partKey));
-  for (const { ref } of draftParts) {
-    const key = partKey(ref);
-    if (seen.has(key)) return false;
-    if (belongsToOriginal(sourceNumber, ref) ? excluded.has(ref.index) : !added.has(key)) return false;
-    seen.add(key);
-  }
-  return true;
-}
-
-/** The device overlay knows additions and exclusions. Source geometry stays in the worker. */
-export function validDraftMembers(plates: readonly Plate[]) {
-  const seen = new Set<string>();
-  return plates.every((plate) => validDraftPlate(plate, seen));
 }
 
 export function draftPart(plate: Plate | undefined, ref: PartRef): DraftPart["values"] | undefined {
