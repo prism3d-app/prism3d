@@ -1,11 +1,8 @@
 import { type Access, ResourceController, runtimeFor, type Session } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type PropertyValues } from "lit";
-import { guard } from "lit/directives/guard.js";
 import { keyed } from "lit/directives/keyed.js";
 import { canOperate, sessionResource } from "../../fleet-data/access";
 import type { CameraCardMode, CameraPlayback } from "../../fleet-data/camera-fleet";
-import { noDetails } from "../../fleet-data/details";
-import { doorRaised, printerMessages } from "../../fleet-data/errors";
 import type { FleetPrinter } from "../../fleet-data/fleet-printer";
 import { type Printer, reach } from "../../fleet-data/printers";
 import type { PrusaLink } from "../../fleet-data/prusa-links";
@@ -16,6 +13,7 @@ import { cameraHeader, cameraReturn, cardCamera } from "./camera-view";
 import { accessMessage, type CardMenuView, cardHeader, disclosure, menu, viewOnly } from "./card-menu";
 import { ConnectionPill } from "./connection-pill";
 import { cardFacts, maintenanceLink } from "./facts";
+import { FittedParts } from "./fitted-parts";
 import { prusaSources } from "./prusa-summary";
 import { cardControls, cardJob, confirmRemove, expandedReadings, prusaDetails, prusaSnapshot } from "./sections";
 import { u1Connection } from "./u1-connection";
@@ -58,6 +56,7 @@ class PrintersCard extends LitElement {
   private readonly record = new ResourceController<Printer[]>(this);
   private readonly session = new ResourceController<Session>(this);
   private readonly connectionPill = new ConnectionPill(this);
+  private readonly fitted = new FittedParts(this);
   private menuOpen = false;
   private controlsNode: HTMLElement | undefined;
   private noticesOpen = false;
@@ -89,6 +88,7 @@ class PrintersCard extends LitElement {
         this.record.use(runtimeFor(this.ownerDocument), this.printerId && !this.printer ? printersResource : undefined);
       }
     }
+    this.fitted.observe(!!this.localFor(this.row) && (this.layout !== "cameras" || this.mode === "card"));
   }
 
   private get row() {
@@ -97,6 +97,10 @@ class PrintersCard extends LitElement {
     if (read?.status === "ready" || read?.status === "failed")
       return read.data?.find(({ id }) => id === this.printerId);
     return undefined;
+  }
+
+  private localFor(row: FleetPrinter | undefined) {
+    return this.link?.local ?? (row && !("snapshot" in row) ? row : undefined);
   }
 
   private event(name: string, detail: object) {
@@ -152,7 +156,7 @@ class PrintersCard extends LitElement {
     if (!access) return nothing;
     const row = this.row;
     if (!row) return this.record.value?.status === "loading" ? html`<p role="status">Loading printer…</p>` : nothing;
-    const local = this.link?.local ?? ("snapshot" in row ? undefined : row);
+    const local = this.localFor(row);
     const operable = !!local && !("snapshot" in row) && canOperate(access, local);
     if (this.layout === "cameras" && this.mode !== "card")
       return cardCamera(this, row, this.link, this, local, operable);
@@ -163,6 +167,7 @@ class PrintersCard extends LitElement {
     const { row, local, access, operable } = view;
     const admin = access.role === "admin";
     const tone = "snapshot" in row ? row.reading.tone : reach(row);
+    const fitted = this.fitted.render(local?.id, this.expanded);
     return html`<article class="card printers-card-box ${tone}" aria-label=${row.name}
       @printers-readings-edit=${this.editReading} @printers-prusa-close=${() => this.setPrivate()}>
       ${this.header(row, local, admin)}
@@ -174,8 +179,9 @@ class PrintersCard extends LitElement {
       ${this.machineState(view)}
       ${cardJob(this, view, this.link, this.printTotal)}
       <div id=${this.readingsId} class="printers-card-readings" ?hidden=${!this.expanded}>
-        ${this.expanded ? expandedReadings(this, row, local, this.link, admin, operable) : nothing}
+        ${this.expanded ? expandedReadings(this, row, local, this.link, admin, operable, fitted) : nothing}
       </div>
+      ${!this.expanded ? fitted : nothing}
       ${local ? cardControls(this, local, operable, this.useControls) : nothing}
       ${"snapshot" in row ? prusaDetails(this, row, this.link, this.expanded) : nothing}
       ${this.privateDialog(row)}
@@ -184,7 +190,7 @@ class PrintersCard extends LitElement {
 
   private machineState({ row, local, access, operable }: CardView) {
     if (!local) return nothing;
-    return html`${!("snapshot" in row) && reach(local) !== "offline" ? this.facts(local) : nothing}
+    return html`${!("snapshot" in row) && reach(local) !== "offline" ? cardFacts(local, this.expanded, this.noticesOpen, this.toggleNotices) : nothing}
       ${accessMessage(local, access.role === "admin" ? () => this.openEditor("edit", local.id) : undefined)}
       ${!operable && access.role === "user" ? viewOnly(access, local) : nothing}`;
   }
@@ -217,19 +223,6 @@ class PrintersCard extends LitElement {
       }
     `,
       local,
-    );
-  }
-
-  private facts(printer: Printer) {
-    return guard([printer.details, printer.errors, this.expanded, this.noticesOpen], () =>
-      cardFacts({
-        details: printer.details ?? noDetails,
-        door: doorRaised(printer),
-        notices: printerMessages(printer, !this.expanded),
-        warningsOnly: !this.expanded,
-        open: this.noticesOpen,
-        toggle: this.toggleNotices,
-      }),
     );
   }
 

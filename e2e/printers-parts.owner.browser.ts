@@ -95,7 +95,7 @@ test("an individual part opens with the keyboard and keeps its history after ret
   await expect(page.getByRole("button", { name: /Spare hardened nozzle.*Retired.*SPARE-1/ })).toBeFocused();
 });
 
-test("a reviewed replacement moves both parts and records where each went", async ({ page }) => {
+test("a reviewed replacement moves both parts and updates the open printer card", async ({ page }) => {
   const printer = "Replacement fixture";
   const created = await page.request.post("/api/printers", {
     data: { name: printer, address: "127.0.0.1:9090", token: "idle-token", model: "snapmaker-u1" },
@@ -119,6 +119,13 @@ test("a reviewed replacement moves both parts and records where each went", asyn
     expect(added.status()).toBe(201);
   }
 
+  const fleetPage = await page.context().newPage();
+  await fleetPage.setViewportSize({ width: 390, height: 844 });
+  await fleetPage.goto("/");
+  const fitted = fleetPage.getByRole("article", { name: printer }).getByRole("region", { name: "Fitted" });
+  await expect(fitted.getByText(old, { exact: true })).toBeVisible();
+  await expect(fitted.getByText("Not recorded", { exact: true })).toBeVisible();
+
   await page.goto("/printers/parts");
   await page.getByRole("button", { name: /^Replacement nozzle/ }).click();
   await page.getByRole("button", { name: "Move", exact: true }).click();
@@ -130,6 +137,9 @@ test("a reviewed replacement moves both parts and records where each went", asyn
   await page.getByRole("button", { name: "Parts & supplies" }).click();
   await page.getByRole("button", { name: /Fitted nozzle.*Holding/ }).click();
   await expect(history.getByText("Replacement fixture · Left toolhead → Holding")).toBeVisible();
+  await fleetPage.setViewportSize({ width: 1440, height: 900 });
+  await expect(fitted.getByText(next, { exact: true })).toBeVisible();
+  await expect(fitted.getByText(old, { exact: true })).toHaveCount(0);
 });
 
 test("the offline catalog adds individual parts and links a custom part without moving it", async ({ page }) => {

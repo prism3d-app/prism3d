@@ -1,0 +1,33 @@
+printers-card .printers-card-fitted-heading {
+  margin: 0 0 var(--space-8);
+  color: var(--muted);
+  font: var(--type-label);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+printers-card .printers-card-fitted-parts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-8);
+  margin: 0;
+}
+
+printers-card .printers-card-fitted-part {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-12);
+  border-radius: var(--radius-lg);
+  background: var(--sunken);
+  overflow-wrap: anywhere;
+}
+
+printers-card .printers-card-fitted-kind {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+printers-card .printers-card-fitted-names {
+  margin: 0;
+  font: var(--type-body);
+}

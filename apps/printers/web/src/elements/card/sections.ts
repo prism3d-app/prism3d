@@ -1,4 +1,4 @@
-import { html, nothing } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
 import { guard } from "lit/directives/guard.js";
 import { keyed } from "lit/directives/keyed.js";
 import type { FleetPrinter, PersonalPrinter } from "../../fleet-data/fleet-printer";
@@ -26,8 +26,10 @@ export function expandedReadings(
   link: PrusaLink | undefined,
   admin: boolean,
   operable: boolean,
+  fitted: TemplateResult | typeof nothing,
 ) {
   return html`${cardReadings(host, row, local, link, admin, operable)}
+    ${fitted}
     ${local ? cardFilament(host, local, "snapshot" in row, admin) : nothing}`;
 }
 

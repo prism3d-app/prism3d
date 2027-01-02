@@ -9,6 +9,7 @@ use super::Workshop;
 use crate::database::query_pool;
 
 mod catalog;
+mod fitted;
 mod intake;
 mod replacement;
 mod wear;

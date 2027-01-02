@@ -83,6 +83,7 @@ type Input = Partial<
 export function mount(printer: FleetPrinter, input: Input = {}, session = ADMIN, answer?: FetchApi) {
   const { frame, doc, registry } = page();
   const requests: { url: string; method: string; body: unknown }[] = [];
+  const changes = Object.assign(new EventTarget(), { close() {} });
   const runtime = installRuntime(doc, {
     installed: [{ id: "printers", apiBase: "/api/printers/" }],
     ingressPath: "/ingress/test",
@@ -92,7 +93,7 @@ export function mount(printer: FleetPrinter, input: Input = {}, session = ADMIN,
       requests.push({ url, method: init.method ?? "GET", body });
       return answer?.(url, init) ?? Promise.resolve(status(404));
     },
-    openChanges: () => Object.assign(new EventTarget(), { close() {} }),
+    openChanges: () => changes,
   });
   frames.set(frame, runtime);
   runtime.setSession(session);
@@ -107,6 +108,7 @@ export function mount(printer: FleetPrinter, input: Input = {}, session = ADMIN,
     card,
     runtime,
     doc,
+    changes,
     requests,
     screen,
     async click(name: string | RegExp) {
