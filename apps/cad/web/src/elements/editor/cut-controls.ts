@@ -37,23 +37,30 @@ export function targetControl(target: CutTarget | undefined, fixed: boolean, pen
 
 export function endControl(
   end: Depth["end"],
+  through: boolean,
   pending: boolean,
   canSubmit: boolean,
   choose: (end: Depth["end"]) => void,
   submit: () => void,
 ) {
   const enter = (event: KeyboardEvent) => {
-    if (end !== "through" || event.key !== "Enter") return;
+    if (!end || !canSubmit || event.key !== "Enter") return;
     event.preventDefault();
-    if (!event.repeat && canSubmit) submit();
+    if (!event.repeat) submit();
   };
   return html`<div>
     <p class="cad-editor-inspection-note">End condition</p>
     <div role="group" aria-label="End condition" class="cad-editor-extrude-results">
       <button type="button" class="chip cad-editor-extrude-result" aria-pressed=${end === undefined}
         ?disabled=${pending} @click=${() => choose(undefined)}>Depth</button>
-      <button id="cad-cut-through" type="button" class="chip cad-editor-extrude-result" aria-pressed=${end === "through"}
-        ?disabled=${pending} @click=${() => choose("through")} @keydown=${enter}>Through all</button>
+      ${
+        through
+          ? html`<button id="cad-cut-through" type="button" class="chip cad-editor-extrude-result" aria-pressed=${end === "through"}
+            ?disabled=${pending} @click=${() => choose("through")} @keydown=${enter}>Through all</button>`
+          : nothing
+      }
+      <button id="cad-extrude-face" type="button" class="chip cad-editor-extrude-result" aria-pressed=${end === "face"}
+        ?disabled=${pending} @click=${() => choose("face")} @keydown=${end === "face" ? enter : nothing}>Up to face</button>
     </div>
   </div>`;
 }

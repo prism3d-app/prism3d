@@ -42,6 +42,17 @@ const pocket: Step = {
   input: { ...block.input, x: "8 mm", y: "8 mm", width: "12 mm", height: "10 mm" },
 };
 const cut: Design = { ...design, steps: [...design.steps, guide, pocket] };
+const unreachableFace: Step = {
+  ...plate,
+  id: "s_named",
+  name: "Named extension",
+  version: 5,
+  input: {
+    profile: { kind: "step", step: profile.id },
+    end: "face",
+    endFace: { kind: "face", face: "s_plate/start" },
+  },
+};
 
 async function openDesign(page: Page, value: Design) {
   const source = { format: "prism3d.design", version: 1, ...value };
@@ -56,7 +67,7 @@ async function openDesign(page: Page, value: Design) {
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const newStep = (page: Page) => button(page, "Extrude 1");
 
-async function chooseTopFace(page: Page, number = 1) {
+async function chooseFace(page: Page, face: string, number = 1) {
   const tree = page.getByRole("complementary", { name: "Steps" });
   const bodies = tree.getByRole("heading", { name: "Bodies", exact: true });
   const section = tree.locator("details").filter({ has: bodies });
@@ -66,7 +77,9 @@ async function chooseTopFace(page: Page, number = 1) {
     has: section.getByRole("button", { name: `Body ${number}`, exact: true }),
   });
   if (await expand.isVisible()) await expand.press("Enter");
-  await body.getByRole("button", { name: "Top face", exact: true }).press("Enter");
+  const candidate = body.getByRole("button", { name: face, exact: true });
+  await expect(candidate).toBeEnabled();
+  await candidate.press("Enter");
 }
 
 const computedDepth = (page: Page, depth: number) =>
@@ -79,11 +92,11 @@ export async function verifyEndFace(page: Page) {
   await button(page, "Extrude").press("Enter");
   await button(page, "Second profile · Rectangle").press("Enter");
   await button(page, "Up to face").press("Enter");
-  await chooseTopFace(page);
+  await chooseFace(page, "Top face");
   await expect(computedDepth(page, 12)).toBeVisible();
   await expect(button(page, "Extrusion depth handle")).toHaveCount(0);
   await expect(newStep(page)).toHaveCount(0);
-  await page.keyboard.press("Enter");
+  await button(page, "Up to face").press("Enter");
   await expect(newStep(page)).toBeVisible();
   await ready(page);
   await expectSolidHeights(page, [12, 12]);
@@ -114,10 +127,10 @@ export async function verifyCutEndFace(page: Page) {
   const target = page.getByRole("region", { name: "Choose the body to cut", exact: true });
   await target.getByRole("button", { name: "Body 1", exact: true }).press("Enter");
   await button(page, "Up to face").press("Enter");
-  await chooseTopFace(page, 2);
+  await chooseFace(page, "Top face", 2);
   await expect(computedDepth(page, 6)).toBeVisible();
   await expect(newStep(page)).toHaveCount(0);
-  await page.keyboard.press("Enter");
+  await button(page, "Cut to face").press("Enter");
   await expect(newStep(page)).toBeVisible();
   await ready(page);
   await expect.poll(() => pocketDepths(page)).toEqual([0, 6, 12]);
@@ -126,4 +139,21 @@ export async function verifyCutEndFace(page: Page) {
   await expect(newStep(page)).toHaveCount(0);
   await ready(page);
   await expect.poll(() => pocketDepths(page)).toEqual([0, 12]);
+}
+
+export async function verifyEndFaceRepair(page: Page) {
+  await openDesign(page, { ...design, steps: [...design.steps, unreachableFace] });
+  const failed = page.getByRole("status", { name: "Failed step", exact: true });
+  await expect(failed).toContainText("The end face is not ahead of the sketch");
+  await failed.getByRole("button", { name: "Choose face", exact: true }).press("Enter");
+  await expect(failed).toContainText("The model just before this step is shown.");
+  await chooseFace(page, "Bottom face");
+  await expect(failed.getByRole("alert")).toContainText("CAD couldn’t use that face.");
+  await expectSolidHeights(page, [12]);
+  await chooseFace(page, "Top face");
+  await expect(failed).toHaveCount(0);
+  await ready(page);
+  await expectSolidHeights(page, [12, 12]);
+  await button(page, "Undo").press("Enter");
+  await expect(failed).toContainText("The end face is not ahead of the sketch");
 }

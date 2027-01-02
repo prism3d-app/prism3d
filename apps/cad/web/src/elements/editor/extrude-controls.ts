@@ -3,8 +3,10 @@ import { html, nothing, svg } from "lit";
 import type { Step } from "../../design/design";
 import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
 import type { ProfileIssue } from "../../engine/profile";
-import { endControl, resultControl, targetControl } from "./cut-controls";
-import { canChooseEnd, type Depth, depthOf, type PickProfile, reverseCut } from "./extrude-draft";
+import { bodyChoice, endControl, resultControl, targetControl } from "./cut-controls";
+import type { CutTarget, Mode } from "./extrude-draft";
+import { canChooseEnd, type Depth, depthOf, type PickProfile, type PickTarget, reverseCut } from "./extrude-draft";
+import { faceControls } from "./extrude-faces";
 import { extrusionGuide, inside, type PreviewShape } from "./extrude-geometry";
 import type { ExtrudeHandle } from "./extrude-handle";
 import { outlineIssues } from "./line-workspace";
@@ -84,6 +86,29 @@ function unusableProfile(shown: Choice | undefined, edit: (step: Step) => void) 
     ${step.enabled ? html`<button type="button" data-action="secondary" @click=${() => edit(step)}>Edit sketch</button>` : nothing}`;
 }
 
+interface Choices {
+  readonly show: (mode: Mode) => void;
+  readonly pick: (choice: Choice) => void;
+  readonly target: (target: CutTarget) => void;
+  readonly back: (draft: Depth) => void;
+  readonly edit: (step: Step) => void;
+}
+
+function targetCard(mode: PickTarget, { show, target, back }: Choices) {
+  return bodyChoice(
+    mode,
+    (pointed) => show({ ...mode, pointed }),
+    target,
+    () => back(mode.draft),
+  );
+}
+export function pickCard(mode: Exclude<Mode, Depth>, options: Choices) {
+  const { show, pick, edit } = options;
+  return mode.phase === "target"
+    ? targetCard(mode, options)
+    : profileChoice(mode, (shown) => show({ ...mode, shown }), pick, edit);
+}
+
 interface DepthOptions {
   readonly issue?: string | undefined;
   readonly move: (depth: string) => void;
@@ -93,11 +118,13 @@ interface DepthOptions {
   readonly fromSizes: boolean;
   readonly result: (cut: boolean) => void;
   readonly chooseEnd: (end: Depth["end"]) => void;
+  readonly replaceFace: () => void;
+  readonly calculated: number | undefined;
   readonly ready: boolean;
 }
 
 export function depthPreview(view: ViewportView | undefined, draft: Depth, handle: ExtrudeHandle, submit: () => void) {
-  if (draft.end === "through") return nothing;
+  if (draft.end) return nothing;
   const canvas = view?.querySelector("canvas");
   const sight = view?.sight;
   if (!canvas || !sight) return nothing;
@@ -140,7 +167,7 @@ export function depthControls(draft: Depth, options: DepthOptions) {
       <h2 class="cad-editor-inspection-title">${step ? `${fromSizes ? "Review" : "Edit"} ${step.name}` : "Extrude"}</h2>
       ${depthInputs(draft, options, fixedEdit)}
       ${issue ? depthWarning(draft, issue) : nothing}
-      ${end === "through" ? throughHint(!!step, ready) : fixedDepthHint(draft, options)}
+      ${extentHint(draft, options, ready)}
     </form>`;
 }
 
@@ -151,9 +178,9 @@ function depthInputs(draft: Depth, options: DepthOptions, fixedEdit: boolean) {
   return html`
     ${fixedEdit ? html`<p>${target ? "Cut" : "New body"} · Fixed distance</p>` : nothing}
     ${resultControl(target, !!step, pending, result)}
-    ${canChooseEnd(draft) ? endControl(end, pending, ready, chooseEnd, submit) : nothing}
+    ${endControl(end, canChooseEnd(draft), pending, ready, chooseEnd, submit)}
     <div class="cad-editor-extrude-fields" ?data-fixed-edit=${fixedEdit}>
-      ${end === "through" ? nothing : depthField(draft, !!issue, move, leave)}
+      ${end ? nothing : depthField(draft, !!issue, move, leave)}
       ${targetControl(target, !!step, pending, () => result(true))}
     </div>`;
 }
@@ -162,6 +189,11 @@ function depthWarning(draft: Depth, issue: string) {
   const saved = draft.step?.input["distance"];
   return html`<p class="cad-editor-inspection-error" id="cad-depth-error" role="alert">${issue}
     ${typeof saved === "string" && depthOf(draft) === undefined ? `The saved depth stays ${saved}.` : nothing}</p>`;
+}
+
+function extentHint(draft: Depth, options: DepthOptions, ready: boolean) {
+  if (draft.end === "through") return throughHint(!!draft.step, ready);
+  return draft.end === "face" ? faceControls(draft, options) : fixedDepthHint(draft, options);
 }
 
 function throughHint(editing: boolean, ready: boolean) {

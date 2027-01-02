@@ -2,7 +2,6 @@ import type { ViewBody, ViewportClick } from "@prism3d/shared/viewport";
 import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, nothing } from "lit";
 import type { Step } from "../../design/design";
-import { bodyChoice } from "./cut-controls";
 import type { CadEditor } from "./editor";
 import { commitExtrusion } from "./extrude-commit";
 import * as controls from "./extrude-controls";
@@ -17,11 +16,12 @@ import {
   extentFocus,
   hasExtent,
   type Mode,
-  profile,
+  startProfile,
   statusOf,
   targetAt,
   targetChoice,
 } from "./extrude-draft";
+import { ExtrudeFaces } from "./extrude-faces";
 import { ExtrudeHandle } from "./extrude-handle";
 import { ExtrudePreview } from "./extrude-preview";
 import { sizeIn } from "./sketch-input";
@@ -33,6 +33,11 @@ export class CadExtrude {
   readonly #preview = new ExtrudePreview(
     () => this.#depth,
     (draft) => this.#valid(draft),
+    () => this.host.requestUpdate(),
+  );
+  readonly faces = new ExtrudeFaces(
+    (draft) => this.#valid(draft),
+    (draft, focus) => this.#begin(draft, focus),
     () => this.host.requestUpdate(),
   );
   #dragText: string | undefined;
@@ -69,15 +74,14 @@ export class CadExtrude {
   get #depth() {
     return this.#mode?.phase === "depth" ? this.#mode : undefined;
   }
-
   reset() {
     this.#mode = undefined;
     this.#returnToSizes = undefined;
     this.#preview.clear();
+    this.faces.reset();
     this.#dragText = undefined;
     this.#handle.reset();
   }
-
   #show(mode: Mode, focus?: string) {
     this.#mode = mode;
     this.host.requestUpdate();
@@ -92,9 +96,7 @@ export class CadExtrude {
   #start = () => {
     const open = this.host.design;
     if (!available(open) || !this.canStart()) return;
-    const base = open.shown.state;
-    const choices = base.design.steps.flatMap((step) => profile(step, open) ?? []);
-    this.#show({ phase: "pick", open, base, choices, shown: choices[0] }, ".cad-editor-extrude-profile");
+    this.#show(startProfile(open), ".cad-editor-extrude-profile");
   };
 
   #choose = ({ step: source, shape }: controls.Choice) => {
@@ -112,24 +114,24 @@ export class CadExtrude {
     const draft = this.#depth;
     if (!draft || draft.committing) return;
     const next = chooseEnd(draft, end);
-    if (next !== draft) this.#begin(next, false);
+    if (end === "face") this.faces.open(next, draft);
+    else if (next !== draft) this.#begin(next, false);
   };
 
   #result = (cut: boolean) => {
     const draft = this.#depth;
     if (!draft || draft.step || draft.committing) return;
-    if (!cut) {
-      if (draft.target) this.#begin({ ...draft, target: undefined, end: undefined, issue: undefined });
-      return;
-    }
+    if (!cut) return draft.target && this.#begin({ ...draft, target: undefined, end: undefined, issue: undefined });
     const target = targetChoice(draft);
     this.#show(target, target.targets.length ? ".cad-editor-cut-target" : ".cad-editor-cut-back");
   };
 
   #pickOnModel = ({ detail }: CustomEvent<ViewportClick>) => {
+    const view = this.host.querySelector<ViewportView>("viewport-view");
+    if (this.faces.pickOnModel(view, detail)) return;
     const mode = this.#mode;
     if (mode?.phase !== "target") return;
-    const target = targetAt(mode, this.host.querySelector<ViewportView>("viewport-view"), detail);
+    const target = targetAt(mode, view, detail);
     if (target) this.#target(target);
   };
   #target = (target: CutTarget) => {
@@ -199,6 +201,7 @@ export class CadExtrude {
     });
 
   viewBodies(bodies: readonly ViewBody[]) {
+    if (this.faces.active) return bodies;
     const pointed = this.#mode?.phase === "target" && this.#mode.pointed;
     return pointed
       ? bodies.map((body) => (body.id === pointed.id ? { ...body, highlighted: true } : body))
@@ -213,25 +216,20 @@ export class CadExtrude {
   status = () => controls.extrudeStatus(statusOf(this.#mode));
 
   render(view: ViewportView | undefined) {
+    if (this.faces.active) return this.faces.render();
     const mode = this.#mode;
     if (!mode) return nothing;
-    if (mode.phase === "target")
-      return bodyChoice(
-        mode,
-        (pointed) => this.#show({ ...mode, pointed }),
-        this.#target,
-        () => this.#begin(mode.draft),
-      );
-    if (mode.phase === "pick")
-      return controls.profileChoice(
-        mode,
-        (shown) => this.#show({ ...mode, shown }),
-        this.#choose,
-        (step) => {
+    if (mode.phase !== "depth")
+      return controls.pickCard(mode, {
+        show: (next) => this.#show(next),
+        pick: this.#choose,
+        target: this.#target,
+        back: (draft) => this.#begin(draft),
+        edit: (step) => {
           this.#close();
           this.editSketch(step);
         },
-      );
+      });
     return html`
       ${controls.depthPreview(view, mode, this.#handle, this.#commit)}
       ${controls.depthControls(mode, {
@@ -243,6 +241,8 @@ export class CadExtrude {
         fromSizes: !!this.#returnToSizes,
         result: this.#result,
         chooseEnd: this.#end,
+        replaceFace: () => this.#end("face"),
+        calculated: this.#preview.calculated(mode),
         ready: this.#preview.ready(mode),
       })}
     `;

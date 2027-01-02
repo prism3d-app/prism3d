@@ -1,5 +1,6 @@
 import { html, nothing, svg, type TemplateResult } from "lit";
 import type { Step } from "../../design/design";
+import type { DrawStore } from "../../open/drawing";
 import type { OpenDesign } from "../../open/open-design";
 import type { SketchVisibility } from "../../open/sketch-visibility";
 import { STEP_TYPES } from "../../step-types";
@@ -64,6 +65,7 @@ function section(title: string, rows: readonly TemplateResult[], empty: string, 
 
 interface PanelOptions {
   readonly repair: FaceRepair;
+  readonly facePicking: DrawStore | undefined;
   readonly modeling: boolean;
   readonly sizes: TemplateResult;
   readonly edit: (step: Step) => (() => void) | undefined;
@@ -87,7 +89,7 @@ function stepDetail(step: Step, { agentEdited }: OpenDesign["shown"]["state"]) {
 export function panel(open: OpenDesign, tree: BodyTree, opts: PanelOptions) {
   const { repair, modeling, sizes, edit, changed, actions } = opts;
   const { shown, sketches } = open;
-  const preview = repair.drawing;
+  const preview = opts.facePicking ?? repair.drawing;
   const bodies = tree.rows(
     shown,
     preview ?? open.drawing,
