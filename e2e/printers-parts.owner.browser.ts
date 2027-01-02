@@ -98,7 +98,7 @@ test("an individual part opens with the keyboard and keeps its history after ret
 test("a reviewed replacement moves both parts and updates the open printer card", async ({ page }) => {
   const printer = "Replacement fixture";
   const created = await page.request.post("/api/printers", {
-    data: { name: printer, address: "127.0.0.1:9090", token: "idle-token", model: "snapmaker-u1" },
+    data: { name: printer, address: "127.0.0.1:9090", token: "idle-token", model: "other-moonraker" },
   });
   expect(created.status()).toBe(201);
   const fleet = await page.request.get("/api/printers");

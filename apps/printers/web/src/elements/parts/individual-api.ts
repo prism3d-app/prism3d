@@ -58,6 +58,7 @@ const detail = z.object({
       actor: z.discriminatedUnion("kind", [
         z.object({ kind: z.literal("person"), profile_id: z.string() }),
         z.object({ kind: z.literal("printer"), printer_id: z.string() }),
+        z.object({ kind: z.literal("factory"), printer_id: z.string(), catalog_version: z.string() }),
       ]),
       catalog_change: z.nullable(
         z.discriminatedUnion("kind", [

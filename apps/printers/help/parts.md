@@ -20,6 +20,10 @@ To stop using a part, choose **Retire it**. You can still open the retired part 
 The printer card's **Fitted** section shows the nozzle or hotend and the plate recorded on that
 printer in Parts & supplies. **Not recorded** means inventory doesn't identify the part there.
 
+When you add a printer, Prism3D records the parts listed in the catalog's factory setup for that
+model. The history says **Factory setup**, not that the printer confirmed them. Check the list
+if you have already replaced anything. Factory records don't include purchase information.
+
 ## Read part wear
 
 The **Parts** list shows the recorded print time, or the number of prints for a plate.

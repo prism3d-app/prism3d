@@ -135,7 +135,14 @@ async fn an_authenticated_prusalink_share_returns_the_same_workshop_printer_on_r
     let (db, runtime) = runtime().await;
     let (address, server) =
         listener(Router::new().fallback(prusalink_peer).with_state(false)).await;
-    let printer = connection(&address);
+    let printer = NewPrinter::prusalink(
+        &address,
+        "fixture-key",
+        "prusa-mk4s",
+        "Fixture MK4S",
+        Some("Bay 4"),
+    )
+    .unwrap();
     let hardware = printer.verify_prusalink().await.unwrap();
     let mut changes = runtime.sessions().material_wakes();
     let tx = db.pool.begin().await.unwrap();
@@ -151,9 +158,16 @@ async fn an_authenticated_prusalink_share_returns_the_same_workshop_printer_on_r
     assert_eq!(saved_id(response, StatusCode::OK).await, id);
     let rows = store::list(&db.pool).await.unwrap();
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].name, "Fixture XL");
+    assert_eq!(rows[0].name, "Fixture MK4S");
     assert_eq!(rows[0].location.as_deref(), Some("Bay 4"));
-    assert_eq!(rows[0].model.as_deref(), Some("prusa-xl"));
+    assert_eq!(rows[0].model.as_deref(), Some("prusa-mk4s"));
+    let count = Query::select()
+        .expr(Expr::cust("count(*)"))
+        .from("printer_individual_parts")
+        .and_where(Expr::col("printer_id").eq(id))
+        .take();
+    let count: i64 = query_pool!(&db.pool, count, query_scalar_with, fetch_one).unwrap();
+    assert_eq!(count, 3);
     let statement = Query::select()
         .columns(["prusa_hardware", "access_user"])
         .from("printers")

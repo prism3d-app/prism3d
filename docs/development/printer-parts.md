@@ -56,6 +56,13 @@ Printer cards share `GET /api/printers/parts/fitted`, a read of current placemen
 printer ID, position, part name, and kind. A committed fitting change invalidates that read on the
 printer event stream. It does not change printer status and does not query a printer.
 
+When adding a saved printer, Machines creates its explicit, unconditional factory fittings in
+the same transaction. It only uses the pinned catalog's default setup for that exact model ID;
+compatible spares and other models' or variants' fittings are not defaults. If the catalog
+describes a nozzle built into the same hotend assembly, that assembly gets one record. Opening
+history identifies the factory setup and catalog release, not a printer report. These parts have
+no purchase details. Editing or reconnecting an existing printer does not create them again.
+
 The job journal retains a printer-reported print duration at opening and at the
 matching native terminal report. These are milliseconds of print time, not
 wall time, and either can be absent. Do not assign a duration from a similarly
