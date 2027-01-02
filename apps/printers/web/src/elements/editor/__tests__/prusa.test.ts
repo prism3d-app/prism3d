@@ -84,7 +84,7 @@ test("a User return is read once, then review and explicit confirmation link onl
   await submit(view, "Review");
   expect(view.sent(enroll)).toEqual([]);
   await click(view, `Link to ${local.name}`);
-  await click(view, "Done", "link");
+  await click(view, "Done");
   await closed(view);
   expect(view.sent(enroll)).toEqual([
     {
@@ -95,6 +95,89 @@ test("a User return is read once, then review and explicit confirmation link onl
       ],
     },
   ]);
+});
+
+async function confirmBatch(save = () => Promise.resolve(status(204))) {
+  const view = returning(callback, {
+    [discover]: () => found(cloud, { ...cloud, id: "b", name: "Red" }),
+    [check]: () => checks(result, { id: "b", organization_id: null, status: "offline" }),
+    [enroll]: save,
+  });
+  await click(view, "Select all available");
+  await click(view, "Test selected");
+  await click(view, "Continue with 1 printer");
+  enter(view, "Printer name", "North XL");
+  await submit(view, "Review");
+  await click(view, "Add 1 printer");
+  return view;
+}
+
+test("refocusing after enrollment keeps the saved and skipped printers until Done closes the editor", async () => {
+  const view = await confirmBatch();
+  await view.screen.findByRole("button", { name: "Done" });
+  const recheck = deferred<Response>();
+  view.route(accounts, () => recheck.promise);
+  view.win.dispatchEvent(new Event("focus"));
+  await view.screen.findByRole("status");
+  expect(view.screen.queryByText("North XL")).toBeNull();
+  recheck.resolve(links(garage));
+  const done = await view.screen.findByRole("button", { name: "Done" });
+  expect(done.dataset["action"]).toBe("primary");
+  expect(within(view.screen.getByRole("list", { name: "Added" })).getByText("North XL").hidden).toBe(false);
+  expect(within(view.screen.getByRole("list", { name: "Not added" })).getByText("Red").hidden).toBe(false);
+  await click(view, "Done");
+  await closed(view);
+});
+
+test("a save finishing during a connection refresh still reaches Done", async () => {
+  const save = deferred<Response>();
+  const view = await confirmBatch(() => save.promise);
+  expect(view.screen.getByRole("button", { name: "‹ All printers" })).toHaveProperty("disabled", true);
+  view.win.dispatchEvent(new Event("focus"));
+  save.resolve(status(204));
+  await click(view, "Done");
+  await closed(view);
+});
+
+test("returning after pagehide cannot redisplay a previous visit's receipt", async () => {
+  const view = await confirmBatch();
+  await view.screen.findByRole("button", { name: "Done" });
+  view.win.dispatchEvent(new Event("pagehide"));
+  view.win.dispatchEvent(new Event("focus"));
+  await view.screen.findByRole("button", { name: /Garage Prusa/ });
+  expect(view.screen.queryByText("North XL")).toBeNull();
+});
+
+test("a replaced connection retires the receipt even if the old connection later returns", async () => {
+  const view = await confirmBatch();
+  await view.screen.findByRole("button", { name: "Done" });
+  view.route(accounts, () => links({ ...garage, revision: "1796056c-abd2-4660-9835-8a297c78f4b4" }));
+  view.win.dispatchEvent(new Event("focus"));
+  await view.screen.findByRole("button", { name: /Garage Prusa/ });
+  view.route(accounts, () => links(garage));
+  view.win.dispatchEvent(new Event("focus"));
+  await view.control.updateComplete;
+  await view.screen.findByRole("button", { name: /Garage Prusa/ });
+  expect(view.screen.queryByText("North XL")).toBeNull();
+});
+
+test("a refused save across a focus change cannot show Done or restore an old confirmation", async () => {
+  const save = deferred<Response>();
+  const view = await confirmBatch(() => save.promise);
+  view.win.dispatchEvent(new Event("focus"));
+  save.resolve(status(422));
+  await error(view, "selection");
+  await view.screen.findByRole("button", { name: /Garage Prusa/ });
+  expect(view.screen.queryByRole("button", { name: "Done" })).toBeNull();
+  expect(view.screen.queryByRole("button", { name: "Add 1 printer" })).toBeNull();
+});
+
+test("the Prusa header returns to All printers with the text action", async () => {
+  const view = returning("");
+  const back = await view.screen.findByRole("button", { name: "‹ All printers" });
+  expect(back.dataset["action"]).toBe("text");
+  await click(view, "‹ All printers");
+  await closed(view);
 });
 
 test("a targeted link filters standalone and wrong local IDs even with the same display name", async () => {
@@ -130,7 +213,7 @@ test("a targeted link filters standalone and wrong local IDs even with the same 
   await submit(view, "Review");
   view.route(enroll, () => status(204));
   await click(view, "Link to Different display name");
-  await view.screen.findByRole("link", { name: "Done" });
+  await view.screen.findByRole("button", { name: "Done" });
   expect(view.sent(enroll)).toEqual([
     expect.objectContaining({
       printers: [
@@ -310,7 +393,7 @@ test("retrying failed checks retains prior passes, and names can be changed befo
   expect(view.screen.getAllByLabelText("Printer name")[0]).toHaveProperty("value", "  Blue rename  ");
   await submit(view, "Review");
   await click(view, "Add 1 printer and link 1 printer");
-  await view.screen.findByRole("link", { name: "Done" });
+  await view.screen.findByRole("button", { name: "Done" });
   expect(view.sent(enroll)).toEqual([
     expect.objectContaining({
       printers: [
@@ -349,7 +432,7 @@ test("a private-only selection keeps the review when the service refuses it, the
   await error(view, "selection");
   view.route(enroll, () => status(204));
   await click(view, "Add 1 printer");
-  await view.screen.findByRole("link", { name: "Done" });
+  await view.screen.findByRole("button", { name: "Done" });
 });
 
 function sharing(printer = snapshot, routes = {}) {

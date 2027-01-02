@@ -2,6 +2,7 @@ import { html, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import type { PrinterModel } from "../../../fleet-data/printers";
 import { button, checked, formOf } from "../view";
+import type { Summary } from "./added";
 import type { Checks, Connection, Discovery, Enrollment, Printer } from "./api";
 import { count, matches, outcomes, type Passed, skippedReason, type Target, wording } from "./results";
 import { draft, enrollment, type PrinterDraft, printerFields, type Receipt, receipt } from "./setup";
@@ -11,17 +12,11 @@ export type Review =
   | { kind: "select"; selected: ReadonlySet<Printer> }
   | { kind: "tested"; checks: Checks }
   | (Reviewed & { kind: "names"; drafts: PrinterDraft[] })
-  | (Reviewed & { kind: "confirm"; drafts: PrinterDraft[]; printers: Enrollment[] })
-  | (Reviewed & { kind: "added"; printers: Receipt[] });
-
-export function added({ passed, checks, printers }: Extract<Review, { kind: "confirm" }>): Review {
-  return { kind: "added", checks, passed, printers: printers.map(receipt) };
-}
+  | (Reviewed & { kind: "confirm"; drafts: PrinterDraft[]; printers: Enrollment[] });
 
 /** Printers the person has chosen, tested or named, but not added yet. */
 export function unsavedReview({ review }: { kind: string; review?: Review }) {
-  if (!review || review.kind === "added") return false;
-  return review.kind !== "select" || review.selected.size > 0;
+  return review !== undefined && (review.kind !== "select" || review.selected.size > 0);
 }
 
 type Options = {
@@ -29,12 +24,11 @@ type Options = {
   account: Connection;
   discovery: Discovery;
   busy: boolean;
-  route: string;
   target?: Target | undefined;
   setup: { models: PrinterModel[] } | undefined;
   update(review: Review | ((current: Review) => Review)): void;
   test(printers: Printer[], prior?: Checks): void;
-  enroll(printers: Enrollment[]): void;
+  enroll(printers: Enrollment[], summary: Summary): void;
   close(): void;
   revise(checks: Checks): void;
 };
@@ -188,11 +182,11 @@ function names(review: Extract<Review, { kind: "names" }>, { id, setup, update }
   </form>`;
 }
 
-function confirmedPrinter(item: Receipt, account: Connection, passed: Passed | undefined, added: boolean) {
+function confirmedPrinter(item: Receipt, account: Connection, passed: Passed | undefined) {
   return row(
     item.name,
     `${item.location ?? "No location"} · Through ${account.name}${item.organization_id ? ` · Organization · ${item.organization_id}` : ""}`,
-    setupSummary(item, passed, added),
+    setupSummary(item, passed, false),
   );
 }
 
@@ -206,33 +200,32 @@ function setupSummary({ workshop, privateCamera }: Receipt, passed: Passed | und
 }
 
 function confirmation(
-  review: Extract<Review, { kind: "confirm" | "added" }>,
-  { account, target, busy, route, update, enroll, close }: Options,
+  review: Extract<Review, { kind: "confirm" }>,
+  { account, target, busy, update, enroll }: Options,
 ) {
   const { passed, checks } = review;
-  const saved = review.kind === "added";
-  const printers = saved ? review.printers : review.printers.map(receipt);
+  const printers = review.printers.map(receipt);
   const shared = printers.filter(({ workshop }) => workshop).length;
   const { action, prompt, done, pending, linked } = wording(passed, shared);
   const skipped = Array.from(matches(checks, target).reviewed).filter(([, check]) => check.status !== "passed");
-  return html`${step(saved ? "added" : "confirm", saved ? done : prompt)}
-    ${printers.map((item, index) => confirmedPrinter(item, account, passed[index], saved))}
+  const save = () =>
+    enroll(review.printers, {
+      message: done,
+      printers: printers.map((item, index) => ({
+        name: item.name,
+        location: item.location,
+        setup: setupSummary(item, passed[index], true),
+      })),
+      skipped: skipped.map(([printer, check]) => ({ name: printer.name, reason: skippedReason(check.status) })),
+    });
+  return html`${step("confirm", prompt)}
+    ${printers.map((item, index) => confirmedPrinter(item, account, passed[index]))}
     ${skipped.length ? html`<strong>Not added</strong>` : nothing}
     ${skipped.map(([printer, check]) => row(printer.name, skippedReason(check.status)))}
-    ${
-      saved
-        ? html`<a class="printers-editor-button" href=${route} @click=${(event: MouseEvent) => {
-            if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-              event.preventDefault();
-              close();
-            }
-          }}>Done</a>`
-        : html`
-      <p class="printers-editor-hint">${sharingHint(account.name, shared, linked)}</p>
-      <div class="printers-editor-actions">${button("Back", () => update({ kind: "names", checks, passed, drafts: review.drafts }), busy)}
-        ${button(busy ? pending : action, () => enroll(review.printers), busy, "primary")}
-      </div>`
-    }`;
+    <p class="printers-editor-hint">${sharingHint(account.name, shared, linked)}</p>
+    <div class="printers-editor-actions">${button("Back", () => update({ kind: "names", checks, passed, drafts: review.drafts }), busy)}
+      ${button(busy ? pending : action, save, busy, "primary")}
+    </div>`;
 }
 
 function sharingHint(account: string, shared: number, linked: boolean) {

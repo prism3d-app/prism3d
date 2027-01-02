@@ -178,8 +178,11 @@ for (const width of [390, 1356]) {
     await expect(page.getByText(/Office.*Home Prusa.*42/)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByRole("button", { name: "Add 2 printers" }).click();
-    await expect(page.getByText(/2 printers added for your profile/)).toBeVisible();
-    await page.getByRole("link", { name: "Done" }).click();
+    const receipt = page.getByRole("list", { name: "Added" });
+    await expect(receipt.getByRole("listitem")).toHaveCount(2);
+    await expect(receipt.getByText("Blue", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "‹ All printers" })).toBeVisible();
+    await page.getByRole("button", { name: "Done" }).click();
     await expect(page.getByRole("button", { name: "Add printer" }).first()).toBeVisible();
   });
 }

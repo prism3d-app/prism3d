@@ -1,4 +1,5 @@
 @import "./picker-options.css";
+@import "./prusa/added.css";
 
 printers-editor {
   display: block;
