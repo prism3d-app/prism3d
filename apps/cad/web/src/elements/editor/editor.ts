@@ -6,6 +6,7 @@ import type { Selection } from "../../select/selection";
 import { AgentPanel } from "./agent-panel";
 import { BodyTree } from "./bodies";
 import { documentBar, editorStatus, editorTools, isPanelShortcut } from "./document-bar";
+import { EditorMessageFocus } from "./editor-message-focus";
 import { editorPanels } from "./editor-panels";
 import type { EngineComparison } from "./engine-comparison";
 import { CadExport } from "./export";
@@ -20,6 +21,7 @@ import { boxView } from "./selection-box";
 import { CadSizes } from "./sizes";
 import { SlowBuild } from "./slow-build";
 import { StepActions } from "./step-actions";
+import { StepHistoryPreview } from "./step-history";
 import { CadViewport } from "./viewport";
 import "./editor.css";
 
@@ -49,7 +51,8 @@ export class CadEditor extends LitElement {
   );
   readonly #model = new ModelTools(this, () => this.#canModel());
   readonly #sizes = new CadSizes(this, (step, field, back) => this.#model.formulaDestination(step, field, back));
-  readonly #stepActions = new StepActions(this);
+  readonly historyPreview = new StepHistoryPreview(this);
+  readonly #stepActions = new StepActions(this, this.historyPreview);
   readonly #viewport = new CadViewport(this, this.#inspection, this.#repair, this.#measure);
   readonly #menu = new PartMenu(this, this.#inspection);
   readonly #picking = new Picking(this, this.#menu, this.#inspection, this.#repair);
@@ -57,7 +60,7 @@ export class CadEditor extends LitElement {
     changed: () => this.requestUpdate(),
     focus: this.#picking.focus,
     menu: (event, part) => {
-      if (!this.#model.active && !this.#repair.phase) this.#menu.fromList(event, part);
+      if (!this.historyPreview.active && !this.#model.active && !this.#repair.phase) this.#menu.fromList(event, part);
     },
     allows: (part, selection) => this.#allowsPart(part, selection),
     pick: (part) => {
@@ -66,13 +69,12 @@ export class CadEditor extends LitElement {
       return true;
     },
   });
-  #hadFocus = false;
-
   constructor() {
     super();
     this.canSave = false;
     this.hasPanel = true;
     this.addController(this.#picking);
+    new EditorMessageFocus(this);
     for (const event of ["pointerdown", "keydown", "wheel"])
       this.addEventListener(event, this.#touch, { passive: true });
   }
@@ -82,7 +84,9 @@ export class CadEditor extends LitElement {
   }
   get drawing() {
     if (this.showingEnginePreview) return undefined;
-    return this.#model.extrude.faces.drawing ?? this.#repair.drawing ?? this.design?.drawing;
+    return (
+      this.historyPreview.drawing ?? this.#model.extrude.faces.drawing ?? this.#repair.drawing ?? this.design?.drawing
+    );
   }
   get extruding() {
     return this.#model.extrude.active;
@@ -106,11 +110,13 @@ export class CadEditor extends LitElement {
       !this.showingEnginePreview &&
       !this.#repair.phase &&
       !this.#inspection.section &&
-      !this.#measure.active
+      !this.#measure.active &&
+      !this.historyPreview.active
     );
   }
 
   #allowsPart(part: Picked, selection: Selection) {
+    if (this.historyPreview.active) return false;
     if (this.#model.extrude.faces.active) return !!this.#model.extrude.faces.drawing && part.kind === "face";
     if (this.#model.revolve.choosingEdge) return part.kind === "edge";
     return !this.#model.active && selection.allows(part.kind) && (!this.#repair.phase || this.#repair.allows(part));
@@ -143,16 +149,6 @@ export class CadEditor extends LitElement {
       this.#inspection.reset();
       this.#watch();
     }
-    const { activeElement } = this.ownerDocument;
-    this.#hadFocus = this.contains(activeElement) && Boolean(activeElement?.closest(".cad-editor-messages"));
-  }
-
-  protected override updated() {
-    if (!this.#hadFocus || this.contains(this.ownerDocument.activeElement)) return;
-    const [next] = [".cad-editor-messages button", ".cad-editor-app"].flatMap((selector) => [
-      ...this.querySelectorAll<HTMLElement>(selector),
-    ]);
-    next?.focus();
   }
 
   #watch() {
@@ -163,11 +159,11 @@ export class CadEditor extends LitElement {
 
   #key = (event: KeyboardEvent) => {
     if (event.defaultPrevented || this.#stepActions.hasDialog) return;
-    if (this.#dismissDraft(event)) {
+    if (this.historyPreview.escape(event) || this.#dismissDraft(event)) {
       event.preventDefault();
       return;
     }
-    if (this.#model.active || this.#sizes.editing || !isPanelShortcut(event)) return;
+    if (this.historyPreview.active || this.#model.active || this.#sizes.editing || !isPanelShortcut(event)) return;
     event.preventDefault();
     this.#togglePanel();
   };
@@ -202,7 +198,7 @@ export class CadEditor extends LitElement {
     const { shown } = design;
     const isSlow = this.#slow.isSlow(shown.isBuilding);
     const modeling = this.#model.active;
-    const drafting = modeling || this.#sizes.editing;
+    const drafting = modeling || this.#sizes.editing || this.historyPreview.active;
     return html`
       ${documentBar(design, () => this.runtime ?? runtimeFor(this.ownerDocument), {
         canSave: this.canSave,
@@ -210,7 +206,7 @@ export class CadEditor extends LitElement {
         open: this.#close,
         save: this.#save,
       })}
-      ${editorTools(drafting ? undefined : hasPanel, this.#togglePanel, [...this.#tools(), this.#agent.tool(design, drafting)])}
+      ${editorTools(drafting ? undefined : hasPanel, this.#togglePanel, this.historyPreview.active ? [] : [...this.#tools(), this.#agent.tool(design, drafting)])}
       <section class="cad-editor-view" aria-label="Design" aria-busy=${shown.isBuilding}>
         <div ?hidden=${this.#model.sketch.coversModel}>
           ${this.#viewport.render()}

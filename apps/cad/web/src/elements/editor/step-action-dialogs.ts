@@ -1,5 +1,7 @@
 import { html, nothing } from "lit";
+import { newlyBrokenSteps } from "../../design/checks";
 import type { Step } from "../../design/design";
+import { STEP_TYPES } from "../../step-types";
 
 interface Draft {
   readonly issue?: string;
@@ -48,6 +50,13 @@ export type StepToggle = Draft & {
   readonly kind: "enabled";
   readonly affected: readonly AffectedStep[];
 };
+
+export function affectedByTurningOff(step: Step, steps: readonly Step[]) {
+  if (!step.enabled) return [];
+  const after = steps.map((one) => (one.id === step.id ? { ...one, enabled: false } : one));
+  const affected = new Set(newlyBrokenSteps(steps, after, STEP_TYPES));
+  return steps.flatMap(({ id, name }, at) => (affected.has(id) ? { number: at + 1, name } : []));
+}
 
 export function toggleDialog(action: StepToggle, step: Step, events: DialogEvents) {
   const { affected, pending } = action;

@@ -1,0 +1,127 @@
+import { html, nothing, type ReactiveController } from "lit";
+import type { Step } from "../../design/design";
+import { DrawStore } from "../../open/drawing";
+import type { OpenDesign } from "../../open/open-design";
+import type { CadEditor } from "./editor";
+import "./step-history.css";
+
+interface Request {
+  readonly open: OpenDesign;
+  readonly seen: number;
+  readonly step: Step;
+  readonly index: number;
+  readonly through: readonly Step[];
+  readonly drawing?: DrawStore;
+  readonly refused?: true;
+}
+
+function currentDrawing(open: OpenDesign, seen: number) {
+  const { state, view, stopped, unavailable, isBuilding } = open.shown;
+  return state.number === seen && view?.number === seen && !stopped && !unavailable && !isBuilding;
+}
+
+function canViewAfter(open: OpenDesign, step: Step) {
+  const { state } = open.shown;
+  const at = state.design.steps.indexOf(step);
+  return currentDrawing(open, state.number) && at >= 0 && at < state.design.steps.length - 1;
+}
+
+/** A temporary comparison view. It owns no edits, topology references, or saved output. */
+export class StepHistoryPreview implements ReactiveController {
+  #request: Request | undefined;
+
+  constructor(private readonly host: CadEditor) {
+    host.addController(this);
+  }
+
+  get active() {
+    return this.#request !== undefined;
+  }
+
+  get drawing() {
+    return this.#request?.drawing;
+  }
+
+  get index() {
+    return this.drawing && this.#request?.index;
+  }
+
+  get sketches() {
+    const request = this.#request;
+    return request?.drawing ? request.open.sketches.visible(request.through) : [];
+  }
+
+  hostUpdate() {
+    const request = this.#request;
+    if (request && !this.#current(request)) this.#request = undefined;
+  }
+
+  hostDisconnected() {
+    this.#request = undefined;
+  }
+
+  #current({ open, seen }: Request) {
+    return this.host.design === open && currentDrawing(open, seen);
+  }
+
+  menuAction(open: OpenDesign, step: Step, close: () => void) {
+    if (!canViewAfter(open, step)) return undefined;
+    return () => {
+      close();
+      void this.#show(open, step);
+    };
+  }
+
+  async #show(open: OpenDesign, step: Step) {
+    if (!canViewAfter(open, step)) return;
+    const { state } = open.shown;
+    const index = state.design.steps.indexOf(step);
+    const request = { open, step, seen: state.number, index, through: state.design.steps.slice(0, index + 1) };
+    this.#request = request;
+    this.host.requestUpdate();
+    void this.host.updateComplete.then(() => {
+      if (this.#request?.step === step) this.host.querySelector<HTMLElement>(".cad-editor-latest-step")?.focus();
+    });
+    const packet = await open.drawAfterStep(request.seen, step.id).catch(() => undefined);
+    if (request !== this.#request || !this.#current(request)) return;
+    const drawing = new DrawStore();
+    drawing.receive(packet);
+    this.#request = drawing.status === "ready" ? { ...request, drawing } : { ...request, refused: true };
+    this.host.requestUpdate();
+  }
+
+  close = () => {
+    const request = this.#request;
+    if (!request) return;
+    this.#request = undefined;
+    this.host.requestUpdate();
+    void this.host.updateComplete.then(() => {
+      if (this.active || !this.#current(request)) return;
+      this.host.querySelector<HTMLElement>(`[data-step-actions="${CSS.escape(request.step.id)}"]`)?.focus();
+    });
+  };
+
+  escape(event: KeyboardEvent) {
+    if (event.key !== "Escape" || !this.active) return false;
+    this.close();
+    return true;
+  }
+
+  render() {
+    const request = this.#request;
+    if (!request) return nothing;
+    const { index, step, drawing, refused, open } = request;
+    const count = open.shown.state.design.steps.length - index - 1;
+    const number = String(index + 1).padStart(2, "0");
+    return html`<section class="cad-editor-history-card" aria-label="Step history preview">
+      <h2 class="cad-editor-section-title" aria-live="polite">
+        ${drawing ? `Viewing after step ${number}` : refused ? "Earlier model is unavailable" : `Loading step ${number}…`}
+      </h2>
+      <p>${step.name}${drawing ? ` · ${count} later ${count === 1 ? "step is" : "steps are"} not shown.` : ""}</p>
+      <p class="cad-editor-inspection-note">
+        ${drawing ? "Later steps stay in the list. Return to latest to edit the design." : "The latest model stays in view."}
+      </p>
+      <button class="cad-editor-latest-step" type="button" data-action="primary" @click=${this.close}>Return to latest</button>
+    </section>`;
+  }
+}

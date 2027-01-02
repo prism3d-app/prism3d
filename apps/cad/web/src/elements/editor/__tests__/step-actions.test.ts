@@ -259,3 +259,51 @@ test("the fixed imported original can be renamed but cannot be turned off", asyn
   expect(actions.getByRole("menuitem", { name: "Rename…" })).toBeTruthy();
   expect(actions.queryByRole("menuitem", { name: "Turn off…" })).toBeNull();
 });
+
+test("viewing after the first sketch keeps later steps and returns focus without changing the design", async () => {
+  const { open, view, editor, actions, menu } = await mount();
+  const saved = open.shown.state;
+  const bodies = open.drawing.bodies;
+  fireEvent.click(within(await menu(sketch.name)).getByRole("menuitem", { name: "View after this step" }));
+  await view.findByRole("heading", { name: "Viewing after step 01" });
+  expect(editor.viewBodies).toHaveLength(0);
+  expect(view.getByText("Later")).toBeTruthy();
+  expect(view.queryByRole("button", { name: /^Extrude$/ })).toBeNull();
+  const back = view.getByRole("button", { name: "Return to latest" });
+  expect(document.activeElement === back).toBe(true);
+  fireEvent.keyDown(back, { key: "Escape" });
+  await waitFor(() => expect(document.activeElement === actions(sketch.name)).toBe(true));
+  expect(editor.viewBodies).toBe(bodies);
+  expect(open.shown.state).toBe(saved);
+  expect(open.shown.canUndo).toBe(false);
+});
+
+test("a refused history drawing leaves the latest model visible", async () => {
+  const { open, view, editor, menu } = await mount();
+  const current = open.drawing.bodies;
+  const draw = spyOn(open, "drawAfterStep").mockResolvedValue({ type: "drawn", status: "too-large" });
+  fireEvent.click(within(await menu(sketch.name)).getByRole("menuitem", { name: "View after this step" }));
+  await view.findByRole("heading", { name: "Earlier model is unavailable" });
+  expect(editor.viewBodies).toBe(current);
+  expect(view.queryByText("Later")).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: "Return to latest" }));
+  await editor.updateComplete;
+  expect(view.queryByRole("region", { name: "Step history preview" })).toBeNull();
+  draw.mockRestore();
+});
+
+test("a new design state dismisses a history preview and ignores its late drawing", async () => {
+  const { open, view, editor, menu } = await mount();
+  const result = Promise.withResolvers<Awaited<ReturnType<OpenDesign["drawAfterStep"]>>>();
+  const draw = spyOn(open, "drawAfterStep").mockReturnValue(result.promise);
+  fireEvent.click(within(await menu(sketch.name)).getByRole("menuitem", { name: "View after this step" }));
+  await view.findByRole("heading", { name: "Loading step 01…" });
+  await open.run({ type: "step.change", step: solid.id, name: "Renamed elsewhere" });
+  await waitFor(() => expect(view.queryByRole("region", { name: "Step history preview" })).toBeNull());
+  result.resolve({ type: "drawn", status: "ready", bodies: [] });
+  await result.promise;
+  await editor.updateComplete;
+  expect(editor.viewBodies).toBe(open.drawing.bodies);
+  expect(view.queryByRole("region", { name: "Step history preview" })).toBeNull();
+  draw.mockRestore();
+});

@@ -7,18 +7,19 @@ interface Events {
   readonly key: (event: KeyboardEvent) => void;
   readonly rename: () => void;
   readonly changeEnabled: () => void;
+  readonly viewAfter?: (() => void) | undefined;
 }
 
 export function stepMenuTrigger(step: Step, expanded: boolean, disabled: boolean, toggle: (event: MouseEvent) => void) {
   return html`<button type="button" class="chip cad-editor-step-actions" aria-label=${`Step actions for ${step.name}`}
-    aria-haspopup="menu" aria-expanded=${expanded} ?disabled=${disabled} @click=${toggle}>
+    data-step-actions=${step.id} aria-haspopup="menu" aria-expanded=${expanded} ?disabled=${disabled} @click=${toggle}>
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
       <circle cx="3" cy="8" r="1.25"/><circle cx="8" cy="8" r="1.25"/><circle cx="13" cy="8" r="1.25"/>
     </svg>
   </button>`;
 }
 
-export function stepMenu(step: Step, { toggle, key, rename, changeEnabled }: Events) {
+export function stepMenu(step: Step, { toggle, key, rename, changeEnabled, viewAfter }: Events) {
   return html`<div class="cad-editor-step-menu" .popover=${"auto"} role="menu"
     aria-label="Step actions" @toggle=${toggle} @keydown=${key}>
     <button type="button" class="cad-editor-menu-item" role="menuitem" @click=${rename}>Rename…</button>
@@ -28,6 +29,13 @@ export function stepMenu(step: Step, { toggle, key, rename, changeEnabled }: Eve
         : html`<button type="button" class="cad-editor-menu-item" role="menuitem" @click=${changeEnabled}>
       ${step.enabled ? "Turn off…" : "Turn back on"}
     </button>`
+    }
+    ${
+      viewAfter
+        ? html`<button type="button" class="cad-editor-menu-item" role="menuitem" @click=${viewAfter}>
+      View after this step
+    </button>`
+        : nothing
     }
   </div>`;
 }

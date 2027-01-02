@@ -87,7 +87,7 @@ export class CadViewport implements ReactiveController {
   #insets() {
     if (!this.#view) return;
     const panel =
-      this.host.querySelector<HTMLElement>(".cad-editor-extrude-card") ??
+      this.host.querySelector<HTMLElement>(".cad-editor-extrude-card, .cad-editor-history-card") ??
       this.host.querySelector<HTMLElement>(".cad-editor-panel");
     const left = panel ? panel.offsetLeft + panel.offsetWidth : 0;
     const right = this.host.querySelector<HTMLElement>(".cad-editor-engines, .cad-editor-agent")?.offsetWidth ?? 0;
@@ -101,9 +101,9 @@ export class CadViewport implements ReactiveController {
     const { shaping, sketching } = this.host;
     const preview = this.host.showingEnginePreview;
     const temporary = shaping || sketching || preview;
-    const choosingParts = !temporary && !this.repair.phase;
+    const choosingParts = !temporary && !this.repair.phase && !this.host.historyPreview.active;
     view.bodies = this.#sceneBodies(this.host.viewBodies, this.#sketches(design, temporary));
-    view.tools = temporary ? undefined : this.inspection.tools;
+    view.tools = temporary || this.host.historyPreview.active ? undefined : this.inspection.tools;
     view.boxSelection = choosingParts && !this.measure.active;
     view.partContext = choosingParts;
     view.appearance = this.inspection.appearance;
@@ -112,6 +112,7 @@ export class CadViewport implements ReactiveController {
   }
 
   #sketches(design: OpenDesign, modeling: boolean) {
+    if (this.host.historyPreview.active) return this.host.historyPreview.sketches;
     return modeling || this.repair.phase ? [] : design.sketches.visible(design.shown.state.design.steps);
   }
 

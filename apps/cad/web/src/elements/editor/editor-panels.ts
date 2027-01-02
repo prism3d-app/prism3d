@@ -27,9 +27,18 @@ interface Panels {
 }
 
 export function editorPanels(panels: Panels) {
-  const { design, model, sizes, repair, editRevision, view, slow, sizesVisible } = panels;
-  const cards = sizes.editing ? nothing : (model.panel(view) ?? messages(design, slow, editRevision, repair));
-  return [designTree(panels), cards, sizesVisible && !model.active && !repair.phase ? sizes.render(design) : nothing];
+  const { design, model, sizes, repair, editRevision, view, slow, sizesVisible, stepActions } = panels;
+  const preview = stepActions.preview;
+  const cards = preview.active
+    ? preview.render()
+    : sizes.editing
+      ? nothing
+      : (model.panel(view) ?? messages(design, slow, editRevision, repair));
+  return [
+    designTree(panels),
+    cards,
+    sizesVisible && !preview.active && !model.active && !repair.phase ? sizes.render(design) : nothing,
+  ];
 }
 
 function designTree({
@@ -49,6 +58,7 @@ function designTree({
     repair,
     modeling: drafting,
     facePicking: model.extrude.faces.drawing,
+    history: stepActions.preview,
     sizes: sizes.trigger(design, model.active || !canModel),
     edit: model.stepAction,
     actions: (step) => (drafting || !canModel ? nothing : stepActions.trigger(design, step)),

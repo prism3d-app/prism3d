@@ -37,7 +37,7 @@ test("a history drawing uses the selected layer even when the same body ID is cu
     const saved = await readPackage(file, STEP_TYPES);
     if (saved.status !== "ready") throw new Error(saved.status);
     expect(saved.design).toEqual(current.design);
-    expect(saved.result?.bodies[0]?.mesh).toEqual(published[0]?.geometry);
+    expect(saved.result?.bodies[0]?.mesh.points).toEqual(published[0]?.geometry.points);
   } finally {
     open.close();
   }

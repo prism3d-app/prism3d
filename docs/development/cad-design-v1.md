@@ -205,6 +205,12 @@ the dialog reviewed; only confirmation with listed consequences can opt into `al
 The disabled step stays in history with its inputs unchanged. A failed rebuild keeps the last
 good result visible, and the imported fixed first step cannot be turned off.
 
+Viewing after a step asks the worker for a standalone drawing at that layer of the current
+published build. Disabled steps use the previous enabled layer. The builder retains published
+prefixes until the next successful publication so a failed rebuild cannot replace the shapes
+used by an Undo that restores the last good build. The editor shows the earlier drawing
+separately, without writing history or changing what would be packed.
+
 `type` and `version` say how to read `input`. A built-in type is one word. A plugin's type is `<plugin>/<type>`. The feature that adds a type writes down its inputs here before building it, and gives it a new `version` when their meaning changes. In code, a type is its fields and a `run` function, made with `buildStep`. `run` gets the input with its formulas worked out.
 
 | Type | Feature |

@@ -1,12 +1,18 @@
 import { isLabel } from "@prism3d/shared/cad/shape";
 import { nothing, type ReactiveController } from "lit";
-import { newlyBrokenSteps } from "../../design/checks";
 import type { Step } from "../../design/design";
 import type { OpenDesign } from "../../open/open-design";
 import { STEP_TYPES } from "../../step-types";
 import type { CadEditor } from "./editor";
-import { renameDialog, type StepToggle, showStepDialog, toggleDialog } from "./step-action-dialogs";
+import {
+  affectedByTurningOff,
+  renameDialog,
+  type StepToggle,
+  showStepDialog,
+  toggleDialog,
+} from "./step-action-dialogs";
 import { moveMenuFocus, showStepMenu, stepMenu, stepMenuTrigger } from "./step-action-menu";
+import type { StepHistoryPreview } from "./step-history";
 import "./step-actions.css";
 
 interface Target {
@@ -33,20 +39,15 @@ function canAct(open: OpenDesign) {
   return !open.editing?.readOnly && !open.agent.busy && !open.shown.unavailable && !open.shown.isBuilding;
 }
 
-function affectedByTurningOff({ step, open }: Target) {
-  if (!step.enabled) return [];
-  const { steps } = open.shown.state.design;
-  const after = steps.map((one) => (one.id === step.id ? { ...one, enabled: false } : one));
-  const affected = new Set(newlyBrokenSteps(steps, after, STEP_TYPES));
-  return steps.flatMap(({ id, name }, at) => (affected.has(id) ? { number: at + 1, name } : []));
-}
-
 /** Owns the menu and confirmation. The worker owns the step and its history. */
 export class StepActions implements ReactiveController {
   #action: Action | undefined;
   #returnFocus: HTMLButtonElement | undefined;
 
-  constructor(private readonly host: CadEditor) {
+  constructor(
+    private readonly host: CadEditor,
+    readonly preview: StepHistoryPreview,
+  ) {
     host.addController(this);
   }
 
@@ -190,7 +191,8 @@ export class StepActions implements ReactiveController {
     if (this.#action?.kind !== "menu") return;
     const { target } = this.#action;
     if (!this.#current(target)) return this.close(true);
-    const action: Toggle = { kind: "enabled", target, affected: affectedByTurningOff(target) };
+    const affected = affectedByTurningOff(target.step, target.open.shown.state.design.steps);
+    const action: Toggle = { kind: "enabled", target, affected };
     this.#action = action;
     this.#hideMenu();
     if (!target.step.enabled) void this.#applyToggle(action);
@@ -236,11 +238,13 @@ export class StepActions implements ReactiveController {
         ? nothing
         : toggleDialog(action, action.target.step, { save: this.#submitToggle, cancel: this.#cancel });
     }
-    return stepMenu(action.target.step, {
+    const { open, step } = action.target;
+    return stepMenu(step, {
       toggle: this.#dismissMenu,
       key: this.#menuKey,
       rename: this.#rename,
       changeEnabled: this.#changeEnabled,
+      viewAfter: this.preview.menuAction(open, step, this.close),
     });
   }
 }
