@@ -159,17 +159,22 @@ export class CadEditor extends LitElement {
 
   #key = (event: KeyboardEvent) => {
     if (event.defaultPrevented || this.#stepActions.hasDialog) return;
-    if (this.historyPreview.escape(event) || this.#dismissDraft(event)) {
+    if (this.#dismissDraft(event)) {
       event.preventDefault();
       return;
     }
-    if (this.historyPreview.active || this.#model.active || this.#sizes.editing || !isPanelShortcut(event)) return;
+    if (this.#drafting || !isPanelShortcut(event)) return;
     event.preventDefault();
     this.#togglePanel();
   };
 
   #dismissDraft(event: KeyboardEvent) {
+    if (this.historyPreview.active) return this.historyPreview.escape(event);
     return this.#export.escape(event) || this.#model.escape(event) || this.#sizes.escape(event);
+  }
+
+  get #drafting() {
+    return this.#model.active || this.#sizes.editing || this.historyPreview.active;
   }
 
   #togglePanel = () => {
@@ -197,8 +202,7 @@ export class CadEditor extends LitElement {
     if (!design) return nothing;
     const { shown } = design;
     const isSlow = this.#slow.isSlow(shown.isBuilding);
-    const modeling = this.#model.active;
-    const drafting = modeling || this.#sizes.editing || this.historyPreview.active;
+    const drafting = this.#drafting;
     return html`
       ${documentBar(design, () => this.runtime ?? runtimeFor(this.ownerDocument), {
         canSave: this.canSave,

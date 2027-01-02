@@ -89,6 +89,10 @@ function stepDetail(step: Step, { agentEdited }: OpenDesign["shown"]["state"]) {
   return STEP_TYPES.find(step)?.fixedFirst ? "Fixed original" : undefined;
 }
 
+function historyDetail(step: Step, at: number, index: number | undefined, state: OpenDesign["shown"]["state"]) {
+  return index !== undefined && at > index ? "Later" : stepDetail(step, state);
+}
+
 /** The sizes, steps and bodies of the design, each in a section that folds. */
 export function panel(open: OpenDesign, tree: BodyTree, opts: PanelOptions) {
   const { repair, modeling, sizes, edit, changed, actions, history } = opts;
@@ -117,7 +121,7 @@ export function panel(open: OpenDesign, tree: BodyTree, opts: PanelOptions) {
                   row({
                     number: String(at + 1).padStart(2, "0"),
                     name: step.name,
-                    value: index !== undefined && at > index ? "Later" : stepDetail(step, shown.state),
+                    value: historyDetail(step, at, index, shown.state),
                     current: at === index,
                     isFailed: failures.has(step.id),
                     isRepairing: step.id === repairing,

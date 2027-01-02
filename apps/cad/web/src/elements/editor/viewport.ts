@@ -101,9 +101,10 @@ export class CadViewport implements ReactiveController {
     const { shaping, sketching } = this.host;
     const preview = this.host.showingEnginePreview;
     const temporary = shaping || sketching || preview;
-    const choosingParts = !temporary && !this.repair.phase && !this.host.historyPreview.active;
+    const toolsAllowed = !temporary && !this.host.historyPreview.active;
+    const choosingParts = toolsAllowed && !this.repair.phase;
     view.bodies = this.#sceneBodies(this.host.viewBodies, this.#sketches(design, temporary));
-    view.tools = temporary || this.host.historyPreview.active ? undefined : this.inspection.tools;
+    view.tools = toolsAllowed ? this.inspection.tools : undefined;
     view.boxSelection = choosingParts && !this.measure.active;
     view.partContext = choosingParts;
     view.appearance = this.inspection.appearance;
