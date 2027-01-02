@@ -6,6 +6,7 @@ import type { SketchVisibility } from "../../open/sketch-visibility";
 import { STEP_TYPES } from "../../step-types";
 import type { BodyTree } from "./bodies";
 import type { FaceRepair } from "./face-repair";
+import type { StepHistoryPreview } from "./step-history";
 import { visibilityButton } from "./visibility-button";
 import "./panel.css";
 
@@ -15,6 +16,7 @@ interface Row {
   readonly value?: string | undefined;
   readonly isFailed?: boolean;
   readonly isRepairing?: boolean;
+  readonly current?: boolean;
   readonly edit?: (() => void) | undefined;
   readonly visibility?: TemplateResult | undefined;
   readonly actions?: TemplateResult | typeof nothing;
@@ -30,8 +32,8 @@ const failedMark = html`
     Failed
   </span>`;
 
-const row = ({ number, name, value, isFailed, isRepairing, edit, visibility, actions }: Row) => html`
-  <li class="cad-editor-row" ?data-repairing=${isRepairing}>
+const row = ({ number, name, value, isFailed, isRepairing, current, edit, visibility, actions }: Row) => html`
+  <li class="cad-editor-row" ?data-repairing=${isRepairing} aria-current=${current ? "step" : nothing}>
     ${number ? html`<span class="cad-editor-number">${number}</span>` : nothing}
     ${
       edit
@@ -66,6 +68,7 @@ function section(title: string, rows: readonly TemplateResult[], empty: string, 
 interface PanelOptions {
   readonly repair: FaceRepair;
   readonly facePicking: DrawStore | undefined;
+  readonly history: StepHistoryPreview;
   readonly modeling: boolean;
   readonly sizes: TemplateResult;
   readonly edit: (step: Step) => (() => void) | undefined;
@@ -86,11 +89,16 @@ function stepDetail(step: Step, { agentEdited }: OpenDesign["shown"]["state"]) {
   return STEP_TYPES.find(step)?.fixedFirst ? "Fixed original" : undefined;
 }
 
+function historyDetail(step: Step, at: number, index: number | undefined, state: OpenDesign["shown"]["state"]) {
+  return index !== undefined && at > index ? "Later" : stepDetail(step, state);
+}
+
 /** The sizes, steps and bodies of the design, each in a section that folds. */
 export function panel(open: OpenDesign, tree: BodyTree, opts: PanelOptions) {
-  const { repair, modeling, sizes, edit, changed, actions } = opts;
+  const { repair, modeling, sizes, edit, changed, actions, history } = opts;
   const { shown, sketches } = open;
-  const preview = opts.facePicking ?? repair.drawing;
+  const preview = history.drawing ?? opts.facePicking ?? repair.drawing;
+  const { index } = history;
   const bodies = tree.rows(
     shown,
     preview ?? open.drawing,
@@ -113,7 +121,8 @@ export function panel(open: OpenDesign, tree: BodyTree, opts: PanelOptions) {
                   row({
                     number: String(at + 1).padStart(2, "0"),
                     name: step.name,
-                    value: stepDetail(step, shown.state),
+                    value: historyDetail(step, at, index, shown.state),
+                    current: at === index,
                     isFailed: failures.has(step.id),
                     isRepairing: step.id === repairing,
                     edit: modeling || !step.enabled ? undefined : edit(step),

@@ -11,6 +11,7 @@ import { cutDrawing } from "./cut-preview";
 import { type Drawn, DrawPublication, drawnBody, standaloneDrawing } from "./drawing";
 import { sendFacePreview } from "./extrude-face-preview";
 import { Keeper, type Kept } from "./keeper";
+import { drawingAfterStep } from "./step-history-drawing";
 import { sendExport } from "./worker-export";
 import type { FromWorker, SeparateDrawing, Shown, ToWorker } from "./worker-messages";
 import { loadDesign, sourceUpdates } from "./worker-recovery";
@@ -77,6 +78,10 @@ export class WorkerSide {
     if (message.type === "preview-solid") return this.#previewSolid(message);
     if (message.type === "preview-cut") return this.#previewCut(message);
     if (message.type === "prepare-face-repair") return this.#prepareFaceRepair(message.id, message.seen);
+    if (message.type === "draw-after-step")
+      return this.#sendDrawing("after-step-drawn", message.id, () =>
+        drawingAfterStep(session, message.seen, message.step),
+      );
     if (message.type === "extrude-face")
       return sendFacePreview(message.id, () => session?.extrudeFace(message.seen, message.request), this.options);
     if (message.type === "replace-face") return this.#replaceFace(message);
@@ -111,14 +116,12 @@ export class WorkerSide {
       return bodies && standaloneDrawing(bodies.map(drawnBody));
     });
   }
-
   #previewSolid({ id, seen, request }: Extract<ToWorker, { type: "preview-solid" }>) {
     this.#sendDrawing("solid-preview-drawn", id, () => {
       const body = this.#session?.previewSolid(seen, request);
       return body && standaloneDrawing([body]);
     });
   }
-
   #previewCut({ id, seen, input, editing }: Extract<ToWorker, { type: "preview-cut" }>) {
     const { send, onFault } = this.options;
     try {
@@ -130,7 +133,6 @@ export class WorkerSide {
       send({ type: "cut-preview-drawn", id, preview: CUT_UNAVAILABLE });
     }
   }
-
   #sendDrawing(type: SeparateDrawing["type"], id: number, draw: () => Drawn | undefined) {
     const { send, onFault } = this.options;
     try {

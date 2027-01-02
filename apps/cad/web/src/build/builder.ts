@@ -55,6 +55,7 @@ export class Builder {
   #runs = 0;
   #ready: { readonly design: Design; readonly bodies: readonly BuiltBody[] } | undefined;
   #shown = NOTHING;
+  #shownLayers = new Map<string, Shapes>();
   #shownCuts = cutSites([], []);
   #shownExtrusions = new Map<string, Shapes>();
   /** Ownership passes here only for shown bodies whose creating layers were dropped. */
@@ -110,6 +111,7 @@ export class Builder {
   /** A finished build isn't necessarily shown. Only publication replaces the retained solids. */
   show(bodies: readonly BuiltBody[]) {
     if (bodies !== this.#ready?.bodies) throw new Error("Only the latest completed build can be shown");
+    this.#shownLayers = new Map(this.#layers.map(({ id, after }) => [id, after]));
     this.#shownCuts = cutSites(this.#ready.design.steps, this.#layers);
     this.#shownExtrusions = extrusionSites(this.#ready.design, this.#layers);
     this.#ready = undefined;
@@ -119,8 +121,14 @@ export class Builder {
     return { ...sketchFramesOf(this.#shown), sketches: this.#shown.sketches };
   }
 
-  measure(picks: unknown) {
-    return measure(this.engine, this.#shown.bodies, (body) => this.#topologyOf(body), picks);
+  measure = (picks: unknown) => measure(this.engine, this.#shown.bodies, this.#topologyOf, picks);
+  /** The caller must name a step from the current published build. No layer is run or published here. */
+  drawAfter(design: Design, step: string) {
+    const at = design.steps.findIndex(({ id }) => id === step);
+    if (at < 0) return undefined;
+    const last = design.steps.slice(0, at + 1).findLast(({ enabled }) => enabled);
+    const prefix = last ? this.#shownLayers.get(last.id) : NOTHING;
+    return prefix && [...prefix.bodies].map(([id, body]) => ({ id, mesh: this.#show(body).drawing.mesh }));
   }
 
   /** A file of solids in view. */
@@ -229,9 +237,8 @@ export class Builder {
 
   #dropFrom(at: number) {
     if (at >= this.#layers.length) return;
-    const shown = new Set(this.#shown.bodies.values());
-    for (const { original } of this.#shownCuts.values()) shown.add(original);
-    for (const { bodies } of this.#shownExtrusions.values()) for (const body of bodies.values()) shown.add(body);
+    const shown = new Set<Body>();
+    for (const { bodies } of this.#shownLayers.values()) for (const body of bodies.values()) shown.add(body);
     for (const { made } of this.#layers.slice(at)) {
       for (const body of made) {
         if (shown.has(body)) this.#detached.add(body);

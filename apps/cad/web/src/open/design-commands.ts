@@ -77,6 +77,25 @@ export class DesignCommands {
 
   previewExtrude = (seen: number, input: ExtrudeInput) => this.#previewSolid(seen, { kind: "extrude", input });
 
+  drawAfterStep = (seen: number, step: string) =>
+    askCurrent(
+      () => {
+        const { state, view, unavailable, stopped, isBuilding } = this.site.shown();
+        const worker = this.site.worker();
+        if (
+          !unavailable &&
+          !stopped &&
+          !isBuilding &&
+          !worker?.isChanging &&
+          state.number === seen &&
+          view?.number === seen
+        )
+          return worker;
+        return undefined;
+      },
+      (worker) => worker.drawAfterStep(seen, step),
+    );
+
   prepareExtrudeFace = async (seen: number, editing?: string) => {
     const reply = await this.#facePreview(seen, { kind: "prepare", editing });
     return reply?.kind === "prepare" ? reply.drawing : undefined;

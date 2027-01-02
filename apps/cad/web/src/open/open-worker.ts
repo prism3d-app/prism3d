@@ -24,6 +24,7 @@ export class OpenWorker {
   readonly #exports = new Requests<Exported>();
   readonly #repairs = new Requests<Drawn>();
   readonly #previews = new Requests<Drawn>();
+  readonly #historyDrawings = new Requests<Drawn>();
   readonly #cutPreviews = new Requests<CutPreview>();
   readonly #facePreviews = new Requests<FacePreviewReply>();
   readonly #measurements = new Requests<Measurement>();
@@ -43,6 +44,8 @@ export class OpenWorker {
           return this.#repairs.answer(data.id, data.drawing);
         case "solid-preview-drawn":
           return this.#previews.answer(data.id, data.drawing);
+        case "after-step-drawn":
+          return this.#historyDrawings.answer(data.id, data.drawing);
         case "cut-preview-drawn":
           return this.#cutPreviews.answer(data.id, readCutPreview(data.preview));
         case "extrude-face-result":
@@ -113,6 +116,11 @@ export class OpenWorker {
     return this.#previews.ask((id) => this.send({ type: "preview-solid", id, seen, request }));
   }
 
+  drawAfterStep(seen: number, step: string) {
+    this.#historyDrawings.drop();
+    return this.#historyDrawings.ask((id) => this.send({ type: "draw-after-step", id, seen, step }));
+  }
+
   extrudeFace(seen: number, request: FacePreviewRequest) {
     return this.#facePreviews.ask((id) => this.send({ type: "extrude-face", id, seen, request }));
   }
@@ -155,6 +163,7 @@ export class OpenWorker {
     this.#exports.drop();
     this.#repairs.drop();
     this.#previews.drop();
+    this.#historyDrawings.drop();
     this.#cutPreviews.drop();
     this.#facePreviews.drop();
     this.#measurements.drop();

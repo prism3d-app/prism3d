@@ -70,6 +70,7 @@ export type ToWorker =
       readonly editing?: unknown;
     }
   | { readonly type: "prepare-face-repair"; readonly id: number; readonly seen: number }
+  | { readonly type: "draw-after-step"; readonly id: number; readonly seen: number; readonly step: string }
   | { readonly type: "extrude-face"; readonly id: number; readonly seen: number; readonly request: FacePreviewRequest }
   | { readonly type: "replace-face"; readonly id: number; readonly seen: number; readonly part: FacePick }
   /** A file of these bodies of the view with that number. `title` is the design's name. */
@@ -137,12 +138,13 @@ export type FromWorker =
   /** A separate draw packet, never part of the published drawing stream. */
   | SeparateDrawing<"face-repair-drawn">
   | SeparateDrawing<"solid-preview-drawn">
+  | SeparateDrawing<"after-step-drawn">
   | { readonly type: "cut-preview-drawn"; readonly id: number; readonly preview: CutPreview | undefined }
   | { readonly type: "extrude-face-result"; readonly id: number; readonly result: FacePreviewReply | undefined }
   /** An undo or redo has no outcome. */
   | { readonly type: "answer"; readonly id: number; readonly outcome?: Answer | undefined };
 
-type DrawingReply = "face-repair-drawn" | "solid-preview-drawn";
+type DrawingReply = "face-repair-drawn" | "solid-preview-drawn" | "after-step-drawn";
 
 export interface SeparateDrawing<Type extends DrawingReply = DrawingReply> {
   readonly type: Type;

@@ -32,6 +32,12 @@ Open **Step actions** next to the step and choose **Turn off…**. Check which l
 
 Choose **Turn back on** from the same menu to run it again. **Undo** reverts either change. If a later step fails, CAD keeps the last good model visible. A fixed imported original cannot be turned off. The eye button only hides a sketch; it does not change what CAD builds.
 
+## See the model after an earlier step
+
+Open **Step actions** beside an earlier step and choose **View after this step**. CAD shows the model at that point. Later steps stay in the list, marked **Later**. This is a view, not an edit: it doesn't change the saved model or the Undo history.
+
+Choose **Return to latest** or press Escape before editing or exporting. If the current rebuild isn't complete, CAD doesn't use an older drawing to show the selected step.
+
 ## If a step fails
 
 A change can make a later step impossible. CAD then shows which step failed and why, and marks it **Failed** in the list. The last good model stays in view. When several steps fail, start with the one in the message. The others may only need that one.
