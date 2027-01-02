@@ -11,6 +11,14 @@ interface DialogEvents {
   readonly save: (event: SubmitEvent) => void;
 }
 
+export function showStepDialog(dialog: HTMLDialogElement | null) {
+  if (!dialog || dialog.open) return;
+  dialog.showModal();
+  const input = dialog.querySelector("input");
+  if (input) input.select();
+  else dialog.querySelector("button")?.focus();
+}
+
 export function renameDialog(
   action: Draft & { readonly name: string },
   events: DialogEvents,

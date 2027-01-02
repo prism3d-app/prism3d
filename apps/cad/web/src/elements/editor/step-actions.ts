@@ -5,7 +5,7 @@ import type { Step } from "../../design/design";
 import type { OpenDesign } from "../../open/open-design";
 import { STEP_TYPES } from "../../step-types";
 import type { CadEditor } from "./editor";
-import { renameDialog, type StepToggle, toggleDialog } from "./step-action-dialogs";
+import { renameDialog, showStepDialog, type StepToggle, toggleDialog } from "./step-action-dialogs";
 import { moveMenuFocus, showStepMenu, stepMenu, stepMenuTrigger } from "./step-action-menu";
 import "./step-actions.css";
 
@@ -68,11 +68,7 @@ export class StepActions implements ReactiveController {
       if (!trigger.isConnected || !canAct(open)) return this.close();
       return showStepMenu(this.host.querySelector<HTMLElement>(".cad-editor-step-menu"), trigger);
     }
-    const dialog = this.#dialog();
-    if (!dialog || dialog.open) return;
-    dialog.showModal();
-    dialog.querySelector("input")?.select();
-    if (action.kind === "enabled") dialog.querySelector<HTMLButtonElement>("button")?.focus();
+    showStepDialog(this.#dialog());
   }
 
   trigger(open: OpenDesign, step: Step) {
