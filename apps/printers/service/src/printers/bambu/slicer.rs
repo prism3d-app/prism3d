@@ -59,6 +59,39 @@ struct FilamentAmount {
     millimeters: Option<i64>,
 }
 
+impl FilamentAmount {
+    /// An unused row is not a feed. A malformed used row makes the plan incomplete.
+    fn read(node: roxmltree::Node<'_, '_>) -> Result<Option<Self>, ()> {
+        let amount = |key| {
+            node.attribute(key)
+                .and_then(|text| text.trim().parse::<f64>().ok())
+        };
+        let grams = amount("used_g")
+            .filter(|g| (0.0..=MAX_GRAMS).contains(g))
+            .ok_or(())?;
+        let meters = amount("used_m");
+        if grams == 0.0 {
+            return if meters.is_some_and(|m| m > 0.0) {
+                Err(())
+            } else {
+                Ok(None)
+            };
+        }
+        let id = node
+            .attribute("id")
+            .and_then(|text| text.trim().parse::<u32>().ok())
+            .ok_or(())?;
+        let millimeters = meters
+            .filter(|m| *m > 0.0 && *m <= MAX_METERS)
+            .and_then(|m| crate::numbers::truncated((m * 1_000.0).round()));
+        Ok(Some(Self {
+            id,
+            grams,
+            millimeters,
+        }))
+    }
+}
+
 /// The material planned for each filament on `plate`, from `slice_info.config`. A 3MF
 /// with one plate is that plate whatever its number; with several, only the numbered one counts.
 pub(super) fn planned(xml: &str, plate: u32) -> Option<Amounts> {
@@ -86,33 +119,16 @@ pub(super) fn planned(xml: &str, plate: u32) -> Option<Amounts> {
         .children()
         .filter(|node| node.has_tag_name("filament"))
     {
-        let amount = |key| {
-            node.attribute(key)
-                .and_then(|text| text.trim().parse::<f64>().ok())
-        };
-        let weight = amount("used_g");
-        let meters = amount("used_m");
-        if weight == Some(0.0) {
-            amounts.complete &= !meters.is_some_and(|m| m > 0.0);
-            continue;
-        }
-        let id = node
-            .attribute("id")
-            .and_then(|text| text.trim().parse::<u32>().ok());
-        if let Some((id, grams)) = id.zip(weight.filter(|g| *g > 0.0 && *g <= MAX_GRAMS)) {
-            amounts.complete &= id != 0 && !amounts.filaments.iter().any(|seen| seen.id == id);
-            let millimeters = meters
-                .filter(|m| *m > 0.0 && *m <= MAX_METERS)
-                .and_then(|m| crate::numbers::truncated((m * 1_000.0).round()));
-            amounts.filaments.push(FilamentAmount {
-                id,
-                grams,
-                millimeters,
-            });
-        } else {
-            // Loose inventory estimates can still use the other rows. Nozzle
+        match FilamentAmount::read(node) {
+            Ok(Some(filament)) => {
+                amounts.complete &= filament.id != 0
+                    && !amounts.filaments.iter().any(|seen| seen.id == filament.id);
+                amounts.filaments.push(filament);
+            }
+            Ok(None) => {}
+            // Inventory estimates can still use the other rows. Nozzle
             // totals require the whole plan, not a silently shortened one.
-            amounts.complete = false;
+            Err(()) => amounts.complete = false,
         }
     }
     Some(amounts)
