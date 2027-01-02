@@ -173,8 +173,9 @@ export class ProfilePicker {
       if (!visit || (axis !== "engine" && visit.problem)) return;
       if (axis !== "preferred" && axis !== "source") return this.#dialog.open(event, visit, axis);
       const matches = suggestedRows(visit.options, axis);
-      if (!matches.length) return this.update();
-      const destination = matches.length === 1 && matches[0] ? matches[0] : "engine";
+      const [first, second] = matches;
+      if (!first) return this.update();
+      const destination = second ? "engine" : first;
       this.#dialog.open(event, { ...visit, options: matches }, destination);
     };
   }

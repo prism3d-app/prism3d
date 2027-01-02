@@ -45,6 +45,11 @@ export function qualified(routing: Routing, engine: EngineDescription) {
   );
 }
 
+function compatible(routing: Routing, edits: PlateEdits, engine: EngineDescription | undefined) {
+  if (!engine || !qualified(routing, engine)) return false;
+  return edits.materials.every((tool, index) => routing.slots[index]?.tools.includes(tool));
+}
+
 /** Trusted release data, never part of a saved document. */
 export class RouteCatalog {
   readonly #entries = new Map<string, Routing>();
@@ -59,8 +64,7 @@ export class RouteCatalog {
   projection(selection: BrowserSelection, edits: PlateEdits, engine: EngineDescription | undefined) {
     const routing = this.#entries.get(selectionKey(selection));
     if (!routing) return edits.supports || edits.unassigned ? "material" : undefined;
-    if (!engine || !qualified(routing, engine)) return "material";
-    if (!edits.materials.every((tool, index) => routing.slots[index]?.tools.includes(tool))) return "material";
+    if (!compatible(routing, edits, engine)) return "material";
     const keys = routing.supports;
     if (keys) return { keys, edits };
     return edits.supports ? "material" : undefined;

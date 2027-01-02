@@ -103,8 +103,8 @@ export class PlatePlans {
     return assignedSlot(this.document.read(plate), ref);
   }
 
-  hasAssignments(plate: EditorPlateId) {
-    return !!this.document.read(plate)?.filaments?.length;
+  hasPrintEdits(plate: EditorPlateId) {
+    return this.hasDraft(plate) || !!this.document.read(plate)?.filaments?.length;
   }
 
   draft(plate: EditorPlateId) {
@@ -197,14 +197,7 @@ export class PlatePlans {
   ) {
     const candidate = planCandidate(this.document, this.routes, plate, adapter, projection);
     if (candidate.status === "refused") return candidate;
-    const { selection, revision, edits, overrides, untilEdited } = candidate;
-    const assignments = candidate.assignments;
-    const request = {
-      limits: adapter.limits,
-      edits,
-      local: Object.keys(overrides.local),
-      ...(assignments && { assignments }),
-    };
+    const { selection, revision, request, overrides, untilEdited } = candidate;
     const { signal, current } = this.#begin(plate, untilEdited, use);
     try {
       const input = await this.#input(plate, request, signal, cancel, adapter.volume);

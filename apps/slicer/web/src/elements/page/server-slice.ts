@@ -18,7 +18,7 @@ export function startSliceButton(slice: ServerSlice, context: SliceActionPlate |
   if (!context || !slice.choices.entries.length) return nothing;
   const { selected: plate, model, hasPartEdits } = context;
   if (plate?.sourceNumber == null) return nothing;
-  if (model.plans.hasDraft(plate.id) || model.plans.hasAssignments(plate.id))
+  if (model.plans.hasPrintEdits(plate.id))
     return html`<span class="slicer-page-caption" role="status">Fixed server profiles can’t apply these print or filament edits.</span>`;
   if (hasPartEdits)
     return html`<span class="slicer-page-caption" role="status">Server slicing isn’t available for this edited plate yet.</span>`;

@@ -4,7 +4,7 @@ import type { EditorDocument, EditorPlateId, Plate } from "./editor-document";
 import { emptyPlan, selectionKey } from "./editor-plan";
 import type { ProcessProjection } from "./editor-process";
 import { processPart } from "./part-plan";
-import { type SettingKey, unsupportedSetting } from "./plate-input";
+import { type Limits, type SettingKey, unsupportedSetting } from "./plate-input";
 import type { Selection } from "./plate-plans";
 import { native } from "./profile-namespace";
 
@@ -18,6 +18,7 @@ function assignments(entry: Plate, plain: boolean) {
 interface Target {
   readonly selection: Selection;
   readonly engine?: EngineDescription;
+  readonly limits: Limits;
   readonly settings: readonly SettingKey[];
 }
 
@@ -31,10 +32,9 @@ export function planCandidate(
   adapter: Target,
   projection?: ProcessProjection,
 ) {
-  const untilEdited = document.untilEdited(plate);
   const entry = document.read(plate);
   const plan = projection?.plan ?? entry?.plan;
-  if (!untilEdited || !entry || !plan?.selection) return unavailable;
+  if (!entry || !plan?.selection) return unavailable;
   if (selectionKey(plan.selection) !== selectionKey(adapter.selection)) return unavailable;
   if (plan.selection.slots !== plan.edits.materials.length) return material;
   const supports = routes.projection(plan.selection, plan.edits, adapter.engine);
@@ -50,11 +50,15 @@ export function planCandidate(
     status: "selected" as const,
     selection: plan.selection,
     revision: document.revisions.slice(plate),
-    edits: plan.edits,
-    ...assignments(entry, document.plainSource),
+    request: {
+      limits: adapter.limits,
+      edits: plan.edits,
+      local: Object.keys(overrides.local),
+      ...assignments(entry, document.plainSource),
+    },
     supports,
     plateEdits,
     overrides,
-    untilEdited,
+    untilEdited: document.revisions.untilEdited(plate),
   };
 }

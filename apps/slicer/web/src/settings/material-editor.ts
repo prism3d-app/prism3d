@@ -65,6 +65,11 @@ function usage(rows: readonly Item[], model: OpenModel, plate: EditorPlateId) {
   return { uses, assignments };
 }
 
+function supportEdits(supports: SupportSlots | null) {
+  if (!supports || (supports.body === null && supports.contact === null)) return {};
+  return { supports };
+}
+
 function routed(before: PlateEdits, slots: readonly MaterialSlot[], routes: Routes, supports: SupportSlots | null) {
   if (routes.length !== slots.length) return;
   const materials: number[] = [];
@@ -79,7 +84,7 @@ function routed(before: PlateEdits, slots: readonly MaterialSlot[], routes: Rout
     materials,
     layerHeights: before.layerHeights,
     ...(unassigned.length && { unassigned }),
-    ...(supports && (supports.body !== null || supports.contact !== null) && { supports }),
+    ...supportEdits(supports),
   };
 }
 
@@ -123,6 +128,17 @@ function edit(model: OpenModel, target: MaterialTarget, rows: readonly Item[], c
   return { editor, assignments };
 }
 
+async function allParts(model: OpenModel, plate: EditorPlateId, count: number, current: () => boolean) {
+  const rows: Item[] = [];
+  while (rows.length < count) {
+    if (!current()) return;
+    const page = await model.items(plate, rows.length);
+    if (!page?.length) return;
+    rows.push(...page);
+  }
+  return rows;
+}
+
 /** Read all uses, not just the visible page, without loading an engine package. */
 export async function openMaterials(model: OpenModel, target: MaterialTarget, active: () => boolean) {
   const { plate, offer } = target;
@@ -138,12 +154,7 @@ export async function openMaterials(model: OpenModel, target: MaterialTarget, ac
     materialAccess(model, target)?.grant.lifetime === grant.lifetime;
   const exact = await describeLocal(grant.engine);
   if (exact.status !== "ready" || selectionKey(exact.selection) !== selectionKey(offer.selection)) return;
-  const rows: Item[] = [];
-  while (rows.length < count) {
-    if (!current()) return;
-    const page = await model.items(plate, rows.length);
-    if (!page?.length) return;
-    rows.push(...page);
-  }
-  return current() ? edit(model, target, rows, current) : undefined;
+  const rows = await allParts(model, plate, count, current);
+  if (rows && current()) return edit(model, target, rows, current);
+  return undefined;
 }
