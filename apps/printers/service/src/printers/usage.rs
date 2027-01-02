@@ -10,7 +10,7 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use self::evidence::{Outcome, State};
-use super::status::PrinterStatus;
+use super::status::{NozzlePlan, PrinterStatus};
 use crate::database::{Pool, Transaction};
 pub use store::UsageFeed;
 
@@ -71,13 +71,17 @@ impl Usage {
         subject: Subject,
         update: Option<&PrinterStatus>,
         finished: bool,
-    ) -> sqlx::Result<()> {
+    ) -> sqlx::Result<Option<&NozzlePlan>> {
         let outcome = if finished {
             Outcome::Finished
         } else {
             Outcome::EndedWithoutSuccess
         };
-        self.record(tx, subject, update, Some(outcome)).await
+        self.record(tx, subject, update, Some(outcome)).await?;
+        Ok(self
+            .pending
+            .as_ref()
+            .and_then(|(_, state)| state.nozzle_plan.as_ref()))
     }
 
     async fn record(

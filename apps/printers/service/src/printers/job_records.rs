@@ -71,7 +71,7 @@ pub(super) async fn insert_job(
     let awaiting_flow = insert_open(&mut tx, id, printer, update).await?;
     insert_event(&mut tx, id, "started").await?;
     let capture_layers = super::timelapses::open(&mut tx, id).await?;
-    super::parts::wear::open(&mut tx, id, printer).await?;
+    super::parts::wear::open(&mut tx, id, printer, update).await?;
     let paused = update.job_state.as_deref() == Some("paused");
     if paused {
         insert_event(&mut tx, id, "paused").await?;
@@ -241,7 +241,7 @@ async fn finish(
         }
     }
     let finished = end == Some("finished");
-    usage.finish(tx, subject, update, finished).await?;
+    let nozzle_plan = usage.finish(tx, subject, update, finished).await?;
     let recorded_at = CaseStatement::new()
         .case(
             Expr::col("recording_threshold")
@@ -258,7 +258,8 @@ async fn finish(
         .and_where(Expr::col("id").eq(job))
         .take();
     query_tx!(tx, statement, query_with, execute)?;
-    super::parts::wear::close(tx, job, finished).await?;
+    let terminal_id = update.and_then(|poll| poll.job_id.as_deref());
+    super::parts::wear::close(tx, job, finished, terminal_id, nozzle_plan).await?;
     Ok(())
 }
 
@@ -273,6 +274,11 @@ fn terminal_print_duration(update: Option<&PrinterStatus>) -> Expr {
 }
 
 fn reported_print_duration(poll: &PrinterStatus) -> Option<(&str, i64)> {
+    // A cached Moonraker history ID and a separate print_stats response may
+    // refer to different runs of the same file. Don't turn them into job hours.
+    poll.readings
+        .as_ref()
+        .filter(|r| r.details.job_duration_bound)?;
     let native = poll.job_id.as_deref().filter(|id| !id.is_empty())?;
     Some((native, super::hours::print_millis(poll.print_duration?)?))
 }

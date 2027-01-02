@@ -77,10 +77,12 @@ pub fn parse_status(status: &Value, job_name: Option<String>) -> PrinterStatus {
                 ..Position::default()
             }]),
             feeds: Vec::new(),
+            nozzle_plan: None,
             drying: Vec::new(),
             light: None,
             details: Details {
                 job_state_fallback: state.is_some() && reported.is_none(),
+                job_duration_bound: true,
                 ..Details::default()
             },
         }),

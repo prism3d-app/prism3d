@@ -6,6 +6,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::database::{Transaction, query_tx};
+use crate::printers::status::{NozzlePath, NozzlePlan, PrinterStatus};
 
 const WEAR: &str = "printer_part_print_wear";
 
@@ -14,17 +15,37 @@ pub(in crate::printers) async fn open(
     tx: &mut Transaction<'_>,
     job: Uuid,
     printer: Uuid,
+    update: &PrinterStatus,
 ) -> sqlx::Result<()> {
+    let kind = || Expr::cust("details ->> 'kind'");
+    let observed_before_printing = update.job_id.as_deref().is_some_and(|id| !id.is_empty())
+        && update
+            .readings
+            .as_ref()
+            .is_some_and(|r| r.details.before_printing);
     let fittings = Query::select()
         .expr(job)
         .columns(["id", "revision"])
-        .expr(Expr::cust("details ->> 'kind'").eq("plate"))
+        .expr(kind().eq("plate"))
+        .expr(
+            Expr::case(
+                Expr::val(observed_before_printing).and(kind().eq("nozzle")),
+                Expr::col("place_name"),
+            )
+            .finally(Expr::val(None::<String>)),
+        )
         .from("printer_individual_parts")
         .and_where(Expr::col("printer_id").eq(printer))
         .take();
     let statement = Query::insert()
         .into_table(WEAR)
-        .columns(["job_id", "part_id", "opening_revision", "is_plate"])
+        .columns([
+            "job_id",
+            "part_id",
+            "opening_revision",
+            "is_plate",
+            "nozzle_position",
+        ])
         .select_from(fittings)
         .expect("opening fittings select each snapshot column")
         .take();
@@ -39,13 +60,19 @@ pub(in crate::printers) async fn close(
     tx: &mut Transaction<'_>,
     job: Uuid,
     finished: bool,
+    terminal_id: Option<&str>,
+    nozzle_plan: Option<&NozzlePlan>,
 ) -> sqlx::Result<()> {
     let duration = Query::select()
-        .columns(["reported_print_start_ms", "reported_print_ms"])
+        .columns([
+            "reported_print_start_ms",
+            "reported_print_ms",
+            "printer_job_id",
+        ])
         .from("jobs")
         .and_where(Expr::col("id").eq(job))
         .take();
-    let (opening, ending): (Option<i64>, Option<i64>) =
+    let (opening, ending, native): (Option<i64>, Option<i64>, Option<String>) =
         query_tx!(tx, duration, query_as_with, fetch_one)?;
     let print_ms = opening
         .zip(ending)
@@ -77,6 +104,15 @@ pub(in crate::printers) async fn close(
         .table(WEAR)
         .value("print_ms", print_ms)
         .value("prints", prints)
+        .value(
+            "planned_filament_mg",
+            planned_mass(
+                job,
+                nozzle_plan.filter(|_| {
+                    finished && terminal_id.is_some() && terminal_id == native.as_deref()
+                }),
+            ),
+        )
         .and_where(Expr::col("job_id").eq(job))
         .and_where(Expr::exists(moved).not())
         .take();
@@ -84,10 +120,41 @@ pub(in crate::printers) async fn close(
     Ok(())
 }
 
+fn planned_mass(job: Uuid, plan: Option<&NozzlePlan>) -> Expr {
+    let absent = || Expr::val(None::<i64>);
+    let Some(plan) = plan else {
+        return absent();
+    };
+    let nozzle = || Expr::col("nozzle_position");
+    let count = Query::select()
+        .expr(Func::count(nozzle()))
+        .from(WEAR)
+        .and_where(Expr::col("job_id").eq(job))
+        .take();
+    let single = plan.milligrams(NozzlePath::Only);
+    Expr::case(
+        Expr::val(single.is_some())
+            .and(nozzle().is_not_null())
+            .and(Expr::from(count).eq(1)),
+        single,
+    )
+    .case(
+        nozzle().eq("nozzle:bambu:right"),
+        plan.milligrams(NozzlePath::BambuRight),
+    )
+    .case(
+        nozzle().eq("nozzle:bambu:left"),
+        plan.milligrams(NozzlePath::BambuLeft),
+    )
+    .finally(absent())
+    .into()
+}
+
 #[derive(Serialize, sqlx::FromRow)]
 pub(super) struct Totals {
     pub print_ms: Option<i64>,
     pub prints: Option<i64>,
+    pub planned_filament_mg: Option<i64>,
 }
 
 pub(super) async fn totals(tx: &mut Transaction<'_>, part: Uuid) -> sqlx::Result<Totals> {
@@ -99,6 +166,10 @@ pub(super) async fn totals(tx: &mut Transaction<'_>, part: Uuid) -> sqlx::Result
         .expr_as(
             Expr::from(Func::sum(Expr::col("prints"))).cast_as("bigint"),
             "prints",
+        )
+        .expr_as(
+            Expr::from(Func::sum(Expr::col("planned_filament_mg"))).cast_as("bigint"),
+            "planned_filament_mg",
         )
         .from(WEAR)
         .and_where(Expr::col("part_id").eq(part))

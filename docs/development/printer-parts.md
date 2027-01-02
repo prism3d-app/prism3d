@@ -56,8 +56,9 @@ The job journal retains a printer-reported print duration at opening and at the
 matching native terminal report. These are milliseconds of print time, not
 wall time, and either can be absent. Do not assign a duration from a similarly
 named print or extrapolate missing values from job progress. Existing jobs and
-printers that did not report a duration keep unknown evidence. A printer-wide
-lifetime total, such as Bambu's, is not a per-job duration.
+printers that did not report a duration with the native job ID keep unknown
+evidence. Moonraker's separate history and timing responses do not prove that
+pairing. Bambu's LAN report does not provide a verified job duration.
 
 At job opening, Machines records the fitted parts under the printer's placement
 lock. At close it records the difference between valid opening and terminal
@@ -69,11 +70,20 @@ if it stayed fitted. Failed and stopped jobs can contribute measured time,
 but do not count as finished prints. The detail route returns nullable
 `wear.print_ms` and `wear.prints` totals, with no evidence distinct from zero.
 
-Nozzle mass and abrasive time need separate evidence. A job usage fact names
-the holder and slot, not the nozzle it fed; a fitting position is also not a
-toolhead ID. Do not join them by label or spread the job's elapsed time over
-multiple nozzles. When that association is known, read the material answer
-from Filament's retained evidence for the same usage fact, not the current spool.
+`wear.planned_filament_mg` is a slicer estimate, not a measured stock deduction.
+Machines counts it only for a successful native job observed before printing,
+when the complete feed plan was stable and the tracked nozzle stayed fitted.
+Bambu H2S and P2S have one fixed nozzle path and need one recorded nozzle.
+On H2D and H2D Pro, the two external holders have explicit routes: holder 255
+feeds the fitting position `nozzle:bambu:right`, and 254 feeds
+`nozzle:bambu:left`. These exact keys opt a tracked nozzle into the corresponding
+route. A display name, the active heater, or a dual-head AMS slot does not
+identify the nozzle. Partial or changed plans do not add an estimate.
+
+Abrasive time still needs duration and material evidence for the same nozzle
+use. Do not spread the job's elapsed time over multiple nozzles or reuse a
+material label from the printer. The material answer belongs to Filament's
+retained evidence for the same usage fact, not the current spool.
 
 Shared stock reads require workshop admission. Changes require the existing
 inventory grant and, for each printer a move touches, that printer's assignment

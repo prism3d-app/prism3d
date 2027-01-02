@@ -205,6 +205,7 @@ pub(super) fn parse_readings(status: &Value, is_u1: bool) -> Readings {
         toolheads,
         positions: slots.as_ref().map(|slots| positions(slots)),
         feeds: Vec::new(),
+        nozzle_plan: None,
         drying: Vec::new(),
         slots,
         light: light_on(status),

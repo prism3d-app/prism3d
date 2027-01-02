@@ -2,6 +2,7 @@ use std::sync::atomic::Ordering;
 
 use super::{Workshop, add, detail, holding, move_part, printer, query_pool, saved_printer};
 use crate::database::Pool;
+use crate::printers::status::{NozzleFeed, NozzlePath, NozzlePlan, Readings};
 use crate::printers::{jobs::Jobs, status::PrinterStatus};
 use reqwest::{Method, StatusCode};
 use sea_query::{Expr, Func, Query};
@@ -21,12 +22,37 @@ async fn add_fitted(workshop: &Workshop, printer: Uuid, kind: &str, position: &s
 }
 
 async fn observe(jobs: &mut Jobs, pool: &Pool, id: &str, state: &str, elapsed: f64) {
+    observation(jobs, pool, Some(id), state, Some(elapsed), None).await;
+}
+
+async fn observation(
+    jobs: &mut Jobs,
+    pool: &Pool,
+    id: Option<&str>,
+    state: &str,
+    elapsed: Option<f64>,
+    plan: Option<NozzlePlan>,
+) {
+    let mut readings = Readings {
+        nozzle_plan: plan,
+        ..Readings::default()
+    };
+    readings.details.job_duration_bound = elapsed.is_some();
+    readings.details.before_printing = state == "prepare";
     let status = PrinterStatus {
         state: "connected".into(),
-        job_state: Some(state.into()),
-        job_id: Some(id.into()),
+        job_state: Some(
+            if state == "prepare" {
+                "printing"
+            } else {
+                state
+            }
+            .into(),
+        ),
+        job_id: id.map(str::to_string),
         job_name: Some("fixture.gcode".into()),
-        print_duration: Some(elapsed),
+        print_duration: elapsed,
+        readings: Some(readings),
         ..PrinterStatus::unavailable()
     };
     jobs.observe(pool, &status).await.unwrap();
@@ -35,7 +61,7 @@ async fn observe(jobs: &mut Jobs, pool: &Pool, id: &str, state: &str, elapsed: f
 async fn totals(workshop: &Workshop, id: &str, ms: Option<i64>, prints: Option<i64>) {
     assert_eq!(
         detail(workshop, id).await["wear"],
-        json!({"print_ms":ms,"prints":prints}),
+        json!({"print_ms":ms,"prints":prints,"planned_filament_mg":null}),
         "{id}",
     );
 }
@@ -154,4 +180,117 @@ async fn a_finished_job_does_not_choose_between_multiple_recorded_plates() {
     observe(&mut jobs, pool, "1", "complete", 4.0).await;
     totals(&workshop, &bed, Some(4000), None).await;
     totals(&workshop, &other, Some(4000), None).await;
+}
+
+fn feed(path: NozzlePath, holder: &str, milligrams: i64) -> NozzleFeed {
+    NozzleFeed {
+        path,
+        holder: holder.into(),
+        position: 1,
+        milligrams,
+    }
+}
+
+async fn mass(workshop: &Workshop, id: &str) -> Value {
+    detail(workshop, id).await["wear"]["planned_filament_mg"].clone()
+}
+
+#[tokio::test]
+async fn a_finished_plan_counts_once_on_the_exact_opening_nozzles_after_session_restart() {
+    let workshop = workshop().await;
+    let machine = printer(&workshop).await;
+    let right = add_fitted(&workshop, machine, "nozzle", "nozzle:bambu:right").await;
+    let left = add_fitted(&workshop, machine, "nozzle", "nozzle:bambu:left").await;
+    let unbound = add_fitted(&workshop, machine, "nozzle", "Left").await;
+    let plate = add_fitted(&workshop, machine, "plate", "Bed").await;
+    let pool = &workshop._db.pool;
+    let mut jobs = Jobs::new(machine);
+    let plan = NozzlePlan::Routed(vec![
+        feed(NozzlePath::BambuRight, "external:255", 12_250),
+        feed(NozzlePath::BambuLeft, "external:254", 1_400),
+    ]);
+    observation(
+        &mut jobs,
+        pool,
+        Some("900"),
+        "prepare",
+        None,
+        Some(plan.clone()),
+    )
+    .await;
+    assert_eq!(mass(&workshop, &right).await, Value::Null);
+    // The usage journal, not an in-memory estimate or a second report, supplies the plan.
+    let mut jobs = Jobs::new(machine);
+    observation(&mut jobs, pool, Some("900"), "complete", None, None).await;
+    observation(&mut jobs, pool, Some("900"), "complete", None, Some(plan)).await;
+    assert_eq!(mass(&workshop, &right).await, json!(12_250));
+    assert_eq!(mass(&workshop, &left).await, json!(1_400));
+    assert_eq!(mass(&workshop, &unbound).await, Value::Null);
+    assert_eq!(mass(&workshop, &plate).await, Value::Null);
+}
+
+#[tokio::test]
+async fn a_changed_plan_or_an_unsuccessful_or_unidentified_end_contributes_no_mass() {
+    let workshop = workshop().await;
+    let machine = printer(&workshop).await;
+    let nozzle = add_fitted(&workshop, machine, "nozzle", "Hotend nozzle").await;
+    let pool = &workshop._db.pool;
+    let mut jobs = Jobs::new(machine);
+    let plan = |mg| {
+        Some(NozzlePlan::Routed(vec![feed(
+            NozzlePath::Only,
+            "ams:0",
+            mg,
+        )]))
+    };
+    for (id, ending, terminal_id, terminal_plan) in [
+        ("1", "complete", Some("1"), plan(9000)),
+        ("2", "error", Some("2"), plan(1000)),
+        ("3", "complete", None, None),
+        ("4", "complete", Some("elsewhere"), None),
+    ] {
+        observation(&mut jobs, pool, Some(id), "prepare", None, plan(1000)).await;
+        observation(&mut jobs, pool, terminal_id, ending, None, terminal_plan).await;
+        assert_eq!(mass(&workshop, &nozzle).await, Value::Null, "{id}");
+    }
+    observation(&mut jobs, pool, Some("late"), "printing", None, plan(8000)).await;
+    observation(&mut jobs, pool, Some("late"), "complete", None, None).await;
+    assert_eq!(
+        mass(&workshop, &nozzle).await,
+        Value::Null,
+        "fitting recorded after printing began"
+    );
+    observation(&mut jobs, pool, Some("5"), "prepare", None, plan(2000)).await;
+    observation(&mut jobs, pool, Some("5"), "complete", None, None).await;
+    assert_eq!(mass(&workshop, &nozzle).await, json!(2000));
+}
+
+#[tokio::test]
+async fn an_exact_nozzle_binding_does_not_credit_the_replacement_or_the_removed_part() {
+    let workshop = workshop().await;
+    let machine = printer(&workshop).await;
+    let original = add_fitted(&workshop, machine, "nozzle", "nozzle:bambu:left").await;
+    let pool = &workshop._db.pool;
+    let mut jobs = Jobs::new(machine);
+    let plan = NozzlePlan::Routed(vec![feed(NozzlePath::BambuLeft, "external:254", 1400)]);
+    observation(
+        &mut jobs,
+        pool,
+        Some("1"),
+        "prepare",
+        None,
+        Some(plan.clone()),
+    )
+    .await;
+    assert_eq!(
+        move_part(&workshop, &original, 1, holding()).await.status(),
+        StatusCode::NO_CONTENT
+    );
+    let replacement = add_fitted(&workshop, machine, "nozzle", "nozzle:bambu:left").await;
+    observation(&mut jobs, pool, Some("1"), "complete", None, None).await;
+    assert_eq!(mass(&workshop, &original).await, Value::Null);
+    assert_eq!(mass(&workshop, &replacement).await, Value::Null);
+    observation(&mut jobs, pool, Some("2"), "prepare", None, Some(plan)).await;
+    observation(&mut jobs, pool, Some("2"), "complete", None, None).await;
+    assert_eq!(mass(&workshop, &replacement).await, json!(1400));
 }

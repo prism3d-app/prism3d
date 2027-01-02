@@ -83,10 +83,12 @@ async fn terminal_duration_is_kept_only_for_the_matching_native_job() {
     ] {
         let mut start = poll(Some("printing"), "same.gcode", opening);
         start.print_duration = Some(2.0);
+        start.readings = Some(duration_readings(true));
         jobs.observe(&db.pool, &start).await.unwrap();
         let id = open_job(&db.pool, printer).await.unwrap().unwrap().id;
         let mut terminal = poll(Some(state), "same.gcode", ending);
         terminal.print_duration = seconds;
+        terminal.readings = Some(duration_readings(true));
         jobs.observe(&db.pool, &terminal).await.unwrap();
         // A duplicate terminal report must not replace the recorded duration.
         terminal.print_duration = Some(1000.0);
@@ -104,6 +106,35 @@ async fn terminal_duration_is_kept_only_for_the_matching_native_job() {
             "{opening:?} → {ending:?} ({state})"
         );
     }
+}
+
+fn duration_readings(bound: bool) -> crate::printers::status::Readings {
+    let mut readings = crate::printers::status::Readings::default();
+    readings.details.job_duration_bound = bound;
+    readings
+}
+
+#[tokio::test]
+async fn a_duration_not_linked_by_the_adapter_to_the_native_job_is_not_wear_evidence() {
+    let db = Database::new().await;
+    let printer = printer(&db.pool, "moonraker", "off").await;
+    let mut jobs = Jobs::new(printer);
+    let mut status = poll(Some("printing"), "same.gcode", Some("1"));
+    status.print_duration = Some(1.0);
+    status.readings = Some(duration_readings(false));
+    jobs.observe(&db.pool, &status).await.unwrap();
+    let job = open_job(&db.pool, printer).await.unwrap().unwrap().id;
+    status.job_state = Some("complete".into());
+    status.print_duration = Some(60.0);
+    jobs.observe(&db.pool, &status).await.unwrap();
+    let query = Query::select()
+        .columns(["reported_print_start_ms", "reported_print_ms"])
+        .from("jobs")
+        .and_where(Expr::col("id").eq(job))
+        .take();
+    let durations: (Option<i64>, Option<i64>) =
+        query_pool!(&db.pool, query, query_as_with, fetch_one).unwrap();
+    assert_eq!(durations, (None, None));
 }
 
 #[tokio::test]

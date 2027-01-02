@@ -11,7 +11,9 @@
 
 use serde_json::Value;
 
+use super::nozzle_routes::Layout;
 use crate::printers::status::Feed;
+use crate::printers::status::NozzlePlan;
 use crate::printers::status::Position;
 use crate::printers::status::PrinterStatus;
 
@@ -29,7 +31,7 @@ pub(super) struct Planned {
     /// The printer's own id for the job, when it gave one.
     pub job_id: Option<String>,
     pub plate: u32,
-    pub grams: Vec<(u32, f64)>,
+    pub amounts: Amounts,
 }
 
 impl Planned {
@@ -42,9 +44,15 @@ impl Planned {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Amounts {
+    grams: Vec<(u32, f64)>,
+    complete: bool,
+}
+
 /// The grams the plate numbered `plate` plans for each filament, from `slice_info.config`. A 3MF
 /// with one plate is that plate whatever its number; with several, only the numbered one counts.
-pub(super) fn planned(xml: &str, plate: u32) -> Option<Vec<(u32, f64)>> {
+pub(super) fn planned(xml: &str, plate: u32) -> Option<Amounts> {
     let document = roxmltree::Document::parse(xml).ok()?;
     let plates: Vec<_> = document
         .descendants()
@@ -61,20 +69,43 @@ pub(super) fn planned(xml: &str, plate: u32) -> Option<Vec<(u32, f64)>> {
         [only] => *only,
         several => *several.iter().find(|node| numbered(node))?,
     };
-    let grams = chosen
+    let mut amounts = Amounts {
+        grams: Vec::new(),
+        complete: true,
+    };
+    for node in chosen
         .children()
         .filter(|node| node.has_tag_name("filament"))
-        .filter_map(|node| {
-            let id = node.attribute("id")?.trim().parse().ok()?;
-            let grams: f64 = node.attribute("used_g")?.trim().parse().ok()?;
-            (grams.is_finite() && grams > 0.0 && grams <= MAX_GRAMS).then_some((id, grams))
-        })
-        .collect();
-    Some(grams)
+    {
+        let weight = node
+            .attribute("used_g")
+            .and_then(|text| text.trim().parse::<f64>().ok());
+        if weight == Some(0.0) {
+            continue;
+        }
+        let id = node
+            .attribute("id")
+            .and_then(|text| text.trim().parse::<u32>().ok());
+        if let Some((id, grams)) = id.zip(weight.filter(|g| *g > 0.0 && *g <= MAX_GRAMS)) {
+            amounts.complete &= id != 0 && !amounts.grams.iter().any(|&(seen, _)| seen == id);
+            amounts.grams.push((id, grams));
+        } else {
+            // Loose inventory estimates can still use the other rows. Nozzle
+            // totals require the whole plan, not a silently shortened one.
+            amounts.complete = false;
+        }
+    }
+    Some(amounts)
 }
 
 /// Puts on `status` the spots that feed its job, when `planned` is for that job and plate.
-pub(super) fn attach(status: &mut PrinterStatus, print: &Value, plate: u32, planned: &Planned) {
+pub(super) fn attach(
+    status: &mut PrinterStatus,
+    print: &Value,
+    plate: u32,
+    planned: &Planned,
+    layout: Option<Layout>,
+) {
     if !planned.fits(status, plate) {
         return;
     }
@@ -82,19 +113,52 @@ pub(super) fn attach(status: &mut PrinterStatus, print: &Value, plate: u32, plan
         return;
     };
     let positions = readings.positions.as_deref().unwrap_or_default();
-    readings.feeds = feeds(print, positions, &planned.grams);
+    let (feeds, complete) = feeds(print, positions, &planned.amounts.grams);
+    if planned.job_id.is_some() {
+        readings.nozzle_plan = Some(routed_plan(
+            layout,
+            &feeds,
+            complete && planned.amounts.complete,
+        ));
+    }
+    readings.feeds = feeds;
+}
+
+fn routed_plan(layout: Option<Layout>, feeds: &[Feed], complete: bool) -> NozzlePlan {
+    let Some(layout) = layout.filter(|_| complete && !feeds.is_empty()) else {
+        return NozzlePlan::Unresolved;
+    };
+    let Some(mut routed) = feeds
+        .iter()
+        .map(|feed| layout.route(feed))
+        .collect::<Option<Vec<_>>>()
+    else {
+        return NozzlePlan::Unresolved;
+    };
+    routed.sort_by(|a, b| (&a.holder, a.position).cmp(&(&b.holder, b.position)));
+    NozzlePlan::Routed(routed)
 }
 
 /// Each spot that feeds a planned filament, with the grams planned from it.
-fn feeds(print: &Value, positions: &[Position], planned: &[(u32, f64)]) -> Vec<Feed> {
+fn feeds(print: &Value, positions: &[Position], planned: &[(u32, f64)]) -> (Vec<Feed>, bool) {
     let mapping = print.get("mapping").and_then(Value::as_array);
     let mut feeds: Vec<Feed> = Vec::new();
+    let mut complete = true;
     for &(id, grams) in planned {
         let spot = match mapping {
             Some(mapping) => mapped(mapping, id, positions),
             None => only_holder(positions, planned),
         };
-        let Some(spot) = spot else { continue };
+        let Some(spot) = spot else {
+            complete = false;
+            continue;
+        };
+        complete &= positions
+            .iter()
+            .filter(|p| p.holder == spot.holder && p.position == spot.position)
+            .take(2)
+            .count()
+            == 1;
         match feeds
             .iter_mut()
             .find(|feed| feed.holder == spot.holder && feed.position == spot.position)
@@ -107,8 +171,12 @@ fn feeds(print: &Value, positions: &[Position], planned: &[(u32, f64)]) -> Vec<F
             }),
         }
     }
-    feeds.retain(|feed| feed.grams <= MAX_GRAMS);
-    feeds
+    feeds.retain(|feed| {
+        let valid = feed.grams <= MAX_GRAMS;
+        complete &= valid;
+        valid
+    });
+    (feeds, complete)
 }
 
 /// The spot the mapping names for the project filament `id`.

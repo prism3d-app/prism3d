@@ -62,11 +62,11 @@ async fn read_3mf(
         .await
         .and_then(|bytes| String::from_utf8(bytes).ok())
         .and_then(|xml| slicer::planned(&xml, plate))
-        .map(|grams| Planned {
+        .map(|amounts| Planned {
             job: job.0.to_string(),
             job_id: job.1.map(str::to_string),
             plate,
-            grams,
+            amounts,
         });
     let name = format!("Metadata/plate_{plate}.png");
     let image = read(&mut files, &path, &directory, &name)
