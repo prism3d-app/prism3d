@@ -196,6 +196,11 @@ export class ModelPlates {
     return (to: EditorPlateId | null) => (to === null || this.accepts(to) ? stage(to) : undefined);
   }
 
+  // A fixed server profile can only prepare the unedited source.
+  #supportsNative(plate: Plate) {
+    return !plate.plan && !activeDraft(plate, this.document.draftProcess) && !changedMembership(plate.membership);
+  }
+
   async prepare(
     id: EditorPlateId,
     cancel?: AbortSignal,
@@ -207,9 +212,7 @@ export class ModelPlates {
     if (selected?.sourceNumber == null || !revision) return { status: "unavailable" };
     const plate = selected.sourceNumber;
     const answer = await this.volume.guard(id, volume, revision, async () => {
-      // A fixed server profile cannot apply draft settings or native overrides.
-      if (selected.plan || activeDraft(selected, this.document.draftProcess) || changedMembership(selected.membership))
-        return { status: "unsupported" as const };
+      if (!this.#supportsNative(selected)) return { status: "unsupported" as const };
       return this.requests.native(plate, revision, cancel);
     });
     if (!this.ready() || cancel?.aborted) return;

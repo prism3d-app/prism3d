@@ -149,6 +149,13 @@ function originalProfile(source: PartSource) {
   return profile;
 }
 
+function placementSource(part: Occurrence, sources: ReadonlyMap<number, PartSource>, ancestry: EditableOrigins) {
+  const source = sources.get(part.ref.source);
+  const origin = ancestry.item(part.ref.source, part.ref.index);
+  if (!source || origin === undefined) throw new ArchiveError("damaged");
+  return { source, origin };
+}
+
 function placements(
   { plate, parts }: ProjectedPlate,
   sources: ReadonlyMap<number, PartSource>,
@@ -162,9 +169,7 @@ function placements(
   const placed: SavedPlate["parts"][number][] = [];
   const targets = new Map<string, SavedTarget>();
   for (const part of parts) {
-    const source = sources.get(part.ref.source);
-    const origin = ancestryOf.item(part.ref.source, part.ref.index);
-    if (!source || origin === undefined) throw new ArchiveError("damaged");
+    const { source, origin } = placementSource(part, sources, ancestryOf);
     const geometry = leaves(part);
     if (!geometry.length || !geometry.every(({ at }) => drawablePlacement(at))) {
       loss.source(source.name)("", `Unrepresentable placement: ${named(part)}`);
