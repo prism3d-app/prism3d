@@ -6,12 +6,16 @@ interface Instance {
   readonly parts: readonly Part[];
 }
 
-function checked(part: Part, slot: number | null, plan: Projection, invalid: (slot: number) => boolean): Part | Issue {
+function checkSolid(part: Part, slot: number | null, invalid: (slot: number) => boolean): Part | Issue {
+  if (slot === null || invalid(slot) || part.paint.some((mark) => invalid(mark.material))) return "material";
+  return slot === part.material ? part : { ...part, material: slot };
+}
+
+function projectPart(part: Part, slot: number | undefined, plan: Projection, invalid: (slot: number) => boolean) {
   const { features } = plan.limits;
   if (part.kind !== "solid") return features.includes(part.kind) ? part : part.kind;
   if (part.paint.length && !features.includes("paint")) return "paint";
-  if (slot === null || invalid(slot) || part.paint.some((mark) => invalid(mark.material))) return "material";
-  return slot === part.material ? part : { ...part, material: slot };
+  return checkSolid(part, slot ?? part.material, invalid);
 }
 
 /** A 3MF occurrence is an object. Plain bodies are separate leaves of one SDK object.
@@ -27,7 +31,7 @@ export function applyAssignments(objects: readonly Instance[], plan: Projection)
     for (const part of object.parts) {
       const id = slots.has(part.id) ? part.id : object.id;
       if (part.kind === "solid") missing.delete(id);
-      const next = checked(part, slots.get(id) ?? part.material, plan, invalid);
+      const next = projectPart(part, slots.get(id), plan, invalid);
       if (typeof next === "string") return next;
       parts.push(next);
     }

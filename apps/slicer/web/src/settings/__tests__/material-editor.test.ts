@@ -172,6 +172,23 @@ test("an incompatible route or a stale selection never commits a partial edit", 
   expect((await review()).status).toBe("ready");
 });
 
+test("switching to a fixed multi-slot tuple cannot discard a part assignment or replace a custom route", async () => {
+  const { model, plans, open, target, review } = await prepared();
+  const { routing: spec, ...fixed } = target.offer;
+  const ref = (await model.items(plate, 0))?.[0]?.ref;
+  if (!ref) throw new Error("Missing occurrence");
+  expect(await (await open()).assign(ref, 1)).toBeNull();
+  plans.routes.load([fixed]);
+  expect(await review()).toMatchObject({ status: "refused", reason: "material" });
+  expect(plans.assigned(plate, ref)).toBe(1);
+  model.command({ type: "undo" });
+  expect((await review()).status).toBe("ready");
+  plans.edit(plate, { ...defaults, materials: [0, 0] });
+  expect(await review()).toMatchObject({ status: "refused", reason: "material" });
+  plans.routes.load([target.offer]);
+  expect((await review()).status).toBe("ready");
+});
+
 test("invalid saved support and assignment addresses cannot become active routes", () => {
   for (const unassigned of [[1, 1], [], [2], [0.5], ["0"], null])
     expect(validEdits({ ...defaults, unassigned })).toBe(false);

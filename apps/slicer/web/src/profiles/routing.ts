@@ -52,21 +52,29 @@ function compatible(routing: Routing, edits: PlateEdits, engine: EngineDescripti
 
 /** Trusted release data, never part of a saved document. */
 export class RouteCatalog {
-  readonly #entries = new Map<string, Routing>();
+  readonly #entries = new Map<string, ProfileOffer>();
 
   load(offers: readonly ProfileOffer[]) {
     this.#entries.clear();
-    for (const { selection, routing } of offers) {
-      if (routing) this.#entries.set(selectionKey(selection), routing);
-    }
+    for (const offer of offers) this.#entries.set(selectionKey(offer.selection), offer);
   }
 
-  projection(selection: BrowserSelection, edits: PlateEdits, engine: EngineDescription | undefined) {
-    const routing = this.#entries.get(selectionKey(selection));
-    if (!routing) return edits.supports || edits.unassigned ? "material" : undefined;
+  projection(selection: BrowserSelection, edits: PlateEdits, engine: EngineDescription | undefined, assigned: boolean) {
+    const offer = this.#entries.get(selectionKey(selection));
+    const routing = offer?.routing;
+    if (!routing) return fixedRoute(offer, edits, assigned);
     if (!compatible(routing, edits, engine)) return "material";
     const keys = routing.supports;
     if (keys) return { keys, edits };
     return edits.supports ? "material" : undefined;
   }
+}
+
+/** The existing fixed-tuple picker does not qualify new part or route edits. */
+function fixedRoute(offer: ProfileOffer | undefined, edits: PlateEdits, assigned: boolean) {
+  if (edits.supports || edits.unassigned) return "material";
+  if (!offer) return;
+  if (assigned && offer.selection.slots > 1) return "material";
+  if (edits.materials.some((tool, i) => offer.materials[i] !== tool)) return "material";
+  return undefined;
 }

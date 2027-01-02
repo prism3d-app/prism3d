@@ -18,9 +18,17 @@ export function isPartFilament(value: unknown): value is PartFilament {
   return plain(value) && readShape(value, { ref: occurrence, slot: isFilamentSlot }).ok;
 }
 
+// Review reads every part on the plate, including off-screen rows. Each edit creates a new array.
+const indices = new WeakMap<readonly PartFilament[], ReadonlyMap<string, number>>();
+
 export function assignedSlot(plate: Plate | undefined, ref: PartRef): number | undefined {
-  if (!plate || !occurrence(ref) || !containsPart(plate, ref)) return;
-  const slot = plate.filaments?.find((entry) => samePart(entry.ref, ref))?.slot;
+  if (!plate?.filaments || !occurrence(ref) || !containsPart(plate, ref)) return;
+  let index = indices.get(plate.filaments);
+  if (!index) {
+    index = new Map(plate.filaments.map((entry) => [partKey(entry.ref), entry.slot]));
+    indices.set(plate.filaments, index);
+  }
+  const slot = index.get(partKey(ref));
   return isFilamentSlot(slot) ? slot : undefined;
 }
 

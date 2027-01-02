@@ -37,7 +37,7 @@ export function planCandidate(
   if (!entry || !plan?.selection) return unavailable;
   if (selectionKey(plan.selection) !== selectionKey(adapter.selection)) return unavailable;
   if (plan.selection.slots !== plan.edits.materials.length) return material;
-  const supports = routes.projection(plan.selection, plan.edits, adapter.engine);
+  const supports = routes.projection(plan.selection, plan.edits, adapter.engine, !!entry.filaments);
   if (supports === "material") return material;
   const base = projection?.plate === null ? emptyPlan : plan;
   const explicit = native(base, plan.selection, entry.sourceNumber, document.plainSource, projection?.local);
