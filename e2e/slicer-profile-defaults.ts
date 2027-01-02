@@ -11,6 +11,15 @@ const modelWorker = /\/model\.worker(?:-[\w-]+)?\.js$/;
 const workerRuntime = /\/rolldown-runtime-[\w-]+\.js$/;
 const viewport = /\/viewport-view\.(?:js|css)$/;
 
+function shellAsset(path: string, type: string) {
+  return (
+    [modelWorker, workerRuntime, viewport].some((pattern) => pattern.test(path)) ||
+    path === "/api/slicer/profiles" ||
+    path.startsWith("/api/session/") ||
+    ["image", "font"].includes(type)
+  );
+}
+
 async function openOffline(page: Page) {
   await page.setViewportSize({ width: 1600, height: 1000 });
   await expectEmptySlicer(page);
@@ -27,9 +36,7 @@ async function openOffline(page: Page) {
     // The shell can recheck its session and reload the chooser artwork. Empty server
     // profile discovery is independent of the file. No engine, job or upload is needed.
     if (url.origin === origin && !url.search && request.method() === "GET" && request.postDataBuffer() === null) {
-      if (modelWorker.test(url.pathname) || url.pathname === "/api/slicer/profiles") return;
-      if (workerRuntime.test(url.pathname) || viewport.test(url.pathname)) return;
-      if (url.pathname.startsWith("/api/session/") || ["image", "font"].includes(request.resourceType())) return;
+      if (shellAsset(url.pathname, request.resourceType())) return;
     }
     unexpected.push(`${request.method()} ${url.href}`);
   });

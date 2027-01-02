@@ -35,15 +35,19 @@ export function setup(
     <span class="slicer-page-caption">Manual setup · No printer connection needed</span>
     <dl class="slicer-page-setting-list">${hardware}</dl>
     ${browser || !editor ? nothing : projectFilament(editor.model, editor.readOnly)}
-    <h3 class="slicer-page-name">Slicing</h3>
-    ${profiles}
-    ${profiles === nothing && browser ? html`<p class="slicer-page-caption">Saved browser profile · This device. ${settingLink()}</p>` : nothing}
-    ${!browser && (profiles === nothing || server?.choices.entries.length) ? serverSetup(server, profiles !== nothing) : nothing}
+    ${slicing(profiles, browser, server)}
     <dl class="slicer-page-setting-list">
       ${settings?.printer ? setting("Printer from file", settings.printer) : nothing}
       ${settings?.surface ? setting("Build plate from file", settings.surface) : nothing}
     </dl>
   </section>`;
+}
+
+function slicing(profiles: TemplateResult | typeof nothing, browser: boolean, server: ServerSlice | undefined) {
+  return html`<h3 class="slicer-page-name">Slicing</h3>
+    ${profiles}
+    ${profiles === nothing && browser ? html`<p class="slicer-page-caption">Saved browser profile · This device. ${settingLink()}</p>` : nothing}
+    ${!browser && (profiles === nothing || server?.choices.entries.length) ? serverSetup(server, profiles !== nothing) : nothing}`;
 }
 
 function serverSetup(server: ServerSlice | undefined, separate: boolean) {

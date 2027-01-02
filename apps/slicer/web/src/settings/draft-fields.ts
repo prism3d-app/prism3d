@@ -66,19 +66,20 @@ export const draftFields: readonly Field[] = [
   quantity("width", "line-width", "outer-wall", "mm", 0.001, 10),
 ];
 
+function allowed(key: string, entry: unknown) {
+  const rule = draftFields.find((field) => field.rule.key === key)?.rule;
+  if (!rule || (typeof entry !== "number" && typeof entry !== "boolean" && typeof entry !== "string")) return false;
+  if (rule.type === "number" && rule.unit === "count" && !Number.isSafeInteger(entry)) return false;
+  return accepts(rule, entry);
+}
+
 export function isDraftValues(value: unknown): value is Overrides["process"] {
   if (!isRecord(value)) return false;
   const prototype = Object.getPrototypeOf(value);
   if (prototype !== Object.prototype && prototype !== null) return false;
   const keys = Object.keys(value);
   if (keys.length > draftFields.length) return false;
-  return keys.every((key) => {
-    const rule = draftFields.find((field) => field.rule.key === key)?.rule;
-    const entry = value[key];
-    if (!rule || (typeof entry !== "number" && typeof entry !== "boolean" && typeof entry !== "string")) return false;
-    if (rule.type === "number" && rule.unit === "count" && !Number.isSafeInteger(entry)) return false;
-    return accepts(rule, entry);
-  });
+  return keys.every((key) => allowed(key, value[key]));
 }
 
 export function draftDependenciesFit(global: Overrides["process"] = {}, plate?: Overrides["process"]) {

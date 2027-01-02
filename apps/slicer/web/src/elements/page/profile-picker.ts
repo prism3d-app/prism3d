@@ -151,7 +151,7 @@ export class ProfilePicker {
   }
 
   updated() {
-    if (this.#selected || !this.#offers.length || this.model.printSetup) return;
+    if (this.#selected || this.model.printSetup) return;
     const visit = this.#visit();
     if (!visit || visit.problem) return;
     const [only, extra] = suggestedRows(visit.options, "preferred");

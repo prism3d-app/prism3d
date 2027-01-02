@@ -1,9 +1,14 @@
 import { html } from "lit";
-import { encode } from "../../settings/intent";
+import { encode, type Field, type IntentValue } from "../../settings/intent";
 import type { previewDestination } from "../../settings/switch-profile";
 import { formatValue, processFields, resolveField } from "./process-fields";
 
 type Preview = Extract<Awaited<ReturnType<typeof previewDestination>>, { status: "ready" }>;
+
+function sameValue(field: Field, source: IntentValue, destination: IntentValue) {
+  const value = encode(field, source);
+  return value !== undefined && value === encode(field, destination);
+}
 
 /** Defaults aren't overrides. Compare the resolved values instead of seeding the destination with them. */
 export function differences({ draft, checked }: Preview) {
@@ -25,8 +30,7 @@ export function differences({ draft, checked }: Preview) {
       continue;
     }
     const after = native.effective.value;
-    const value = encode(native.field, source);
-    if (value !== undefined && value === encode(native.field, after)) equal++;
+    if (sameValue(native.field, source, after)) equal++;
     else changed.push(html`<p>${before} becomes ${formatValue(after)}.</p>`);
   }
   return html`<div class="slicer-page-profile-options" data-profile-differences>

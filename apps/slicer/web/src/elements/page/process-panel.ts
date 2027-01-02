@@ -63,11 +63,15 @@ export class ProcessPanel {
     const selection = (id && this.model.plans.read(id)?.selection) ?? null;
     this.profiles.sync(id, selection);
     this.#pinned = !!selection;
-    this.#draft = id && !selection ? reviewDraft(this.model, id) : undefined;
+    this.#draft = id ? reviewDraft(this.model, id) : undefined;
     if (!selection) this.#view.close();
     const catalog = selection
       ? this.catalogs.find((entry) => selectionKey(entry.selection) === selectionKey(selection))
       : undefined;
+    this.#syncCatalog(id, catalog);
+  }
+
+  #syncCatalog(id: EditorPlateId | undefined, catalog: ProcessCatalog | undefined) {
     if (catalog !== this.#catalog) {
       this.#view.scope.sync(undefined);
       // Following the active plate is not permission to inspect a different saved build.

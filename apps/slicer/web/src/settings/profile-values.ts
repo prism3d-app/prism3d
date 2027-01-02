@@ -4,7 +4,7 @@ import type { PhysicalTargetSelection } from "../physical-target/selection";
 import { matchingBase, selectedNozzle } from "../profiles/generic";
 import type { PrintSetup } from "../profiles/snapshot";
 import { draftFields, isDraftValues } from "./draft-fields";
-import type { Field } from "./intent";
+import type { Binding } from "./intent";
 
 function forFlow(entry: unknown, flow: string | null) {
   if (!isRecord(entry) || entry["mode"] !== "indexed") return entry;
@@ -13,18 +13,19 @@ function forFlow(entry: unknown, flow: string | null) {
   return entries.find((item) => isRecord(item) && item["tool"] === 1 && item["variant"] === flow);
 }
 
-function scalar(field: Field, entry: unknown): Setting | undefined {
-  if (!isRecord(entry) || !field.binding) return;
-  if (entry["mode"] === "automatic") return field.binding.automatic;
-  const value = entry["value"];
-  if (field.binding.relativeTo) {
-    if (entry["mode"] === "relative" && entry["basis"] === field.binding.relativeTo && typeof value === "number")
-      return value;
-    return;
-  }
-  if (entry["mode"] !== "explicit" || entry["unit"] !== field.binding.unit) return;
+function explicit(value: unknown) {
   if (typeof value === "string") return value.charAt(0).toUpperCase() + value.slice(1).replaceAll("-", " ");
   return typeof value === "number" || typeof value === "boolean" ? value : undefined;
+}
+
+function scalar(binding: Binding, entry: unknown): Setting | undefined {
+  if (!isRecord(entry)) return;
+  const { mode, value, basis, unit } = entry;
+  if (mode === "automatic") return binding.automatic;
+  if (binding.relativeTo)
+    return mode === "relative" && basis === binding.relativeTo && typeof value === "number" ? value : undefined;
+  if (mode === "explicit" && unit === binding.unit) return explicit(value);
+  return undefined;
 }
 
 /** Never guess a variant, coerce an automatic value to zero, or make a partial profile editable. */
@@ -36,7 +37,7 @@ export function profileValues(target: PhysicalTargetSelection | null, setup: Pri
   for (const field of draftFields) {
     if (!field.binding) return;
     const { meaning, role, key } = field.binding;
-    const value = scalar(field, forFlow(base.process.settings[`${meaning}.${role}`], flow));
+    const value = scalar(field.binding, forFlow(base.process.settings[`${meaning}.${role}`], flow));
     if (value === undefined) return;
     defaults[key] = value;
   }

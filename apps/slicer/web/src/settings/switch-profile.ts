@@ -169,6 +169,16 @@ function proposal(model: OpenModel, plate: EditorPlateId, edit: ProfileRequest, 
   return projection ? { projection, commit: undefined } : refused("selection");
 }
 
+function compatibleSetup(draft: NonNullable<ReturnType<typeof reviewDraft>>, offer: ProfileOffer) {
+  const { match } = draft.profile.base;
+  return (
+    match.printerId === offer.modelId &&
+    match.materialId === offer.materialId &&
+    match.nozzleMicrons === offer.native.target.nozzleMicrons &&
+    offer.selection.slots === 1
+  );
+}
+
 /** Stage the same sparse edits as Apply, but resolve the adapter's own inherited values before confirmation. */
 export async function previewDestination(
   model: OpenModel,
@@ -179,16 +189,7 @@ export async function previewDestination(
   cancel: AbortSignal,
 ) {
   const draft = reviewDraft(model, plate);
-  const match = draft?.profile.base.match;
-  if (
-    !draft ||
-    !match ||
-    match.printerId !== offer.modelId ||
-    match.materialId !== offer.materialId ||
-    match.nozzleMicrons !== offer.native.target.nozzleMicrons ||
-    offer.selection.slots !== 1
-  )
-    return refused("incompatible");
+  if (!draft || !compatibleSetup(draft, offer)) return refused("incompatible");
   const target = await authorize(model, choices, request.selection);
   if (target.status === "refused") return target;
   const staged = proposal(model, plate, request, target, false);

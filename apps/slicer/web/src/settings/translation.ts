@@ -23,11 +23,15 @@ function matchingFields(row: ScopedIntent, fields: readonly Field[]) {
   );
 }
 
+function permitsScope(row: ScopedIntent, field: Field) {
+  return !row.id || field.binding?.local === true;
+}
+
 function compatible(row: ScopedIntent, fields: readonly Field[]): Comparison {
   if (!row.value) return { ...row, outcome: row.meaning ? "invalid" : "unsupported" };
   const matches = matchingFields(row, fields);
   const [field] = matches;
-  if (!field || (row.id && !field.binding?.local)) return { ...row, outcome: "unsupported" };
+  if (!field || !permitsScope(row, field)) return { ...row, outcome: "unsupported" };
   if (matches.length !== 1) return { ...row, outcome: "ambiguous" };
   const value = encode(field, row.value);
   if (value === undefined) return { ...row, outcome: "mode" };

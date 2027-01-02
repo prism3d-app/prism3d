@@ -38,6 +38,14 @@ function restoreRequest(visit: Visit, option: Option, review: ProfileComparison)
   };
 }
 
+function needsPreview(model: OpenModel, visit: Visit, blocked: boolean) {
+  return !blocked && !visit.pinned && (model.printSetup || model.plans.hasDraft(visit.plate));
+}
+
+function cannotApply(comparison: ProfileComparison) {
+  return comparison.kind === "translate" && (comparison.blocked || !!comparison.file?.truncated);
+}
+
 /** One comparison and one staged commit. Closing or changing the plate cancels either operation. */
 export class RecipeDialog {
   constructor(
@@ -51,9 +59,9 @@ export class RecipeDialog {
     const comparison = compareProfile(this.model, visit.plate, visit.current?.offer, option.offer);
     if (!comparison) return this.close();
     const title = reviewTitle(comparison, this.model, visit.pinned);
-    const blocked = comparison.kind === "translate" && (comparison.blocked || comparison.file?.truncated);
+    const blocked = cannotApply(comparison);
     const request = restoreRequest(visit, option, comparison);
-    if (!blocked && !visit.pinned && (this.model.printSetup || this.model.plans.hasDraft(visit.plate))) {
+    if (needsPreview(this.model, visit, blocked)) {
       void this.#compare(visit, option, request, comparison);
       return;
     }
