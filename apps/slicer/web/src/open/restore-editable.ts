@@ -13,9 +13,13 @@ export function restoredDocument(manifest: RestoredManifest): DocumentSnapshot {
     ...(draftProcess && { draftProcess }),
     plates: plates.map(({ parts, ...plate }, index) => {
       const sourceNumber = index + 1;
+      const filaments = parts.flatMap(({ item, filament }) =>
+        filament === undefined ? [] : [{ ref: { source: 0, plate: sourceNumber, index: item }, slot: filament }],
+      );
       return {
         ...plate,
         sourceNumber,
+        ...(filaments.length && { filaments }),
         membership: emptyMembership,
         lockedParts: parts
           .filter(({ locked }) => locked)

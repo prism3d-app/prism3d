@@ -45,12 +45,17 @@ function editProfiles(plan: Plan, edit: ReturnType<typeof membershipEdit>) {
 }
 
 export function editPartPlans(plate: Plate, removed: readonly PartRef[], copies: readonly PlanCopy[]) {
-  const { plan, draftParts } = plate;
-  if ((!plan?.settings.size && !draftParts) || (!removed.length && !copies.length)) return plate;
+  const { plan, draftParts, filaments } = plate;
+  if (!removed.length && !copies.length) return plate;
+  if (!plan?.settings.size && !draftParts && !filaments) return plate;
   const edit = membershipEdit(removed, copies);
   const updated = draftParts ? withDraftParts(plate, edit(draftParts)) : plate;
   const next = plan?.settings.size ? editProfiles(plan, edit) : plan;
-  return next === plan ? updated : { ...updated, plan: next };
+  const result = next === plan ? updated : { ...updated, plan: next };
+  if (!filaments) return result;
+  const remaining = edit(filaments);
+  const { filaments: previous, ...base } = result;
+  return remaining.length ? { ...base, filaments: remaining } : base;
 }
 
 function emptyProfile({ distributionId, filaments }: BoundOverrides): BoundOverrides {
@@ -59,6 +64,7 @@ function emptyProfile({ distributionId, filaments }: BoundOverrides): BoundOverr
 
 export function movePartPlans(source: Plate, destination: Plate, part: PartRef) {
   const draft = source.draftParts?.find(({ ref }) => samePart(ref, part));
+  const filament = source.filaments?.find(({ ref }) => samePart(ref, part));
   const target = new Map(destination.plan?.settings);
   let changed = false;
   for (const [key, profile] of source.plan?.settings ?? []) {
@@ -69,8 +75,9 @@ export function movePartPlans(source: Plate, destination: Plate, part: PartRef) 
     target.set(key, { ...existing, local: [...existing.local, ...moving] });
     changed = true;
   }
-  if (!changed && !draft) return { source, destination };
-  const updated = draft ? withDraftParts(destination, [...(destination.draftParts ?? []), draft]) : destination;
+  if (!changed && !draft && !filament) return { source, destination };
+  const moved = filament ? { ...destination, filaments: [...(destination.filaments ?? []), filament] } : destination;
+  const updated = draft ? withDraftParts(moved, [...(moved.draftParts ?? []), draft]) : moved;
   return {
     source: editPartPlans(source, [part], []),
     destination: changed ? { ...updated, plan: { ...(destination.plan ?? emptyPlan), settings: target } } : updated,

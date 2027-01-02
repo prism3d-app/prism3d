@@ -5,6 +5,7 @@ import { isDraftPart, validDraftMembers } from "../open/draft-parts";
 import type { DocumentSnapshot } from "../open/editor-document";
 import { selectionKey } from "../open/editor-plan";
 import { fileExtension, MODEL_EXTENSIONS } from "../open/kinds";
+import { isPartFilament, validFilamentMembers } from "../open/part-filaments";
 import { isPartRef, isPlacement, partIndex } from "../open/part-placements";
 import { isPhysicalTargetSelection } from "../open/physical-target";
 import { CONTROL_BYTES, validEdits } from "../open/plate-input";
@@ -166,6 +167,7 @@ function plate(value: unknown, ref: (value: unknown) => boolean, budget: Budget)
     name: nullable(plateName),
     locked: isFlag,
     lockedParts: limited(budget, ref),
+    filaments: optional(limited(budget, (entry) => isPartFilament(entry) && ref(entry.ref))),
     membership: isRecord,
     plan: isGiven,
     draftProcess: validDraftProcess,
@@ -210,7 +212,7 @@ function validPlates(plates: readonly unknown[], nextPlate: number, compatible: 
 
 function boundedDocument(value: unknown, sources: DraftPayload["sources"]): value is DocumentSnapshot {
   if (!document(value, sources) || !validDraftScopes(value.draftProcess, value.plates)) return false;
-  if (!validDraftMembers(value.plates)) return false;
+  if (!validDraftMembers(value.plates) || !validFilamentMembers(value.plates)) return false;
   // IndexedDB keeps Map entries. Count them too, without converting the stored overlay to JSON.
   try {
     return (

@@ -2,7 +2,9 @@ import { Archive, ArchiveError } from "@prism3d/shared/archive";
 import { expandedName, type QualifiedTag, xmlReader } from "@prism3d/shared/model-xml";
 import { EDITABLE_KEY } from "../import/editable-manifest";
 import type { Project } from "../import/plates";
+import { id } from "../import/volumes";
 import { CORE } from "./plain-three-mf";
+import { objectSlot } from "./source-filaments";
 import type { PartSource } from "./source-parts";
 
 export const EDITABLE_XML_BYTES = 32 * 1024 * 1024;
@@ -107,25 +109,31 @@ function auditTag(tag: QualifiedTag, path: string, loss: RecordLoss) {
 function layoutField(tag: QualifiedTag, parent: string) {
   const { key, value } = tag.attributes;
   if (!key || !value || Object.keys(tag.attributes).length !== 2) return false;
+  if (parent === "object") return key.value === "extruder";
   return (parent === "plate" ? ["plater_id", "plater_name"] : ["object_id", "instance_id"]).includes(key.value);
 }
 
 const layoutTags: Readonly<Record<string, string>> = { "": "config", config: "plate", plate: "model_instance" };
 
-function validLayout(tag: QualifiedTag, parent: string) {
+function validLayout(tag: QualifiedTag, parent: string, project: Project) {
   if (tag.uri) return false;
-  if (tag.local === "metadata" && (parent === "plate" || parent === "model_instance")) return layoutField(tag, parent);
-  return layoutTags[parent] === tag.local && Object.keys(tag.attributes).length === 0;
+  const fields = Object.keys(tag.attributes).length;
+  // Only accept an extruder that the importer actually bound to a build object. No part or volume tables.
+  if (parent === "config" && tag.local === "object")
+    return fields === 1 && objectSlot(project, id(tag.attributes["id"]?.value)) !== undefined;
+  if (tag.local === "metadata" && ["object", "plate", "model_instance"].includes(parent))
+    return layoutField(tag, parent);
+  return layoutTags[parent] === tag.local && fields === 0;
 }
 
-function auditLayout(path: string, bytes: Uint8Array, loss: RecordLoss) {
+function auditLayout(path: string, bytes: Uint8Array, loss: RecordLoss, project: Project) {
   const stack: string[] = [];
   const reader = xmlReader(path, {
     open(tag, depth) {
       stack.length = depth - 1;
       const parent = stack.at(-1) ?? "";
       stack.push(tag.local);
-      if (!validLayout(tag, parent)) loss(path, tag.name);
+      if (!validLayout(tag, parent, project)) loss(path, tag.name);
     },
     text(value) {
       if (value.trim()) loss(path, "additional layout text");
@@ -218,7 +226,7 @@ function auditSidecars(project: Project, primary: boolean, { block, omit }: Audi
   for (const [key, path] of paths) {
     if (key === model || keptSidecar(key, primary)) continue;
     const part = sidecars.get(key);
-    if (key === tablePath && part && !project.editable) auditLayout(path, part.bytes, block);
+    if (key === tablePath && part && !project.editable) auditLayout(path, part.bytes, block, project);
     else {
       const detail = omittedSidecar(key);
       if (detail) omit(path, detail);

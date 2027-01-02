@@ -9,12 +9,14 @@ import { PRUSA_PAINT, paintVersions, type WriteLoss } from "./editable-audit";
 import { credit, EditableOrigins } from "./editable-origins";
 import { EditablePackage, type Leaf } from "./editable-package";
 import { type LocalPlanBudget, type SavedTarget, savePlan } from "./editable-plan";
-import { auditSource } from "./editable-source-audit";
+import { auditSource, lossReport } from "./editable-source-audit";
 import type { DocumentSnapshot, Plate } from "./editor-document";
+import { isPartFilament } from "./part-filaments";
 import { partKey } from "./part-placements";
 import { projectParts as placedParts } from "./part-projection";
 import { drawablePlacement } from "./preview";
 import { plateTransform } from "./preview-occurrences";
+import { sourceFilament } from "./source-filaments";
 import { type Occurrence, type PartSource, plateOrigin } from "./source-parts";
 
 export type WriteResult =
@@ -31,38 +33,6 @@ export interface WriteDocument {
 
 type SourceAt = (id: number) => PartSource | undefined;
 type ProjectedPlate = { readonly plate: Plate; readonly parts: Iterable<Occurrence> };
-const maxLosses = 256;
-
-function lossReport() {
-  const rows = new Map<string, WriteLoss>();
-  let blocked = false;
-  const record = (source: string, path: string, detail: string) => {
-    const row = { source: source.slice(0, 4096), path, detail: detail.slice(0, 4096) };
-    const key = JSON.stringify(row);
-    if (rows.size >= maxLosses && !rows.has(key)) throw new ArchiveError("too-large");
-    rows.set(key, row);
-  };
-  const source = (name: string) => (path: string, detail: string) => {
-    blocked = true;
-    record(name, path, detail);
-  };
-  return {
-    review() {
-      if (!rows.size) return;
-      const losses = Array.from(rows.values()).sort(
-        (a, b) => order(a.source, b.source) || order(a.path, b.path) || order(a.detail, b.detail),
-      );
-      return { status: "review", canSave: !blocked, losses } as const;
-    },
-    source,
-    audit: (name: string) => ({
-      block: source(name),
-      omit: (path: string, detail: string) => record(name, path, detail),
-    }),
-  };
-}
-
-const order = (a: string, b: string) => (a < b ? -1 : Number(a > b));
 
 function projection(
   primary: PartSource,
@@ -156,6 +126,22 @@ function placementSource(part: Occurrence, sources: ReadonlyMap<number, PartSour
   return { source, origin };
 }
 
+function savedFilaments(parts: Plate["filaments"] = []) {
+  const pending = new Map<string, number>();
+  for (const entry of parts) {
+    if (isPartFilament(entry)) pending.set(partKey(entry.ref), entry.slot);
+  }
+  const valid = pending.size === parts.length;
+  return {
+    take(key: string, source: PartSource, part: Occurrence) {
+      const filament = pending.get(key) ?? sourceFilament(source.model, part);
+      pending.delete(key);
+      return filament === undefined ? {} : { filament };
+    },
+    complete: () => valid && !pending.size,
+  };
+}
+
 function placements(
   { plate, parts }: ProjectedPlate,
   sources: ReadonlyMap<number, PartSource>,
@@ -165,6 +151,7 @@ function placements(
   budget: LocalPlanBudget,
 ): SavedPlate {
   const draft = savedDraftParts(plate.draftParts);
+  const filaments = savedFilaments(plate.filaments);
   const locked = new Set(plate.lockedParts.map(partKey));
   const placed: SavedPlate["parts"][number][] = [];
   const targets = new Map<string, SavedTarget>();
@@ -177,10 +164,17 @@ function placements(
     }
     const entry = write.add(named(part), part.printable, geometry);
     const key = partKey(part.ref);
-    placed.push({ ...entry, locked: locked.delete(key), source: origin, ...draft.take(key) });
+    placed.push({
+      ...entry,
+      locked: locked.delete(key),
+      source: origin,
+      ...draft.take(key),
+      ...filaments.take(key, source, part),
+    });
     targets.set(key, { kind: part.kind, item: entry.item, printable: part.printable, leaves: geometry.length });
   }
   if (locked.size) loss.source("")("", `Unresolved part lock on ${plate.id}`);
+  if (!filaments.complete()) loss.source("")("", `Unresolved part filament on ${plate.id}`);
   const plan = savePlan(plate.plan, targets, budget);
   if (plan === undefined || !draft.complete()) loss.source("")("", `Unresolved part settings on ${plate.id}`);
   const { id, name, locked: plateLocked, draftProcess } = plate;

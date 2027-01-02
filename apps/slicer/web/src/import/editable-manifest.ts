@@ -4,6 +4,7 @@ import type { RevisionSelection } from "@prism3d/shared/library";
 import { type DraftPart, isPartValues } from "../open/draft-parts";
 import type { EditorPlateId } from "../open/editor-document";
 import type { GlobalProcess, Plan } from "../open/editor-plan";
+import { isFilamentSlot } from "../open/part-filaments";
 import { partIndex } from "../open/part-placements";
 import { isPhysicalTargetSelection } from "../open/physical-target";
 import type { Overrides } from "../open/plate-input";
@@ -34,6 +35,7 @@ export interface SavedPlate {
     readonly object: number;
     readonly locked: boolean;
     readonly source: number;
+    readonly filament?: number;
     readonly draftProcess?: Overrides["process"];
   }[];
   readonly plan: SavedPlan | null;
@@ -97,6 +99,7 @@ const partFields = {
   object: isGiven,
   locked: isFlag,
   source: partIndex,
+  filament: optional(isFilamentSlot),
   draftProcess: optional(isPartValues),
 };
 

@@ -3,6 +3,7 @@ import type { EditorPlateId } from "./editor-document";
 import type { PlateChange } from "./editor-history";
 import { editPartPlans, type PlanCopy } from "./editor-part-plans";
 import { changePlan, emptyPlan, type Plan, type PlanChange } from "./editor-plan";
+import type { PartFilament } from "./part-filaments";
 import { changePartLocks } from "./part-locks";
 import { emptyMembership, type PartMembership, type PartRef } from "./part-membership";
 import type { Overrides } from "./plate-input";
@@ -13,6 +14,7 @@ export interface Plate {
   readonly name: string | null;
   readonly locked: boolean;
   readonly lockedParts: readonly PartRef[];
+  readonly filaments?: readonly PartFilament[];
   readonly draftProcess?: Overrides["process"];
   readonly draftParts?: readonly DraftPart[];
   readonly plan: Plan | null;
