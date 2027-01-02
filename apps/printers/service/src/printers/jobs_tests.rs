@@ -55,6 +55,58 @@ fn open(name: &str, id: Option<&str>, paused: bool) -> Open {
 }
 
 #[tokio::test]
+async fn terminal_duration_is_kept_only_for_the_matching_native_job() {
+    let db = Database::new().await;
+    let printer = printer(&db.pool, "moonraker", "off").await;
+    let mut jobs = Jobs::new(printer);
+    for (opening, ending, state, seconds, expected) in [
+        (
+            Some("10"),
+            Some("10"),
+            "complete",
+            Some(37.25),
+            Some(37_250),
+        ),
+        (Some("11"), Some("11"), "error", Some(6.5), Some(6_500)),
+        (Some("12"), Some("13"), "complete", Some(12.0), None),
+        (Some("14"), None, "cancelled", Some(8.0), None),
+        (None, Some("15"), "complete", Some(8.0), None),
+        (Some("16"), Some("16"), "complete", Some(-1.0), None),
+        (
+            Some("17"),
+            Some("17"),
+            "complete",
+            Some(f64::INFINITY),
+            None,
+        ),
+        (Some("18"), Some("18"), "complete", None, None),
+    ] {
+        let mut start = poll(Some("printing"), "same.gcode", opening);
+        start.print_duration = Some(2.0);
+        jobs.observe(&db.pool, &start).await.unwrap();
+        let id = open_job(&db.pool, printer).await.unwrap().unwrap().id;
+        let mut terminal = poll(Some(state), "same.gcode", ending);
+        terminal.print_duration = seconds;
+        jobs.observe(&db.pool, &terminal).await.unwrap();
+        // A duplicate terminal report must not replace the recorded duration.
+        terminal.print_duration = Some(1000.0);
+        jobs.observe(&db.pool, &terminal).await.unwrap();
+        let query = Query::select()
+            .columns(["reported_print_start_ms", "reported_print_ms"])
+            .from("jobs")
+            .and_where(Expr::col("id").eq(id))
+            .take();
+        let saved: (Option<i64>, Option<i64>) =
+            query_pool!(&db.pool, query, query_as_with, fetch_one).unwrap();
+        assert_eq!(
+            saved,
+            (opening.map(|_| 2000), expected),
+            "{opening:?} → {ending:?} ({state})"
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_late_preparation_step_can_trigger_once_but_never_after_a_layer_or_restart() {
     let db = Database::new().await;
     let printer = printer(&db.pool, "bambu", "off").await;

@@ -95,9 +95,10 @@ class Schema(unittest.TestCase):
         individual = part_use + f"22|t|{checksum}\n"
         self.assertEqual(check_history("machines", individual), [Problem(Rule.HISTORY, "machines")])
         supplies = individual + f"23|t|{checksum}\n"
-        for history in (supplies, supplies + f"24|f|{checksum}\n"):
+        catalog = supplies + f"24|t|{checksum}\n"
+        for history in (supplies, catalog, catalog + f"25|f|{checksum}\n"):
             self.assertEqual(check_history("machines", history), [Problem(Rule.HISTORY, "machines")])
-        self.assertEqual(check_history("machines", supplies + f"24|t|{checksum}\n"), [])
+        self.assertEqual(check_history("machines", catalog + f"25|t|{checksum}\n"), [])
 
     def test_machines_requires_the_history_power_and_job_alert_tables(self) -> None:
         for table in (

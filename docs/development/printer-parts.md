@@ -52,6 +52,12 @@ Retirement frees the position, but the record and its history remain readable.
 Before removing a printer, move any parts still fitted to it. Previous printer
 positions remain in move history even after removal.
 
+The job journal retains a printer-reported print duration at opening and at the
+matching native terminal report. These are milliseconds of print time, not
+wall time, and either can be absent. Do not assign a duration from a similarly
+named print or extrapolate missing values from job progress. Existing jobs and
+printers that did not report a duration keep unknown evidence.
+
 Shared stock reads require workshop admission. Changes require the existing
 inventory grant and, for each printer a move touches, that printer's assignment
 grant. These routes record a person's observation; they send no printer commands.

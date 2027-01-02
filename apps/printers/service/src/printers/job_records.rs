@@ -121,7 +121,11 @@ async fn insert_open(
             ("p", "connection_revision"),
             ("policy", "threshold"),
         ])
-        .exprs([tx.now(), tx.now()])
+        .exprs([
+            tx.now(),
+            tx.now(),
+            Expr::val(reported_print_duration(update).map(|(_, millis)| millis)),
+        ])
         .from_as("printers", "p")
         .from_as("print_recording_policy", "policy")
         .and_where(Expr::col(("p", "id")).eq(printer))
@@ -142,6 +146,7 @@ async fn insert_open(
             "recording_threshold",
             "started_at",
             "created_at",
+            "reported_print_start_ms",
         ])
         .select_from(opening)
         .expect("the opening query selects each job column")
@@ -245,11 +250,27 @@ async fn finish(
     let statement = Query::update()
         .table("jobs")
         .value("ended_at", tx.now())
+        .value("reported_print_ms", terminal_print_duration(update))
         .value("recorded_at", recorded_at)
         .and_where(Expr::col("id").eq(job))
         .take();
     query_tx!(tx, statement, query_with, execute)?;
     Ok(())
+}
+
+fn terminal_print_duration(update: Option<&PrinterStatus>) -> Expr {
+    match update.and_then(reported_print_duration) {
+        Some((native, millis)) => CaseStatement::new()
+            .case(Expr::col("printer_job_id").eq(native), millis)
+            .finally(Expr::val(None::<i64>))
+            .into(),
+        None => Expr::val(None::<i64>),
+    }
+}
+
+fn reported_print_duration(poll: &PrinterStatus) -> Option<(&str, i64)> {
+    let native = poll.job_id.as_deref().filter(|id| !id.is_empty())?;
+    Some((native, super::hours::print_millis(poll.print_duration?)?))
 }
 
 /// Retire an open job and its usage on machine removal, in the same owner transaction.
