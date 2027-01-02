@@ -1,6 +1,7 @@
 //! Physical parts have an identity and a place, not a stock count.
 mod input;
 mod store;
+pub(in crate::printers) mod wear;
 
 use axum::extract::{Extension, Path, State, rejection::JsonRejection};
 use axum::http::{HeaderMap, Method, StatusCode};

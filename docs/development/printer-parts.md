@@ -56,7 +56,24 @@ The job journal retains a printer-reported print duration at opening and at the
 matching native terminal report. These are milliseconds of print time, not
 wall time, and either can be absent. Do not assign a duration from a similarly
 named print or extrapolate missing values from job progress. Existing jobs and
-printers that did not report a duration keep unknown evidence.
+printers that did not report a duration keep unknown evidence. A printer-wide
+lifetime total, such as Bambu's, is not a per-job duration.
+
+At job opening, Machines records the fitted parts under the printer's placement
+lock. At close it records the difference between valid opening and terminal
+durations against each part that stayed fitted. Catalog edits do not change a
+fitting. Moving a part away and back is still a move; the job counter cannot
+be split across such a change, so that job contributes no measured time to
+that part. A successful job counts one print for its single recorded plate
+if it stayed fitted. Failed and stopped jobs can contribute measured time,
+but do not count as finished prints. The detail route returns nullable
+`wear.print_ms` and `wear.prints` totals, with no evidence distinct from zero.
+
+Nozzle mass and abrasive time need separate evidence. A job usage fact names
+the holder and slot, not the nozzle it fed; a fitting position is also not a
+toolhead ID. Do not join them by label or spread the job's elapsed time over
+multiple nozzles. When that association is known, read the material answer
+from Filament's retained evidence for the same usage fact, not the current spool.
 
 Shared stock reads require workshop admission. Changes require the existing
 inventory grant and, for each printer a move touches, that printer's assignment

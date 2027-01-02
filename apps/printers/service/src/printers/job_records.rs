@@ -67,10 +67,11 @@ pub(super) async fn insert_job(
     let mut tx = pool.begin().await?;
     // A running or paused job is evidence of printer acceptance, including
     // a print started elsewhere. Opening and qualification are one commit.
+    let preparation = super::store::begin_job(&mut tx, printer).await?;
     let awaiting_flow = insert_open(&mut tx, id, printer, update).await?;
     insert_event(&mut tx, id, "started").await?;
     let capture_layers = super::timelapses::open(&mut tx, id).await?;
-    let preparation = super::store::begin_job(&mut tx, printer).await?;
+    super::parts::wear::open(&mut tx, id, printer).await?;
     let paused = update.job_state.as_deref() == Some("paused");
     if paused {
         insert_event(&mut tx, id, "paused").await?;
@@ -201,6 +202,8 @@ pub(super) async fn close(
     update: Option<&PrinterStatus>,
 ) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
+    // Order the fitting fence before the job lock, as on printer removal.
+    super::store::lock_part_printer(&mut tx, subject.machine).await?;
     let mut statement = Query::select();
     statement
         .expr(Expr::col("ended_at").is_null())
@@ -255,6 +258,7 @@ async fn finish(
         .and_where(Expr::col("id").eq(job))
         .take();
     query_tx!(tx, statement, query_with, execute)?;
+    super::parts::wear::close(tx, job, finished).await?;
     Ok(())
 }
 

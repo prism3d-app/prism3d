@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use sea_query::{Expr, ExprTrait, Order, Query, SelectStatement};
 use serde::Serialize;
 
-use crate::database::{Pool, Transaction, query_pool, query_tx};
+use crate::database::{Transaction, query_tx};
 use crate::error::{ApiResult, internal};
 
 use super::super::input::CatalogChange;
@@ -35,7 +35,7 @@ pub(super) enum Event<'a> {
     },
 }
 
-pub(super) async fn read(pool: &Pool, id: PartId, revision: i32) -> ApiResult<Vec<Entry>> {
+pub(super) async fn read(tx: &mut Transaction<'_>, id: PartId) -> ApiResult<Vec<Entry>> {
     let select = Query::select()
         .columns([
             "part_revision",
@@ -47,11 +47,9 @@ pub(super) async fn read(pool: &Pool, id: PartId, revision: i32) -> ApiResult<Ve
         ])
         .from(MOVES)
         .and_where(Expr::col("part_id").eq(id.0))
-        // Keep history aligned with the part already read if a newer change commits.
-        .and_where(Expr::col("part_revision").lte(revision))
         .order_by("part_revision", Order::Desc)
         .take();
-    query_pool!(pool, select, query_as_with, fetch_all)
+    query_tx!(tx, select, query_as_with, fetch_all)
         .map_err(internal("read individual printer part history"))
 }
 
