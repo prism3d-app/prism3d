@@ -18,7 +18,13 @@ test("online cards show each fitting position and share inventory refreshes", as
     plate,
     { printer_id: "other", position: "Toolhead", kind: "hotend", name: "Stock hotend" },
   ];
-  const { card, screen, doc, requests, changes } = mount(printerFixture(), {}, user([]), async (url) =>
+  const dual = printerFixture({
+    toolheads: [
+      { label: "Left", temperature: 20, target: 0, active: true },
+      { label: "Right", temperature: 20, target: 0, active: false },
+    ],
+  });
+  const { card, screen, doc, requests, changes } = mount(dual, {}, user([]), async (url) =>
     url === path ? Response.json(rows) : status(404),
   );
   const second = doc.createElement("printers-card");
