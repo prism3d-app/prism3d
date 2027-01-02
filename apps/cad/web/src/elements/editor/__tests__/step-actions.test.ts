@@ -4,6 +4,9 @@ import { OtherEngine } from "../../../build/__tests__/steps";
 import { EMPTY_DESIGN, type Step } from "../../../design/design";
 import { LocalWorker } from "../../../open/__tests__/workers";
 import { OpenDesign } from "../../../open/open-design";
+import { writePackage } from "../../../package/package";
+import { fixture } from "../../../step/__tests__/fixtures";
+import { stepDesign } from "../../../step/import-step";
 import { element } from "../editor";
 
 customElements.get("cad-editor") ?? customElements.define("cad-editor", element);
@@ -51,9 +54,10 @@ afterEach(() => {
   }
 });
 
-async function mount() {
-  const design = { ...EMPTY_DESIGN, steps: [sketch, solid] };
-  const open = new OpenDesign("Bracket", design, {}, () => new LocalWorker({ start: async () => new OtherEngine() }));
+async function mount(
+  source: ConstructorParameters<typeof OpenDesign>[1] = { ...EMPTY_DESIGN, steps: [sketch, solid] },
+) {
+  const open = new OpenDesign("Bracket", source, {}, () => new LocalWorker({ start: async () => new OtherEngine() }));
   opened.push(open);
   const editor = Object.assign(new element(), { design: open });
   document.body.append(editor);
@@ -239,4 +243,19 @@ test("a refused turn-off keeps the step enabled and the consequence dialog open"
   await editor.updateComplete;
   expect(view.queryByRole("dialog")).toBeNull();
   run.mockRestore();
+});
+
+test("the fixed imported original can be renamed but cannot be turned off", async () => {
+  const source = stepDesign(await fixture("assembly").bytes(), "Original STEP", {
+    names: [],
+    units: ["mm"],
+    sizeMm: [0, 0, 0],
+  });
+  const file = await writePackage({ design: source.design, files: source.files });
+  if (!file) throw new Error("Expected a source-only CAD package");
+  const { menu, open } = await mount(file);
+  expect(open.drawing.bodies).toHaveLength(2);
+  const actions = within(await menu("Original STEP"));
+  expect(actions.getByRole("menuitem", { name: "Rename…" })).toBeTruthy();
+  expect(actions.queryByRole("menuitem", { name: "Turn off…" })).toBeNull();
 });
