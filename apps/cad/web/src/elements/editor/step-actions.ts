@@ -222,7 +222,7 @@ export class StepActions implements ReactiveController {
       changeEnabled: () => this.#confirm("enabled"),
       remove: () => this.#confirm("delete"),
       move: canMoveStep(open.shown.state.design.steps, step) ? () => this.#confirm("move") : undefined,
-      viewAfter: this.preview.menuAction(open, step, this.close),
+      viewAfter: this.preview.menuAction(action.target, this.close),
     });
   }
 }

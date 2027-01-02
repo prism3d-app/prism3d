@@ -129,19 +129,20 @@ export class Picking implements ReactiveController {
   }
 
   get #selection() {
-    return this.host.drawing?.selection;
+    const { historyPreview } = this.host;
+    return (historyPreview.active ? historyPreview.drawing : this.host.drawing)?.selection;
   }
-
   #partAt(at: ViewportPoint | undefined) {
     const sight = this.#view?.sight;
     const selection = this.#selection;
     if (!at || !sight || !selection) return undefined;
-    const section = this.inspection.section;
-    const part = pickAt(selection.models, sight, at, section ? "face" : selection.wanted, this.inspection.appearance);
+    const wanted = this.host.historyPreview.active || this.inspection.section ? "face" : selection.wanted;
+    const part = pickAt(selection.models, sight, at, wanted, this.inspection.appearance);
     return this.#canPointAt(part) ? part : undefined;
   }
 
   #canPointAt(part: Picked | undefined) {
+    if (this.host.historyPreview.active) return this.host.historyPreview.allowsFace(part);
     if (this.repair.phase) return this.repair.allows(part);
     return !this.inspection.section || this.inspection.canStartAt(part);
   }
@@ -211,11 +212,11 @@ export class Picking implements ReactiveController {
   };
 
   #context = (event: CustomEvent<ViewportPoint>) => {
-    if (this.repair.phase || this.host.sketching || this.host.shaping) return;
     const view = this.#view;
+    if (!view?.partContext) return;
     const selection = this.#selection;
-    const canvas = view?.querySelector("canvas");
-    const sight = view?.sight;
+    const canvas = view.querySelector("canvas");
+    const sight = view.sight;
     if (!sight || !canvas || !selection) return;
     const hits = partsAt(selection.models, sight, event.detail, this.inspection.appearance);
     const first = hits[0];
@@ -226,7 +227,7 @@ export class Picking implements ReactiveController {
   };
 
   #key = (event: KeyboardEvent) => {
-    if (this.host.sketching || this.host.shaping || !isClear(event)) return;
+    if (this.host.historyPreview.active || this.host.sketching || this.host.shaping || !isClear(event)) return;
     if (this.#closeTool() || this.#clearSelection()) event.preventDefault();
   };
 

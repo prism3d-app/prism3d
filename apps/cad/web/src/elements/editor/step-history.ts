@@ -2,7 +2,10 @@ import { html, nothing, type ReactiveController } from "lit";
 import type { Step } from "../../design/design";
 import { DrawStore } from "../../open/drawing";
 import type { OpenDesign } from "../../open/open-design";
+import type { Picked } from "../../select/parts";
 import type { CadEditor } from "./editor";
+import { selectionNames } from "./selected";
+import type { Target } from "./step-action-state";
 import "./step-history.css";
 
 interface Request {
@@ -18,6 +21,7 @@ interface Request {
 export interface SketchInsertion {
   readonly before: string;
   readonly seen: number;
+  readonly drawing: DrawStore;
 }
 
 function currentDrawing(open: OpenDesign, seen: number) {
@@ -25,13 +29,15 @@ function currentDrawing(open: OpenDesign, seen: number) {
   return state.number === seen && view?.number === seen && !stopped && !unavailable && !isBuilding;
 }
 
-function canViewAfter(open: OpenDesign, step: Step) {
-  const { state } = open.shown;
-  const at = state.design.steps.indexOf(step);
-  return currentDrawing(open, state.number) && at >= 0 && at < state.design.steps.length - 1;
+function historyIndex({ open, step, revision }: Target) {
+  if (!currentDrawing(open, revision)) return -1;
+  const { steps } = open.shown.state.design;
+  // Draft status can republish the same revision with new step objects.
+  const at = steps.findIndex(({ id }) => id === step.id);
+  return at < steps.length - 1 ? at : -1;
 }
 
-/** A temporary comparison view. It owns no edits, topology references, or saved output. */
+/** A temporary comparison view with its own drawing and selection, never the saved output. */
 export class StepHistoryPreview implements ReactiveController {
   #request: Request | undefined;
 
@@ -59,10 +65,24 @@ export class StepHistoryPreview implements ReactiveController {
   get insertion(): SketchInsertion | undefined {
     const request = this.#request;
     if (!request?.drawing || !this.#current(request)) return undefined;
-    const { open, index, seen } = request;
+    const { open, index, seen, drawing } = request;
     if (open.editing?.readOnly || open.agent.busy) return undefined;
     const before = open.shown.state.design.steps[index + 1]?.id;
-    return before ? { before, seen } : undefined;
+    return before ? { before, seen, drawing } : undefined;
+  }
+
+  allowsFace(part: Picked | undefined) {
+    return part?.kind === "face" && !!this.insertion && !this.host.sketching;
+  }
+
+  status() {
+    const request = this.#request;
+    if (!request) return undefined;
+    const { open, drawing } = request;
+    const picked = drawing?.selection.picked;
+    const face = picked?.length === 1 ? picked[0] : undefined;
+    const text = face && drawing ? selectionNames(open.shown, drawing).fullName(face) : "Earlier model";
+    return html`<p class="cad-editor-selection" role="status" aria-label="History selection">${text}</p>`;
   }
 
   hostUpdate() {
@@ -78,19 +98,19 @@ export class StepHistoryPreview implements ReactiveController {
     return this.host.design === open && currentDrawing(open, seen);
   }
 
-  menuAction(open: OpenDesign, step: Step, close: () => void) {
-    if (!canViewAfter(open, step)) return undefined;
+  menuAction(target: Target, close: () => void) {
+    if (historyIndex(target) < 0) return undefined;
     return () => {
       close();
-      void this.#show(open, step);
+      void this.#show(target);
     };
   }
 
-  async #show(open: OpenDesign, step: Step) {
-    if (!canViewAfter(open, step)) return;
-    const { state } = open.shown;
-    const index = state.design.steps.indexOf(step);
-    const request = { open, step, seen: state.number, index, through: state.design.steps.slice(0, index + 1) };
+  async #show(target: Target) {
+    const index = historyIndex(target);
+    if (index < 0) return;
+    const { open, step, revision: seen } = target;
+    const request = { open, step, seen, index, through: open.shown.state.design.steps.slice(0, index + 1) };
     this.#request = request;
     this.host.requestUpdate();
     void this.host.updateComplete.then(() => {
@@ -135,7 +155,7 @@ export class StepHistoryPreview implements ReactiveController {
       <p class="cad-editor-inspection-note">
         ${
           drawing
-            ? "Later steps stay in the list. Choose Sketch to insert an outline here, or return to latest for other edits."
+            ? "Choose Sketch to insert an outline here. Pick a flat face first to sketch on it. Later steps stay in the list."
             : "The latest model stays in view."
         }
       </p>

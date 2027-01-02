@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { BrowserRuntime } from "@prism3d/shared/runtime";
+import { ViewportView } from "@prism3d/shared/viewport-view";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { OtherEngine } from "../../../build/__tests__/steps";
 import { EMPTY_DESIGN, type Step } from "../../../design/design";
@@ -8,8 +10,12 @@ import { writePackage } from "../../../package/package";
 import { fixture } from "../../../step/__tests__/fixtures";
 import { stepDesign } from "../../../step/import-step";
 import { element } from "../editor";
+import { modelEdges } from "../projection-source";
+import { emptySketch } from "../sketch-input";
+import { drawing } from "../sketch-mode";
 
 customElements.get("cad-editor") ?? customElements.define("cad-editor", element);
+customElements.get("viewport-view") ?? customElements.define("viewport-view", ViewportView);
 
 const sketch: Step = {
   id: "s_base",
@@ -59,7 +65,8 @@ afterEach(() => {
 async function mount(
   source: ConstructorParameters<typeof OpenDesign>[1] = { ...EMPTY_DESIGN, steps: [sketch, solid] },
 ) {
-  const open = new OpenDesign("Bracket", source, {}, () => new LocalWorker({ start: async () => new OtherEngine() }));
+  const worker = new LocalWorker({ start: async () => new OtherEngine() });
+  const open = new OpenDesign("Bracket", source, {}, () => worker);
   opened.push(open);
   const editor = Object.assign(new element(), { design: open });
   document.body.append(editor);
@@ -98,7 +105,7 @@ async function mount(
     await editor.updateComplete;
     return within(view.getByRole("dialog", { name: `Delete ${step}?` }));
   };
-  return { open, view, editor, actions, menu, rename, field, save, turnOff, remove };
+  return { open, worker, view, editor, actions, menu, rename, field, save, turnOff, remove };
 }
 
 test("renames only the step, retaining the same reference and model through ordinary Undo and Redo", async () => {
@@ -429,6 +436,21 @@ test("viewing after the first sketch keeps later steps and returns focus without
   expect(open.shown.canUndo).toBe(false);
 });
 
+test("publishing draft status for the same revision keeps the history menu item usable", async () => {
+  const { open, worker, view, editor, menu } = await mount();
+  const actions = within(await menu(sketch.name));
+  const item = actions.getByRole("menuitem", { name: "View after this step" });
+  const previous = open.shown.state.design.steps[0];
+  const shown = structuredClone(open.shown);
+  worker.dispatchEvent(new MessageEvent("message", { data: { type: "shown", shown: { ...shown, kept: "kept" } } }));
+  await editor.updateComplete;
+  expect(open.shown.state.number).toBe(shown.state.number);
+  expect(open.shown.state.design.steps[0] === previous).toBe(false);
+  expect(item.isConnected).toBe(true);
+  fireEvent.click(item);
+  expect(await view.findByRole("heading", { name: "Viewing after step 01" })).toBeTruthy();
+});
+
 test("a refused history drawing leaves the latest model visible", async () => {
   const { open, view, editor, menu } = await mount();
   const current = open.drawing.bodies;
@@ -486,8 +508,7 @@ test("a base-plane sketch is inserted before the next saved step and one Undo re
 
   const rectangle = await newHistoryRectangle(app);
   await app.editor.updateComplete;
-  for (const option of ["Project edges", "Offset", "Mirror"])
-    expect(view.queryByRole("button", { name: option })).toBeNull();
+  for (const option of ["Offset", "Mirror"]) expect(view.queryByRole("button", { name: option })).toBeNull();
   fireEvent.click(rectangle.getByRole("button", { name: "Finish sketch" }));
   await waitFor(() =>
     expect(open.shown.state.design.steps.map(({ name }) => name)).toEqual([sketch.name, "Sketch 2", solid.name]),
@@ -512,4 +533,132 @@ test("a sketch draft cannot append after its history anchor was removed", async 
   expect(run).not.toHaveBeenCalled();
   expect(open.shown.state.design.steps).toEqual([sketch]);
   run.mockRestore();
+});
+
+test("a face sketch uses the earlier solid even when the latest view has a different selected face", async () => {
+  const laterSketch = {
+    ...sketch,
+    id: "s_laterprofile",
+    name: "Later profile",
+    input: { ...sketch.input, x: "40 mm" },
+  };
+  const later = {
+    ...solid,
+    id: "s_latersolid",
+    name: "Later solid",
+    input: { profile: { kind: "step", step: laterSketch.id }, distance: "30 mm" },
+  };
+  const app = await mount({ ...EMPTY_DESIGN, steps: [sketch, solid, laterSketch, later] });
+  const { open, view } = app;
+  const viewport = new ViewportView();
+  app.editor.runtime = new BrowserRuntime({
+    installed: [{ id: "host", apiBase: "/api/" }],
+    placeElement: async () => viewport,
+  });
+  const selection = open.drawing.selection;
+  const currentBody = selection.models.find(({ id }) => id === "s_latersolid/1");
+  if (!currentBody?.parts) throw new Error("Missing later body topology");
+  const index = currentBody.parts.topology.faces.findIndex(({ names }) => names.includes("s_latersolid/end"));
+  selection.click({ body: currentBody.id, kind: "face", index }, false);
+  expect(selection.picked[0]?.reference).toMatchObject({ kind: "face", face: "s_latersolid/end" });
+
+  fireEvent.click(within(await app.menu(solid.name)).getByRole("menuitem", { name: "View after this step" }));
+  await view.findByRole("heading", { name: "Viewing after step 02" });
+  await waitFor(() => expect(viewport.bodies.some(({ id }) => id === "s_solid/1")).toBe(true));
+  const sight = viewport.sight;
+  if (!sight) throw new Error("Missing viewport camera");
+  const [x, y] = sight.place([11, 7, 12]);
+  viewport.dispatchEvent(
+    new CustomEvent("viewport-click", {
+      bubbles: true,
+      detail: { x, y, pointer: "mouse", count: 1 },
+    }),
+  );
+  expect(await view.findByText("Top face, Body 1")).toBeTruthy();
+  const steps = within(view.getByRole("complementary", { name: "Steps" }));
+  const bodies = steps.getByRole("heading", { name: "Bodies" }).closest("details");
+  if (!bodies) throw new Error("Missing Bodies disclosure");
+  bodies.open = true;
+  fireEvent.click(steps.getByRole("button", { name: "Expand Body 1" }));
+  const earlier = await steps.findByRole("button", { name: "Top face" });
+  fireEvent.click(earlier);
+  expect(await view.findByText("Top face, Body 1")).toBeTruthy();
+  expect(selection.picked[0]?.reference).toMatchObject({ kind: "face", face: "s_latersolid/end" });
+
+  fireEvent.click(view.getByRole("button", { name: "Sketch" }));
+  const face = within(await view.findByRole("region", { name: "Sketch on selected face" }));
+  fireEvent.click(face.getByRole("button", { name: "Use this face" }));
+  const rectangle = within(await view.findByRole("form", { name: "Rectangle" }));
+  fireEvent.input(rectangle.getByLabelText("Width"), { target: { value: "6 mm" } });
+  fireEvent.input(rectangle.getByLabelText("Height"), { target: { value: "4 mm" } });
+  fireEvent.click(rectangle.getByRole("button", { name: "Finish sketch" }));
+
+  await waitFor(() => expect(open.shown.state.design.steps).toHaveLength(5));
+  const inserted = open.shown.state.design.steps[2];
+  if (!inserted) throw new Error("Missing inserted sketch");
+  expect(inserted.input["face"]).toMatchObject({ kind: "face", face: "s_solid/end" });
+  await waitFor(() => expect(open.shown.sketchFrames?.get(inserted.id)?.origin[2]).toBe(12));
+  expect(open.shown.state.design.steps.slice(3)).toEqual([laterSketch, later]);
+  await open.undo();
+  await waitFor(() => expect(open.shown.state.design.steps).toEqual([sketch, solid, laterSketch, later]));
+});
+
+test("projecting from history retains an edge that a later Cut removed", async () => {
+  const tool: Step = {
+    ...sketch,
+    id: "s_trimprofile",
+    name: "Trim profile",
+    version: 10,
+    input: {
+      ...sketch.input,
+      x: "-4 mm",
+      y: "-4 mm",
+      width: "30 mm",
+      height: "22 mm",
+      placement: { distance: "8 mm", angle: "0 deg", axis: "across" },
+    },
+  };
+  const trim: Step = {
+    ...solid,
+    id: "s_trim",
+    name: "Trim top",
+    version: 2,
+    input: { profile: { kind: "step", step: tool.id }, target: { kind: "body", body: "s_solid/1" }, distance: "10 mm" },
+  };
+  const app = await mount({ ...EMPTY_DESIGN, steps: [sketch, solid, tool, trim] });
+  const { open, view, editor } = app;
+  const latest = open.drawing.selection.models[0];
+  expect(latest?.parts?.topology.faces.some(({ names }) => names.includes("s_solid/end"))).toBe(false);
+
+  fireEvent.click(within(await app.menu(solid.name)).getByRole("menuitem", { name: "View after this step" }));
+  await view.findByRole("heading", { name: "Viewing after step 02" });
+  const insertion = editor.historyPreview.insertion;
+  if (!insertion) throw new Error("Expected a history insertion site");
+  const earlierDraft = drawing(open, emptySketch("rectangle", "xy"), { insertion }).mode;
+  await newHistoryRectangle(app);
+  fireEvent.click(view.getByRole("button", { name: "Project edge" }));
+  const project = within(await view.findByRole("form", { name: "Project edges" }));
+  const edges = project.getByRole<HTMLSelectElement>("combobox", { name: "Model edge" });
+  const edge = project.getByRole<HTMLOptionElement>("option", { name: "Front top edge, Body 1" });
+  edges.selectedIndex = edge.index;
+  fireEvent.change(edges);
+  fireEvent.click(project.getByRole("button", { name: "Project edge" }));
+  expect(await project.findByText("Front top edge, Body 1")).toBeTruthy();
+  fireEvent.click(project.getByRole("button", { name: "Done" }));
+  const restored = within(await view.findByRole("form", { name: "Rectangle" }));
+  fireEvent.click(restored.getByRole("button", { name: "Finish sketch" }));
+
+  await waitFor(() => expect(open.shown.state.design.steps).toHaveLength(5));
+  const inserted = open.shown.state.design.steps[2];
+  expect(inserted?.input["projections"]).toEqual([
+    {
+      id: "projection_1",
+      edge: expect.objectContaining({ kind: "edge", faces: expect.arrayContaining(["s_solid/end"]) }),
+    },
+  ]);
+  expect(open.shown.state.design.steps.slice(3)).toEqual([tool, trim]);
+  await waitFor(() => expect(open.shown.view?.number).toBe(open.shown.state.number));
+  expect(modelEdges(earlierDraft)).toEqual([]);
+  await open.undo();
+  await waitFor(() => expect(open.shown.state.design.steps).toEqual([sketch, solid, tool, trim]));
 });

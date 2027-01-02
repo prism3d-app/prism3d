@@ -50,7 +50,9 @@ Open **Step actions** beside an earlier step and choose **View after this step**
 
 Choose **Return to latest** or press Escape to leave this view. If the current rebuild isn't complete, CAD doesn't use an older drawing to show the selected step.
 
-While viewing an earlier step, choose **Sketch** to insert an outline on an XY, XZ, or YZ plane before the next step. **Finish sketch** inserts it and returns to the latest rebuild. **Cancel sketch** leaves you at the earlier step without adding anything. **Undo** removes just the inserted sketch. Return to latest to sketch on a face, project model edges, or use the other modeling tools.
+While viewing an earlier step, choose **Sketch** to insert an outline on an XY, XZ, or YZ plane before the next step. To sketch on that model instead, select one flat face on the model or under **Bodies**, then choose **Sketch → Use this face**. **Project edge** uses edges from the earlier model, not the latest one.
+
+**Finish sketch** inserts it and returns to the latest rebuild. **Cancel sketch** leaves you at the earlier step without adding anything. **Undo** removes just the inserted sketch. Return to latest to use the other modeling tools.
 
 ## If a step fails
 
