@@ -19,7 +19,7 @@ export interface ProjectionDraft {
 }
 
 /** A sketch on a face needs the built model to say where that face is. */
-export const canProject = (draft: Drawing) => !draft.insertion && !draft.pending && !!planeFrame(draft);
+export const canProject = (draft: Drawing) => !draft.pending && !!planeFrame(draft);
 
 export function startProjection(draft: Drawing): ProjectionDraft | undefined {
   if (!canProject(draft)) return undefined;

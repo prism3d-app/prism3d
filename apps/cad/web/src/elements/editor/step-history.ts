@@ -20,6 +20,7 @@ interface Request {
 export interface SketchInsertion {
   readonly before: string;
   readonly seen: number;
+  readonly drawing: DrawStore;
 }
 
 function currentDrawing(open: OpenDesign, seen: number) {
@@ -61,10 +62,10 @@ export class StepHistoryPreview implements ReactiveController {
   get insertion(): SketchInsertion | undefined {
     const request = this.#request;
     if (!request?.drawing || !this.#current(request)) return undefined;
-    const { open, index, seen } = request;
+    const { open, index, seen, drawing } = request;
     if (open.editing?.readOnly || open.agent.busy) return undefined;
     const before = open.shown.state.design.steps[index + 1]?.id;
-    return before ? { before, seen } : undefined;
+    return before ? { before, seen, drawing } : undefined;
   }
 
   allowsFace(part: Picked | undefined) {

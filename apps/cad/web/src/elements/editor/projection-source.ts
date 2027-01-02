@@ -2,7 +2,7 @@ import { type EdgeReference, stepsNamedBy } from "../../design/references";
 import type { Curve, FaceFrame, Topology } from "../../engine/engine";
 import { find, referenceTo } from "../../engine/find";
 import { frameOf, projectEdge } from "../../engine/project-edge";
-import type { OpenDesign } from "../../open/open-design";
+import type { DrawStore } from "../../open/drawing";
 import { placedFrame, readPlacement } from "../../sketch/placement";
 import type { Projection } from "../../sketch/projection";
 import type { SketchInput } from "../../sketch/sketch";
@@ -29,30 +29,34 @@ export function planeFrame({ input, outline, step, open, base }: Sketching): Fac
   return placement && placedFrame(input.plane, placement);
 }
 
-/** The bodies in view, only while they are the result of the design that is open. */
-function builtModels({ shown, drawing }: OpenDesign) {
-  return shown.view?.number === shown.state.number && !shown.isBuilding ? drawing.selection.models : [];
+/** An inserted sketch never borrows a later drawing, even if it has the same body IDs. */
+function projectionDrawing({ open: { shown, drawing }, insertion }: Sketching) {
+  const number = insertion?.seen ?? shown.state.number;
+  if (shown.state.number !== number || shown.view?.number !== number || shown.isBuilding) return undefined;
+  return insertion?.drawing ?? drawing;
 }
 
-const topologiesOf = (open: OpenDesign) => builtModels(open).map(({ parts }) => parts?.topology ?? NONE);
+const topologiesOf = (drawing: DrawStore) => drawing.selection.models.map(({ parts }) => parts?.topology ?? NONE);
 
 /** A sketch can only project what the steps before it made. */
-function madeBefore({ base, step }: Sketching) {
+function madeBefore({ base, step, insertion }: Sketching) {
   const { steps } = base.design;
-  const at = step ? steps.findIndex(({ id }) => id === step.id) : steps.length;
-  const before = new Set(steps.slice(0, at).map(({ id }) => id));
+  const anchor = insertion?.before ?? step?.id;
+  const at = anchor ? steps.findIndex(({ id }) => id === anchor) : steps.length;
+  const before = new Set(steps.slice(0, Math.max(0, at)).map(({ id }) => id));
   return (edge: EdgeReference) => stepsNamedBy(edge).every((id) => before.has(id));
 }
 
 /** Every edge of the model that can be projected onto this sketch's plane. */
 export function modelEdges(draft: Sketching): readonly ModelEdge[] {
   const frame = planeFrame(draft);
-  if (!frame) return [];
+  const drawing = projectionDrawing(draft);
+  if (!frame || !drawing) return [];
   const { open } = draft;
-  const topologies = topologiesOf(open);
-  const { fullName } = selectionNames(open.shown, open.drawing);
+  const topologies = topologiesOf(drawing);
+  const { fullName } = selectionNames(open.shown, drawing);
   const isBefore = madeBefore(draft);
-  return builtModels(open).flatMap(({ id, parts }, body) =>
+  return drawing.selection.models.flatMap(({ id, parts }, body) =>
     (parts?.lines.curves ?? []).flatMap((exact, index) => {
       const curve = exact && projectEdge("", exact, frame);
       const edge = curve && referenceTo(topologies, "edge", { body, index });
@@ -68,9 +72,10 @@ export function modelEdges(draft: Sketching): readonly ModelEdge[] {
  */
 export function linkedCurves(draft: Sketching, projections = draft.input.projections): readonly (Curve | undefined)[] {
   const frame = projections?.length ? planeFrame(draft) : undefined;
-  if (!frame || !projections) return (projections ?? []).map(() => undefined);
-  const models = builtModels(draft.open);
-  const topologies = topologiesOf(draft.open);
+  const drawing = projectionDrawing(draft);
+  if (!frame || !projections || !drawing) return (projections ?? []).map(() => undefined);
+  const { models } = drawing.selection;
+  const topologies = topologiesOf(drawing);
   return projections.map(({ id, edge }: Projection) => {
     const found = find(topologies, edge);
     const exact = found.ok ? models[found.part.body]?.parts?.lines.curves[found.part.index] : undefined;
