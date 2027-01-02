@@ -31,6 +31,7 @@ import type { GuideDraft } from "./sketch-guide-modes";
 import { emptySketch, type Tool } from "./sketch-input";
 import { sheetArea } from "./sketch-sheet";
 import type { Draft, SketchDraft } from "./sketch-workspace";
+import type { SketchInsertion } from "./step-history";
 import { trimStart } from "./trim-actions";
 import { canTrim, startTrim } from "./trim-draft";
 import { trimTool } from "./trim-workspace";
@@ -41,8 +42,11 @@ export function available(design: OpenDesign | undefined): design is OpenDesign 
   return !!design && !design.editing?.readOnly && !design.shown.unavailable && !design.shown.stopped;
 }
 
-export function validDraft({ open, base }: Pick<SketchDraft, "open" | "base">, current: OpenDesign | undefined) {
-  return open === current && available(open) && open.shown.state.number === base.number;
+export function validDraft(
+  { open, base, insertion }: Pick<SketchDraft, "open" | "base" | "insertion">,
+  current: OpenDesign | undefined,
+) {
+  return open === current && available(open) && open.shown.state.number === (insertion?.seen ?? base.number);
 }
 
 /** Modes that change one part of the open sketch and then go back to it. */
@@ -60,10 +64,17 @@ export const subModes: Readonly<Record<string, string>> = {
 };
 type Placed = { readonly mode: Drawing; readonly focus: string };
 
-function drawingBase(open: OpenDesign, input: SketchInput, outline?: FaceOutline, step?: Step) {
+export interface DrawingOptions {
+  readonly outline?: FaceOutline | undefined;
+  readonly step?: Step | undefined;
+  readonly tool?: PathTool | undefined;
+  readonly insertion?: SketchInsertion | undefined;
+}
+
+function drawingBase(open: OpenDesign, input: SketchInput, { outline, step, insertion }: DrawingOptions) {
   const base = open.shown.state;
   const shape = step ? readSketch(input, base.design) : undefined;
-  return { base, open, outline, ...(step && { step }), area: outline?.area ?? sheetArea(shape) };
+  return { base, open, outline, insertion, ...(step && { step }), area: outline?.area ?? sheetArea(shape) };
 }
 
 function linePlacement(mode: LineDraft): Placed {
@@ -71,14 +82,9 @@ function linePlacement(mode: LineDraft): Placed {
   return { mode, focus: canExtend(mode) && lineIn(mode) ? lineSizeFocus : finishFocus };
 }
 
-export function drawing(
-  open: OpenDesign,
-  input: SketchInput,
-  outline?: FaceOutline,
-  step?: Step,
-  tool?: PathTool,
-): Placed {
-  const shared = drawingBase(open, input, outline, step);
+export function drawing(open: OpenDesign, input: SketchInput, options: DrawingOptions = {}): Placed {
+  const { step, tool } = options;
+  const shared = drawingBase(open, input, options);
   if (input.shape === "path") {
     // A reopened path carries on with the kind of segment it ends in.
     return {
@@ -186,7 +192,10 @@ export function changeTool(draft: Drawing, shape: Tool): Placed | undefined {
   if (!allowed(draft, shape)) return undefined;
   const tool = addsSegment(shape) ? segmentTools[shape] : undefined;
   const chain = tool && continued(draft, tool);
-  return chain ?? drawing(draft.open, newSketch(shape, draft.input), draft.outline, undefined, tool);
+  return (
+    chain ??
+    drawing(draft.open, newSketch(shape, draft.input), { outline: draft.outline, insertion: draft.insertion, tool })
+  );
 }
 
 function newSketch(shape: Tool, kept: SketchInput) {

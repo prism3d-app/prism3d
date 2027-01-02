@@ -66,9 +66,9 @@ function mirrorsOf(draft: Drawing, source: SketchInput, curves: readonly Curve[]
   ];
 }
 
-/** Any sketch with a usable outline can be mirrored. */
+/** Mirror can add a second step, so it is not available during single-sketch insertion. */
 export function startMirror(draft: Drawing): MirrorDraft | undefined {
-  if (draft.pending) return undefined;
+  if (draft.pending || draft.insertion) return undefined;
   const source = finished(draft);
   const shape = readSketch(source, draft.base.design);
   const curves = shape && outlineOf(shape);

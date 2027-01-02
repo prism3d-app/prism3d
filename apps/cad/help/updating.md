@@ -48,7 +48,9 @@ Choose **Cancel** to leave the order unchanged, or **Undo** to reverse a complet
 
 Open **Step actions** beside an earlier step and choose **View after this step**. CAD shows the model at that point. Later steps stay in the list, marked **Later**. This is a view, not an edit: it doesn't change the saved model or the Undo history.
 
-Choose **Return to latest** or press Escape before editing or exporting. If the current rebuild isn't complete, CAD doesn't use an older drawing to show the selected step.
+Choose **Return to latest** or press Escape to leave this view. If the current rebuild isn't complete, CAD doesn't use an older drawing to show the selected step.
+
+While viewing an earlier step, choose **Sketch** to insert an outline on an XY, XZ, or YZ plane before the next step. **Finish sketch** inserts it and returns to the latest rebuild. **Cancel sketch** leaves you at the earlier step without adding anything. **Undo** removes just the inserted sketch. Return to latest to sketch on a face, project model edges, or use the other modeling tools.
 
 ## If a step fails
 
