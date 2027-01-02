@@ -69,14 +69,17 @@ const newStep = (page: Page) => button(page, "Extrude 1");
 
 async function chooseFace(page: Page, face: string, number = 1) {
   const tree = page.getByRole("complementary", { name: "Steps" });
-  const bodies = tree.getByRole("heading", { name: "Bodies", exact: true });
-  const section = tree.locator("details").filter({ has: bodies });
-  if ((await section.getAttribute("open")) === null) await bodies.click();
-  const expand = section.getByRole("button", { name: `Expand Body ${number}`, exact: true });
+  const heading = page.getByRole("heading", { name: "Bodies", exact: true });
+  const section = tree.locator("details").filter({ has: heading });
+  if ((await section.getAttribute("open")) === null) {
+    await section.locator("summary").filter({ has: heading }).press("Enter");
+  }
   const body = section.locator("li.cad-editor-body").filter({
-    has: section.getByRole("button", { name: `Body ${number}`, exact: true }),
+    has: button(page, `Body ${number}`),
   });
-  if (await expand.isVisible()) await expand.press("Enter");
+  const fold = body.getByRole("button", { name: new RegExp(`^(Expand|Collapse) Body ${number}$`) });
+  await expect(fold).toBeVisible();
+  if ((await fold.getAttribute("aria-expanded")) === "false") await fold.press("Enter");
   const candidate = body.getByRole("button", { name: face, exact: true });
   await expect(candidate).toBeEnabled();
   await candidate.press("Enter");
