@@ -1,4 +1,5 @@
 //! Physical parts have an identity and a place, not a stock count.
+mod fitted;
 mod input;
 mod store;
 pub(in crate::printers) mod wear;
@@ -21,6 +22,7 @@ use self::store::{Actor, Detail, ListedPart};
 use super::{PrivateJson, commit, private_read, write_actions};
 
 const LIST: &str = "/api/printers/parts";
+const FITTED: &str = "/api/printers/parts/fitted";
 const ITEM: &str = "/api/printers/parts/{id}";
 const MOVES: &str = "/api/printers/parts/{id}/moves";
 const CATALOG: &str = "/api/printers/parts/{id}/catalog";
@@ -38,6 +40,7 @@ struct PrinterId(Uuid);
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route(LIST, get(list).post(add))
+        .route(FITTED, get(fitted::list))
         .route(ITEM, get(detail))
         .route(MOVES, post(move_part))
         .route(CATALOG, put(set_catalog))
@@ -48,7 +51,7 @@ pub(super) fn user_route(method: &Method, route: &str) -> bool {
     matches!(
         (method, route),
         (&Method::GET | &Method::HEAD | &Method::POST, LIST)
-            | (&Method::GET | &Method::HEAD, ITEM)
+            | (&Method::GET | &Method::HEAD, ITEM | FITTED)
             | (&Method::POST, MOVES)
             | (&Method::POST, WEAR)
             | (&Method::PUT, CATALOG)
@@ -98,10 +101,14 @@ async fn add(
     let today = Utc::now().date_naive();
     let new = body.map_err(unread_body)?.0.validate(today)?;
     let session = state.current_session(&headers).await?;
-    let actions = actions(None, new.place.printer());
+    let destination = new.place.printer();
+    let actions = actions(None, destination);
     let (mut tx, access, _grant) = write_actions(&state, &session, &actions).await?;
     let ids = store::add(&mut tx, new, Actor::person(access.profile())).await?;
     commit(tx).await?;
+    if destination.is_some() {
+        state.changes.invalidate_fitted_parts();
+    }
     Ok((StatusCode::CREATED, Json(CreatedParts { ids })))
 }
 
@@ -116,7 +123,8 @@ async fn move_part(
     // Recheck the source revision under lock. A replaced part can only leave
     // the authorized destination printer, and its return never fits it elsewhere.
     let source = store::write_source(&state.pool, id, movement.revision).await?;
-    let actions = actions(source, movement.destination.printer());
+    let destination = movement.destination.printer();
+    let actions = actions(source, destination);
     let (mut tx, access, _grant) = write_actions(&state, &session, &actions).await?;
     store::move_part(
         &mut tx,
@@ -126,7 +134,11 @@ async fn move_part(
         Actor::person(access.profile()),
     )
     .await?;
-    commit(tx).await
+    let status = commit(tx).await?;
+    if source.is_some() || destination.is_some() {
+        state.changes.invalidate_fitted_parts();
+    }
+    Ok(status)
 }
 
 async fn set_catalog(

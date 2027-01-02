@@ -1,7 +1,8 @@
 //! `GET /api/printers/events`: the workshop's change stream (ADR 0020). Each changed printer comes
 //! as a `printer` event with the printer as the list shows it, a printer no longer saved as
 //! `removed`, new samples as `sampled`, Filament invalidations as `filament`,
-//! maintenance invalidations as `maintenance`, and missed printer changes as `reset`.
+//! maintenance invalidations as `maintenance`, fitted parts as `fitted-parts`, and missed printer
+//! changes as `reset`.
 
 use std::convert::Infallible;
 use std::time::Duration;
@@ -77,6 +78,7 @@ fn events(message: Message, access: &Access) -> Vec<Event> {
     match message {
         Message::Changed { printers, sampled } => printer_events(printers, sampled, access),
         Message::Filament => vec![Event::default().event("filament").data("{}")],
+        Message::FittedParts => vec![Event::default().event("fitted-parts").data("{}")],
         Message::Maintenance(printer) => {
             if let Access::User {
                 printer_ids: Some(ids),

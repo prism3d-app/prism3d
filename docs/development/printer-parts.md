@@ -52,6 +52,10 @@ Retirement frees the position, but the record and its history remain readable.
 Before removing a printer, move any parts still fitted to it. Previous printer
 positions remain in move history even after removal.
 
+Printer cards share `GET /api/printers/parts/fitted`, a read of current placements with only
+printer ID, position, part name, and kind. A committed fitting change invalidates that read on the
+printer event stream. It does not change printer status and does not query a printer.
+
 The job journal retains a printer-reported print duration at opening and at the
 matching native terminal report. These are milliseconds of print time, not
 wall time, and either can be absent. Do not assign a duration from a similarly

@@ -1,9 +1,11 @@
 import { html, nothing, svg } from "lit";
+import { guard } from "lit/directives/guard.js";
 import { repeat } from "lit/directives/repeat.js";
 import { appHref } from "../../../../../../shared/web/src/app-path";
-import { type Details, facts, type PassiveFact } from "../../fleet-data/details";
-import { levelLabel, type PrinterError } from "../../fleet-data/errors";
+import { type Details, facts, noDetails, type PassiveFact } from "../../fleet-data/details";
+import { doorRaised, levelLabel, type PrinterError, printerMessages } from "../../fleet-data/errors";
 import { maintenancePath } from "../../fleet-data/maintenance";
+import type { Printer } from "../../fleet-data/printers";
 
 export function maintenanceLink(host: HTMLElement, id: string | undefined, count: number, visible: boolean) {
   if (!visible || !id) return nothing;
@@ -59,7 +61,20 @@ type Facts = {
   toggle: () => void;
 };
 
-export function cardFacts(view: Facts) {
+export function cardFacts(printer: Printer, expanded: boolean, open: boolean, toggle: () => void) {
+  return guard([printer.details, printer.errors, expanded, open], () =>
+    renderFacts({
+      details: printer.details ?? noDetails,
+      door: doorRaised(printer),
+      notices: printerMessages(printer, !expanded),
+      warningsOnly: !expanded,
+      open,
+      toggle,
+    }),
+  );
+}
+
+function renderFacts(view: Facts) {
   const all = facts(view.details, view.door, view.notices.length);
   const shown = view.warningsOnly
     ? all.filter((fact) => fact.kind === "notices" || (fact.kind === "door" && fact.open))

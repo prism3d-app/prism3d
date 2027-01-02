@@ -4,6 +4,7 @@ import { eventValue, isPrinter, isPrinterModel, record, text } from "./wire";
 
 export const maintenanceLogKey = ["maintenance"] as const;
 export const maintenanceDueKey = ["maintenance-due"] as const;
+export const fittedPartsKey = ["fitted-parts"] as const;
 
 export const printersOwner: DataOwner = {
   id: "printers",
@@ -23,6 +24,7 @@ export const printersOwner: DataOwner = {
           : [];
       },
       maintenance: () => [maintenanceLogKey, maintenanceDueKey],
+      "fitted-parts": () => [fittedPartsKey],
       sampled: (event) => {
         const value = eventValue(event);
         const ids = record(value) ? value["ids"] : undefined;

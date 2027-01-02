@@ -35,6 +35,7 @@ pub(super) enum Message {
     },
     /// The installed inventory owner's facts changed, not the printer list.
     Filament,
+    FittedParts,
     Maintenance(Uuid),
     /// Something may have been missed: read everything again.
     Reset,
@@ -125,6 +126,10 @@ impl Changes {
 
     pub(crate) fn invalidate_filament_view(&self) {
         self.send(Message::Filament);
+    }
+
+    pub(super) fn invalidate_fitted_parts(&self) {
+        self.send(Message::FittedParts);
     }
 
     pub(super) fn invalidate_maintenance(&self, printer: Uuid) {
