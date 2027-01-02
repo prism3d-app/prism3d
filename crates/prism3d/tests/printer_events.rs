@@ -148,6 +148,48 @@ async fn finished_printers(db: &common::Database) -> common::App {
     common::serve(db).await
 }
 
+#[tokio::test]
+async fn changing_fitted_parts_invalidates_open_readers_after_each_commit() {
+    let db = database().await;
+    let app = finished_printers(&db).await;
+    let user = common::as_user(&app).await;
+    let mut stream = Stream::open(&user).await;
+    let parts = format!("{}/api/printers/parts", app.url);
+    let opened = common::client()
+        .post(&parts)
+        .json(&json!({
+            "details":{"kind":"nozzle","name":"Shop nozzle"},
+            "place":{"kind":"printer","printer_id":FIRST,"position":"Toolhead"}
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(opened.status(), 201);
+    let opened = opened.json::<Value>().await.unwrap();
+    let part = opened["ids"][0].as_str().unwrap();
+
+    assert_eq!(stream.next_where("fitted-parts", |_| true).await, json!({}));
+    let fitted = format!("{}/api/printers/parts/fitted", user.url);
+    let response = common::client().get(&fitted).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(
+        response.json::<Value>().await.unwrap(),
+        json!([{"printer_id":FIRST,"position":"Toolhead","kind":"nozzle","name":"Shop nozzle"}])
+    );
+
+    let moved = common::client()
+        .post(format!("{parts}/{part}/moves"))
+        .json(&json!({"revision":1,"destination":{"kind":"holding"}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(moved.status(), 204);
+    assert_eq!(stream.next_where("fitted-parts", |_| true).await, json!({}));
+    let response = common::client().get(&fitted).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.json::<Value>().await.unwrap(), json!([]));
+}
+
 async fn clear_plate(app: &common::App, id: Uuid) {
     let response = common::client()
         .post(format!("{}/api/printers/{id}/plate-cleared", app.url))
