@@ -6,6 +6,14 @@ import { CONTROL_BYTES, type Overrides, type PlateEdits, validEdits } from "./pl
 /** Sparse project defaults by exact selection, never by display name or native key alone. */
 export type GlobalProcess = Readonly<Record<string, Overrides["process"]>>;
 
+export function sameValues(a: Overrides["process"] = {}, b: Overrides["process"] = {}) {
+  return (
+    a === b ||
+    (Object.keys(a).length === Object.keys(b).length &&
+      Object.entries(a).every(([key, value]) => Object.hasOwn(b, key) && b[key] === value))
+  );
+}
+
 export interface Plan {
   readonly selection: BrowserSelection | null;
   readonly edits: PlateEdits;

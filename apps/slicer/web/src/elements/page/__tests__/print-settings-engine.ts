@@ -6,8 +6,11 @@ import { localJobsFor } from "../../../local/jobs";
 import { describeLocal } from "../../../local/plate";
 import { selectionKey } from "../../../open/editor-plan";
 import { ModelReader } from "../../../open/model-reader";
+import type { ProfileOffer } from "../../../profiles/offers";
 import type { ReviewedBindings, Site } from "../../../settings/intent";
 import { reviewPlateSettings } from "../../../settings/resolve";
+import { previewDestination, switchProfile } from "../../../settings/switch-profile";
+import { compareProfile } from "../../../settings/translation";
 
 // Only the synthetic box worker is qualified in this isolated host. No package
 // from the document, the network or an installed engine can be selected.
@@ -89,7 +92,11 @@ async function host(options: Pick<RuntimeOptions, "placeElement">) {
 export async function openPrintModel(
   name: string,
   file: Blob,
-  { restore, ...options }: Pick<RuntimeOptions, "placeElement"> & { readonly restore?: boolean } = {},
+  {
+    restore,
+    offline,
+    ...options
+  }: Pick<RuntimeOptions, "placeElement"> & { readonly restore?: boolean; readonly offline?: boolean } = {},
 ) {
   const { runtime, bindings, lifetime, entry } = await host(options);
   const reader = ModelReader.forRuntime(runtime);
@@ -100,9 +107,9 @@ export async function openPrintModel(
     reader.cancel();
     throw new Error(`Cannot open fixture: ${opened?.status}`);
   }
-  if (!restore) model.plans.select(plate, bindings.selection);
+  if (!restore && !offline) model.plans.select(plate, bindings.selection);
   const selected = model.plans.read(plate)?.selection;
-  if (!selected || selectionKey(selected) !== selectionKey(bindings.selection)) {
+  if (!offline && (!selected || selectionKey(selected) !== selectionKey(bindings.selection))) {
     reader.cancel();
     throw new Error("Missing fixture engine selection");
   }
@@ -119,6 +126,27 @@ export async function openPrintModel(
     plate,
     entry,
     ready: () => choices.status,
+    async compare(materialId: string) {
+      if (choices.status !== "ready") throw new Error(choices.status);
+      const offer: ProfileOffer = {
+        ...bindings,
+        native: engine.selection,
+        modelId: "bambu-a1",
+        materialId,
+        materials: [0],
+        rules: engine.settings,
+      };
+      const review = compareProfile(model, plate, undefined, offer);
+      if (review?.kind !== "translate") throw new Error("Expected unpinned review");
+      const request = { mode: "restore", selection: bindings.selection, translated: review.translated } as const;
+      const preview = await previewDestination(model, plate, choices, request, offer, lifetime.signal);
+      if (preview.status === "refused") return preview;
+      return {
+        status: "ready",
+        review,
+        accept: () => switchProfile(model, plate, choices, request, lifetime.signal),
+      } as const;
+    },
     unchanged: () => initial === model.editStamp,
     state: () => jobs.state(plate),
     async save() {

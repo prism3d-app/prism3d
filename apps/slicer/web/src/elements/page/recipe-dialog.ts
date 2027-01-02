@@ -5,9 +5,10 @@ import type { ProfileRequest } from "../../open/editor-profile";
 import type { OpenModel } from "../../open/open-model";
 import type { Option } from "../../profiles/offers";
 import { reviewProcess } from "../../settings/process";
-import { switchProfile } from "../../settings/switch-profile";
+import { previewDestination, switchProfile } from "../../settings/switch-profile";
 import { compareProfile, type ProfileComparison } from "../../settings/translation";
 import type { PartDialog } from "./part-dialog-host";
+import { differences } from "./profile-differences";
 import { reasonText, settingLink } from "./profile-options";
 import { checkTitle, effectiveValues, recipeView, reviewTitle } from "./recipe-view";
 
@@ -52,6 +53,10 @@ export class RecipeDialog {
     const title = reviewTitle(comparison, this.model, visit.pinned);
     const blocked = comparison.kind === "translate" && (comparison.blocked || comparison.file?.truncated);
     const request = restoreRequest(visit, option, comparison);
+    if (!blocked && !visit.pinned && (this.model.printSetup || this.model.plans.hasDraft(visit.plate))) {
+      void this.#compare(visit, option, request, comparison);
+      return;
+    }
     const label = comparison.file && !visit.pinned ? `Keep ${option.engine}` : "Use printer profile";
     this.dialog.show(
       title,
@@ -67,6 +72,34 @@ export class RecipeDialog {
             : html`<button type="button" data-action="primary"
           @click=${() => this.apply(visit, option, request)}>${label}</button>`
         }
+      </div>`,
+    );
+  }
+
+  async #compare(visit: Visit, option: Option, request: ProfileRequest, comparison: ProfileComparison) {
+    const { plate, choices, signal } = visit;
+    const title = `Before using ${option.engine} ${option.offer.native.distribution.release}`;
+    this.dialog.show(title, html`<p role="status">Checking settings…</p>${this.#cancel()}`);
+    const preview = await previewDestination(this.model, plate, choices, request, option.offer, signal).catch(
+      () => undefined,
+    );
+    if (signal.aborted) return;
+    if (preview?.status !== "ready") {
+      const reason = preview?.reason ?? "unavailable";
+      this.dialog.show(
+        title,
+        html`<p role="alert" data-error=${reason}>${reasonText(reason)} Your edits are unchanged.</p>${this.#cancel("Keep editing")}`,
+      );
+      return;
+    }
+    const apply = () => (preview.current() ? this.apply(visit, option, request) : this.close());
+    this.dialog.show(
+      title,
+      html`<h2 class="slicer-page-subtitle">${title}</h2>
+      ${differences(preview)}${recipeView(this.model, plate, option, comparison)}
+      <div class="slicer-page-plate-dialog-actions">
+        <button type="button" data-action="primary" @click=${apply}>Use this engine</button>
+        ${this.#cancel()}
       </div>`,
     );
   }

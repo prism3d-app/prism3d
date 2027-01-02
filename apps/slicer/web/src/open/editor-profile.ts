@@ -3,7 +3,7 @@ import type { Setting } from "@prism3d/slicer-sdk/protocol";
 import { accepts, type Binding, describeFields, type Field, matches } from "../settings/intent";
 import type { EditorPlateId, Plate } from "./editor-document";
 import type { EditorState } from "./editor-history";
-import { changePlan, emptyOverrides, emptyPlan, type Plan, selectionKey } from "./editor-plan";
+import { changePlan, emptyOverrides, emptyPlan, type Plan, sameValues, selectionKey } from "./editor-plan";
 import { emptyExceptions, type ProcessProjection, replaceGlobal } from "./editor-process";
 import { type BoundOverrides, sameAddress } from "./part-plan";
 import { type Overrides, validEdits } from "./plate-input";
@@ -33,13 +33,6 @@ export type ProfileEdit = ProfileRequest & {
   /** Only a verified pair of native contexts permits carrying exceptions. */
   readonly carry: boolean;
 };
-
-function sameValues(a: Values, b: Values) {
-  return (
-    Object.keys(a).length === Object.keys(b).length &&
-    Object.entries(a).every(([key, value]) => Object.hasOwn(b, key) && b[key] === value)
-  );
-}
 
 function translationFields(settings: readonly Setting[], bindings: readonly Binding[]) {
   const fields = describeFields(settings, bindings);

@@ -2,18 +2,20 @@ import type { Setting } from "../import/settings";
 import type { EditorPlateId } from "../open/editor-document";
 import type { ProfileRequest } from "../open/editor-profile";
 import type { OpenModel } from "../open/open-model";
+import type { Overrides } from "../open/plate-input";
 import type { ProfileOffer } from "../profiles/offers";
 import { accepts, describeFields, encode, type Field } from "./intent";
-import { foreignIntents, nativeIntents, type ScopedIntent } from "./source-intent";
+import { draftIntents, foreignIntents, nativeIntents, type ScopedIntent } from "./source-intent";
 
 type Translation = NonNullable<ProfileRequest["translated"]>;
 type Value = { readonly key: string; readonly value: Setting };
-type Outcome = "mapped" | "unsupported" | "mode" | "invalid" | "ambiguous" | "existing";
 
-export interface Comparison extends ScopedIntent {
-  readonly outcome: Outcome;
-  readonly target?: Value;
-}
+export type Comparison = ScopedIntent &
+  (
+    | { readonly outcome: "mapped"; readonly target: Value }
+    | { readonly outcome: "existing"; readonly target: Value; readonly existing: Setting | null }
+    | { readonly outcome: "unsupported" | "mode" | "invalid" | "ambiguous"; readonly target?: never }
+  );
 
 function matchingFields(row: ScopedIntent, fields: readonly Field[]) {
   return fields.filter(
@@ -22,9 +24,10 @@ function matchingFields(row: ScopedIntent, fields: readonly Field[]) {
 }
 
 function compatible(row: ScopedIntent, fields: readonly Field[]): Comparison {
+  if (!row.value) return { ...row, outcome: row.meaning ? "invalid" : "unsupported" };
   const matches = matchingFields(row, fields);
   const [field] = matches;
-  if (!row.value || !field || (row.id && !field.binding?.local)) return { ...row, outcome: "unsupported" };
+  if (!field || (row.id && !field.binding?.local)) return { ...row, outcome: "unsupported" };
   if (matches.length !== 1) return { ...row, outcome: "ambiguous" };
   const value = encode(field, row.value);
   if (value === undefined) return { ...row, outcome: "mode" };
@@ -51,15 +54,17 @@ function distinct(rows: readonly ScopedIntent[], fields: readonly Field[]) {
 }
 
 /** Translate only reviewed, one-to-one meanings. A rejected volume must never become a part override. */
-export function translate(rows: readonly ScopedIntent[], offer: ProfileOffer, globalKnown: boolean) {
+export function translate(rows: readonly ScopedIntent[], offer: ProfileOffer, existingGlobal?: Overrides["process"]) {
   const fields = describeFields(offer.rules ?? [], offer.fields);
   const global: Record<string, Setting> = {};
   const plate: Record<string, Setting> = {};
   const local: Record<string, Record<string, Setting>> = {};
   const comparisons = distinct(rows, fields).map((row): Comparison => {
-    if (globalKnown && row.scope === "global") return { ...row, outcome: "existing" };
     if (!row.target) return row;
     const { key, value } = row.target;
+    // Even an empty Global is a saved choice. Never turn its conflicts into plate exceptions.
+    if (existingGlobal && row.scope === "global")
+      return { ...row, outcome: "existing", existing: existingGlobal[key] ?? null };
     if (row.id) {
       const values = local[row.id] ?? {};
       values[key] = value;
@@ -83,6 +88,15 @@ export function fileValues(model: OpenModel, plate: EditorPlateId) {
   return { rows, purge: foreign.purge, truncated: foreign.truncated, application: shown.application };
 }
 
+function initial(model: OpenModel, plate: EditorPlateId, file: readonly ScopedIntent[]) {
+  const draft = model.plans.draft(plate);
+  if (!draft) return file;
+  const edits = draftIntents(draft.global, draft.plate, model.plans.draftLocal(plate));
+  // Resolve precedence before testing the destination. An invalid edit must not fall back to a file alias.
+  const edited = new Set(edits.map(identity));
+  return [...edits, ...file.filter((row) => !row.meaning || !edited.has(identity(row)))];
+}
+
 /** A first visit to a different distribution follows explicit edits, not the source profile's defaults.
  * A source-only setting that the previous adapter could not represent remains available from the file. */
 function switching(
@@ -92,7 +106,8 @@ function switching(
   file: readonly ScopedIntent[],
 ) {
   const { selection, overrides } = model.plans.read(plate) ?? {};
-  if (!selection || !overrides) return file;
+  if (!selection) return initial(model, plate, file);
+  if (!overrides) return file;
   const rows = nativeIntents(current, model.plans.process(plate)?.global ?? {}, overrides);
   const used = new Set(rows.map(identity));
   // Do not resurrect an intentional reset, but reconsider a source value the prior build could not encode.
@@ -115,7 +130,7 @@ export function compareProfile(
     return { kind: "restore", original, file } as const;
   }
   const rows = switching(model, plate, current, file?.rows ?? []);
-  const result = translate(rows, next, destination.globalKnown);
+  const result = translate(rows, next, destination.globalKnown ? destination.global : undefined);
   return { kind: "translate", ...result, file } as const;
 }
 

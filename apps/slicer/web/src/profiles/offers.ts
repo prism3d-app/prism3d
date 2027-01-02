@@ -3,8 +3,9 @@ import type { ResolvedSelection, Setting } from "@prism3d/slicer-sdk/protocol";
 import { type Availability, checkSaved } from "../availability/picker";
 import { nativeContext } from "../local/selection";
 import { selectionKey } from "../open/editor-plan";
-import { type PhysicalTargetSelection, targetModel, targetOption } from "../physical-target/selection";
+import type { PhysicalTargetSelection } from "../physical-target/selection";
 import type { ReviewedBindings } from "../settings/intent";
+import { selectedNozzle } from "./generic";
 
 /** Lightweight trusted release metadata. Never read these pins or tool defaults from a model. */
 export interface ProfileOffer extends ReviewedBindings {
@@ -12,6 +13,8 @@ export interface ProfileOffer extends ReviewedBindings {
   /** Reviewed declarations for comparison without opening either package. Not an executable grant. */
   readonly rules?: readonly Setting[];
   readonly modelId: string;
+  /** Only a reviewed single-material tuple can be compared to a generic editing reference. */
+  readonly materialId?: string;
   readonly materials: readonly number[];
   /** The host marks the preferred tuple per model/nozzle, independently of availability. */
   readonly preferred?: boolean;
@@ -32,7 +35,7 @@ function mismatch(offer: ProfileOffer, target: PhysicalTargetSelection | null) {
   if (!target) return;
   if (target.modelId !== offer.modelId) return "printer";
   if (!target.nozzleId) return;
-  const nozzle = targetOption(targetModel(target.modelId)?.nozzles, target.nozzleId);
+  const nozzle = selectedNozzle(target);
   if (nozzle?.diameterMicrons !== offer.native.target.nozzleMicrons) return "nozzle";
   return undefined;
 }

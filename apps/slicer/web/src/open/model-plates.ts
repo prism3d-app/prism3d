@@ -2,6 +2,7 @@ import type { PrintVolume } from "../physical-target/catalog";
 import type { ValidationVolume } from "../physical-target/reference-volume";
 import type { RemovePart } from "./edited-membership";
 import type { EditorDocument, EditorPlateId, Plate } from "./editor-document";
+import { activeDraft } from "./editor-draft";
 import type { LibraryModel } from "./library";
 import { overflowOffers } from "./model-overflow";
 import { ModelPlacement } from "./model-placement";
@@ -29,10 +30,6 @@ type PlacementRead =
 
 function project({ sourceNumber: plate, membership }: { sourceNumber: number | null; membership: PartMembership }) {
   return changedMembership(membership) ? { plate, membership } : { plate };
-}
-
-function needsEditedExport({ plan, membership }: { plan: unknown; membership: PartMembership }) {
-  return Boolean(plan) || changedMembership(membership);
 }
 
 function prepared(answer: PreparedPlate | "stale" | "outside-volume" | undefined): PreparedPlate | undefined {
@@ -210,8 +207,9 @@ export class ModelPlates {
     if (selected?.sourceNumber == null || !revision) return { status: "unavailable" };
     const plate = selected.sourceNumber;
     const answer = await this.volume.guard(id, volume, revision, async () => {
-      // Native preparation only has the original bytes. Do not substitute it for edited geometry.
-      if (needsEditedExport(selected)) return { status: "unsupported" as const };
+      // A fixed server profile cannot apply draft settings or native overrides.
+      if (selected.plan || activeDraft(selected, this.document.draftProcess) || changedMembership(selected.membership))
+        return { status: "unsupported" as const };
       return this.requests.native(plate, revision, cancel);
     });
     if (!this.ready() || cancel?.aborted) return;

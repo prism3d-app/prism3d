@@ -1,8 +1,10 @@
 import type { ProfileOffer } from "../../profiles/offers";
+import type { reviewDraft } from "../../settings/draft-process";
 import type { Binding, Field, IntentValue, ReviewedBindings } from "../../settings/intent";
 import type { reviewProcess } from "../../settings/process";
 
-export type Review = Extract<Awaited<ReturnType<typeof reviewProcess>>, { status: "ready" }>;
+export type Review =
+  Extract<Awaited<ReturnType<typeof reviewProcess>>, { status: "ready" }> | NonNullable<ReturnType<typeof reviewDraft>>;
 
 interface Presentation {
   readonly label: string;
@@ -73,11 +75,11 @@ function presentation(binding: Binding, display?: Presentation) {
   return undefined;
 }
 
-export function processFields(review: Review, catalog: ProcessCatalog) {
+export function processFields(review: Review, catalog?: ProcessCatalog) {
   const result: ProcessField[] = [];
   for (const field of review.fields) {
     if (field.rule.scope !== "process" || !field.binding) continue;
-    const entry = catalog.fields.find(({ key, scope }) => key === field.rule.key && scope === "process");
+    const entry = catalog?.fields.find(({ key, scope }) => key === field.rule.key && scope === "process");
     const description = presentation(field.binding, entry?.display);
     if (description) result.push({ ...description, field });
   }
@@ -96,11 +98,15 @@ export function resolveField(target: Review["plate"], { field }: ProcessField) {
   return target.resolve({ site: { scope: "process" }, field: { native: field.rule.key } });
 }
 
+export function relativeLabel(basis: Extract<IntentValue, { mode: "relative" }>["basis"]) {
+  if (basis === "bambu-studio:wall-inset") return "wall inset";
+  return basis === "layer-height" ? "layer height" : "nozzle diameter";
+}
+
 export function formatValue(value: IntentValue | undefined) {
   if (!value) return "Not set";
   if (value.mode === "automatic") return "Automatic";
-  if (value.mode === "relative")
-    return `${value.value}% of ${value.basis === "layer-height" ? "layer height" : "nozzle diameter"}`;
+  if (value.mode === "relative") return `${value.value}% of ${relativeLabel(value.basis)}`;
   if (typeof value.value === "boolean") return value.value ? "On" : "Off";
   return `${value.value}${unitSuffix(value.unit)}`;
 }

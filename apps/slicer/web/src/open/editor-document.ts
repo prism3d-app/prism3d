@@ -1,6 +1,8 @@
 import type { PhysicalTargetSelection } from "../physical-target/selection";
+import { changeMaterial, forHardware } from "../profiles/generic";
 import { editedMembership, type PartEdit } from "./edited-membership";
 import { type CopyRequest, copyMembership } from "./editor-copy";
+import { type DraftEdit, stageDraftEdit } from "./editor-draft";
 import {
   type DocumentSnapshot,
   EditorHistory,
@@ -40,7 +42,6 @@ export class EditorDocument {
   #editStamp = {};
   readonly #history = new EditorHistory();
   readonly revisions = new EditorRevisions();
-  readonly #signals = new Map<EditorPlateId, AbortController>();
   invalidateServer: ((plate: EditorPlateId) => void) | undefined;
 
   constructor(
@@ -74,14 +75,22 @@ export class EditorDocument {
     return this.available() ? this.#state.physicalTarget : null;
   }
 
+  get printSetup() {
+    return this.available() ? this.#state.printSetup : undefined;
+  }
+  selectMaterial = (material: string) => {
+    const change = this.writable() && changeMaterial(this.#state, material);
+    return !!change && this.#commit(change.after, change.affected);
+  };
   setPhysicalTarget = (target: PhysicalTargetSelection | null) => {
     if (!this.writable()) return false;
     const physicalTarget = target === null ? null : readPhysicalTarget(target);
     if (physicalTarget === undefined || samePhysicalTarget(this.#state.physicalTarget, physicalTarget)) return false;
-    const { plates } = this.#state;
-    // Hardware may change slice validation, but the plan and plate-local geometry stay unchanged.
-    const affected = plates.map(({ id }) => id);
-    return this.#commit({ ...this.#state, physicalTarget }, affected);
+    const printSetup = forHardware(this.#state, physicalTarget);
+    return this.#commit(
+      { ...this.#state, physicalTarget, printSetup },
+      this.#state.plates.map(({ id }) => id),
+    );
   };
 
   get history() {
@@ -111,8 +120,14 @@ export class EditorDocument {
     return snapshotOf(baseline ? this.#history.baseline : this.#state, this.#nextPlate, this.#nextCopy);
   }
   globalKnown = (key: string) => globalKnown(this.#state, key);
-  globalProcess(key: string) {
-    return this.#state.globalProcess[key] ?? {};
+  globalProcess = (key: string) => this.#state.globalProcess[key] ?? {};
+  get draftProcess() {
+    return this.#state.draftProcess;
+  }
+  changeDraft(edit: DraftEdit) {
+    const change = this.writable() && stageDraftEdit(this.#state, edit);
+    if (change === "dependency") return change;
+    return change && this.#commit(change.after, change.affected) ? ("changed" as const) : ("invalid" as const);
   }
   stageSettings(edit: ProcessEdit | ProfileEdit) {
     const stamp = this.#editStamp;
@@ -135,10 +150,7 @@ export class EditorDocument {
   }
 
   untilEdited(id: EditorPlateId) {
-    if (!this.read(id)) return;
-    const controller = this.#signals.get(id) ?? new AbortController();
-    this.#signals.set(id, controller);
-    return controller.signal;
+    return this.read(id) ? this.revisions.untilEdited(id) : undefined;
   }
 
   command(command: DocumentCommand): boolean {
@@ -208,20 +220,13 @@ export class EditorDocument {
   }
   beginTransfer(from: EditorPlateId, parts: readonly PartRef[], manual = false) {
     const stamp = this.#editStamp;
-    return stageTransfer(
-      {
-        plates: this.#state.plates,
-        next: `plate${this.#nextPlate}`,
-        current: () => this.writable() && this.#editStamp === stamp,
-        commit: (change, allocated) => {
-          if (allocated) this.#nextPlate++;
-          this.#commitPlates(change);
-        },
-      },
-      from,
-      parts,
-      manual,
-    );
+    const current = () => this.writable() && this.#editStamp === stamp;
+    const commit = (change: PlateChange, allocated: boolean) => {
+      if (allocated) this.#nextPlate++;
+      this.#commitPlates(change);
+    };
+    const context = { plates: this.#state.plates, next: `plate${this.#nextPlate}`, current, commit } as const;
+    return stageTransfer(context, from, parts, manual);
   }
 
   #apply(state: EditorState, affected: Iterable<EditorPlateId>) {
@@ -230,17 +235,12 @@ export class EditorDocument {
     this.#editStamp = {};
     for (const id of affected) {
       this.revisions.advance(id, previousPlates, state.plates);
-      const previous = this.#signals.get(id);
-      this.#signals.delete(id);
-      previous?.abort();
       this.invalidateServer?.(id);
     }
     this.changed();
   }
 
   close() {
-    for (const controller of this.#signals.values()) controller.abort();
-    this.#signals.clear();
     this.revisions.clear();
     this.#state = emptyEditorState;
     this.#editStamp = {};

@@ -4,6 +4,7 @@ import { IDENTITY } from "../../../../../shared/web/src/viewport/geometry";
 import { EDITABLE_METADATA_BYTES, EDITABLE_PLATES, type SavedPlate } from "../import/editable-manifest";
 import { readPlates } from "../import/plates";
 import { projectParts, type Warning } from "../import/settings";
+import { savedDraftParts } from "./draft-parts";
 import { PRUSA_PAINT, paintVersions, type WriteLoss } from "./editable-audit";
 import { credit, EditableOrigins } from "./editable-origins";
 import { EditablePackage, type Leaf } from "./editable-package";
@@ -149,14 +150,14 @@ function originalProfile(source: PartSource) {
 }
 
 function placements(
-  projected: ProjectedPlate,
+  { plate, parts }: ProjectedPlate,
   sources: ReadonlyMap<number, PartSource>,
   write: EditablePackage,
   ancestryOf: EditableOrigins,
   loss: ReturnType<typeof lossReport>,
   budget: LocalPlanBudget,
 ): SavedPlate {
-  const { plate, parts } = projected;
+  const draft = savedDraftParts(plate.draftParts);
   const locked = new Set(plate.lockedParts.map(partKey));
   const placed: SavedPlate["parts"][number][] = [];
   const targets = new Map<string, SavedTarget>();
@@ -171,13 +172,14 @@ function placements(
     }
     const entry = write.add(named(part), part.printable, geometry);
     const key = partKey(part.ref);
-    placed.push({ ...entry, locked: locked.delete(key), source: origin });
+    placed.push({ ...entry, locked: locked.delete(key), source: origin, ...draft.take(key) });
     targets.set(key, { kind: part.kind, item: entry.item, printable: part.printable, leaves: geometry.length });
   }
   if (locked.size) loss.source("")("", `Unresolved part lock on ${plate.id}`);
   const plan = savePlan(plate.plan, targets, budget);
-  if (plan === undefined) loss.source("")("", `Unresolved part settings on ${plate.id}`);
-  return { id: plate.id, name: plate.name, locked: plate.locked, parts: placed, plan: plan ?? null };
+  if (plan === undefined || !draft.complete()) loss.source("")("", `Unresolved part settings on ${plate.id}`);
+  const { id, name, locked: plateLocked, draftProcess } = plate;
+  return { id, name, locked: plateLocked, parts: placed, plan: plan ?? null, ...(draftProcess && { draftProcess }) };
 }
 
 async function verifySaved(file: Blob, source: string, losses: readonly WriteLoss[] | undefined): Promise<WriteResult> {
@@ -216,10 +218,9 @@ async function buildEditable(
   const plates = projected.map((plate) => placements(plate, sources, write, author, loss, budget));
   const unsupported = loss.review();
   if (unsupported?.canSave === false) return unsupported;
-  const { nextPlate, nextCopy, physicalTarget, globalProcess } = document;
-  const settings = { ...(physicalTarget && { physicalTarget }), ...(globalProcess && { globalProcess }) };
+  const { plates: originalPlates, ...settings } = document;
   const file = await write.finish(
-    { version: 1, nextPlate, nextCopy, plates, origins: author.entries, ...settings },
+    { version: 1, ...settings, plates, origins: author.entries },
     originalProfile(primary),
   );
   return verifySaved(file, primary.name, review?.losses);

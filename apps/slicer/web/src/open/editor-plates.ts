@@ -1,9 +1,11 @@
+import type { DraftPart } from "./draft-parts";
 import type { EditorPlateId } from "./editor-document";
 import type { PlateChange } from "./editor-history";
 import { editPartPlans, type PlanCopy } from "./editor-part-plans";
 import { changePlan, emptyPlan, type Plan, type PlanChange } from "./editor-plan";
 import { changePartLocks } from "./part-locks";
 import { emptyMembership, type PartMembership, type PartRef } from "./part-membership";
+import type { Overrides } from "./plate-input";
 
 export interface Plate {
   readonly id: EditorPlateId;
@@ -11,6 +13,8 @@ export interface Plate {
   readonly name: string | null;
   readonly locked: boolean;
   readonly lockedParts: readonly PartRef[];
+  readonly draftProcess?: Overrides["process"];
+  readonly draftParts?: readonly DraftPart[];
   readonly plan: Plan | null;
   readonly membership: PartMembership;
 }
@@ -88,10 +92,9 @@ export function updateMembership(
   copies: readonly PlanCopy[],
 ): Plate {
   return {
-    ...plate,
+    ...editPartPlans(plate, removed, copies),
     membership,
     lockedParts: changePartLocks(plate.lockedParts, removed, false),
-    plan: editPartPlans(plate.plan, removed, copies),
   };
 }
 

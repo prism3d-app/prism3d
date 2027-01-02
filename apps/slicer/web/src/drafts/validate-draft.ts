@@ -1,12 +1,15 @@
 import { type Check, isFlag, isGiven, isList, isRecord, optional, readShape } from "@prism3d/shared/cad/shape";
 import { type SavedRevision, sameRevision } from "@prism3d/shared/library";
 import { isGlobalProcess } from "../import/saved-plan";
+import { isDraftPart, validDraftMembers } from "../open/draft-parts";
 import type { DocumentSnapshot } from "../open/editor-document";
 import { selectionKey } from "../open/editor-plan";
 import { fileExtension, MODEL_EXTENSIONS } from "../open/kinds";
 import { isPartRef, isPlacement, partIndex } from "../open/part-placements";
 import { isPhysicalTargetSelection } from "../open/physical-target";
 import { CONTROL_BYTES, validEdits } from "../open/plate-input";
+import { isPrintSetup } from "../profiles/snapshot";
+import { isDraftValues, validDraftScopes } from "../settings/draft-fields";
 import {
   type DraftInfo,
   type DraftPart,
@@ -36,6 +39,7 @@ const plateName = (value: unknown): value is string => typeof value === "string"
 const ordinal = (value: unknown): value is number => count(value, 0xffffffff);
 const validTarget = optional(isPhysicalTargetSelection);
 const validGlobals = optional(isGlobalProcess);
+const validDraftProcess = optional(isDraftValues);
 
 function libraryRevision(value: unknown): value is SavedRevision {
   return readShape(value, {
@@ -163,6 +167,8 @@ function plate(value: unknown, ref: (value: unknown) => boolean, budget: Budget)
     lockedParts: limited(budget, ref),
     membership: isRecord,
     plan: isGiven,
+    draftProcess: validDraftProcess,
+    draftParts: optional(limited(budget, (entry) => isDraftPart(entry) && ref(entry.ref))),
   });
   if (!parsed.ok) return false;
   const membership = readShape(parsed.value.membership, {
@@ -175,14 +181,16 @@ function plate(value: unknown, ref: (value: unknown) => boolean, budget: Budget)
 
 function document(value: unknown, sources: DraftPayload["sources"]): value is DocumentSnapshot {
   if (!isRecord(value)) return false;
-  const { plates, nextPlate, nextCopy, physicalTarget, globalProcess } = value;
+  const { plates, nextPlate, nextCopy, physicalTarget, globalProcess, draftProcess } = value;
   if (
     !isList(plates) ||
     !count(plates.length, MAX_PLATES) ||
     !count(nextPlate, 0xffffffff) ||
     !count(nextCopy, 0xffffffff) ||
     !validTarget(physicalTarget) ||
-    !validGlobals(globalProcess)
+    !optional(isPrintSetup)(value["printSetup"]) ||
+    !validGlobals(globalProcess) ||
+    !validDraftProcess(draftProcess)
   )
     return false;
   const sourceIds = new Set([0, ...sources.map(({ id }) => id)]);
@@ -203,7 +211,8 @@ function validPlates(plates: readonly unknown[], nextPlate: number, compatible: 
 }
 
 function boundedDocument(value: unknown, sources: DraftPayload["sources"]): value is DocumentSnapshot {
-  if (!document(value, sources)) return false;
+  if (!document(value, sources) || !validDraftScopes(value.draftProcess, value.plates)) return false;
+  if (!validDraftMembers(value.plates)) return false;
   // IndexedDB keeps Map entries. Count them too, without converting the stored overlay to JSON.
   try {
     return (

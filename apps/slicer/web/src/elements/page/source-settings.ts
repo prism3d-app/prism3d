@@ -1,4 +1,5 @@
 import { html, nothing, type TemplateResult } from "lit";
+import type { OpenModel } from "../../open/open-model";
 import type { SourceSettings } from "../../open/preview";
 import type { ServerSlice } from "../../server/slice";
 import { type Profile, serverName } from "../../server/wire";
@@ -7,6 +8,7 @@ import type { PlacementControls } from "./placement-controls";
 import type { ProcessPanel } from "./process-panel";
 import { settingLink } from "./profile-options";
 import type { ProfilePicker } from "./profile-picker";
+import { missingProfile, projectFilament } from "./project-filament";
 import { serverChoice } from "./server-slice";
 import "./print-settings.css";
 
@@ -25,12 +27,14 @@ export function setup(
   hardware: TemplateResult,
   browser: boolean,
   picker?: ProfilePicker,
+  editor?: { readonly model: OpenModel; readonly readOnly: boolean },
 ) {
   const profiles = picker?.setup() ?? nothing;
   return html`<section class="slicer-page-panel slicer-page-setup slicer-page-fades" aria-label="Setup">
     <h2 class="slicer-page-subtitle">Setup</h2>
     <span class="slicer-page-caption">Manual setup · No printer connection needed</span>
     <dl class="slicer-page-setting-list">${hardware}</dl>
+    ${browser || !editor ? nothing : projectFilament(editor.model, editor.readOnly)}
     <h3 class="slicer-page-name">Slicing</h3>
     ${profiles}
     ${profiles === nothing && browser ? html`<p class="slicer-page-caption">Saved browser profile · This device. ${settingLink()}</p>` : nothing}
@@ -57,7 +61,7 @@ function serverSetup(server: ServerSlice | undefined, separate: boolean) {
         : html`<p class="slicer-page-caption">${
             server?.choices.entries.length
               ? "Choose a server profile in Print settings."
-              : html`No slicing profile available. You can still arrange parts and check fit. ${settingLink()}`
+              : html`No engine selected. Edit and save settings with a matching profile. Choose an engine to slice. ${settingLink()}`
           }</p>`
     }`;
 }
@@ -91,15 +95,17 @@ const heights: Record<Height, string> = { collapsed: "Collapse", standard: "Stan
 type Controls = ReturnType<ProcessPanel["controls"]>;
 
 function profileBar(panel: Controls | undefined, server: ServerSlice | undefined) {
+  if (panel?.offline) return html`${panel.bar}${server?.choices.entries.length ? serverChoice(server) : nothing}`;
   if (panel && panel.content !== nothing)
     return panel.bar !== nothing
       ? panel.bar
       : html`<span class="slicer-page-caption">Browser profile · This device</span>`;
   return html`<span class="slicer-page-scope">Global</span>
-    ${server?.choices.entries.length ? serverChoice(server) : html`<span class="slicer-page-caption">No server profile available</span>`}`;
+    ${server?.choices.entries.length ? serverChoice(server) : html`<span class="slicer-page-caption">No profile chosen</span>`}`;
 }
 
 export function printSettings(
+  model: OpenModel,
   panels: Panels,
   settings: SourceSettings | undefined,
   server: ServerSlice | undefined,
@@ -133,7 +139,12 @@ export function printSettings(
           : html`
       ${selectedParts(selection)}
       ${summary(choice, settings, full)}
-      ${full || !choice ? html`<p class="slicer-page-caption">Only a selected server profile supplies slicing settings. Values from the file are for reference.</p>` : nothing}
+      ${
+        choice
+          ? nothing
+          : html`<div class="slicer-page-hardware-source" role="status" data-no-profile>
+        <strong>No profile fits this setup</strong><p>${missingProfile(model)}</p></div>`
+      }
     `
     }
   </section>`;

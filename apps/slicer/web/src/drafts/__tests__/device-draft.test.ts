@@ -8,6 +8,7 @@ import { currentLibraryRevision, prepareLibrarySave } from "../../open/library-s
 import { ModelReader } from "../../open/model-reader";
 import { type FromWorker, type ToWorker, WorkerSide } from "../../open/worker-side";
 import type { PhysicalTargetSelection } from "../../physical-target/selection";
+import { useGeneric } from "../../profiles/__tests__/generic";
 import { captureDraft, DRAFT_TTL, type DraftIdentity, personalDraftAccess } from "../draft";
 import { DraftStore } from "../indexed-drafts";
 import { restoreDraft } from "../restore-draft";
@@ -130,6 +131,54 @@ test("a fresh session restores the exact device edits and added bytes without up
   } finally {
     runtime.setSession(session("other"));
     expect(() => reader.reopen(token, () => new ModelPort())).toThrow("Invalid Slicer snapshot");
+    reader.cancel();
+  }
+});
+
+test("device draft recovery retains unpinned process edits and rejects malformed values in either scope", async () => {
+  const { runtime, reader } = browser();
+  const model = reader.open("Bracket.stl", mesh(), () => new ModelPort());
+  const access = personalDraftAccess(runtime);
+  if (!access) throw new Error("Expected a personal session");
+  try {
+    await model.opened;
+    useGeneric(model);
+    model.plans.changeDraft("plate1", "global", "walls", 3);
+    model.plans.changeDraft("plate1", "plate", "walls", 0);
+    const captured = captureDraft(access, model, identity);
+    if (captured.status !== "ready") throw new Error(captured.status);
+    const { info, payload } = captured.draft;
+    const { document } = payload;
+    const [plate] = document.plates;
+    if (!plate) throw new Error("Missing plate");
+    for (const draftProcess of [
+      null,
+      [],
+      new Map(),
+      { walls: Number.NaN },
+      { walls: -2 },
+      { unrecognized: 1 },
+      { style: "Tree" },
+    ]) {
+      expect(draftPayload({ ...payload, document: { ...document, draftProcess } }, info)).toBe(false);
+      const plates = [{ ...plate, draftProcess }];
+      expect(draftPayload({ ...payload, document: { ...document, plates } }, info)).toBe(false);
+    }
+    const store = new DraftStore(new IDBFactory(), () => start);
+    expect(await store.put(access, captured.draft)).toBe("saved");
+    reader.cancel();
+    const draft = await store.read(access, identity.id);
+    const restored = draft && (await restoreDraft(access, draft, new AbortController().signal, () => start));
+    if (restored?.status !== "ready") throw new Error("Draft did not restore");
+    const recovered = reader.reopen(restored.token, () => new ModelPort());
+    await recovered.opened;
+    expect(recovered.plans.draft("plate1")).toEqual({ global: { walls: 3 }, plate: { walls: 0 } });
+    expect(recovered.printSetup).toEqual(document.printSetup);
+    expect(recovered.plans.read("plate1")?.selection).toBeNull();
+    expect(recovered.history.discard).toBe(true);
+    expect(recovered.stageDiscard()?.()).toBe(true);
+    expect(recovered.plans.hasDraft("plate1")).toBe(false);
+  } finally {
     reader.cancel();
   }
 });

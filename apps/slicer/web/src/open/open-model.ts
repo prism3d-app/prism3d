@@ -176,6 +176,10 @@ export class OpenModel implements OpenSession {
     return this.#document.physicalTarget;
   }
   setPhysicalTarget = this.#document.setPhysicalTarget;
+  selectMaterial = this.#document.selectMaterial;
+  get printSetup() {
+    return this.#document.printSetup;
+  }
   get editStamp() {
     return this.#document.editStamp;
   }
@@ -183,15 +187,11 @@ export class OpenModel implements OpenSession {
     return { ...this.#document.history, discard: this.#document.hasChanges };
   }
   stageDiscard = () => this.parts.stageDiscard();
-  command(command: DocumentCommand) {
-    return this.#document.command(command);
-  }
-
+  command = (command: DocumentCommand) => this.#document.command(command);
   editableSnapshot(checkpoint = false): EditableSnapshot | undefined {
     if (!this.#readable() || !this.#file) return;
     return captureEditorSnapshot(this, this.#file, this.#document, this.parts.sources, checkpoint);
   }
-
   writeEditable = (cancel?: AbortSignal) =>
     saveEditable(this, this.#document, this.parts.sources, this.#requests, cancel);
 

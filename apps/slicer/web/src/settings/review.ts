@@ -110,7 +110,7 @@ function resolveField(context: Context, fields: readonly Field[], query: Setting
   return resolveValue(chain, field, query);
 }
 
-function resolveValue(chain: readonly Level[], field: Field, query: SettingQuery) {
+export function resolveValue(chain: readonly Level[], field: Field, query: SettingQuery) {
   const { key, requires } = field.rule;
   if (requires && lookup(chain, requires.key)?.value !== requires.equals) {
     return { ...rejectSetting(query, "dependency"), requires };

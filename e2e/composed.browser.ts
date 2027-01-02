@@ -20,6 +20,7 @@ import { openEarlierFromLibrary } from "./slicer-library";
 import { checkSlicerConversion, checkSlicerDeviceSave, checkSlicerLibrarySave } from "./slicer-library-save";
 import { checkPartHistory, checkPlateHistory } from "./slicer-page";
 import { checkPinnedRecovery } from "./slicer-pinned-recovery";
+import { checkMissingNozzle, checkProfileDefaults } from "./slicer-profile-defaults";
 import { checkBrowserEngineSettings } from "./slicer-settings";
 import { previewDeviceSpeed } from "./slicer-speed";
 import { previewDeviceFilaments, previewEarlierToolpath, previewFromDevice } from "./slicer-toolpath";
@@ -135,6 +136,14 @@ admitted("one failed Help publication leaves the other installed groups readable
 admitted("a visible Machines target is usable for slicing without printer control", async ({ page, visitor }) => {
   await checkSliceTarget(page, visitor);
 });
+
+admitted("stock Workshop keeps offline print settings through editable 3MF reopen and reset", ({ page }) =>
+  checkProfileDefaults(page),
+);
+
+admitted("stock Workshop withholds offline print settings until a nozzle is chosen", ({ page }) =>
+  checkMissingNozzle(page),
+);
 
 admitted("Workshop loads only explicitly selected browser engines from the installed Slicer", ({ page }) =>
   checkBrowserEngines(page),

@@ -5,6 +5,9 @@ import { readThreeMf } from "@prism3d/shared/three-mf";
 import type { Transform } from "@prism3d/shared/viewport";
 import { EDITABLE_KEY, EDITABLE_PATH } from "../../import/editable-manifest";
 import { readPlates } from "../../import/plates";
+import { a1, useGeneric } from "../../profiles/__tests__/generic";
+import catalog from "../../profiles/defaults.json";
+import { reviewDraft } from "../../settings/draft-process";
 import { EditorDocument, type EditorPlateId } from "../editor-document";
 import { OpenModel } from "../open-model";
 import type { Overrides } from "../plate-input";
@@ -276,6 +279,100 @@ test("the editable archive restores Global process values by exact selection wit
   });
 });
 
+test("editable save and reopen keep draft scopes and original profile bytes separate from native pins", async () => {
+  const model = new OpenModel("Original.3mf", await input(), () => new ModelPort());
+  try {
+    expect(await model.opened).toMatchObject({ status: "ready" });
+    useGeneric(model);
+    model.plans.changeDraft("plate1", "global", "walls", 3);
+    model.plans.changeDraft("plate1", "plate", "walls", 0);
+    model.plans.changeDraft("plate2", "plate", "walls", 4);
+    model.plans.select("plate2", selection);
+    model.command({ type: "reorder-plate", plate: "plate2", index: 0 });
+    const saved = await model.writeEditable();
+    if (saved.status !== "ready") throw new Error(JSON.stringify(saved));
+    const parsed = await readPlates(saved.file);
+    if (parsed.status !== "ready") throw new Error(JSON.stringify(parsed));
+    expect(parsed.source.metadata.get(profilePath.toLowerCase())?.bytes).toEqual(text.encode(profile));
+    expect(parsed.editable?.plates.map(({ plan }) => plan?.selection ?? null)).toEqual([selection, null]);
+    expect(parsed.editable).not.toHaveProperty("globalProcess");
+    const reopened = new OpenModel("Saved.3mf", saved.file, () => new ModelPort());
+    try {
+      expect(await reopened.opened).toMatchObject({ status: "ready" });
+      expect(reopened.history).toEqual({ discard: false, undo: false, redo: false });
+      expect(reopened.plans.draft("plate1")).toEqual({ global: { walls: 3 }, plate: { walls: 0 } });
+      expect(reopened.plans.draft("plate2")).toEqual({ global: { walls: 3 }, plate: { walls: 4 } });
+      expect(reopened.plans.hasDraft("plate2")).toBe(false);
+      expect(reopened.plans.process("plate2")).toEqual({ global: {}, plate: {} });
+      expect(reopened.plans.read("plate1")?.selection).toBeNull();
+      expect(reopened.physicalTarget).toEqual(a1);
+      expect(reopened.printSetup).toEqual(model.printSetup);
+    } finally {
+      reopened.close();
+    }
+  } finally {
+    model.close();
+  }
+});
+
+test("editable reopen uses the embedded approved default even when the new catalog drops that printer", async () => {
+  const model = new OpenModel("Original.3mf", await input(), () => new ModelPort());
+  const rows = catalog.defaults;
+  try {
+    await model.opened;
+    useGeneric(model);
+    model.plans.changeDraft("plate1", "global", "walls", 3);
+    model.plans.changeDraft("plate1", "plate", "walls", 5);
+    const saved = await model.writeEditable();
+    if (saved.status !== "ready") throw new Error(saved.status);
+    catalog.defaults = rows.filter((row) => row.printerId !== "bambu-a1");
+    const reopened = new OpenModel("Saved.3mf", saved.file, () => new ModelPort());
+    try {
+      await reopened.opened;
+      const query = { site: { scope: "process" }, field: { native: "walls" } } as const;
+      const read = (id: EditorPlateId) => reviewDraft(reopened, id)?.plate.resolve(query);
+      expect(read("plate1")).toMatchObject({ effective: { source: "plate", value: { value: 5 } } });
+      expect(read("plate2")).toMatchObject({ effective: { source: "global", value: { value: 3 } } });
+      reopened.plans.changeDraft("plate1", "plate", "walls", null);
+      expect(read("plate1")).toMatchObject({ effective: { source: "global", value: { value: 3 } } });
+      reopened.plans.changeDraft("plate1", "global", "walls", null);
+      expect(read("plate1")).toMatchObject({ effective: { source: "profile", value: { value: 2 } } });
+    } finally {
+      reopened.close();
+    }
+  } finally {
+    catalog.defaults = rows;
+    model.close();
+  }
+});
+
+test("fixed server preparation refuses draft edits, including after reopen, until both scopes reset", async () => {
+  const model = new OpenModel("Bracket.stl", stl(), () => new ModelPort());
+  try {
+    await model.opened;
+    useGeneric(model);
+    const preparing = model.preparePlate("plate1");
+    model.plans.changeDraft("plate1", "global", "walls", 3);
+    expect(await preparing).toEqual({ status: "unsupported" });
+    expect(await model.preparePlate("plate1")).toEqual({ status: "unsupported" });
+    model.plans.changeDraft("plate1", "plate", "walls", 4);
+    const saved = await model.writeEditable();
+    if (saved.status !== "ready") throw new Error(JSON.stringify(saved));
+    const reopened = new OpenModel("Saved.3mf", saved.file, () => new ModelPort());
+    try {
+      await reopened.opened;
+      reopened.plans.changeDraft("plate1", "global", "walls", null);
+      expect(await reopened.preparePlate("plate1")).toEqual({ status: "unsupported" });
+      reopened.plans.changeDraft("plate1", "plate", "walls", null);
+      expect(await reopened.preparePlate("plate1")).toMatchObject({ status: "ready", encoding: "three_mf" });
+    } finally {
+      reopened.close();
+    }
+  } finally {
+    model.close();
+  }
+});
+
 test("the editable archive round-trips a manual target without manufacturing a native profile", async () => {
   const target = { modelId: "catalog:retired-model", surfaceId: null, nozzleId: "nozzle:retired" };
   const model = new OpenModel("Bracket.stl", stl(), () => new ModelPort());
@@ -379,6 +476,11 @@ test("only an explicit, fully bound and supported manifest can change imported p
     expect(await check({ ...registry, plates })).toEqual({ status: "damaged", at: EDITABLE_PATH });
   }
   expect(await check({ ...registry, version: 2, plates: [one] })).toMatchObject({ status: "damaged" });
+  for (const draftProcess of [null, [], { walls: -1 }, { walls: 3.5 }, { unrecognized: 2 }, { style: "Tree" }]) {
+    const damaged = { status: "damaged", at: EDITABLE_PATH } as const;
+    expect(await check({ ...registry, plates: [one], draftProcess })).toEqual(damaged);
+    expect(await check({ ...registry, plates: [{ ...one, draftProcess }] })).toEqual(damaged);
+  }
   for (const globalProcess of [
     { '["engine", "build",1]': { walls: 3 } },
     { '["engine","build",1]': {} },

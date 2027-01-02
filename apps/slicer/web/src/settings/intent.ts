@@ -8,7 +8,7 @@ interface Meaning {
   readonly role: string;
 }
 
-type Basis = "nozzle-diameter" | "layer-height";
+type Basis = "nozzle-diameter" | "layer-height" | "bambu-studio:wall-inset";
 
 export interface Binding extends Meaning {
   readonly scope: Setting["scope"];

@@ -16,6 +16,31 @@ export interface Overrides {
   readonly local: Readonly<Record<string, Values>>;
 }
 
+export interface SettingKey {
+  readonly scope: "machine" | "process" | "filament";
+  readonly key: string;
+}
+
+// Check only declared keys and scopes; let SDK validation decide types, ranges and dependencies.
+export function unsupportedSetting(overrides: Overrides, settings: readonly SettingKey[]) {
+  const allowed = new Set(settings.map(({ scope, key }) => `${scope}.${key}`));
+  const unknown = (scope: string, values: Values) =>
+    Object.keys(values).find((name) => !allowed.has(`${scope}.${name}`));
+  for (const scope of ["machine", "process"] as const) {
+    const name = unknown(scope, overrides[scope]);
+    if (name !== undefined) return `${scope}.${name}`;
+  }
+  for (const [slot, values] of overrides.filaments.entries()) {
+    const name = unknown("filament", values);
+    if (name !== undefined) return `filaments.${slot}.${name}`;
+  }
+  for (const [id, values] of Object.entries(overrides.local)) {
+    const name = unknown("process", values);
+    if (name !== undefined) return `${id}.${name}`;
+  }
+  return undefined;
+}
+
 const features = ["modifier", "negative", "paint", "layerHeights", "multiMaterial", "localSettings"] as const;
 type Feature = (typeof features)[number];
 const feature = oneOf(...features);

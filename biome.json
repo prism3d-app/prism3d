@@ -79,7 +79,11 @@
   ],
   "overrides": [
     {
-      "includes": ["shared/web/src/hardware-catalog/data.json"],
+      "includes": [
+        "shared/web/src/hardware-catalog/data.json",
+        "apps/slicer/web/src/profiles/defaults.json",
+        "apps/slicer/web/src/profiles/accepted.json"
+      ],
       "formatter": { "enabled": false }
     },
     {

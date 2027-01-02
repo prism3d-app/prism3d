@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { Blob as NativeBlob } from "node:buffer";
 import { waitFor } from "@testing-library/dom";
+import { useGeneric } from "../../../profiles/__tests__/generic";
+import { reviewDraft } from "../../../settings/draft-process";
 import { parseToolpath } from "../../../toolpath/parse";
 import { collars } from "./print-settings-collars";
 import { openPrintModel } from "./print-settings-engine";
@@ -18,6 +20,33 @@ function post() {
   });
   return new NativeBlob([`solid post\n${facets.join("\n")}\nendsolid post`]);
 }
+
+test("only a reviewed, compatible adapter receives an offline edit and produces three wall paths", async () => {
+  const host = await openPrintModel("post.stl", post(), { offline: true });
+  try {
+    const { model, plate } = host;
+    useGeneric(model);
+    expect(await reviewDraft(model, plate)?.change("global", "walls", 3)).toEqual({ status: "changed" });
+    await waitFor(() => expect(host.ready()).toBe("ready"));
+    const stamp = model.editStamp;
+    expect(await host.compare("petg")).toEqual({ status: "refused", reason: "incompatible" });
+    expect(model.editStamp).toBe(stamp);
+    expect(model.plans.draft(plate)?.global).toEqual({ walls: 3 });
+    const proposal = await host.compare("pla");
+    if (proposal.status !== "ready") throw new Error(proposal.reason);
+    expect(model.plans.read(plate)?.selection).toBeNull();
+    expect(proposal.review.translated.global).toEqual({ walls: 3 });
+    expect(await proposal.accept()).toEqual({ status: "changed" });
+    const { bytes, reviewed, result } = await host.slice();
+    expect(result.recipe).toEqual(reviewed);
+    const parsed = parseToolpath(new Uint8Array(bytes));
+    if (parsed.status !== "toolpath") throw new Error(parsed.status);
+    expect(parsed.path.lines[1]?.ends).toEqual(new Uint32Array([8]));
+    expect(model.plans.draft(plate)?.global).toEqual({ walls: 3 });
+  } finally {
+    host.close();
+  }
+});
 
 test("the isolated SDK worker offsets the post's walls from its edges by the resolved widths", async () => {
   const host = await openPrintModel("post.stl", post());

@@ -7,6 +7,33 @@ If a 3MF says **Wall loops: 4** and a profile says **Perimeters: 2**, they
 describe the same choice. Which one matters depends on the profile used to
 slice and whether the setting applies to the whole plate or just one part.
 
+## Edit without an engine
+
+In **Setup**, choose a printer, nozzle size and generic filament. For example,
+choose **Bambu Lab → A1**, **0.4 mm → Diameter only** and **Generic PLA**.
+You don't have to own a particular hotend or connect a printer. If there are
+separate flow choices, select the one you use. A generic material is not a
+branded spool. **Print profile sources** lists credits and source directions.
+
+With a match, **Print settings** shows the profile name and version. Open
+**Wall loops** and choose **Apply** to change the value. On this A1 setup,
+the profile starts at two. Set **Global** to three, then **Plate 1** to five.
+Plate 2 still uses three. **Reset** on Plate 1 restores three. Reset Global
+to return to two. Choose a single part by name to make a local exception.
+**Undo** and **Redo** include setup changes, edits and resets.
+
+[Save an editable 3MF](help:slicer.save-work) to keep the exact starting
+profile and your changes. A newer catalog won't replace them. Reset your
+changes before switching material. If the chosen hardware no longer fits
+your edits, undo the change or return to the original setup. If there's
+no match, you can still arrange and save the model. Prism3D won't guess
+missing settings.
+
+An editing profile doesn't install or select a slicing engine. Before using
+a compatible browser engine, review the differences and unsupported settings.
+Cancel to keep editing without changing the plate. A fixed server profile
+can't use these edits. Reset them before using that profile.
+
 ## What Prism3D uses
 
 Open **Setup** on the left in Slicer. When present, **Printer from file** and
@@ -104,7 +131,7 @@ revision to keep these changes; previously saved G-code won’t change.
 
 ## Change one part
 
-With a supported browser profile,
+With a matching editing profile or a supported browser profile,
 select **one** part on the model or in **Plates & parts**. In **Print settings**
 choose the part’s name next to **Global** and the plate number. Selecting the
 part alone doesn’t start a settings edit. With the keyboard, focus its name
