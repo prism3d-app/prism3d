@@ -2,6 +2,7 @@ import { type BrowserRuntime, ResourceController, runtimeFor, type Session } fro
 import { html, type LitElement, nothing } from "lit";
 import type { FittedPrinter } from "../../fleet-data/fitted-parts";
 import { freshParts, type ReadAnswer, readyData } from "../../fleet-data/parts";
+import { authorNamesResource } from "./api";
 import { fittedLayout, fittedOverview, plateChanged, platePicker } from "./fitted-view";
 import { individualParts, type ListedPart, type MoveResult } from "./individual-api";
 import { mayAssign, returnLabel, submitMove } from "./individual-move";
@@ -19,6 +20,8 @@ const refusals: Record<Exclude<MoveResult, "moved">, string> = {
 
 export class FittedEditor {
   private readonly parts: ResourceController<ReadAnswer<ListedPart[]>>;
+  private readonly authors: ResourceController<ReadonlyMap<string, string>>;
+  private authorsKey = "";
   private printer: FittedPrinter | undefined;
   private screen: Screen = { kind: "fitted" };
   private busy = false;
@@ -29,19 +32,36 @@ export class FittedEditor {
     private readonly focus: (selector: string) => void,
   ) {
     this.parts = new ResourceController(host);
+    this.authors = new ResourceController(host);
   }
 
   observe(runtime: BrowserRuntime, printer: FittedPrinter | undefined) {
-    if (this.printer === printer) return;
-    this.reset();
-    if (!printer) return;
-    this.printer = printer;
-    this.parts.use(runtime, individualParts);
-    this.focus("[data-fitted-title]");
+    if (this.printer !== printer) {
+      this.reset();
+      if (printer) {
+        this.printer = printer;
+        this.parts.use(runtime, individualParts);
+        this.focus("[data-fitted-title]");
+      }
+    }
+    if (printer) this.observeAuthors(runtime, printer);
+  }
+
+  private observeAuthors(runtime: BrowserRuntime, printer: FittedPrinter) {
+    const parts = fittedOn(readyData(this.parts.value) ?? [], printer);
+    const ids = [
+      ...new Set(parts.flatMap(({ fitted_source: source }) => (source?.kind === "person" ? [source.profile_id] : []))),
+    ].sort();
+    const key = ids.join(",");
+    if (this.authorsKey === key) return;
+    this.authorsKey = key;
+    this.authors.use(runtime, ids.length ? authorNamesResource(ids) : undefined);
   }
 
   reset() {
     if (this.printer) this.parts.use(undefined, undefined);
+    if (this.authorsKey) this.authors.use(undefined, undefined);
+    this.authorsKey = "";
     this.printer = undefined;
     this.busy = false;
     this.error = undefined;
@@ -136,12 +156,14 @@ export class FittedEditor {
       return platePicker(printer, choices, doc, select, this.back, this.busy);
     }
     if (!parts) return nothing;
+    const authors = this.authors.value;
     return fittedOverview(
       fittedOn(parts, printer),
       doc,
       { close: this.close, ...(editable ? { choose: this.pick } : {}) },
       choices,
       canEdit,
+      authors?.status === "ready" ? authors.data : undefined,
     );
   }
 }

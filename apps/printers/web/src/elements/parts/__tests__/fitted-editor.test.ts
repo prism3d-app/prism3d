@@ -114,6 +114,55 @@ test("a monitoring user can see fitted plates but cannot choose one", async () =
   await click(screen, "Close");
 });
 
+test("Fitted distinguishes the source and position of each recorded part", async () => {
+  const left = {
+    ...current,
+    id: "left",
+    details: { ...current.details, kind: "nozzle", name: "Hardened 0.4 mm" },
+    place: { ...bed, position: "Left toolhead" },
+    fitted_source: { kind: "printer" },
+  } satisfies ListedPart;
+  const right = {
+    ...left,
+    id: "right",
+    place: { ...bed, position: "Right toolhead" },
+    fitted_source: { kind: "factory" },
+  } satisfies ListedPart;
+  const parts = [
+    left,
+    right,
+    { ...current, fitted_source: { kind: "person", profile_id: "ada" } },
+    {
+      ...current,
+      id: "unnamed",
+      place: { ...bed, position: "Side" },
+      fitted_source: { kind: "person", profile_id: "missing" },
+    },
+  ];
+  const { screen } = mountParts(
+    (url) => {
+      if (url === partsUrl) return Response.json(parts);
+      if (url === "/api/people/ada/name") return Response.json({ name: "Ada" });
+      return missing();
+    },
+    user,
+    atlas,
+  );
+  await screen.findByText(/^Left toolhead · Reported by the printer/);
+  expect(screen.getByText(/^Right toolhead · Came with the printer/)).toBeDefined();
+  expect(await screen.findByText(/^Build surface · Chosen by Ada/)).toBeDefined();
+  expect(screen.getByText(/^Side · Chosen by a person/)).toBeDefined();
+  expect(screen.getAllByText("Nozzle · Hardened 0.4 mm")).toHaveLength(2);
+  expect(screen.queryByText("Nozzle · Not recorded")).toBeNull();
+});
+
+test("Fitted shows unrecorded positions and can choose a first plate", async () => {
+  const { screen } = mountParts((url) => (url === partsUrl ? Response.json([]) : missing()), admin, atlas);
+  await screen.findByText("Nozzle · Not recorded");
+  await click(screen, /^Plate · Not recorded/);
+  expect(await screen.findByText("No other stock plates are listed for this printer.")).toBeDefined();
+});
+
 test("the picker does not choose which of several recorded plate placements to replace", async () => {
   const second = { ...current, id: "another", place: { ...bed, position: "Other bed" } };
   const { screen } = mountParts(

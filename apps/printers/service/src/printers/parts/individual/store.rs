@@ -1,6 +1,7 @@
 mod detail;
 mod history;
 mod intake;
+mod list;
 
 use axum::http::StatusCode;
 use prism3d_contracts::host::identity_v1::ProfileId;
@@ -14,8 +15,8 @@ use crate::error::{ApiError, ApiResult, internal};
 pub(super) use self::detail::{Detail, detail};
 use self::history::Event;
 pub(super) use self::intake::add;
+pub(super) use self::list::{ListedPart, list};
 use super::input::{CatalogUpdate, Details, Movement, Place, Replacement};
-use super::wear::{self, Totals};
 use super::{PARTS, PartId, PrinterId};
 
 mod wear_update;
@@ -55,23 +56,6 @@ struct PartRow {
     #[sqlx(flatten)]
     place: PlaceColumns,
     worn: bool,
-}
-
-#[derive(Serialize)]
-pub(super) struct ListedPart {
-    #[serde(flatten)]
-    part: Part,
-    return_shelf: Option<String>,
-    wear: Totals,
-}
-
-#[derive(sqlx::FromRow)]
-struct ListedRow {
-    #[sqlx(flatten)]
-    part: PartRow,
-    return_shelf: Option<String>,
-    #[sqlx(flatten)]
-    wear: Totals,
 }
 
 // Only the current place needs relational columns: the printer must exist,
@@ -162,31 +146,6 @@ fn parts() -> sea_query::SelectStatement {
         ])
         .from(PARTS)
         .take()
-}
-
-pub(super) async fn list(pool: &Pool) -> ApiResult<Vec<ListedPart>> {
-    // One snapshot for current revisions and their previews. History's
-    // (part_id, part_revision) key supports the newest-first lookup.
-    let shelf = history::return_shelf()
-        .and_where(Expr::col("part_id").eq(Expr::col((PARTS, "id"))))
-        .take();
-    let mut select = parts();
-    wear::with_totals(&mut select, None);
-    let select = select.expr_as(shelf, "return_shelf").take();
-    let rows: Vec<ListedRow> = query_pool!(pool, select, query_as_with, fetch_all)
-        .map_err(internal("list individual printer parts"))?;
-    let mut parts = rows
-        .into_iter()
-        .map(|row| {
-            Ok(ListedPart {
-                part: row.part.read()?,
-                return_shelf: row.return_shelf,
-                wear: row.wear,
-            })
-        })
-        .collect::<ApiResult<Vec<_>>>()?;
-    parts.sort_by_cached_key(|row| (row.part.details.name.to_lowercase(), row.part.id.0));
-    Ok(parts)
 }
 
 pub(super) async fn has_fitted(tx: &mut Transaction<'_>, printer: PrinterId) -> sqlx::Result<bool> {

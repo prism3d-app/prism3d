@@ -10,7 +10,7 @@ const path = `${API}/parts/fitted`;
 const nozzle = { printer_id: "atlas", kind: "nozzle", position: "Left", name: "Hardened 0.4 mm" };
 const plate = { printer_id: "atlas", kind: "plate", position: "Bed", name: "Textured PEI" };
 
-test("expanded and compact printer cards share fitted inventory and refresh after a change", async () => {
+test("online cards show each fitting position and share inventory refreshes", async () => {
   const right = { ...nozzle, position: "Right", name: "Brass 0.6 mm" };
   let rows = [
     nozzle,
@@ -24,13 +24,14 @@ test("expanded and compact printer cards share fitted inventory and refresh afte
   const second = doc.createElement("printers-card");
   if (!(second instanceof element)) throw new Error("Missing registered card");
   second.printer = printerFixture({ id: "other", name: "Other printer" });
-  second.expanded = false;
   doc.body.append(second);
 
   const atlas = within(await screen.findByRole("region", { name: "Fitted" }));
   const other = within(await within(second).findByRole("region", { name: "Fitted" }));
-  expect(atlas.getByText("Nozzles")).toBeDefined();
-  expect(atlas.getByText("Hardened 0.4 mm · Brass 0.6 mm")).toBeDefined();
+  expect(atlas.getByText("Nozzle · Left")).toBeDefined();
+  expect(atlas.getByText("Nozzle · Right")).toBeDefined();
+  expect(atlas.getByText(nozzle.name)).toBeDefined();
+  expect(atlas.getByText(right.name)).toBeDefined();
   expect(atlas.getByText(plate.name)).toBeDefined();
   expect(atlas.queryByText("Stock hotend")).toBeNull();
   expect(other.getByText("Hotend")).toBeDefined();
@@ -42,7 +43,32 @@ test("expanded and compact printer cards share fitted inventory and refresh afte
   changes.dispatchEvent(new MessageEvent("fitted-parts", { data: "{}" }));
   await waitFor(() => expect(atlas.queryByText(plate.name)).toBeNull());
   expect(atlas.getByText("Not recorded")).toBeDefined();
+  expect(atlas.getByText(nozzle.name)).toBeDefined();
   card.expanded = false;
-  const compact = within(await screen.findByRole("region", { name: "Fitted" }));
-  expect(compact.getByText(nozzle.name)).toBeDefined();
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Fitted" })).toBeNull());
+});
+
+test("nothing recorded is distinct from an offline or Compact card", async () => {
+  const printer = printerFixture();
+  const { card, screen, requests, click, observe } = mount(
+    { ...printer, status: "unavailable" },
+    {},
+    user([]),
+    async (url) => (url === path ? Response.json([]) : status(404)),
+  );
+  expect(screen.queryByRole("region", { name: "Fitted" })).toBeNull();
+  expect(requests.filter(({ url }) => url === path)).toHaveLength(0);
+  card.printer = printer;
+  card.layout = "compact";
+  await card.updateComplete;
+  expect(screen.queryByRole("region", { name: "Fitted" })).toBeNull();
+  expect(requests.filter(({ url }) => url === path)).toHaveLength(0);
+  card.layout = "cards";
+  const fitted = within(await screen.findByRole("region", { name: "Fitted" }));
+  expect(fitted.getAllByText("Not recorded")).toHaveLength(2);
+  const visits = observe("printers-fitted-open");
+  const opener = await click("Fitted parts for Atlas");
+  expect(visits).toEqual([{ printer: { id: printer.id, name: printer.name, model: printer.model.id }, opener }]);
+  card.printer = { ...printer, status: "unavailable" };
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Fitted" })).toBeNull());
 });

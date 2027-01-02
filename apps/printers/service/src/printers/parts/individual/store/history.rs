@@ -7,7 +7,7 @@ use crate::error::{ApiResult, internal};
 
 use super::super::input::CatalogChange;
 use super::wear_update::WearChange;
-use super::{Actor, PartId, Place, encode};
+use super::{Actor, PARTS, PartId, Place, encode};
 
 const MOVES: &str = "printer_individual_part_moves";
 
@@ -62,16 +62,35 @@ pub(super) async fn read(tx: &mut Transaction<'_>, id: PartId) -> ApiResult<Vec<
         .map_err(internal("read individual printer part history"))
 }
 
-pub(super) fn return_shelf() -> SelectStatement {
+fn placements() -> SelectStatement {
     Query::select()
-        .expr(Expr::cust("destination ->> 'name'"))
         .from(MOVES)
         .and_where(Expr::col("catalog_change").is_null())
         .and_where(Expr::col("wear_change").is_null())
-        .and_where(Expr::cust("(destination ->> 'kind')").eq("shelf"))
         .order_by("part_revision", Order::Desc)
         .limit(1)
         .take()
+}
+
+pub(super) fn return_shelf() -> SelectStatement {
+    placements()
+        .expr(Expr::cust("destination ->> 'name'"))
+        .and_where(Expr::cust("(destination ->> 'kind')").eq("shelf"))
+        .take()
+}
+
+/// Classify the current fitting by its last placement, not its last catalog or wear edit.
+pub(super) fn fitted_actor() -> Expr {
+    let actor = placements()
+        .column("actor")
+        .and_where(Expr::col("part_id").eq(Expr::col((PARTS, "id"))))
+        .take();
+    Expr::case(
+        Expr::col((PARTS, "printer_id")).is_not_null(),
+        Expr::SubQuery(None, Box::new(actor.into())),
+    )
+    .finally(Expr::cust("NULL"))
+    .into()
 }
 
 pub(super) async fn return_place(tx: &mut Transaction<'_>, id: PartId) -> ApiResult<Place> {

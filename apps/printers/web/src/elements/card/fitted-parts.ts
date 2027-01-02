@@ -24,19 +24,19 @@ export class FittedParts {
     this.parts.use(runtimeFor(this.host.ownerDocument), watching ? fittedPartsResource : undefined);
   }
 
-  render(printer: Printer | undefined, expanded: boolean) {
+  render(printer: Printer | undefined) {
     if (!printer) return nothing;
     const data = readyData(this.parts.value);
     if (!data) return nothing;
     const fitted = data.get(printer.id) ?? [];
     const extrusion = fittedExtrusion(fitted);
     const plates = fitted.filter(({ kind }) => kind === "plate");
-    if (!expanded && !extrusion.parts.length && !plates.length) return nothing;
     return html`<section class="printers-card-fitted" aria-label="Fitted">
       <button type="button" class="printers-card-fitted-heading link" aria-label=${`Fitted parts for ${printer.name}`}
         @click=${(event: Event) => this.open(printer, event)}>Fitted</button>
       <dl class="printers-card-fitted-parts">
-        ${fittedNames(extrusion.label, extrusion.parts)}${fittedNames("Plate", plates)}
+        ${fittedNames(extrusion.label, extrusion.parts)}
+        ${fittedNames("Plate", plates)}
       </dl>
     </section>`;
   }
@@ -55,9 +55,14 @@ function fittedExtrusion(fitted: readonly FittedPart[]) {
   return { label: hotends.length ? "Hotend" : "Nozzle", parts: hotends };
 }
 
-function fittedNames(label: string, parts: readonly { name: string }[]) {
+function fittedNames(label: string, parts: readonly FittedPart[]) {
+  if (parts.length > 1) return parts.map((part) => fittedName(`${label} · ${part.position}`, part.name));
+  return fittedName(label, parts[0]?.name ?? "Not recorded");
+}
+
+function fittedName(label: string, name: string) {
   return html`<div class="printers-card-fitted-part">
-    <dt class="printers-card-fitted-kind">${parts.length > 1 ? `${label}s` : label}</dt>
-    <dd class="printers-card-fitted-names">${parts.length ? parts.map(({ name }) => name).join(" · ") : "Not recorded"}</dd>
+    <dt class="printers-card-fitted-kind">${label}</dt>
+    <dd class="printers-card-fitted-names">${name}</dd>
   </div>`;
 }

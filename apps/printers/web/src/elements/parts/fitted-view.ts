@@ -25,18 +25,31 @@ type Actions = {
   readonly choose?: () => void;
 };
 
+function sourceLabel(source: ListedPart["fitted_source"], authors: ReadonlyMap<string, string> | undefined) {
+  if (!source) return "Source not recorded";
+  if (source.kind === "printer") return "Reported by the printer";
+  if (source.kind === "factory") return "Came with the printer";
+  return `Chosen by ${authors?.get(source.profile_id) ?? "a person"}`;
+}
+
 export function fittedOverview(
   parts: readonly ListedPart[],
   doc: Document,
   actions: Actions,
   choices: PlateChoices | undefined,
   canEdit: boolean,
+  authors: ReadonlyMap<string, string> | undefined,
 ) {
-  const rows = parts.map((part) => fittedRow(part, choices?.current?.id === part.id ? actions.choose : undefined));
-  const missing = !parts.some(({ details }) => details.kind === "plate");
+  const rows = parts.map((part) =>
+    fittedRow(part, authors, choices?.current?.id === part.id ? actions.choose : undefined),
+  );
+  const plateMissing = !parts.some(({ details }) => details.kind === "plate");
+  const nozzleMissing = !parts.some(({ details }) => details.kind === "nozzle" || details.kind === "hotend");
   return html`<p class="printers-parts-muted">What is recorded on this printer now.</p>
   <ul class="printers-parts-list" role="list">
-    ${rows}${missing ? row("Plate · Not recorded", actions.choose ? "Choose the plate on the bed" : "No plate recorded on the bed", actions.choose) : nothing}
+    ${rows}
+    ${nozzleMissing ? row("Nozzle · Not recorded", "No nozzle or hotend recorded") : nothing}
+    ${plateMissing ? row("Plate · Not recorded", actions.choose ? "Choose the plate on the bed" : "No plate recorded on the bed", actions.choose) : nothing}
   </ul>
   ${canEdit && !choices ? html`<p role="status">Review the bed and its recorded placements in Parts &amp; supplies before changing the plate here.</p>` : nothing}
   <div class="printers-parts-actions">
@@ -45,11 +58,16 @@ export function fittedOverview(
   </div>`;
 }
 
-function fittedRow(part: ListedPart, choose: (() => void) | undefined) {
+function fittedRow(
+  part: ListedPart,
+  authors: ReadonlyMap<string, string> | undefined,
+  choose: (() => void) | undefined,
+) {
   const { details, place } = part;
   const label = partKinds[details.kind].label;
   const position = place.kind === "printer" ? place.position : "";
-  return row(`${label} · ${details.name}`, hint(part, position), choose);
+  const source = sourceLabel(part.fitted_source, authors);
+  return row(`${label} · ${details.name}`, hint(part, position ? `${position} · ${source}` : source), choose);
 }
 
 export function platePicker(

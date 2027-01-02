@@ -88,7 +88,7 @@ class PrintersCard extends LitElement {
         this.record.use(runtimeFor(this.ownerDocument), this.printerId && !this.printer ? printersResource : undefined);
       }
     }
-    this.fitted.observe(!!this.localFor(this.row) && (this.layout !== "cameras" || this.mode === "card"));
+    this.fitted.observe(this.fittedPrinter !== undefined);
   }
 
   private get row() {
@@ -101,6 +101,12 @@ class PrintersCard extends LitElement {
 
   private localFor(row: FleetPrinter | undefined) {
     return this.link?.local ?? (row && !("snapshot" in row) ? row : undefined);
+  }
+
+  private get fittedPrinter() {
+    const local = this.localFor(this.row);
+    const full = this.expanded && this.layout !== "compact" && this.mode === "card";
+    return full && local && reach(local) !== "offline" ? local : undefined;
   }
 
   private event(name: string, detail: object) {
@@ -167,7 +173,7 @@ class PrintersCard extends LitElement {
     const { row, local, access, operable } = view;
     const admin = access.role === "admin";
     const tone = "snapshot" in row ? row.reading.tone : reach(row);
-    const fitted = this.fitted.render(local, this.expanded);
+    const fitted = this.fitted.render(this.fittedPrinter);
     return html`<article class="card printers-card-box ${tone}" aria-label=${row.name}
       @printers-readings-edit=${this.editReading} @printers-prusa-close=${() => this.setPrivate()}>
       ${this.header(row, local, admin)}
@@ -181,7 +187,6 @@ class PrintersCard extends LitElement {
       <div id=${this.readingsId} class="printers-card-readings" ?hidden=${!this.expanded}>
         ${this.expanded ? expandedReadings(this, row, local, this.link, admin, operable, fitted) : nothing}
       </div>
-      ${!this.expanded ? fitted : nothing}
       ${local ? cardControls(this, local, operable, this.useControls) : nothing}
       ${"snapshot" in row ? prusaDetails(this, row, this.link, this.expanded) : nothing}
       ${this.privateDialog(row)}
