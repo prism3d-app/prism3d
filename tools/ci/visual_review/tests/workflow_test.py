@@ -7,15 +7,15 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from tools.ci import actions_artifacts, fork_semgrep
+from tools.ci import actions_artifacts
 from tools.ci.tests.site_workflow_test import selected
 from tools.ci.visual_review import actions, comment, github
 from tools.ci.visual_review.github import Document, MergeHead
 from tools.ci.visual_review.rules import Finding, Note, Reason, Review, Verdict, classify
 from tools.ci.visual_review.tests.evidence_test import PR
 from tools.ci.visual_review.tests.rules_test import COLOR, UNCHANGED
-from tools.process import ToolError, run
-from tools.workflows import load, step
+from tools.process import ToolError
+from tools.workflows import load
 
 REPO = "prism3d-app/prism3d"
 PULL: Document = {
@@ -121,10 +121,12 @@ class Workflow(unittest.TestCase):
         )
         review = jobs["publish"]["steps"][-1]["env"]
         self.assertEqual({name: value for name, value in review.items() if "secrets." in value}, {})
-        with patch.dict(os.environ, GITHUB_REF="refs/pull/17/merge"), patch.object(sys, "argv", ["actions", "publish"]):
-            with self.assertRaises(ToolError):
-                actions.main()
-            self.assertEqual(fork_semgrep.main(["discover"]), 1)
+        with (
+            patch.dict(os.environ, GITHUB_REF="refs/pull/17/merge"),
+            patch.object(sys, "argv", ["actions", "publish"]),
+            self.assertRaises(ToolError),
+        ):
+            actions.main()
         self.assertEqual(self.writes, [])
 
     def test_main_can_publish_from_a_pr_run_or_manual_dispatch(self) -> None:
@@ -143,9 +145,7 @@ class Workflow(unittest.TestCase):
         self.assertFalse(selected(condition, context | {"github.ref": "refs/heads/change"}))
 
     def test_only_the_current_open_head_from_the_request_repository_is_selected(self) -> None:
-        self.event.write_text(json.dumps(REQUEST))
-        self.assertEqual(fork_semgrep.main(["discover"]), 0)
-        self.assertEqual(self.output.read_text().splitlines(), ["number=17", f"head={PR.head}"])
+        self.assertEqual(actions_artifacts.ci_head(REQUEST, early=True), github.PullHead(17, PR.head))
         for head in ({"sha": "0" * 40}, {"repo": {"full_name": "fork/example"}}, {"ref": "other"}):
             self.reads[PULLS] = [PULL | {"head": dict(PULL["head"], **head)}]
             self.assertIsNone(actions_artifacts.ci_head(REQUEST, early=True))
@@ -159,20 +159,6 @@ class Workflow(unittest.TestCase):
         self.assertEqual(actions_artifacts.ci_head(event, early=True), github.PullHead(18, PR.head))
         self.reads[PULLS] = [PULL, fork | {"number": 18}, fork | {"number": 19}]
         self.assertIsNone(actions_artifacts.ci_head(event, early=True))
-
-    def test_fork_semgrep_discovery_only_accepts_a_starting_pr_ci_run(self) -> None:
-        config = load(".github/workflows/semgrep-fork.yml")
-        lookup = step(config["jobs"]["discover"], step_id="lookup")
-        for change in (
-            {"run_attempt": 2},
-            {"path": actions_artifacts.MAIN_WORKFLOW},
-            {"repository": {"full_name": "other/prism3d"}},
-            {"event": "push"},
-            {"head_repository": None},
-        ):
-            self.event.write_text(json.dumps(REQUEST | {"workflow_run": START | change}))
-            run(["bash", "-ec", lookup["run"]], capture=True)
-            self.assertFalse(self.output.exists())
 
     def test_manual_refresh_selects_an_open_pr_and_rejects_other_inputs(self) -> None:
         event = {"inputs": {"pr_number": "17"}}
@@ -188,13 +174,12 @@ class Workflow(unittest.TestCase):
         self.reads[RUNS] = {"total_count": 1, "workflow_runs": [START | {"status": "in_progress"}]}
         self.reads[JOBS] = {"total_count": 1, "jobs": [RENDER]}
 
-    def test_repeated_progress_events_start_neither_scanner_nor_render_polling(self) -> None:
+    def test_repeated_progress_events_do_not_start_render_polling(self) -> None:
         active = START | {"status": "in_progress"}
         self.event.write_text(json.dumps({"action": "in_progress", "workflow_run": active}))
         with patch.object(actions, "render_ready") as poll:
             actions.discover()
             poll.assert_not_called()
-        self.assertEqual(fork_semgrep.main(["discover"]), 0)
         self.assertFalse(self.output.exists())
 
     def test_ready_render_can_publish_between_ci_jobs_but_not_without_the_merge_receipt(self) -> None:

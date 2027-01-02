@@ -152,7 +152,7 @@ lockfile and verify the fix there with `bun install --frozen-lockfile`.
 
 GitHub Actions runs the PR matrix and enforces coverage in [CI](#ci-check).
 The merge checks are **CI verified**, **Check PR and commit attribution**, and
-`semgrep/ci`. Visual report generation is part of **CI verified**;
+`semgrep-cloud-platform/scan`. Visual report generation is part of **CI verified**;
 [publishing the advisory review](#visual-review) is not. Actions also measures and
 [publishes Main coverage](#main-publication-on-actions).
 
@@ -176,17 +176,17 @@ and jobs required by **CI verified**. The preview does not install tools or star
 - `Build` and `Assemble`: build [sandbox payloads](#e2e-build-cache) in parallel with owner checks, then assemble each selected image as soon as its own binary and the web bundle are ready.
 - `<suite>-<engine>`: [real owner suites](#browser-sandboxes) for Printers, Filament and Projects and the [composed Workshop](../../e2e/composed.md), each on SQLite and PostgreSQL. Each selected suite and engine starts in its own job after its image dependencies succeed. The [wider release suites](#temporary-local-only-e2e) remain local
 - `screenshots`: capture [documentation screenshots](#documentation-screenshots) in a fresh SQLite Workshop and report stale images.
-- `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules. `main` requires it. The organization's Semgrep policy decides which findings block: critical, high and medium severity findings from high-confidence rules, and malicious dependencies. A second policy comments on every other finding a pull request introduces without failing the check. The [trusted workflow](#fork-pull-requests) scans forks and Dependabot updates and publishes the required check separately.
 
-Every push to `main` (including merges), the daily schedule and manual runs on `main` share one Semgrep queue. The active scan finishes and publishes its issues. A new run replaces any pending run, so intermediate commits may not get a full scan. Pull request scans and manual runs on other refs run independently and never publish issues.
+### Semgrep
 
-Only scans of `refs/heads/main` publish GitHub issues. The publisher files high and critical Semgrep Code security findings, including legacy `ERROR` findings as high, and Supply Chain vulnerabilities marked blocking in Semgrep's final scan output. It creates issues of type **Bug** with `semgrep` and a severity label.
+[Semgrep Managed Scans](https://semgrep.dev/docs/deployment/managed-scanning) run outside
+GitHub Actions. The Semgrep GitHub App posts `semgrep-cloud-platform/scan` on the PR head,
+and the organization's Semgrep policy decides which findings block. Triage full-scan findings
+in Semgrep; the repository no longer files GitHub issues automatically for `main` scans.
 
-Each Code issue gives the repository path, line range, scanned commit, and Semgrep explanation. It includes confidence, vulnerability class, CWE IDs and OWASP categories when Semgrep reports them. It shows a short excerpt from the matching Git blob rather than linking to the code or copying Semgrep's raw snippet or dataflow trace. A dependency issue instead shows the lockfile, package, installed version, advisory and any fixed versions Semgrep reports. Secret findings are not published.
-
-Code issues are deduplicated by Semgrep fingerprint; dependency issues by ecosystem, package and advisory, independent of the lockfile or installed version. A closed issue with the `semgrep` label still counts; reopen it if the finding needs attention again. The issue job can run after a scan fails for blocking findings, without changing the `semgrep/ci` result. Only the publisher has GitHub issue write permission.
-
-Semgrep Guardian scans each file an agent writes, but with a smaller rule set than `semgrep/ci`. `.semgrep/guardian-rules/` holds repository rules that copy the CI rules this repository has tripped, so an agent sees them before pushing. When `semgrep/ci` raises a new rule here, add a copy there.
+Semgrep Guardian scans each file an agent writes, but with a smaller rule set than the managed
+scan. `.semgrep/guardian-rules/` holds copies of rules this repository has tripped, so an agent
+sees them before pushing. When the managed scan raises a new rule here, add a copy there.
 
 Spectral's ruleset bundler pins `@rollup/plugin-commonjs` 22, which brings in vulnerable `glob` 7. The root `package.json` overrides the plugin to version 28, which supports Spectral's Rollup 2 without `glob`. Remove the override when the bundler no longer needs it and check both rulesets with `bun run api:lint`.
 
@@ -706,8 +706,8 @@ without restarting the test matrix. Semgrep remains independent of both.
 Ten minutes is a performance goal, not a requirement for switching providers. Do not
 keep both providers running to collect timings or wait for warm caches.
 
-Measure from the PR run's `created_at` through the **last required check** on that tested merge,
-including queues, assembly, **CI verified**, attribution, and `semgrep/ci`. Do not include
+Measure from the PR run's `created_at` through the **last required check** for that PR head and tested merge,
+including queues, assembly, **CI verified**, attribution, and `semgrep-cloud-platform/scan`. Do not include
 advisory visual review or Codecov publication. Compare first attempts separately for
 narrow web, service, and broad/shared changes. Record cold builds, snapshot hits, waits for
 the exact Main baseline, failures and retries separately. Check total runner minutes as well
@@ -726,11 +726,10 @@ per window). A new push is a new observation, not a retry. The tables show neare
 P50/P90 for successful first attempts, with separate sample sizes for the CI gate and
 the last required check. Only the latter counts toward ten minutes.
 
-- Read **CI verified** from the first attempt's CI jobs. Use `tested-merge-<sha>` to
-  identify the tested merge if Semgrep published there instead of on the head. Attribution
-  is read from the head. Missing, ambiguous, pre-cutover or overwritten
-  evidence leaves the last time unknown, never inferred from the gate or workflow end.
-  The merge artifact is retained for seven days.
+- Read **CI verified** from the first attempt's CI jobs. Read attribution and the managed
+  Semgrep check from the PR head, with the same app sources required by the ruleset.
+  Missing, ambiguous or overwritten evidence leaves the last time unknown, never
+  inferred from the gate or workflow end. The old Actions scan does not count.
 - Compare like workloads using measured jobs, not file names. Narrow web is one web
   owner, service is Rust only with at most one service owner (including its shards and
   integration lanes), broad/shared is mixed, multi-owner or shared, and other has no
@@ -742,7 +741,7 @@ the last required check. Only the latter counts toward ten minutes.
   job name, start and finish only in the earliest attempt that reports that execution.
   Other workflows are excluded. Retries are counted and timed separately in the
   original run's window. Compare totals alongside the measured run counts; incomplete
-  listings (over 300 jobs or 100 artifacts/checks per lookup) are unavailable, not zero.
+  listings (over 300 jobs or 100 checks per lookup) are unavailable, not zero.
 
 The [historical full run](https://github.com/prism3d-app/prism3d/actions/runs/51803016425)
 took 13:27 including synchronous publication. Even with a dependency cache, `prism3d` took
@@ -771,25 +770,12 @@ Forks use the same Actions selection, tests and coverage gate as same-repository
 leave the default token read-only. Review the exact candidate, including workflow, build and
 dependency changes, before approving it.
 
-The [trusted Semgrep workflow](../../.github/workflows/semgrep-fork.yml) runs from the default branch
-when GitHub requests **CI** for forks and updates triggered by `dependabot[bot]`, including
-same-repository updates. The `requested` event fires once per new CI run, not on CI reruns
-or each time a job moves the workflow back to `in_progress`.
-It matches the request to an open PR using the source repository, branch and exact head. It fetches
-the upstream's public merge ref without credentials. The pinned scanner then gets the AppSec
-Platform token and reads the verified merge tree and lockfiles against the merge's first parent.
-The scan rejects symlinks and does not install dependencies or run scripts from the PR. A
-separate job publishes `semgrep/ci` on the tested merge only if GitHub still reports that merge
-for the same open PR and head. Once that merge is identified, scan policy rejections are reported
-as failures on it. A checkout that cannot be verified does not get a check, and a failed or
-skipped scan cannot pass the gate.
-The direct `semgrep.yml` job skips these requests under a different name so its skip cannot
-satisfy `semgrep/ci`. To retry a trusted scan, rerun **Semgrep fork and Dependabot review**
-for the current PR head.
-
 Verify a docs-only fork PR and a small UI fork PR from a non-member account. Check
-**CI verified**, attribution and `semgrep/ci` on the current PR. If GitHub changes
-the tested merge, start a new run on that merge; retrying an old run doesn't update its checkout.
+**CI verified**, attribution and `semgrep-cloud-platform/scan` on the current PR.
+Also verify the managed check on a Dependabot update. If it is missing, check the
+PR head in Semgrep's **Scans & Workflows** tab; rerunning GitHub Actions does not
+restart a managed scan. If GitHub changes the tested merge, start a fresh CI run on
+that merge; retrying an old run doesn't update its checkout.
 
 ## Local preflight
 

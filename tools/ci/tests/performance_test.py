@@ -10,12 +10,9 @@ from tools.process import ToolError
 from tools.workflows import load
 
 HEAD = "a" * 40
-MERGE = "b" * 40
 RUN = {"id": 42, "head_sha": HEAD, "created_at": "2026-01-01T12:00:00Z", "conclusion": "success", "run_attempt": 1}
 RUNS = "actions/workflows/ci.yml/runs?event=pull_request&status=completed&per_page=100"
 JOBS = "actions/runs/42/jobs?filter=all&per_page=100&page=1"
-ARTIFACTS = "actions/runs/42/artifacts?per_page=100&page=1"
-RECEIPT = f"commits/{MERGE}/check-runs?filter=all&per_page=100&page=1"
 SIBLINGS = f"commits/{HEAD}/check-runs?filter=all&per_page=100&page=1"
 
 
@@ -27,7 +24,7 @@ def job(number: int, name: str, end: str, attempt: int = 1) -> Document:
         "run_attempt": attempt,
         "started_at": "2026-01-01T12:01:00Z",
         "completed_at": f"2026-01-01T12:{end}Z",
-        "app": {"slug": "github-actions"},
+        "app": {"id": 15368, "slug": "github-actions"},
     }
 
 
@@ -35,13 +32,13 @@ class Performance(unittest.TestCase):
     def setUp(self) -> None:
         self.gate = job(1, "CI verified", "09:00")
         self.visual = job(2, "Visual review published", "11:10")
-        self.scan = job(3, "semgrep/ci", "02:00")
+        self.scan = job(3, "semgrep-cloud-platform/scan", "02:00") | {
+            "app": {"id": 6508889, "slug": "semgrep-code-prism3d-app"},
+        }
         self.attribution = job(4, "Check PR and commit attribution", "01:30")
         self.responses: dict[str, Document] = {
             RUNS: {"workflow_runs": [RUN]},
             JOBS: {"total_count": 1, "jobs": [self.gate]},
-            ARTIFACTS: {"total_count": 1, "artifacts": [{"id": 9, "name": f"tested-merge-{MERGE}"}]},
-            RECEIPT: {"total_count": 1, "check_runs": [self.visual]},
             SIBLINGS: {"total_count": 2, "check_runs": [self.scan, self.attribution]},
         }
         self.enterContext(patch.object(performance, "output", self.api))
@@ -60,7 +57,7 @@ class Performance(unittest.TestCase):
     def test_late_or_missing_visual_publication_never_extends_the_gate(self) -> None:
         (sample,) = performance.collect(1)
         self.assertEqual((sample.gate, sample.required, sample.runner_seconds), (540, 540, 480))
-        self.responses[RECEIPT] = {"total_count": 0, "check_runs": []}
+        self.responses[SIBLINGS] = {"total_count": 3, "check_runs": [self.visual, self.scan, self.attribution]}
         self.assertEqual(performance.collect(1)[0].required, 540)
 
     def test_attribution_and_semgrep_can_each_be_last(self) -> None:
@@ -69,11 +66,21 @@ class Performance(unittest.TestCase):
         self.scan["completed_at"] = "2026-01-01T12:13:00Z"
         self.assertEqual(performance.collect(1)[0].required, 780)
 
-    def test_trusted_fork_scan_can_be_last_on_the_merge(self) -> None:
-        self.scan["completed_at"] = "2026-01-01T12:12:01Z"
-        self.responses[RECEIPT] = {"total_count": 2, "check_runs": [self.scan, self.visual]}
-        self.responses[SIBLINGS] = {"total_count": 1, "check_runs": [self.attribution]}
-        self.assertEqual(performance.collect(1)[0].required, 721)
+    def test_a_legacy_or_lookalike_check_cannot_replace_the_managed_scan(self) -> None:
+        legacy = job(5, "semgrep/ci", "02:30")
+        lookalike = job(6, "semgrep-cloud-platform/scan", "12:00")
+        checks = [self.attribution, legacy, lookalike]
+        self.responses[SIBLINGS] = {"total_count": 3, "check_runs": checks}
+        sample = performance.collect(1)[0]
+        self.assertEqual((sample.gate, sample.required), (540, None))
+        self.responses[SIBLINGS] = {"total_count": 4, "check_runs": [*checks, self.scan]}
+        self.assertEqual(performance.collect(1)[0].required, 540)
+
+    def test_an_unsuccessful_managed_scan_leaves_last_required_unknown(self) -> None:
+        for conclusion in ("failure", "cancelled", "skipped", None):
+            with self.subTest(conclusion=conclusion), patch.dict(self.scan, conclusion=conclusion):
+                sample = performance.collect(1)[0]
+                self.assertEqual((sample.gate, sample.required), (540, None))
 
     def test_unverified_native_gate_cannot_be_replaced_by_an_advisory_check(self) -> None:
         for change in (
@@ -87,12 +94,9 @@ class Performance(unittest.TestCase):
                 self.assertEqual((sample.gate, sample.required), (None, None))
 
     def test_incomplete_or_ambiguous_evidence_excludes_only_the_affected_measurement(self) -> None:
-        self.responses[RECEIPT] = {"total_count": 2, "check_runs": [self.scan, self.visual]}
-        self.responses[SIBLINGS] = {"total_count": 1, "check_runs": [self.attribution]}
-        for path in (SIBLINGS, ARTIFACTS, RECEIPT):
-            with self.subTest(path=path), patch.dict(self.responses[path], total_count=5):
-                sample = performance.collect(1)[0]
-                self.assertEqual((sample.required, sample.runner_seconds), (None, 480))
+        with patch.dict(self.responses[SIBLINGS], total_count=5):
+            sample = performance.collect(1)[0]
+            self.assertEqual((sample.required, sample.runner_seconds), (None, 480))
         duplicate = self.scan | {"id": 10}
         self.responses[SIBLINGS] = {"total_count": 3, "check_runs": [self.scan, self.attribution, duplicate]}
         self.assertIsNone(performance.collect(1)[0].required)

@@ -55,9 +55,8 @@ class RequiredChecks(unittest.TestCase):
         self.assertEqual(uploads("ci", "visual-report"), [7])
         self.assertEqual(uploads("sandbox-test", "test"), [7, 7])
 
-    def test_policy_checks_and_main_publication_stay_automatic(self) -> None:
-        for name in ("attribution", "semgrep"):
-            self.assertIn("pull_request", load(f".github/workflows/{name}.yml")["on"])
+    def test_pr_workflows_and_main_publication_stay_automatic(self) -> None:
+        self.assertIn("pull_request", load(".github/workflows/attribution.yml")["on"])
         main = load(".github/workflows/main-coverage.yml")
         self.assertEqual(main["on"]["push"], {"branches": ["main"]})
         self.assertEqual(load(".github/workflows/ci.yml")["on"]["pull_request"]["branches"], ["main"])
