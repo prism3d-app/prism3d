@@ -25,6 +25,7 @@ const blue = { id: "xl", organization_id: null, proof: "fixture-xl", name: "Blue
 const red = { id: "mini", organization_id: null, proof: "fixture-mini", name: "Red MINI+", location: null };
 const enroll = "POST /api/connected-accounts/prusa/enroll";
 const sharing = "Add PrusaLink and share with the workshop";
+const different = "Use a different name or location for the workshop";
 const privateCamera = "Buddy3D camera IP (optional)";
 const sharedCamera = "Camera URL or Buddy3D IP (optional)";
 const fixtureKey = "fake-test-key";
@@ -48,7 +49,8 @@ async function setup({ batch = false, matched = false, returned = false, modelsU
     },
   });
   if (!returned) {
-    await choose(view, "Printer type", /^Prusa Connect\b/);
+    await choose(view, "Printer type", /^Prusa\b/);
+    await click(view, "Prusa Connect");
     await click(view, /Garage account/);
   }
   await click(view, "Select all available");
@@ -57,13 +59,71 @@ async function setup({ batch = false, matched = false, returned = false, modelsU
   return view;
 }
 
-function workshopDetails(view: View) {
+async function workshopDetails(view: View) {
   expect(view.screen.getByRole("combobox", { name: "Model" })).toHaveProperty("value", "prusa-xl");
   enter(view, "PrusaLink address", "prusa.invalid");
   enter(view, "PrusaLink API key", fixtureKey);
+  await click(view, different, "checkbox");
   enter(view, "Shared name", " Shared machine ");
   enter(view, "Shared location (optional)", " Print room ");
 }
+
+test("workshop labels follow edits until overridden and revert to the current values when unchecked", async () => {
+  const view = await setup({ returned: true });
+  enter(view, "Printer name", "Studio XL");
+  await click(view, sharing, "checkbox");
+  expect(view.screen.queryByLabelText("Shared name")).toBeNull();
+  expect(view.screen.queryByLabelText("Shared location (optional)")).toBeNull();
+  const preview = () => view.screen.getByRole("status", { name: "Workshop name and location" }).textContent;
+  expect(preview()).toBe("Studio XL");
+  enter(view, "Location (optional)", "Garage");
+  await view.control.updateComplete;
+  expect(preview()).toBe("Studio XL · Garage");
+  await click(view, different, "checkbox");
+  expect(view.screen.getByLabelText("Shared name")).toHaveProperty("value", "Studio XL");
+  expect(view.screen.getByLabelText("Shared location (optional)")).toHaveProperty("value", "Garage");
+  enter(view, "PrusaLink address", "prusa.invalid");
+  enter(view, "PrusaLink API key", fixtureKey);
+  enter(view, "Shared name", "   ");
+  await view.control.updateComplete;
+  expect(view.screen.getByRole("button", { name: "Review" })).toHaveProperty("disabled", true);
+  enter(view, "Shared location (optional)", "Office");
+  enter(view, "Printer name", "Blue XL");
+  await click(view, different, "checkbox");
+  expect(view.screen.queryByLabelText("Shared name")).toBeNull();
+  expect(preview()).toBe("Blue XL · Garage");
+  enter(view, "Printer name", " ");
+  await view.control.updateComplete;
+  expect(view.screen.getByRole("button", { name: "Review" })).toHaveProperty("disabled", true);
+  expect(view.screen.queryByRole("status", { name: "Workshop name and location" })).toBeNull();
+  enter(view, "Printer name", " New XL ");
+  enter(view, "Location (optional)", " Lab ");
+  await view.control.updateComplete;
+  expect(preview()).toBe("New XL · Lab");
+  await submit(view, "Review");
+  await click(view, "Save and share 1 printer");
+  expect(view.sent(enroll)).toEqual([
+    {
+      id: account.id,
+      revision: account.revision,
+      printers: [
+        {
+          ...blue,
+          name: "New XL",
+          location: "Lab",
+          local: {
+            name: "New XL",
+            location: "Lab",
+            address: "prusa.invalid",
+            model: "prusa-xl",
+            token: fixtureKey,
+            share_with_workshop: true,
+          },
+        },
+      ],
+    },
+  ]);
+});
 
 test("one enrollment can save shared PrusaLink plus a Buddy3D camera and leave another printer private", async () => {
   const view = await setup({ batch: true });
@@ -74,7 +134,7 @@ test("one enrollment can save shared PrusaLink plus a Buddy3D camera and leave a
   expect(first.getByLabelText(privateCamera)).toHaveProperty("value", "");
   fireEvent.click(toggle);
   await view.control.updateComplete;
-  workshopDetails(view);
+  await workshopDetails(view);
   enter(view, sharedCamera, "192.168.1.72");
   await view.control.updateComplete;
   await submit(view, "Review");
@@ -128,7 +188,7 @@ test("changing whether a camera is shared never reuses its address or saves disc
   enter(view, privateCamera, "192.168.1.72");
   await click(view, sharing, "checkbox");
   expect(view.screen.getByLabelText(sharedCamera)).toHaveProperty("value", "");
-  workshopDetails(view);
+  await workshopDetails(view);
   enter(view, sharedCamera, "http://camera.invalid/snapshot");
   await click(view, sharing, "checkbox");
   expect(view.screen.getByLabelText(privateCamera)).toHaveProperty("value", "");
@@ -142,7 +202,7 @@ test("changing whether a camera is shared never reuses its address or saves disc
 test("hardware mismatch keeps the enrollment editable so a corrected connection and IP camera can be saved", async () => {
   const view = await setup();
   await click(view, sharing, "checkbox");
-  workshopDetails(view);
+  await workshopDetails(view);
   enter(view, sharedCamera, "file:///tmp/camera");
   await waitFor(() => expect(view.screen.getByLabelText(sharedCamera).getAttribute("aria-invalid")).toBe("true"));
   expect(view.screen.getByRole("button", { name: "Review" })).toHaveProperty("disabled", true);
@@ -200,7 +260,7 @@ test("a matched workshop printer can gain a private Buddy3D feed without changin
 test("losing permission to share lets the owner go back and add only Prusa Connect", async () => {
   const view = await setup();
   await click(view, sharing, "checkbox");
-  workshopDetails(view);
+  await workshopDetails(view);
   await view.control.updateComplete;
   await submit(view, "Review");
   view.route(enroll, () => status(403));

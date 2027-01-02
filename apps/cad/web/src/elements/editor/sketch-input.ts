@@ -60,7 +60,7 @@ function neededVersion(input: SketchInput) {
   return outlineVersion(input);
 }
 
-export function sketchCommand(input: SketchInput, design: Design, step?: Step) {
+export function sketchCommand(input: SketchInput, design: Design, step?: Step, before?: string) {
   if (step) {
     const version = neededVersion(input);
     if (step.version < version) return { type: "step.change", step: step.id, version, input: writeSketchInput(input) };
@@ -69,7 +69,13 @@ export function sketchCommand(input: SketchInput, design: Design, step?: Step) {
   const names = new Set(design.steps.map(({ name }) => name));
   let number = 1;
   while (names.has(`Sketch ${number}`)) number++;
-  return { type: "step.add", step: "sketch", name: `Sketch ${number}`, input: writeSketchInput(input) };
+  return {
+    type: "step.add",
+    step: "sketch",
+    name: `Sketch ${number}`,
+    input: writeSketchInput(input),
+    ...(before && { before }),
+  };
 }
 
 /** What a sketch keeps when its shape is started again. */

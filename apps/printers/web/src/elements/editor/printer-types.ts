@@ -34,7 +34,7 @@ const printerTypes: readonly PrinterType[] = [
   {
     protocol: "prusalink",
     name: "Prusa",
-    description: "CORE One, MK4S, MINI+, XL · PrusaLink",
+    description: "CORE One, MK4S, MINI+ or XL · PrusaLink or Prusa Connect",
     namePlaceholder: "e.g. Core One L",
     address: { placeholder: "core-one.local", hint: "The printer's PrusaLink address." },
     key: { label: "API key", required: true, hint: "The PrusaLink API key shown in the printer's network settings." },

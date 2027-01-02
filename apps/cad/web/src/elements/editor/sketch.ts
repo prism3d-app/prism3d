@@ -13,11 +13,13 @@ import { planeWorkspace } from "./plane-workspace";
 import { roundActions } from "./round-actions";
 import type { RoundDraft } from "./round-draft";
 import { roundWorkspace } from "./round-workspace";
-import { confirmFace, drawingStatus } from "./sketch-controls";
-import { type FaceChoice, type FaceOutline, faceOutline, pickedFace, selectedFlatFace } from "./sketch-face";
-import { type GuideDraft, guideModes, selectionStatus } from "./sketch-guide-modes";
+import { confirmFace } from "./sketch-controls";
+import { type FaceChoice, faceOutline, pickedFace, selectedFlatFace } from "./sketch-face";
+import { type GuideDraft, guideModes } from "./sketch-guide-modes";
 import { emptySketch, sizingIssue, sketchCommand, type Tool } from "./sketch-input";
-import { available, changeTool, type Drawing, drawing, sketchToolRow, subModes, validDraft } from "./sketch-mode";
+import type { Drawing, DrawingOptions } from "./sketch-mode";
+import { available, changeTool, drawing, sketchToolRow, subModes, validDraft } from "./sketch-mode";
+import { sketchModeStatus } from "./sketch-mode-status";
 import {
   cancelPick,
   type Draft,
@@ -25,12 +27,11 @@ import {
   placedSize,
   placementInput,
   placing,
-  rectangleStatus,
   sizedActions,
 } from "./sketch-workspace";
 import "./sketch.css";
 
-type Mode =
+export type SketchMode =
   | PlaneDraft
   | { readonly phase: "face"; readonly choice: FaceChoice; readonly open: OpenDesign; readonly base: DesignState }
   | Drawing
@@ -39,7 +40,7 @@ type Mode =
 
 /** Holds only the unfinished sketch. Finish issues the same command used by other design clients. */
 export class CadSketch {
-  #mode: Mode | undefined;
+  #mode: SketchMode | undefined;
   readonly #line = lineActions(
     () => (this.#mode?.phase === "line" ? this.#mode : undefined),
     (draft, focus) => this.#show(draft, focus),
@@ -67,7 +68,7 @@ export class CadSketch {
   );
   readonly #placing = planeActions(() => (this.#mode?.phase === "plane" ? this.#mode : undefined), {
     design: () => (available(this.host.design) ? this.host.design.shown.state.design : undefined),
-    begin: (input) => available(this.host.design) && this.#begin(this.host.design, input),
+    begin: (input, insertion) => available(this.host.design) && this.#begin(this.host.design, input, { insertion }),
     show: (mode, focus) => this.#show(mode, focus),
     cancel: () => this.cancel(),
   });
@@ -94,7 +95,7 @@ export class CadSketch {
     this.#mode = undefined;
   }
 
-  #show(mode: Mode | undefined, focus?: string) {
+  #show(mode: SketchMode | undefined, focus?: string) {
     this.#mode = mode;
     this.host.requestUpdate();
     if (focus)
@@ -106,12 +107,13 @@ export class CadSketch {
   #start = () => {
     const open = this.host.design;
     if (!available(open) || !this.canStart()) return;
-    const choice = pickedFace(open);
+    const insertion = this.host.historyPreview.insertion;
+    const choice = insertion ? undefined : pickedFace(open);
     if (choice) {
       this.#show({ phase: "face", choice, open, base: open.shown.state }, ".cad-editor-sketch-use-face");
       return;
     }
-    this.#show(newPlane(!!selectedFlatFace(open)), ".cad-editor-sketch-plane-choice");
+    this.#show({ ...newPlane(!insertion && !!selectedFlatFace(open)), insertion }, ".cad-editor-sketch-plane-choice");
   };
 
   #useFace = () => {
@@ -119,17 +121,18 @@ export class CadSketch {
     if (mode?.phase !== "face") return;
     if (!validDraft(mode, this.host.design)) return this.cancel();
     const { plane, face } = mode.choice;
-    this.#begin(mode.open, emptySketch("rectangle", plane, face), faceOutline(mode.choice));
+    this.#begin(mode.open, emptySketch("rectangle", plane, face), { outline: faceOutline(mode.choice) });
   };
 
   edit = (step: Step, focus?: string) => {
     const input = sketchInputOf(step);
     const open = this.host.design;
-    if (!input || !available(open) || !this.canStart()) return;
-    this.#begin(open, input, undefined, step, focus);
+    if (!input || !available(open) || !this.canEdit(step)) return;
+    this.#begin(open, input, { step }, focus);
   };
 
-  canEdit = (step: Step) => !!sketchInputOf(step) && available(this.host.design) && this.canStart();
+  canEdit = (step: Step) =>
+    !this.host.historyPreview.active && !!sketchInputOf(step) && available(this.host.design) && this.canStart();
 
   #tool = (shape: Tool) => {
     const draft = this.#drawing;
@@ -137,8 +140,8 @@ export class CadSketch {
     if (next) this.#show(next.mode, next.focus);
   };
 
-  #begin(open: OpenDesign, input: SketchInput, outline?: FaceOutline, step?: Step, focus?: string) {
-    const placed = drawing(open, input, outline, step);
+  #begin(open: OpenDesign, input: SketchInput, options: DrawingOptions, focus?: string) {
+    const placed = drawing(open, input, options);
     this.#show(placed.mode, focus ?? placed.focus);
   }
 
@@ -196,7 +199,7 @@ export class CadSketch {
   async #commit(draft: Drawing, input: SketchInput) {
     const pending = { ...draft, pending: true };
     this.#show(pending);
-    const answer = await draft.open.run(sketchCommand(input, draft.base.design, draft.step));
+    const answer = await draft.open.run(sketchCommand(input, draft.base.design, draft.step, draft.insertion?.before));
     if (this.#mode !== pending) return;
     if (answer?.ok) this.#show(undefined, ".cad-sketch-start");
     else this.#show({ ...draft, issue: "CAD couldn’t finish this sketch. Your changes are still here." });
@@ -214,14 +217,7 @@ export class CadSketch {
       ?disabled=${!this.canStart()} @click=${this.#start}>Sketch</button>`;
   }
 
-  status = () => {
-    const mode = this.#mode;
-    if (mode?.phase === "links" || mode?.phase === "relations" || mode?.phase === "dimension" || mode?.phase === "move")
-      return selectionStatus(mode);
-    if (mode?.phase === "face")
-      return html`<p class="cad-editor-selection">Selected flat face · ${mode.choice.label}</p>`;
-    return drawingStatus(this.#drawing, mode?.phase === "draw" ? rectangleStatus(mode) : undefined);
-  };
+  status = () => sketchModeStatus(this.#mode, this.#drawing);
 
   render() {
     const mode = this.#mode;

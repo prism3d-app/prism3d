@@ -110,6 +110,15 @@ test.each([
   expect(await view.screen.findByRole("region", { name: notice.title })).not.toBeNull();
 });
 
+test("Close notices dismisses the panel and returns focus to its chip", async () => {
+  const view = mount(printerFixture({ errors: [reference, firmware] }));
+  const chip = await view.click("2 notices from the printer");
+  await view.click("Close notices");
+  await view.card.updateComplete;
+  expect(view.screen.queryByRole("dialog", { name: "Notices" })).toBeNull();
+  expect(view.doc.activeElement).toBe(chip);
+});
+
 test("Escape dismisses the Notices panel and returns focus to its chip", async () => {
   const view = mount(printerFixture({ errors: [firmware] }));
   const chip = await view.click("1 notice from the printer");

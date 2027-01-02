@@ -94,6 +94,7 @@ printers-card .printers-card-menu-trigger[aria-expanded="true"] {
 printers-card .printers-card-disclosure:focus-visible,
 printers-card .printers-card-return:focus-visible,
 printers-card .printers-card-camera-button:focus-visible,
+printers-card .printers-card-notices-close:focus-visible,
 printers-card .printers-card-menu-trigger:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -202,12 +203,20 @@ printers-card .printers-card-notices {
 printers-card .printers-card-notices-panel {
   position: absolute;
   z-index: 4;
+  display: grid;
+  gap: var(--space-8);
   min-width: min(18rem, 70vw);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   padding: var(--space-12);
   box-shadow: 0 8px 24px color-mix(in srgb, var(--scrim) 12%, transparent);
+}
+
+printers-card .printers-card-notices-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 
 printers-card .printers-card-prusa-source,

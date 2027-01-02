@@ -17,7 +17,7 @@ export class ModelTools {
   readonly revolve: CadRevolve;
 
   constructor(host: CadEditor, canModel: () => boolean) {
-    this.sketch = new CadSketch(host, () => !this.solid && canModel());
+    this.sketch = new CadSketch(host, () => !this.solid && (canModel() || !!host.historyPreview.insertion));
     this.extrude = new CadExtrude(
       host,
       () => !this.sketch.active && !this.revolve.active && canModel(),

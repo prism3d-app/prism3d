@@ -15,6 +15,11 @@ interface Request {
   readonly refused?: true;
 }
 
+export interface SketchInsertion {
+  readonly before: string;
+  readonly seen: number;
+}
+
 function currentDrawing(open: OpenDesign, seen: number) {
   const { state, view, stopped, unavailable, isBuilding } = open.shown;
   return state.number === seen && view?.number === seen && !stopped && !unavailable && !isBuilding;
@@ -49,6 +54,15 @@ export class StepHistoryPreview implements ReactiveController {
   get sketches() {
     const request = this.#request;
     return request?.drawing ? request.open.sketches.visible(request.through) : [];
+  }
+
+  get insertion(): SketchInsertion | undefined {
+    const request = this.#request;
+    if (!request?.drawing || !this.#current(request)) return undefined;
+    const { open, index, seen } = request;
+    if (open.editing?.readOnly || open.agent.busy) return undefined;
+    const before = open.shown.state.design.steps[index + 1]?.id;
+    return before ? { before, seen } : undefined;
   }
 
   hostUpdate() {
@@ -119,7 +133,11 @@ export class StepHistoryPreview implements ReactiveController {
       </h2>
       <p>${step.name}${drawing ? ` · ${count} later ${count === 1 ? "step is" : "steps are"} not shown.` : ""}</p>
       <p class="cad-editor-inspection-note">
-        ${drawing ? "Later steps stay in the list. Return to latest to edit the design." : "The latest model stays in view."}
+        ${
+          drawing
+            ? "Later steps stay in the list. Choose Sketch to insert an outline here, or return to latest for other edits."
+            : "The latest model stays in view."
+        }
       </p>
       <button class="cad-editor-latest-step" type="button" data-action="primary" @click=${this.close}>Return to latest</button>
     </section>`;

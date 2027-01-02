@@ -1,4 +1,5 @@
 import { expect, type Locator, test } from "@playwright/test";
+import { prusaCoreOneL } from "../../printer-fixture";
 import { measure } from "../figma/measure";
 import { card, printer, snapmaker, workshopApi } from "./workshop-fixture";
 
@@ -34,6 +35,34 @@ test("Add printer stacks the connection description below the printer type", asy
   await type.press("Escape");
   await expect(type).toBeFocused();
 });
+
+for (const width of [390, 1280]) {
+  test(`one Prusa option leads to both connections and Back restores keyboard focus at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await workshopApi(page, () => [], { models: [snapmaker, prusaCoreOneL] });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Add printer" }).first().click();
+    await expect(page.getByRole("combobox", { name: "Model" })).toBeVisible();
+    const type = page.getByRole("combobox", { name: "Printer type" });
+    await type.click();
+    const prusa = page.getByRole("option", { name: /^Prusa\b/ });
+    await expect(prusa).toHaveCount(1);
+    await prusa.click();
+    await expect(page.getByRole("heading", { name: "Prusa", exact: true })).toBeFocused();
+    await expect(page.getByRole("button", { name: "Prusa Connect" })).toBeEnabled();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByRole("button", { name: "Back" }).click();
+    await expect(type).toBeFocused();
+    await type.press("ArrowDown");
+    await type.press("ArrowDown");
+    await type.press("Enter");
+    await page.getByRole("button", { name: "PrusaLink" }).click();
+    await expect(type).toBeFocused();
+    await expect(page.getByLabel("API key", { exact: true })).toHaveJSProperty("required", true);
+  });
+}
 
 test("Edit printer wraps model details beside the picture and centers a name alone on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
