@@ -586,10 +586,15 @@ struct Saved {
 }
 
 async fn saved_printer(db: &Database) -> Saved {
+    saved_printer_for(db, "snapmaker-u1").await
+}
+
+async fn saved_printer_for(db: &Database, model: &str) -> Saved {
     let moonraker = fake_moonraker(false).await.address;
     let app = common::serve(db).await;
     let mut body = snapmaker(&moonraker);
     body["name"] = "U1".into();
+    body["model"] = model.into();
     let created: Value = common::client()
         .post(format!("{}/api/printers", app.url))
         .json(&body)
@@ -601,6 +606,68 @@ async fn saved_printer(db: &Database) -> Saved {
         .unwrap();
     let id = created["id"].as_str().unwrap().parse().unwrap();
     Saved { app, moonraker, id }
+}
+
+async fn parts(app: &App) -> Vec<Value> {
+    common::client()
+        .get(format!("{}/api/printers/parts", app.url))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn adding_a_u1_records_factory_fittings_without_purchase_data_and_editing_does_not_repeat_it()
+{
+    let db = common::database().await;
+    let Saved { app, moonraker, id } = saved_printer(&db).await;
+    let seeded = parts(&app).await;
+    // The catalog names one plate and four toolheads, hotends and separately tracked nozzles.
+    assert_eq!(seeded.len(), 13);
+    assert!(seeded.iter().all(|part| {
+        part["revision"] == 1
+            && part["place"]["printer_id"] == json!(id)
+            && part["details"]["purchase"].is_null()
+            && part["details"]["catalog_entry"].is_string()
+    }));
+    let plate = seeded
+        .iter()
+        .find(|part| part["details"]["kind"] == "plate")
+        .unwrap();
+    assert_eq!(plate["place"]["position"], "Bed");
+    let detail: Value = common::client()
+        .get(format!(
+            "{}/api/printers/parts/{}",
+            app.url,
+            plate["id"].as_str().unwrap()
+        ))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let origin = &detail["history"][0];
+    assert_eq!(origin["actor"]["kind"], "factory");
+    assert_eq!(origin["actor"]["printer_id"], json!(id));
+    assert!(origin["actor"]["catalog_version"].is_string());
+    assert!(origin["previous_place"].is_null());
+
+    assert_eq!(
+        edit(&app, id, &edit_body("Renamed U1", &moonraker))
+            .await
+            .status(),
+        204
+    );
+    assert_eq!(parts(&app).await, seeded);
+    assert_eq!(remove(&app, id).await.status(), 409);
 }
 
 fn edit_body(name: &str, address: &str) -> Value {
@@ -791,7 +858,7 @@ async fn an_edit_to_an_unknown_model_or_a_missing_printer_is_refused() {
 #[tokio::test]
 async fn a_printer_with_job_history_is_removed_and_its_jobs_are_kept() {
     let db = common::database().await;
-    let Saved { app, id, .. } = saved_printer(&db).await;
+    let Saved { app, id, .. } = saved_printer_for(&db, "other-moonraker").await;
     let job = Uuid::new_v4();
     machines_sql!(
         &db.pool,
@@ -838,7 +905,7 @@ async fn a_delete_that_fails_for_another_reason_keeps_the_session() {
 #[tokio::test]
 async fn removal_stops_the_session_before_it_answers() {
     let db = common::database().await;
-    let Saved { app, id, .. } = saved_printer(&db).await;
+    let Saved { app, id, .. } = saved_printer_for(&db, "other-moonraker").await;
     assert!(app.state.printer.sessions().is_watching(id));
     let removed = remove(&app, id).await;
     assert_eq!(removed.status(), 204);
@@ -857,7 +924,7 @@ async fn removal_stops_the_session_before_it_answers() {
 #[tokio::test]
 async fn an_edit_of_a_removed_printer_is_not_saved_and_starts_no_session() {
     let db = common::database().await;
-    let Saved { app, id, .. } = saved_printer(&db).await;
+    let Saved { app, id, .. } = saved_printer_for(&db, "other-moonraker").await;
     assert_eq!(remove(&app, id).await.status(), 204);
     let gone = edit(&app, id, &edit_body("Bench", "127.0.0.1:9")).await;
     assert_eq!(gone.status(), 404);

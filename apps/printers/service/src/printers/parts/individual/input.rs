@@ -76,6 +76,35 @@ fn one_part() -> i32 {
 }
 
 impl NewPart {
+    pub(super) fn factory(
+        printer_id: PrinterId,
+        model: &str,
+        position: String,
+        kind: Kind,
+        name: String,
+        catalog_entry: String,
+    ) -> Self {
+        Self {
+            details: Details {
+                kind,
+                name,
+                catalog_entry: Some(catalog_entry),
+                catalog_size: None,
+                fit: Compatibility::Models {
+                    models: vec![model.to_owned()],
+                },
+                code: None,
+                added_on: None,
+                purchase: None,
+            },
+            place: Place::Printer {
+                printer_id,
+                position,
+            },
+            quantity: 1,
+        }
+    }
+
     pub(super) fn validate(mut self, today: NaiveDate) -> ApiResult<Self> {
         self.details = self.details.validate(today)?;
         self.place = self.place.validate()?;

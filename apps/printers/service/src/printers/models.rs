@@ -236,13 +236,14 @@ fn model(entry: &Entry, protocol: Protocol) -> Model {
     }
 }
 
+pub(super) const HARDWARE_CATALOG: &str =
+    include_str!("../../../../../shared/web/src/hardware-catalog/data.json");
+
 /// The catalog's printers that can be reached on the local network, by brand and then name,
 /// and after them any other Moonraker printer.
 pub static MODELS: LazyLock<Vec<Model>> = LazyLock::new(|| {
-    let catalog: Catalog = serde_json::from_str(include_str!(
-        "../../../../../shared/web/src/hardware-catalog/data.json"
-    ))
-    .expect("the bundled hardware catalog");
+    let catalog: Catalog =
+        serde_json::from_str(HARDWARE_CATALOG).expect("the bundled hardware catalog");
     let mut models: Vec<Model> = catalog
         .models
         .iter()

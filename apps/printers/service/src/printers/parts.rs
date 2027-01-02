@@ -20,6 +20,7 @@ use crate::permissions::{Access, Action, GrantHold, SessionCaller};
 
 use self::input::{Adjustment, NewItem, Revision};
 pub(super) use individual::has_fitted;
+pub(super) use individual::seed_factory;
 pub(super) use individual::wear;
 pub(super) use store::maintenance::{PartUse, record_use, restore_use};
 

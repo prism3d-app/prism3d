@@ -243,6 +243,27 @@ test("a fitted part without a printer grant is readable but is not movable", asy
   expect(screen.queryByRole("button", { name: "Move" })).toBeNull();
 });
 
+test("factory opening history names the catalog without claiming a printer report", async () => {
+  const attached = { ...primary, place: fitted, details: { ...primary.details, purchase: null } };
+  const { screen } = mountParts((url) => {
+    if (url === partsUrl) return Response.json([listed(attached)]);
+    if (url === `${partsUrl}/${attached.id}`)
+      return Response.json(
+        detail(attached, [
+          {
+            ...event(fitted, 1),
+            actor: { kind: "factory", printer_id: fitted.printer_id, catalog_version: "2027.1.1" },
+          },
+        ]),
+      );
+    return missing();
+  });
+  await click(screen, /^Hardened nozzle/);
+  const history = within(await screen.findByRole("region", { name: "History" }));
+  await history.findByText(/Factory setup · catalog 2027\.1\.1$/);
+  expect(history.queryByText(/Reported by the printer/)).toBeNull();
+});
+
 test("a plate suggests a bed and does not suggest replacing the nozzle", async () => {
   const plate = { ...primary, details: { ...primary.details, kind: "plate", name: "Bench plate" } } as const;
   const nozzle = { ...primary, id: "fitted", place: fitted };

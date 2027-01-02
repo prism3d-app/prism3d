@@ -13,7 +13,7 @@ use super::{
 pub(in super::super) async fn add(
     tx: &mut Transaction<'_>,
     mut new: NewPart,
-    actor: Actor,
+    actor: &Actor,
 ) -> ApiResult<Vec<PartId>> {
     if !lock_printers(tx, None, new.place.printer()).await? {
         return Err(MISSING_PRINTER);
@@ -32,7 +32,7 @@ pub(in super::super) async fn add(
             previous: None,
             destination: &new.place,
         };
-        history::append(tx, id, 1, event, &actor).await?;
+        history::append(tx, id, 1, event, actor).await?;
         ids.push(id);
     }
     Ok(ids)

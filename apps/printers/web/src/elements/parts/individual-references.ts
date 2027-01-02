@@ -63,6 +63,7 @@ export class IndividualReferences {
 
   author(actor: IndividualDetail["history"][number]["actor"], session: Session | null) {
     if (actor.kind === "printer") return "Reported by the printer";
+    if (actor.kind === "factory") return `Factory setup · catalog ${actor.catalog_version}`;
     const names = this.authors.value;
     return (
       (names?.status === "ready" ? names.data.get(actor.profile_id) : undefined) ??

@@ -153,11 +153,15 @@ async fn script(
 
 /// The app with one saved U1 pointed at a fake Moonraker.
 async fn workshop(db: &common::Database, printer: &Printer) -> (App, Uuid) {
+    workshop_for_model(db, printer, "snapmaker-u1").await
+}
+
+async fn workshop_for_model(db: &common::Database, printer: &Printer, model: &str) -> (App, Uuid) {
     let address = common::serve_fake(moonraker(printer.clone())).await;
     let app = common::serve(db).await;
     let created: Value = reqwest::Client::new()
         .post(format!("{}/api/printers", app.url))
-        .json(&json!({"name": "U1", "address": address, "model": "snapmaker-u1"}))
+        .json(&json!({"name": "U1", "address": address, "model": model}))
         .send()
         .await
         .unwrap()
@@ -355,7 +359,7 @@ async fn a_printer_without_a_light_refuses_light_controls_and_shows_no_light() {
 async fn an_unknown_control_or_a_printer_without_a_session_is_refused() {
     let db = database().await;
     let printer = Printer::default();
-    let (app, id) = workshop(&db, &printer).await;
+    let (app, id) = workshop_for_model(&db, &printer, "other-moonraker").await;
     assert_eq!(control(&app, id, "explode").await.status(), 422);
     assert_eq!(control(&app, Uuid::new_v4(), "pause").await.status(), 404);
     let removed = reqwest::Client::new()

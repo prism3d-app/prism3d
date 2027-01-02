@@ -1,4 +1,5 @@
 //! Physical parts have an identity and a place, not a stock count.
+mod factory;
 mod fitted;
 mod input;
 mod store;
@@ -20,6 +21,8 @@ use crate::permissions::{Access, Action};
 use self::input::{CatalogUpdate, Movement, NewPart};
 use self::store::{Actor, Detail, ListedPart};
 use super::{PrivateJson, commit, private_read, write_actions};
+
+pub(in crate::printers) use factory::seed_factory;
 
 const LIST: &str = "/api/printers/parts";
 const FITTED: &str = "/api/printers/parts/fitted";
@@ -104,7 +107,7 @@ async fn add(
     let destination = new.place.printer();
     let actions = actions(None, destination);
     let (mut tx, access, _grant) = write_actions(&state, &session, &actions).await?;
-    let ids = store::add(&mut tx, new, Actor::person(access.profile())).await?;
+    let ids = store::add(&mut tx, new, &Actor::person(access.profile())).await?;
     commit(tx).await?;
     if destination.is_some() {
         state.changes.invalidate_fitted_parts();

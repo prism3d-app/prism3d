@@ -129,8 +129,16 @@ impl PartRow {
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(super) enum Actor {
-    Person { profile_id: Uuid },
-    Printer { printer_id: PrinterId },
+    Person {
+        profile_id: Uuid,
+    },
+    Printer {
+        printer_id: PrinterId,
+    },
+    Factory {
+        printer_id: PrinterId,
+        catalog_version: String,
+    },
 }
 
 impl Actor {

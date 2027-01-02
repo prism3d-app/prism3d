@@ -155,16 +155,11 @@ async fn connect(
         .insert((&mut tx).into(), access, None)
         .await
         .map_err(internal("printer insert"))?;
-    super::maintenance::recommendations::seed(&mut tx, connection.id, model.id)
-        .await
-        .map_err(internal("seed printer maintenance recommendations"))?;
-    if let Some(change) = camera {
-        store::save_camera(&mut tx, connection.id, change).await?;
-    }
+    let added = creation::finish_add(&mut tx, connection, camera).await?;
     tx.commit()
         .await
         .map_err(internal("commit printer insert"))?;
-    Ok(creation::watch(&state, connection, None))
+    Ok(creation::watch(&state, added, None))
 }
 
 #[derive(Deserialize)]

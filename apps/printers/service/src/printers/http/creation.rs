@@ -13,23 +13,49 @@ use uuid::Uuid;
 use super::{AppState, NewPrinter, Protocol, Target, inputs, models, store};
 use crate::database::Transaction;
 use crate::error::{ApiError, ApiResult, internal};
-use crate::printers::{camera, protocol::ProbeError, prusalink};
+use crate::printers::{camera, maintenance, parts, protocol::ProbeError, prusalink};
 
-fn start(state: &AppState, connection: store::Connection, verified: Option<[u8; 32]>) {
-    state.sessions.material_changed();
-    state
-        .sessions
-        .watch(state.http.clone(), state.pool.clone(), connection, verified);
+pub(super) struct AddedPrinter {
+    connection: store::Connection,
+    seeded_parts: bool,
 }
 
-pub(super) fn watch(
-    state: &AppState,
-    connection: store::Connection,
-    verified: Option<[u8; 32]>,
-) -> Response {
-    let id = connection.id;
-    start(state, connection, verified);
+fn start(state: &AppState, added: AddedPrinter, verified: Option<[u8; 32]>) {
+    if added.seeded_parts {
+        state.changes.invalidate_fitted_parts();
+    }
+    state.sessions.material_changed();
+    state.sessions.watch(
+        state.http.clone(),
+        state.pool.clone(),
+        added.connection,
+        verified,
+    );
+}
+
+pub(super) fn watch(state: &AppState, added: AddedPrinter, verified: Option<[u8; 32]>) -> Response {
+    let id = added.connection.id;
+    start(state, added, verified);
     (StatusCode::CREATED, Json(json!({ "id": id }))).into_response()
+}
+
+/// Save defaults and any camera choice in the same transaction as the new printer.
+pub(super) async fn finish_add(
+    tx: &mut Transaction<'_>,
+    connection: store::Connection,
+    camera: Option<inputs::CameraEdit>,
+) -> ApiResult<AddedPrinter> {
+    maintenance::recommendations::seed(tx, connection.id, connection.model.id)
+        .await
+        .map_err(internal("seed printer maintenance recommendations"))?;
+    let seeded_parts = parts::seed_factory(tx, connection.id, connection.model.id).await?;
+    if let Some(change) = camera {
+        store::save_camera(tx, connection.id, change).await?;
+    }
+    Ok(AddedPrinter {
+        connection,
+        seeded_parts,
+    })
 }
 
 /// A validated manual camera selection for a new workshop printer.
@@ -57,20 +83,20 @@ impl SharedCamera {
 /// An inserted PrusaLink connection whose owner has not yet committed.
 #[must_use]
 pub struct NewPrusaLinkSession {
-    connection: store::Connection,
+    added: AddedPrinter,
     hardware: [u8; 32],
 }
 
 impl NewPrusaLinkSession {
     /// Starts the verified session after commit, under the configuration lock.
     pub fn start(self, runtime: &crate::Runtime) {
-        start(&runtime.0, self.connection, Some(self.hardware));
+        start(&runtime.0, self.added, Some(self.hardware));
     }
 }
 
 enum SavedPrusaLink {
     Existing(Uuid),
-    Created(store::Connection),
+    Created(AddedPrinter),
 }
 
 impl<'a> NewPrinter<'a> {
@@ -178,10 +204,7 @@ impl<'a> NewPrinter<'a> {
             .await?
         {
             SavedPrusaLink::Existing(_) => Err(existing_match()),
-            SavedPrusaLink::Created(connection) => Ok(NewPrusaLinkSession {
-                hardware,
-                connection,
-            }),
+            SavedPrusaLink::Created(added) => Ok(NewPrusaLinkSession { hardware, added }),
         }
     }
 
@@ -194,11 +217,11 @@ impl<'a> NewPrinter<'a> {
     ) -> ApiResult {
         match self.save_prusalink_in(&mut tx, hardware, camera).await? {
             SavedPrusaLink::Existing(id) => Ok(Json(json!({ "id": id })).into_response()),
-            SavedPrusaLink::Created(connection) => {
+            SavedPrusaLink::Created(added) => {
                 tx.commit()
                     .await
                     .map_err(internal("commit PrusaLink printer"))?;
-                Ok(watch(state, connection, hardware))
+                Ok(watch(state, added, hardware))
             }
         }
     }
@@ -216,13 +239,8 @@ impl<'a> NewPrinter<'a> {
             .insert((&mut *tx).into(), None, hardware)
             .await
             .map_err(internal("insert PrusaLink printer"))?;
-        crate::printers::maintenance::recommendations::seed(tx, connection.id, self.model.id)
-            .await
-            .map_err(internal("seed printer maintenance recommendations"))?;
-        if let Some(change) = camera {
-            store::save_camera(tx, connection.id, change).await?;
-        }
-        Ok(SavedPrusaLink::Created(connection))
+        let added = finish_add(tx, connection, camera).await?;
+        Ok(SavedPrusaLink::Created(added))
     }
 }
 

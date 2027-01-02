@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { joinWorkshop } from "./owner-passkey";
+import { moveFittedPartsToHolding } from "./printers-parts-flow";
 
 const preferred = "/api/slicer/preferred";
 const target = { maker: "other", model: "snapmaker-u1", nozzle_microns: 600 };
@@ -74,6 +75,7 @@ export async function checkSliceTarget(admin: Page, user: Page) {
   }
   expect((await admin.request.put(preferred, configure)).status()).toBe(200);
   expect(await (await read()).json()).toBe("prusa_slicer");
+  await moveFittedPartsToHolding(admin, connected);
   expect((await admin.request.delete(`/api/printers/${connected}`)).status()).toBe(204);
   const missing = await read();
   expect(missing.status()).toBe(404);

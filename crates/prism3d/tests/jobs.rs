@@ -110,12 +110,16 @@ struct Bench {
 }
 
 async fn bench(db: &Database, print: Print) -> Bench {
+    bench_for_model(db, print, "snapmaker-u1").await
+}
+
+async fn bench_for_model(db: &Database, print: Print, model: &str) -> Bench {
     let printer: Printer = Arc::new(Mutex::new(print));
     let address = fake_moonraker(printer.clone()).await;
     let app = common::serve(db).await;
     let created: Value = common::client()
         .post(format!("{}/api/printers", app.url))
-        .json(&json!({ "name": "Bench U1", "address": address, "model": "snapmaker-u1" }))
+        .json(&json!({ "name": "Bench U1", "address": address, "model": model }))
         .send()
         .await
         .unwrap()
@@ -404,7 +408,7 @@ async fn removing_a_printer_keeps_its_jobs_with_its_name() {
         job_id: Some("9"),
         ..Print::default()
     };
-    let Bench { id, app, .. } = bench(&db, print).await;
+    let Bench { id, app, .. } = bench_for_model(&db, print, "other-moonraker").await;
     until_jobs(
         &db,
         id,

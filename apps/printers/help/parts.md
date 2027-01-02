@@ -23,6 +23,10 @@ Open **Fitted**, then choose the **Plate** row to record which stock plate you p
 The previous plate returns to its recorded shelf or bin, or to **Holding**. If the plate
 isn't listed, add it in Parts & supplies first. The change updates inventory, not the printer.
 
+When you add a printer, Prism3D records the parts listed in the catalog's factory setup for that
+model. The history says **Factory setup**, not that the printer confirmed them. Check the list
+if you have already replaced anything. Factory records don't include purchase information.
+
 ## Read part wear
 
 The **Parts** list shows the recorded print time, or the number of prints for a plate.
