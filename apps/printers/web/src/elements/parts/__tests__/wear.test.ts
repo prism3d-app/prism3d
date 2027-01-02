@@ -138,7 +138,8 @@ test("a cancelled correction makes no write, and a conflict reloads wear without
   const form = await screen.findByRole("form", { name: "Correct wear" });
   input(within(form), "Print hours", "1");
   fireEvent.submit(form);
-  expect((await screen.findByRole("alert")).textContent).toContain("The part changed");
+  const alert = await screen.findByRole("alert");
+  expect(screen.getByText("The part changed. Review its current wear and try again.")).toBe(alert);
   expect(screen.queryByRole("form", { name: "Correct wear" })).toBeNull();
   await within(screen.getByRole("region", { name: "Wear" })).findByText("3 h");
   expect(writes).toBe(1);
