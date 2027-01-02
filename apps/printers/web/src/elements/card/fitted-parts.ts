@@ -1,6 +1,6 @@
 import { ResourceController, runtimeFor } from "@prism3d/shared/runtime";
 import { html, type LitElement, nothing } from "lit";
-import { type FittedByPrinter, fittedPartsResource } from "../../fleet-data/fitted-parts";
+import { type FittedByPrinter, type FittedPart, fittedPartsResource } from "../../fleet-data/fitted-parts";
 import { type ReadAnswer, readyData } from "../../fleet-data/parts";
 import "./fitted-parts.css";
 
@@ -23,18 +23,23 @@ export class FittedParts {
     const data = readyData(this.parts.value);
     if (!data) return nothing;
     const fitted = data.get(id) ?? [];
-    const nozzles = fitted.filter(({ kind }) => kind === "nozzle");
-    const extrusion = nozzles.length ? nozzles : fitted.filter(({ kind }) => kind === "hotend");
+    const extrusion = fittedExtrusion(fitted);
     const plates = fitted.filter(({ kind }) => kind === "plate");
-    if (!expanded && !extrusion.length && !plates.length) return nothing;
-    const label = nozzles.length || !extrusion.length ? "Nozzle" : "Hotend";
+    if (!expanded && !extrusion.parts.length && !plates.length) return nothing;
     return html`<section class="printers-card-fitted" aria-label="Fitted">
       <p class="printers-card-fitted-heading">Fitted</p>
       <dl class="printers-card-fitted-parts">
-        ${fittedNames(label, extrusion)}${fittedNames("Plate", plates)}
+        ${fittedNames(extrusion.label, extrusion.parts)}${fittedNames("Plate", plates)}
       </dl>
     </section>`;
   }
+}
+
+function fittedExtrusion(fitted: readonly FittedPart[]) {
+  const nozzles = fitted.filter(({ kind }) => kind === "nozzle");
+  if (nozzles.length) return { label: "Nozzle", parts: nozzles };
+  const hotends = fitted.filter(({ kind }) => kind === "hotend");
+  return { label: hotends.length ? "Hotend" : "Nozzle", parts: hotends };
 }
 
 function fittedNames(label: string, parts: readonly { name: string }[]) {

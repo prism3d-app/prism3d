@@ -4,7 +4,7 @@ import { type ReadAnswer, readParts } from "./parts";
 import { fittedPartsKey, printersOwner } from "./resources";
 
 const parts = z.array(z.object({ printer_id: z.string(), position: z.string(), name: z.string(), kind: z.string() }));
-type FittedPart = z.infer<typeof parts>[number];
+export type FittedPart = z.infer<typeof parts>[number];
 export type FittedByPrinter = ReadonlyMap<string, readonly FittedPart[]>;
 
 /** One light inventory projection shared by all cards, independent of live printer reports. */
